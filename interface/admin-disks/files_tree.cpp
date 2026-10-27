@@ -50,7 +50,7 @@ constexpr std::string_view kDiscsTreePath = "/Discs";            ///< Where the 
 
 constexpr std::string_view kFolderIcon = "folder";    ///< What a folder wears.
 constexpr std::string_view kDiskIcon = "winchester";  ///< What a disk and a copy of one wear: NeXTSTEP's hard disk.
-constexpr std::string_view kDiscIcon = "scsi";        ///< What a disc wears: NeXTSTEP 3.3's SCSI device, as it has no picture of a CD.
+constexpr std::string_view kDiscIcon = "cdrom";       ///< What a disc wears: the compact disc NeXTSTEP 3.3 keeps in its CD file system's bundle, `/usr/filesystems/CDROM.fs`.
 
 /** @brief A folder of the tree, as its object opens. */
 struct Place {

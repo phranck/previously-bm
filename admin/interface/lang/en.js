@@ -381,6 +381,7 @@ export const en = {
   "activity.core": "Core {number}",
   "activity.percent": "{percent}%",
   "activity.load": "Load",
+  "activity.load.about": "The figures add up how busy every core was over the last 1, 5 and 15 minutes, so 1.0 is one core fully busy. The emulator keeps about one core busy, so a figure near 1.0 is normal.",
   "activity.load.figure.one": "{one}, {five}, {fifteen} on {cores} core",
   "activity.load.figure.other": "{one}, {five}, {fifteen} on {cores} cores",
 

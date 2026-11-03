@@ -368,6 +368,7 @@ export const es = {
   "activity.core": "Núcleo {number}",
   "activity.percent": "{percent}%",
   "activity.load": "Carga",
+  "activity.load.about": "Las cifras suman lo ocupado que ha estado cada núcleo en los últimos 1, 5 y 15 minutos, así que 1,0 es un núcleo ocupado por completo. El emulador mantiene ocupado más o menos un núcleo, así que un valor cerca de 1,0 es normal.",
   "activity.load.figure.one": "{one}; {five}; {fifteen} con {cores} núcleo",
   "activity.load.figure.other": "{one}; {five}; {fifteen} con {cores} núcleos",
 

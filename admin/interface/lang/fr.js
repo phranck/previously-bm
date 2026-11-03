@@ -368,6 +368,7 @@ export const fr = {
   "activity.core": "Cœur {number}",
   "activity.percent": "{percent}%",
   "activity.load": "Charge",
+  "activity.load.about": "Les chiffres additionnent l'activité de chaque cœur sur les 1, 5 et 15 dernières minutes, donc 1,0 correspond à un cœur entièrement occupé. L'émulateur occupe environ un cœur, donc une valeur proche de 1,0 est normale.",
   "activity.load.figure.one": "{one} ; {five} ; {fifteen} sur {cores} cœur",
   "activity.load.figure.other": "{one} ; {five} ; {fifteen} sur {cores} cœurs",
 

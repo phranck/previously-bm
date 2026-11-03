@@ -16,10 +16,13 @@ import { wasTaken } from "./outcome.js";
 import { byId, show, theWindow } from "./page.js";
 import { showTheReleaseNotes } from "./preview.js";
 import { ask, tell } from "./service.js";
+import { mayPoll } from "./session.js";
 import { Needs, helperIs, hold, holdTheControls } from "./system.js";
 import { released, say, sized } from "./words.js";
 
 /** @typedef {import("../answers.js").UpdateAnswer} UpdateAnswer */
+/** @typedef {import("../answers.js").UpdateReading} UpdateReading */
+/** @typedef {import("../answers.js").GetAnswers} GetAnswers */
 /** @typedef {import("../answers.js").SetupProgress} SetupProgress */
 
 /** Where the update asks and tells. One address for both, because what comes
@@ -39,6 +42,42 @@ const EVERY_FOURTH = 4;
  *  path unit fires within a second of the request appearing, so anything past
  *  this is a machine whose helper is not there rather than one that is slow. */
 const PATIENCE_MS = 30000;
+
+/** The reason the kernel's admin puts into its answer to GET /api/update and
+ *  GET /api/updates where the machine has nowhere to look for a release
+ *  (`kReasonUpdateNoSource`). The answer is a 200 with every other field as
+ *  usual: `published` null and `newer` false, `automatic` false. */
+const NO_UPDATE_SOURCE = "update.no-source";
+
+/** Whether the last answer of either route said that. False to begin with.
+ *  Set again by every reading, so a machine that gains a source is believed
+ *  the next time somebody opens the window. While it is true nothing polls
+ *  /api/update: the answer would be the same. */
+let noUpdateSource = false;
+
+/**
+ * Whether the machine has somewhere to look for updates, as far as the last
+ * reading said.
+ * @returns {boolean} False only after the service said it has none.
+ */
+function hasAnUpdateSource() {
+  return !noUpdateSource;
+}
+
+/**
+ * Reads one of the two update routes, and hears whether there is a source.
+ * @template {"/api/update" | "/api/updates"} Route
+ * @param {Route} route - Which.
+ * @param {Record<string, string>} [query] - What to ask with, as `ask` takes it.
+ * @returns {Promise<GetAnswers[Route] | null>} What it answered, or null where
+ *   it refused or could not be reached. No answer leaves what was heard about
+ *   the source as it stands.
+ */
+async function askAboutUpdates(route, query) {
+  const answer = await ask(route, query);
+  if (answer !== null) noUpdateSource = answer.reason === NO_UPDATE_SOURCE;
+  return answer;
+}
 
 /** The last thing /api/update said, so the window can be drawn again in another
  *  language, and so a moment with no service still has something to show.
@@ -78,15 +117,34 @@ let weAskedForOne = false;
  *   would spend that in twenty minutes.
  */
 async function refreshTheUpdate(check) {
-  drawTheUpdate(await ask(UPDATE, check ? { check: "1" } : undefined));
+  drawTheUpdate(await askAboutUpdates(UPDATE, check ? { check: "1" } : undefined));
+}
+
+/**
+ * Says there is nowhere to look for a release, and offers nothing.
+ *
+ * No version, no release notes and no button, because each of them is about a
+ * release this machine cannot learn of.
+ * @param {UpdateReading} state - What /api/update answered, whose `published`
+ *   is null.
+ */
+function drawWithoutASource(state) {
+  updateState = null;
+  show("pi-newest", released(state.published));
+  byId("pi-newest").toggleAttribute("newer", false);
+  byId("pi-notes", HTMLButtonElement).disabled = true;
+  byId("pi-update-gauge").hidden = true;
+  offerTheUpdate(false, false);
+  show("pi-update-note", t("told.update.no-source"));
 }
 
 /**
  * Draws the version line, the trough and the sentence under it.
- * @param {UpdateAnswer | null} state - What /api/update answered, or null on
- *   no contact.
+ * @param {UpdateReading | null} state - What /api/update answered, or null on
+ *   no contact or a refusal.
  */
 function drawTheUpdate(state) {
+  if (state?.reason === NO_UPDATE_SOURCE) return drawWithoutASource(state);
   if (state === null) {
     /* While a replacement is running, no contact is what a replacement looks
        like from here rather than a failure: the service is stopped and started
@@ -296,6 +354,7 @@ function wireTheUpdate() {
      happened rather than showing the state from before. */
   let ticks = 0;
   setInterval(() => {
+    if (!mayPoll() || noUpdateSource) return;
     ticks += 1;
     const busy = replacing();
     if (!busy && ticks % EVERY_FOURTH !== 0) return;
@@ -309,6 +368,9 @@ function wireTheUpdate() {
 
 export {
   UPDATE,
+  NO_UPDATE_SOURCE,
+  askAboutUpdates,
+  hasAnUpdateSource,
   refreshTheUpdate,
   drawTheUpdate,
   askForTheNewest,

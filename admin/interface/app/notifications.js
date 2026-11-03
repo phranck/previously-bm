@@ -8,6 +8,7 @@
 
 import { t } from "../strings.js";
 import { ask } from "./service.js";
+import { mayPoll, whenSignedIn } from "./session.js";
 import { theWindow } from "./page.js";
 import { released, sized, when } from "./words.js";
 
@@ -284,7 +285,10 @@ function wireTheNotifications() {
 
   applyTheNotificationSettings();
   refreshTheNotifications();
-  setInterval(refreshTheNotifications, POLL_MS);
+  whenSignedIn(refreshTheNotifications);
+  setInterval(() => {
+    if (mayPoll()) refreshTheNotifications();
+  }, POLL_MS);
 }
 
 export {

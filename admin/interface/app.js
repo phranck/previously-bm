@@ -4,8 +4,9 @@
  * emulators. Everything that knows what a NeXTcube is lives in app/, one
  * module per subject, and this file is the order they are woken in.
  *
- * Reading needs no password. The three buttons that switch the emulated
- * machine on and off do, and the service refuses them without one.
+ * The Python service reads to anybody and wants the password for a change.
+ * The kernel's admin wants it for reading as well, and app/session.js is
+ * where the page hears that and stops asking until somebody has signed in.
  */
 
 import { defineTheKit } from "./nextstep.js";
@@ -24,6 +25,7 @@ import { wireTheNotifications } from "./app/notifications.js";
 import { REFRESH_MS } from "./app/pi.js";
 import { drawLanguages, wirePreferences } from "./app/preferences.js";
 import { wirePreview } from "./app/preview.js";
+import { mayPoll, whenSignedIn } from "./app/session.js";
 import { wireTerminal } from "./app/shell.js";
 import { chosenSize, drawAtSize } from "./app/size.js";
 import { refresh, wireButtons } from "./app/status.js";
@@ -69,7 +71,16 @@ function wake() {
     fillTheEditorIfItCameBackOpen();
     drawTheMenu();
   });
-  setInterval(refresh, REFRESH_MS);
+  /* The tree and the status are what a refused first look missed, so a
+     sign-in reads them again. The status is polled after that as well; the
+     tree is read again only where something changes it. */
+  whenSignedIn(() => {
+    drawMachines();
+    refresh();
+  });
+  setInterval(() => {
+    if (mayPoll()) refresh();
+  }, REFRESH_MS);
 }
 
 /* Nothing happens before the catalog of the language chosen is here, because

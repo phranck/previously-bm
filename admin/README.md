@@ -124,6 +124,8 @@ Whoever is on the network while the machine is still unclaimed can claim it. Tha
 
 **Changing the password is the same panel.** A browser that is signed in chooses a new one, and every other browser has to give it again. Forgetting it is the one thing that still needs the Pi: `sudo rm /var/lib/previously/password` leaves the machine unclaimed, and the next browser sets a new one.
 
+**The same page also runs against the kernel's own admin, which keeps reading behind the password too.** That admin refuses a reading without a session with `password.required`. `interface/app/session.js` hears that refusal, stops every poll on the page and puts up the sign-in once. A dismissed sign-in leaves the service alone until somebody opens a window or presses a button. The kernel's admin also claims a machine only with the eight-digit code its screen shows, so the page asks for that code when a claim is refused for want of it. Where the kernel has nowhere to look for updates, it says `update.no-source`, and the page shows that sentence and stops polling the update routes.
+
 **It speaks plain HTTP, and there is no TLS.** The password crosses the home network in the open, so somebody already inside that network and reading traffic can take it. That is not the threat it is for. It is there so that nothing reaches this by accident, and so that a device with no business writing a configuration cannot. It is also why this is the tool's own password rather than the Pi's login: what somebody reading the network gets is this tool, not a shell.
 
 Anybody putting this anywhere less trusted needs more in front of it than a certificate, and that layer terminates TLS itself. A security claim that is not true is worse than none, so this one is not made.

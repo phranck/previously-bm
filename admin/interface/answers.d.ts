@@ -170,6 +170,30 @@ export interface ToldValues {
   "setup.no-disk-in-the-archive": { name: string };
   /** `error` is the OSError's text. */
   "setup.file-error": { error: string };
+
+  // what the kernel's admin refuses with, from interface/admin-frame/reasons.hpp
+  // of the fork. None of them carries a value.
+  "request.another-host": {};
+  "request.another-origin": {};
+  "request.too-large": {};
+  "request.unreadable": {};
+  "request.not-found": {};
+  "password.required": {};
+  "password.refused": {};
+  "claim.code-refused": {};
+  "password.too-many-attempts": {};
+  "password.not-acceptable": {};
+  "password.nowhere-to-keep-it": {};
+  "password.cannot-be-kept": {};
+  "password.unreadable": {};
+  "password.no-randomness": {};
+  "stream.too-many": {};
+  "server.busy": {};
+  "server.error": {};
+  "machine.set-for-next-start": {};
+  /** Beside the fields of GET /api/update and GET /api/updates rather than
+   *  instead of them. */
+  "update.no-source": {};
 }
 
 /** Every name the service can answer with. */
@@ -753,6 +777,14 @@ export interface UpdateAnswer {
   progress: SetupProgress | null;
 }
 
+/** GET /api/update as it is read: the same fields, and from the kernel's
+ *  admin `reason` `update.no-source` where it has nowhere to look for a
+ *  release. Absent otherwise, and always from the Python service. Apart from
+ *  UpdateAnswer because the POST's answer carries a `reason` of its own. */
+export interface UpdateReading extends UpdateAnswer {
+  reason?: "update.no-source";
+}
+
 
 /** One thing the Pi decided is worth a notification, as notifications.py
  *  `worth_saying` makes it. */
@@ -777,6 +809,9 @@ export interface NotificationsAnswer {
 /** GET /api/updates: whether the Pi looks for updates on its own. */
 export interface UpdatesAnswer {
   automatic: boolean;
+  /** As in UpdateAnswer: `update.no-source` where there is nowhere to look,
+   *  and `automatic` is then false. */
+  reason?: "update.no-source";
 }
 
 /** POST /api/updates and /api/updates/look: the choice as it now stands. */
@@ -966,7 +1001,7 @@ export interface GetAnswers {
   "/api/machine/settled": SettledAnswer;
   "/api/session": SessionAnswer;
   "/api/setup": SetupAnswer;
-  "/api/update": UpdateAnswer;
+  "/api/update": UpdateReading;
   "/api/update/notes": ReleaseNotesAnswer;
   "/api/notifications": NotificationsAnswer;
   "/api/updates": UpdatesAnswer;

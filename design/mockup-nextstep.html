@@ -4525,6 +4525,12 @@ class NxAsk extends HTMLElement {
 
     /** @type {((answer: boolean) => void) | null} */
     this.settle = null;
+    /** @type {Promise<unknown>} The question that stands, or the last one
+     *  answered: settled where none stands, which is how the panel starts. A
+     *  question put while another stands waits behind it, because the panel is
+     *  one panel and the second question would otherwise draw over the first
+     *  and leave whoever asked it waiting for an answer that never comes. */
+    this.standing = Promise.resolve();
     this.returns = true;
     for (const button of [this.parts.safe, this.parts.acting]) {
       button.addEventListener("click", () => this.close(button.dataset.answer === "yes"));
@@ -4569,11 +4575,24 @@ class NxAsk extends HTMLElement {
   }
 
   /**
-   * Puts the question and waits for an answer.
+   * Puts the question once no other stands, and waits for an answer.
+   * @param {Question} question
+   * @returns {Promise<boolean>} True where the acting button was pressed.
+   *
+   * Questions are put in the order they were asked, one at a time.
+   */
+  ask(question) {
+    const answer = this.standing.then(() => this.put(question));
+    this.standing = answer;
+    return answer;
+  }
+
+  /**
+   * Puts the question now and waits for an answer.
    * @param {Question} question
    * @returns {Promise<boolean>} True where the acting button was pressed.
    */
-  ask({ name, subtitle, text, icon, confirm, cancel, field = false,
+  put({ name, subtitle, text, icon, confirm, cancel, field = false,
         secret = false, dangerous = false }) {
     const parts = this.parts;
     parts.name.textContent = name;

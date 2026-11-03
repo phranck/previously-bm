@@ -17,6 +17,7 @@ import { activateTheSystem, fetchTheSystem, forgetTheSystem, installTheEmulator,
 import { wasTaken } from "./outcome.js";
 import { byId, explain, show, theWindow } from "./page.js";
 import { ask, tell } from "./service.js";
+import { isSignedOut, mayPoll } from "./session.js";
 import { Needs, helperIs, hold, holdTheControls } from "./system.js";
 import { say, sized } from "./words.js";
 
@@ -120,8 +121,9 @@ async function refreshTheInstaller() {
 function drawTheInstaller(state) {
   if (state === null) {
     /* Whether the service answers is the system's to say, from the status it
-       asks for; one answer missing here is not a job of the helper's. */
-    show("installer-caption", t("info.no-contact"));
+       asks for; one answer missing here is not a job of the helper's. One kept
+       behind the password says so, as the info window does. */
+    show("installer-caption", t(isSignedOut() ? "info.signed-out" : "info.no-contact"));
     return;
   }
   setupState = state;
@@ -467,6 +469,7 @@ function wireTheInstaller() {
      all. */
   let ticks = 0;
   setInterval(() => {
+    if (!mayPoll()) return;
     ticks += 1;
     const busy = waitingForTheHelper
       || (setupState?.progress && setupState.progress.finished_at === null);

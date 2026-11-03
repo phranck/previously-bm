@@ -554,7 +554,8 @@
     <!-- Whether the Pi looks for updates on its own. A setting of the Pi rather
          than of this browser, so it is asked of the service, and changing it
          needs the password. The button looks once, at once, and is off while
-         the Pi looks on its own. -->
+         the Pi looks on its own. A machine with nowhere to look says so in
+         the last note, and nothing here can be used. -->
     <div class="module-page groups" id="updates-page" hidden>
       <fieldset class="group">
         <legend data-t="preferences.updates.group"></legend>
@@ -564,6 +565,7 @@
           <button id="updates-look" data-t="button.look-now"></button>
         </div>
         <p class="note" data-t="updates.hint"></p>
+        <p class="note" id="updates-source" data-t="told.update.no-source" hidden></p>
       </fieldset>
     </div>
    </div>

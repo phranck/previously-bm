@@ -242,9 +242,12 @@
   <div class="readings">
     <nx-row><label data-t="pi.memory"></label><nx-leds id="activity-memory"></nx-leds></nx-row>
     <!-- The load and what the emulator costs, each as a history of columns
-         of lamps with the figures under it. -->
+         of lamps with the figures under it. The load says under its figures
+         what they add up, because "Load" alone reads as a share of the whole
+         board and the emulator's one busy core then looks like a fault. -->
     <nx-row class="charted"><label data-t="activity.load"></label>
-      <div class="charted-reading"><nx-chart id="activity-load-chart"></nx-chart><span class="figure" id="activity-load">&mdash;</span></div></nx-row>
+      <div class="charted-reading"><nx-chart id="activity-load-chart"></nx-chart><span class="figure" id="activity-load">&mdash;</span>
+        <p class="note" data-t="activity.load.about"></p></div></nx-row>
     <nx-row class="charted"><label data-t="pi.emulator"></label>
       <div class="charted-reading"><nx-chart id="activity-emulator-chart"></nx-chart><span class="figure" id="activity-emulator">&mdash;</span></div></nx-row>
   </div>

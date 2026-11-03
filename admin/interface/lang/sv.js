@@ -368,6 +368,7 @@ export const sv = {
   "activity.core": "Kärna {number}",
   "activity.percent": "{percent}%",
   "activity.load": "Belastning",
+  "activity.load.about": "Siffrorna lägger ihop hur upptagen varje kärna har varit de senaste 1, 5 och 15 minuterna, så 1,0 är en kärna som är helt upptagen. Emulatorn håller ungefär en kärna upptagen, så ett värde runt 1,0 är normalt.",
   "activity.load.figure.one": "{one}; {five}; {fifteen} på {cores} kärna",
   "activity.load.figure.other": "{one}; {five}; {fifteen} på {cores} kärnor",
 

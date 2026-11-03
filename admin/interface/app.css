@@ -475,6 +475,10 @@ nx-row.charted label {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* What a reading's figures mean, straight under them. The grid's gap is the
+   space above it, so the note's own margin, which parts a note from a group
+   above it elsewhere, is left out here. */
+.charted-reading .note { margin: 0; }
 
 
 /* --- a document in preview ------------------------------------------------ */

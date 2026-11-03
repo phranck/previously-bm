@@ -368,6 +368,7 @@ export const it = {
   "activity.core": "Core {number}",
   "activity.percent": "{percent}%",
   "activity.load": "Carico",
+  "activity.load.about": "Le cifre sommano quanto è stato occupato ogni core negli ultimi 1, 5 e 15 minuti, quindi 1,0 è un core occupato del tutto. L'emulatore tiene occupato circa un core, quindi un valore vicino a 1,0 è normale.",
   "activity.load.figure.one": "{one}; {five}; {fifteen} su {cores} core",
   "activity.load.figure.other": "{one}; {five}; {fifteen} su {cores} core",
 

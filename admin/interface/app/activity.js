@@ -24,9 +24,10 @@ const AGAIN_MS = 5000;
 /** Which window this is, as the markup and the Apps folder name it. */
 const ACTIVITY = "activity";
 
-/** How often the load chart takes a column: as often as the kernel works the
- *  load averages out again, which is every five seconds. A column per reading
- *  would draw ten of the same in a row. */
+/** How often the load chart takes a column: as often as the service samples
+ *  the load, which is every five seconds, `LOAD_SAMPLE_SECONDS` in
+ *  `activity.py` and `kLoadSampleSeconds` in the kernel's admin. A column per
+ *  reading would draw ten of the same in a row. */
 const LOAD_EVERY_MS = 5000;
 
 /** Where the load turns orange, as a share of the cores. Above all of them it
@@ -124,7 +125,7 @@ function drawActivity(activity) {
 
   /* One bar per core the service reports. The very first reading has no
      figures yet, since each one is a difference between two samples, and
-     the load averages already say how many cores there are, so the bars are
+     the load already says how many cores there are, so the bars are
      there from the first moment and light up with the next reading. */
   const meters = drawTheCores(activity?.cores?.length ?? activity?.load?.cores);
   for (const [index, meter] of meters.entries()) {

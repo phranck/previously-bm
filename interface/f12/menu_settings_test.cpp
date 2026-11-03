@@ -276,6 +276,26 @@ void TestVolume() {
 
 }  // namespace
 
+/**
+ * @brief Opens the menu on each machine's settings and closes it untouched: the settings it chooses must be the ones it
+ *        opened with, or closing the menu would write the NeXT's settings back and reset the machine.
+ */
+void TestUntouchedMenuChoosesTheShownSettings() {
+  for (std::size_t machine = 0; machine < prvsly::next::kMachines.size(); ++machine) {
+    for (std::size_t memory = 0; memory < prvsly::next::kMemorySizes.size(); ++memory) {
+      for (const bool none : {false, true}) {
+        NextSettings shown = kSome;
+        shown.machine = machine;
+        shown.memory = none ? std::nullopt : std::optional<std::size_t>{memory};
+        f12::MenuValues values;
+        f12::ShowNextSettings(shown, values);
+        Check(f12::ChosenNextSettings(values, shown) == shown, kName,
+              "an untouched menu chooses the settings it opened with");
+      }
+    }
+  }
+}
+
 int main() {
   TestPictureSize();
   TestResolutionAndOutput();
@@ -287,5 +307,6 @@ int main() {
   TestDrives();
   TestInsert();
   TestBootScreen();
+  TestUntouchedMenuChoosesTheShownSettings();
   return prvsly::test::Finish();
 }

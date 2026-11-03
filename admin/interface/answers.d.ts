@@ -634,6 +634,27 @@ export interface MemoryReading {
   available_mb: number;
 }
 
+/** The sound as the Linux service reads it: the card with a stream open, or
+ *  the first card. */
+export interface CardSound {
+  /** The card's full name from /proc/asound/cards, or its short id where that
+   *  file does not name it. */
+  card: string;
+  /** Whether the card's playback stream is running. */
+  playing: boolean;
+}
+
+/** The sound as the kernel keeps it: the one output it plays on now. */
+export interface OutputSound {
+  /** `usb` for a USB sound device, `hdmi` for one of the board's HDMI outputs,
+   *  `jack` for the headphone jack, and `none` where nothing plays. */
+  output: "usb" | "hdmi" | "jack" | "none";
+  /** What the kernel's log calls that output: the device's product name for
+   *  `usb`, `HDMI0` or `HDMI1` for `hdmi`, `Headphone jack` for `jack`, and an
+   *  empty string for `none`. */
+  name: string;
+}
+
 /** GET /api/pi: server.VERSION beside pi.readings. Every reading is null where
  *  it cannot be had. */
 export interface PiAnswer {
@@ -674,12 +695,10 @@ export interface PiAnswer {
     /** Unix timestamp in whole seconds. */
     last: number;
   } | null;
-  /** The card with a stream open, or the first card. */
-  sound: {
-    /** The card's id from /proc/asound. */
-    card: string;
-    playing: boolean;
-  } | null;
+  /** Where the sound goes: a card from the Linux service, or an output from
+   *  the kernel. Null where the Linux service finds no card, or where the
+   *  kernel answering reports no sound. */
+  sound: CardSound | OutputSound | null;
   /** The root file system. */
   disk: {
     free_mb: number;

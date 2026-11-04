@@ -11,17 +11,7 @@
 # Each header is written only when it would change, so a rule that runs
 # again leaves what includes it as it was.
 #
-# The pinned files are read out of a local checkout of phranck/previously
-# with git, at the pinned commit and held to their digests
-# (scripts/build/interface_kit.py), with no network. PRVSLY_KIT_REPO on the
-# command line names it, a path from this tree's root or an absolute one,
-# and every recipe and every test sees it, as the environment's. Without it
-# the checkout is the git repository this tree lies in, where that holds the
-# kit's design/ folder, and the build stops naming PRVSLY_KIT_REPO where it
-# doesn't.
-#
 
-export PRVSLY_KIT_REPO
 PRVSLY_GENERATED := build/generated
 PRVSLY_GENERATED_INCLUDE := -I $(PRVSLY_GENERATED)
 PRVSLY_KIT_TOKENS := $(PRVSLY_GENERATED)/prvsly_kit_tokens.hpp

@@ -5,8 +5,9 @@
 // what the Pi does once the NeXT has switched itself off, a later request in
 // place of an earlier one, the wait running out once and only after its time,
 // a NeXT switching itself off without a request, a request asked again
-// starting the wait anew, and a restart that still waits after its lapse and
-// restarts the Pi once the NeXT has switched itself off.
+// starting the wait anew, a restart that still waits after its lapse and
+// restarts the Pi once the NeXT has switched itself off, and a start of the
+// NeXT with the Pi left on, which lapses as switching the Pi off does.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -65,11 +66,23 @@ void TestLapsedRestart() {
         "a restart asked again after a lapse lapses again");
 }
 
+void TestStaysOn() {
+  NextShutdown shutdown;
+  shutdown.Ask(PiPower::StaysOn, kStart);
+  Check(shutdown.SwitchedOff() == PiPower::StaysOn && !shutdown.Waiting(), kName,
+        "a NeXT that switched itself off in time starts again, once, and the Pi stays on");
+  shutdown.Ask(PiPower::StaysOn, kStart);
+  Check(shutdown.LapsedAt(kStart + NextShutdown::kWaitSeconds) == PiPower::StaysOn && !shutdown.Waiting() &&
+            !shutdown.SwitchedOff(),
+        kName, "the NeXT's start lapses as switching the Pi off does, and a NeXT switching itself off later starts nothing");
+}
+
 }  // namespace
 
 int main() {
   TestSwitchedOff();
   TestLapse();
   TestLapsedRestart();
+  TestStaysOn();
   return prvsly::test::Finish();
 }

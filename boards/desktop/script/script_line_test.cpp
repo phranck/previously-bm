@@ -3,7 +3,7 @@
 //
 // Tests a line of the desktop simulator's script (boards/desktop/script/
 // script_line.hpp): the frame, the command and its argument, text typed
-// with its own blanks, lines left out, and the key, mouse and web UI
+// with its own blanks, lines left out, and the key, mouse, web UI and F12
 // commands' arguments.
 //
 //   make -f scripts/build/host_tests.mk test
@@ -18,6 +18,8 @@
 
 namespace {
 
+using prvsly::desktop::F12Closing;
+using prvsly::desktop::ReadF12Closing;
 using prvsly::desktop::ReadKeyArgument;
 using prvsly::desktop::ReadMouseArgument;
 using prvsly::desktop::ReadScriptLine;
@@ -55,6 +57,12 @@ void TestArguments() {
   Check(ReadWebUiRequest("reboot") == WebUiRequest::kReboot && ReadWebUiRequest("reboot-at-once") == WebUiRequest::kRebootAtOnce &&
             ReadWebUiRequest("coldstart") == WebUiRequest::kColdStart && !ReadWebUiRequest("dance") && !ReadWebUiRequest("reboot-at"),
         kName, "the web UI's requests");
+  const std::optional<ScriptLine> f12 = ReadScriptLine("1200 f12 power-off");
+  Check(f12 && f12->command == ScriptCommand::kF12 && ReadF12Closing(f12->argument) == F12Closing::kPowerOff &&
+            ReadF12Closing("close") == F12Closing::kClose && ReadF12Closing("restart-next") == F12Closing::kRestartNext &&
+            ReadF12Closing("restart-previously") == F12Closing::kRestartPreviously && !ReadF12Closing("restart") &&
+            !ReadF12Closing(""),
+        kName, "what the F12 menu closes with");
 }
 
 }  // namespace

@@ -17,6 +17,8 @@
 
 #include "emulator/previous/machine/front_calls.h"
 
+#include <configuration.h>
+
 namespace prvsly::machine {
 
 /**
@@ -83,11 +85,70 @@ void NoteSettingsChanged();
  *         last wrote it, where Previous left them as they were. */
 void SaveSettingsIfChanged();
 
+/**
+ * @brief Whether Previous's settings as they stand need the NeXT started
+ *        again, against those `prvsly_next_settings_begin()` kept
+ *        (`Change_DoNeedReset` in Previous's `change.c`, which logs the
+ *        reason, such as `"machine type reset"`).
+ * @return `true` where they do, `false` where they can be put into effect on
+ *         a NeXT that runs.
+ */
+bool SettingsNeedRestart();
+
+/** @brief Puts Previous's settings back as `prvsly_next_settings_begin()`
+ *         kept them, undoing every change since. */
+void RevertSettings();
+
+/** @brief Keeps Previous's settings as they stand for the NeXT's next start,
+ *         in place of any kept before, and puts the running NeXT's back as
+ *         `prvsly_next_settings_begin()` kept them, so the NeXT that runs is
+ *         not reset for them. `previous.cfg` is saved with them, and so is
+ *         every later save until the NeXT starts with them
+ *         (`TakeHeldSettings()`). The log hears `"the NeXT's new settings
+ *         wait for its next start"`. */
+void HoldSettings();
+
+/**
+ * @brief Makes the settings held for the NeXT's next start Previous's own,
+ *        to be put into effect with that start.
+ * @return `true` where settings were held, which are then no longer;
+ *         `false` where none were, and Previous's settings stay as they are.
+ */
+bool TakeHeldSettings();
+
+/**
+ * @brief The settings the NeXT starts with next.
+ * @return Those held for its next start (`HoldSettings()`) where there are
+ *         any, Previous's own (`ConfigureParams`) otherwise. A change to them
+ *         is saved with the next save of the settings.
+ */
+CNF_PARAMS &NextStartSettings();
+
+/** @brief Starts the NeXT, as switching it off and on does: with the settings
+ *         held for its next start where there are any, put into effect with
+ *         the start's one reset, and the log hears `"the NeXT starts with its
+ *         new settings"`; with Previous's own otherwise
+ *         (`prvsly_next_cold_reset()`). */
+void StartNext();
+
+/** @brief Asks for the NeXT to switch itself off and start again at once
+ *         with the settings held for its next start (`HoldSettings()`): the
+ *         next tick presses its power key while it runs, and NeXTSTEP shuts
+ *         down. A NeXT that does not switch itself off within
+ *         `next::NextShutdown::kWaitSeconds` keeps running, its settings
+ *         waiting for its next start. */
+void RequestSettingsStart();
+
 /** @brief Takes up the requests that wait: first a start from a disk image,
  *         then a restart of the NeXT, which starts a NeXT that runs again and
  *         leaves the start of one that waits to be switched on to the run
- *         (`RunPrevious()`), then switching it off at once while it
- *         runs (`SwitchOffNow()`), then the Pi's restart or switching
+ *         (`RunPrevious()`), both with the settings held for the NeXT's next
+ *         start where there are any, then switching it off at once while it
+ *         runs (`SwitchOffNow()`), then a start with the held settings once
+ *         the NeXT has switched itself off (`RequestSettingsStart()`), which
+ *         while it runs presses its power key and logs `"the NeXT is asked to
+ *         switch itself off, and then it starts again with its new
+ *         settings"`, then the Pi's restart or switching
  *         off, which while the NeXT runs presses its power key and waits
  *         for it to switch itself off (`FinishShutdown()`), and otherwise
  *         happens at once. The Pi's restart at once
@@ -97,15 +158,21 @@ void SaveSettingsIfChanged();
  *         the Pi off is dropped, and the log hears `"the NeXT did not switch
  *         itself off in time; the Pi stays on"`; a restart keeps waiting for
  *         the NeXT, and the log hears `"the NeXT did not switch itself off in
- *         time; the Pi still restarts once the NeXT is off"`. Each tick and
- *         each wait calls it (`front_end.cpp`). */
+ *         time; the Pi still restarts once the NeXT is off"`; a start with
+ *         the held settings is dropped, and the log hears `"the NeXT did not
+ *         switch itself off in time; its new settings wait for its next
+ *         start"`. Each tick and each wait calls it (`front_end.cpp`). */
 void HandleRequests();
 
-/** @brief The NeXT has switched itself off: a request for the Pi that waited
- *         for it is done now, and the Pi switches off or restarts; nothing
- *         otherwise. The run calls it before it shows the message
- *         (`previous_run.cpp`). */
-void FinishShutdown();
+/**
+ * @brief The NeXT has switched itself off: a request that waited for it is
+ *        done now. The Pi switches off or restarts for one of the Pi's; the
+ *        NeXT is to start again at once for `RequestSettingsStart()`'s.
+ *        The run calls it before it shows the message (`previous_run.cpp`).
+ * @return `true` where the NeXT is to start again at once, with the settings
+ *         held for it, without the message; `false` otherwise.
+ */
+bool FinishShutdown();
 
 /**
  * @brief Whether the NeXT runs, switched on: from the run's start until it

@@ -1594,8 +1594,10 @@ button {
            calc(var(--button-pad-block) + var(--cap-lift));
   cursor: pointer;
 }
-/* Pressed, a button wears the sunken edge instead. */
-button:active {
+/* Pressed, a button wears the sunken edge instead. Only one that can be
+   pressed: browsers match :active on a disabled button while the mouse is held
+   on it, and the sunken edge would then say it took a click it never gets. */
+button:not(:disabled):active {
   border-image: var(--sunken);
   padding: calc(var(--button-pad-block) - var(--cap-lift) + var(--button-press))
            calc(var(--button-pad-inline) - var(--button-press))

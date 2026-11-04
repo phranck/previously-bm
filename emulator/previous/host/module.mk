@@ -16,3 +16,41 @@ PRVSLY_PREVIOUS_PREFIX := emulator/previous/host/prefix.h
 
 # The test compiles host_calls.cpp, which includes Previous's host.h.
 emulator/previous/host/host_calls_test.flags := -isystem third_party/previous/src/includes -isystem $(PRVSLY_PREVIOUS_INCLUDE)
+
+# scsi.c is C, so its test is a custom rule (scripts/build/host_tests.mk builds
+# the listed sources with the C++ compiler). The copy of scsi.c has the patches
+# that change it applied, as the build applies them, and is compiled with
+# Previous's own flags (scripts/build/previous_library.mk), with the stand-ins
+# of scsi_test_stubs.c for what it calls in file.c, the statusbar and the log.
+ifdef HOST_TESTS
+SCSI_TEST_PATCHES := $(sort $(shell grep -l 'src/scsi.c' patches/previous/*.diff 2>/dev/null))
+SCSI_TEST_COPY := $(OUT)/emulator/previous/host/previous
+SCSI_TEST_SCSI_C := $(SCSI_TEST_COPY)/src/scsi.c
+SCSI_TEST_INCLUDES := -include $(PRVSLY_PREVIOUS_PREFIX) -I $(PRVSLY_PREVIOUS_INCLUDE) \
+                      -I third_party/previous/src/includes -I third_party/previous/src/debug \
+                      -I third_party/previous/src/dsp -I third_party/previous/src/softfloat \
+                      -I third_party/previous/src/dimension -I third_party/previous/src/cpu \
+                      -I third_party/previous/src
+SCSI_TEST_FLAGS := -std=gnu11 -fwrapv -fno-common -w -Wno-incompatible-pointer-types $(SCSI_TEST_INCLUDES)
+SCSI_TEST_STUBS_FLAGS := -std=gnu11 -Wall -Werror $(SCSI_TEST_INCLUDES)
+SCSI_TEST_OBJECTS := $(OUT)/emulator/previous/host/scsi.o $(OUT)/emulator/previous/host/scsi_test_stubs.o
+CUSTOM_TESTS += emulator/previous/host/scsi_read_error_test
+
+$(SCSI_TEST_SCSI_C): third_party/previous/src/scsi.c $(SCSI_TEST_PATCHES)
+	@mkdir -p $(dir $@)
+	@cp third_party/previous/src/scsi.c $@
+	@for patch in $(SCSI_TEST_PATCHES); do patch -s -p1 -d $(SCSI_TEST_COPY) < $$patch || exit 1; done
+
+$(OUT)/emulator/previous/host/scsi.o: $(SCSI_TEST_SCSI_C) $(PRVSLY_PREVIOUS_PREFIX)
+	@mkdir -p $(dir $@)
+	$(CC) $(SCSI_TEST_FLAGS) -c -o $@ $(SCSI_TEST_SCSI_C)
+
+$(OUT)/emulator/previous/host/scsi_test_stubs.o: emulator/previous/host/scsi_test_stubs.c $(PRVSLY_PREVIOUS_PREFIX)
+	@mkdir -p $(dir $@)
+	$(CC) $(SCSI_TEST_STUBS_FLAGS) -c -o $@ $<
+
+$(OUT)/emulator/previous/host/scsi_read_error_test: emulator/previous/host/scsi_read_error_test.cpp $(SCSI_TEST_OBJECTS) \
+                                                    core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -isystem third_party/previous/src/includes -o $@ $< $(SCSI_TEST_OBJECTS)
+endif

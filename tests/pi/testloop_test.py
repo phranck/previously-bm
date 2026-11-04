@@ -310,6 +310,52 @@ class StandInAdmin:
         self.httpd.server_close()
 
 
+#: The body a TruncatingServer answers with once it stops cutting answers short.
+TRUNCATING_BODY = b"0123456789"
+#: The bytes of that body the first answer sends before the connection closes.
+TRUNCATED_BYTES = 4
+
+
+class TruncatingServer:
+    """An admin on 127.0.0.1 whose first answer promises TRUNCATING_BODY and
+    closes after TRUNCATED_BYTES of it, as a Pi does that is restarting in the
+    middle of a screenshot. Its later answers are whole."""
+
+    def __init__(self):
+        self.requests = 0
+        server = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802 (BaseHTTPRequestHandler's name)
+                server.requests += 1
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(TRUNCATING_BODY)))
+                self.end_headers()
+                if server.requests == 1:
+                    self.wfile.write(TRUNCATING_BODY[:TRUNCATED_BYTES])
+                    self.wfile.flush()
+                    self.close_connection = True
+                    return
+                self.wfile.write(TRUNCATING_BODY)
+
+            do_POST = do_GET  # noqa: N815
+
+            def log_message(self, *arguments):
+                pass
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.host = "127.0.0.1:%d" % self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exception):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
 class Quick(unittest.TestCase):
     """Shortens testloop's waits for a test, gives it the admin password, and
     puts everything back after."""
@@ -365,6 +411,17 @@ class RequestTest(Quick):
             with self.assertRaises(testloop.TestLoopError) as raised:
                 testloop.exchange(server.host, "/api/reboot", b"", "POST")
             self.assertNotIsInstance(raised.exception, testloop.NoAnswer)
+
+    def test_a_body_cut_short_is_repeated_like_a_reset(self):
+        with TruncatingServer() as server:
+            self.assertEqual(testloop.exchange(server.host, "/api/test/screen")[0], TRUNCATING_BODY)
+            self.assertEqual(server.requests, 2)
+
+    def test_a_body_cut_short_of_a_request_not_safe_to_repeat_is_no_answer(self):
+        with TruncatingServer() as server:
+            with self.assertRaises(testloop.NoAnswer):
+                testloop.exchange(server.host, "/api/reboot", b"", "POST")
+            self.assertEqual(server.requests, 1)
 
 
 class TimeoutTest(Quick):

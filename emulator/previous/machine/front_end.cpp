@@ -51,6 +51,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <span>
+#include <string_view>
 
 // Previous's headers here declare C functions without saying so.
 extern "C" {
@@ -93,6 +94,20 @@ constexpr std::size_t kAddressBytes = 48;
 constexpr std::size_t kClaimCodeBytes = 16;
 /// How often the claim code is shown again while the admin has no password: every `20.0` seconds, so somebody who looks at the screen a little later still finds it; a notification stays `3` s.
 constexpr double kClaimCodeRepeatSeconds = 20.0;
+/// What the admin's address begins with: `"http://"`. Its port is `80`
+/// (`kAdminPort` in `boards/raspberry-pi/admin/admin_start.hpp`), which needs
+/// no number after the address.
+constexpr std::string_view kAdminScheme = "http://";
+/// What ends the admin's address: `'/'`, its first page.
+constexpr char kAdminPage = '/';
+/// What the on-screen display of `src/port/osd.c` shows before the admin's
+/// address once the admin has a password: `"Web UI: "`.
+constexpr std::string_view kOsdAddressLead = "Web UI: ";
+/// What it shows before the claim code while the admin has none:
+/// `"Admin code: "`.
+constexpr std::string_view kOsdCodeLead = "Admin code: ";
+/// What it shows between the claim code and the address: `" at "`.
+constexpr std::string_view kOsdCodeAddressJoin = " at ";
 /// Where Previous would keep its files: `"HOME"`, the environment variable
 /// set to the `root` setting's folder before Previous starts, which
 /// Previous takes as its home folder (`Paths_InitHomeDirs` in `paths.c`).
@@ -128,8 +143,8 @@ struct Front {
   unsigned speed_seconds = 0;
   /// When the last report was, in seconds; the start of the run at first.
   double speed_since = 0.0;
-  /// Whether the admin's address was shown, which happens once a run;
-  /// `false` at the start.
+  /// Whether the admin's notification was shown, which happens once a run
+  /// once the admin has a password (`ShowAdmin()`); `false` at the start.
   bool address_shown = false;
   /// When the claim code was last shown, in seconds; `-kClaimCodeRepeatSeconds` at the start, so the first code is shown at once.
   double code_shown = -kClaimCodeRepeatSeconds;
@@ -214,10 +229,10 @@ void MeasureRefreshRate() {
   prvsly_log(line.CString());
 }
 
-/** @brief Shows the NeXT's display: what changed of it, the notification
+/** @brief Shows the NeXT's display: what changed of it, the notifications
  *         over it, and while the NeXT starts the boot screen in its place
  *         (`prvsly_front_boot_frame()`). Nothing while the menu's area is
- *         shown. Where the notification was drawn, its lines are copied
+ *         shown. Where the notifications were drawn, their rows are copied
  *         again next time. */
 void ShowFrame() {
   if (s_Front.menu_area) {
@@ -226,55 +241,61 @@ void ShowFrame() {
   prvsly_next_screen_copy(0);
   if (prvsly_front_draw_notification(s_Front.pixels, s_Front.pitch, PRVSLY_NEXT_SCREEN_WIDTH,
                                      PRVSLY_NEXT_SCREEN_HEIGHT) != 0) {
-    prvsly_next_screen_redraw_bottom(prvsly_front_notification_lines());
+    const prvsly_rows covered = prvsly_front_notification_rows(PRVSLY_NEXT_SCREEN_HEIGHT);
+    prvsly_next_screen_redraw_rows(covered.first, covered.count);
   }
   prvsly_front_boot_frame(s_Front.mode_changed);
   prvsly_picture_show(0);
 }
 
-/** @brief Shows the address of the admin's web UI once, when the network has
- *         one, as `"Web UI: http://"`, the address and `/`, the admin's port
- *         `80` (`kAdminPort` in `boards/raspberry-pi/admin/admin_start.hpp`).
- *         Only while the `admin` setting is on, as `PRVSLY_SETTING_ADMIN_DEFAULT`
- *         says it is without it; once a second (`prvsly::machine::Tick`). */
-void ShowNetworkAddress() {
-  if (s_Front.address_shown ||
-      !prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_ADMIN, nullptr), PRVSLY_SETTING_ADMIN_DEFAULT)) {
-    return;
-  }
-  std::array<char, kAddressBytes> address{};
-  if (prvsly_network_address(address.data(), static_cast<unsigned>(address.size())) != 0) {
-    prvsly::TextLine line;
-    line << "Web UI: http://" << address.data() << '/';
-    prvsly_front_notify(line.CString());
-    s_Front.address_shown = true;
-  }
-}
-
 /**
- * @brief Shows the admin's claim code while the admin has no password, as
- *        `"Admin code: "` and the code, with `" at http://"`, the address and
- *        `/` once the network has one; again every `kClaimCodeRepeatSeconds`.
+ * @brief Shows the admin's notification: its address, and while the admin has
+ *        no password the code it is claimed with, on a line of its own.
  *
- * Only somebody who sees this screen may set the admin's password
- * (`interface/admin-access/claim_code.hpp`). Once a second
- * (`prvsly::machine::Tick`).
+ * Only while the `admin` setting is on, as `PRVSLY_SETTING_ADMIN_DEFAULT`
+ * says it is without it, and once the network has an address, which the
+ * notification names as `kAdminScheme`, the address and `kAdminPage`. While
+ * the admin has no password it is shown with the code, again every
+ * `kClaimCodeRepeatSeconds`, since only somebody who sees this screen may set
+ * the password (`interface/admin-access/claim_code.hpp`). Once the admin has
+ * one, the address alone is shown once a run, unless it was shown already
+ * with the code. The on-screen display of `src/port/osd.c` shows
+ * `kOsdCodeLead`, the code, `kOsdCodeAddressJoin` and the address, or
+ * `kOsdAddressLead` and the address. Once a second (`prvsly::machine::Tick`).
  *
  * @param now The time, in seconds.
  */
-void ShowClaimCode(double now) {
-  std::array<char, kClaimCodeBytes> code{};
-  if (prvsly_admin_claim_code(code.data(), static_cast<unsigned>(code.size())) == 0 || now - s_Front.code_shown < kClaimCodeRepeatSeconds) {
+void ShowAdmin(double now) {
+  if (!prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_ADMIN, nullptr), PRVSLY_SETTING_ADMIN_DEFAULT)) {
     return;
   }
-  prvsly::TextLine line;
-  line << "Admin code: " << code.data();
-  std::array<char, kAddressBytes> address{};
-  if (prvsly_network_address(address.data(), static_cast<unsigned>(address.size())) != 0) {
-    line << " at http://" << address.data() << '/';
+  std::array<char, kClaimCodeBytes> code{};
+  const bool unclaimed = prvsly_admin_claim_code(code.data(), static_cast<unsigned>(code.size())) != 0;
+  if (unclaimed ? now - s_Front.code_shown < kClaimCodeRepeatSeconds : s_Front.address_shown) {
+    return;
   }
-  prvsly_front_notify(line.CString());
-  s_Front.code_shown = now;
+  std::array<char, kAddressBytes> address{};
+  if (prvsly_network_address(address.data(), static_cast<unsigned>(address.size())) == 0) {
+    return;
+  }
+  prvsly::TextLine url;
+  url << kAdminScheme << address.data() << kAdminPage;
+  prvsly::TextLine line;
+  if (unclaimed) {
+    line << kOsdCodeLead << code.data() << kOsdCodeAddressJoin << url.View();
+  } else {
+    line << kOsdAddressLead << url.View();
+  }
+  const prvsly_notification notification{.notice = PRVSLY_NOTICE_ADMIN,
+                                         .drive = PRVSLY_NOTICE_NO_DRIVE,
+                                         .subject = url.CString(),
+                                         .code = code.data(),
+                                         .line = line.CString()};
+  prvsly_front_notify(&notification);
+  s_Front.address_shown = true;
+  if (unclaimed) {
+    s_Front.code_shown = now;
+  }
 }
 
 /**
@@ -419,8 +440,7 @@ void Tick() {
   }
   if (now - s_Front.last_second >= kSecond) {
     s_Front.last_second = now;
-    ShowNetworkAddress();
-    ShowClaimCode(now);
+    ShowAdmin(now);
     if (++s_Front.speed_seconds >= kReportSeconds) {
       s_Front.speed_seconds = 0;
       ReportSpeed(now);

@@ -60,13 +60,6 @@ constexpr int kNoteSize = 11;
 /// The space between the buttons of a row: `8` px, `.buttons`'s `gap` in the
 /// kit, written as a number as well.
 constexpr int kButtonsGap = 8;
-/// An attention panel's name stands at 14/11 of the kit's text, as
-/// `nx-ask .name` sets it: its capitals 14 pixels tall where the message's
-/// are 11. The numerator and the denominator of that share.
-constexpr int kNameScaleOver = 14;
-constexpr int kNameScaleUnder = 11;  ///< As `kNameScaleOver`.
-/// The name's size in whole pixels: the share of the kit's text, rounded.
-constexpr int kNameSize = ((kit::kTextSize * kNameScaleOver) + (kNameScaleUnder / 2)) / kNameScaleUnder;
 /// What a password entry shows for each character: `"•"`, U+2022, in UTF-8,
 /// as WebKit draws `type="password"`.
 constexpr std::string_view kPasswordDot = "\xE2\x80\xA2";
@@ -77,8 +70,6 @@ constexpr std::size_t kDotsMax = kTextMax * 3;
 constexpr unsigned kContinuationMask = 0xC0U;
 /// What those bits are in a continuation byte, `0x80`: `10`.
 constexpr unsigned kContinuation = 0x80U;
-/// What separates the words of a note.
-constexpr char kSpace = ' ';
 /// The menu's entries, as many as `Entries()` gives.
 constexpr std::size_t kMenuEntries = 11;
 
@@ -153,21 +144,8 @@ void DrawNote(Canvas &canvas, const Box &box, std::string_view text) {
   float top = box.top;
   std::string_view rest = text;
   while (!rest.empty()) {
-    // The most words that fit, or the first word alone where none does.
-    std::size_t end = rest.find(kSpace);
-    std::size_t fits = end == std::string_view::npos ? rest.size() : end;
-    while (end != std::string_view::npos) {
-      const std::size_t next = rest.find(kSpace, end + 1);
-      const std::size_t candidate = next == std::string_view::npos ? rest.size() : next;
-      if (nextstep::TextWidth(rest.substr(0, candidate), style) > box.width) {
-        break;
-      }
-      fits = candidate;
-      end = next;
-    }
-    DrawWords(canvas, {.left = box.left, .top = top, .width = box.width, .height = kit::kLine},
-              {.text = rest.substr(0, fits), .style = style});
-    rest = fits < rest.size() ? rest.substr(fits + 1) : std::string_view{};
+    const std::string_view line = nextstep::NextLine(rest, style, box.width);
+    DrawWords(canvas, {.left = box.left, .top = top, .width = box.width, .height = kit::kLine}, {.text = line, .style = style});
     top += static_cast<float>(kit::kLine);
   }
 }
@@ -433,17 +411,11 @@ void DrawButtonPart(Canvas &canvas, const Scene &scene, const Part &part) {
   }
 }
 
-/** @brief A picture an attention panel's icon shows, by the name the mockup gives it. */
-struct IconPicture {
-  std::string_view name{};                 ///< The kit's name for it, as `--Workspace`'s `Workspace`; empty by default.
-  const kit::Picture *picture = nullptr;   ///< The picture; none by default.
-};
-
 /// The pictures the attention panels show: the Workspace's, which the
 /// questions and the messages show, and the hard disk's, which Insert Disk...
 /// shows.
-constexpr std::array<IconPicture, 2> kIconPictures{{{.name = "Workspace", .picture = &kit::kWorkspace},
-                                                    {.name = "winchester", .picture = &kit::kWinchester}}};
+constexpr std::array<nextstep::NamedPicture, 2> kIconPictures{{{.name = "Workspace", .picture = &kit::kWorkspace},
+                                                               {.name = "winchester", .picture = &kit::kWinchester}}};
 
 /**
  * @brief An attention panel's icon's picture.
@@ -451,8 +423,8 @@ constexpr std::array<IconPicture, 2> kIconPictures{{{.name = "Workspace", .pictu
  * @return The picture named; the Workspace's for a name the menu has none of.
  */
 const kit::Picture &IconPictureNamed(std::string_view name) {
-  const auto found = std::ranges::find(kIconPictures, name, &IconPicture::name);
-  return found != kIconPictures.end() ? *found->picture : kit::kWorkspace;
+  const kit::Picture *found = nextstep::PictureNamed(kIconPictures, name);
+  return found != nullptr ? *found : kit::kWorkspace;
 }
 
 /**
@@ -493,7 +465,8 @@ void DrawAttentionPart(Canvas &canvas, const Part &part) {
       DrawIconPart(canvas, part);
       break;
     case PartKind::Name:
-      DrawWords(canvas, part.box, {.text = part.text, .style = {.weight = nextstep::Weight::Bold, .size = kNameSize}});
+      DrawWords(canvas, part.box,
+                {.text = part.text, .style = {.weight = nextstep::Weight::Bold, .size = nextstep::kAttentionNameSize}});
       break;
     case PartKind::Line:
       DrawReading(canvas, part.box, part.text);

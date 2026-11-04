@@ -170,6 +170,10 @@ inline constexpr std::size_t kFloppyDrives = 1;
 /// Every drive the Disks panel lists: the SCSI targets, then the optical
 /// drives, then the floppy drive, `10` in all.
 inline constexpr std::size_t kDrives = kScsiTargets + kOpticalDrives + kFloppyDrives;
+/// The first optical drive's row among them: `7`, after the SCSI targets.
+inline constexpr std::size_t kFirstOpticalDrive = kScsiTargets;
+/// The floppy drive's row: `9`, after the optical drives.
+inline constexpr std::size_t kFirstFloppyDrive = kFirstOpticalDrive + kOpticalDrives;
 
 /** @brief What a SCSI target is, in the order of Previous's `SCSI_DEVTYPE`. */
 enum class ScsiDevice : std::uint8_t {

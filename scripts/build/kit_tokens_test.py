@@ -2,15 +2,23 @@
 """Tests of kit_tokens.py and interface_kit.py: the colors and lengths of
 a stylesheet's :root rules become constants named after their properties,
 nothing else does, a property declared twice must agree with itself, and
-a kit file is read out of this tree.
+a kit file is read out of this tree, and the kit's stylesheet keeps a
+notification message's line breaks, where the kernel breaks its lines too.
 
     python3 scripts/build/kit_tokens_test.py
 """
 
+import re
 import unittest
 
 import interface_kit
 import kit_tokens
+
+# The rule a notification's message is set by in the kit's stylesheet, and
+# its body.
+MESSAGE_RULE = re.compile(r"nx-notification \.message\s*\{([^}]*)\}")
+# The declaration that keeps a message's line breaks, each starting a line.
+KEEPS_LINE_BREAKS = re.compile(r"white-space\s*:\s*pre-line\s*(;|$)")
 
 STYLESHEET = """
 /* --ignored: #123456; in a comment */
@@ -134,6 +142,21 @@ class KitTest(unittest.TestCase):
         files = interface_kit.kit_files("admin/web")
         self.assertEqual(files, sorted(files))
         self.assertIn("admin/web/index.html", files)
+
+
+class StylesheetTest(unittest.TestCase):
+    """What the kit's stylesheet, read as the build reads it, holds for the
+    kernel's drawing."""
+
+    def test_a_notifications_message_keeps_its_line_breaks(self):
+        """nx-notification's message keeps its line breaks, which is where
+        interface/f12/notifications.cpp starts a new line of a message, so the
+        kernel and the mockup measured in WebKit break it alike."""
+        with open(interface_kit.kit_file(kit_tokens.STYLESHEET), encoding="utf-8") as stylesheet:
+            rules = kit_tokens.COMMENT.sub("", stylesheet.read())
+        rule = MESSAGE_RULE.search(rules)
+        self.assertIsNotNone(rule, "the kit's stylesheet has no rule for a notification's message")
+        self.assertRegex(rule.group(1).strip(), KEEPS_LINE_BREAKS)
 
 
 if __name__ == "__main__":

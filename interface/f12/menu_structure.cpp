@@ -406,4 +406,6 @@ std::span<const Panel> Panels() { return kPanels; }
 
 const Panel &PanelOf(PanelId id) { return At(std::span{kPanels}, static_cast<std::size_t>(id)); }
 
+std::span<const std::string_view> DriveNames() { return kDrives; }
+
 }  // namespace prvsly::f12

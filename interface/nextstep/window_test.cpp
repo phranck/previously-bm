@@ -5,7 +5,9 @@
 // `design/kit/window.css` lays it out: the frame line, the ledge inside
 // it, the bar's rows in an active and an inactive window's color stops,
 // both buttons from the admin's pictures, and the title in white,
-// centered, its capitals on the rows WebKit sets them on.
+// centered, its capitals on the rows WebKit sets them on; and the
+// attention panel and the notification panel, its close button at the
+// bar's right.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -125,7 +127,7 @@ void TestTitle() {
 
 void TestAttentionPanel() {
   // The shadow lies 4 right and 4 down, as `nx-ask .panel`'s box-shadow.
-  constexpr int kShadowOffset = 4;
+  constexpr int kShadowOffset = prvsly::nextstep::kPanelShadowOffset;
   Screen screen{"", WindowState::Inactive};
   std::ranges::fill(screen.pixels, Color565(kit::kWhite));
   prvsly::nextstep::DrawAttentionPanel(screen.canvas, kFrame);
@@ -152,6 +154,18 @@ void TestAttentionPanel() {
         kName, "four pixels off the panel and no further");
 }
 
+void TestNotificationPanel() {
+  Screen screen{"", WindowState::Inactive};
+  std::ranges::fill(screen.pixels, Color565(kit::kWhite));
+  prvsly::nextstep::DrawNotificationPanel(screen.canvas, kFrame);
+  Check(screen.Holds(kit::kWbtnClose, {.column = kBarLeft + kBarWidth - kit::kTitleInset - kit::kWindowButton, .row = kButtonTop}),
+        kName, "a notification panel has the window's close button at its bar's right");
+  Check(screen.At(kBarLeft + kit::kTitleInset + 2, kBarTop + 1) == Color565(kit::kTitleActive[0].color) &&
+            screen.At(kFrame.left + kFrame.width, kFrame.top + kit::kFrameLine + prvsly::nextstep::kPanelShadowOffset) !=
+                Color565(kit::kWhite),
+        kName, "and an attention panel's bar without the miniaturize button, and its shadow");
+}
+
 }  // namespace
 
 int main() {
@@ -161,5 +175,6 @@ int main() {
   TestButtons();
   TestTitle();
   TestAttentionPanel();
+  TestNotificationPanel();
   return prvsly::test::Finish();
 }

@@ -44,9 +44,9 @@ enum {
 /**
  * @brief The machine's IP address as text, when the network is up.
  *
- * The front end shows `"Web UI: http://"` and the address once, as soon as
- * there is one, while the `admin` setting is on (`ShowNetworkAddress` in
- * `emulator/previous/machine/front_end.cpp`).
+ * The front end shows the admin's notification with `"http://"` and the
+ * address as soon as there is one, while the `admin` setting is on
+ * (`ShowAdmin` in `emulator/previous/machine/front_end.cpp`).
  *
  * @param address Where it goes, as dotted text with its NUL, such as
  *        `"192.168.1.50"`.
@@ -65,8 +65,8 @@ int prvsly_network_address(char *address, unsigned size);
 /**
  * @brief The code the admin is claimed with while it has no password.
  *
- * The front end shows `"Admin code: "` and the code over the NeXT's picture
- * while there is one (`ShowClaimCode` in
+ * The front end shows the code over the NeXT's picture while there is one, on
+ * a line of its own in the admin's notification (`ShowAdmin` in
  * `emulator/previous/machine/front_end.cpp`), since only somebody who sees the
  * screen may set the admin's password (`interface/admin-access/claim_code.hpp`).
  *

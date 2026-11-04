@@ -59,10 +59,6 @@ bool ImagePath::Set(std::string_view path) {
   return true;
 }
 
-std::string_view ImagePath::FileName() const {
-  const std::string_view whole = View();
-  const std::size_t slash = whole.rfind(kPathSeparator);
-  return slash == std::string_view::npos ? whole : whole.substr(slash + 1);
-}
+std::string_view ImagePath::FileName() const { return FileNameOf(View()); }
 
 }  // namespace prvsly::next

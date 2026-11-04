@@ -71,17 +71,18 @@ void prvsly_next_screen_attach(uint16_t *pixels, int pitch);
 int prvsly_next_screen_copy(int force);
 
 /**
- * @brief Has the lines at the bottom something drew over copied next
- *        time, changed or not.
+ * @brief Has the lines something drew over copied next time, changed or
+ *        not.
  *
- * The front end calls it with the lines its notification covered, after it
- * drew one (`ShowFrame` in `emulator/previous/machine/front_end.cpp`).
+ * The front end calls it with the rows its notifications covered, after it
+ * drew them (`ShowFrame` in `emulator/previous/machine/front_end.cpp`). A
+ * later call before the copy replaces it.
  *
- * @param lines How many, any; `0` or less are none, and more than
- *        `PRVSLY_NEXT_SCREEN_HEIGHT` are all of them. A later call before
- *        the copy replaces it.
+ * @param first The first line, from the top, any; less than `0` is the top.
+ * @param count How many from it, any; `0` or less are none, and those past
+ *        `PRVSLY_NEXT_SCREEN_HEIGHT` are left out.
  */
-void prvsly_next_screen_redraw_bottom(int lines);
+void prvsly_next_screen_redraw_rows(int first, int count);
 
 #ifdef __cplusplus
 }

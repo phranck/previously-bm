@@ -1,11 +1,12 @@
 /**
  * @file test_screen.hpp
- * @brief A screen the tests of `interface/nextstep/` draw on and read back.
+ * @brief A screen the tests of `interface/nextstep/`, and of what draws with
+ *        it, draw on and read back.
  *
  * Each test draws one part on a screen of one color and reads where its
  * pixels went: one pixel, the rows and columns that differ from a color, or
  * whether a picture lies somewhere pixel for pixel. Only the tests include
- * it.
+ * it, the notifications' picture test of `interface/f12/` among them.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

@@ -41,6 +41,17 @@ inline constexpr std::size_t kFolderRows = 128;
 inline constexpr std::size_t kFolderNameBytes = 4096;
 
 /**
+ * @brief A path's file name, without the folders before it.
+ * @param path The path, any.
+ * @return What follows its last `kPathSeparator`; the whole path without
+ *         one, and nothing for a path that ends in one.
+ */
+[[nodiscard]] constexpr std::string_view FileNameOf(std::string_view path) {
+  const std::size_t separator = path.rfind(kPathSeparator);
+  return separator == std::string_view::npos ? path : path.substr(separator + 1);
+}
+
+/**
  * @brief A folder's rows: the folders and disk images it holds.
  *
  * Its names point into its own buffer, so it is neither copied nor moved.

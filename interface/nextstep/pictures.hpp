@@ -18,7 +18,25 @@
 
 #include "prvsly_kit_pictures.hpp"
 
+#include <span>
+#include <string_view>
+
 namespace prvsly::nextstep {
+
+/** @brief One of the admin's pictures, by the kit's name for it, as a page
+ *         names it in `var(--name)`. */
+struct NamedPicture {
+  std::string_view name{};                ///< The kit's name, as `--Workspace`'s `Workspace`; empty by default.
+  const kit::Picture *picture = nullptr;  ///< The picture; none by default.
+};
+
+/**
+ * @brief A picture by the kit's name for it.
+ * @param pictures The pictures to look in.
+ * @param name The name, any.
+ * @return The first of @p pictures of that name; `nullptr` where none is.
+ */
+[[nodiscard]] const kit::Picture *PictureNamed(std::span<const NamedPicture> pictures, std::string_view name);
 
 /** @brief Which drawing of a board. */
 enum class BoardSize {

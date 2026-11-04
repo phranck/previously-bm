@@ -3,9 +3,10 @@
 //
 // Tests drawing in Previously's NeXTSTEP look (interface/nextstep/): a
 // canvas keeps every write inside its picture and refuses a shape its
-// buffer can't hold, and the kit's three edges are laid round a box pixel
+// buffer can't hold, the kit's three edges are laid round a box pixel
 // for pixel as the admin lays their pictures, the corners and the clear
-// pixels included, and none round a box too small for them.
+// pixels included, and none round a box too small for them, and a
+// paragraph wraps between its words as a browser wraps it.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -24,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace {
 
@@ -221,6 +223,22 @@ void TestBaseline() {
   Check(all, kName, "a line's baseline falls on the row WebKit sets it on");
 }
 
+void TestWrap() {
+  using prvsly::nextstep::TextWidth;
+  using prvsly::nextstep::WrapParagraph;
+  const prvsly::nextstep::TextStyle style{};
+  const float room = TextWidth("ab cd", style);
+  std::array<std::string_view, 3> lines{};
+  Check(WrapParagraph("ab cd ef", style, room, lines) == 2 && lines[0] == "ab cd" && lines[1] == "ef", kName,
+        "a paragraph wraps after the most words that fit, the space between the lines left out");
+  Check(WrapParagraph("abcdefghijklmnop q", style, room, lines) == 2 && lines[0] == "abcdefghijklmnop" && lines[1] == "q", kName,
+        "a word wider than the room stands on a line of its own");
+  Check(WrapParagraph("", style, room, lines) == 0, kName, "an empty paragraph has no lines");
+  std::array<std::string_view, 1> one{};
+  Check(WrapParagraph("ab cd ef gh ij", style, room, one) == 3 && one[0] == "ab cd", kName,
+        "every line is counted, and as many written as there is room for");
+}
+
 void TestBlend() {
   Picture picture;
   picture.canvas.Blend({.column = 0, .row = 0}, {.color = kBlack, .coverage = 0});
@@ -239,5 +257,6 @@ int main() {
   TestBlend();
   TestText();
   TestBaseline();
+  TestWrap();
   return prvsly::test::Finish();
 }

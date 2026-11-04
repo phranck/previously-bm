@@ -52,7 +52,8 @@ WRONG_ATTEMPTS = 10
 IDLE_SECONDS = 5.0
 HEADER_SECONDS = 10.0
 DEADLINE_SLACK_SECONDS = 2.0
-CONNECTIONS_PER_SOURCE = 4
+# The slots one source holds, `kConnectionsPerSource` in `interface/admin-frame/connection_table.hpp`, which this client sees only from outside.
+CONNECTIONS_PER_SOURCE = 6
 SETTLE_SECONDS = 0.3
 SESSION_MAX_AGE = 30 * 24 * 60 * 60
 PASSWORD_SMALLEST = 8

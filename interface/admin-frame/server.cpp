@@ -21,7 +21,7 @@ void Server::Accept(double now) {
     if (arrival->peer == nullptr) {
       continue;
     }
-    const Admission admission = m_Table.Admit(arrival->source, now);
+    const Admission admission = m_Table.Admit(arrival->source);
     if (admission.kind == AdmissionKind::kRefused) {
       continue;
     }
@@ -95,6 +95,7 @@ void Server::ServeSlot(std::size_t slot, double now) {
     return;
   }
   m_bSending = m_bSending || sent == SendResult::kNextPiece;
+  // A connection is busy in the table from Accept() until this first call, so it cannot give way before its request was read.
   m_Table.SetIdle(slot, connection.State() == ConnectionState::kIdle, now);
   if (connection.Done() && connection.PowerRequested()) {
     client.peer->Finish();
@@ -120,7 +121,7 @@ Server::SendResult Server::SendPending(Client &client, double now) {
   // into the wire as soon as one is out, and Circle's socket on the Pi takes
   // every piece while its queue drains as fast as the LAN acknowledges. A loop
   // to the end of the body sends a screenshot of 2.8 MB in one step of 7.7 s,
-  // and every other client waits that long for its answer and gives up (P130).
+  // and every other client waits that long for its answer and gives up.
   std::size_t left = client.connection->Pending().size();
   while (left > 0) {
     const Transfer sent = client.peer->Send(client.connection->Pending().first(left));

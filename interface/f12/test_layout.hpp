@@ -81,15 +81,36 @@ inline bool ReadCard(std::string_view folder, next::CardFolder &out) {
 }
 
 /**
- * @brief Opens a chooser from the Disks panel by a click on its button.
- * @param input The menu's input, over `ReadCard`.
- * @param action The button's action: `Action::InsertDisk` or `Action::NewBlankDisk`.
+ * @brief A card's roms folder as Choose ROM... lists it: a ROM of each kind,
+ *        each with the machines it starts.
+ * @param folder The folder from the card's root.
+ * @param out Where its ROMs go.
+ * @return `true` for `next::kRomsFolder`, `false` for any other.
+ */
+inline bool ReadRoms(std::string_view folder, next::CardFolder &out) {
+  out.Clear();
+  if (folder != next::kRomsFolder) {
+    return false;
+  }
+  static_cast<void>(out.Add("Rev_1.0_v41.BIN", false, "NeXT Computer"));
+  static_cast<void>(out.Add("Rev_2.5_v66.BIN", false, "NeXTcube, NeXTstation"));
+  static_cast<void>(out.Add("Rev_3.3_v74.BIN", false, "Turbos and Color"));
+  return true;
+}
+
+/**
+ * @brief Opens a chooser from a panel by a click on its button.
+ * @param input The menu's input, over `ReadCard` and `ReadRoms`.
+ * @param action The button's action: `Action::InsertDisk`,
+ *        `Action::NewBlankDisk` or `Action::ChooseRom`.
+ * @param panel The panel the button is on: the Disks panel, the default, or
+ *        the Machine panel for `Action::ChooseRom`.
  * @return What the click did.
  */
-inline Outcome OpenChooser(MenuInput &input, Action action) {
+inline Outcome OpenChooser(MenuInput &input, Action action, PanelId panel = PanelId::Disks) {
   input.Open();
-  input.Show(PanelId::Disks);
-  return input.Click({.kind = Target::Kind::Control, .control = ButtonOf(PanelId::Disks, action)});
+  input.Show(panel);
+  return input.Click({.kind = Target::Kind::Control, .control = ButtonOf(panel, action)});
 }
 
 }  // namespace prvsly::f12::testing

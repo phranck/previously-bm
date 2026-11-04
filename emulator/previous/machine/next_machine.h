@@ -1,8 +1,8 @@
 /**
  * @file next_machine.h
  * @brief The NeXT as a machine: starting and running it, its display's
- *        frame buffer and pace, the requests to restart it or switch the
- *        Pi off, and Previous's settings on the card.
+ *        pace, the requests to restart it or switch the Pi off, and
+ *        Previous's settings on the card.
  *
  * The board starts it (`prvsly_next_main()`); the menu, the admin and the
  * Pi's power button ask it things. The emulator's thread runs it, and only
@@ -15,8 +15,6 @@
 
 #ifndef PRVSLY_EMULATOR_PREVIOUS_MACHINE_NEXT_MACHINE_H_
 #define PRVSLY_EMULATOR_PREVIOUS_MACHINE_NEXT_MACHINE_H_
-
-#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -45,8 +43,7 @@ void prvsly_next_main(void);
 /**
  * @brief The folder on the card the NeXT's files are in.
  *
- * The NeXT's paths on the card start from it, and the menu shows it
- * (`src/port/menu.c`).
+ * The NeXT's paths on the card start from it.
  *
  * @return The `root` setting, or its default, `"/"`.
  */
@@ -66,90 +63,12 @@ const char *prvsly_next_card_root(void);
 void prvsly_next_card_path(char *path, unsigned size, const char *folder, const char *name);
 
 /**
- * @brief The extensions disk images go by, for the menu's file browser
- *        (`src/port/menu.c`).
- * @return Each extension, small letters without its dot, as
- *         `prvsly::next::kImageTypes` lists them (`core/next/next_images.hpp`),
- *         and a `NULL` after the last.
- */
-const char *const *prvsly_next_disk_extensions(void);
-
-/** `prvsly_next_blank_name()`'s and `prvsly_next_make_blank()`'s hard disks:
- *  `0`. */
-#define PRVSLY_BLANK_HARD_DISKS 0
-/** Their floppies: `1`. */
-#define PRVSLY_BLANK_FLOPPIES 1
-
-/** `prvsly_next_make_blank()`'s result: the image is written, `0`. */
-#define PRVSLY_BLANK_MADE 0
-/** The image could not be made: no file could be opened, or the path doesn't
- *  fit; `1`. */
-#define PRVSLY_BLANK_NOT_CREATED 1
-/** The card took only part of the image, which is removed again; `2`. */
-#define PRVSLY_BLANK_NOT_WRITTEN 2
-
-/**
- * @brief The name of a blank disk New Blank Disk... offers, for the menu
- *        (`src/port/menu.c`).
- * @param floppies `PRVSLY_BLANK_FLOPPIES` for the floppies; any other value
- *        for the hard disks.
- * @param index The disk's place in the list, from `0`.
- * @return Its name, as `"660 MB"`; `NULL` for a place past the last.
- */
-const char *prvsly_next_blank_name(int floppies, unsigned index);
-
-/** @brief Told how far a blank disk is written (`prvsly_next_make_blank()`).
- *  @param file The name of the image, as `"blank660-2.sd"`.
- *  @param percent How much is written, from `0` to `100`. */
-typedef void (*prvsly_blank_progress)(const char *file, int percent);
-
-/**
- * @brief Writes a blank disk image into the card's `disks` folder, for the
- *        menu (`src/port/menu.c`).
- *
- * A name already taken is not written over: the image goes by the next free
- * one.
- *
- * @param floppies `PRVSLY_BLANK_FLOPPIES` for the floppies; any other value
- *        for the hard disks.
- * @param index The disk's place in the list `prvsly_next_blank_name()` gives.
- * @param path Where the image's path goes with its NUL, as Previous's disk
- *        settings hold it.
- * @param size The bytes @p path holds.
- * @param progress Told how far it is written; `NULL` for none.
- * @return `PRVSLY_BLANK_MADE`, `PRVSLY_BLANK_NOT_CREATED` (also for an
- *         @p index past the last) or `PRVSLY_BLANK_NOT_WRITTEN`.
- */
-int prvsly_next_make_blank(int floppies, unsigned index, char *path, unsigned size, prvsly_blank_progress progress);
-
-/**
- * @brief The frame buffer the display shows, for the menu to draw in
- *        (`src/port/osd.c`).
- * @param pitch Where the pixels from one line's start to the next's go; `0`
- *        before the display is open.
- * @return The frame buffer, RGB565; `NULL` before the display is open.
- */
-uint16_t *prvsly_next_frame_buffer(int *pitch);
-
-/**
- * @brief Shows the menu's 640x460 area of the frame buffer, or the NeXT's
- *        picture again.
- *
- * The menu's on-screen display asks for its area as it opens and gives it
- * back as it closes (`src/port/osd.c`); the picture comes back whole.
- *
- * @param menu Any value but `0` for the menu's area; `0` for the NeXT's
- *        picture.
- */
-void prvsly_next_show_menu_area(int menu);
-
-/**
  * @brief Keeps the sound fed and the files written while a menu waits, and
  *        takes up a request to switch the Pi off.
  *
- * The menu, the on-screen display and the front end's waits call it on
- * each of their rounds (`src/port/menu.c`, `src/port/osd.c`,
- * `emulator/previous/machine/front_end.cpp`). It feeds silence to the sound
+ * The F12 menu, its messages (`interface/f12/`) and the front end's waits
+ * call it on each of their rounds
+ * (`emulator/previous/machine/front_end.cpp`). It feeds silence to the sound
  * output, pushes the files out once a second, and with a request for the Pi
  * to restart or switch off takes up every request that waits, while the NeXT
  * doesn't run. While it runs, the request waits for the emulator's next
@@ -161,8 +80,8 @@ void prvsly_next_idle(void);
 /**
  * @brief The display's refresh rate, as measured.
  *
- * The front end shows a frame for each refresh, and the menu shows the
- * rate (`src/port/menu.c`).
+ * The front end shows a frame for each refresh, and the F12 menu's Info
+ * panel shows the rate (`interface/f12/menu_front.cpp`).
  *
  * @return Hz: the last plausible measure, from above `20` to below `250`;
  *         `PRVSLY_NEXT_DISPLAY_HZ` until one is made.
@@ -172,14 +91,15 @@ double prvsly_next_refresh_rate(void);
 /** @brief The picture's settings changed: the frame buffer is cleared and
  *         the picture shown anew, at the `aspect` setting. It runs after
  *         Previous's settings are applied (`prvsly_next_settings_apply()`)
- *         and after the menu changes the `scale` setting
- *         (`src/port/menu.c`). Without a display it does nothing. */
+ *         and after the F12 menu's Display panel changes the `scale`
+ *         setting (`interface/f12/menu_front.cpp`). Without a display it
+ *         does nothing. */
 void prvsly_next_video_settings_changed(void);
 
 /** @brief The display's resolution setting changed: its rate is measured
  *         again, where the board set a new mode, and the sound opened anew.
- *         The menu calls it after the resolution changed
- *         (`src/port/menu.c`). */
+ *         The F12 menu's Display panel calls it after the resolution changed
+ *         (`interface/f12/menu_front.cpp`). */
 void prvsly_next_display_mode_changed(void);
 
 /** `prvsly_next_request_power()`'s restart of the Pi: `0`. */
@@ -327,9 +247,8 @@ double prvsly_next_switched_on_at(void);
 /**
  * @brief Whether a request waits; menus close for one.
  *
- * The menu and the on-screen display ask it on each round
- * (`src/port/menu.c`, `src/port/osd.c`), and so does the front end's wait
- * for a key.
+ * The F12 menu and its messages ask it on each round (`interface/f12/`), and
+ * so does the front end's wait for a key.
  *
  * @return `1` if one does, `0` if none.
  */
@@ -361,7 +280,8 @@ void prvsly_next_settings_apply(int force_reset);
 /** @brief Looks for the machine's ROMs in the card's `roms` folder and its
  *         root where the settings' aren't there, and logs what it found for
  *         each of the three kinds. The emulator calls it as it starts, and
- *         the menu after a machine change (`src/port/menu.c`). */
+ *         again after a machine change (`ForgetRoms()` in
+ *         `emulator/previous/machine/rom_settings.cpp`). */
 void prvsly_next_find_roms(void);
 
 /**

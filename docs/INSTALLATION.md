@@ -25,22 +25,14 @@
 
 ## First start
 
-The NeXT tests itself (its memory, the FPU, SCSI and the rest), which takes
-a few seconds, and then starts from its disk, or stops at the ROM monitor
-(`NeXT>`) when there is none. Press **F12** for the menu: *Disks*, *SCSI
-Disk 0*, *Insert a Disk Image...* puts a disk image in, and the NeXT starts
-again from it. *Machine* chooses which NeXT it is.
+The NeXT tests itself (its memory, the FPU, SCSI and the rest), which takes a few seconds, and then starts from its disk, or stops at the ROM monitor (`NeXT>`) when there is none. Press **F12** for the F12 menu: in *Disks...*, with SCSI Disk 0 chosen, *Insert Disk...* puts a disk image in, and once the menu closes the NeXT starts again from it. *Machine...* chooses which NeXT it is.
 
 The display runs in its own preferred mode, with the NeXT's picture as large as it takes. If you get no picture, see
 [Troubleshooting](USER_GUIDE.md#troubleshooting) in the User Guide.
 
 ## Networking (optional)
 
-To look after the Pi from a browser, turn on Ethernet or Wi-Fi under
-*Network* in the F12 menu, then reboot; the web UI's address is shown at the
-bottom of the screen. For Wi-Fi, *Scan
-for Wi-Fi Networks* lists the networks in range and asks for the password.
-See [Networking and the web UI](USER_GUIDE.md#networking-and-the-web-ui).
+To look after the Pi from a browser, choose Ethernet or Wi-Fi under *Connection* in the F12 menu's *Network...* panel, then *Restart Previously*; a notification at the top right of the screen shows the web UI's address. For Wi-Fi, *Scan* lists the networks in range, and a secure one needs its *Password*. See [Networking and the web UI](USER_GUIDE.md#networking-and-the-web-ui).
 
 ## Upgrading
 

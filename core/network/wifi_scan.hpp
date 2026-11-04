@@ -38,7 +38,9 @@ struct AccessPoint {
   /// shows the figure.
   int signal = 0;
   /// `true` if it needs a password, `false`, the default, if it is open. The
-  /// menu marks a secure network with `"* "` before its signal.
+  /// menu marks a secure network with `"* "` before its signal, and the F12
+  /// menu calls it secure (`NetworkNote()` in
+  /// `interface/f12/menu_settings.hpp`).
   bool secure = false;
 };
 

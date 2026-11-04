@@ -281,6 +281,38 @@ struct ConfigChanges {
  */
 [[nodiscard]] ConfigChanges KeptChanges(const ConfigReadings &readings, std::span<const std::string_view> unit);
 
+/**
+ * @brief The texts of one configuration file around an owner's save, as
+ *        `ConfigReadings` holds them read.
+ */
+struct ConfigTexts {
+  std::string_view read{};     ///< The file's text the owner's settings stand in, `ConfigReadings::read`'s; empty by default.
+  std::string_view written{};  ///< The same settings as the owner writes them, `ConfigReadings::written`'s; empty by default.
+  std::string_view current{};  ///< The file just before the owner writes it again, `ConfigReadings::current`'s; empty by default.
+  std::string_view own{};      ///< The file as the owner writes it now, `ConfigReadings::own`'s; empty by default.
+};
+
+/**
+ * @brief What an owner's save leaves in a configuration that another writer
+ *        changed meanwhile.
+ *
+ * `own` with the keys `KeptChanges()` keeps written over it
+ * (`ApplySettings()`), and then the keys it drops taken out
+ * (`RemoveSettings()`). The emulator writes this over `previous.cfg` after
+ * Previous's save, whether the F12 menu or anything else asked for it
+ * (`KeepOtherWrites()` in `emulator/previous/machine/machine_settings.cpp`),
+ * so a machine the admin chose meanwhile stays whole.
+ *
+ * @param texts The four texts.
+ * @param unit Sections whose keys are kept together, as `KeptChanges()`
+ *        takes them: `kMachineSections` for `previous.cfg`.
+ * @return The text, and in `AppliedConfig::changed` how many keys were kept
+ *         or dropped; `own` as it was and `0` where none was;
+ *         `std::nullopt` where one of the texts does not read as a
+ *         configuration (`ParseConfig()`).
+ */
+[[nodiscard]] std::optional<AppliedConfig> KeptText(const ConfigTexts &texts, std::span<const std::string_view> unit);
+
 }  // namespace prvsly
 
 #endif  // PRVSLY_CORE_SETTINGS_CONFIG_TEXT_HPP_

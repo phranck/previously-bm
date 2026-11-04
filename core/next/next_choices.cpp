@@ -64,14 +64,4 @@ std::size_t MouseSpeedOf(float scale) {
   return static_cast<std::size_t>(nearest - kMouseSpeeds.begin());
 }
 
-std::size_t StartDeviceOf(BootDevice device) {
-  const auto found = std::ranges::find(kStartDevices, device, &StartDevice::device);
-  return static_cast<std::size_t>(found - kStartDevices.begin());
-}
-
-std::size_t ScsiKindOf(ScsiDevice device) {
-  const auto found = std::ranges::find(kScsiKinds, device, &ScsiKind::device);
-  return static_cast<std::size_t>(found - kScsiKinds.begin());
-}
-
 }  // namespace prvsly::next

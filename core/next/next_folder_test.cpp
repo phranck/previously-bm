@@ -3,8 +3,9 @@
 //
 // Tests a folder on the card as Insert Disk... lists it
 // (core/next/next_folder.hpp): its rows added and found, the folders first
-// and each group in the alphabet's order in any case, that a row past the
-// most rows or the names' room is left out, and a path's file name.
+// and each group in the alphabet's order in any case, what stands beside a
+// row kept with it, that a row past the most rows or the names' room is left
+// out, and a path's file name.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -42,6 +43,17 @@ void TestSorted() {
         "a row is found by its name as the card writes it");
 }
 
+void TestNotes() {
+  next::CardFolder folder;
+  Check(folder.Add("Rev_3.3_v74.BIN", false, "Turbos and Color") && folder.Add("Rev_1.0_v41.BIN", false, "NeXT Computer") &&
+            folder.Add("Rev_2.5_v66.BIN", false),
+        kName, "rows are added with what stands beside them, or nothing");
+  folder.Sort();
+  constexpr std::array<std::string_view, 3> kNotes{"NeXT Computer", "", "Turbos and Color"};
+  Check(folder.Names()[0] == "Rev_1.0_v41.BIN" && std::ranges::equal(folder.Notes(), kNotes), kName,
+        "each row keeps what stands beside it through the sorting");
+}
+
 void TestSameInAnyCase() {
   next::CardFolder folder;
   static_cast<void>(folder.Add("disk.dd", false));
@@ -73,6 +85,7 @@ void TestFileName() {
 
 int main() {
   TestSorted();
+  TestNotes();
   TestSameInAnyCase();
   TestFull();
   TestFileName();

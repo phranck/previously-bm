@@ -4,11 +4,11 @@
  *        and how a value is read.
  *
  * A setting comes from `cmdline.txt` or from `PRVSLY_SETTINGS_FILE`, where
- * the menu (`src/port/menu.c`) saves it and which wins over `cmdline.txt`
- * (`core/settings/settings_table.hpp` reads and writes both). The kernel,
- * the network's start, the port and the video layer read it. A value holds
- * at most `127` characters (`SettingsTable::kValueLengthMax`). This header
- * is C, so the menu's C and the kernel's C++ share one definition of each.
+ * the F12 menu saves it (`interface/f12/menu_front.cpp`) and which wins over
+ * `cmdline.txt` (`core/settings/settings_table.hpp` reads and writes both).
+ * The kernel, the network's start, the emulator and the video layer read it.
+ * A value holds at most `127` characters (`SettingsTable::kValueLengthMax`).
+ * This header is C, so C and C++ share one definition of each.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -23,9 +23,9 @@
 /** The settings file: `"previously.cfg"`. The Pi reads it from the card's
  *  root as it starts (`kSettingsFile` in
  *  `boards/raspberry-pi/kernel/pi_kernel.cpp`), the desktop simulator from
- *  its working folder (`boards/desktop/simulator/simulator.cpp`). The menu
- *  and the emulator's volume write it, and the admin downloads and replaces
- *  it (`interface/admin-listed-files/`). */
+ *  its working folder (`boards/desktop/simulator/simulator.cpp`). The F12
+ *  menu and the emulator's volume write it, and the admin downloads and
+ *  replaces it (`interface/admin-listed-files/`). */
 #define PRVSLY_SETTINGS_FILE "previously.cfg"
 
 /** The emulator's own settings file: `"previous.cfg"`, in the `root`
@@ -74,8 +74,8 @@
  *
  * The Pi reads it once, as it sets up the sound (`SoundOutput` in
  * `boards/raspberry-pi/kernel/host_av_pi4.cpp`), through
- * `prvsly_audio_out()`. The menu offers `"auto"`, `"hdmi"` and `"analog"`,
- * and a change takes effect after a reboot. */
+ * `prvsly_audio_out()`. The F12 menu's Sound panel offers `"auto"`,
+ * `"hdmi"` and `"analog"`, and a change takes effect after a reboot. */
 /** @{ */
 #define PRVSLY_SETTING_AUDIO_OUT "audio_out"      /**< The key: `"audio_out"`. */
 /** The board's choice: `"auto"`, and so any value the reader doesn't know.
@@ -85,7 +85,7 @@
 #define PRVSLY_AUDIO_OUT_AUTO "auto"
 /** HDMI: `"hdmi"`, and no sound if HDMI takes none. */
 #define PRVSLY_AUDIO_OUT_HDMI "hdmi"
-/** The headphone jack, as the menu saves it: `"analog"`. A board without
+/** The headphone jack, as the F12 menu saves it: `"analog"`. A board without
  *  one, the Pi 400 and the Pi 5 and 500, sends the sound to HDMI and logs
  *  that. */
 #define PRVSLY_AUDIO_OUT_ANALOG "analog"
@@ -105,7 +105,7 @@
  *  any value the reader doesn't know. The resolution setting and the
  *  emulator's frame rate choose the mode (`Pi4Video::MatchRate` in
  *  `boards/raspberry-pi/picture/video_output.cpp`), and only with it does
- *  the menu offer the resolution. */
+ *  the F12 menu's Display panel offer the resolution. */
 #define PRVSLY_VIDEO_DRIVER_KMS "kms"
 /** The kernel's display lists on the firmware's video mode: `"hvs"`. Where
  *  the HVS can't be taken over, the firmware's framebuffer stays
@@ -120,10 +120,10 @@
 /** @name The Pi 4 and 5's display resolution, with `video_driver` `kms`.
  *
  * The Pi reads it each time the emulator asks for its frame rate: as the
- * emulator starts, and after the menu changes it (`HostAv::MatchRate` in
+ * emulator starts, and after the F12 menu changes it (`HostAv::MatchRate` in
  * `boards/raspberry-pi/kernel/host_av_pi4.cpp`). `prvsly_resolution_lines()`
  * turns it into lines, from which `kms::RequestedMode()` chooses the mode.
- * The menu offers all three. */
+ * The F12 menu's Display panel offers all three. */
 /** @{ */
 #define PRVSLY_SETTING_RESOLUTION "resolution"   /**< The key: `"resolution"`. */
 /** The display's preferred mode, from its EDID: `"auto"`, and so any value
@@ -153,8 +153,8 @@
  * The Pi reads it each time the emulator lays out its picture
  * (`HostAv::SetView` in `boards/raspberry-pi/kernel/host_av_pi4.cpp`), and
  * `av::PlaceView()` sizes the picture by it through `prvsly_scale()`. The
- * menu offers `1.00`, `0.95`, `0.90`, `0.85` and `0.80`, for a TV that cuts
- * off the edges. */
+ * F12 menu's Display panel offers `0.80` to `1.00` in steps of `0.05`, for
+ * a TV that cuts off the edges. */
 /** @{ */
 #define PRVSLY_SETTING_SCALE "scale"             /**< The key: `"scale"`. */
 /** `0.1`: scales at or below it count as the default. */
@@ -195,9 +195,11 @@
 /** @name The network the Pi joins.
  *
  * The Pi reads it once, as it starts (`StartNetwork` in
- * `boards/raspberry-pi/network/link.cpp`). The menu offers all three, saves
- * `"wifi"` once a network is chosen from a scan, and a change takes effect
- * after a reboot. */
+ * `boards/raspberry-pi/network/link.cpp`). The F12 menu's Network panel
+ * offers all three, chooses `"wifi"` once a network is chosen from a scan,
+ * and writes `"wifi"` only with a Wi-Fi file the Pi can join from
+ * (`ConnectionToWrite()` in `interface/f12/menu_settings.hpp`); a change
+ * takes effect after a reboot. */
 /** @{ */
 #define PRVSLY_SETTING_NETWORK "network"          /**< The key: `"network"`. */
 /** None: `"off"`, and so any value the reader doesn't know. The Pi logs
@@ -214,8 +216,10 @@
  *  lies in the card's root whatever the `root` setting says. The Pi joins
  *  the network it names (`JoinWifi` in
  *  `boards/raspberry-pi/network/link.cpp`), the card ships a template of it
- *  (`sdcard/wpa_supplicant.conf.example`), and the admin downloads and
- *  replaces it there (`kWifi` in `interface/admin-listed-files/listed_files.hpp`). */
+ *  (`sdcard/wpa_supplicant.conf.example`), the admin downloads and replaces
+ *  it there (`kWifi` in `interface/admin-listed-files/listed_files.hpp`), and
+ *  the F12 menu's Network panel reads and writes it
+ *  (`interface/f12/wifi_file.hpp`). */
 #define PRVSLY_WIFI_CONFIG_PATH "/wpa_supplicant.conf"
 /** Without the setting: `PRVSLY_NETWORK_OFF`. */
 #define PRVSLY_SETTING_NETWORK_DEFAULT PRVSLY_NETWORK_OFF
@@ -229,9 +233,9 @@
  * read. The emulator reads it as the NeXT starts, network or not, and
  * writes that zone into the hard disks' NeXTSTEP
  * (`ApplyGuestTimeZone` in `emulator/previous/machine/guest_zone.cpp`). A zone `1440` minutes or more from UTC is not set
- * (`kTimeZoneMinutesLimit` in `core/network/time_zone.hpp`). The menu offers
- * UTC-12 to UTC+14, `-720` to `840`, and a change takes effect after a
- * reboot. */
+ * (`kTimeZoneMinutesLimit` in `core/network/time_zone.hpp`). The F12 menu's
+ * Network panel offers UTC-12 to UTC+14, `-720` to `840`, and a change takes
+ * effect after a reboot. */
 /** @{ */
 #define PRVSLY_SETTING_TIMEZONE "timezone"        /**< The key: `"timezone"`. */
 /** Without the setting, or with one that isn't a whole number: `0`, UTC. */
@@ -245,7 +249,7 @@
  * `boards/raspberry-pi/kernel/pi_kernel.cpp`), and it decides together with
  * the start counter whether the admin runs (`StartAdmin` in
  * `interface/admin-frame/start_guard.hpp`); without a network there is no
- * admin. A change in the menu or the settings file takes effect after a
+ * admin. A change in the F12 menu or the settings file takes effect after a
  * reboot. */
 /** @{ */
 /** The key of the switch: `"admin"`, read by `prvsly_setting_on()`. On starts
@@ -254,8 +258,11 @@
  *  long as the start counter allows it, and the emulator then shows its
  *  address once the network has one (`ShowAdmin` in
  *  `emulator/previous/machine/front_end.cpp`). Any value but an on word
- *  leaves it off. The menu's Web UI switch writes `"1"` or `"0"`
- *  (`network_menu` in `src/port/menu.c`). */
+ *  leaves it off. The F12 menu's Network panel writes `PRVSLY_SWITCH_ON` or
+ *  `PRVSLY_SWITCH_OFF` from its Web UI switch (`interface/f12/menu_front.cpp`),
+ *  and switching it on also clears the start counter, so the next start
+ *  brings back an admin the counter kept off (`AdminStartsToReset()` in
+ *  `interface/f12/menu_settings.hpp`). */
 #define PRVSLY_SETTING_ADMIN "admin"
 /** Without the setting: `true`, on, so a card that names no `admin` starts
  *  the admin; `admin=0` keeps it off. */
@@ -276,8 +283,8 @@
  *  `PRVSLY_SETTING_VOLUME_MAX`; a number outside counts as the nearer end.
  *  The emulator reads it once and turns the NeXT's sound down by it
  *  (`prvsly_next_volume` in `emulator/previous/sound/sound_calls.cpp`). The
- *  menu sets it in steps of `10`, and the emulator saves it to the settings
- *  file at once (`prvsly_next_set_volume`). */
+ *  F12 menu's Sound panel sets it in steps of `10`, and the emulator saves
+ *  it to the settings file at once (`prvsly_next_set_volume`). */
 #define PRVSLY_SETTING_VOLUME "volume"
 /** Without the setting, or with one that isn't a whole number: `100`,
  *  full. */
@@ -310,8 +317,7 @@
  *  in: `"root"`, any path. The emulator builds its paths on the card from
  *  it (`prvsly_next_card_root` in
  *  `emulator/previous/machine/machine_settings.cpp`): the ROM search,
- *  `previous.cfg`, Previous's `HOME`, and the menu's `wpa_supplicant.conf`
- *  (`wpa_path` in `src/port/menu.c`). */
+ *  `previous.cfg`, Previous's `HOME`, and the F12 menu's disks folder. */
 #define PRVSLY_SETTING_ROOT "root"
 /** Without the setting: `"/"`, the card's root. */
 #define PRVSLY_SETTING_ROOT_DEFAULT "/"
@@ -364,11 +370,18 @@
 #define PRVSLY_SETTING_BOOT_SCREEN_TIME_DEFAULT 3.5
 /** @} */
 
+/** What the F12 menu writes for a switch that is on: `"1"`, the first of the
+ *  words `prvsly_setting_on()` reads as on. */
+#define PRVSLY_SWITCH_ON "1"
+/** What the F12 menu writes for a switch that is off: `"0"`, which
+ *  `prvsly_setting_on()` reads as off, as it reads every word not on. */
+#define PRVSLY_SWITCH_OFF "0"
+
 /**
  * @brief Reads a switch.
  *
- * The one rule for every on-or-off setting, which the kernel's C++ and the
- * menu's and the port's C all call: `admin` and `sound`, through
+ * The one rule for every on-or-off setting, which the kernel, the emulator
+ * and the F12 menu all call: `admin` and `sound`, through
  * `SettingsStore::On()` too.
  *
  * @param value The setting's value; `NULL` or empty without the setting.
@@ -379,7 +392,7 @@
  */
 static inline bool prvsly_setting_on(const char *value, bool default_value)
 {
-	static const char *const on_words[] = {"1", "yes", "true", "on"};
+	static const char *const on_words[] = {PRVSLY_SWITCH_ON, "yes", "true", "on"};
 	if (value == NULL || value[0] == '\0')
 		return default_value;
 	for (size_t index = 0; index < sizeof on_words / sizeof on_words[0]; index++) {
@@ -393,8 +406,9 @@ static inline bool prvsly_setting_on(const char *value, bool default_value)
  * @brief Where the sound goes, as `audio_out` says.
  *
  * The Pi turns each into its sound's output (`SoundOutput` in
- * `boards/raspberry-pi/kernel/host_av_pi4.cpp`), and the menu indexes its
- * lists of values and names by them.
+ * `boards/raspberry-pi/kernel/host_av_pi4.cpp`), and the F12 menu's Sound
+ * panel indexes its radio buttons by them (`OutputChoice()` in
+ * `interface/f12/menu_settings.hpp`).
  */
 enum prvsly_audio_out {
 	PRVSLY_SOUND_AUTO,        /**< The board's choice: `0`, `"auto"`. */

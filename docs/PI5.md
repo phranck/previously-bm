@@ -13,7 +13,7 @@ name Circle looks for on the Pi 5
 
 ## Picture
 
-Previously shows the picture through the Pi 5's HVS with its own display driver (`boards/raspberry-pi/display/pi5/`, from BMA800XL 1.3.0), and sets the display's mode itself as on the Pi 4: the one *Resolution* asks for, *Auto* being the display's own preferred mode (see `video_driver` in [PI4.md](PI4.md)). The Pi 5's firmware ignores `hdmi_mode` and starts in a mode of its own choosing. `video_driver=firmware` uses the firmware's framebuffer instead, and it is the fall back if the driver can't take over.
+Previously shows the picture through the Pi 5's HVS with its own display driver (`boards/raspberry-pi/display/pi5/`, from BMA800XL 1.3.0), and sets the display's mode itself as on the Pi 4: the one *Resolution* in the F12 menu's Display panel asks for, *Automatic* being the display's own preferred mode (see `video_driver` in [PI4.md](PI4.md)). The Pi 5's firmware ignores `hdmi_mode` and starts in a mode of its own choosing. `video_driver=firmware` uses the firmware's framebuffer instead, and it is the fall back if the driver can't take over.
 
 The firmware's framebuffer on the Pi 5 is 32-bit (`framebuffer_depth` in
 `config.txt`) and has a single page, so with `video_driver=firmware` fast
@@ -27,4 +27,4 @@ runs about 24 ms later than on the Pi 4, which keeps it clean on the Pi 5.
 
 ## Shut Down
 
-*Shut Down* (the menu's Power Off, the web UI, a keyboard's power key, or a short press of the Pi 5's power button or the Pi 500's power key) asks the NeXT first: its power key is pressed, and NeXTSTEP asks in its Power panel, or the ROM monitor with "really power down?". Once NeXTSTEP has shut down and the NeXT has switched itself off, the Pi halts, so NeXTSTEP's disks stay clean. A NeXT that isn't switched off within two minutes leaves the Pi on. The power button or key starts the Pi again. Holding the power button down switches the Pi off at once, as the Pi 5 does without asking anything.
+*Shut Down* (the F12 menu's Power Off, the web UI, a keyboard's power key, or a short press of the Pi 5's power button or the Pi 500's power key) asks the NeXT first: its power key is pressed, and NeXTSTEP asks in its Power panel, or the ROM monitor with "really power down?". Once NeXTSTEP has shut down and the NeXT has switched itself off, the Pi halts, so NeXTSTEP's disks stay clean. A NeXT that isn't switched off within two minutes leaves the Pi on. The power button or key starts the Pi again. Holding the power button down switches the Pi off at once, as the Pi 5 does without asking anything.

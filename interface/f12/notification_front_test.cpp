@@ -8,17 +8,18 @@
 // the front end copy again, now and after the last one went, and a frame
 // buffer it can't draw into.
 //
-// The front's one call to the platform is the board's clock, prvsly_time()
-// in host/clock.h, which the Pi's and the desktop's boards define. This test
-// defines it instead, as a clock it sets itself, so every second the front
-// counts is the test's.
+// The front's calls to the platform are the board's clock, prvsly_time()
+// in host/clock.h, which the Pi's and the desktop's boards define, and whether
+// the boot screen stands over the picture, prvsly_front_boot_showing(). This
+// test defines both instead: a clock it sets itself, so every second the front
+// counts is the test's, and a boot screen it switches on and off.
 //
 //   make -f scripts/build/host_tests.mk test
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
-#include "interface/f12/notification_front.h"
+#include "emulator/previous/machine/front_calls.h"
 
 #include "host/clock.h"
 #include "interface/f12/menu_layout.hpp"
@@ -54,9 +55,14 @@ constexpr int kNextHeight = 832;
 constexpr int kShortHeight = 50;
 /// One second of the test's clock.
 constexpr double kSecond = 1.0;
+/// When the test posts Previous's notice, after the admin's: `8.0` seconds, so
+/// it outlasts the admin's `10.0` seconds that stand first.
+constexpr double kPreviousAfter = 8.0;
 
 /// The time the board's clock gives, in seconds; the test sets it.
 double s_Now = 0.0;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the stand-in clock, see the file's comment
+/// Whether the boot screen stands over the picture; the test sets it.
+bool s_BootShowing = false;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the stand-in boot screen, see the file's comment
 
 /// The NeXT's picture the front draws into: too large for the stack.
 using Screen = prvsly::nextstep::testing::TestScreen<kNextWidth, kNextHeight>;
@@ -75,9 +81,9 @@ Screen &Fresh() {
 /**
  * @brief Draws one frame as the front end does.
  * @param screen The picture.
- * @return What `prvsly_f12_draw_notifications()` answers.
+ * @return What `prvsly_front_draw_notification()` answers.
  */
-int Frame(Screen &screen) { return prvsly_f12_draw_notifications(screen.pixels.data(), kNextWidth, kNextWidth, kNextHeight); }
+int Frame(Screen &screen) { return prvsly_front_draw_notification(screen.pixels.data(), kNextWidth, kNextWidth, kNextHeight); }
 
 /**
  * @brief Asks for one of the mockup's notifications, its sample filled in.
@@ -85,8 +91,8 @@ int Frame(Screen &screen) { return prvsly_f12_draw_notifications(screen.pixels.d
  */
 void Notify(prvsly_notice notice) {
   const f12::NotificationWords words = f12::NotificationLayoutOf(notice).words;
-  const prvsly_notification notification{.notice = notice, .drive = 0, .subject = words.sample.data(), .code = words.code.data(), .line = ""};
-  prvsly_f12_notify(&notification);
+  const prvsly_notification notification{.notice = notice, .drive = 0, .subject = words.sample.data(), .code = words.code.data()};
+  prvsly_front_notify(&notification);
 }
 
 /**
@@ -121,8 +127,8 @@ bool HoldsOverFace(const Screen &screen, const kit::Picture &picture, const Rect
 
 void TestNothing() {
   Screen &screen = Fresh();
-  prvsly_f12_notify(nullptr);
-  const prvsly_rows rows = prvsly_f12_notification_rows(kNextHeight);
+  prvsly_front_notify(nullptr);
+  const prvsly_rows rows = prvsly_front_notification_rows(kNextHeight);
   Check(Frame(screen) == 0 && rows.count == 0 && screen.At(kNextWidth - 1, 0) == Color565(kit::kWhite), kName,
         "with nothing notified, nothing is drawn and no row is copied again");
 }
@@ -137,10 +143,10 @@ void TestComing() {
             HoldsOverFace(first, kit::kSignInfo, f12::Snapped(admin.sign)) &&
             first.Holds(kit::kWbtnClose, {.column = f12::Snapped(admin.close).left, .row = f12::Snapped(admin.close).top}),
         kName, "a notification is drawn into the NeXT's picture where the mockup has it, its sign and close button with it");
-  const prvsly_rows one = prvsly_f12_notification_rows(kNextHeight);
+  const prvsly_rows one = prvsly_front_notification_rows(kNextHeight);
   Check(one.first == frame.top && one.first + one.count == FootOf(admin.frame), kName, "and its rows are copied again");
 
-  s_Now = kSecond;
+  s_Now = kPreviousAfter;
   Notify(PRVSLY_NOTICE_PREVIOUS);
   Screen &second = Fresh();
   const f12::NotificationLayout &previous = f12::NotificationLayoutOf(PRVSLY_NOTICE_PREVIOUS);
@@ -152,12 +158,12 @@ void TestComing() {
   Check(Frame(second) == 1 && HoldsOverFace(second, kit::kSignInfo, f12::Snapped(admin.sign)) &&
             HoldsOverFace(second, kit::kStop, sign_under),
         kName, "a later one stands under it");
-  const prvsly_rows two = prvsly_f12_notification_rows(kNextHeight);
+  const prvsly_rows two = prvsly_front_notification_rows(kNextHeight);
   Check(two.first == frame.top && two.first + two.count == FootOf(previous_under), kName, "and the rows reach its shadow");
 }
 
 void TestGoing() {
-  s_Now = f12::kNotificationSeconds;
+  s_Now = f12::kAdminNotificationSeconds;
   Screen &screen = Fresh();
   const f12::NotificationLayout &admin = f12::NotificationLayoutOf(PRVSLY_NOTICE_ADMIN);
   const f12::Box under = f12::NotificationLayoutOf(PRVSLY_NOTICE_MISSING_DISK).frame;
@@ -167,32 +173,49 @@ void TestGoing() {
                                       .width = previous.sign.width, .height = previous.sign.height});
   Check(Frame(screen) == 1 && HoldsOverFace(screen, kit::kStop, sign_top), kName,
         "once its seconds are up the first goes, and the one under it moves to the top");
-  const prvsly_rows rows = prvsly_f12_notification_rows(kNextHeight);
+  const prvsly_rows rows = prvsly_front_notification_rows(kNextHeight);
   Check(rows.first + rows.count == FootOf(was), kName, "the rows the moved one stood on are copied again too");
 
-  s_Now = kSecond + f12::kNotificationSeconds;
+  s_Now = kPreviousAfter + f12::kNotificationSeconds;
   Screen &empty = Fresh();
   const f12::Box top{.left = admin.frame.left, .top = admin.frame.top, .width = previous.frame.width, .height = previous.frame.height};
   Check(Frame(empty) == 1 && empty.At(f12::Snapped(top).left, f12::Snapped(top).top) == Color565(kit::kWhite) &&
-            prvsly_f12_notification_rows(kNextHeight).first + prvsly_f12_notification_rows(kNextHeight).count == FootOf(top),
+            prvsly_front_notification_rows(kNextHeight).first + prvsly_front_notification_rows(kNextHeight).count == FootOf(top),
         kName, "when the last goes, nothing is drawn and its rows are copied again once");
-  Check(Frame(Fresh()) == 0 && prvsly_f12_notification_rows(kNextHeight).count == 0, kName, "and then the front rests");
+  Check(Frame(Fresh()) == 0 && prvsly_front_notification_rows(kNextHeight).count == 0, kName, "and then the front rests");
 }
 
 void TestCut() {
   s_Now = 0.0;
   Notify(PRVSLY_NOTICE_ADMIN);
   Screen &screen = Fresh();
-  Check(prvsly_f12_draw_notifications(nullptr, kNextWidth, kNextWidth, kNextHeight) == 0 &&
-            prvsly_f12_draw_notifications(screen.pixels.data(), kNextWidth - 1, kNextWidth, kNextHeight) == 0 &&
-            prvsly_f12_draw_notifications(screen.pixels.data(), kNextWidth, 0, kNextHeight) == 0,
+  Check(prvsly_front_draw_notification(nullptr, kNextWidth, kNextWidth, kNextHeight) == 0 &&
+            prvsly_front_draw_notification(screen.pixels.data(), kNextWidth - 1, kNextWidth, kNextHeight) == 0 &&
+            prvsly_front_draw_notification(screen.pixels.data(), kNextWidth, 0, kNextHeight) == 0,
         kName, "a frame buffer it can't draw into is left alone");
   Check(Frame(screen) == 1, kName, "and the next it can draws");
-  const prvsly_rows cut = prvsly_f12_notification_rows(kShortHeight);
-  Check(cut.first + cut.count == kShortHeight && prvsly_f12_notification_rows(-1).count == 0, kName,
+  const prvsly_rows cut = prvsly_front_notification_rows(kShortHeight);
+  Check(cut.first + cut.count == kShortHeight && prvsly_front_notification_rows(-1).count == 0, kName,
         "no row past the picture's foot is copied again");
-  s_Now = f12::kNotificationSeconds;
+  s_Now = f12::kAdminNotificationSeconds;
   static_cast<void>(Frame(Fresh()));
+}
+
+void TestUnderBootScreen() {
+  s_BootShowing = true;
+  s_Now = 0.0;
+  Notify(PRVSLY_NOTICE_PREVIOUS);
+  for (double now = 0.0; now <= 10.0; now += kSecond) {
+    s_Now = now;
+    static_cast<void>(Frame(Fresh()));
+  }
+  s_BootShowing = false;
+  s_Now = 11.0;
+  Check(Frame(Fresh()) == 1, kName, "a notification posted under the boot screen is not gone when the boot screen goes, its seconds counted from its last frame under it");
+  s_Now = 10.0 + f12::kNotificationSeconds - 0.5;
+  Check(Frame(Fresh()) == 1, kName, "it stands for its seconds once the picture is back");
+  s_Now = 10.0 + f12::kNotificationSeconds;
+  Check(Frame(Fresh()) == 1 && Frame(Fresh()) == 0, kName, "and goes when they are up, its rows copied again once");
 }
 
 }  // namespace
@@ -203,10 +226,18 @@ void TestCut() {
  */
 extern "C" double prvsly_time() { return s_Now; }
 
+/**
+ * @brief Whether the boot screen stands, as the test sets it
+ *        (`emulator/previous/machine/front_calls.h`).
+ * @return `1` while it stands, else `0`.
+ */
+extern "C" int prvsly_front_boot_showing(void) { return s_BootShowing ? 1 : 0; }
+
 int main() {
   TestNothing();
   TestComing();
   TestGoing();
   TestCut();
+  TestUnderBootScreen();
   return prvsly::test::Finish();
 }

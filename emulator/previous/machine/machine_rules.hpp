@@ -1,8 +1,9 @@
 /**
  * @file machine_rules.hpp
  * @brief What the NeXT's machine works out without Previous: which ROM a
- *        file is, when a frame is due, the display's refresh rate, a path
- *        on the card, how fast the NeXT runs, and a share in percent.
+ *        machine starts from and which a file is, when a frame is due, the
+ *        display's refresh rate, a path on the card, how fast the NeXT runs,
+ *        and a share in percent.
  *
  * Pure, so `machine_test.cpp` tests it on the host.
  *
@@ -11,6 +12,8 @@
 
 #ifndef PRVSLY_EMULATOR_PREVIOUS_MACHINE_MACHINE_RULES_HPP_
 #define PRVSLY_EMULATOR_PREVIOUS_MACHINE_MACHINE_RULES_HPP_
+
+#include "core/next/next_choices.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -36,6 +39,26 @@ enum class RomKind : std::uint8_t {
   /// The Turbos', ROM 3.x, 128K: `2`, for `szRomTurboFileName`.
   kTurbo,
 };
+
+/**
+ * @brief The machines a kind of ROM starts, as Choose ROM... says them
+ *        beside the ROM, in the approved mockup's words
+ *        (`docs/f12-mockup/desk.html`, after `docs/ROMS.txt`).
+ * @param kind The kind.
+ * @return `"NeXT Computer"` for `RomKind::k68030`, `"NeXTcube, NeXTstation"`
+ *         for `RomKind::k68040`, `"Turbos and Color"` for `RomKind::kTurbo`;
+ *         a string literal each.
+ */
+[[nodiscard]] std::string_view RomMachines(RomKind kind);
+
+/**
+ * @brief The kind of ROM a machine starts from, as Previous's `rom.c` loads
+ *        it by the machine's type.
+ * @param machine The machine.
+ * @return `RomKind::k68030` for the NeXT Computer, `RomKind::kTurbo` for a
+ *         Turbo, `RomKind::k68040` for the other 68040 machines.
+ */
+[[nodiscard]] RomKind RomKindOf(const next::Machine &machine);
 
 /**
  * @brief Which ROM a file is: 64K for the 68030, 128K for the others, the

@@ -18,6 +18,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/next/next_choices.hpp"
 #include "core/next/next_shutdown.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
@@ -138,7 +139,7 @@ void StartFrom(const char *path) {
   line << "the NeXT starts again from " << path;
   prvsly_log(line.CString());
   prvsly_next_settings_begin();
-  SCSIDISK &disk = ConfigureParams.SCSI.target[0];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the first disk
+  SCSIDISK &disk = ConfigureParams.SCSI.target[prvsly::next::kStartTarget];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the first disk
   prvsly::CopyText(path, disk.szImageName);
   disk.nDeviceType = SD_HARDDISK;
   disk.bDiskInserted = true;

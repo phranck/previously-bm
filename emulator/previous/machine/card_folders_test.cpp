@@ -5,7 +5,8 @@
 // (emulator/previous/machine/card_folders.hpp) on a card the test makes in
 // a folder of its own and removes again: the folders and disk images
 // listed, folders first, hidden names and other files left out, a folder
-// in a folder, and a folder that isn't there.
+// in a folder, and a folder that isn't there; and the ROMs Choose ROM...
+// lists, each with the machines it starts.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -20,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -79,6 +81,40 @@ void TestRead() {
         "a folder whose path doesn't fit is not read");
 }
 
+/**
+ * @brief Writes a file of zeros on the card.
+ * @param name Its path from the card's root.
+ * @param bytes Its size.
+ */
+void WriteZeros(const std::filesystem::path &name, std::size_t bytes) {
+  std::ofstream file{std::filesystem::path{s_Root} / name, std::ios::binary};
+  const std::string zeros(bytes, '\0');
+  file.write(zeros.data(), static_cast<std::streamsize>(zeros.size()));
+}
+
+void TestRoms() {
+  constexpr std::size_t kSmallRomBytes = std::size_t{64} * 1024U;
+  constexpr std::size_t kLargeRomBytes = std::size_t{128} * 1024U;
+  WriteZeros("roms/Rev_3.3_v74.BIN", kLargeRomBytes);
+  WriteZeros("roms/Rev_1.0_v41.BIN", kSmallRomBytes);
+  WriteZeros("roms/.hidden.bin", kSmallRomBytes);
+  WriteZeros("roms/short.rom", kSmallRomBytes - 1);
+  std::ofstream{std::filesystem::path{s_Root} / "roms" / "README.txt"} << "x";
+  std::filesystem::create_directories(std::filesystem::path{s_Root} / "roms" / "old.bin");
+  prvsly::next::CardFolder roms;
+  constexpr std::array<std::string_view, 3> kRoms{"Rev_1.0_v41.BIN", "Rev_2.5_v66.BIN", "Rev_3.3_v74.BIN"};
+  // MakeCard()'s Rev_2.5_v66.BIN is one byte, which is no ROM's size.
+  Check(prvsly::machine::ReadRomFolder("roms", roms) && roms.Names().size() == 2 && roms.Names()[0] == kRoms[0] &&
+            roms.Names()[1] == kRoms[2],
+        kName, "the ROMs of a ROM's size, sorted; hidden names, other sizes, other files and folders left out");
+  Check(roms.Notes().size() == 2 && roms.Notes()[0] == "NeXT Computer" && roms.Notes()[1] == "Turbos and Color", kName,
+        "each with the machines its kind starts beside it");
+  WriteZeros("roms/Rev_2.5_v66.BIN", kLargeRomBytes);
+  Check(prvsly::machine::ReadRomFolder("roms", roms) && std::ranges::equal(roms.Names(), kRoms) && roms.Notes()[1] == "NeXTcube, NeXTstation",
+        kName, "a 128K ROM 2.x starts the NeXTcube and the NeXTstation");
+  Check(!prvsly::machine::ReadRomFolder("gone", roms) && roms.Names().empty(), kName, "a folder that isn't there lists no ROM");
+}
+
 void TestUnreadableRows() {
   const std::filesystem::path root{s_Root};
   std::filesystem::create_symlink(root / "gone.dd", root / "disks" / "broken.dd");
@@ -109,6 +145,7 @@ int main() {
     return prvsly::test::Finish();
   }
   TestRead();
+  TestRoms();
   TestUnreadableRows();
   std::error_code ignored;
   std::filesystem::remove_all(s_Root, ignored);

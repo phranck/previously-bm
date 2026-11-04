@@ -66,7 +66,7 @@ const Screen &Drawn() {
     f12::NotificationStack stack;
     for (const prvsly_notice notice : kMockup) {
       const f12::NotificationWords words = f12::NotificationLayoutOf(notice).words;
-      stack.Post(f12::NoticeFor({.notice = notice, .drive = 0, .subject = words.sample.data(), .code = words.code.data(), .line = ""}, 0.0));
+      stack.Post(f12::NoticeFor({.notice = notice, .drive = 0, .subject = words.sample.data(), .code = words.code.data()}, 0.0));
     }
     f12::DrawNotifications(screen.canvas, stack.Standing());
   }
@@ -85,7 +85,7 @@ const Screen &DrawnClaimed() {
     drawn = true;
     const f12::NotificationWords words = f12::ClaimedAdminLayout().words;
     const f12::Notice notice = f12::NoticeFor(
-        {.notice = PRVSLY_NOTICE_ADMIN, .drive = PRVSLY_NOTICE_NO_DRIVE, .subject = words.sample.data(), .code = "", .line = ""}, 0.0);
+        {.notice = PRVSLY_NOTICE_ADMIN, .drive = PRVSLY_NOTICE_NO_DRIVE, .subject = words.sample.data(), .code = ""}, 0.0);
     f12::DrawNotifications(screen.canvas, std::span{&notice, 1});
   }
   return screen;

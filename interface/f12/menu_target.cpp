@@ -180,16 +180,16 @@ Target BrowserTarget(const nextstep::Rect &box, const next::CardBrowser &browser
 }
 
 /**
- * @brief What a click lands on in the chooser's list of sizes: a row, or one
- *        of the scroller's arrows.
+ * @brief What a click lands on in the chooser's list of sizes or of ROMs: a
+ *        row, or one of the scroller's arrows.
  * @param box The list's box.
  * @param input What the list holds and how far it is scrolled.
  * @param pixel The pixel.
  * @return The target, in the list's only column; nothing for a pixel on
  *         neither.
  */
-Target SizesTarget(const nextstep::Rect &box, const MenuInput &input, nextstep::Point pixel) {
-  const nextstep::ScrolledRows rows{.count = input.BlankNames().size(), .scrolled = static_cast<int>(input.Sizes().Top()) * kit::kListRow};
+Target ListTarget(const nextstep::Rect &box, const MenuInput &input, nextstep::Point pixel) {
+  const nextstep::ScrolledRows rows{.count = input.ListNames().size(), .scrolled = static_cast<int>(input.ListChoice().Top()) * kit::kListRow};
   if (const std::optional<std::size_t> row = nextstep::ScrolledListRowAt(box, rows, pixel)) {
     return {.kind = Target::Kind::ChoiceRow, .option = static_cast<int>(*row), .column = 0};
   }
@@ -198,8 +198,8 @@ Target SizesTarget(const nextstep::Rect &box, const MenuInput &input, nextstep::
 }
 
 /**
- * @brief What a click lands on while a chooser is open: its browser or list
- *        of sizes, Cancel, or the acting button where it can be pressed
+ * @brief What a click lands on while a chooser is open: its browser or list,
+ *        Cancel, or the acting button where it can be pressed
  *        (`MenuInput::CanAct()`).
  * @param input Where the focus is and what the chooser holds.
  * @param action The chooser's action.
@@ -219,7 +219,7 @@ Target ChooserTarget(const MenuInput &input, Action action, nextstep::Point pixe
   if (!Contains(box, pixel)) {
     return {};
   }
-  return ChoosesFromList(action) ? SizesTarget(box, input, pixel) : BrowserTarget(box, input.Browser(), pixel);
+  return ChoosesFromList(action) ? ListTarget(box, input, pixel) : BrowserTarget(box, input.Browser(), pixel);
 }
 
 }  // namespace

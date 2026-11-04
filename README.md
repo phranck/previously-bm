@@ -24,27 +24,17 @@ it available; see the [third-party](docs/THIRD_PARTY.md) acknowledgements.
 simulator (`boards/desktop/`), and its kernels build, but it has not yet been
 run on a Raspberry Pi, and its speed there is not known.
 
-- Emulates the NeXT Computer (68030), NeXTcube, NeXTcube Turbo, NeXTstation,
-  NeXTstation Turbo, NeXTstation Color and NeXTstation Turbo Color, chosen in
-  the menu
+- Emulates the NeXT Computer (68030), NeXTcube, NeXTcube Turbo, NeXTstation, NeXTstation Turbo, NeXTstation Color and NeXTstation Turbo Color, chosen in the F12 menu
 - SCSI hard disk, CD-ROM and floppy images, optical (MO) disks and the floppy
   drive, as Previous has them
 - The MegaPixel Display's 1120x832, in four greys or 4096 colours, in the display's own mode with square pixels
 - USB keyboards (keys go to the NeXT by where they are) and mice
-- The NeXT's own network (Machine, Ethernet Connected), through the Pi's
-  Ethernet or Wi-Fi: NeXTSTEP gets its address by itself, reaches what the
-  Pi does and sets its clock from the Pi's
-- The power button and the menu's Power Off shut NeXTSTEP down first and then switch the Pi off; switching the Pi off without that makes NeXTSTEP check its disk at the next start, as a real NeXT does
-- A menu (F12) for the disks (blank ones too), the machine, ROM, memory,
-  what it starts from, the mouse's speed, video, sound and network
-- Optional Ethernet or Wi-Fi with the admin, a web UI on port 80 behind a
-  password: the settings, the disks, the machine, pictures of the screen, a
-  new kernel and a restart, from a browser
+- The NeXT's own network (the F12 menu's Machine panel, Ethernet Connected), through the Pi's Ethernet or Wi-Fi: NeXTSTEP gets its address by itself, reaches what the Pi does and sets its clock from the Pi's
+- The power button and the F12 menu's Power Off shut NeXTSTEP down first and then switch the Pi off; switching the Pi off without that makes NeXTSTEP check its disk at the next start, as a real NeXT does
+- The F12 menu, in NeXTSTEP's look, for the disks (blank ones too), the machine, its ROM and memory, what it starts from, the keyboard and the mouse, the display and the boot screen, sound and network, with messages when the NeXT stops and notifications over its picture
+- Optional Ethernet or Wi-Fi with the admin, a web UI on port 80 (8080 where 80 cannot be listened on) behind a password: the settings, the disks, the machine, pictures of the screen, a new kernel and a restart, from a browser. The F12 menu's Network panel switches it on and off.
 
-Not emulated (yet): sound input, and the NeXTdimension board (the NeXTcube's 32-bit
-colour graphics board, with its own Intel i860; planned for later). For
-colour now, choose a NeXTstation Color or NeXTstation Turbo Color in the
-menu (F12, Machine, Machine): 4096 colours on the same 1120x832 display.
+Not emulated (yet): sound input, and the NeXTdimension board (the NeXTcube's 32-bit colour graphics board, with its own Intel i860; planned for later). For colour now, choose a NeXTstation Color or NeXTstation Turbo Color in the F12 menu's Machine panel: 4096 colours on the same 1120x832 display.
 
 ## ROMs and NeXTSTEP
 
@@ -66,16 +56,13 @@ core. See [docs/PI4.md](docs/PI4.md) and [docs/PI5.md](docs/PI5.md).
 2. Copy the contents of a release zip (or of `build/card/` after building)
    to the root of the card.
 3. Copy your ROMs into `roms`, and a NeXTSTEP disk image into `disks`.
-4. Boot the Pi with a USB keyboard and mouse connected. The NeXT tests
-   itself and stops at its ROM monitor (`NeXT>`). Press **F12**, choose
-   *Disks*, *SCSI Disk 0*, *Insert a Disk Image...*, and choose yours:
-   the NeXT starts again, from it.
+4. Boot the Pi with a USB keyboard and mouse connected. The NeXT tests itself and stops at its ROM monitor (`NeXT>`). Press **F12**, open *Disks...* with SCSI Disk 0 chosen, press *Insert Disk...*, choose yours and press *Insert*, then close the menu with **F12**: the NeXT starts again, from it.
 
 ## Keys
 
 | Key                      | Does                                              |
 |--------------------------|---------------------------------------------------|
-| F12                      | Previously's menu                                     |
+| F12                      | The F12 menu                                      |
 | Windows / Command        | Command                                           |
 | Alt                      | Alternate                                         |
 | F10 or Delete            | The NeXT's Power key                              |
@@ -105,7 +92,9 @@ core/                      Code that knows no hardware, tested on the host
 interface/admin-*          The admin, the Pi's web UI: its HTTP server and routes
 host/                      What the machine offers the emulator
 emulator/previous/         Previous's host functions, its main loop on one thread and its front end, the NeXTbus without the NeXTdimension, the NeXT's display, keyboard, mouse, sound and network
-src/port/menu.c, osd.c     The menu
+interface/f12/             The F12 menu, its messages and notifications
+interface/nextstep/        Drawing in NeXTSTEP's look, out of the admin's kit
+interface/boot/            The boot screen while the NeXT starts
 scripts/build/previous_library.mk  Previous and zlib, from their own source lists
 third_party/previous       Previous (SVN trunk; scripts/build/fetch_previous.py)
 third_party/zlib           zlib (submodule)
@@ -116,7 +105,7 @@ tests/desktop/             The desktop simulator's tests
 
 Previous is used unmodified, minus the files Previously must not ship (NeXT's
 ROMs) or doesn't use yet (the NeXTdimension's i860 emulator): everything
-specific to Previously is in `src/` and the modules beside it (`core/`, `host/`, `emulator/`, `boards/`, `interface/`).
+specific to Previously is in its modules (`core/`, `host/`, `emulator/`, `boards/`, `interface/`).
 Previous's CPU core is generated when it is built, as in Previous's own
 build.
 

@@ -11,6 +11,7 @@
 #include "boards/raspberry-pi/admin/log_source.hpp"
 #include "boards/raspberry-pi/admin/pi_admin.hpp"
 #include "boards/raspberry-pi/admin/shown_claim_code.hpp"
+#include "boards/raspberry-pi/admin/shown_port.hpp"
 #include "boards/raspberry-pi/admin/starts_file.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
@@ -45,6 +46,7 @@ void AdminTask::Run() {
     return;
   }
   LogLine(kAdminLogSource, LogNotice) << "HTTP admin listening on port " << *port;
+  PublishAdminPort(*port);
 
   const ClockTicks started = ClockNow();
   bool proven = false;

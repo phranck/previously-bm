@@ -52,7 +52,7 @@ enum class PartKind : std::uint8_t {
   Cells,     ///< The Config Editor's cells, each in `Part::boxes`.
   List,      ///< A scroller round a selection list: the list in `Part::inner`, its rows in `Part::boxes`.
   Reading,   ///< A reading: text on the window's gray, cut with an ellipsis.
-  RowLabel,  ///< A reading's name in an Info row: bold, at the right of its box.
+  RowLabel,  ///< A name in a column of names before their readings or entries (`nx-row`): bold, at the right of its box.
   Entry,     ///< A text field.
   Button,    ///< A push button, doing `Part::action`.
   Note,      ///< The note under a panel's groups, in the small type, wrapped.
@@ -158,7 +158,8 @@ const PanelLayout &QuestionLayout(Action action);
  * @param action The button's action, any.
  * @return Its layout, icon, name, subtitle, browser and two buttons, for
  *         `InsertDisk`; icon, name, subtitle, list of sizes and two buttons
- *         for `NewBlankDisk`; for any other action a layout of no parts.
+ *         for `NewBlankDisk`; icon, name, subtitle, list of ROMs and two
+ *         buttons for `ChooseRom`; for any other action a layout of no parts.
  */
 const PanelLayout &ChooserLayout(Action action);
 
@@ -174,8 +175,8 @@ const Part *ChoicesPartOf(const PanelLayout &layout);
  *        the card's folders.
  * @param action The button's action, any.
  * @return `true` if its layout (`ChooserLayout()`) has a list, as New Blank
- *         Disk...'s has; `false` for Insert Disk..., which has a browser, and
- *         for an action with no chooser.
+ *         Disk...'s and Choose ROM...'s have; `false` for Insert Disk...,
+ *         which has a browser, and for an action with no chooser.
  */
 bool ChoosesFromList(Action action);
 
@@ -217,6 +218,18 @@ std::optional<Question> QuestionFor(Action action);
  * @return Its layout: icon, name, two paragraphs and two buttons.
  */
 const PanelLayout &MessageLayout(prvsly_stop stop);
+
+/**
+ * @brief How the message before the NeXT starts from a disk no drive holds is
+ *        laid out, with the mockup's words in its name, lines and buttons.
+ * @param disk The disk: `PRVSLY_START_DISK_SCSI` gives the message that names
+ *        SCSI Disk and the SCSI drives, `PRVSLY_START_DISK_OPTICAL` Optical
+ *        Disk and the optical drives, and `PRVSLY_START_DISK_FLOPPY` and any
+ *        other value Floppy Disk and the floppy drive.
+ * @return Its layout: icon, name, two paragraphs and two buttons, Start NeXT
+ *         and Previously Menu....
+ */
+const PanelLayout &NoStartDiskLayout(prvsly_start_disk disk);
 
 }  // namespace prvsly::f12
 

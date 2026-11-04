@@ -1,6 +1,7 @@
 /**
  * @file starts_file.cpp
- * @brief The admin's start counter on the card: see `starts_file.hpp`.
+ * @brief The admin's start counter on the card: see `starts_file.hpp`, and
+ *        `host/admin.h` for the F12 menu's call.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -9,6 +10,7 @@
 
 #include "boards/raspberry-pi/storage/replaced_file.hpp"
 #include "core/settings/settings.h"
+#include "host/admin.h"
 #include "interface/admin-frame/start_guard.hpp"
 
 #include <array>
@@ -44,3 +46,10 @@ bool WriteAdminStarts(unsigned starts) {
 }
 
 }  // namespace prvsly
+
+unsigned prvsly_admin_starts() { return prvsly::ReadAdminStarts(); }
+
+int prvsly_admin_reset_starts() {
+  prvsly::CardStartsFile file;
+  return prvsly::admin::ResetAdminStarts(file) ? 1 : 0;
+}

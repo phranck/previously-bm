@@ -1,9 +1,11 @@
 //
 // menu_message_test.cpp
 //
-// Tests the messages why the NeXT stopped (interface/f12/menu_message.hpp):
-// each one's words as the mockup has them measured, the reason in place of
-// the sample after Previous stopped, what each button answers, Return on the
+// Tests the messages why the NeXT stopped and the one before it starts from a
+// disk no drive holds (interface/f12/menu_message.hpp): each one's words as
+// the mockup has them measured, the reason in place of the sample after
+// Previous stopped, which shows again after the menu, the drives each No
+// Start Disk names, what each button answers, Return on the
 // acting button, Tab, the arrows and Space on the ring, F12 for the menu,
 // Escape for nothing, and a click on either button or beside them.
 //
@@ -47,6 +49,28 @@ void TestWords() {
             stopped.panel.warning == "The log says more, as the User Guide explains." && stopped.safe == Reply::PowerOff &&
             stopped.acting == Reply::RestartPreviously,
         kName, "Previous Stopped says why, and powers off or restarts Previously");
+  Check(stopped.again_after_menu && !off.again_after_menu && !halted.again_after_menu, kName,
+        "only Previous Stopped shows again after the menu, as there is no NeXT to start");
+}
+
+void TestNoStartDisk() {
+  const f12::Message scsi = f12::NoStartDiskMessage(PRVSLY_START_DISK_SCSI);
+  Check(scsi.panel.name == "No Start Disk" && scsi.panel.text == "The NeXT starts from SCSI Disk, and no SCSI drive holds a disk." &&
+            scsi.panel.warning == "Without one its ROM waits a minute and stops at NeXT>." && scsi.panel.safe == "Start NeXT" &&
+            scsi.panel.confirm == "Previously Menu..." && scsi.panel.returns,
+        kName, "No Start Disk for SCSI Disk says what the mockup says, and Return opens the menu");
+  Check(scsi.safe == Reply::SwitchOn && scsi.acting == Reply::DisksPanel && !scsi.again_after_menu, kName,
+        "its buttons start the NeXT as it is set or open the Disks panel, and the menu ends it");
+  Check(f12::NoStartDiskMessage(PRVSLY_START_DISK_OPTICAL).panel.text ==
+                "The NeXT starts from Optical Disk, and no optical drive holds a disk." &&
+            f12::NoStartDiskMessage(PRVSLY_START_DISK_FLOPPY).panel.text ==
+                "The NeXT starts from Floppy Disk, and no floppy drive holds a disk.",
+        kName, "the optical and the floppy message name their own drives");
+  const f12::MessageInput input(scsi);
+  const f12::QuestionButtons buttons = f12::QuestionButtonsOf(f12::NoStartDiskLayout(PRVSLY_START_DISK_SCSI), scsi.panel);
+  Check(input.Click(f12::testing::Middle(buttons.safe)) == Reply::SwitchOn &&
+            input.Click(f12::testing::Middle(buttons.acting)) == Reply::DisksPanel,
+        kName, "a click on Start NeXT or Previously Menu... answers as it does");
 }
 
 void TestKeys() {
@@ -81,6 +105,7 @@ void TestClicks() {
 
 int main() {
   TestWords();
+  TestNoStartDisk();
   TestKeys();
   TestClicks();
   return prvsly::test::Finish();

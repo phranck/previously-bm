@@ -9,15 +9,22 @@
 #include "interface/f12/menu_settings.hpp"
 
 #include "core/memory/span_at.hpp"
+#include "core/network/time_zone.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_images.hpp"
+#include "core/settings/config_text.hpp"
+#include "interface/admin-machine/machine_catalogue.hpp"
+#include "interface/admin-machine/machine_settings.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
+#include <string_view>
 
 namespace prvsly::f12 {
 
@@ -97,6 +104,63 @@ constexpr std::array<const char *, 3> kResolutionValues{PRVSLY_RESOLUTION_AUTO, 
                                                        PRVSLY_RESOLUTION_720};
 /// The outputs, in the radio buttons' order, which is `prvsly_audio_out`'s.
 constexpr std::array<const char *, 3> kOutputValues{PRVSLY_AUDIO_OUT_AUTO, PRVSLY_AUDIO_OUT_HDMI, PRVSLY_AUDIO_OUT_ANALOG};
+/// The connections, in the radio buttons' order, off first, which is also
+/// what an unknown value is.
+constexpr std::array<const char *, 3> kConnectionValues{PRVSLY_NETWORK_OFF, PRVSLY_NETWORK_ETHERNET, PRVSLY_NETWORK_WIFI};
+/// The time zone's last step: `26`, for UTC+14.
+constexpr int kLastTimeZone = kTimeZoneHoursMax - kTimeZoneHoursMin;
+/// What the Network panel's list says beside a network, in the mockup's
+/// words (`docs/f12-mockup/desk.html`): a row for the secure networks and
+/// one for the open, each strong, good and weak.
+constexpr std::array<std::array<std::string_view, 3>, 2> kNetworkNotes{{
+    {"secure, strong", "secure, good", "secure, weak"},
+    {"open, strong", "open, good", "open, weak"},
+}};
+/// The row of `kNetworkNotes` for a network with a password: `0`.
+constexpr std::size_t kSecureNotes = 0;
+/// The row for an open one: `1`.
+constexpr std::size_t kOpenNotes = 1;
+/// The column for a network heard at `kStrongSignal` or louder: `0`.
+constexpr std::size_t kStrongNote = 0;
+/// The column for one heard down to `kGoodSignal`: `1`.
+constexpr std::size_t kGoodNote = 1;
+/// The column for one heard more weakly: `2`.
+constexpr std::size_t kWeakNote = 2;
+/// The fault of a secure network the scan found, chosen without a password.
+constexpr std::string_view kNeedsPassword = "the network needs its password";
+
+/**
+ * @brief Sets an entry's text, or empties it where the text is too long for
+ *        an entry.
+ * @param values The values.
+ * @param setting The entry's value.
+ * @param text The text.
+ */
+void ShowText(MenuValues &values, Setting setting, std::string_view text) {
+  if (!values.SetText(setting, text)) {
+    static_cast<void>(values.SetText(setting, {}));
+  }
+}
+
+/**
+ * @brief The board of a machine type as `previous.cfg` holds it.
+ * @param kind `nMachineType`, as the admin reads it (`admin::Describe()`).
+ * @return The NeXT Computer's for `admin::kNextComputer`, the NeXTcube's for
+ *         `admin::kNextCube`, the NeXTstation's for `admin::kNextStation`;
+ *         none for any other number.
+ */
+std::optional<next::Model> ModelOfKind(std::int64_t kind) {
+  switch (kind) {
+    case admin::kNextComputer:
+      return next::Model::Cube030;
+    case admin::kNextCube:
+      return next::Model::Cube040;
+    case admin::kNextStation:
+      return next::Model::Station;
+    default:
+      return std::nullopt;
+  }
+}
 
 /**
  * @brief The drive the Disks panel's list chooses.
@@ -220,6 +284,26 @@ machine::NextSettings ChosenNextSettings(const MenuValues &values, const machine
   return chosen;
 }
 
+machine::NextSettings FileMachine(const machine::NextSettings &running, std::string_view file) {
+  const ConfigRead read = ParseConfig(file);
+  if (!read.settings || !HoldsSection(*read.settings, kSystemSection)) {
+    return running;
+  }
+  const admin::MachineDescription described = admin::Describe(*read.settings);
+  const std::optional<next::Model> model = ModelOfKind(described.kind);
+  const std::optional<std::size_t> machine =
+      model ? next::MachineOf(*model, described.turbo, described.colour) : std::nullopt;
+  if (!machine) {
+    return running;
+  }
+  next::Banks banks{};
+  std::ranges::transform(described.banks, banks.begin(), [](std::int64_t megabytes) { return static_cast<int>(megabytes); });
+  machine::NextSettings shown = running;
+  shown.machine = *machine;
+  shown.memory = next::MemorySizeOf(At(std::span{next::kMachines}, *machine), banks);
+  return shown;
+}
+
 void FollowChange(Setting changed, MenuValues &values) {
   if (changed != Setting::Machine) {
     return;
@@ -272,7 +356,7 @@ bool InsertDisk(MenuValues &values, machine::Drives &drives, std::string_view im
     if (drive.device == next::ScsiDevice::None) {
       drive.device = next::ScsiDeviceFor(*kind);
     }
-    const bool first_hard_disk = row == 0 && drive.device == next::ScsiDevice::HardDisk;
+    const bool first_hard_disk = static_cast<std::size_t>(row) == next::kStartTarget && drive.device == next::ScsiDevice::HardDisk;
     const auto rom_monitor = static_cast<int>(next::StartDeviceOf(next::BootDevice::RomMonitor));
     if (first_hard_disk && values.Choice(Setting::StartFrom) == rom_monitor) {
       values.SetChoice(Setting::StartFrom, static_cast<int>(next::StartDeviceOf(next::BootDevice::ScsiDisk)));
@@ -283,5 +367,97 @@ bool InsertDisk(MenuValues &values, machine::Drives &drives, std::string_view im
   ShowDrive(drive, values);
   return true;
 }
+
+int ConnectionChoice(const char *value) {
+  const std::string_view given{value};
+  const auto found = std::ranges::find_if(kConnectionValues, [given](const char *each) { return given == each; });
+  return found == kConnectionValues.end() ? 0 : static_cast<int>(found - kConnectionValues.begin());
+}
+
+const char *ConnectionValue(int choice) { return ValueOf(kConnectionValues, choice); }
+
+int TimeZoneChoice(int minutes_east) {
+  // Minutes in an int are fewer hours than an int holds, rounded or not.
+  const auto hours = static_cast<int>(std::lround(static_cast<double>(minutes_east) / static_cast<double>(kMinutesPerHour)));
+  return std::clamp(hours - kTimeZoneHoursMin, 0, kLastTimeZone);
+}
+
+int TimeZoneMinutes(int choice) {
+  return (kTimeZoneHoursMin + std::clamp(choice, 0, kLastTimeZone)) * static_cast<int>(kMinutesPerHour);
+}
+
+void ShowNetworkSettings(const NetworkSettings &settings, MenuValues &values) {
+  values.SetChoice(Setting::Connection, ConnectionChoice(settings.connection));
+  values.SetOn(Setting::WebUi, settings.web_ui && !settings.admin_held_off);
+  values.SetChoice(Setting::TimeZone, TimeZoneChoice(settings.time_zone));
+  ShowText(values, Setting::WifiName, settings.wifi.name);
+  ShowText(values, Setting::WifiPassword, settings.wifi.password);
+  ShowText(values, Setting::WifiCountry, settings.wifi.country);
+}
+
+WifiConfig ChosenWifiConfig(const MenuValues &values) {
+  return {.name = values.Text(Setting::WifiName),
+          .password = values.Text(Setting::WifiPassword),
+          .country = values.Text(Setting::WifiCountry)};
+}
+
+void OrderNetworks(std::span<prvsly_wifi_network> networks) {
+  std::ranges::stable_sort(networks, std::ranges::greater{}, &prvsly_wifi_network::signal);
+}
+
+std::string_view NetworkName(const prvsly_wifi_network &network) {
+  const std::span<const char> ssid{network.ssid};
+  return {ssid.data(), static_cast<std::size_t>(std::ranges::find(ssid, '\0') - ssid.begin())};
+}
+
+std::string_view NetworkNote(const prvsly_wifi_network &network) {
+  std::size_t strength = kStrongNote;
+  if (network.signal < kGoodSignal) {
+    strength = kWeakNote;
+  } else if (network.signal < kStrongSignal) {
+    strength = kGoodNote;
+  }
+  return At(std::span{At(std::span{kNetworkNotes}, network.secure != 0 ? kSecureNotes : kOpenNotes)}, strength);
+}
+
+void ShowNetworks(std::span<const prvsly_wifi_network> networks, MenuValues &values) {
+  const std::string_view name = values.Text(Setting::WifiName);
+  const auto named = std::ranges::find_if(networks, [name](const prvsly_wifi_network &each) { return NetworkName(each) == name; });
+  values.SetRows(Setting::WifiNetwork, static_cast<int>(networks.size()));
+  values.SetChoice(Setting::WifiNetwork, named == networks.end() ? 0 : static_cast<int>(named - networks.begin()));
+}
+
+void FollowNetworkChange(Setting changed, MenuValues &values, std::span<const prvsly_wifi_network> networks,
+                         const WifiConfig &saved) {
+  const auto row = static_cast<std::size_t>(values.Choice(Setting::WifiNetwork));
+  if (changed != Setting::WifiNetwork || row >= networks.size()) {
+    return;
+  }
+  const prvsly_wifi_network &network = At(networks, row);
+  const std::string_view name = NetworkName(network);
+  ShowText(values, Setting::WifiName, name);
+  ShowText(values, Setting::WifiPassword, network.secure != 0 && name == saved.name ? saved.password : std::string_view{});
+  values.SetChoice(Setting::Connection, ConnectionChoice(PRVSLY_NETWORK_WIFI));
+}
+
+std::string_view WifiFault(const MenuValues &values, std::span<const prvsly_wifi_network> networks) {
+  const WifiConfig config = ChosenWifiConfig(values);
+  if (const std::string_view fault = WifiConfigFault(config); !fault.empty()) {
+    return fault;
+  }
+  const bool secure_found = std::ranges::any_of(
+      networks, [&config](const prvsly_wifi_network &each) { return each.secure != 0 && NetworkName(each) == config.name; });
+  return secure_found && config.password.empty() ? kNeedsPassword : std::string_view{};
+}
+
+const char *ConnectionToWrite(const MenuValues &values, std::span<const prvsly_wifi_network> networks) {
+  const char *value = ConnectionValue(values.Choice(Setting::Connection));
+  if (std::string_view{value} == PRVSLY_NETWORK_WIFI && !WifiFault(values, networks).empty()) {
+    return nullptr;
+  }
+  return value;
+}
+
+bool AdminStartsToReset(bool shown_on, const MenuValues &values) { return !shown_on && values.On(Setting::WebUi); }
 
 }  // namespace prvsly::f12

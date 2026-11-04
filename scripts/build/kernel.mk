@@ -36,13 +36,8 @@ include $(CIRCLEHOME)/Config.mk
 # own with ?=.
 TARGET := $(B)/previously-$(BOARD)
 
-# The version the kernel shows (scripts/build/version.py); the test loop
-# gives the commit on the command line, so that two builds of the same
-# uncommitted changes can be told apart.
-PRVSLY_VERSION ?= $(shell python3 scripts/build/version.py --release)
-PRVSLY_COMMIT ?= $(shell python3 scripts/build/version.py --commit)
-# "r1858": the Subversion revision of Previous in third_party/previous.
-PRVSLY_PREVIOUS_REVISION := r$(shell python3 scripts/build/fetch_previous.py --pinned)
+# The version the kernel shows.
+include scripts/build/version.mk
 
 # Previously's modules: each module.mk names its sources for the kernel,
 # and the Pi (raspi) or the test build (test_api) a module is only for. A
@@ -56,9 +51,8 @@ include scripts/build/admin_files.mk
 module_built = $(if $(and $(if $($(1).desktop),,yes),$(if $($(1).raspi),$(filter $(RASPPI),$($(1).raspi)),yes),$(if $($(1).test_api),$(filter 1,$(PRVSLY_TEST_API)),yes)),$(1))
 BUILT_MODULES = $(foreach module,$(MODULES),$(call module_built,$(module)))
 
-# The kernel's sources in src/, and the modules'.
-SOURCE_OBJS = src/port/menu.o src/port/osd.o \
-              $(PRVSLY_ADMIN_FILES_SOURCE:.cpp=.o) \
+# The kernel's sources: the admin's interface, and the modules'.
+SOURCE_OBJS = $(PRVSLY_ADMIN_FILES_SOURCE:.cpp=.o) \
               $(patsubst %.cpp,%.o,$(foreach module,$(BUILT_MODULES),$($(module).sources)))
 OBJS = $(addprefix $(OBJ)/,$(SOURCE_OBJS))
 
@@ -153,17 +147,15 @@ $(OBJS) $(DEPS): | $(PRVSLY_KIT_HEADERS)
 # stat() of the card's root (boards/raspberry-pi/posix/posix.cpp).
 LDFLAGS += --wrap=stat
 
-VERSION_DEFINES = -DPRVSLY_VERSION=\"$(PRVSLY_VERSION)\" -DPRVSLY_COMMIT=\"$(PRVSLY_COMMIT)\" \
-                  -DPRVSLY_PREVIOUS_REVISION=\"$(PRVSLY_PREVIOUS_REVISION)\"
 CFLAGS += $(VERSION_DEFINES)
 CPPFLAGS += $(VERSION_DEFINES)
 
 # The files that build the version in (grep PRVSLY_VERSION, PRVSLY_COMMIT
-# and PRVSLY_PREVIOUS_REVISION in boards/, interface/ and src/) are rebuilt
+# and PRVSLY_PREVIOUS_REVISION in boards/ and interface/) are rebuilt
 # when it changes: make would not see a change of these defines on its own.
 PRVSLY_VERSION_STAMP := $(B)/prvsly_version
 $(call prvsly_write_if_changed,$(PRVSLY_VERSION_STAMP),$(VERSION_DEFINES))
-$(addprefix $(OBJ)/,boards/raspberry-pi/admin/pi_platform.o boards/raspberry-pi/kernel/pi_kernel.o interface/f12/menu_front.o src/port/menu.o): $(PRVSLY_VERSION_STAMP)
+$(addprefix $(OBJ)/,boards/raspberry-pi/admin/pi_platform.o boards/raspberry-pi/kernel/pi_kernel.o interface/f12/menu_front.o): $(PRVSLY_VERSION_STAMP)
 
 # Previous, its CPU core and zlib (scripts/build/previous_library.mk), with what
 # every machine needs before each of Previous's files
@@ -180,9 +172,6 @@ include scripts/build/previous_library.mk
 # holds; its header is included as a system's, so the bar holds our code and
 # not zlib's.
 $(OBJ)/core/png/%.o $(OBJ)/core/png/%.d: CPPFLAGS += -isystem $(ZLIB)
-
-# The port's C files include Previous's headers.
-$(OBJ)/src/port/%.o $(OBJ)/src/port/%.d: CFLAGS += $(PREVIOUS_INCLUDES) -std=gnu11 $(PREVIOUS_PREFIX)
 
 # The menu's drawing includes stb_truetype's header as a system's, so its
 # code is held to its own standard and not the bar's (interface/nextstep/truetype.cpp).

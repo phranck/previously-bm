@@ -236,7 +236,7 @@ void TestDrag() {
 void TestChooser() {
   namespace nextstep = prvsly::nextstep;
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   const f12::PanelLayout &layout = f12::ChooserLayout(f12::Action::InsertDisk);
   input.SetBrowserRows(f12::ChooserRowsInView(layout));
   f12::testing::OpenChooser(input, f12::Action::InsertDisk);
@@ -279,7 +279,7 @@ void TestChooser() {
 void TestNewBlankDisk() {
   namespace nextstep = prvsly::nextstep;
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   const f12::PanelLayout &layout = f12::ChooserLayout(f12::Action::NewBlankDisk);
   input.SetSizeRows(f12::ChooserRowsInView(layout));
   f12::testing::OpenChooser(input, f12::Action::NewBlankDisk);

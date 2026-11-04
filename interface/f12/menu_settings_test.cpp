@@ -5,8 +5,13 @@
 // settings they choose (interface/f12/menu_settings.hpp): every choice and
 // switch shown and taken back, the memory a machine takes, banks laid out
 // otherwise kept, a new machine's memory standing on its largest, the drive
-// chosen shown and its changes and Eject taken into it, and the boot
-// screen's kind and time shown and taken back.
+// chosen shown and its changes and Eject taken into it, the boot screen's
+// kind and time shown and taken back, the machine the admin wrote into
+// previous.cfg shown as the menu opens, and the Network panel: the connection
+// and the time zone each way, what it shows of the settings and the Wi-Fi
+// file, the networks a scan found in order, a network chosen from them,
+// Wi-Fi written only with a network the Pi can join, and the web UI switched
+// on setting the HTTP admin's start counter back to none.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -15,10 +20,21 @@
 
 #include "interface/f12/menu_settings.hpp"
 
+#include "core/network/time_zone.hpp"
+#include "core/network/wifi_config.hpp"
+#include "core/network/wifi_scan.hpp"
+#include "core/settings/settings.h"
 #include "core/testing/check.hpp"
+#include "host/networking.h"
+#include "interface/admin-frame/memory_starts_file.hpp"
+#include "interface/admin-frame/start_guard.hpp"
+#include "interface/admin-machine/machine_catalogue.hpp"
+#include "interface/admin-machine/previous_config.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,6 +50,9 @@ constexpr const char *kName = "f12 menu settings";
 constexpr std::size_t kCube = 1;
 constexpr std::size_t kCubeTurbo = 2;      ///< As `kCube`.
 constexpr std::size_t kStationColor = 5;   ///< As `kCube`.
+constexpr std::size_t kStationTurboColor = 6;  ///< As `kCube`.
+/// The largest memory, 128 MB, a Turbo's as the admin writes it: its place in `next::kMemorySizes`.
+constexpr std::size_t kLargestMemory = 4;
 
 /// Settings with every value off its default.
 constexpr NextSettings kSome{.machine = kCube,
@@ -68,6 +87,31 @@ void TestChosen() {
   const NextSettings chosen = f12::ChosenNextSettings(values, kSome);
   Check(chosen.tests.scsi_tests && !chosen.variable_speed && chosen.start_from == 4 && chosen.memory == 2, kName,
         "a changed value is a changed setting, and the rest stay");
+}
+
+/**
+ * @brief `previous.cfg` with a machine the admin wrote into it.
+ * @param identifier The catalogue machine's identifier.
+ * @return The text the admin's `ApplySettled()` makes of an empty file.
+ */
+std::string AdminWrote(std::string_view identifier) {
+  namespace admin = prvsly::admin;
+  return admin::ApplySettled("", admin::Settle(admin::FindMachine(identifier)->machine)).text;
+}
+
+void TestFileMachine() {
+  const NextSettings shown = f12::FileMachine(kSome, AdminWrote("nextstation-turbo-color"));
+  f12::MenuValues values;
+  f12::ShowNextSettings(shown, values);
+  Check(values.Choice(f12::Setting::Machine) == static_cast<int>(kStationTurboColor), kName,
+        "the admin writes a machine while the NeXT runs, and the Machine panel opens on it");
+  Check(shown.memory == kLargestMemory && shown.mouse_speed == kSome.mouse_speed && shown.start_from == kSome.start_from, kName,
+        "with the file's memory, and the rest as Previous holds it");
+  Check(f12::FileMachine(kSome, "") == kSome && f12::FileMachine(kSome, "a line before any header\n") == kSome &&
+            f12::FileMachine(kSome, "[Boot]\nbVerbose = TRUE\n") == kSome,
+        kName, "an empty file, one that does not read, and one without a machine leave the machine as Previous runs it");
+  Check(f12::FileMachine(kSome, "[System]\nnMachineType = 1\nbColor = TRUE\n") == kSome, kName,
+        "a machine none of the seven is, a Color cube, leaves it as well");
 }
 
 void TestCustomMemory() {
@@ -274,14 +318,211 @@ void TestVolume() {
         "and the slider has a step for each");
 }
 
+void TestConnection() {
+  Check(f12::ConnectionChoice(PRVSLY_NETWORK_OFF) == 0 && f12::ConnectionChoice(PRVSLY_NETWORK_ETHERNET) == 1 &&
+            f12::ConnectionChoice(PRVSLY_NETWORK_WIFI) == 2 && f12::ConnectionChoice("token-ring") == 0,
+        kName, "each connection its radio button, anything unknown off, as the Pi takes it");
+  Check(std::string_view{f12::ConnectionValue(1)} == PRVSLY_NETWORK_ETHERNET && std::string_view{f12::ConnectionValue(2)} == PRVSLY_NETWORK_WIFI &&
+            std::string_view{f12::ConnectionValue(9)} == PRVSLY_NETWORK_OFF,
+        kName, "and each button its connection, one outside off");
+  Check(OptionsOf(f12::Setting::Connection).size() == 3, kName, "as many buttons as connections");
+}
+
+void TestTimeZone() {
+  Check(f12::TimeZoneChoice(0) == 12 && f12::TimeZoneChoice(60) == 13 && f12::TimeZoneChoice(-720) == 0 && f12::TimeZoneChoice(840) == 26,
+        kName, "UTC is the thirteenth step, UTC+1 the next, UTC-12 the first and UTC+14 the last");
+  Check(f12::TimeZoneChoice(330) == 18 && f12::TimeZoneChoice(-210) == 8 && f12::TimeZoneChoice(29) == 12 &&
+            f12::TimeZoneChoice(2000) == 26 && f12::TimeZoneChoice(-2000) == 0,
+        kName, "a zone between whole hours shows the nearest, half an hour away from UTC, and one outside the nearer end");
+  Check(f12::TimeZoneMinutes(0) == -720 && f12::TimeZoneMinutes(12) == 0 && f12::TimeZoneMinutes(13) == 60 &&
+            f12::TimeZoneMinutes(26) == 840 && f12::TimeZoneMinutes(-3) == -720 && f12::TimeZoneMinutes(40) == 840,
+        kName, "each step sets its minutes east of UTC, a step outside the nearer end's");
+  const std::span<const std::string_view> zones = OptionsOf(f12::Setting::TimeZone);
+  bool same = zones.size() == static_cast<std::size_t>(f12::TimeZoneChoice(f12::kTimeZoneHoursMax * static_cast<int>(prvsly::kMinutesPerHour)) + 1);
+  for (std::size_t step = 0; step < zones.size(); ++step) {
+    const int hours = f12::TimeZoneMinutes(static_cast<int>(step)) / static_cast<int>(prvsly::kMinutesPerHour);
+    same = same && zones[step] == (hours == 0 ? std::string{"UTC"} : "UTC" + std::string{hours > 0 ? "+" : ""} + std::to_string(hours));
+  }
+  Check(same, kName, "and the stepper's words say the zones the steps set");
+}
+
+/**
+ * @brief A network as a scan gives it.
+ * @param name Its name, at most 32 bytes.
+ * @param signal Its signal in dBm.
+ * @param secure Whether it needs a password.
+ * @return It.
+ */
+prvsly_wifi_network Network(std::string_view name, int signal, bool secure) {
+  prvsly_wifi_network network{};
+  name.copy(network.ssid, sizeof network.ssid - 1);
+  network.signal = signal;
+  network.secure = secure ? 1 : 0;
+  return network;
+}
+
+/// What the Network panel shows of a Pi on Ethernet with a Wi-Fi file.
+const f12::NetworkSettings kNetwork{.connection = PRVSLY_NETWORK_ETHERNET,
+                                    .web_ui = false,
+                                    .time_zone = 60,
+                                    .wifi = {.name = "Home", .password = "secret password", .country = "AT"}};
+
+void TestNetworkShown() {
+  f12::MenuValues values;
+  f12::ShowNetworkSettings(kNetwork, values);
+  Check(values.Choice(f12::Setting::Connection) == 1 && !values.On(f12::Setting::WebUi) && values.Choice(f12::Setting::TimeZone) == 13,
+        kName, "the connection, the web UI and the time zone shown");
+  Check(values.Text(f12::Setting::WifiName) == "Home" && values.Text(f12::Setting::WifiPassword) == "secret password" &&
+            values.Text(f12::Setting::WifiCountry) == "AT",
+        kName, "and the Wi-Fi file's name, password and country");
+  const prvsly::WifiConfig chosen = f12::ChosenWifiConfig(values);
+  Check(chosen.name == "Home" && chosen.password == "secret password" && chosen.country == "AT", kName,
+        "which come back as the Wi-Fi file to write");
+  f12::NetworkSettings none{};
+  const std::string long_password(f12::kTextMax + 1, '1');
+  none.wifi.password = long_password;
+  f12::ShowNetworkSettings(none, values);
+  Check(values.Choice(f12::Setting::Connection) == 0 && values.On(f12::Setting::WebUi) && values.Text(f12::Setting::WifiPassword).empty() &&
+            values.Choice(f12::Setting::TimeZone) == 12 && values.Text(f12::Setting::WifiName).empty() &&
+            values.Text(f12::Setting::WifiCountry) == prvsly::kWifiCountryDefault,
+        kName, "the defaults show off, the web UI on, UTC and no network, and a password too long for an entry none");
+}
+
+void TestNetworks() {
+  std::array<prvsly_wifi_network, 4> found{Network("Weak", -80, true), Network("Home", -40, true), Network("Guest", -60, false),
+                                           Network("Other", -40, false)};
+  f12::OrderNetworks(found);
+  Check(std::string_view{found[0].ssid} == "Home" && std::string_view{found[1].ssid} == "Other" &&
+            std::string_view{found[2].ssid} == "Guest" && std::string_view{found[3].ssid} == "Weak",
+        kName, "the networks found are listed the strongest first, two as strong in the order heard");
+  f12::MenuValues values;
+  f12::ShowNetworkSettings(kNetwork, values);
+  values.SetText(f12::Setting::WifiName, "Guest");
+  f12::ShowNetworks(found, values);
+  Check(values.Rows(f12::Setting::WifiNetwork) == 4 && values.Choice(f12::Setting::WifiNetwork) == 2, kName,
+        "the list has a row for each, and stands on the network the name says");
+  values.SetText(f12::Setting::WifiName, "Elsewhere");
+  f12::ShowNetworks(found, values);
+  Check(values.Choice(f12::Setting::WifiNetwork) == 0, kName, "or on the strongest, where the name says none of them");
+  f12::ShowNetworks({}, values);
+  Check(values.Rows(f12::Setting::WifiNetwork) == 0, kName, "and a scan that found none leaves the list empty");
+  const std::string longest(prvsly::kSsidBytesMax, 'n');
+  Check(f12::NetworkName(found[0]) == "Home" && f12::NetworkName(Network(longest, -50, false)) == longest, kName,
+        "a network's name is its bytes up to the NUL, 32 of them at most");
+}
+
+void TestChooseNetwork() {
+  const std::array<prvsly_wifi_network, 3> found{Network("Home", -40, true), Network("Guest", -60, false), Network("Neighbour", -70, true)};
+  f12::MenuValues values;
+  f12::ShowNetworkSettings(kNetwork, values);
+  f12::ShowNetworks(found, values);
+  values.SetChoice(f12::Setting::WifiNetwork, 1);
+  f12::FollowNetworkChange(f12::Setting::WifiNetwork, values, found, kNetwork.wifi);
+  Check(values.Text(f12::Setting::WifiName) == "Guest" && values.Text(f12::Setting::WifiPassword).empty() &&
+            values.Choice(f12::Setting::Connection) == f12::ConnectionChoice(PRVSLY_NETWORK_WIFI),
+        kName, "an open network chosen is the name, with no password, and the connection Wi-Fi");
+  values.SetChoice(f12::Setting::WifiNetwork, 0);
+  f12::FollowNetworkChange(f12::Setting::WifiNetwork, values, found, kNetwork.wifi);
+  Check(values.Text(f12::Setting::WifiName) == "Home" && values.Text(f12::Setting::WifiPassword) == "secret password", kName,
+        "the network the file names keeps the file's password");
+  values.SetChoice(f12::Setting::WifiNetwork, 2);
+  f12::FollowNetworkChange(f12::Setting::WifiNetwork, values, found, kNetwork.wifi);
+  Check(values.Text(f12::Setting::WifiName) == "Neighbour" && values.Text(f12::Setting::WifiPassword).empty(), kName,
+        "another secure one waits for its own");
+  values.SetText(f12::Setting::WifiName, "Typed");
+  f12::FollowNetworkChange(f12::Setting::WifiName, values, found, kNetwork.wifi);
+  values.SetChoice(f12::Setting::WifiNetwork, 7);
+  f12::FollowNetworkChange(f12::Setting::WifiNetwork, values, found, kNetwork.wifi);
+  Check(values.Text(f12::Setting::WifiName) == "Typed", kName, "another change, and a row past the networks, leave the name");
+}
+
+void TestNetworkNote() {
+  Check(f12::NetworkNote(Network("Home", -40, true)) == "secure, strong" && f12::NetworkNote(Network("Guest", f12::kStrongSignal, false)) == "open, strong",
+        kName, "a network heard at -60 dBm or more is strong, secure or open, in the mockup's words");
+  Check(f12::NetworkNote(Network("Near", f12::kStrongSignal - 1, true)) == "secure, good" &&
+            f12::NetworkNote(Network("Near", f12::kGoodSignal, false)) == "open, good",
+        kName, "down to -70 dBm good");
+  Check(f12::NetworkNote(Network("Far", f12::kGoodSignal - 1, true)) == "secure, weak" && f12::NetworkNote(Network("Far", -95, false)) == "open, weak",
+        kName, "and below it weak");
+}
+
+void TestConnectionWritten() {
+  const std::array<prvsly_wifi_network, 1> found{Network("Neighbour", -70, true)};
+  f12::MenuValues values;
+  f12::ShowNetworkSettings(kNetwork, values);
+  values.SetChoice(f12::Setting::Connection, f12::ConnectionChoice(PRVSLY_NETWORK_WIFI));
+  Check(f12::WifiFault(values, found).empty() && std::string_view{f12::ConnectionToWrite(values, found)} == PRVSLY_NETWORK_WIFI, kName,
+        "Wi-Fi is written with a network the Pi can join");
+  values.SetText(f12::Setting::WifiName, "");
+  Check(!f12::WifiFault(values, found).empty() && f12::ConnectionToWrite(values, found) == nullptr, kName,
+        "and not without one, so a Pi on Ethernet stays where it can be reached");
+  values.SetText(f12::Setting::WifiName, "Neighbour");
+  values.SetText(f12::Setting::WifiPassword, "");
+  Check(!f12::WifiFault(values, found).empty() && f12::ConnectionToWrite(values, found) == nullptr, kName,
+        "nor with a secure network the scan found and no password for it");
+  values.SetText(f12::Setting::WifiPassword, "short");
+  Check(!f12::WifiFault(values, found).empty() && f12::ConnectionToWrite(values, found) == nullptr, kName,
+        "nor with a password WPA refuses");
+  values.SetChoice(f12::Setting::Connection, f12::ConnectionChoice(PRVSLY_NETWORK_OFF));
+  Check(std::string_view{f12::ConnectionToWrite(values, found)} == PRVSLY_NETWORK_OFF, kName, "and off or Ethernet whatever the Wi-Fi file says");
+}
+
+/**
+ * @brief The web UI's switch and the HTTP admin's start counter: switched on,
+ *        the counter is reset through the admin's one reset, which writes
+ *        `starts=0` and lets a counter that kept the admin off start it
+ *        again; left as it was, or switched off, it is not reset.
+ */
+void TestAdminStarts() {
+  f12::MenuValues values;
+  f12::ShowNetworkSettings(kNetwork, values);
+  values.SetOn(f12::Setting::WebUi, true);
+  prvsly::admin::MemoryStartsFile file;
+  file.written = "starts=2\n";
+  Check(f12::AdminStartsToReset(false, values) && prvsly::admin::ResetAdminStarts(file) && file.written == "starts=0\n" && file.Boot(),
+        kName, "the web UI switched on resets the admin's start counter to starts=0, so the admin starts at the next boot");
+  Check(!f12::AdminStartsToReset(true, values), kName, "a web UI on as the menu opened and on as it closes leaves the counter");
+  values.SetOn(f12::Setting::WebUi, false);
+  Check(!f12::AdminStartsToReset(false, values) && !f12::AdminStartsToReset(true, values), kName,
+        "and so does a web UI off as the menu closes");
+}
+
+/**
+ * @brief An HTTP admin its start counter keeps off shows as the web UI
+ *        switched off, which switching it on then sets free.
+ */
+void TestAdminHeldOff() {
+  f12::NetworkSettings held = kNetwork;
+  held.web_ui = true;
+  held.admin_held_off = true;
+  f12::MenuValues values;
+  f12::ShowNetworkSettings(held, values);
+  Check(!values.On(f12::Setting::WebUi), kName, "the web UI on, but the admin kept off by its counter, shows the switch off");
+  values.SetOn(f12::Setting::WebUi, true);
+  Check(f12::AdminStartsToReset(false, values), kName, "and switching it on sets the counter back");
+  held.admin_held_off = false;
+  f12::ShowNetworkSettings(held, values);
+  Check(values.On(f12::Setting::WebUi), kName, "without the counter in the way the switch shows the web UI as it is");
+}
+
 }  // namespace
 
 int main() {
+  TestConnection();
+  TestTimeZone();
+  TestNetworkShown();
+  TestNetworks();
+  TestChooseNetwork();
+  TestNetworkNote();
+  TestConnectionWritten();
+  TestAdminStarts();
+  TestAdminHeldOff();
   TestPictureSize();
   TestResolutionAndOutput();
   TestVolume();
   TestShown();
   TestChosen();
+  TestFileMachine();
   TestCustomMemory();
   TestNewMachine();
   TestDrives();

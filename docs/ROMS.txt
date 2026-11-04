@@ -13,8 +13,10 @@ Which ROM for which machine:
                                NeXTstation Color can use 2.5 too
 
 Previously finds them by their size; a 128K ROM whose name has "3." or "3_"
-in it (or "v74") is taken for a Turbo's. Another can be chosen in the menu
-(F12, Machine, ROM). Any file ending .bin or .rom works.
+in it (or "v74") is taken for a Turbo's. Another can be chosen in the F12
+menu: Machine..., Choose ROM..., which lists the ROMs in this folder. Any
+file ending .bin or .rom works.
 
 NeXTSTEP and OPENSTEP go on a disk image (a SCSI hard disk, in the disks
-folder): choose it in the menu (F12, Disks, SCSI Disk 0).
+folder): put it in with the F12 menu (Disks..., SCSI Disk 0, Insert
+Disk...).

@@ -36,7 +36,7 @@ struct FieldView {
   /// Its words, UTF-8; empty by default.
   std::string_view text{};
   /// What it shows in WebKit's placeholder gray while `text` is empty, as
-  /// `input`'s `placeholder` attribute does: the PIN's `"none"`. UTF-8;
+  /// `input`'s `placeholder` attribute does for an entry of the mockup. UTF-8;
   /// empty, nothing, by default.
   std::string_view placeholder{};
   /// Where the insertion point stands, as the bytes of `text` before it,

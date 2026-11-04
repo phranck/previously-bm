@@ -33,8 +33,7 @@ std::optional<PiPower> NextShutdown::LapsedAt(double now) {
   //   2. The server restarts the machine once the answer is out (`Server::Linger()` and `Server::Abandon()`,
   //      `interface/admin-frame/server.cpp:65`, `:110`).
   //   3. The Pi's platform asks the emulator (`boards/raspberry-pi/admin/pi_platform.cpp:55`). The
-  //      old menu and its display ask the same way (`src/port/menu.c:82`,
-  //      `src/port/osd.c:256`).
+  //      F12 menu's Restart Previously asks the same way (`Finish()` in `interface/f12/menu_front.cpp`).
   //   4. `prvsly_next_request_power()` keeps the request (`emulator/previous/machine/requests.cpp:254`).
   //   5. `HandleRequests()` takes it up at the emulator's next tick, calls `Ask()` and presses the NeXT's power key
   //      (`requests.cpp:240`).

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tests of run.py's helpers: a key's script lines, the keys of a menu's
-path, the white pixels of a screenshot, the sound frames of the "audio"
-lines, a line of previous.cfg in its section, and the count of failed checks.
+path, the F12 menu's keys to a panel, the size and the white pixels of a
+screenshot, the sound frames of the "audio" lines, a line of previous.cfg in
+its section, and the count of failed checks.
 
     python3 tests/desktop/run_test.py
 
@@ -30,6 +31,21 @@ class HelpersTest(unittest.TestCase):
         """The keys of a path, one after the other."""
         self.assertEqual(run.keys([(run.USAGE_DOWN, 10), (run.USAGE_RETURN, 20)]),
                          "10 key 81 1\n12 key 81 0\n20 key 40 1\n22 key 40 0\n")
+
+    def test_menu_keys(self):
+        """The F12 menu opened, an entry's panel opened, its keys pressed and
+        the menu closed, each key a menu's step after the one before."""
+        step = run.MENU_KEY_FRAMES
+        self.assertEqual(run.menu_keys(100, run.ENTRY_DISKS, [run.USAGE_TAB]),
+                         run.keys([(run.USAGE_F12, 100), (run.USAGE_DOWN, 100 + step), (run.USAGE_RETURN, 100 + 2 * step),
+                                   (run.USAGE_TAB, 100 + 3 * step), (run.USAGE_F12, 100 + 4 * step)]))
+        self.assertEqual(run.menu_keys(100, 0, [], close=False),
+                         run.keys([(run.USAGE_F12, 100), (run.USAGE_RETURN, 100 + step)]))
+
+    def test_picture_size(self):
+        """A screenshot's size line, and none for one cut off before it."""
+        self.assertEqual(run.picture_size(PPM), b"3 1")
+        self.assertEqual(run.picture_size(b"P6"), b"")
 
     def test_white_pixels(self):
         """Only pixels white in all three channels count."""

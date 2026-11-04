@@ -12,7 +12,7 @@
  * or Previous's tablet. Only the keymap calls something that is built makes
  * are here.
  *
- * Previous's own shortcuts are not used: the menu (F12) does what they
+ * Previous's own shortcuts are not used: the F12 menu does what they
  * do, so their keys are `0`. Only Previous's SDL front end, which is not
  * built, would act on them (`shortcut.c`); `previous.cfg` keeps them.
  *
@@ -107,9 +107,10 @@ NextInput s_Input;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables
  *        Previous's ADB setting.
  *
  * Previous's `bADB` comes from `previous.cfg`, `false` by default; a
- * machine chosen in the menu sets it `true` for a Turbo and `false` for any
- * other (`Configuration_SetSystemDefaults` in `configuration.c`, called by
- * `src/port/menu.c`). It decides where keys, mouse moves and buttons go,
+ * machine chosen in the F12 menu sets it `true` for a Turbo and `false` for
+ * any other (`Configuration_SetSystemDefaults` in `configuration.c`, called
+ * by `WriteNextSettings()` in `emulator/previous/machine/next_settings.hpp`).
+ * It decides where keys, mouse moves and buttons go,
  * which mouse factor applies, and how fast the queue gives keys
  * (`prvsly::KeyQueue::Next`).
  *
@@ -122,8 +123,9 @@ bool AppleKeyboard() {
 /**
  * @brief Whether Command and Alternate are swapped (Previous's setting).
  *
- * Previous's `bSwapCmdAlt` is `false` by default, and the menu's "Swap
- * Command and Alt" turns it over (`src/port/menu.c`).
+ * Previous's `bSwapCmdAlt` is `false` by default, and the F12 menu's Machine
+ * panel's Swap Command and Alternate turns it over
+ * (`interface/f12/menu_settings.hpp`).
  *
  * @return `true` if they are: the Windows keys are then Alternate on the
  *         NeXT's keyboard and Option on Apple's, and the Alt keys Command
@@ -253,8 +255,9 @@ void GiveButton(bool tablet, bool left, bool pressed) {
  * type. For the mouse the move is scaled by Previous's `fLinScale` times
  * `kAppleMouseFactor` or `kNextMouseFactor`, and by its `fExpScale`
  * (`prvsly::MouseScale`). `fLinScale` is `1.0` by default, Previous keeps it
- * from `0.01` to `10.0`, and the menu's "Mouse Speed" sets `0.5`, `0.75`,
- * `1.0`, `1.5` or `2.0` (`src/port/menu.c`); `fExpScale` is `0.75` by
+ * from `0.01` to `10.0`, and the F12 menu's mouse speed sets `0.5`, `0.75`,
+ * `1.0`, `1.5` or `2.0` (`next::kMouseSpeeds` in
+ * `core/next/next_choices.hpp`); `fExpScale` is `0.75` by
  * default, from `0.5` to `1.0`, and set only in `previous.cfg`.
  *
  * @param move The move, in the USB mouse's counts; `0` either way moves

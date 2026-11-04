@@ -47,10 +47,42 @@ ROM_SIZES = (65536, 131072)
 # USB HID usages of the keys the tests press.
 USAGE_A = 0x04
 USAGE_DOWN = 0x51
+USAGE_UP = 0x52
+USAGE_RIGHT = 0x4F
+USAGE_TAB = 0x2B  # the F12 menu's next control
+USAGE_SPACE = 0x2C  # the F12 menu's press of the control or button with the focus
 USAGE_POWER = 0x66  # the Pi 400's Fn+F10: the Pi switches off
 USAGE_Y = 0x1C  # the answer to the ROM monitor's "really power down?"
 KEY_HELD_FRAMES = 2
 MENU_KEY_FRAMES = 10  # from one key the menu is given to the next, as the menu tests press them
+# The F12 menu's entries, by their place from the top (kEntries in
+# interface/f12/menu_structure.cpp). A run's first F12 opens the menu on the
+# first, Info, and Return opens the entry lit.
+ENTRY_DISKS = 1
+ENTRY_MACHINE = 2
+ENTRY_STARTUP = 3
+ENTRY_SOUND = 5
+ENTRY_RESTART_NEXT = 7
+# The Tabs from a panel's first control to one of its own, in the order Tab
+# walks them (FocusableOf() in interface/f12/menu_input.hpp): in the Machine
+# panel from the machines' cells past Choose ROM..., the memory and Swap
+# Command and Alternate to the mouse's speed, and one more to Ethernet
+# Connected; in the Disks panel, for a SCSI target with no disk in it, from
+# the list of drives past the kinds and Write Protected to New Blank Disk...,
+# as the disabled Eject takes no focus.
+TABS_TO_MOUSE_SPEED = 4
+TABS_TO_ETHERNET = 5
+TABS_TO_NEW_BLANK_DISK = 3
+MOUSE_SPEEDS = 5  # the Machine panel's mouse speeds: the right arrow this often reaches the fastest from any
+# The Up presses that take New Blank Disk...'s list from its default, 660 MB
+# (kDefaultHardDiskBlank in core/next/next_blanks.hpp), to its first, 105 MB.
+UPS_TO_SMALLEST_BLANK = 5
+# The F12 menu's and its messages' picture, as a screenshot's size line
+# gives it while either is shown (kPictureWidth and kPictureHeight in
+# interface/f12/menu_layout.hpp), and the NeXT's own screen's.
+F12_PICTURE = b"800 600"
+NEXT_PICTURE = b"1120 832"
+PPM_SIZE_LINE = 1  # the line of a binary PPM's header that gives its size
 
 # A ROM monitor's window, white, fills much of the screen.
 MONITOR_WHITE_PIXELS = 300000
@@ -81,7 +113,18 @@ HALTING_SYSTEM = "nMachineType = 2\nnCpuLevel = 3\n"  # a NeXTstation given a 68
 HALTED_START_FRAME = 300  # a start of the NeXT, asked for or a key, with its CPU halted and waiting
 HALTED_QUIT_FRAME = 600  # past the start and the CPU's next halt
 HALTED_LINE = "the NeXT's CPU halted"  # what the log says each time the CPU halts
-HALTED_MENU_QUIT_FRAME = 800  # past a start the menu's settings ask for, the menu closed at frame 460, and the next halt
+HALTED_MENU_QUIT_FRAME = 800  # past a start the menu's settings ask for, the menu closed at frame 360, and the next halt
+# What the log says each time no drive holds the disk the NeXT is set to start
+# from (kNoStartDiskLine in emulator/previous/machine/front_end.cpp), just
+# before the F12 menu's No Start Disk message shows.
+NO_START_DISK_LINE = re.compile(r"no drive holds the disk the NeXT is set to start from")
+# A NeXT Computer set to start from SCSI Disk with no disk in any target.
+NO_START_DISK_SYSTEM = "nMachineType = 0\n[Boot]\nnBootDevice = 1\n"
+NO_START_DISK_SHOT_FRAME = 60  # the No Start Disk message, shown before the NeXT's first start
+NO_START_DISK_ANSWER_FRAME = 70  # Space on its Start NeXT
+# Space on the No Start Disk message that a start from SCSI Disk with no disk
+# brings, past the menu that set it (closed at frame 360) and the restart.
+HALTED_NO_START_DISK_FRAME = 450
 # What the log says at each start of the NeXT, as Previous makes its memory
 # again and loads the ROM into it (memory_init() at each cold reset).
 START_LINE = re.compile(r"Loading ROM from ")
@@ -119,7 +162,6 @@ SWITCHED_OFF = 7300
 SWITCH_ON = 7400
 STARTING = 7500
 WORKSPACE_AGAIN = 13400
-MESSAGE_AREA = b"640 460"  # the size of the view the message is shown in
 # The Pi's time zone the Workspace test sets, UTC+5:30, and the abbreviation
 # of the zone file the NeXT is given for it. No zone file of NeXTSTEP's own
 # has that abbreviation, so finding it in the disk shows the Pi's zone got there.
@@ -164,14 +206,27 @@ def keys(usages_and_frames):
     return "".join(key(usage, frame) for usage, frame in usages_and_frames)
 
 
+def menu_keys(frame, entry, panel_keys, close=True):
+    """The keys, from FRAME on and MENU_KEY_FRAMES apart, that open the F12
+    menu, go down to its entry ENTRY (ENTRY_DISKS and the like) and open it
+    with Return, press each usage of PANEL_KEYS in turn, and close the menu
+    with F12, or leave it open where CLOSE is False."""
+    usages = [USAGE_F12] + [USAGE_DOWN] * entry + [USAGE_RETURN] + list(panel_keys) + ([USAGE_F12] if close else [])
+    return keys([(usage, frame + MENU_KEY_FRAMES * step) for step, usage in enumerate(usages)])
+
+
+def picture_size(ppm):
+    """The size line of the binary PPM PPM, as b"1120 832"; b"" where PPM is
+    empty or cut off before it."""
+    lines = ppm.split(b"\n", PPM_HEADER_LINES)
+    return lines[PPM_SIZE_LINE] if len(lines) > PPM_SIZE_LINE else b""
+
+
 def boot_from_scsi_keys(frame):
-    """The keys, from FRAME on, that open the menu, choose Machine (two down),
-    Boot (three down), Start From and SCSI Disk (one down), and close the
-    menu again 160 frames after FRAME."""
-    return keys([(USAGE_F12, frame), (USAGE_DOWN, frame + 10), (USAGE_DOWN, frame + 15), (USAGE_RETURN, frame + 20),
-                 (USAGE_DOWN, frame + 30), (USAGE_DOWN, frame + 35), (USAGE_DOWN, frame + 40),
-                 (USAGE_RETURN, frame + 50), (USAGE_RETURN, frame + 80), (USAGE_DOWN, frame + 110),
-                 (USAGE_RETURN, frame + 120), (USAGE_F12, frame + 160)])
+    """The keys, from FRAME on, that open the F12 menu's Startup panel, choose
+    SCSI Disk in its Start From (the right arrow from ROM Monitor), and close
+    the menu again 60 frames after FRAME."""
+    return menu_keys(frame, ENTRY_STARTUP, [USAGE_RIGHT])
 
 
 def between_halts(log):
@@ -506,51 +561,61 @@ def test_keyboard(simulator, results):
 
 
 def test_menu(simulator, results):
-    """The menu, and the settings it saves."""
-    print("The menu")
+    """The F12 menu, and the settings it saves."""
+    print("The F12 menu")
     menu = simulator.run("menu", "1200 shot before.ppm\n" + key(USAGE_F12, 1210) + "1230 shot menu.ppm\n" +
                          key(USAGE_ESCAPE, 1240) + "1260 shot after.ppm\n1261 quit\n")
-    results.check(menu.read("before.ppm") != menu.read("menu.ppm"), "menu", "F12 shows the menu")
+    results.check(screens.shows(menu.read("menu.ppm"), "f12_menu") and picture_size(menu.read("menu.ppm")) == F12_PICTURE,
+                  "menu", "F12 shows the F12 menu in its 800 by 600 picture")
     results.check(menu.read("before.ppm") == menu.read("after.ppm"), "menu", "Escape takes it away again")
-    # Menu, Restart (one down), with the NeXT at its ROM monitor.
-    restart = simulator.run("menurestart", keys([(USAGE_F12, REQUEST_FRAME),
-                                                 (USAGE_DOWN, REQUEST_FRAME + MENU_KEY_FRAMES),
-                                                 (USAGE_RETURN, REQUEST_FRAME + 2 * MENU_KEY_FRAMES)]) +
+    # Restart NeXT, which asks first: Tab to its Restart, and Space presses it.
+    restart = simulator.run("menurestart", menu_keys(REQUEST_FRAME, ENTRY_RESTART_NEXT, [USAGE_TAB, USAGE_SPACE], close=False) +
                             "%d quit\n" % (REQUEST_FRAME + MONITOR_FRAMES))
     results.check(restart.logged(r"the NeXT starts again, as asked") and
                   len(START_LINE.findall(restart.log())) == ONE_ASKED_STARTS, "menurestart",
-                  "the menu's Restart asks for a start, and the NeXT starts once for it")
+                  "the menu's Restart NeXT asks for a start, and the NeXT starts once for it")
 
-    print("The menu's settings")
-    # Menu, Machine (two down), Mouse Speed (seven down), the last: Fastest.
-    mouse = simulator.run("mouse", keys([(USAGE_F12, 600), (USAGE_DOWN, 610), (USAGE_DOWN, 615), (USAGE_RETURN, 620)] +
-                                        [(USAGE_DOWN, 650 + 5 * step) for step in range(7)] + [(USAGE_RETURN, 690)] +
-                                        [(USAGE_DOWN, 720 + 5 * step) for step in range(4)] +
-                                        [(USAGE_RETURN, 740), (USAGE_F12, 760)]) + "800 quit\n")
+    print("The F12 menu's settings")
+    # The Machine panel's mouse speed, the right arrow to its last: Fastest.
+    mouse = simulator.run("mouse", menu_keys(600, ENTRY_MACHINE, [USAGE_TAB] * TABS_TO_MOUSE_SPEED +
+                                             [USAGE_RIGHT] * MOUSE_SPEEDS) + "800 quit\n")
     results.check(mouse.configured("previous.cfg", r"^fLinScale = 2"), "mouse",
-                  "Machine > Mouse Speed saved in previous.cfg")
-    # Menu, Machine, Boot (three down), Start From, SCSI Disk (one down).
+                  "the Machine panel's mouse speed saved in previous.cfg")
+    # The Startup panel's Start From: SCSI Disk.
     boot_menu = simulator.run("boot_menu", boot_from_scsi_keys(600) + "800 quit\n")
     results.check(boot_menu.configured("previous.cfg", r"^nBootDevice = 1"), "boot_menu",
-                  "Machine > Boot > Start From saved in previous.cfg")
+                  "the Startup panel's Start From saved in previous.cfg")
     results.check(boot_menu.logged(BOOT_OPTIONS_RESET_LINE), "boot_menu", "the NeXT restarts for it")
-    # Menu, Machine, Ethernet Connected (four down): the NeXT's network, which
-    # a new card has plugged in, out.
-    ethernet = simulator.run("ethernet", keys([(USAGE_F12, 600), (USAGE_DOWN, 610), (USAGE_DOWN, 615),
-                                               (USAGE_RETURN, 620), (USAGE_DOWN, 630), (USAGE_DOWN, 635),
-                                               (USAGE_DOWN, 640), (USAGE_DOWN, 645), (USAGE_RETURN, 650),
-                                               (USAGE_F12, 700)]) + "1200 quit\n")
+    # The Machine panel's Ethernet Connected, which Space turns over: the
+    # NeXT's network, which a new card has plugged in, out.
+    ethernet = simulator.run("ethernet", menu_keys(600, ENTRY_MACHINE, [USAGE_TAB] * TABS_TO_ETHERNET + [USAGE_SPACE]) +
+                             "1200 quit\n")
     results.check(ethernet.configured("previous.cfg", r"^bEthernetConnected = FALSE"), "ethernet",
-                  "Machine > Ethernet Connected saved in previous.cfg")
-    # Menu, Disks, SCSI Disk 0, Create a Blank Hard Disk (two down), 105 MB.
-    blank = simulator.run("blank", keys([(USAGE_F12, 600), (USAGE_RETURN, 610), (USAGE_RETURN, 620), (USAGE_DOWN, 650),
-                                         (USAGE_DOWN, 655), (USAGE_RETURN, 660), (USAGE_RETURN, 690),
-                                         (USAGE_F12, 910)]) + "1200 quit\n")
+                  "the Machine panel's Ethernet Connected saved in previous.cfg")
+    # The Disks panel's New Blank Disk... for SCSI Disk 0, its list taken up
+    # to 105 MB, and Return presses Create.
+    blank = simulator.run("blank", menu_keys(600, ENTRY_DISKS, [USAGE_TAB] * TABS_TO_NEW_BLANK_DISK + [USAGE_SPACE] +
+                                             [USAGE_UP] * UPS_TO_SMALLEST_BLANK + [USAGE_RETURN]) + "1200 quit\n")
     disk = blank.path(os.path.join("disks", "blank105.sd"))
     results.check(os.path.isfile(disk) and os.path.getsize(disk) == BLANK_DISK_BYTES and not any(blank.read(disk)),
                   "blank", "a 105 MB blank disk, all zeros, in disks/")
     results.check(blank.configured("previous.cfg", r"^szImageName0 = .*disks/blank105\.sd"), "blank", "it is SCSI disk 0")
     results.check(blank.logged(r"SCSI disk 0: Insert .*blank105\.sd"), "blank", "the NeXT has it")
+
+
+def test_no_start_disk(simulator, results):
+    """A NeXT set to start from SCSI Disk while no SCSI target holds a disk:
+    the F12 menu's No Start Disk message says so before the NeXT starts, and
+    its Start NeXT, which Space presses as the keyboard's ring starts on it,
+    starts the NeXT as it is set."""
+    print("No Start Disk before a NeXT starts from a disk no drive holds")
+    name = "nostartdisk"
+    run = simulator.run(name, "%d shot message.ppm\n" % NO_START_DISK_SHOT_FRAME + key(USAGE_SPACE, NO_START_DISK_ANSWER_FRAME) +
+                        "%d shot started.ppm\n%d quit\n" % (MONITOR_FRAMES, MONITOR_FRAMES + 1), NO_START_DISK_SYSTEM)
+    results.check(run.logged(NO_START_DISK_LINE) and picture_size(run.read("message.ppm")) == F12_PICTURE, name,
+                  "the log says no drive holds the disk, and the message stands in the 800 by 600 picture")
+    results.check(picture_size(run.read("started.ppm")) == NEXT_PICTURE and len(NO_START_DISK_LINE.findall(run.log())) == 1,
+                  name, "Start NeXT starts the NeXT, whose screen shows again, and asks no more")
 
 
 def test_network(simulator, results):
@@ -571,12 +636,11 @@ def test_halt(simulator, results):
     results.check(halt.logged(r"CPU halted"), "halt", "the CPU halted")
     results.check(len(re.findall(r"CPU halted", halt.log())) <= 2, "halt", "it halted once, and waited")
 
-    print("A NeXT that waits, stopped, starts once, whether a key, the web UI or the menu's Restart starts it")
+    print("A NeXT that waits, stopped, starts once, whether Return on CPU Halted's Restart NeXT, the web UI or the menu's"
+          " Restart NeXT starts it")
     for name, start in (("haltkey", key(USAGE_RETURN, HALTED_START_FRAME)),
                         ("haltrequest", "%d webui coldstart\n" % HALTED_START_FRAME),
-                        ("haltmenu", keys([(USAGE_F12, HALTED_START_FRAME),
-                                           (USAGE_DOWN, HALTED_START_FRAME + MENU_KEY_FRAMES),
-                                           (USAGE_RETURN, HALTED_START_FRAME + 2 * MENU_KEY_FRAMES)]))):
+                        ("haltmenu", menu_keys(HALTED_START_FRAME, ENTRY_RESTART_NEXT, [USAGE_TAB, USAGE_SPACE], close=False))):
         run = simulator.run(name, start + "%d quit\n" % HALTED_QUIT_FRAME, HALTING_SYSTEM)
         starts = starts_in(between_halts(run.log()))
         results.check(starts == ONE_START, name,
@@ -593,24 +657,25 @@ def test_halt(simulator, results):
                   "the CPU halted, the NeXT started once from the image, and halted again (%d ROM loads, %d timing resets)"
                   % starts)
     name = "haltsettings"
-    run = simulator.run(name, boot_from_scsi_keys(HALTED_START_FRAME) + "%d quit\n" % HALTED_MENU_QUIT_FRAME,
-                        HALTING_SYSTEM)
+    run = simulator.run(name, boot_from_scsi_keys(HALTED_START_FRAME) + key(USAGE_SPACE, HALTED_NO_START_DISK_FRAME) +
+                        "%d quit\n" % HALTED_MENU_QUIT_FRAME, HALTING_SYSTEM)
     wait = between_halts(run.log())
     starts = starts_in(wait)
     results.check(wait is not None and BOOT_OPTIONS_RESET_LINE.search(wait) is not None and starts == ONE_START, name,
-                  "the CPU halted, the menu's Start From started the NeXT once, and it halted again "
-                  "(%d ROM loads, %d timing resets)" % starts)
+                  "the CPU halted, the menu's Start From and No Start Disk's Start NeXT started the NeXT once, and it "
+                  "halted again (%d ROM loads, %d timing resets)" % starts)
 
 
 def test_sound(simulator, results):
-    """Sound, Test Tone (NeXT's Way): two seconds at 44.1 kHz, made the
+    """The Sound panel's Play NeXT Tone: two seconds at 44.1 kHz, made the
     NeXT's way, must be two seconds at 48 kHz, 96000 frames, neither
     stretched (lower) nor squeezed (higher). With a buffer too small for the
     HDMI's transfers it came out stretched."""
     print("Sound at the NeXT's pitch over the Pi 5's HDMI (48 kHz, 32 ms at a time)")
-    script = (keys([(USAGE_F12, 300), (USAGE_DOWN, 320), (USAGE_DOWN, 330), (USAGE_DOWN, 340), (USAGE_DOWN, 350),
-                    (USAGE_RETURN, 360), (USAGE_DOWN, 380), (USAGE_DOWN, 390), (USAGE_DOWN, 400)]) +
-              "420 audio\n" + key(USAGE_RETURN, 430) + "800 audio\n801 quit\n")
+    # Tab past the volume and the output to Play NeXT Tone, and Space plays it
+    # while the menu stays open.
+    script = (menu_keys(300, ENTRY_SOUND, [USAGE_TAB, USAGE_TAB], close=False) +
+              "420 audio\n" + key(USAGE_SPACE, 430) + "800 audio\n801 quit\n")
     tone = simulator.run("tone", script, environment={"PRVSLY_SIM_RATE": TONE_RATE, "PRVSLY_SIM_CHUNK": TONE_CHUNK})
     results.check(tone.logged(r"test tone, 440 Hz at 44100 Hz .the NeXT's way."), "tone", "the tone played the NeXT's way")
     frames = sound_frames(tone.log())
@@ -699,10 +764,9 @@ def test_workspace(simulator, results, image):
     results.check(not screens.shows(workspace.read("before.ppm"), "workspace") and
                   screens.shows(workspace.read("up.ppm"), "workspace"), name,
                   "the Workspace is up by frame %d, and was not at %d" % (WORKSPACE_UP, WORKSPACE_NOT_YET))
-    off = workspace.read("off.ppm").split(b"\n", 2)
-    results.check(len(off) == 3 and off[1] == MESSAGE_AREA and
+    results.check(screens.shows(workspace.read("off.ppm"), "switched_off") and
                   len(re.findall(r"the NeXT switched itself off", workspace.log())) == 1, name,
-                  "the power key and Return switch it off, and say so")
+                  "the power key and Return switch it off, and the Switched Off message says so")
     results.check(not screens.shows(workspace.read("starting.ppm"), "workspace") and
                   screens.shows(workspace.read("again.ppm"), "workspace"), name,
                   "a key starts it again, to the Workspace by frame %d" % WORKSPACE_AGAIN)
@@ -730,6 +794,7 @@ def main():
     test_refresh_rate(simulator, results)
     test_keyboard(simulator, results)
     test_menu(simulator, results)
+    test_no_start_disk(simulator, results)
     test_network(simulator, results)
     test_halt(simulator, results)
     test_sound(simulator, results)

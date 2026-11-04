@@ -14,17 +14,31 @@
      at a time. */
   .two-columns { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; row-gap: 3px; }
   .one-column { display: grid; row-gap: 3px; }
-  /* Groups side by side, the room the panel's width gives them. */
-  .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+  /* Groups side by side, the room the panel's width gives them. Each is as
+     tall as the row, so the taller group sets the bottom edge of both. */
+  .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: stretch; }
   .columns > .readings { gap: var(--reading-gap); }
   .group > .two-columns { margin-top: 2px; }
   .group > label.two-state { margin: 3px 0; }
   /* One column that may grow narrower than its widest row, so a row can never
      push a group past its panel. */
   .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .pair { display: flex; align-items: center; gap: 8px; }
+  /* Between a label and what it names, as the kit's nx-row leaves it. */
+  :root { --label-gap: 8px; }
+  .pair { display: flex; align-items: center; gap: var(--label-gap); }
   .pair nx-field { flex: 1 1 auto; min-width: 0; }
   .pair input.entry { flex: 1 1 auto; min-width: 0; }
+  /* Rows of labels and fields in one grid. Each row is the kit's nx-row with
+     its box given up to the grid, so its labels stand in a column of their
+     own, at the right of it and so directly before their fields, and the
+     fields of one column share both edges. The rows step by the kit's gap
+     between two readings. */
+  .fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--label-gap);
+            row-gap: var(--reading-gap); align-items: center; }
+  .fields > nx-row { display: contents; }
+  /* A field takes its column's width rather than its own, so a column a
+     button shares is as wide as the button. */
+  .fields input.entry, .fields nx-field { width: 0; min-width: 100%; }
 
   /* The drives as a selection list, each with the disk that is in it. */
   .disks { display: grid; grid-template-columns: 230px 1fr; gap: 12px; }
@@ -243,31 +257,37 @@
 <nx-window data-f12="Network" name="f12-network" title="Network" fixed x="164" y="8" w="628" closed>
   <div class="stack">
     <div class="pair"><b>Address</b><nx-field data-f12="Address">10.0.0.159 on Ethernet</nx-field></div>
-    <div class="columns" style="grid-template-columns: 200px 1fr">
-      <div class="stack">
-        <fieldset class="group">
-          <legend>Connection</legend>
-          <div class="one-column">
-            <label class="two-state"><input type="radio" class="radio" name="net" data-f12="Connection:0"><span>Off</span></label>
-            <label class="two-state"><input type="radio" class="radio" name="net" data-f12="Connection:1" checked><span>Ethernet</span></label>
-            <label class="two-state"><input type="radio" class="radio" name="net" data-f12="Connection:2"><span>Wi-Fi</span></label>
-          </div>
-        </fieldset>
-        <fieldset class="group">
-          <legend>Web UI and Time</legend>
-          <div class="stack" style="gap: 6px">
-            <label class="two-state"><input type="checkbox" class="switch" checked data-f12="WebUi"><span>Web UI</span></label>
-            <div class="pair"><b>PIN</b><input class="entry" data-f12="WebUiPin" value="" placeholder="none"></div>
-            <div class="pair"><b>Time Zone</b><nx-field data-f12="TimeZone">UTC+1</nx-field></div>
-          </div>
-        </fieldset>
-      </div>
+    <!-- Connection over Web UI and Time, and Wi-Fi beside both. The second
+         row takes whatever Wi-Fi needs beyond the first, so the taller
+         column sets the bottom edge of both. -->
+    <div class="columns" style="grid-template-columns: 200px 1fr; grid-template-rows: auto 1fr">
       <fieldset class="group">
+        <legend>Connection</legend>
+        <div class="one-column">
+          <label class="two-state"><input type="radio" class="radio" name="net" data-f12="Connection:0"><span>Off</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="net" data-f12="Connection:1" checked><span>Ethernet</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="net" data-f12="Connection:2"><span>Wi-Fi</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="group">
+        <legend>Web UI and Time</legend>
+        <div class="stack" style="gap: var(--reading-gap)">
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="WebUi"><span>Web UI</span></label>
+          <div class="fields">
+            <nx-row><label>Time Zone</label><nx-field data-f12="TimeZone">UTC+1</nx-field></nx-row>
+          </div>
+        </div>
+      </fieldset>
+      <fieldset class="group" style="grid-column: 2; grid-row: 1 / span 2">
         <legend>Wi-Fi</legend>
-        <div class="stack" style="gap: 6px">
+        <div class="stack" style="gap: var(--reading-gap)">
           <nx-scroller class="networks"><div class="options" id="networks" tabindex="0" data-f12="WifiNetwork"></div></nx-scroller>
-          <div class="pair"><b>Name</b><input class="entry" data-f12="WifiName" value="Brandstätter"><b>Country</b><input class="entry" data-f12="WifiCountry" value="AT" style="flex: 0 0 36px"></div>
-          <div class="pair"><b>Password</b><input class="entry" type="password" data-f12="WifiPassword" value="secret password"><button data-f12="ScanWifi">Scan</button></div>
+          <!-- Country and Scan in a column at the right, which Scan's width
+               sets; Scan stands in it under Country's field. -->
+          <div class="fields" style="grid-template-columns: max-content minmax(0, 1fr) max-content max-content">
+            <nx-row><label>Name</label><input class="entry" data-f12="WifiName" value="Brandstätter"><label>Country</label><input class="entry" data-f12="WifiCountry" value="AT"></nx-row>
+            <nx-row><label>Password</label><input class="entry" type="password" data-f12="WifiPassword" value="secret password"><button data-f12="ScanWifi" style="grid-column: -2">Scan</button></nx-row>
+          </div>
         </div>
       </fieldset>
     </div>
@@ -446,8 +466,12 @@ const MESSAGES = {
   "halted": { name: "CPU Halted", text: ["The NeXT's CPU halted, as it does with another machine's ROM.", "Choose its ROM in the Machine panel, or restart the NeXT."], confirm: "Restart NeXT", cancel: "Previously Menu...", icon: "Workspace" },
   "stopped": { name: "Previous Stopped", text: ["No ROM for the NeXTcube Turbo: Rev_3.3_v74.BIN is not there.", "The log says more, as the User Guide explains."], confirm: "Restart Previously", cancel: "Power Off Previously", icon: "Workspace" },
   /* Before the NeXT starts from a disk no drive holds, in place of the
-     minute its ROM waits for one. Shown to phranck before it is built (P121). */
+     minute its ROM waits for one. phranck approved the SCSI one on November
+     1, 2026 (P121); the optical and floppy ones say the same of their
+     drives. */
   "no-start-disk": { name: "No Start Disk", text: ["The NeXT starts from SCSI Disk, and no SCSI drive holds a disk.", "Without one its ROM waits a minute and stops at NeXT>."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
+  "no-start-optical-disk": { name: "No Start Disk", text: ["The NeXT starts from Optical Disk, and no optical drive holds a disk.", "Without one its ROM has nothing to start from."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
+  "no-start-floppy-disk": { name: "No Start Disk", text: ["The NeXT starts from Floppy Disk, and no floppy drive holds a disk.", "Without one its ROM has nothing to start from."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
 };
 
 function openLit() {

@@ -4,8 +4,9 @@
  *        settings the values choose.
  *
  * The Machine, Startup and Disks panels show Previous's settings
- * (`emulator/previous/machine/next_settings.hpp`), and the Display panel's
- * boot screen group Previously's own (`core/settings/settings.h`). The menu
+ * (`emulator/previous/machine/next_settings.hpp`), the Display, Sound and
+ * Network panels Previously's own (`core/settings/settings.h`), and the
+ * Network panel the Wi-Fi file too (`core/network/wifi_config.hpp`). The menu
  * fills its values from them as it opens, keeps them consistent as they
  * change, and makes the settings they choose as it closes, which the front
  * end writes back once (`menu_front.cpp`).
@@ -18,11 +19,15 @@
 #ifndef PRVSLY_INTERFACE_F12_MENU_SETTINGS_HPP_
 #define PRVSLY_INTERFACE_F12_MENU_SETTINGS_HPP_
 
+#include "core/network/wifi_config.hpp"
+#include "core/settings/settings.h"
 #include "emulator/previous/machine/next_settings.hpp"
+#include "host/networking.h"
 #include "interface/boot/boot_settings.hpp"
 #include "interface/f12/menu_structure.hpp"
 #include "interface/f12/menu_values.hpp"
 
+#include <span>
 #include <string_view>
 
 namespace prvsly::f12 {
@@ -132,6 +137,27 @@ inline constexpr int kVolumeStep = 10;
 void ShowNextSettings(const machine::NextSettings &settings, MenuValues &values);
 
 /**
+ * @brief The NeXT's settings with the machine `previous.cfg` holds now, as
+ *        the Machine panel shows them when the menu opens.
+ *
+ * Previous reads `previous.cfg` only at its start, and the admin writes a
+ * machine into it while the NeXT runs (`POST /api/machine`, `ApplySettled()`
+ * in `interface/admin-machine/previous_config.hpp`), which the NeXT starts
+ * as at its next start. The file is read as the admin reads it
+ * (`admin::Describe()`), so both show the same machine.
+ *
+ * @param running The settings as Previous holds them
+ *        (`machine::ReadNextSettings()`).
+ * @param file `previous.cfg`'s text (`machine::SettingsFileText()`).
+ * @return @p running with the file's machine and memory, the memory none
+ *         where its banks are laid out otherwise than the machine's sizes;
+ *         @p running as it is where the file does not read as a
+ *         configuration, has no `kSystemSection`, or describes none of the
+ *         seven machines.
+ */
+machine::NextSettings FileMachine(const machine::NextSettings &running, std::string_view file);
+
+/**
  * @brief The NeXT's settings the values choose.
  * @param values The values, as the menu leaves them.
  * @param shown The settings the values were filled from.
@@ -171,8 +197,8 @@ void EjectDisk(MenuValues &values, machine::Drives &drives);
  * one that has a kind keeps it. An optical or floppy drive is connected. A
  * disk already in the drive is replaced. A hard disk put into the first SCSI
  * target of a NeXT that starts from its ROM monitor makes it start from the
- * SCSI disk, as today's menu did, so the disk is the one it starts from. The
- * group shows the drive as it is then.
+ * SCSI disk, so the disk is the one it starts from. The group shows the
+ * drive as it is then.
  *
  * @param values The values, whose list chooses the drive; the group and the
  *        start device follow.
@@ -193,6 +219,185 @@ bool InsertDisk(MenuValues &values, machine::Drives &drives, std::string_view im
  * @param values The values.
  */
 void FollowChange(Setting changed, MenuValues &values);
+
+/**
+ * @brief The Network panel's connection radio button for a `network`.
+ * @param value The setting's value, not `NULL`.
+ * @return `0` for off, as anything unknown is (`StartNetwork` in
+ *         `boards/raspberry-pi/network/link.cpp`), `1` for Ethernet, `2` for
+ *         Wi-Fi.
+ */
+[[nodiscard]] int ConnectionChoice(const char *value);
+
+/**
+ * @brief The `network` a radio button sets.
+ * @param choice The button, `0` to `2`; outside, off.
+ * @return `PRVSLY_NETWORK_OFF`, `PRVSLY_NETWORK_ETHERNET` or
+ *         `PRVSLY_NETWORK_WIFI`.
+ */
+[[nodiscard]] const char *ConnectionValue(int choice);
+
+/**
+ * @brief The Network panel's time zone step for a `timezone`.
+ * @param minutes_east The setting, minutes east of UTC, any.
+ * @return The step of the nearest whole hour, half an hour rounding away
+ *         from UTC: `0` for `kTimeZoneHoursMin` to `kTimeZoneHoursMax -
+ *         kTimeZoneHoursMin` for `kTimeZoneHoursMax`; outside them, the
+ *         nearer end.
+ */
+[[nodiscard]] int TimeZoneChoice(int minutes_east);
+
+/**
+ * @brief The `timezone` a step of the time zone sets.
+ * @param choice The step; outside, the nearer end.
+ * @return Minutes east of UTC, whole hours from `kTimeZoneHoursMin` to
+ *         `kTimeZoneHoursMax`.
+ */
+[[nodiscard]] int TimeZoneMinutes(int choice);
+
+/** @brief What the Network panel shows of Previously's settings and the
+ *         Wi-Fi file as the menu opens. */
+struct NetworkSettings {
+  /// `network`, not `NULL`; `PRVSLY_SETTING_NETWORK_DEFAULT`, off, by default.
+  const char *connection = PRVSLY_SETTING_NETWORK_DEFAULT;
+  /// `admin`, the HTTP admin that serves the web UI, as `prvsly_setting_on()`
+  /// reads it: `true` for on, `false` for off; `PRVSLY_SETTING_ADMIN_DEFAULT`,
+  /// on, by default.
+  bool web_ui = PRVSLY_SETTING_ADMIN_DEFAULT;
+  /// Whether the HTTP admin's start counter keeps it off
+  /// (`admin::HeldOffByStarts()`): `true` shows the web UI's switch off
+  /// whatever `web_ui` says, so switching it on sets the counter back
+  /// (`AdminStartsToReset()`); `false`, the default, shows `web_ui`.
+  bool admin_held_off = false;
+  /// `timezone`, minutes east of UTC; `PRVSLY_SETTING_TIMEZONE_DEFAULT`, UTC,
+  /// by default.
+  int time_zone = PRVSLY_SETTING_TIMEZONE_DEFAULT;
+  /// The Wi-Fi file as read (`ParseWifiConfig()`); no network and the country
+  /// `kWifiCountryDefault` by default.
+  WifiConfig wifi{};
+};
+
+/**
+ * @brief Fills the Network panel's values from the settings and the Wi-Fi
+ *        file.
+ * @param settings What they say.
+ * @param values Where the values go: the connection, the web UI, off while
+ *        the admin's start counter keeps the admin off, the time zone, and
+ *        the Wi-Fi network's name, password and country. A text
+ *        longer than an entry holds (`kTextMax`) shows empty.
+ */
+void ShowNetworkSettings(const NetworkSettings &settings, MenuValues &values);
+
+/**
+ * @brief The Wi-Fi file the values choose.
+ * @param values The values.
+ * @return The name, password and country as the entries hold them, views
+ *         into @p values.
+ */
+[[nodiscard]] WifiConfig ChosenWifiConfig(const MenuValues &values);
+
+/**
+ * @brief Puts the networks a scan found in the order the Network panel lists
+ *        them: the strongest signal first, networks as strong in the order
+ *        the scan heard them.
+ * @param networks The networks (`prvsly_wifi_scan()`).
+ */
+void OrderNetworks(std::span<prvsly_wifi_network> networks);
+
+/**
+ * @brief A network's name, as the Network panel lists it and writes it into
+ *        the Wi-Fi file.
+ * @param network The network, its name ended by a NUL within its buffer, as
+ *        `prvsly_wifi_scan()` gives it.
+ * @return The name, up to its NUL, or the whole buffer without one; a view
+ *         into @p network.
+ */
+[[nodiscard]] std::string_view NetworkName(const prvsly_wifi_network &network);
+
+/// The weakest signal the Network panel calls strong: `-60` dBm. A network
+/// heard at it or louder is `"strong"`.
+inline constexpr int kStrongSignal = -60;
+/// The weakest it calls good: `-70` dBm. Between it and `kStrongSignal` a
+/// network is `"good"`, below it `"weak"`.
+inline constexpr int kGoodSignal = -70;
+
+/**
+ * @brief What the Network panel's list says beside a network, in the
+ *        mockup's words: whether it needs a password, and how strong it is
+ *        heard (`kStrongSignal`, `kGoodSignal`).
+ * @param network The network.
+ * @return `"secure, strong"`, `"secure, good"`, `"secure, weak"`, or the
+ *         same with `"open"` for a network without a password.
+ */
+[[nodiscard]] std::string_view NetworkNote(const prvsly_wifi_network &network);
+
+/**
+ * @brief Fills the Network panel's list from the networks a scan found.
+ * @param networks The networks, in the list's order (`OrderNetworks()`).
+ * @param values Where the list goes: a row for each, standing on the network
+ *        the name's entry says, or on the first where it says none of them.
+ */
+void ShowNetworks(std::span<const prvsly_wifi_network> networks, MenuValues &values);
+
+/**
+ * @brief Takes a network chosen in the Network panel's list into its entries:
+ *        its name, the connection Wi-Fi, and the
+ *        password the Wi-Fi file has for it, or none for an open network and
+ *        for another one.
+ * @param changed The value that changed; any but `Setting::WifiNetwork`, or a
+ *        row past the networks, leaves the values as they are.
+ * @param values The values, whose list chooses the network.
+ * @param networks The networks the list shows.
+ * @param saved The Wi-Fi file as the menu opened, whose password a network of
+ *        its name keeps.
+ */
+void FollowNetworkChange(Setting changed, MenuValues &values, std::span<const prvsly_wifi_network> networks,
+                         const WifiConfig &saved);
+
+/**
+ * @brief Why the Wi-Fi file the values choose would not let the Pi join its
+ *        network.
+ * @param values The values.
+ * @param networks The networks the list shows, which tell a secure network.
+ * @return Empty where it would; otherwise what is wrong, as a clause for the
+ *         log: `WifiConfigFault()`'s, or a secure network the scan found
+ *         without a password.
+ */
+[[nodiscard]] std::string_view WifiFault(const MenuValues &values, std::span<const prvsly_wifi_network> networks);
+
+/**
+ * @brief The `network` the Network panel writes as the menu closes.
+ *
+ * Wi-Fi only with a network the Pi can join (`WifiFault()`), so a Pi
+ * reached over Ethernet is not switched to a Wi-Fi that leaves it unreached
+ * after it restarts.
+ *
+ * @param values The values.
+ * @param networks The networks the list shows.
+ * @return The connection's value (`ConnectionValue()`); `nullptr` for Wi-Fi
+ *         with a Wi-Fi file it could not join, which leaves `network` as it
+ *         is.
+ */
+[[nodiscard]] const char *ConnectionToWrite(const MenuValues &values, std::span<const prvsly_wifi_network> networks);
+
+/**
+ * @brief Whether the Network panel resets the HTTP admin's start counter as
+ *        the menu closes.
+ *
+ * Switching the web UI on sets the count back to `admin::kStartsAfterProof`,
+ * so an admin the counter keeps off (`admin::StartAdmin()` in
+ * `interface/admin-frame/start_guard.hpp`) starts again after Previously
+ * restarts. The board resets it with the admin's one reset,
+ * `admin::ResetAdminStarts()` (`prvsly_admin_reset_starts()` in
+ * `host/admin.h`).
+ *
+ * @param shown_on Whether the web UI's switch was on as the menu opened:
+ *        `true` for on, `false` for off.
+ * @param values The values, as the menu leaves them.
+ * @return `true` where the switch was off as the menu opened and is on now;
+ *         `false` otherwise, which leaves the counter as it is.
+ */
+[[nodiscard]] bool AdminStartsToReset(bool shown_on, const MenuValues &values);
 
 }  // namespace prvsly::f12
 

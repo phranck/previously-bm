@@ -4,7 +4,8 @@ Previous
 Previously's emulation is Previous (https://previous.alternative-system.com/),
 the NeXT emulator by Andreas Grabher, Simon Schubiger and Gilles Fétis,
 based on the Atari ST emulator Hatari, built into the kernels with
-Previously's front end (src/port/). Its notice, as in its readme.previous.txt:
+Previously's front end (emulator/previous/ and interface/). Its notice, as in
+its readme.previous.txt:
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -20,8 +21,7 @@ The GNU General Public License version 2 is GPL-2.0.txt in this folder;
 Previously as a whole is under version 3 (LICENSE.txt in the root of the
 card). Previous's 68030 and 68040 CPU core comes from WinUAE (Toni Wilen
 and others) and UAE (Bernd Schmidt and others); its DSP56001 emulation from
-ARAnyM and Hatari (GPL version 2 or later). Previously's menu uses the
-character set from Previous's font (src/gui-sdl/font10x16.h).
+ARAnyM and Hatari (GPL version 2 or later).
 
 Previous's NeXTdimension emulation, and its i860 emulator, are not in
 Previously (yet), nor are NeXT's ROMs.

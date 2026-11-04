@@ -24,6 +24,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstddef>
 #include <string_view>
 
@@ -63,7 +64,7 @@ constexpr int kFirstOptical = static_cast<int>(prvsly::next::kFirstOpticalDrive)
  * @return The request.
  */
 prvsly_notification Request(prvsly_notice notice, int drive, std::string_view subject) {
-  return {.notice = notice, .drive = drive, .subject = subject.data(), .code = "", .line = ""};
+  return {.notice = notice, .drive = drive, .subject = subject.data(), .code = ""};
 }
 
 /**
@@ -73,7 +74,7 @@ prvsly_notification Request(prvsly_notice notice, int drive, std::string_view su
  * @return The request.
  */
 prvsly_notification AdminRequest(std::string_view address, std::string_view code) {
-  return {.notice = PRVSLY_NOTICE_ADMIN, .drive = PRVSLY_NOTICE_NO_DRIVE, .subject = address.data(), .code = code.data(), .line = ""};
+  return {.notice = PRVSLY_NOTICE_ADMIN, .drive = PRVSLY_NOTICE_NO_DRIVE, .subject = address.data(), .code = code.data()};
 }
 
 /**
@@ -122,14 +123,33 @@ void TestStack() {
   Check(stack.Standing().size() == 2 && stack.Standing()[1].message.View() == "Two.", kName,
         "one of the same kind and headline is rewritten in place");
   Check(!stack.Expire(f12::kNotificationSeconds - 0.5), kName, "none goes before its seconds are up");
-  Check(stack.Expire(f12::kNotificationSeconds) && stack.Standing().size() == 1 && stack.Standing()[0].message.View() == "Two.",
+  Check(stack.Expire(2.0 + f12::kNotificationSeconds) && stack.Standing().size() == 1 && stack.Standing()[0].notice == PRVSLY_NOTICE_ADMIN,
         kName, "each goes once its seconds are up, the one rewritten counting from then");
-  Check(stack.Expire(2.0 + f12::kNotificationSeconds) && stack.Standing().empty(), kName, "and the last goes in its turn");
+  Check(stack.Expire(f12::kAdminNotificationSeconds) && stack.Standing().empty(), kName, "and the admin's goes last, once its own seconds are up");
   for (std::size_t drive = 0; drive <= f12::kNotificationsMax; ++drive) {
     stack.Post(f12::NoticeFor(Request(PRVSLY_NOTICE_MISSING_DISK, static_cast<int>(drive), "x.img"), 0.0));
   }
   Check(stack.Standing().size() == f12::kNotificationsMax && stack.Standing()[0].headline.View() == "SCSI Disk 1", kName,
         "one more than it holds pushes out the oldest");
+}
+
+void TestAdminLonger() {
+  f12::NotificationStack stack;
+  stack.Post(f12::NoticeFor(AdminRequest(kAddress, kCode), 0.0));
+  stack.Post(f12::NoticeFor(Request(PRVSLY_NOTICE_PREVIOUS, PRVSLY_NOTICE_NO_DRIVE, "One."), 0.0));
+  Check(stack.Expire(f12::kNotificationSeconds) && stack.Standing().size() == 1 && stack.Standing()[0].notice == PRVSLY_NOTICE_ADMIN,
+        kName, "the admin's address stands longer than the others, which go after their 3 s");
+  Check(!stack.Expire(9.5) && stack.Standing().size() == 1, kName, "the admin's still stands at 9.5 s");
+  Check(stack.Expire(10.0) && stack.Standing().empty(), kName, "and goes at 10 s, once its own seconds are up");
+}
+
+void TestRestart() {
+  f12::NotificationStack stack;
+  stack.Post(f12::NoticeFor(Request(PRVSLY_NOTICE_MISSING_DISK, 1, kImagePath), 2.1));
+  stack.Restart(8.1);
+  Check(!stack.Expire(8.1 + f12::kNotificationSeconds - 0.5) && stack.Standing().size() == 1, kName,
+        "a notification counts its seconds from a restart, so one posted under the boot screen stands once the picture returns");
+  Check(stack.Expire(8.1 + f12::kNotificationSeconds) && stack.Standing().empty(), kName, "and goes once those seconds are up");
 }
 
 void TestClaimedInPlace() {
@@ -147,7 +167,7 @@ void TestClaimedInPlace() {
  */
 prvsly_notification MockupRequest(prvsly_notice notice) {
   const f12::NotificationWords words = f12::NotificationLayoutOf(notice).words;
-  return {.notice = notice, .drive = 0, .subject = words.sample.data(), .code = words.code.data(), .line = ""};
+  return {.notice = notice, .drive = 0, .subject = words.sample.data(), .code = words.code.data()};
 }
 
 void TestPlaces() {
@@ -173,6 +193,7 @@ void TestPlaces() {
   for (std::size_t at = 0; as_wide && at < wrapped; ++at) {
     as_wide = Near(f12::MessageLineWidth(lines.at(at)), admin.lines[at].width, kWidthTolerance);
   }
+  for (std::size_t probe = 0; probe < wrapped; ++probe) { std::fprintf(stderr, "PROBE %zu [%.*s]\n", probe, static_cast<int>(lines[probe].size()), lines[probe].data()); }
   Check(as_wide && lines[0] == "http://10.0.0.159/ opens it from any" && lines.at(wrapped - 1) == "Admin code: 12345678", kName,
         "a message wraps where WebKit wraps it, each line as wide, and its line break starts the code's line");
   f12::PlacesOf(stack.Standing(), kNarrowWidth, places);
@@ -231,6 +252,8 @@ void TestHowMany() {
 int main() {
   TestWords();
   TestStack();
+  TestRestart();
+  TestAdminLonger();
   TestClaimedInPlace();
   TestPlaces();
   TestClaimedPlace();

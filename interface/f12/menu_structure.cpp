@@ -3,8 +3,7 @@
  * @brief The F12 menu's structure: see `menu_structure.hpp`.
  *
  * Every label, choice and note is the mockup's (`docs/f12-mockup/desk.html`),
- * and every effect today's menu's (`src/port/menu.c`, checked against
- * Previous's `change.c`, P068's findings).
+ * and every effect Previous's own (`change.c`, P068's findings).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -12,7 +11,11 @@
 #include "interface/f12/menu_structure.hpp"
 
 #include "core/memory/span_at.hpp"
+#include "core/network/wifi_config.hpp"
+#include "core/network/wifi_scan.hpp"
 #include "core/next/next_choices.hpp"
+#include "core/numbers/whole_number.hpp"
+#include "core/settings/settings.h"
 
 #include <array>
 #include <cstddef>
@@ -96,7 +99,8 @@ constexpr std::array kDriveControls{
     Control{.kind = Kind::Switch,
             .label = "Write Protected",
             .setting = Setting::WriteProtected,
-            .effect = Effect::RestartsNextForHardDisk},
+            .effect = Effect::RestartsNextForHardDisk,
+            .enabled = Enabled::NotStartDisk},
 };
 /// The Disks panel's groups: the list, and the group named after the chosen drive.
 constexpr std::array kDisksGroups{
@@ -304,11 +308,74 @@ constexpr std::array kSoundButtons{
 
 /// How the Pi is connected.
 constexpr std::array<std::string_view, 3> kConnections{"Off", "Ethernet", "Wi-Fi"};
-/// The time zones today's menu offers, UTC-12 to UTC+14 by whole hours.
-constexpr std::array<std::string_view, 27> kTimeZones{
-    "UTC-12", "UTC-11", "UTC-10", "UTC-9", "UTC-8", "UTC-7", "UTC-6", "UTC-5", "UTC-4",
-    "UTC-3",  "UTC-2",  "UTC-1",  "UTC",   "UTC+1", "UTC+2", "UTC+3", "UTC+4", "UTC+5",
-    "UTC+6",  "UTC+7",  "UTC+8",  "UTC+9", "UTC+10", "UTC+11", "UTC+12", "UTC+13", "UTC+14"};
+
+/// The time zones the stepper offers: one a whole hour from
+/// `kTimeZoneHoursMin` to `kTimeZoneHoursMax`.
+constexpr std::size_t kTimeZoneSteps = static_cast<std::size_t>(kTimeZoneHoursMax - kTimeZoneHoursMin) + 1;
+/// What every zone's words start with, and UTC's words: `"UTC"`, as the
+/// mockup writes `UTC+1`.
+constexpr std::string_view kUtc = "UTC";
+/// The most digits a zone's hours take: `2`, for the `12` and `14` at the
+/// ends.
+constexpr std::size_t kHourDigits = 2;
+static_assert(-kTimeZoneHoursMin < kDecimalBase * kDecimalBase && kTimeZoneHoursMax < kDecimalBase * kDecimalBase,
+              "a zone's hours take no more than kHourDigits digits");
+/// The most bytes a zone's words take: `"UTC"`, a sign and the hours' digits.
+constexpr std::size_t kTimeZoneBytes = kUtc.size() + 1 + kHourDigits;
+
+/** @brief A time zone's words, in a buffer of their own. */
+struct TimeZoneWords {
+  std::array<char, kTimeZoneBytes> text{};  ///< The words, `length` bytes of them; all `0` by default.
+  std::size_t length = 0;                   ///< Their bytes, from `0` to `kTimeZoneBytes`; `0`, none, by default.
+};
+
+/**
+ * @brief Every time zone's words, as the stepper shows them.
+ *
+ * Only the compiler runs it, as `Words()` above.
+ *
+ * @return `"UTC-12"` to `"UTC+14"`, `"UTC"` alone for UTC itself, from the
+ *         farthest west.
+ */
+consteval std::array<TimeZoneWords, kTimeZoneSteps> MakeTimeZoneWords() {
+  std::array<TimeZoneWords, kTimeZoneSteps> zones{};
+  for (std::size_t step = 0; step < kTimeZoneSteps; ++step) {
+    TimeZoneWords &zone = At(std::span{zones}, step);
+    const int hours = kTimeZoneHoursMin + static_cast<int>(step);
+    for (const char letter : kUtc) {
+      At(std::span{zone.text}, zone.length++) = letter;
+    }
+    if (hours == 0) {
+      continue;
+    }
+    At(std::span{zone.text}, zone.length++) = hours > 0 ? '+' : '-';
+    const int away = hours > 0 ? hours : -hours;
+    if (away >= kDecimalBase) {
+      At(std::span{zone.text}, zone.length++) = static_cast<char>('0' + (away / kDecimalBase));
+    }
+    At(std::span{zone.text}, zone.length++) = static_cast<char>('0' + (away % kDecimalBase));
+  }
+  return zones;
+}
+
+/// Every time zone's words, kept for the views below to point into.
+constexpr std::array kTimeZoneWords = MakeTimeZoneWords();
+
+/**
+ * @brief The time zones' words as the stepper's options.
+ * @return A view of each of `kTimeZoneWords`, in order.
+ */
+consteval std::array<std::string_view, kTimeZoneSteps> MakeTimeZones() {
+  std::array<std::string_view, kTimeZoneSteps> zones{};
+  for (std::size_t step = 0; step < kTimeZoneSteps; ++step) {
+    const TimeZoneWords &words = At(std::span{kTimeZoneWords}, step);
+    At(std::span{zones}, step) = {words.text.data(), words.length};
+  }
+  return zones;
+}
+
+/// The time zones the stepper offers, UTC-12 to UTC+14 by whole hours.
+constexpr std::array kTimeZones = MakeTimeZones();
 
 /// The Pi's address, above the groups.
 constexpr std::array kAddress{
@@ -318,10 +385,9 @@ constexpr std::array kAddress{
 constexpr std::array kConnection{
     Control{.kind = Kind::Radio, .setting = Setting::Connection, .effect = Effect::AfterRestart, .options = kConnections},
 };
-/// The web UI, its PIN and the time zone.
+/// The web UI and the time zone.
 constexpr std::array kWebUiAndTime{
     Control{.kind = Kind::Switch, .label = "Web UI", .setting = Setting::WebUi, .effect = Effect::AfterRestart},
-    Control{.kind = Kind::Entry, .label = "PIN", .setting = Setting::WebUiPin, .effect = Effect::AfterRestart},
     Control{.kind = Kind::Stepper,
             .label = "Time Zone",
             .setting = Setting::TimeZone,
@@ -331,8 +397,16 @@ constexpr std::array kWebUiAndTime{
 /// The Wi-Fi networks in reach, the one chosen and the button that looks for them.
 constexpr std::array kWifi{
     Control{.kind = Kind::List, .setting = Setting::WifiNetwork, .effect = Effect::AfterRestart},
-    Control{.kind = Kind::Entry, .label = "Name", .setting = Setting::WifiName, .effect = Effect::AfterRestart},
-    Control{.kind = Kind::Entry, .label = "Country", .setting = Setting::WifiCountry, .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Entry,
+            .label = "Name",
+            .setting = Setting::WifiName,
+            .effect = Effect::AfterRestart,
+            .length_max = kSsidBytesMax},
+    Control{.kind = Kind::Entry,
+            .label = "Country",
+            .setting = Setting::WifiCountry,
+            .effect = Effect::AfterRestart,
+            .length_max = kWifiCountryBytes},
     Control{.kind = Kind::Entry, .label = "Password", .setting = Setting::WifiPassword, .effect = Effect::AfterRestart},
     Control{.kind = Kind::Button, .label = "Scan", .effect = Effect::Action, .action = Action::ScanWifi},
 };

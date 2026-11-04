@@ -5,10 +5,12 @@
 // values it changes (menu_values.hpp): walking the menu, opening a panel and
 // going back, Tab through a panel's controls, each kind of control's keys,
 // the controls left out for the drive chosen and without the resolution
-// choice, typing into an entry, the questions, Restart NeXT's and Eject's,
-// whose Return presses nothing and whose Escape is the safe answer, a click
-// on an entry, a control or a
-// question's button, and a panel opened for a message.
+// choice, typing into an entry up to its length, a list's chosen row taken
+// again, the questions, Restart NeXT's and Eject's, whose Return presses
+// nothing and whose Escape is the safe answer, a click on an entry, a control
+// or a question's button, Write Protected withheld from the disk the NeXT
+// starts from, a panel opened for a message, and Choose ROM...'s list of the
+// card's ROMs.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -18,8 +20,12 @@
 #include "interface/f12/menu_input.hpp"
 
 #include "core/input/usages.h"
+#include "core/network/wifi_config.hpp"
+#include "core/network/wifi_scan.hpp"
 #include "core/next/next_blanks.hpp"
+#include "core/next/next_choices.hpp"
 #include "core/next/next_folder.hpp"
+#include "core/settings/settings.h"
 #include "core/testing/check.hpp"
 #include "interface/f12/test_layout.hpp"
 
@@ -47,6 +53,16 @@ constexpr int kPowerOff = 9;         ///< As `kDisks`.
 constexpr int kHide = 10;            ///< As `kDisks`.
 /// The first optical drive's row in the Disks panel's list.
 constexpr int kOpticalDrive = 7;
+/// The Disks panel's row of the SCSI target the NeXT starts from (`next::kStartTarget`).
+constexpr auto kStartTarget = static_cast<int>(prvsly::next::kStartTarget);
+/// The row of another SCSI target, the one after it.
+constexpr int kOtherTarget = kStartTarget + 1;
+/// The Startup panel's choices of the SCSI disk and of the ROM monitor.
+constexpr auto kStartsFromScsiDisk = static_cast<int>(prvsly::next::StartDeviceOf(prvsly::next::BootDevice::ScsiDisk));
+constexpr auto kStartsFromRomMonitor = static_cast<int>(prvsly::next::StartDeviceOf(prvsly::next::BootDevice::RomMonitor));  ///< As `kStartsFromScsiDisk`.
+/// A SCSI target's kinds of a hard disk and of a CD-ROM drive, as its radio buttons choose them.
+constexpr auto kHardDiskKind = static_cast<int>(prvsly::next::ScsiKindOf(prvsly::next::ScsiDevice::HardDisk));
+constexpr auto kCdRomKind = static_cast<int>(prvsly::next::ScsiKindOf(prvsly::next::ScsiDevice::CdRom));  ///< As `kHardDiskKind`.
 /// The keys 1 and 2 above the letters, by USB HID usage: `0x1E` and `0x1F`.
 constexpr unsigned kKeyOne = 0x1E;
 constexpr unsigned kKeyTwo = 0x1F;  ///< As `kKeyOne`.
@@ -131,7 +147,10 @@ void TestMachinePanel() {
   Check(Press(input, PRVSLY_USAGE_LEFT).kind == f12::Outcome::Kind::None && values.Choice(f12::Setting::Machine) == 0, kName,
         "and the left arrow stops at the first");
   Press(input, PRVSLY_USAGE_TAB);
-  Check(ActOf(Press(input, PRVSLY_USAGE_SPACE), f12::Action::ChooseRom), kName, "Tab reaches Choose ROM..., Space presses it");
+  Check(Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && input.Choosing() == f12::Action::ChooseRom, kName,
+        "Tab reaches Choose ROM..., Space presses it, and its panel opens");
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel, kName,
+        "Escape takes the focus back to the Machine panel");
   Press(input, PRVSLY_USAGE_TAB);
   values.SetChoice(f12::Setting::Memory, 4);
   Check(input.Focused()->setting == f12::Setting::Memory && Press(input, PRVSLY_USAGE_RIGHT).kind == f12::Outcome::Kind::None,
@@ -184,21 +203,37 @@ void TestEntries() {
   OpenEntry(input, kNetwork);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
-  Check(input.Focused()->setting == f12::Setting::WebUiPin, kName, "Tab reaches the PIN");
-  input.Key({.usage = kKeyOne, .typed = U'1'});
-  Check(ChangedOf(input.Key({.usage = kKeyTwo, .typed = U'2'}), f12::Setting::WebUiPin) && values.Text(f12::Setting::WebUiPin) == "12", kName,
-        "what is typed goes into the entry");
-  Press(input, PRVSLY_USAGE_BACKSPACE);
-  Check(values.Text(f12::Setting::WebUiPin) == "1", kName, "Backspace deletes the last character");
-  Press(input, PRVSLY_USAGE_DELETE);
-  Check(values.Text(f12::Setting::WebUiPin).empty(), kName, "Delete empties it");
-  Press(input, PRVSLY_USAGE_RETURN);
   Check(input.Focused()->setting == f12::Setting::TimeZone && ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::TimeZone),
-        kName, "Return goes on to the time zone, which the arrows step");
+        kName, "Tab goes from the web UI on to the time zone, which the arrows step");
   Press(input, PRVSLY_USAGE_TAB);
-  Check(Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None, kName, "an empty list of networks takes no arrow");
+  Check(Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None && Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
+        kName, "an empty list of networks takes no arrow and no Return");
   values.SetRows(f12::Setting::WifiNetwork, 3);
   Check(ChangedOf(Press(input, PRVSLY_USAGE_DOWN), f12::Setting::WifiNetwork), kName, "a filled one does");
+  Check(ChangedOf(Press(input, PRVSLY_USAGE_RETURN), f12::Setting::WifiNetwork) && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::WifiNetwork) &&
+            values.Choice(f12::Setting::WifiNetwork) == 1,
+        kName, "and Return or Space takes its chosen row again, the network the scan has chosen among them");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::WifiName, kName, "Tab reaches the network's name");
+  values.SetText(f12::Setting::WifiName, "");
+  input.Key({.usage = kKeyOne, .typed = U'1'});
+  Check(ChangedOf(input.Key({.usage = kKeyTwo, .typed = U'2'}), f12::Setting::WifiName) && values.Text(f12::Setting::WifiName) == "12", kName,
+        "what is typed goes into the entry");
+  Press(input, PRVSLY_USAGE_BACKSPACE);
+  Check(values.Text(f12::Setting::WifiName) == "1", kName, "Backspace deletes the last character");
+  Press(input, PRVSLY_USAGE_DELETE);
+  Check(values.Text(f12::Setting::WifiName).empty(), kName, "Delete empties it");
+  for (std::size_t typed = 0; typed <= prvsly::kSsidBytesMax; ++typed) {
+    input.Key({.usage = kKeyOne, .typed = U'1'});
+  }
+  Check(input.Focused()->setting == f12::Setting::WifiName && values.Text(f12::Setting::WifiName).size() == prvsly::kSsidBytesMax, kName,
+        "the network's name takes no more than 32 bytes");
+  Press(input, PRVSLY_USAGE_RETURN);
+  for (std::size_t typed = 0; typed <= prvsly::kWifiCountryBytes; ++typed) {
+    input.Key({.usage = kKeyOne, .typed = U'1'});
+  }
+  Check(input.Focused()->setting == f12::Setting::WifiCountry && values.Text(f12::Setting::WifiCountry).size() == prvsly::kWifiCountryBytes,
+        kName, "Return goes on to the country, which takes two letters");
 }
 
 void TestText() {
@@ -215,7 +250,12 @@ void TestText() {
   Check(values.SetText(f12::Setting::WifiPassword, full) && !values.Type(f12::Setting::WifiPassword, U'y') &&
             !values.SetText(f12::Setting::WifiPassword, full + "y"),
         kName, "nothing past 63 bytes");
-  Check(!values.Erase(f12::Setting::WebUiPin), kName, "and nothing to delete in empty text");
+  Check(!values.Erase(f12::Setting::WifiCountry), kName, "and nothing to delete in empty text");
+  const f12::Control one_byte{.kind = f12::Kind::Entry, .setting = f12::Setting::WifiCountry, .length_max = 1};
+  const f12::Control three_bytes{.kind = f12::Kind::Entry, .setting = f12::Setting::WifiName, .length_max = 3};
+  Check(values.Type(one_byte, U'A') && !values.Type(one_byte, U'T') && !values.Type(three_bytes, U'\U0001F600') &&
+            values.Text(f12::Setting::WifiCountry) == "A",
+        kName, "nor past a smaller limit, which takes a character whole or not at all");
 }
 
 void TestQuestions() {
@@ -267,15 +307,14 @@ void TestEject() {
 }
 
 /**
- * @brief Whether Tab reaches a button of the open panel.
- * @param input The menu's input, a panel open with its first control focused.
- * @param action The button's action.
- * @return `true` if the button takes the focus on a walk round the panel.
+ * @brief Whether Tab reaches a control of the open panel.
+ * @param input The menu's input, a panel open.
+ * @param control The control.
+ * @return `true` if the control takes the focus on a walk round the panel.
  */
-bool TabReaches(f12::MenuInput &input, f12::Action action) {
+bool TabReaches(f12::MenuInput &input, const f12::Control *control) {
   for (std::size_t step = 0; step < f12::kMaxFocusable; ++step) {
-    const f12::Control *focused = input.Focused();
-    if (focused != nullptr && focused->kind == f12::Kind::Button && focused->action == action) {
+    if (input.Focused() == control) {
       return true;
     }
     Press(input, PRVSLY_USAGE_TAB);
@@ -293,16 +332,15 @@ void TestDisabledButtons() {
   const f12::Control *insert = f12::ButtonOf(f12::PanelId::Disks, f12::Action::InsertDisk);
   Check(!f12::IsEnabled(*eject, values) && f12::IsEnabled(*blank, values) && f12::IsEnabled(*insert, values), kName,
         "a SCSI target with no disk in it leaves Eject disabled and the other two buttons enabled");
-  Check(!TabReaches(input, f12::Action::Eject) && TabReaches(input, f12::Action::NewBlankDisk) &&
-            TabReaches(input, f12::Action::InsertDisk),
-        kName, "Tab passes the disabled Eject and reaches the other two");
+  Check(!TabReaches(input, eject) && TabReaches(input, blank) && TabReaches(input, insert), kName,
+        "Tab passes the disabled Eject and reaches the other two");
   Check(input.Click({.kind = f12::Target::Kind::Control, .control = eject}).kind == f12::Outcome::Kind::None &&
             input.Where() == f12::Place::Panel && !input.Asking(),
         kName, "a click on the disabled Eject does nothing, and asks nothing");
   values.SetDiskInDrive(true);
-  Check(f12::IsEnabled(*eject, values) && TabReaches(input, f12::Action::Eject), kName, "a disk in the drive enables Eject and Tab reaches it");
+  Check(f12::IsEnabled(*eject, values) && TabReaches(input, eject), kName, "a disk in the drive enables Eject and Tab reaches it");
   values.SetChoice(f12::Setting::Drive, kOpticalDrive);
-  Check(!f12::IsEnabled(*blank, values) && !TabReaches(input, f12::Action::NewBlankDisk) && TabReaches(input, f12::Action::InsertDisk), kName,
+  Check(!f12::IsEnabled(*blank, values) && !TabReaches(input, blank) && TabReaches(input, insert), kName,
         "an optical drive leaves New Blank Disk... disabled for Tab, and Insert Disk... enabled");
   Check(input.Click({.kind = f12::Target::Kind::Control, .control = blank}).kind == f12::Outcome::Kind::None &&
             input.Where() == f12::Place::Panel && !input.Choosing(),
@@ -346,6 +384,10 @@ void TestClicks() {
   Check(ActOf(input.Click({.kind = f12::Target::Kind::Control, .control = f12::ButtonOf(f12::PanelId::Network, f12::Action::ScanWifi)}),
               f12::Action::ScanWifi),
         kName, "a click on a button presses it");
+  values.SetRows(f12::Setting::WifiNetwork, 2);
+  Check(ChangedOf(input.Click(On(f12::PanelId::Network, f12::Setting::WifiNetwork, 0)), f12::Setting::WifiNetwork) &&
+            values.Choice(f12::Setting::WifiNetwork) == 0,
+        kName, "a click on a list's chosen row takes it again");
 
   input.Click({.kind = f12::Target::Kind::Entry, .entry = kRestartNext});
   Check(input.Where() == f12::Place::Question && input.Click({.kind = f12::Target::Kind::Entry, .entry = 0}).kind == f12::Outcome::Kind::None &&
@@ -355,6 +397,35 @@ void TestClicks() {
         "a click on Cancel answers no, back in the panel");
   input.Click({.kind = f12::Target::Kind::Entry, .entry = kRestartNext});
   Check(ActOf(input.Click({.kind = f12::Target::Kind::Acting}), f12::Action::RestartNext), kName, "and one on Restart restarts");
+}
+
+void TestStartDiskProtection() {
+  f12::MenuValues values;
+  values.SetChoice(f12::Setting::StartFrom, kStartsFromScsiDisk);
+  values.SetChoice(f12::Setting::Drive, kStartTarget);
+  values.SetChoice(f12::Setting::DriveKind, kHardDiskKind);
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kDisks);
+  const f12::Control *protect = f12::ControlOf(f12::PanelId::Disks, f12::Setting::WriteProtected);
+  const f12::Target click = On(f12::PanelId::Disks, f12::Setting::WriteProtected, -1);
+  Check(protect != nullptr && !f12::IsEnabled(*protect, values) && !TabReaches(input, protect), kName,
+        "the hard disk the NeXT starts from leaves Write Protected disabled, and Tab passes it");
+  Check(input.Click(click).kind == f12::Outcome::Kind::None && !values.On(f12::Setting::WriteProtected), kName,
+        "and a click on it leaves the disk unprotected");
+  values.SetChoice(f12::Setting::DriveKind, kCdRomKind);
+  Check(f12::IsEnabled(*protect, values) && TabReaches(input, protect), kName, "a CD-ROM drive in that target can be protected");
+  values.SetChoice(f12::Setting::DriveKind, kHardDiskKind);
+  values.SetChoice(f12::Setting::Drive, kOtherTarget);
+  Check(f12::IsEnabled(*protect, values), kName, "so can a hard disk in another target");
+  values.SetChoice(f12::Setting::Drive, kStartTarget);
+  values.SetChoice(f12::Setting::StartFrom, kStartsFromRomMonitor);
+  Check(f12::IsEnabled(*protect, values), kName, "and the first target's hard disk where the NeXT starts from its ROM monitor");
+  values.SetChoice(f12::Setting::StartFrom, kStartsFromScsiDisk);
+  values.SetOn(f12::Setting::WriteProtected, true);
+  Check(f12::IsEnabled(*protect, values) && ChangedOf(input.Click(click), f12::Setting::WriteProtected) &&
+            !values.On(f12::Setting::WriteProtected) && !f12::IsEnabled(*protect, values),
+        kName, "a start disk already protected takes the click that unprotects it, and then no other");
 }
 
 /**
@@ -369,7 +440,7 @@ std::string ChosenPath(const f12::MenuInput &input) {
 
 void TestChooserKeys() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   input.SetBrowserRows(8);
   input.Open();
   OpenEntry(input, kDisks);
@@ -408,7 +479,7 @@ void TestChooserKeys() {
 
 void TestChooserButtons() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   f12::testing::OpenChooser(input, f12::Action::InsertDisk);
   Check(Press(input, PRVSLY_USAGE_TAB).kind == f12::Outcome::Kind::Moved && input.ChooserAt() == f12::ChooserFocus::Cancel &&
             Press(input, PRVSLY_USAGE_TAB).kind == f12::Outcome::Kind::Moved && input.ChooserAt() == f12::ChooserFocus::Choices,
@@ -438,7 +509,7 @@ void TestChooserButtons() {
 
 void TestChooserClicks() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   input.SetBrowserRows(1);
   Check(f12::testing::OpenChooser(input, f12::Action::InsertDisk).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Chooser, kName,
         "a click on Insert Disk... opens its panel");
@@ -484,7 +555,7 @@ int DriveTaking(std::optional<prvsly::next::BlankKind> kind) {
 
 void TestNewBlankDisk() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   input.SetSizeRows(kSizesInView);
   Check(f12::testing::OpenChooser(input, f12::Action::NewBlankDisk).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Chooser &&
             input.Choosing() == f12::Action::NewBlankDisk && input.ChooserAt() == f12::ChooserFocus::Choices,
@@ -514,7 +585,7 @@ void TestNewBlankDisk() {
 
 void TestNewBlankDiskClicks() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   input.SetSizeRows(kSizesInView);
   f12::testing::OpenChooser(input, f12::Action::NewBlankDisk);
   Check(input.Click({.kind = f12::Target::Kind::ChoiceRow, .option = 1, .column = 0}).kind == f12::Outcome::Kind::Moved &&
@@ -535,7 +606,7 @@ void TestNewBlankDiskClicks() {
 
 void TestNewBlankDiskDrives() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   values.SetChoice(f12::Setting::Drive, DriveTaking(prvsly::next::BlankKind::Floppy));
   f12::testing::OpenChooser(input, f12::Action::NewBlankDisk);
   Check(input.Where() == f12::Place::Chooser && input.ChosenBlank() != nullptr && input.ChosenBlank()->file == "blank1440.fd", kName,
@@ -545,6 +616,44 @@ void TestNewBlankDiskDrives() {
   Check(f12::testing::OpenChooser(input, f12::Action::NewBlankDisk).kind == f12::Outcome::Kind::None && input.Where() == f12::Place::Panel &&
             !input.Choosing(),
         kName, "an optical drive has no blank disk, and the button opens nothing");
+}
+
+/// The rows Choose ROM...'s list shows at once in the test.
+constexpr std::size_t kRomsInView = 3;
+/// The Turbos' ROM's row in `f12::testing::ReadRoms`.
+constexpr std::size_t kTurboRomRow = 2;
+
+void TestChooseRom() {
+  f12::MenuValues values;
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard, .roms = f12::testing::ReadRoms});
+  input.SetRomRows(kRomsInView);
+  input.SetRomInUse("Rev_3.3_v74.BIN");
+  Check(f12::testing::OpenChooser(input, f12::Action::ChooseRom, f12::PanelId::Machine).kind == f12::Outcome::Kind::Moved &&
+            input.Where() == f12::Place::Chooser && input.Choosing() == f12::Action::ChooseRom &&
+            input.ChooserAt() == f12::ChooserFocus::Choices,
+        kName, "Choose ROM... opens its panel, the keyboard at the list of the card's ROMs");
+  Check(input.ListNames().size() == 3 && input.ListNotes()[0] == "NeXT Computer" && input.ListChoice().Chosen() == kTurboRomRow &&
+            input.ChosenRom() == "Rev_3.3_v74.BIN" && input.CanAct(),
+        kName, "each ROM with the machines it starts, the one in use chosen");
+  Check(Press(input, PRVSLY_USAGE_UP).kind == f12::Outcome::Kind::Moved && input.ChosenRom() == "Rev_2.5_v66.BIN" &&
+            ActOf(Press(input, PRVSLY_USAGE_RETURN), f12::Action::ChooseRom) && input.Where() == f12::Place::Panel &&
+            input.ChosenRom() == "Rev_2.5_v66.BIN",
+        kName, "up chooses the ROM before it, and Return presses Choose, the ROM staying to be asked for");
+  f12::testing::OpenChooser(input, f12::Action::ChooseRom, f12::PanelId::Machine);
+  Check(input.ChosenRom() == "Rev_3.3_v74.BIN" && Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None, kName,
+        "it opens on the ROM in use again, and down stays on the last");
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel && !input.Choosing(), kName,
+        "Escape cancels, acting on nothing");
+  f12::testing::OpenChooser(input, f12::Action::ChooseRom, f12::PanelId::Machine);
+  Check(input.Click({.kind = f12::Target::Kind::ChoiceRow, .option = 0, .column = 0}).kind == f12::Outcome::Kind::Moved &&
+            input.ChosenRom() == "Rev_1.0_v41.BIN" && input.Click({.kind = f12::Target::Kind::Cancel}).kind == f12::Outcome::Kind::Moved &&
+            !input.Choosing(),
+        kName, "a click on a ROM chooses it, and one on Cancel closes the panel without acting");
+  input.SetRomInUse("Rev_0.8_v31.BIN");
+  f12::testing::OpenChooser(input, f12::Action::ChooseRom, f12::PanelId::Machine);
+  Check(!input.ListChoice().Chosen() && input.ChosenRom().empty() && !input.CanAct() &&
+            Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
+        kName, "a ROM in use the card doesn't hold chooses none, and Choose can't be pressed until one is");
 }
 
 void TestDrag() {
@@ -625,6 +734,7 @@ int main() {
   TestEject();
   TestDisabledButtons();
   TestClicks();
+  TestStartDiskProtection();
   TestDrag();
   TestChooserKeys();
   TestChooserButtons();
@@ -632,6 +742,7 @@ int main() {
   TestNewBlankDisk();
   TestNewBlankDiskClicks();
   TestNewBlankDiskDrives();
+  TestChooseRom();
   TestOffered();
   TestLookUps();
   return prvsly::test::Finish();

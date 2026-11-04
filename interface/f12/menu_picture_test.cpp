@@ -4,10 +4,13 @@
 // Tests the F12 menu's picture (interface/f12/menu_picture.hpp): the desk
 // round the menu, the lit entry, a panel opened beside it, a radio group's
 // choice, the controls left out for the drive chosen and without the
-// resolution choice, a password drawn as dots, the question with its focus
-// on Cancel first, the machines' cells, the keyboard's ring round a button
-// and the time zone, a reading cut where its field ends, and the drawing of
-// the board in the Info panel's portrait, and a message on the desk alone.
+// resolution choice, a password drawn as dots, each network's note beside
+// its name and the rows a panel's list shows, the question with its focus
+// on Cancel first, a disabled button and Write Protected disabled for the
+// disk the NeXT starts from, the machines' cells, the keyboard's ring round a
+// button and the time zone, a reading cut where its field ends, the drawing
+// of the board in the Info panel's portrait, Choose ROM...'s panel with the
+// card's ROMs and the machine's picture, and a message on the desk alone.
 // Each check but the portrait's compares two pictures that differ in one
 // value, so it holds whatever the kit's parts look like; the portrait's
 // compares it with the drawing.
@@ -24,6 +27,8 @@
 
 #include "core/input/usages.h"
 #include "core/memory/span_at.hpp"
+#include "core/next/next_choices.hpp"
+#include "core/next/next_folder.hpp"
 #include "core/testing/check.hpp"
 #include "interface/nextstep/canvas.hpp"
 
@@ -31,6 +36,7 @@
 #include "prvsly_kit_tokens.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -59,6 +65,8 @@ constexpr int kOpticalDrive = 7;
 constexpr std::size_t kSizesInView = 7;
 /// A drawing's pixel's opacity where it covers what is under it: `0xFF`.
 constexpr std::uint32_t kOpaque = 0xFFU;
+/// The networks the mockup's list shows: `4`.
+constexpr std::size_t kMockupNetworks = 4;
 
 /** @brief A picture of the menu, the size it is shown at. */
 using Picture = std::vector<std::uint16_t>;
@@ -270,6 +278,29 @@ void TestEntries() {
         "and a dot more for a character more");
 }
 
+void TestNetworks() {
+  Check(f12::PanelListRowsInView(f12::PanelId::Disks, f12::Setting::Drive) >= prvsly::next::kDrives &&
+            f12::PanelListRowsInView(f12::PanelId::Network, f12::Setting::WifiNetwork) >= kMockupNetworks &&
+            f12::PanelListRowsInView(f12::PanelId::Info, f12::Setting::Drive) == 0,
+        kName, "the Disks panel's list shows every drive, the Network panel's the mockup's four networks, and Info has no list");
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kNetwork);
+  constexpr std::array<std::string_view, 2> kFound{"Home", "Guest"};
+  constexpr std::array<std::string_view, 2> kNotes{"secure, strong", "open, good"};
+  values.SetRows(f12::Setting::WifiNetwork, static_cast<int>(kFound.size()));
+  const Picture names = Draw(input, values, {.networks = kFound});
+  const Picture notes = Draw(input, values, {.networks = kFound, .network_notes = kNotes});
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Network, false);
+  const f12::Part &list = *std::ranges::find_if(layout.parts, [](const f12::Part &part) { return part.kind == f12::PartKind::List; });
+  const f12::Box first_row = list.boxes[0];
+  const f12::Box right_half{.left = first_row.left + (first_row.width / 2), .top = first_row.top, .width = first_row.width / 2, .height = first_row.height};
+  const f12::Box left_half{.left = first_row.left, .top = first_row.top, .width = first_row.width / 2, .height = first_row.height};
+  Check(DifferIn(names, notes, right_half) && !DifferIn(names, notes, left_half) && !DifferIn(names, notes, list.boxes[2]), kName,
+        "each network's note stands at the right of its row, its name at the left, and a row without a network shows none");
+}
+
 void TestQuestion() {
   f12::MenuValues values;
   f12::MenuInput input(values);
@@ -287,7 +318,7 @@ void TestQuestion() {
 
 void TestChooser() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   const f12::PanelLayout &layout = f12::ChooserLayout(f12::Action::InsertDisk);
   input.SetBrowserRows(f12::ChooserRowsInView(layout));
   Check(f12::ChooserRowsInView(layout) == 8 && f12::ChooserRowsInView(f12::ChooserLayout(f12::Action::Eject)) == 1, kName,
@@ -326,7 +357,7 @@ void TestChooser() {
 
 void TestNewBlankDisk() {
   f12::MenuValues values;
-  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard});
   const f12::PanelLayout &layout = f12::ChooserLayout(f12::Action::NewBlankDisk);
   input.SetSizeRows(f12::ChooserRowsInView(layout));
   Check(f12::ChooserRowsInView(layout) == kSizesInView, kName, "the list of New Blank Disk... shows its rows at once");
@@ -361,6 +392,68 @@ void TestNewBlankDisk() {
   const Picture closed_writing = Draw(input, values, {.writing = kWriting});
   Check(DifferIn(closed, closed_writing, layout.frame) && DifferIn(closed, closed_writing, list), kName,
         "and the panel stays up while it writes, though the input has closed it");
+}
+
+/**
+ * @brief The card's roms folder as `f12::testing::ReadRoms` holds it, but
+ *        with nothing beside its ROMs.
+ * @param folder The folder from the card's root.
+ * @param out Where its ROMs go.
+ * @return As `f12::testing::ReadRoms()`.
+ */
+bool ReadRomsWithoutNotes(std::string_view folder, prvsly::next::CardFolder &out) {
+  prvsly::next::CardFolder noted;
+  const bool read = f12::testing::ReadRoms(folder, noted);
+  out.Clear();
+  for (const std::string_view name : noted.Names()) {
+    static_cast<void>(out.Add(name, false));
+  }
+  return read;
+}
+
+/// The machines' places in `next::kMachines`.
+constexpr int kNextComputer = 0;
+constexpr int kStationTurboColor = 6;  ///< As `kNextComputer`.
+
+/**
+ * @brief Opens Choose ROM... from the Machine panel and draws it.
+ * @param input The menu's input, the ROM in use told.
+ * @param values The values, the machine chosen.
+ * @return The picture.
+ */
+Picture ChooseRom(f12::MenuInput &input, const f12::MenuValues &values) {
+  input.SetRomRows(f12::ChooserRowsInView(f12::ChooserLayout(f12::Action::ChooseRom)));
+  f12::testing::OpenChooser(input, f12::Action::ChooseRom, f12::PanelId::Machine);
+  return Draw(input, values);
+}
+
+void TestChooseRom() {
+  const f12::PanelLayout &layout = f12::ChooserLayout(f12::Action::ChooseRom);
+  f12::MenuValues values;
+  values.SetChoice(f12::Setting::Machine, kStationTurboColor);
+  f12::MenuInput input(values, {.folders = f12::testing::ReadCard, .roms = f12::testing::ReadRoms});
+  input.SetRomInUse("Rev_3.3_v74.BIN");
+  input.Open();
+  input.Show(f12::PanelId::Machine);
+  const Picture machine = Draw(input, values);
+  const Picture roms = ChooseRom(input, values);
+  const f12::Box list = PartOf(layout, f12::PartKind::List, f12::Action::None).box;
+  Check(DifferIn(machine, roms, layout.frame) && DifferIn(machine, roms, list), kName,
+        "Choose ROM... asks in an attention panel holding the list of the card's ROMs");
+  f12::MenuInput plain(values, {.folders = f12::testing::ReadCard, .roms = ReadRomsWithoutNotes});
+  plain.SetRomInUse("Rev_3.3_v74.BIN");
+  Check(DifferIn(roms, ChooseRom(plain, values), list), kName, "each ROM with the machines it starts beside it");
+  const f12::Box icon = PartOf(layout, f12::PartKind::Icon, f12::Action::None).box;
+  const f12::Box subtitle = PartOf(layout, f12::PartKind::Subtitle, f12::Action::None).box;
+  f12::MenuValues cube = values;
+  cube.SetChoice(f12::Setting::Machine, kNextComputer);
+  const Picture computer = Draw(input, cube);
+  Check(DifferIn(roms, computer, icon) && DifferIn(roms, computer, subtitle), kName,
+        "the panel wears the machine's picture and names the machine under its name");
+  const f12::QuestionButtons buttons = f12::QuestionButtonsOf(layout, f12::ChooserFor(f12::Action::ChooseRom));
+  input.SetRomInUse("Rev_0.8_v31.BIN");
+  Check(DifferIn(roms, ChooseRom(input, values), RectBox(buttons.acting)), kName,
+        "Choose is drawn disabled while no ROM is chosen");
 }
 
 void TestDisabledButtons() {
@@ -398,6 +491,24 @@ void TestDisabledButtons() {
   const Picture ring = Draw(input, values);
   Check(DifferIn(optical, ring, Around(eject)) && !DifferIn(optical, ring, Around(blank)), kName,
         "the keyboard's ring goes round Eject and passes New Blank Disk...");
+}
+
+void TestStartDiskProtection() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kDisks);
+  const f12::Box protect = BoxOf(f12::LayoutOf(f12::PanelId::Disks, false), f12::PartKind::Switch, f12::Setting::WriteProtected, -1);
+  const std::uint16_t black = prvsly::nextstep::Color565(kit::kBlack);
+  const std::uint16_t dark = prvsly::nextstep::Color565(kit::kDark);
+  const Picture offered = Draw(input, values);
+  values.SetChoice(f12::Setting::StartFrom, static_cast<int>(prvsly::next::StartDeviceOf(prvsly::next::BootDevice::ScsiDisk)));
+  const Picture withheld = Draw(input, values);
+  // The switch's bitmap is the same either way, so only its words move from
+  // black to dark gray.
+  Check(CountColor(withheld, protect, black) < CountColor(offered, protect, black) &&
+            CountColor(withheld, protect, dark) > CountColor(offered, protect, dark),
+        kName, "Write Protected's words are dark gray for the hard disk the NeXT starts from, black for one it does not");
 }
 
 void TestMachine() {
@@ -442,11 +553,10 @@ void TestTimeZone() {
   input.Open();
   OpenEntry(input, kNetwork);
   Press(input, PRVSLY_USAGE_TAB);
+  const Picture web_ui = Draw(input, values);
   Press(input, PRVSLY_USAGE_TAB);
-  const Picture pin = Draw(input, values);
-  Press(input, PRVSLY_USAGE_RETURN);
   const Picture zone = Draw(input, values);
-  Check(DifferIn(pin, zone, Around(BoxOf(f12::LayoutOf(f12::PanelId::Network, false), f12::PartKind::Reading, f12::Setting::TimeZone, -1))),
+  Check(DifferIn(web_ui, zone, Around(BoxOf(f12::LayoutOf(f12::PanelId::Network, false), f12::PartKind::Reading, f12::Setting::TimeZone, -1))),
         kName, "the keyboard's ring goes round the time zone while it steps");
 }
 
@@ -526,10 +636,13 @@ int main() {
   TestRadios();
   TestShownControls();
   TestEntries();
+  TestNetworks();
   TestQuestion();
   TestChooser();
   TestNewBlankDisk();
+  TestChooseRom();
   TestDisabledButtons();
+  TestStartDiskProtection();
   TestMachine();
   TestOfferedSteps();
   TestTimeZone();

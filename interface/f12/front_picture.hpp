@@ -3,7 +3,7 @@
  * @brief The picture the F12 menu and its messages show in place of the
  *        NeXT's, with NeXTSTEP's arrow over it.
  *
- * The menu (`menu_front.h`) and the messages (`message_front.h`) draw into
+ * The menu (`menu_run.hpp`) and the messages (`message_front.cpp`) draw into
  * one 800 by 600 picture, which takes the NeXT's place on the display while
  * either is shown (`prvsly_picture_replace()` in `host/picture.h`). The arrow
  * follows the mouse over it (`menu_pointer.hpp`), and a press of the left

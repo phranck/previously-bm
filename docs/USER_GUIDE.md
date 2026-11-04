@@ -16,23 +16,18 @@ Raspberry Pi. How fast NeXTSTEP runs on a Pi is not known yet.
 | `start4.elf`, `fixup4.dat`, `armstub8-rpi4.bin`, `*.dtb`, `overlays/` | Raspberry Pi firmware (the Pi 5's own is in its EEPROM) |
 | `config.txt`     | Raspberry Pi firmware settings: the display mode            |
 | `cmdline.txt`    | Previously's options (see Options)                              |
-| `previously.cfg`     | Settings changed in Previously's menu (written by Previously)       |
-| `previous.cfg`   | Previous's settings: the machine, ROMs, memory, the disks (written when the menu changes them, and by a start that finds none or has to change one) |
+| `previously.cfg`     | Settings changed in the F12 menu (written by Previously)    |
+| `previous.cfg`   | Previous's settings: the machine, ROMs, memory, the disks (written when the F12 menu changes them, and by a start that finds none or has to change one) |
 | `roms/`          | The NeXT's ROMs: your own (see ROMs)                        |
 | `disks/`         | For your disk images (any folder works)                     |
 | `Documents/Pictures/` | Pictures of the NeXT's screen taken in the HTTP admin, as `Screen YYYY-MM-DD HH.MM.SS.png` in the Pi's local time (written by Previously) |
 | `firmware/`      | Wi-Fi firmware                                              |
 
-The NeXT writes straight to its disk images on the card, and Previously pushes what it wrote out to the card two seconds after the NeXT stopped writing, and at the latest five seconds after the first write that waits while it keeps writing. Shutting NeXTSTEP down first keeps its disk tidy: Power Off in the Workspace, F10 (the NeXT's power key) and then Turn It Off, or the Pi 5's power button and the menu's Power Off, which press the NeXT's power key and switch the Pi off once the NeXT has switched itself off. Switching the Pi off without that leaves NeXTSTEP's disk marked as not shut down, and the next start checks the whole file system, as on a real NeXT.
+The NeXT writes straight to its disk images on the card, and Previously pushes what it wrote out to the card two seconds after the NeXT stopped writing, and at the latest five seconds after the first write that waits while it keeps writing. Shutting NeXTSTEP down first keeps its disk tidy: Power Off in the Workspace, F10 (the NeXT's power key) and then Turn It Off, or the Pi 5's power button and the F12 menu's Power Off, which press the NeXT's power key and switch the Pi off once the NeXT has switched itself off. Switching the Pi off without that leaves NeXTSTEP's disk marked as not shut down, and the next start checks the whole file system, as on a real NeXT.
 
 ## ROMs
 
-A NeXT starts from its ROM. NeXT's ROMs are copyrighted and not included:
-copy images of yours into the card's `roms` folder (see
-[ROMS.txt](ROMS.txt)). Previously finds them by size: 64K for the NeXT Computer
-(ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos
-(ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). Another can
-be chosen in the menu: *Machine*, *ROM*.
+A NeXT starts from its ROM. NeXT's ROMs are copyrighted and not included: copy images of yours into the card's `roms` folder (see [ROMS.txt](ROMS.txt)). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). Another can be chosen in the F12 menu's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder, each with the machines it starts, and *Choose* takes the one chosen for the machine the panel shows.
 
 A new card's NeXT starts in its ROM monitor, the `NeXT>` prompt (`help`
 there lists its commands), until a hard disk is put in SCSI disk 0 (see
@@ -40,53 +35,56 @@ Disks); then it starts from that disk.
 
 ## Disks
 
-*Disks* in the menu has the NeXT's drives:
+The F12 menu's *Disks* panel lists the NeXT's drives, and the group beside the list shows the drive chosen: the disk in it, and what it is.
 
-- **SCSI Disk 0 to 6**: each a hard disk, a CD-ROM or a floppy drive, with
-  a disk image. NeXTSTEP and OPENSTEP are installed on a hard disk image
-  (a raw image of the whole disk), of at most 2 GB on the Pi (the C library
-  Previously uses can't go further into a file). Inserting a hard disk in SCSI
-  disk 0 also makes the NeXT start from it (*Machine*, *Boot*, *Start From*
-  chooses otherwise).
-- **Optical Drive 0, 1**: the NeXT Computer's magneto-optical drives, with
-  optical disk images.
-- **Floppy Drive**: the 2.88 MB floppy drive of the 68040 machines.
+- **SCSI Disk 0 to 6**: each a hard disk, a CD-ROM or a floppy drive, or none, as its radio buttons choose, with a disk image. NeXTSTEP and OPENSTEP are installed on a hard disk image (a raw image of the whole disk), of at most 2 GB on the Pi (the C library Previously uses can't go further into a file). A hard disk put into SCSI Disk 0 of a NeXT that starts from its ROM monitor also makes it start from that disk (the Startup panel's *Start From* chooses otherwise).
+- **Optical Drive 0, 1**: the NeXT Computer's magneto-optical drives, with optical disk images, each connected or not (*Drive Connected*).
+- **Floppy Drive**: the 2.88 MB floppy drive of the 68040 machines, connected or not.
 
-The menu offers the files whose names end in a disk image's extension: `.dd`, `.dsk`, `.hd`, `.img`, `.raw` or `.sd` for a hard disk, `.cdr` or `.iso` for a CD-ROM, `.od` for an optical disk and `.fd` for a floppy.
+*Insert Disk...* browses the card's folders as NeXTSTEP's Open panel does, in the `disks` folder at first and later in the folder last used, and *Insert* puts the image chosen into the drive. It offers the files whose names end in a disk image's extension: `.dd`, `.dsk`, `.hd`, `.img`, `.raw` or `.sd` for a hard disk, `.cdr` or `.iso` for a CD-ROM, `.od` for an optical disk and `.fd` for a floppy. *Eject* takes the disk out, after asking. *Write Protected* protects the disk in the drive. It is not offered for the hard disk the NeXT starts from, as NeXTSTEP's disk check stalls on a write protected start disk; a protection already set can still be taken away there.
 
-Changing a hard disk restarts the NeXT.
+The menu writes the drives back as it closes. Changing a hard disk, a SCSI target's kind or a drive's connection restarts the NeXT, and a CD-ROM, an optical disk or a floppy goes in at once.
 
-**Blank disks**: *Create a Blank Hard Disk...* (in a SCSI disk's menu) and
-*Create a Blank Disk...* (the floppy drive's) make an empty disk image in
-the card's `disks` folder and insert it, for installing NeXTSTEP on (from
-a CD-ROM image in another SCSI disk) or for more space. The sizes are those
-of the NeXT's own drives, which Previous recognises: 105 MB to 2.8 GB hard
-disks (the two "early NeXTSTEP" ones for NeXTSTEP before 2.0), and 720 KB,
-1.44 MB and 2.88 MB floppies. NeXTSTEP's BuildDisk (or Disk.app) then
-labels and formats it. A big one takes a while to write to the SD card;
-the menu shows how far it is.
+**Blank disks**: *New Blank Disk...*, for a SCSI target or the floppy drive, lists the sizes of the NeXT's own drives, which Previous recognises: 105 MB to 2.8 GB hard disks, two of them for NeXTSTEP before 2.0, and 720 KB, 1.44 MB and 2.88 MB floppies. *Create* writes an empty disk image of that size into the card's `disks` folder and puts it into the drive, for installing NeXTSTEP on (from a CD-ROM image in another SCSI target) or for more space. NeXTSTEP's BuildDisk (or Disk.app) then labels and formats it. A big one takes a while to write to the SD card; the panel shows how far it is.
 
-## The menu
+## The F12 menu
 
-**F12** opens the menu, and the NeXT stops while it's open. The arrow keys move, **Enter** chooses, **Esc** goes back, and F12 again closes it.
+**F12** opens the F12 menu, in NeXTSTEP's look, and the NeXT stops while it's open. Its 800 by 600 picture stands in the middle of the screen, twice as large on a screen of 1600 by 1200 or more, with the desk's purple around it. The menu is at its upper left, and each entry's panel opens beside it.
 
-| Item          | What it has |
-|---------------|-------------|
-| Disks         | SCSI disks, optical drives and the floppy drive; blank disks |
-| Restart       | Switching the NeXT off and on |
-| Machine       | The machine, its ROM, memory, what it starts from (Boot), variable speed, swapping Command and Alt, mouse speed |
-| Video         | Screen size, resolution |
-| Sound         | Volume, HDMI or the headphone jack |
-| Network       | The Pi's Ethernet or Wi-Fi, the web UI |
-| About         | Versions, the machine, the display, how fast the emulation runs |
+The keyboard reaches everything. The up and down arrows light an entry, and **Return** opens its panel or asks its question. In a panel, **Tab** walks the controls (**Shift-Tab** walks back), the arrow keys move a choice, a slider or a list, **Space** turns a switch over or presses a button, and what is typed goes into an entry. **Esc** goes back, and **F12** closes the menu wherever it is. The mouse works too: NeXTSTEP's arrow follows it, a click picks what it lands on, and a slider can be dragged.
 
-The menu's last line shows how fast the emulation runs, as a percentage of
-the real machine's speed. Under 100% the Pi can't keep up with the machine.
+| Entry              | What it has |
+|--------------------|-------------|
+| Info...            | The version under a drawing of the board, the machine, its ROM, how fast the NeXT runs, the display, the network and the board |
+| Disks...           | The SCSI disks, the optical drives and the floppy drive, with Insert Disk..., New Blank Disk... and Eject (see Disks) |
+| Machine...         | The machine, its ROM (Choose ROM...) and memory, Swap Command and Alternate, the mouse's speed, the NeXT's Ethernet, Variable Speed |
+| Startup...         | What the NeXT starts from, and its tests at power-on (see Startup) |
+| Display...         | The picture's size, the resolution, the boot screen and how long it stands (see Display) |
+| Sound...           | The volume, HDMI or the headphone jack, and two test tones |
+| Network...         | The Pi's address, its connection, the web UI, the time zone, and Wi-Fi with its scan (see Networking and the web UI) |
+| Restart NeXT       | Switches the NeXT off and on, after asking |
+| Restart Previously | Restarts the Pi once NeXTSTEP has shut down |
+| Power Off          | Shuts the Pi down once NeXTSTEP has, so the power can go |
+| Hide               | Closes the menu |
 
-The NeXT's settings (machine, ROM, disks) are Previous's, kept in
-`previous.cfg`; a change that needs it restarts the NeXT, as in Previous's
-own settings dialog. Previously's own (video, sound, network) are kept in
-`previously.cfg`.
+The Info panel shows how fast the emulation runs, as a percentage of the real machine's speed. Under 100% the Pi can't keep up with the machine.
+
+The NeXT's settings (the machine, its ROM and memory, the disks, what it starts from) are Previous's, kept in `previous.cfg`. The menu writes them back once, as it closes, so the NeXT restarts once at most, and only where a change needs it, as in Previous's own settings dialog; each panel's note says which changes do. Previously's own settings (display, sound, network) are kept in `previously.cfg`, which the menu saves as it closes. The picture's size, the resolution and the volume change at once; the sound's output, the boot screen and everything on the Network panel take effect after Previously restarts.
+
+### Messages
+
+When the NeXT stops, or before it starts from a disk no drive holds, a message says so in an attention panel on the desk, without the menu. **Return** presses the button at the right, **Tab** and the arrow keys move the keyboard's ring between the two buttons, **Space** presses the one it is on, and **F12** opens the menu.
+
+| Message          | When | Its buttons |
+|------------------|------|-------------|
+| Switched Off     | The NeXT has switched itself off | Power Off Previously, and Switch NeXT On |
+| CPU Halted       | The NeXT's CPU halted, as it does with another machine's ROM | Previously Menu..., which opens the Machine panel, and Restart NeXT |
+| Previous Stopped | Previous can't go on, for the reason it gives | Power Off Previously, and Restart Previously |
+| No Start Disk    | The NeXT is set to start from SCSI Disk, Optical Disk or Floppy Disk, and no drive of that kind holds a disk | Start NeXT, which starts it as it is set, and Previously Menu..., which opens the Disks panel |
+
+### Notifications
+
+A notification at the top right of the NeXT's picture tells of something for 3 seconds, the web UI's address for 10 seconds: the address once the Pi has one (*Web UI*), a disk image `previous.cfg` names that isn't on the card, whose drive is then empty (named after the drive), and Previous's own notices (*Previous*). A later one of the same kind and headline takes the place of the one shown.
 
 ## Keyboard and mouse
 
@@ -102,35 +100,19 @@ keyboard doesn't have, as in Previous:
 | F5 and F6, End and Home  | Sound volume down and up  |
 | F1 and F2, Page Down and Page Up | Brightness down and up |
 
-*Machine*, *Swap Command and Alt* swaps those two. Caps Lock holds Shift, as on a NeXT keyboard (which has none). F12 is Previously's menu. The Pi's own power key (a Pi 400's Fn+F10) shuts the Pi down once the NeXT has: it presses the NeXT's power key, NeXTSTEP asks in its Power panel, and the Pi follows once the NeXT has switched itself off.
+The Machine panel's *Swap Command and Alternate* swaps those two. Caps Lock holds Shift, as on a NeXT keyboard (which has none). F12 is the F12 menu. The Pi's own power key (a Pi 400's Fn+F10) shuts the Pi down once the NeXT has: it presses the NeXT's power key, NeXTSTEP asks in its Power panel, and the Pi follows once the NeXT has switched itself off.
 
-A USB mouse is the NeXT's mouse, with its left and right buttons. Its
-movements are scaled, with some acceleration, as in Previous;
-*Machine*, *Mouse Speed* makes it slower or faster (`fLinScale` and
-`fExpScale` in `previous.cfg`'s `[Mouse]` section are the exact
-settings).
+A USB mouse is the NeXT's mouse, with its left and right buttons. Its movements are scaled, with some acceleration, as in Previous; the Machine panel's mouse speed, from Slowest to Fastest, makes it slower or faster (`fLinScale` and `fExpScale` in `previous.cfg`'s `[Mouse]` section are the exact settings).
 
-## Boot
+## Startup
 
-*Machine*, *Boot* has Previous's boot options, which the NeXT keeps in its
-NVRAM: what it starts from (the ROM monitor, a SCSI disk, the network, an
-optical disk or the floppy), and its power-on tests (the memory test, the
-power-on test with its sound and SCSI parts, verbose output, extended
-diagnostics). A change restarts the NeXT. The ROM monitor has more: `p`
-sets the boot settings, `b` starts from a device, as `b sd(1,0,0)` for SCSI
-disk 1.
+The F12 menu's *Startup* panel has Previous's boot options, which the NeXT keeps in its NVRAM: what it starts from (*ROM Monitor*, *SCSI Disk*, *Optical Disk*, *Floppy Disk* or *Network*), and its tests at power-on (*Memory Test*, *Extended Diagnostics*, *Power-On Test*, *Show the Display*, *Sound Out Test*, *Loop Until a Key*, *SCSI Tests* and *Verbose*). A change restarts the NeXT. A NeXT set to start from a disk that no drive holds says so before it starts (No Start Disk, see Messages). The ROM monitor has more: `p` sets the boot settings, `b` starts from a device, as `b sd(1,0,0)` for SCSI disk 1.
 
 ## Machines and speed
 
-*Machine*, *Machine* chooses the NeXT, each with its own CPU, as Previous
-sets them: the NeXT Computer's 68030 at 25 MHz, the 68040 at 25 MHz in the
-NeXTcube and NeXTstation, at 33 MHz in the Turbos. The Color models show
-4096 colours, the others four greys. *Memory* is 8 to 128 MB.
+The Machine panel's machines choose the NeXT, each with its own CPU, as Previous sets them: the NeXT Computer's 68030 at 25 MHz, the 68040 at 25 MHz in the NeXTcube and NeXTstation, at 33 MHz in the Turbos. The Color models show 4096 colours, the others four greys. The memory is 8 to 128 MB, as much as the machine takes: up to 128 MB for a Turbo, 64 MB for a cube and 32 MB for a NeXTstation or a Color, each laid out in its banks as Previous's own dialog does.
 
-Previous normally keeps the NeXT's time by its CPU: a busy NeXT on a Pi
-that can't keep up runs slow, clock and all. *Variable Speed* runs the
-NeXT's clock in real time instead while programs run, as Previous's own
-option does, so it keeps time whatever the Pi manages.
+Previous normally keeps the NeXT's time by its CPU: a busy NeXT on a Pi that can't keep up runs slow, clock and all. *Variable Speed* runs the NeXT's clock in real time instead while programs run, as Previous's own option does, so it keeps time whatever the Pi manages. A change of it restarts the NeXT.
 
 Not emulated: sound input, the laser printer, and the NeXTdimension board (the NeXTcube's
 32-bit colour graphics board with its own Intel i860, planned for later).
@@ -141,21 +123,21 @@ colours on the same display, which NeXTSTEP shows in colour as it is.
 
 The NeXT's MegaPixel Display is 1120x832. Previously shows it in the display's own preferred mode, as large as the screen takes at its own shape, with square pixels. Sharp pixels stay sharp where the picture's height is a whole multiple of 832 lines. At any other size the picture is scaled smoothly, so that no line is shown more often than another or left out. On a 1080p display, `scale=0.771` in `cmdline.txt` shows the NeXT's pixels one to one, with black bars around them. The display runs at 60 Hz, or at its own preferred mode's rate; the NeXT's own 68 Hz frames are shown as they come.
 
+The F12 menu's *Display* panel sets the picture's size (*Picture Size*, 80 to 100 %, smaller for a TV that cuts off the edges), the display's mode (*Resolution*: *Automatic*, 1920 × 1080 or 1280 × 720, offered with `video_driver=kms` alone), and the boot screen.
+
+### The boot screen
+
+While the NeXT starts, the boot screen shows a drawing of the Pi it runs on and the wordmark in place of the NeXT's picture, and the NeXT starts behind it. *Animated*, the default, flies the board in, lets it glide past the middle and flies it out again; *Still* has it stand in the middle; *Off* shows the NeXT's own picture from the start (`boot_screen`). *Boot Screen Time* sets how long the board glides or stands, from 2 to 6 seconds in half seconds, 3.5 seconds by default (`boot_screen_time`); coming in and going take their own time besides. A change shows the next time Previously starts.
+
 ## The NeXT's network
 
-*Machine*, *Ethernet Connected* plugs the NeXT's Ethernet in or out (it is
-plugged in on a new card). The NeXT is then on a small
-network of its own inside Previously, with a router (SLiRP, as in Previous)
-that takes its connections out through the Pi's own network: turn that on
-too (*Network*, below). NeXTSTEP gets its address (10.0.2.15) and its
-router (10.0.2.2) by itself as it starts, and can reach what the Pi can:
-ftp, telnet, web servers.
+The Machine panel's *Ethernet Connected* plugs the NeXT's Ethernet in or out (it is plugged in on a new card). The NeXT is then on a small network of its own inside Previously, with a router (SLiRP, as in Previous) that takes its connections out through the Pi's own network: turn that on too (the Network panel, below). NeXTSTEP gets its address (10.0.2.15) and its router (10.0.2.2) by itself as it starts, and can reach what the Pi can: ftp, telnet, web servers.
 
 The network inside has Previous's own servers too, which NeXTSTEP asks for
 its settings as it starts (NetInfo), and an NFS server sharing the SD card
 with the NeXT (as `nfs`, at 10.0.2.254).
 
-NeXTSTEP also asks a time server inside Previously for the date and the time as it starts, so its clock is right from the Workspace on, as long as the Pi's own clock has been set from NTP by then (*Network*, below). It shows them in the time zone NeXTSTEP itself is set to, not the one in Previously's *Network* panel, which is the Pi's. With the NeXT's Ethernet unplugged there is no time server, and NeXTSTEP starts from the date of the last write to its disk.
+NeXTSTEP also asks a time server inside Previously for the date and the time as it starts, so its clock is right from the Workspace on, as long as the Pi's own clock has been set from NTP by then (the Network panel, below). It shows them in the time zone NeXTSTEP itself is set to, not the one in the F12 menu's Network panel, which is the Pi's. With the NeXT's Ethernet unplugged there is no time server, and NeXTSTEP starts from the date of the last write to its disk.
 
 For names to resolve, create `/etc/resolv.conf` on the NeXT (as root)
 with this line (10.0.2.3 is the DNS server inside Previously, which passes
@@ -175,17 +157,9 @@ Tested on a Raspberry Pi 5 with OPENSTEP 4.2.
 
 ## Networking and the web UI
 
-Previously can join your network over Ethernet or Wi-Fi. The admin then serves the web UI on port 80, so the Pi can be looked after from any browser on the same network.
+Previously can join your network over Ethernet or Wi-Fi. The admin then serves the web UI on port 80, or on port 8080 where it cannot have 80, so the Pi can be looked after from any browser on the same network.
 
-Turn it on in the menu's *Network*. For Ethernet, set *Network* to Ethernet
-and reboot. For Wi-Fi, choose *Scan for Wi-Fi Networks*: the first time,
-it offers to switch Wi-Fi on and reboot; after that it lists the networks
-it can hear, strongest first. Pick yours: it fills in *Wi-Fi Network*, and
-if the network needs a password, *Wi-Fi Password* is next. Then reboot.
-Set *Wi-Fi Country* to your two letter country code too; it decides which
-channels are allowed. A hidden network can be typed in under *Wi-Fi
-Network* instead. Or, in `cmdline.txt` (on the same single line as the
-other options):
+Turn it on in the F12 menu's *Network* panel: *Connection* chooses *Off*, *Ethernet* or *Wi-Fi*, and Previously takes it up after it restarts (*Restart Previously*). For Wi-Fi, *Scan* lists the networks in reach, strongest first, each secure or open and strong, good or weak. Choosing one fills in *Name* and sets the connection to Wi-Fi, and the password the Wi-Fi file has for that network stays. Type the *Password* of a secure network, and set *Country* to your two letter country code; it decides which channels are allowed. A hidden network can be typed in under *Name* instead. The menu writes `wpa_supplicant.conf` and the connection as it closes, Wi-Fi only with a network the Pi can join, so a Pi reached over Ethernet stays reachable. The scan finds nothing while Wi-Fi isn't running: choose *Wi-Fi*, restart Previously, and scan then. Or, in `cmdline.txt` (on the same single line as the other options):
 
 - Ethernet: `network=ethernet`
 - Wi-Fi: `network=wifi`, and copy `wpa_supplicant.conf.example` to
@@ -195,15 +169,13 @@ other options):
 Wi-Fi needs the files in the `firmware` folder, which `make card` puts
 there.
 
-Once the Pi has an address, it is shown at the bottom of the screen for a
-few seconds (`WEB UI: HTTP://192.168.1.50/`) and written to the log.
-Open that address in a browser.
+Once the Pi has an address and the admin listens, the web UI's notification shows the address at the top right of the NeXT's picture for 3 seconds (`http://192.168.1.50/ opens it from any browser on the network.`, or `http://192.168.1.50:8080/` on port 8080), and the log says the port. Open that address in a browser.
 
 The Pi can also be reached by its name, whatever address it gets: `previously.local`, unless `hostname=` in `cmdline.txt` gives it another one. With `hostname=studio` it is `studio.local`. A name has 2 to 30 letters, digits and hyphens, and it neither starts nor ends with a hyphen. When another device on the network already answers to the name, the Pi takes `studio-2.local` instead. The log shows the name it answers to.
 
 The admin answers to that name and to the name under the domain the router gives the Pi through DHCP, such as `studio.fritz.box`. It refuses a name under any other domain.
 
-A Pi whose admin has no password shows a claim code of eight digits at the bottom of the screen (`ADMIN CODE: 12345678 AT HTTP://192.168.1.50/`), again every 20 seconds. The admin takes a password only together with that code, so only somebody who sees the screen can set it. The code holds until the password is set or the Pi restarts, and a wrong code counts as a wrong password: ten of them in five minutes lock that computer out for the rest of the five minutes. Every visit after that asks for the password.
+A Pi whose admin has no password shows a claim code of eight digits in the web UI's notification (`http://192.168.1.50/ with the admin code 12345678 opens it from any browser on the network.`), again every 20 seconds. The admin takes a password only together with that code, so only somebody who sees the screen can set it. The code holds until the password is set or the Pi restarts, and a wrong code counts as a wrong password: ten of them in five minutes lock that computer out for the rest of the five minutes. Every visit after that asks for the password.
 
 From the admin you can download and replace `previously.cfg`, `previous.cfg`, `wpa_supplicant.conf` and the saved machines, and download the log. It also handles the disk images and the machine, takes pictures of the NeXT's screen, and restarts or shuts down the Pi. A changed setting takes effect after a reboot.
 
@@ -211,11 +183,9 @@ The admin also installs a new kernel for its own board: `previously-pi5.img` on 
 
 The admin has no file manager for the whole card. `cmdline.txt`, `config.txt` and the firmware are changed with the card in another computer.
 
-To network without the admin, set `admin=0` or switch *Web UI* off in the menu's *Network*. After two starts in a row that did not last five minutes each, the next start leaves the admin off. A restart the admin asks for, such as Reboot or after a kernel install, counts as a clean end and never as such a start. A Pi whose admin was left off brings it back at the next start once it has run five minutes.
+To network without the admin, set `admin=0` or switch *Web UI* off in the F12 menu's *Network* panel. After two starts in a row that did not last five minutes each, the next start leaves the admin off, and the Network panel then shows *Web UI* switched off. A restart the admin asks for, such as Reboot or after a kernel install, counts as a clean end and never as such a start. A Pi whose admin was left off brings it back at the next start once it has run five minutes, and switching *Web UI* on in the Network panel brings it back at the next start at once.
 
-The network also sets the Pi's clock, so files saved on the card get the
-right date and time. Set `timezone` to your offset from UTC in minutes, for
-example `timezone=600` for UTC+10. (Previous sets the NeXT's clock to the Pi's date and time when it starts.)
+The network also sets the Pi's clock, so files saved on the card get the right date and time. Set `timezone` to your offset from UTC in minutes, for example `timezone=600` for UTC+10, or choose it under the Network panel's *Time Zone*. (Previous sets the NeXT's clock to the Pi's date and time when it starts.)
 
 NeXTSTEP shows its time in the same zone, with or without networking. As the Pi starts, it writes the zone into
 `/private/etc/zoneinfo/localtime` on each hard disk image that is in a drive and not write protected, so a zone you
@@ -224,25 +194,23 @@ saving. A disk without that file is left as it is, and the log says so.
 
 ## Options
 
-`cmdline.txt` is a single line of `name=value` options separated by spaces.
-Previously's menu saves the options it changes to `previously.cfg`, one
-`name=value` per line, and those win over `cmdline.txt`. The admin replaces
-`previously.cfg`. Everything about the emulated machine is in
-Previous's settings, `previous.cfg`, which the menu changes.
+`cmdline.txt` is a single line of `name=value` options separated by spaces. The F12 menu saves the options it changes to `previously.cfg`, one `name=value` per line, and those win over `cmdline.txt`. The admin replaces `previously.cfg`. Everything about the emulated machine is in Previous's settings, `previous.cfg`, which the F12 menu changes.
 
 | Option              | Values                       | Default  | What it does |
 |---------------------|------------------------------|----------|--------------|
 | `aspect`            | number                       | `1.0`    | Multiplies the width of the picture |
-| `scale`             | 0.1 to 1.0                   | `1.0`    | Size of the picture as a fraction of what the screen takes (Video, Screen Size; less for a TV that cuts off the edges) |
-| `resolution`        | `auto`, `1920x1080`, `1280x720` | `auto` | Pi 4 and 5, with `video_driver=kms`: the display's mode (Video, Resolution); `auto` is the display's own preferred mode from its EDID |
+| `scale`             | 0.1 to 1.0                   | `1.0`    | Size of the picture as a fraction of what the screen takes (the Display panel's *Picture Size*; less for a TV that cuts off the edges) |
+| `resolution`        | `auto`, `1920x1080`, `1280x720` | `auto` | Pi 4 and 5, with `video_driver=kms`: the display's mode (the Display panel's *Resolution*); `auto` is the display's own preferred mode from its EDID |
 | `video_driver`      | `kms`, `hvs`, `firmware`     | `kms`    | Pi 4 and 5: `kms` sets the display mode itself (60 Hz); `hvs` leaves the mode set in `config.txt`; `firmware` uses the firmware's framebuffer, if the others give trouble (see [PI4.md](PI4.md) and [PI5.md](PI5.md)) |
+| `boot_screen`       | `off`, `still`, `animated`   | `animated` | What shows while the NeXT starts: nothing, the board and the wordmark standing in the middle, or the board flying past (the Display panel's *Boot Screen*; see The boot screen) |
+| `boot_screen_time`  | 2.0 to 6.0, in steps of 0.5  | `3.5`    | Seconds the boot screen's board stands or glides past the middle (the Display panel's *Boot Screen Time*) |
 | `sound`             | `0`, `1`                     | `1`      | Sound on or off |
-| `volume`            | 0 to 100                     | `100`    | Sound volume |
-| `audio_out`         | `auto`, `hdmi`, `headphones` | `auto`   | Where the sound goes (`auto`: HDMI, or the headphone jack if the display takes no sound) |
+| `volume`            | 0 to 100                     | `100`    | Sound volume (the Sound panel's *Volume*) |
+| `audio_out`         | `auto`, `hdmi`, `headphones` | `auto`   | Where the sound goes (`auto`: HDMI, or the headphone jack if the display takes no sound; the Sound panel's *Output*, which writes `analog` for the headphone jack) |
 | `audio_buffer_ms`   | 20 to 500                    | `120`    | Sound buffer; raise it if the sound breaks up. The Pi 5 keeps at least 64 ms |
 | `enable_logging`    | `off`, `uart`, `file`        | `off`    | Where the log goes (see Logging) |
 | `network`           | `off`, `ethernet`, `wifi`    | `off`    | Networking (see Networking and the web UI) |
-| `admin`             | `0`, `1`                     | `1`      | The admin, the web UI on port 80, when networking is on. After two starts that did not last five minutes each, the next start leaves it off; five minutes of that start bring it back at the following one (the count is `starts=N` in `previously-admin.starts` on the card) |
+| `admin`             | `0`, `1`                     | `1`      | The admin, the web UI on port 80, when networking is on (the Network panel's *Web UI*). After two starts that did not last five minutes each, the next start leaves it off; five minutes of that start bring it back at the following one, and so does switching the Network panel's *Web UI* on (the count is `starts=N` in `previously-admin.starts` on the card) |
 | `timezone`          | minutes east of UTC          | `0`      | Time zone of the Pi's clock and of NeXTSTEP's |
 | `usbpowerdelay`     | milliseconds                 | Circle's | Circle: wait for USB devices to power up (by default 300 ms, 510 ms behind a hub) |
 
@@ -266,36 +234,24 @@ Choose where it goes with `enable_logging` in `cmdline.txt`:
 **"No ROM for the NeXT Computer" (or another machine)**: there is no ROM
 for the machine in the card's `roms` folder (see ROMs). Copy yours there.
 
-**"The NeXT's CPU halted"**: usually a ROM that isn't the machine's (a 2.x
-or 3.x ROM on the 68030 NeXT Computer, or the other way round). Choose the
-machine again in the menu (Machine, Machine), which sets its CPU, and
-check Machine, ROM.
+**"The NeXT's CPU halted"**: usually a ROM that isn't the machine's (a 2.x or 3.x ROM on the 68030 NeXT Computer, or the other way round). The CPU Halted message's *Previously Menu...* opens the Machine panel: choose the machine again, which sets its CPU, and check its ROM with *Choose ROM...*.
 
-**The NeXT stops at the "NeXT>" prompt**: that is its ROM monitor, where a
-NeXT with no disk to start from ends up. Insert a disk image with NeXTSTEP
-(Disks, SCSI Disk 0), which restarts it from that disk; or type `b` and
-Enter at the prompt to start from the boot device (Machine, Boot).
+**The NeXT stops at the "NeXT>" prompt**: that is its ROM monitor, where a NeXT with no disk to start from ends up. Insert a disk image with NeXTSTEP (the Disks panel, SCSI Disk 0, *Insert Disk...*), which restarts it from that disk; or type `b` and Enter at the prompt to start from the boot device (the Startup panel).
 
-**"boot sd(0,0,0)" and nothing more**: the NeXT is waiting for a SCSI disk
-that isn't there (a Turbo's ROM waits a long time for one to spin up).
-Insert one, or set Machine, Boot, Start From to the ROM Monitor.
+**"No Start Disk"**: the NeXT is set to start from a disk that no drive holds. *Previously Menu...* opens the Disks panel to put one in, and *Start NeXT* starts it as it is set; the Startup panel's *Start From* sets *ROM Monitor* to start without a disk.
 
-**The mouse pointer is too fast or too slow**: Machine, Mouse Speed.
+**"boot sd(0,0,0)" and nothing more**: the NeXT is waiting for a SCSI disk that isn't there (a Turbo's ROM waits a long time for one to spin up). Insert one, or set the Startup panel's *Start From* to *ROM Monitor*.
 
-**No picture**: uncomment `hdmi_safe=1` in `config.txt`. If that works, your display doesn't accept 1080p at 60 Hz; try another `hdmi_mode`. If the picture goes once Previously starts, put `resolution=1920x1080` into `cmdline.txt`, which the web UI can edit.
+**The mouse pointer is too fast or too slow**: the Machine panel's mouse speed.
+
+**No picture**: uncomment `hdmi_safe=1` in `config.txt`. If that works, your display doesn't accept 1080p at 60 Hz; try another `hdmi_mode`. If the picture goes once Previously starts, put `resolution=1920x1080` into `cmdline.txt`, or into `previously.cfg`, which the admin replaces.
 
 **No sound over HDMI**: try `hdmi_drive=2` in `config.txt`, or
 `audio_out=hdmi` in `cmdline.txt`.
 
-**Sound breaks up, or the menu's speed line is under 100%**: the Pi can't
-keep up with that machine. The NeXT Computer (68030, 25 MHz) and the
-68040 machines at 25 MHz take less than the Turbos (33 MHz). For the sound
-alone, raise `audio_buffer_ms` in `cmdline.txt`, e.g. to 200.
+**Sound breaks up, or the speed in the Info panel is under 100%**: the Pi can't keep up with that machine. The NeXT Computer (68030, 25 MHz) and the 68040 machines at 25 MHz take less than the Turbos (33 MHz). For the sound alone, raise `audio_buffer_ms` in `cmdline.txt`, e.g. to 200.
 
-**The TV cuts off the edges of the picture or the menu**: many TVs enlarge
-the picture and crop its edges (overscan). Make *Video*, *Screen Size*
-smaller (90% usually does), or turn overscan off on the TV ("Just Scan",
-"Screen Fit" or "1:1").
+**The TV cuts off the edges of the picture**: many TVs enlarge the picture and crop its edges (overscan). Make the Display panel's *Picture Size* smaller (90% usually does), or turn overscan off on the TV ("Just Scan", "Screen Fit" or "1:1").
 
 **Keyboard or mouse not working**: unplug it and plug it in again; devices
 can come and go while the emulator runs. Some keyboards need a longer

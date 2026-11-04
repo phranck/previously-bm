@@ -7,8 +7,9 @@
  * arrow keys light an entry and Return opens its panel or asks its question;
  * in a panel Tab walks the controls, the arrow keys move a choice, Space
  * turns a switch over or presses a button, which may ask its question
- * first, and typing goes into an entry; a disabled button (`Enabled`) takes
- * neither the focus nor a click;
+ * first, Return or Space takes a list's chosen row again, and typing goes
+ * into an entry up to its length (`Control::length_max`); a disabled control
+ * (`Enabled`) takes neither the focus nor a click;
  * in a question Escape is the safe answer and Space presses the button with
  * the focus. A press on a slider starts a drag of it, which the pointer moving
  * with the button held carries on and the button letting go ends. In Insert Disk...'s panel the arrow keys move through the card's
@@ -16,7 +17,9 @@
  * presses Insert while a disk image is chosen and Tab walks the browser and
  * the two buttons. In New Blank Disk...'s panel the up and down keys move the
  * choice through the list of sizes, Return presses Create and Tab walks the
- * list and the two buttons. Escape goes back, F12 leaves. The keys are the mockup's
+ * list and the two buttons. Choose ROM...'s panel lists the card's ROMs the
+ * same way, the one in use chosen, and Return presses Choose. Escape goes
+ * back, F12 leaves. The keys are the mockup's
  * (`docs/f12-mockup/index.html`), and a keyboard alone reaches everything,
  * as P030 asks.
  *
@@ -33,6 +36,8 @@
 
 #include "core/next/next_blanks.hpp"
 #include "core/next/next_browser.hpp"
+#include "core/next/next_folder.hpp"
+#include "core/next/next_images.hpp"
 #include "core/next/next_rows.hpp"
 #include "interface/f12/menu_structure.hpp"
 #include "interface/f12/menu_values.hpp"
@@ -52,18 +57,20 @@ enum class Place : std::uint8_t {
   Menu,      ///< The menu, one entry lit. Where the menu opens.
   Panel,     ///< A panel, one of its controls focused, or none on Info.
   Question,  ///< An attention panel, asked before an entry or a button acts.
-  Chooser,   ///< An attention panel holding something to choose from: Insert Disk...'s browser or New Blank Disk...'s list of sizes.
+  Chooser,   ///< An attention panel holding something to choose from: Insert Disk...'s browser, New Blank Disk...'s list of sizes or Choose ROM...'s list of ROMs.
 };
 
 /** @brief What has the focus in a chooser. */
 enum class ChooserFocus : std::uint8_t {
   /// What is chosen from: Insert Disk...'s browser, whose arrow keys move
-  /// through the folders, or New Blank Disk...'s list of sizes, whose up and
-  /// down keys move the choice. Where a chooser opens.
+  /// through the folders, or New Blank Disk...'s list of sizes and Choose
+  /// ROM...'s list of ROMs, whose up and down keys move the choice. Where a
+  /// chooser opens.
   Choices,
   Cancel,  ///< The Cancel button.
-  /// The acting button, Insert or Create, only while there is something to act
-  /// on: a disk image chosen in the browser, a size chosen in the list.
+  /// The acting button, Insert, Create or Choose, only while there is
+  /// something to act on: a disk image chosen in the browser, a size or a ROM
+  /// chosen in the list.
   Acting,
 };
 
@@ -128,7 +135,8 @@ bool IsShown(const Control &control, const MenuValues &values);
 /**
  * @brief Whether a control can be used now (`Enabled`).
  * @param control The control.
- * @param values The values, for the drive chosen and whether it has a disk.
+ * @param values The values, for the drive chosen, its kind, whether it has a
+ *        disk and is write protected, and what the NeXT starts from.
  * @return `true` if it is always enabled, or its condition holds.
  */
 bool IsEnabled(const Control &control, const MenuValues &values);
@@ -190,16 +198,28 @@ struct Target {
   int column = -1;
 };
 
+/** @brief How the menu's choosers read the card, each a reader of its own. */
+struct CardReaders {
+  /// How the card's folders are read for Insert Disk...'s browser
+  /// (`machine::ReadCardFolder()`); null, the default, reads nothing.
+  next::ReadFolder folders = nullptr;
+  /// How the card's ROMs are read for Choose ROM...'s list, from
+  /// `next::kRomsFolder` (`machine::ReadRomFolder()`); null, the default,
+  /// reads none.
+  next::ReadFolder roms = nullptr;
+};
+
 /** @brief The F12 menu's focus, moved by keys. */
 class MenuInput {
 public:
   /**
    * @brief The menu's input over values that outlive it.
    * @param values The values the controls show, which keys change.
-   * @param read How the card's folders are read for Insert Disk...'s browser;
-   *        null, the default, reads nothing.
+   * @param readers How the choosers read the card; none, the default, reads
+   *        nothing.
    */
-  explicit MenuInput(MenuValues &values, next::ReadFolder read = nullptr) noexcept : m_pValues(&values), m_Browser(read) {}
+  explicit MenuInput(MenuValues &values, CardReaders readers = {}) noexcept
+      : m_pValues(&values), m_Browser(readers.folders), m_ReadRoms(readers.roms) {}
 
   /**
    * @brief Starts as F12 opens the menu: the focus in the menu, on the entry
@@ -229,7 +249,7 @@ public:
    * control of the open panel gives it the focus and does what Space does
    * there, or picks its `option`: a switch turns over, a button acts or asks
    * its question, a radio button, a cell, a list's row or a slider's step is
-   * chosen. While a
+   * chosen, and a list's chosen row is taken again. While a
    * question is asked only its two buttons answer, as Space on them does.
    *
    * @param target What it lands on.
@@ -301,8 +321,8 @@ public:
 
   /**
    * @brief The chooser open.
-   * @return Its action, `Action::InsertDisk` or `Action::NewBlankDisk`; none
-   *         outside a chooser.
+   * @return Its action, `Action::InsertDisk`, `Action::NewBlankDisk` or
+   *         `Action::ChooseRom`; none outside a chooser.
    */
   [[nodiscard]] std::optional<Action> Choosing() const { return m_Choosing; }
 
@@ -314,9 +334,10 @@ public:
 
   /**
    * @brief Whether the chooser's acting button can be pressed.
-   * @return `true` while Insert Disk...'s browser has a disk image chosen, and
+   * @return `true` while Insert Disk...'s browser has a disk image chosen,
    *         while New Blank Disk...'s list has a size chosen, which it has from
-   *         the start; `false` otherwise, and outside a chooser.
+   *         the start, and while Choose ROM...'s list has a ROM chosen;
+   *         `false` otherwise, and outside a chooser.
    */
   [[nodiscard]] bool CanAct() const;
 
@@ -366,6 +387,55 @@ public:
    *        `1`; `0` counts as `1`.
    */
   void SetSizeRows(std::size_t rows) { m_nSizeRows = std::max<std::size_t>(rows, 1); }
+
+  /**
+   * @brief Tells Choose ROM...'s list how many rows it shows at once.
+   * @param rows The rows (`ChooserRowsInView()` in `menu_picture.hpp`), from
+   *        `1`; `0` counts as `1`.
+   */
+  void SetRomRows(std::size_t rows) { m_nRomRows = std::max<std::size_t>(rows, 1); }
+
+  /**
+   * @brief Tells Choose ROM... which ROM the machine in use starts from, which
+   *        its list has chosen as it opens.
+   * @param name The ROM's file name, without its folder; one of
+   *        `next::kCardPathBytes` bytes or more, and an empty one, choose
+   *        nothing.
+   */
+  void SetRomInUse(std::string_view name) {
+    if (!m_RomInUse.Set(name)) {
+      m_RomInUse.Clear();
+    }
+  }
+
+  /**
+   * @brief The rows of the list the chooser open chooses from.
+   * @return Choose ROM...'s ROMs while it is open, New Blank Disk...'s sizes
+   *         otherwise (`BlankNames()`).
+   */
+  [[nodiscard]] std::span<const std::string_view> ListNames() const;
+
+  /**
+   * @brief What stands beside each row of that list.
+   * @return The machines each of Choose ROM...'s ROMs starts while it is open;
+   *         none otherwise.
+   */
+  [[nodiscard]] std::span<const std::string_view> ListNotes() const;
+
+  /**
+   * @brief The row chosen in that list and how far it is scrolled.
+   * @return Choose ROM...'s while it is open, New Blank Disk...'s otherwise
+   *         (`Sizes()`).
+   */
+  [[nodiscard]] const next::RowChoice &ListChoice() const;
+
+  /**
+   * @brief The ROM chosen in Choose ROM...'s list, which stays after the
+   *        chooser closed, so Choose's ROM can be asked for.
+   * @return Its file name, from `next::kRomsFolder`; empty while none is
+   *         chosen. Valid until Choose ROM... opens again.
+   */
+  [[nodiscard]] std::string_view ChosenRom() const;
 
 private:
   /**
@@ -461,6 +531,28 @@ private:
   [[nodiscard]] next::RowList SizeList() const;
 
   /**
+   * @brief Choose ROM...'s list as `RowChoice` takes it.
+   * @return Its rows and how many show at once.
+   */
+  [[nodiscard]] next::RowList RomList() const;
+
+  /**
+   * @brief The list the chooser open chooses from, as `RowChoice` takes it.
+   * @return `RomList()` while Choose ROM... is open, `SizeList()` otherwise.
+   */
+  [[nodiscard]] next::RowList ActiveList() const;
+
+  /**
+   * @brief The row chosen in that list, for changing it.
+   * @return Choose ROM...'s while it is open, New Blank Disk...'s otherwise.
+   */
+  next::RowChoice &ActiveChoice();
+
+  /** @brief Reads the card's ROMs for Choose ROM...'s list and chooses the one
+   *         in use (`SetRomInUse()`) where the card holds it. */
+  void OpenRoms();
+
+  /**
    * @brief Answers the question asked, the focus back where it was.
    * @param acting `true` for the acting button, `false` for Cancel.
    * @return `Act` with the question's action, or `Moved` for Cancel.
@@ -509,6 +601,11 @@ private:
   next::RowChoice m_Sizes;                 ///< New Blank Disk...'s chosen size and first row shown; nothing chosen at the top at the start.
   next::BlankKind m_BlankKind = next::BlankKind::HardDisk;  ///< The kind of blank disk its list offers; the hard disks at the start.
   std::size_t m_nSizeRows = 1;             ///< The rows its list shows at once, from `1`; `1` until set.
+  next::ReadFolder m_ReadRoms;             ///< How the card's ROMs are read; null reads none.
+  next::CardFolder m_Roms;                 ///< Choose ROM...'s ROMs, as last read; none at the start.
+  next::RowChoice m_RomChoice;             ///< Choose ROM...'s chosen ROM and first row shown; nothing chosen at the top at the start.
+  std::size_t m_nRomRows = 1;              ///< The rows its list shows at once, from `1`; `1` until set.
+  next::ImagePath m_RomInUse;              ///< The file name of the ROM the machine in use starts from; empty, none, at the start.
 };
 
 }  // namespace prvsly::f12

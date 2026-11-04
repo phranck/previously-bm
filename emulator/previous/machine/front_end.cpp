@@ -1,7 +1,8 @@
 /**
  * @file front_end.cpp
  * @brief The NeXT's front end on the emulator's thread: its display, the
- *        menu, its files written out, and the waits while it is stopped.
+ *        menu, its files written out, and the waits while it is stopped or
+ *        has no disk to start from.
  *
  * Previous's SDL front end has a window and a thread of its own. Here,
  * 200 times a second of the NeXT's time, the CPU core gives the front end
@@ -22,7 +23,10 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/memory/span_at.hpp"
+#include "core/network/web_address.hpp"
 #include "core/next/file_sync.hpp"
+#include "core/next/next_choices.hpp"
 #include "core/settings/settings.h"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/host/prefix.h"
@@ -31,6 +35,8 @@
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
 #include "emulator/previous/machine/next_machine.h"
+#include "emulator/previous/machine/next_settings.hpp"
+#include "emulator/previous/machine/start_disk.hpp"
 #include "emulator/previous/network/next_network.h"
 #include "emulator/previous/profile/profile.h"
 #include "emulator/previous/screen/next_screen.h"
@@ -50,6 +56,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -61,11 +69,6 @@ extern "C" {
 
 namespace {
 
-/// The menu's area of the frame buffer: `640` pixels wide from its top left
-/// corner, shown instead of the NeXT's picture while the menu is open.
-constexpr int kMenuWidth = 640;
-/// Its height: `460` lines. The menu's area is shown at `640` over `460`.
-constexpr int kMenuHeight = 460;
 /// RGB565's bytes: `2`, which turns the board's pitch in bytes into pixels.
 constexpr int kBytesPerPixel = 2;
 /// The refreshes left out before the rate is measured: `3`.
@@ -90,30 +93,26 @@ constexpr int kFilesWrittenOut = 30;
 constexpr unsigned kNoDisplaySleepUs = 1000000;
 /// The machine's address as text: `48` bytes with its NUL.
 constexpr std::size_t kAddressBytes = 48;
+/// The web UI's address as text (`prvsly::WebAddress()`): `64` bytes, the
+/// scheme, a machine's address of `kAddressBytes`, a port and `/`.
+constexpr std::size_t kWebAddressBytes = 64;
+/// What `prvsly_admin_port()` answers while no admin listens: `0`, which no
+/// admin listens on, so no address is shown then.
+constexpr unsigned kNoAdminPort = 0;
 /// The admin's claim code as text: `16` bytes with its NUL, room for its `8` digits (`prvsly_admin_claim_code()`).
 constexpr std::size_t kClaimCodeBytes = 16;
 /// How often the claim code is shown again while the admin has no password: every `20.0` seconds, so somebody who looks at the screen a little later still finds it; a notification stays `3` s.
 constexpr double kClaimCodeRepeatSeconds = 20.0;
-/// What the admin's address begins with: `"http://"`. Its port is `80`
-/// (`kAdminPort` in `boards/raspberry-pi/admin/admin_start.hpp`), which needs
-/// no number after the address.
-constexpr std::string_view kAdminScheme = "http://";
-/// What ends the admin's address: `'/'`, its first page.
-constexpr char kAdminPage = '/';
-/// What the on-screen display of `src/port/osd.c` shows before the admin's
-/// address once the admin has a password: `"Web UI: "`.
-constexpr std::string_view kOsdAddressLead = "Web UI: ";
-/// What it shows before the claim code while the admin has none:
-/// `"Admin code: "`.
-constexpr std::string_view kOsdCodeLead = "Admin code: ";
-/// What it shows between the claim code and the address: `" at "`.
-constexpr std::string_view kOsdCodeAddressJoin = " at ";
 /// Where Previous would keep its files: `"HOME"`, the environment variable
 /// set to the `root` setting's folder before Previous starts, which
 /// Previous takes as its home folder (`Paths_InitHomeDirs` in `paths.c`).
 constexpr const char *kHomeVariable = "HOME";
 /// Previous's settings, in the `root` setting's folder: `"previous.cfg"`.
 constexpr const char *kConfigName = "previous.cfg";
+/// What the log hears where no drive holds the disk the NeXT is set to start
+/// from (`prvsly::machine::AskForStartDisk()`): `"no drive holds the disk the
+/// NeXT is set to start from"`, which a test loop can wait for.
+constexpr const char *kNoStartDiskLine = "no drive holds the disk the NeXT is set to start from";
 
 /** @brief The front end's state; only the emulator's thread touches it. */
 struct Front {
@@ -123,9 +122,6 @@ struct Front {
   /// Its pixels from line to line, at least `PRVSLY_NEXT_SCREEN_WIDTH` once
   /// open; `0` without a display.
   int pitch = 0;
-  /// Whether the menu's area is shown: `true` while the menu is open,
-  /// `false` at the start and for the NeXT's picture.
-  bool menu_area = false;
   /// The display's refresh rate, in Hz: `PRVSLY_NEXT_DISPLAY_HZ`, `60.0`,
   /// until measured, then the last plausible measure. Frames are paced by
   /// it.
@@ -143,8 +139,8 @@ struct Front {
   unsigned speed_seconds = 0;
   /// When the last report was, in seconds; the start of the run at first.
   double speed_since = 0.0;
-  /// Whether the admin's notification was shown, which happens once a run
-  /// once the admin has a password (`ShowAdmin()`); `false` at the start.
+  /// Whether the admin's address notification was shown, which happens once a
+  /// run (`ShowNetworkAddress()` and `ShowAdmin()`); `false` at the start.
   bool address_shown = false;
   /// When the claim code was last shown, in seconds; `-kClaimCodeRepeatSeconds` at the start, so the first code is shown at once.
   double code_shown = -kClaimCodeRepeatSeconds;
@@ -155,23 +151,20 @@ struct Front {
   /// `previous.cfg`'s path, `kConfigName` in the `root` setting's folder;
   /// empty at the start.
   std::array<char, FILENAME_MAX> config{};
+  /// The start the disk was last looked for at
+  /// (`prvsly::machine::AskForStartDisk()`); none at the start.
+  prvsly::machine::StartWatch starts{};
 };
 
 /// The front end.
 Front s_Front;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the NeXT's one front end, see above
 
 /**
- * @brief Shows the menu's area or the NeXT's picture, at the aspect setting.
- *
- * The menu's area is shown at its own `640` over `460`; the picture at
- * `PRVSLY_NEXT_SCREEN_ASPECT` times the `aspect` setting, `1.0` without it
- * (`prvsly_picture_view` in `host/picture.h`).
+ * @brief Shows the NeXT's picture at the aspect setting:
+ *        `PRVSLY_NEXT_SCREEN_ASPECT` times the `aspect` setting, `1.0` without
+ *        it (`prvsly_picture_view` in `host/picture.h`).
  */
 void ApplyView() {
-  if (s_Front.menu_area) {
-    prvsly_picture_view(0, 0, kMenuWidth, kMenuHeight, static_cast<double>(kMenuWidth) / kMenuHeight);
-    return;
-  }
   prvsly_picture_view(0, 0, PRVSLY_NEXT_SCREEN_WIDTH, PRVSLY_NEXT_SCREEN_HEIGHT,
                       PRVSLY_NEXT_SCREEN_ASPECT * prvsly_setting_real(PRVSLY_SETTING_ASPECT, PRVSLY_SETTING_ASPECT_DEFAULT));
 }
@@ -229,15 +222,20 @@ void MeasureRefreshRate() {
   prvsly_log(line.CString());
 }
 
+/** @brief Shows the NeXT's picture again after a panel of the front end took
+ *         its place while the NeXT ran, as the menu or a message: its view,
+ *         all of it copied anew, and a frame due from now. */
+void ShowNextAgain() {
+  ApplyView();
+  prvsly_next_screen_copy(1);
+  s_Front.frames.Start(prvsly_time());
+}
+
 /** @brief Shows the NeXT's display: what changed of it, the notifications
  *         over it, and while the NeXT starts the boot screen in its place
- *         (`prvsly_front_boot_frame()`). Nothing while the menu's area is
- *         shown. Where the notifications were drawn, their rows are copied
- *         again next time. */
+ *         (`prvsly_front_boot_frame()`). Where the notifications were drawn,
+ *         their rows are copied again next time. */
 void ShowFrame() {
-  if (s_Front.menu_area) {
-    return;
-  }
   prvsly_next_screen_copy(0);
   if (prvsly_front_draw_notification(s_Front.pixels, s_Front.pitch, PRVSLY_NEXT_SCREEN_WIDTH,
                                      PRVSLY_NEXT_SCREEN_HEIGHT) != 0) {
@@ -249,19 +247,58 @@ void ShowFrame() {
 }
 
 /**
- * @brief Shows the admin's notification: its address, and while the admin has
- *        no password the code it is claimed with, on a line of its own.
+ * @brief The address that opens the admin's web UI, once the network has an
+ *        address and the admin listens.
+ * @param out Where it goes.
+ * @return `"http://"`, the network's address and `/`, with the port between
+ *         where the admin listens on another than HTTP's own `80`, such as
+ *         its fallback `8080` (`prvsly::WebAddress()`); a prefix of @p out.
+ *         Empty before the network has an address, while the admin does not
+ *         listen (`prvsly_admin_port()`), and where it does not fit.
+ */
+std::string_view AdminAddress(std::span<char> out) {
+  const unsigned port = prvsly_admin_port();
+  std::array<char, kAddressBytes> address{};
+  if (port == kNoAdminPort || port > std::numeric_limits<std::uint16_t>::max() ||
+      prvsly_network_address(address.data(), static_cast<unsigned>(address.size())) == 0) {
+    return {};
+  }
+  return prvsly::WebAddress(address.data(), static_cast<std::uint16_t>(port), out);
+}
+
+/** @brief Shows the address of the admin's web UI once, when there is one
+ *         (`AdminAddress()`), in the admin's notification. Only while the
+ *         `admin` setting is on, as `PRVSLY_SETTING_ADMIN_DEFAULT` says it is
+ *         without it; once a second (`prvsly::machine::Tick`). */
+void ShowNetworkAddress() {
+  if (s_Front.address_shown ||
+      !prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_ADMIN, nullptr), PRVSLY_SETTING_ADMIN_DEFAULT)) {
+    return;
+  }
+  std::array<char, kWebAddressBytes> url{};
+  const std::string_view shown = AdminAddress(url);
+  if (shown.empty()) {
+    return;
+  }
+  prvsly::TextLine subject;
+  subject << shown;
+  const prvsly_notification notification{
+      .notice = PRVSLY_NOTICE_ADMIN, .drive = PRVSLY_NOTICE_NO_DRIVE, .subject = subject.CString(), .code = ""};
+  prvsly_front_notify(&notification);
+  s_Front.address_shown = true;
+}
+
+/**
+ * @brief Shows the admin's claim code while the admin has no password, in the
+ *        admin's notification: its address (`AdminAddress()`) and the code on
+ *        a line of its own; again every `kClaimCodeRepeatSeconds`.
  *
- * Only while the `admin` setting is on, as `PRVSLY_SETTING_ADMIN_DEFAULT`
- * says it is without it, and once the network has an address, which the
- * notification names as `kAdminScheme`, the address and `kAdminPage`. While
- * the admin has no password it is shown with the code, again every
- * `kClaimCodeRepeatSeconds`, since only somebody who sees this screen may set
- * the password (`interface/admin-access/claim_code.hpp`). Once the admin has
- * one, the address alone is shown once a run, unless it was shown already
- * with the code. The on-screen display of `src/port/osd.c` shows
- * `kOsdCodeLead`, the code, `kOsdCodeAddressJoin` and the address, or
- * `kOsdAddressLead` and the address. Once a second (`prvsly::machine::Tick`).
+ * Only somebody who sees this screen may set the admin's password
+ * (`interface/admin-access/claim_code.hpp`). The admin starts only once the
+ * network has its address, so a code comes with one; a code without an
+ * address is not shown. The notification rewrites the address's
+ * (`ShowNetworkAddress()`), as both are the admin's. Once a second
+ * (`prvsly::machine::Tick`).
  *
  * @param now The time, in seconds.
  */
@@ -270,32 +307,22 @@ void ShowAdmin(double now) {
     return;
   }
   std::array<char, kClaimCodeBytes> code{};
-  const bool unclaimed = prvsly_admin_claim_code(code.data(), static_cast<unsigned>(code.size())) != 0;
-  if (unclaimed ? now - s_Front.code_shown < kClaimCodeRepeatSeconds : s_Front.address_shown) {
+  if (prvsly_admin_claim_code(code.data(), static_cast<unsigned>(code.size())) == 0 ||
+      now - s_Front.code_shown < kClaimCodeRepeatSeconds) {
     return;
   }
-  std::array<char, kAddressBytes> address{};
-  if (prvsly_network_address(address.data(), static_cast<unsigned>(address.size())) == 0) {
+  std::array<char, kWebAddressBytes> url{};
+  const std::string_view shown = AdminAddress(url);
+  if (shown.empty()) {
     return;
   }
-  prvsly::TextLine url;
-  url << kAdminScheme << address.data() << kAdminPage;
-  prvsly::TextLine line;
-  if (unclaimed) {
-    line << kOsdCodeLead << code.data() << kOsdCodeAddressJoin << url.View();
-  } else {
-    line << kOsdAddressLead << url.View();
-  }
-  const prvsly_notification notification{.notice = PRVSLY_NOTICE_ADMIN,
-                                         .drive = PRVSLY_NOTICE_NO_DRIVE,
-                                         .subject = url.CString(),
-                                         .code = code.data(),
-                                         .line = line.CString()};
+  prvsly::TextLine subject;
+  subject << shown;
+  const prvsly_notification notification{
+      .notice = PRVSLY_NOTICE_ADMIN, .drive = PRVSLY_NOTICE_NO_DRIVE, .subject = subject.CString(), .code = code.data()};
   prvsly_front_notify(&notification);
   s_Front.address_shown = true;
-  if (unclaimed) {
-    s_Front.code_shown = now;
-  }
+  s_Front.code_shown = now;
 }
 
 /**
@@ -354,7 +381,6 @@ void WaitForKey() {
         continue;
       }
       if (usage == PRVSLY_MENU_KEY) {
-        prvsly_front_close();
         prvsly_front_menu();
       }
       return;
@@ -369,19 +395,16 @@ void WaitForKey() {
  * @brief Shows why Previous stopped, for good, the display and the sound
  *        kept going.
  *
- * The front end's own panel shows it where it has one, and offers to
- * restart or switch off the Pi (`prvsly_front_stopped()`); otherwise the
- * message adds `". The log (see the User Guide) says more."`. A request to
- * restart or switch off the Pi is taken up (`prvsly_next_idle`).
+ * The front end's own panel shows it and offers to restart or switch off
+ * the Pi (`prvsly_front_stopped()`); without the memory for its picture
+ * nothing is shown, and the log has the reason where
+ * `prvsly::machine::Stop()` gave it. A request to restart or switch off the
+ * Pi is taken up (`prvsly_next_idle`).
  *
  * @param why Why.
  */
 [[noreturn]] void Stopped(const char *why) {
-  if (prvsly_front_stopped(PRVSLY_STOP_PREVIOUS, why) == 0) {
-    prvsly::TextLine line;
-    line << why << ". The log (see the User Guide) says more.";
-    prvsly_front_message(line.CString());
-  }
+  static_cast<void>(prvsly_front_stopped(PRVSLY_STOP_PREVIOUS, why));
   for (;;) {
     prvsly_next_idle();
     prvsly_picture_show(1);
@@ -400,14 +423,37 @@ void WriteFilesOut() {
   s_Front.sync.Synced();
 }
 
-void WaitToRestart(enum prvsly_stop stop, const char *text) {
+void WaitToRestart(enum prvsly_stop stop) {
   if (prvsly_front_stopped(stop, nullptr) == 0) {
-    prvsly_front_message(text);
     WaitForKey();
-    prvsly_front_close();
   }
   prvsly_next_release_keys();
   HandleRequests();
+}
+
+void AskForStartDisk() {
+  for (;;) {
+    s_Front.starts.Looked(prvsly_next_starts());
+    const NextSettings settings = ReadNextSettings();
+    const next::BootDevice start = At(std::span{next::kStartDevices}, settings.start_from).device;
+    const std::optional<prvsly_start_disk> missing = MissingStartDisk(start, settings.drives);
+    if (!missing || bQuitProgram) {
+      return;
+    }
+    prvsly_log(kNoStartDiskLine);
+    // Paused while it asks, as while it waits to restart, so the NeXT's time
+    // doesn't run on; left as it was found, which at the first start is paused.
+    const bool paused = Main_PauseEmulation(false);
+    const enum prvsly_start_answer answer = prvsly_front_no_start_disk(*missing);
+    if (paused) {
+      Main_UnPauseEmulation();
+    }
+    prvsly_next_release_keys();
+    HandleRequests();
+    if (answer != PRVSLY_START_LOOK_AGAIN) {
+      return;
+    }
+  }
 }
 
 void Tick() {
@@ -429,9 +475,7 @@ void Tick() {
     Main_PauseEmulation(false);
     prvsly_front_menu();
     Main_UnPauseEmulation();
-    ApplyView();
-    prvsly_next_screen_copy(1);
-    s_Front.frames.Start(prvsly_time());
+    ShowNextAgain();
   }
   if (s_Front.sync.Due(now)) {
     const double start = prvsly_time();
@@ -440,6 +484,7 @@ void Tick() {
   }
   if (now - s_Front.last_second >= kSecond) {
     s_Front.last_second = now;
+    ShowNetworkAddress();
     ShowAdmin(now);
     if (++s_Front.speed_seconds >= kReportSeconds) {
       s_Front.speed_seconds = 0;
@@ -447,6 +492,13 @@ void Tick() {
     }
   }
   HandleRequests();
+  // A start since the disk was last looked for, as the menu's settings, a
+  // restart or a start from a disk image cause while the NeXT runs: the CPU
+  // runs again only after this tick.
+  if (s_Front.starts.Unlooked(prvsly_next_starts())) {
+    AskForStartDisk();
+    ShowNextAgain();
+  }
 }
 
 }  // namespace prvsly::machine
@@ -463,19 +515,6 @@ void GuiEvent_EventHandler() {
     prvsly_next_request_power(PRVSLY_POWER_OFF);
   }
   prvsly::machine::Tick();
-}
-
-uint16_t *prvsly_next_frame_buffer(int *pitch) {
-  *pitch = s_Front.pitch;
-  return s_Front.pixels;
-}
-
-void prvsly_next_show_menu_area(int menu) {
-  s_Front.menu_area = menu != 0;
-  ApplyView();
-  if (menu == 0) {
-    prvsly_next_screen_copy(1);
-  }
 }
 
 void prvsly_next_idle() {

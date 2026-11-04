@@ -12,6 +12,7 @@
 #include "core/text/any_case.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <functional>
@@ -46,8 +47,20 @@ constexpr double kLowestRate = 20.0;
 constexpr double kHighestRate = 250.0;
 /// All of a share, in percent: `100.0`.
 constexpr double kPercent = 100.0;
+/// The machines each kind of ROM starts, by `RomKind`, in the approved
+/// mockup's words (`desk.html`).
+constexpr std::array<std::string_view, 3> kRomMachines{"NeXT Computer", "NeXTcube, NeXTstation", "Turbos and Color"};
 
 }  // namespace
+
+std::string_view RomMachines(RomKind kind) { return At(std::span{kRomMachines}, static_cast<std::size_t>(kind)); }
+
+RomKind RomKindOf(const next::Machine &machine) {
+  if (machine.model == next::Model::Cube030) {
+    return RomKind::k68030;
+  }
+  return machine.turbo ? RomKind::kTurbo : RomKind::k68040;
+}
 
 std::optional<RomKind> KindOfRom(std::string_view name, std::uint64_t bytes) {
   if (bytes == k68030RomBytes) {

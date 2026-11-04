@@ -8,8 +8,8 @@
 
 #include "emulator/previous/machine/blank_disks.hpp"
 
-#include "core/memory/span_at.hpp"
 #include "core/next/next_folder.hpp"
+#include "core/storage/open_file.hpp"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
 #include "emulator/previous/machine/next_machine.h"
@@ -29,11 +29,11 @@ namespace prvsly::machine {
 namespace {
 
 /// The bytes written at a time: `262144`, 256 KiB. A smaller chunk reports
-/// progress more often and writes slower, a larger one holds the menu's loop
-/// off longer.
+/// progress more often and writes slower, a larger one holds the F12 menu's
+/// loop off longer.
 constexpr std::size_t kChunkBytes = std::size_t{256} * 1024U;
 /// What a chunk holds: zeros.
-constexpr std::array<char, kChunkBytes> kZeros{};
+constexpr std::array<std::byte, kChunkBytes> kZeros{};
 /// The permissions of the disks folder made: `0777`, which the process's
 /// umask narrows.
 constexpr mode_t kFolderMode = 0777;
@@ -41,8 +41,6 @@ constexpr mode_t kFolderMode = 0777;
 constexpr char kExtensionDot = '.';
 /// What goes between a file's name and the copy's number: `'-'`.
 constexpr char kCopyMark = '-';
-/// The mode a blank disk's file is opened in: written whole, from its start.
-constexpr const char *kWriteMode = "wb";
 
 /**
  * @brief The name a copy of a blank disk goes by.
@@ -94,26 +92,26 @@ int PercentWritten(std::uint64_t done, std::uint64_t total) {
   return total == 0 ? kBlankDone : static_cast<int>(done * static_cast<std::uint64_t>(kBlankDone) / total);
 }
 
-/** @brief Where a blank disk is written, and who is told how far. */
+/** @brief Who is told how far a blank disk is written. */
 struct Writing {
-  std::FILE *file = nullptr;            ///< The open file; none by default.
-  std::string_view name{};              ///< The name it goes by; empty by default.
+  std::string_view name{};              ///< The name the disk goes by; empty by default.
   BlankProgress progress = nullptr;     ///< Told how far; none by default.
   void *context = nullptr;              ///< Handed to `progress`; none by default.
 };
 
 /**
  * @brief Writes zeros to a file.
- * @param writing The file and who hears of it.
+ * @param file The file, open for writing.
+ * @param writing Who hears of it.
  * @param total The bytes to write.
  * @return `true` once all are written; `false` where the card took fewer.
  */
-bool WriteZeros(const Writing &writing, std::uint64_t total) {
+bool WriteZeros(OpenFile &file, const Writing &writing, std::uint64_t total) {
   std::uint64_t done = 0;
   int reported = 0;
   while (done < total) {
     const auto chunk = static_cast<std::size_t>(std::min<std::uint64_t>(total - done, kZeros.size()));
-    if (std::fwrite(kZeros.data(), 1, chunk, writing.file) != chunk) {
+    if (!file.Write(std::span{kZeros}.first(chunk))) {
       return false;
     }
     done += chunk;
@@ -139,18 +137,16 @@ BlankOutcome MakeBlankDisk(const next::BlankDisk &blank, std::span<char> path, B
   if (length == 0) {
     return BlankOutcome::NotCreated;
   }
-  Writing writing{.file = std::fopen(path.data(), kWriteMode), .progress = progress, .context = context};
-  if (writing.file == nullptr) {
+  OpenFile file(path.data(), FileUse::Write);
+  if (!file.IsOpen()) {
     return BlankOutcome::NotCreated;
   }
-  // The name is what follows the path's last separator.
-  const std::string_view written{path.data(), length};
-  writing.name = written.substr(written.rfind(next::kPathSeparator) + 1);
+  const Writing writing{.name = next::FileNameOf({path.data(), length}), .progress = progress, .context = context};
   if (progress != nullptr) {
     progress(context, writing.name, 0);
   }
-  const bool whole = WriteZeros(writing, blank.bytes);
-  if (std::fclose(writing.file) != 0 || !whole) {  // NOLINT(cppcoreguidelines-owning-memory): stdio's FILE, opened above and closed once here
+  const bool whole = WriteZeros(file, writing, blank.bytes);
+  if (!file.Close() || !whole) {
     static_cast<void>(std::remove(path.data()));
     return BlankOutcome::NotWritten;
   }
@@ -158,63 +154,3 @@ BlankOutcome MakeBlankDisk(const next::BlankDisk &blank, std::span<char> path, B
 }
 
 }  // namespace prvsly::machine
-
-namespace {
-
-/** @brief The C caller's progress function, handed to `MakeBlankDisk()` as its context. */
-struct CProgress {
-  prvsly_blank_progress report = nullptr;  ///< The function; none by default.
-};
-
-/**
- * @brief Passes a blank disk's progress on to the C caller.
- * @param context The `CProgress`.
- * @param file The name of the image.
- * @param percent How much is written.
- */
-void ReportToC(void *context, std::string_view file, int percent) {
-  if (const prvsly_blank_progress report = static_cast<const CProgress *>(context)->report) {
-    prvsly::TextLine name;
-    name << file;
-    report(name.CString(), percent);
-  }
-}
-
-/**
- * @brief The blank disks a C caller asks for.
- * @param floppies `PRVSLY_BLANK_FLOPPIES` for the floppies; any other value for
- *        the hard disks.
- * @return Their table.
- */
-std::span<const prvsly::next::BlankDisk> BlanksFor(int floppies) {
-  return prvsly::next::BlanksOf(floppies == PRVSLY_BLANK_FLOPPIES ? prvsly::next::BlankKind::Floppy
-                                                                  : prvsly::next::BlankKind::HardDisk);
-}
-
-}  // namespace
-
-extern "C" {
-
-const char *prvsly_next_blank_name(int floppies, unsigned index) {  // NOLINT(bugprone-easily-swappable-parameters): the C API's kind of disk, then its place in the list
-  const std::span<const prvsly::next::BlankDisk> blanks = BlanksFor(floppies);
-  return index < blanks.size() ? prvsly::At(blanks, index).name.data() : nullptr;
-}
-
-int prvsly_next_make_blank(int floppies, unsigned index, char *path, unsigned size, prvsly_blank_progress progress) {  // NOLINT(bugprone-easily-swappable-parameters): the C API's kind of disk, then its place in the list
-  const std::span<const prvsly::next::BlankDisk> blanks = BlanksFor(floppies);
-  if (index >= blanks.size()) {
-    return PRVSLY_BLANK_NOT_CREATED;
-  }
-  CProgress caller{.report = progress};
-  switch (prvsly::machine::MakeBlankDisk(prvsly::At(blanks, index), std::span{path, size}, ReportToC, &caller)) {
-    case prvsly::machine::BlankOutcome::Made:
-      return PRVSLY_BLANK_MADE;
-    case prvsly::machine::BlankOutcome::NotWritten:
-      return PRVSLY_BLANK_NOT_WRITTEN;
-    case prvsly::machine::BlankOutcome::NotCreated:
-      break;
-  }
-  return PRVSLY_BLANK_NOT_CREATED;
-}
-
-}  // extern "C"

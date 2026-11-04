@@ -23,7 +23,7 @@ phranck approved it with TeX Gyre Heros drawn smoothed, which the kit ships itse
 
 ## Where the kernel takes its places from
 
-The kernel draws every part where WebKit lays it out in `desk.html`. Each part that shows or changes a value carries a `data-f12` attribute naming it. `tools/f12-mockup/measure.mjs` opens each panel, the questions Restart NeXT and Eject ask, Insert Disk...'s and New Blank Disk...'s panels and the three messages in WebKit at 800 by 600 and writes every part's box into `layout.json`, and the words of each attention panel. The build turns that file into `build/generated/prvsly_f12_layout.hpp` (`scripts/build/f12_layout.py`), so no place, no question and no message is copied by hand.
+The kernel draws every part where WebKit lays it out in `desk.html`. Each part that shows or changes a value carries a `data-f12` attribute naming it. `tools/f12-mockup/measure.mjs` opens each panel, the questions Restart NeXT, Restart Previously, Power Off and Eject ask, Insert Disk...'s and New Blank Disk...'s panels and the three messages in WebKit at 800 by 600 and writes every part's box into `layout.json`, and the words of each attention panel. The build turns that file into `build/generated/prvsly_f12_layout.hpp` (`scripts/build/f12_layout.py`), so no place, no question and no message is copied by hand.
 
 After a change to `desk.html` or to the kit, measure again while the folder above is served:
 

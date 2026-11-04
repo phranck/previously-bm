@@ -183,16 +183,21 @@ def test_every_application_can_be_named_in_words(english):
     assert sorted(wanted - set(english)) == []
 
 
+#: The admin's own license, which names the holder the About panel shows. The
+#: repository's `LICENSE` beside it is the bare-metal edition's.
+ADMIN_LICENSE = INTERFACE.parent.parent / "LICENSE-LINUX"
+
+
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_the_about_panel_says_what_the_license_says(language):
-    """Who holds the copyright is stated in `LICENSE`, and a browser cannot
-    read that file. So the name is in the catalogs, and this is what stops
-    the two drifting apart. The year is the current one, which the panel fills
-    in when it opens, so every language has to leave a place for it."""
-    licence = (INTERFACE.parent.parent / "LICENSE").read_text(encoding="utf-8")
+    """Who holds the copyright is stated in `LICENSE-LINUX`, and a browser
+    cannot read that file. So the name is in the catalogs, and this is what
+    stops the two drifting apart. The year is the current one, which the panel
+    fills in when it opens, so every language has to leave a place for it."""
+    licence = ADMIN_LICENSE.read_text(encoding="utf-8")
     holder = re.search(r"^Copyright \(c\) (\d{4}) (.+)$", licence, re.M)
 
-    assert holder, "LICENSE does not say who holds it"
+    assert holder, "LICENSE-LINUX does not say who holds it"
     words = catalogue(language)
 
     assert "{year}" in words["about.copyright"], language

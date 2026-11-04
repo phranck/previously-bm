@@ -68,12 +68,16 @@ const PanelLayout &LayoutOf(PanelId id, bool other_drive) {
 const PanelLayout &QuestionLayout(Action action) {
   // Restart NeXT switches the NeXT off and on at once, and Previous's own
   // dialogs ask before an eject (dlgSCSI.c, dlgOpticalDisk.c, dlgFloppy.c).
-  // Restart Previously and Power Off ask nothing: while the NeXT runs it asks
-  // itself whether to shut down, and the Pi follows once it has
+  // Restart Previously and Power Off ask too, as NeXTSTEP shuts down before
+  // Previously restarts or the Pi switches off
   // (emulator/previous/machine/requests.cpp).
   switch (action) {
     case Action::RestartNext:
       return generated::kQuestionRestartNext;
+    case Action::RestartPreviously:
+      return generated::kQuestionRestartPreviously;
+    case Action::PowerOff:
+      return generated::kQuestionPowerOff;
     case Action::Eject:
       return generated::kQuestionEject;
     default:

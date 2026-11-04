@@ -2,7 +2,7 @@
 """Draws the wordmark, the product's name as every place shows it as a mark.
 
 "PREVIOUSLY" in capitals, in Google's Bitcount Grid Single, each letter at a
-weight of its own (issue 786 of the Linux edition): 400 for the P, falling by 20 to
+weight of its own (phranck/previously#786): 400 for the P, falling by 20 to
 220 for the Y. The face builds every letter from one dot on a grid, and the
 weight sets how much of its cell the dot fills, so the word thins out from
 left to right. I and O stand in white and each letter further out a little

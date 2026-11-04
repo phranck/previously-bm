@@ -68,6 +68,10 @@ BUILT_BY_THE_KIT = re.compile(r'class(?:Name)?\s*=\s*"([a-z][a-z0-9 -]*)"')
 # The first thing a rule matches on, which decides whether it reaches into
 # somebody else's element or only into its own.
 FIRST_OF_A_SELECTOR = re.compile(r"^\s*([.#\w\[][^\s,{>+~]*)", re.M)
+# One selector of a rule that gives a button its pressed look.
+PRESSED_BUTTON = re.compile(r"\bbutton\b[^,{]*:active")
+# What a rule that presses a button has to leave out.
+DISABLED_EXCLUSION = ":not(:disabled)"
 # The fewest classes the kit's scripts build, so the check cannot pass on none.
 KIT_CLASSES_AT_LEAST = 10
 # Each vendored file of the library, and where the package that package.json
@@ -224,6 +228,17 @@ class KitBuiltTest(unittest.TestCase):
                 if first.startswith(".") and first[1:] in theirs:
                     reaching.add(first)
         self.assertEqual([], sorted(reaching))
+
+    def test_a_disabled_button_never_looks_pressed(self):
+        """WebKit and Chromium both match `:active` on a disabled button while the mouse is held
+        on it, though no click follows, so every rule that presses a button leaves a disabled one out."""
+        pressing = []
+        sheets = without_comments(self.build.stylesheet() + (INTERFACE / "app.css").read_text(encoding="utf-8"))
+        for block in sheets.split("}"):
+            selector = block.split("{")[0]
+            pressing += [one.strip() for one in selector.split(",") if PRESSED_BUTTON.search(one)]
+        self.assertTrue(pressing)
+        self.assertEqual([], [one for one in pressing if DISABLED_EXCLUSION not in one])
 
     def test_a_tile_that_can_be_carried_carries_a_name(self):
         """The dock remembers where a tile was put under that tile's name."""

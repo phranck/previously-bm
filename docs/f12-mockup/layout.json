@@ -1807,6 +1807,150 @@
     }
    ]
   },
+  "restart-previously": {
+   "frame": [
+    185,
+    60,
+    430,
+    190
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      134.266,
+      15.984
+     ],
+     "text": "Restart Previously"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      89
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "NeXTSTEP shuts down first, then Previously restarts."
+    },
+    {
+     "kind": "button",
+     "box": [
+      455.781,
+      210,
+      67.359,
+      25
+     ],
+     "key": "",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      531.141,
+      210,
+      68.859,
+      25
+     ],
+     "key": "",
+     "text": "Restart"
+    }
+   ]
+  },
+  "power-off": {
+   "frame": [
+    185,
+    60,
+    430,
+    190
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      71.234,
+      15.984
+     ],
+     "text": "Power Off"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      89
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "NeXTSTEP shuts down first, then the Pi switches off."
+    },
+    {
+     "kind": "button",
+     "box": [
+      442.078,
+      210,
+      67.359,
+      25
+     ],
+     "key": "",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      517.438,
+      210,
+      82.563,
+      25
+     ],
+     "key": "",
+     "text": "Power Off"
+    }
+   ]
+  },
   "eject": {
    "frame": [
     185,

@@ -422,11 +422,13 @@ document.addEventListener("nx-open", (event) => {
 
 const ask = byId("ask");
 /* Restart NeXT asks first, as it switches the NeXT off and on at once.
-   Restart Previously and Power Off ask nothing here: the NeXT asks itself
-   whether to shut down, and Previously follows once it has (phranck on
-   November 1, 2026). */
+   Restart Previously and Power Off ask first too, and NeXTSTEP then shuts
+   down before Previously restarts or the Pi switches off (P158). Their words
+   are shown to phranck before they are built. */
 const ACTIONS = {
   "restart-next": { name: "Restart NeXT", text: ["The NeXT is switched off and on again.", "Whatever NeXTSTEP has not saved is lost."], confirm: "Restart", icon: "Workspace" },
+  "restart-previously": { name: "Restart Previously", text: ["NeXTSTEP shuts down first, then Previously restarts."], confirm: "Restart", icon: "Workspace" },
+  "power-off": { name: "Power Off", text: ["NeXTSTEP shuts down first, then the Pi switches off."], confirm: "Power Off", icon: "Workspace" },
 };
 for (const [name, question] of Object.entries(ACTIONS)) {
   menu.querySelector(`nx-menu-item[name="${name}"]`).addEventListener("click", () => {

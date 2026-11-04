@@ -441,11 +441,31 @@ Next TakeKeys() {
 }
 
 /**
- * @brief Puts what the menu chose into effect once it has closed: the
- *        NeXT's settings written back once where they changed, which
- *        restarts the NeXT where one needs it, Previously's own saved to the
- *        card once where they changed, and then Restart NeXT, Restart
- *        Previously or Power Off asked for where one was answered yes.
+ * @brief What the menu closes with, in the NeXT's settings' terms.
+ * @param closing Restart NeXT, Restart Previously or Power Off, answered
+ *        yes; any other action, as none, closes without more.
+ * @return `RestartNext`, `RestartPi` or `PowerOffPi` for those three;
+ *         `Nothing` for any other.
+ */
+machine::AfterSettings AfterSettingsOf(Action closing) {
+  switch (closing) {
+    case Action::RestartNext:
+      return machine::AfterSettings::RestartNext;
+    case Action::RestartPreviously:
+      return machine::AfterSettings::RestartPi;
+    case Action::PowerOff:
+      return machine::AfterSettings::PowerOffPi;
+    default:
+      return machine::AfterSettings::Nothing;
+  }
+}
+
+/**
+ * @brief Puts what the menu chose into effect once it has closed:
+ *        Previously's own settings saved to the card once where they
+ *        changed, then the NeXT's settings and what the menu closes with,
+ *        Restart NeXT, Restart Previously or Power Off where one was answered
+ *        yes (`machine::CloseWithSettings()`).
  *
  * Restart NeXT is a request (`prvsly_next_request_restart()`), as the web
  * UI's is: the emulator starts the NeXT once for it, whether it runs or
@@ -453,32 +473,17 @@ Next TakeKeys() {
  * it a second time.
  */
 void Finish() {
-  machine::NextSettings chosen = ChosenNextSettings(s_Menu.values, s_Menu.shown);
-  chosen.drives = s_Menu.drives;
-  if (!(chosen == s_Menu.shown)) {
-    machine::WriteNextSettings(chosen);
-  }
   if (s_Menu.settings_changed) {
     s_Menu.settings_changed = false;
     if (prvsly_settings_save() == 0) {
       prvsly_log("F12 menu: " PRVSLY_SETTINGS_FILE " was not saved");
     }
   }
+  machine::NextSettings chosen = ChosenNextSettings(s_Menu.values, s_Menu.shown);
+  chosen.drives = s_Menu.drives;
   const Action closing = s_Menu.closing;
   s_Menu.closing = Action::None;
-  switch (closing) {
-    case Action::RestartNext:
-      prvsly_next_request_restart();
-      break;
-    case Action::RestartPreviously:
-      prvsly_next_request_power(PRVSLY_POWER_RESTART);
-      break;
-    case Action::PowerOff:
-      prvsly_next_request_power(PRVSLY_POWER_OFF);
-      break;
-    default:
-      break;
-  }
+  machine::CloseWithSettings(chosen, s_Menu.shown, AfterSettingsOf(closing));
 }
 
 }  // namespace

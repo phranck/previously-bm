@@ -42,9 +42,10 @@ std::optional<PiPower> NextShutdown::LapsedAt(double now) {
   //   7. The NeXT switches itself off (`Main_RequestQuit()`, `emulator/previous/machine/previous_run.cpp:366`).
   //   8. The run calls `FinishShutdown()` (`previous_run.cpp:244`), whose `SwitchedOff()` gives the restart that still
   //      waits, and the Pi restarts (`requests.cpp:245`).
-  // Switching the Pi off is still dropped by the lapse, so a NeXT used on doesn't switch the Pi off much later.
+  // Switching the Pi off is still dropped by the lapse, so a NeXT used on doesn't switch the Pi off much later, and
+  // so is the NeXT's start with the F12 menu's settings, so a NeXT switched off much later isn't started again.
   m_bLapsed = true;
-  if (lapsed == PiPower::Off) {
+  if (lapsed != PiPower::Restart) {
     m_Power.reset();
   }
   return lapsed;

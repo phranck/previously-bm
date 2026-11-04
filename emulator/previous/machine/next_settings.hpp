@@ -6,8 +6,9 @@
  * Previous keeps its settings in `ConfigureParams` and in `previous.cfg`
  * (`machine_settings.cpp`). These read the ones the menu offers in the terms
  * of `core/next/next_choices.hpp`, and write the changed ones back the way
- * Previous's own settings dialog does, which restarts the NeXT where a
- * change needs it. This header names none of Previous's types, so the menu
+ * Previous's own settings dialog does, but for a change that needs the NeXT
+ * started again, which waits until NeXTSTEP has shut down
+ * (`CloseWithSettings()`). This header names none of Previous's types, so the menu
  * and its host tests use it without Previous. Only the emulator's thread
  * calls these.
  *
@@ -22,6 +23,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 
@@ -112,38 +114,56 @@ struct NextSettings {
 };
 
 /**
- * @brief Previous's settings as the menu shows them.
+ * @brief The settings the NeXT starts with next, as the menu shows them:
+ *        those an earlier close of the menu held for its next start where
+ *        there are any, Previous's own otherwise.
  * @return Them.
  */
 NextSettings ReadNextSettings();
 
+/** @brief What the F12 menu does as it closes, after the NeXT's settings it
+ *         chose. */
+enum class AfterSettings : std::uint8_t {
+  Nothing,      ///< It only closes: Hide, Escape or F12; the default.
+  RestartNext,  ///< Restart NeXT: the NeXT is switched off and on again (`prvsly_next_request_restart()`).
+  RestartPi,    ///< Restart Previously: the Pi restarts (`prvsly_next_request_power(PRVSLY_POWER_RESTART)`).
+  PowerOffPi,   ///< Power Off: the Pi switches off (`prvsly_next_request_power(PRVSLY_POWER_OFF)`).
+};
+
 /**
- * @brief Writes the menu's settings into Previous's and puts them into
- *        effect as Previous's own dialog does, which restarts the NeXT where
- *        a change needs it and saves `previous.cfg`.
+ * @brief Writes the NeXT's settings the F12 menu chose as it closes, where
+ *        they differ from those it showed, and then asks for what it closes
+ *        with.
  *
- * A new machine first takes Previous's defaults for it, with the largest
- * memory it takes, and the card's ROMs for it; the memory chosen then
- * replaces that where the machine takes it.
+ * A change that needs the NeXT started again, such as another machine, its
+ * memory, Variable Speed, Start From, a power-on test or a hard disk, is
+ * never put into effect on a NeXT that runs. The settings then wait for its
+ * next start, saved in `previous.cfg`, and the rest of the change with them.
+ * What happens next depends on @p after:
  *
- * A drive is written only where it changed. One whose disk is no longer in
- * it has it ejected: a CD-ROM, an optical disk or a floppy at once, as
- * Previous's own dialogs eject it, and a hard disk as the NeXT restarts. One
- * that has another disk has it put in as those dialogs put it in: a CD-ROM,
- * an optical disk or a floppy at once, a hard disk as the NeXT restarts. A
- * floppy image of a size the drive doesn't take is left out and the log says
- * so. The
- * drive is then left as those dialogs leave it: a SCSI target of no kind, or
- * an optical or floppy drive not connected, holds no disk and no write
- * protection, and a hard disk without a disk becomes no drive, as Previous
- * ignores it.
+ * - `AfterSettings::Nothing`: the NeXT's power key is pressed, NeXTSTEP shuts
+ *   down, and the NeXT starts again with the settings once it has switched
+ *   itself off. Where it doesn't within two minutes, the settings wait for
+ *   its next start.
+ * - `AfterSettings::RestartNext`: the NeXT is switched off and on at once,
+ *   with the settings, in one reset; NeXTSTEP is not shut down.
+ * - `AfterSettings::RestartPi` and `AfterSettings::PowerOffPi`: NeXTSTEP
+ *   shuts down first, and then the Pi restarts or switches off; it starts
+ *   with the settings from `previous.cfg`.
  *
- * @param settings The settings; a memory or a machine out of range leaves
- *        that setting as it is. A disk is taken out where `inserted` is off,
- *        and put in where `inserted` is on with another `image` than the
- *        drive holds, the one in it taken out first.
+ * A change the running NeXT can take is put into effect at once, as
+ * Previous's own dialog does: a CD-ROM, an optical disk or a floppy taken out
+ * and put in, the mouse and the keys. Where the NeXT doesn't run, every
+ * change is put into effect at once, and one that needs the NeXT started
+ * starts it.
+ *
+ * @param chosen The settings the menu chose; a memory or a machine out of
+ *        range leaves that setting as it is.
+ * @param shown The settings the menu opened with (`ReadNextSettings()`).
+ * @param after What the menu closes with; `AfterSettings::Nothing` asks for
+ *        nothing more than the settings need.
  */
-void WriteNextSettings(const NextSettings &settings);
+void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, AfterSettings after);
 
 /**
  * @brief The ROM file Previous starts the machine it is set to with.

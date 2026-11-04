@@ -68,6 +68,16 @@ COLD_STARTS = 10
 COLD_START_FRAMES = 600  # from one cold start to the next, past the ROM's test
 REQUEST_FRAME = 1200  # a request for the Pi, with the NeXT at its ROM monitor
 ANSWER_FRAME = 1260  # y to the ROM monitor, which asks once the request pressed its power key
+# What the log says where the F12 menu closes with a setting that needs the
+# NeXT started again while it runs, as another machine (HandleRequests() in
+# emulator/previous/machine/requests.cpp).
+SETTINGS_ASKED_LINE = r"the NeXT is asked to switch itself off, and then it starts again with its new settings"
+POWER_DOWN_LINE = r"\[RTC\] Power down!"  # what Previous's RTC logs as the NeXT switches itself off
+# previous.cfg's machine after an f12 script line: the NeXTcube (NEXT_CUBE040),
+# the machine after the NeXT Computer a new card starts with, and its 2.x ROM
+# loaded as the NeXT starts with it.
+NEXTCUBE_LINE = r"^nMachineType = 1"
+NEXTCUBE_ROM_LINE = r"Loading ROM from .*roms/.*2"
 MONITOR_FRAMES = 900  # from a start to the ROM monitor
 ONE_ASKED_STARTS = 2  # the NeXT's first start, and the one a request asks for while it runs
 # What the log says as the Pi restarts at once, without the NeXT
@@ -76,7 +86,7 @@ RESTART_AT_ONCE_LINE = r"the Pi restarts at once, without the NeXT switching its
 # What the log says where a request for the Pi asks the NeXT first, and where
 # the NeXT then switches itself off (HandleRequests() in requests.cpp, and
 # Previous's RTC).
-NEXT_ASKED_LINE = r"the NeXT is asked to switch itself off|\[RTC\] Power down!"
+NEXT_ASKED_LINE = r"the NeXT is asked to switch itself off|" + POWER_DOWN_LINE
 HALTING_SYSTEM = "nMachineType = 2\nnCpuLevel = 3\n"  # a NeXTstation given a 68030, which its ROM cannot run: the CPU halts at once
 HALTED_START_FRAME = 300  # a start of the NeXT, asked for or a key, with its CPU halted and waiting
 HALTED_QUIT_FRAME = 600  # past the start and the CPU's next halt
@@ -553,6 +563,47 @@ def test_menu(simulator, results):
     results.check(blank.logged(r"SCSI disk 0: Insert .*blank105\.sd"), "blank", "the NeXT has it")
 
 
+def test_f12_settings(simulator, results):
+    """The F12 menu closed with another machine chosen, which the script's
+    f12 line stands in for: a NeXT that runs is never restarted by the new
+    machine as it is written. Closed without more, the menu presses the
+    NeXT's power key, and the NeXT starts again as the new machine once it
+    has switched itself off. Restart Previously and Power Off press it too,
+    and the Pi follows, the new machine saved in previous.cfg for the next
+    start. Restart NeXT switches the NeXT off and on once, as the new
+    machine."""
+    print("A machine chosen in the F12 menu waits until the NeXT has switched itself off")
+    quit_line = "%d quit\n" % (REQUEST_FRAME + MONITOR_FRAMES)
+    answer = key(USAGE_Y, ANSWER_FRAME)
+    name = "f12close"
+    run = simulator.run(name, "%d f12 close\n" % REQUEST_FRAME + answer + quit_line)
+    results.check(run.configured("previous.cfg", NEXTCUBE_LINE), name, "the NeXTcube saved in previous.cfg")
+    loads = len(START_LINE.findall(run.log()))
+    results.check(in_order(run.log(), [SETTINGS_ASKED_LINE, POWER_DOWN_LINE, NEXTCUBE_ROM_LINE]) and
+                  loads == ONE_ASKED_STARTS, name,
+                  "the NeXT is asked to switch itself off, and starts once, as the NeXTcube, after it has (%d ROM loads)"
+                  % loads)
+    for name, closing, asked, done in (
+            ("f12restartpi", "restart-previously", r"the NeXT is asked to switch itself off, and then the Pi restarts",
+             r"the Pi restarts"),
+            ("f12poweroff", "power-off", r"the NeXT is asked to switch itself off, and then the Pi switches off",
+             r"the Pi switches off")):
+        run = simulator.run(name, "%d f12 %s\n" % (REQUEST_FRAME, closing) + answer + quit_line)
+        results.check(run.configured("previous.cfg", NEXTCUBE_LINE), name,
+                      "the NeXTcube saved in previous.cfg for the next start")
+        loads = len(START_LINE.findall(run.log()))
+        results.check(in_order(run.log(), [asked, POWER_DOWN_LINE, done]) and loads == 1, name,
+                      "the NeXT is asked to switch itself off and not started again, and the Pi follows (%d ROM loads)"
+                      % loads)
+    name = "f12restartnext"
+    run = simulator.run(name, "%d f12 restart-next\n" % REQUEST_FRAME + quit_line)
+    results.check(run.configured("previous.cfg", NEXTCUBE_LINE), name, "the NeXTcube saved in previous.cfg")
+    loads = len(START_LINE.findall(run.log()))
+    results.check(in_order(run.log(), [r"the NeXT starts again, as asked", NEXTCUBE_ROM_LINE]) and
+                  loads == ONE_ASKED_STARTS, name,
+                  "Restart NeXT switches the NeXT off and on once, as the NeXTcube (%d ROM loads)" % loads)
+
+
 def test_network(simulator, results):
     """Started from the network: the ROM asks for its address (BOOTP), which
     SLiRP answers, and loads its boot file over TFTP."""
@@ -632,7 +683,7 @@ def test_requests(simulator, results):
     print("Web UI requests")
     reboot = simulator.run("reboot", "%d webui reboot\n" % REQUEST_FRAME + key(USAGE_Y, ANSWER_FRAME) + "1400 quit\n")
     results.check(in_order(reboot.log(), [r"the NeXT is asked to switch itself off, and then the Pi restarts",
-                                          r"\[RTC\] Power down!", r"the Pi restarts"]), "reboot",
+                                          POWER_DOWN_LINE, r"the Pi restarts"]), "reboot",
                   "asks the NeXT, and restarts once it has switched itself off")
     # The admin's POST /api/pi/reboot, with the NeXT at its ROM monitor, which is never asked and never answered.
     at_once = simulator.run("rebootatonce", "%d webui reboot-at-once\n%d quit\n" % (REQUEST_FRAME,
@@ -652,7 +703,7 @@ def test_requests(simulator, results):
     print("The power key (Pi 400: Fn+F10) shuts down")
     power = simulator.run("powerkey", key(USAGE_POWER, REQUEST_FRAME) + key(USAGE_Y, ANSWER_FRAME) + "1400 quit\n")
     results.check(in_order(power.log(), [r"the NeXT is asked to switch itself off, and then the Pi switches off",
-                                         r"\[RTC\] Power down!", r"the Pi switches off"]), "powerkey",
+                                         POWER_DOWN_LINE, r"the Pi switches off"]), "powerkey",
                   "the power key asks the NeXT, and powers off once it has switched itself off")
 
     print("The NeXT started again %d times in one run" % COLD_STARTS)
@@ -730,6 +781,7 @@ def main():
     test_refresh_rate(simulator, results)
     test_keyboard(simulator, results)
     test_menu(simulator, results)
+    test_f12_settings(simulator, results)
     test_network(simulator, results)
     test_halt(simulator, results)
     test_sound(simulator, results)

@@ -14,6 +14,7 @@ import { loadTheChosenLanguage, translate } from "./strings.js";
 import { defineTheTerminal } from "./terminal.js";
 import { greetTheFirstVisit } from "./app/about.js";
 import { wireActivity } from "./app/activity.js";
+import { wireLog } from "./app/log.js";
 import { wireBoard } from "./app/board.js";
 import { watchTheApplications } from "./app/dock.js";
 import { fillTheEditorIfItCameBackOpen, wireEditor } from "./app/editor.js";
@@ -57,6 +58,7 @@ function wake() {
   wireTheInstaller();
   wireTheUpdate();
   wireActivity();
+  wireLog();
   wireTheNotifications();
   watchTheFrontWindow();
   greetTheFirstVisit();

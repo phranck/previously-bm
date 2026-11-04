@@ -24,6 +24,7 @@
   <nx-menu-item opens="files" data-t-key="menu.files.key" data-t="menu.files"></nx-menu-item>
 
   <nx-menu-item opens="activity" data-t-key="menu.activity-monitor.key" data-t="app.activity-monitor"></nx-menu-item>
+  <nx-menu-item opens="log" data-t-key="menu.log.key" data-t="app.log"></nx-menu-item>
   <nx-menu-item opens="preferences" data-t-key="menu.preferences.key" data-t="app.preferences"></nx-menu-item>
   <nx-menu-item name="password" data-t-key="menu.password.key" data-t="menu.password"></nx-menu-item>
 
@@ -160,6 +161,18 @@
       <div class="charted-reading"><nx-chart id="activity-emulator-chart"></nx-chart><span class="figure" id="activity-emulator">&mdash;</span></div></nx-row>
   </div>
   <p class="note" id="activity-note"></p>
+</nx-window>
+
+<nx-window name="log" data-t-title="app.log" x="180" y="60" w="560" h="380" min-w="340" min-h="240" closed>
+  <div class="choices subjects log-choices">
+    <div class="choice" id="log-current" chosen><div class="choice-name" data-t="log.current"></div></div>
+    <div class="choice" id="log-older"><div class="choice-name" data-t="log.older"></div></div>
+  </div>
+  <nx-scroller>
+    <pre class="log-text" id="log-text"></pre>
+  </nx-scroller>
+  <p class="note" id="log-note"></p>
+  <p class="note" data-t="log.explain"></p>
 </nx-window>
 
 <nx-window name="files" title="Previously" x="180" y="330" w="470" h="480"

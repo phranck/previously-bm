@@ -454,6 +454,18 @@ nx-row .beside nx-field { flex: 1 1 auto; min-width: 0; }
    picture and the readings beside it, rather than by the step inside a list. */
 nx-window[name="activity"] .info-body + .readings { margin-top: var(--portrait-gap); }
 
+/* The log's two cells stand apart from the text under them, which is set in
+   the kit's monospace face so that each line keeps its columns. */
+.log-choices { margin-bottom: 10px; }
+.log-text {
+  margin: 0;
+  padding: 6px 8px;
+  font-family: Inconsolata, monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: pre;
+}
+
 /* A chart with its figures under it. The label stands at the top of the
    chart, at the height it has beside a row of lamps, so every label in the
    window keeps one rhythm. It has the row's one pixel edge as well, unseen,

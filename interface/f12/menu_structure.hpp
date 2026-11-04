@@ -273,6 +273,14 @@ std::span<const Panel> Panels();
 const Panel &PanelOf(PanelId id);
 
 /**
+ * @brief The drives the Disks panel lists, by their names.
+ * @return The `next::kDrives` names, from the top: `"SCSI Disk 0"` to
+ *         `"SCSI Disk 6"`, `"Optical Drive 0"` and `"Optical Drive 1"`, and
+ *         `"Floppy Drive"`. A notification of a missing disk names its drive so.
+ */
+std::span<const std::string_view> DriveNames();
+
+/**
  * @brief Whether a row of the Disks panel's list is a SCSI target.
  * @param drive The row, from `0`.
  * @return `true` for the first `next::kScsiTargets` rows, whose kind is

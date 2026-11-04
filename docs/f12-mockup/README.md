@@ -6,7 +6,7 @@ The messages why the NeXT stopped, which stand on the desk without the menu, phr
 
 `boot.html` shows the boot screen the Display panel sets, running on a screen of 1024 by 600, 1280 by 720 or 1920 by 1080 (P111). It moves the board as the kernel does: in from the left at full speed with a short brake before the middle, slowly past the middle for the time set, and out to the right, gathering speed. Its speed streaks are as long as the board is fast. Under it stands the wordmark (issue 786 of the Linux edition), set in Bitcount Grid Single, which the page loads from Google Fonts.
 
-`notify.html` shows the notifications the kernel puts over the NeXT's picture, the web UI's address, a missing disk and a notice of Previous's, as the kit's `nx-notifications` beside NeXTSTEP's dock, on a grab of NeXTSTEP 3.3 at its own 1120 by 832 (P119). Choose ROM... opens from the Machine panel's button in `desk.html` (P118). Both are shown to phranck before they are built, as is Insert Disk..., which browses the card's folders as NeXTSTEP's Open panel does (P116).
+`notify.html` shows the notifications the kernel puts over the NeXT's picture, the admin's address with its code on a line of its own while the admin is unclaimed, and without the code when the page is opened with `?claimed`, a missing disk and a notice of Previous's, as the kit's `nx-notifications` beside NeXTSTEP's dock, on a grab of NeXTSTEP 3.3 at its own 1120 by 832 (P119). Choose ROM... opens from the Machine panel's button in `desk.html` (P118). Both are shown to phranck before they are built, as is Insert Disk..., which browses the card's folders as NeXTSTEP's Open panel does (P116).
 
 The pages read the admin's kit beside them, so they are served from a folder that also holds these, linked to the files of this repository. Run it from the repository's root:
 
@@ -23,7 +23,7 @@ phranck approved it with TeX Gyre Heros drawn smoothed, which the kit ships itse
 
 ## Where the kernel takes its places from
 
-The kernel draws every part where WebKit lays it out in `desk.html`. Each part that shows or changes a value carries a `data-f12` attribute naming it. `tools/f12-mockup/measure.mjs` opens each panel, the questions Restart NeXT and Eject ask, Insert Disk...'s and New Blank Disk...'s panels and the three messages in WebKit at 800 by 600 and writes every part's box into `layout.json`, and the words of each attention panel. The build turns that file into `build/generated/prvsly_f12_layout.hpp` (`scripts/build/f12_layout.py`), so no place, no question and no message is copied by hand.
+The kernel draws every part where WebKit lays it out in `desk.html`. Each part that shows or changes a value carries a `data-f12` attribute naming it. `tools/f12-mockup/measure.mjs` opens each panel, the questions Restart NeXT and Eject ask, Insert Disk...'s and New Blank Disk...'s panels and the three messages in WebKit at 800 by 600 and writes every part's box into `layout.json`, and the words of each attention panel. It opens `notify.html` at the NeXT's own 1120 by 832 as well, once as it opens and once with `?claimed`, and writes each notification's boxes, the lines its message wraps into, and its words with the sample in them that the kernel fills in (`window.notices` in the page). The build turns that file into `build/generated/prvsly_f12_layout.hpp` (`scripts/build/f12_layout.py`), so no place, no question, no message and no notification is copied by hand.
 
 After a change to `desk.html` or to the kit, measure again while the folder above is served:
 

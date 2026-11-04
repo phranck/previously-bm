@@ -138,8 +138,8 @@ int prvsly_next_screen_copy(int force) {
   return s_Copy.Copy(video, format, force != 0) ? 1 : 0;
 }
 
-void prvsly_next_screen_redraw_bottom(int lines) {
-  s_Copy.RedrawBottom(lines > 0 ? static_cast<std::size_t>(lines) : 0);
+void prvsly_next_screen_redraw_rows(int first, int count) {
+  s_Copy.RedrawRows(first > 0 ? static_cast<std::size_t>(first) : 0, count > 0 ? static_cast<std::size_t>(count) : 0);
 }
 
 }  // extern "C"

@@ -176,6 +176,37 @@ std::size_t FittingBytes(std::string_view text, const TextStyle &style, float ro
   return fitting;
 }
 
+std::string_view NextLine(std::string_view &rest, const TextStyle &style, float room) {
+  // The most words that fit, or the first word alone where none does.
+  std::size_t end = rest.find(kWordSpace);
+  std::size_t fits = end == std::string_view::npos ? rest.size() : end;
+  while (end != std::string_view::npos) {
+    const std::size_t next = rest.find(kWordSpace, end + 1);
+    const std::size_t candidate = next == std::string_view::npos ? rest.size() : next;
+    if (TextWidth(rest.substr(0, candidate), style) > room) {
+      break;
+    }
+    fits = candidate;
+    end = next;
+  }
+  const std::string_view line = rest.substr(0, fits);
+  rest = fits < rest.size() ? rest.substr(fits + 1) : std::string_view{};
+  return line;
+}
+
+std::size_t WrapParagraph(std::string_view text, const TextStyle &style, float room, std::span<std::string_view> lines) {
+  std::size_t count = 0;
+  std::string_view rest = text;
+  while (!rest.empty()) {
+    const std::string_view line = NextLine(rest, style, room);
+    if (count < lines.size()) {
+      At(lines, count) = line;
+    }
+    ++count;
+  }
+  return count;
+}
+
 int BaselineRow(const TextLine &line, const TextStyle &style) {
   const stbtt_fontinfo *face = FaceOf(style);
   if (face == nullptr || style.size <= 0) {

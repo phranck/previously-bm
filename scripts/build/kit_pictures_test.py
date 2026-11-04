@@ -8,10 +8,12 @@ its size.
     python3 scripts/build/kit_pictures_test.py
 """
 
+import os
 import struct
 import unittest
 import zlib
 
+import interface_kit
 import kit_pictures
 
 # The color types a test writes: RGB and RGBA.
@@ -121,6 +123,22 @@ class ReadTest(unittest.TestCase):
             kit_pictures.read_picture("icon.tiff", b"")
         with self.assertRaises(kit_pictures.PictureError):
             kit_pictures.read_picture("rgb.png", png([bytes([1, 2, 3])], 1, color_type=RGB), 2)
+
+
+class AlertSignTest(unittest.TestCase):
+    """The alert sign a missing disk's notification wears."""
+
+    def test_the_kits_own_png(self):
+        """The alert sign is the kit's own PNG file in this tree, which
+        design/signs.py paints and the mockup shows, read as it is rather
+        than drawn from the kit's SVG or kept as a copy here."""
+        name = "admin/web/parts/sign-alert.png"
+        self.assertIn(("sign-alert.png", 1), kit_pictures.PICTURES)
+        self.assertNotIn(("sign-alert.svg", 1), kit_pictures.PICTURES)
+        with open(interface_kit.kit_file(name), "rb") as picture:
+            data = picture.read()
+        self.assertEqual(kit_pictures.read_picture("sign-alert.png", data), kit_pictures.decode(data))
+        self.assertFalse(os.path.exists(os.path.join(interface_kit.ROOT, "docs", "f12-mockup", "sign-alert.png")))
 
 
 class HeaderTest(unittest.TestCase):

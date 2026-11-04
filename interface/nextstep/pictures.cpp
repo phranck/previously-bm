@@ -54,6 +54,11 @@ void Lay(Canvas &canvas, Point at, const kit::Picture &picture, Point from, std:
 
 }  // namespace
 
+const kit::Picture *PictureNamed(std::span<const NamedPicture> pictures, std::string_view name) {
+  const auto found = std::ranges::find(pictures, name, &NamedPicture::name);
+  return found != pictures.end() ? found->picture : nullptr;
+}
+
 const kit::Picture &BoardPicture(prvsly_board board, BoardSize size) {
   const bool boot = size == BoardSize::Boot;
   switch (board) {

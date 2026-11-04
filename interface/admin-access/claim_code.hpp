@@ -5,8 +5,8 @@
  * Whoever reaches an unclaimed admin over the network could otherwise set
  * its password first. The code is what proves that the claim comes from
  * somebody who sees the machine's screen: the admin draws it from the
- * machine's randomness as it starts, the machine shows it (the notification
- * over the NeXT's picture, `ShowClaimCode()` in
+ * machine's randomness as it starts, the machine shows it (the admin's
+ * notification over the NeXT's picture, `ShowAdmin()` in
  * `emulator/previous/machine/front_end.cpp`), and `POST /api/password` takes
  * it beside the password (`AccessRoutes::ChoosePassword()`). It holds until
  * the claim or the next start. A wrong code counts as a wrong password

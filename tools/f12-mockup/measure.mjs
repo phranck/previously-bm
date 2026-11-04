@@ -9,7 +9,10 @@
 // says. The Playwright it runs in is the one package.json pins, the version
 // the kit's parts were measured with. The menu, every panel, the two
 // questions, Insert Disk...'s and New Blank Disk...'s panels and the three
-// messages are measured, the attention panels with their words.
+// messages are measured, the attention panels with their words. So are the
+// notifications of notify.html, at the NeXT's own 1120 by 832, which the
+// kernel draws into the NeXT's picture, with their words and the sample in
+// each that the kernel fills in, the admin's unclaimed and claimed.
 // Each part is told by its class, and a part that shows or changes a
 // value by its data-f12 attribute: a Setting's name, a Setting and an
 // option's index ("Output:1"), or an Action's name.
@@ -161,5 +164,66 @@ for (const message of ['switched-off', 'halted', 'stopped']) {
   await page.waitForTimeout(250);
   layout.messages[message] = await parts('nx-ask .panel');
 }
+// The notifications over the NeXT's picture, on a page at the NeXT's own size:
+// the stack's box, and each notification's frame, close button, sign,
+// headline and message, every line of the message as the box of its words,
+// and its words as notify.html gives them, a code the kernel fills in
+// among them. The page shows the admin unclaimed as it opens, and claimed
+// with CLAIMED, so it is measured both ways: the stack and every
+// notification as it opens, and those it only shows claimed from there.
+// The query notify.html shows the admin claimed with.
+const CLAIMED = '?claimed';
+const notifying = await browser.newPage({ viewport: { width: 1120, height: 832 } });
+// The stack and the notifications notify.html shows, opened with a query.
+const notifications = async (query) => {
+  await notifying.goto(`${base}/notify.html${query}`);
+  await notifying.evaluate(() => document.fonts.ready);
+  await notifying.waitForTimeout(300);
+  return notifying.evaluate(() => {
+    const box = (element) => {
+      const rect = element.getBoundingClientRect();
+      return [rect.x, rect.y, rect.width, rect.height].map((value) => +value.toFixed(3));
+    };
+    // A message's lines, each the box of its words: the rects of its text,
+    // those on one row joined, since a kept line break has a rect of its own
+    // at the end of the row it ends.
+    const lineBoxes = (rects) => {
+      const rows = [];
+      for (const rect of rects) {
+        const row = rows.at(-1);
+        if (row && row.y === rect.y) {
+          const right = Math.max(row.x + row.width, rect.x + rect.width);
+          row.x = Math.min(row.x, rect.x);
+          row.width = right - row.x;
+        } else {
+          rows.push({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+        }
+      }
+      return rows.map((row) => [row.x, row.y, row.width, row.height].map((value) => +value.toFixed(3)));
+    };
+    const stack = document.querySelector('nx-notifications');
+    const notices = {};
+    for (const words of window.notices) {
+      const shown = stack.querySelector(`nx-notification[data-name="${words.name}"]`);
+      if (!shown) continue;
+      const message = shown.querySelector('.message');
+      const range = document.createRange();
+      range.selectNodeContents(message);
+      notices[words.name] = {
+        art: words.art, headline: words.headline, message: words.message, sample: words.sample, code: words.code ?? '',
+        frame: box(shown), close: box(shown.querySelector('.close')), sign: box(shown.querySelector('.sign')),
+        headline_box: box(shown.querySelector('.headline')), message_box: box(message),
+        lines: lineBoxes([...range.getClientRects()]),
+      };
+    }
+    return { view: [window.innerWidth, window.innerHeight], stack: box(stack), notices };
+  });
+};
+const opened = await notifications('');
+const claimed = await notifications(CLAIMED);
+for (const [name, notice] of Object.entries(claimed.notices)) {
+  if (!(name in opened.notices)) opened.notices[name] = notice;
+}
+layout.notifications = opened;
 writeFileSync(out, JSON.stringify(layout, null, 1) + '\n');
 await browser.close();

@@ -36,6 +36,7 @@
 #if defined(PRVSLY_TEST_API) && PRVSLY_TEST_API
 #include "interface/boot/boot_front.h"
 #include "interface/f12/message_front.h"
+#include "interface/f12/notification_front.h"
 #endif
 
 #define OSD_W 640
@@ -845,17 +846,34 @@ void prvsly_front_boot_frame(double mode_changed)
 #endif
 }
 
-void prvsly_front_notify(const char *text)
+void prvsly_front_notify(const struct prvsly_notification *notification)
 {
-	osd_notify(text);
+#if defined(PRVSLY_TEST_API) && PRVSLY_TEST_API
+	/* A test kernel shows the mockup's notifications (interface/f12, P119). */
+	prvsly_f12_notify(notification);
+#else
+	osd_notify(notification->line);
+#endif
 }
 
 int prvsly_front_draw_notification(uint16_t *pixels, int pitch, int width, int height)
 {
+#if defined(PRVSLY_TEST_API) && PRVSLY_TEST_API
+	return prvsly_f12_draw_notifications(pixels, pitch, width, height);
+#else
 	return osd_draw_notification(pixels, pitch, width, height);
+#endif
 }
 
-int prvsly_front_notification_lines(void)
+struct prvsly_rows prvsly_front_notification_rows(int height)
 {
-	return OSD_OVERLAY_LINES;
+#if defined(PRVSLY_TEST_API) && PRVSLY_TEST_API
+	return prvsly_f12_notification_rows(height);
+#else
+	/* The line's rows at the picture's bottom. */
+	struct prvsly_rows rows;
+	rows.first = height - OSD_OVERLAY_LINES;
+	rows.count = OSD_OVERLAY_LINES;
+	return rows;
+#endif
 }

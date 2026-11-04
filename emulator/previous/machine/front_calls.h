@@ -7,8 +7,9 @@
  * defines them, as the machine defines `host/`'s: the menu and its
  * on-screen display (`src/port/menu.c` and `osd.c`) do, and a test kernel's
  * F12 menu shows the messages why the NeXT stopped
- * (`interface/f12/message_front.h`) and its boot screen the board and the
- * wordmark while the NeXT starts (`interface/boot/boot_front.h`).
+ * (`interface/f12/message_front.h`) and the notifications over the picture
+ * (`interface/f12/notification_front.h`), and its boot screen the board and
+ * the wordmark while the NeXT starts (`interface/boot/boot_front.h`).
  *
  * This header is C, for the front end's C as much as the emulator's C++.
  *
@@ -89,36 +90,103 @@ int prvsly_front_stopped(enum prvsly_stop stop, const char *why);
  */
 void prvsly_front_boot_frame(double mode_changed);
 
-/**
- * @brief Shows a line over the picture for 3 s (`osd_notify` in
- *        `src/port/osd.c`).
- *
- * The web UI's address, Previous's notices and a missing disk image are
- * shown so. A later line replaces it.
- *
- * @param text The line, cut to `62` characters.
- */
-void prvsly_front_notify(const char *text);
+/** @brief What a notification over the picture tells of; each kind has its
+ *         headline, its sign and its words in the mockup
+ *         (`docs/f12-mockup/notify.html`). There is no default: whoever
+ *         notifies names one. */
+enum prvsly_notice {
+	/** `0`: the admin's address, which opens it from any browser on the
+	    network, and while the admin has no password the code it is claimed
+	    with, on a line of its own. */
+	PRVSLY_NOTICE_ADMIN = 0,
+	/** `1`: a drive's disk image is not on the card, so the drive is
+	    empty. */
+	PRVSLY_NOTICE_MISSING_DISK = 1,
+	/** `2`: a notice of Previous's own. */
+	PRVSLY_NOTICE_PREVIOUS = 2
+};
+
+/** No drive: `-1`, the drive of a notification that isn't of a missing
+ *  disk, and of one whose drive the Disks panel doesn't list. */
+#define PRVSLY_NOTICE_NO_DRIVE (-1)
+
+/** @brief A notification over the picture, as the machine asks for one
+ *         (`prvsly_front_notify()`). C has no defaults: whoever asks fills
+ *         in every field. */
+struct prvsly_notification {
+	/** What it tells of. */
+	enum prvsly_notice notice;
+	/** With `PRVSLY_NOTICE_MISSING_DISK`, the drive whose image is not on
+	    the card, by its row in the Disks panel's list, from `0`: the SCSI
+	    targets, then the optical drives, then the floppy drive
+	    (`next::kDrives` in `core/next/next_choices.hpp`);
+	    `PRVSLY_NOTICE_NO_DRIVE` for any other notice, and for a drive the
+	    list hasn't. */
+	int drive;
+	/** What it fills in, never `NULL`: the admin's address, as
+	    `"http://10.0.0.159/"`; the disk image's path, whose name it shows;
+	    or Previous's notice. Valid while the call runs. */
+	const char *subject;
+	/** With `PRVSLY_NOTICE_ADMIN`, the code the admin is claimed with while
+	    it has no password, as `"12345678"` (`prvsly_admin_claim_code()` in
+	    `host/networking.h`), which the notification shows on a line of its
+	    own; `""` once the admin has a password, which leaves that line out,
+	    and for any other notice. `NULL` counts as `""`. Valid while the call
+	    runs. */
+	const char *code;
+	/** The whole line `src/port/osd.c`'s on-screen display shows, never
+	    `NULL`, valid while the call runs. Deprecated: it goes with
+	    `osd.c` in P120, and the notification's words are its own. */
+	const char *line;
+};
+
+/** @brief Rows of the picture, from the top. */
+struct prvsly_rows {
+	/** The first, from `0`. */
+	int first;
+	/** How many, from it down; `0` or less are none. */
+	int count;
+};
 
 /**
- * @brief Draws the line `prvsly_front_notify()` shows, once a frame, at the
- *        picture's bottom.
+ * @brief Shows a notification over the picture for 3 s.
+ *
+ * The admin's address and claim code, Previous's notices and a missing disk
+ * image are shown so. A test kernel draws them as the mockup has them,
+ * stacked at the picture's top right, a later one of the same kind and
+ * headline rewriting the one shown (`interface/f12/notification_front.h`),
+ * the admin's claimed one rewriting its unclaimed one; the others show
+ * `line` along the picture's bottom, a later line replacing it
+ * (`osd_notify` in `src/port/osd.c`), until P120.
+ *
+ * @param notification What it tells of, valid while the call runs.
+ */
+void prvsly_front_notify(const struct prvsly_notification *notification);
+
+/**
+ * @brief Draws the notifications `prvsly_front_notify()` shows into the
+ *        NeXT's picture, once a frame.
  * @param pixels The frame buffer, RGB565.
  * @param pitch Its pixels from line to line.
  * @param width The picture's width.
  * @param height Its height.
  * @return `1` if it drew over the picture, or just stopped doing so, and
- *         the front end then has the lines it covers copied again; `0` if
- *         not, with no line, and where the picture is too small for it.
+ *         the front end then has the rows they cover copied again
+ *         (`prvsly_front_notification_rows()`); `0` if not, with nothing
+ *         shown, and where the picture is too small for it.
  */
 int prvsly_front_draw_notification(uint16_t *pixels, int pitch, int width, int height);
 
 /**
- * @brief The lines at the picture's bottom the notification covers.
- * @return The lines: `28` (`OSD_OVERLAY_LINES` in `src/port/osd.h`), which
- *         the front end has copied anew after the notification.
+ * @brief The rows of the picture the notifications covered as they were
+ *        last drawn, and before, which the front end has copied anew.
+ * @param height The picture's height.
+ * @return In a test kernel the rows from the stack's top to the foot of its
+ *         last notification's shadow, now or a frame before, whichever
+ *         reaches lower; otherwise the `28` lines at the picture's bottom
+ *         (`OSD_OVERLAY_LINES` in `src/port/osd.h`).
  */
-int prvsly_front_notification_lines(void);
+struct prvsly_rows prvsly_front_notification_rows(int height);
 
 #ifdef __cplusplus
 }

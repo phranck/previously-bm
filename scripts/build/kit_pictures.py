@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The admin's pictures as a C++ header, so the menu draws a window's
 buttons, its switches, radio buttons and Return key, its knobs'
-dimple and scrollers' arrows, the icons its panels show and the boards the
-Info panel shows, pixel for pixel as the admin does, without a picture
-copied.
+dimple and scrollers' arrows, the icons its panels show, the boards the
+Info panel shows and the signs the notifications wear, pixel for pixel as
+the admin does, without a picture copied.
 
     python3 scripts/build/kit_pictures.py OUT
 
@@ -37,7 +37,10 @@ import svg_pictures
 BOOT_BOARD_SCALE = 2
 BOOT_WORDMARK_SCALE = 3
 # The pictures, each as the name of its file and how many pixels each of its
-# own is drawn, 1 being its own size.
+# own is drawn, 1 being its own size. The notifications' signs are among them:
+# the stop sign, the information sign, and the alert sign as the PNG file the
+# kit's design/signs.py paints from the shapes of its sign-alert.svg, which
+# the F12 mockup (docs/f12-mockup/notify.html) shows as well.
 PICTURES = (("wbtn-close.png", 1), ("wbtn-mini.png", 1), ("switch.png", 1), ("switch-on.png", 1), ("radio.png", 1),
             ("radio-on.png", 1), ("return-key.png", 1), ("dimple.png", 1), ("arrow-up.png", 1), ("arrow-down.png", 1),
             ("arrow-left.png", 1), ("arrow-right.png", 1), ("branch.png", 1), ("branch-chosen.png", 1),
@@ -45,7 +48,8 @@ PICTURES = (("wbtn-close.png", 1), ("wbtn-mini.png", 1), ("switch.png", 1), ("sw
             ("Previously.png", 1), ("board-pi4.svg", 1), ("board-pi5.svg", 1), ("board-cm4.svg", 1),
             ("board-cm5.svg", 1), ("board-pi4.svg", BOOT_BOARD_SCALE), ("board-pi5.svg", BOOT_BOARD_SCALE),
             ("board-cm4.svg", BOOT_BOARD_SCALE), ("board-cm5.svg", BOOT_BOARD_SCALE),
-            ("wordmark.svg", BOOT_WORDMARK_SCALE))
+            ("wordmark.svg", BOOT_WORDMARK_SCALE), ("stop.png", 1), ("sign-info.svg", 1),
+            ("sign-alert.png", 1))
 # Where a picture is, by the name of its file.
 PICTURE = "admin/web/parts/%s"
 # The bytes every PNG file begins with.

@@ -5,7 +5,7 @@
 // (emulator/previous/screen/screen_copy.hpp): the four greys and the
 // colours as RGB565, the lines of a machine that isn't a Turbo and of one
 // that is, only the lines that changed copied, everything when forced or
-// when the format changes, the overlay's lines when asked, a display that
+// when the format changes, the rows something drew over when asked, a display that
 // shows nothing blanked once, and video memory too short or a frame buffer
 // too small left alone.
 //
@@ -130,14 +130,14 @@ void TestChanges() {
   Check(machine.Pixel(0, 0) == kWhite, name, "and after a reset");
 }
 
-void TestBottom() {
-  const char *name = "bottom";
+void TestRedrawn() {
+  const char *name = "redrawn";
   Machine machine;
   (void)machine.copy.Copy(machine.video, kGrey, false);
   machine.Mark(0, kNextScreenHeight - 1);
   machine.Mark(0, kNextScreenHeight - kOverlayLines);
   machine.Mark(0, kNextScreenHeight - kOverlayLines - 1);
-  machine.copy.RedrawBottom(kOverlayLines);
+  machine.copy.RedrawRows(kNextScreenHeight - kOverlayLines, kOverlayLines);
   Check(machine.copy.Copy(machine.video, kGrey, false), name, "the overlay's lines are copied when asked");
   Check(machine.Pixel(0, kNextScreenHeight - 1) == kWhite &&
             machine.Pixel(0, kNextScreenHeight - kOverlayLines) == kWhite &&
@@ -146,6 +146,17 @@ void TestBottom() {
   machine.Mark(0, kNextScreenHeight - 1);
   (void)machine.copy.Copy(machine.video, kGrey, false);
   Check(machine.Pixel(0, kNextScreenHeight - 1) == kMarker, name, "once");
+  machine.Mark(0, kOverlayLines - 1);
+  machine.Mark(0, kOverlayLines);
+  machine.Mark(0, 0);
+  machine.copy.RedrawRows(1, kOverlayLines - 1);
+  (void)machine.copy.Copy(machine.video, kGrey, false);
+  Check(machine.Pixel(0, kOverlayLines - 1) == kWhite && machine.Pixel(0, kOverlayLines) == kMarker && machine.Pixel(0, 0) == kMarker,
+        name, "rows near the top too, from the first asked for");
+  machine.Mark(0, kNextScreenHeight - 1);
+  machine.copy.RedrawRows(kNextScreenHeight - 1, kOverlayLines);
+  (void)machine.copy.Copy(machine.video, kGrey, false);
+  Check(machine.Pixel(0, kNextScreenHeight - 1) == kWhite, name, "and rows reaching past the foot are cut at it");
 }
 
 void TestBlank() {
@@ -180,7 +191,7 @@ int main() {
   TestColors();
   TestLines();
   TestChanges();
-  TestBottom();
+  TestRedrawn();
   TestBlank();
   TestTooSmall();
   return prvsly::test::Finish();

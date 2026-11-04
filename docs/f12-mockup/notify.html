@@ -11,6 +11,10 @@
      picture. */
   html, body { margin: 0; width: 1120px; height: 832px; overflow: hidden; }
   body { background: url("grabs/preferences-mouse.png") no-repeat 0 0; }
+  /* The alert sign as the kernel draws it: the kit's PNG file, which its
+     design/signs.py paints from the shapes of sign-alert.svg, so the page
+     and the kernel show one set of pixels. */
+  :root { --sign-alert: url("parts/sign-alert.png"); }
 </style>
 </head>
 <body>
@@ -21,11 +25,35 @@ import { defineTheKit } from "./nextstep.js";
 defineTheKit();
 /* What the kernel shows over the NeXT's picture today, as the admin shows a
    notification: beside the dock, the newest under the others. Each goes
-   after a few seconds or when its close button is clicked (P119). */
+   after a few seconds or when its close button is clicked (P119).
+
+   Each notice's sample is the part of its message the kernel fills in as it
+   shows one: the admin's address, the disk image's name and Previous's own
+   notice. A missing disk's headline is the drive's name, as the Disks
+   panel's list names it. measure.mjs reads the words from here.
+
+   The admin's notice has two states: while the admin is unclaimed, it adds
+   the admin code on a line of its own ("admin"), the code the kernel fills
+   in; once claimed, the code line is gone ("admin-claimed"). The kit's
+   nx-notification keeps the line break. Both are in the table, and the page
+   posts the unclaimed one unless it is opened with ?claimed. */
+window.notices = [
+  { name: "admin", art: "sign-info", headline: "Admin",
+    message: "http://10.0.0.159/ opens it from any browser on the network.\nAdmin code: 12345678", sample: "http://10.0.0.159/",
+    code: "12345678" },
+  { name: "admin-claimed", art: "sign-info", headline: "Admin",
+    message: "http://10.0.0.159/ opens it from any browser on the network.", sample: "http://10.0.0.159/" },
+  { name: "disk", art: "sign-alert", headline: "SCSI Disk 0",
+    message: "nextstep-3.3.img is not on the card, so the drive is empty.", sample: "nextstep-3.3.img" },
+  { name: "previous", art: "stop", headline: "Previously",
+    message: "Error saving config file.", sample: "Error saving config file." },
+];
 const stack = document.querySelector("nx-notifications");
-stack.post("webui", { art: "sign-info", headline: "Web UI", message: "http://10.0.0.159/ opens it from any browser on the network." });
-stack.post("disk", { art: "sign-alert", headline: "SCSI Disk 0", message: "nextstep-3.3.img is not on the card, so the drive is empty." });
-stack.post("previous", { art: "stop", headline: "Previous", message: "Error saving config file." });
+const claimed = new URLSearchParams(window.location.search).has("claimed");
+for (const { name, art, headline, message } of window.notices) {
+  if (name === (claimed ? "admin" : "admin-claimed")) continue;
+  stack.post(name, { art, headline, message });
+}
 </script>
 </body>
 </html>

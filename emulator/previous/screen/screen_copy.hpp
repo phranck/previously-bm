@@ -77,7 +77,7 @@ public:
    * @param format How it holds the display.
    * @param force `true` copies every line, and blanks again while it shows
    *        nothing; `false` copies only the lines that changed and those
-   *        `RedrawBottom()` asked for.
+   *        `RedrawRows()` asked for.
    * @return `true` if anything was copied or blanked; `false` if not, and
    *         without a frame buffer.
    */
@@ -87,14 +87,17 @@ public:
   void Invalidate();
 
   /**
-   * @brief Copies the lines at the bottom something drew over next time,
-   *        changed or not.
-   * @param lines How many, any; `0` none, and more than `kNextScreenHeight`
-   *        all of them. The next copy of the display's lines uses it and
-   *        sets it back to `0`, and a second call before it replaces the
-   *        first.
+   * @brief Copies the lines something drew over next time, changed or not.
+   *
+   * The next copy of the display's lines copies them and forgets them, and a
+   * second call before it replaces the first.
+   *
+   * @param first The first, from the top, any; one past the last line asks
+   *        for none.
+   * @param count How many from it, any; `0` none, and those past the last
+   *        line are left out.
    */
-  void RedrawBottom(std::size_t lines);
+  void RedrawRows(std::size_t first, std::size_t count);
 
 private:
   /**
@@ -124,9 +127,12 @@ private:
   /// that is the same is left out; `false` at the start, after `Attach()`,
   /// `Invalidate()`, a blank, and a change of format, `true` after a copy.
   bool m_bValid = false;
-  /// The lines at the bottom copied next time, changed or not, from `0`;
+  /// The first of the lines copied next time, changed or not, from the top;
   /// `0` at the start and after each copy of the display's lines.
-  std::size_t m_nBottom = 0;
+  std::size_t m_nRedrawFirst = 0;
+  /// How many lines from it; `0`, none, at the start and after each copy of
+  /// the display's lines.
+  std::size_t m_nRedrawCount = 0;
 };
 
 }  // namespace prvsly

@@ -159,13 +159,16 @@ bool ScreenCopy::Copy(std::span<const std::uint8_t> video, VideoFormat format, b
     m_Format = format;
     m_bValid = false;
   }
-  const std::size_t redraw_from = kNextScreenHeight - std::min(m_nBottom, kNextScreenHeight);
-  m_nBottom = 0;
+  const std::size_t redraw_from = std::min(m_nRedrawFirst, kNextScreenHeight);
+  const std::size_t redraw_to = redraw_from + std::min(m_nRedrawCount, kNextScreenHeight - redraw_from);
+  m_nRedrawFirst = 0;
+  m_nRedrawCount = 0;
   bool copied = false;
   for (std::size_t y = 0; y < kNextScreenHeight; ++y) {
     const std::span<const std::uint8_t> line = video.subspan(y * stride, shown);
     const std::span<std::uint8_t> seen = m_Seen.Span().subspan(y * shown, shown);
-    if (m_bValid && y < redraw_from && std::ranges::equal(line, seen)) {
+    const bool redrawn = y >= redraw_from && y < redraw_to;
+    if (m_bValid && !redrawn && std::ranges::equal(line, seen)) {
       continue;
     }
     std::ranges::copy(line, seen.begin());
@@ -180,8 +183,9 @@ void ScreenCopy::Invalidate() {
   m_bValid = false;
 }
 
-void ScreenCopy::RedrawBottom(std::size_t lines) {
-  m_nBottom = lines;
+void ScreenCopy::RedrawRows(std::size_t first, std::size_t count) {
+  m_nRedrawFirst = first;
+  m_nRedrawCount = count;
 }
 
 void ScreenCopy::Convert(std::span<const std::uint8_t> line, bool color, std::span<std::uint16_t> out) {

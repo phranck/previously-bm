@@ -252,7 +252,7 @@
  *  the admin on port `80`, or `8080` where it cannot have `80` (`kAdminPorts`
  *  in `boards/raspberry-pi/admin/admin_start.hpp`), once the network is up, as
  *  long as the start counter allows it, and the emulator then shows its
- *  address once the network has one (`ShowNetworkAddress` in
+ *  address once the network has one (`ShowAdmin` in
  *  `emulator/previous/machine/front_end.cpp`). Any value but an on word
  *  leaves it off. The menu's Web UI switch writes `"1"` or `"0"`
  *  (`network_menu` in `src/port/menu.c`). */

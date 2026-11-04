@@ -10,7 +10,8 @@
  * window, the miniaturize button at its left and the close button at its
  * right, and the title between them in bold white, centered as a browser
  * centers it. And an attention panel, `nx-ask .panel`: the same frame and
- * bar without the buttons and the title, and the shadow it casts.
+ * bar without the buttons and the title, and the shadow it casts; and a
+ * notification's panel, `nx-notification`, which adds the close button.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -20,9 +21,28 @@
 
 #include "interface/nextstep/canvas.hpp"
 
+#include "prvsly_kit_tokens.hpp"
+
 #include <string_view>
 
 namespace prvsly::nextstep {
+
+/// An attention panel's name and a notification's headline stand at 14/11
+/// of the kit's text, as `nx-ask .name` and `nx-notification .headline` set
+/// them in the kit (`admin/interface/nextstep.css`): their capitals 14 pixels
+/// tall where the message's are 11. The numerator of that share: `14`.
+inline constexpr int kAttentionNameOver = 14;
+/// Its denominator: `11`.
+inline constexpr int kAttentionNameUnder = 11;
+/// Their size in whole pixels: the share of the kit's text, rounded, `15`
+/// for the kit's `12`.
+inline constexpr int kAttentionNameSize =
+    ((kit::kTextSize * kAttentionNameOver) + (kAttentionNameUnder / kSides)) / kAttentionNameUnder;
+/// How far an attention panel's and a notification's shadow lies off it,
+/// right and down: `4` pixels, the `box-shadow` of `nx-ask .panel` and
+/// `nx-notification` in the kit, which writes it as a number rather than a
+/// token. Whatever a panel covers reaches this far past its frame.
+inline constexpr int kPanelShadowOffset = 4;
 
 /** @brief Whether a window is the one in front. */
 enum class WindowState {
@@ -51,6 +71,17 @@ void DrawWindow(Canvas &canvas, const Rect &frame, std::string_view title, Windo
  *        falls outside it, right and down.
  */
 void DrawAttentionPanel(Canvas &canvas, const Rect &frame);
+
+/**
+ * @brief Draws a notification's panel, as the admin draws `nx-notification`:
+ *        the attention panel's shadow, frame, face and bar, with the window's
+ *        close button at the bar's right, because a notification is closed
+ *        where a window is.
+ * @param canvas Where; what falls outside it is left out.
+ * @param frame The panel, its frame line on its outermost pixels; the shadow
+ *        falls outside it, right and down.
+ */
+void DrawNotificationPanel(Canvas &canvas, const Rect &frame);
 
 }  // namespace prvsly::nextstep
 

@@ -25,6 +25,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace prvsly::nextstep {
@@ -130,6 +131,42 @@ struct TextLine {
 
 /// What stands after a text cut short: `"…"`, U+2026, in UTF-8.
 inline constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
+
+/// What separates the words a paragraph wraps between: `' '`, a space.
+inline constexpr char kWordSpace = ' ';
+
+/**
+ * @brief Takes a paragraph's next line, as a browser wraps one: the most
+ *        whole words that fit the room, or one word alone where not even it
+ *        fits.
+ *
+ * A panel's note draws its lines so, one at a time.
+ *
+ * @param rest The rest of the paragraph, UTF-8, its words separated by
+ *        single `kWordSpace`s; the line and the space it ends at are taken
+ *        off its front, which leaves it empty after the last line.
+ * @param style How it is set.
+ * @param room The pixels across, to a fraction, any.
+ * @return The line, a part of @p rest as it was; empty for an empty rest.
+ */
+std::string_view NextLine(std::string_view &rest, const TextStyle &style, float room);
+
+/**
+ * @brief Wraps a paragraph into lines as `NextLine()` takes them: each line
+ *        the most whole words that fit the room, or one word alone where not
+ *        even it fits, and the space a line ends at left out of both lines.
+ *
+ * A notification's message wraps so, to know how tall it stands.
+ *
+ * @param text UTF-8, its words separated by single `kWordSpace`s.
+ * @param style How it is set.
+ * @param room The pixels across, to a fraction, any.
+ * @param lines Where the lines go, from the first, each a part of @p text;
+ *        as many as it holds are written, any.
+ * @return How many lines the paragraph takes, every one counted whether
+ *         @p lines holds it or not; `0` for an empty text.
+ */
+std::size_t WrapParagraph(std::string_view text, const TextStyle &style, float room, std::span<std::string_view> lines);
 
 /**
  * @brief Draws a text, smoothed.

@@ -54,21 +54,14 @@ static_assert(next::kCardPathBytes <= sizeof(SCSIDISK::szImageName) && next::kCa
                   next::kCardPathBytes <= sizeof(FLPDISK::szImageName),
               "a path on the card fits Previous's szImageName");
 
-/// The first optical drive's place in `Drives`: after the SCSI targets.
-constexpr std::size_t kFirstOptical = next::kScsiTargets;
-/// The floppy drive's place in `Drives`: after the optical drives.
-constexpr std::size_t kFirstFloppy = kFirstOptical + next::kOpticalDrives;
-
 /**
  * @brief A file's name without its folder.
  * @param path A path as Previous's settings hold it, up to its first NUL or
  *        the end of its buffer.
- * @return The part after its last `next::kPathSeparator`; the whole path without one.
+ * @return Its file name (`next::FileNameOf()`).
  */
 std::string_view FileName(std::span<const char> path) {
-  const std::string_view whole{path.begin(), std::ranges::find(path, '\0')};
-  const std::size_t slash = whole.rfind(next::kPathSeparator);
-  return slash == std::string_view::npos ? whole : whole.substr(slash + 1);
+  return next::FileNameOf(std::string_view{path.begin(), std::ranges::find(path, '\0')});
 }
 
 /**
@@ -230,9 +223,9 @@ Drives DrivesNow() {
   Drives drives{};
   const std::span<DriveSettings> all{drives};
   std::ranges::transform(std::span{ConfigureParams.SCSI.target}, all.begin(), DriveOf<SCSIDISK>);
-  std::ranges::transform(std::span{ConfigureParams.MO.drive}, all.subspan(kFirstOptical).begin(), DriveOf<MODISK>);
+  std::ranges::transform(std::span{ConfigureParams.MO.drive}, all.subspan(next::kFirstOpticalDrive).begin(), DriveOf<MODISK>);
   std::ranges::transform(std::span{ConfigureParams.Floppy.drive}.first<next::kFloppyDrives>(),
-                         all.subspan(kFirstFloppy).begin(), DriveOf<FLPDISK>);
+                         all.subspan(next::kFirstFloppyDrive).begin(), DriveOf<FLPDISK>);
   return drives;
 }
 
@@ -265,21 +258,21 @@ void WriteDrives(const Drives &drives) {
   for (std::size_t drive = 0; drive < next::kOpticalDrives; ++drive) {
     const auto id = static_cast<int>(drive);
     if (!WriteDrive(
-            At(std::span{ConfigureParams.MO.drive}, drive), At(all, kFirstOptical + drive), [id] { MO_Eject(id); },
+            At(std::span{ConfigureParams.MO.drive}, drive), At(all, next::kFirstOpticalDrive + drive), [id] { MO_Eject(id); },
             [id] {
               MO_Insert(id);
               return true;
             })) {
-      refused(At(all, kFirstOptical + drive));
+      refused(At(all, next::kFirstOpticalDrive + drive));
     }
   }
   for (std::size_t drive = 0; drive < next::kFloppyDrives; ++drive) {
     const auto id = static_cast<int>(drive);
     // Floppy_Insert answers nonzero for an image of a size the drive doesn't take.
     if (!WriteDrive(
-            At(std::span{ConfigureParams.Floppy.drive}, drive), At(all, kFirstFloppy + drive), [id] { Floppy_Eject(id); },
+            At(std::span{ConfigureParams.Floppy.drive}, drive), At(all, next::kFirstFloppyDrive + drive), [id] { Floppy_Eject(id); },
             [id] { return Floppy_Insert(id) == 0; })) {
-      refused(At(all, kFirstFloppy + drive));
+      refused(At(all, next::kFirstFloppyDrive + drive));
     }
   }
 }

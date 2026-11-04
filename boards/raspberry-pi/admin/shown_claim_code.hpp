@@ -4,7 +4,7 @@
  *
  * The admin keeps its code in its frame (`admin::Frame::ClaimCode()`), which
  * the task asks once a second (`AdminTask::Run()`). The front end shows what
- * is here as a notification over the NeXT's picture (`ShowClaimCode` in
+ * is here in the admin's notification over the NeXT's picture (`ShowAdmin` in
  * `emulator/previous/machine/front_end.cpp`, through
  * `prvsly_admin_claim_code()`), and a test build's `GET /api/test/claim-code`
  * answers it (`PiTestMachine::ClaimCode()`). The task and both readers run on

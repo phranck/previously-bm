@@ -5,8 +5,9 @@
  *
  * Some of Circle's headers define inline functions that leave their
  * parameters unused (`include/circle/sound/soundcontroller.h`, which
- * `soundbasedevice.h` includes; `include/circle/usb/usbhostcontroller.h`,
- * which the USB devices' headers and `input/console.h` include;
+ * `soundbasedevice.h` and `usbsoundbasedevice.h` include;
+ * `include/circle/usb/usbhostcontroller.h`, which the USB devices' headers,
+ * `usbaudiostreaming.h` among them, and `input/console.h` include;
  * `include/circle/netdevice.h` and `include/circle/net/tcprejector.h`, which
  * the network's and the Wi-Fi chip's headers include), or convert `-1` to
  * `unsigned` (`include/circle/koptions.h`,
@@ -32,6 +33,8 @@
 #include <circle/net/socket.h>
 #include <circle/sound/pwmsoundbasedevice.h>
 #include <circle/sound/soundbasedevice.h>
+#include <circle/sound/usbsoundbasedevice.h>
+#include <circle/usb/usbaudiostreaming.h>
 #include <circle/usb/usbhcidevice.h>
 #include <circle/usb/usbkeyboard.h>
 #include <wlan/bcm4343.h>

@@ -17,6 +17,8 @@
 
 #include <circle/sched/task.h>
 
+class Pi4Sound;
+
 namespace prvsly {
 
 /// The task's stack: `0x10000` bytes, 64 KiB. A request is answered in buffers inside the connection, so the stack holds only the calls.
@@ -38,8 +40,9 @@ public:
    * @brief A task that registers itself with the scheduler, which runs it later.
    * @param network Circle's network; it outlives the task.
    * @param meters What the cores keep of the time they wait; they outlive the task.
+   * @param sound The Pi's sound, whose output playing the status tells; it outlives the task.
    */
-  AdminTask(CNetSubSystem &network, const CoreMeters &meters);
+  AdminTask(CNetSubSystem &network, const CoreMeters &meters, Pi4Sound &sound);
 
   /**
    * @brief The task's work: waits until the network has its address, makes the admin, listens on the first of `kAdminPorts` that takes it, and steps the admin for ever: every `kAdminStepMilliseconds`, or after a yield to the other tasks while the next piece of an answer waits (`PiAdmin::Sending()`).
@@ -53,6 +56,7 @@ public:
 private:
   CNetSubSystem *m_pNetwork;    ///< Circle's network, from the constructor; never null.
   const CoreMeters *m_pMeters;  ///< What the cores keep of the time they wait, from the constructor; never null.
+  Pi4Sound *m_pSound = nullptr; ///< The Pi's sound, from the constructor; `nullptr` only before the constructor sets it.
 };
 
 /// The task's stack while the admin is left off: `0x4000` bytes, 16 KiB, for a sleep and one write of the counter file.

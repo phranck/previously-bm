@@ -49,10 +49,12 @@ own code from that.
 
 `audio_out` chooses where the sound goes:
 
-- `auto` (the default): HDMI, on the port the display is plugged into
-  (HDMI0 if both are); the headphone jack if the display takes no sound.
+- `auto` (the default): a USB sound device; else HDMI, on the port the display is plugged into (HDMI0 if both are); else the headphone jack if the display takes no sound.
+- `usb`: a USB sound device, and nothing else. Without one the Pi plays no sound, and the log says so.
 - `hdmi`.
 - `headphones`: the Pi 4 B's 3.5 mm jack. The Pi 400 has none.
+
+With `auto` and `usb` the sound follows a USB sound device while NeXTSTEP runs, without a restart. A device plugged in, on any socket, takes the sound over, and the log names it by its product name, as `<name> sound, 48000 Hz`. Once it is removed, the log says `<name> removed`, and `auto` goes back to HDMI, then the headphone jack, while `usb` plays nothing until a device is plugged in again. The device has to play 48000 Hz, and one that doesn't start is tried again once it is plugged in again. With `hdmi` and `headphones` a USB sound device changes nothing.
 
 ## Shut Down
 

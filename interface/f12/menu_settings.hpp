@@ -91,7 +91,8 @@ inline constexpr int kVolumeStep = 10;
  * @brief The Sound panel's output radio button for an `audio_out`.
  * @param value The setting's value, not `NULL`.
  * @return `0` for automatic, as anything unknown is (`prvsly_audio_out()`),
- *         `1` for HDMI, `2` for the headphone jack.
+ *         `1` for HDMI, `2` for the headphone jack, `3` for a USB sound
+ *         device, for which the panel has no button, so none is chosen.
  */
 [[nodiscard]] int OutputChoice(const char *value);
 

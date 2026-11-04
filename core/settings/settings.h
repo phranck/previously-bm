@@ -75,13 +75,17 @@
  * The Pi reads it once, as it sets up the sound (`SoundOutput` in
  * `boards/raspberry-pi/kernel/host_av_pi4.cpp`), through
  * `prvsly_audio_out()`. The menu offers `"auto"`, `"hdmi"` and `"analog"`,
- * and a change takes effect after a reboot. */
+ * and a change of the setting takes effect after a reboot. */
 /** @{ */
 #define PRVSLY_SETTING_AUDIO_OUT "audio_out"      /**< The key: `"audio_out"`. */
 /** The board's choice: `"auto"`, and so any value the reader doesn't know.
- *  The HDMI port with a display on it, or HDMI0, and where HDMI takes no
- *  sound the headphone jack of a board that has one (`Pi4Sound::Initialize`
- *  in `boards/raspberry-pi/sound/sound_output.cpp`). */
+ *  A USB sound device; where there is none or it doesn't play, the HDMI
+ *  port with a display on it, or HDMI0; and where HDMI takes no sound the
+ *  headphone jack of a board that has one (`prvsly::SoundOutputOrder` in
+ *  `boards/raspberry-pi/sound/sound_order.hpp`). A USB sound device plugged
+ *  in while the emulator runs takes the sound over, and once it is removed
+ *  the sound goes back to HDMI, then the headphone jack
+ *  (`prvsly::SoundSwitchOrder`). */
 #define PRVSLY_AUDIO_OUT_AUTO "auto"
 /** HDMI: `"hdmi"`, and no sound if HDMI takes none. */
 #define PRVSLY_AUDIO_OUT_HDMI "hdmi"
@@ -91,6 +95,10 @@
 #define PRVSLY_AUDIO_OUT_ANALOG "analog"
 /** The headphone jack too: `"headphones"`, the same as `"analog"`. */
 #define PRVSLY_AUDIO_OUT_HEADPHONES "headphones"
+/** A USB sound device alone: `"usb"`. Without one the Pi plays no sound and
+ *  logs a warning, until one is plugged in, on any socket, which then plays.
+ *  The menu offers no button for it. */
+#define PRVSLY_AUDIO_OUT_USB "usb"
 /** Without the setting: `PRVSLY_AUDIO_OUT_AUTO`. */
 #define PRVSLY_SETTING_AUDIO_OUT_DEFAULT PRVSLY_AUDIO_OUT_AUTO
 /** @} */
@@ -292,8 +300,10 @@
  *  the NeXT's sound to keep queued what the output keeps of it
  *  (`prvsly_next_sound_open` in `emulator/previous/sound/sound_calls.cpp`).
  *  The Pi's queue holds the whole range, and the Pi keeps at least two of
- *  its DMA transfers: 16 ms on the Pi 4 and 64 ms on the Pi 5, so the Pi 5
- *  keeps 64 ms for anything less (`prvsly::KeptLatencyFrames` in
+ *  its output's transfers: 16 ms on the Pi 4's HDMI and headphone jack and
+ *  64 ms on the Pi 5's HDMI, so the Pi 5 keeps 64 ms for anything less. A
+ *  USB sound device's transfers are the ones its driver sends
+ *  (`prvsly::KeptLatencyFrames` and `prvsly::UsbSoundQueue` in
  *  `boards/raspberry-pi/sound/sound_latency.hpp`). */
 #define PRVSLY_SETTING_AUDIO_BUFFER_MS "audio_buffer_ms"
 /** Without the setting, or with one that isn't a whole number: `120`. */
@@ -399,7 +409,8 @@ static inline bool prvsly_setting_on(const char *value, bool default_value)
 enum prvsly_audio_out {
 	PRVSLY_SOUND_AUTO,        /**< The board's choice: `0`, `"auto"`. */
 	PRVSLY_SOUND_HDMI,        /**< HDMI: `1`, `"hdmi"`. */
-	PRVSLY_SOUND_HEADPHONES   /**< The headphone jack: `2`, `"analog"` or `"headphones"`. */
+	PRVSLY_SOUND_HEADPHONES,  /**< The headphone jack: `2`, `"analog"` or `"headphones"`. */
+	PRVSLY_SOUND_USB          /**< A USB sound device: `3`, `"usb"`, after the menu's values. */
 };
 
 /**
@@ -415,6 +426,8 @@ static inline enum prvsly_audio_out prvsly_audio_out(const char *value)
 	if (strcmp(value, PRVSLY_AUDIO_OUT_ANALOG) == 0 ||
 	    strcmp(value, PRVSLY_AUDIO_OUT_HEADPHONES) == 0)
 		return PRVSLY_SOUND_HEADPHONES;
+	if (strcmp(value, PRVSLY_AUDIO_OUT_USB) == 0)
+		return PRVSLY_SOUND_USB;
 	return PRVSLY_SOUND_AUTO;
 }
 

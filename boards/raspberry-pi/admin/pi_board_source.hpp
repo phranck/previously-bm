@@ -1,12 +1,14 @@
 /**
  * @file pi_board_source.hpp
- * @brief The Pi as the board under the admin: its firmware's temperature and power bits, its memory, its card, how busy its cores are and what the emulator costs.
+ * @brief The Pi as the board under the admin: its firmware's temperature and power bits, its memory, its card, how busy its cores are, what the emulator costs and which sound output plays.
  *
  * Every reading comes from the hardware when it is asked for: the firmware's
  * mailbox for the temperature and the power bits, Circle's memory system for
  * the memory, FatFs for the card, the cores' meters
  * (`core/idle/core_meters.hpp`), which the cores keep as they wait, and the
  * emulator for the NeXT's RAM (`emulator/previous/machine/next_machine.h`).
+ * The sound output playing is the state the kernel's sound keeps
+ * (`Pi4Sound::State()`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -14,7 +16,9 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_PI_BOARD_SOURCE_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_PI_BOARD_SOURCE_HPP_
 
+#include "boards/raspberry-pi/sound/sound_output.hpp"
 #include "core/idle/core_meters.hpp"
+#include "core/sound/sound_state.hpp"
 #include "interface/admin-board/board_source.hpp"
 
 #include <cstddef>
@@ -28,10 +32,11 @@ namespace prvsly {
 class PiBoardSource final : public admin::BoardSource {
 public:
   /**
-   * @brief A source over the cores' meters.
+   * @brief A source over the cores' meters and the sound.
    * @param meters What the cores keep as they wait; it outlives the source.
+   * @param sound The Pi's sound; it outlives the source.
    */
-  explicit PiBoardSource(const CoreMeters &meters) : m_pMeters(&meters) {}
+  PiBoardSource(const CoreMeters &meters, Pi4Sound &sound) : m_pMeters(&meters), m_pSound(&sound) {}
 
   /**
    * @brief Which board this is.
@@ -76,8 +81,15 @@ public:
    */
   [[nodiscard]] std::optional<admin::EmulatorReading> Emulator() const override;
 
+  /**
+   * @brief Which sound output plays, from the sound's state; the admin's task asks on core 1 (`Pi4Sound::State()`).
+   * @return The output playing and its name; no output and no name while nothing plays. Never none, since the Pi has a sound of its own.
+   */
+  [[nodiscard]] std::optional<SoundState> Sound() const override;
+
 private:
   const CoreMeters *m_pMeters;  ///< What the cores keep as they wait; never null.
+  Pi4Sound *m_pSound = nullptr; ///< The Pi's sound, whose state `Sound()` reads; `nullptr` only before the constructor sets it.
 };
 
 }  // namespace prvsly

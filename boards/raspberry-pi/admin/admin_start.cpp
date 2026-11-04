@@ -22,7 +22,7 @@
 
 namespace prvsly {
 
-void StartAdminServer(CardSettings &settings, const CoreMeters &meters) {
+void StartAdminServer(CardSettings &settings, const CoreMeters &meters, Pi4Sound &sound) {
   LogKernelPlace();
   const bool wanted = settings.On(PRVSLY_SETTING_ADMIN, PRVSLY_SETTING_ADMIN_DEFAULT);
   if (!wanted) {
@@ -52,7 +52,7 @@ void StartAdminServer(CardSettings &settings, const CoreMeters &meters) {
   }
   // The task registers itself with Circle's scheduler and lives until the Pi goes down; this pointer is the scheduler's owner-by-proxy and keeps the task reachable.
   static AdminTask *task = nullptr;
-  task = new (std::nothrow) AdminTask(*network, meters);  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
+  task = new (std::nothrow) AdminTask(*network, meters, sound);  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
   if (task == nullptr) {
     LogLine(kAdminLogSource, LogError) << "Cannot start the HTTP admin's task";
   }

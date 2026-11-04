@@ -238,8 +238,8 @@ Previous's settings, `previous.cfg`, which the menu changes.
 | `video_driver`      | `kms`, `hvs`, `firmware`     | `kms`    | Pi 4 and 5: `kms` sets the display mode itself (60 Hz); `hvs` leaves the mode set in `config.txt`; `firmware` uses the firmware's framebuffer, if the others give trouble (see [PI4.md](PI4.md) and [PI5.md](PI5.md)) |
 | `sound`             | `0`, `1`                     | `1`      | Sound on or off |
 | `volume`            | 0 to 100                     | `100`    | Sound volume |
-| `audio_out`         | `auto`, `hdmi`, `headphones` | `auto`   | Where the sound goes (`auto`: HDMI, or the headphone jack if the display takes no sound) |
-| `audio_buffer_ms`   | 20 to 500                    | `120`    | Sound buffer; raise it if the sound breaks up. The Pi 5 keeps at least 64 ms |
+| `audio_out`         | `auto`, `usb`, `hdmi`, `headphones` | `auto` | Where the sound goes (`auto`: a USB sound device, else HDMI, else the headphone jack if the display takes no sound; `usb`: a USB sound device alone, and no sound without one, which the log says). With `auto` and `usb` a USB sound device plugged in while NeXTSTEP runs takes the sound over, on any socket. Once it is removed, `auto` goes back to HDMI and `usb` plays nothing until one is plugged in again |
+| `audio_buffer_ms`   | 20 to 500                    | `120`    | Sound buffer; raise it if the sound breaks up. The Pi 5 keeps at least 64 ms on HDMI |
 | `enable_logging`    | `off`, `uart`, `file`        | `off`    | Where the log goes (see Logging) |
 | `network`           | `off`, `ethernet`, `wifi`    | `off`    | Networking (see Networking and the web UI) |
 | `admin`             | `0`, `1`                     | `1`      | The admin, the web UI on port 80, when networking is on. After two starts that did not last five minutes each, the next start leaves it off; five minutes of that start bring it back at the following one (the count is `starts=N` in `previously-admin.starts` on the card) |
@@ -284,8 +284,9 @@ Insert one, or set Machine, Boot, Start From to the ROM Monitor.
 
 **No picture**: uncomment `hdmi_safe=1` in `config.txt`. If that works, your display doesn't accept 1080p at 60 Hz; try another `hdmi_mode`. If the picture goes once Previously starts, put `resolution=1920x1080` into `cmdline.txt`, which the web UI can edit.
 
-**No sound over HDMI**: try `hdmi_drive=2` in `config.txt`, or
-`audio_out=hdmi` in `cmdline.txt`.
+**No sound over HDMI**: try `hdmi_drive=2` in `config.txt`, or `audio_out=hdmi` in `cmdline.txt`.
+
+**No sound from a USB sound device**: check that `audio_out` is `auto` or `usb`, and unplug the device and plug it in again. The device has to play 48000 Hz. The log names the output that plays by the device's product name, as `<name> sound, 48000 Hz`, says `<name> removed` when it is unplugged, and warns of a device that doesn't start. A device that didn't start is tried again once it is unplugged and plugged in again.
 
 **Sound breaks up, or the menu's speed line is under 100%**: the Pi can't
 keep up with that machine. The NeXT Computer (68030, 25 MHz) and the

@@ -1,0 +1,540 @@
+//
+// menu_picture_test.cpp
+//
+// Tests the F12 menu's picture (interface/f12/menu_picture.hpp): the desk
+// round the menu, the lit entry, a panel opened beside it, a radio group's
+// choice, the controls left out for the drive chosen and without the
+// resolution choice, a password drawn as dots, the question with its focus
+// on Cancel first, the machines' cells, the keyboard's ring round a button
+// and the time zone, a reading cut where its field ends, and the drawing of
+// the board in the Info panel's portrait, and a message on the desk alone.
+// Each check but the portrait's compares two pictures that differ in one
+// value, so it holds whatever the kit's parts look like; the portrait's
+// compares it with the drawing.
+//
+//   make -f scripts/build/host_tests.mk test
+//
+// This file is part of Previously. See LICENSE for licensing details.
+//
+
+#include "interface/f12/menu_picture.hpp"
+
+#include "interface/f12/menu_layout.hpp"
+#include "interface/f12/test_layout.hpp"
+
+#include "core/input/usages.h"
+#include "core/memory/span_at.hpp"
+#include "core/testing/check.hpp"
+#include "interface/nextstep/canvas.hpp"
+
+#include "prvsly_kit_pictures.hpp"
+#include "prvsly_kit_tokens.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+namespace f12 = prvsly::f12;
+namespace kit = prvsly::kit;
+using f12::testing::BoxOf;
+using prvsly::test::Check;
+
+constexpr const char *kName = "f12 menu picture";
+/// The entries' places, as `f12::Entries()` lists them.
+constexpr int kDisks = 1;
+constexpr int kMachine = 2;       ///< As `kDisks`.
+constexpr int kStartup = 3;       ///< As `kDisks`.
+constexpr int kDisplay = 4;       ///< As `kDisks`.
+constexpr int kNetwork = 6;       ///< As `kDisks`.
+constexpr int kRestartNext = 7;   ///< As `kDisks`.
+/// The first optical drive's row in the Disks panel's list.
+constexpr int kOpticalDrive = 7;
+/// How many rows of sizes New Blank Disk... shows at once: the list's view is 116 pixels high.
+constexpr std::size_t kSizesInView = 7;
+/// A drawing's pixel's opacity where it covers what is under it: `0xFF`.
+constexpr std::uint32_t kOpaque = 0xFFU;
+
+/** @brief A picture of the menu, the size it is shown at. */
+using Picture = std::vector<std::uint16_t>;
+
+/**
+ * @brief Draws the menu as it stands.
+ * @param input Where the focus is.
+ * @param values What the controls show.
+ * @param texts What the readings show; none by default.
+ * @return The picture.
+ */
+Picture Draw(const f12::MenuInput &input, const f12::MenuValues &values, const f12::MenuTexts &texts = {}) {
+  Picture pixels(static_cast<std::size_t>(f12::kPictureWidth) * f12::kPictureHeight);
+  prvsly::nextstep::Canvas canvas(pixels, {.width = f12::kPictureWidth, .height = f12::kPictureHeight, .pitch = f12::kPictureWidth});
+  f12::DrawMenuPicture(canvas, input, values, texts);
+  return pixels;
+}
+
+/**
+ * @brief A box grown on every side, to hold the keyboard's ring round it.
+ * @param box The box.
+ * @return It, `kRingRoom` larger on each side.
+ */
+f12::Box Around(const f12::Box &box) {
+  constexpr float kRingRoom = 3.0F;
+  return {.left = box.left - kRingRoom, .top = box.top - kRingRoom, .width = box.width + (2 * kRingRoom),
+          .height = box.height + (2 * kRingRoom)};
+}
+
+/**
+ * @brief A rectangle of whole pixels as a box.
+ * @param rect The rectangle.
+ * @return The box over the same pixels.
+ */
+f12::Box RectBox(const prvsly::nextstep::Rect &rect) {
+  return {.left = static_cast<float>(rect.left), .top = static_cast<float>(rect.top), .width = static_cast<float>(rect.width),
+          .height = static_cast<float>(rect.height)};
+}
+
+/**
+ * @brief The first part of a panel of a kind, or doing an action.
+ * @param layout The panel's layout.
+ * @param kind The part's kind.
+ * @param action For a button, its action; `f12::Action::None` for every other part.
+ * @return The part.
+ */
+const f12::Part &PartOf(const f12::PanelLayout &layout, f12::PartKind kind, f12::Action action) {
+  return *std::ranges::find_if(layout.parts, [&](const f12::Part &part) { return part.kind == kind && part.action == action; });
+}
+
+/**
+ * @brief One pixel of a picture.
+ * @param picture The picture.
+ * @param column Its column.
+ * @param row Its row.
+ * @return The pixel.
+ */
+std::uint16_t PixelAt(const Picture &picture, int column, int row) {
+  return picture.at((static_cast<std::size_t>(row) * f12::kPictureWidth) + static_cast<std::size_t>(column));
+}
+
+/**
+ * @brief Whether two pictures differ inside a box.
+ * @param one A picture.
+ * @param other Another.
+ * @param box The box, rounded out to whole pixels.
+ * @return `true` if one pixel in it differs.
+ */
+bool DifferIn(const Picture &one, const Picture &other, const f12::Box &box) {
+  const auto left = static_cast<int>(std::floor(box.left));
+  const auto top = static_cast<int>(std::floor(box.top));
+  const auto right = static_cast<int>(std::ceil(box.left + box.width));
+  const auto bottom = static_cast<int>(std::ceil(box.top + box.height));
+  for (int row = top; row < bottom; row++) {
+    for (int column = left; column < right; column++) {
+      if (PixelAt(one, column, row) != PixelAt(other, column, row)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/// How far a button's box is drawn in on every side to leave its edges out: `3` pixels.
+constexpr float kEdgeWidth = 3.0F;
+
+/**
+ * @brief A box drawn in on every side.
+ * @param box The box.
+ * @param by How far, in pixels.
+ * @return It, `by` smaller on each side.
+ */
+f12::Box Within(const f12::Box &box, float by) {
+  return {.left = box.left + by, .top = box.top + by, .width = box.width - (2 * by), .height = box.height - (2 * by)};
+}
+
+/**
+ * @brief How many pixels in a box are one color.
+ * @param picture The picture.
+ * @param box The box, rounded in to whole pixels.
+ * @param color The color, as the picture holds it.
+ * @return The pixels of it.
+ */
+std::size_t CountColor(const Picture &picture, const f12::Box &box, std::uint16_t color) {
+  std::size_t count = 0;
+  for (auto row = static_cast<int>(std::ceil(box.top)); row < static_cast<int>(std::floor(box.top + box.height)); row++) {
+    for (auto column = static_cast<int>(std::ceil(box.left)); column < static_cast<int>(std::floor(box.left + box.width)); column++) {
+      count += PixelAt(picture, column, row) == color ? 1 : 0;
+    }
+  }
+  return count;
+}
+
+/**
+ * @brief Presses a key with no modifier and nothing typed.
+ * @param input The menu's input.
+ * @param usage The key.
+ */
+void Press(f12::MenuInput &input, unsigned usage) { input.Key({.usage = usage}); }
+
+/**
+ * @brief Lights an entry and opens it.
+ * @param input The menu's input, the menu having the focus.
+ * @param entry The entry's place.
+ */
+void OpenEntry(f12::MenuInput &input, int entry) {
+  while (input.Lit() != entry) {
+    Press(input, PRVSLY_USAGE_DOWN);
+  }
+  Press(input, PRVSLY_USAGE_RETURN);
+}
+
+void TestMenu() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  const Picture first = Draw(input, values);
+  const std::uint16_t desk = prvsly::nextstep::Color565(kit::kDesktop);
+  const f12::Box panel = f12::LayoutOf(f12::PanelId::Info, false).frame;
+  Check(PixelAt(first, 0, 0) == desk && PixelAt(first, f12::kPictureWidth - 1, f12::kPictureHeight - 1) == desk &&
+            PixelAt(first, static_cast<int>(panel.left + (panel.width / 2)), static_cast<int>(panel.top + (panel.height / 2))) == desk,
+        kName, "the menu alone on the desk");
+  Press(input, PRVSLY_USAGE_DOWN);
+  const Picture second = Draw(input, values);
+  const auto rows = f12::MenuEntryBoxes();
+  Check(DifferIn(first, second, rows[0]) && DifferIn(first, second, rows[1]) && !DifferIn(first, second, rows[2]), kName,
+        "the down arrow moves the light from Info to Disks");
+  Press(input, PRVSLY_USAGE_UP);
+  Press(input, PRVSLY_USAGE_RETURN);
+  const Picture info = Draw(input, values);
+  Check(DifferIn(first, info, panel), kName, "Return opens Info beside the menu");
+}
+
+void TestRadios() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kStartup);
+  const Picture first = Draw(input, values);
+  Press(input, PRVSLY_USAGE_RIGHT);
+  const Picture second = Draw(input, values);
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Startup, false);
+  Check(DifferIn(first, second, BoxOf(layout, f12::PartKind::Radio, f12::Setting::StartFrom, 0)) &&
+            DifferIn(first, second, BoxOf(layout, f12::PartKind::Radio, f12::Setting::StartFrom, 1)) &&
+            !DifferIn(first, second, BoxOf(layout, f12::PartKind::Radio, f12::Setting::StartFrom, 3)),
+        kName, "the right arrow moves the startup choice to the next radio button");
+}
+
+void TestShownControls() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kDisks);
+  const Picture scsi = Draw(input, values);
+  values.SetChoice(f12::Setting::Drive, kOpticalDrive);
+  const Picture optical = Draw(input, values);
+  const f12::PanelLayout &other = f12::LayoutOf(f12::PanelId::Disks, true);
+  Check(DifferIn(scsi, optical, BoxOf(other, f12::PartKind::Switch, f12::Setting::DriveConnected, -1)), kName,
+        "an optical drive shows Drive Connected where a SCSI target shows its kinds");
+
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  OpenEntry(input, kDisplay);
+  const Picture without = Draw(input, values);
+  values.SetResolutionChoice(true);
+  const Picture with = Draw(input, values);
+  const f12::PanelLayout &display = f12::LayoutOf(f12::PanelId::Display, false);
+  Check(DifferIn(without, with, BoxOf(display, f12::PartKind::Radio, f12::Setting::Resolution, 0)), kName,
+        "the resolution only where the resolution setting applies");
+}
+
+void TestEntries() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kNetwork);
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Network, false);
+  values.SetText(f12::Setting::WifiName, "ab");
+  values.SetText(f12::Setting::WifiPassword, "ab");
+  const Picture first = Draw(input, values);
+  values.SetText(f12::Setting::WifiName, "cd");
+  values.SetText(f12::Setting::WifiPassword, "cd");
+  const Picture second = Draw(input, values);
+  Check(DifferIn(first, second, BoxOf(layout, f12::PartKind::Entry, f12::Setting::WifiName, -1)), kName,
+        "a name is drawn as typed");
+  Check(!DifferIn(first, second, BoxOf(layout, f12::PartKind::Entry, f12::Setting::WifiPassword, -1)), kName,
+        "a password as one dot a character, whatever they are");
+  values.SetText(f12::Setting::WifiPassword, "abc");
+  Check(DifferIn(second, Draw(input, values), BoxOf(layout, f12::PartKind::Entry, f12::Setting::WifiPassword, -1)), kName,
+        "and a dot more for a character more");
+}
+
+void TestQuestion() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  const Picture menu = Draw(input, values);
+  OpenEntry(input, kRestartNext);
+  const Picture cancel = Draw(input, values);
+  const f12::PanelLayout &question = f12::QuestionLayout(f12::Action::RestartNext);
+  Check(DifferIn(menu, cancel, question.frame), kName, "Restart NeXT asks in an attention panel");
+  Press(input, PRVSLY_USAGE_TAB);
+  const Picture acting = Draw(input, values);
+  Check(DifferIn(cancel, acting, question.frame) && !DifferIn(cancel, acting, f12::MenuFrame()), kName,
+        "Tab moves the ring from Cancel to Restart, and nothing else");
+}
+
+void TestChooser() {
+  f12::MenuValues values;
+  f12::MenuInput input(values, f12::testing::ReadCard);
+  const f12::PanelLayout &layout = f12::ChooserLayout(f12::Action::InsertDisk);
+  input.SetBrowserRows(f12::ChooserRowsInView(layout));
+  Check(f12::ChooserRowsInView(layout) == 8 && f12::ChooserRowsInView(f12::ChooserLayout(f12::Action::Eject)) == 1, kName,
+        "the browser of Insert Disk... shows eight rows of a column, a panel without one a row");
+  input.Open();
+  input.Show(f12::PanelId::Disks);
+  const Picture disks = Draw(input, values);
+  f12::testing::OpenChooser(input, f12::Action::InsertDisk);
+  const Picture folders = Draw(input, values);
+  const f12::Box browser = PartOf(layout, f12::PartKind::Browser, f12::Action::None).box;
+  Check(DifferIn(disks, folders, layout.frame) && DifferIn(disks, folders, browser), kName,
+        "Insert Disk... asks in an attention panel holding the browser");
+  const f12::QuestionButtons buttons = f12::QuestionButtonsOf(layout, f12::ChooserFor(f12::Action::InsertDisk));
+  const f12::Box insert = std::ranges::find_if(layout.parts.rbegin(), layout.parts.rend(), [](const f12::Part &part) {
+                            return part.kind == f12::PartKind::Button;
+                          })->box;
+  Check(buttons.acting.left + buttons.acting.width == static_cast<int>(std::lround(insert.left + insert.width)) &&
+            buttons.safe.left + buttons.safe.width + 8 == buttons.acting.left,
+        kName, "Cancel and Insert stand at the right of the row the mockup puts them in");
+  Press(input, PRVSLY_USAGE_DOWN);
+  const Picture folder = Draw(input, values);
+  Check(DifferIn(folders, folder, browser) && !DifferIn(folders, folder, RectBox(buttons.acting)), kName,
+        "the down arrow chooses the first row, and Insert stays as it is while a folder is chosen");
+  Press(input, PRVSLY_USAGE_DOWN);
+  const Picture image = Draw(input, values);
+  Check(DifferIn(folder, image, RectBox(buttons.acting)), kName, "Insert is drawn disabled while a folder is chosen, and plain once an image is");
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  const Picture ring = Draw(input, values);
+  Check(DifferIn(image, ring, Around(RectBox(buttons.acting))) && !DifferIn(image, ring, RectBox(buttons.safe)), kName,
+        "Tab rings Insert, and Cancel stays as it is");
+  const f12::Box subtitle = PartOf(layout, f12::PartKind::Subtitle, f12::Action::None).box;
+  values.SetChoice(f12::Setting::Drive, kOpticalDrive);
+  Check(DifferIn(ring, Draw(input, values), subtitle), kName, "the line under the name says which drive the disk goes into");
+}
+
+void TestNewBlankDisk() {
+  f12::MenuValues values;
+  f12::MenuInput input(values, f12::testing::ReadCard);
+  const f12::PanelLayout &layout = f12::ChooserLayout(f12::Action::NewBlankDisk);
+  input.SetSizeRows(f12::ChooserRowsInView(layout));
+  Check(f12::ChooserRowsInView(layout) == kSizesInView, kName, "the list of New Blank Disk... shows its rows at once");
+  input.Open();
+  input.Show(f12::PanelId::Disks);
+  const Picture disks = Draw(input, values);
+  f12::testing::OpenChooser(input, f12::Action::NewBlankDisk);
+  const Picture sizes = Draw(input, values);
+  const f12::Box list = PartOf(layout, f12::PartKind::List, f12::Action::None).box;
+  Check(DifferIn(disks, sizes, layout.frame) && DifferIn(disks, sizes, list), kName,
+        "New Blank Disk... asks in an attention panel holding the list of sizes");
+  const f12::QuestionButtons buttons = f12::QuestionButtonsOf(layout, f12::ChooserFor(f12::Action::NewBlankDisk));
+  Press(input, PRVSLY_USAGE_DOWN);
+  const Picture next = Draw(input, values);
+  Check(DifferIn(sizes, next, list) && !DifferIn(sizes, next, RectBox(buttons.acting)) && !DifferIn(sizes, next, RectBox(buttons.safe)), kName,
+        "the down arrow chooses the next size, and the buttons stay as they are");
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  const Picture ring = Draw(input, values);
+  Check(DifferIn(next, ring, Around(RectBox(buttons.acting))) && !DifferIn(next, ring, RectBox(buttons.safe)), kName,
+        "Tab rings Create, and Cancel stays as it is");
+  const f12::Box subtitle = PartOf(layout, f12::PartKind::Subtitle, f12::Action::None).box;
+  values.SetChoice(f12::Setting::Drive, 1);
+  Check(!DifferIn(ring, Draw(input, values), subtitle), kName, "the line under the name does not name a drive: the disk is made in the disks folder");
+  constexpr std::string_view kWriting = "blank660.sd, 42 %";
+  const Picture writing = Draw(input, values, {.writing = kWriting});
+  Check(DifferIn(ring, writing, subtitle) && DifferIn(ring, writing, RectBox(buttons.acting)) && DifferIn(ring, writing, RectBox(buttons.safe)) &&
+            DifferIn(ring, writing, Around(RectBox(buttons.acting))),
+        kName, "while it writes, the line says how far, both buttons are disabled and no ring shows");
+  static_cast<void>(Press(input, PRVSLY_USAGE_ESCAPE));
+  const Picture closed = Draw(input, values);
+  const Picture closed_writing = Draw(input, values, {.writing = kWriting});
+  Check(DifferIn(closed, closed_writing, layout.frame) && DifferIn(closed, closed_writing, list), kName,
+        "and the panel stays up while it writes, though the input has closed it");
+}
+
+void TestDisabledButtons() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kDisks);
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Disks, false);
+  const f12::Box eject = PartOf(layout, f12::PartKind::Button, f12::Action::Eject).box;
+  const f12::Box blank = PartOf(layout, f12::PartKind::Button, f12::Action::NewBlankDisk).box;
+  const f12::Box insert = PartOf(layout, f12::PartKind::Button, f12::Action::InsertDisk).box;
+  const std::uint16_t black = prvsly::nextstep::Color565(kit::kBlack);
+  const std::uint16_t dark = prvsly::nextstep::Color565(kit::kDark);
+  const Picture empty = Draw(input, values);
+  Check(CountColor(empty, Within(eject, kEdgeWidth), black) == 0 && CountColor(empty, Within(eject, kEdgeWidth), dark) > 0 &&
+            CountColor(empty, Within(blank, kEdgeWidth), black) > 0 && CountColor(empty, Within(insert, kEdgeWidth), black) > 0,
+        kName, "with no disk in the drive Eject's words are dark gray, the other two buttons' black");
+  values.SetDiskInDrive(true);
+  const Picture held = Draw(input, values);
+  Check(DifferIn(empty, held, eject) && !DifferIn(empty, held, blank) && !DifferIn(empty, held, insert) &&
+            CountColor(held, Within(eject, kEdgeWidth), black) > 0,
+        kName, "a disk in the drive turns Eject's words black and touches no other button");
+  Check(PixelAt(empty, static_cast<int>(eject.left), static_cast<int>(eject.top)) == PixelAt(held, static_cast<int>(eject.left), static_cast<int>(eject.top)) &&
+            PixelAt(empty, static_cast<int>(eject.left + eject.width) - 1, static_cast<int>(eject.top + eject.height) - 1) ==
+                PixelAt(held, static_cast<int>(eject.left + eject.width) - 1, static_cast<int>(eject.top + eject.height) - 1),
+        kName, "and a disabled button keeps its face: its edges are the same");
+  values.SetChoice(f12::Setting::Drive, kOpticalDrive);
+  const Picture optical = Draw(input, values);
+  Check(CountColor(optical, Within(blank, kEdgeWidth), black) == 0 && CountColor(optical, Within(blank, kEdgeWidth), dark) > 0 &&
+            CountColor(optical, Within(insert, kEdgeWidth), black) > 0,
+        kName, "an optical drive leaves New Blank Disk... dark gray and Insert Disk... black");
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  const Picture ring = Draw(input, values);
+  Check(DifferIn(optical, ring, Around(eject)) && !DifferIn(optical, ring, Around(blank)), kName,
+        "the keyboard's ring goes round Eject and passes New Blank Disk...");
+}
+
+void TestMachine() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kMachine);
+  const Picture first = Draw(input, values);
+  Press(input, PRVSLY_USAGE_RIGHT);
+  const Picture second = Draw(input, values);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
+  const f12::Part &cells = PartOf(machine, f12::PartKind::Cells, f12::Action::None);
+  Check(DifferIn(first, second, cells.boxes[0]) && DifferIn(first, second, cells.boxes[1]) && !DifferIn(first, second, cells.boxes[3]),
+        kName, "the right arrow moves the chosen machine to the next cell");
+  Press(input, PRVSLY_USAGE_TAB);
+  const Picture rom = Draw(input, values);
+  Check(DifferIn(second, rom, Around(PartOf(machine, f12::PartKind::Button, f12::Action::ChooseRom).box)) &&
+            !DifferIn(second, rom, BoxOf(machine, f12::PartKind::Reading, f12::Setting::Rom, -1)),
+        kName, "Tab rings Choose ROM..., and not the ROM it changes");
+}
+
+void TestOfferedSteps() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kMachine);
+  const Picture all = Draw(input, values);
+  values.SetRows(f12::Setting::Memory, 3);
+  const Picture fewer = Draw(input, values);
+  values.SetChoice(f12::Setting::Memory, 4);
+  const Picture past = Draw(input, values);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
+  const f12::Box slider = BoxOf(machine, f12::PartKind::Slider, f12::Setting::Memory, -1);
+  Check(DifferIn(all, fewer, slider), kName, "a slider offering fewer steps draws only their ticks");
+  values.SetChoice(f12::Setting::Memory, 2);
+  Check(past == Draw(input, values), kName, "and a choice past them stands on the last it offers");
+}
+
+void TestTimeZone() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kNetwork);
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  const Picture pin = Draw(input, values);
+  Press(input, PRVSLY_USAGE_RETURN);
+  const Picture zone = Draw(input, values);
+  Check(DifferIn(pin, zone, Around(BoxOf(f12::LayoutOf(f12::PanelId::Network, false), f12::PartKind::Reading, f12::Setting::TimeZone, -1))),
+        kName, "the keyboard's ring goes round the time zone while it steps");
+}
+
+void TestLongReading() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  Press(input, PRVSLY_USAGE_RETURN);
+  const auto info = [&](std::string_view machine) {
+    f12::MenuTexts texts;
+    prvsly::At(std::span{texts.readings}, static_cast<std::size_t>(f12::Setting::Machine)) = machine;
+    return Draw(input, values, texts);
+  };
+  const Picture longer = info("A machine whose name runs far past the end of the field it stands in");
+  const Picture longest = info("A machine whose name runs far past the end of the field it stands in, and on");
+  Check(longer == longest && longer != info("NeXTcube"), kName, "a reading too long for its field is cut there");
+}
+
+void TestBoard() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  Press(input, PRVSLY_USAGE_RETURN);
+  const auto info = [&](prvsly_board board) {
+    f12::MenuTexts texts;
+    texts.board = board;
+    return Draw(input, values, texts);
+  };
+  const prvsly::nextstep::Rect art =
+      f12::Snapped(PartOf(f12::LayoutOf(f12::PanelId::Info, false), f12::PartKind::Portrait, f12::Action::None).inner);
+  // Whether the portrait holds a drawing at its own size: every pixel it
+  // covers wholly, which are all but those round the board's corners.
+  const auto shows = [&](const Picture &picture, const kit::Picture &drawing) {
+    bool same = art.width == drawing.width && art.height == drawing.height;
+    for (int row = 0; same && row < drawing.height; ++row) {
+      for (int column = 0; same && column < drawing.width; ++column) {
+        const std::uint32_t pixel = prvsly::At(drawing.pixels, static_cast<std::size_t>((row * drawing.width) + column));
+        same = (pixel >> kit::kPictureAlphaShift) != kOpaque ||
+               PixelAt(picture, art.left + column, art.top + row) == prvsly::nextstep::Color565(pixel);
+      }
+    }
+    return same;
+  };
+  Check(shows(info(PRVSLY_BOARD_PI4), kit::kBoardPi4) && shows(info(PRVSLY_BOARD_PI5), kit::kBoardPi5) &&
+            shows(info(PRVSLY_BOARD_CM4), kit::kBoardCm4) && shows(info(PRVSLY_BOARD_CM5), kit::kBoardCm5),
+        kName, "the Info panel's portrait shows the drawing of the board at its own size");
+  Check(shows(info(PRVSLY_BOARD_OTHER), kit::kBoardPi5) && !shows(info(PRVSLY_BOARD_OTHER), kit::kBoardPi4), kName,
+        "and the Pi 5's for any other board, as the web UI does");
+}
+
+void TestMessage() {
+  const f12::Question panel{.name = "Stopped", .text = "It stopped.", .warning = "Go on.", .confirm = "Go On",
+                            .safe = "Stay", .returns = true};
+  const f12::PanelLayout &layout = f12::MessageLayout(PRVSLY_STOP_SWITCHED_OFF);
+  const auto message = [&](bool acting_focused) {
+    Picture pixels(static_cast<std::size_t>(f12::kPictureWidth) * f12::kPictureHeight);
+    prvsly::nextstep::Canvas canvas(pixels, {.width = f12::kPictureWidth, .height = f12::kPictureHeight, .pitch = f12::kPictureWidth});
+    f12::DrawMessagePicture(canvas, layout, panel, acting_focused);
+    return pixels;
+  };
+  const Picture safe = message(false);
+  const f12::Box menu = f12::MenuFrame();
+  const std::uint16_t desk = prvsly::nextstep::Color565(kit::kDesktop);
+  Check(PixelAt(safe, static_cast<int>(menu.left + 2), static_cast<int>(menu.top + 2)) == desk &&
+            PixelAt(safe, static_cast<int>(layout.frame.left + 2), static_cast<int>(layout.frame.top + 2)) != desk,
+        kName, "a message stands on the desk, where the menu is not drawn");
+  const f12::QuestionButtons buttons = f12::QuestionButtonsOf(layout, panel);
+  const Picture acting = message(true);
+  Check(DifferIn(safe, acting, Around(RectBox(buttons.safe))) && DifferIn(safe, acting, Around(RectBox(buttons.acting))), kName,
+        "and its ring moves from the safe button to the acting one");
+}
+
+}  // namespace
+
+int main() {
+  TestMenu();
+  TestRadios();
+  TestShownControls();
+  TestEntries();
+  TestQuestion();
+  TestChooser();
+  TestNewBlankDisk();
+  TestDisabledButtons();
+  TestMachine();
+  TestOfferedSteps();
+  TestTimeZone();
+  TestLongReading();
+  TestBoard();
+  TestMessage();
+  return prvsly::test::Finish();
+}

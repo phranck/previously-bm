@@ -1,0 +1,516 @@
+/**
+ * @file menu_input.hpp
+ * @brief The F12 menu's keyboard: where the focus is, and what each key does
+ *        there.
+ *
+ * The menu, a panel or an attention panel has the focus. In the menu the
+ * arrow keys light an entry and Return opens its panel or asks its question;
+ * in a panel Tab walks the controls, the arrow keys move a choice, Space
+ * turns a switch over or presses a button, which may ask its question
+ * first, and typing goes into an entry; a disabled button (`Enabled`) takes
+ * neither the focus nor a click;
+ * in a question Escape is the safe answer and Space presses the button with
+ * the focus. A press on a slider starts a drag of it, which the pointer moving
+ * with the button held carries on and the button letting go ends. In Insert Disk...'s panel the arrow keys move through the card's
+ * folders as NeXTSTEP's Open panel does (`core/next/next_browser.hpp`), Return
+ * presses Insert while a disk image is chosen and Tab walks the browser and
+ * the two buttons. In New Blank Disk...'s panel the up and down keys move the
+ * choice through the list of sizes, Return presses Create and Tab walks the
+ * list and the two buttons. Escape goes back, F12 leaves. The keys are the mockup's
+ * (`docs/f12-mockup/index.html`), and a keyboard alone reaches everything,
+ * as P030 asks.
+ *
+ * The values the controls show are `MenuValues`, which a key changes; what
+ * a change means is the caller's (P068), told through `Outcome`.
+ *
+ * Pure computation, the host tests (`scripts/build/host_tests.mk`) cover it.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_INTERFACE_F12_MENU_INPUT_HPP_
+#define PRVSLY_INTERFACE_F12_MENU_INPUT_HPP_
+
+#include "core/next/next_blanks.hpp"
+#include "core/next/next_browser.hpp"
+#include "core/next/next_rows.hpp"
+#include "interface/f12/menu_structure.hpp"
+#include "interface/f12/menu_values.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace prvsly::f12 {
+
+/** @brief What has the focus. */
+enum class Place : std::uint8_t {
+  Menu,      ///< The menu, one entry lit. Where the menu opens.
+  Panel,     ///< A panel, one of its controls focused, or none on Info.
+  Question,  ///< An attention panel, asked before an entry or a button acts.
+  Chooser,   ///< An attention panel holding something to choose from: Insert Disk...'s browser or New Blank Disk...'s list of sizes.
+};
+
+/** @brief What has the focus in a chooser. */
+enum class ChooserFocus : std::uint8_t {
+  /// What is chosen from: Insert Disk...'s browser, whose arrow keys move
+  /// through the folders, or New Blank Disk...'s list of sizes, whose up and
+  /// down keys move the choice. Where a chooser opens.
+  Choices,
+  Cancel,  ///< The Cancel button.
+  /// The acting button, Insert or Create, only while there is something to act
+  /// on: a disk image chosen in the browser, a size chosen in the list.
+  Acting,
+};
+
+/** @brief What a key did, for the caller to act on. */
+struct Outcome {
+  /** @brief Which of them. */
+  enum class Kind : std::uint8_t {
+    None,     ///< Nothing: a key with no meaning where the focus is. The default.
+    Moved,    ///< The focus, the lit entry or the open panel changed: draw again.
+    Changed,  ///< A value changed in `MenuValues`: `setting` says which.
+    Act,      ///< A button without a question was pressed, a question answered yes, or Insert pressed in a chooser: `action` says which.
+    Leave,    ///< The menu closes.
+  };
+  Kind kind = Kind::None;          ///< What happened; nothing by default.
+  Setting setting = Setting::None; ///< With `Changed`, the value; none otherwise and by default.
+  Action action = Action::None;    ///< With `Act`, the action; none otherwise and by default.
+};
+
+/** @brief One key press, as the keyboard gives it. */
+struct KeyPress {
+  /// The key's USB HID usage (`core/input/usages.h`); `0`, no key, by
+  /// default.
+  unsigned usage = 0;
+  /// The modifier byte held with it; Shift turns Tab back. None by default.
+  unsigned modifiers = 0;
+  /// The character the key types with those modifiers, from `0x20`, which
+  /// goes into an entry with the focus; `0`, none, by default.
+  char32_t typed = 0;
+};
+
+/// The most controls of one panel that take the focus: `16`, more than the
+/// Network panel's nine, which has the most.
+constexpr std::size_t kMaxFocusable = 16;
+
+/** @brief The controls of a panel that take the focus, in Tab's order. */
+struct Focusable {
+  std::array<const Control *, kMaxFocusable> controls{};  ///< The first `count` of them; none at the start.
+  std::size_t count = 0;                                  ///< How many, from `0` to `kMaxFocusable`; `0` at the start.
+};
+
+/**
+ * @brief The controls of a panel that take the focus now.
+ *
+ * Every control but a reading, groups first and then the buttons along the
+ * foot, leaving out one not there for the drive chosen or without the
+ * resolution choice (`Shown`) and one disabled (`Enabled`).
+ *
+ * @param panel The panel.
+ * @param values The values, for the drive chosen and the resolution choice.
+ * @return Them, in order.
+ */
+Focusable FocusableOf(const Panel &panel, const MenuValues &values);
+
+/**
+ * @brief Whether a control is there now (`Shown`).
+ * @param control The control.
+ * @param values The values, for the drive chosen and the resolution choice.
+ * @return `true` if it is always there, or its condition holds.
+ */
+bool IsShown(const Control &control, const MenuValues &values);
+
+/**
+ * @brief Whether a control can be used now (`Enabled`).
+ * @param control The control.
+ * @param values The values, for the drive chosen and whether it has a disk.
+ * @return `true` if it is always enabled, or its condition holds.
+ */
+bool IsEnabled(const Control &control, const MenuValues &values);
+
+/**
+ * @brief How many of a control's options it offers now, the first ones.
+ * @param control The control.
+ * @param values The values, for `MenuValues::Rows()`.
+ * @return For a control without options of its own, a list the machine
+ *         fills, the rows filled; for one with options, all of them, or the
+ *         first `Rows()` where that is set and fewer, as the memory a machine
+ *         takes.
+ */
+std::size_t Offered(const Control &control, const MenuValues &values);
+
+/**
+ * @brief The control of a panel that shows a value.
+ * @param panel The panel.
+ * @param setting The value, other than `Setting::None`.
+ * @return The control that changes it, or where none does, the reading of
+ *         it; none where the panel has neither.
+ */
+const Control *ControlOf(PanelId panel, Setting setting);
+
+/**
+ * @brief The button of a panel that does an action.
+ * @param panel The panel.
+ * @param action The action, other than `Action::None`.
+ * @return The button, in a group or along the panel's foot; none where the
+ *         panel has none for it.
+ */
+const Control *ButtonOf(PanelId panel, Action action);
+
+/** @brief What a click lands on (`TargetAt()` in `menu_target.hpp`). */
+struct Target {
+  /** @brief Which kind of thing. */
+  enum class Kind : std::uint8_t {
+    None,     ///< Nothing a click does anything to; the default.
+    Entry,    ///< An entry of the menu, `entry`.
+    Control,  ///< A control of the open panel, `control`, and its `option` where it has one.
+    Cancel,   ///< The question's or the chooser's Cancel.
+    Acting,   ///< The question's acting button, or the chooser's Insert or Create.
+    ChoiceRow,     ///< A row of a column of the chooser's browser, or of the size list (column `0`): `column` and `option`, its row.
+    ChoiceArrow,   ///< An arrow of a browser column's or the size list's scroller: `column`, and `option` the rows to scroll, `-1` up or `1` down.
+    StripArrow,    ///< An arrow of the strip along the browser's foot: `option` the columns to move the view, `-1` left or `1` right.
+  };
+  Kind kind = Kind::None;  ///< What it is; nothing by default.
+  /// With `Kind::Entry`, its index in `Entries()`; `-1` otherwise and by
+  /// default.
+  int entry = -1;
+  /// With `Kind::Control`, the control; none otherwise and by default.
+  const Control *control = nullptr;
+  /// With `Kind::Control`, what the click picks: the radio button's option,
+  /// the cell, the list's row or the slider's step, from `0`; `-1` where it
+  /// picks none, as on a switch, a button or an entry, and by default.
+  int option = -1;
+  /// With `ChoiceRow` and `ChoiceArrow`, the browser's column, from `0`; `-1`
+  /// otherwise and by default.
+  int column = -1;
+};
+
+/** @brief The F12 menu's focus, moved by keys. */
+class MenuInput {
+public:
+  /**
+   * @brief The menu's input over values that outlive it.
+   * @param values The values the controls show, which keys change.
+   * @param read How the card's folders are read for Insert Disk...'s browser;
+   *        null, the default, reads nothing.
+   */
+  explicit MenuInput(MenuValues &values, next::ReadFolder read = nullptr) noexcept : m_pValues(&values), m_Browser(read) {}
+
+  /**
+   * @brief Starts as F12 opens the menu: the focus in the menu, on the entry
+   *        lit when it last closed, no panel and no question.
+   */
+  void Open();
+
+  /**
+   * @brief Starts as `Open()` does, with a panel open beside the menu and its
+   *        entry lit, as a message's Previously Menu... opens the Machine panel
+   *        (`menu_message.hpp`).
+   * @param panel The panel.
+   */
+  void Show(PanelId panel);
+
+  /**
+   * @brief Takes one key press.
+   * @param key The key, its modifiers and what it types.
+   * @return What it did.
+   */
+  Outcome Key(const KeyPress &key);
+
+  /**
+   * @brief Takes one click.
+   *
+   * A click on an entry lights it and opens it, as Return does. A click on a
+   * control of the open panel gives it the focus and does what Space does
+   * there, or picks its `option`: a switch turns over, a button acts or asks
+   * its question, a radio button, a cell, a list's row or a slider's step is
+   * chosen. While a
+   * question is asked only its two buttons answer, as Space on them does.
+   *
+   * @param target What it lands on.
+   * @return What it did.
+   */
+  Outcome Click(const Target &target);
+
+  /**
+   * @brief Takes the pointer moving with the left button held, which drags
+   *        the slider a press started on.
+   *
+   * The knob follows the pointer step by step, whether or not the pointer is
+   * still over the slider.
+   *
+   * @param target The step the pointer's column is on, as `DragTargetAt()`
+   *        in `menu_target.hpp` gives it: the dragged control and its step.
+   * @return `Changed` where the step is another; nothing where it is the
+   *         same, where no drag is on, and for a target of another control or
+   *         no step.
+   */
+  Outcome Drag(const Target &target);
+
+  /** @brief Takes the left button letting go, which ends a drag wherever the pointer is. */
+  void Release() { m_pDragging = nullptr; }
+
+  /**
+   * @brief The slider being dragged.
+   * @return It; none while no drag is on, which is until a press on a slider.
+   */
+  [[nodiscard]] const Control *Dragging() const { return m_pDragging; }
+
+  /**
+   * @brief What has the focus.
+   * @return The menu, a panel or a question.
+   */
+  [[nodiscard]] Place Where() const { return m_Place; }
+
+  /**
+   * @brief The entry lit in the menu.
+   * @return Its index in `Entries()`, from `0`; `0` at the start.
+   */
+  [[nodiscard]] int Lit() const { return m_nLit; }
+
+  /**
+   * @brief The panel open beside the menu.
+   * @return It; none while the menu alone shows.
+   */
+  [[nodiscard]] std::optional<PanelId> OpenPanel() const { return m_OpenPanel; }
+
+  /**
+   * @brief The control with the focus in the open panel.
+   * @return It; none outside a panel, and on a panel with no control that
+   *         takes the focus.
+   */
+  [[nodiscard]] const Control *Focused() const;
+
+  /**
+   * @brief The question asked.
+   * @return Its action; none outside a question.
+   */
+  [[nodiscard]] std::optional<Action> Asking() const { return m_Asking; }
+
+  /**
+   * @brief Whether the question's acting button has the focus.
+   * @return `true` once Tab or an arrow moved the focus to it; `false` while
+   *         Cancel has it, which it has first.
+   */
+  [[nodiscard]] bool ActingFocused() const { return m_bActingFocused; }
+
+  /**
+   * @brief The chooser open.
+   * @return Its action, `Action::InsertDisk` or `Action::NewBlankDisk`; none
+   *         outside a chooser.
+   */
+  [[nodiscard]] std::optional<Action> Choosing() const { return m_Choosing; }
+
+  /**
+   * @brief What has the focus in the chooser.
+   * @return What is chosen from until Tab or an arrow moved it to a button.
+   */
+  [[nodiscard]] ChooserFocus ChooserAt() const { return m_ChooserFocus; }
+
+  /**
+   * @brief Whether the chooser's acting button can be pressed.
+   * @return `true` while Insert Disk...'s browser has a disk image chosen, and
+   *         while New Blank Disk...'s list has a size chosen, which it has from
+   *         the start; `false` otherwise, and outside a chooser.
+   */
+  [[nodiscard]] bool CanAct() const;
+
+  /**
+   * @brief The chooser's browser, which keeps what was chosen after the
+   *        chooser closed, so Insert's image can be asked for.
+   * @return It.
+   */
+  [[nodiscard]] const next::CardBrowser &Browser() const { return m_Browser; }
+
+  /**
+   * @brief Tells the browser how many rows a column's list shows.
+   * @param rows The rows (`ChooserRowsInView()` in `menu_picture.hpp`).
+   */
+  void SetBrowserRows(std::size_t rows) { m_Browser.SetRowsInView(rows); }
+
+  /**
+   * @brief The blank disks New Blank Disk...'s list offers.
+   * @return The hard disks or the floppies of the drive it was opened for
+   *         (`next::BlanksOf()`); the hard disks until a chooser was opened.
+   */
+  [[nodiscard]] std::span<const next::BlankDisk> BlankDisks() const { return next::BlanksOf(m_BlankKind); }
+
+  /**
+   * @brief The names of the blank disks New Blank Disk...'s list shows.
+   * @return Each one's name, in the order of `BlankDisks()`.
+   */
+  [[nodiscard]] std::span<const std::string_view> BlankNames() const { return next::BlankNamesOf(m_BlankKind); }
+
+  /**
+   * @brief The size chosen in New Blank Disk...'s list and how far the list
+   *        is scrolled, which stay after the chooser closed, so Create's disk
+   *        can be asked for.
+   * @return The choice; nothing chosen until a chooser was opened.
+   */
+  [[nodiscard]] const next::RowChoice &Sizes() const { return m_Sizes; }
+
+  /**
+   * @brief The blank disk chosen in New Blank Disk...'s list.
+   * @return It; none until a chooser was opened.
+   */
+  [[nodiscard]] const next::BlankDisk *ChosenBlank() const;
+
+  /**
+   * @brief Tells New Blank Disk...'s list how many rows it shows at once.
+   * @param rows The rows (`ChooserRowsInView()` in `menu_picture.hpp`), from
+   *        `1`; `0` counts as `1`.
+   */
+  void SetSizeRows(std::size_t rows) { m_nSizeRows = std::max<std::size_t>(rows, 1); }
+
+private:
+  /**
+   * @brief A key while the menu has the focus.
+   * @param usage The key's usage.
+   * @return What it did.
+   */
+  Outcome MenuKey(unsigned usage);
+
+  /**
+   * @brief A key while a panel has the focus.
+   * @param key The key, its modifiers and what it types.
+   * @return What it did.
+   */
+  Outcome PanelKey(const KeyPress &key);
+
+  /**
+   * @brief A key while a question has the focus.
+   * @param usage The key's usage.
+   * @return What it did.
+   */
+  Outcome QuestionKey(unsigned usage);
+
+  /**
+   * @brief A key on the control with the focus.
+   * @param control The control.
+   * @param key The key and what it types.
+   * @return What it did.
+   */
+  Outcome ControlKey(const Control &control, const KeyPress &key);
+
+  /**
+   * @brief A click on a control of the open panel.
+   * @param control The control.
+   * @param option What the click picks, or `-1` for nothing.
+   * @return What it did: `Moved` where only the focus came to it.
+   */
+  Outcome ControlClick(const Control &control, int option);
+
+  /**
+   * @brief A key while a chooser has the focus.
+   * @param key The key and its modifiers.
+   * @return What it did.
+   */
+  Outcome ChooserKey(const KeyPress &key);
+
+  /**
+   * @brief A click while a chooser is open.
+   * @param target What it lands on.
+   * @return What it did.
+   */
+  Outcome ChooserClick(const Target &target);
+
+  /**
+   * @brief Opens the chooser of a button: Insert Disk...'s browser on the
+   *        folder last used, or New Blank Disk...'s list of sizes of the
+   *        drive the Disks panel shows on its default size.
+   * @param action The button's action, one with a chooser.
+   * @return `Moved`; nothing for New Blank Disk... on a drive no blank disk
+   *         is made for, such as an optical drive.
+   */
+  Outcome OpenChooser(Action action);
+
+  /**
+   * @brief Closes the chooser, the focus back where it was.
+   * @param act `true` for Insert or Create, which for Insert remembers the
+   *        folder.
+   * @return `Act` with the chooser's action for Insert or Create, `Moved` for
+   *         Cancel.
+   */
+  Outcome CloseChooser(bool act);
+
+  /**
+   * @brief Moves the focus along what the chooser chooses from and its
+   *        buttons.
+   * @param step `1` forward, `-1` back; it wraps, and leaves out the acting
+   *        button while it can't be pressed (`CanAct()`).
+   * @return `Moved`.
+   */
+  Outcome WalkChooser(int step);
+
+  /**
+   * @brief Moves the choice in what the chooser chooses from, for an arrow key.
+   * @param usage The key's usage.
+   * @return `Moved` where the choice or the view moved; nothing otherwise.
+   */
+  Outcome MoveChoice(unsigned usage);
+
+  /**
+   * @brief New Blank Disk...'s list as `RowChoice` takes it.
+   * @return Its rows and how many show at once.
+   */
+  [[nodiscard]] next::RowList SizeList() const;
+
+  /**
+   * @brief Answers the question asked, the focus back where it was.
+   * @param acting `true` for the acting button, `false` for Cancel.
+   * @return `Act` with the question's action, or `Moved` for Cancel.
+   */
+  Outcome Answer(bool acting);
+
+  /**
+   * @brief Opens the lit entry: its panel, its question, or Hide.
+   * @return What it did.
+   */
+  Outcome OpenLit();
+
+  /**
+   * @brief Presses an entry or a button: it asks its question, or acts.
+   * @param action Its action.
+   * @return `Moved` where it asks (`QuestionFor()`); `Act` with the action
+   *         otherwise.
+   */
+  Outcome Press(Action action);
+
+  /**
+   * @brief Asks the question of an entry or a button.
+   * @param action Its action, one with a question.
+   * @return `Moved`.
+   */
+  Outcome Ask(Action action);
+
+  /**
+   * @brief Moves the focus along the open panel's controls.
+   * @param step `1` forward, `-1` back; it wraps at either end.
+   * @return `Moved`, or nothing on a panel with no control to focus.
+   */
+  Outcome Walk(int step);
+
+  MenuValues *m_pValues;                 ///< The values, never null.
+  Place m_Place = Place::Menu;           ///< What has the focus; the menu at the start.
+  int m_nLit = 0;                        ///< The entry lit, from `0`; Info at the start.
+  std::optional<PanelId> m_OpenPanel;    ///< The panel open; none at the start.
+  std::size_t m_nFocus = 0;              ///< The focused control's index among `FocusableOf()`; `0` at the start.
+  std::optional<Action> m_Asking;        ///< The question asked; none at the start.
+  bool m_bActingFocused = false;         ///< The question's acting button focused; Cancel at the start.
+  next::CardBrowser m_Browser;           ///< The chooser's browser; reads nothing without a function, on the root alone at the start.
+  const Control *m_pDragging = nullptr;  ///< The slider a press started a drag of; none at the start and once let go.
+  std::optional<Action> m_Choosing;      ///< The chooser open; none at the start.
+  ChooserFocus m_ChooserFocus = ChooserFocus::Choices;  ///< What has the focus in the chooser; what it chooses from at the start.
+  next::RowChoice m_Sizes;                 ///< New Blank Disk...'s chosen size and first row shown; nothing chosen at the top at the start.
+  next::BlankKind m_BlankKind = next::BlankKind::HardDisk;  ///< The kind of blank disk its list offers; the hard disks at the start.
+  std::size_t m_nSizeRows = 1;             ///< The rows its list shows at once, from `1`; `1` until set.
+};
+
+}  // namespace prvsly::f12
+
+#endif  // PRVSLY_INTERFACE_F12_MENU_INPUT_HPP_

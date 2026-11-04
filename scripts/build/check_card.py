@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Checks that a staged card has everything the Pis boot and a release needs.
+
+    python3 scripts/build/check_card.py [--release] [FOLDER]
+
+FOLDER is build/card, which "make card" stages, unless given. Each kernel
+there must be this tree's version and no test build; the files a board
+boots with must be there for each board whose kernel is; and the settings,
+notices, Wi-Fi firmware and user folders must be there and not empty, and
+the folder config.txt's prefix line names, on or off, must hold the root's
+device trees.
+Every file firmware.json lists must have its digest there, apart from the
+licence texts taken out of a file. --release also wants both kernels,
+built from committed files.
+"""
+
+import os
+import re
+import sys
+
+import version
+from fetch_firmware import read_manifest
+from pinned import sha256_of
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+DEFAULT_FOLDER = os.path.join(ROOT, "build", "card")
+
+# Each kernel and its board, which boots with the files firmware.json lists
+# for it and the ones the build makes.
+KERNELS = {
+    "previously-pi4.img": "pi4",  # Pi 4 B, Pi 400
+    "previously-pi5.img": "pi5",  # Pi 5, Pi 500, Pi 500+; their firmware is in the EEPROM
+}
+BUILT_BOOT_FILES = {"pi4": ["armstub8-rpi4.bin"], "pi5": []}
+
+# Files every card has, none of them empty, besides the firmware every
+# board uses (firmware.json's entries without boards).
+REQUIRED = [
+    "config.txt", "cmdline.txt",
+    "LICENSE.txt", "README.txt", "wpa_supplicant.conf.example",
+    "licenses/README.txt", "licenses/previous.txt", "licenses/slirp.txt", "licenses/zlib.txt",
+    "licenses/Apache-2.0.txt", "licenses/GPL-2.0.txt", "licenses/newlib.txt", "licenses/libgloss.txt",
+    "licenses/GCC-Runtime.txt", "licenses/stb_truetype.txt", "licenses/GUST-FONT-LICENSE.txt",
+    "disks/README.txt", "roms/ROMS.txt",
+]
+
+# Notices copied from the sources the kernels are built with, which must be
+# those sources'.
+COPIED_NOTICES = {
+    "licenses/newlib.txt": "third_party/circle-stdlib/libs/circle-newlib/COPYING.NEWLIB",
+    "licenses/libgloss.txt": "third_party/circle-stdlib/libs/circle-newlib/COPYING.LIBGLOSS",
+}
+
+# config.txt's prefix line, on (os_prefix=kernel/) or off (#os_prefix=kernel),
+# which names the folder of the second kernel (sdcard/config.txt, and
+# kPrefixLineOn and kPrefixLineOff in interface/admin-kernel/kernel_place.hpp).
+# The folder must hold the device trees the root does in both cases, because a
+# kernel install turns the line on. The group is the folder's name.
+OS_PREFIX = re.compile(r"^#?os_prefix=([^/\s]+)/?$", re.MULTILINE)
+DEVICE_TREE_SUFFIX = ".dtb"
+
+# What a test build's kernel holds: its endpoints let anyone on the network
+# operate NeXTSTEP (interface/test-api/testapi.hpp).
+TEST_ENDPOINT = b"/api/test/"
+# The banner of a kernel built from uncommitted changes.
+DIRTY = re.compile(rb"Previously [^ ]+ \([0-9a-f]+-dirty,")
+
+
+def has_content(path):
+    """True if PATH is a file that isn't empty."""
+    return os.path.isfile(path) and os.path.getsize(path) > 0
+
+
+def boot_files(firmware, board):
+    """The files BOARD boots with besides its kernel, from the FIRMWARE list
+    and the build."""
+    return [entry["card"] for entry in firmware["files"] if board in entry.get("boards", [])] + BUILT_BOOT_FILES[board]
+
+
+def check(folder, release):
+    """Every problem of the card in FOLDER, as lines for people."""
+    problems = []
+    firmware = read_manifest()
+    shared = [entry["card"] for entry in firmware["files"] if "boards" not in entry]
+    for name in REQUIRED + shared:
+        path = os.path.join(folder, name)
+        if not os.path.isfile(path):
+            problems.append("Missing: " + name)
+        elif not has_content(path):
+            problems.append("Empty: " + name)
+    notices = os.path.join(folder, "licenses")
+    for name in sorted(os.listdir(notices)) if os.path.isdir(notices) else []:
+        if name.endswith(".txt") and not has_content(os.path.join(notices, name)):
+            problems.append("Empty: licenses/" + name)
+    for entry in firmware["files"]:
+        path = os.path.join(folder, entry["card"])
+        if "section" not in entry and has_content(path) and sha256_of(path) != entry["sha256"]:
+            problems.append("%s is not the file firmware.json lists" % entry["card"])
+    for copy, source in COPIED_NOTICES.items():
+        copied, original = os.path.join(folder, copy), os.path.join(ROOT, source)
+        if os.path.isfile(copied) and os.path.isfile(original):
+            with open(copied, "rb") as one, open(original, "rb") as other:
+                if one.read() != other.read():
+                    problems.append("%s differs from %s" % (copy, source))
+    config = os.path.join(folder, "config.txt")
+    prefixes = set(OS_PREFIX.findall(open(config, encoding="utf-8").read())) if os.path.isfile(config) else set()
+    trees = [name for name in sorted(os.listdir(folder)) if name.endswith(DEVICE_TREE_SUFFIX)] if os.path.isdir(folder) else []
+    for prefix in sorted(prefixes):
+        for name in trees:
+            copy = os.path.join(folder, prefix, name)
+            if not has_content(copy) or sha256_of(copy) != sha256_of(os.path.join(folder, name)):
+                problems.append("Missing or not the root's (config.txt's prefix line names %s/): %s/%s" % (prefix, prefix, name))
+    banner = ("Previously %s (%s," % (version.RELEASE, version.commit())).encode()
+    found = 0
+    for kernel, board in KERNELS.items():
+        path = os.path.join(folder, kernel)
+        if not has_content(path):
+            if release:
+                problems.append("Missing or empty: " + kernel)
+            continue
+        found += 1
+        with open(path, "rb") as image:
+            content = image.read()
+        if banner not in content:
+            problems.append('%s is not "%s ...": build it again' % (kernel, banner.decode()))
+        if release and DIRTY.search(content):
+            problems.append("%s was built with uncommitted changes (-dirty)" % kernel)
+        if TEST_ENDPOINT in content:
+            problems.append("%s is a test build (PRVSLY_TEST_API=1): build it again without" % kernel)
+        for name in boot_files(firmware, board):
+            if not has_content(os.path.join(folder, name)):
+                problems.append("Missing or empty (the %s boots with it): %s" % (kernel, name))
+    if found == 0:
+        problems.append("Missing: a kernel (%s)" % ", ".join(KERNELS))
+    return problems
+
+
+def main(arguments):
+    """Checks the card ARGUMENTS name and says what it found."""
+    release = "--release" in arguments
+    rest = [argument for argument in arguments if argument != "--release"]
+    if len(rest) > 1:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    folder = os.path.abspath(rest[0] if rest else DEFAULT_FOLDER)
+    if not os.path.isdir(folder):
+        print("No card at " + folder, file=sys.stderr)
+        return 2
+    problems = check(folder, release)
+    for problem in problems:
+        print(problem)
+    if problems:
+        print("The card in %s is not complete." % folder, file=sys.stderr)
+        return 1
+    print("The card in %s is complete." % folder)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

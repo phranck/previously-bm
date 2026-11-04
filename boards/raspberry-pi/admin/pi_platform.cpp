@@ -1,0 +1,79 @@
+/**
+ * @file pi_platform.cpp
+ * @brief The Pi as the machine under the admin: see `pi_platform.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "boards/raspberry-pi/admin/pi_platform.hpp"
+
+#include "boards/raspberry-pi/circle/headers.hpp"
+#include "boards/raspberry-pi/network/name.hpp"
+#include "boards/raspberry-pi/storage/card.hpp"
+#include "core/network/qualified_name.hpp"
+#include "core/settings/settings.h"
+
+#include "emulator/previous/machine/next_machine.h"
+#include "prvsly_test_api.h"
+
+#include <circle/machineinfo.h>
+#include <circle/timer.h>
+
+#include <algorithm>
+#include <cstring>
+
+namespace prvsly {
+
+PiPlatform::PiPlatform() {
+  prvsly_next_card_path(m_ConfigPath.data(), static_cast<unsigned>(m_ConfigPath.size()), "", PRVSLY_NEXT_CONFIG_FILE);
+  m_Boot.Draw(*this);
+}
+
+std::string_view PiPlatform::Hostname() const {
+  CNetSubSystem *network = CNetSubSystem::Get();
+  const char *domain = network != nullptr ? network->GetConfig()->GetDomainName() : "";
+  return QualifiedName(NetworkName(), domain, m_Hostname);
+}
+
+std::string_view PiPlatform::Version() const { return PRVSLY_VERSION; }
+
+bool PiPlatform::ConfigReadable() const {
+  // The path carries the card's volume, `SD:`; the card's calls add it themselves.
+  std::string_view path{m_ConfigPath.data()};
+  const std::string_view volume = card::kVolume;
+  if (path.starts_with(volume) && path.substr(volume.size()).starts_with(':')) {
+    path.remove_prefix(volume.size() + 1);
+  }
+  return !path.empty() && card::Stat(path, nullptr) == card::Result::Ok;
+}
+
+admin::MachineFacts PiPlatform::Facts() const {
+  const char *model = CMachineInfo::Get()->GetMachineName();
+  return {.model = model != nullptr ? model : "", .commit = PRVSLY_COMMIT, .uptime_seconds = CTimer::Get()->GetUptime(), .test_build = PRVSLY_TEST_API != 0, .boot = m_Boot.View()};
+}
+
+void PiPlatform::Power(admin::PowerAction action) {
+  switch (action) {
+    case admin::PowerAction::kRestart:
+      prvsly_next_request_power(PRVSLY_POWER_RESTART);
+      break;
+    case admin::PowerAction::kRestartAtOnce:
+      prvsly_next_request_restart_at_once();
+      break;
+    case admin::PowerAction::kPowerOff:
+      prvsly_next_request_power(PRVSLY_POWER_OFF);
+      break;
+  }
+}
+
+bool PiPlatform::FillRandom(std::span<std::uint8_t> out) {
+  for (std::size_t done = 0; done < out.size();) {
+    const u32 number = m_Random.GetNumber();
+    const std::size_t count = std::min(sizeof number, out.size() - done);
+    std::memcpy(out.subspan(done, count).data(), &number, count);
+    done += count;
+  }
+  return true;
+}
+
+}  // namespace prvsly

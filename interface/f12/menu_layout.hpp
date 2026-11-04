@@ -1,0 +1,223 @@
+/**
+ * @file menu_layout.hpp
+ * @brief Where every part of the F12 menu stands in its 800 by 600 picture.
+ *
+ * The places are the approved mockup's as WebKit lays it out with the kit
+ * (`docs/f12-mockup/layout.json`, measured by
+ * `tools/f12-mockup/measure.mjs`), generated into
+ * `build/generated/prvsly_f12_layout.hpp` by `scripts/build/f12_layout.py`,
+ * so nothing here is a place copied by hand. Each part is a group, a control
+ * or a text of a panel, with its box to the fraction WebKit gives, and the
+ * value or action it is bound to (`menu_structure.hpp`).
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_INTERFACE_F12_MENU_LAYOUT_HPP_
+#define PRVSLY_INTERFACE_F12_MENU_LAYOUT_HPP_
+
+#include "emulator/previous/machine/front_calls.h"
+#include "interface/f12/menu_structure.hpp"
+#include "interface/nextstep/canvas.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace prvsly::f12 {
+
+/// The menu's picture's width: `800` pixels, which F12 shows in place of
+/// the NeXT's (P005).
+constexpr int kPictureWidth = 800;
+/// Its height: `600` rows.
+constexpr int kPictureHeight = 600;
+
+/** @brief A box in the menu's picture, to the fraction of a pixel WebKit lays it out at. */
+struct Box {
+  float left = 0.0F;    ///< Its left edge, in pixels from the picture's left; `0` by default.
+  float top = 0.0F;     ///< Its top edge, in rows from the picture's top; `0` by default.
+  float width = 0.0F;   ///< Its width; `0` by default, nothing.
+  float height = 0.0F;  ///< Its height; `0` by default, nothing.
+};
+
+/** @brief What a part of a panel is, and so how it is drawn. */
+enum class PartKind : std::uint8_t {
+  Label,     ///< A name before a reading or an entry: bold, at the left. The default.
+  Group,     ///< A titled group: its groove, and its legend's box in `Part::inner`.
+  Radio,     ///< A radio button and its words, the option `Part::option` of `Part::setting`.
+  Switch,    ///< A switch and its words.
+  Slider,    ///< A slider: its unit, ticks and trough.
+  Figure,    ///< The words beside a slider saying what it is set to, at the right of the box.
+  Cells,     ///< The Config Editor's cells, each in `Part::boxes`.
+  List,      ///< A scroller round a selection list: the list in `Part::inner`, its rows in `Part::boxes`.
+  Reading,   ///< A reading: text on the window's gray, cut with an ellipsis.
+  RowLabel,  ///< A reading's name in an Info row: bold, at the right of its box.
+  Entry,     ///< A text field.
+  Button,    ///< A push button, doing `Part::action`.
+  Note,      ///< The note under a panel's groups, in the small type, wrapped.
+  Portrait,  ///< The Info panel's well: the board's drawing's box in `Part::inner`, the caption's in `Part::caption`.
+  Icon,      ///< An attention panel's icon, its picture's name in `Part::text`; the Workspace's where that is empty.
+  Name,      ///< An attention panel's name beside its icon.
+  Line,      ///< One paragraph of what an attention panel says.
+  Pane,      ///< An attention panel's lower part, the groove along its top.
+  Subtitle,  ///< The line under an attention panel's name, in the kit's text.
+  Browser,   ///< A browser (`browser.css`): its box is the whole, its columns, titles and rows the kit's tokens.
+};
+
+/** @brief One part of a panel, as the mockup has it. */
+struct Part {
+  PartKind kind = PartKind::Label;  ///< What it is; a label by default.
+  Box box{};                        ///< Where it stands; nothing by default.
+  /// The words the mockup gives it: a label's, a button's, a note's, an
+  /// entry's placeholder, and a reading's sample, which a value given at run
+  /// time replaces; empty by default.
+  std::string_view text{};
+  Setting setting = Setting::None;  ///< The value it shows or changes; none by default.
+  /// The option of `setting` a radio button stands for, from `0`; `-1`, the
+  /// default, for every other part.
+  int option = -1;
+  Action action = Action::None;     ///< What a button does; nothing by default.
+  /// A second box: a group's legend, a list's rows' view, the portrait's
+  /// icon; nothing by default.
+  Box inner{};
+  Box caption{};                    ///< The portrait's caption; nothing by default and for every other part.
+  std::span<const Box> boxes{};     ///< The cells of `Cells`, the rows of `List`; none by default.
+};
+
+/** @brief A panel, or an attention panel, as the mockup lays it out. */
+struct PanelLayout {
+  Box frame{};                      ///< Its frame, title bar included; nothing by default.
+  std::string_view title{};         ///< Its title; empty by default and for an attention panel.
+  std::span<const Part> parts{};    ///< Its parts, in the mockup's order; none by default.
+};
+
+/**
+ * @brief A box put on whole pixels, as a browser draws a box laid out at a
+ *        fraction: each edge rounded to the nearest pixel. The picture draws
+ *        a part in it, and a click finds the slider's step in it.
+ * @param box The box.
+ * @return Its pixels.
+ */
+nextstep::Rect Snapped(const Box &box);
+
+/**
+ * @brief Whether a pixel of the picture lies in a box.
+ * @param box The box, to a fraction.
+ * @param pixel The pixel.
+ * @return `true` if the pixel's middle is inside the box, its left and top
+ *         edges included and its right and bottom ones not.
+ */
+bool Contains(const Box &box, nextstep::Point pixel);
+
+/**
+ * @brief Whether a pixel of the picture lies in a rectangle of whole pixels,
+ *        as a button or a scroller's content is drawn in.
+ * @param rect The rectangle.
+ * @param pixel The pixel.
+ * @return `true` if it is one of the rectangle's pixels.
+ */
+bool Contains(const nextstep::Rect &rect, nextstep::Point pixel);
+
+/**
+ * @brief Where the menu stands.
+ * @return Its frame, the title bar and every entry inside it.
+ */
+Box MenuFrame();
+
+/**
+ * @brief Where each entry of the menu stands.
+ * @return Their rows, in `Entries()`'s order.
+ */
+std::span<const Box> MenuEntryBoxes();
+
+/**
+ * @brief How a panel is laid out.
+ * @param id The panel, any.
+ * @param other_drive For the Disks panel, `true` for the layout of an optical
+ *        or floppy drive, whose Drive Connected stands in place of the kinds;
+ *        left out for every other panel.
+ * @return Its layout.
+ */
+const PanelLayout &LayoutOf(PanelId id, bool other_drive);
+
+/**
+ * @brief How the question an entry or a button asks before it acts is laid
+ *        out, with the mockup's words in its name, lines and buttons.
+ * @param action The entry's or the button's action, any.
+ * @return Its layout, icon, name, two paragraphs and two buttons, for
+ *         `RestartNext` and for `Eject`; for any other action, which acts
+ *         without asking, a layout of no parts, which draws nothing and has
+ *         no buttons.
+ */
+const PanelLayout &QuestionLayout(Action action);
+
+/**
+ * @brief How the panel an entry or a button offers something to choose in is
+ *        laid out, with the mockup's words in its name, subtitle and buttons.
+ * @param action The button's action, any.
+ * @return Its layout, icon, name, subtitle, browser and two buttons, for
+ *         `InsertDisk`; icon, name, subtitle, list of sizes and two buttons
+ *         for `NewBlankDisk`; for any other action a layout of no parts.
+ */
+const PanelLayout &ChooserLayout(Action action);
+
+/**
+ * @brief The part of a chooser a choice is made in.
+ * @param layout The chooser's layout (`ChooserLayout()`).
+ * @return Its browser or its list; none for a layout with neither.
+ */
+const Part *ChoicesPartOf(const PanelLayout &layout);
+
+/**
+ * @brief Whether a chooser offers a list of sizes to choose from rather than
+ *        the card's folders.
+ * @param action The button's action, any.
+ * @return `true` if its layout (`ChooserLayout()`) has a list, as New Blank
+ *         Disk...'s has; `false` for Insert Disk..., which has a browser, and
+ *         for an action with no chooser.
+ */
+bool ChoosesFromList(Action action);
+
+/**
+ * @brief The words of the panel an entry or a button offers something to
+ *        choose in.
+ * @param action The button's action, any.
+ * @return Its words as its layout has them (`ChooserLayout()`): the name, the
+ *         safe button and the acting button, whose Return-key symbol shows
+ *         because Return presses it while it can be pressed; none for an
+ *         action that offers nothing to choose in (`Question`'s defaults).
+ */
+Question ChooserFor(Action action);
+
+/**
+ * @brief An attention panel's words as its layout has them.
+ * @param layout The layout.
+ * @return Its name, its two paragraphs, and its buttons' words, the safe
+ *         one first and the acting one last; for no action, Return pressing
+ *         nothing (`Question`'s defaults).
+ */
+Question WordsOf(const PanelLayout &layout);
+
+/**
+ * @brief The question an entry or a button asks before it acts.
+ * @param action The entry's or the button's action, any.
+ * @return Its words as its layout has them (`QuestionLayout()`), Return
+ *         pressing nothing; none for an action that asks none.
+ */
+std::optional<Question> QuestionFor(Action action);
+
+/**
+ * @brief How a message why the NeXT stopped is laid out, with the mockup's
+ *        words in its name, lines and buttons.
+ * @param stop Why: `PRVSLY_STOP_SWITCHED_OFF` gives Switched Off,
+ *        `PRVSLY_STOP_HALTED` CPU Halted, and `PRVSLY_STOP_PREVIOUS` and any
+ *        other value Previous Stopped, whose first line is the mockup's
+ *        sample of a reason.
+ * @return Its layout: icon, name, two paragraphs and two buttons.
+ */
+const PanelLayout &MessageLayout(prvsly_stop stop);
+
+}  // namespace prvsly::f12
+
+#endif  // PRVSLY_INTERFACE_F12_MENU_LAYOUT_HPP_

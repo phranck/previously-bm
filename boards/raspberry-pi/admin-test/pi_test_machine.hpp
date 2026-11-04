@@ -1,0 +1,88 @@
+/**
+ * @file pi_test_machine.hpp
+ * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), and the log and Wi-Fi files on the card.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_TEST_PI_TEST_MACHINE_HPP_
+#define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_TEST_PI_TEST_MACHINE_HPP_
+
+#include "boards/raspberry-pi/storage/card_file_body.hpp"
+#include "interface/admin-frame/body_leases.hpp"
+#include "interface/admin-test/test_machine.hpp"
+#include "interface/test-api/test_reply.hpp"
+
+#include <optional>
+#include <string_view>
+
+namespace prvsly {
+
+/** @brief The Pi, as a test build's routes drive it. */
+class PiTestMachine final : public admin::TestMachine {
+public:
+  /// Where the machine reads the claim code the Pi shows: a call that gives it, or `std::nullopt` while the Pi shows none.
+  using ClaimCodeSource = std::optional<std::string_view> (*)();
+
+  /**
+   * @brief The Pi, as the test routes drive it.
+   * @param claim_code Where the claim code the Pi shows is read; the admin passes `PublishedClaimCode()` (`boards/raspberry-pi/admin/shown_claim_code.hpp`), which this module cannot name since the admin's module holds this one.
+   */
+  explicit PiTestMachine(ClaimCodeSource claim_code) : m_ClaimCode(claim_code) {}
+
+  /**
+   * @brief The NeXT's screen.
+   * @return What `TestApiTakeScreen()` gives: the PPM, or why there is none. It waits for the emulator's next frame as a Circle task (`SleepAsATask()`), up to the time `interface/test-api/testapi.hpp` names.
+   */
+  [[nodiscard]] TestApiScreenshot Screen() override;
+
+  /**
+   * @brief Presses or lets go of a key.
+   * @param query The request's query.
+   * @return What `TestApiKey()` gives.
+   */
+  [[nodiscard]] TestApiReply Key(std::string_view query) override;
+
+  /**
+   * @brief Moves the mouse and holds its buttons.
+   * @param query The request's query.
+   * @return What `TestApiMouse()` gives.
+   */
+  [[nodiscard]] TestApiReply Mouse(std::string_view query) override;
+
+  /**
+   * @brief Shows the test card or the NeXT's picture.
+   * @param query The request's query.
+   * @return What `TestApiCard()` gives.
+   */
+  [[nodiscard]] TestApiReply Card(std::string_view query) override;
+
+  /**
+   * @brief Removes `PRVSLY_WIFI_CONFIG_PATH` from the card.
+   * @return A `200` reply once the file is gone, also when it was already absent; `503 test.wifi-not-removed` for another card result.
+   */
+  [[nodiscard]] TestApiReply RemoveWifi() override;
+
+  /**
+   * @brief The log file as it is now, in a body of its own that no other answer is given while its connection reads it.
+   * @return A body over `kLogFilePath` of the size the file has now, lent until its connection gives it back; `kAbsent` if the card cannot open it; `kBusy` if `admin::kBodiesPerConnection` bodies are lent.
+   */
+  [[nodiscard]] admin::OpenedBody OpenLog() override;
+
+  /**
+   * @brief The claim code the Pi shows on its screen.
+   * @return What the source the constructor was given answers.
+   */
+  [[nodiscard]] std::optional<std::string_view> ClaimCode() override;
+
+private:
+  /// The bodies the machine lends, one per connection the admin keeps: each holds a path of `card::kPathBytes`, `640` bytes, and a FatFs file with its sector buffer of `FF_MAX_SS`, `512` bytes.
+  using Bodies = admin::BodyLeases<CardFileBody, admin::kBodiesPerConnection>;
+
+  Bodies m_Logs;  ///< The log's bodies lent to answers; none lent at the start.
+  ClaimCodeSource m_ClaimCode;  ///< Where the claim code is read, from the constructor; never null.
+};
+
+}  // namespace prvsly
+
+#endif  // PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_TEST_PI_TEST_MACHINE_HPP_

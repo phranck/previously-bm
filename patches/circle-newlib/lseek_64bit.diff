@@ -1,0 +1,114 @@
+diff --git a/libgloss/circle/cglueio.h b/libgloss/circle/cglueio.h
+index 8fe054b06..17955787a 100644
+--- a/libgloss/circle/cglueio.h
++++ b/libgloss/circle/cglueio.h
+@@ -27,8 +27,8 @@ namespace _CircleStdlib
+         virtual int
+         Write (const void *pBuffer, int nCount) = 0;
+
+-        virtual int
+-        LSeek(int ptr, int dir) = 0;
++        virtual _off_t
++        LSeek(_off_t ptr, int dir) = 0;
+
+         virtual int
+         Close (void) = 0;
+diff --git a/libgloss/circle/io.cpp b/libgloss/circle/io.cpp
+index 8fb96bd77..32870bfa4 100644
+--- a/libgloss/circle/io.cpp
++++ b/libgloss/circle/io.cpp
+@@ -97,8 +97,8 @@ namespace _CircleStdlib
+             return nResult;
+         }
+
+-        int
+-        LSeek(int ptr, int dir)
++        _off_t
++        LSeek(_off_t ptr, int dir)
+         {
+             errno = ESPIPE;
+             return -1;
+@@ -361,8 +361,8 @@ namespace _CircleStdlib
+             return result;
+         }
+
+-        int
+-        LSeek(int ptr, int dir)
++        _off_t
++        LSeek(_off_t ptr, int dir)
+         {
+             /*
+              * If whence is SEEK_SET, the file offset shall be set to
+@@ -374,7 +374,7 @@ namespace _CircleStdlib
+              * If whence is SEEK_END, the file offset shall be set to
+              * the size of the file plus offset.
+              */
+-            int new_pos;
++            _off_t new_pos;
+             switch (dir)
+             {
+                 case SEEK_SET:
+@@ -382,11 +382,11 @@ namespace _CircleStdlib
+                     break;
+
+                 case SEEK_CUR:
+-                    new_pos = static_cast<int>(f_tell(&mFile)) + ptr;
++                    new_pos = static_cast<_off_t>(f_tell(&mFile)) + ptr;
+                     break;
+
+                 case SEEK_END:
+-                    new_pos = static_cast<int>(f_size(&mFile)) + ptr;
++                    new_pos = static_cast<_off_t>(f_size(&mFile)) + ptr;
+                     break;
+
+                 default:
+@@ -394,8 +394,8 @@ namespace _CircleStdlib
+                     break;
+             }
+
+-            int result;
+-            if (new_pos >= 0)
++            _off_t result;
++            if (new_pos >= 0 && static_cast<_off_t>(static_cast<FSIZE_t>(new_pos)) == new_pos)
+             {
+                 int const fresult = f_lseek(&mFile, static_cast<FSIZE_t>(new_pos));
+
+@@ -684,8 +684,8 @@ _write (int fildes, char *ptr, int len)
+     return file->GetGlueIO ()->Write (ptr, len);
+ }
+
+-extern "C" int
+-_lseek(int fildes, int ptr, int dir)
++extern "C" _off_t
++_lseek(int fildes, _off_t ptr, int dir)
+ {
+     _CircleStdlib::CircleFile * const file = _CircleStdlib::FileTable::GetFile(fildes);
+
+diff --git a/libgloss/circle/pipe.cpp b/libgloss/circle/pipe.cpp
+index e3f4c10e2..5590206fb 100644
+--- a/libgloss/circle/pipe.cpp
++++ b/libgloss/circle/pipe.cpp
+@@ -78,7 +78,7 @@ namespace _CircleStdlib
+             return nResult;
+         }
+
+-        int LSeek(int ptr, int dir) override
++        _off_t LSeek(_off_t ptr, int dir) override
+         {
+             errno = ESPIPE;
+             return -1;
+diff --git a/libgloss/circle/socketio.cpp b/libgloss/circle/socketio.cpp
+index bc1ee00db..fe06e8ee8 100644
+--- a/libgloss/circle/socketio.cpp
++++ b/libgloss/circle/socketio.cpp
+@@ -100,8 +100,8 @@ namespace _CircleStdlib
+             delete mSocket;
+         }
+
+-        int
+-        LSeek(int ptr, int dir)
++        _off_t
++        LSeek(_off_t ptr, int dir)
+         {
+             return -1;
+         }

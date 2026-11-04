@@ -1,0 +1,209 @@
+/**
+ * @file copy_job_test.cpp
+ * @brief Tests the copy of a disk (`copy_job.hpp`): a copy made and one put back, piece by piece; the byte count and the rename; the file a failed copy wrote removed; the refusals before the first byte; and the record.
+ *
+ * The machine is `MemoryDiskStore`, its disks a few hundred kilobytes.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "core/testing/check.hpp"
+#include "interface/admin-disks/copy_job.hpp"
+#include "interface/admin-disks/known_systems.hpp"
+#include "interface/admin-disks/memory_disk_store.hpp"
+
+#include <array>
+#include <cstddef>
+#include <string>
+#include <string_view>
+
+namespace {
+
+using prvsly::admin::CopyJob;
+using prvsly::admin::CopyKind;
+using prvsly::admin::CopyState;
+using prvsly::admin::FindSystem;
+using prvsly::admin::MemoryDiskStore;
+using prvsly::test::Check;
+
+constexpr const char *kName = "copy job";
+constexpr std::string_view kDiskPath = "/disks/nextstep-3.3.dd";
+constexpr std::string_view kFirstCopy = "/disks/backups/nextstep-3.3_1.dd";
+constexpr std::size_t kDiskBytes = prvsly::admin::kCopyPieceBytes * 9 + 123;
+constexpr std::size_t kRecordBytes = 2048;
+constexpr int kTicksMax = 100;
+constexpr double kNow = 1000.5;
+
+/** @brief A card with NeXTSTEP 3.3's disk on it, and a job over it. */
+struct Rig {
+  MemoryDiskStore store;          ///< The machine.
+  CopyJob job{store};             ///< The job.
+  prvsly::next::CardFolder scratch;  ///< The job's listings.
+
+  /** @brief Puts the disk on the card. */
+  Rig() {
+    std::string disk(kDiskBytes, '\0');
+    for (std::size_t index = 0; index < disk.size(); ++index) {
+      disk.at(index) = static_cast<char>('a' + index % 26);
+    }
+    store.Put(kDiskPath, disk);
+  }
+
+  /**
+   * @brief Moves the job on until it ends, or `kTicksMax` steps have passed.
+   * @return The steps it took.
+   */
+  int RunToTheEnd() {
+    int ticks = 0;
+    while (job.State() == CopyState::kRunning && ticks < kTicksMax) {
+      job.Tick(kNow);
+      ++ticks;
+    }
+    return ticks;
+  }
+
+  /**
+   * @brief The job's record.
+   * @return It as JSON.
+   */
+  [[nodiscard]] std::string Record() const {
+    std::array<char, kRecordBytes> buffer{};
+    prvsly::json::Writer writer(buffer);
+    job.WriteRecord(writer);
+    return std::string(writer.Written());
+  }
+};
+
+/**
+ * @brief Whether a text holds another.
+ * @param text The text.
+ * @param part The other.
+ * @return `true` if it does.
+ */
+bool Has(std::string_view text, std::string_view part) { return text.find(part) != std::string_view::npos; }
+
+void TestACopyIsMadePieceByPiece() {
+  Rig rig;
+  rig.job.Start(CopyKind::kBackUp, FindSystem("nextstep-3.3"), {}, kNow, rig.scratch);
+  Check(rig.job.State() == CopyState::kRunning && rig.store.files.contains(std::string(kFirstCopy) + ".new"), kName, "a copy starts by writing its unfinished file");
+  Check(Has(rig.Record(), "\"finished_at\":null") && Has(rig.Record(), "\"part\":{\"done\":0,\"of\":") && Has(rig.Record(), "\"doing\":\"copying\""), kName,
+        "the record says it runs and how far it is");
+  rig.job.Tick(kNow);
+  Check(rig.job.State() == CopyState::kRunning && rig.store.files.at(std::string(kFirstCopy) + ".new").size() == prvsly::admin::kCopyPieceBytes * prvsly::admin::kCopyPiecesPerTick,
+        kName, "one step copies its pieces and no more");
+  const int ticks = rig.RunToTheEnd();
+  Check(rig.job.State() == CopyState::kFinished && ticks > 1, kName, "the copy ends after several steps");
+  Check(rig.store.files.at(std::string(kFirstCopy)) == rig.store.files.at(std::string(kDiskPath)) && !rig.store.files.contains(std::string(kFirstCopy) + ".new"), kName,
+        "the copy is the disk's bytes, under its own name, and the unfinished file is gone");
+  const std::string record = rig.Record();
+  Check(Has(record, "\"do\":\"back-up\"") && Has(record, "\"ok\":true") && Has(record, "\"step\":\"copy\"") && Has(record, "\"changed\":[\"copy\"]") &&
+            Has(record, "\"failed\":null") && Has(record, "\"started_at\":1000"),
+        kName, "the record says it went through");
+  rig.job.Start(CopyKind::kBackUp, FindSystem("nextstep-3.3"), {}, kNow, rig.scratch);
+  rig.RunToTheEnd();
+  Check(rig.store.files.contains("/disks/backups/nextstep-3.3_2.dd") && Has(rig.Record(), "\"started_at\":1001"), kName,
+        "a second copy takes the next number, and its record a later start");
+}
+
+void TestACopyIsPutBack() {
+  Rig rig;
+  rig.store.Put(kFirstCopy, "the copy");
+  rig.job.Start(CopyKind::kRestore, FindSystem("nextstep-3.3"), "nextstep-3.3_1.dd", kNow, rig.scratch);
+  rig.RunToTheEnd();
+  Check(rig.store.files.at(std::string(kDiskPath)) == "the copy" && rig.store.files.contains(std::string(kFirstCopy)), kName, "the copy is written over its disk and stays");
+  Check(Has(rig.Record(), "\"do\":\"restore\"") && Has(rig.Record(), "\"step\":\"put-back\"") && Has(rig.Record(), "\"ok\":true"), kName, "the record says so");
+}
+
+void TestAFailedCopyRemovesWhatItWrote() {
+  Rig rig;
+  rig.store.write_fails_after = prvsly::admin::kCopyPieceBytes * 3;
+  rig.job.Start(CopyKind::kBackUp, FindSystem("nextstep-3.3"), {}, kNow, rig.scratch);
+  rig.RunToTheEnd();
+  Check(rig.job.State() == CopyState::kFinished && !rig.store.files.contains(std::string(kFirstCopy) + ".new") && !rig.store.files.contains(std::string(kFirstCopy)), kName,
+        "a copy the card stops taking leaves neither file");
+  Check(Has(rig.Record(), "\"reason\":\"setup.cannot-copy\",\"name\":\"NeXTSTEP 3.3\"") && Has(rig.Record(), "\"undone\":[\"copy\"]"), kName, "the record says why and what was reversed");
+
+  Rig closing;
+  closing.store.close_fails = true;
+  closing.job.Start(CopyKind::kBackUp, FindSystem("nextstep-3.3"), {}, kNow, closing.scratch);
+  closing.RunToTheEnd();
+  Check(!closing.store.files.contains(std::string(kFirstCopy)) && !closing.store.files.contains(std::string(kFirstCopy) + ".new"), kName, "so does a copy whose file does not close");
+
+  Rig short_read;
+  short_read.store.declared_bytes.insert_or_assign(std::string(kDiskPath), kDiskBytes + 1);
+  short_read.job.Start(CopyKind::kBackUp, FindSystem("nextstep-3.3"), {}, kNow, short_read.scratch);
+  short_read.RunToTheEnd();
+  Check(!short_read.store.files.contains(std::string(kFirstCopy)) && Has(short_read.Record(), "setup.cannot-copy"), kName,
+        "a copy whose bytes do not come to the source's size does not take its name");
+
+  Rig putting_back;
+  putting_back.store.Put(kFirstCopy, "the copy");
+  putting_back.store.write_fails_after = 2;
+  putting_back.job.Start(CopyKind::kRestore, FindSystem("nextstep-3.3"), "nextstep-3.3_1.dd", kNow, putting_back.scratch);
+  putting_back.RunToTheEnd();
+  Check(putting_back.store.files.at(std::string(kDiskPath)).size() == kDiskBytes && !putting_back.store.files.contains(std::string(kDiskPath) + ".new"), kName,
+        "a put back that fails leaves the disk as it was");
+}
+
+void TestACopyThatCannotStartWritesNothing() {
+  Rig full;
+  full.store.free_bytes = kDiskBytes + prvsly::admin::kSpareBytes - 1;
+  full.job.Start(CopyKind::kBackUp, FindSystem("nextstep-3.3"), {}, kNow, full.scratch);
+  Check(full.job.State() == CopyState::kFinished && full.store.files.size() == 1, kName, "a copy that would leave less than the margin writes nothing");
+  Check(Has(full.Record(), "\"reason\":\"setup.no-room\",\"name\":\"NeXTSTEP 3.3\",\"free\":") && Has(full.Record(), "\"needed\":") &&
+            Has(full.Record(), "\"undone\":[],\"changed\":[]"),
+        kName, "and says how much is free and needed");
+  Rig room;
+  room.store.free_bytes = kDiskBytes + prvsly::admin::kSpareBytes;
+  room.job.Start(CopyKind::kBackUp, FindSystem("nextstep-3.3"), {}, kNow, room.scratch);
+  Check(room.job.State() == CopyState::kRunning, kName, "exactly the margin is enough");
+
+  Rig unnamed;
+  unnamed.job.Start(CopyKind::kBackUp, nullptr, {}, kNow, unnamed.scratch);
+  Check(Has(unnamed.Record(), "\"system\":null") && Has(unnamed.Record(), "setup.no-system-named"), kName, "a copy of no system names none");
+  Rig absent;
+  absent.job.Start(CopyKind::kBackUp, FindSystem("openstep-4.2"), {}, kNow, absent.scratch);
+  Check(Has(absent.Record(), "\"reason\":\"setup.system-is-not-here\",\"name\":\"OPENSTEP 4.2\""), kName, "a system not on the card is not here");
+  Rig running;
+  running.store.slots.at(3).inserted = true;
+  running.store.slots.at(3).image.Set(kDiskPath);
+  running.job.Start(CopyKind::kBackUp, FindSystem("nextstep-3.3"), {}, kNow, running.scratch);
+  Check(Has(running.Record(), "setup.machine-is-running") && running.store.files.size() == 1, kName, "a disk in one of the NeXT's drives is not copied");
+  constexpr std::array<std::string_view, 4> kUnknownCopies{"nextstep-3.3_9.dd", "../nextstep-3.3.dd", "", "nextstep-3.3_1.dd.new"};
+  for (const std::string_view backup : kUnknownCopies) {
+    Rig unknown;
+    unknown.store.Put("/disks/backups/nextstep-3.3_1.dd.new", "half");
+    unknown.job.Start(CopyKind::kRestore, FindSystem("nextstep-3.3"), backup, kNow, unknown.scratch);
+    Check(Has(unknown.Record(), "setup.no-such-copy") && unknown.store.files.at(std::string(kDiskPath)).size() == kDiskBytes, kName,
+          "a copy that is not in the folder of copies is not put back");
+  }
+}
+
+void TestARecordNeverEndsBeforeItStarts() {
+  Rig rig;
+  rig.job.Start(CopyKind::kBackUp, FindSystem("openstep-4.2"), {}, kNow, rig.scratch);
+  rig.job.Start(CopyKind::kBackUp, FindSystem("openstep-4.2"), {}, kNow, rig.scratch);
+  Check(Has(rig.Record(), "\"started_at\":1001") && Has(rig.Record(), "\"finished_at\":1001"), kName,
+        "a copy that ends in its first moment is not recorded as ending before the start that the record moved on to");
+}
+
+void TestLeftoversAreRemoved() {
+  Rig rig;
+  rig.store.Put("/disks/backups/nextstep-3.0_4.dd.new", "half of an earlier copy");
+  rig.store.Put("/disks/backups/openstep-4.2_1.dd", "a copy");
+  rig.job.Start(CopyKind::kBackUp, FindSystem("nextstep-3.3"), {}, kNow, rig.scratch);
+  Check(!rig.store.files.contains("/disks/backups/nextstep-3.0_4.dd.new") && rig.store.files.contains("/disks/backups/openstep-4.2_1.dd"), kName,
+        "a copy starts by removing what copies cut short left, and nothing else");
+}
+
+}  // namespace
+
+int main() {
+  TestACopyIsMadePieceByPiece();
+  TestACopyIsPutBack();
+  TestAFailedCopyRemovesWhatItWrote();
+  TestACopyThatCannotStartWritesNothing();
+  TestARecordNeverEndsBeforeItStarts();
+  TestLeftoversAreRemoved();
+  return prvsly::test::Finish();
+}

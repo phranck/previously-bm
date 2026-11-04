@@ -1,0 +1,29 @@
+--- a/src/dma.c
++++ b/src/dma.c
+@@ -400,7 +400,7 @@
+ 
+     TRY(prb) {
+         if (espdma_buf_size>0) {
+-            Log_Printf(LOG_WARN, "[DMA] Channel SCSI: Starting with %i residual bytes in DMA buffer.", espdma_buf_size);
++            Log_Printf(LOG_DMA_LEVEL, "[DMA] Channel SCSI: Starting with %i residual bytes in DMA buffer.", espdma_buf_size);
+         }
+ 
+         while (dma[CHANNEL_SCSI].next<=dma[CHANNEL_SCSI].limit) {
+@@ -510,7 +510,7 @@
+     
+     TRY(prb) {
+         if (espdma_buf_size>0) {
+-            Log_Printf(LOG_WARN, "[DMA] Channel SCSI: Starting with %i residual bytes in DMA buffer.", espdma_buf_size);
++            Log_Printf(LOG_DMA_LEVEL, "[DMA] Channel SCSI: Starting with %i residual bytes in DMA buffer.", espdma_buf_size);
+         }
+         
+         while (dma[CHANNEL_SCSI].next<dma[CHANNEL_SCSI].limit) {
+@@ -585,7 +585,7 @@
+     
+     TRY(prb) {
+         if (modma_buf_size>0) {
+-            Log_Printf(LOG_WARN, "[DMA] Channel MO: Starting with %i residual bytes in DMA buffer.", modma_buf_size);
++            Log_Printf(LOG_DMA_LEVEL, "[DMA] Channel MO: Starting with %i residual bytes in DMA buffer.", modma_buf_size);
+         }
+         
+         while (dma[CHANNEL_DISK].next<=dma[CHANNEL_DISK].limit) {

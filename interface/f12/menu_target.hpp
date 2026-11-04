@@ -1,0 +1,59 @@
+/**
+ * @file menu_target.hpp
+ * @brief What a click on the F12 menu's picture lands on.
+ *
+ * The picture's parts stand where the approved mockup puts them
+ * (`menu_layout.hpp`) and are drawn by `menu_picture.hpp`; a click finds
+ * them in the same places, through the same functions, and `MenuInput::Click()`
+ * does what the click asks of the one it lands on.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_INTERFACE_F12_MENU_TARGET_HPP_
+#define PRVSLY_INTERFACE_F12_MENU_TARGET_HPP_
+
+#include "interface/f12/menu_input.hpp"
+#include "interface/f12/menu_values.hpp"
+#include "interface/nextstep/canvas.hpp"
+
+namespace prvsly::f12 {
+
+/**
+ * @brief What lies under a pixel of the menu's picture.
+ *
+ * While a question is asked only its two buttons are there to click
+ * (`QuestionButtonsOf()`). Otherwise an entry of the menu, or a part of the
+ * open panel showing a control that is there now: a radio button with its
+ * option, a switch, a slider with the step nearest the pixel, the figure
+ * beside it, a cell, a list's row, an entry, the time zone, a button. A
+ * label, a reading, a group's groove, a note and the portrait are nothing.
+ *
+ * @param input Where the focus is: the panel open, the question asked.
+ * @param values The values: the drive chosen, the resolution choice, the
+ *        rows of a list.
+ * @param pixel The pixel, in the picture's columns and rows.
+ * @return What it lands on; `Target::Kind::None` for nothing.
+ */
+Target TargetAt(const MenuInput &input, const MenuValues &values, nextstep::Point pixel);
+
+/**
+ * @brief Where the pointer is while a slider is dragged: the dragged slider
+ *        and the step its knob follows the pointer's column to.
+ *
+ * Only the pointer's column counts: the knob goes on following it when the
+ * pointer leaves the slider above, below or past its ends, which are its
+ * first and last steps.
+ *
+ * @param input Where the focus is, and the slider being dragged
+ *        (`MenuInput::Dragging()`).
+ * @param values The values, for how many steps the slider offers.
+ * @param pixel The pixel, in the picture's columns and rows.
+ * @return The control with the step, as `TargetAt()` gives a press on a
+ *         slider; `Target::Kind::None` while no drag is on.
+ */
+Target DragTargetAt(const MenuInput &input, const MenuValues &values, nextstep::Point pixel);
+
+}  // namespace prvsly::f12
+
+#endif  // PRVSLY_INTERFACE_F12_MENU_TARGET_HPP_

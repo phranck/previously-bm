@@ -1,0 +1,220 @@
+/**
+ * @file log_device.cpp
+ * @brief The log's way out: see `log_device.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "boards/raspberry-pi/log/log_device.hpp"
+
+#include "core/text/text_line.hpp"
+#include "core/concurrency/turn.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <limits>
+#include <string_view>
+
+namespace prvsly {
+
+namespace {
+
+/// While text keeps coming, the file is synced at least this often: every
+/// 3 s, as the Pi can be switched off at any time. A shorter time loses less
+/// of the log at a power cut and writes the card more often.
+constexpr std::chrono::seconds kSyncWhileWriting{3};
+/// Once nothing more comes, the file is synced this much after the last
+/// sync: 500 ms, so the last lines reach the card too.
+constexpr std::chrono::milliseconds kSyncWhenIdle{500};
+
+/** @brief Holds a spin lock while it lives. */
+class SpinLockHeld {
+public:
+  /**
+   * @brief Acquires the lock, waiting while another core holds it.
+   * @param lock The lock, which must outlive this.
+   */
+  explicit SpinLockHeld(CSpinLock &lock) : m_pLock(&lock) { m_pLock->Acquire(); }
+
+  /** @brief Releases the lock. */
+  ~SpinLockHeld() { m_pLock->Release(); }
+
+  SpinLockHeld(const SpinLockHeld &) = delete;
+  SpinLockHeld &operator=(const SpinLockHeld &) = delete;
+  SpinLockHeld(SpinLockHeld &&) = delete;
+  SpinLockHeld &operator=(SpinLockHeld &&) = delete;
+
+private:
+  CSpinLock *m_pLock;  ///< The lock held.
+};
+
+}  // namespace
+
+bool LogDevice::SetDestination(int destination) {
+  if (destination != PRVSLY_LOG_OFF && destination != PRVSLY_LOG_UART && destination != PRVSLY_LOG_FILE) {
+    return false;
+  }
+  const Turn turn = Turn::Take(m_FileTurn);
+  if (destination == GetDestination()) {
+    return true;
+  }
+  // Queueing stops before the queue is written out.
+  if (destination != PRVSLY_LOG_FILE) {
+    m_Destination.store(destination, std::memory_order_release);
+    CloseFile();
+    return true;
+  }
+  CloseFile();
+  if (!OpenFile()) {
+    m_Destination.store(PRVSLY_LOG_OFF, std::memory_order_release);
+    TextLine message;
+    message << "Cannot open " << kLogFilePath << "\n";
+    const std::string_view text = message.View();
+    m_pSerial->Write(text.data(), text.size());
+    return false;
+  }
+  m_LastSync = ClockNow();
+  m_Destination.store(PRVSLY_LOG_FILE, std::memory_order_release);
+  return true;
+}
+
+int LogDevice::Write(const void *buffer, size_t count) {
+  const int destination = GetDestination();
+  if (destination == PRVSLY_LOG_UART || destination == PRVSLY_LOG_FILE) {
+    m_pSerial->Write(buffer, count);
+  }
+  if (destination == PRVSLY_LOG_FILE) {
+    WriteFile(std::span<const char>(static_cast<const char *>(buffer), count));
+  }
+  return static_cast<int>(std::min(count, static_cast<size_t>(std::numeric_limits<int>::max())));
+}
+
+void LogDevice::WriteFile(std::span<const char> text) {
+  if (GetDestination() != PRVSLY_LOG_FILE) {
+    return;
+  }
+  const SpinLockHeld held(m_QueueLock);
+  static_cast<void>(m_Queue.Push(text));  // What doesn't fit is counted, and reported in the file.
+}
+
+void LogDevice::Drain() {
+  const Turn turn = Turn::TryTake(m_FileTurn);
+  if (!turn.Held() || !m_File.IsOpen()) {
+    return;
+  }
+  if (QueuePending()) {
+    WritePiece();
+  } else {
+    SyncWhenIdle();
+  }
+}
+
+void LogDevice::Flush() {
+  const Turn turn = Turn::TryTake(m_FileTurn);
+  if (!turn.Held()) {
+    return;
+  }
+  while (m_File.IsOpen() && QueuePending()) {
+    WritePiece();
+  }
+  if (m_File.IsOpen() && m_File.Sync() == card::Result::Ok) {
+    m_LastSync = ClockNow();
+    m_bUnsynced = false;
+  }
+}
+
+void LogDevice::Close() {
+  const Turn turn = Turn::Take(m_FileTurn);
+  CloseFile();
+}
+
+std::optional<std::uint32_t> CardLogFiles::OpenToAppend() {
+  if (m_pFile->Open(kLogFilePath, card::Mode::Append) != card::Result::Ok) {
+    return std::nullopt;
+  }
+  return m_pFile->Size();
+}
+
+bool CardLogFiles::KeepAsOlder() {
+  if (m_pFile->IsOpen()) {
+    // What it holds is written out by the close; a close that fails leaves a file the rename keeps all the same.
+    static_cast<void>(m_pFile->Close());
+  }
+  const card::Result removed = card::Remove(kOlderLogFilePath);
+  return (removed == card::Result::Ok || removed == card::Result::NotFound) && card::Rename(kLogFilePath, kOlderLogFilePath) == card::Result::Ok;
+}
+
+bool CardLogFiles::StartAnew() { return m_pFile->Open(kLogFilePath, card::Mode::Write) == card::Result::Ok; }
+
+bool CardLogFiles::Append(std::span<const char> text) { return m_pFile->Write(text) == card::Result::Ok; }
+
+bool LogDevice::OpenFile() { return m_Rotation.Open() && m_File.IsOpen(); }
+
+void LogDevice::CloseFile() {
+  while (m_File.IsOpen() && QueuePending()) {
+    WritePiece();
+  }
+  if (m_File.IsOpen()) {
+    // The log has nowhere left to say that closing failed.
+    static_cast<void>(m_File.Close());
+  }
+  const SpinLockHeld held(m_QueueLock);
+  m_Queue.Clear();
+}
+
+void LogDevice::WritePiece() {
+  std::size_t count = 0;
+  std::size_t dropped = 0;
+  {
+    const SpinLockHeld held(m_QueueLock);
+    count = m_Queue.Take(m_Piece);
+    // A piece that isn't full emptied the queue: what it dropped comes after.
+    if (count < m_Piece.size()) {
+      dropped = m_Queue.TakeDropped();
+    }
+  }
+  bool ok = count == 0 || m_Rotation.Write(std::span<const char>{m_Piece}.first(count));
+  if (ok && dropped != 0) {
+    ok = WriteDroppedNote(dropped);
+  }
+  m_bUnsynced = true;
+  if (ok && ClockNow() - m_LastSync >= kSyncWhileWriting) {
+    ok = m_File.Sync() == card::Result::Ok;
+    m_bUnsynced = !ok;
+    m_LastSync = ClockNow();
+  }
+  if (!ok) {
+    Fail();
+  }
+}
+
+void LogDevice::SyncWhenIdle() {
+  if (!m_bUnsynced || ClockNow() - m_LastSync < kSyncWhenIdle) {
+    return;
+  }
+  if (m_File.Sync() == card::Result::Ok) {
+    m_bUnsynced = false;
+  }
+  m_LastSync = ClockNow();
+}
+
+bool LogDevice::WriteDroppedNote(std::size_t dropped) {
+  TextLine note;
+  note << "[" << dropped << " bytes of log lost]\n";
+  const std::string_view text = note.View();
+  return m_Rotation.Write(text);
+}
+
+void LogDevice::Fail() {
+  m_Destination.store(PRVSLY_LOG_OFF, std::memory_order_release);
+  // The file already failed; closing it is all that is left to try.
+  static_cast<void>(m_File.Close());
+}
+
+bool LogDevice::QueuePending() {
+  const SpinLockHeld held(m_QueueLock);
+  return m_Queue.Pending();
+}
+
+}  // namespace prvsly

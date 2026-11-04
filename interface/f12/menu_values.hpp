@@ -1,0 +1,177 @@
+/**
+ * @file menu_values.hpp
+ * @brief What every control of the F12 menu shows now.
+ *
+ * One row a `Setting` (`menu_structure.hpp`): the choice of a radio group, a
+ * slider, the cells, a list or a stepper; whether a switch is on; an
+ * entry's text; how many rows a list filled at run time has. The menu's
+ * input changes them as keys come (`menu_input.hpp`), and the menu's panels
+ * in the kernel (P068) fill them from where each value lives and write the
+ * changes back.
+ *
+ * Pure computation, the host tests (`scripts/build/host_tests.mk`) cover it.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_INTERFACE_F12_MENU_VALUES_HPP_
+#define PRVSLY_INTERFACE_F12_MENU_VALUES_HPP_
+
+#include "interface/f12/menu_structure.hpp"
+
+#include <array>
+#include <cstddef>
+#include <string_view>
+
+namespace prvsly::f12 {
+
+/// The most bytes an entry's text holds: `63`, the longest Wi-Fi password
+/// (WPA's passphrase is 8 to 63 characters) and more than a network's name,
+/// a country code or the web UI's PIN take.
+constexpr std::size_t kTextMax = 63;
+
+/** @brief Every control's present value, by `Setting`. */
+class MenuValues {
+public:
+  /**
+   * @brief A choice: the option chosen of a radio group, a slider, the
+   *        cells, a list or a stepper.
+   * @param setting The value, any.
+   * @return The option's index, from `0`; `0` until set.
+   */
+  [[nodiscard]] int Choice(Setting setting) const;
+
+  /**
+   * @brief Sets a choice.
+   * @param setting The value, any.
+   * @param choice The option's index; one below `0` counts as `0`. The
+   *        menu's input keeps it below the control's options or rows.
+   */
+  void SetChoice(Setting setting, int choice);
+
+  /**
+   * @brief Whether a switch is on.
+   * @param setting The value, any.
+   * @return `true` if on; `false` until set.
+   */
+  [[nodiscard]] bool On(Setting setting) const;
+
+  /**
+   * @brief Turns a switch on or off.
+   * @param setting The value, any.
+   * @param on `true` for on.
+   */
+  void SetOn(Setting setting, bool on);
+
+  /**
+   * @brief An entry's text.
+   * @param setting The value, any.
+   * @return Its UTF-8 text, up to `kTextMax` bytes; empty until set.
+   */
+  [[nodiscard]] std::string_view Text(Setting setting) const;
+
+  /**
+   * @brief Sets an entry's text.
+   * @param setting The value, any.
+   * @param text The UTF-8 text, any.
+   * @return `true` once it is set; `false` for one longer than `kTextMax`
+   *         bytes, which leaves the text as it was.
+   */
+  bool SetText(Setting setting, std::string_view text);
+
+  /**
+   * @brief Types a character at the end of an entry's text.
+   * @param setting The value, any.
+   * @param code_point The character, a Unicode code point from `0x20`, below
+   *        `0x110000` and not a surrogate.
+   * @return `true` once it is added as UTF-8; `false` for a control
+   *         character, an invalid code point, or no room left in `kTextMax`
+   *         bytes, which leave the text as it was.
+   */
+  bool Type(Setting setting, char32_t code_point);
+
+  /**
+   * @brief Deletes the last character of an entry's text.
+   * @param setting The value, any.
+   * @return `true` once a character is gone; `false` for empty text.
+   */
+  bool Erase(Setting setting);
+
+  /**
+   * @brief How many rows a list filled at run time has, the Wi-Fi networks
+   *        in reach; or how many of a control's own options it offers now,
+   *        the first ones, as the memory a machine takes (`Offered()` in
+   *        `menu_input.hpp`).
+   * @param setting The value, any.
+   * @return The rows, from `0`; `0` until set, which for a control with
+   *         options of its own offers all of them.
+   */
+  [[nodiscard]] int Rows(Setting setting) const;
+
+  /**
+   * @brief Sets how many rows a list filled at run time has, or how many of
+   *        a control's options it offers.
+   * @param setting The value, any.
+   * @param rows The rows; below `0` counts as `0`.
+   */
+  void SetRows(Setting setting, int rows);
+
+  /**
+   * @brief Whether the resolution setting applies, so the Display panel
+   *        shows its radio buttons (`Shown::ResolutionChoice`).
+   * @return `true` once set so; `false` at the start.
+   */
+  [[nodiscard]] bool ResolutionChoice() const { return m_bResolutionChoice; }
+
+  /**
+   * @brief Sets whether the resolution setting applies, from
+   *        `prvsly_display_resolution_choice()`.
+   * @param applies `true` where it does.
+   */
+  void SetResolutionChoice(bool applies) { m_bResolutionChoice = applies; }
+
+  /**
+   * @brief Whether the drive the Disks panel shows has a disk in it
+   *        (`Enabled::DiskInDrive`).
+   * @return `true` once set so; `false` at the start.
+   */
+  [[nodiscard]] bool DiskInDrive() const { return m_bDiskInDrive; }
+
+  /**
+   * @brief Sets whether the drive the Disks panel shows has a disk in it.
+   * @param inserted `true` where it has.
+   */
+  void SetDiskInDrive(bool inserted) { m_bDiskInDrive = inserted; }
+
+private:
+  /** @brief One value's row. */
+  struct Slot {
+    int choice = 0;                        ///< The option chosen, from `0`; `0` at the start.
+    bool on = false;                       ///< A switch's state; off at the start.
+    std::array<char, kTextMax> text{};     ///< An entry's UTF-8 text, `length` bytes of it; empty at the start.
+    std::size_t length = 0;                ///< Its bytes, from `0` to `kTextMax`; `0` at the start.
+    int rows = 0;                          ///< A list's rows filled at run time, from `0`; `0` at the start.
+  };
+
+  /**
+   * @brief One value's row.
+   * @param setting The value, any.
+   * @return Its row.
+   */
+  [[nodiscard]] Slot &SlotOf(Setting setting);
+
+  /**
+   * @brief One value's row, for reading.
+   * @param setting The value, any.
+   * @return Its row.
+   */
+  [[nodiscard]] const Slot &SlotOf(Setting setting) const;
+
+  std::array<Slot, kSettings> m_Slots{};  ///< Every value's row; all at their start.
+  bool m_bResolutionChoice = false;       ///< Whether the resolution applies; `false` at the start.
+  bool m_bDiskInDrive = false;            ///< Whether the drive shown has a disk in it; `false` at the start.
+};
+
+}  // namespace prvsly::f12
+
+#endif  // PRVSLY_INTERFACE_F12_MENU_VALUES_HPP_

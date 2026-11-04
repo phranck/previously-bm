@@ -1,0 +1,268 @@
+/**
+ * @file menu_target.cpp
+ * @brief What a click on the F12 menu's picture lands on: see `menu_target.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "interface/f12/menu_target.hpp"
+
+#include "core/memory/span_at.hpp"
+#include "interface/f12/menu_layout.hpp"
+#include "interface/f12/menu_picture.hpp"
+#include "interface/f12/menu_structure.hpp"
+#include "interface/nextstep/browser.hpp"
+#include "interface/nextstep/scrolled_list.hpp"
+#include "interface/nextstep/slider.hpp"
+
+#include "prvsly_kit_tokens.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <optional>
+#include <span>
+
+namespace prvsly::f12 {
+
+namespace {
+
+/// A click that picks no option: on a switch, a button, an entry, a figure.
+constexpr int kNoOption = -1;
+/// A pixel's middle, half a pixel in from its left edge, where a click on a
+/// slider is measured from.
+constexpr float kPixelMiddle = 0.5F;
+
+/**
+ * @brief A click on a control, where it is one a click does something to.
+ * @param control The control, or none.
+ * @param option What the click picks, or `kNoOption`.
+ * @param values The values, for whether the control is there now and can be
+ *        used.
+ * @return The target; nothing for none, a control not there now, a disabled
+ *         one, or a reading.
+ */
+Target Clicked(const Control *control, int option, const MenuValues &values) {
+  if (control == nullptr || control->kind == Kind::Reading || !IsShown(*control, values) || !IsEnabled(*control, values)) {
+    return {};
+  }
+  return {.kind = Target::Kind::Control, .control = control, .option = option};
+}
+
+/**
+ * @brief The step of a slider a pixel's column is nearest.
+ * @param part The slider's part.
+ * @param control Its control.
+ * @param values The values, for how many steps it offers now.
+ * @param pixel The pixel; only its column counts.
+ * @return The step, from `0`.
+ */
+int SliderStep(const Part &part, const Control &control, const MenuValues &values, nextstep::Point pixel) {
+  const std::size_t offered = std::min(Offered(control, values), control.ticks.size());
+  return static_cast<int>(nextstep::SliderStepAt(Snapped(part.box), {.ticks = control.ticks.first(offered), .unit = control.unit},
+                                                 static_cast<float>(pixel.column) + kPixelMiddle));
+}
+
+/**
+ * @brief The row of a selection list a pixel lies in.
+ * @param part The list's part.
+ * @param control Its control.
+ * @param values The values, for the rows of a list the machine fills.
+ * @param pixel The pixel, inside the part.
+ * @return The row, from `0`; `kNoOption` on the scroller's bar or below the
+ *         last row.
+ */
+int ListRowAt(const Part &part, const Control &control, const MenuValues &values, nextstep::Point pixel) {
+  const std::size_t rows = control.options.empty() ? static_cast<std::size_t>(std::max(values.Rows(control.setting), 0)) : control.options.size();
+  const std::optional<std::size_t> row = nextstep::ScrolledListRowAt(Snapped(part.box), {.count = rows}, pixel);
+  return row ? static_cast<int>(*row) : kNoOption;
+}
+
+/**
+ * @brief What a click on a part of a panel lands on.
+ * @param panel The panel.
+ * @param values The values.
+ * @param part The part, which holds the pixel.
+ * @param pixel The pixel.
+ * @return The target; nothing for a part a click does nothing to.
+ */
+Target PartTarget(PanelId panel, const MenuValues &values, const Part &part, nextstep::Point pixel) {
+  switch (part.kind) {
+    case PartKind::Button:
+      return Clicked(ButtonOf(panel, part.action), kNoOption, values);
+    case PartKind::Radio:
+      return Clicked(ControlOf(panel, part.setting), part.option, values);
+    case PartKind::Switch:
+    case PartKind::Entry:
+    case PartKind::Figure:
+    case PartKind::Reading:
+      // A reading is clicked only where it is the time zone, which steps.
+      return Clicked(ControlOf(panel, part.setting), kNoOption, values);
+    case PartKind::Slider: {
+      const Control *control = ControlOf(panel, part.setting);
+      return control == nullptr ? Target{} : Clicked(control, SliderStep(part, *control, values, pixel), values);
+    }
+    case PartKind::Cells:
+      for (std::size_t cell = 0; cell < part.boxes.size(); ++cell) {
+        if (Contains(At(part.boxes, cell), pixel)) {
+          return Clicked(ControlOf(panel, part.setting), static_cast<int>(cell), values);
+        }
+      }
+      return {};
+    case PartKind::List: {
+      const Control *control = ControlOf(panel, part.setting);
+      return control == nullptr ? Target{} : Clicked(control, ListRowAt(part, *control, values, pixel), values);
+    }
+    default:
+      return {};
+  }
+}
+
+/**
+ * @brief What a click lands on while a question is asked: one of its two
+ *        buttons, or nothing.
+ * @param action The question's action.
+ * @param pixel The pixel.
+ * @return The target.
+ */
+Target QuestionTarget(Action action, nextstep::Point pixel) {
+  const std::optional<Question> question = QuestionFor(action);
+  if (!question) {
+    return {};
+  }
+  const QuestionButtons buttons = QuestionButtonsOf(QuestionLayout(action), *question);
+  if (Contains(buttons.safe, pixel)) {
+    return {.kind = Target::Kind::Cancel};
+  }
+  if (Contains(buttons.acting, pixel)) {
+    return {.kind = Target::Kind::Acting};
+  }
+  return {};
+}
+
+/// A scroller's first arrow scrolls back, its second forward: `-1` and `1`.
+constexpr int kBackward = -1;
+constexpr int kForwardStep = 1;  ///< As `kBackward`.
+
+/**
+ * @brief The direction a click on a scroller's arrow scrolls.
+ * @param arrow The arrow, either.
+ * @return `kBackward` for the first arrow, `kForwardStep` for the second.
+ */
+int ArrowStep(nextstep::BarArrow arrow) { return arrow == nextstep::BarArrow::Back ? kBackward : kForwardStep; }
+
+/**
+ * @brief What a click lands on in the chooser's browser: a row of a column in
+ *        view, a column's scroller arrow, or the strip's arrow.
+ * @param box The browser's box.
+ * @param browser The browser.
+ * @param pixel The pixel.
+ * @return The target; nothing for a pixel on none of them.
+ */
+Target BrowserTarget(const nextstep::Rect &box, const next::CardBrowser &browser, nextstep::Point pixel) {
+  const BrowserShown shown{browser, false};
+  const nextstep::BrowserView view = shown.View();
+  for (std::size_t place = 0; place < nextstep::kBrowserColumnsInView && view.first + place < view.columns.size(); ++place) {
+    const std::size_t column = view.first + place;
+    const nextstep::BrowserColumn &drawn = At(view.columns, column);
+    if (const std::optional<std::size_t> row = nextstep::BrowserRowAt(box, place, drawn, pixel)) {
+      return {.kind = Target::Kind::ChoiceRow, .option = static_cast<int>(*row), .column = static_cast<int>(column)};
+    }
+    const nextstep::BarArrow arrow = nextstep::BrowserColumnArrowAt(box, place, drawn, pixel);
+    if (arrow != nextstep::BarArrow::None) {
+      return {.kind = Target::Kind::ChoiceArrow, .option = ArrowStep(arrow), .column = static_cast<int>(column)};
+    }
+  }
+  const nextstep::BarArrow arrow = nextstep::BrowserStripArrowAt(box, view, pixel);
+  if (arrow != nextstep::BarArrow::None) {
+    return {.kind = Target::Kind::StripArrow, .option = ArrowStep(arrow)};
+  }
+  return {};
+}
+
+/**
+ * @brief What a click lands on in the chooser's list of sizes: a row, or one
+ *        of the scroller's arrows.
+ * @param box The list's box.
+ * @param input What the list holds and how far it is scrolled.
+ * @param pixel The pixel.
+ * @return The target, in the list's only column; nothing for a pixel on
+ *         neither.
+ */
+Target SizesTarget(const nextstep::Rect &box, const MenuInput &input, nextstep::Point pixel) {
+  const nextstep::ScrolledRows rows{.count = input.BlankNames().size(), .scrolled = static_cast<int>(input.Sizes().Top()) * kit::kListRow};
+  if (const std::optional<std::size_t> row = nextstep::ScrolledListRowAt(box, rows, pixel)) {
+    return {.kind = Target::Kind::ChoiceRow, .option = static_cast<int>(*row), .column = 0};
+  }
+  const nextstep::BarArrow arrow = nextstep::ScrolledListArrowAt(box, rows, pixel);
+  return arrow == nextstep::BarArrow::None ? Target{} : Target{.kind = Target::Kind::ChoiceArrow, .option = ArrowStep(arrow), .column = 0};
+}
+
+/**
+ * @brief What a click lands on while a chooser is open: its browser or list
+ *        of sizes, Cancel, or the acting button where it can be pressed
+ *        (`MenuInput::CanAct()`).
+ * @param input Where the focus is and what the chooser holds.
+ * @param action The chooser's action.
+ * @param pixel The pixel.
+ * @return The target.
+ */
+Target ChooserTarget(const MenuInput &input, Action action, nextstep::Point pixel) {
+  const PanelLayout &layout = ChooserLayout(action);
+  const QuestionButtons buttons = QuestionButtonsOf(layout, ChooserFor(action));
+  if (Contains(buttons.safe, pixel)) {
+    return {.kind = Target::Kind::Cancel};
+  }
+  if (Contains(buttons.acting, pixel)) {
+    return input.CanAct() ? Target{.kind = Target::Kind::Acting} : Target{};
+  }
+  const nextstep::Rect box = ChooserChoicesBox(layout);
+  if (!Contains(box, pixel)) {
+    return {};
+  }
+  return ChoosesFromList(action) ? SizesTarget(box, input, pixel) : BrowserTarget(box, input.Browser(), pixel);
+}
+
+}  // namespace
+
+Target DragTargetAt(const MenuInput &input, const MenuValues &values, nextstep::Point pixel) {
+  const Control *dragged = input.Dragging();
+  const std::optional<PanelId> panel = input.OpenPanel();
+  if (dragged == nullptr || !panel) {
+    return {};
+  }
+  for (const Part &part : LayoutOf(*panel, !IsScsiDrive(values.Choice(Setting::Drive))).parts) {
+    if (part.kind == PartKind::Slider && ControlOf(*panel, part.setting) == dragged) {
+      return Clicked(dragged, SliderStep(part, *dragged, values, pixel), values);
+    }
+  }
+  return {};
+}
+
+Target TargetAt(const MenuInput &input, const MenuValues &values, nextstep::Point pixel) {
+  if (const std::optional<Action> asking = input.Asking()) {
+    return QuestionTarget(*asking, pixel);
+  }
+  if (const std::optional<Action> choosing = input.Choosing()) {
+    return ChooserTarget(input, *choosing, pixel);
+  }
+  const std::span<const Box> entries = MenuEntryBoxes();
+  for (std::size_t entry = 0; entry < entries.size(); ++entry) {
+    if (Contains(At(entries, entry), pixel)) {
+      return {.kind = Target::Kind::Entry, .entry = static_cast<int>(entry)};
+    }
+  }
+  const std::optional<PanelId> panel = input.OpenPanel();
+  if (!panel) {
+    return {};
+  }
+  for (const Part &part : LayoutOf(*panel, !IsScsiDrive(values.Choice(Setting::Drive))).parts) {
+    if (Contains(part.box, pixel)) {
+      if (const Target target = PartTarget(*panel, values, part, pixel); target.kind != Target::Kind::None) {
+        return target;
+      }
+    }
+  }
+  return {};
+}
+
+}  // namespace prvsly::f12

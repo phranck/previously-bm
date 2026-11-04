@@ -1,0 +1,255 @@
+/**
+ * @file disk_routes.hpp
+ * @brief The admin's routes about the disks on the card: the state of the systems, the disk the machine boots, the discs in its drives, and copies of a disk; and the folders of the tree of files that are about the card.
+ *
+ * | Route                     | Body                    | What it does                                                            |
+ * |---------------------------|-------------------------|-------------------------------------------------------------------------|
+ * | `GET /api/setup`          |                         | The systems, the room left and the copy under way (`setup_fields.hpp`). |
+ * | `POST /api/disk`          | `{"disk"}`              | The machine boots that system's disk.                                   |
+ * | `POST /api/disc`          | `{"disc"}`              | The disc goes into the first free drive.                                |
+ * | `POST /api/disc/eject`    | `{"slot"}`              | The disc comes out of that drive.                                       |
+ * | `POST /api/disk/backup`   | `{"system"}`            | A copy of the system's disk is made (`copy_job.hpp`).                   |
+ * | `POST /api/disk/restore`  | `{"system", "backup"}`  | The copy is put back over the system's disk.                            |
+ *
+ * Every route needs a session: the frame sees to it, and to the host, the
+ * origin and the body's size, before the set is asked. A body holds the keys
+ * of its route and no other, or it is answered `400`. The answers are the
+ * Python admin's (`admin/interface/answers.d.ts`): an outcome is `ok` with
+ * `200` or `409`, its told reason and the values it names, then what `GET
+ * /api/status` answers for the disk and disc routes, and what `GET
+ * /api/setup` answers for the copies. A system and a copy are looked up in
+ * the table and on the card; a name a request sends must be one
+ * `IsCardName()` takes before it is looked up, and never reaches a path.
+ *
+ * The disk and the disc go to the NeXT's settings through the store, which
+ * writes them into the settings and `previous.cfg` at the emulator's next
+ * tick without a reset, so the NeXT takes them the next time it starts. The
+ * answer says what the Python admin says once it has restarted the machine.
+ *
+ * `GET /api/files` is answered by `ConfigurationRoutes`
+ * (`interface/admin-machine/configuration_routes.hpp`), which writes the
+ * root and its Machines folder and asks the set, as a `FolderPart`, for the
+ * folders before Machines (`files_tree.hpp`).
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_INTERFACE_ADMIN_DISKS_DISK_ROUTES_HPP_
+#define PRVSLY_INTERFACE_ADMIN_DISKS_DISK_ROUTES_HPP_
+
+#include "interface/admin-disks/card_layout.hpp"
+#include "interface/admin-disks/copy_job.hpp"
+#include "interface/admin-disks/disk_store.hpp"
+#include "interface/admin-frame/folder_part.hpp"
+#include "interface/admin-frame/installed_systems.hpp"
+#include "interface/admin-frame/json_bodies.hpp"
+#include "interface/admin-frame/platform.hpp"
+#include "interface/admin-frame/routes.hpp"
+#include "interface/admin-frame/status_part.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
+namespace prvsly::admin {
+
+/** @brief The set of routes about the disks, the folders of the tree of files about the card, and whether a system's disk is on it. */
+class DiskRoutes final : public Routes, public FolderPart, public InstalledSystems {
+public:
+  /**
+   * @brief The routes over a machine.
+   * @param store The card and the NeXT's drives; it outlives the set.
+   * @param platform The machine whose version the emulator has; it outlives the set.
+   * @param status The machine's whole status, which the disk and disc routes' answers carry (`MachineRoutes`); it outlives the set.
+   */
+  DiskRoutes(DiskStore &store, const Platform &platform, const StatusPart &status) : m_pStore(&store), m_pPlatform(&platform), m_pStatus(&status), m_Job(store) {}
+
+  /**
+   * @brief Which routes the set has.
+   * @param method The method.
+   * @param path The path.
+   * @return `kSession` for the routes of the table in the file; `kNone` for any other path, `GET /api/files` too, and for another method on one of them.
+   */
+  [[nodiscard]] RouteAccess AccessOf(http::Method method, std::string_view path) const override;
+
+  /**
+   * @brief Answers a route of the set.
+   * @param request The request; a POST's body is read as the route's keys.
+   * @param answer Where the answer goes.
+   */
+  void Handle(const Request &request, Answer &answer) override;
+
+  /**
+   * @brief Moves a copy under way on (`CopyJob::Tick()`).
+   * @param now The time in seconds on the server's clock.
+   */
+  void Tick(double now) override { m_Job.Tick(now); }
+
+  /**
+   * @brief Writes the folders about the card into the tree's root: Apps, Disks, Discs and Documents (`WriteFileFolders()`).
+   * @param entries The writer, inside the root's entries; it is left there.
+   */
+  void WriteFolders(json::Writer &entries) override;
+
+  /**
+   * @brief Whether any system of `kKnownSystems` has its disk on the card, as `GET /api/setup` answers `here` for each (`DiskOf()`).
+   * @return `true` at the first system whose disk is there; `false` if none is.
+   */
+  [[nodiscard]] bool AnySystemHere() override;
+
+private:
+  /** @brief What an outcome says: its reason and the values it names. */
+  struct Told {
+    std::string_view reason{};                 ///< The told reason; empty by default.
+    std::optional<std::string_view> machine;   ///< What was chosen, as `machine`; none by default.
+    std::optional<std::int64_t> lines;         ///< The settings the change wrote, as `lines`; none by default.
+    std::optional<std::string_view> name;      ///< A system's name, as `name`; none by default.
+    std::optional<std::string_view> job;       ///< The job taken, as `job`; none by default.
+    bool with_asked = false;                   ///< Whether the outcome hands back what was asked for, as `asked`; `false` by default.
+    std::optional<std::string_view> asked;     ///< What was asked for, `null` where it was none `IsCardName()` takes; none by default.
+
+    /**
+     * @brief An outcome that names nothing but its reason.
+     * @param reason The told reason.
+     * @return The outcome.
+     */
+    [[nodiscard]] static Told Of(std::string_view reason) {
+      Told told;
+      told.reason = reason;
+      return told;
+    }
+
+    /**
+     * @brief The outcome naming what was chosen.
+     * @param value What it was.
+     * @return The outcome with `machine`.
+     */
+    [[nodiscard]] Told Machine(std::string_view value) const {
+      Told told = *this;
+      told.machine = value;
+      return told;
+    }
+
+    /**
+     * @brief The outcome naming the settings the change wrote.
+     * @param count How many.
+     * @return The outcome with `lines`.
+     */
+    [[nodiscard]] Told Lines(std::int64_t count) const {
+      Told told = *this;
+      told.lines = count;
+      return told;
+    }
+
+    /**
+     * @brief The outcome naming a system.
+     * @param value Its name.
+     * @return The outcome with `name`.
+     */
+    [[nodiscard]] Told Name(std::string_view value) const {
+      Told told = *this;
+      told.name = value;
+      return told;
+    }
+
+    /**
+     * @brief The outcome naming the job taken.
+     * @param value The job.
+     * @return The outcome with `job`.
+     */
+    [[nodiscard]] Told Job(std::string_view value) const {
+      Told told = *this;
+      told.job = value;
+      return told;
+    }
+
+    /**
+     * @brief The outcome handing back what was asked for.
+     * @param value What it was, or none for `null`.
+     * @return The outcome with `asked`.
+     */
+    [[nodiscard]] Told Asked(std::optional<std::string_view> value) const {
+      Told told = *this;
+      told.with_asked = true;
+      told.asked = value;
+      return told;
+    }
+  };
+
+  /** @brief What an outcome carries after its told values. */
+  enum class Tail : std::uint8_t {
+    kStatus,  ///< What `GET /api/status` answers; the default.
+    kSetup,   ///< What `GET /api/setup` answers.
+  };
+
+  /**
+   * @brief Answers `GET /api/setup`.
+   * @param answer Where the answer goes.
+   */
+  void ShowSetup(Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/disk`.
+   * @param request The request.
+   * @param answer Where the answer goes.
+   */
+  void BootDisk(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/disc`.
+   * @param request The request.
+   * @param answer Where the answer goes.
+   */
+  void PutDiscIn(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/disc/eject`.
+   * @param request The request.
+   * @param answer Where the answer goes.
+   */
+  void TakeDiscOut(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/disk/backup` and `POST /api/disk/restore`.
+   * @param kind Which of the two.
+   * @param request The request.
+   * @param answer Where the answer goes.
+   */
+  void Copy(CopyKind kind, const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers with an outcome: `ok`, the told reason and its values, then the tail.
+   * @param ok Whether it went through, which is `200`; `409` otherwise.
+   * @param told The reason and its values.
+   * @param tail What follows them.
+   * @param answer Where the answer goes.
+   */
+  void Respond(bool ok, const Told &told, Tail tail, Answer &answer);
+
+  /**
+   * @brief Takes a kept body for a large answer, held until its connection gives it back.
+   * @param answer Where a refusal goes if every body is held: `503` with `kReasonBodiesBusy`.
+   * @return The body, to begin; `nullptr` after the refusal.
+   */
+  [[nodiscard]] JsonBody *TakeBody(Answer &answer);
+
+  /**
+   * @brief Hands a body that is written to the answer.
+   * @param body The body.
+   * @param status The answer's status.
+   * @param reason The reason for the log; empty for an answer that went through.
+   * @param answer Where the answer goes: the body, or `500` if it did not fit.
+   */
+  static void Send(JsonBody &body, int status, std::string_view reason, Answer &answer);
+
+  DiskStore *m_pStore;          ///< The card and the drives; never null.
+  const Platform *m_pPlatform;  ///< The machine; never null.
+  const StatusPart *m_pStatus;  ///< The machine's whole status; never null.
+  CopyJob m_Job;                ///< The copy under way, or the last one.
+  JsonBodies m_Bodies;          ///< The bodies the answers are written into.
+  Listings m_Listings;          ///< Where an answer lists the card's folders.
+};
+
+}  // namespace prvsly::admin
+
+#endif  // PRVSLY_INTERFACE_ADMIN_DISKS_DISK_ROUTES_HPP_

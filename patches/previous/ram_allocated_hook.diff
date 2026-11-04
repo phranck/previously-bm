@@ -1,0 +1,18 @@
+--- a/src/cpu/memory.c
++++ b/src/cpu/memory.c
+@@ -1041,6 +1041,7 @@
+ 	NEXTVideo = malloc_aligned(vram_size);
+ 	NEXTIo    = malloc_aligned(NEXT_IO_ALLOC);
+ 	NEXTRom   = malloc_aligned(NEXT_EPROM_ALLOC);
++	prvsly_next_ram_allocated(NEXTRam != NULL ? (uint32_t)ram_size : 0);
+ 	
+ 	/* Check if memory allocation was successful */
+ 	if (!(NEXTRom && NEXTVideo && NEXTRam && NEXTIo)) {
+@@ -1222,6 +1223,7 @@
+ 	free(NEXTIo);
+ 	
+ 	NEXTRom = NEXTVideo = NEXTRam = NEXTIo = NULL;
++	prvsly_next_ram_allocated(0);
+ }
+ 
+ 

@@ -1,0 +1,286 @@
+/**
+ * @file menu_structure.hpp
+ * @brief The F12 menu as data: its entries, its panels, their groups and
+ *        controls, and the questions it asks.
+ *
+ * The structure is the menu phranck approved on October 30, 2026
+ * (`docs/f12-mockup/desk.html`): a menu of eleven entries at the upper left,
+ * seven of which open a panel beside it, and one of which, Restart NeXT,
+ * asks an attention panel first, as the Disks panel's Eject does. Each
+ * control names the value it reads and writes (`Setting`)
+ * and what a change does (`Effect`), and leaves where the value lives to the
+ * menu's panels in the kernel (P068), which bind each `Setting` to Previous's
+ * configuration or to Previously's settings. Drawing (`interface/nextstep/`)
+ * and input are apart from it, so its host tests need no picture.
+ *
+ * Pure computation, the host tests (`scripts/build/host_tests.mk`) cover it.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_INTERFACE_F12_MENU_STRUCTURE_HPP_
+#define PRVSLY_INTERFACE_F12_MENU_STRUCTURE_HPP_
+
+#include "core/next/next_choices.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace prvsly::f12 {
+
+/** @brief What a change of a control does, and when. */
+enum class Effect : std::uint8_t {
+  /// Nothing: a reading, which shows a value and changes none, or the list
+  /// that chooses which drive the Disks panel shows. The default.
+  None,
+  /// The change takes effect at once, the NeXT running on.
+  AtOnce,
+  /// The NeXT is switched off and on again: a cold reset, as a change of
+  /// machine, ROM or memory needs.
+  RestartsNext,
+  /// As `RestartsNext` for a hard disk, and at once for a CD-ROM, an
+  /// optical disk or a floppy: what a disk change does depends on the drive.
+  RestartsNextForHardDisk,
+  /// Previously takes the change after it restarts: the sound output, the
+  /// boot screen and everything on the Network panel are read once, as it
+  /// starts.
+  AfterRestart,
+  /// A button, which does something and holds no value (`Action`).
+  Action,
+};
+
+/** @brief What a control is, and so how it is drawn and used. */
+enum class Kind : std::uint8_t {
+  /// A field that shows a value, as `nx-field` draws it; it takes no focus.
+  Reading,
+  /// A switch, on or off; Space turns it over.
+  Switch,
+  /// Radio buttons, one of `Control::options` chosen; the arrow keys move
+  /// the choice.
+  Radio,
+  /// A slider over `Control::options`, its figure beside it; the arrow keys
+  /// move it a step.
+  Slider,
+  /// The Config Editor's cells, one of `Control::options` chosen; the arrow
+  /// keys move the choice.
+  Cells,
+  /// A selection list, its rows `Control::options` or filled at run time;
+  /// the arrow keys move the choice.
+  List,
+  /// A field drawn as a reading that steps through `Control::options` with
+  /// the arrow keys while it has the focus: the Time Zone.
+  Stepper,
+  /// A text entry.
+  Entry,
+  /// A push button, which Return or Space presses (`Control::action`).
+  Button,
+};
+
+/**
+ * @brief Every value the menu shows or changes, named apart from where it
+ *        lives.
+ *
+ * P068 binds each to Previous's configuration (`ConfigureParams`), to a key
+ * of Previously's settings (`core/settings/settings.h`) or to a file.
+ */
+enum class Setting : std::uint8_t {
+  None,                  ///< No value: a button. The default.
+  Version,               ///< Previously's version, a reading.
+  Machine,               ///< Which of the seven NeXTs runs.
+  Rom,                   ///< The ROM file the machine starts from.
+  Memory,                ///< The NeXT's memory, 8 to 128 MB.
+  SwapCommandAlternate,  ///< Command and Alternate swapped.
+  MouseSpeed,            ///< How fast the mouse moves, five steps.
+  EthernetConnected,     ///< The NeXT's Ethernet.
+  VariableSpeed,         ///< Previous's variable speed.
+  Speed,                 ///< How fast the NeXT runs against the real one, a reading.
+  Display,               ///< The display's size and refresh rate, a reading.
+  Address,               ///< The Pi's address and connection, a reading.
+  Board,                 ///< Which Raspberry Pi this is, a reading.
+  StartFrom,             ///< What the NeXT starts from.
+  MemoryTest,            ///< The power-on memory test.
+  ExtendedDiagnostics,   ///< The extended power-on diagnostics.
+  PowerOnTest,           ///< The power-on test.
+  ShowDisplay,           ///< The display shown during the tests.
+  SoundOutTest,          ///< The sound out test.
+  LoopUntilKey,          ///< The tests looped until a key.
+  ScsiTests,             ///< The SCSI tests.
+  Verbose,               ///< The tests' verbose output.
+  PictureSize,           ///< The picture's share of the screen, 80 to 100 %.
+  Resolution,            ///< The display's mode.
+  BootScreen,            ///< The boot screen off, still or animated.
+  BootScreenTime,        ///< How long the boot screen stands, 2 to 6 s.
+  Volume,                ///< The volume, off to 100 %.
+  Output,                ///< Where the sound goes.
+  Connection,            ///< Off, Ethernet or Wi-Fi.
+  WebUi,                 ///< The web UI on or off.
+  WebUiPin,              ///< The web UI's PIN.
+  TimeZone,              ///< The time zone, UTC-12 to UTC+14.
+  WifiNetwork,           ///< The Wi-Fi network chosen from those in reach.
+  WifiName,              ///< The Wi-Fi network's name.
+  WifiPassword,          ///< Its password.
+  WifiCountry,           ///< The country code its channels follow.
+  Drive,                 ///< Which drive the Disks panel shows.
+  DriveDisk,             ///< The disk in the drive shown, a reading.
+  DriveKind,             ///< A SCSI target's kind.
+  DriveConnected,        ///< An optical or floppy drive connected.
+  WriteProtected,        ///< The disk in the drive write protected; the last.
+};
+
+/// How many values `Setting` names, `None` included: one more than its last,
+/// `WriteProtected`. A table of every value has this many rows.
+constexpr std::size_t kSettings = static_cast<std::size_t>(Setting::WriteProtected) + 1;
+
+/** @brief What a button or a menu entry does. */
+enum class Action : std::uint8_t {
+  None,               ///< Nothing: a control that holds a value. The default.
+  InsertDisk,         ///< Insert Disk..., asking for an image from the disks folder.
+  NewBlankDisk,       ///< New Blank Disk..., asking for a size.
+  Eject,              ///< The disk out of the drive shown.
+  ChooseRom,          ///< Choose ROM..., asking for a file from the roms folder.
+  PlayNextTone,       ///< The test tone through the NeXT's own sound.
+  PlayTestTone,       ///< The 440 Hz test tone straight to the output.
+  ScanWifi,           ///< The Wi-Fi networks in reach looked for.
+  RestartNext,        ///< The NeXT switched off and on, after a question.
+  RestartPreviously,  ///< The Pi restarted, once the NeXT has asked itself and shut down.
+  PowerOff,           ///< The Pi shut down for the power to go, once the NeXT has asked itself and shut down.
+  Hide,               ///< The menu closed, as F12 or Escape close it.
+};
+
+/** @brief When a control is there; it is left out otherwise. */
+enum class Shown : std::uint8_t {
+  Always,            ///< Always. The default.
+  ScsiDrive,         ///< While the Disks panel shows a SCSI target.
+  OtherDrive,        ///< While it shows an optical or floppy drive.
+  ResolutionChoice,  ///< Where the resolution setting applies (`prvsly_display_resolution_choice()`).
+};
+
+/** @brief When a control can be used; it is drawn disabled otherwise. */
+enum class Enabled : std::uint8_t {
+  Always,       ///< Always. The default.
+  DiskInDrive,  ///< While the drive the Disks panel shows has a disk in it: Eject.
+  /// While New Blank Disk... makes disks for the drive the Disks panel shows,
+  /// which it does for a SCSI target and a floppy drive and not for an optical
+  /// drive (`next::BlankKindFor()`).
+  BlankDiskDrive,
+};
+
+/** @brief One control: a reading, a switch, a choice, an entry or a button. */
+struct Control {
+  Kind kind = Kind::Reading;     ///< What it is; a reading by default.
+  /// Its label, as the mockup writes it: a switch's or button's own text,
+  /// the word before a reading or an entry; empty for none, the default.
+  std::string_view label{};
+  Setting setting = Setting::None;  ///< The value it shows or changes; none by default.
+  Effect effect = Effect::None;     ///< What a change does; nothing by default.
+  /// The choices of a radio group, a slider, the cells, a list or a
+  /// stepper, in order, each as shown; a slider's figure beside it. Empty
+  /// by default, and for a list filled at run time.
+  std::span<const std::string_view> options{};
+  /// A slider's tick marks, one a step and empty for an unmarked step;
+  /// empty by default and for every other kind.
+  std::span<const std::string_view> ticks{};
+  /// What a slider's unit says beside its trough; empty by default.
+  std::string_view unit{};
+  Action action = Action::None;  ///< What a button does; nothing by default.
+  Shown shown = Shown::Always;   ///< When it is there; always by default.
+  /// When it can be used: a disabled control takes neither the focus nor a
+  /// click, and a button is drawn with gray words (`IsEnabled()`); always by
+  /// default.
+  Enabled enabled = Enabled::Always;
+};
+
+/** @brief A group of controls under a legend, as the kit's `fieldset.group`. */
+struct Group {
+  /// Its legend; empty for one shown without a frame, such as the Network
+  /// panel's address. The Disks panel's drive group shows the chosen drive's
+  /// name instead (`named_by`).
+  std::string_view legend{};
+  /// The value whose text stands as the legend instead, `Setting::Drive` for
+  /// the drive group; `Setting::None`, the default, for `legend`.
+  Setting named_by = Setting::None;
+  std::span<const Control> controls{};  ///< Its controls, in order; none by default.
+};
+
+/** @brief The panels, in the menu's order. */
+enum class PanelId : std::uint8_t {
+  Info,     ///< What this is and how it runs.
+  Disks,    ///< Every drive the NeXT has, and what is in it.
+  Machine,  ///< Which NeXT, its ROM and memory, and how it is used.
+  Startup,  ///< What the NeXT starts from and what it tests first.
+  Display,  ///< How large the picture is, the mode the screen runs in, and the boot screen.
+  Sound,    ///< How loud, and where it goes.
+  Network,  ///< How the Pi is connected, Wi-Fi, the web UI, the time zone.
+};
+
+/** @brief One panel: its groups, its buttons and the note under them. */
+struct Panel {
+  PanelId id = PanelId::Info;      ///< Which panel; Info by default.
+  std::string_view title{};        ///< Its title bar's text; empty by default.
+  std::span<const Group> groups{}; ///< Its groups, in order; none by default.
+  std::string_view note{};         ///< The note under the groups; empty by default.
+  std::span<const Control> buttons{};  ///< The buttons along its foot, left to right; none by default.
+};
+
+/** @brief One entry of the menu: it opens a panel or does something. */
+struct Entry {
+  std::string_view label{};        ///< Its text, as the mockup writes it; empty by default.
+  std::optional<PanelId> opens{};  ///< The panel it opens; none for an action.
+  Action action = Action::None;    ///< What it does when it opens none; nothing by default.
+};
+
+/// The safe answer's button, left of the acting one: `"Cancel"`, the kit's
+/// word, which every question the menu asks has.
+constexpr std::string_view kCancel = "Cancel";
+
+/** @brief An attention panel: a question the menu asks before it acts, or a
+ *         message why the NeXT stopped (`menu_message.hpp`). */
+struct Question {
+  Action action = Action::None;    ///< The entry it asks for; nothing by default and for a message.
+  std::string_view name{};         ///< Its title, the entry's own words; empty by default.
+  std::string_view text{};         ///< Its first paragraph, what happens; empty by default.
+  std::string_view warning{};      ///< Its second paragraph, what is lost or a message's way on; empty by default.
+  std::string_view confirm{};      ///< Its acting button's text, at the right; empty by default.
+  std::string_view safe = kCancel; ///< The other button's text, left of it; `kCancel` by default.
+  /// Whether Return presses the acting button, which then carries the
+  /// Return-key symbol: `false`, the default, for the menu's questions, whose
+  /// actions cost something that does not come back, as the kit's
+  /// `dangerous` has it; `true` for a message.
+  bool returns = false;
+};
+
+/**
+ * @brief The menu's entries, from the top.
+ * @return The eleven entries: the seven panels from Info to Network, Restart
+ *         NeXT, Restart Previously, Power Off and Hide.
+ */
+std::span<const Entry> Entries();
+
+/**
+ * @brief The panels, in the menu's order.
+ * @return The seven panels, `PanelId`'s order.
+ */
+std::span<const Panel> Panels();
+
+/**
+ * @brief One panel.
+ * @param id Which, any `PanelId`.
+ * @return The panel.
+ */
+const Panel &PanelOf(PanelId id);
+
+/**
+ * @brief Whether a row of the Disks panel's list is a SCSI target.
+ * @param drive The row, from `0`.
+ * @return `true` for the first `next::kScsiTargets` rows, whose kind is
+ *         chosen (`Shown::ScsiDrive`); `false` for the optical and floppy
+ *         drives after them and for a row out of range.
+ */
+constexpr bool IsScsiDrive(int drive) { return drive >= 0 && static_cast<std::size_t>(drive) < next::kScsiTargets; }
+
+}  // namespace prvsly::f12
+
+#endif  // PRVSLY_INTERFACE_F12_MENU_STRUCTURE_HPP_

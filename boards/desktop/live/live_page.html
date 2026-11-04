@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<title>Previously Live</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --page: #101010;
+    --raised: #1b1b1b;
+    --text: #e8e8e8;
+    --muted: #9a9a9a;
+    --highlight: #d2d2d4;
+    --alert: #e5383b;
+    --edge: #333;
+    /* The NeXT's largest screen, 1120 by 832 pixels, gives the display its shape. */
+    --screen-width: 1120;
+    --screen-height: 832;
+    /* What the heading, the controls and the two lines of text below take, so the display never pushes them out of the window. */
+    --around-display: 170px;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100vh; margin: 0; padding: 12px 16px;
+    background: var(--page); color: var(--text);
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  h1 { margin: 0 0 10px; color: var(--highlight); font-size: 15px; font-weight: 600; letter-spacing: 0.08em; }
+  h1 .subtitle { color: var(--muted); font-weight: 400; letter-spacing: 0; }
+
+  #display {
+    position: relative; outline: none;
+    width: min(100%, calc(var(--screen-width) * 1px), calc((100vh - var(--around-display)) * var(--screen-width) / var(--screen-height)));
+    aspect-ratio: var(--screen-width) / var(--screen-height);
+    background: #000; border: 1px solid var(--edge);
+  }
+  #display:focus { border-color: var(--highlight); }
+  #picture { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+
+  #start {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, 0.55); color: var(--text); font-size: 16px; cursor: pointer;
+  }
+
+  #controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; }
+  #controls button {
+    padding: 6px 12px; border: 1px solid var(--edge); border-radius: 6px;
+    background: var(--raised); color: var(--text); font: inherit; cursor: pointer;
+  }
+  #controls button:hover { border-color: var(--highlight); }
+  #controls button[aria-pressed="true"] { border-color: var(--alert); color: var(--alert); }
+
+  #state, #hint { margin: 0; color: var(--muted); font-size: 12px; text-align: center; }
+  #state { margin-top: 8px; }
+  #hint { margin-top: 4px; max-width: 960px; }
+</style>
+</head>
+<body>
+<h1>Previously <span class="subtitle">live in the host simulator</span></h1>
+<div id="display" tabindex="0">
+  <canvas id="picture" width="640" height="240"></canvas>
+  <div id="start">Click here to start (keyboard and sound)</div>
+</div>
+<div id="controls" role="toolbar" aria-label="Machine">
+  <button type="button" data-code="F12">Menu (F12)</button>
+  <button type="button" data-code="F10">Power (F10)</button>
+  <button type="button" data-code="Escape">Esc</button>
+  <button type="button" id="sound" aria-pressed="false">Sound: off</button>
+</div>
+<p id="state">Connecting...</p>
+<p id="hint">Type straight into the screen once it has focus: the keys go to the NeXT where they are on its keyboard (Windows or Cmd is Command, Alt is Alternate, F10 is Power). F12 opens the menu: disks, the machine, its ROM, memory and boot device. Click the screen to use the mouse as the NeXT's (Esc lets it go).</p>
+
+<script>
+"use strict";
+
+/*
+ * The page talks to the simulator through `live_server.cpp`: it polls the
+ * picture and the sound, and reports each key and each mouse movement as a
+ * request of its own.
+ */
+
+/** The picture: its width and height, then its RGB565 pixels, all little endian. */
+const FRAME_PATH = "/frame";
+/** The sound made since the last poll: 16-bit mono samples, little endian. */
+const SOUND_PATH = "/audio";
+/** A key pressed or let go: `u` is its USB HID usage, `p` is `1` for pressed and `0` for let go. */
+const KEY_PATH = "/key";
+/** The mouse moved: `x` is the movement rightwards, `y` downwards, and `b` the buttons held. */
+const MOUSE_PATH = "/mouse";
+/** The field of `/audio`'s answer that names the samples' rate in Hz (`SimulatorOptions::sound_rate`). */
+const SOUND_RATE_FIELD = "X-Sound-Rate";
+/** Every request skips the browser's cache, since each answer is new. */
+const UNCACHED = { cache: "no-store" };
+
+/** How long a button of the controls holds its key down before letting it go, in milliseconds. */
+const BUTTON_HOLD_MS = 120;
+/** How often a mouse movement is reported, in milliseconds: about once a frame at 60 Hz, which keeps the requests few. */
+const MOUSE_REPORT_MS = 16;
+/** The pause between two polls of the sound, in milliseconds. */
+const SOUND_POLL_MS = 30;
+/** The pause after the simulator did not answer for a picture, in milliseconds. While it restarts, asking at once would only fail again. */
+const PICTURE_RETRY_MS = 500;
+/** The milliseconds in a second, for the frame rate the status line shows. */
+const MS_PER_SECOND = 1000;
+/** How often the status line is brought up to date, in milliseconds. */
+const STATE_PERIOD_MS = MS_PER_SECOND;
+
+/** The sound queued ahead of what is playing, in seconds: 80 ms, which rides out a late poll without a gap. */
+const SOUND_LEAD_S = 0.08;
+/** The shortest lead, in seconds. Below it the queue has run dry, so it starts again at `SOUND_LEAD_S`. */
+const SOUND_LEAD_MIN_S = 0.02;
+/** The longest lead, in seconds. Above it the sound lags the picture too far, so it starts again at `SOUND_LEAD_S`. */
+const SOUND_LEAD_MAX_S = 0.4;
+/** The bytes of one sample: `2`. */
+const SAMPLE_BYTES = 2;
+/** A signed 16-bit sample divided by this lies between `-1` and `1`, the range Web Audio plays. */
+const SAMPLE_FULL_SCALE = 32768;
+/** The sound has one channel. */
+const MONO = 1;
+
+/** The bytes of a frame before its pixels: its width and its height, 16 bits each. */
+const FRAME_HEAD_BYTES = 4;
+/** Where the height starts in a frame's head, in bytes. */
+const FRAME_HEIGHT_AT = 2;
+/** Where red starts in an RGB565 pixel: its top five bits. */
+const RED_SHIFT = 11;
+/** Where green starts in an RGB565 pixel: the six bits in the middle. Blue is the low five. */
+const GREEN_SHIFT = 5;
+/** The mask of a five-bit level, red's or blue's, and that level's top value. */
+const FIVE_BITS = 0x1f;
+/** The mask of a six-bit level, green's, and that level's top value. */
+const SIX_BITS = 0x3f;
+/** A canvas channel's top level, and the alpha of an opaque pixel. */
+const LEVEL_MAX = 255;
+/** Where green starts in a canvas pixel read as a little endian 32-bit word; red is its low byte. */
+const GREEN_AT = 8;
+/** Where blue starts in that word. */
+const BLUE_AT = 16;
+/** Where alpha starts in that word: its top byte. */
+const ALPHA_AT = 24;
+
+/** `MouseEvent.button` to its bit in `/mouse`'s `b`: the main button, `0`, is `1`, and the secondary, `2`, is `2`. */
+const BUTTON_BITS = new Map([[0, 1], [2, 2]]);
+/** The bit of every other button, the middle one included: `4`. */
+const OTHER_BUTTON_BIT = 4;
+
+/** The function keys a PC keyboard has, F1 to F12. */
+const FUNCTION_KEYS = 12;
+
+/**
+ * Codes with one prefix and a run of suffixes, such as `KeyA` to `KeyZ`.
+ * @param {string} prefix What every code starts with.
+ * @param {Iterable<string|number>} suffixes What follows it, in order.
+ * @returns {string[]} The codes.
+ */
+function codesOf(prefix, suffixes) {
+  return Array.from(suffixes, (suffix) => `${prefix}${suffix}`);
+}
+
+/**
+ * The keys the NeXT takes, in runs of `KeyboardEvent.code` whose USB HID
+ * usages count up from the run's first. `null` holds the place of `0x32`,
+ * which no code here is mapped to.
+ */
+const KEY_RUNS = [
+  {
+    first: 0x04,
+    codes: [
+      ...codesOf("Key", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+      ...codesOf("Digit", "1234567890"),
+      "Enter", "Escape", "Backspace", "Tab", "Space", "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash",
+      null, "Semicolon", "Quote", "Backquote", "Comma", "Period", "Slash", "CapsLock",
+      ...codesOf("F", Array.from({ length: FUNCTION_KEYS }, (unused, index) => index + 1)),
+    ],
+  },
+  { first: 0x48, codes: ["Pause", "Insert", "Home", "PageUp", "Delete", "End", "PageDown", "ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"] },
+  { first: 0x58, codes: ["NumpadEnter"] },
+  { first: 0x64, codes: ["IntlBackslash"] },
+  { first: 0xe0, codes: ["ControlLeft", "ShiftLeft", "AltLeft", "MetaLeft", "ControlRight", "ShiftRight", "AltRight", "MetaRight"] },
+];
+
+/** `KeyboardEvent.code` to the USB HID usage the simulator takes; a code missing here is no key of the NeXT. */
+const USAGE_OF = new Map(KEY_RUNS.flatMap(({ first, codes }) =>
+  codes.flatMap((code, offset) => (code === null ? [] : [[code, first + offset]]))));
+
+/**
+ * The canvas pixel of every RGB565 pixel, as a little endian 32-bit word.
+ * Each level is scaled to `LEVEL_MAX` and rounded as a canvas rounds, since
+ * `Uint8ClampedArray` stores what it is given the same way.
+ */
+const PIXEL_OF = (() => {
+  const levels = (bits) => Uint8ClampedArray.from({ length: bits + 1 }, (unused, level) => level * LEVEL_MAX / bits);
+  const fromFive = levels(FIVE_BITS);
+  const fromSix = levels(SIX_BITS);
+  const table = new Uint32Array(1 << 16);
+  for (let pixel = 0; pixel < table.length; pixel += 1) {
+    table[pixel] = fromFive[(pixel >> RED_SHIFT) & FIVE_BITS]
+      | (fromSix[(pixel >> GREEN_SHIFT) & SIX_BITS] << GREEN_AT)
+      | (fromFive[pixel & FIVE_BITS] << BLUE_AT)
+      | (LEVEL_MAX << ALPHA_AT);
+  }
+  return table;
+})();
+
+/** The display around the picture, which takes the keys while it has focus. */
+const display = document.getElementById("display");
+/** The canvas the simulator's screen is drawn on, and which captures the mouse. */
+const picture = document.getElementById("picture");
+/** The canvas's 2D context. */
+const painter = picture.getContext("2d");
+/** The status line under the controls. */
+const stateLine = document.getElementById("state");
+/** The button that turns the sound on and off. */
+const soundButton = document.getElementById("sound");
+
+/**
+ * Sends a request whose answer says nothing. A request that fails is dropped,
+ * since a simulator that is restarting has no state to keep in step with.
+ * @param {string} path The path and its query.
+ */
+function tell(path) {
+  fetch(path, UNCACHED).catch(() => undefined);
+}
+
+/**
+ * Waits.
+ * @param {number} milliseconds How long.
+ * @returns {Promise<void>} Settles after that time.
+ */
+function pause(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+/** @returns {Promise<number>} Settles when the browser paints next. */
+function nextPaint() {
+  return new Promise((resolve) => requestAnimationFrame(resolve));
+}
+
+/* Keyboard: the display takes keys while it has focus. */
+
+/** The usages pressed and not let go yet, so a key held is reported once and every one is let go when focus leaves. */
+const keysDown = new Set();
+
+/**
+ * Reports a key.
+ * @param {number} usage Its USB HID usage.
+ * @param {boolean} pressed `true` for pressed, `false` for let go.
+ */
+function sendKey(usage, pressed) {
+  tell(`${KEY_PATH}?${new URLSearchParams({ u: usage, p: pressed ? 1 : 0 })}`);
+}
+
+/**
+ * A key listener that passes the usage of each key the NeXT has to `action`
+ * and keeps the browser from acting on that key. Other keys go to the browser.
+ * @param {(usage: number, event: KeyboardEvent) => void} action What to do.
+ * @returns {(event: KeyboardEvent) => void} The listener.
+ */
+function onNextKey(action) {
+  return (event) => {
+    const usage = USAGE_OF.get(event.code);
+    if (usage !== undefined) {
+      event.preventDefault();
+      action(usage, event);
+    }
+  };
+}
+
+/** @param {number} usage A key that is let go: it is reported whether or not it was held. */
+function letGo(usage) {
+  keysDown.delete(usage);
+  sendKey(usage, false);
+}
+
+display.addEventListener("keydown", onNextKey((usage, event) => {
+  if (!event.repeat && !keysDown.has(usage)) {
+    keysDown.add(usage);
+    sendKey(usage, true);
+  }
+}));
+display.addEventListener("keyup", onNextKey((usage) => letGo(usage)));
+display.addEventListener("blur", () => [...keysDown].forEach(letGo));
+
+for (const button of document.querySelectorAll("button[data-code]")) {
+  const usage = USAGE_OF.get(button.dataset.code);
+  button.addEventListener("click", () => {
+    sendKey(usage, true);
+    setTimeout(sendKey, BUTTON_HOLD_MS, usage, false);
+    display.focus();
+  });
+}
+
+/* Mouse: a click on the picture captures it, and Esc lets it go. */
+
+/** What the mouse did since its last report: its movement, the buttons it holds, and whether any of it changed. */
+const mouse = { right: 0, down: 0, buttons: 0, changed: false };
+
+/** @returns {boolean} Whether the picture holds the mouse. */
+function mouseCaptured() {
+  return document.pointerLockElement === picture;
+}
+
+/**
+ * A listener for a mouse button while the mouse is captured.
+ * @param {boolean} held `true` for pressed, `false` for let go.
+ * @returns {(event: MouseEvent) => void} The listener.
+ */
+function onMouseButton(held) {
+  return (event) => {
+    if (!mouseCaptured()) {
+      return;
+    }
+    const bit = BUTTON_BITS.get(event.button) ?? OTHER_BUTTON_BIT;
+    mouse.buttons = held ? mouse.buttons | bit : mouse.buttons & ~bit;
+    mouse.changed = true;
+  };
+}
+
+picture.addEventListener("click", () => {
+  if (!mouseCaptured()) {
+    picture.requestPointerLock();
+  }
+});
+document.addEventListener("pointerlockchange", () => {
+  // A capture that ends lets every button go, since their releases go elsewhere.
+  if (!mouseCaptured() && mouse.buttons !== 0) {
+    mouse.buttons = 0;
+    mouse.changed = true;
+  }
+});
+picture.addEventListener("mousemove", (event) => {
+  if (mouseCaptured()) {
+    mouse.right += event.movementX;
+    mouse.down += event.movementY;
+    mouse.changed = true;
+  }
+});
+picture.addEventListener("mousedown", onMouseButton(true));
+picture.addEventListener("mouseup", onMouseButton(false));
+picture.addEventListener("contextmenu", (event) => event.preventDefault());
+
+setInterval(() => {
+  if (mouse.changed) {
+    const report = { x: Math.round(mouse.right), y: Math.round(mouse.down), b: mouse.buttons };
+    tell(`${MOUSE_PATH}?${new URLSearchParams(report)}`);
+    Object.assign(mouse, { right: 0, down: 0, changed: false });
+  }
+}, MOUSE_REPORT_MS);
+
+/* Sound: off until the start overlay or the Sound button turns it on, since a browser lets a page play sound only after a click on it. */
+
+/** The sound's state: its context once made, whether it is on, and the time on that context where the queue ends. */
+const sound = { context: null, on: false, queuedUntil: 0 };
+
+/** @param {boolean} on Whether the sound plays. */
+function switchSound(on) {
+  sound.on = on;
+  // No fixed rate: the context runs at the device's, each buffer names the simulator's, and the browser converts between them.
+  if (on && sound.context === null) {
+    sound.context = new AudioContext();
+  }
+  if (sound.context !== null) {
+    if (on) {
+      sound.context.resume();
+    } else {
+      sound.context.suspend();
+    }
+  }
+  soundButton.textContent = `Sound: ${on ? "on" : "off"}`;
+  soundButton.setAttribute("aria-pressed", String(on));
+}
+
+/**
+ * Queues samples behind those already queued, or at `SOUND_LEAD_S` from now
+ * when the queue has run dry or grown too long.
+ * @param {Int16Array} samples The samples.
+ * @param {number} rate Their rate in Hz.
+ */
+function queueSound(samples, rate) {
+  const { context } = sound;
+  const buffer = context.createBuffer(MONO, samples.length, rate);
+  const channel = buffer.getChannelData(0);
+  samples.forEach((sample, index) => {
+    channel[index] = sample / SAMPLE_FULL_SCALE;
+  });
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(context.destination);
+  const lead = sound.queuedUntil - context.currentTime;
+  if (lead < SOUND_LEAD_MIN_S || lead > SOUND_LEAD_MAX_S) {
+    sound.queuedUntil = context.currentTime + SOUND_LEAD_S;
+  }
+  source.start(sound.queuedUntil);
+  sound.queuedUntil += buffer.duration;
+}
+
+/** Polls the sound for as long as the page is open, and plays it while the sound is on and its rate is known. */
+async function pollSound() {
+  for (;;) {
+    try {
+      const answer = await fetch(SOUND_PATH, UNCACHED);
+      const body = await answer.arrayBuffer();
+      const rate = Number(answer.headers.get(SOUND_RATE_FIELD));
+      if (sound.on && sound.context !== null && rate > 0 && body.byteLength >= SAMPLE_BYTES) {
+        queueSound(new Int16Array(body, 0, Math.floor(body.byteLength / SAMPLE_BYTES)), rate);
+      }
+    } catch {
+      // The simulator is restarting; the next poll asks again.
+    }
+    await pause(SOUND_POLL_MS);
+  }
+}
+
+/* Picture */
+
+/** The picture's state: its image once made, the frames shown since the status line's last update, and that update's time. */
+const frameState = { image: null, shown: 0, since: performance.now() };
+
+/**
+ * Draws a frame, resizing the canvas when the simulator's screen changed size.
+ * @param {ArrayBuffer} body The frame as `/frame` sends it.
+ */
+function drawFrame(body) {
+  const head = new DataView(body, 0, FRAME_HEAD_BYTES);
+  const width = head.getUint16(0, true);
+  const height = head.getUint16(FRAME_HEIGHT_AT, true);
+  if (frameState.image === null || picture.width !== width || picture.height !== height) {
+    picture.width = width;
+    picture.height = height;
+    frameState.image = painter.createImageData(width, height);
+  }
+  const source = new Uint16Array(body, FRAME_HEAD_BYTES, width * height);
+  const target = new Uint32Array(frameState.image.data.buffer);
+  for (let index = 0; index < source.length; index += 1) {
+    target[index] = PIXEL_OF[source[index]];
+  }
+  painter.putImageData(frameState.image, 0, 0);
+  frameState.shown += 1;
+}
+
+/** Shows the picture's size and the frames shown per second, once every `STATE_PERIOD_MS`. */
+function updateState() {
+  const now = performance.now();
+  const elapsed = now - frameState.since;
+  if (elapsed > STATE_PERIOD_MS) {
+    const rate = Math.round(frameState.shown * MS_PER_SECOND / elapsed);
+    stateLine.textContent = `Connected · ${picture.width}x${picture.height} · ${rate} fps shown`;
+    frameState.shown = 0;
+    frameState.since = now;
+  }
+}
+
+/** Asks for a frame each time the browser paints, for as long as the page is open. */
+async function pollPicture() {
+  for (;;) {
+    try {
+      const body = await (await fetch(FRAME_PATH, UNCACHED)).arrayBuffer();
+      if (body.byteLength > FRAME_HEAD_BYTES) {
+        drawFrame(body);
+      }
+      updateState();
+    } catch {
+      stateLine.textContent = "Waiting for the simulator...";
+      await pause(PICTURE_RETRY_MS);
+    }
+    await nextPaint();
+  }
+}
+
+soundButton.addEventListener("click", () => {
+  switchSound(!sound.on);
+  display.focus();
+});
+document.getElementById("start").addEventListener("click", (event) => {
+  event.currentTarget.remove();
+  switchSound(true);
+  display.focus();
+}, { once: true });
+
+pollPicture();
+pollSound();
+</script>
+</body>
+</html>

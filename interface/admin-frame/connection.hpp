@@ -1,0 +1,265 @@
+/**
+ * @file connection.hpp
+ * @brief One client connection of the admin, as a state machine over the bytes that go in and out.
+ *
+ * The machine takes the bytes received, cuts requests out of them, has the
+ * `Frame` answer each one, and holds the answer's bytes until they are sent.
+ * It reads no socket and has no clock: the caller reads into `Space()`, hands
+ * the count to `Received()`, sends `Pending()`, reports what it sent, and
+ * passes the time with every call. That keeps keep-alive, pipelining, the
+ * body that is read or left unread, and the deadlines testable on the host,
+ * and lets the same tests run against a server built on it.
+ *
+ * A connection answers its requests one at a time: while an answer is waiting
+ * to be sent, or waits for a long job (`Answer::Await()`), the next request
+ * waits in the receive buffer. A request whose answer waits for a job is kept
+ * until the job is done; `Pump()` asks at every step of the server, with no
+ * deadline meanwhile, since the job bounds its own time. The server answers
+ * the other connections all the while. A body that comes from a
+ * `BodySource` is read into the same buffer in pieces, each when the one
+ * before it is sent, and given back (`BodySource::Release()`) once it is read
+ * whole, cannot be read on, or the connection ends. A connection ends after an
+ * answer that says so (`Connection: close`, a refused head, an unread body),
+ * after `kRequestsMax` requests, or when a deadline passes.
+ *
+ * An answer that opens an `EventStream` is the last one: after its head the
+ * connection streams. It drops what the browser sends, has no deadline while
+ * it waits for an event, and sends each event `Pump()` takes from the stream
+ * like an answer, with the write deadline. It ends only when the server closes
+ * it, and then tells the stream when it is destroyed.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_INTERFACE_ADMIN_FRAME_CONNECTION_HPP_
+#define PRVSLY_INTERFACE_ADMIN_FRAME_CONNECTION_HPP_
+
+#include "interface/admin-access/source_address.hpp"
+#include "interface/admin-frame/answer.hpp"
+#include "interface/admin-frame/event_stream.hpp"
+#include "interface/admin-frame/frame.hpp"
+#include "interface/admin-frame/request_log.hpp"
+#include "interface/admin-http/request_head.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace prvsly::admin {
+
+/// The bytes a connection receives into: `73728`, a head of at most `kHeadBytesMax` and a body of at most `kBodyBytesMax`.
+inline constexpr std::size_t kReceiveBytesMax = http::kHeadBytesMax + kBodyBytesMax;
+
+/// The bytes of one answer's body: `2048`. A route that writes more answers `500`.
+inline constexpr std::size_t kAnswerBodyBytesMax = 2048;
+
+/// The bytes of the answer being sent: `3072`, which `Answer::Write()` always fits, the room a `BodySource` is read into piece by piece, and the room an event of a stream is written into.
+inline constexpr std::size_t kWireBytesMax = kAnswerHeadBytesMax + kAnswerBodyBytesMax;
+
+static_assert(kEventBytesMax <= kWireBytesMax, "an event of a stream goes out through the wire whole");
+
+/// The seconds a request's head may take from its first byte: `10`.
+inline constexpr double kHeaderSeconds = 10.0;
+
+/// The seconds a request's body may take from the end of its head: `30`.
+inline constexpr double kBodySeconds = 30.0;
+
+/// The seconds a connection may stay silent between two requests: `5`.
+inline constexpr double kIdleSeconds = 5.0;
+
+/// The seconds the peer may leave an answer unreceived without taking any of it: `10`.
+inline constexpr double kWriteSeconds = 10.0;
+
+/// The seconds a stream may wait for its next event: without end (`infinity`), since an event comes when it is due and not when the browser asks.
+inline constexpr double kNoDeadline = std::numeric_limits<double>::infinity();
+
+/// The requests one connection answers before it ends: `100`.
+inline constexpr unsigned kRequestsMax = 100;
+
+/** @brief Where the lines of the log go. */
+class LogSink {
+public:
+  LogSink() = default;
+  LogSink(const LogSink &) = delete;
+  LogSink &operator=(const LogSink &) = delete;
+  LogSink(LogSink &&) = delete;
+  LogSink &operator=(LogSink &&) = delete;
+  virtual ~LogSink() = default;
+
+  /**
+   * @brief Writes one line to the log.
+   * @param line The text without its line end; it is only valid during the call.
+   */
+  virtual void Write(std::string_view line) = 0;
+};
+
+/** @brief What a connection is waiting for. */
+enum class ConnectionState : std::uint8_t {
+  kIdle,       ///< No byte of a request yet, so the idle deadline runs; the state of a connection when it starts.
+  kHead,       ///< Part of a head is received, so the header deadline runs.
+  kBody,       ///< A head is whole and its body is not, so the body deadline runs.
+  kWriting,    ///< An answer or an event of a stream waits to be sent, so the write deadline runs.
+  kStreaming,  ///< The head of a stream is sent and no event waits, so no deadline runs; the connection is busy, not idle, for as long as it streams.
+  kAwaiting,   ///< A request's answer waits for a long job (`LateAnswer`), so no deadline runs; the connection is busy, not idle, until the job is done.
+};
+
+/** @brief One connection: the bytes in, the requests cut out of them, the answers, and the deadlines. */
+class Connection {
+public:
+  /**
+   * @brief A connection that was just accepted.
+   * @param frame The frame that answers its requests; it outlives the connection.
+   * @param log Where its log lines go; it outlives the connection.
+   * @param source The address the client connected from.
+   * @param now The time in seconds, from any steady clock the caller keeps.
+   */
+  Connection(Frame &frame, LogSink &log, SourceAddress source, double now);
+  Connection(const Connection &) = delete;
+  Connection &operator=(const Connection &) = delete;
+  Connection(Connection &&) = delete;
+  Connection &operator=(Connection &&) = delete;
+
+  /** @brief Tells the stream of the connection, if an answer opened one, that the connection has ended (`EventStream::Ended()`), once, tells a late answer it still waited for that nobody takes it (`LateAnswer::Dropped()`), once, and gives back a body it was still sending (`BodySource::Release()`). */
+  ~Connection();
+
+  /**
+   * @brief Where the next bytes received go.
+   * @return The free part of the receive buffer; empty if it is full or the connection ends. While the connection streams it is the whole buffer, since what arrives is dropped.
+   */
+  [[nodiscard]] std::span<char> Space();
+
+  /**
+   * @brief Takes the bytes just received into `Space()`, and answers the requests they complete.
+   * @param count How many bytes were written into `Space()`, at most its size.
+   * @param now The time in seconds.
+   *
+   * Once an answer has opened a stream, the bytes are dropped: they are never
+   * answered, and they never fill the buffer.
+   */
+  void Received(std::size_t count, double now);
+
+  /**
+   * @brief Takes the next event that is due from the stream into `Pending()`, or the late answer once its job is done, and starts the write deadline for it.
+   * @param now The time in seconds, which the stream decides by.
+   *
+   * Does nothing unless the connection is `kStreaming` or `kAwaiting`: before
+   * a stream is opened, while its head or an event still waits to be sent,
+   * while no answer waits for a job, and once the connection is done. The
+   * server calls it at every step.
+   */
+  void Pump(double now);
+
+  /**
+   * @brief The bytes of the answer not yet sent.
+   * @return The rest of the answer; empty if none waits.
+   */
+  [[nodiscard]] std::span<const char> Pending() const;
+
+  /**
+   * @brief Takes note of bytes sent, and goes on with the next request if the answer is out.
+   * @param count How many bytes of `Pending()` were sent, at most its size; more ends the answer all the same.
+   * @param now The time in seconds.
+   *
+   * When the answer's body comes from a source, the next piece of it is read
+   * into `Pending()` as soon as the one before is out. A source that cannot
+   * read on ends the connection after what was sent. Once the head of a
+   * stream or one of its events is out, the connection goes back to
+   * `kStreaming` and waits for `Pump()`.
+   */
+  void Sent(std::size_t count, double now);
+
+  /**
+   * @brief Whether the connection ends and everything is sent.
+   * @return `true` once the closing answer is out, or the connection was refused; the caller closes the socket.
+   */
+  [[nodiscard]] bool Done() const;
+
+  /**
+   * @brief What the answer being sent asks of the machine.
+   * @return The action an answer delivered asked for (`Answer::RequestPower()`), which is the connection's last answer; none by default. The server has the machine act once the connection is done.
+   */
+  [[nodiscard]] std::optional<PowerAction> PowerRequested() const { return m_oPower; }
+
+  /**
+   * @brief Whether the deadline of the state the connection is in has passed.
+   * @param now The time in seconds.
+   * @return `true` if the caller closes the socket; never while the connection is `kStreaming` or `kAwaiting`, which have no deadline (`kNoDeadline`).
+   */
+  [[nodiscard]] bool Expired(double now) const;
+
+  /**
+   * @brief What the connection waits for.
+   * @return The state; `kIdle` by default.
+   */
+  [[nodiscard]] ConnectionState State() const { return m_State; }
+
+private:
+  /**
+   * @brief Answers the requests the buffer holds, one at a time, until one is incomplete, an answer waits to be sent, or an answer waits for a job.
+   * @param now The time in seconds.
+   */
+  void Advance(double now);
+
+  /**
+   * @brief Writes the late answer into the output once its job is done, as `Deliver()` writes any other, and lets go of the request it answers; does nothing while the job runs.
+   * @param now The time in seconds.
+   */
+  void AnswerLate(double now);
+
+  /**
+   * @brief Moves to a state and starts its deadline.
+   * @param state The state.
+   * @param seconds The seconds its deadline allows.
+   * @param now The time in seconds.
+   */
+  void Enter(ConnectionState state, double seconds, double now);
+
+  /**
+   * @brief Writes an answer into the output, logs it, takes the stream it opens if it opens one, and starts the write deadline.
+   * @param answer The answer.
+   * @param head The head of the request it answers; a default head for one that could not be read.
+   * @param readable Whether the head was read, so its route may be logged.
+   * @param now The time in seconds.
+   */
+  void Deliver(const Answer &answer, const http::RequestHead &head, bool readable, double now);
+
+  /**
+   * @brief Drops the first bytes of the receive buffer.
+   * @param count How many.
+   */
+  void Consume(std::size_t count);
+
+  /** @brief Reads the next piece of the answer's source into the free room of the wire; drops the source when it is read whole or cannot read on, and then ends the connection if it could not. */
+  void TopUp();
+
+  /** @brief Gives the answer's source back (`BodySource::Release()`) and holds none; does nothing while none is held. */
+  void DropSource();
+
+  Frame *m_pFrame;                                 ///< Answers the requests; never null.
+  LogSink *m_pLog;                                 ///< Takes the log lines; never null.
+  SourceAddress m_Source = 0;                      ///< Where the connection came from.
+  std::array<char, kReceiveBytesMax> m_Received{}; ///< The bytes received and not yet consumed.
+  std::size_t m_nReceived = 0;                     ///< How many of them there are; `0` by default.
+  std::array<char, kWireBytesMax> m_Wire{};        ///< The answer being sent.
+  std::size_t m_nWire = 0;                         ///< How many bytes the answer has; `0` when none waits.
+  std::size_t m_nSent = 0;                         ///< How many of them are sent; `0` when none waits.
+  const BodySource *m_pSource = nullptr;           ///< The body still to be read into the wire; `nullptr` when the answer has none or it is read whole.
+  EventStream *m_pStream = nullptr;                ///< The stream an answer opened, which the connection streams from to its end; `nullptr` until one does, which is the default.
+  std::size_t m_nSourceRead = 0;                   ///< How many bytes of the source are read into the wire so far; `0` by default.
+  LateAnswer *m_pLate = nullptr;                   ///< The late answer the kept request waits for; `nullptr` while none waits, which is the default.
+  std::size_t m_nLateBytes = 0;                    ///< The bytes of the kept request, head and body, at the start of the receive buffer; `0` while none is kept, which is the default.
+  bool m_bLateCloses = false;                      ///< Whether the connection ends after the late answer, as the request or the frame asked before the answer was left to the job; `false` by default.
+  ConnectionState m_State = ConnectionState::kIdle;  ///< What the connection waits for; `kIdle` by default.
+  double m_dDeadline = 0.0;                        ///< The time the state's deadline ends, in seconds.
+  unsigned m_nRequests = 0;                        ///< The requests answered so far; `0` by default.
+  bool m_bEnding = false;                          ///< Whether the connection ends after the answer being sent; `false` by default.
+  std::optional<PowerAction> m_oPower{};           ///< What the answer being sent asks of the machine; none by default.
+};
+
+}  // namespace prvsly::admin
+
+#endif  // PRVSLY_INTERFACE_ADMIN_FRAME_CONNECTION_HPP_

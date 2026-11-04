@@ -1,0 +1,157 @@
+/**
+ * @file next_settings.hpp
+ * @brief The NeXT's settings the F12 menu shows and changes, read out of
+ *        Previous's and written back.
+ *
+ * Previous keeps its settings in `ConfigureParams` and in `previous.cfg`
+ * (`machine_settings.cpp`). These read the ones the menu offers in the terms
+ * of `core/next/next_choices.hpp`, and write the changed ones back the way
+ * Previous's own settings dialog does, which restarts the NeXT where a
+ * change needs it. This header names none of Previous's types, so the menu
+ * and its host tests use it without Previous. Only the emulator's thread
+ * calls these.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_EMULATOR_PREVIOUS_MACHINE_NEXT_SETTINGS_HPP_
+#define PRVSLY_EMULATOR_PREVIOUS_MACHINE_NEXT_SETTINGS_HPP_
+
+#include "core/next/next_choices.hpp"
+#include "core/next/next_images.hpp"
+
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <string_view>
+
+namespace prvsly::machine {
+
+/** @brief The tests the NeXT runs as it powers on, as its ROM monitor sets them. */
+struct StartupTests {
+  bool memory_test = false;           ///< Previous's `bEnableDRAMTest`; off by default.
+  bool extended_diagnostics = false;  ///< `bExtendedPot`; off by default.
+  bool power_on_test = false;         ///< `bEnablePot`; off by default.
+  bool show_display = false;          ///< `bVisible`; off by default.
+  bool sound_out_test = false;        ///< `bEnableSoundTest`; off by default.
+  bool loop_until_key = false;        ///< `bLoopPot`; off by default.
+  bool scsi_tests = false;            ///< `bEnableSCSITest`; off by default.
+  bool verbose = false;               ///< `bVerbose`; off by default.
+
+  /**
+   * @brief Whether two sets of tests are the same.
+   * @param other The other set.
+   * @return `true` if every test is the same in both.
+   */
+  bool operator==(const StartupTests &other) const = default;
+};
+
+/** @brief One of the drives the Disks panel lists, as Previous holds it. */
+struct DriveSettings {
+  /// What a SCSI target is, Previous's `nDeviceType`: none, a hard disk, a
+  /// CD-ROM or a floppy. None by default, and always for the optical and
+  /// floppy drives, which have no kind.
+  next::ScsiDevice device = next::ScsiDevice::None;
+  /// Whether an optical or floppy drive is connected, Previous's
+  /// `bDriveConnected`; off by default, and always for a SCSI target, which
+  /// its kind connects.
+  bool connected = false;
+  /// Whether a disk is in it, `bDiskInserted`; off by default. Its image is
+  /// `image`.
+  bool inserted = false;
+  /// The disk's image, `szImageName`: its path as the card's root and the
+  /// folders name it. Empty by default, and for a drive with no disk in it,
+  /// and for an image whose path is longer than `next::kCardPathBytes` less
+  /// one, which the menu leaves as it is.
+  next::ImagePath image{};
+  /// Whether the disk in it is write protected, `bWriteProtected`; off by
+  /// default. A hard disk's restarts the NeXT; a CD-ROM's, an optical
+  /// disk's or a floppy's is taken as the next disk goes in, as Previous
+  /// takes it.
+  bool write_protected = false;
+
+  /**
+   * @brief Whether two drives are the same.
+   * @param other The other drive.
+   * @return `true` if every setting is the same in both.
+   */
+  bool operator==(const DriveSettings &other) const = default;
+};
+
+/// Every drive the Disks panel lists, in its order: the SCSI targets, the
+/// optical drives, the floppy drive (`next::kDrives`).
+using Drives = std::array<DriveSettings, next::kDrives>;
+
+/** @brief The NeXT's settings the Machine, Startup and Disks panels show. */
+struct NextSettings {
+  /// The machine, its place in `next::kMachines`; the NeXT Computer, `0`, by
+  /// default and for settings that describe none of them.
+  std::size_t machine = 0;
+  /// The memory, its place in `next::kMemorySizes`; none by default and for
+  /// banks laid out otherwise than the machine's sizes, which writing leaves
+  /// as they are.
+  std::optional<std::size_t> memory{};
+  /// The mouse's speed, its place in `next::kMouseSpeeds`; Normal, `2`, by
+  /// default.
+  std::size_t mouse_speed = 2;
+  bool swap_command_alternate = false;  ///< Previous's `bSwapCmdAlt`; off by default.
+  bool ethernet_connected = false;      ///< `bEthernetConnected`; off by default.
+  bool variable_speed = false;          ///< `bRealtime`; off by default.
+  /// What the NeXT starts from, its place in `next::kStartDevices`; the ROM
+  /// monitor, `0`, by default.
+  std::size_t start_from = 0;
+  StartupTests tests{};  ///< The power-on tests; all off by default.
+  Drives drives{};       ///< The drives; each at its default, none and empty, by default.
+
+  /**
+   * @brief Whether two sets of settings are the same.
+   * @param other The other set.
+   * @return `true` if every setting is the same in both.
+   */
+  bool operator==(const NextSettings &other) const = default;
+};
+
+/**
+ * @brief Previous's settings as the menu shows them.
+ * @return Them.
+ */
+NextSettings ReadNextSettings();
+
+/**
+ * @brief Writes the menu's settings into Previous's and puts them into
+ *        effect as Previous's own dialog does, which restarts the NeXT where
+ *        a change needs it and saves `previous.cfg`.
+ *
+ * A new machine first takes Previous's defaults for it, with the largest
+ * memory it takes, and the card's ROMs for it; the memory chosen then
+ * replaces that where the machine takes it.
+ *
+ * A drive is written only where it changed. One whose disk is no longer in
+ * it has it ejected: a CD-ROM, an optical disk or a floppy at once, as
+ * Previous's own dialogs eject it, and a hard disk as the NeXT restarts. One
+ * that has another disk has it put in as those dialogs put it in: a CD-ROM,
+ * an optical disk or a floppy at once, a hard disk as the NeXT restarts. A
+ * floppy image of a size the drive doesn't take is left out and the log says
+ * so. The
+ * drive is then left as those dialogs leave it: a SCSI target of no kind, or
+ * an optical or floppy drive not connected, holds no disk and no write
+ * protection, and a hard disk without a disk becomes no drive, as Previous
+ * ignores it.
+ *
+ * @param settings The settings; a memory or a machine out of range leaves
+ *        that setting as it is. A disk is taken out where `inserted` is off,
+ *        and put in where `inserted` is on with another `image` than the
+ *        drive holds, the one in it taken out first.
+ */
+void WriteNextSettings(const NextSettings &settings);
+
+/**
+ * @brief The ROM file Previous starts the machine it is set to with.
+ * @return Its name without its folder; valid until Previous's settings
+ *         change.
+ */
+std::string_view RomName();
+
+}  // namespace prvsly::machine
+
+#endif  // PRVSLY_EMULATOR_PREVIOUS_MACHINE_NEXT_SETTINGS_HPP_

@@ -1,0 +1,126 @@
+/**
+ * @file kms_screen.hpp
+ * @brief The picture on the kernel's own display driver.
+ *
+ * The direct display driver (`boards/raspberry-pi/display/`, `docs/PI4.md`,
+ * `docs/PI5.md`) shows the picture through the HVS, the Pi's hardware
+ * scaler, in two buffers of its own. The HVS gets the view as it is, and
+ * only the lines that changed are drawn again (`frame_shadow.hpp`). With
+ * the `Kms` driver it also sets the display's mode, the one the resolution
+ * setting asks for, at the frame rate the emulator asks for.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_BOARDS_RASPBERRY_PI_PICTURE_KMS_SCREEN_HPP_
+#define PRVSLY_BOARDS_RASPBERRY_PI_PICTURE_KMS_SCREEN_HPP_
+
+#include "core/picture/frame_shadow.hpp"
+#include "core/picture/source_picture.hpp"
+#include "boards/raspberry-pi/display/board/display.hpp"
+
+#include <cstdint>
+#include <span>
+
+namespace av {
+
+/** @brief What switching the mode to a frame rate did. */
+struct RateMatch {
+  /// `true` if the mode changed, or a failed change was undone, which
+  /// `prvsly_display_match_rate()` answers as `1`; `false`, the default, if
+  /// it stayed.
+  bool changed = false;
+  /// `true` if its size changed, and `Pi4Video` lays the picture out again
+  /// before the next frame; `false` by default.
+  bool resized = false;
+};
+
+/**
+ * @brief The picture on the direct display driver.
+ *
+ * `Pi4Video` makes one with the `Hvs` or `Kms` driver and drops it if it
+ * can't attach or show the picture (`video_output.cpp`).
+ */
+class KmsScreen {
+public:
+  /**
+   * @brief Takes over the HDMI port from the firmware.
+   * @param framebuffer The firmware's framebuffer, for a board that carves
+   *        its buffers out of it: the Pi 5 does where its HVS reads the
+   *        ARM's memory only through the framebuffer
+   *        (`boards/raspberry-pi/display/pi5/display_driver.cpp`).
+   * @param pitch_bytes Its bytes a line.
+   * @return `false` if the driver can't; the firmware's framebuffer stays.
+   */
+  bool Attach(std::span<std::uint32_t> framebuffer, unsigned pitch_bytes);
+
+  /**
+   * @brief The mode's size.
+   * @return Its pixels: the mode the firmware left, or the last one
+   *         `MatchRate()` set.
+   */
+  [[nodiscard]] kms::Size Size() const { return {.width = m_Display.Width(), .height = m_Display.Height()}; }
+
+  /**
+   * @brief Shows each frame as a layout says, drawn whole next.
+   * @param layout The picture's size and where and how it is shown.
+   * @return `false` if the HVS can't show it so, and `Pi4Video` then falls
+   *         back to the framebuffer.
+   */
+  bool ShowPicture(const kms::PictureLayout &layout);
+
+  /**
+   * @brief Whether the buffer on the screen shows the view as it is now.
+   * @param source The emulator's picture.
+   * @return `true` if nothing needs drawing for it; `false` after
+   *         `ShowPicture()` and `Blank()`, which forget what was drawn.
+   */
+  bool ShowsView(const SourcePicture &source);
+
+  /**
+   * @brief Whether a frame can be drawn now without waiting for the screen.
+   *
+   * The buffer drawn next stays on the screen until the HVS starts the
+   * frame after the last flip, and `PresentView()` waits for that. The
+   * front end shows its frames only once this answers `true`
+   * (`Pi4Video::FrameReady()`), so the emulator's core never spends the
+   * rest of a refresh waiting for it.
+   *
+   * @return `true` once the buffer is off the screen, and without a
+   *         picture; `false` while it is still shown.
+   */
+  [[nodiscard]] bool CanPresent() const { return m_Display.BackBufferFree(); }
+
+  /**
+   * @brief Draws the view's changed lines into the next buffer and shows it.
+   *
+   * Does nothing while the driver gives no buffer to draw into.
+   *
+   * @param source The emulator's picture.
+   * @param wait_vsync `true` to wait until it is on the screen.
+   */
+  void PresentView(const SourcePicture &source, bool wait_vsync);
+
+  /**
+   * @brief Switches to the video mode a request asks for, if it can.
+   * @param request The frame rate, the sound's sample rate and the lines of
+   *        the size asked for, `0` for the display's preferred mode.
+   * @return What it did.
+   */
+  RateMatch MatchRate(const kms::ModeRequest &request);
+
+  /** @brief Shows a black screen, before halting, and forgets what was drawn. */
+  void Blank();
+
+  /** @brief Gives the screen back to the firmware. */
+  void Release() { m_Display.Release(); }
+
+private:
+  kms::Display m_Display;        ///< The board's driver.
+  /// What each buffer was last given of the view; nothing at the start.
+  FrameShadow m_Shadow;
+};
+
+}  // namespace av
+
+#endif  // PRVSLY_BOARDS_RASPBERRY_PI_PICTURE_KMS_SCREEN_HPP_

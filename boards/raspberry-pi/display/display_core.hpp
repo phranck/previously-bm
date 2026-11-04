@@ -1,0 +1,355 @@
+/**
+ * @file display_core.hpp
+ * @brief What the Pi 4's and the Pi 5's kms::Display share.
+ *
+ * Taking over the HVS channel feeding an HDMI port, the double buffered
+ * picture on it (`frames.hpp`), and switching the port's video mode to the
+ * one the resolution setting asks for (`mode_setter.hpp`). Each board's
+ * `Display` brings where its buffers are, the address its HVS reads them
+ * at, and whether its HVS can show a plane.
+ * `boards/raspberry-pi/picture/kms_screen.cpp` uses one interface for both
+ * boards.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_DISPLAY_CORE_HPP_
+#define PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_DISPLAY_CORE_HPP_
+
+#include "boards/raspberry-pi/display/dma.hpp"
+#include "boards/raspberry-pi/display/frames.hpp"
+#include "boards/raspberry-pi/display/log_source.hpp"
+#include "boards/raspberry-pi/display/mode_setter.hpp"
+#include "core/hdmi/video_modes.hpp"
+#include "core/picture/picture.hpp"
+#include "boards/raspberry-pi/log/log.hpp"
+#include "core/settings/settings.h"
+#include "core/text/text_line.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+
+namespace kms {
+
+/**
+ * @brief The picture on an HDMI port, through the board's HVS.
+ * @tparam Hvs The board's HVS (an HvsChannel).
+ * @tparam Plane The board's plane (display_list.hpp's PlaneOf).
+ * @tparam ModeSetter The board's mode setter (an HdmiModeSetter).
+ */
+template <typename Hvs, typename Plane, typename ModeSetter>
+class DisplayCore {
+public:
+  DisplayCore(const DisplayCore &) = delete;
+  DisplayCore &operator=(const DisplayCore &) = delete;
+  DisplayCore(DisplayCore &&) = delete;
+  DisplayCore &operator=(DisplayCore &&) = delete;
+
+  /**
+   * @brief The firmware's framebuffer, shown until `Attach()`.
+   *
+   * A board may carve its buffers out of it (the Pi 5, where the HVS reads
+   * the ARM's memory only through it). `av::KmsScreen::Attach` gives it
+   * before it attaches.
+   *
+   * @param framebuffer Its pixels, both pages.
+   * @param pitch_bytes Its bytes a line.
+   */
+  void SetFramebuffer(std::span<std::uint32_t> framebuffer, unsigned pitch_bytes) {
+    m_Framebuffer = framebuffer;
+    m_nFramebufferPitch = pitch_bytes;
+  }
+
+  /**
+   * @brief Takes over the HVS channel feeding an HDMI port.
+   *
+   * Which port: the board's `hvs_output.hpp`. The log hears `"HDMI"` with the
+   * port, the channel and the mode's size, or a warning that neither port is
+   * fed by the HVS.
+   *
+   * @return `false` if it can't; the firmware's framebuffer stays. `true`
+   *         once the channel is the kernel's.
+   */
+  bool Attach() {
+    if (!m_Hvs.Attach()) {
+      prvsly::LogLine(kLogSource, LogWarning)
+          << "Neither HDMI port is fed by the HVS; using the firmware's framebuffer";
+      return false;
+    }
+    m_ModeSetter.SetPort(m_Hvs.Port());
+    m_bAttached = true;
+    prvsly::LogLine(kLogSource, LogNotice) << "HDMI" << m_Hvs.Port() << ", HVS channel " << m_Hvs.Channel()
+                                           << ", " << m_Hvs.Width() << 'x' << m_Hvs.Height();
+    Attached();
+    return true;
+  }
+
+  /**
+   * @brief The mode's width.
+   * @return Pixels a line; `0` before `Attach()`.
+   */
+  [[nodiscard]] unsigned Width() const { return m_Hvs.Width(); }
+
+  /**
+   * @brief The mode's height.
+   * @return Lines; `0` before `Attach()`.
+   */
+  [[nodiscard]] unsigned Height() const { return m_Hvs.Height(); }
+
+  /**
+   * @brief Shows each frame as a layout says.
+   * @param layout The source's size and where and how it is shown.
+   * @return `false` before `Attach()`, if out of memory or if the HVS can't
+   *         scale it so, and `Pi4Video` then falls back to the framebuffer;
+   *         `true` otherwise.
+   */
+  bool SetPicture(const PictureLayout &layout) {
+    if (!m_bAttached) {
+      return false;
+    }
+    return m_Frames.SetPicture(
+        layout, [this](std::size_t words) { return Allocate(words); },
+        [this](const Plane &plane) { return Fits(plane); });
+  }
+
+  /**
+   * @brief The buffer to draw the next frame into.
+   *
+   * Waits until it is off the screen.
+   *
+   * @return Its pixels and pitch; no pixels if there is no picture.
+   */
+  FrameTarget BeginFrame() { return m_Frames.Begin(); }
+
+  /**
+   * @brief Whether `BeginFrame()` would give its buffer without waiting.
+   * @return `true` once the buffer is off the screen, and without a
+   *         picture; `false` while the HVS still shows it (`Frames::BackBufferFree`).
+   */
+  [[nodiscard]] bool BackBufferFree() const { return m_Frames.BackBufferFree(); }
+
+  /**
+   * @brief Shows the frame drawn from the next frame on.
+   * @param wait_vsync `true` to wait until it is on screen.
+   * @param drawn The lines drawn into it: only those are written from the
+   *        cache to memory; none by default.
+   */
+  void EndFrame(bool wait_vsync, const LineRange &drawn = {}) {
+    m_Frames.End(wait_vsync, drawn, HvsAddress(m_Frames.Back()));
+  }
+
+  /**
+   * @brief Which buffer `BeginFrame()` gives next.
+   * @return `0` or `1`; the other is on screen.
+   */
+  [[nodiscard]] unsigned BackBuffer() const { return m_Frames.BackBuffer(); }
+
+  /**
+   * @brief Switches to the video mode a request asks for, if it can.
+   *
+   * The mode `RequestedMode()` gives for the request's size and frame rate.
+   * If the display lists none, or the port can't run it, which is logged,
+   * the size running stays, at the frame rate if the display lists a mode
+   * for it (see `mode_setter.hpp`). The mode running already is logged as
+   * `", already running"` and keeps it, with the sound's clock set for it. A
+   * new size shows the background until the picture is laid out for it
+   * again.
+   *
+   * @param request The frame rate, the sound's sample rate and the size
+   *        asked for: `0` lines for the display's preferred mode, `1080` or
+   *        `720`.
+   * @return `true` if the mode was changed, or a failed change undone;
+   *         `false` before `Attach()`, without a known current mode, and
+   *         when the mode stayed.
+   */
+  bool MatchRate(const ModeRequest &request) {
+    if (!m_bAttached) {
+      return false;
+    }
+    const std::optional<Timing> current = m_ModeSetter.Current();
+    if (!current) {
+      return false;
+    }
+    const auto reinstall = [this] { m_Frames.Reinstall(); };
+    const std::optional<Timing> wanted = RequestedMode(request, m_ModeSetter.GetEdid());
+    if (!wanted || !m_ModeSetter.CanRun(*wanted)) {
+      LogNotRequested(request, wanted, *current);
+      return m_ModeSetter.KeepSizeMatchRate(m_Hvs, *current, request, reinstall);
+    }
+    if (SameMode(*wanted, *current)) {
+      prvsly::LogLine(kLogSource, LogNotice) << "Video mode " << ModeText(*current).View() << ", already running";
+      m_ModeSetter.SetAudioClock(*current, request.audio_sample_rate);
+      return false;
+    }
+    if (wanted->h_active == current->h_active && wanted->v_active == current->v_active) {
+      m_ModeSetter.Set(m_Hvs, *wanted, request.audio_sample_rate, reinstall);
+      return true;
+    }
+    // The picture is laid out for the old size: the background until
+    // SetPicture().
+    const bool had = m_Frames.HavePicture();
+    m_Frames.SetHavePicture(false);
+    if (!m_ModeSetter.Set(m_Hvs, *wanted, request.audio_sample_rate, reinstall)) {
+      // Back at the old size (or as near as it got): the picture as it was.
+      m_Frames.SetHavePicture(had);
+      m_Frames.Reinstall();
+    }
+    return true;
+  }
+
+  /**
+   * @brief Shows a black screen, before halting: the HVS shows its
+   *        background from the next frame on. Nothing before `Attach()`.
+   */
+  void Blank() {
+    if (m_bAttached) {
+      m_Hvs.ShowBackground();
+    }
+  }
+
+  /**
+   * @brief Gives the screen back to the firmware: the channel shows the
+   *        firmware's list again, as the picture falls back to the
+   *        framebuffer. Nothing before `Attach()`.
+   */
+  void Release() {
+    if (m_bAttached) {
+      m_Hvs.Restore();
+    }
+  }
+
+protected:
+  /// The board's double buffering.
+  using BoardFrames = Frames<Hvs, Plane>;
+  /// The buffers' pixels.
+  using Buffers = typename BoardFrames::Buffers;
+  /// The plane's address as the board's HVS reads it.
+  using Address = typename BoardFrames::Address;
+
+  DisplayCore() = default;
+  ~DisplayCore() = default;
+
+  /**
+   * @brief Called once the HVS is taken over; does nothing unless the
+   *        board looks at what it found, as the Pi 5 does.
+   */
+  virtual void Attached() {}
+
+  /**
+   * @brief Gives the picture its buffers.
+   * @param words The pixels each buffer needs.
+   * @return Two buffers, the ones given before freed; `std::nullopt` if
+   *         there isn't the memory.
+   */
+  virtual std::optional<Buffers> Allocate(std::size_t words) = 0;
+
+  /**
+   * @brief Whether the HVS can show a plane.
+   * @param plane The plane.
+   * @return `true` if it can, `false` if not, and the picture isn't shown.
+   */
+  [[nodiscard]] virtual bool Fits(const Plane &plane) const = 0;
+
+  /**
+   * @brief Where the HVS reads a buffer.
+   * @param buffer The buffer.
+   * @return Its address as the HVS reads it.
+   */
+  [[nodiscard]] virtual Address HvsAddress(std::span<const std::uint32_t> buffer) const = 0;
+
+  /** @brief How big each buffer is, and the heap block it starts. */
+  struct HeapBuffer {
+    std::size_t words = 0;  ///< The pixels the buffer holds; `0` by default.
+    /// The bytes of its heap block, at least those pixels' `4` bytes each;
+    /// `0` by default. The Pi 5 rounds it up to `4096`.
+    std::size_t bytes = 0;
+  };
+
+  /**
+   * @brief Gives two buffers from the heap, the ones given before freed.
+   * @param size How big each buffer and its heap block are.
+   * @return The buffers, each at the start of its block below 1 GB;
+   *         `std::nullopt` if there isn't the memory, and neither block is
+   *         kept.
+   */
+  std::optional<Buffers> AllocateFromHeap(const HeapBuffer &size) {
+    FreeHeap();
+    Buffers buffers{};
+    for (std::size_t index = 0; index < BoardFrames::kBuffers; index++) {
+      m_Heap.at(index) = AllocateDma(size.bytes);
+      buffers.at(index) = Pixels(m_Heap.at(index), size.words);
+      if (buffers.at(index).empty()) {
+        FreeHeap();
+        return std::nullopt;
+      }
+    }
+    return buffers;
+  }
+
+  /**
+   * @brief The firmware's framebuffer.
+   * @return What `SetFramebuffer()` gave; empty if nothing.
+   */
+  [[nodiscard]] std::span<std::uint32_t> Framebuffer() const { return m_Framebuffer; }
+
+  /**
+   * @brief The firmware's framebuffer's pitch.
+   * @return Its bytes a line; `0` if nothing was given.
+   */
+  [[nodiscard]] unsigned FramebufferPitch() const { return m_nFramebufferPitch; }
+
+  /**
+   * @brief The board's HVS, for what only the board asks of it.
+   * @return The HVS the picture is shown on.
+   */
+  [[nodiscard]] const Hvs &BoardHvs() const { return m_Hvs; }
+
+private:
+  /**
+   * @brief Logs why the mode a request asks for isn't set: the port can't
+   *        run it, the display names no preferred mode, or it lists no mode
+   *        of the size at the rate; a size the kernel doesn't know logs
+   *        nothing.
+   * @param request The request.
+   * @param wanted The mode it asks for, if the display lists one; then the
+   *        port can't run it.
+   * @param current The mode that stays.
+   */
+  static void LogNotRequested(const ModeRequest &request, const std::optional<Timing> &wanted,
+                              const Timing &current) {
+    const prvsly::TextLine kept = prvsly::TextLine{} << current.h_active << 'x' << current.v_active;
+    if (wanted) {
+      LogCannotRun(*wanted, kept);
+    } else if (request.lines == PRVSLY_RESOLUTION_AUTO_LINES) {
+      LogNoPreferredMode(kept);
+    } else if (const std::optional<Size> size = CtaSizeWithLines(request.lines)) {
+      LogNoListedMode(*size, request.fps, kept);
+    }
+  }
+
+  /** @brief Frees the heap blocks `AllocateFromHeap()` gave. */
+  void FreeHeap() {
+    for (HeapBlock &block : m_Heap) {
+      block.reset();
+    }
+  }
+
+  Hvs m_Hvs;                             ///< The board's HVS.
+  ModeSetter m_ModeSetter;               ///< The board's mode setter.
+  BoardFrames m_Frames{m_Hvs};           ///< The double buffering on the HVS.
+  /// Whether the HVS was taken over; `false` at the start, and every call
+  /// but `SetFramebuffer()` and `Attach()` then does nothing.
+  bool m_bAttached = false;
+  /// The buffers' heap blocks, if from the heap; empty at the start.
+  std::array<HeapBlock, BoardFrames::kBuffers> m_Heap;
+  /// The firmware's framebuffer; empty until `SetFramebuffer()`.
+  std::span<std::uint32_t> m_Framebuffer;
+  unsigned m_nFramebufferPitch = 0;                      ///< Its bytes a line; `0` at the start.
+};
+
+}  // namespace kms
+
+#endif  // PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_DISPLAY_CORE_HPP_

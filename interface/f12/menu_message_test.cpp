@@ -1,0 +1,87 @@
+//
+// menu_message_test.cpp
+//
+// Tests the messages why the NeXT stopped (interface/f12/menu_message.hpp):
+// each one's words as the mockup has them measured, the reason in place of
+// the sample after Previous stopped, what each button answers, Return on the
+// acting button, Tab, the arrows and Space on the ring, F12 for the menu,
+// Escape for nothing, and a click on either button or beside them.
+//
+//   make -f scripts/build/host_tests.mk test
+//
+// This file is part of Previously. See LICENSE for licensing details.
+//
+
+#include "interface/f12/menu_message.hpp"
+
+#include "interface/f12/menu_layout.hpp"
+#include "interface/f12/test_layout.hpp"
+
+#include "core/input/usages.h"
+#include "core/testing/check.hpp"
+
+#include <string_view>
+
+namespace {
+
+namespace f12 = prvsly::f12;
+using f12::Reply;
+using prvsly::test::Check;
+
+constexpr const char *kName = "f12 menu message";
+/// A reason Previous stopped for, longer than the mockup's sample.
+constexpr std::string_view kWhy = "No ROM for the NeXT Computer: /roms/Rev_1.0_v41.BIN is not there";
+
+void TestWords() {
+  const f12::Message off = f12::MessageFor(PRVSLY_STOP_SWITCHED_OFF, {});
+  Check(off.panel.name == "Switched Off" && off.panel.text == "The NeXT has switched itself off." &&
+            off.panel.safe == "Power Off Previously" && off.panel.confirm == "Switch NeXT On" && off.panel.returns,
+        kName, "Switched Off says what the mockup says, and Return switches the NeXT on");
+  Check(off.safe == Reply::PowerOff && off.acting == Reply::SwitchOn, kName, "its buttons power off and switch on");
+  const f12::Message halted = f12::MessageFor(PRVSLY_STOP_HALTED, kWhy);
+  Check(halted.panel.name == "CPU Halted" && halted.panel.safe == "Previously Menu..." && halted.panel.confirm == "Restart NeXT" &&
+            halted.panel.text != kWhy && halted.safe == Reply::MachinePanel && halted.acting == Reply::SwitchOn,
+        kName, "CPU Halted opens the menu on the Machine panel or restarts the NeXT, and keeps its own words");
+  const f12::Message stopped = f12::MessageFor(PRVSLY_STOP_PREVIOUS, kWhy);
+  Check(stopped.panel.name == "Previous Stopped" && stopped.panel.text == kWhy &&
+            stopped.panel.warning == "The log says more, as the User Guide explains." && stopped.safe == Reply::PowerOff &&
+            stopped.acting == Reply::RestartPreviously,
+        kName, "Previous Stopped says why, and powers off or restarts Previously");
+}
+
+void TestKeys() {
+  const f12::Message message = f12::MessageFor(PRVSLY_STOP_SWITCHED_OFF, {});
+  f12::MessageInput input(message);
+  Check(!input.ActingFocused() && input.Key(PRVSLY_USAGE_SPACE) == Reply::PowerOff, kName,
+        "the ring starts on the safe button, which Space presses");
+  Check(input.Key(PRVSLY_USAGE_TAB) == Reply::Moved && input.ActingFocused() && input.Key(PRVSLY_USAGE_SPACE) == Reply::SwitchOn,
+        kName, "Tab moves it to the acting one");
+  Check(input.Key(PRVSLY_USAGE_LEFT) == Reply::Moved && !input.ActingFocused() && input.Key(PRVSLY_USAGE_RIGHT) == Reply::Moved &&
+            input.ActingFocused(),
+        kName, "and the arrows move it either way");
+  Check(input.Key(PRVSLY_USAGE_LEFT) == Reply::Moved && input.Key(PRVSLY_USAGE_RETURN) == Reply::SwitchOn &&
+            input.Key(PRVSLY_USAGE_KEYPAD_ENTER) == Reply::SwitchOn,
+        kName, "Return and Enter press the acting button wherever the ring is");
+  Check(input.Key(PRVSLY_USAGE_F12) == Reply::Menu && input.Key(PRVSLY_USAGE_ESCAPE) == Reply::None, kName,
+        "F12 opens the menu, and Escape answers nothing");
+}
+
+void TestClicks() {
+  const f12::Message message = f12::MessageFor(PRVSLY_STOP_HALTED, {});
+  const f12::MessageInput input(message);
+  const f12::QuestionButtons buttons = f12::QuestionButtonsOf(f12::MessageLayout(PRVSLY_STOP_HALTED), message.panel);
+  Check(input.Click(f12::testing::Middle(buttons.safe)) == Reply::MachinePanel &&
+            input.Click(f12::testing::Middle(buttons.acting)) == Reply::SwitchOn,
+        kName, "a click on a button answers as it does");
+  Check(input.Click({.column = buttons.safe.left - 1, .row = buttons.safe.top}) == Reply::None && !input.ActingFocused(), kName,
+        "a click beside them answers nothing, and the ring stays");
+}
+
+}  // namespace
+
+int main() {
+  TestWords();
+  TestKeys();
+  TestClicks();
+  return prvsly::test::Finish();
+}

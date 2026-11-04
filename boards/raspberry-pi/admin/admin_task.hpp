@@ -1,0 +1,75 @@
+/**
+ * @file admin_task.hpp
+ * @brief The Circle task that runs the HTTP admin.
+ *
+ * Circle's scheduler runs the task while the emulator's core waits, once a
+ * frame and in every wait, so the task does a little work and sleeps between
+ * its steps.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_ADMIN_TASK_HPP_
+#define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_ADMIN_TASK_HPP_
+
+#include "boards/raspberry-pi/circle/headers.hpp"
+#include "core/idle/core_meters.hpp"
+
+#include <circle/sched/task.h>
+
+namespace prvsly {
+
+/// The task's stack: `0x10000` bytes, 64 KiB. A request is answered in buffers inside the connection, so the stack holds only the calls.
+inline constexpr unsigned kAdminTaskStackBytes = 0x10000;
+
+/// How long the task sleeps between its steps while no piece of an answer waits: `5` ms. A shorter sleep answers sooner and a longer one leaves more of the core to the emulator; the emulator's frames come at 60 a second, so the scheduler gives the task a turn about every 16 ms anyway.
+inline constexpr unsigned kAdminStepMilliseconds = 5;
+
+/// How long the task sleeps while it waits for the network's address: `1` second.
+inline constexpr unsigned kAdminNetworkWaitSeconds = 1;
+
+/// How often the task asks the admin for its claim code and puts it where the Pi shows it (`PublishClaimCode()`): every `1.0` second, since asking reads the password file.
+inline constexpr double kClaimCodeLookSeconds = 1.0;
+
+/** @brief Runs the admin: waits for the network, listens, and serves until the Pi stops. */
+class AdminTask final : public CTask {
+public:
+  /**
+   * @brief A task that registers itself with the scheduler, which runs it later.
+   * @param network Circle's network; it outlives the task.
+   * @param meters What the cores keep of the time they wait; they outlive the task.
+   */
+  AdminTask(CNetSubSystem &network, const CoreMeters &meters);
+
+  /**
+   * @brief The task's work: waits until the network has its address, makes the admin, listens on the first of `kAdminPorts` that takes it, and steps the admin for ever: every `kAdminStepMilliseconds`, or after a yield to the other tasks while the next piece of an answer waits (`PiAdmin::Sending()`).
+   *
+   * After the admin has answered a request and run `admin::kProofSeconds`, it
+   * writes the count of starts back to `admin::kStartsAfterProof`. It returns, with
+   * the reason logged, if neither port can be listened on.
+   */
+  void Run() override;
+
+private:
+  CNetSubSystem *m_pNetwork;    ///< Circle's network, from the constructor; never null.
+  const CoreMeters *m_pMeters;  ///< What the cores keep of the time they wait, from the constructor; never null.
+};
+
+/// The task's stack while the admin is left off: `0x4000` bytes, 16 KiB, for a sleep and one write of the counter file.
+inline constexpr unsigned kAdminOffTaskStackBytes = 0x4000;
+
+/** @brief Runs at a boot whose admin the start counter left off, so the admin is never off for good. */
+class AdminOffTask final : public CTask {
+public:
+  /** @brief A task that registers itself with the scheduler, which runs it later. */
+  AdminOffTask();
+
+  /**
+   * @brief Waits until the Pi has run `admin::kProofSeconds` at this boot (`admin::OffBootProven()`), then clears the counter (`admin::ResetAdminStarts()`), so the next boot starts the admin again, and ends.
+   */
+  void Run() override;
+};
+
+}  // namespace prvsly
+
+#endif  // PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_ADMIN_TASK_HPP_

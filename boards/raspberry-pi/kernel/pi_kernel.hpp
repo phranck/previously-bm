@@ -1,0 +1,333 @@
+/**
+ * @file pi_kernel.hpp
+ * @brief The Pi's kernel: brings the hardware up, then runs the emulator
+ *        on core 1 while core 0 looks after the rest.
+ *
+ * Core 0 starts everything in `Kernel::Start()`, step by step.
+ * `Kernel::Run()` then hands core 1 the emulator and keeps core 0 for USB
+ * devices coming and going, for watching that core 1 keeps going and, on
+ * the Pi 5, for the power button. What the emulator asks of the machine
+ * (`host/`) is done by the kernel's parts: the settings, the picture and
+ * sound (`host_av.hpp`), the input devices and the log (`host_entry.cpp`).
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_BOARDS_RASPBERRY_PI_KERNEL_PI_KERNEL_HPP_
+#define PRVSLY_BOARDS_RASPBERRY_PI_KERNEL_PI_KERNEL_HPP_
+
+#include "boards/raspberry-pi/circle/headers.hpp"
+#include "boards/raspberry-pi/circle/workers.hpp"
+#include "boards/raspberry-pi/input/keyboards.hpp"
+#include "boards/raspberry-pi/input/mouse.hpp"
+#include "boards/raspberry-pi/kernel/host_av.hpp"
+#include "boards/raspberry-pi/log/log_device.hpp"
+#include "boards/raspberry-pi/settings/card_settings.hpp"
+#include "core/idle/core_meters.hpp"
+#include "core/watch/core1_watch.hpp"
+#include "core/watch/power_button.hpp"
+
+#include <SDCard/emmc.h>
+#include <circle/actled.h>
+#include <circle/cputhrottle.h>
+#include <circle/devicenameservice.h>
+#include <circle/exceptionhandler.h>
+#include <circle/interrupt.h>
+#include <circle/logger.h>
+#include <circle/memory.h>
+#include <circle/multicore.h>
+#include <circle/nulldevice.h>
+#include <circle/sched/scheduler.h>
+#include <circle/serial.h>
+#include <circle/timer.h>
+#include <fatfs/ff.h>
+
+#include <atomic>
+
+// The emulator runs on core 1 (prvsly_circle_options in scripts/build/libraries.mk).
+#ifndef ARM_ALLOW_MULTI_CORE
+#error "Circle must be built with ARM_ALLOW_MULTI_CORE, which scripts/build/libraries.mk gives configure: run make pi4 or make pi5"
+#endif
+
+namespace prvsly {
+
+/** @brief The cores besides core 0: core 1 runs the emulator, and the others take jobs from the work queue. */
+class EmulatorCores : public CMultiCoreSupport {
+public:
+  /**
+   * @brief Takes what the cores need.
+   * @param memory Circle's memory system.
+   * @param beat Core 1's beat, which core 0 watches.
+   * @param meters What each core keeps of the time it waits.
+   * @param workers The work queue the other cores take jobs from.
+   */
+  EmulatorCores(CMemorySystem *memory, Core1Beat &beat, CoreMeters &meters, Workers &workers);
+
+  /**
+   * @brief Each core's work, from Circle once the cores are started
+   *        (`Kernel::Start`); never returns.
+   * @param nCore The core, `1` up to Circle's `CORES` less one: `1`,
+   *        `kEmulatorCore`, waits for `Launch()`, beats `StartingEmulator`,
+   *        tells the meters the emulator begins and runs it
+   *        (`prvsly_next_main()`), and waits for interrupts for ever once it
+   *        returns; every other core runs the queued jobs and waits for the
+   *        event of the next post, for ever. Every wait is told to the meters.
+   */
+  void Run(unsigned nCore) override;
+
+  /**
+   * @brief Lets core 1 start the emulator; core 0, once the start is done
+   *        (`Kernel::Run`).
+   *
+   * Everything core 0 set up before is then seen by core 1.
+   */
+  void Launch();
+
+private:
+  Core1Beat *m_pBeat;                  ///< Core 1's beat, from the constructor.
+  CoreMeters *m_pMeters;               ///< The cores' meters, from the constructor.
+  Workers *m_pWorkers;                 ///< The work queue, from the constructor; never null.
+  /// Whether core 1 may start: `false` at the start, `true` from `Launch()`
+  /// on.
+  std::atomic<bool> m_bLaunch{false};
+};
+
+/**
+ * @brief The kernel: Circle's devices, the emulator's cores and the parts
+ *        that serve the emulator.
+ *
+ * Its members are in the order they are constructed in, which is the order
+ * they depend on each other, not the one that pads least; there is one
+ * kernel.
+ */
+class Kernel {  // NOLINT(clang-analyzer-optin.performance.Padding): see above
+public:
+  /**
+   * @brief Constructs Circle's devices and the kernel's parts in the order
+   *        of the members, without starting them; the settings read
+   *        `cmdline.txt` here, and the CPU throttle sets the highest clock.
+   */
+  Kernel();
+  Kernel(const Kernel &) = delete;
+  Kernel &operator=(const Kernel &) = delete;
+  Kernel(Kernel &&) = delete;
+  Kernel &operator=(Kernel &&) = delete;
+  ~Kernel() = default;
+
+  /**
+   * @brief Brings up the serial port and the log, the timer, the SD card
+   *        and the settings, stdio, the network, the HTTP admin (if the
+   *        `admin` setting and its start counter allow it), USB, the picture
+   *        and sound, and the cores, in that order; core 0.
+   *
+   * The log hears the version first, `"Previously "` with `PRVSLY_VERSION`,
+   * `PRVSLY_COMMIT` and Previous's revision, then the CPU's clock and its
+   * range in MHz. Between the steps the log is written to the card if it
+   * goes there. The network's start can't fail the start; without sound
+   * the emulator still runs.
+   *
+   * @return `true` once the Pi can run the emulator; `false`, with
+   *         `"Cannot start "` and the step that failed logged, if it can't,
+   *         and `main()` then halts.
+   */
+  bool Start();
+
+  /**
+   * @brief Starts the emulator on core 1 and looks after core 0's work, for
+   *        ever; core 0. `Reboot()` and `PowerOff()` end the kernel.
+   *
+   * It takes the USB keyboards and mouse plugged in, ends the start, so the
+   * log is no longer written to the card from core 0, and launches core 1.
+   * Then, between interrupts, it takes new USB devices, watches core 1's
+   * beat and, on the Pi 5, the power button, whose press of 50 ms or more
+   * logs `"Power button: Shut Down"` and asks the emulator to switch off, and
+   * runs the jobs queued for the worker cores (`Workers`).
+   */
+  [[noreturn]] void Run();
+
+  /**
+   * @brief Writes the log out and restarts the Pi: logs `"Rebooting"`,
+   *        closes the log file and restarts through Circle's `reboot()`.
+   *        `prvsly_reboot()` calls it.
+   */
+  [[noreturn]] void Reboot();
+
+  /**
+   * @brief Writes the log out and switches the Pi off, or halts it.
+   *
+   * `prvsly_power_off()` calls it. It logs `"Powering off"`, closes the log
+   * file, blanks the screen, waits 100 ms for the log to leave the serial
+   * port, tells the firmware, and restarts into the halt partition: the Pi
+   * 4 B then waits for GPIO3, the Pi 400 switches off, and the Pi 5, 500
+   * and 500+ wait for their power button or key.
+   */
+  void PowerOff();
+
+  /**
+   * @brief Changes where the log goes, as `StartConsole()` reads it from
+   *        `enable_logging`.
+   * @param destination `PRVSLY_LOG_OFF`, `0`, nowhere; `PRVSLY_LOG_UART`, `1`,
+   *        the serial port; `PRVSLY_LOG_FILE`, `2`, the serial port and
+   *        `/previously.log`. Any other value changes nothing. Switching to
+   *        the file copies what Circle's logger held since the Pi started
+   *        into it, once, `512` bytes at a time (`kLogCopyBytes`).
+   * @return `true` once the log goes there; `false` for any other value, or
+   *         if the log file can't be opened, and the log is then off.
+   */
+  bool SetLogDestination(int destination);
+
+  /**
+   * @brief Core 1: writes up to 1024 bytes of queued log text to the log
+   *        file (`LogDevice::Drain()`); `prvsly_sleep_us()` calls it each
+   *        round of its wait.
+   */
+  void DrainLog() { m_Log.Drain(); }
+
+  /**
+   * @brief The picture and sound.
+   * @return Them; `host/picture.h`'s and `host/sound_output.h`'s calls
+   *         reach them.
+   */
+  HostAv &GetAv() { return m_Av; }
+
+  /**
+   * @brief The USB keyboards.
+   * @return Them; `prvsly_key_event()`, `prvsly_key_down()` and
+   *         `prvsly_key_modifiers()` read them.
+   */
+  input::Keyboards &GetKeyboards() { return m_Keyboards; }
+
+  /**
+   * @brief The USB mouse.
+   * @return It; `prvsly_mouse_read()` reads it.
+   */
+  input::Mouse &GetMouse() { return m_Mouse; }
+
+  /**
+   * @brief Core 1's beat, which core 0 watches.
+   * @return It; core 1 beats it as it reads keys and sleeps
+   *         (`host_entry.cpp`), and around each picture call and each sound
+   *         write (`host_av.cpp`, `host_av_pi4.cpp`).
+   */
+  Core1Beat &GetCore1Beat() { return m_Core1Beat; }
+
+  /**
+   * @brief What each core keeps of the time it waits.
+   * @return The cores' meters; each core tells them as it waits
+   *         (`IdleWait`, and `AwaitInterrupt()` for a wait for an
+   *         interrupt), and the admin reads them (`PiBoardSource`).
+   */
+  CoreMeters &GetMeters() { return m_Meters; }
+
+  /**
+   * @brief The one kernel.
+   * @return It, once constructed; `nullptr` before. The emulator's calls
+   *         run only after it is.
+   */
+  static Kernel *Get() { return s_pThis; }
+
+private:
+  /**
+   * @brief Starts the serial port at 115200 baud, the interrupts and the
+   *        logger, and registers the panic handler.
+   * @return `false` if one of them didn't start; nothing can be logged then.
+   */
+  bool StartLog();
+
+  /**
+   * @brief Mounts the SD card and reads the settings file from it,
+   *        `/previously.cfg`.
+   * @return `false` if the card or its file system can't be read, which is
+   *         logged.
+   */
+  bool StartCard();
+
+  /**
+   * @brief Sends the log where the settings say, and starts stdio on it.
+   *
+   * Until here the log went to the serial port: `enable_logging=file` adds
+   * the file, `uart` leaves it, and any other value, the default `off`
+   * among them, turns it off.
+   *
+   * @return `false` if stdio didn't start, which is logged.
+   */
+  bool StartConsole();
+
+  /**
+   * @brief Takes the USB keyboards and mouse plugged in; core 0, as `Run()`
+   *        starts and whenever USB's plug and play finds a change.
+   */
+  void AttachUsbDevices();
+
+  /**
+   * @brief Logs what core 0's watch saw of core 1.
+   *
+   * A stall is a warning, `"Emulator has not moved for 3 s; last seen: "`
+   * and the stage; its end a notice, `"Emulator running again after "` and
+   * the milliseconds. Nothing else is logged.
+   *
+   * @param event What changed.
+   */
+  void ReportCore1(const WatchEvent &event);
+
+  /** @brief Writes the log so far, with a panic's message, before the cores halt. */
+  static void PanicHandler();
+
+  /// Reads `m_bStarting` and writes `m_Log` out.
+  friend void ::FlushStartupLog();
+
+  // Order matters: members are constructed in this order.
+  CActLED m_ActLed;                         ///< The activity LED, for the SD card.
+  /// Circle's own options in `cmdline.txt`; its `loglevel` sets the logger's
+  /// level.
+  CKernelOptions m_KernelOptions;
+  CardSettings m_Settings;                  ///< The settings.
+  CDeviceNameService m_DeviceNames;         ///< Circle's device names.
+  CNullDevice m_NullDevice;                 ///< Circle's null device.
+  CExceptionHandler m_ExceptionHandler;     ///< Circle's exception handler.
+  CInterruptSystem m_Interrupt;             ///< Circle's interrupts.
+  /// The serial port, GPIO14 and GPIO15, at 115200 baud; on the Pi 5 asked
+  /// for by its device number `0` (`kSerialGpio14`).
+  CSerialDevice m_Serial;
+  /// The logger and stdio write here; it passes it on to `m_Serial`, a file
+  /// or nowhere.
+  LogDevice m_Log;
+  CTimer m_Timer;                           ///< Circle's timer.
+  /// Circle's logger, at `cmdline.txt`'s `loglevel`, which drops the lines
+  /// less severe.
+  CLogger m_Logger;
+  /// Without an operating system asking for more, the firmware leaves the
+  /// ARM at its lowest clock; this sets the highest when it is constructed,
+  /// before the SD card and Wi-Fi take their clocks. The firmware still
+  /// slows it down if the chip gets too hot; Update() is never called, as
+  /// it would slow it down at 60 C.
+  CCPUThrottle m_CpuThrottle;
+  CScheduler m_Scheduler;                   ///< Circle's tasks.
+  CEMMCDevice m_Emmc;                       ///< The SD card.
+  FATFS m_FileSystem{};                     ///< Its file system.
+  CUSBHCIDevice m_Usb;                      ///< USB, with plug and play.
+  CConsole m_Console;                       ///< stdio.
+  Core1Beat m_Core1Beat;                    ///< What core 1 reports to core 0.
+  CoreMeters m_Meters;                      ///< What each core keeps of the time it waits.
+  /// The jobs every core but the emulator's runs: core 0 between its
+  /// interrupts, the others between the events that wake them.
+  Workers m_Workers;
+  EmulatorCores m_Cores;                    ///< The other cores.
+  HostAv m_Av;                              ///< The picture and sound.
+  input::Keyboards m_Keyboards;             ///< The USB keyboards.
+  input::Mouse m_Mouse;                     ///< The USB mouse.
+#if RASPPI >= 5
+  PowerButton m_PowerButton;                ///< The Pi 5's power button; core 0 only.
+#endif
+  /// Whether the start goes on: `true` until `Run()` launches the emulator,
+  /// `false` from then on. Until then only core 0 runs, and may write the
+  /// log file itself (`FlushStartupLog()`).
+  std::atomic<bool> m_bStarting{true};
+
+  /// The one kernel; `nullptr` until it is constructed.
+  static Kernel *s_pThis;
+};
+
+}  // namespace prvsly
+
+#endif  // PRVSLY_BOARDS_RASPBERRY_PI_KERNEL_PI_KERNEL_HPP_

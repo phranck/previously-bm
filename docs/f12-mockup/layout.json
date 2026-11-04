@@ -1,0 +1,2369 @@
+{
+ "kit": "this repository, admin/interface as served",
+ "view": [
+  800,
+  600
+ ],
+ "panels": {
+  "Info": {
+   "frame": [
+    164,
+    8,
+    628,
+    167.594
+   ],
+   "title": "Info",
+   "parts": [
+    {
+     "kind": "portrait",
+     "box": [
+      173,
+      39,
+      112,
+      87.594
+     ],
+     "icon": [
+      193,
+      48,
+      72,
+      48
+     ],
+     "caption": [
+      186.484,
+      102,
+      85.016,
+      15.594
+     ],
+     "key": "Version"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      299,
+      39,
+      88,
+      16
+     ],
+     "text": "Machine"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      395,
+      39,
+      141,
+      16
+     ],
+     "key": "Machine",
+     "text": "NeXTstation Turbo Color"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      299,
+      60,
+      88,
+      16
+     ],
+     "text": "ROM"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      395,
+      60,
+      141,
+      16
+     ],
+     "key": "Rom",
+     "text": "Rev_3.3_v74.BIN"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      299,
+      81,
+      88,
+      16
+     ],
+     "text": "Speed"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      395,
+      81,
+      141,
+      16
+     ],
+     "key": "Speed",
+     "text": "100 % of the real NeXT"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      546,
+      39,
+      88,
+      16
+     ],
+     "text": "Display"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      642,
+      39,
+      141,
+      16
+     ],
+     "key": "Display",
+     "text": "1920 × 1080 at 60.34 Hz"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      546,
+      60,
+      88,
+      16
+     ],
+     "text": "Network"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      642,
+      60,
+      141,
+      16
+     ],
+     "key": "Address",
+     "text": "10.0.0.159 on Ethernet"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      546,
+      81,
+      88,
+      16
+     ],
+     "text": "Board"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      642,
+      81,
+      141,
+      16
+     ],
+     "key": "Board",
+     "text": "Raspberry Pi 5"
+    },
+    {
+     "kind": "note",
+     "box": [
+      173,
+      134.594,
+      610,
+      32
+     ],
+     "text": "The NeXT is emulated by Previous, by Andreas Grabher, Simon Schubiger and Gilles Fetis. Its ROM and NeXTSTEP are your own."
+    }
+   ]
+  },
+  "Disks": {
+   "frame": [
+    164,
+    8,
+    628,
+    322
+   ],
+   "title": "Disks",
+   "parts": [
+    {
+     "kind": "list",
+     "box": [
+      173,
+      39,
+      230,
+      214
+     ],
+     "key": "Drive",
+     "content": [
+      194,
+      41,
+      208,
+      211
+     ],
+     "rows": [
+      [
+       194,
+       41,
+       208,
+       15
+      ],
+      [
+       194,
+       56,
+       208,
+       15
+      ],
+      [
+       194,
+       71,
+       208,
+       15
+      ],
+      [
+       194,
+       86,
+       208,
+       15
+      ],
+      [
+       194,
+       101,
+       208,
+       15
+      ],
+      [
+       194,
+       116,
+       208,
+       15
+      ],
+      [
+       194,
+       131,
+       208,
+       15
+      ],
+      [
+       194,
+       146,
+       208,
+       15
+      ],
+      [
+       194,
+       161,
+       208,
+       15
+      ],
+      [
+       194,
+       176,
+       208,
+       15
+      ]
+     ]
+    },
+    {
+     "kind": "group",
+     "box": [
+      415,
+      39,
+      368,
+      214
+     ],
+     "text": "SCSI Disk 0",
+     "key": "Drive",
+     "legend": [
+      560.656,
+      39,
+      76.688,
+      16
+     ]
+    },
+    {
+     "kind": "label",
+     "box": [
+      427,
+      57,
+      25.359,
+      16
+     ],
+     "text": "Disk"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      460.359,
+      57,
+      310.641,
+      16
+     ],
+     "key": "DriveDisk",
+     "text": "nextstep-3.3.img"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      427,
+      83,
+      166,
+      16
+     ],
+     "key": "DriveKind:0",
+     "text": "Hard Disk"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      605,
+      83,
+      166,
+      16
+     ],
+     "key": "DriveKind:1",
+     "text": "CD-ROM"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      427,
+      102,
+      166,
+      16
+     ],
+     "key": "DriveKind:2",
+     "text": "Floppy"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      605,
+      102,
+      166,
+      16
+     ],
+     "key": "DriveKind:3",
+     "text": "None"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      427,
+      128,
+      344,
+      16
+     ],
+     "key": "WriteProtected",
+     "text": "Write Protected"
+    },
+    {
+     "kind": "note",
+     "box": [
+      173,
+      261,
+      610,
+      16
+     ],
+     "text": "Disk images are in the disks folder on the card. Changing a hard disk restarts the NeXT."
+    },
+    {
+     "kind": "button",
+     "box": [
+      489.359,
+      296,
+      56.688,
+      25
+     ],
+     "key": "Eject",
+     "text": "Eject"
+    },
+    {
+     "kind": "button",
+     "box": [
+      554.047,
+      296,
+      123.906,
+      25
+     ],
+     "key": "NewBlankDisk",
+     "text": "New Blank Disk..."
+    },
+    {
+     "kind": "button",
+     "box": [
+      685.953,
+      296,
+      97.047,
+      25
+     ],
+     "key": "InsertDisk",
+     "text": "Insert Disk..."
+    }
+   ]
+  },
+  "Machine": {
+   "frame": [
+    164,
+    8,
+    628,
+    327
+   ],
+   "title": "Machine",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      173,
+      39,
+      610,
+      82
+     ],
+     "text": "Machine",
+     "key": "",
+     "legend": [
+      449.313,
+      39,
+      57.359,
+      16
+     ]
+    },
+    {
+     "kind": "cells",
+     "box": [
+      185,
+      57,
+      586,
+      52
+     ],
+     "key": "Machine",
+     "cells": [
+      [
+       235.609,
+       57,
+       104.578,
+       26
+      ],
+      [
+       340.188,
+       57,
+       73.609,
+       26
+      ],
+      [
+       413.797,
+       57,
+       107.219,
+       26
+      ],
+      [
+       521.016,
+       57,
+       82.891,
+       26
+      ],
+      [
+       603.906,
+       57,
+       116.484,
+       26
+      ],
+      [
+       346.297,
+       83,
+       114.891,
+       26
+      ],
+      [
+       461.188,
+       83,
+       148.5,
+       26
+      ]
+     ]
+    },
+    {
+     "kind": "group",
+     "box": [
+      173,
+      131,
+      300,
+      97
+     ],
+     "text": "ROM and Memory",
+     "key": "",
+     "legend": [
+      267.922,
+      131,
+      110.141,
+      16
+     ]
+    },
+    {
+     "kind": "reading",
+     "box": [
+      185,
+      153.5,
+      155.484,
+      16
+     ],
+     "key": "Rom",
+     "text": "Rev_3.3_v74.BIN"
+    },
+    {
+     "kind": "button",
+     "box": [
+      348.484,
+      149,
+      112.516,
+      25
+     ],
+     "key": "ChooseRom",
+     "text": "Choose ROM..."
+    },
+    {
+     "kind": "slider",
+     "box": [
+      185,
+      184,
+      204,
+      32
+     ],
+     "key": "Memory"
+    },
+    {
+     "kind": "figure",
+     "box": [
+      397,
+      200,
+      64,
+      16
+     ],
+     "key": "Memory"
+    },
+    {
+     "kind": "group",
+     "box": [
+      483,
+      131,
+      300,
+      88
+     ],
+     "text": "Keyboard and Mouse",
+     "key": "",
+     "legend": [
+      570.266,
+      131,
+      125.469,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      495,
+      149,
+      276,
+      16
+     ],
+     "key": "SwapCommandAlternate",
+     "text": "Swap Command and Alternate"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      495,
+      175,
+      204,
+      32
+     ],
+     "key": "MouseSpeed"
+    },
+    {
+     "kind": "figure",
+     "box": [
+      707,
+      191,
+      64,
+      16
+     ],
+     "key": "MouseSpeed"
+    },
+    {
+     "kind": "group",
+     "box": [
+      173,
+      238,
+      610,
+      48
+     ],
+     "text": "Running",
+     "key": "",
+     "legend": [
+      449.703,
+      238,
+      56.578,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      185,
+      258,
+      287,
+      16
+     ],
+     "key": "EthernetConnected",
+     "text": "Ethernet Connected"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      484,
+      258,
+      287,
+      16
+     ],
+     "key": "VariableSpeed",
+     "text": "Variable Speed"
+    },
+    {
+     "kind": "note",
+     "box": [
+      173,
+      294,
+      610,
+      32
+     ],
+     "text": "A change of machine, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+    }
+   ]
+  },
+  "Startup": {
+   "frame": [
+    164,
+    8,
+    628,
+    186
+   ],
+   "title": "Startup",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      173,
+      39,
+      180,
+      122
+     ],
+     "text": "Start From",
+     "key": "",
+     "legend": [
+      228.75,
+      39,
+      68.5,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      185,
+      57,
+      156,
+      16
+     ],
+     "key": "StartFrom:0",
+     "text": "ROM Monitor"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      185,
+      76,
+      156,
+      16
+     ],
+     "key": "StartFrom:1",
+     "text": "SCSI Disk"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      185,
+      95,
+      156,
+      16
+     ],
+     "key": "StartFrom:2",
+     "text": "Optical Disk"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      185,
+      114,
+      156,
+      16
+     ],
+     "key": "StartFrom:3",
+     "text": "Floppy Disk"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      185,
+      133,
+      156,
+      16
+     ],
+     "key": "StartFrom:4",
+     "text": "Network"
+    },
+    {
+     "kind": "group",
+     "box": [
+      363,
+      39,
+      420,
+      105
+     ],
+     "text": "Tests at Power-On",
+     "key": "",
+     "legend": [
+      518.109,
+      39,
+      109.766,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      375,
+      59,
+      192,
+      16
+     ],
+     "key": "MemoryTest",
+     "text": "Memory Test"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      579,
+      59,
+      192,
+      16
+     ],
+     "key": "ExtendedDiagnostics",
+     "text": "Extended Diagnostics"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      375,
+      78,
+      192,
+      16
+     ],
+     "key": "PowerOnTest",
+     "text": "Power-On Test"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      579,
+      78,
+      192,
+      16
+     ],
+     "key": "ShowDisplay",
+     "text": "Show the Display"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      375,
+      97,
+      192,
+      16
+     ],
+     "key": "SoundOutTest",
+     "text": "Sound Out Test"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      579,
+      97,
+      192,
+      16
+     ],
+     "key": "LoopUntilKey",
+     "text": "Loop Until a Key"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      375,
+      116,
+      192,
+      16
+     ],
+     "key": "ScsiTests",
+     "text": "SCSI Tests"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      579,
+      116,
+      192,
+      16
+     ],
+     "key": "Verbose",
+     "text": "Verbose"
+    },
+    {
+     "kind": "note",
+     "box": [
+      173,
+      169,
+      610,
+      16
+     ],
+     "text": "A change here restarts the NeXT. Its ROM monitor (NeXT>) offers more: p sets these, b starts from a device."
+    }
+   ]
+  },
+  "Display": {
+   "frame": [
+    164,
+    8,
+    628,
+    242
+   ],
+   "title": "Display",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      173,
+      39,
+      420,
+      62
+     ],
+     "text": "Picture Size",
+     "key": "",
+     "legend": [
+      345.047,
+      39,
+      75.906,
+      16
+     ]
+    },
+    {
+     "kind": "slider",
+     "box": [
+      185,
+      57,
+      324,
+      32
+     ],
+     "key": "PictureSize"
+    },
+    {
+     "kind": "figure",
+     "box": [
+      517,
+      73,
+      64,
+      16
+     ],
+     "key": "PictureSize"
+    },
+    {
+     "kind": "group",
+     "box": [
+      603,
+      39,
+      180,
+      84
+     ],
+     "text": "Resolution",
+     "key": "",
+     "legend": [
+      658.703,
+      39,
+      68.578,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      615,
+      57,
+      156,
+      16
+     ],
+     "key": "Resolution:0",
+     "text": "Automatic"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      615,
+      76,
+      156,
+      16
+     ],
+     "key": "Resolution:1",
+     "text": "1920 × 1080"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      615,
+      95,
+      156,
+      16
+     ],
+     "key": "Resolution:2",
+     "text": "1280 × 720"
+    },
+    {
+     "kind": "group",
+     "box": [
+      173,
+      133,
+      420,
+      62
+     ],
+     "text": "Boot Screen Time",
+     "key": "",
+     "legend": [
+      329.094,
+      133,
+      107.797,
+      16
+     ]
+    },
+    {
+     "kind": "slider",
+     "box": [
+      185,
+      151,
+      324,
+      32
+     ],
+     "key": "BootScreenTime"
+    },
+    {
+     "kind": "figure",
+     "box": [
+      517,
+      167,
+      64,
+      16
+     ],
+     "key": "BootScreenTime"
+    },
+    {
+     "kind": "group",
+     "box": [
+      603,
+      133,
+      180,
+      84
+     ],
+     "text": "Boot Screen",
+     "key": "",
+     "legend": [
+      654.094,
+      133,
+      77.797,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      615,
+      151,
+      156,
+      16
+     ],
+     "key": "BootScreen:0",
+     "text": "Off"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      615,
+      170,
+      156,
+      16
+     ],
+     "key": "BootScreen:1",
+     "text": "Still"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      615,
+      189,
+      156,
+      16
+     ],
+     "key": "BootScreen:2",
+     "text": "Animated"
+    },
+    {
+     "kind": "note",
+     "box": [
+      173,
+      225,
+      610,
+      16
+     ],
+     "text": "If the screen cuts off the edges of the picture, make it smaller."
+    }
+   ]
+  },
+  "Sound": {
+   "frame": [
+    164,
+    8,
+    628,
+    192
+   ],
+   "title": "Sound",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      173,
+      39,
+      420,
+      62
+     ],
+     "text": "Volume",
+     "key": "",
+     "legend": [
+      356.984,
+      39,
+      52.031,
+      16
+     ]
+    },
+    {
+     "kind": "slider",
+     "box": [
+      185,
+      57,
+      324,
+      32
+     ],
+     "key": "Volume"
+    },
+    {
+     "kind": "figure",
+     "box": [
+      517,
+      73,
+      64,
+      16
+     ],
+     "key": "Volume"
+    },
+    {
+     "kind": "group",
+     "box": [
+      603,
+      39,
+      180,
+      84
+     ],
+     "text": "Output",
+     "key": "",
+     "legend": [
+      668.984,
+      39,
+      48.031,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      615,
+      57,
+      156,
+      16
+     ],
+     "key": "Output:0",
+     "text": "Automatic"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      615,
+      76,
+      156,
+      16
+     ],
+     "key": "Output:1",
+     "text": "HDMI"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      615,
+      95,
+      156,
+      16
+     ],
+     "key": "Output:2",
+     "text": "Headphone Jack"
+    },
+    {
+     "kind": "note",
+     "box": [
+      173,
+      131,
+      610,
+      16
+     ],
+     "text": "Previously takes a new output after it restarts."
+    },
+    {
+     "kind": "button",
+     "box": [
+      550.219,
+      166,
+      116.656,
+      25
+     ],
+     "key": "PlayNextTone",
+     "text": "Play NeXT Tone"
+    },
+    {
+     "kind": "button",
+     "box": [
+      674.875,
+      166,
+      108.125,
+      25
+     ],
+     "key": "PlayTestTone",
+     "text": "Play Test Tone"
+    }
+   ]
+  },
+  "Network": {
+   "frame": [
+    164,
+    8,
+    628,
+    278
+   ],
+   "title": "Network",
+   "parts": [
+    {
+     "kind": "label",
+     "box": [
+      173,
+      39,
+      47.906,
+      16
+     ],
+     "text": "Address"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      228.906,
+      39,
+      554.094,
+      16
+     ],
+     "key": "Address",
+     "text": "10.0.0.159 on Ethernet"
+    },
+    {
+     "kind": "group",
+     "box": [
+      173,
+      65,
+      200,
+      84
+     ],
+     "text": "Connection",
+     "key": "",
+     "legend": [
+      236.641,
+      65,
+      72.703,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      185,
+      83,
+      176,
+      16
+     ],
+     "key": "Connection:0",
+     "text": "Off"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      185,
+      102,
+      176,
+      16
+     ],
+     "key": "Connection:1",
+     "text": "Ethernet"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      185,
+      121,
+      176,
+      16
+     ],
+     "key": "Connection:2",
+     "text": "Wi-Fi"
+    },
+    {
+     "kind": "group",
+     "box": [
+      173,
+      159,
+      200,
+      94
+     ],
+     "text": "Web UI and Time",
+     "key": "",
+     "legend": [
+      220.5,
+      159,
+      105,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      185,
+      177,
+      176,
+      16
+     ],
+     "key": "WebUi",
+     "text": "Web UI"
+    },
+    {
+     "kind": "label",
+     "box": [
+      185,
+      201,
+      20.016,
+      16
+     ],
+     "text": "PIN"
+    },
+    {
+     "kind": "entry",
+     "box": [
+      213.016,
+      199,
+      147.984,
+      20
+     ],
+     "key": "WebUiPin",
+     "text": "none"
+    },
+    {
+     "kind": "label",
+     "box": [
+      185,
+      225,
+      60.016,
+      16
+     ],
+     "text": "Time Zone"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      253.016,
+      225,
+      107.984,
+      16
+     ],
+     "key": "TimeZone",
+     "text": "UTC+1"
+    },
+    {
+     "kind": "group",
+     "box": [
+      383,
+      65,
+      400,
+      187
+     ],
+     "text": "Wi-Fi",
+     "key": "",
+     "legend": [
+      563,
+      65,
+      39.984,
+      16
+     ]
+    },
+    {
+     "kind": "list",
+     "box": [
+      395,
+      83,
+      376,
+      100
+     ],
+     "key": "WifiNetwork",
+     "content": [
+      416,
+      85,
+      354,
+      97
+     ],
+     "rows": [
+      [
+       416,
+       85,
+       354,
+       15
+      ],
+      [
+       416,
+       100,
+       354,
+       15
+      ],
+      [
+       416,
+       115,
+       354,
+       15
+      ],
+      [
+       416,
+       130,
+       354,
+       15
+      ]
+     ]
+    },
+    {
+     "kind": "label",
+     "box": [
+      395,
+      191,
+      32.859,
+      16
+     ],
+     "text": "Name"
+    },
+    {
+     "kind": "entry",
+     "box": [
+      435.859,
+      189,
+      236.844,
+      20
+     ],
+     "key": "WifiName",
+     "text": ""
+    },
+    {
+     "kind": "label",
+     "box": [
+      680.703,
+      191,
+      46.297,
+      16
+     ],
+     "text": "Country"
+    },
+    {
+     "kind": "entry",
+     "box": [
+      735,
+      189,
+      36,
+      20
+     ],
+     "key": "WifiCountry",
+     "text": ""
+    },
+    {
+     "kind": "label",
+     "box": [
+      395,
+      219.5,
+      56.516,
+      16
+     ],
+     "text": "Password"
+    },
+    {
+     "kind": "entry",
+     "box": [
+      459.516,
+      217.5,
+      246.125,
+      20
+     ],
+     "key": "WifiPassword",
+     "text": ""
+    },
+    {
+     "kind": "button",
+     "box": [
+      713.641,
+      215,
+      57.359,
+      25
+     ],
+     "key": "ScanWifi",
+     "text": "Scan"
+    },
+    {
+     "kind": "note",
+     "box": [
+      173,
+      261,
+      610,
+      16
+     ],
+     "text": "Previously takes changes here after it restarts."
+    }
+   ]
+  },
+  "DisksOtherDrive": {
+   "frame": [
+    164,
+    8,
+    628,
+    322
+   ],
+   "title": "Disks",
+   "parts": [
+    {
+     "kind": "list",
+     "box": [
+      173,
+      39,
+      230,
+      214
+     ],
+     "key": "Drive",
+     "content": [
+      194,
+      41,
+      208,
+      211
+     ],
+     "rows": [
+      [
+       194,
+       41,
+       208,
+       15
+      ],
+      [
+       194,
+       56,
+       208,
+       15
+      ],
+      [
+       194,
+       71,
+       208,
+       15
+      ],
+      [
+       194,
+       86,
+       208,
+       15
+      ],
+      [
+       194,
+       101,
+       208,
+       15
+      ],
+      [
+       194,
+       116,
+       208,
+       15
+      ],
+      [
+       194,
+       131,
+       208,
+       15
+      ],
+      [
+       194,
+       146,
+       208,
+       15
+      ],
+      [
+       194,
+       161,
+       208,
+       15
+      ],
+      [
+       194,
+       176,
+       208,
+       15
+      ]
+     ]
+    },
+    {
+     "kind": "group",
+     "box": [
+      415,
+      39,
+      368,
+      214
+     ],
+     "text": "Optical Drive 0",
+     "key": "Drive",
+     "legend": [
+      553.797,
+      39,
+      90.391,
+      16
+     ]
+    },
+    {
+     "kind": "label",
+     "box": [
+      427,
+      57,
+      25.359,
+      16
+     ],
+     "text": "Disk"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      460.359,
+      57,
+      310.641,
+      16
+     ],
+     "key": "DriveDisk",
+     "text": "empty"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      427,
+      83,
+      344,
+      16
+     ],
+     "key": "DriveConnected",
+     "text": "Drive Connected"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      427,
+      109,
+      344,
+      16
+     ],
+     "key": "WriteProtected",
+     "text": "Write Protected"
+    },
+    {
+     "kind": "note",
+     "box": [
+      173,
+      261,
+      610,
+      16
+     ],
+     "text": "Disk images are in the disks folder on the card. Changing a hard disk restarts the NeXT."
+    },
+    {
+     "kind": "button",
+     "box": [
+      489.359,
+      296,
+      56.688,
+      25
+     ],
+     "key": "Eject",
+     "text": "Eject"
+    },
+    {
+     "kind": "button",
+     "box": [
+      554.047,
+      296,
+      123.906,
+      25
+     ],
+     "key": "NewBlankDisk",
+     "text": "New Blank Disk..."
+    },
+    {
+     "kind": "button",
+     "box": [
+      685.953,
+      296,
+      97.047,
+      25
+     ],
+     "key": "InsertDisk",
+     "text": "Insert Disk..."
+    }
+   ]
+  }
+ },
+ "menu": {
+  "frame": [
+   8,
+   8,
+   148,
+   242
+  ],
+  "entries": [
+   [
+    9,
+    29,
+    146,
+    20
+   ],
+   [
+    9,
+    49,
+    146,
+    20
+   ],
+   [
+    9,
+    69,
+    146,
+    20
+   ],
+   [
+    9,
+    89,
+    146,
+    20
+   ],
+   [
+    9,
+    109,
+    146,
+    20
+   ],
+   [
+    9,
+    129,
+    146,
+    20
+   ],
+   [
+    9,
+    149,
+    146,
+    20
+   ],
+   [
+    9,
+    169,
+    146,
+    20
+   ],
+   [
+    9,
+    189,
+    146,
+    20
+   ],
+   [
+    9,
+    209,
+    146,
+    20
+   ],
+   [
+    9,
+    229,
+    146,
+    20
+   ]
+  ]
+ },
+ "questions": {
+  "restart-next": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      96.594,
+      15.984
+     ],
+     "text": "Restart NeXT"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "The NeXT is switched off and on again."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "Whatever NeXTSTEP has not saved is lost."
+    },
+    {
+     "kind": "button",
+     "box": [
+      455.781,
+      234,
+      67.359,
+      25
+     ],
+     "key": "",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      531.141,
+      234,
+      68.859,
+      25
+     ],
+     "key": "",
+     "text": "Restart"
+    }
+   ]
+  },
+  "eject": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      36.516,
+      15.984
+     ],
+     "text": "Eject"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "The disk is taken out of the drive."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "Whatever NeXTSTEP has not written to it is lost."
+    },
+    {
+     "kind": "button",
+     "box": [
+      467.953,
+      234,
+      67.359,
+      25
+     ],
+     "key": "",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      543.313,
+      234,
+      56.688,
+      25
+     ],
+     "key": "",
+     "text": "Eject"
+    }
+   ]
+  }
+ },
+ "choosers": {
+  "insert-disk": {
+   "frame": [
+    185,
+    60,
+    430,
+    342
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "winchester"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      103,
+      87.25,
+      15.984
+     ],
+     "text": "Insert Disk"
+    },
+    {
+     "kind": "subtitle",
+     "box": [
+      262,
+      122.984,
+      87.25,
+      16
+     ],
+     "text": "into SCSI Disk 0"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      241
+     ]
+    },
+    {
+     "kind": "browser",
+     "box": [
+      200,
+      175,
+      400,
+      168
+     ],
+     "key": ""
+    },
+    {
+     "kind": "button",
+     "box": [
+      442.266,
+      362,
+      67.359,
+      25
+     ],
+     "key": "",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      517.625,
+      362,
+      82.375,
+      25
+     ],
+     "key": "",
+     "text": "Insert"
+    }
+   ]
+  },
+  "new-blank-disk": {
+   "frame": [
+    185,
+    60,
+    430,
+    294
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "winchester"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      103,
+      156.453,
+      15.984
+     ],
+     "text": "New Blank Disk"
+    },
+    {
+     "kind": "subtitle",
+     "box": [
+      262,
+      122.984,
+      156.453,
+      16
+     ],
+     "text": "in the disks folder on the card"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      193
+     ]
+    },
+    {
+     "kind": "list",
+     "box": [
+      200,
+      175,
+      400,
+      120
+     ],
+     "key": "",
+     "content": [
+      221,
+      177,
+      378,
+      117
+     ],
+     "rows": [
+      [
+       221,
+       177,
+       378,
+       15
+      ],
+      [
+       221,
+       192,
+       378,
+       15
+      ],
+      [
+       221,
+       207,
+       378,
+       15
+      ],
+      [
+       221,
+       222,
+       378,
+       15
+      ],
+      [
+       221,
+       237,
+       378,
+       15
+      ],
+      [
+       221,
+       252,
+       378,
+       15
+      ],
+      [
+       221,
+       267,
+       378,
+       15
+      ],
+      [
+       221,
+       282,
+       378,
+       15
+      ],
+      [
+       221,
+       297,
+       378,
+       15
+      ]
+     ]
+    },
+    {
+     "kind": "button",
+     "box": [
+      436.922,
+      314,
+      67.359,
+      25
+     ],
+     "key": "",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      512.281,
+      314,
+      87.719,
+      25
+     ],
+     "key": "",
+     "text": "Create"
+    }
+   ]
+  }
+ },
+ "messages": {
+  "switched-off": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      92.906,
+      15.984
+     ],
+     "text": "Switched Off"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "The NeXT has switched itself off."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "Switch it on again, or shut Previously down as well."
+    },
+    {
+     "kind": "button",
+     "box": [
+      310.422,
+      234,
+      140.875,
+      25
+     ],
+     "key": "",
+     "text": "Power Off Previously"
+    },
+    {
+     "kind": "button",
+     "box": [
+      459.297,
+      234,
+      140.703,
+      25
+     ],
+     "key": "",
+     "text": "Switch NeXT On"
+    }
+   ]
+  },
+  "halted": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      83.094,
+      15.984
+     ],
+     "text": "CPU Halted"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "The NeXT's CPU halted, as it does with another machine's ROM."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "Choose its ROM in the Machine panel, or restart the NeXT."
+    },
+    {
+     "kind": "button",
+     "box": [
+      338.781,
+      234,
+      128.344,
+      25
+     ],
+     "key": "",
+     "text": "Previously Menu..."
+    },
+    {
+     "kind": "button",
+     "box": [
+      475.125,
+      234,
+      124.875,
+      25
+     ],
+     "key": "",
+     "text": "Restart NeXT"
+    }
+   ]
+  },
+  "stopped": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      129.469,
+      15.984
+     ],
+     "text": "Previous Stopped"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "No ROM for the NeXTcube Turbo: Rev_3.3_v74.BIN is not there."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "The log says more, as the User Guide explains."
+    },
+    {
+     "kind": "button",
+     "box": [
+      301.938,
+      234,
+      140.875,
+      25
+     ],
+     "key": "",
+     "text": "Power Off Previously"
+    },
+    {
+     "kind": "button",
+     "box": [
+      450.813,
+      234,
+      149.188,
+      25
+     ],
+     "key": "",
+     "text": "Restart Previously"
+    }
+   ]
+  }
+ }
+}

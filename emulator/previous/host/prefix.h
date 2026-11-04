@@ -1,0 +1,104 @@
+/**
+ * @file prefix.h
+ * @brief Included before each of Previous's files, on every machine.
+ *
+ * Some of Previous's files count on `<inttypes.h>`, `<stdbool.h>` or
+ * `<stdio.h>` having been included before them, which Previous's own build
+ * happens to do; they come first here, so every file builds on its own.
+ *
+ * Previous saves its settings through a temporary file (`cfgopts.c`), and
+ * `tmpfile()` is made one in memory (`temporary_file.cpp`). newlib's makes
+ * its file in `/tmp` (`P_tmpdir` in its `<stdio.h>`), which the card has no
+ * folder for, and removes it while it is open (its `stdio/tmpfile.c`),
+ * which FatFs doesn't allow. The desktop simulator saves the same way as
+ * the Pi.
+ *
+ * It also declares the call Previous's `File_Write` makes to the front end
+ * after each write to a file of the NeXT's (`prvsly_next_file_written()`),
+ * and the one its `memory_init` and `memory_uninit` make with the size of the
+ * NeXT's RAM (`prvsly_next_ram_allocated()`).
+ *
+ * Every build of Previous's files includes this with `-include`
+ * (`PRVSLY_PREVIOUS_PREFIX` in `emulator/previous/host/module.mk`, used by
+ * `scripts/build/previous_library.mk`).
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_EMULATOR_PREVIOUS_HOST_PREFIX_H_
+#define PRVSLY_EMULATOR_PREVIOUS_HOST_PREFIX_H_
+
+#include <inttypes.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * @brief A temporary file in memory, which is gone once it is closed.
+ *
+ * Previous's `File_OpenTempFile` (`file.c`) opens it through `tmpfile()`,
+ * and its settings are written to it before they replace `previous.cfg`
+ * (`cfgopts.c`).
+ *
+ * @return The file, empty and open for reading and writing, holding at most
+ *         256 KiB (`kTemporaryFileBytes` in `temporary_file.cpp`); `NULL`
+ *         if there is no memory for it.
+ */
+FILE *prvsly_temporary_file(void);
+
+/**
+ * @brief Notes that Previous wrote to one of the NeXT's files.
+ *
+ * Previous's `File_Write` (`file.c`) calls it after each write that
+ * succeeded, so the front end pushes the NeXT's files out to the card once
+ * the NeXT has stopped writing (`patches/previous/file_written_hook.diff`,
+ * `core/next/file_sync.hpp`). The emulator's thread calls it.
+ *
+ * @param size The bytes written, any.
+ */
+void prvsly_next_file_written(uint32_t size);
+
+/**
+ * @brief Notes how much RAM Previous holds for the NeXT.
+ *
+ * Previous's `memory_init` (`cpu/memory.c`) calls it once it has allocated the
+ * NeXT's RAM, and its `memory_uninit` once it has freed it again, as the patch
+ * `patches/previous/ram_allocated_hook.diff` has it. The emulator tells the
+ * figure to the admin (`prvsly_next_ram_megabytes()`). The emulator's thread
+ * calls it.
+ *
+ * @param bytes The bytes of the NeXT's RAM Previous allocated: `33554432`,
+ *        `67108864` or `134217728` by the machine (32, 64 or 128 MB), its
+ *        video memory and ROM left out; `0` once it is freed or its allocation
+ *        failed.
+ */
+void prvsly_next_ram_allocated(uint32_t bytes);
+
+/**
+ * @brief Whether the host's clock has been set to the real time.
+ *
+ * Previous's time server (`ntp_input` in `slirp/ntp.c`) answers the NeXT's
+ * request for the time only if it is, as the patch
+ * `patches/previous/ntp_clock_set.diff` has it. The Pi's clock counts from
+ * 1970 until NTP sets it.
+ *
+ * @return `true` if the clock shows a time it was set to; `false` if it
+ *         counts from 1970 (`prvsly::ClockIsSet()` in
+ *         `core/network/clock_set.hpp`).
+ */
+bool prvsly_next_clock_is_set(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+/** Previous's temporary files are in memory: every `tmpfile()` in a file
+ *  of Previous's is `prvsly_temporary_file()`. */
+#define tmpfile() prvsly_temporary_file()
+
+#endif /* PRVSLY_EMULATOR_PREVIOUS_HOST_PREFIX_H_ */

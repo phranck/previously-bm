@@ -1,0 +1,150 @@
+/**
+ * @file server.cpp
+ * @brief The admin's server loop step: see `server.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "interface/admin-frame/server.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <new>
+#include <optional>
+#include <utility>
+
+namespace prvsly::admin {
+
+void Server::Accept(double now) {
+  while (std::optional<Arrival> arrival = m_pListener->Accept()) {
+    if (arrival->peer == nullptr) {
+      continue;
+    }
+    const Admission admission = m_Table.Admit(arrival->source, now);
+    if (admission.kind == AdmissionKind::kRefused) {
+      continue;
+    }
+    m_Clients.at(admission.slot) = Client{};
+    // The heap gives null when it is out of memory, and then the client is turned away: its socket closes when the loop turn ends.
+    std::unique_ptr<Connection> connection(new (std::nothrow) Connection(*m_pFrame, *m_pLog, arrival->source, now));  // NOLINT(cppcoreguidelines-owning-memory): the unique_ptr takes it at once
+    if (connection == nullptr) {
+      m_Table.Release(admission.slot);
+      continue;
+    }
+    Client &client = m_Clients.at(admission.slot);
+    client.peer = std::move(arrival->peer);
+    client.connection = std::move(connection);
+  }
+}
+
+void Server::Serve(double now) {
+  m_bSending = false;
+  m_pFrame->Tick(now);
+  for (std::size_t slot = 0; slot < m_Clients.size(); ++slot) {
+    if (m_Clients.at(slot).connection != nullptr) {
+      ServeSlot(slot, now);
+    }
+  }
+}
+
+void Server::CloseAll() {
+  for (std::size_t slot = 0; slot < m_Clients.size(); ++slot) {
+    Close(slot);
+  }
+}
+
+Waiting Server::WaitingFor(std::size_t slot) const {
+  const Client &client = m_Clients.at(slot);
+  if (client.connection == nullptr) {
+    return {};
+  }
+  return {.handle = client.peer->Handle(), .for_receive = client.lingering || !client.connection->Space().empty(), .for_send = !client.connection->Pending().empty()};
+}
+
+void Server::Linger(std::size_t slot, double now) {
+  std::array<char, kLingerReadBytes> dropped{};
+  const Transfer received = m_Clients.at(slot).peer->Receive(dropped);
+  if (received.broken || now >= m_Clients.at(slot).linger_until) {
+    Abandon(slot);
+  }
+}
+
+void Server::ServeSlot(std::size_t slot, double now) {
+  Client &client = m_Clients.at(slot);
+  if (client.lingering) {
+    Linger(slot, now);
+    return;
+  }
+  Connection &connection = *client.connection;
+  const std::span<char> room = connection.Space();
+  if (!room.empty()) {
+    const Transfer received = client.peer->Receive(room);
+    if (received.broken) {
+      client.peer_gone = true;
+    } else if (received.bytes > 0) {
+      connection.Received(received.bytes, now);
+    }
+  }
+  if (!client.peer_gone) {
+    connection.Pump(now);
+  }
+  const SendResult sent = SendPending(client, now);
+  if (sent == SendResult::kBroken) {
+    Abandon(slot);
+    return;
+  }
+  m_bSending = m_bSending || sent == SendResult::kNextPiece;
+  m_Table.SetIdle(slot, connection.State() == ConnectionState::kIdle, now);
+  if (connection.Done() && connection.PowerRequested()) {
+    client.peer->Finish();
+    client.lingering = true;
+    client.linger_until = now + kPowerPeerSeconds;
+  } else if (connection.Done()) {
+    Finish(slot);
+  } else if ((client.peer_gone && connection.Pending().empty()) || connection.Expired(now)) {
+    Abandon(slot);
+  }
+}
+
+void Server::Abandon(std::size_t slot) {
+  const std::optional<PowerAction> power = m_Clients.at(slot).connection->PowerRequested();
+  Close(slot);
+  if (power) {
+    m_pFrame->Power(*power);
+  }
+}
+
+Server::SendResult Server::SendPending(Client &client, double now) {
+  // One piece a step, because the connection reads the next piece of a body
+  // into the wire as soon as one is out, and Circle's socket on the Pi takes
+  // every piece while its queue drains as fast as the LAN acknowledges. A loop
+  // to the end of the body sends a screenshot of 2.8 MB in one step of 7.7 s,
+  // and every other client waits that long for its answer and gives up (P130).
+  std::size_t left = client.connection->Pending().size();
+  while (left > 0) {
+    const Transfer sent = client.peer->Send(client.connection->Pending().first(left));
+    if (sent.broken) {
+      return SendResult::kBroken;
+    }
+    if (sent.bytes == 0) {
+      return SendResult::kHeld;
+    }
+    const std::size_t taken = std::min(sent.bytes, left);
+    left -= taken;
+    client.connection->Sent(taken, now);
+  }
+  return client.connection->Pending().empty() ? SendResult::kHeld : SendResult::kNextPiece;
+}
+
+void Server::Finish(std::size_t slot) {
+  m_Clients.at(slot).peer->Finish();
+  Close(slot);
+}
+
+void Server::Close(std::size_t slot) {
+  m_Clients.at(slot) = Client{};
+  m_Table.Release(slot);
+}
+
+}  // namespace prvsly::admin

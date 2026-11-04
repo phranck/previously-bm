@@ -1,0 +1,27 @@
+# interface/f12: The F12 menu as data, its entries, panels, controls and questions, the messages why the NeXT stopped, the keys and clicks that move through them, where the approved mockup puts every part, the picture drawn of it, and their turns on the emulator's thread.
+
+MODULES += interface/f12
+interface/f12.interface := interface/f12/menu_front.h interface/f12/message_front.h interface/f12/menu_input.hpp interface/f12/menu_layout.hpp interface/f12/menu_message.hpp interface/f12/menu_picture.hpp interface/f12/menu_pointer.hpp interface/f12/menu_settings.hpp interface/f12/menu_structure.hpp interface/f12/menu_target.hpp interface/f12/menu_values.hpp
+interface/f12.sources := interface/f12/front_picture.cpp interface/f12/menu_front.cpp interface/f12/message_front.cpp interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_message.cpp interface/f12/menu_picture.cpp interface/f12/menu_pointer.cpp interface/f12/menu_settings.cpp interface/f12/menu_structure.cpp interface/f12/menu_target.cpp interface/f12/menu_values.cpp
+interface/f12.depends := core/input core/memory core/next core/settings core/text emulator/previous/machine emulator/previous/sound host interface/boot interface/nextstep
+interface/f12.test_depends := core/testing
+interface/f12.tests := interface/f12/menu_input_test interface/f12/menu_layout_test interface/f12/menu_message_test interface/f12/menu_picture_test interface/f12/menu_pointer_test interface/f12/menu_settings_test interface/f12/menu_structure_test interface/f12/menu_target_test
+# What the menu's input needs to choose from: the card's disk images (core/next/next_browser.hpp) and the sizes of a blank disk (core/next/next_blanks.hpp).
+interface/f12/choose_sources := core/next/next_blanks.cpp core/next/next_browser.cpp core/next/next_folder.cpp core/next/next_images.cpp core/next/next_rows.cpp core/text/any_case.cpp
+interface/f12/menu_structure_test.sources := interface/f12/menu_structure_test.cpp interface/f12/menu_structure.cpp
+interface/f12/menu_input_test.sources = interface/f12/menu_input_test.cpp interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp $(interface/f12/choose_sources)
+interface/f12/menu_layout_test.sources := interface/f12/menu_layout_test.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp
+interface/f12/menu_pointer_test.sources := interface/f12/menu_pointer_test.cpp interface/f12/menu_pointer.cpp
+interface/f12/menu_settings_test.sources := interface/f12/menu_settings_test.cpp interface/f12/menu_settings.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp core/next/next_choices.cpp core/next/next_images.cpp core/text/any_case.cpp
+# What draws the menu, which its picture's test and its clicks' test build
+# on. Expanded when a rule is made, since interface/nextstep/module.mk is
+# read after this one.
+interface/f12/drawing_sources = interface/f12/menu_picture.cpp interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp $(interface/f12/choose_sources) $(interface/nextstep.sources) core/text/text_line.cpp core/text/utf8.cpp
+interface/f12/menu_picture_test.sources = interface/f12/menu_picture_test.cpp $(interface/f12/drawing_sources)
+interface/f12/menu_target_test.sources = interface/f12/menu_target_test.cpp interface/f12/menu_target.cpp $(interface/f12/drawing_sources)
+interface/f12/menu_message_test.sources = interface/f12/menu_message_test.cpp interface/f12/menu_message.cpp $(interface/f12/drawing_sources)
+
+# stb_truetype's header as a system's, as interface/nextstep/module.mk gives its tests.
+interface/f12/menu_picture_test.flags := -isystem third_party/stb
+interface/f12/menu_target_test.flags := -isystem third_party/stb
+interface/f12/menu_message_test.flags := -isystem third_party/stb

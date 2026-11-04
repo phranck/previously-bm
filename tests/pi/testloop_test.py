@@ -1,0 +1,870 @@
+#!/usr/bin/env python3
+"""Tests of testloop.py's requests and shutdown on a slow emulator, of the
+address it reaches a Pi at when the Pi's name also resolves to an old one, of
+the session the admin asks for, of the kernel sent in pieces, of a kernel
+built from uncommitted changes, which is never deployed, of its power
+key, which is never pressed on a NeXT that is off or starting, of an open F12
+menu closed before the power key, of a restart that comes without a
+reply to the reboot request, and of the lease of tests/pi/pilock.py that every
+command reaching a Pi, status aside, needs before it sends anything.
+
+    python3 tests/pi/testloop_test.py
+
+An admin that answers late or resets connections is played by a local HTTP
+server; the Power panel by stand-ins for the key presses, the screen and the
+log. The waits are shortened so the tests take a second or two.
+"""
+
+import contextlib
+import http.server
+import io
+import json
+import os
+import shutil
+import socket
+import socketserver
+import tempfile
+import threading
+import time
+import unittest
+import unittest.mock
+
+import pilock
+import testloop
+
+# Shortened waits, so a test that waits for a deadline is quick.
+QUICK_PAUSE_SECONDS = 0.01
+QUICK_RETRY_SECONDS = 2.0
+QUICK_GIVE_UP_SECONDS = 0.3
+QUICK_PANEL_WAIT_SECONDS = 0.5
+QUICK_KEY_REPEAT_SECONDS = 0.1
+QUICK_SHUTDOWN_WAIT_SECONDS = 0.5
+# A deadline is missed by at most this much: the longest pause plus slack.
+LATE_SECONDS = 1.0
+# More resets than a handful of retries outlasts: only retrying until the
+# deadline gets through them.
+MANY_RESETS = 6
+# An admin that never answers.
+ALWAYS_RESETS = 10 ** 6
+# An HTTP error, which is an answer.
+FORBIDDEN = 403
+# The boots a restarting Pi reports in its status: before the restart, then after it.
+BOOT_BEFORE = "the boot before the restart"
+BOOT_AFTER = "the boot after the restart"
+# The presses of the power key before the Power panel shows.
+PRESSES_UNTIL_PANEL = 3
+# The password the stand-in admin accepts, and one it does not.
+PASSWORD = "a test password"
+WRONG_PASSWORD = "not the password"
+# The bytes of a piece of the kernel in the tests, and how many pieces the
+# kernel they send has; the last is shorter.
+TEST_PIECE_BYTES = 10
+TEST_PIECES = 3
+TEST_LAST_PIECE_BYTES = 4
+# The status the stand-in admin refuses with.
+CONFLICT = 409
+# The Pi's admin listens on HTTP's own port, and on its fallback where it
+# cannot (kAdminPort and kAdminFallbackPort in
+# boards/raspberry-pi/admin/admin_start.hpp).
+ADMIN_PORT = 80
+ADMIN_FALLBACK_PORT = 8080
+# The admin's route that installs a kernel in pieces, which every build has
+# (kKernelRoute in interface/admin-kernel/kernel_routes.hpp).
+KERNEL_ROUTE = "/api/kernel"
+# What the admin answers a piece that continues no kernel with.
+REASON_OUT_OF_ORDER = "kernel.upload-out-of-order"
+# Where a test build's admin answers the claim code its screen shows
+# (interface/admin-test/test_routes.hpp), and the code the stand-in shows.
+CLAIM_CODE_ROUTE = "/api/test/claim-code"
+CLAIM_CODE = "12345678"
+# The banners the kernels in the tests carry, as a kernel logs its first line
+# (boards/raspberry-pi/kernel/pi_kernel.cpp): a committed build, a build of
+# uncommitted changes, and one as run used to make it, with the time after it.
+CLEAN_BANNER = "Previously 0.2.0 (abc, Previous r1858)"
+DIRTY_BANNER = "Previously 0.2.0 (6de246e-dirty, Previous r1858)"
+TIMED_DIRTY_BANNER = "Previously 0.2.0 (6de246e-dirty+1793721706, Previous r1858)"
+# What a kernel holds around its banner in the tests.
+KERNEL_PADDING = b"\x00\x7fELF kernel bytes\x00"
+# The test Pi the lease tests act on, by the name pilock.py leases it under,
+# and by the longer name its router gives it.
+LEASED_PI = "next4"
+LEASED_PI_FULL_NAME = "next4.fritz.box"
+# An address, which names no test Pi pilock.py leases.
+PI_ADDRESS = "192.168.178.44"
+# The session the lease tests act for, and another one that holds the Pi instead.
+SESSION = "testloop-test-session"
+OTHER_SESSION = "another session"
+# A lease that lasts the whole test, in minutes: `10`.
+LONG_LEASE_MINUTES = 10.0
+# A lease that has run out already, one second ago, in minutes: `-1 / 60`.
+EXPIRED_LEASE_MINUTES = -1.0 / 60.0
+# How long a wait in the lease tests may take at most before it counts as one
+# that went on polling, in seconds: `5`.
+LEASE_WAIT_SECONDS = 5
+# The answer TricklingServer never finishes: the length it announces, in
+# bytes, and the pause between two of its bytes, in seconds, far below any
+# read timeout.
+ENDLESS_BYTES = 10 ** 9
+TRICKLE_PAUSE_SECONDS = 0.05
+# The most of a request TricklingServer reads before it answers, in bytes.
+REQUEST_BYTES = 64 * 1024
+# The shortened limits of the timeout tests, in seconds: for one answer, and
+# for resolving a name.
+QUICK_ANSWER_DEADLINE_SECONDS = 0.3
+QUICK_RESOLVE_SECONDS = 0.3
+# How long a timeout test waits for a call that should have ended, in
+# seconds, before it counts the call as hung: `5`.
+HUNG_SECONDS = 5.0
+
+
+def write_kernel(folder, banner, name="previously-pi5.img"):
+    """Writes a kernel named NAME into FOLDER whose bytes hold BANNER, and
+    returns its path."""
+    path = os.path.join(folder, name)
+    with open(path, "wb") as kernel:
+        kernel.write(KERNEL_PADDING + banner.encode("ascii") + KERNEL_PADDING)
+    return path
+
+
+class ResettingServer:
+    """An admin on 127.0.0.1 that resets its first RESETS connections and
+    then answers every request with STATUS and BODY."""
+
+    def __init__(self, resets, body=b"ok", status=200):
+        self.requests = 0
+        server = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802 (BaseHTTPRequestHandler's name)
+                server.requests += 1
+                if server.requests <= resets:
+                    # Closed without an answer: the client sees the
+                    # connection reset, as a Pi's that is restarting.
+                    self.close_connection = True
+                    self.connection.close()
+                    return
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            do_POST = do_GET  # noqa: N815
+
+            def log_message(self, *arguments):
+                pass
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.host = "127.0.0.1:%d" % self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exception):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+class TricklingServer:
+    """An admin on 127.0.0.1 that takes every connection and answers it with
+    a body of ENDLESS_BYTES, one byte every TRICKLE_PAUSE_SECONDS, so its
+    answer never ends although no single read waits long. CONNECTIONS counts
+    the connections it took."""
+
+    def __init__(self):
+        self.connections = 0
+        self.stopped = threading.Event()
+        server = self
+
+        class Handler(socketserver.BaseRequestHandler):
+            def handle(self):
+                server.connections += 1
+                self.request.recv(REQUEST_BYTES)
+                try:
+                    self.request.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % ENDLESS_BYTES)
+                    while not server.stopped.wait(TRICKLE_PAUSE_SECONDS):
+                        self.request.sendall(b"x")
+                except OSError:
+                    return
+
+        self.tcp = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
+        self.tcp.daemon_threads = True
+        self.host = "127.0.0.1:%d" % self.tcp.server_address[1]
+        self.thread = threading.Thread(target=self.tcp.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exception):
+        self.stopped.set()
+        self.tcp.shutdown()
+        self.tcp.server_close()
+
+
+def ends(test, function, *arguments):
+    """What FUNCTION(ARGUMENTS) raised, None if it returned, run in a thread of
+    its own; fails TEST if the call has not ended within HUNG_SECONDS."""
+    raised = []
+
+    def call():
+        try:
+            function(*arguments)
+        except BaseException as error:  # noqa: BLE001 (the test looks at what it was)
+            raised.append(error)
+        else:
+            raised.append(None)
+
+    worker = threading.Thread(target=call, daemon=True)
+    worker.start()
+    worker.join(HUNG_SECONDS)
+    test.assertFalse(worker.is_alive(), "%s still runs after %s s" % (function.__name__, HUNG_SECONDS))
+    return raised[0]
+
+
+class StandInAdmin:
+    """An admin on 127.0.0.1 that signs in the PASSWORD, wants the session it
+    handed out on every other route, and can forget its sessions as a
+    restart does. CALLS lists what it was asked, as (method, path, body,
+    Origin, Cookie). BODIES maps a route's path without its query to the body
+    it answers a signed-in request with; every other route answers "ok"."""
+
+    def __init__(self, claimed=True, bodies=None):
+        self.claimed = claimed
+        self.bodies = bodies or {}
+        self.sessions = set()
+        self.calls = []
+        self.issued = 0
+        server = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def answer(self, status, body, cookie=None):
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                if cookie:
+                    self.send_header("Set-Cookie", "previously_session=%s; Path=/; HttpOnly" % cookie)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def refuse(self, status, reason):
+                self.answer(status, json.dumps({"ok": False, "reason": reason}).encode("utf-8"))
+
+            def open_session(self):
+                server.issued += 1
+                cookie = "s%d" % server.issued
+                server.sessions.add(cookie)
+                self.answer(200, b'{"ok":true}', cookie)
+
+            def handle_any(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length)
+                cookie = (self.headers.get("Cookie") or "").partition("=")[2]
+                server.calls.append((self.command, self.path, body, self.headers.get("Origin"), cookie))
+                if self.path == "/api/session" and self.command == "GET":
+                    self.answer(200, json.dumps({"claimed": server.claimed}).encode("utf-8"))
+                elif self.path == "/api/session":
+                    if json.loads(body).get("password") == PASSWORD:
+                        self.open_session()
+                    else:
+                        self.refuse(FORBIDDEN, "password.refused")
+                elif self.path == CLAIM_CODE_ROUTE and not server.claimed:
+                    self.answer(200, json.dumps({"code": CLAIM_CODE}).encode("utf-8"))
+                elif self.path == "/api/password":
+                    if not server.claimed and json.loads(body).get("code") != CLAIM_CODE:
+                        self.refuse(FORBIDDEN, "claim.code-refused")
+                        return
+                    server.claimed = True
+                    self.open_session()
+                elif cookie not in server.sessions:
+                    self.refuse(FORBIDDEN, "password.required")
+                elif self.path == "/api/conflict":
+                    self.refuse(CONFLICT, REASON_OUT_OF_ORDER)
+                else:
+                    self.answer(200, server.bodies.get(self.path.partition("?")[0], b"ok"))
+
+            do_GET = handle_any  # noqa: N815
+            do_POST = handle_any  # noqa: N815
+
+            def log_message(self, *arguments):
+                pass
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.host = "127.0.0.1:%d" % self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    def forget(self):
+        """Forgets every session, as a restart does."""
+        self.sessions.clear()
+
+    def paths(self, method):
+        """The paths asked with METHOD, in order."""
+        return [path for called, path, *_ in self.calls if called == method]
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exception):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+class Quick(unittest.TestCase):
+    """Shortens testloop's waits for a test, gives it the admin password, and
+    puts everything back after."""
+
+    NAMES = ("RETRY_SECONDS", "RETRY_PAUSE_FIRST_SECONDS", "PANEL_WAIT_SECONDS",
+             "POWER_KEY_REPEAT_SECONDS", "SHUTDOWN_WAIT_SECONDS", "key", "wait_for_screen", "shows",
+             "switched_off_since", "require_test_build", "read_log", "status", "put", "shutdown",
+             "request", "RESTART_GRACE_SECONDS", "POLL_SECONDS", "addresses", "UPLOAD_PIECE_BYTES",
+             "tree_commit", "RESTART_WAIT_SECONDS", "exchange")
+
+    def setUp(self):
+        self.saved = {name: getattr(testloop, name) for name in self.NAMES if hasattr(testloop, name)}
+        testloop.RETRY_SECONDS = QUICK_RETRY_SECONDS
+        testloop.RETRY_PAUSE_FIRST_SECONDS = QUICK_PAUSE_SECONDS
+        testloop.PANEL_WAIT_SECONDS = QUICK_PANEL_WAIT_SECONDS
+        testloop.POWER_KEY_REPEAT_SECONDS = QUICK_KEY_REPEAT_SECONDS
+        testloop.SHUTDOWN_WAIT_SECONDS = QUICK_SHUTDOWN_WAIT_SECONDS
+        testloop.SESSIONS.clear()
+        environment = unittest.mock.patch.dict(os.environ, {testloop.PASSWORD_VARIABLE: PASSWORD})
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop(testloop.PASSWORD_FILE_VARIABLE, None)
+
+    def tearDown(self):
+        testloop.SESSIONS.clear()
+        for name, value in self.saved.items():
+            setattr(testloop, name, value)
+
+
+class RequestTest(Quick):
+    def test_a_repeatable_request_outlasts_many_resets(self):
+        with ResettingServer(resets=MANY_RESETS) as server:
+            self.assertEqual(testloop.exchange(server.host, "/api/test/log")[0], b"ok")
+            self.assertEqual(server.requests, MANY_RESETS + 1)
+
+    def test_a_repeatable_request_gives_up_at_its_deadline(self):
+        testloop.RETRY_SECONDS = QUICK_GIVE_UP_SECONDS
+        with ResettingServer(resets=ALWAYS_RESETS) as server:
+            started = time.monotonic()
+            with self.assertRaises(testloop.TestLoopError):
+                testloop.exchange(server.host, "/api/status")
+            self.assertLess(time.monotonic() - started, QUICK_GIVE_UP_SECONDS + LATE_SECONDS)
+            self.assertGreater(server.requests, 1)
+
+    def test_a_request_not_safe_to_repeat_is_sent_once(self):
+        with ResettingServer(resets=1) as server:
+            with self.assertRaises(testloop.NoAnswer):
+                testloop.exchange(server.host, "/api/reboot", b"", "POST")
+            self.assertEqual(server.requests, 1)
+
+    def test_an_http_error_is_an_answer(self):
+        with ResettingServer(resets=0, status=FORBIDDEN) as server:
+            with self.assertRaises(testloop.TestLoopError) as raised:
+                testloop.exchange(server.host, "/api/reboot", b"", "POST")
+            self.assertNotIsInstance(raised.exception, testloop.NoAnswer)
+
+
+class TimeoutTest(Quick):
+    """Every attempt of a request ends: an answer that never ends and a name
+    that never resolves count as no answer."""
+
+    def setUp(self):
+        super().setUp()
+        testloop.ANSWERING.clear()
+        self.addCleanup(testloop.ANSWERING.clear)
+        testloop.RETRY_SECONDS = QUICK_GIVE_UP_SECONDS
+        for name, value in (("ANSWER_DEADLINE_SECONDS", QUICK_ANSWER_DEADLINE_SECONDS),
+                            ("RESOLVE_TIMEOUT_SECONDS", QUICK_RESOLVE_SECONDS)):
+            limit = unittest.mock.patch.object(testloop, name, value, create=True)
+            limit.start()
+            self.addCleanup(limit.stop)
+
+    def test_an_answer_that_never_ends_is_no_answer(self):
+        with TricklingServer() as server:
+            raised = ends(self, testloop.exchange, server.host, "/api/test/screen")
+        self.assertIsInstance(raised, testloop.NoAnswer)
+
+    def test_a_name_that_never_resolves_is_no_answer(self):
+        released = threading.Event()
+        self.addCleanup(released.set)
+
+        def getaddrinfo(*arguments, **named):
+            """A resolver that does not answer until the test has ended."""
+            released.wait()
+            raise OSError("released")
+
+        with unittest.mock.patch.object(testloop.socket, "getaddrinfo", getaddrinfo):
+            raised = ends(self, testloop.exchange, LEASED_PI_FULL_NAME, "/api/status")
+        self.assertIsInstance(raised, testloop.NoAnswer)
+
+
+class AddressTest(Quick):
+    def setUp(self):
+        super().setUp()
+        testloop.ANSWERING.clear()
+
+    def tearDown(self):
+        testloop.ANSWERING.clear()
+        super().tearDown()
+
+    def stand_in(self, *ports):
+        """Has every name resolve to 127.0.0.1 at PORTS, in turn; returns the
+        names looked up."""
+        looked_up = []
+
+        def addresses(host):
+            looked_up.append(host)
+            return [("127.0.0.1", port) for port in ports]
+
+        testloop.addresses = addresses
+        return looked_up
+
+    def test_a_name_is_reached_at_the_address_that_answers_and_kept(self):
+        with ResettingServer(resets=0) as server:
+            looked_up = self.stand_in(closed_port(), port_of(server))
+            self.assertEqual(testloop.exchange("next4.fritz.box", "/api/status")[0], b"ok")
+            self.assertEqual(testloop.exchange("next4.fritz.box", "/api/status")[0], b"ok")
+            self.assertEqual(looked_up, ["next4.fritz.box"])
+            self.assertEqual(server.requests, 2)
+
+    def test_an_address_that_stops_answering_is_looked_up_again(self):
+        with ResettingServer(resets=0) as first:
+            self.stand_in(port_of(first))
+            self.assertEqual(testloop.exchange("next4.fritz.box", "/api/status")[0], b"ok")
+        with ResettingServer(resets=0, body=b"moved") as second:
+            looked_up = self.stand_in(port_of(second))
+            self.assertEqual(testloop.exchange("next4.fritz.box", "/api/status")[0], b"moved")
+            self.assertEqual(looked_up, ["next4.fritz.box"])
+
+    def test_no_address_that_answers_is_no_answer(self):
+        self.stand_in(closed_port())
+        with self.assertRaises(testloop.NoAnswer):
+            testloop.exchange("next4.fritz.box", "/api/reboot", b"", "POST")
+
+    def test_a_host_without_a_port_is_reached_at_the_admins_port(self):
+        addresses = self.saved["addresses"]
+        self.assertEqual(addresses("127.0.0.1"), [("127.0.0.1", ADMIN_PORT)])
+        self.assertEqual(addresses("127.0.0.1:%d" % ADMIN_FALLBACK_PORT), [("127.0.0.1", ADMIN_FALLBACK_PORT)])
+
+
+def port_of(server):
+    """The port a ResettingServer listens on."""
+    return int(server.host.rsplit(":", 1)[1])
+
+
+def closed_port():
+    """A port on 127.0.0.1 nothing listens on, as the address a Pi no longer
+    has."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+class SessionTest(Quick):
+    def test_a_request_signs_in_once_and_says_where_it_comes_from(self):
+        with StandInAdmin() as admin:
+            self.assertEqual(testloop.request(admin.host, "/api/status"), b"ok")
+            self.assertEqual(testloop.request(admin.host, "/api/test/key?usage=4", b"", "POST"), b"ok")
+            self.assertEqual(admin.paths("POST"), ["/api/session", "/api/test/key?usage=4"])
+            session_call, key_call = [call for call in admin.calls if call[0] == "POST"]
+            self.assertEqual(json.loads(session_call[2]), {"password": PASSWORD})
+            self.assertEqual(key_call[3], "http://" + admin.host)
+            self.assertEqual({call[4] for call in admin.calls if call[1] != "/api/session"}, {"s1"})
+
+    def test_a_forgotten_session_is_made_again_once(self):
+        with StandInAdmin() as admin:
+            testloop.request(admin.host, "/api/status")
+            admin.forget()
+            self.assertEqual(testloop.request(admin.host, "/api/status"), b"ok")
+            self.assertEqual(admin.paths("POST"), ["/api/session", "/api/session"])
+            self.assertEqual(admin.paths("GET"), ["/api/status", "/api/status", "/api/status"])
+
+    def test_a_wrong_password_is_tried_once(self):
+        os.environ[testloop.PASSWORD_VARIABLE] = WRONG_PASSWORD
+        with StandInAdmin() as admin:
+            with self.assertRaises(testloop.Refused) as raised:
+                testloop.request(admin.host, "/api/status")
+            self.assertEqual(raised.exception.reason, "password.refused")
+            self.assertEqual(admin.paths("POST"), ["/api/session"])
+
+    def test_a_refusal_for_another_reason_is_not_repeated(self):
+        with StandInAdmin() as admin:
+            with self.assertRaises(testloop.Refused) as raised:
+                testloop.request(admin.host, "/api/conflict", b"", "POST")
+            self.assertEqual(raised.exception.reason, REASON_OUT_OF_ORDER)
+            self.assertEqual(admin.paths("POST").count("/api/conflict"), 1)
+
+    def test_the_password_comes_from_the_variable_or_from_a_file(self):
+        self.assertEqual(testloop.admin_password(), PASSWORD)
+        del os.environ[testloop.PASSWORD_VARIABLE]
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.admin_password()
+        with tempfile.NamedTemporaryFile("w", suffix=".password") as password_file:
+            password_file.write("%s\nsecond line\n" % PASSWORD)
+            password_file.flush()
+            os.environ[testloop.PASSWORD_FILE_VARIABLE] = password_file.name
+            self.assertEqual(testloop.admin_password(), PASSWORD)
+
+    def test_a_pi_without_a_password_is_given_one_and_signed_in(self):
+        with StandInAdmin(claimed=False) as admin:
+            self.assertTrue(testloop.claim(admin.host))
+            self.assertTrue(admin.claimed)
+            self.assertEqual(testloop.request(admin.host, "/api/status"), b"ok")
+            self.assertEqual(admin.paths("POST"), ["/api/password"])
+            claims = [call for call in admin.calls if call[1] == "/api/password"]
+            self.assertEqual(json.loads(claims[0][2]), {"password": PASSWORD, "code": CLAIM_CODE})
+
+    def test_a_pi_with_a_password_is_left_alone(self):
+        with StandInAdmin(claimed=True) as admin:
+            self.assertFalse(testloop.claim(admin.host))
+            self.assertEqual(admin.paths("POST"), [])
+
+
+class PutTest(Quick):
+    def test_the_kernel_goes_in_pieces_in_order(self):
+        testloop.UPLOAD_PIECE_BYTES = TEST_PIECE_BYTES
+        kernel = bytes(range(TEST_PIECE_BYTES * (TEST_PIECES - 1) + TEST_LAST_PIECE_BYTES))
+        with tempfile.NamedTemporaryFile(suffix=".img") as kernel_file, StandInAdmin() as admin:
+            kernel_file.write(kernel)
+            kernel_file.flush()
+            testloop.put(admin.host, kernel_file.name)
+            pieces = [call for call in admin.calls if call[1].startswith(KERNEL_ROUTE + "?")]
+        total = len(kernel)
+        self.assertEqual([call[1] for call in pieces],
+                         [KERNEL_ROUTE + "?offset=%d&total=%d" % (offset, total)
+                          for offset in range(0, total, TEST_PIECE_BYTES)])
+        self.assertEqual(b"".join(call[2] for call in pieces), kernel)
+        self.assertEqual(len(pieces), TEST_PIECES)
+
+
+class DeployTest(Quick):
+    def stand_ins(self, reboot_error):
+        """A Pi 5 that restarts on the reboot request, whose reply is
+        REBOOT_ERROR raised, or a reply for None. Returns the paths
+        requested."""
+        requested = []
+        restarted = []
+
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            requested.append(path)
+            restarted.append(True)
+            if reboot_error is not None:
+                raise reboot_error
+            return b"{}"
+
+        def status(host):
+            boot = BOOT_AFTER if restarted else BOOT_BEFORE
+            return {"model": "Raspberry Pi 5", "boot": boot, "commit": "abc", "test_build": True}
+
+        testloop.request = request
+        testloop.status = status
+        testloop.put = lambda host, path: None
+        testloop.shutdown = lambda host: None
+        testloop.RESTART_GRACE_SECONDS = 0
+        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
+        return requested
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.kernel = write_kernel(folder.name, CLEAN_BANNER)
+
+    def test_a_restart_without_a_reply_counts(self):
+        requested = self.stand_ins(testloop.NoAnswer("POST /api/reboot: timed out"))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            after = testloop.deploy("next5", self.kernel, expected_git="abc")
+        self.assertEqual(after["boot"], BOOT_AFTER)
+        self.assertEqual(requested, ["/api/reboot"])
+        self.assertIn("waiting for the restart", printed.getvalue())
+
+    def test_an_http_error_to_the_reboot_request_fails(self):
+        self.stand_ins(testloop.TestLoopError("POST /api/reboot: 403 missing header"))
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.deploy("next5", self.kernel, expected_git="abc")
+
+
+class DirtyKernelTest(Quick):
+    def stand_ins(self):
+        """Every step that reaches the Pi, each recorded in the list returned."""
+        reached = []
+        testloop.status = lambda host: reached.append("status") or {"model": "Raspberry Pi 5", "boot": BOOT_BEFORE}
+        testloop.shutdown = lambda host: reached.append("shutdown")
+        testloop.put = lambda host, path: reached.append("put")
+        testloop.request = lambda host, path, *arguments, **named: reached.append(path) or b"{}"
+        testloop.RESTART_GRACE_SECONDS = 0
+        testloop.RESTART_WAIT_SECONDS = QUICK_GIVE_UP_SECONDS
+        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
+        return reached
+
+    def test_a_dirty_kernel_is_refused_before_anything_reaches_the_pi(self):
+        for banner in (DIRTY_BANNER, TIMED_DIRTY_BANNER):
+            reached = self.stand_ins()
+            with tempfile.TemporaryDirectory() as folder:
+                kernel = write_kernel(folder, banner)
+                with self.assertRaises(testloop.TestLoopError) as raised:
+                    testloop.deploy("next5", kernel, without_shutdown=True)
+            self.assertEqual(reached, [])
+            self.assertIn(banner, str(raised.exception))
+
+    def test_run_refuses_a_tree_with_uncommitted_changes_before_it_builds(self):
+        testloop.tree_commit = lambda: "6de246e-dirty"
+        with unittest.mock.patch.object(testloop.subprocess, "run") as built:
+            with self.assertRaises(testloop.TestLoopError) as raised:
+                testloop.build_test_kernel("5")
+        built.assert_not_called()
+        self.assertIn("6de246e-dirty", str(raised.exception))
+
+
+class Leased(Quick):
+    """Gives a test a lock folder of its own in place of /tmp/pi-locks, so it
+    never reads or takes a lease another session has, and puts testloop's
+    leases back after."""
+
+    def setUp(self):
+        super().setUp()
+        root = tempfile.mkdtemp(prefix="testloop-test-locks-")
+        self.addCleanup(shutil.rmtree, root, True)
+        lock_root = unittest.mock.patch.object(pilock, "LOCK_ROOT", root)
+        lock_root.start()
+        self.addCleanup(lock_root.stop)
+        self.addCleanup(testloop.LEASES.clear)
+
+    def hold(self, who, minutes=LONG_LEASE_MINUTES):
+        """Gives WHO LEASED_PI for MINUTES and presents its token to testloop."""
+        lease = pilock.try_acquire_lease(pilock.LOCK_ROOT, who, LEASED_PI, minutes)
+        self.assertIsNotNone(lease)
+        self.assertEqual(lease[0], LEASED_PI)
+        os.environ[pilock.TOKEN_VARIABLE] = lease[1]
+
+    def stand_in_pi(self):
+        """Has every request record its path in the list returned, without
+        reaching anything."""
+        sent = []
+
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            sent.append(path)
+            return b"{}"
+
+        def exchange(host, path, *arguments, **named):
+            sent.append(path)
+            return b"{}", {}
+
+        testloop.request = request
+        testloop.exchange = exchange
+        return sent
+
+    def main(self, *arguments):
+        """What main(ARGUMENTS) returns, and what it wrote to stderr; nothing
+        is built."""
+        errors = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors), \
+                unittest.mock.patch.object(testloop.subprocess, "run") as built:
+            returned = testloop.main(list(arguments))
+        self.built = built.called
+        return returned, errors.getvalue()
+
+
+class CardTest(Leased):
+    def requests(self, *arguments):
+        """The requests main(ARGUMENTS) sends for SESSION, which holds
+        LEASED_PI, as (path, method, repeatable), and what it returns."""
+        sent = []
+
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            sent.append((path, method, repeatable))
+            return b"{}"
+
+        testloop.request = request
+        returned, _ = self.main(*arguments, testloop.WHO_OPTION, SESSION)
+        return sent, returned
+
+    def setUp(self):
+        super().setUp()
+        self.hold(SESSION)
+
+    def test_on_shows_the_test_card_and_off_the_next_again(self):
+        self.assertEqual(self.requests("card", LEASED_PI, "on"),
+                         ([("/api/test/card?show=1", "POST", True)], 0))
+        self.assertEqual(self.requests("card", LEASED_PI, "off"),
+                         ([("/api/test/card?show=0", "POST", True)], 0))
+
+    def test_anything_else_sends_nothing(self):
+        self.assertEqual(self.requests("card", LEASED_PI, "twice"), ([], testloop.EXIT_USAGE))
+
+
+class LeaseTest(Leased):
+    """Every command that reaches a Pi, status aside, runs only for the
+    session that holds the Pi's lease with time left."""
+
+    def test_a_command_without_who_is_refused_and_sends_nothing(self):
+        sent = self.stand_in_pi()
+        self.hold(SESSION)
+        returned, errors = self.main("key", LEASED_PI, str(testloop.USAGE_F10))
+        self.assertEqual(returned, testloop.EXIT_NO_WHO)
+        self.assertIn(testloop.WHO_OPTION, errors)
+        self.assertEqual(sent, [])
+
+    def test_a_command_for_a_session_without_the_lease_is_refused_and_sends_nothing(self):
+        sent = self.stand_in_pi()
+        returned, errors = self.main("key", LEASED_PI, str(testloop.USAGE_F10), testloop.WHO_OPTION, SESSION)
+        self.assertEqual((returned, sent), (testloop.EXIT_NO_LEASE, []))
+        self.assertIn(SESSION, errors)
+        self.hold(OTHER_SESSION)
+        returned, errors = self.main("key", LEASED_PI, str(testloop.USAGE_F10), testloop.WHO_OPTION, SESSION)
+        self.assertEqual((returned, sent), (testloop.EXIT_NO_LEASE, []))
+        self.assertIn(OTHER_SESSION, errors)
+
+    def test_a_command_whose_lease_ran_out_is_refused_and_sends_nothing(self):
+        sent = self.stand_in_pi()
+        self.hold(SESSION, EXPIRED_LEASE_MINUTES)
+        returned, _ = self.main("deploy", LEASED_PI, "previously-pi4.img", testloop.WHO_OPTION, SESSION)
+        self.assertEqual((returned, sent, self.built), (testloop.EXIT_NO_LEASE, [], False))
+
+    def test_a_pi_named_by_its_address_is_refused(self):
+        sent = self.stand_in_pi()
+        self.hold(SESSION)
+        returned, _ = self.main("key", PI_ADDRESS, str(testloop.USAGE_F10), testloop.WHO_OPTION, SESSION)
+        self.assertEqual((returned, sent), (testloop.EXIT_NO_LEASE, []))
+
+    def test_a_command_for_the_holder_goes_through(self):
+        sent = self.stand_in_pi()
+        self.hold(SESSION)
+        self.assertEqual(self.main("card", LEASED_PI, "on", testloop.WHO_OPTION, SESSION)[0], testloop.EXIT_OK)
+        self.assertEqual(self.main(testloop.WHO_OPTION, SESSION, "card", LEASED_PI_FULL_NAME, "off")[0],
+                         testloop.EXIT_OK)
+        self.assertEqual(sent, ["/api/test/card?show=1", "/api/test/card?show=0"])
+
+    def test_a_command_with_the_wrong_lease_token_is_refused(self):
+        sent = self.stand_in_pi()
+        self.hold(SESSION)
+        os.environ[pilock.TOKEN_VARIABLE] = "wrong"
+        returned, _ = self.main("card", LEASED_PI, "on", testloop.WHO_OPTION, SESSION)
+        self.assertEqual((returned, sent), (testloop.EXIT_NO_LEASE, []))
+
+    def test_status_needs_no_who(self):
+        sent = self.stand_in_pi()
+        self.assertEqual(self.main("status", LEASED_PI)[0], testloop.EXIT_OK)
+        self.assertEqual(sent, ["/api/status"])
+
+    def test_every_command_but_status_has_the_guard(self):
+        sent = self.stand_in_pi()
+        self.assertEqual([name for name, command in testloop.COMMANDS.items() if not command.needs_lease],
+                         ["status"])
+        self.hold(OTHER_SESSION)
+        for name, command in testloop.COMMANDS.items():
+            if not command.needs_lease:
+                continue
+            with self.subTest(command=name):
+                self.assertEqual(self.main(name, LEASED_PI)[0], testloop.EXIT_NO_WHO)
+                self.assertEqual(self.main(name, LEASED_PI, testloop.WHO_OPTION, SESSION)[0], testloop.EXIT_NO_LEASE)
+                self.assertEqual((sent, self.built), ([], False))
+
+    def test_a_lease_that_runs_out_during_a_command_stops_its_requests(self):
+        # The lease is asked again before every request, and a wait that takes
+        # a Pi that does not answer yet for one passes the refusal on.
+        looked_up = []
+        testloop.addresses = lambda host: looked_up.append(host) or [("127.0.0.1", closed_port())]
+        testloop.LEASES[LEASED_PI] = SESSION
+        started = time.monotonic()
+        with self.assertRaises(testloop.NoLease):
+            testloop.wait_for_screen(LEASED_PI, "workspace", LEASE_WAIT_SECONDS)
+        self.assertLess(time.monotonic() - started, LEASE_WAIT_SECONDS)
+        self.assertEqual(looked_up, [])
+
+
+class PowerPanelTest(Quick):
+    def stand_ins(self, shows_after, workspace=True, off_after=None, menu_open=False):
+        """The keys, the screen and the log: the panel shows once the power
+        key was pressed SHOWS_AFTER times (never for None), the screen shows
+        the Workspace with nothing in front of it if WORKSPACE, the log
+        tells that the NeXT switched itself off once OFF_AFTER keys were
+        pressed (never for None), and the F12 menu shows if MENU_OPEN until
+        its key is pressed."""
+        presses = []
+
+        def power_presses():
+            return presses.count(testloop.USAGE_F10)
+
+        def key(host, usage):
+            presses.append(usage)
+
+        def wait_for_screen(host, name, seconds):
+            if shows_after is not None and power_presses() >= shows_after:
+                return b"panel"
+            time.sleep(seconds)
+            raise testloop.TestLoopError("no %s" % name)
+
+        def shows(host, name):
+            if name == "power_panel":
+                return shows_after is not None and power_presses() >= shows_after
+            if name == "f12_menu":
+                return menu_open and testloop.USAGE_F12 not in presses
+            return workspace
+
+        def switched_off_since(host, log_before):
+            return off_after is not None and len(presses) >= off_after
+
+        testloop.key = key
+        testloop.wait_for_screen = wait_for_screen
+        testloop.shows = shows
+        testloop.switched_off_since = switched_off_since
+        testloop.require_test_build = lambda host: None
+        testloop.read_log = lambda host: ""
+        return presses
+
+    def test_the_power_key_is_pressed_again_until_the_panel_shows(self):
+        presses = self.stand_ins(shows_after=PRESSES_UNTIL_PANEL)
+        self.assertTrue(testloop.open_power_panel("next4", 0))
+        self.assertEqual(presses, [testloop.USAGE_F10] * PRESSES_UNTIL_PANEL)
+
+    def test_no_panel_gives_up_at_the_deadline(self):
+        presses = self.stand_ins(shows_after=None)
+        started = time.monotonic()
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.open_power_panel("next4", 0)
+        self.assertLess(time.monotonic() - started, QUICK_PANEL_WAIT_SECONDS + LATE_SECONDS)
+        self.assertGreaterEqual(len(presses), 2)
+
+    def test_the_power_key_is_not_pressed_again_without_the_workspace(self):
+        # Something is in front of the Workspace, the panel coming up, or
+        # the NeXT starts: another press could switch it off.
+        presses = self.stand_ins(shows_after=None, workspace=False)
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.open_power_panel("next4", 0)
+        self.assertEqual(presses, [testloop.USAGE_F10])
+
+    def test_the_power_key_is_not_pressed_again_once_the_next_is_off(self):
+        # The log is asked before the screen: a key switches a NeXT that is
+        # off on again, whatever the screen shows.
+        presses = self.stand_ins(shows_after=None, off_after=1)
+        self.assertFalse(testloop.open_power_panel("next4", 0))
+        self.assertEqual(presses, [testloop.USAGE_F10])
+
+    def test_shutdown_confirms_the_panel(self):
+        presses = self.stand_ins(shows_after=1, off_after=2)
+        testloop.shutdown("next4")
+        self.assertEqual(presses, [testloop.USAGE_F10, testloop.USAGE_RETURN])
+
+    def test_shutdown_presses_nothing_more_once_the_next_is_off(self):
+        presses = self.stand_ins(shows_after=None, off_after=1)
+        testloop.shutdown("next4")
+        self.assertEqual(presses, [testloop.USAGE_F10])
+
+    def test_shutdown_closes_an_open_f12_menu_first(self):
+        # The menu takes every key while it is open, the power key too.
+        presses = self.stand_ins(shows_after=1, off_after=3, menu_open=True)
+        testloop.shutdown("next4")
+        self.assertEqual(presses, [testloop.USAGE_F12, testloop.USAGE_F10, testloop.USAGE_RETURN])
+
+    def test_shutdown_presses_no_f12_without_the_menu(self):
+        presses = self.stand_ins(shows_after=1, off_after=2)
+        testloop.shutdown("next4")
+        self.assertNotIn(testloop.USAGE_F12, presses)
+
+
+if __name__ == "__main__":
+    unittest.main()

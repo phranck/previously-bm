@@ -1,0 +1,124 @@
+/**
+ * @file desktop_admin.hpp
+ * @brief The admin on the desktop, whole: its machine, its password, its sessions, its attempts, its routes, its frame and its server.
+ *
+ * The password, `previous.cfg` and the saved configurations are kept in
+ * memory, so a machine starts unclaimed and with neither file, and forgets
+ * all three when the program ends. The routes about the NeXT drive a
+ * `FixedEmulator` and keep their pictures in memory, because this admin runs
+ * beside no emulator, and the Pi's code behind `EmulatorSource` is the only
+ * code that drives one. The board's readings come from a `FixedBoard`,
+ * because a desktop has no firmware, card or cores of a Pi to read, and the
+ * Pi's code behind `BoardSource` is the only code that reads them.
+ * The disk routes stand on a card in memory that starts empty
+ * (`admin::MemoryDiskStore`), as the desktop has no card.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_BOARDS_DESKTOP_ADMIN_DESKTOP_ADMIN_HPP_
+#define PRVSLY_BOARDS_DESKTOP_ADMIN_DESKTOP_ADMIN_HPP_
+
+#include "boards/desktop/admin/admin_server.hpp"
+#include "boards/desktop/admin/host_platform.hpp"
+#include "interface/admin-access/attempts.hpp"
+#include "interface/admin-access/memory_password_file.hpp"
+#include "interface/admin-access/password.hpp"
+#include "interface/admin-access/sessions.hpp"
+#include "interface/admin-board/activity_routes.hpp"
+#include "interface/admin-board/fixed_board.hpp"
+#include "interface/admin-board/pi_routes.hpp"
+#include "interface/admin-disks/disk_routes.hpp"
+#include "interface/admin-disks/memory_disk_store.hpp"
+#include "interface/admin-emulator/emulator_routes.hpp"
+#include "interface/admin-emulator/fixed_emulator.hpp"
+#include "interface/admin-emulator/memory_pictures.hpp"
+#include "interface/admin-frame/connection.hpp"
+#include "interface/admin-frame/folder_part.hpp"
+#include "interface/admin-frame/frame.hpp"
+#include "interface/admin-frame/machine_routes.hpp"
+#include "interface/admin-frame/routes.hpp"
+#include "interface/admin-frame/status_part.hpp"
+#include "interface/admin-machine/configuration_routes.hpp"
+#include "interface/admin-machine/memory_machine_store.hpp"
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace prvsly::desktop {
+
+/** @brief The admin and everything it stands on, made together. */
+class DesktopAdmin {
+public:
+  /**
+   * @brief An admin that is not listening yet.
+   * @param config_path Where the emulator's configuration is, as `GET /api/health` reports it.
+   * @param log Takes the log lines; it outlives the admin.
+   */
+  DesktopAdmin(std::string config_path, admin::LogSink &log);
+
+  /**
+   * @brief Starts listening on the loopback.
+   * @param port The port; `0` for any port that is free.
+   * @return `false` if the server cannot listen.
+   */
+  [[nodiscard]] bool Listen(std::uint16_t port) { return m_Server.Listen(port); }
+
+  /**
+   * @brief The port the admin listens on.
+   * @return The port after a successful `Listen()`; `0` before.
+   */
+  [[nodiscard]] std::uint16_t Port() const { return m_Server.Port(); }
+
+  /**
+   * @brief Serves until told to stop.
+   * @param stop Set by another thread to end it.
+   */
+  void Run(const std::atomic<bool> &stop) { m_Server.Run(stop); }
+
+  /**
+   * @brief The claim code, which the desktop has no screen to show, so whoever started the admin hands it on (`admin::Frame::ClaimCode()`).
+   * @return The code while the admin has no password; `std::nullopt` once it has. Not to be called while `Run()` serves on another thread.
+   */
+  [[nodiscard]] std::optional<std::string_view> ClaimCode() { return m_Frame.ClaimCode(); }
+
+private:
+  HostPlatform m_Platform;                  ///< The machine.
+  admin::MemoryPasswordFile m_File;         ///< Where the password is kept: in memory.
+  std::vector<std::uint8_t> m_Workspace;    ///< The working memory of the password hash.
+  admin::Password m_Password;               ///< The machine's password.
+  admin::Sessions m_Sessions;               ///< The browsers signed in.
+  admin::Attempts m_Attempts;               ///< The wrong answers by source.
+  admin::FixedEmulator m_Emulator;          ///< The NeXT: a stand-in whose guest shuts down at once.
+  admin::MemoryPictures m_Pictures;         ///< The kept pictures of its screen, in memory.
+  admin::MemoryMachineStore m_MachineStore;  ///< Where `previous.cfg` and the saved configurations are kept: in memory.
+  /// How many parts the tree of files holds before Machines: `1`, the disks'.
+  static constexpr std::size_t kFolderPartCount = 1;
+  std::array<admin::FolderPart *, kFolderPartCount> m_FolderParts;  ///< What the tree of files holds before Machines: the disks' folders.
+  admin::ConfigurationRoutes m_Configuration;  ///< The routes of the machine's configuration, the tree of files, and what the status says the machine is set to, its file and whether it is set up, which asks the disks whether a system is on the card.
+  /// How many parts the status adds to the machine's facts: `2`, the emulator's and the configuration's.
+  static constexpr std::size_t kStatusPartCount = 2;
+  /// How many sets of routes the frame is asked after its own: `6`, the same as the Pi's without the files' and the test loop's.
+  static constexpr std::size_t kRouteSetCount = 6;
+  std::array<const admin::StatusPart *, kStatusPartCount> m_StatusParts;  ///< What the status adds to the machine's facts: the emulator's, then the configuration's.
+  admin::MachineRoutes m_Machine;           ///< The status and the reboot.
+  admin::EmulatorRoutes m_EmulatorRoutes;   ///< Starting and stopping the NeXT, and the pictures of its screen.
+  admin::FixedBoard m_Board;                ///< The board under the admin: a quiet Pi 5 whose values are set, since the desktop has no hardware to read.
+  admin::PiRoutes m_Pi;                     ///< How the board is doing and what is worth saying about it.
+  admin::ActivityRoutes m_Activity;         ///< What Activity Monitor draws, once and as a stream.
+  admin::MemoryDiskStore m_DiskStore;       ///< The card and the drives the disk routes see: in memory, empty at the start.
+  admin::DiskRoutes m_Disks;                ///< The routes about the disks, and the tree's folders about the card.
+  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks'.
+  admin::Frame m_Frame;                     ///< Decides about the requests.
+  AdminServer m_Server;                     ///< Moves the bytes.
+};
+
+}  // namespace prvsly::desktop
+
+#endif  // PRVSLY_BOARDS_DESKTOP_ADMIN_DESKTOP_ADMIN_HPP_

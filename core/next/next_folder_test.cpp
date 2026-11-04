@@ -1,0 +1,73 @@
+//
+// next_folder_test.cpp
+//
+// Tests a folder on the card as Insert Disk... lists it
+// (core/next/next_folder.hpp): its rows added and found, the folders first
+// and each group in the alphabet's order in any case, and that a row past
+// the most rows or the names' room is left out.
+//
+//   make -f scripts/build/host_tests.mk test
+//
+// This file is part of Previously. See LICENSE for licensing details.
+//
+
+#include "core/next/next_folder.hpp"
+
+#include "core/testing/check.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <string>
+#include <string_view>
+
+namespace {
+
+namespace next = prvsly::next;
+using prvsly::test::Check;
+
+constexpr const char *kName = "next folder";
+
+void TestSorted() {
+  next::CardFolder folder;
+  Check(folder.Add("nextstep-3.3.img", false) && folder.Add("openstep", true) && folder.Add("Developer-3.3.iso", false) &&
+            folder.Add("NeXTSTEP", true) && folder.Add("blank660.sd", false),
+        kName, "rows are added");
+  folder.Sort();
+  constexpr std::array<std::string_view, 5> kSorted{"NeXTSTEP", "openstep", "blank660.sd", "Developer-3.3.iso", "nextstep-3.3.img"};
+  constexpr std::array<bool, 5> kSortedFolders{true, true, false, false, false};
+  Check(std::ranges::equal(folder.Names(), kSorted) && std::ranges::equal(folder.Folders(), kSortedFolders), kName,
+        "the folders first, then the images, each in the alphabet's order in any case");
+  Check(folder.Find("openstep") == 1 && folder.Find("blank660.sd") == 2 && !folder.Find("OPENSTEP"), kName,
+        "a row is found by its name as the card writes it");
+}
+
+void TestSameInAnyCase() {
+  next::CardFolder folder;
+  static_cast<void>(folder.Add("disk.dd", false));
+  static_cast<void>(folder.Add("Disk.dd", false));
+  folder.Sort();
+  Check(folder.Names().size() == 2 && folder.Names()[0] == "Disk.dd", kName,
+        "two names the same in any case stand in the order of their bytes");
+}
+
+void TestFull() {
+  next::CardFolder folder;
+  Check(!folder.Add("", true) && folder.Names().empty(), kName, "an empty name is left out");
+  for (std::size_t row = 0; row < next::kFolderRows; ++row) {
+    static_cast<void>(folder.Add(std::to_string(row), false));
+  }
+  Check(folder.Names().size() == next::kFolderRows && !folder.Add("more.dd", false), kName, "a row past the most is left out");
+  folder.Clear();
+  Check(folder.Names().empty() && folder.Add(std::string(next::kFolderNameBytes, 'a'), false) && !folder.Add("b", false), kName,
+        "a name past the names' room is left out, and a cleared folder holds nothing");
+}
+
+}  // namespace
+
+int main() {
+  TestSorted();
+  TestSameInAnyCase();
+  TestFull();
+  return prvsly::test::Finish();
+}

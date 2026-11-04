@@ -1,0 +1,94 @@
+/**
+ * @file time_zone.hpp
+ * @brief The time zone setting as the C library takes it, and as NeXTSTEP's
+ *        zone file holds it.
+ *
+ * The settings keep the time zone as minutes east of UTC
+ * (`PRVSLY_SETTING_TIMEZONE` in `core/settings/settings.h`), which the menu
+ * offers from UTC-12 to UTC+14, `-720` to `840`; the C library's
+ * `localtime()` reads it from `TZ`, in POSIX's form, whose sign is the
+ * other way round: UTC+1 is `"UTC-1:00"`. The Pi sets both its clocks' zone
+ * from it as the network starts (`SetTimeZone` in
+ * `boards/raspberry-pi/network/clock.cpp`, called by `StartNetwork` in
+ * `link.cpp`). NeXTSTEP shows the time in the zone of its own file, which
+ * the emulator writes from the same setting as the NeXT starts
+ * (`NextZoneFile()`, `emulator/previous/machine/guest_zone.cpp`). Pure
+ * computation, so `core/network/time_zone_test.cpp` tests it on the host.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_CORE_NETWORK_TIME_ZONE_HPP_
+#define PRVSLY_CORE_NETWORK_TIME_ZONE_HPP_
+
+#include <cstddef>
+#include <span>
+
+namespace prvsly {
+
+/// The most minutes a time zone may lie from UTC, either way, less one:
+/// `1440`, so `-1439` to `1439` can be set. Circle's `CTimer::SetTimeZone()`
+/// takes no more. A zone outside it makes the Pi log that it cannot set the
+/// time zone, and neither clock's zone changes (`SetTimeZone` in
+/// `boards/raspberry-pi/network/clock.cpp`).
+inline constexpr int kTimeZoneMinutesLimit = 24 * 60;
+
+/**
+ * @brief Whether a time zone can be set.
+ * @param minutes_east Minutes east of UTC, any.
+ * @return `true` if it lies less than `kTimeZoneMinutesLimit` from UTC,
+ *         `false` otherwise.
+ */
+[[nodiscard]] bool TimeZoneValid(int minutes_east);
+
+/**
+ * @brief A time zone as POSIX's `TZ` names it: `"UTC-1:00"` for an hour
+ *        east.
+ *
+ * The Pi sets `TZ` to it (`SetTimeZone` in
+ * `boards/raspberry-pi/network/clock.cpp`), from which the C library's
+ * local time follows.
+ *
+ * @param minutes_east Minutes east of UTC, any; one that isn't
+ *        `TimeZoneValid()` gives no name.
+ * @param out Where the name and its NUL go, any size; the longest name,
+ *        `"UTC-23:59"`, needs `10` bytes.
+ * @return The name's length, from `8` to `9`; `0` if the zone isn't valid
+ *         or the name doesn't fit.
+ */
+std::size_t PosixTimeZone(int minutes_east, std::span<char> out);
+
+/// The most bytes a zone file of NeXTSTEP's takes: `59`, for a zone whose
+/// abbreviation is `"GMT+HHMM"` with its NUL. The zone `GMT` itself takes
+/// `54`.
+inline constexpr std::size_t kNextZoneFileBytesMax = 59;
+
+/**
+ * @brief A time zone as a zone file of NeXTSTEP's, the fixed zone of a
+ *        constant offset from UTC without daylight saving.
+ *
+ * NeXTSTEP reads its zone from `/private/etc/zoneinfo/localtime`. The file
+ * is the old `tzfile` format without a magic number: 32 reserved bytes of
+ * zero; the counts of transitions, of types and of abbreviation characters
+ * as big-endian 32-bit numbers; for the one type the offset in seconds east
+ * of UTC as a big-endian signed 32-bit number, then a byte of zero for no
+ * daylight saving and a byte of zero for the abbreviation's place; and the
+ * abbreviation with its NUL. It is the shape of NeXTSTEP's own `GMT-8` and
+ * `GMT+8` files, which a zone with an hour or a half hour, or a quarter,
+ * takes as well.
+ *
+ * @param minutes_east Minutes east of UTC, any; one that isn't
+ *        `TimeZoneValid()` gives no file.
+ * @param out Where the file goes, any size; `kNextZoneFileBytesMax` bytes
+ *        hold every file.
+ * @return The file's length, from `54` to `kNextZoneFileBytesMax`: `54` for
+ *         UTC itself, whose abbreviation is `"GMT"`, and otherwise the
+ *         abbreviation `"GMT"`, the sign of the offset and its hours and
+ *         minutes in four digits, as `"GMT-0800"`. `0` if the zone isn't
+ *         valid or the file doesn't fit.
+ */
+std::size_t NextZoneFile(int minutes_east, std::span<std::byte> out);
+
+}  // namespace prvsly
+
+#endif  // PRVSLY_CORE_NETWORK_TIME_ZONE_HPP_

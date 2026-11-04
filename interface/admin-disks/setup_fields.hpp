@@ -1,0 +1,40 @@
+/**
+ * @file setup_fields.hpp
+ * @brief What `GET /api/setup` answers: which systems there are, which are on the card and which one the machine boots, the room left, and the copy under way.
+ *
+ * The fields are the Python admin's (`Handler._setup` in
+ * phranck/previously's `admin/previously/server.py`), and the copy routes add
+ * them to their outcome as the Python admin does. On the device the emulator
+ * is part of the kernel, so `emulator` says it is there, in the kernel's
+ * version, with nothing newer to install. Pure but for the store it is given,
+ * so `disk_routes_test.cpp` tests it on the host.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_INTERFACE_ADMIN_DISKS_SETUP_FIELDS_HPP_
+#define PRVSLY_INTERFACE_ADMIN_DISKS_SETUP_FIELDS_HPP_
+
+#include "core/next/next_folder.hpp"
+#include "interface/admin-disks/copy_job.hpp"
+#include "interface/admin-disks/disk_store.hpp"
+#include "interface/admin-json/json_writer.hpp"
+
+#include <string_view>
+
+namespace prvsly::admin {
+
+/**
+ * @brief Writes the fields of `GET /api/setup` as the members of an object that is open: `systems`, `default`, `emulator`, `needs`, `room` and `progress`.
+ * @param out The writer, inside an object.
+ * @param store The machine.
+ * @param slots The NeXT's drives, which say the disk it boots.
+ * @param job The copy, whose record is `progress`, or `null` before the first.
+ * @param version The kernel's version, which the emulator built into it has.
+ * @param scratch Where the card's folders are listed; its rows are lost.
+ */
+void WriteSetupFields(json::Writer &out, DiskStore &store, const Slots &slots, const CopyJob &job, std::string_view version, next::CardFolder &scratch);
+
+}  // namespace prvsly::admin
+
+#endif  // PRVSLY_INTERFACE_ADMIN_DISKS_SETUP_FIELDS_HPP_

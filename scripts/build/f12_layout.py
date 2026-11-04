@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Where every part of the F12 menu stands, as a C++ header, so the kernel
+draws the approved mockup without a place copied by hand.
+
+    python3 scripts/build/f12_layout.py LAYOUT OUT
+
+reads LAYOUT, which tools/f12-mockup/measure.mjs wrote by measuring
+docs/f12-mockup/desk.html in WebKit at 800 by 600, and writes OUT: the
+menu's frame and entries, each panel's frame, title and parts, the Disks
+panel as it stands for an optical or floppy drive, the questions Restart
+NeXT and Eject ask, Insert Disk...'s and New Blank Disk...'s panels, and the
+three messages why the NeXT stopped, all with their words, as
+prvsly::f12::generated's tables of the types in interface/f12/menu_layout.hpp.
+A part's key names the Setting it shows, a Setting and an option's index
+("Output:1"), or for a button the Action it does, so a name the menu's
+structure doesn't have fails to compile. OUT is written only when it would
+change.
+
+Only Python's standard library is needed (docs/adr/0008).
+"""
+
+import json
+import os
+import sys
+
+# The header's include guard.
+HEADER_GUARD = "PRVSLY_F12_LAYOUT_HPP_"
+# The panels in the menu's order, by their key in LAYOUT, and the C++ name of
+# each one's table.
+PANELS = ["Info", "Disks", "Machine", "Startup", "Display", "Sound", "Network", "DisksOtherDrive"]
+# The questions, by their key in LAYOUT, and the C++ name of each one's table,
+# which is the Action it asks for.
+QUESTIONS = {"restart-next": "RestartNext", "eject": "Eject"}
+# The panels that offer something to choose before they act, by their key in
+# LAYOUT, and the C++ name of each one's table, which is the Action it does.
+CHOOSERS = {"insert-disk": "InsertDisk", "new-blank-disk": "NewBlankDisk"}
+# The messages, by their key in LAYOUT, and the C++ name of each one's table.
+MESSAGES = {"switched-off": "SwitchedOff", "halted": "Halted", "stopped": "PreviousStopped"}
+# A part's kind in LAYOUT, and its PartKind.
+KINDS = {
+    "group": "Group", "radio": "Radio", "switch": "Switch", "slider": "Slider", "figure": "Figure",
+    "cells": "Cells", "list": "List", "reading": "Reading", "row-label": "RowLabel", "label": "Label",
+    "entry": "Entry", "button": "Button", "note": "Note", "portrait": "Portrait", "icon": "Icon",
+    "name": "Name", "line": "Line", "pane": "Pane", "subtitle": "Subtitle", "browser": "Browser",
+}
+# What stands between a Setting's name and an option's index in a key.
+OPTION_SEPARATOR = ":"
+# A part with no option.
+NO_OPTION = -1
+
+
+class LayoutError(Exception):
+    """A layout that can't be read, with a message for people."""
+
+
+def cpp_string(text):
+    """TEXT as a C++ string literal, its quotes and backslashes escaped and
+    every byte past ASCII written as a hexadecimal escape, so the header is
+    ASCII whatever the mockup says."""
+    escaped = []
+    for byte in text.encode("utf-8"):
+        character = chr(byte)
+        if character in '"\\':
+            escaped.append("\\" + character)
+        elif 0x20 <= byte < 0x7F:
+            escaped.append(character)
+        else:
+            escaped.append('\\x%02X""' % byte)
+    return '"%s"' % "".join(escaped)
+
+
+def box(values):
+    """A box [left, top, width, height] as C++."""
+    if values is None:
+        return "{}"
+    if len(values) != 4:
+        raise LayoutError("a box has four numbers, not %r" % (values,))
+    return "{%sF, %sF, %sF, %sF}" % tuple(repr(float(value)) for value in values)
+
+
+def binding(part):
+    """The Setting, option and Action a part's key names, as C++."""
+    key = part.get("key", "")
+    if part["kind"] == "button":
+        return "Setting::None", NO_OPTION, "Action::%s" % key if key else "Action::None"
+    if not key:
+        return "Setting::None", NO_OPTION, "Action::None"
+    name, separator, option = key.partition(OPTION_SEPARATOR)
+    return "Setting::%s" % name, int(option) if separator else NO_OPTION, "Action::None"
+
+
+def table(name, parts, lines):
+    """Appends PARTS as the table NAME, and before it the tables of boxes the
+    cells and rows among them need, to LINES."""
+    entries = []
+    for at, part in enumerate(parts):
+        kind = KINDS.get(part["kind"])
+        if kind is None:
+            raise LayoutError("%s: no kind %r" % (name, part["kind"]))
+        boxes = part.get("cells") or part.get("rows") or []
+        boxes_name = "{}"
+        if boxes:
+            boxes_name = "%sBoxes%d" % (name, at)
+            lines.append("/// The boxes of `%s`'s part %d: its %s." % (name, at, "cells" if part.get("cells") else "rows"))
+            lines.append("inline constexpr std::array<Box, %d> %s{{%s}};" % (len(boxes), boxes_name, ", ".join(box(each) for each in boxes)))
+        setting, option, action = binding(part)
+        inner = part.get("legend") or part.get("content") or part.get("icon")
+        entries.append("    Part{.kind = PartKind::%s, .box = %s, .text = %s, .setting = %s, .option = %d, .action = %s, "
+                       ".inner = %s, .caption = %s, .boxes = %s}"
+                       % (kind, box(part["box"]), cpp_string(part.get("text", "")), setting, option, action,
+                          box(inner), box(part.get("caption")), boxes_name))
+    lines.append("/// The parts of `%s`, in the mockup's order." % name)
+    lines.append("inline constexpr std::array<Part, %d> %sParts{{" % (len(entries), name))
+    lines.append(",\n".join(entries))
+    lines.append("}};")
+
+
+def attention(measured, names, prefix, what, lines):
+    """Appends the attention panels NAMES lists, each out of MEASURED by its
+    key, as tables named PREFIX and its C++ name, to LINES; WHAT says in a
+    message for people and in each table's comment which they are."""
+    for key, name in names.items():
+        if key not in measured:
+            raise LayoutError("no %s %s" % (what, key))
+        panel = measured[key]
+        table(prefix + name, panel["parts"], lines)
+        lines.append("/// The %s %s, its words the mockup's." % (what, key))
+        lines.append("inline constexpr PanelLayout %s%s{.frame = %s, .title = {}, .parts = %s%sParts};"
+                     % (prefix, name, box(panel["frame"]), prefix, name))
+
+
+def header(layout, source):
+    """The header holding LAYOUT, saying it came from SOURCE."""
+    lines = ["/**", " * @file", " * @brief Where every part of the F12 menu stands, as the approved mockup",
+             " *        measured in WebKit lays it out.", " *",
+             " * Generated by scripts/build/f12_layout.py from %s. Do not edit by hand:" % source,
+             " * measure the mockup again with tools/f12-mockup/measure.mjs.", " */", "",
+             "#ifndef %s" % HEADER_GUARD, "#define %s" % HEADER_GUARD, "",
+             '#include "interface/f12/menu_layout.hpp"', "", "#include <array>", "",
+             "namespace prvsly::f12::generated {", ""]
+    menu = layout["menu"]
+    lines.append("/// The menu's frame.")
+    lines.append("inline constexpr Box kMenuFrame = %s;" % box(menu["frame"]))
+    lines.append("/// Each entry's row, from the top.")
+    lines.append("inline constexpr std::array<Box, %d> kMenuEntries{{%s}};" % (len(menu["entries"]), ", ".join(box(each) for each in menu["entries"])))
+    lines.append("")
+    for panel in PANELS:
+        if panel not in layout["panels"]:
+            raise LayoutError("no panel %s" % panel)
+        measured = layout["panels"][panel]
+        table("k" + panel, measured["parts"], lines)
+        lines.append("/// The %s panel%s." % (panel, " as it stands for an optical or floppy drive" if panel == "DisksOtherDrive" else ""))
+        lines.append("inline constexpr PanelLayout k%s{.frame = %s, .title = %s, .parts = k%sParts};"
+                     % (panel, box(measured["frame"]), cpp_string(measured["title"]), panel))
+        lines.append("")
+    attention(layout["questions"], QUESTIONS, "kQuestion", "question", lines)
+    attention(layout["choosers"], CHOOSERS, "kChooser", "chooser", lines)
+    attention(layout["messages"], MESSAGES, "kMessage", "message", lines)
+    lines += ["", "}  // namespace prvsly::f12::generated", "", "#endif  // %s" % HEADER_GUARD, ""]
+    return "\n".join(lines)
+
+
+def write_if_changed(path, text):
+    """Writes TEXT to PATH unless PATH holds it already."""
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as existing:
+            if existing.read() == text:
+                return
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8") as output:
+        output.write(text)
+
+
+def main(arguments):
+    """Writes the header (see the module's docstring)."""
+    if len(arguments) != 2:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    source, out = arguments
+    try:
+        with open(source, encoding="utf-8") as measured:
+            text = header(json.load(measured), source)
+    except (OSError, ValueError, KeyError, LayoutError) as error:
+        print("f12_layout: %s" % error, file=sys.stderr)
+        return 1
+    write_if_changed(out, text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

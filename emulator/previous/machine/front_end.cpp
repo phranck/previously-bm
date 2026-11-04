@@ -1,0 +1,527 @@
+/**
+ * @file front_end.cpp
+ * @brief The NeXT's front end on the emulator's thread: its display, the
+ *        menu, its files written out, and the waits while it is stopped.
+ *
+ * Previous's SDL front end has a window and a thread of its own. Here,
+ * 200 times a second of the NeXT's time, the CPU core gives the front end
+ * its turn (`GuiEvent_EventHandler()`): the keyboards and the mouse go to
+ * the NeXT (`emulator/previous/input/`), the network is polled
+ * (`emulator/previous/network/`), and once a display refresh what changed of
+ * the NeXT's display is copied to the frame buffer
+ * (`emulator/previous/screen/`). The menu key opens the menu, the NeXT
+ * paused. Previous writes the NeXT's disks straight to their images on the
+ * card, and the Pi can lose its power at any time, so what the NeXT wrote is
+ * pushed out to the card once it has stopped writing for
+ * `FileSync::kQuietSeconds`, and `FileSync::kBusySeconds` after the first
+ * write that waits while it keeps writing (`core/next/file_sync.hpp`).
+ * Every 10 s the log hears how fast the NeXT
+ * runs, where the time went (`emulator/previous/profile/`) and what the NeXT
+ * has written.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "core/next/file_sync.hpp"
+#include "core/settings/settings.h"
+#include "core/text/text_line.hpp"
+#include "emulator/previous/host/prefix.h"
+#include "emulator/previous/input/next_input.h"
+#include "emulator/previous/machine/front_calls.h"
+#include "emulator/previous/machine/machine_internal.hpp"
+#include "emulator/previous/machine/machine_rules.hpp"
+#include "emulator/previous/machine/next_machine.h"
+#include "emulator/previous/network/next_network.h"
+#include "emulator/previous/profile/profile.h"
+#include "emulator/previous/screen/next_screen.h"
+#include "emulator/previous/sound/next_sound.h"
+#include "host/clock.h"
+#include "host/input.h"
+#include "host/log.h"
+#include "host/networking.h"
+#include "host/picture.h"
+#include "host/settings.h"
+#include "host/system.h"
+
+#include <unistd.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <span>
+
+// Previous's headers here declare C functions without saying so.
+extern "C" {
+#include <event.h>
+#include <main.h>
+}
+
+namespace {
+
+/// The menu's area of the frame buffer: `640` pixels wide from its top left
+/// corner, shown instead of the NeXT's picture while the menu is open.
+constexpr int kMenuWidth = 640;
+/// Its height: `460` lines. The menu's area is shown at `640` over `460`.
+constexpr int kMenuHeight = 460;
+/// RGB565's bytes: `2`, which turns the board's pitch in bytes into pixels.
+constexpr int kBytesPerPixel = 2;
+/// The refreshes left out before the rate is measured: `3`.
+constexpr int kSkippedRefreshes = 3;
+/// The refreshes it is measured over: `20`, `21` times taken.
+constexpr std::size_t kMeasuredRefreshes = 20;
+/// How often the admin's address is looked for, and the speed's seconds
+/// counted: every `1.0` second.
+constexpr double kSecond = 1.0;
+/// Bytes in a KiB, for the disk writes the log hears: `1024`.
+constexpr std::uint64_t kBytesPerKib = 1024;
+/// How often the log hears the speed: every `10` of those seconds.
+constexpr unsigned kReportSeconds = 10;
+/// The first descriptor that can be a file, after the standard three: `3`.
+constexpr int kFirstFile = 3;
+/// The descriptors written out end before it: `30`, so `3` to `29` are
+/// synced. The Pi's C library has `20` (`MAX_OPEN_FILES` in circle-newlib's
+/// `libgloss/circle/filetable.h`), so all its files are; a descriptor that
+/// is no file fails, which changes nothing.
+constexpr int kFilesWrittenOut = 30;
+/// The wait, over and over, without a display: `1000000` microseconds, 1 s.
+constexpr unsigned kNoDisplaySleepUs = 1000000;
+/// The machine's address as text: `48` bytes with its NUL.
+constexpr std::size_t kAddressBytes = 48;
+/// The admin's claim code as text: `16` bytes with its NUL, room for its `8` digits (`prvsly_admin_claim_code()`).
+constexpr std::size_t kClaimCodeBytes = 16;
+/// How often the claim code is shown again while the admin has no password: every `20.0` seconds, so somebody who looks at the screen a little later still finds it; a notification stays `3` s.
+constexpr double kClaimCodeRepeatSeconds = 20.0;
+/// Where Previous would keep its files: `"HOME"`, the environment variable
+/// set to the `root` setting's folder before Previous starts, which
+/// Previous takes as its home folder (`Paths_InitHomeDirs` in `paths.c`).
+constexpr const char *kHomeVariable = "HOME";
+/// Previous's settings, in the `root` setting's folder: `"previous.cfg"`.
+constexpr const char *kConfigName = "previous.cfg";
+
+/** @brief The front end's state; only the emulator's thread touches it. */
+struct Front {
+  /// The frame buffer, from `prvsly_picture_open()`; `nullptr` without a
+  /// display.
+  std::uint16_t *pixels = nullptr;
+  /// Its pixels from line to line, at least `PRVSLY_NEXT_SCREEN_WIDTH` once
+  /// open; `0` without a display.
+  int pitch = 0;
+  /// Whether the menu's area is shown: `true` while the menu is open,
+  /// `false` at the start and for the NeXT's picture.
+  bool menu_area = false;
+  /// The display's refresh rate, in Hz: `PRVSLY_NEXT_DISPLAY_HZ`, `60.0`,
+  /// until measured, then the last plausible measure. Frames are paced by
+  /// it.
+  double refresh_rate = PRVSLY_NEXT_DISPLAY_HZ;
+  /// When the next frame is due.
+  prvsly::FramePacer frames;
+  /// When the tick last did what it does once a second, in seconds; the
+  /// start of the run at first.
+  double last_second = 0.0;
+  /// The NeXT's writes waiting to be pushed out to the card, and the counts
+  /// of what it wrote.
+  prvsly::next::FileSync sync;
+  /// The seconds since the last report, from `0` to `kReportSeconds` less
+  /// one; `0` at the start.
+  unsigned speed_seconds = 0;
+  /// When the last report was, in seconds; the start of the run at first.
+  double speed_since = 0.0;
+  /// Whether the admin's address was shown, which happens once a run;
+  /// `false` at the start.
+  bool address_shown = false;
+  /// When the claim code was last shown, in seconds; `-kClaimCodeRepeatSeconds` at the start, so the first code is shown at once.
+  double code_shown = -kClaimCodeRepeatSeconds;
+  /// When the display last changed its mode, in seconds
+  /// (`prvsly_display_match_rate()`); `0`, never, at the start. The boot
+  /// screen waits for a screen to show a picture again after it.
+  double mode_changed = 0.0;
+  /// `previous.cfg`'s path, `kConfigName` in the `root` setting's folder;
+  /// empty at the start.
+  std::array<char, FILENAME_MAX> config{};
+};
+
+/// The front end.
+Front s_Front;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the NeXT's one front end, see above
+
+/**
+ * @brief Shows the menu's area or the NeXT's picture, at the aspect setting.
+ *
+ * The menu's area is shown at its own `640` over `460`; the picture at
+ * `PRVSLY_NEXT_SCREEN_ASPECT` times the `aspect` setting, `1.0` without it
+ * (`prvsly_picture_view` in `host/picture.h`).
+ */
+void ApplyView() {
+  if (s_Front.menu_area) {
+    prvsly_picture_view(0, 0, kMenuWidth, kMenuHeight, static_cast<double>(kMenuWidth) / kMenuHeight);
+    return;
+  }
+  prvsly_picture_view(0, 0, PRVSLY_NEXT_SCREEN_WIDTH, PRVSLY_NEXT_SCREEN_HEIGHT,
+                      PRVSLY_NEXT_SCREEN_ASPECT * prvsly_setting_real(PRVSLY_SETTING_ASPECT, PRVSLY_SETTING_ASPECT_DEFAULT));
+}
+
+/**
+ * @brief The frame buffer, every line of it the picture takes.
+ * @return It, `PRVSLY_NEXT_SCREEN_HEIGHT` lines of `pitch` pixels; empty
+ *         without a display.
+ */
+std::span<std::uint16_t> FrameBuffer() {
+  if (s_Front.pixels == nullptr) {
+    return {};
+  }
+  const auto pitch = static_cast<std::size_t>(s_Front.pitch);
+  return {s_Front.pixels, pitch * PRVSLY_NEXT_SCREEN_HEIGHT};
+}
+
+/** @brief Writes black over the picture's part of the frame buffer,
+ *         `PRVSLY_NEXT_SCREEN_WIDTH` by `PRVSLY_NEXT_SCREEN_HEIGHT`; without
+ *         a display nothing. */
+void ClearFrameBuffer() {
+  const std::span<std::uint16_t> pixels = FrameBuffer();
+  const auto pitch = static_cast<std::size_t>(s_Front.pitch);
+  for (std::size_t line = 0; line < PRVSLY_NEXT_SCREEN_HEIGHT && !pixels.empty(); ++line) {
+    std::ranges::fill(pixels.subspan(line * pitch, PRVSLY_NEXT_SCREEN_WIDTH), std::uint16_t{0});
+  }
+}
+
+/**
+ * @brief Measures the display's refresh rate over `kMeasuredRefreshes`
+ *        refreshes, which a refresh missed among them doesn't change, and
+ *        logs it.
+ *
+ * It waits for `kSkippedRefreshes` and then `kMeasuredRefreshes`
+ * refreshes. A measure outside `20` to `250` Hz is not kept, and the rate
+ * stays as it was. The log hears `"display refresh rate "` and the rate
+ * kept, to three decimals.
+ */
+void MeasureRefreshRate() {
+  for (int refresh = 0; refresh < kSkippedRefreshes; ++refresh) {
+    prvsly_picture_show(1);
+  }
+  std::array<double, kMeasuredRefreshes + 1> times{};
+  times.front() = prvsly_time();
+  for (double &time : std::span{times}.subspan(1)) {
+    prvsly_picture_show(1);
+    time = prvsly_time();
+  }
+  const double rate = prvsly::RefreshRate(times);
+  if (prvsly::PlausibleRefreshRate(rate)) {
+    s_Front.refresh_rate = rate;
+  }
+  prvsly::TextLine line;
+  line << "display refresh rate " << prvsly::Fixed{.value = s_Front.refresh_rate, .decimals = 3} << " Hz";
+  prvsly_log(line.CString());
+}
+
+/** @brief Shows the NeXT's display: what changed of it, the notification
+ *         over it, and while the NeXT starts the boot screen in its place
+ *         (`prvsly_front_boot_frame()`). Nothing while the menu's area is
+ *         shown. Where the notification was drawn, its lines are copied
+ *         again next time. */
+void ShowFrame() {
+  if (s_Front.menu_area) {
+    return;
+  }
+  prvsly_next_screen_copy(0);
+  if (prvsly_front_draw_notification(s_Front.pixels, s_Front.pitch, PRVSLY_NEXT_SCREEN_WIDTH,
+                                     PRVSLY_NEXT_SCREEN_HEIGHT) != 0) {
+    prvsly_next_screen_redraw_bottom(prvsly_front_notification_lines());
+  }
+  prvsly_front_boot_frame(s_Front.mode_changed);
+  prvsly_picture_show(0);
+}
+
+/** @brief Shows the address of the admin's web UI once, when the network has
+ *         one, as `"Web UI: http://"`, the address and `/`, the admin's port
+ *         `80` (`kAdminPort` in `boards/raspberry-pi/admin/admin_start.hpp`).
+ *         Only while the `admin` setting is on, as `PRVSLY_SETTING_ADMIN_DEFAULT`
+ *         says it is without it; once a second (`prvsly::machine::Tick`). */
+void ShowNetworkAddress() {
+  if (s_Front.address_shown ||
+      !prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_ADMIN, nullptr), PRVSLY_SETTING_ADMIN_DEFAULT)) {
+    return;
+  }
+  std::array<char, kAddressBytes> address{};
+  if (prvsly_network_address(address.data(), static_cast<unsigned>(address.size())) != 0) {
+    prvsly::TextLine line;
+    line << "Web UI: http://" << address.data() << '/';
+    prvsly_front_notify(line.CString());
+    s_Front.address_shown = true;
+  }
+}
+
+/**
+ * @brief Shows the admin's claim code while the admin has no password, as
+ *        `"Admin code: "` and the code, with `" at http://"`, the address and
+ *        `/` once the network has one; again every `kClaimCodeRepeatSeconds`.
+ *
+ * Only somebody who sees this screen may set the admin's password
+ * (`interface/admin-access/claim_code.hpp`). Once a second
+ * (`prvsly::machine::Tick`).
+ *
+ * @param now The time, in seconds.
+ */
+void ShowClaimCode(double now) {
+  std::array<char, kClaimCodeBytes> code{};
+  if (prvsly_admin_claim_code(code.data(), static_cast<unsigned>(code.size())) == 0 || now - s_Front.code_shown < kClaimCodeRepeatSeconds) {
+    return;
+  }
+  prvsly::TextLine line;
+  line << "Admin code: " << code.data();
+  std::array<char, kAddressBytes> address{};
+  if (prvsly_network_address(address.data(), static_cast<unsigned>(address.size())) != 0) {
+    line << " at http://" << address.data() << '/';
+  }
+  prvsly_front_notify(line.CString());
+  s_Front.code_shown = now;
+}
+
+/**
+ * @brief Logs how fast the NeXT runs, the ARM's clock and temperature, and
+ *        the time that went to other things than the NeXT's CPU.
+ *
+ * The line is `"speed "`, the percent, `"%, ARM "`, the MHz and the degrees
+ * Celsius, then each profile kind's share of the time since the last
+ * report, and the shares of a frame's tasks, log and picture. The profile's
+ * sums start again from `0`. It ends with `"; disk "`, the writes the NeXT
+ * has made to its files since the run started, the KiB they came to, and the
+ * syncs that pushed them out to the card.
+ *
+ * @param now The time, in seconds; the shares are of the time since the
+ *        last report, and left out where that is `0`.
+ */
+void ReportSpeed(double now) {
+  const double span = now - s_Front.speed_since;
+  unsigned megahertz = 0;
+  unsigned celsius = 0;
+  prvsly_cpu_status(&megahertz, &celsius);
+  prvsly::TextLine line;
+  line << "speed " << prvsly_next_speed_percent() << "%, ARM " << megahertz << " MHz " << celsius << " C;";
+  for (int kind = PRVSLY_PROFILE_FRAMES; kind < PRVSLY_PROFILE_KINDS; ++kind) {
+    const auto profile = static_cast<enum prvsly_profile_kind>(kind);
+    const double seconds = prvsly_profile_take(profile);
+    if (span > 0.0) {
+      line << ' ' << prvsly_profile_name(profile) << ' ' << prvsly::Percent(seconds / span) << '%';
+    }
+  }
+  double tasks = 0.0;
+  double log = 0.0;
+  double picture = 0.0;
+  prvsly_picture_times(&tasks, &log, &picture);
+  if (span > 0.0) {
+    line << " (frames: tasks " << prvsly::Percent(tasks / span) << "% log " << prvsly::Percent(log / span) << "% picture "
+         << prvsly::Percent(picture / span) << "%)";
+  }
+  line << "; disk " << s_Front.sync.Writes() << " writes " << s_Front.sync.Bytes() / kBytesPerKib << " KiB "
+       << s_Front.sync.Syncs() << " syncs";
+  prvsly_log(line.CString());
+  s_Front.speed_since = now;
+}
+
+/** @brief Waits for a key, the menu, or a request from the admin, the
+ *         display and the sound kept going. A press of any key ends it, the
+ *         menu key after the menu; releases are skipped. */
+void WaitForKey() {
+  for (;;) {
+    prvsly_next_idle();
+    prvsly_picture_show(1);
+    int usage = 0;
+    int pressed = 0;
+    while (prvsly_key_event(&usage, &pressed) != 0) {
+      if (pressed == 0) {
+        continue;
+      }
+      if (usage == PRVSLY_MENU_KEY) {
+        prvsly_front_close();
+        prvsly_front_menu();
+      }
+      return;
+    }
+    if (prvsly_next_pending_requests() != 0) {
+      return;
+    }
+  }
+}
+
+/**
+ * @brief Shows why Previous stopped, for good, the display and the sound
+ *        kept going.
+ *
+ * The front end's own panel shows it where it has one, and offers to
+ * restart or switch off the Pi (`prvsly_front_stopped()`); otherwise the
+ * message adds `". The log (see the User Guide) says more."`. A request to
+ * restart or switch off the Pi is taken up (`prvsly_next_idle`).
+ *
+ * @param why Why.
+ */
+[[noreturn]] void Stopped(const char *why) {
+  if (prvsly_front_stopped(PRVSLY_STOP_PREVIOUS, why) == 0) {
+    prvsly::TextLine line;
+    line << why << ". The log (see the User Guide) says more.";
+    prvsly_front_message(line.CString());
+  }
+  for (;;) {
+    prvsly_next_idle();
+    prvsly_picture_show(1);
+  }
+}
+
+}  // namespace
+
+namespace prvsly::machine {
+
+void WriteFilesOut() {
+  (void)std::fflush(nullptr);  // one that fails is tried again a second later, and nothing else can be done
+  for (int fd = kFirstFile; fd < kFilesWrittenOut; ++fd) {
+    fsync(fd);  // a descriptor that is no file fails, which is nothing to do
+  }
+  s_Front.sync.Synced();
+}
+
+void WaitToRestart(enum prvsly_stop stop, const char *text) {
+  if (prvsly_front_stopped(stop, nullptr) == 0) {
+    prvsly_front_message(text);
+    WaitForKey();
+    prvsly_front_close();
+  }
+  prvsly_next_release_keys();
+  HandleRequests();
+}
+
+void Tick() {
+  const double now = prvsly_time();
+  prvsly_next_network_poll();
+  prvsly_profile_add(PRVSLY_PROFILE_NETWORK, prvsly_time() - now);
+  // A frame due while the display still shows the last one stays due for a
+  // later tick: showing it now would wait for the display's next refresh,
+  // and once the frames fall behind the display every frame would, which
+  // holds a TurboColor's window drag at a third of the NeXT's speed.
+  if (s_Front.frames.Due(now) && prvsly_picture_ready() != 0) {
+    const double start = prvsly_time();
+    ShowFrame();
+    prvsly_profile_add(PRVSLY_PROFILE_FRAMES, prvsly_time() - start);
+    s_Front.frames.Shown(now, s_Front.refresh_rate);
+  }
+  if (prvsly_next_menu_requested() != 0) {
+    prvsly_next_release_keys();
+    Main_PauseEmulation(false);
+    prvsly_front_menu();
+    Main_UnPauseEmulation();
+    ApplyView();
+    prvsly_next_screen_copy(1);
+    s_Front.frames.Start(prvsly_time());
+  }
+  if (s_Front.sync.Due(now)) {
+    const double start = prvsly_time();
+    WriteFilesOut();
+    prvsly_profile_add(PRVSLY_PROFILE_FILES, prvsly_time() - start);
+  }
+  if (now - s_Front.last_second >= kSecond) {
+    s_Front.last_second = now;
+    ShowNetworkAddress();
+    ShowClaimCode(now);
+    if (++s_Front.speed_seconds >= kReportSeconds) {
+      s_Front.speed_seconds = 0;
+      ReportSpeed(now);
+    }
+  }
+  HandleRequests();
+}
+
+}  // namespace prvsly::machine
+
+extern "C" {
+
+/** @brief The CPU core's call to the front end, 200 times a second of the
+ *         NeXT's time (`Main_EventHandler()`): the keyboards and the mouse,
+ *         a press of the power key as a request to switch off, and the
+ *         tick. */
+void GuiEvent_EventHandler() {
+  prvsly_next_input_poll();
+  if (prvsly_next_power_requested() != 0) {
+    prvsly_next_request_power(PRVSLY_POWER_OFF);
+  }
+  prvsly::machine::Tick();
+}
+
+uint16_t *prvsly_next_frame_buffer(int *pitch) {
+  *pitch = s_Front.pitch;
+  return s_Front.pixels;
+}
+
+void prvsly_next_show_menu_area(int menu) {
+  s_Front.menu_area = menu != 0;
+  ApplyView();
+  if (menu == 0) {
+    prvsly_next_screen_copy(1);
+  }
+}
+
+void prvsly_next_idle() {
+  const double now = prvsly_time();
+  prvsly_next_sound_feed_silence();
+  if (s_Front.sync.Due(now)) {
+    prvsly::machine::WriteFilesOut();
+  }
+  // While the NeXT runs, the request waits for the next tick, which asks the
+  // NeXT first; a menu closes for it (prvsly_next_pending_requests()).
+  if (prvsly::machine::PowerRequested() && !prvsly::machine::NextRuns()) {
+    prvsly::machine::HandleRequests();
+  }
+}
+
+void prvsly_next_file_written(uint32_t size) {
+  s_Front.sync.Written(prvsly_time(), size);
+}
+
+double prvsly_next_refresh_rate() {
+  return s_Front.refresh_rate;
+}
+
+void prvsly_next_video_settings_changed() {
+  if (s_Front.pixels == nullptr) {
+    return;
+  }
+  ClearFrameBuffer();
+  ApplyView();
+  prvsly_next_screen_copy(1);
+}
+
+void prvsly_next_display_mode_changed() {
+  if (prvsly_display_match_rate(PRVSLY_NEXT_DISPLAY_HZ) != 0) {
+    s_Front.mode_changed = prvsly_time();
+    MeasureRefreshRate();
+  }
+  prvsly_next_sound_open();
+  ApplyView();
+}
+
+void prvsly_next_main() {
+  int pitch_bytes = 0;
+  if (prvsly_picture_open(PRVSLY_NEXT_SCREEN_WIDTH, PRVSLY_NEXT_SCREEN_HEIGHT, &s_Front.pixels, &pitch_bytes) != 0) {
+    prvsly_log("no display");
+    for (;;) {
+      prvsly_sleep_us(kNoDisplaySleepUs);
+    }
+  }
+  s_Front.pitch = pitch_bytes / kBytesPerPixel;
+  ClearFrameBuffer();
+  prvsly_next_screen_attach(s_Front.pixels, s_Front.pitch);
+  ApplyView();
+  if (prvsly_display_match_rate(PRVSLY_NEXT_DISPLAY_HZ) != 0) {
+    s_Front.mode_changed = prvsly_time();
+  }
+  MeasureRefreshRate();
+  prvsly_next_sound_open();
+  // Previous's home folder, where it would keep its files, is the card.
+  setenv(kHomeVariable, prvsly_next_card_root(), 1);
+  prvsly_next_card_path(s_Front.config.data(), static_cast<unsigned>(s_Front.config.size()), "", kConfigName);
+  const double now = prvsly_time();
+  s_Front.frames.Start(now);
+  s_Front.last_second = now;
+  s_Front.speed_since = now;
+  Stopped(prvsly::machine::RunPrevious(s_Front.config.data()));
+}
+
+}  // extern "C"

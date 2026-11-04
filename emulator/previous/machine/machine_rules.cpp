@@ -1,0 +1,130 @@
+/**
+ * @file machine_rules.cpp
+ * @brief What the NeXT's machine works out without Previous: see
+ *        `machine_rules.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "emulator/previous/machine/machine_rules.hpp"
+
+#include "core/memory/span_at.hpp"
+#include "core/text/any_case.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <functional>
+#include <vector>
+
+namespace prvsly {
+
+namespace {
+
+/// A 68030 ROM's size: 64 KiB, `65536` bytes; a file of it is a 68030 ROM.
+constexpr std::uint64_t k68030RomBytes = std::uint64_t{64} * 1024U;
+/// The others': 128 KiB, `131072` bytes; its name tells a Turbo's from a
+/// 68040's.
+constexpr std::uint64_t k68040RomBytes = std::uint64_t{128} * 1024U;
+/// A ROM file's extension: `".bin"`, in any case.
+constexpr std::string_view kRomExtension = ".bin";
+/// Another: `".rom"`, in any case.
+constexpr std::string_view kRomExtensionToo = ".rom";
+/// The Turbos' ROM's revision, as Previous names it: `"v74"`, in any case,
+/// which makes a 128K ROM without a major revision in its name a Turbo's.
+constexpr std::string_view kTurboRevision = "v74";
+/// What separates a path's folders: `"/"`.
+constexpr std::string_view kSeparator = "/";
+/// The 68040 machines' ROMs' major revision: `'2'`.
+constexpr char k68040Major = '2';
+/// The Turbos': `'3'`.
+constexpr char kTurboMajor = '3';
+/// The lowest rate a display refreshes at, in Hz: `20.0`; a measure at or
+/// below it is no display's.
+constexpr double kLowestRate = 20.0;
+/// The highest: `250.0`; a measure at or above it is no display's.
+constexpr double kHighestRate = 250.0;
+/// All of a share, in percent: `100.0`.
+constexpr double kPercent = 100.0;
+
+}  // namespace
+
+std::optional<RomKind> KindOfRom(std::string_view name, std::uint64_t bytes) {
+  if (bytes == k68030RomBytes) {
+    return RomKind::k68030;
+  }
+  if (bytes != k68040RomBytes) {
+    return std::nullopt;
+  }
+  // The first major revision in the name decides: a 2 or a 3 before '.' or '_'.
+  const auto revision = std::ranges::adjacent_find(name, [](char digit, char next) {
+    return (digit == kTurboMajor || digit == k68040Major) && (next == '.' || next == '_');
+  });
+  if (revision != name.end()) {
+    return *revision == kTurboMajor ? RomKind::kTurbo : RomKind::k68040;
+  }
+  return ContainsAnyCase(name, kTurboRevision) ? RomKind::kTurbo : RomKind::k68040;
+}
+
+bool IsRomName(std::string_view name) {
+  return EndsAnyCase(name, kRomExtension) || EndsAnyCase(name, kRomExtensionToo);
+}
+
+bool LaterRomName(std::string_view path, std::string_view other) {
+  return BeforeAnyCase(other, path);
+}
+
+std::size_t CardPath(std::string_view root, std::string_view folder, std::string_view name, std::span<char> out) {
+  const bool root_slash = root.ends_with(kSeparator);
+  const std::size_t length = root.size() + (root_slash ? 0 : kSeparator.size()) + folder.size() +
+                             (folder.empty() ? 0 : kSeparator.size()) + name.size();
+  if (length >= out.size()) {
+    return 0;
+  }
+  auto end = std::ranges::copy(root, out.begin()).out;
+  if (!root_slash) {
+    end = std::ranges::copy(kSeparator, end).out;
+  }
+  end = std::ranges::copy(folder, end).out;
+  if (!folder.empty()) {
+    end = std::ranges::copy(kSeparator, end).out;
+  }
+  std::ranges::copy(name, end);
+  At(out, length) = '\0';
+  return length;
+}
+
+void FramePacer::Shown(double now, double rate) {
+  m_fNext += 1.0 / rate;
+  if (now - m_fNext > kResyncSeconds || m_fNext - now > kResyncSeconds) {
+    m_fNext = now + (1.0 / rate);
+  }
+}
+
+bool PlausibleRefreshRate(double rate) {
+  return rate > kLowestRate && rate < kHighestRate;
+}
+
+double RefreshRate(std::span<const double> times) {
+  if (times.size() < 2) {
+    return 0.0;
+  }
+  std::vector<double> gaps(times.size() - 1);
+  std::ranges::transform(times.subspan(1), times, gaps.begin(), std::minus{});
+  const auto middle = gaps.begin() + static_cast<std::ptrdiff_t>(gaps.size() / 2);
+  std::ranges::nth_element(gaps, middle);
+  return *middle > 0.0 ? 1.0 / *middle : 0.0;
+}
+
+double SpeedFactor(std::uint64_t cycles, double megahertz, std::uint64_t microseconds) {
+  if (microseconds == 0 || megahertz <= 0.0) {
+    return 1.0;
+  }
+  return static_cast<double>(cycles) / megahertz / static_cast<double>(microseconds);
+}
+
+int Percent(double share) {
+  return static_cast<int>(std::lround(share * kPercent));
+}
+
+}  // namespace prvsly

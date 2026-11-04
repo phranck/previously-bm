@@ -1,0 +1,145 @@
+/**
+ * @file screen_calls.cpp
+ * @brief Previous's screen calls, and the NeXT's display copied to the
+ *        frame buffer (`next_screen.h`).
+ *
+ * Previous's SDL front end shows the display in a window of its own and
+ * converts it on a thread; here the front end has it copied once each
+ * display refresh, and the display is the NeXT's alone: there is no window
+ * to enter or leave, no title, and the mouse always belongs to the NeXT.
+ * Only the calls something that is built makes are here. Previous's
+ * status bar is not shown either (`status_bar.cpp`).
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "emulator/previous/screen/next_screen.h"
+#include "emulator/previous/screen/screen_copy.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+#include <configuration.h>
+#include <screen.h>
+#include <statusbar.h>
+extern "C" {
+#include <video.h>
+}
+
+/// The NeXT's video memory, which Previous allocates as it sets up the
+/// NeXT's memory (`memory_init` in its `cpu/memory.c`); `nullptr` before.
+/// Previous's `cpu/memory.h` declares it, but brings the whole CPU core with
+/// it.
+extern "C" std::uint8_t *NEXTVideo;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): Previous's, see above
+
+namespace {
+
+/// The video memory Previous gives a monochrome machine: `0x40000` bytes,
+/// 256 KiB (`NEXT_VRAM_ALLOC` in its `cpu/memory.c`). The copy reads this
+/// much of `NEXTVideo` where Previous's `bColor` is `false`.
+constexpr std::size_t kGreyVideoBytes = 0x40000;
+/// The video memory it gives a colour one: `0x200000` bytes, 2 MiB
+/// (`NEXT_VRAM_COLOR_ALLOC`), read where `bColor` is `true`.
+constexpr std::size_t kColorVideoBytes = 0x200000;
+
+/// The copies to the frame buffer; only the emulator's thread makes them.
+prvsly::ScreenCopy s_Copy;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one display, see above
+
+}  // namespace
+
+// Previous's screen.h declares these, and its grab.c, tablet.c, change.c,
+// dialog.c, shortcut.c and debugui.c read them; Previous's own type for
+// each is kept.
+
+/// The display's width for Previous's screenshots (`grab.c`):
+/// `PRVSLY_NEXT_SCREEN_WIDTH`, `1120`.
+const int NeXT_SCRN_W = PRVSLY_NEXT_SCREEN_WIDTH;
+/// Its height for them: `PRVSLY_NEXT_SCREEN_HEIGHT`, `832`.
+const int NeXT_SCRN_H = PRVSLY_NEXT_SCREEN_HEIGHT;
+/// Whether the mouse is the NeXT's: always `true` here. Previous's shortcut
+/// for the mouse would turn it over (`shortcut.c`), and
+/// `Screen_SetMouseGrab()` does nothing with it.
+volatile bool bGrabMouse = true;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): Previous's, see above
+/// Whether the display is the NeXT's alone: always `true` here. Previous
+/// writes it into its `bFullScreen` setting as it applies a change or shows
+/// its dialog (`change.c`, `dialog.c`), and its debugger and shortcuts ask
+/// it before they leave the full screen (`debugui.c`, `shortcut.c`).
+volatile bool bInFullScreen = true;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): Previous's, see above
+/// The display's width for Previous's tablet (`tablet.c`), which cuts a pen
+/// position to it and scales it to the tablet's width, and for its
+/// screenshots: `PRVSLY_NEXT_SCREEN_WIDTH`, `1120`, never changed.
+int screen_w = PRVSLY_NEXT_SCREEN_WIDTH;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): Previous's, see above
+/// Its height for them: `PRVSLY_NEXT_SCREEN_HEIGHT`, `832`, never changed.
+int screen_h = PRVSLY_NEXT_SCREEN_HEIGHT;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): Previous's, see above
+
+extern "C" {
+
+/** @brief Nothing: the display is the NeXT's alone already. Previous calls
+ *         it as it applies a change that asks for the full screen
+ *         (`change.c`). */
+void Screen_EnterFullScreen() {}
+
+/** @brief Nothing: there is no window to go back to. Previous calls it as
+ *         it applies a change whose `bFullScreen` is `false` (`change.c`),
+ *         and from its debugger (`debugui.c`). */
+void Screen_ReturnFromFullScreen() {}
+
+/** @brief Nothing: the mouse is always the NeXT's, whether Previous asks
+ *         for it with `true` or lets it go with `false` (`debugui.c`). */
+void Screen_SetMouseGrab(bool /*grab*/) {}
+
+/** @brief Nothing: there is no window to show. Previous's `dialog.c` calls
+ *         it. */
+void Screen_ShowMainWindow() {}
+
+/** @brief Nothing: there is no title. Previous's shortcuts call it
+ *         (`shortcut.c`). */
+void Screen_TitlebarChanged() {}
+
+/**
+ * @brief A message for the status bar, which goes to the log.
+ * @param msg The message, as `Statusbar_AddMessage()` takes it: `NULL` or
+ *        empty logs nothing. Previous's debugger sends
+ *        `"M68K Console Debugger"` (`debugui.c`).
+ * @param msecs How long the status bar would show it, which nothing uses.
+ */
+void Screen_StatusbarMessage(const char *msg, uint32_t msecs) {
+  Statusbar_AddMessage(msg, msecs);
+}
+
+/** @brief Nothing: the status bar is not shown. Previous calls it at each
+ *         vertical blank (`Video_VBL_Handler` in `video.c`). */
+void Screen_StatusbarUpdate() {}
+
+/** @brief The machine changed or was reset: the display is copied whole
+ *         next time. Previous calls it at each cold reset (`reset.c`) and
+ *         after a change of the screen's settings (`change.c`). */
+void Screen_Reset() {
+  s_Copy.Invalidate();
+}
+
+void prvsly_next_screen_attach(uint16_t *pixels, int pitch) {
+  if (pixels == nullptr || pitch < PRVSLY_NEXT_SCREEN_WIDTH) {
+    s_Copy.Attach({}, 0);
+    return;
+  }
+  const auto pitch_pixels = static_cast<std::size_t>(pitch);
+  s_Copy.Attach(std::span{pixels, pitch_pixels * prvsly::kNextScreenHeight}, pitch_pixels);
+}
+
+int prvsly_next_screen_copy(int force) {
+  const bool color = ConfigureParams.System.bColor;
+  std::span<const std::uint8_t> video;
+  if (NEXTVideo != nullptr && Video_Enabled()) {
+    video = std::span{NEXTVideo, color ? kColorVideoBytes : kGreyVideoBytes};
+  }
+  const prvsly::VideoFormat format{.color = color, .turbo = ConfigureParams.System.bTurbo};
+  return s_Copy.Copy(video, format, force != 0) ? 1 : 0;
+}
+
+void prvsly_next_screen_redraw_bottom(int lines) {
+  s_Copy.RedrawBottom(lines > 0 ? static_cast<std::size_t>(lines) : 0);
+}
+
+}  // extern "C"

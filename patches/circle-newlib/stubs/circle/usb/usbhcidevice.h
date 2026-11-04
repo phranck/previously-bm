@@ -1,0 +1,4 @@
+#ifndef PRVSLY_PATCHES_CIRCLE_NEWLIB_USBHCIDEVICE_H_
+#define PRVSLY_PATCHES_CIRCLE_NEWLIB_USBHCIDEVICE_H_
+#include "circle/stub.hpp"
+#endif

@@ -1,0 +1,608 @@
+/* How the pages `make docs` writes (scripts/build/docs.py) look, over Doxygen
+   Awesome's (third_party/doxygen-awesome-css). The primary color is the NeXT
+   desk's, #555577, as the admin's kit states it in design/kit/base.css,
+   with a lighter and a darker step of it. */
+
+html {
+  /* The faces scripts/build/docs_fonts.py brings, Inter Tight for the text and
+     FiraCode Nerd Font for code, and the sizes they are set at, a step above
+     the theme's on every screen. */
+  --font-family: "Inter Tight", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --font-family-monospace: "FiraCode Nerd Font", ui-monospace, Menlo, monospace;
+  --page-font-size: 17px;
+  --navigation-font-size: 16px;
+  --toc-font-size: 15px;
+  --code-font-size: 15px;
+  --title-font-size: 24px;
+  --memtitle-font-size: 20px;
+  --content-line-height: 29px;
+  --table-line-height: 26px;
+  --primary-color: #555577;
+  --primary-dark-color: #3b3b55;
+  --primary-light-color: #8a8aaa;
+  /* How narrow and how wide the sidebar can be dragged. At its narrowest the
+     logo and the name still fit above it, which take 239 pixels with the
+     logo's faded trail. */
+  --side-nav-min-width: 280px;
+  --side-nav-max-width: 360px;
+  /* The logo's height, and its width, which docs-logo.svg makes three times
+     its height (720 by 240). */
+  --logo-height: 38px;
+  --logo-width: calc(var(--logo-height) * 3);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not(.light-mode) {
+    --primary-color: #8a8aaa;
+    --primary-dark-color: #b4b4cc;
+    --primary-light-color: #555577;
+    --label-background: var(--primary-light-color);
+  }
+}
+
+/* The racing board (scripts/build/docs-logo.svg), where the theme would give
+   it twice the title's size. The first half of its trail has faded to almost
+   nothing, so that quarter of the picture hangs out to the left rather than
+   taking room, and the logo and the name are centered on what can be seen. */
+#projectlogo img {
+  height: var(--logo-height);
+  max-height: none;
+  margin-left: calc(var(--logo-width) / -4);
+}
+
+/* The logo and the name stand centered above the sidebar, and the menu begins
+   a little after it. The sidebar's width is the one Doxygen's navtree.js gives
+   it, which scripts/build/docs-layout.js hands over as --side-nav-width. Below
+   768 pixels the theme hides the sidebar, and the title keeps its own width. */
+@media screen and (min-width: 768px) {
+  #side-nav {
+    min-width: var(--side-nav-min-width);
+    max-width: var(--side-nav-max-width);
+  }
+
+  #titlearea {
+    box-sizing: border-box;
+    width: var(--side-nav-width, var(--side-nav-min-width));
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  #titlearea table {
+    margin: 0 auto;
+  }
+
+  #main-nav {
+    margin-left: var(--spacing-large);
+  }
+}
+
+/* Phosphor's icons in their duotone weight, in the primary color. Each place
+   below names its icon as var(--phosphor-<name>), which
+   scripts/build/docs_icons.py writes into docs-icons.css, and the icon's shape
+   masks the color, so its filled part shows as a lighter shade of it. */
+.icona .icon,
+.folder-icon,
+.doc-icon,
+table.directory td.entry > a.el[href^="dir_"]::before,
+#main-menu > li > a::before,
+h1.doxsection::before {
+  display: inline-block;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  background: var(--primary-color);
+  mask: var(--icon-mask) center / contain no-repeat;
+}
+
+html {
+  --icon-size: calc(var(--page-font-size) * 1.25);
+}
+
+/* The class and namespace lists: a class or a struct is a cube, a namespace a
+   pair of braces. Doxygen marks both with a letter in a box, so which is which
+   is read from what follows the box: a namespace's name, linked or not, or a
+   class's page. */
+.icona .icon {
+  --icon-mask: var(--phosphor-cube);
+  font-size: 0;
+  padding: 0;
+  border-radius: 0;
+  transform: none;
+  vertical-align: middle;
+}
+
+.icona:has(+ b) .icon,
+.icona:has(+ a[href^="namespace"]) .icon {
+  --icon-mask: var(--phosphor-brackets-curly);
+}
+
+/* The file list: a source file, and a folder, open where Doxygen opens it.
+   Doxygen draws both out of boxes, which go. Where a folder stands as a link
+   to its page alone, the link carries the folder. */
+.doc-icon {
+  --icon-mask: var(--phosphor-file-code);
+  left: 0;
+  clip-path: none;
+}
+
+.folder-icon {
+  --icon-mask: var(--phosphor-folder);
+  border: none;
+  border-radius: 0;
+}
+
+.folder-icon.open {
+  --icon-mask: var(--phosphor-folder-open);
+}
+
+.doc-icon::before,
+.doc-icon::after,
+.folder-icon::before,
+.folder-icon::after {
+  display: none;
+}
+
+.icondoc {
+  filter: none;
+}
+
+table.directory td.entry > a.el[href^="dir_"]::before {
+  content: "";
+  --icon-mask: var(--phosphor-folder);
+  margin-right: var(--spacing-small);
+  vertical-align: middle;
+}
+
+/* The menu's entries, each by the page it opens. */
+#main-menu > li > a::before {
+  --icon-size: 1.1em;
+  margin-right: var(--spacing-small);
+  vertical-align: -0.2em;
+}
+
+/* Under the pointer and while pressed the theme fills an entry with the
+   primary color, which the icon is drawn in, so the icon takes the entry's
+   text color then. */
+#main-menu > li > a:is(:hover, :active)::before {
+  background: currentColor;
+}
+
+#main-menu > li > a[href$="index.html"]::before {
+  content: "";
+  --icon-mask: var(--phosphor-house);
+}
+
+#main-menu > li > a[href$="namespaces.html"]::before {
+  content: "";
+  --icon-mask: var(--phosphor-brackets-curly);
+}
+
+#main-menu > li > a[href$="annotated.html"]::before {
+  content: "";
+  --icon-mask: var(--phosphor-cube);
+}
+
+#main-menu > li > a[href$="files.html"]::before {
+  content: "";
+  --icon-mask: var(--phosphor-files);
+}
+
+/* The layers on the first page, whose headings docs.py marks as
+   layer-<name>. Doxygen sets an anchor as a block before a heading's name, so
+   the heading lines its parts up as a row. */
+h1.doxsection {
+  display: flex;
+  align-items: center;
+}
+
+h1.doxsection::before {
+  --icon-size: 0.9em;
+  margin-right: var(--spacing-medium);
+  vertical-align: -0.1em;
+}
+
+h1.doxsection:has(> #layer-core)::before {
+  content: "";
+  --icon-mask: var(--phosphor-atom);
+}
+
+h1.doxsection:has(> #layer-host)::before {
+  content: "";
+  --icon-mask: var(--phosphor-plugs-connected);
+}
+
+h1.doxsection:has(> #layer-emulator)::before {
+  content: "";
+  --icon-mask: var(--phosphor-desktop-tower);
+}
+
+h1.doxsection:has(> #layer-interface)::before {
+  content: "";
+  --icon-mask: var(--phosphor-browser);
+}
+
+h1.doxsection:has(> #layer-boards)::before {
+  content: "";
+  --icon-mask: var(--phosphor-circuitry);
+}
+
+h1.doxsection:has(> #layer-patches)::before {
+  content: "";
+  --icon-mask: var(--phosphor-bandaids);
+}
+
+/* Tables stand out from the page by their background alone, with no border,
+   and the row under the pointer turns darker at once. memname and mlabels lay
+   out a member's prototype inside its box and are no tables to a reader, so
+   they are left as they are. The theme borders these tables in rules of many
+   specificities, some of them important, which is why these are. */
+html {
+  --table-background: color-mix(in srgb, var(--primary-color) 6%, var(--page-background-color));
+  --table-head-background: color-mix(in srgb, var(--primary-color) 13%, var(--page-background-color));
+  --table-hover-background: color-mix(in srgb, var(--primary-color) 20%, var(--page-background-color));
+  --table-radius: 12px;
+}
+
+:is(table.markdownTable, table.directory, table.fieldtable, table.memberdecls, table.params, table.tparams),
+:is(table.markdownTable, table.directory, table.fieldtable, table.memberdecls, table.params, table.tparams)
+  :is(thead, tbody, tr, th, td) {
+  border: none !important;
+  box-shadow: none;
+  transition: none !important;
+}
+
+:is(table.markdownTable, table.directory, table.fieldtable, table.params, table.tparams) td,
+table.memberdecls :is(tr[class^="memitem"], tr[class^="memdesc"]) > td {
+  background: var(--table-background) !important;
+}
+
+:is(table.markdownTable, table.fieldtable) th {
+  background: var(--table-head-background) !important;
+}
+
+/* Every table's outer corners at the tables' radius, set on its corner
+   cells, which needs the cells' borders kept apart. A member overview's
+   corners are its entries' (see below). */
+:is(table.markdownTable, table.directory, table.fieldtable, table.params, table.tparams) {
+  border-collapse: separate !important;
+  border-spacing: 0;
+}
+
+:is(table.markdownTable, table.directory, table.fieldtable, table.params, table.tparams) tr:first-child > :first-child {
+  border-top-left-radius: var(--table-radius) !important;
+}
+
+:is(table.markdownTable, table.directory, table.fieldtable, table.params, table.tparams) tr:first-child > :last-child {
+  border-top-right-radius: var(--table-radius) !important;
+}
+
+:is(table.markdownTable, table.directory, table.fieldtable, table.params, table.tparams) tr:last-child > :first-child {
+  border-bottom-left-radius: var(--table-radius) !important;
+}
+
+:is(table.markdownTable, table.directory, table.fieldtable, table.params, table.tparams) tr:last-child > :last-child {
+  border-bottom-right-radius: var(--table-radius) !important;
+}
+
+:is(table.markdownTable, table.directory, table.fieldtable, table.params, table.tparams) tr:hover > td {
+  background: var(--table-hover-background) !important;
+}
+
+/* In a member overview one entry is up to three rows: a template row, which
+   holds td.memTemplParams, the member's row, and a description row. Doxygen
+   writes no separator between entries, so the rows themselves say where an
+   entry begins: at a template row, or at a member's row no template row
+   leads. An entry lights up whole, only its outer corners are round, and an
+   entry after another keeps a gap of the page's color above it. A :has()
+   holds no other :has(), so within one the row after a template row, which
+   is always its member's row, is named as any member's row. */
+html {
+  --entry-gap: var(--spacing-medium);
+}
+
+table.memberdecls :is(
+    tr:is([class^="memitem"], [class^="memdesc"]):hover,
+    tr[class^="memitem"]:has(> td.memTemplParams):has(+ tr[class^="memitem"]:hover),
+    tr[class^="memitem"]:has(> td.memTemplParams):has(+ tr[class^="memitem"] + tr[class^="memdesc"]:hover),
+    tr[class^="memitem"]:has(> td.memTemplParams):hover + tr[class^="memitem"]:not(:has(> td.memTemplParams)),
+    tr[class^="memitem"]:not(:has(> td.memTemplParams)):has(+ tr[class^="memdesc"]:hover),
+    tr[class^="memitem"]:not(:has(> td.memTemplParams)):hover + tr[class^="memdesc"],
+    tr[class^="memitem"]:has(> td.memTemplParams):hover + tr[class^="memitem"]:not(:has(> td.memTemplParams)) + tr[class^="memdesc"]) > td {
+  background: var(--table-hover-background) !important;
+}
+
+table.memberdecls tr:is([class^="memitem"], [class^="memdesc"]) > td {
+  border-radius: 0 !important;
+}
+
+table.memberdecls :is(tr[class^="memitem"]:has(> td.memTemplParams), tr[class^="memitem"]:not(:has(> td.memTemplParams)):not(tr[class^="memitem"]:has(> td.memTemplParams) + *)) > td:first-child {
+  border-top-left-radius: var(--table-radius) !important;
+}
+
+table.memberdecls :is(tr[class^="memitem"]:has(> td.memTemplParams), tr[class^="memitem"]:not(:has(> td.memTemplParams)):not(tr[class^="memitem"]:has(> td.memTemplParams) + *)) > td:last-child {
+  border-top-right-radius: var(--table-radius) !important;
+}
+
+table.memberdecls :is(tr[class^="memdesc"], tr[class^="memitem"]:not(:has(> td.memTemplParams)):not(:has(+ tr[class^="memdesc"]))) > td:first-child {
+  border-bottom-left-radius: var(--table-radius) !important;
+}
+
+table.memberdecls :is(tr[class^="memdesc"], tr[class^="memitem"]:not(:has(> td.memTemplParams)):not(:has(+ tr[class^="memdesc"]))) > td:last-child {
+  border-bottom-right-radius: var(--table-radius) !important;
+}
+
+table.memberdecls :is(tr[class^="memitem"]:not(:has(> td.memTemplParams)), tr[class^="memdesc"]) + :is(tr[class^="memitem"]:has(> td.memTemplParams), tr[class^="memitem"]:not(:has(> td.memTemplParams))) > td {
+  border-top: var(--entry-gap) solid transparent !important;
+  background-clip: padding-box !important;
+}
+
+/* The anchor a link or a search result leads to stands out for as long as it
+   is the page's target. Doxygen marks it with its glow class for at most a
+   second (navtree.js), and the theme only tints a member's border, so these
+   mark it through :target: a member's documentation by a border in the
+   primary color and its title and prototype in a strong tint, and a row of a
+   member overview or a field table, with the rest of its entry, in that tint.
+   A member overview's anchor is a child of the member's first cell, and its
+   template row comes before that row. The tint stays under the pointer. */
+html {
+  --target-background: color-mix(in srgb, var(--primary-color) 28%, var(--page-background-color));
+}
+
+:is(a:target + h2.memtitle, a:target + h2.memtitle + div.memitem) {
+  border-color: var(--primary-color) !important;
+}
+
+/* A pseudo-element can't stand in :is(), so the title's ::after, which joins
+   the title to the prototype, has a rule of its own. */
+:is(a:target + h2.memtitle, a:target + h2.memtitle + div.memitem div.memproto),
+a:target + h2.memtitle::after {
+  background: var(--target-background) !important;
+}
+
+a:target + h2.memtitle {
+  box-shadow: 0px var(--spacing-medium) 0 -1px var(--target-background), var(--box-shadow);
+}
+
+:is(
+    table.memberdecls tr:has(> td > a:target),
+    table.memberdecls tr:has(> td > a:target) + tr[class^="memdesc"],
+    table.memberdecls tr[class^="memitem"]:has(> td.memTemplParams):has(+ tr > td > a:target),
+    table.fieldtable tr:has(> td > a:target)) > td,
+:is(
+    table.memberdecls tr:has(> td > a:target),
+    table.memberdecls tr:has(> td > a:target) + tr[class^="memdesc"],
+    table.memberdecls tr[class^="memitem"]:has(> td.memTemplParams):has(+ tr > td > a:target),
+    table.fieldtable tr:has(> td > a:target)):hover > td {
+  background: var(--target-background) !important;
+}
+
+/* Doxygen's own stylesheets name JetBrains Mono for a prototype, the mark
+   before a member's title, an overload's note, a parameter's default and the
+   search results' marker, which the theme leaves to them, so they take the
+   code face as well. */
+.memname,
+.overload,
+.paramname .paramdefval,
+span.permalink a,
+span.SelectionMark {
+  font-family: var(--font-family-monospace);
+}
+
+/* Code stands in the code face wherever it stands, at the size of code: a
+   link to a declaration or a file, the names in a class, file or member
+   list, an enumerator, a template parameter, the lists of files and members
+   right in a page's contents, the path at a page's foot, the sidebar's
+   entries and the search's results. The name in a page's title, which
+   scripts/build/docs_html.py marks, keeps the title's size. The sidebar's
+   entries for Doxygen's own lists and indexes, whose pages name no code of
+   their own, are words. */
+a.el,
+table.directory td.entry,
+td.fieldname,
+table.tparams td.paramname,
+div.contents > ul > li,
+.navpath li.navelem a,
+#nav-tree a,
+#MSearchResults :is(.SRSymbol, .SRScope) {
+  font-family: var(--font-family-monospace);
+  font-size: var(--code-font-size);
+}
+
+div.title .code-name {
+  font-family: var(--font-family-monospace);
+}
+
+#nav-tree a:is([href="index.html"], [href="namespaces.html"], [href="annotated.html"], [href="classes.html"],
+    [href="hierarchy.html"], [href="files.html"], [href^="functions"], [href^="globals"],
+    [href^="namespacemembers"]):not([href*="_8"]) {
+  font-family: var(--font-family);
+  font-size: inherit;
+}
+
+/* A name in a field, parameter, class or file table stands on the first line
+   of its description: the cells align on their first baseline, whatever
+   their faces, sizes and padding. A member list's labels keep their own
+   place (see above), and the theme aligns these cells in rules of two
+   classes, which this one outweighs. */
+:is(table.fieldtable, table.params, table.tparams, table.directory) > tbody > tr > td:not(:has(> span.mlabel)) {
+  vertical-align: baseline;
+}
+
+/* The labels beside a member, such as inline, static or protected, and a
+   class title's final and abstract, at a size that reads, in the desk's
+   color, which holds their white text at 7 to 1 in both schemes. Wherever
+   they stand, they are centered on the first line beside them. */
+html {
+  --label-background: var(--primary-color);
+  --label-height: 20px;
+}
+
+span.mlabel {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--label-height);
+  padding: 0 9px;
+  font-family: var(--font-family);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  background: var(--label-background);
+}
+
+/* A member list's labels stand alone in their cell, one table line high. */
+table.directory td.entry span.mlabel {
+  vertical-align: top;
+  margin-top: calc((var(--table-line-height) - var(--label-height)) / 2);
+}
+
+/* A class title's labels follow its name, in a box one line of the title
+   high, so they stay on its first line where a long name wraps. */
+div.headertitle div.title:has(> span.mlabels) {
+  display: flex;
+  align-items: flex-start;
+  column-gap: var(--spacing-medium);
+}
+
+div.headertitle div.title > span.mlabels {
+  display: flex;
+  align-items: center;
+  height: 1lh;
+}
+
+/* In a prototype the labels stand at its right, centered on its first line,
+   which is the template line where there is one. The labels' table, its
+   body and its row are no boxes, so the template line, the prototype and the
+   labels are laid out by the prototype's own grid, and a prototype too long
+   for its row scrolls in its column rather than pushing the labels below
+   it. The labels' cell is one line of the prototype high, and the
+   prototype's lines follow one another at the line height, as the template
+   line does, so its first line begins at the top of the grid's first row.
+   The 2 pixels between a parameter's type and its name stay, and no line of
+   a prototype wraps. */
+div.memproto:has(> table.mlabels) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--spacing-large);
+}
+
+div.memproto > table.mlabels,
+div.memproto > table.mlabels > tbody,
+div.memproto > table.mlabels > tbody > tr {
+  display: contents;
+}
+
+div.memproto > div.memtemplate,
+div.memproto td.mlabels-left {
+  grid-column: 1;
+}
+
+div.memproto td.mlabels-left {
+  min-width: 0;
+  padding: 0;
+  overflow-x: auto;
+}
+
+div.memproto table.memname {
+  border-spacing: 2px 0;
+}
+
+div.memproto table.memname td {
+  padding-block: 0;
+  white-space: nowrap;
+}
+
+div.memproto td.mlabels-right {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  display: flex;
+  align-items: center;
+  height: 1lh;
+  margin: 0;
+  padding: 0;
+  position: static;
+}
+
+/* A member overview's types stand at the left of their column, beside their
+   names. Doxygen aligns them right, which puts a short type far from its
+   name wherever another entry's type is long. */
+table.memberdecls :is(td.memItemLeft, td.memTemplItemLeft) {
+  text-align: left;
+}
+
+/* One palette for all code: a fragment, a prototype with its template line,
+   a member overview's entries, and a parameter's type and default.
+   scripts/build/docs_html.py marks a declaration's keywords with a
+   fragment's classes and its element with the class declaration, and these
+   rules color them alike. The theme's colors hold in the dark scheme; in the
+   light one these are darker, because the theme's fall below 4.5 to 1
+   against the code's backgrounds. A link in code
+   names a declaration of ours, in the link color of code, and a member
+   overview's entry shows its own name in the text's color, as its prototype
+   does. The theme colors every link in an important rule, which is why
+   these two are. */
+html {
+  --fragment-keyword: #94448b;
+  --fragment-keywordflow: #a85a1f;
+  --fragment-token: #2f7a47;
+  --fragment-comment: #6e6e6e;
+  --fragment-link: #2f63b8;
+  --fragment-preprocessor: #1f7a75;
+}
+
+.declaration span.keyword {
+  color: var(--fragment-keyword);
+}
+
+.declaration span.keywordtype {
+  color: var(--fragment-keywordtype);
+}
+
+.declaration a.el {
+  color: var(--fragment-link) !important;
+}
+
+table.memberdecls td.memItemRight > a.el:first-child {
+  color: var(--page-foreground-color) !important;
+}
+
+div.memproto div.memtemplate {
+  color: var(--page-foreground-color);
+}
+
+/* The search field, wider than the theme's, with the keys that reach it as
+   keycaps at its right (scripts/build/docs-search.js). They show while the
+   field is not in use. They hide while it has the focus, and while Doxygen's
+   close button stands in their place, which search/search.js shows by
+   setting its display to inline-block. */
+html {
+  --searchbar-width: 280px;
+}
+
+#MSearchBox .search-keys {
+  position: absolute;
+  top: 50%;
+  right: var(--spacing-medium);
+  transform: translateY(-50%);
+  display: flex;
+  gap: 3px;
+  pointer-events: none;
+}
+
+#MSearchBox .search-keys kbd {
+  min-width: 1em;
+  padding: 2px 5px;
+  font-family: var(--font-family);
+  font-size: 12px;
+  line-height: 14px;
+  text-align: center;
+  color: var(--page-secondary-foreground-color);
+  background: var(--page-background-color);
+  border: 1px solid var(--separator-color);
+  border-radius: 5px;
+  box-shadow: 0 1px 0 var(--separator-color);
+}
+
+#MSearchBox:is(.MSearchBoxActive, :has(#MSearchClose[style*="inline-block"])) .search-keys {
+  display: none;
+}

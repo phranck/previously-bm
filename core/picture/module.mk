@@ -1,0 +1,11 @@
+# core/picture: Where the picture goes on the screen, which of its lines changed, and its pixels.
+
+MODULES += core/picture
+core/picture.interface := core/picture/frame_shadow.hpp core/picture/picture.hpp core/picture/replacement.h core/picture/rgb565.h core/picture/rgb565.hpp core/picture/source_picture.hpp core/picture/view_layout.hpp
+core/picture.sources := core/picture/frame_shadow.cpp core/picture/view_layout.cpp
+core/picture.depends := core/hdmi core/memory core/numbers core/settings
+core/picture.test_depends := core/testing
+core/picture.tests := core/picture/frame_shadow_test core/picture/rgb565_test core/picture/view_layout_test
+core/picture/frame_shadow_test.sources := core/picture/frame_shadow_test.cpp core/hdmi/edid.cpp core/hdmi/video_modes.cpp core/picture/frame_shadow.cpp
+core/picture/rgb565_test.sources := core/picture/rgb565_test.cpp
+core/picture/view_layout_test.sources := core/picture/view_layout_test.cpp core/hdmi/edid.cpp core/hdmi/video_modes.cpp core/picture/view_layout.cpp

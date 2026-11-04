@@ -1,0 +1,232 @@
+/**
+ * @file connection.cpp
+ * @brief The connection state machine: see `connection.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "interface/admin-frame/connection.hpp"
+
+#include "interface/admin-frame/answer.hpp"
+#include "interface/admin-frame/request.hpp"
+
+#include <algorithm>
+#include <array>
+#include <utility>
+
+namespace prvsly::admin {
+
+Connection::Connection(Frame &frame, LogSink &log, SourceAddress source, double now)  // NOLINT(bugprone-easily-swappable-parameters): an address and a time
+    : m_pFrame(&frame), m_pLog(&log), m_Source(source) {
+  Enter(ConnectionState::kIdle, kIdleSeconds, now);
+}
+
+Connection::~Connection() {
+  if (m_pStream != nullptr) {
+    m_pStream->Ended();
+  }
+  if (m_pLate != nullptr) {
+    m_pLate->Dropped();
+  }
+  DropSource();
+}
+
+void Connection::DropSource() {
+  if (m_pSource != nullptr) {
+    m_pSource->Release();
+    m_pSource = nullptr;
+  }
+}
+
+std::span<char> Connection::Space() {
+  if (m_bEnding) {
+    return {};
+  }
+  return std::span<char>(m_Received).subspan(m_nReceived);
+}
+
+void Connection::Received(std::size_t count, double now) {  // NOLINT(bugprone-easily-swappable-parameters): a count and a time
+  if (m_pStream != nullptr) {
+    // A stream is the connection's last answer, so what the browser sends after it is dropped, and the buffer stays empty to take more.
+    return;
+  }
+  m_nReceived += std::min(count, Space().size());
+  Advance(now);
+}
+
+void Connection::Pump(double now) {
+  if (m_State == ConnectionState::kAwaiting) {
+    AnswerLate(now);
+    return;
+  }
+  if (m_State != ConnectionState::kStreaming) {
+    return;
+  }
+  const std::size_t written = m_pStream->Next(now, std::span(m_Wire).first(kEventBytesMax));
+  if (written == 0) {
+    return;
+  }
+  m_nWire = std::min(written, kEventBytesMax);
+  m_nSent = 0;
+  Enter(ConnectionState::kWriting, kWriteSeconds, now);
+}
+
+std::span<const char> Connection::Pending() const { return std::span<const char>(m_Wire).subspan(m_nSent, m_nWire - m_nSent); }
+
+void Connection::Sent(std::size_t count, double now) {  // NOLINT(bugprone-easily-swappable-parameters): a count and a time
+  m_nSent += count;
+  if (m_nSent < m_nWire) {
+    m_dDeadline = now + kWriteSeconds;
+    return;
+  }
+  m_nWire = 0;
+  m_nSent = 0;
+  TopUp();
+  if (m_nWire > 0) {
+    m_dDeadline = now + kWriteSeconds;
+    return;
+  }
+  if (m_bEnding) {
+    return;
+  }
+  if (m_pStream != nullptr) {
+    Enter(ConnectionState::kStreaming, kNoDeadline, now);
+    return;
+  }
+  Enter(ConnectionState::kIdle, kIdleSeconds, now);
+  Advance(now);
+}
+
+bool Connection::Done() const { return m_bEnding && m_nWire == 0; }
+
+bool Connection::Expired(double now) const { return !Done() && now > m_dDeadline; }
+
+void Connection::Enter(ConnectionState state, double seconds, double now) {
+  m_State = state;
+  m_dDeadline = now + seconds;
+}
+
+void Connection::Consume(std::size_t count) {
+  const std::span<char> held = std::span(m_Received).first(m_nReceived);
+  std::shift_left(held.begin(), held.end(), static_cast<std::ptrdiff_t>(count));
+  m_nReceived -= count;
+}
+
+void Connection::TopUp() {
+  if (m_pSource == nullptr) {
+    return;
+  }
+  const std::size_t size = m_pSource->Size();
+  const std::span<char> room = std::span(m_Wire).subspan(m_nWire);
+  const std::size_t wanted = std::min(room.size(), size - m_nSourceRead);
+  const std::size_t read = wanted == 0 ? 0 : std::min(m_pSource->Read(m_nSourceRead, room.first(wanted)), wanted);
+  m_nWire += read;
+  m_nSourceRead += read;
+  if (m_nSourceRead >= size) {
+    DropSource();
+  } else if (read == 0) {
+    // The source cannot read on, so the length the head promised is never met: the client is told by the connection ending.
+    DropSource();
+    m_bEnding = true;
+  }
+}
+
+void Connection::Deliver(const Answer &answer, const http::RequestHead &head, bool readable, double now) {
+  // The wire holds the largest head and the largest JSON body an answer has, so Write() always fits it.
+  m_nWire = answer.Write(m_Wire);
+  m_nSent = 0;
+  m_pSource = answer.Source();
+  m_nSourceRead = 0;
+  if (m_nWire == 0) {
+    // No head went out, so nothing of the body will: it goes back at once.
+    DropSource();
+  }
+  TopUp();
+  const std::string_view path = readable ? head.path : kLogNoRoute;
+  if (ShouldLog(path, answer.Status())) {
+    std::array<char, kLogLineBytesMax> line{};
+    const std::size_t size = WriteLogLine({.source = m_Source, .method = head.method, .path = path, .status = answer.Status(), .reason = answer.Reason()}, line);
+    if (size > 0) {
+      m_pLog->Write({line.data(), size});
+    }
+  }
+  ++m_nRequests;
+  m_pStream = answer.Stream();
+  // A stream's head says the connection closes, which it does when the stream ends and not after the head.
+  m_bEnding = m_bEnding || (answer.Closing() && m_pStream == nullptr);
+  if (const std::optional<PowerAction> power = answer.PowerRequested()) {
+    m_oPower = power;
+  }
+  Enter(ConnectionState::kWriting, kWriteSeconds, now);
+}
+
+void Connection::AnswerLate(double now) {
+  if (!m_pLate->Ready()) {
+    return;
+  }
+  // The request stays at the start of the buffer until it is answered, so its head is read again for the log rather than kept as views into bytes that move.
+  http::RequestHead head;
+  static_cast<void>(http::ParseRequestHead({m_Received.data(), m_nReceived}, head));
+  std::array<char, kAnswerBodyBytesMax> storage{};
+  Answer answer(storage);
+  if (m_bLateCloses) {
+    answer.CloseConnection();
+  }
+  std::exchange(m_pLate, nullptr)->Write(answer);
+  Deliver(answer, head, true, now);
+  if (!m_bEnding) {
+    Consume(std::exchange(m_nLateBytes, 0));
+  }
+}
+
+void Connection::Advance(double now) {
+  if (m_bEnding || m_State == ConnectionState::kWriting || m_State == ConnectionState::kAwaiting) {
+    return;
+  }
+  if (m_nReceived == 0) {
+    return;
+  }
+  if (m_State == ConnectionState::kIdle) {
+    Enter(ConnectionState::kHead, kHeaderSeconds, now);
+  }
+  http::RequestHead head;
+  const http::HeadResult parsed = http::ParseRequestHead({m_Received.data(), m_nReceived}, head);
+  if (parsed.state == http::HeadState::kIncomplete) {
+    return;
+  }
+  std::array<char, kAnswerBodyBytesMax> storage{};
+  Answer answer(storage);
+  if (parsed.state == http::HeadState::kRefused) {
+    RefuseHead(parsed.status, answer);
+    Deliver(answer, head, false, now);
+    return;
+  }
+  const std::size_t body_bytes = head.content_length.value_or(0) <= kBodyBytesMax ? static_cast<std::size_t>(head.content_length.value_or(0)) : 0;
+  const std::size_t request_bytes = parsed.length + body_bytes;
+  if (m_nReceived < request_bytes) {
+    if (m_State != ConnectionState::kBody) {
+      Enter(ConnectionState::kBody, kBodySeconds, now);
+    }
+    return;
+  }
+  if (!head.keeps_alive || m_nRequests + 1 >= kRequestsMax) {
+    answer.CloseConnection();
+  }
+  m_pFrame->Handle(Request{.head = &head, .body = std::string_view(m_Received.data(), m_nReceived).substr(parsed.length, body_bytes), .source = m_Source, .now = now}, answer);
+  if (LateAnswer *late = answer.Late()) {
+    m_pLate = late;
+    m_nLateBytes = request_bytes;
+    m_bLateCloses = answer.Closing();
+    Enter(ConnectionState::kAwaiting, kNoDeadline, now);
+    return;
+  }
+  Deliver(answer, head, true, now);
+  if (m_pStream != nullptr) {
+    // Nothing after the request that opened a stream is answered, so it is dropped with the request.
+    m_nReceived = 0;
+  } else if (!m_bEnding) {
+    Consume(request_bytes);
+  }
+}
+
+}  // namespace prvsly::admin

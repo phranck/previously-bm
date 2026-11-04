@@ -1,0 +1,7 @@
+# boards/raspberry-pi/log: Where the log goes on the Pi, and log lines for Circle's logger.
+
+MODULES += boards/raspberry-pi/log
+boards/raspberry-pi/log.interface := boards/raspberry-pi/log/log.hpp boards/raspberry-pi/log/log_device.hpp
+boards/raspberry-pi/log.sources := boards/raspberry-pi/log/log.cpp boards/raspberry-pi/log/log_device.cpp
+boards/raspberry-pi/log.depends := boards/raspberry-pi/circle boards/raspberry-pi/storage core/concurrency core/log core/text host
+boards/raspberry-pi/log.tests := 

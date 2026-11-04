@@ -5,8 +5,7 @@
 // on a card the test makes in a folder of its own and removes again: the
 // disks folder made, the image written as zeros of the right size with its
 // progress told, a name taken kept and the next free one used, every name
-// taken, a path that doesn't fit, a card that takes only part of it, and the
-// C functions today's menu uses.
+// taken, a path that doesn't fit, and a card that takes only part of it.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -72,14 +71,6 @@ void Record(void *context, std::string_view file, int percent) {
   Told &told = *static_cast<Told *>(context);
   told.percents.push_back(percent);
   told.name = file;
-}
-
-/** @brief The same, as `prvsly_blank_progress`. */
-Told s_CTold;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the C callback has no context
-
-/** @brief Keeps what a disk being written says, as `prvsly_blank_progress`. */
-void RecordForC(const char *file, int percent) {
-  Record(&s_CTold, file, percent);
 }
 
 /**
@@ -176,26 +167,6 @@ void TestFullCard() {
         "a card that takes only part of the image gives not written, and the part is removed");
 }
 
-void TestC() {
-  Check(std::string_view{prvsly_next_blank_name(PRVSLY_BLANK_HARD_DISKS, 0)} == "105 MB" &&
-            std::string_view{prvsly_next_blank_name(PRVSLY_BLANK_HARD_DISKS, next::kHardDiskBlanks.size() - 1)} == "2.8 GB" &&
-            prvsly_next_blank_name(PRVSLY_BLANK_HARD_DISKS, next::kHardDiskBlanks.size()) == nullptr,
-        kName, "the C list gives the hard disks' names and none past the last");
-  Check(std::string_view{prvsly_next_blank_name(PRVSLY_BLANK_FLOPPIES, 2)} == "2.88 MB" &&
-            prvsly_next_blank_name(PRVSLY_BLANK_FLOPPIES, next::kFloppyBlanks.size()) == nullptr,
-        kName, "and the floppies'");
-  std::array<char, kPathBytes> path{};
-  std::filesystem::remove_all(std::filesystem::path{s_Root} / "disks");
-  Check(prvsly_next_make_blank(PRVSLY_BLANK_FLOPPIES, 0, path.data(), static_cast<unsigned>(path.size()), RecordForC) ==
-                PRVSLY_BLANK_MADE &&
-            Disks() == std::vector<std::string>{"blank720.fd"} && s_CTold.percents.back() == machine::kBlankDone &&
-            s_CTold.name == "blank720.fd",
-        kName, "the C function makes a disk and tells its progress");
-  Check(prvsly_next_make_blank(PRVSLY_BLANK_FLOPPIES, static_cast<unsigned>(next::kFloppyBlanks.size()), path.data(),
-                               static_cast<unsigned>(path.size()), nullptr) == PRVSLY_BLANK_NOT_CREATED,
-        kName, "a place past the last makes none");
-}
-
 }  // namespace
 
 extern "C" const char *prvsly_next_card_root() { return s_Root.c_str(); }
@@ -209,7 +180,6 @@ int main() {
   TestTaken();
   TestDoesNotFit();
   TestFullCard();
-  TestC();
   std::error_code ignored;
   std::filesystem::remove_all(s_Root, ignored);
   return prvsly::test::Finish();

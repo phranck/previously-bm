@@ -68,10 +68,9 @@ struct KeyChange {
  *
  * The USB keyboards' union keeps one (`KeyState`), as do the test API
  * (`interface/test-api/testapi.cpp`) and the desktop simulator
- * (`boards/desktop/input/sim_input.hpp`). The emulator's menu asks them,
- * through `prvsly_key_down` and `prvsly_key_modifiers` (`host/input.h`),
- * whether a key is still held, for its key repeat, and which modifiers are
- * held, for Shift and Control (`src/port/osd.c`).
+ * (`boards/desktop/input/sim_input.hpp`). They answer `prvsly_key_down` and
+ * `prvsly_key_modifiers` (`host/input.h`), and the F12 menu reads Shift and
+ * Control from the modifiers (`interface/f12/menu_front.cpp`).
  */
 class HeldKeys {
 public:

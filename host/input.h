@@ -34,8 +34,9 @@ extern "C" {
  * it keeps the power key and F12, the menu key, for itself, and gives every
  * other key to the NeXT, one a tick. While the NeXT is stopped the front end
  * waits for a key through it (`WaitForKey` in
- * `emulator/previous/machine/front_end.cpp`), and the menu reads its keys
- * through it (`src/port/osd.c`).
+ * `emulator/previous/machine/front_end.cpp`), and the F12 menu and its
+ * messages read their keys through it (`interface/f12/menu_front.cpp`,
+ * `interface/f12/message_front.cpp`).
  *
  * @param usage Where the key's USB HID usage goes, from `0` to `255`; the
  *        USB keyboards and the test API give `4` and up
@@ -48,9 +49,6 @@ int prvsly_key_event(int *usage, int *pressed);
 
 /**
  * @brief Whether a key is down.
- *
- * The menu asks it for its key repeat (`src/port/osd.c`).
- *
  * @param usage Its USB HID usage, any; below `0` or above `255` no key is
  *        down.
  * @return `1` if a USB keyboard or, in a test build, the web UI holds it,
@@ -61,7 +59,8 @@ int prvsly_key_down(int usage);
 /**
  * @brief The modifier keys held.
  *
- * The menu reads Shift and Control from it (`src/port/osd.c`).
+ * The F12 menu reads Shift and Control from it
+ * (`interface/f12/menu_front.cpp`).
  *
  * @return The USB HID modifier byte, from `0x00` to `0xFF`: bit `0` left
  *         Control, `1` left Shift, `2` left Alt, `3` left GUI, `4` right

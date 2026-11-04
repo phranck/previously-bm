@@ -149,10 +149,19 @@ void NotificationStack::Post(const Notice &notice) {
 
 bool NotificationStack::Expire(double now) {
   const std::span<Notice> standing = std::span{m_Notices}.first(m_nCount);
-  const auto kept = std::ranges::remove_if(standing, [now](const Notice &shown) { return now - shown.posted >= kNotificationSeconds; });
+  const auto kept = std::ranges::remove_if(standing, [now](const Notice &shown) {
+    const double seconds = shown.notice == PRVSLY_NOTICE_ADMIN ? kAdminNotificationSeconds : kNotificationSeconds;
+    return now - shown.posted >= seconds;
+  });
   const auto gone = static_cast<std::size_t>(kept.size());
   m_nCount -= gone;
   return gone != 0;
+}
+
+void NotificationStack::Restart(double now) {
+  for (Notice &shown : std::span{m_Notices}.first(m_nCount)) {
+    shown.posted = now;
+  }
 }
 
 std::span<const Notice> NotificationStack::Standing() const { return std::span{m_Notices}.first(m_nCount); }

@@ -8,11 +8,12 @@
 // URL serves desk.html beside the admin's kit, as docs/f12-mockup/README.md
 // says. The Playwright it runs in is the one package.json pins, the version
 // the kit's parts were measured with. The menu, every panel, the two
-// questions, Insert Disk...'s and New Blank Disk...'s panels and the three
-// messages are measured, the attention panels with their words. So are the
-// notifications of notify.html, at the NeXT's own 1120 by 832, which the
-// kernel draws into the NeXT's picture, with their words and the sample in
-// each that the kernel fills in, the admin's unclaimed and claimed.
+// questions, Insert Disk...'s, New Blank Disk...'s and Choose ROM...'s panels,
+// the three messages why the NeXT stopped and the three before it starts from
+// a disk no drive holds are measured, the attention panels with their words.
+// So are the notifications of notify.html, at the NeXT's own 1120 by 832,
+// which the kernel draws into the NeXT's picture, with their words and the
+// sample in each that the kernel fills in, the admin's unclaimed and claimed.
 // Each part is told by its class, and a part that shows or changes a
 // value by its data-f12 attribute: a Setting's name, a Setting and an
 // option's index ("Output:1"), or an Action's name.
@@ -141,7 +142,8 @@ await page.evaluate(() => document.getElementById('eject').click());
 await page.waitForTimeout(250);
 layout.questions.eject = await parts('nx-ask .panel');
 // The panels that offer something to choose before they act, with their
-// words: Insert Disk...'s browser and New Blank Disk...'s list of sizes.
+// words: Insert Disk...'s browser, New Blank Disk...'s list of sizes and
+// Choose ROM...'s list of the card's ROMs.
 layout.choosers = {};
 await reload();
 await open('f12-disks');
@@ -155,10 +157,17 @@ await page.waitForTimeout(150);
 await page.evaluate(() => document.getElementById('new-blank').click());
 await page.waitForTimeout(300);
 layout.choosers['new-blank-disk'] = await parts('nx-ask .panel');
-// The messages why the NeXT stopped, each on a page of its own, as a message
-// hides the menu for good.
+await reload();
+await open('f12-machine');
+await page.waitForTimeout(150);
+await page.evaluate(() => document.getElementById('choose-rom').click());
+await page.waitForTimeout(300);
+layout.choosers['choose-rom'] = await parts('nx-ask .panel');
+// The messages why the NeXT stopped, and the ones before it starts from a
+// disk no drive holds, each on a page of its own, as a message hides the
+// menu for good.
 layout.messages = {};
-for (const message of ['switched-off', 'halted', 'stopped']) {
+for (const message of ['switched-off', 'halted', 'stopped', 'no-start-disk', 'no-start-optical-disk', 'no-start-floppy-disk']) {
   await reload();
   await page.evaluate((message) => window.postMessage({ message }, '*'), message);
   await page.waitForTimeout(250);

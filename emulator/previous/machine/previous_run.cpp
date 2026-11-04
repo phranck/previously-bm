@@ -12,8 +12,11 @@
  *
  * The NeXT can switch itself off (NeXTSTEP's Power Off, or the power key in
  * its ROM monitor), and its CPU can halt (a ROM that isn't the machine's):
- * the CPU stops, a message says so, and a key starts the NeXT again. Only
- * the calls something that is built makes are here.
+ * the CPU stops, a message says so (`WaitToRestart()`), and its answer starts
+ * the NeXT again. Before
+ * the CPU runs after a start, a message says where no drive holds the disk
+ * the NeXT is set to start from (`AskForStartDisk()`). Only the calls
+ * something that is built makes are here.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -88,13 +91,6 @@ constexpr std::uint64_t kFirstTickMicroseconds = 1000;
 constexpr const char *kPathsName = "/previous";
 /// Why, where nobody said: `"Previous stopped"`.
 constexpr const char *kStopped = "Previous stopped";
-/// The message after the CPU halted, until a key is pressed, where the front
-/// end has no panel of its own (`WaitToRestart`).
-constexpr const char *kHaltedText =
-    "The NeXT's CPU halted (is the ROM the machine's?). Press a key to restart it, or F12 for the menu.";
-/// The message after the NeXT switched itself off, until a key is pressed,
-/// as `kHaltedText`.
-constexpr const char *kSwitchedOffText = "The NeXT has switched itself off. Press a key to switch it on again.";
 /// What the log says when the NeXT switched itself off:
 /// `"the NeXT switched itself off"`. `tests/pi/testloop.py` and
 /// `tests/desktop/run.py` wait for it.
@@ -227,6 +223,10 @@ const char *RunPrevious(const char *config_file) {
     return StopText();
   }
   SaveSettingsIfChanged();
+  AskForStartDisk();  // reset, and its CPU not yet running
+  if (bQuitProgram) {
+    return StopText();
+  }
   // Its Main_Loop(), and its CPU thread's starting the CPU again.
   Main_UnPauseEmulation();
   s_Run.running = true;
@@ -244,14 +244,13 @@ const char *RunPrevious(const char *config_file) {
         FinishShutdown();
       }
       const enum prvsly_stop stop = s_Run.halted ? PRVSLY_STOP_HALTED : PRVSLY_STOP_SWITCHED_OFF;
-      const char *text = s_Run.halted ? kHaltedText : kSwitchedOffText;
       s_Run.switched_off = false;
       s_Run.halted = false;
       Main_PauseEmulation(false);
       // The starts so far, each cold reset counted (`Main_SpeedReset()`): what ended the wait may have started the
       // NeXT itself.
       const unsigned starts_before_wait = s_Run.starts;
-      WaitToRestart(stop, text);
+      WaitToRestart(stop);
       Main_UnPauseEmulation();
       // The one start after a stop. A request that ends the wait can start the NeXT itself: a restart, a start from a
       // disk image, or a menu setting that needs the NeXT started again, all of which reset it as they do while it runs
@@ -260,6 +259,7 @@ const char *RunPrevious(const char *config_file) {
       if (s_Run.starts == starts_before_wait && !bQuitProgram) {
         prvsly_next_cold_reset();
       }
+      AskForStartDisk();  // reset, and its CPU not yet running
       if (bQuitProgram) {
         return StopText();
       }
@@ -349,9 +349,11 @@ bool Main_UnPauseEmulation() {
 /**
  * @brief The CPU halted, a double bus fault: the wrong ROM for the machine,
  *        for one. Previous asks whether to start it again, which would halt
- *        it at once in that case; here the NeXT stops until a key is pressed.
+ *        it at once in that case; here the NeXT stops until the CPU Halted
+ *        message is answered.
  *
- * The log hears `"the NeXT's CPU halted"`, and the run shows `kHaltedText`.
+ * The log hears `"the NeXT's CPU halted"`, and the run shows the message
+ * (`WaitToRestart()`).
  */
 void Main_Halt() {
   prvsly_log("the NeXT's CPU halted");
@@ -361,8 +363,8 @@ void Main_Halt() {
 
 /** @brief The NeXT switched itself off (`rtcnvram.c`), or Previous's
  *         debugger or a shortcut quit. The log hears `kSwitchedOffLine`, and
- *         the run shows `kSwitchedOffText`; whether Previous asks to confirm
- *         is left aside. */
+ *         the run shows the Switched Off message (`WaitToRestart()`); whether
+ *         Previous asks to confirm is left aside. */
 void Main_RequestQuit(bool /*confirm*/) {
   prvsly_log(kSwitchedOffLine);
   s_Run.switched_off = true;

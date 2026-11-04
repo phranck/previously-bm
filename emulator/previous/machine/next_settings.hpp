@@ -23,6 +23,7 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace prvsly::machine {
@@ -102,6 +103,11 @@ struct NextSettings {
   std::size_t start_from = 0;
   StartupTests tests{};  ///< The power-on tests; all off by default.
   Drives drives{};       ///< The drives; each at its default, none and empty, by default.
+  /// A ROM chosen for the machine (Choose ROM...), its path as Previous's
+  /// settings hold it, from the card's root. Empty, the default and as
+  /// `ReadNextSettings()` gives it, for none, which leaves the machine on the
+  /// ROM it has, and a new machine on the card's ROM of its kind.
+  next::ImagePath rom{};
 
   /**
    * @brief Whether two sets of settings are the same.
@@ -123,8 +129,10 @@ NextSettings ReadNextSettings();
  *        a change needs it and saves `previous.cfg`.
  *
  * A new machine first takes Previous's defaults for it, with the largest
- * memory it takes, and the card's ROMs for it; the memory chosen then
- * replaces that where the machine takes it.
+ * memory it takes, and forgets every ROM, as the admin does when a machine is
+ * chosen, so it starts on the card's ROM of its kind and `previous.cfg` names
+ * no ROM afterwards (`ForgetRoms()` in `machine_internal.hpp`); the memory
+ * chosen then replaces that where the machine takes it.
  *
  * A drive is written only where it changed. One whose disk is no longer in
  * it has it ejected: a CD-ROM, an optical disk or a floppy at once, as
@@ -138,12 +146,35 @@ NextSettings ReadNextSettings();
  * protection, and a hard disk without a disk becomes no drive, as Previous
  * ignores it.
  *
+ * A ROM chosen goes into the setting of the machine's kind, the new
+ * machine's where the machine changed too, and `previous.cfg` then names it
+ * (`SetRom()` in `machine_internal.hpp`).
+ *
  * @param settings The settings; a memory or a machine out of range leaves
  *        that setting as it is. A disk is taken out where `inserted` is off,
  *        and put in where `inserted` is on with another `image` than the
  *        drive holds, the one in it taken out first.
  */
 void WriteNextSettings(const NextSettings &settings);
+
+/**
+ * @brief The ROM file a machine starts from: the one Previous runs on for the
+ *        machine it runs, and for another the card's newest of its kind, which
+ *        choosing that machine gives it (`WriteNextSettings()`).
+ * @param machine The machine's place in `next::kMachines`; one out of range
+ *        is the machine Previous runs.
+ * @return Its name without its folder; empty where the card has none of its
+ *         kind. Valid until Previous's settings or the card's ROMs change.
+ */
+std::string_view RomNameFor(std::size_t machine);
+
+/**
+ * @brief `previous.cfg`'s text as it stands on the card now, which another
+ *        writer, such as the admin's `POST /api/machine`, may have changed
+ *        since Previous read it.
+ * @return Its bytes; empty where it is not there or cannot be read.
+ */
+std::string SettingsFileText();
 
 /**
  * @brief The ROM file Previous starts the machine it is set to with.

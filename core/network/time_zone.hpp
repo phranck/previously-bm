@@ -26,6 +26,11 @@
 
 namespace prvsly {
 
+/// Minutes in an hour: `60`. The zone's name gives the offset's hours and
+/// its minutes past them, and the F12 menu's Network panel steps through the
+/// zones by whole hours.
+inline constexpr unsigned kMinutesPerHour = 60;
+
 /// The most minutes a time zone may lie from UTC, either way, less one:
 /// `1440`, so `-1439` to `1439` can be set. Circle's `CTimer::SetTimeZone()`
 /// takes no more. A zone outside it makes the Pi log that it cannot set the

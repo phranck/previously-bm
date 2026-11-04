@@ -13,13 +13,22 @@
 # naming them themselves.
 #
 # The simulator runs the emulator's modules unchanged on the desktop board:
-# every module under core/, host and emulator/, boards/desktop/'s and the
-# admin's interface/admin-* but for the test build's routes (interface/admin-test), with Previous and zlib (scripts/build/previous_library.mk), and the menu (src/port/menu.c,
-# osd.c). The live page's server (boards/desktop/live/) is one of the modules.
+# every module under core/, host and emulator/, boards/desktop/'s, the
+# admin's interface/admin-* but for the test build's routes
+# (interface/admin-test), and the front end every kernel has: the F12 menu
+# with its messages and notifications (interface/f12), its drawing
+# (interface/nextstep) and the boot screen (interface/boot), with Previous and
+# zlib (scripts/build/previous_library.mk). The live page's server
+# (boards/desktop/live/) is one of the modules.
 #
 
 include scripts/build/modules.mk
 include scripts/gates/bar.mk
+# The kit's headers and the F12 menu's layout, which the front end's modules
+# include.
+include scripts/build/kit.mk
+include scripts/build/stamp.mk
+include scripts/build/version.mk
 
 CC ?= cc
 CXX ?= c++
@@ -49,7 +58,8 @@ include scripts/build/previous_library.mk
 
 # A module only the Pi's test build has (kernel.mk's test_api) is no part of it:
 # interface/admin-test and interface/test-api are test endpoints, which a release never has.
-DESKTOP_MODULES := $(foreach module,$(filter core/% host emulator/% boards/desktop/% interface/admin-%,$(MODULES)),\
+DESKTOP_MODULES := $(foreach module,$(filter core/% host emulator/% boards/desktop/% interface/admin-% interface/f12 \
+                                              interface/nextstep interface/boot,$(MODULES)),\
                      $(if $($(module).test_api),,$(module)))
 MODULE_SRCS := $(foreach module,$(DESKTOP_MODULES),$($(module).sources))
 
@@ -61,10 +71,9 @@ ROOT_INCLUDE := -iquote .
 # SLiRP's headers as a system's, so the bar holds our code and not theirs.
 MODULE_FLAGS = -O2 -g $(DESKTOP_SANITIZER_FLAGS) $(PRVSLY_CXX_STANDARD) $(PRVSLY_BAR_WARNINGS) $(ROOT_INCLUDE) \
                $(subst -I ,-isystem ,$(PREVIOUS_INCLUDES)) -isystem $(PREVIOUS)/slirp $(PREVIOUS_SLIRP_CFLAGS) \
-               $(PREVIOUS_BOARD_SLIRP)
+               $(PREVIOUS_BOARD_SLIRP) $(PRVSLY_GENERATED_INCLUDE)
 
-PORT_SRCS := src/port/menu.c src/port/osd.c
-OBJS := $(addprefix $(OBJ)/,$(PORT_SRCS:.c=.o) $(MODULE_SRCS:.cpp=.o))
+OBJS := $(addprefix $(OBJ)/,$(MODULE_SRCS:.cpp=.o))
 
 # The code of the desktop board that meets the bar: what the Pi's kernels
 # build is the Pi's gates' (scripts/build/kernel.mk's PRVSLY_BAR_FILES), the
@@ -82,17 +91,26 @@ $(PROGRAM): $(OBJS) $(PREVIOUS_LIB)
 	@echo "  LD    $@"
 	@$(CXX) $(DESKTOP_SANITIZER_FLAGS) -o $@ $(OBJS) $(PREVIOUS_LIB) -lm -pthread
 
-# The menu: Previous's headers and the modules' C headers.
-$(addprefix $(OBJ)/,$(PORT_SRCS:.c=.o)): $(OBJ)/%.o: %.c src/port/osd.h emulator/previous/machine/next_machine.h \
-                                         emulator/previous/machine/front_calls.h $(wildcard host/*.h)
-	@mkdir -p $(dir $@)
-	@echo "  CC    $<"
-	@$(CC) $(CFLAGS) -std=gnu11 $(PREVIOUS_INCLUDES) $(PREVIOUS_PREFIX) $(ROOT_INCLUDE) \
-	      -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -c -o $@ $<
+# The kit's headers, made before anything is compiled, as kernel.mk makes
+# them.
+$(OBJS): | $(PRVSLY_KIT_HEADERS)
+
+# The menu's drawing includes stb_truetype's header as a system's, as
+# kernel.mk gives it (interface/nextstep/truetype.cpp).
+$(OBJ)/interface/nextstep/%.o: MODULE_FLAGS += -isystem third_party/stb
 
 # The simulator gives the live page's server its page where the tree has it
 # (boards/desktop/live/module.mk).
 $(OBJ)/boards/desktop/simulator/simulator.o: MODULE_FLAGS += $(boards/desktop/live.page_flag)
+
+# The version the simulator shows, in the F12 menu's Info panel and the
+# admin, as a kernel shows it. The files that build it in are rebuilt when it
+# changes: make would not see a change of these defines on its own.
+PRVSLY_DESKTOP_VERSIONED := $(addprefix $(OBJ)/,interface/f12/menu_front.o boards/desktop/admin/host_platform.o)
+PRVSLY_VERSION_STAMP := $(B)/prvsly_version
+$(call prvsly_write_if_changed,$(PRVSLY_VERSION_STAMP),$(VERSION_DEFINES))
+$(PRVSLY_DESKTOP_VERSIONED): MODULE_FLAGS += $(VERSION_DEFINES)
+$(PRVSLY_DESKTOP_VERSIONED): $(PRVSLY_VERSION_STAMP)
 
 # A module's object is built again when a header of the modules changes:
 # few, and the build is quick.

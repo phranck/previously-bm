@@ -101,15 +101,15 @@ bool MenuValues::SetText(Setting setting, std::string_view text) {
   return true;
 }
 
-bool MenuValues::Type(Setting setting, char32_t code_point) {
+bool MenuValues::Type(const Control &entry, char32_t code_point) {
   if (code_point < kFirstTyped || code_point == kDelete || code_point >= kPastUnicode ||
       (code_point >= kFirstSurrogate && code_point <= kLastSurrogate)) {
     return false;
   }
   std::array<char, kLongestCharacter> bytes{};
   const std::size_t length = Encode(code_point, bytes);
-  Slot &slot = SlotOf(setting);
-  if (slot.length + length > kTextMax) {
+  Slot &slot = SlotOf(entry.setting);
+  if (slot.length + length > std::min(entry.length_max, kTextMax)) {
     return false;
   }
   std::copy_n(bytes.begin(), length, std::span{slot.text}.subspan(slot.length).begin());

@@ -13,6 +13,8 @@
 #include "core/next/next_folder.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
+#include "emulator/previous/machine/machine_internal.hpp"
+#include "emulator/previous/machine/machine_rules.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "host/log.h"
 
@@ -55,16 +57,6 @@ static_assert(next::kCardPathBytes <= sizeof(SCSIDISK::szImageName) && next::kCa
               "a path on the card fits Previous's szImageName");
 
 /**
- * @brief A file's name without its folder.
- * @param path A path as Previous's settings hold it, up to its first NUL or
- *        the end of its buffer.
- * @return Its file name (`next::FileNameOf()`).
- */
-std::string_view FileName(std::span<const char> path) {
-  return next::FileNameOf(std::string_view{path.begin(), std::ranges::find(path, '\0')});
-}
-
-/**
  * @brief A board as Previous names it.
  * @param model The board.
  * @return Previous's machine type.
@@ -95,6 +87,16 @@ next::Model ModelOf(MACHINETYPE type) {
     default:
       return next::Model::Cube030;
   }
+}
+
+/**
+ * @brief The machine Previous's settings describe.
+ * @return Its place in `next::kMachines`; the NeXT Computer's, `0`, for
+ *         settings that describe none of them.
+ */
+std::size_t RunningMachine() {
+  const CNF_SYSTEM &system = ConfigureParams.System;
+  return next::MachineOf(ModelOf(system.nMachineType), system.bTurbo, system.bColor).value_or(0);
 }
 
 /**
@@ -232,8 +234,8 @@ Drives DrivesNow() {
 /**
  * @brief Writes the drives where the menu changed them (`WriteDrive()`).
  *
- * The log hears of a disk the NeXT refused (`"F12 menu: "`, the path and
- * `" is not a disk this drive takes"`).
+ * The log hears of a floppy the NeXT refused (`"F12 menu: "`, the path and
+ * `" is not a disk this drive takes"`), the only disk `insert` refuses.
  *
  * @param drives What the menu chose for each.
  */
@@ -244,27 +246,25 @@ void WriteDrives(const Drives &drives) {
     line << "F12 menu: " << chosen.image.View() << " is not a disk this drive takes";
     prvsly_log(line.CString());
   };
+  // SCSI_Insert and MO_Insert take every disk, so a SCSI target and an
+  // optical drive always end as the menu chose them.
   for (std::size_t target = 0; target < next::kScsiTargets; ++target) {
     const auto id = static_cast<std::uint8_t>(target);
-    if (!WriteDrive(
-            At(std::span{ConfigureParams.SCSI.target}, target), At(all, target), [id] { SCSI_Eject(id); },
-            [id] {
-              SCSI_Insert(id);
-              return true;
-            })) {
-      refused(At(all, target));
-    }
+    static_cast<void>(WriteDrive(
+        At(std::span{ConfigureParams.SCSI.target}, target), At(all, target), [id] { SCSI_Eject(id); },
+        [id] {
+          SCSI_Insert(id);
+          return true;
+        }));
   }
   for (std::size_t drive = 0; drive < next::kOpticalDrives; ++drive) {
     const auto id = static_cast<int>(drive);
-    if (!WriteDrive(
-            At(std::span{ConfigureParams.MO.drive}, drive), At(all, next::kFirstOpticalDrive + drive), [id] { MO_Eject(id); },
-            [id] {
-              MO_Insert(id);
-              return true;
-            })) {
-      refused(At(all, next::kFirstOpticalDrive + drive));
-    }
+    static_cast<void>(WriteDrive(
+        At(std::span{ConfigureParams.MO.drive}, drive), At(all, next::kFirstOpticalDrive + drive), [id] { MO_Eject(id); },
+        [id] {
+          MO_Insert(id);
+          return true;
+        }));
   }
   for (std::size_t drive = 0; drive < next::kFloppyDrives; ++drive) {
     const auto id = static_cast<int>(drive);
@@ -282,7 +282,7 @@ void WriteDrives(const Drives &drives) {
 NextSettings ReadNextSettings() {
   const CNF_SYSTEM &system = ConfigureParams.System;
   const CNF_BOOT &boot = ConfigureParams.Boot;
-  const std::size_t machine = next::MachineOf(ModelOf(system.nMachineType), system.bTurbo, system.bColor).value_or(0);
+  const std::size_t machine = RunningMachine();
   return {.machine = machine,
           .memory = next::MemorySizeOf(At(std::span{next::kMachines}, machine), BanksNow()),
           .mouse_speed = next::MouseSpeedOf(ConfigureParams.Mouse.fLinScale),
@@ -303,15 +303,15 @@ NextSettings ReadNextSettings() {
 
 void WriteNextSettings(const NextSettings &settings) {
   prvsly_next_settings_begin();
-  if (settings.machine < next::kMachines.size() && settings.machine != ReadNextSettings().machine) {
+  if (settings.machine < next::kMachines.size() && settings.machine != RunningMachine()) {
     const next::Machine &machine = At(std::span{next::kMachines}, settings.machine);
     ConfigureParams.System.nMachineType = TypeOf(machine.model);
     ConfigureParams.System.bTurbo = machine.turbo;
     ConfigureParams.System.bColor = machine.color;
     Configuration_SetSystemDefaults();
-    prvsly_next_find_roms();
+    ForgetRoms();
   }
-  const next::Machine &machine = At(std::span{next::kMachines}, ReadNextSettings().machine);
+  const next::Machine &machine = At(std::span{next::kMachines}, RunningMachine());
   const std::span<const next::Banks> sizes = next::MemoryOf(machine);
   if (settings.memory && *settings.memory < sizes.size()) {
     std::ranges::copy(At(sizes, *settings.memory), std::span{ConfigureParams.Memory.nMemoryBankSize}.begin());
@@ -335,17 +335,21 @@ void WriteNextSettings(const NextSettings &settings) {
   boot.bEnableSCSITest = settings.tests.scsi_tests;
   boot.bVerbose = settings.tests.verbose;
   WriteDrives(settings.drives);
+  if (!settings.rom.View().empty()) {
+    SetRom(RomKindOf(machine), settings.rom.View());
+  }
   // Previous's dialog's way: Change_CopyChangedParamsToConfiguration works
   // out which change needs the NeXT restarted, and none forces it.
   prvsly_next_settings_apply(0);
 }
 
-std::string_view RomName() {
-  const CNF_SYSTEM &system = ConfigureParams.System;
-  const CNF_ROM &rom = ConfigureParams.Rom;
-  return FileName(system.nMachineType == NEXT_CUBE030 ? std::span<const char>{rom.szRom030FileName}
-                  : system.bTurbo                    ? std::span<const char>{rom.szRomTurboFileName}
-                                                     : std::span<const char>{rom.szRom040FileName});
+std::string_view RomName() { return next::FileNameOf(RomOf(RomKindOf(At(std::span{next::kMachines}, RunningMachine())))); }
+
+std::string_view RomNameFor(std::size_t machine) {
+  if (machine >= next::kMachines.size() || machine == RunningMachine()) {
+    return RomName();
+  }
+  return next::FileNameOf(FoundRomOf(RomKindOf(At(std::span{next::kMachines}, machine))));
 }
 
 }  // namespace prvsly::machine

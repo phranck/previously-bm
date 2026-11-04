@@ -51,6 +51,18 @@ inline constexpr std::string_view kStartsKey = "starts";
 [[nodiscard]] bool StartAdmin(bool setting_on, unsigned starts);
 
 /**
+ * @brief Whether the count, and not the setting, keeps the admin off.
+ *
+ * The F12 menu's Network panel shows such an admin as its web UI switched off,
+ * which switching on sets free (`interface/f12/menu_settings.hpp`).
+ *
+ * @param setting_on The `admin` setting (`PRVSLY_SETTING_ADMIN`): `true` for on, `false` for off, which is its default.
+ * @param starts The count of the last starts without proof, from `StartsRead()`, any.
+ * @return `true` if the setting is on and @p starts is at `kStartsLimit` or above, so `StartAdmin()` leaves the admin off; `false` otherwise.
+ */
+[[nodiscard]] bool HeldOffByStarts(bool setting_on, unsigned starts);
+
+/**
  * @brief Whether the admin has proven itself, so the count goes back to `kStartsAfterProof`.
  * @param answered How many requests the admin has answered since it started, from `0` up.
  * @param seconds_up How many seconds it has run, from `0` up.
@@ -117,9 +129,10 @@ public:
  * proven itself (`AdminTask::Run()` in `boards/raspberry-pi/admin/admin_task.cpp`),
  * the frame before every restart the admin asks for (`Frame::Power()`), since
  * that ends the boot cleanly, a boot with the admin left off once
- * `OffBootProven()` (`AdminOffTask`), and the F12 menu's session is to call
- * it when its Network panel turns the web UI on (P117), so the next start
- * brings an admin back that the counter kept off.
+ * `OffBootProven()` (`AdminOffTask`), and the F12 menu as it closes after its
+ * Network panel turned the web UI on (`prvsly_admin_reset_starts()` in
+ * `boards/raspberry-pi/admin/starts_file.cpp`), so the next start brings an
+ * admin back that the counter kept off.
  *
  * @param file The count's file; on the Pi `CardStartsFile` in `boards/raspberry-pi/admin/starts_file.hpp`.
  * @return `true` once the file holds the count of none; `false` if it could not be written.

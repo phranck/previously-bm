@@ -8,6 +8,7 @@
 #include "interface/admin-frame/origin.hpp"
 
 #include "core/network/ip_text.hpp"
+#include "core/network/web_address.hpp"
 #include "core/numbers/whole_number.hpp"
 #include "core/text/any_case.hpp"
 
@@ -23,7 +24,6 @@ namespace {
 
 constexpr std::string_view kLocalhost = "localhost";   ///< The name every machine has for itself.
 constexpr std::string_view kLocalSuffix = ".local";    ///< Under it the machine answers to its short name.
-constexpr std::string_view kScheme = "http://";        ///< The scheme of the admin's own page.
 constexpr char kPortSeparator = ':';                   ///< Between a host and its port.
 constexpr char kDomainSeparator = '.';                 ///< Between the labels of a name.
 constexpr char kBracketOpen = '[';                     ///< Opens an IPv6 address in a host.
@@ -102,7 +102,7 @@ bool NamesThisMachine(std::string_view host, std::string_view hostname) {  // NO
 }
 
 bool FromThisPage(std::string_view origin, std::string_view host) {
-  return !host.empty() && origin.starts_with(kScheme) && EqualAnyCase(origin.substr(kScheme.size()), host);
+  return !host.empty() && origin.starts_with(kHttpScheme) && EqualAnyCase(origin.substr(kHttpScheme.size()), host);
 }
 
 }  // namespace prvsly::admin

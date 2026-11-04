@@ -5,7 +5,7 @@
 | Document | What it covers |
 |---|---|
 | [INSTALLATION.md](INSTALLATION.md) | What you need, preparing the SD card, first start |
-| [USER_GUIDE.md](USER_GUIDE.md) | ROMs, disks, the menu, keyboard and mouse, machines and speed, the display, networking and the web UI, all `cmdline.txt` options, logging, troubleshooting |
+| [USER_GUIDE.md](USER_GUIDE.md) | ROMs, disks, the F12 menu with its messages and notifications, keyboard and mouse, startup, machines and speed, the display and the boot screen, networking and the web UI, all `cmdline.txt` options, logging, troubleshooting |
 | [ROMS.txt](ROMS.txt) | The NeXT ROMs Previously needs (your own) |
 | [PI4.md](PI4.md) | The Raspberry Pi 4 B and Pi 400 |
 | [PI5.md](PI5.md) | The Raspberry Pi 5, Pi 500 and Pi 500+ |

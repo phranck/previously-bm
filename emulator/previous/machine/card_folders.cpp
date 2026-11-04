@@ -1,6 +1,6 @@
 /**
  * @file card_folders.cpp
- * @brief The card's folders as Insert Disk... browses them: see
+ * @brief The card's folders, their disk images and their ROMs: see
  *        `card_folders.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -9,13 +9,14 @@
 #include "emulator/previous/machine/card_folders.hpp"
 
 #include "core/next/next_images.hpp"
+#include "core/text/copy_text.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
 #include "emulator/previous/machine/next_machine.h"
 
-#include <dirent.h>
 #include <sys/stat.h>
 
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <optional>
 #include <string_view>
@@ -27,56 +28,78 @@ namespace {
 /// What starts a hidden file's name: `'.'`.
 constexpr char kHidden = '.';
 
-/**
- * @brief Whether a row of a folder is listed, and whether it is a folder.
- * @param folder The folder, from the card's root.
- * @param name The row's name.
- * @return `true` for a folder, `false` for a disk image; none for anything
- *         else, and for a row whose path doesn't fit or can't be looked at.
- */
-std::optional<bool> Listed(std::string_view folder, std::string_view name) {
-  std::array<char, FILENAME_MAX> path{};
-  if (CardPath(prvsly_next_card_root(), folder, name, path) == 0) {
-    return std::nullopt;
+}  // namespace
+
+CardRows::CardRows(std::string_view folder) {
+  std::array<char, FILENAME_MAX> folder_path{};
+  if (folder.size() >= m_Folder.size() || CardPath(prvsly_next_card_root(), folder, "", folder_path) == 0) {
+    return;
   }
-  struct stat status {};
-  if (stat(path.data(), &status) != 0) {
-    return std::nullopt;
-  }
-  if (S_ISDIR(status.st_mode)) {
-    return true;
-  }
-  // The root holds the kernels (`previously-pi4.img`), which go by a disk
-  // image's extension: disk images are kept in folders.
-  if (S_ISREG(status.st_mode) && !folder.empty() && next::ImageKindOf(name)) {
-    return false;
-  }
-  return std::nullopt;
+  CopyText(folder, m_Folder);
+  m_pDirectory = opendir(folder_path.data());
 }
 
-}  // namespace
+CardRows::~CardRows() {
+  if (m_pDirectory != nullptr) {
+    closedir(m_pDirectory);
+  }
+}
+
+bool CardRows::Next(CardRow &row) {
+  if (m_pDirectory == nullptr) {
+    return false;
+  }
+  while (const dirent *entry = readdir(m_pDirectory)) {
+    const std::string_view name{static_cast<const char *>(entry->d_name)};
+    std::array<char, FILENAME_MAX> path{};
+    if (name.starts_with(kHidden) || CardPath(prvsly_next_card_root(), m_Folder.data(), name, path) == 0) {
+      continue;
+    }
+    struct stat status {};
+    if (stat(path.data(), &status) != 0) {
+      continue;
+    }
+    const bool file = S_ISREG(status.st_mode);
+    row = {.name = name, .folder = S_ISDIR(status.st_mode), .file = file, .bytes = file ? static_cast<std::uint64_t>(status.st_size) : 0};
+    return true;
+  }
+  return false;
+}
 
 bool ReadCardFolder(std::string_view folder, next::CardFolder &out) {
   out.Clear();
-  std::array<char, FILENAME_MAX> folder_path{};
-  if (CardPath(prvsly_next_card_root(), folder, "", folder_path) == 0) {
+  CardRows rows{folder};
+  if (!rows.Opened()) {
     return false;
   }
-  DIR *directory = opendir(folder_path.data());
-  if (directory == nullptr) {
-    return false;
-  }
-  while (const dirent *entry = readdir(directory)) {
-    const std::string_view name{static_cast<const char *>(entry->d_name)};
-    if (name.starts_with(kHidden)) {
-      continue;
-    }
-    if (const std::optional<bool> is_folder = Listed(folder, name)) {
+  CardRow row;
+  while (rows.Next(row)) {
+    // The root holds the kernels (`previously-pi4.img`), which go by a disk
+    // image's extension: disk images are kept in folders.
+    const bool image = row.file && !folder.empty() && next::ImageKindOf(row.name);
+    if (row.folder || image) {
       // A row past what the folder holds is left out, as the header says.
-      static_cast<void>(out.Add(name, *is_folder));
+      static_cast<void>(out.Add(row.name, row.folder));
     }
   }
-  closedir(directory);
+  out.Sort();
+  return true;
+}
+
+bool ReadRomFolder(std::string_view folder, next::CardFolder &out) {
+  out.Clear();
+  CardRows rows{folder};
+  if (!rows.Opened()) {
+    return false;
+  }
+  CardRow row;
+  while (rows.Next(row)) {
+    const std::optional<RomKind> kind = row.file && IsRomName(row.name) ? KindOfRom(row.name, row.bytes) : std::nullopt;
+    if (kind) {
+      // A row past what the folder holds is left out, as the header says.
+      static_cast<void>(out.Add(row.name, false, RomMachines(*kind)));
+    }
+  }
   out.Sort();
   return true;
 }

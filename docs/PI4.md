@@ -11,7 +11,7 @@ RGB565 (Previously converts the NeXT's 2-bit greys or 16-bit colour as it copies
 display code (`boards/raspberry-pi/picture/video_output.cpp`) takes RGB565
 instead. The rest is BMA800XL's.
 
-The kernel starts through Circle's ARM stub, `armstub8-rpi4.bin`. The emulator itself (`src/port/`) is the same on the Pi 4 and the Pi 5.
+The kernel starts through Circle's ARM stub, `armstub8-rpi4.bin`. The emulator itself (`emulator/previous/`) and the F12 menu (`interface/`) are the same on the Pi 4 and the Pi 5.
 
 ## Picture
 
@@ -23,7 +23,7 @@ set the display's mode itself. It is chosen with
 
 | `video_driver` | What it does |
 |---|---|
-| `kms` (default) | As `hvs`, and also sets the video mode itself: the one *Resolution* asks for (Video menu, or `resolution` in `cmdline.txt`), at 60 Hz (the NeXT's own 68 Hz is unusual for a display). *Auto* is the display's own preferred mode from its EDID, at its own rate. 1920x1080 and 1280x720 work when the display lists their 60 Hz modes. A mode the Pi's HDMI can't run is refused, and the mode running stays. |
+| `kms` (default) | As `hvs`, and also sets the video mode itself: the one *Resolution* asks for (the F12 menu's Display panel, or `resolution` in `cmdline.txt`), at 60 Hz (the NeXT's own 68 Hz is unusual for a display). *Automatic* is the display's own preferred mode from its EDID, at its own rate. 1920x1080 and 1280x720 work when the display lists their 60 Hz modes. A mode the Pi's HDMI can't run is refused, and the mode running stays. |
 | `hvs` | Keeps the mode set in `config.txt`. Use it for a TV that goes blank for a while when the refresh rate changes. |
 | `firmware` | The firmware's framebuffer, with the picture scaled by the ARM. Use it if the others give trouble. |
 
@@ -56,4 +56,4 @@ own code from that.
 
 ## Shut Down
 
-*Shut Down* (the menu's Power Off, the web UI, or a keyboard's power key, which is Fn+F10 on the Pi 400) asks the NeXT first: its power key is pressed, and NeXTSTEP asks in its Power panel, or the ROM monitor with "really power down?". Once NeXTSTEP has shut down and the NeXT has switched itself off, the Pi halts the way Linux powers it off, so NeXTSTEP's disks stay clean. A NeXT that isn't switched off within two minutes leaves the Pi on. The Pi 400 switches itself off; Fn+F10 turns it back on. The Pi 4 B halts; unplug it, or connect GPIO3 to ground, to start it again.
+*Shut Down* (the F12 menu's Power Off, the web UI, or a keyboard's power key, which is Fn+F10 on the Pi 400) asks the NeXT first: its power key is pressed, and NeXTSTEP asks in its Power panel, or the ROM monitor with "really power down?". Once NeXTSTEP has shut down and the NeXT has switched itself off, the Pi halts the way Linux powers it off, so NeXTSTEP's disks stay clean. A NeXT that isn't switched off within two minutes leaves the Pi on. The Pi 400 switches itself off; Fn+F10 turns it back on. The Pi 4 B halts; unplug it, or connect GPIO3 to ground, to start it again.

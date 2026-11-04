@@ -1,0 +1,104 @@
+//
+// wifi_config_test.cpp
+//
+// Tests the Wi-Fi file's text (core/network/wifi_config.hpp): the name,
+// password and country read from the card's template and from a file with
+// blanks, Windows line ends, quotes inside a name and a second network; the
+// file written in the form of the card's template, as the F12 menu writes
+// it, for a secure and for an open network, and read back the same; and what
+// keeps a file from being written.
+//
+//   make -f scripts/build/host_tests.mk test
+//
+// This file is part of Previously. See LICENSE for licensing details.
+//
+
+#include "core/network/wifi_config.hpp"
+
+#include "core/network/wifi_scan.hpp"
+#include "core/testing/check.hpp"
+
+#include <array>
+#include <cstddef>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace {
+
+using prvsly::test::Check;
+
+constexpr const char *kName = "wifi config";
+
+/// The card's template, `sdcard/wpa_supplicant.conf.example`.
+constexpr std::string_view kTemplate =
+    "country=US\n\nnetwork={\n\tssid=\"replace-with-network-name\"\n\tpsk=\"replace-with-network-password\"\n\tkey_mgmt=WPA-PSK\n}\n";
+
+void TestParse() {
+  const prvsly::WifiConfig read = prvsly::ParseWifiConfig(kTemplate);
+  Check(read.name == "replace-with-network-name" && read.password == "replace-with-network-password" && read.country == "US", kName,
+        "the card's template gives its name, password and country");
+  const prvsly::WifiConfig none = prvsly::ParseWifiConfig("");
+  Check(none.name.empty() && none.password.empty() && none.country == prvsly::kWifiCountryDefault, kName,
+        "no file gives no network, and the country US, as the template has it");
+  const prvsly::WifiConfig blanks = prvsly::ParseWifiConfig("  country=AT\r\nnetwork={\r\n  ssid=\"Br\"and\"\r\n\tpsk=\"secret password\"\r\n}\r\n");
+  Check(blanks.name == "Br\"and" && blanks.password == "secret password" && blanks.country == "AT", kName,
+        "blanks before a key and Windows line ends are left out, and a name runs to its last quote, as Circle's WPA reads it");
+  const prvsly::WifiConfig first = prvsly::ParseWifiConfig(
+      "network={\n\tssid=\"Open\"\n\tkey_mgmt=NONE\n}\nnetwork={\n\tssid=\"Other\"\n\tpsk=\"not this one\"\n}\ncountry=CH\n");
+  Check(first.name == "Open" && first.password.empty() && first.country == "CH", kName,
+        "the first network's name and password alone, and the country wherever it stands");
+  const prvsly::WifiConfig unquoted = prvsly::ParseWifiConfig("ssid=\"Cut\nnetwork={\npsk=plain  \n");
+  Check(unquoted.name == "Cut" && unquoted.password == "plain", kName,
+        "a value without a closing quote, or without quotes, runs to its line's end without the blanks after it");
+}
+
+void TestFormat() {
+  std::array<char, prvsly::kWifiConfigBytesMax> text{};
+  const std::size_t secure =
+      prvsly::FormatWifiConfig({.name = "Brandst\xC3\xA4tter", .password = "secret password", .country = "AT"}, text);
+  Check(std::string_view{text.data(), secure} ==
+            "country=AT\n\nnetwork={\n\tssid=\"Brandst\xC3\xA4tter\"\n\tpsk=\"secret password\"\n\tkey_mgmt=WPA-PSK\n}\n",
+        kName, "a secure network is written with its password and WPA-PSK, as the card's template has it");
+  const std::size_t open = prvsly::FormatWifiConfig({.name = "Bodensee-Gast", .password = "", .country = "AT"}, text);
+  Check(std::string_view{text.data(), open} == "country=AT\n\nnetwork={\n\tssid=\"Bodensee-Gast\"\n\tkey_mgmt=NONE\n}\n", kName,
+        "an open one without a password and with no key management");
+  const prvsly::WifiConfig back = prvsly::ParseWifiConfig({text.data(), open});
+  Check(back.name == "Bodensee-Gast" && back.password.empty() && back.country == "AT", kName, "and what is written reads back the same");
+  std::array<char, 8> small{};
+  Check(prvsly::FormatWifiConfig({.name = "Bodensee-Gast", .country = "AT"}, small) == 0, kName,
+        "a file that doesn't fit its buffer is not written");
+  const std::string longest_name(prvsly::kSsidBytesMax, 'n');
+  const std::string longest_password(prvsly::kWifiPasswordBytesMax, 'p');
+  Check(prvsly::FormatWifiConfig({.name = longest_name, .password = longest_password, .country = "AT"}, text) != 0, kName,
+        "the longest name and password fit the file's buffer");
+}
+
+void TestFault() {
+  const std::string longest_name(prvsly::kSsidBytesMax, 'n');
+  const std::string shortest(prvsly::kWifiPasswordBytesMin, 'p');
+  const std::string longest(prvsly::kWifiPasswordBytesMax, 'p');
+  Check(prvsly::WifiConfigFault({.name = "Home", .password = shortest, .country = "AT"}).empty() &&
+            prvsly::WifiConfigFault({.name = longest_name, .password = longest, .country = "AT"}).empty() &&
+            prvsly::WifiConfigFault({.name = "Home", .password = "", .country = "AT"}).empty(),
+        kName, "a name with a password of 8 to 63 characters, or with none, can be written");
+  Check(!prvsly::WifiConfigFault({.name = "", .password = shortest, .country = "AT"}).empty() &&
+            !prvsly::WifiConfigFault({.name = longest_name + "n", .country = "AT"}).empty(),
+        kName, "no name, or one longer than 32 bytes, cannot");
+  Check(!prvsly::WifiConfigFault({.name = "Home", .password = shortest.substr(1), .country = "AT"}).empty() &&
+            !prvsly::WifiConfigFault({.name = "Home", .password = longest + "p", .country = "AT"}).empty(),
+        kName, "nor a password of 7 characters or of 64, which Circle's WPA refuses");
+  Check(!prvsly::WifiConfigFault({.name = "Home", .country = "A"}).empty() &&
+            !prvsly::WifiConfigFault({.name = "Home", .country = "ATX"}).empty() &&
+            !prvsly::WifiConfigFault({.name = "Home", .country = ""}).empty(),
+        kName, "nor a country of other than two letters");
+}
+
+}  // namespace
+
+int main() {
+  TestParse();
+  TestFormat();
+  TestFault();
+  return prvsly::test::Finish();
+}

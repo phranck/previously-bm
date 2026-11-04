@@ -6,7 +6,11 @@
  * `interface/admin-frame/start_guard.hpp` for what the count decides). It is
  * replaced whole (`boards/raspberry-pi/storage/replaced_file.hpp`).
  * `admin::ResetAdminStarts()` over `CardStartsFile` is what writes `starts=0`,
- * which sets the admin free again.
+ * which sets the admin free again, as switching the web UI on in the F12
+ * menu's Network panel does. The panel reads it through
+ * `prvsly_admin_starts()` and resets it through `prvsly_admin_reset_starts()`
+ * (`host/admin.h`), which `starts_file.cpp` answers with `ReadAdminStarts()`
+ * and that reset. `WriteAdminStarts()` writes the count a start raises.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

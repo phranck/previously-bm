@@ -44,6 +44,10 @@ struct MenuTexts {
   /// The Wi-Fi networks in reach, as the Network panel lists them; none by
   /// default.
   std::span<const std::string_view> networks{};
+  /// What stands beside each of them, at the right of its row in the small
+  /// type, as `"secure, strong"` (`NetworkNote()` in `menu_settings.hpp`); a
+  /// row past these, or an empty one, shows none. None by default.
+  std::span<const std::string_view> network_notes{};
   /// The board Previously runs on, whose drawing the Info panel's portrait
   /// shows: the Pi 4's, the Pi 5's, the Compute Module 4's or 5's, and the
   /// Pi 5's for any other. `PRVSLY_BOARD_OTHER` by default.
@@ -123,6 +127,17 @@ nextstep::Rect ChooserChoicesBox(const PanelLayout &layout);
  * @return The whole rows its lists show; `1` for a layout with neither.
  */
 std::size_t ChooserRowsInView(const PanelLayout &layout);
+
+/**
+ * @brief How many rows a panel's selection list shows at once, which it
+ *        shows without scrolling: the Disks panel's drives, the Network
+ *        panel's networks.
+ * @param panel The panel.
+ * @param setting The list's value, `Setting::Drive` or
+ *        `Setting::WifiNetwork`.
+ * @return The whole rows its box shows; `0` for a panel without such a list.
+ */
+std::size_t PanelListRowsInView(PanelId panel, Setting setting);
 
 /**
  * @brief Draws the menu as it stands.

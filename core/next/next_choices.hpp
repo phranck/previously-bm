@@ -19,6 +19,7 @@
 #ifndef PRVSLY_CORE_NEXT_NEXT_CHOICES_HPP_
 #define PRVSLY_CORE_NEXT_NEXT_CHOICES_HPP_
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -155,24 +156,39 @@ inline constexpr std::array<StartDevice, 5> kStartDevices{{
 
 /**
  * @brief The menu's choice for a device.
+ *
+ * A constant expression, so a rule that compares the F12 menu's choices
+ * with it needs no compiled code of this module.
+ *
  * @param device The device.
  * @return Its place in `kStartDevices`.
  */
-[[nodiscard]] std::size_t StartDeviceOf(BootDevice device);
+[[nodiscard]] constexpr std::size_t StartDeviceOf(BootDevice device) {
+  const auto found = std::ranges::find(kStartDevices, device, &StartDevice::device);
+  return static_cast<std::size_t>(found - kStartDevices.begin());
+}
 
 /// The SCSI targets the NeXT has: `7`, as Previous's `ESP_MAX_DEVS`.
 inline constexpr std::size_t kScsiTargets = 7;
+/// The SCSI target the NeXT starts from when it starts from the SCSI disk
+/// (`BootDevice::ScsiDisk`): `0`, the first of the `kScsiTargets`. Previous
+/// writes the boot command `sd` and no unit into the NeXT's NVRAM
+/// (`nvram_init()` in `rtcnvram.c`), the unit `0` of `sd(0,0,0)`, and
+/// Previously's own start from a disk image puts the image into this target
+/// (`StartFrom()` in `emulator/previous/machine/requests.cpp`).
+inline constexpr std::size_t kStartTarget = 0;
 /// Its optical drives: `2`, as Previous's `MO_MAX_DRIVES`.
 inline constexpr std::size_t kOpticalDrives = 2;
-/// Its floppy drives the menu offers: `1`, the first of Previous's four, as
-/// today's menu has it.
+/// Its floppy drives the menu offers: `1`, the first of Previous's four, the
+/// floppy drive of the 68040 machines.
 inline constexpr std::size_t kFloppyDrives = 1;
 /// Every drive the Disks panel lists: the SCSI targets, then the optical
 /// drives, then the floppy drive, `10` in all.
 inline constexpr std::size_t kDrives = kScsiTargets + kOpticalDrives + kFloppyDrives;
-/// The first optical drive's row among them: `7`, after the SCSI targets.
+/// The first optical drive's place among the drives the Disks panel lists:
+/// `7`, after the SCSI targets.
 inline constexpr std::size_t kFirstOpticalDrive = kScsiTargets;
-/// The floppy drive's row: `9`, after the optical drives.
+/// The floppy drive's place among them: `9`, after the optical drives.
 inline constexpr std::size_t kFirstFloppyDrive = kFirstOpticalDrive + kOpticalDrives;
 
 /** @brief What a SCSI target is, in the order of Previous's `SCSI_DEVTYPE`. */
@@ -200,10 +216,16 @@ inline constexpr std::array<ScsiKind, 4> kScsiKinds{{
 
 /**
  * @brief The menu's choice for a SCSI target's device.
+ *
+ * A constant expression, as `StartDeviceOf()` is.
+ *
  * @param device The device.
  * @return Its place in `kScsiKinds`.
  */
-[[nodiscard]] std::size_t ScsiKindOf(ScsiDevice device);
+[[nodiscard]] constexpr std::size_t ScsiKindOf(ScsiDevice device) {
+  const auto found = std::ranges::find(kScsiKinds, device, &ScsiKind::device);
+  return static_cast<std::size_t>(found - kScsiKinds.begin());
+}
 
 }  // namespace prvsly::next
 

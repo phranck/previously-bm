@@ -5,10 +5,9 @@
  *        disks of a SCSI target and the floppies of the floppy drive.
  *
  * One table for every place that offers or writes a blank disk: the F12
- * menu's New Blank Disk... lists the names (`interface/f12`), writes the
- * images (`emulator/previous/machine/blank_disks.hpp`), and today's menu does
- * the same through `prvsly_next_blank_name()` and `prvsly_next_make_blank()`
- * (`src/port/menu.c`). The sizes are those of the empty disks Previous comes
+ * menu's New Blank Disk... lists the names (`interface/f12`) and writes the
+ * images (`emulator/previous/machine/blank_disks.hpp`). The sizes are those
+ * of the empty disks Previous comes
  * with, the NeXT's own drives, which Previous recognises by their size; the
  * images are all zeros for NeXTSTEP's BuildDisk (or Disk.app) to label.
  * Optical disks come formatted, so none is made for them.
@@ -34,7 +33,7 @@ namespace prvsly::next {
 /** @brief One blank disk image the menu can make. */
 struct BlankDisk {
   /// What the menu calls it, as `"660 MB"`; empty by default. A string
-  /// literal, so its characters end in a NUL, which today's menu hands to C.
+  /// literal, so it outlives every list that shows it.
   std::string_view name{};
   /// The file it is written to in the card's disks folder, as `"blank660.sd"`;
   /// empty by default. Its extension is a disk image's (`kImageTypes`), `.sd`

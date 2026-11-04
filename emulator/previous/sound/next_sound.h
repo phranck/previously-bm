@@ -51,7 +51,8 @@ void prvsly_next_sound_feed_silence(void);
  * @brief Plays two seconds of a 440 Hz tone (the A above middle C), to
  *        check the sound's pitch, and returns when it is queued.
  *
- * The menu's two test tones call it (`src/port/menu.c`), and the log hears
+ * The F12 menu's Sound panel's Play NeXT Tone and Play Test Tone call it
+ * (`interface/f12/menu_front.cpp`), and the log hears
  * `"sound: test tone, 440 Hz at "` and the rate. Without an output it does
  * nothing.
  *
@@ -67,8 +68,9 @@ void prvsly_next_sound_test_tone(int next_way);
  *
  * The `volume` setting, read once, at the first call; `100` without it,
  * and a number outside `0` to `PRVSLY_SETTING_VOLUME_MAX` counts as the
- * nearer end. Every write to the output is turned down to it, and the menu
- * shows it and offers it in steps of `10` (`src/port/menu.c`).
+ * nearer end. Every write to the output is turned down to it, and the F12
+ * menu's Sound panel shows it and offers it in steps of `10`
+ * (`interface/f12/menu_settings.hpp`).
  *
  * @return `0` (silent) to `PRVSLY_SETTING_VOLUME_MAX`, `100` (full).
  */

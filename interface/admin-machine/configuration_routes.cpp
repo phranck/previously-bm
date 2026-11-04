@@ -429,7 +429,7 @@ void WriteFile(json::Writer &body, MachineStore &store) {
   // (`RunPrevious()` in `emulator/previous/machine/previous_run.cpp`), and nothing records when it last read or saved the file.
   body.Key(kKeyNewerThanTheMachine);
   body.Null();
-  // No source on the device either. The F12 menu (`src/port/menu.c`) and the disk routes' requests (`emulator/previous/machine/requests.cpp`)
+  // No source on the device either. The F12 menu (`machine::WriteNextSettings()` from `interface/f12/menu_front.cpp`) and the disk routes' requests (`emulator/previous/machine/requests.cpp`)
   // write the file through Previous's one `Configuration_Save()`, the machine chosen goes through the store, and none of them leaves a note of what it wrote.
   body.Key(kKeyWrittenByUs);
   body.Null();

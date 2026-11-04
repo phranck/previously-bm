@@ -10,6 +10,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "host/admin.h"
 #include "host/clock.h"
 #include "host/input.h"
 #include "host/log.h"
@@ -22,9 +23,11 @@
 #include "boards/desktop/network/host_network.hpp"
 #include "boards/desktop/simulator/simulator.hpp"
 #include "core/memory/span_at.hpp"
+#include "core/network/web_address.hpp"
 #include "core/settings/settings.h"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
+#include "interface/admin-frame/start_guard.hpp"
 
 #include <array>
 #include <cstddef>
@@ -36,8 +39,9 @@ namespace {
 using prvsly::desktop::Simulator;
 
 /// The display's width, as a 720p screen's: `1280` pixels.
-/// `prvsly_display_size()` gives it, which the menu's About shows. Nothing
-/// else is laid out by it: the simulator has no window.
+/// `prvsly_display_size()` gives it, which the F12 menu's Info panel shows
+/// and the boot screen is laid out for. Nothing else is laid out by it: the
+/// simulator has no window.
 constexpr int kDisplayWidth = 1280;
 /// The display's height, as a 720p screen's: `720` rows, given as
 /// `kDisplayWidth` is.
@@ -184,6 +188,9 @@ int prvsly_network_address(char *address, unsigned size) {
 
 int prvsly_admin_claim_code(char * /*code*/, unsigned /*size*/) { return 0; }  // The desktop simulator runs no admin.
 
+// The desktop simulator runs no admin, and answers as one on HTTP's own port would, so the web UI's notification shows at PRVSLY_SIM_IP as on a Pi.
+unsigned prvsly_admin_port(void) { return prvsly::kHttpPort; }
+
 void prvsly_network_status(char *text, unsigned size) {
   const std::optional<std::string_view> address = Simulator::Get().Address();
   prvsly::TextLine line;
@@ -246,6 +253,10 @@ int prvsly_dns_server(uint32_t *ip) {
 }
 
 int prvsly_run_in_background(void (*fn)(void *arg), void *arg) { return prvsly::desktop::RunInBackground(fn, arg) ? 1 : 0; }
+
+unsigned prvsly_admin_starts(void) { return prvsly::admin::kStartsAfterProof; }
+
+int prvsly_admin_reset_starts(void) { return 1; }
 
 const char *prvsly_board_name(void) { return kBoardName; }
 

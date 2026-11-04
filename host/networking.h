@@ -11,7 +11,8 @@
  * everything here runs on core 1 (`boards/raspberry-pi/network/`). Only
  * `prvsly_tcp_connect()` and `prvsly_wifi_scan()` wait: the first in the
  * background (`prvsly_run_in_background()` in `host/system.h`), the second
- * in the menu. The desktop simulator uses the host's own sockets
+ * in the F12 menu's Network panel. The desktop simulator uses the host's own
+ * sockets
  * (`boards/desktop/network/host_network.hpp`).
  *
  * This header is C, for the emulator's C as much as the kernel's C++.
@@ -44,9 +45,10 @@ enum {
 /**
  * @brief The machine's IP address as text, when the network is up.
  *
- * The front end shows the admin's notification with `"http://"` and the
- * address as soon as there is one, while the `admin` setting is on
- * (`ShowAdmin` in `emulator/previous/machine/front_end.cpp`).
+ * The front end shows the admin's notification with the web UI's address as
+ * soon as there is one and the admin listens, while the `admin` setting is on
+ * (`AdminAddress()`, `ShowNetworkAddress()` and `ShowAdmin()` in
+ * `emulator/previous/machine/front_end.cpp`).
  *
  * @param address Where it goes, as dotted text with its NUL, such as
  *        `"192.168.1.50"`.
@@ -66,7 +68,7 @@ int prvsly_network_address(char *address, unsigned size);
  * @brief The code the admin is claimed with while it has no password.
  *
  * The front end shows the code over the NeXT's picture while there is one, on
- * a line of its own in the admin's notification (`ShowAdmin` in
+ * a line of its own in the admin's notification (`ShowAdmin()` in
  * `emulator/previous/machine/front_end.cpp`), since only somebody who sees the
  * screen may set the admin's password (`interface/admin-access/claim_code.hpp`).
  *
@@ -80,6 +82,23 @@ int prvsly_network_address(char *address, unsigned size);
  *         simulator runs no admin and always answers `0`.
  */
 int prvsly_admin_claim_code(char *code, unsigned size);
+
+/**
+ * @brief The port the admin listens on.
+ *
+ * The front end shows the web UI's address with it, the port left out where
+ * it is HTTP's own (`WebAddress()` in `core/network/web_address.hpp`), and
+ * only once the admin listens (`ShowNetworkAddress` in
+ * `emulator/previous/machine/front_end.cpp`).
+ *
+ * @return On the Pi `80`, or `8080` where the admin could not listen on `80`
+ *         (`kAdminPorts` in `boards/raspberry-pi/admin/admin_start.hpp`); `0`
+ *         before the admin listens and without an admin
+ *         (`PublishedAdminPort()` in `boards/raspberry-pi/admin/shown_port.hpp`).
+ *         The desktop simulator runs no admin and always answers `80`, so its
+ *         notification shows as a Pi's does.
+ */
+unsigned prvsly_admin_port(void);
 
 /**
  * @brief The name the machine has on the network, without `.local`.
@@ -104,8 +123,7 @@ const char *prvsly_network_name(void);
 /**
  * @brief The network's state, for people.
  *
- * The menu shows it in its network settings and its About
- * (`src/port/menu.c`).
+ * The F12 menu's Info panel shows it (`interface/f12/menu_front.cpp`).
  *
  * @param text Where it goes, with its NUL, cut to fit. On the Pi it is
  *        `"Ethernet "` or `"Wi-Fi "` and the address once the network has
@@ -117,22 +135,21 @@ const char *prvsly_network_name(void);
  *        `"Wi-Fi: firmware missing"`. In the desktop simulator it is
  *        `"Wi-Fi "` and the address, or `"Off"`.
  * @param size The bytes @p text holds, any; nothing is written for `0`. The
- *        menu passes `64`.
+ *        F12 menu passes `64` (`kStatusBytes`).
  */
 void prvsly_network_status(char *text, unsigned size);
 
 /** The bytes a Wi-Fi network's name takes with its NUL: `33`, the `32` of
  *  `prvsly::kSsidBytesMax` in `core/network/wifi_scan.hpp` and one more. It
- *  sizes `prvsly_wifi_network::ssid` and the menu's chosen network name,
- *  which the menu writes to `wpa_supplicant.conf` (`wifi_ssid` in
- *  `src/port/menu.c`). */
+ *  sizes `prvsly_wifi_network::ssid`. */
 #define PRVSLY_WIFI_SSID_BYTES 33
 
 /**
  * @brief A Wi-Fi network found by `prvsly_wifi_scan()`.
  *
- * The menu lists them, the strongest first, and the one chosen becomes the
- * network the Pi joins after a reboot (`src/port/menu.c`).
+ * The F12 menu's Network panel lists them, the strongest first, and the one
+ * chosen becomes the network the Pi joins after a reboot
+ * (`interface/f12/menu_settings.hpp`).
  */
 struct prvsly_wifi_network {
 	/** Its name, `1` to `32` bytes and a NUL. The Pi's scan cuts a longer
@@ -140,12 +157,12 @@ struct prvsly_wifi_network {
 	    network by it. */
 	char ssid[PRVSLY_WIFI_SSID_BYTES];
 	/** Its strongest signal heard, in dBm, from `-32768` to `32767` as the
-	    Pi's Wi-Fi chip reports it. The menu orders the list by it and shows
-	    the figure. */
+	    Pi's Wi-Fi chip reports it. The menu orders the list by it and calls
+	    it strong, good or weak (`NetworkNote()`). */
 	int signal;
-	/** `1` if it needs a password, `0` if it is open. The menu marks a
-	    secure network with `"* "` before its signal, and keeps a password
-	    typed earlier only for the same secure network. */
+	/** `1` if it needs a password, `0` if it is open. The menu calls it
+	    secure or open, and keeps a password typed earlier only for the same
+	    secure network. */
 	int secure;
 };
 
@@ -163,7 +180,8 @@ struct prvsly_wifi_network {
  * @param max The most @p networks holds, any; `0` or less takes none. The
  *        Pi takes at most `32` (`kScanNetworksMax` in
  *        `boards/raspberry-pi/kernel/host_entry.cpp`), the desktop simulator
- *        `4`. The menu passes `20` (`MAX_APS` in `src/port/menu.c`).
+ *        `4`. The F12 menu passes `20` (`kNetworksMax` in
+ *        `interface/f12/menu_front.cpp`).
  * @return How many it found, from `0` to the smaller of @p max and the
  *         board's most; `0` also when the Pi's chip doesn't start a scan.
  *         `-1` if Wi-Fi isn't running: on the Pi it starts only with the

@@ -54,9 +54,10 @@ int prvsly_picture_open(int width, int height, uint16_t **pixels, int *pitch);
 /**
  * @brief The part of the frame buffer that is shown.
  *
- * The emulator shows the NeXT's whole screen, at `0`, `0`, `1120` by `832`,
- * or the menu's area, at `0`, `0`, `640` by `460` (`ApplyView` in
- * `emulator/previous/machine/front_end.cpp`). On the Pi the display places
+ * The emulator shows the NeXT's whole screen, at `0`, `0`, `1120` by `832`
+ * (`ApplyView` in `emulator/previous/machine/front_end.cpp`); the F12 menu
+ * shows its own picture in place of it (`prvsly_picture_replace()`). On the
+ * Pi the display places
  * the part at its aspect, as large as the `scale` setting allows, read anew
  * each time (`HostAv::SetView`); the admin's and a test build's pictures of
  * the screen copy the part (`ScreenCapture::SetView`); and core 0's watch
@@ -70,9 +71,9 @@ int prvsly_picture_open(int width, int height, uint16_t **pixels, int *pitch);
  * @param w Its columns, more than `0`.
  * @param h Its rows, more than `0`.
  * @param aspect Its width over its height on the screen. The emulator
- *        passes the NeXT screen's 1120/832 times the `aspect` setting, and
- *        640/460 for the menu. The Pi takes one that isn't a positive
- *        number as square (`av::PlaceView()`).
+ *        passes the NeXT screen's 1120/832 times the `aspect` setting. The
+ *        Pi takes one that isn't a positive number as square
+ *        (`av::PlaceView()`).
  */
 void prvsly_picture_view(int x, int y, int w, int h, double aspect);
 
@@ -125,8 +126,9 @@ void prvsly_picture_replace(const uint16_t *pixels, int width, int height, uint1
  *        0.1 ms.
  *        The front end passes `0` for each of the NeXT's frames and `1`
  *        while it measures the refresh rate or waits
- *        (`emulator/previous/machine/front_end.cpp`), and the menu passes
- *        `1` (`src/port/osd.c`).
+ *        (`emulator/previous/machine/front_end.cpp`), and the F12 menu and
+ *        its messages pass `1` (`FrontPicture::Present()` in
+ *        `interface/f12/front_picture.hpp`).
  */
 void prvsly_picture_show(int wait_vsync);
 
@@ -165,7 +167,8 @@ void prvsly_picture_times(double *tasks, double *log, double *picture);
 /**
  * @brief The display's size.
  *
- * The menu's About shows it (`src/port/menu.c`).
+ * The F12 menu's Info panel shows it (`interface/f12/menu_front.cpp`), and
+ * the boot screen is laid out for it (`interface/boot/boot_front.cpp`).
  *
  * @param width Where its pixels a row go: on the Pi the video mode's with
  *        the kernel's display driver, else the display's as the firmware
@@ -188,8 +191,9 @@ void prvsly_display_size(int *width, int *height);
  * @param fps Frames a second, more than `0`. The emulator asks for the
  *        NeXT's `60` (`PRVSLY_NEXT_DISPLAY_HZ` in
  *        `emulator/previous/machine/next_machine.h`) as it starts, and after
- *        the menu changes the resolution (`prvsly_next_display_mode_changed`
- *        in `emulator/previous/machine/front_end.cpp`).
+ *        the F12 menu changes the resolution
+ *        (`prvsly_next_display_mode_changed` in
+ *        `emulator/previous/machine/front_end.cpp`).
  * @return `1` if the mode changed, and after a change in the menu the
  *         emulator then measures the refresh rate again; `0` if it stayed,
  *         as it always does with another driver and in the desktop
@@ -200,8 +204,8 @@ int prvsly_display_match_rate(double fps);
 /**
  * @brief Whether the resolution setting applies.
  *
- * The menu offers its Resolution only then (`video_menu` in
- * `src/port/menu.c`).
+ * The F12 menu's Display panel offers its Resolution only then
+ * (`Shown::ResolutionChoice` in `interface/f12/menu_structure.hpp`).
  *
  * @return `1` on the Pi 4 and 5 with `video_driver=kms` while the kernel's
  *         display driver is in use, which falls back to the firmware's

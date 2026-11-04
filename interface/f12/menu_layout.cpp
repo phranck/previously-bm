@@ -87,6 +87,8 @@ const PanelLayout &ChooserLayout(Action action) {
       return generated::kChooserInsertDisk;
     case Action::NewBlankDisk:
       return generated::kChooserNewBlankDisk;
+    case Action::ChooseRom:
+      return generated::kChooserChooseRom;
     default:
       return kNoQuestion;
   }
@@ -149,6 +151,17 @@ const PanelLayout &MessageLayout(prvsly_stop stop) {
       return generated::kMessageHalted;
     default:
       return generated::kMessagePreviousStopped;
+  }
+}
+
+const PanelLayout &NoStartDiskLayout(prvsly_start_disk disk) {
+  switch (disk) {
+    case PRVSLY_START_DISK_SCSI:
+      return generated::kMessageNoStartScsiDisk;
+    case PRVSLY_START_DISK_OPTICAL:
+      return generated::kMessageNoStartOpticalDisk;
+    default:
+      return generated::kMessageNoStartFloppyDisk;
   }
 }
 

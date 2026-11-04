@@ -42,6 +42,8 @@ std::string_view Trimmed(std::string_view text) {
 
 bool StartAdmin(bool setting_on, unsigned starts) { return setting_on && starts < kStartsLimit; }
 
+bool HeldOffByStarts(bool setting_on, unsigned starts) { return setting_on && !StartAdmin(setting_on, starts); }
+
 bool ProofReached(std::uint64_t answered, double seconds_up) { return answered > 0 && seconds_up >= kProofSeconds; }
 
 bool OffBootProven(double seconds_up) { return seconds_up >= kProofSeconds; }

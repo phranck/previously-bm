@@ -19,6 +19,7 @@
 
 namespace {
 
+using prvsly::admin::HeldOffByStarts;
 using prvsly::admin::kStartsAfterProof;
 using prvsly::admin::MemoryStartsFile;
 using prvsly::admin::OffBootProven;
@@ -49,6 +50,14 @@ void TestTheDecision() {
   Check(!StartAdmin(true, kFarAboveTheLimit), kName, "so does one above it");
   Check(!StartAdmin(false, kStartsLimit), kName, "the setting off keeps it off whatever the count");
   Check(StartAdmin(PRVSLY_SETTING_ADMIN_DEFAULT, StartsRead(std::nullopt)), kName, "a card with neither the setting nor a count starts the admin");
+}
+
+/** @brief Whether the count is what keeps the admin off. */
+void TestHeldOffByTheCount() {
+  Check(HeldOffByStarts(true, kStartsLimit) && HeldOffByStarts(true, kFarAboveTheLimit), kName,
+        "the setting on and a count at the limit or above: the count keeps the admin off");
+  Check(!HeldOffByStarts(true, 0) && !HeldOffByStarts(true, kBelowTheLimit), kName, "a count below the limit keeps nothing off");
+  Check(!HeldOffByStarts(false, kStartsLimit), kName, "the setting off keeps the admin off, not the count");
 }
 
 void TestProof() {
@@ -124,6 +133,7 @@ void TestTheFileText() {
 
 int main() {
   TestTheDecision();
+  TestHeldOffByTheCount();
   TestProof();
   TestTheCountAfterAStart();
   TestTheLimitIsReachedByStartsWithoutProof();

@@ -6,8 +6,10 @@
 // out under its own title inside the picture, and every control of the
 // structure given a place, each radio button for its option and each button
 // for its action, so a control the mockup lost or a key it misspells fails
-// here rather than leaving a gap on the screen; and the questions asked
-// first, each laid out with the mockup's words.
+// here rather than leaving a gap on the screen; the Network panel's labels
+// and fields standing in columns, and the groups side by side ending on one
+// edge; and the questions asked first and the panels that offer something
+// to choose, each laid out with the mockup's words.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -17,13 +19,20 @@
 #include "interface/f12/menu_layout.hpp"
 
 #include "interface/f12/menu_structure.hpp"
+#include "interface/f12/test_layout.hpp"
 
 #include "core/testing/check.hpp"
 
+#include "prvsly_f12_layout.hpp"
+#include "prvsly_kit_tokens.hpp"
+
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <initializer_list>
 #include <optional>
 #include <span>
+#include <string_view>
 
 namespace {
 
@@ -149,6 +158,194 @@ void TestControlsPlaced() {
   Check(placed, kName, "every control of every panel has its place");
 }
 
+/// How far two edges read from the mockup may lie apart and still be one
+/// edge: `0.002` pixels. `measure.mjs` writes each edge to three decimals, so
+/// each is off by at most half a thousandth of a pixel, and the difference of
+/// two by at most a thousandth; twice that is the slack.
+constexpr float kSameEdge = 0.002F;
+
+/**
+ * @brief Whether two lengths read from the mockup are one.
+ * @param first The first, in pixels.
+ * @param second The second, in pixels.
+ * @return `true` if they lie no more than `kSameEdge` apart.
+ */
+bool Same(float first, float second) { return std::abs(first - second) <= kSameEdge; }
+
+/**
+ * @brief A box's right edge.
+ * @param box The box.
+ * @return Its left edge and its width, in pixels from the picture's left.
+ */
+float Right(const f12::Box &box) { return box.left + box.width; }
+
+/**
+ * @brief A box's bottom edge.
+ * @param box The box.
+ * @return Its top edge and its height, in rows from the picture's top.
+ */
+float Bottom(const f12::Box &box) { return box.top + box.height; }
+
+/**
+ * @brief Whether two boxes stand in one column.
+ * @param first The first box.
+ * @param second The second box.
+ * @return `true` if both have a width and their left edges and their right
+ *         edges are one.
+ */
+bool SameColumn(const f12::Box &first, const f12::Box &second) {
+  return first.width > 0.0F && second.width > 0.0F && Same(first.left, second.left) && Same(Right(first), Right(second));
+}
+
+/**
+ * @brief The box of a label in a column of labels, which the picture draws at
+ *        the right of its box (`PartKind::RowLabel`).
+ * @param layout The panel's layout.
+ * @param text The label's words.
+ * @return Its box; nothing where the layout has no such label, as it has none
+ *         for a label drawn at the left of its box (`PartKind::Label`).
+ */
+f12::Box ColumnLabelOf(const f12::PanelLayout &layout, std::string_view text) {
+  const auto found = std::ranges::find_if(
+      layout.parts, [&](const f12::Part &part) { return part.kind == f12::PartKind::RowLabel && part.text == text; });
+  return found == layout.parts.end() ? f12::Box{} : found->box;
+}
+
+/**
+ * @brief The box of the button doing an action.
+ * @param layout The panel's layout.
+ * @param action The action.
+ * @return Its box; nothing where the layout has no such button.
+ */
+f12::Box ButtonBoxOf(const f12::PanelLayout &layout, f12::Action action) {
+  const auto found = std::ranges::find_if(
+      layout.parts, [&](const f12::Part &part) { return part.kind == f12::PartKind::Button && part.action == action; });
+  return found == layout.parts.end() ? f12::Box{} : found->box;
+}
+
+/**
+ * @brief The box round the parts of one row.
+ * @param parts The parts' boxes.
+ * @return The smallest box holding them all.
+ */
+f12::Box RowOf(std::initializer_list<f12::Box> parts) {
+  float left = static_cast<float>(f12::kPictureWidth);
+  float top = static_cast<float>(f12::kPictureHeight);
+  float right = 0.0F;
+  float bottom = 0.0F;
+  for (const f12::Box &part : parts) {
+    left = std::min(left, part.left);
+    top = std::min(top, part.top);
+    right = std::max(right, Right(part));
+    bottom = std::max(bottom, Bottom(part));
+  }
+  return {.left = left, .top = top, .width = right - left, .height = bottom - top};
+}
+
+/**
+ * @brief Whether the second of two rows stands the kit's step between two
+ *        readings (`--reading-gap`) under the first.
+ * @param first The first row's box.
+ * @param second The second row's box.
+ * @return `true` if the second row's top is `kit::kReadingGap` rows under the
+ *         first row's bottom.
+ */
+bool ReadingGapApart(const f12::Box &first, const f12::Box &second) {
+  return Same(second.top - Bottom(first), static_cast<float>(prvsly::kit::kReadingGap));
+}
+
+/**
+ * @brief Whether two boxes stand side by side.
+ * @param first The first box.
+ * @param second The second box.
+ * @return `true` if one stands left of the other and some row holds both.
+ */
+bool SideBySide(const f12::Box &first, const f12::Box &second) {
+  const bool apart = Right(first) <= second.left || Right(second) <= first.left;
+  return apart && first.top < Bottom(second) && second.top < Bottom(first);
+}
+
+/**
+ * @brief Whether a box stands under another, in the same column.
+ * @param upper The box above.
+ * @param lower The box that may stand under it.
+ * @return `true` if some column holds both and `lower` begins below `upper`.
+ */
+bool Under(const f12::Box &upper, const f12::Box &lower) {
+  return upper.left < Right(lower) && lower.left < Right(upper) && lower.top >= Bottom(upper);
+}
+
+/**
+ * @brief Whether a group has another group under it that stands beside a
+ *        third, so that the column goes on below it and its bottom is not
+ *        the column's.
+ * @param layout The panel's layout.
+ * @param group The group.
+ * @param beside The group beside it.
+ * @return `true` if a group of the layout stands under `group` and beside `beside`.
+ */
+bool ColumnGoesOn(const f12::PanelLayout &layout, const f12::Box &group, const f12::Box &beside) {
+  return std::ranges::any_of(layout.parts, [&](const f12::Part &part) {
+    return part.kind == f12::PartKind::Group && Under(group, part.box) && SideBySide(part.box, beside);
+  });
+}
+
+/**
+ * @brief Whether the groups of a panel that stand side by side end on one
+ *        bottom edge, the lowest group of each column on the bottom of the
+ *        tallest column.
+ * @param layout The panel's layout.
+ * @return `true` if every two groups side by side, neither with its column
+ *         going on below it beside the other, end on one edge.
+ */
+bool GroupsEndTogether(const f12::PanelLayout &layout) {
+  return std::ranges::all_of(layout.parts, [&](const f12::Part &first) {
+    return first.kind != f12::PartKind::Group || std::ranges::all_of(layout.parts, [&](const f12::Part &second) {
+             if (second.kind != f12::PartKind::Group || !SideBySide(first.box, second.box) ||
+                 ColumnGoesOn(layout, first.box, second.box) || ColumnGoesOn(layout, second.box, first.box)) {
+               return true;
+             }
+             return Same(Bottom(first.box), Bottom(second.box));
+           });
+  });
+}
+
+void TestGroupsEndTogether() {
+  bool together = true;
+  for (const f12::Panel &panel : f12::Panels()) {
+    for (const bool other_drive : {false, true}) {
+      together = together && GroupsEndTogether(f12::LayoutOf(panel.id, other_drive));
+    }
+  }
+  Check(together, kName, "in every panel the groups side by side end on one bottom edge");
+}
+
+void TestNetworkColumns() {
+  using f12::testing::BoxOf;
+  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network, false);
+  const f12::Box name = BoxOf(network, f12::PartKind::Entry, f12::Setting::WifiName, -1);
+  const f12::Box password = BoxOf(network, f12::PartKind::Entry, f12::Setting::WifiPassword, -1);
+  const f12::Box country = BoxOf(network, f12::PartKind::Entry, f12::Setting::WifiCountry, -1);
+  const f12::Box scan = ButtonBoxOf(network, f12::Action::ScanWifi);
+  const f12::Box name_label = ColumnLabelOf(network, "Name");
+  const f12::Box password_label = ColumnLabelOf(network, "Password");
+  const f12::Box country_label = ColumnLabelOf(network, "Country");
+  Check(SameColumn(name, password), kName, "the Wi-Fi Name and Password fields start and end at one x");
+  Check(SameColumn(name_label, password_label) && Right(name_label) < name.left, kName,
+        "Name and Password stand in one column of labels, ending on one line before their fields");
+  Check(SameColumn(country, scan), kName, "the Wi-Fi Country field and Scan share their left and right edges");
+  Check(country_label.width > 0.0F && Right(name) < country_label.left && Right(country_label) < country.left, kName,
+        "Country stands between the Name field and its own, as a label of the column");
+  Check(ReadingGapApart(RowOf({name_label, name, country_label, country}), RowOf({password_label, password, scan})), kName,
+        "the Password row stands the kit's reading gap under the Name row");
+
+  const f12::Box zone = BoxOf(network, f12::PartKind::Reading, f12::Setting::TimeZone, -1);
+  const f12::Box zone_label = ColumnLabelOf(network, "Time Zone");
+  Check(zone.width > 0.0F && zone_label.width > 0.0F && Right(zone_label) < zone.left, kName,
+        "Time Zone stands as a label before its reading");
+  Check(GroupsEndTogether(network), kName, "Web UI and Time ends on Wi-Fi's bottom edge");
+}
+
 /// The height of a paragraph on one line, as the mockup measures it: `16`
 /// rows, the kit's line height.
 constexpr float kOneLine = 16.0F;
@@ -211,10 +408,26 @@ void TestChooser() {
   Check(f12::ChoicesPartOf(insert) != nullptr && f12::ChoicesPartOf(insert)->kind == f12::PartKind::Browser && f12::ChoicesPartOf(blank) != nullptr &&
             f12::ChoicesPartOf(blank)->kind == f12::PartKind::List && f12::ChoicesPartOf(f12::ChooserLayout(f12::Action::Eject)) == nullptr,
         kName, "a chooser chooses in its browser or its list");
-  Check(f12::ChoosesFromList(f12::Action::NewBlankDisk) && !f12::ChoosesFromList(f12::Action::InsertDisk) && !f12::ChoosesFromList(f12::Action::Eject), kName,
-        "only New Blank Disk... chooses from a list");
+  Check(f12::ChoosesFromList(f12::Action::NewBlankDisk) && f12::ChoosesFromList(f12::Action::ChooseRom) &&
+            !f12::ChoosesFromList(f12::Action::InsertDisk) && !f12::ChoosesFromList(f12::Action::Eject),
+        kName, "only New Blank Disk... and Choose ROM... choose from a list");
   Check(f12::ChooserLayout(f12::Action::Eject).parts.empty() && f12::ChooserLayout(f12::Action::Hide).parts.empty(), kName,
         "no other button offers something to choose from");
+}
+
+void TestChooseRomMeasured() {
+  const f12::PanelLayout &rom = f12::generated::kChooserChooseRom;
+  const auto icon = std::ranges::find(rom.parts, f12::PartKind::Icon, &f12::Part::kind);
+  const auto subtitle = std::ranges::find(rom.parts, f12::PartKind::Subtitle, &f12::Part::kind);
+  Check(Inside(rom.frame) && icon != rom.parts.end() && icon->text == "nextstation" && subtitle != rom.parts.end() &&
+            subtitle->text == "for the NeXTstation Turbo Color" && CountOf(rom, f12::PartKind::Pane) == 1 &&
+            CountOf(rom, f12::PartKind::List) == 1 && CountOf(rom, f12::PartKind::Button) == 2,
+        kName, "Choose ROM...'s panel as measured: the machine's picture, its name and the machine under it, a list and two buttons");
+  const f12::Question words = f12::WordsOf(rom);
+  Check(words.name == "Choose ROM" && words.safe == f12::kCancel && words.confirm == "Choose", kName, "in the mockup's words");
+  const f12::Question chooser = f12::ChooserFor(f12::Action::ChooseRom);
+  Check(&f12::ChooserLayout(f12::Action::ChooseRom) == &rom && chooser.confirm == "Choose" && chooser.returns, kName,
+        "Choose ROM... asks in it, Return pressing Choose");
 }
 
 }  // namespace
@@ -223,7 +436,10 @@ int main() {
   TestPanels();
   TestMenu();
   TestControlsPlaced();
+  TestNetworkColumns();
+  TestGroupsEndTogether();
   TestQuestions();
   TestChooser();
+  TestChooseRomMeasured();
   return prvsly::test::Finish();
 }

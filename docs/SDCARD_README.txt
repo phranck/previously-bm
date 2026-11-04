@@ -9,18 +9,20 @@ into the roms folder (see roms/ROMS.txt). With no disk to start from, the
 NeXT stops at its ROM monitor, the "NeXT>" prompt.
 
 NeXTSTEP: copy a hard disk image with NeXTSTEP (or OPENSTEP) installed to
-the disks folder, press F12, Disks, SCSI Disk 0, Insert a Disk Image, and
-choose it: the NeXT starts again, from it. (Create a Blank Hard Disk there
-makes an empty one, for installing NeXTSTEP on.)
+the disks folder, press F12, open Disks... with SCSI Disk 0 chosen, press
+Insert Disk..., choose it and press Insert, and close the menu with F12:
+the NeXT starts again, from it. (New Blank Disk... there makes an empty
+one, for installing NeXTSTEP on.)
 
 Keys:
-  F12               Previously's menu       Windows           Command
+  F12               The F12 menu        Windows           Command
   Alt               Alternate           F10 or Delete     Power
   F5/F6, End/Home   Volume down/up      F1/F2, PgDn/PgUp  Brightness
 
-Networking: choose Ethernet or Wi-Fi under Network in the menu (or add
-network=ethernet or network=wifi to cmdline.txt), then open the address
-shown on screen in a browser to manage the files on this card and start
+Networking: choose Ethernet or Wi-Fi in the F12 menu's Network... panel
+and restart Previously (or add network=ethernet or network=wifi to
+cmdline.txt), then open the address a notification shows at the top right
+of the screen in a browser to manage the files on this card and start
 disk images. (The NeXT itself has no network yet.)
 
 No need to shut down: just switch it off (shutting NeXTSTEP down first

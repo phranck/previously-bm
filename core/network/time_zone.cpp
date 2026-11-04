@@ -23,9 +23,6 @@ namespace prvsly {
 
 namespace {
 
-/// Minutes in an hour: `60`. The name gives the offset's hours and its
-/// minutes past them.
-constexpr unsigned kMinutesPerHour = 60;
 /// `10`: minutes after the hour below it take a leading zero, so they
 /// always have two digits.
 constexpr unsigned kDecimalBase = 10;

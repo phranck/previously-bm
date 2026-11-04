@@ -10,7 +10,7 @@
  * `prvsly::CardSettings` (`boards/raspberry-pi/settings/card_settings.hpp`),
  * the desktop simulator in `DesktopSettings`
  * (`boards/desktop/settings/desktop_settings.hpp`). The emulator reads them
- * on core 1 and its menu changes them there; nothing here waits for
+ * on core 1 and the F12 menu changes them there; nothing here waits for
  * anything but the card, and only `prvsly_settings_save()` goes to the card.
  *
  * This header is C, for the emulator's C as much as the kernel's C++.
@@ -62,9 +62,10 @@ double prvsly_setting_real(const char *name, double fallback);
  *
  * The next read of the setting gives the new value; when each reader reads
  * it, and so when a change takes effect, is in `core/settings/settings.h`.
- * The menu (`save_setting` in `src/port/menu.c`) and the emulator's volume
+ * The F12 menu changes settings through it and saves them once as it closes
+ * (`interface/f12/menu_front.cpp`), and the emulator's volume
  * (`prvsly_next_set_volume` in `emulator/previous/sound/sound_calls.cpp`)
- * change settings through it and save them at once.
+ * changes and saves it at once.
  *
  * @param name Its key: not empty, at most `39` characters
  *        (`SettingsTable::kKeyLengthMax`).
@@ -84,9 +85,8 @@ int prvsly_setting_set(const char *name, const char *value);
  * one as it starts (`CardSettings::Save`). The desktop simulator writes it
  * the same way in its working folder (`DesktopSettings::Save`).
  *
- * @return `1` once the file is in place; `0` if the card refused a step.
- *         The menu then shows `"Cannot save previously.cfg"`, and the
- *         emulator's volume logs it.
+ * @return `1` once the file is in place; `0` if the card refused a step,
+ *         which the F12 menu and the emulator's volume log.
  */
 int prvsly_settings_save(void);
 

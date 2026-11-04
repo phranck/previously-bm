@@ -25,11 +25,6 @@
 
 namespace prvsly::f12 {
 
-/// The most bytes an entry's text holds: `63`, the longest Wi-Fi password
-/// (WPA's passphrase is 8 to 63 characters) and more than a network's name,
-/// a country code or the web UI's PIN take.
-constexpr std::size_t kTextMax = 63;
-
 /** @brief Every control's present value, by `Setting`. */
 class MenuValues {
 public:
@@ -81,14 +76,25 @@ public:
 
   /**
    * @brief Types a character at the end of an entry's text.
-   * @param setting The value, any.
+   * @param entry The entry: its value (`Control::setting`) and the most bytes
+   *        its text takes (`Control::length_max`), of which more than
+   *        `kTextMax` takes `kTextMax`.
    * @param code_point The character, a Unicode code point from `0x20`, below
    *        `0x110000` and not a surrogate.
    * @return `true` once it is added as UTF-8; `false` for a control
-   *         character, an invalid code point, or no room left in `kTextMax`
-   *         bytes, which leave the text as it was.
+   *         character, an invalid code point, or no room left in the entry's
+   *         bytes for all of the character, which leave the text as it was.
    */
-  bool Type(Setting setting, char32_t code_point);
+  bool Type(const Control &entry, char32_t code_point);
+
+  /**
+   * @brief Types a character at the end of a value's text, as `Type()` above
+   *        does for an entry that takes `kTextMax` bytes.
+   * @param setting The value, any.
+   * @param code_point The character, as above.
+   * @return As above.
+   */
+  bool Type(Setting setting, char32_t code_point) { return Type(Control{.setting = setting}, code_point); }
 
   /**
    * @brief Deletes the last character of an entry's text.

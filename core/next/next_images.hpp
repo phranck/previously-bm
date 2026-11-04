@@ -5,9 +5,8 @@
  *
  * One table for every place that tells a disk image from another file: the
  * F12 menu's Insert Disk... lists the images it holds
- * (`emulator/previous/machine`), the desktop simulator's script starts the NeXT from a hard
- * disk's (`run` in `boards/desktop/script/script_line.hpp`), and today's menu browses them
- * (`src/port/menu.c`, through `prvsly_next_disk_extensions()`). Previous
+ * (`emulator/previous/machine`), and the desktop simulator's script starts the
+ * NeXT from a hard disk's (`run` in `boards/desktop/script/script_line.hpp`). Previous
  * reads every image as a raw copy of a whole disk, whatever its name; the
  * extensions are the ones such copies go by, `.sd` and `.fd` those of the
  * blank disks Previously writes. `.bin` is none of them, as the NeXT's ROMs
@@ -48,9 +47,7 @@ enum class ImageKind : std::uint8_t {
 
 /** @brief One extension a disk image goes by, and the kind it holds. */
 struct ImageType {
-  /// The extension, small letters, without its dot; empty by default. Each
-  /// is a string literal, so its characters end in a NUL, which
-  /// `prvsly_next_disk_extensions()` hands to C.
+  /// The extension, small letters, without its dot; empty by default.
   std::string_view extension{};
   ImageKind kind = ImageKind::HardDisk;  ///< What it holds; a hard disk by default.
 };

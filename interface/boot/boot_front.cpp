@@ -1,11 +1,35 @@
 /**
  * @file boot_front.cpp
- * @brief The boot screen on the emulator's thread: see `boot_front.h`.
+ * @brief The boot screen on the emulator's thread: the board and the
+ *        wordmark over the NeXT's picture while the NeXT starts behind them.
+ *
+ * Every kernel and the desktop simulator show it once a run, from the NeXT's
+ * first frame on (`prvsly_front_boot_frame()` in
+ * `emulator/previous/machine/front_calls.h`), as phranck set it on November
+ * 1, 2026 (`docs/f12-mockup/boot.html`): off, still or animated as
+ * `boot_screen` says, standing for `boot_screen_time`
+ * (`core/settings/settings.h`).
+ *
+ * The first frame reads the settings, the display's size and the board, and
+ * starts the boot screen's time; each frame draws the picture for the time
+ * since then and shows it in place of the NeXT's (`prvsly_picture_replace()`),
+ * the NeXT running on behind it. Once its time is up, or with `boot_screen`
+ * off, the NeXT's picture shows again and nothing more is drawn.
+ *
+ * The picture is laid out for a screen about `kLaidOutRows` tall, next4's
+ * `600` among them, where phranck set it: a taller screen draws it at the
+ * whole multiple that keeps it about that tall, `2` on `1080` rows.
+ *
+ * A screen shows nothing for a while after the display changed its mode, as
+ * the kernel changes it as the emulator starts: next4's showed none of the
+ * board's flight in 1.3 s after one. So its time starts no earlier than
+ * `kModeSettleSeconds` after a change, and until then it shows its first
+ * frame, black.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
-#include "interface/boot/boot_front.h"
+#include "emulator/previous/machine/front_calls.h"
 
 #include "core/boot/boot_motion.hpp"
 #include "core/boot/boot_trail.hpp"
@@ -80,7 +104,7 @@ struct BootScreen {
 };
 
 /// The boot screen.
-BootScreen s_Boot;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one boot screen, see boot_front.h
+BootScreen s_Boot;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one boot screen, see above
 
 /** @brief Gives the NeXT's picture back and frees what the boot screen
  *         held; nothing is drawn from then on. The log hears
@@ -156,7 +180,9 @@ BootSettings ReadBootSettings() {
 
 extern "C" {
 
-void prvsly_boot_frame(double mode_changed) {
+int prvsly_front_boot_showing(void) { return s_Boot.stage == Stage::Showing ? 1 : 0; }
+
+void prvsly_front_boot_frame(double mode_changed) {
   if (s_Boot.stage == Stage::Done) {
     return;
   }

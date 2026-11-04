@@ -34,8 +34,11 @@
 namespace prvsly::f12 {
 
 /// How long a notification stands: `3.0` seconds from when it was posted or
-/// last rewritten, as `prvsly_front_notify()` promises.
+/// last rewritten, for every kind but the admin's (`kAdminNotificationSeconds`).
 inline constexpr double kNotificationSeconds = 3.0;
+/// How long the admin's notification stands: `10.0` seconds, more than three
+/// times the others, because its address and claim code are read and typed in.
+inline constexpr double kAdminNotificationSeconds = 10.0;
 /// The most notifications the stack holds: `7`, as many with a message of two
 /// lines as stand in the NeXT's 832 rows. One more posted pushes out the
 /// oldest.
@@ -69,7 +72,7 @@ struct Notice {
  *        stands where the mockup has the image's, and Previous's notice in
  *        place of all of the mockup's message. A missing disk's headline is
  *        the drive's name as the Disks panel lists it, and empty for a drive
- *        the list hasn't. The `line` field isn't read.
+ *        the list hasn't.
  * @param now The time, in seconds, which becomes `Notice::posted`.
  * @return The notification.
  */
@@ -95,6 +98,13 @@ public:
    * @return `true` if any went; `false` if every one stays.
    */
   bool Expire(double now);
+
+  /**
+   * @brief Counts every notification standing from @p now, as if each had
+   *        been posted then, for a picture that was not on screen until then.
+   * @param now The time, in seconds.
+   */
+  void Restart(double now);
 
   /**
    * @brief The notifications standing.

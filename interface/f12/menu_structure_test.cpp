@@ -2,10 +2,11 @@
 // menu_structure_test.cpp
 //
 // Tests the F12 menu's structure (interface/f12/menu_structure.hpp) against
-// the approved mockup (docs/f12-mockup/desk.html) and today's menu
-// (src/port/menu.c): the entries in order, each panel opened by one entry,
-// every value changed in one place and each change's effect, and the choices
-// each control offers.
+// the approved mockup (docs/f12-mockup/desk.html) and Previous's own effects
+// (change.c): the entries in order, each panel opened by one entry,
+// every value changed in one place and each change's effect, the choices
+// each control offers, when a control is disabled, and which disk the NeXT
+// starts from.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -14,6 +15,7 @@
 
 #include "interface/f12/menu_structure.hpp"
 
+#include "core/next/next_choices.hpp"
 #include "core/testing/check.hpp"
 
 #include <algorithm>
@@ -150,7 +152,8 @@ void TestChoices() {
             options(f12::Setting::Resolution) == 3 && options(f12::Setting::Volume) == 11 &&
             options(f12::Setting::Output) == 3 && options(f12::Setting::Connection) == 3 &&
             options(f12::Setting::TimeZone) == 27 && options(f12::Setting::Drive) == 10,
-        kName, "and every other choice as today's menu offers it");
+        kName, "five start devices, five picture sizes, three modes, eleven volumes, three outputs, three connections, "
+               "27 time zones and ten drives");
   const std::optional<f12::Control> boot_time = Changing(f12::Setting::BootScreenTime);
   Check(options(f12::Setting::BootScreen) == 3 && boot_time && boot_time->options.size() == 9 &&
             boot_time->options.front() == "2 s" && boot_time->options[3] == "3.5 s" && boot_time->options.back() == "6 s" &&
@@ -179,12 +182,15 @@ void TestShown() {
 }
 
 void TestEnabled() {
-  bool only_the_two = true;
+  bool only_the_three = true;
   EachControl([&](const f12::Panel &, const f12::Control &control) {
     const bool disk_buttons = control.kind == f12::Kind::Button && (control.action == f12::Action::Eject || control.action == f12::Action::NewBlankDisk);
-    only_the_two = only_the_two && (control.enabled == f12::Enabled::Always) != disk_buttons;
+    const bool protection = control.setting == f12::Setting::WriteProtected;
+    only_the_three = only_the_three && (control.enabled == f12::Enabled::Always) != (disk_buttons || protection);
   });
-  Check(only_the_two, kName, "Eject and New Blank Disk... name a condition, and no other control does");
+  Check(only_the_three, kName, "Eject, New Blank Disk... and Write Protected name a condition, and no other control does");
+  const std::optional<f12::Control> protect = Changing(f12::Setting::WriteProtected);
+  Check(protect && protect->enabled == f12::Enabled::NotStartDisk, kName, "Write Protected wants a disk other than the one the NeXT starts from");
   std::optional<f12::Control> eject;
   std::optional<f12::Control> blank;
   EachControl([&](const f12::Panel &, const f12::Control &control) {
@@ -198,6 +204,25 @@ void TestEnabled() {
         "Eject wants a disk in the drive, New Blank Disk... a drive it makes disks for");
 }
 
+void TestStartDisk() {
+  namespace next = prvsly::next;
+  constexpr auto kScsiDisk = static_cast<int>(next::StartDeviceOf(next::BootDevice::ScsiDisk));
+  constexpr auto kRomMonitor = static_cast<int>(next::StartDeviceOf(next::BootDevice::RomMonitor));
+  constexpr auto kOpticalDisk = static_cast<int>(next::StartDeviceOf(next::BootDevice::OpticalDisk));
+  constexpr auto kHardDisk = static_cast<int>(next::ScsiKindOf(next::ScsiDevice::HardDisk));
+  constexpr auto kCdRom = static_cast<int>(next::ScsiKindOf(next::ScsiDevice::CdRom));
+  constexpr auto kNoKind = static_cast<int>(next::ScsiKindOf(next::ScsiDevice::None));
+  constexpr auto kTarget = static_cast<int>(next::kStartTarget);
+  Check(f12::IsStartDisk(kScsiDisk, kTarget, kHardDisk), kName,
+        "a NeXT that starts from the SCSI disk starts from the hard disk in the first SCSI target");
+  Check(!f12::IsStartDisk(kRomMonitor, kTarget, kHardDisk) && !f12::IsStartDisk(kOpticalDisk, kTarget, kHardDisk), kName,
+        "one that starts from another device starts from no SCSI target");
+  Check(!f12::IsStartDisk(kScsiDisk, kTarget + 1, kHardDisk) && !f12::IsStartDisk(kScsiDisk, -1, kHardDisk), kName,
+        "nor from another target, nor from no row at all");
+  Check(!f12::IsStartDisk(kScsiDisk, kTarget, kCdRom) && !f12::IsStartDisk(kScsiDisk, kTarget, kNoKind), kName,
+        "and a first target that is no hard disk is no disk it starts from");
+}
+
 }  // namespace
 
 int main() {
@@ -207,5 +232,6 @@ int main() {
   TestChoices();
   TestShown();
   TestEnabled();
+  TestStartDisk();
   return prvsly::test::Finish();
 }

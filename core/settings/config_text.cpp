@@ -485,4 +485,24 @@ ConfigChanges KeptChanges(const ConfigReadings &readings, std::span<const std::s
   return {.kept = std::move(kept), .dropped = std::move(dropped)};
 }
 
+std::optional<AppliedConfig> KeptText(const ConfigTexts &texts, std::span<const std::string_view> unit) {
+  ConfigRead read = ParseConfig(texts.read);
+  ConfigRead written = ParseConfig(texts.written);
+  ConfigRead current = ParseConfig(texts.current);
+  ConfigRead own = ParseConfig(texts.own);
+  if (!read.settings || !written.settings || !current.settings || !own.settings) {
+    return std::nullopt;
+  }
+  const ConfigChanges changes = KeptChanges({.read = std::move(*read.settings),
+                                             .written = std::move(*written.settings),
+                                             .current = std::move(*current.settings),
+                                             .own = std::move(*own.settings)},
+                                            unit);
+  const std::size_t keys = changes.kept.entries.size() + changes.dropped.entries.size();
+  if (keys == 0) {
+    return AppliedConfig{.text = std::string(texts.own), .changed = 0};
+  }
+  return AppliedConfig{.text = RemoveSettings(ApplySettings(texts.own, changes.kept).text, changes.dropped).text, .changed = keys};
+}
+
 }  // namespace prvsly

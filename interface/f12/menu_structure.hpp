@@ -21,6 +21,7 @@
 #ifndef PRVSLY_INTERFACE_F12_MENU_STRUCTURE_HPP_
 #define PRVSLY_INTERFACE_F12_MENU_STRUCTURE_HPP_
 
+#include "core/network/wifi_config.hpp"
 #include "core/next/next_choices.hpp"
 
 #include <cstddef>
@@ -30,6 +31,18 @@
 #include <string_view>
 
 namespace prvsly::f12 {
+
+/// The most bytes an entry's text holds: `63`, `kWifiPasswordBytesMax`, the
+/// longest Wi-Fi password, and more than a network's name or a country code
+/// take (`Control::length_max`).
+constexpr std::size_t kTextMax = kWifiPasswordBytesMax;
+
+/// The time zone farthest west the Network panel's stepper offers, in whole
+/// hours east of UTC: `-12`, UTC-12, its first step.
+constexpr int kTimeZoneHoursMin = -12;
+/// The one farthest east: `14`, UTC+14, its last step. Each whole hour
+/// between is a step, UTC itself the thirteenth.
+constexpr int kTimeZoneHoursMax = 14;
 
 /** @brief What a change of a control does, and when. */
 enum class Effect : std::uint8_t {
@@ -68,7 +81,8 @@ enum class Kind : std::uint8_t {
   /// keys move the choice.
   Cells,
   /// A selection list, its rows `Control::options` or filled at run time;
-  /// the arrow keys move the choice.
+  /// the arrow keys move the choice, and Return, Space or a click on the
+  /// chosen row takes it again.
   List,
   /// A field drawn as a reading that steps through `Control::options` with
   /// the arrow keys while it has the focus: the Time Zone.
@@ -116,8 +130,7 @@ enum class Setting : std::uint8_t {
   Volume,                ///< The volume, off to 100 %.
   Output,                ///< Where the sound goes.
   Connection,            ///< Off, Ethernet or Wi-Fi.
-  WebUi,                 ///< The web UI on or off.
-  WebUiPin,              ///< The web UI's PIN.
+  WebUi,                 ///< The web UI, the HTTP admin, on or off.
   TimeZone,              ///< The time zone, UTC-12 to UTC+14.
   WifiNetwork,           ///< The Wi-Fi network chosen from those in reach.
   WifiName,              ///< The Wi-Fi network's name.
@@ -166,6 +179,12 @@ enum class Enabled : std::uint8_t {
   /// which it does for a SCSI target and a floppy drive and not for an optical
   /// drive (`next::BlankKindFor()`).
   BlankDiskDrive,
+  /// While the drive the Disks panel shows is not the hard disk the NeXT
+  /// starts from (`IsStartDisk()`), or is and is write protected: Write
+  /// Protected. The NeXT's disk check stalls at "Checking disk" on a write
+  /// protected start disk, so the switch is not offered there, and it stays
+  /// usable while on so such a disk can be unprotected.
+  NotStartDisk,
 };
 
 /** @brief One control: a reading, a switch, a choice, an entry or a button. */
@@ -188,9 +207,14 @@ struct Control {
   Action action = Action::None;  ///< What a button does; nothing by default.
   Shown shown = Shown::Always;   ///< When it is there; always by default.
   /// When it can be used: a disabled control takes neither the focus nor a
-  /// click, and a button is drawn with gray words (`IsEnabled()`); always by
-  /// default.
+  /// click, and a button or a switch is drawn with gray words (`IsEnabled()`);
+  /// always by default.
   Enabled enabled = Enabled::Always;
+  /// The most bytes an entry's text takes as it is typed, from `1`: the
+  /// network name's `kSsidBytesMax`, the country's `kWifiCountryBytes`;
+  /// `kTextMax`, the default, for the password and every other kind, which
+  /// types nothing.
+  std::size_t length_max = kTextMax;
 };
 
 /** @brief A group of controls under a legend, as the kit's `fieldset.group`. */
@@ -288,6 +312,24 @@ std::span<const std::string_view> DriveNames();
  *         drives after them and for a row out of range.
  */
 constexpr bool IsScsiDrive(int drive) { return drive >= 0 && static_cast<std::size_t>(drive) < next::kScsiTargets; }
+
+/**
+ * @brief Whether a row of the Disks panel's list is the hard disk the NeXT
+ *        starts from.
+ * @param start_from The Startup panel's choice of what the NeXT starts from,
+ *        its place in `next::kStartDevices`.
+ * @param drive The row, from `0`, any.
+ * @param kind The row's kind, its place in `next::kScsiKinds`.
+ * @return `true` where the NeXT starts from the SCSI disk
+ *         (`next::BootDevice::ScsiDisk`), the row is the SCSI target it starts
+ *         from (`next::kStartTarget`) and the kind is a hard disk; `false`
+ *         for every other device, row and kind.
+ */
+constexpr bool IsStartDisk(int start_from, int drive, int kind) {
+  return start_from == static_cast<int>(next::StartDeviceOf(next::BootDevice::ScsiDisk)) && drive >= 0 &&
+         static_cast<std::size_t>(drive) == next::kStartTarget &&
+         kind == static_cast<int>(next::ScsiKindOf(next::ScsiDevice::HardDisk));
+}
 
 }  // namespace prvsly::f12
 

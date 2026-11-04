@@ -22,6 +22,7 @@
 #include "host/system.h"
 
 #include "boards/raspberry-pi/admin/shown_claim_code.hpp"
+#include "boards/raspberry-pi/admin/shown_port.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/kernel/idle_wait.hpp"
 #include "boards/raspberry-pi/kernel/pi_kernel.hpp"
@@ -278,6 +279,8 @@ int prvsly_admin_claim_code(char *code, unsigned size) {
   prvsly::CopyText(*shown, std::span<char>{code, size});
   return 1;
 }
+
+unsigned prvsly_admin_port(void) { return prvsly::PublishedAdminPort(); }
 
 void prvsly_network_status(char *text, unsigned size) {
   const std::span<char> out{text, size};

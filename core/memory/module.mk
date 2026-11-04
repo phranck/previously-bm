@@ -1,7 +1,7 @@
-# core/memory: Checked indexing of spans, numbers in a span of bytes, arrays on the heap, and memory counted in megabytes.
+# core/memory: Checked indexing of spans, numbers in a span of bytes, arrays on the heap, memory counted in megabytes, and the C++ Core Guidelines' mark of an owning pointer.
 
 MODULES += core/memory
-core/memory.interface := core/memory/big_endian.hpp core/memory/heap_array.hpp core/memory/megabytes.hpp core/memory/span_at.hpp
+core/memory.interface := core/memory/big_endian.hpp core/memory/heap_array.hpp core/memory/megabytes.hpp core/memory/owner.hpp core/memory/span_at.hpp
 core/memory.sources :=
 core/memory.depends :=
 core/memory.test_depends := core/testing

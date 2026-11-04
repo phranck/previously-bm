@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <string_view>
 
 namespace prvsly::f12 {
 
@@ -106,6 +107,21 @@ Outcome Choose(MenuValues &values, const Control &control, int chosen) {
 }
 
 /**
+ * @brief Takes a list's chosen row again, as Return, Space or a click on it
+ *        does: a row the list stands on without its having been taken, as the
+ *        network a scan stands on, is taken so.
+ * @param values The values.
+ * @param control The list.
+ * @return `Changed` for its value; nothing for a list with no rows.
+ */
+Outcome TakeAgain(const MenuValues &values, const Control &control) {
+  if (Offered(control, values) == 0) {
+    return {};
+  }
+  return Changed(control.setting);
+}
+
+/**
  * @brief The kind of blank disk New Blank Disk... makes for the drive the Disks
  *        panel shows.
  * @param values The values, whose list chooses the drive.
@@ -137,6 +153,9 @@ bool IsEnabled(const Control &control, const MenuValues &values) {
       return values.DiskInDrive();
     case Enabled::BlankDiskDrive:
       return BlankKindShown(values).has_value();
+    case Enabled::NotStartDisk:
+      return values.On(Setting::WriteProtected) ||
+             !IsStartDisk(values.Choice(Setting::StartFrom), values.Choice(Setting::Drive), values.Choice(Setting::DriveKind));
     case Enabled::Always:
       break;
   }
@@ -317,6 +336,9 @@ Outcome MenuInput::ControlKey(const Control &control, const KeyPress &key) {
   if (Chooses(control.kind) && ChoiceStep(usage) != 0) {
     return Choose(values, control, values.Choice(control.setting) + ChoiceStep(usage));
   }
+  if (control.kind == Kind::List && (usage == PRVSLY_USAGE_SPACE || IsReturn(usage))) {
+    return TakeAgain(values, control);
+  }
   if (control.kind == Kind::Entry) {
     if (IsReturn(usage)) {
       return Walk(kForward);
@@ -328,7 +350,7 @@ Outcome MenuInput::ControlKey(const Control &control, const KeyPress &key) {
       return values.SetText(control.setting, {}) ? Changed(control.setting) : Outcome{};
     }
     if (typed != 0) {
-      return values.Type(control.setting, typed) ? Changed(control.setting) : Outcome{};
+      return values.Type(control, typed) ? Changed(control.setting) : Outcome{};
     }
   }
   return {};
@@ -365,7 +387,9 @@ Outcome MenuInput::QuestionKey(unsigned usage) {
 }
 
 Outcome MenuInput::OpenChooser(Action action) {
-  if (ChoosesFromList(action)) {
+  if (action == Action::ChooseRom) {
+    OpenRoms();
+  } else if (ChoosesFromList(action)) {
     const std::optional<next::BlankKind> kind = BlankKindShown(*m_pValues);
     if (!kind) {
       return {};
@@ -395,11 +419,41 @@ Outcome MenuInput::CloseChooser(bool act) {
 
 next::RowList MenuInput::SizeList() const { return {.rows = BlankDisks().size(), .in_view = m_nSizeRows}; }
 
+next::RowList MenuInput::RomList() const { return {.rows = m_Roms.Names().size(), .in_view = m_nRomRows}; }
+
+next::RowList MenuInput::ActiveList() const { return m_Choosing == Action::ChooseRom ? RomList() : SizeList(); }
+
+next::RowChoice &MenuInput::ActiveChoice() { return m_Choosing == Action::ChooseRom ? m_RomChoice : m_Sizes; }
+
+const next::RowChoice &MenuInput::ListChoice() const { return m_Choosing == Action::ChooseRom ? m_RomChoice : m_Sizes; }
+
+std::span<const std::string_view> MenuInput::ListNames() const { return m_Choosing == Action::ChooseRom ? m_Roms.Names() : BlankNames(); }
+
+std::span<const std::string_view> MenuInput::ListNotes() const {
+  return m_Choosing == Action::ChooseRom ? m_Roms.Notes() : std::span<const std::string_view>{};
+}
+
+std::string_view MenuInput::ChosenRom() const {
+  const std::optional<std::size_t> chosen = m_RomChoice.Chosen();
+  const std::span<const std::string_view> names = m_Roms.Names();
+  return chosen && *chosen < names.size() ? At(names, *chosen) : std::string_view{};
+}
+
+void MenuInput::OpenRoms() {
+  if (m_ReadRoms == nullptr || !m_ReadRoms(next::kRomsFolder, m_Roms)) {
+    m_Roms.Clear();
+  }
+  m_RomChoice.Clear();
+  if (const std::optional<std::size_t> in_use = m_RomInUse.View().empty() ? std::nullopt : m_Roms.Find(m_RomInUse.View())) {
+    static_cast<void>(m_RomChoice.Pick(*in_use, RomList()));
+  }
+}
+
 bool MenuInput::CanAct() const {
   if (!m_Choosing) {
     return false;
   }
-  return ChoosesFromList(*m_Choosing) ? m_Sizes.Chosen().has_value() : m_Browser.ImageChosen();
+  return ChoosesFromList(*m_Choosing) ? ListChoice().Chosen().has_value() : m_Browser.ImageChosen();
 }
 
 const next::BlankDisk *MenuInput::ChosenBlank() const {
@@ -420,11 +474,12 @@ Outcome MenuInput::WalkChooser(int step) {
 Outcome MenuInput::MoveChoice(unsigned usage) {
   const bool up = usage == PRVSLY_USAGE_UP;
   if (m_Choosing && ChoosesFromList(*m_Choosing)) {
-    // A list of sizes has one column: only up and down move through it.
+    // A list has one column: only up and down move through it.
     if (!up && usage != PRVSLY_USAGE_DOWN) {
       return {};
     }
-    return m_Sizes.Step(up ? next::Move::Up : next::Move::Down, SizeList()) ? kMoved : Outcome{};
+    const next::RowList list = ActiveList();
+    return ActiveChoice().Step(up ? next::Move::Up : next::Move::Down, list) ? kMoved : Outcome{};
   }
   std::optional<next::Move> move;
   if (up) {
@@ -466,7 +521,8 @@ Outcome MenuInput::ChooserKey(const KeyPress &key) {
 
 Outcome MenuInput::ChooserClick(const Target &target) {
   const std::size_t column = target.column < 0 ? 0 : static_cast<std::size_t>(target.column);
-  const bool sizes = m_Choosing && ChoosesFromList(*m_Choosing);
+  const bool listed = m_Choosing && ChoosesFromList(*m_Choosing);
+  const next::RowList list = ActiveList();
   switch (target.kind) {
     case Target::Kind::Cancel:
       return CloseChooser(false);
@@ -478,14 +534,14 @@ Outcome MenuInput::ChooserClick(const Target &target) {
         return {};
       }
       const auto row = static_cast<std::size_t>(target.option);
-      return (sizes ? m_Sizes.Pick(row, SizeList()) : m_Browser.Choose(column, row)) ? kMoved : Outcome{};
+      return (listed ? ActiveChoice().Pick(row, list) : m_Browser.Choose(column, row)) ? kMoved : Outcome{};
     }
     case Target::Kind::ChoiceArrow: {
       const next::Move move = target.option < 0 ? next::Move::Up : next::Move::Down;
-      return (sizes ? m_Sizes.Scroll(move, SizeList()) : m_Browser.ScrollRows(column, move)) ? kMoved : Outcome{};
+      return (listed ? ActiveChoice().Scroll(move, list) : m_Browser.ScrollRows(column, move)) ? kMoved : Outcome{};
     }
     case Target::Kind::StripArrow:
-      return !sizes && m_Browser.ScrollView(target.option < 0 ? next::Move::Left : next::Move::Right) ? kMoved : Outcome{};
+      return !listed && m_Browser.ScrollView(target.option < 0 ? next::Move::Left : next::Move::Right) ? kMoved : Outcome{};
     default:
       return {};
   }
@@ -541,6 +597,10 @@ Outcome MenuInput::ControlClick(const Control &control, int option) {
   if (Chooses(control.kind) && option >= 0) {
     if (control.kind == Kind::Slider) {
       m_pDragging = &control;
+    }
+    if (control.kind == Kind::List && option == values.Choice(control.setting)) {
+      const Outcome again = TakeAgain(values, control);
+      return again.kind == Outcome::Kind::None ? kMoved : again;
     }
     const Outcome chosen = Choose(values, control, option);
     return chosen.kind == Outcome::Kind::None ? kMoved : chosen;

@@ -8,8 +8,9 @@ reads LAYOUT, which tools/f12-mockup/measure.mjs wrote by measuring
 docs/f12-mockup/desk.html in WebKit at 800 by 600, and writes OUT: the
 menu's frame and entries, each panel's frame, title and parts, the Disks
 panel as it stands for an optical or floppy drive, the questions Restart
-NeXT and Eject ask, Insert Disk...'s and New Blank Disk...'s panels, and the
-three messages why the NeXT stopped, all with their words, as
+NeXT and Eject ask, Insert Disk...'s, New Blank Disk...'s and Choose ROM...'s
+panels, the three messages why the NeXT stopped and the three before it starts
+from a disk no drive holds, all with their words, as
 prvsly::f12::generated's tables of the types in interface/f12/menu_layout.hpp.
 With them go the notifications over the NeXT's picture, which measure.mjs
 measured in docs/f12-mockup/notify.html at the NeXT's own 1120 by 832, each
@@ -36,9 +37,12 @@ PANELS = ["Info", "Disks", "Machine", "Startup", "Display", "Sound", "Network", 
 QUESTIONS = {"restart-next": "RestartNext", "eject": "Eject"}
 # The panels that offer something to choose before they act, by their key in
 # LAYOUT, and the C++ name of each one's table, which is the Action it does.
-CHOOSERS = {"insert-disk": "InsertDisk", "new-blank-disk": "NewBlankDisk"}
-# The messages, by their key in LAYOUT, and the C++ name of each one's table.
-MESSAGES = {"switched-off": "SwitchedOff", "halted": "Halted", "stopped": "PreviousStopped"}
+CHOOSERS = {"insert-disk": "InsertDisk", "new-blank-disk": "NewBlankDisk", "choose-rom": "ChooseRom"}
+# The messages, by their key in LAYOUT, and the C++ name of each one's table:
+# why the NeXT stopped, and that no drive holds the disk it starts from.
+MESSAGES = {"switched-off": "SwitchedOff", "halted": "Halted", "stopped": "PreviousStopped",
+            "no-start-disk": "NoStartScsiDisk", "no-start-optical-disk": "NoStartOpticalDisk",
+            "no-start-floppy-disk": "NoStartFloppyDisk"}
 # The notifications, by their name in LAYOUT, and the C++ name of each one's
 # layout, which is the notice it shows (prvsly_notice in
 # emulator/previous/machine/front_calls.h); the admin's twice, unclaimed with

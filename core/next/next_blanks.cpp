@@ -16,10 +16,6 @@ namespace prvsly::next {
 
 namespace {
 
-/// The floppy drive's row in the Disks panel's list: after the SCSI targets
-/// and the optical drives.
-constexpr std::size_t kFloppyRow = kScsiTargets + kOpticalDrives;
-
 /// The hard disks' names, derived from `kHardDiskBlanks`.
 constexpr std::array kHardDiskNames = NamesOf(kHardDiskBlanks);
 /// The floppies' names, derived from `kFloppyBlanks`.
@@ -41,7 +37,7 @@ std::optional<BlankKind> BlankKindFor(std::size_t drive) {
   if (drive < kScsiTargets) {
     return BlankKind::HardDisk;
   }
-  if (drive == kFloppyRow) {
+  if (drive == kFirstFloppyDrive) {
     return BlankKind::Floppy;
   }
   return std::nullopt;

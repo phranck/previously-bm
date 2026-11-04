@@ -1,17 +1,24 @@
 /**
  * @file menu_front.cpp
- * @brief The F12 menu's turn on the emulator's thread: see `menu_front.h`.
+ * @brief The F12 menu's turn on the emulator's thread, which every kernel
+ *        and the desktop simulator open for F12 (`prvsly_front_menu()` in
+ *        `emulator/previous/machine/front_calls.h`), and a message for F12 and
+ *        Previously Menu... (`message_front.cpp`): `RunMenu()` in
+ *        `menu_run.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
-#include "interface/f12/menu_front.h"
+#include "emulator/previous/machine/front_calls.h"
 
 #include "core/input/us_layout.hpp"
 #include "core/input/usages.h"
 #include "core/memory/span_at.hpp"
+#include "core/network/wifi_config.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_folder.hpp"
+#include "core/next/next_images.hpp"
+#include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/machine/blank_disks.hpp"
 #include "emulator/previous/machine/card_folders.hpp"
@@ -19,12 +26,14 @@
 #include "emulator/previous/machine/next_settings.hpp"
 #include "emulator/previous/sound/next_sound.h"
 #include "core/settings/settings.h"
+#include "host/admin.h"
 #include "host/input.h"
 #include "host/log.h"
 #include "host/networking.h"
 #include "host/picture.h"
 #include "host/settings.h"
 #include "host/system.h"
+#include "interface/admin-frame/start_guard.hpp"
 #include "interface/boot/boot_settings.hpp"
 #include "interface/f12/front_picture.hpp"
 #include "interface/f12/menu_input.hpp"
@@ -35,6 +44,7 @@
 #include "interface/f12/menu_structure.hpp"
 #include "interface/f12/menu_target.hpp"
 #include "interface/f12/menu_values.hpp"
+#include "interface/f12/wifi_file.hpp"
 #include "interface/nextstep/canvas.hpp"
 
 #include <algorithm>
@@ -51,11 +61,12 @@ namespace {
 
 /// Either Shift, which types a key's upper half.
 constexpr unsigned kShift = PRVSLY_MODIFIER_LEFT_SHIFT | PRVSLY_MODIFIER_RIGHT_SHIFT;
-/// Either Control, with which a key types nothing, as in the menu of
-/// `src/port/osd.c`.
+/// Either Control, with which a key types nothing, so a Control chord never
+/// lands in an entry as a letter.
 constexpr unsigned kControl = PRVSLY_MODIFIER_LEFT_CONTROL | PRVSLY_MODIFIER_RIGHT_CONTROL;
-/// The network's state as text, with its NUL: `64` bytes, as the old menu
-/// passes `prvsly_network_status()`.
+/// The network's state as text, with its NUL: `64` bytes, more than any of
+/// the states `prvsly_network_status()` writes (`host/networking.h`), which
+/// it cuts to fit.
 constexpr std::size_t kStatusBytes = 64;
 /// The digits of the refresh rate after its point: `2`, as the mockup shows
 /// `60.34 Hz`.
@@ -74,6 +85,12 @@ constexpr unsigned kScaleDecimals = 2;
 /// rate, `0`.
 constexpr int kTheNextsWay = 1;
 constexpr int kAtTheOutput = 0;  ///< As `kTheNextsWay`.
+/// The most Wi-Fi networks a scan takes: `20`, more than the Network panel's
+/// list shows (`PanelListRowsInView()`), which lists the strongest of them.
+constexpr std::size_t kNetworksMax = 20;
+/// Why a connection set to Wi-Fi stays as it was when the card took no Wi-Fi
+/// file, as a clause for the log, as `WifiFault()` gives its own.
+constexpr std::string_view kWifiFileUnwritten = "its file could not be written";
 
 /** @brief What a round of keys asks of the menu, the strongest last. */
 enum class Next : std::uint8_t {
@@ -89,20 +106,55 @@ struct Menu {
   MenuValues values;
   /// The focus, kept from one opening to the next, so the menu opens on the
   /// entry lit when it closed; Info at the start. Insert Disk...'s browser
-  /// reads the card's folders.
-  MenuInput input{values, machine::ReadCardFolder};
-  /// The NeXT's settings as the menu opened, which its values were filled
-  /// from and which it writes back where they changed; the defaults at the
-  /// start.
+  /// reads the card's folders, and Choose ROM... the card's ROMs.
+  MenuInput input{values, {.folders = machine::ReadCardFolder, .roms = machine::ReadRomFolder}};
+  /// The NeXT's settings as the menu opened, with the machine
+  /// `previous.cfg` holds then (`FileMachine()`), which its values were
+  /// filled from and which it writes back where they changed; the defaults
+  /// at the start.
   machine::NextSettings shown{};
+  /// The machine Previous runs as the menu opened, its place in
+  /// `next::kMachines`, which the Info panel names; the NeXT Computer, `0`,
+  /// at the start.
+  std::size_t running_machine = 0;
   /// The drives as the Disks panel changes them, `shown`'s as the menu
   /// opens, which it writes back with the NeXT's settings as it closes; the
   /// defaults at the start.
   machine::Drives drives{};
+  /// The ROM Choose ROM... chose for the machine the Machine panel has
+  /// chosen, its path from the card's root, which the menu writes back with
+  /// the NeXT's settings as it closes; empty, none, at the start, as the menu
+  /// opens and when another machine is chosen.
+  next::ImagePath rom{};
   /// Whether one of Previously's own settings changed since the menu
   /// opened, which it then saves to the card as it closes; `false` at the
   /// start and after it saved them.
   bool settings_changed = false;
+  /// The Wi-Fi file's text as the menu opened (`PRVSLY_WIFI_CONFIG_PATH`),
+  /// which `saved_wifi` points into; empty at the start.
+  std::array<char, kWifiConfigBytesMax> wifi_file{};
+  /// What the Wi-Fi file said as the menu opened, whose password a network
+  /// of its name keeps when it is chosen from the list; no network at the
+  /// start.
+  WifiConfig saved_wifi{};
+  /// Whether the Network panel's Wi-Fi name, password or country changed
+  /// since the menu opened, which then writes the Wi-Fi file as it closes;
+  /// `false` at the start and after it wrote it.
+  bool wifi_changed = false;
+  /// Whether the Network panel's connection changed since the menu opened,
+  /// which then writes `network` as it closes (`ConnectionToWrite()`);
+  /// `false` at the start and after it wrote it.
+  bool connection_changed = false;
+  /// Whether the Network panel's web UI switch was on as the menu opened,
+  /// which decides whether the menu sets the HTTP admin's start counter back
+  /// as it closes (`AdminStartsToReset()`); off at the start.
+  bool web_ui_shown = false;
+  /// The networks the last scan found, the strongest first, kept from one
+  /// opening to the next; none at the start.
+  std::array<prvsly_wifi_network, kNetworksMax> networks{};
+  /// How many of `networks` the Network panel lists, from `0` to the rows its
+  /// list shows; `0` at the start and after a scan that found none.
+  std::size_t network_count = 0;
   /// What the menu does once it has closed and written the settings back:
   /// Restart NeXT, Restart Previously or Power Off, answered yes; none at
   /// the start and after it is done.
@@ -113,11 +165,59 @@ struct Menu {
 Menu s_Menu;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one F12 menu, see above
 
 /**
+ * @brief The networks the Network panel lists.
+ * @return The first `Menu::network_count` of the last scan's.
+ */
+std::span<const prvsly_wifi_network> ListedNetworks() { return std::span{s_Menu.networks}.first(s_Menu.network_count); }
+
+/**
+ * @brief The ROM the Machine panel shows: the one Choose ROM... chose, or the
+ *        one the machine the panel has chosen starts from.
+ * @return Its file name; empty where the card has none for the machine.
+ */
+std::string_view ShownRom() {
+  if (!s_Menu.rom.View().empty()) {
+    return s_Menu.rom.FileName();
+  }
+  return machine::RomNameFor(static_cast<std::size_t>(std::max(s_Menu.values.Choice(Setting::Machine), 0)));
+}
+
+/** @brief Tells Choose ROM... the ROM the Machine panel shows, which its list
+ *         has chosen as it opens. */
+void ShowRomInUse() { s_Menu.input.SetRomInUse(ShownRom()); }
+
+/**
+ * @brief Takes the ROM Choose ROM...'s list has chosen for the machine the
+ *        Machine panel has chosen, which the menu writes back as it closes.
+ *        The log hears of one whose path doesn't fit.
+ */
+void TakeChosenRom() {
+  const std::string_view name = s_Menu.input.ChosenRom();
+  if (name.empty()) {
+    return;
+  }
+  std::array<char, next::kCardPathBytes> folder{};
+  std::array<char, next::kCardPathBytes> file{};
+  std::array<char, next::kCardPathBytes> path{};
+  CopyText(next::kRomsFolder, folder);
+  CopyText(name, file);
+  prvsly_next_card_path(path.data(), static_cast<unsigned>(path.size()), folder.data(), file.data());
+  if (!s_Menu.rom.Set(path.data())) {
+    TextLine line;
+    line << "F12 menu: " << name << " could not be chosen: its path is too long";
+    prvsly_log(line.CString());
+    return;
+  }
+  ShowRomInUse();
+}
+
+/**
  * @brief Draws the picture as the menu stands, with what the running
  *        machine says for the Info panel: the version, the machine and its
  *        ROM as Previous runs them, the speed, the display, the network, and
- *        the board's name and drawing; and the disk in each drive the Disks
- *        panel still has one in.
+ *        the board's name and drawing; the disk in each drive the Disks
+ *        panel still has one in; and the networks the last scan found, each
+ *        with its note.
  * @param writing What New Blank Disk... says while it writes a disk, which
  *        shows its panel (`MenuTexts::writing`); empty, the default, while
  *        nothing is written.
@@ -133,6 +233,14 @@ void Draw(std::string_view writing = {}) {
     if (held.inserted) {
       At(std::span{disks}, drive) = held.image.FileName();
     }
+  }
+  std::array<std::string_view, kNetworksMax> network_names{};
+  std::array<std::string_view, kNetworksMax> network_notes{};
+  const std::span<const prvsly_wifi_network> listed = ListedNetworks();
+  for (std::size_t row = 0; row < listed.size(); ++row) {
+    const prvsly_wifi_network &network = At(listed, row);
+    At(std::span{network_names}, row) = NetworkName(network);
+    At(std::span{network_notes}, row) = NetworkNote(network);
   }
   TextLine version;
   version << "Previously " << PRVSLY_VERSION;
@@ -153,10 +261,13 @@ void Draw(std::string_view writing = {}) {
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Display)) = display.CString();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Address)) = status.data();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Machine)) =
-      At(std::span{next::kMachines}, s_Menu.shown.machine).name;
-  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Rom)) = machine::RomName();
+      At(std::span{next::kMachines}, s_Menu.running_machine).name;
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Rom)) =
+      s_Menu.input.OpenPanel() == PanelId::Machine ? ShownRom() : machine::RomName();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Board)) = prvsly_board_name();
   texts.drive_disks = disks;
+  texts.networks = std::span{network_names}.first(listed.size());
+  texts.network_notes = std::span{network_notes}.first(listed.size());
   texts.writing = writing;
   texts.board = prvsly_which_board();
   nextstep::Canvas canvas = picture.Canvas();
@@ -244,6 +355,28 @@ void CreateBlankDisk() {
 }
 
 /**
+ * @brief Looks for the Wi-Fi networks in reach, as Scan does, and lists the
+ *        strongest of them, as many as the Network panel's list shows, the
+ *        list standing on the one the name's entry says. The emulator waits
+ *        meanwhile, the Pi's scan for 4 s (`prvsly_wifi_scan()`); the log
+ *        hears of a Wi-Fi that isn't running, which only the connection Wi-Fi
+ *        starts, after Previously restarts, and the list is then empty.
+ */
+void ScanNetworks() {
+  std::array<prvsly_wifi_network, kNetworksMax> found{};
+  const int count = prvsly_wifi_scan(found.data(), static_cast<int>(found.size()));
+  if (count < 0) {
+    prvsly_log("F12 menu: Wi-Fi is not running, so the scan finds no networks");
+  }
+  const auto heard_count = static_cast<std::size_t>(std::clamp(count, 0, static_cast<int>(found.size())));
+  const std::span<prvsly_wifi_network> heard = std::span{found}.first(heard_count);
+  OrderNetworks(heard);
+  s_Menu.networks = found;
+  s_Menu.network_count = std::min(heard.size(), PanelListRowsInView(PanelId::Network, Setting::WifiNetwork));
+  ShowNetworks(ListedNetworks(), s_Menu.values);
+}
+
+/**
  * @brief Takes what a button or an answered question asks.
  * @param action The action.
  * @return `Next::Close` for Restart NeXT, Restart Previously and Power Off,
@@ -253,7 +386,9 @@ void CreateBlankDisk() {
  *         Disks panel and is written back as the menu closes, for Insert
  *         in Insert Disk...'s panel and Create in New Blank Disk...'s, whose
  *         disk is then in the drive the panel shows and is written back as
- *         the menu closes, and for the
+ *         the menu closes, for Choose in Choose ROM...'s, whose ROM the
+ *         Machine panel then shows and the menu writes back as it closes, for
+ *         Scan, whose networks the Network panel then lists, and for the
  *         actions the panels bring later, which do nothing yet.
  */
 Next Act(Action action) {
@@ -266,6 +401,9 @@ Next Act(Action action) {
       return Next::Draw;
     case Action::NewBlankDisk:
       CreateBlankDisk();
+      return Next::Draw;
+    case Action::ChooseRom:
+      TakeChosenRom();
       return Next::Draw;
     case Action::RestartNext:
     case Action::RestartPreviously:
@@ -280,6 +418,9 @@ Next Act(Action action) {
     case Action::PlayTestTone:
       prvsly_next_sound_test_tone(kAtTheOutput);
       return Next::Stay;
+    case Action::ScanWifi:
+      ScanNetworks();
+      return Next::Draw;
     default:
       return Next::Draw;
   }
@@ -305,14 +446,37 @@ void SetSetting(const char *name, const char *value) {
 /**
  * @brief Puts a change of one of Previously's own settings into effect as
  *        it is made: the picture's size and the display's mode at once, the
- *        volume at once and kept by the emulator, the sound's output and the
- *        boot screen for the next start. The NeXT's settings wait for the
- *        menu to close (`Finish()`).
+ *        volume at once and kept by the emulator, the sound's output, the
+ *        boot screen, the web UI (the `admin` setting) and the time zone for the next
+ *        start. The NeXT's settings, the connection and the Wi-Fi file wait
+ *        for the menu to close (`Finish()`), as a network chosen from the
+ *        list changes the name and the connection together.
  * @param changed The value that changed.
  */
 void ApplyChange(Setting changed) {
   const MenuValues &values = s_Menu.values;
   switch (changed) {
+    case Setting::WebUi:
+      SetSetting(PRVSLY_SETTING_ADMIN, values.On(changed) ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF);
+      break;
+    case Setting::TimeZone: {
+      TextLine minutes;
+      minutes << TimeZoneMinutes(values.Choice(changed));
+      SetSetting(PRVSLY_SETTING_TIMEZONE, minutes.CString());
+      break;
+    }
+    case Setting::Connection:
+      s_Menu.connection_changed = true;
+      break;
+    case Setting::WifiNetwork:
+      s_Menu.connection_changed = true;
+      s_Menu.wifi_changed = true;
+      break;
+    case Setting::WifiName:
+    case Setting::WifiPassword:
+    case Setting::WifiCountry:
+      s_Menu.wifi_changed = true;
+      break;
     case Setting::PictureSize: {
       TextLine scale;
       scale << Fixed{.value = PictureSizeScale(values.Choice(changed)), .decimals = kScaleDecimals};
@@ -344,10 +508,33 @@ void ApplyChange(Setting changed) {
   }
 }
 
-/** @brief Fills the Display and Sound panels' values from Previously's own
- *         settings and the emulator's volume, as the menu opens. */
+/** @brief Fills the Network panel's values from Previously's own settings,
+ *         the HTTP admin's start counter and the Wi-Fi file
+ *         (`PRVSLY_WIFI_CONFIG_PATH`), as the menu opens, and its list from
+ *         the last scan. */
+void ShowNetworkPanel() {
+  s_Menu.saved_wifi = ParseWifiConfig(ReadWifiFile(PRVSLY_WIFI_CONFIG_PATH, s_Menu.wifi_file));
+  s_Menu.wifi_changed = false;
+  s_Menu.connection_changed = false;
+  // The counter is read from the card only where the admin is wanted, since
+  // it keeps nothing off otherwise.
+  const bool admin_on = prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_ADMIN, nullptr), PRVSLY_SETTING_ADMIN_DEFAULT);
+  ShowNetworkSettings({.connection = prvsly_setting_text(PRVSLY_SETTING_NETWORK, PRVSLY_SETTING_NETWORK_DEFAULT),
+                       .web_ui = admin_on,
+                       .admin_held_off = admin_on && admin::HeldOffByStarts(admin_on, prvsly_admin_starts()),
+                       .time_zone = prvsly_setting_int(PRVSLY_SETTING_TIMEZONE, PRVSLY_SETTING_TIMEZONE_DEFAULT),
+                       .wifi = s_Menu.saved_wifi},
+                      s_Menu.values);
+  s_Menu.web_ui_shown = s_Menu.values.On(Setting::WebUi);
+  ShowNetworks(ListedNetworks(), s_Menu.values);
+}
+
+/** @brief Fills the Display, Sound and Network panels' values from
+ *         Previously's own settings, the emulator's volume and the Wi-Fi
+ *         file, as the menu opens. */
 void ShowPreviouslySettings() {
   MenuValues &values = s_Menu.values;
+  ShowNetworkPanel();
   ShowBootSettings(boot::ReadBootSettings(), values);
   values.SetChoice(Setting::PictureSize,
                    PictureSizeChoice(prvsly_setting_real(PRVSLY_SETTING_SCALE, PRVSLY_SETTING_SCALE_DEFAULT)));
@@ -369,7 +556,13 @@ Next NextOf(const Outcome &outcome) {
       return Next::Stay;
     case Outcome::Kind::Changed:
       FollowChange(outcome.setting, s_Menu.values);
+      if (outcome.setting == Setting::Machine) {
+        // A ROM was chosen for the machine before; the new one starts on its own.
+        s_Menu.rom.Clear();
+        ShowRomInUse();
+      }
       FollowDriveChange(outcome.setting, s_Menu.values, s_Menu.drives);
+      FollowNetworkChange(outcome.setting, s_Menu.values, ListedNetworks(), s_Menu.saved_wifi);
       ApplyChange(outcome.setting);
       return Next::Draw;
     case Outcome::Kind::Moved:
@@ -441,9 +634,54 @@ Next TakeKeys() {
 }
 
 /**
+ * @brief Writes what the Network panel changed and the next start reads,
+ *        as the menu closes: the Wi-Fi file where its name, password or
+ *        country changed, and `network` where the connection did. Neither is
+ *        written where the Pi could not join the Wi-Fi network they name
+ *        (`WifiFault()`): a connection set to Wi-Fi then stays as it was, so
+ *        a Pi reached over Ethernet is still reached after it restarts. The
+ *        HTTP admin's start counter is set back where the web UI was
+ *        switched on (`AdminStartsToReset()`). The log hears of what was not
+ *        written.
+ */
+void WriteNetwork() {
+  if (AdminStartsToReset(s_Menu.web_ui_shown, s_Menu.values) && prvsly_admin_reset_starts() == 0) {
+    prvsly_log("F12 menu: " PRVSLY_ADMIN_STARTS_FILE " could not be written");
+  }
+  const std::span<const prvsly_wifi_network> listed = ListedNetworks();
+  std::string_view fault = WifiFault(s_Menu.values, listed);
+  if (s_Menu.wifi_changed) {
+    s_Menu.wifi_changed = false;
+    TextLine line;
+    if (!fault.empty()) {
+      line << "F12 menu: " << PRVSLY_WIFI_CONFIG_PATH << " is not written: " << fault;
+      prvsly_log(line.CString());
+    } else if (!WriteWifiFile(PRVSLY_WIFI_CONFIG_PATH, ChosenWifiConfig(s_Menu.values))) {
+      line << "F12 menu: " << PRVSLY_WIFI_CONFIG_PATH << " could not be written";
+      prvsly_log(line.CString());
+      // The card holds the old file, another network or none, so the
+      // connection must not turn to Wi-Fi on it.
+      fault = kWifiFileUnwritten;
+    }
+  }
+  if (s_Menu.connection_changed) {
+    s_Menu.connection_changed = false;
+    const char *connection = ConnectionToWrite(s_Menu.values, listed);
+    if (connection != nullptr && (fault.empty() || std::string_view{connection} != PRVSLY_NETWORK_WIFI)) {
+      SetSetting(PRVSLY_SETTING_NETWORK, connection);
+    } else {
+      TextLine line;
+      line << "F12 menu: the connection stays as it was, as Wi-Fi could not join: " << fault;
+      prvsly_log(line.CString());
+    }
+  }
+}
+
+/**
  * @brief Puts what the menu chose into effect once it has closed: the
  *        NeXT's settings written back once where they changed, which
- *        restarts the NeXT where one needs it, Previously's own saved to the
+ *        restarts the NeXT where one needs it, what the Network panel
+ *        changed (`WriteNetwork()`), Previously's own settings saved to the
  *        card once where they changed, and then Restart NeXT, Restart
  *        Previously or Power Off asked for where one was answered yes.
  *
@@ -455,9 +693,11 @@ Next TakeKeys() {
 void Finish() {
   machine::NextSettings chosen = ChosenNextSettings(s_Menu.values, s_Menu.shown);
   chosen.drives = s_Menu.drives;
+  chosen.rom = s_Menu.rom;
   if (!(chosen == s_Menu.shown)) {
     machine::WriteNextSettings(chosen);
   }
+  WriteNetwork();
   if (s_Menu.settings_changed) {
     s_Menu.settings_changed = false;
     if (prvsly_settings_save() == 0) {
@@ -496,9 +736,14 @@ void RunMenu(std::optional<PanelId> panel) {
   s_Menu.closing = Action::None;
   s_Menu.input.SetBrowserRows(ChooserRowsInView(ChooserLayout(Action::InsertDisk)));
   s_Menu.input.SetSizeRows(ChooserRowsInView(ChooserLayout(Action::NewBlankDisk)));
-  s_Menu.shown = machine::ReadNextSettings();
+  s_Menu.input.SetRomRows(ChooserRowsInView(ChooserLayout(Action::ChooseRom)));
+  s_Menu.rom.Clear();
+  const machine::NextSettings running = machine::ReadNextSettings();
+  s_Menu.running_machine = running.machine;
+  s_Menu.shown = FileMachine(running, machine::SettingsFileText());
   s_Menu.drives = s_Menu.shown.drives;
   ShowNextSettings(s_Menu.shown, s_Menu.values);
+  ShowRomInUse();
   ShowPreviouslySettings();
   s_Menu.values.SetResolutionChoice(prvsly_display_resolution_choice() != 0);
   Draw();
@@ -526,4 +771,4 @@ void RunMenu(std::optional<PanelId> panel) {
 
 }  // namespace prvsly::f12
 
-extern "C" void prvsly_f12_menu() { prvsly::f12::RunMenu(std::nullopt); }
+extern "C" void prvsly_front_menu() { prvsly::f12::RunMenu(std::nullopt); }

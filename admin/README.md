@@ -607,7 +607,7 @@ What somebody should know without looking at the right window is said by a notif
 
 **Clicking one opens the window it is about, and its close button takes it away.** Either way it stays away in this browser until its reading changes: a newer release than the one it named, or another crash. One whose condition has gone goes by itself, and comes back the next time the condition does.
 
-**Each one is the quiet end of the attention panel**, built by `nx-notifications` and `nx-notification` in the kit: the empty title bar with the close button at its right, the picture, the headline and the sentence under it. It appears and goes at once, and the ones below a notification that goes slide up into its place. Error wears the Workspace's own stop sign out of the disk image, and Info and Alert are the information sign and the warning triangle that `../design/signs.py` draws after it.
+**Each one is the quiet end of the attention panel**, built by `nx-notifications` and `nx-notification` in the kit: the empty title bar with the close button at its right, the picture, the headline and the sentence under it. A line break in the sentence starts a new line. It appears and goes at once, and the ones below a notification that goes slide up into its place. Error wears the Workspace's own stop sign out of the disk image, and Info and Alert are the information sign and the warning triangle that `../design/signs.py` draws after it.
 
 ## What it shows
 

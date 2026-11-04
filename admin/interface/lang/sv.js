@@ -11,6 +11,7 @@ export const sv = {
   "menu.about.key": "o",
   "menu.files.key": "f",
   "menu.activity-monitor.key": "k",
+  "menu.log.key": "g",
   "menu.preferences.key": "p",
   "menu.password.key": "l",
   "menu.picture": "Bild",
@@ -149,6 +150,13 @@ export const sv = {
 
   /* --- the applications, as they are called in words ------------------ */
   "app.activity-monitor": "Aktivitetskontroll",
+  "app.log": "Logg",
+  "log.current": "Aktuell logg",
+  "log.older": "Äldre logg",
+  "log.explain": "Den äldre loggen innehåller raderna som flyttades ut ur den aktuella loggen vid 1 MiB.",
+  "log.older-absent": "Den äldre loggen finns inte på kortet än. Den aktuella loggen flyttas dit när den når 1 MiB.",
+  "log.busy": "Andra filer läses eller skrivs just nu. Välj loggen igen om en stund.",
+  "log.unreadable": "Loggen kunde inte läsas.",
   "app.config-editor": "Konfigurationsredigerare",
   "app.grab": "Grab",
   "app.preview": "Preview",

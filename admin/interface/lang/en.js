@@ -20,6 +20,7 @@ export const en = {
   "menu.about.key": "a",
   "menu.files.key": "f",
   "menu.activity-monitor.key": "m",
+  "menu.log.key": "l",
   "menu.preferences.key": "p",
   "menu.password.key": "s",
   "menu.picture": "Picture",
@@ -162,6 +163,13 @@ export const en = {
 
   /* --- the applications, as they are called in words ------------------ */
   "app.activity-monitor": "Activity Monitor",
+  "app.log": "Log",
+  "log.current": "Current log",
+  "log.older": "Older log",
+  "log.explain": "The older log holds the lines that rotated out of the current log at 1 MiB.",
+  "log.older-absent": "The older log is not on the card yet. The current log moves to it once it reaches 1 MiB.",
+  "log.busy": "Other files are being read or written right now. Choose the log again in a moment.",
+  "log.unreadable": "The log could not be read.",
   "app.config-editor": "Config Editor",
   "app.grab": "Grab",
   "app.preview": "Preview",

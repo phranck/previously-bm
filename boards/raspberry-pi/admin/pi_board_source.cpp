@@ -97,4 +97,6 @@ std::optional<admin::EmulatorReading> PiBoardSource::Emulator() const {
                                 .memory_mb = ram_mb > 0 ? std::optional<std::uint32_t>{ram_mb} : std::nullopt};
 }
 
+std::optional<SoundState> PiBoardSource::Sound() const { return m_pSound->State(); }
+
 }  // namespace prvsly

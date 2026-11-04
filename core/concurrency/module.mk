@@ -1,11 +1,15 @@
-# core/concurrency: One core's turn at something, a queue from one core to another, and the queue of jobs the cores take work from.
+# core/concurrency: One core's turn at something, queues between cores, a pointer one core swaps while another uses it, and the jobs worker cores run.
 
 MODULES += core/concurrency
-core/concurrency.interface := core/concurrency/spsc_queue.hpp core/concurrency/turn.hpp core/concurrency/work_queue.hpp
+core/concurrency.interface := core/concurrency/handoff.hpp core/concurrency/kept.hpp core/concurrency/spsc_queue.hpp core/concurrency/turn.hpp core/concurrency/work_queue.hpp
 core/concurrency.sources :=
 core/concurrency.depends :=
 core/concurrency.test_depends := core/testing
-core/concurrency.tests := core/concurrency/spsc_queue_test core/concurrency/spsc_queue_threads_test core/concurrency/turn_test core/concurrency/work_queue_test core/concurrency/work_queue_threads_test
+core/concurrency.tests := core/concurrency/handoff_test core/concurrency/handoff_threads_test core/concurrency/kept_test core/concurrency/spsc_queue_test core/concurrency/spsc_queue_threads_test core/concurrency/turn_test core/concurrency/work_queue_test core/concurrency/work_queue_threads_test
+core/concurrency/handoff_test.sources := core/concurrency/handoff_test.cpp
+core/concurrency/handoff_threads_test.sources := core/concurrency/handoff_threads_test.cpp
+core/concurrency/kept_test.sources := core/concurrency/kept_test.cpp
+core/concurrency/handoff_threads_test.sanitizers := thread
 core/concurrency/spsc_queue_test.sources := core/concurrency/spsc_queue_test.cpp
 core/concurrency/spsc_queue_threads_test.sources := core/concurrency/spsc_queue_threads_test.cpp
 core/concurrency/spsc_queue_threads_test.sanitizers := thread

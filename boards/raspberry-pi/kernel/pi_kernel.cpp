@@ -149,7 +149,7 @@ bool Kernel::Start() {
     return false;
   }
   StartNetwork(m_Settings);
-  StartAdminServer(m_Settings, m_Meters);
+  StartAdminServer(m_Settings, m_Meters, m_Av.Sound());
   m_Log.Flush();
   if (!m_Usb.Initialize()) {
     return StartFailed("USB");
@@ -202,6 +202,7 @@ bool Kernel::StartConsole() {
 void Kernel::AttachUsbDevices() {
   m_Keyboards.Attach(m_DeviceNames);
   m_Mouse.Attach(m_DeviceNames);
+  m_Av.AttachUsbSound(m_DeviceNames);
 }
 
 void Kernel::Run() {

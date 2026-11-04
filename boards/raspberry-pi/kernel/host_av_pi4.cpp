@@ -41,8 +41,8 @@ Pi4Video::Driver VideoDriver(const prvsly::CardSettings &settings) {
  * @brief The `audio_out` setting, read by `prvsly_audio_out()`.
  * @param settings The settings.
  * @return Where the sound goes: `Hdmi` for `hdmi`, `Headphones` for `analog`
- *         and `headphones`, and `Auto` for `auto`, the default, and anything
- *         unknown.
+ *         and `headphones`, `Usb` for `usb`, and `Auto` for `auto`, the
+ *         default, and anything unknown.
  */
 Pi4Sound::Output SoundOutput(const prvsly::CardSettings &settings) {
   switch (prvsly_audio_out(settings.Text(PRVSLY_SETTING_AUDIO_OUT, PRVSLY_SETTING_AUDIO_OUT_DEFAULT))) {
@@ -50,6 +50,8 @@ Pi4Sound::Output SoundOutput(const prvsly::CardSettings &settings) {
     return Pi4Sound::Output::Hdmi;
   case PRVSLY_SOUND_HEADPHONES:
     return Pi4Sound::Output::Headphones;
+  case PRVSLY_SOUND_USB:
+    return Pi4Sound::Output::Usb;
   case PRVSLY_SOUND_AUTO:
     break;
   }

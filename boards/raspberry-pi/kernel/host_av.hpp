@@ -4,14 +4,16 @@
  *
  * What `host/picture.h`'s and `host/sound_output.h`'s functions do. The Pi
  * 4 and 5 show the picture through the firmware's framebuffer or the
- * kernel's own display driver, and play sound through Circle's HDMI and PWM
- * drivers (`boards/raspberry-pi/sound/`, `host_av_pi4.cpp`). `host_av.cpp`
+ * kernel's own display driver, and play sound through Circle's USB audio,
+ * HDMI and PWM drivers (`boards/raspberry-pi/sound/`, `host_av_pi4.cpp`). `host_av.cpp`
  * holds `Present()`, which does not depend on the display.
  *
- * The display and sound are set up on core 0 at start up; everything else
- * is the emulator's, on core 1, and tells core 0's watch
- * (`core1_watch.hpp`) what it is doing, but for the sound's write job, which
- * runs on a worker core (`boards/raspberry-pi/circle/workers.hpp`).
+ * The display and sound are set up on core 0 at start up, and core 0
+ * switches the sound's output as USB sound devices come and go
+ * (`AttachUsbSound()`). Everything else is the emulator's, on core 1, and
+ * tells core 0's watch (`core1_watch.hpp`) what it is doing, but for the
+ * sound's write job, which runs on a worker core
+ * (`boards/raspberry-pi/circle/workers.hpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -88,6 +90,21 @@ public:
    *         sound the emulator still runs.
    */
   bool Initialize(CInterruptSystem &interrupt);
+
+  /**
+   * @brief Lets the sound follow the USB sound devices plugged in and
+   *        removed (`Pi4Sound::Attach()`); core 0, from
+   *        `Kernel::AttachUsbDevices()`.
+   * @param names Circle's device names, where the USB sound devices are.
+   */
+  void AttachUsbSound(CDeviceNameService &names) { m_Sound.Attach(names); }
+
+  /**
+   * @brief The sound, whose state the admin's status tells
+   *        (`Pi4Sound::State()`).
+   * @return It; it lives as long as the kernel.
+   */
+  [[nodiscard]] Pi4Sound &Sound() { return m_Sound; }
 
   /**
    * @brief Gives the emulator its frame buffer (`prvsly_picture_open()`);

@@ -3,7 +3,7 @@
 //
 // Tests how the settings the kernel and the menu share are read
 // (core/settings/settings.h): the one rule for switches, audio_out's
-// names for the headphone jack,
+// names for the headphone jack and for a USB sound device,
 // resolution's sizes, scale's range, at its edges, the boot screen's kinds
 // and its time's range and steps, which hostnames are taken, and where the
 // Wi-Fi network's file is. Run from the tree's root, where the card's
@@ -31,6 +31,8 @@ void TestAudioOut() {
   Check(prvsly_audio_out("hdmi") == PRVSLY_SOUND_HDMI, name, "hdmi is HDMI");
   Check(prvsly_audio_out("analog") == PRVSLY_SOUND_HEADPHONES && prvsly_audio_out("headphones") == PRVSLY_SOUND_HEADPHONES,
         name, "analog and headphones are both the headphone jack");
+  Check(prvsly_audio_out("usb") == PRVSLY_SOUND_USB && prvsly_audio_out("USB") == PRVSLY_SOUND_AUTO, name,
+        "usb is a USB sound device, in lower case");
   Check(prvsly_audio_out("auto") == PRVSLY_SOUND_AUTO && prvsly_audio_out("HDMI") == PRVSLY_SOUND_AUTO &&
             prvsly_audio_out("") == PRVSLY_SOUND_AUTO,
         name, "auto, and anything unknown, is the board's choice");

@@ -258,6 +258,8 @@ void TestResolutionAndOutput() {
   Check(f12::OutputChoice("hdmi") == 1 && f12::OutputChoice("analog") == 2 && f12::OutputChoice("headphones") == 2 &&
             f12::OutputChoice("") == 0,
         kName, "each output its button, both names of the headphone jack the third");
+  Check(f12::OutputChoice("usb") >= static_cast<int>(OptionsOf(f12::Setting::Output).size()), kName,
+        "usb chooses none of the buttons");
   Check(std::string_view{f12::OutputValue(2)} == PRVSLY_AUDIO_OUT_ANALOG && std::string_view{f12::OutputValue(-1)} == PRVSLY_AUDIO_OUT_AUTO,
         kName, "and the third button writes analog, one outside automatic");
   Check(OptionsOf(f12::Setting::Resolution).size() == 3 && OptionsOf(f12::Setting::Output).size() == 3, kName,

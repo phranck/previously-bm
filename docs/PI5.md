@@ -21,9 +21,7 @@ movement can tear.
 
 ## Sound
 
-Sound goes out over HDMI, on the port the display is plugged into (HDMI0
-if both are). The Pi 5 and Pi 500 have no headphone jack. The sound
-runs about 24 ms later than on the Pi 4, which keeps it clean on the Pi 5.
+Sound goes to a USB sound device, and otherwise out over HDMI, on the port the display is plugged into (HDMI0 if both are), as `audio_out` in [PI4.md](PI4.md) says. A USB sound device plugged in or removed while NeXTSTEP runs switches the sound without a restart. The Pi 5 and Pi 500 have no headphone jack. Over HDMI the sound runs about 24 ms later than on the Pi 4, which keeps it clean on the Pi 5.
 
 ## Shut Down
 

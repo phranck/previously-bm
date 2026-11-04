@@ -1,10 +1,11 @@
 /**
  * @file pi_readings_test.cpp
- * @brief Tests what `GET /api/pi` tells (`pi_readings.hpp`): the whole answer, the temperature, the words for power and heat, the emulator, the card, and every reading that cannot be had.
+ * @brief Tests what `GET /api/pi` tells (`pi_readings.hpp`): the whole answer, the temperature, the words for power and heat, the emulator, the card, the sound output playing, and every reading that cannot be had.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/sound/sound_state.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-board/fixed_board.hpp"
 #include "interface/admin-board/pi_readings.hpp"
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -29,6 +31,8 @@ using prvsly::admin::UnderVoltageNow;
 using prvsly::admin::UsedPercent;
 using prvsly::admin::WritePi;
 using prvsly::json::Writer;
+using prvsly::SoundPort;
+using prvsly::SoundState;
 using prvsly::test::Check;
 
 constexpr const char *kName = "pi readings";
@@ -47,7 +51,23 @@ constexpr std::uint32_t kCardFreeMb = 20000;
 constexpr std::uint32_t kMemoryMb = 8192;
 constexpr std::uint32_t kMemoryAvailableMb = 7000;
 
-/** @brief The readings of a Pi 5 with everything read. @return Them. */
+/// The product string of the USB sound box that plays: `"USB Audio Device"`.
+constexpr std::string_view kBox = "USB Audio Device";
+
+/**
+ * @brief The state of an output that plays.
+ * @param port The output.
+ * @param name Its name.
+ * @return The state.
+ */
+SoundState Playing(SoundPort port, std::string_view name) {
+  SoundState state;
+  state.port = port;
+  state.name << name;
+  return state;
+}
+
+/** @brief The readings of a Pi 5 with everything read, its sound on a USB sound box. @return Them. */
 PiReadings Everything() {
   return {.version = "1.4.0",
           .model = "Raspberry Pi 5 Model B Rev 1.0",
@@ -57,7 +77,8 @@ PiReadings Everything() {
           .throttled = kUnderVoltageAndThrottledNowAndBefore,
           .emulator = EmulatorReading{.busy_seconds = kEmulatorBusy, .uptime_seconds = kEmulatorUptime, .memory_mb = std::nullopt},
           .disk = DiskReading{.total_mb = kCardMb, .free_mb = kCardFreeMb},
-          .memory = MemoryReading{.total_mb = kMemoryMb, .available_mb = kMemoryAvailableMb}};
+          .memory = MemoryReading{.total_mb = kMemoryMb, .available_mb = kMemoryAvailableMb},
+          .sound = Playing(SoundPort::Usb, kBox)};
 }
 
 /** @brief The answer for readings. @param readings What was read. @return The JSON; `failed` if the writer failed. */
@@ -75,9 +96,24 @@ void TestTheWholeAnswer() {
   Check(Answer(Everything()) ==
             R"({"version":"1.4.0","model":"Raspberry Pi 5 Model B Rev 1.0","board":"pi5","uptime_seconds":3600,"temperature_c":52.1,"temperature_limit_c":80,)"
             R"("throttling":{"raw":327685,"now":["under-voltage","throttled"],"since_boot":["under-voltage","throttled"]},)"
-            R"("emulator":{"uptime_seconds":100,"cpu_percent":90.0,"memory_mb":null},"crashes":null,"sound":null,)"
+            R"("emulator":{"uptime_seconds":100,"cpu_percent":90.0,"memory_mb":null},"crashes":null,"sound":{"output":"usb","name":"USB Audio Device"},)"
             R"("disk":{"free_mb":20000,"total_mb":30000,"used_percent":33},"memory":{"total_mb":8192,"available_mb":7000}})",
         kName, "the answer has the members of the Python service's, in its order");
+}
+
+void TestTheSoundIsTheOutputPlayingAndItsName() {
+  PiReadings readings = Everything();
+  Check(Says(readings, R"("crashes":null,"sound":{"output":"usb","name":"USB Audio Device"},"disk":)"), kName, "a USB sound device is usb, with its product name");
+  readings.sound = Playing(SoundPort::Hdmi, "HDMI1");
+  Check(Says(readings, R"("sound":{"output":"hdmi","name":"HDMI1"})"), kName, "HDMI is hdmi, with its port's name");
+  readings.sound = Playing(SoundPort::HeadphoneJack, "Headphone jack");
+  Check(Says(readings, R"("sound":{"output":"jack","name":"Headphone jack"})"), kName, "the headphone jack is jack");
+  readings.sound = SoundState{};
+  Check(Says(readings, R"("sound":{"output":"none","name":""})"), kName, "while nothing plays, the output is none and the name empty");
+  readings.sound = Playing(SoundPort::Usb, R"(Box "7")");
+  Check(Says(readings, R"("sound":{"output":"usb","name":"Box \"7\""})"), kName, "a product name is a JSON string, its quotes escaped");
+  readings.sound = std::nullopt;
+  Check(Says(readings, R"("crashes":null,"sound":null,"disk":)"), kName, "a board with no sound to tell has no sound at all");
 }
 
 void TestTheTemperatureComesOutAsANumber() {
@@ -148,12 +184,12 @@ void TestTheMemoryAndTheBoardAreNullWhenUnknown() {
   Check(Says(readings, R"("model":null,"board":null)") && Says(readings, R"("memory":null})"), kName, "a model, a board and a memory that are not known are null");
 }
 
-void TestCrashesAndSoundAreNeverTold() {
+void TestABoardThatTellsNothingAnswersEveryMember() {
   PiReadings nothing;
   Check(Answer(nothing) ==
             R"({"version":"","model":null,"board":null,"uptime_seconds":0,"temperature_c":null,"temperature_limit_c":80,"throttling":null,)"
             R"("emulator":null,"crashes":null,"sound":null,"disk":null,"memory":null})",
-        kName, "a board that tells nothing still answers every member, and the kernel has no record of crashes and no sound card to report");
+        kName, "a board that tells nothing still answers every member, and the kernel has no record of crashes to report");
 }
 
 void TestUnderVoltageNowIsBitZeroOnly() {
@@ -168,16 +204,19 @@ void TestReadingTakesEveryReadingFromTheMachineAndTheBoard() {
   board.SetTemperature(kTemperature);
   board.SetThrottled(kBothSinceBootOnly);
   board.SetEmulator(EmulatorReading{.busy_seconds = 1.0, .uptime_seconds = 2, .memory_mb = 3});
+  board.SetSound(Playing(SoundPort::Usb, kBox));
   const PiReadings readings = ReadPi(platform, board);
   Check(readings.version == "1.2.3-test" && readings.model == "Test Machine" && readings.uptime_seconds == 42, kName, "the version, the model and the uptime come from the machine");
   Check(readings.board == PRVSLY_BOARD_CM4 && readings.temperature_celsius == kTemperature && readings.throttled == kBothSinceBootOnly, kName,
         "the board, its temperature and its power bits come from the board");
   Check(readings.emulator && readings.emulator->uptime_seconds == 2 && readings.disk && readings.memory, kName, "and so do the emulator, the card and the memory");
+  Check(readings.sound && readings.sound->port == SoundPort::Usb && readings.sound->name.View() == kBox, kName, "and the sound output playing");
   board.SetDisk(std::nullopt);
   board.SetMemory(std::nullopt);
   board.SetEmulator(std::nullopt);
+  board.SetSound(std::nullopt);
   const PiReadings blank = ReadPi(platform, board);
-  Check(!blank.emulator && !blank.disk && !blank.memory, kName, "a reading the board cannot take stays none");
+  Check(!blank.emulator && !blank.disk && !blank.memory && !blank.sound, kName, "a reading the board cannot take stays none");
 }
 
 }  // namespace
@@ -192,7 +231,8 @@ int main() {
   TestTheEmulatorIsItsAverageSinceItStarted();
   TestTheCardIsItsRoomAndItsUsedShare();
   TestTheMemoryAndTheBoardAreNullWhenUnknown();
-  TestCrashesAndSoundAreNeverTold();
+  TestTheSoundIsTheOutputPlayingAndItsName();
+  TestABoardThatTellsNothingAnswersEveryMember();
   TestUnderVoltageNowIsBitZeroOnly();
   TestReadingTakesEveryReadingFromTheMachineAndTheBoard();
   return prvsly::test::Finish();

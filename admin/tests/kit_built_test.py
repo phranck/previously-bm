@@ -119,15 +119,18 @@ class KitBuiltTest(unittest.TestCase):
 
     def test_stylesheet(self):
         """The stylesheet is what the kit says; run design/build.py otherwise."""
-        self.assertEqual((INTERFACE / "nextstep.css").read_text(encoding="utf-8"), self.build.stylesheet())
+        served = (INTERFACE / "nextstep.css").read_text(encoding="utf-8")
+        self.assertEqual(served, self.build.stylesheet())
 
     def test_script(self):
         """The script is what the kit says; run design/build.py otherwise."""
-        self.assertEqual((INTERFACE / "nextstep.js").read_text(encoding="utf-8"), self.build.script())
+        served = (INTERFACE / "nextstep.js").read_text(encoding="utf-8")
+        self.assertEqual(served, self.build.script())
 
     def test_tag_map(self):
         """The tag map for the type checker is what the kit says."""
-        self.assertEqual((INTERFACE / "elements.d.ts").read_text(encoding="utf-8"), self.build.elements())
+        served = (INTERFACE / "elements.d.ts").read_text(encoding="utf-8")
+        self.assertEqual(served, self.build.elements())
 
     def test_every_picture_the_kit_names_is_served(self):
         """A picture name with no file in web/parts is an icon that never appears."""
@@ -138,7 +141,8 @@ class KitBuiltTest(unittest.TestCase):
     def test_every_face_the_interface_draws_in_is_one_it_ships(self):
         """The first family of a rule is one the stylesheets ship themselves, because a face
         named from the machine is a different face on every machine."""
-        css = without_comments(self.build.stylesheet() + (INTERFACE / "app.css").read_text(encoding="utf-8"))
+        ours = (INTERFACE / "app.css").read_text(encoding="utf-8")
+        css = without_comments(self.build.stylesheet() + ours)
         shipped = set(SHIPPED_FAMILY.findall(css))
         self.assertIn("Inconsolata", shipped)
         tokens = dict(TOKEN.findall(css))
@@ -181,7 +185,8 @@ class KitBuiltTest(unittest.TestCase):
         script = self.build.script()
         named = set(NAMED_BY_A_SCRIPT.findall(script))
         self.assertTrue(named)
-        sheets = without_comments(self.build.stylesheet() + (INTERFACE / "app.css").read_text(encoding="utf-8"))
+        ours = (INTERFACE / "app.css").read_text(encoding="utf-8")
+        sheets = without_comments(self.build.stylesheet() + ours)
         declared = set(dict(TOKEN.findall(sheets))) | set(SET_BY_A_SCRIPT.findall(script))
         self.assertEqual([], sorted(named - declared))
 
@@ -237,7 +242,8 @@ class KitBuiltTest(unittest.TestCase):
 
 
 class WebBuiltTest(unittest.TestCase):
-    """The files admin/build_web.py writes are what the interface says, and nothing of the workshop."""
+    """The files admin/build_web.py writes are what the interface says, and nothing of the
+    workshop."""
 
     @classmethod
     def setUpClass(cls):
@@ -263,39 +269,50 @@ class WebBuiltTest(unittest.TestCase):
     def test_every_catalog_served_is_what_the_sources_say(self):
         """And nothing else is in their folder."""
         folder = WEB_ROOT / self.build.CATALOGS
-        served = {path.relative_to(WEB_ROOT).as_posix(): path.read_text(encoding="utf-8") for path in sorted(folder.iterdir())}
-        expected = {name: text for name, text in self.built.items() if name.startswith(self.build.CATALOGS + "/")}
+        served = {path.relative_to(WEB_ROOT).as_posix(): path.read_text(encoding="utf-8")
+                  for path in sorted(folder.iterdir())}
+        expected = {name: text for name, text in self.built.items()
+                    if name.startswith(self.build.CATALOGS + "/")}
         self.assertEqual(expected, served)
 
     def test_the_sources_are_not_served(self):
-        """A comment in the sources is a paragraph about a decision and reaches no browser."""
-        for name in ("app.js", "strings.js", "terminal.js", "nextstep.js", "nextstep.css", "app.css"):
+        """A comment in the sources is a paragraph about a decision and reaches no
+        browser."""
+        sources = ("app.js", "strings.js", "terminal.js", "nextstep.js", "nextstep.css", "app.css")
+        for name in sources:
             self.assertFalse((WEB_ROOT / name).exists(), name)
         self.assertEqual([], list((WEB_ROOT / self.build.CATALOGS).glob("*.js")))
 
     def test_the_script_carries_english_and_no_other_language(self):
-        """English is what every other language falls back to; the rest are fetched by whoever reads them."""
+        """English is what every other language falls back to; the rest are fetched by
+        whoever reads them."""
         script = self.built["previously.js"]
         english = catalog(ENGLISH)
-        self.assertEqual([], [line for line in english.values() if len(line) >= SENTENCE_LENGTH and line not in script])
+        missing = [line for line in english.values()
+                   if len(line) >= SENTENCE_LENGTH and line not in script]
+        self.assertEqual([], missing)
         for language in LANGUAGES:
             if language == ENGLISH:
                 continue
-            own = [line for line in catalog(language).values() if len(line) >= SENTENCE_LENGTH and line not in english.values()]
+            own = [line for line in catalog(language).values()
+                   if len(line) >= SENTENCE_LENGTH and line not in english.values()]
             self.assertTrue(own, language)
             self.assertEqual([], [line for line in own if line in script], language)
 
     def test_every_other_language_is_a_file_of_its_own(self):
         """One file per language, saying what its source says, on one line."""
         names = sorted(name for name in self.built if name.startswith(self.build.CATALOGS + "/"))
-        self.assertEqual(sorted("%s/%s.json" % (self.build.CATALOGS, language) for language in LANGUAGES if language != ENGLISH), names)
+        expected = sorted("%s/%s.json" % (self.build.CATALOGS, language)
+                          for language in LANGUAGES if language != ENGLISH)
+        self.assertEqual(expected, names)
         for name in names:
             language = pathlib.PurePosixPath(name).stem
             self.assertEqual(catalog(language), json.loads(self.built[name]), language)
             self.assertNotIn("\n", self.built[name], language)
 
     def test_nothing_served_carries_a_comment_of_ours(self):
-        """One line in the markup says where the files came from; the rest was a note to ourselves."""
+        """One line in the markup says where the files came from; the rest was a note to
+        ourselves."""
         self.assertEqual(1, self.built["index.html"].count("<!--"))
         self.assertIn("Built by admin/build_web.py", self.built["index.html"])
         self.assertNotIn("The NeXTSTEP kit", self.built["previously.js"])
@@ -309,7 +326,8 @@ class WebBuiltTest(unittest.TestCase):
     def test_the_library_names_no_map(self):
         """A `sourceMappingURL` to a map that is not vendored is a 404 on every load."""
         for name in VENDORED:
-            self.assertNotIn("sourceMappingURL", (WEB_ROOT / "vendor" / name).read_text(encoding="utf-8"), name)
+            served = (WEB_ROOT / "vendor" / name).read_text(encoding="utf-8")
+            self.assertNotIn("sourceMappingURL", served, name)
 
     def test_the_library_is_the_release_its_types_come_from(self):
         """The copy in web/vendor is the package's own file, with the map line taken off.
@@ -332,8 +350,10 @@ class WebBuiltTest(unittest.TestCase):
 
     def test_the_page_asks_for_three_files(self):
         """One stylesheet, the vendor library, and everything of ours, in that order."""
-        self.assertEqual(["previously.css"], re.findall(r'<link rel="stylesheet" href="([^"]+)"', self.markup))
-        self.assertEqual(["vendor/xterm.js", "vendor/xterm-addon-fit.js", "previously.js"], re.findall(r'<script src="([^"]+)"', self.markup))
+        stylesheets = re.findall(r'<link rel="stylesheet" href="([^"]+)"', self.markup)
+        self.assertEqual(["previously.css"], stylesheets)
+        scripts = re.findall(r'<script src="([^"]+)"', self.markup)
+        self.assertEqual(["vendor/xterm.js", "vendor/xterm-addon-fit.js", "previously.js"], scripts)
         self.assertLess(self.markup.index("vendor/xterm.js"), self.markup.index("previously.js"))
 
     def test_nothing_is_left_inline(self):

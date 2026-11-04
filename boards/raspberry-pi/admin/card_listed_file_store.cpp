@@ -38,6 +38,7 @@ constexpr std::array<std::string_view, admin::kListedFileCount> kPaths{
     kCardSavedMachinesPath,     // `kSavedMachines`
     PRVSLY_WIFI_CONFIG_PATH,    // `kWifi`
     kLogFilePath,               // `kLog`
+    kOlderLogFilePath,          // `kOlderLog`
 };
 
 /**

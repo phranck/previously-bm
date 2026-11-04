@@ -53,6 +53,8 @@ constexpr const char *kName = "listed file routes";
 constexpr std::string_view kSettingsRoute = "/api/file/settings";
 constexpr std::string_view kWifiRoute = "/api/file/wifi";
 constexpr std::string_view kLogRoute = "/api/file/log";
+constexpr std::string_view kOlderLogRoute = "/api/file/log-older";
+constexpr std::string_view kOlderLogText = "kernel: the boot before\n";
 constexpr std::string_view kOldSettings = "network=wifi\r\nadmin=1\r\n";
 constexpr std::string_view kNewSettings = "network=ethernet\r\nadmin=1\r\n";
 constexpr std::string_view kLogText = "kernel: Previously started\n";
@@ -125,7 +127,7 @@ std::string ReasonOf(const RigSent &sent) { return TextOf(sent.reply.body, "reas
 
 void TestEveryRouteNeedsASession() {
   ListedRig rig;
-  for (const std::string_view target : {"/api/file/settings", "/api/file/emulator-config", "/api/file/saved-machines", "/api/file/wifi", "/api/file/log"}) {
+  for (const std::string_view target : {"/api/file/settings", "/api/file/emulator-config", "/api/file/saved-machines", "/api/file/wifi", "/api/file/log", "/api/file/log-older"}) {
     const RigSent read = rig.Send(RigGet(target));
     Check(read.reply.status == 403 && ReasonOf(read) == prvsly::admin::kReasonPasswordRequired && read.source_body.empty(), kName, "a download without a session is refused");
   }
@@ -188,6 +190,23 @@ void TestTheLogTakesNoUpload() {
   ListedRig rig;
   const RigSent written = rig.Post(kLogRoute, kNewSettings);
   Check(written.reply.status == 404 && rig.store.replaces == 0 && rig.store.files.at(ListedFile::kLog) == kLogText, kName, "an upload of the log is 404 and the log is as it was");
+}
+
+void TestTheOlderLogIsDownloadedAndTakesNoUpload() {
+  ListedRig rig;
+  rig.store.files[ListedFile::kOlderLog] = std::string(kOlderLogText);
+  const RigSent older = rig.Get(kOlderLogRoute);
+  Check(older.reply.status == 200 && older.source_body == kOlderLogText, kName, "the older log is downloaded as the file it names");
+  const RigSent written = rig.Post(kOlderLogRoute, kNewSettings);
+  Check(written.reply.status == 404 && rig.store.replaces == 0 && rig.store.files.at(ListedFile::kOlderLog) == kOlderLogText, kName,
+        "an upload of the older log is 404 and the older log is as it was");
+}
+
+void TestAnAbsentOlderLogIsNotFound() {
+  ListedRig rig;
+  const RigSent absent = rig.Get(kOlderLogRoute);
+  Check(absent.reply.status == 404 && ReasonOf(absent) == prvsly::admin::kReasonListedFileUnavailable, kName,
+        "an older log that has not been rotated yet is 404 with why");
 }
 
 void TestABodyOverTheCeilingIsTooLarge() {
@@ -292,6 +311,8 @@ int main() {
   TestAnUploadReplacesTheFile();
   TestNothingOffTheListIsServedOrReplaced();
   TestTheLogTakesNoUpload();
+  TestTheOlderLogIsDownloadedAndTakesNoUpload();
+  TestAnAbsentOlderLogIsNotFound();
   TestABodyOverTheCeilingIsTooLarge();
   TestAnEmptyBodyIsRefused();
   TestAWriteThatFailsLeavesTheOldFile();

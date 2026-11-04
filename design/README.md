@@ -22,7 +22,7 @@ Eleven tools do that work:
 | `boards.py` | Draws the four Raspberry Pi boards the Info window and Activity Monitor show. |
 | `edges.py` | Draws the sunken, the raised and the grooved edge in the grays `kit/base.css` declares. |
 | `controls.py` | Cuts NeXTSTEP's switch and radio button, off and on, a knob's dimple and the scroller's arrows out of the two grabs of Preferences in `grabs/`, and a browser's folder arrow on a plain and on a chosen row out of the grab of Edit's Open panel there, into `../admin/web/parts/`. |
-| `signs.py` | Draws the information sign and the warning triangle a notification wears beside the Workspace's stop sign. |
+| `signs.py` | Draws the information sign and the warning triangle a notification wears beside the Workspace's stop sign, and paints the triangle into a PNG file from the same shapes. |
 | `mark.py` | Fetches the Previously mark, the icon of its tab and the pictures shown while the Pi starts and shuts down from the website, and writes the admin's copies into `../admin/web/parts/` and `../admin/packaging/`. |
 | `wordmark.py` | Draws the wordmark, the name as every place shows it as a mark, out of Bitcount Grid Single. |
 | `fonts.py` | Fetches TeX Gyre Heros, which the interface is set in, and Inconsolata, which code and the Terminal are set in, and writes them with their licenses into `../admin/web/fonts/`. |
@@ -84,6 +84,8 @@ python3 build.py
 ## The signs
 
 A notification wears a picture for its level. NeXTSTEP 3.3 holds exactly one picture of a state, the Workspace's stop sign in `WM.app/English.lproj/stop.tiff`, and `extract.py` takes it out as `stop.png` for an error. Nothing in the image is named after information or a warning, so `signs.py` draws those two as the road signs that go with the stop sign: the blue information sign and the warning triangle with rounded corners. They take the stop sign's canvas of 61 by 48, its place in it, its red, its light gray inner line and its black and white edge, and go into `../admin/web/parts/` as `sign-info.svg` and `sign-alert.svg`. `../admin/tests/test_signs.py` fails when a file no longer matches what `signs.py` draws.
+
+The warning triangle goes in as `sign-alert.png` as well, painted from the same shapes with no browser, because the bare metal fork's F12 mockup and its kernel draw a notification's sign pixel for pixel from a file and can't draw the triangle's round corners from the SVG as a browser does. `signs.py` paints it with the rules WebKit draws the SVG by, measured on all 2928 pixels: a fill takes the pixels whose middle lies inside it or on its edge, a stroke wider than a pixel and joined round takes every pixel it comes nearer to than half its width, and the inner line a pixel wide takes one pixel a row. `test_signs.py` fails as well when the PNG file no longer matches what `signs.py` paints.
 
 ```bash
 python3 signs.py

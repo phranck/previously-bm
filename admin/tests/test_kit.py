@@ -228,6 +228,24 @@ def test_this_interface_names_nothing_the_kit_builds(build):
     assert sorted(reaching) == []
 
 
+#: One selector of a rule that gives a button its pressed look.
+PRESSED_BUTTON = re.compile(r"\bbutton\b[^,{]*:active")
+
+
+def test_a_disabled_button_never_looks_pressed(build):
+    """WebKit and Chromium both match `:active` on a disabled button while the
+    mouse is held on it, though no click follows. A pressed look there says the
+    button took the click when it did not, so every rule that presses a button
+    leaves a disabled one out."""
+    pressing = []
+    for block in stylesheets(build).split("}"):
+        selector = block.split("{")[0]
+        pressing += [one.strip() for one in selector.split(",") if PRESSED_BUTTON.search(one)]
+    assert pressing, "no rule presses a button this can read"
+
+    assert [one for one in pressing if ":not(:disabled)" not in one] == []
+
+
 def test_a_tile_that_can_be_carried_carries_a_name():
     """The dock remembers where a tile was put under that tile's name, so one
     without a name goes back to where the markup has it at every reload, and

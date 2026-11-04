@@ -1,0 +1,638 @@
+//
+// menu_input_test.cpp
+//
+// Tests the F12 menu's keyboard (interface/f12/menu_input.hpp) and the
+// values it changes (menu_values.hpp): walking the menu, opening a panel and
+// going back, Tab through a panel's controls, each kind of control's keys,
+// the controls left out for the drive chosen and without the resolution
+// choice, typing into an entry, the questions, Restart NeXT's and Eject's,
+// whose Return presses nothing and whose Escape is the safe answer, a click
+// on an entry, a control or a
+// question's button, and a panel opened for a message.
+//
+//   make -f scripts/build/host_tests.mk test
+//
+// This file is part of Previously. See LICENSE for licensing details.
+//
+
+#include "interface/f12/menu_input.hpp"
+
+#include "core/input/usages.h"
+#include "core/next/next_blanks.hpp"
+#include "core/next/next_folder.hpp"
+#include "core/testing/check.hpp"
+#include "interface/f12/test_layout.hpp"
+
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace {
+
+namespace f12 = prvsly::f12;
+using prvsly::test::Check;
+
+constexpr const char *kName = "f12 menu input";
+/// The entries' places, as `f12::Entries()` lists them.
+constexpr int kDisks = 1;
+constexpr int kMachine = 2;          ///< As `kDisks`.
+constexpr int kStartup = 3;          ///< As `kDisks`.
+constexpr int kDisplay = 4;          ///< As `kDisks`.
+constexpr int kNetwork = 6;          ///< As `kDisks`.
+constexpr int kRestartNext = 7;      ///< As `kDisks`.
+constexpr int kRestartPreviously = 8;  ///< As `kDisks`.
+constexpr int kPowerOff = 9;         ///< As `kDisks`.
+constexpr int kHide = 10;            ///< As `kDisks`.
+/// The first optical drive's row in the Disks panel's list.
+constexpr int kOpticalDrive = 7;
+/// The keys 1 and 2 above the letters, by USB HID usage: `0x1E` and `0x1F`.
+constexpr unsigned kKeyOne = 0x1E;
+constexpr unsigned kKeyTwo = 0x1F;  ///< As `kKeyOne`.
+
+/**
+ * @brief Presses a key with no modifier and nothing typed.
+ * @param input The menu's input.
+ * @param usage The key.
+ * @return What it did.
+ */
+f12::Outcome Press(f12::MenuInput &input, unsigned usage) { return input.Key({.usage = usage}); }
+
+/**
+ * @brief Lights an entry and opens it.
+ * @param input The menu's input, the menu having the focus.
+ * @param entry The entry's place.
+ * @return What Return did.
+ */
+f12::Outcome OpenEntry(f12::MenuInput &input, int entry) {
+  while (input.Lit() != entry) {
+    Press(input, PRVSLY_USAGE_DOWN);
+  }
+  return Press(input, PRVSLY_USAGE_RETURN);
+}
+
+/**
+ * @brief Whether an outcome changed one value.
+ * @param outcome The outcome.
+ * @param setting The value.
+ * @return `true` for `Changed` with it.
+ */
+bool ChangedOf(const f12::Outcome &outcome, f12::Setting setting) {
+  return outcome.kind == f12::Outcome::Kind::Changed && outcome.setting == setting;
+}
+
+/**
+ * @brief Whether an outcome is an action.
+ * @param outcome The outcome.
+ * @param action The action.
+ * @return `true` for `Act` with it.
+ */
+bool ActOf(const f12::Outcome &outcome, f12::Action action) {
+  return outcome.kind == f12::Outcome::Kind::Act && outcome.action == action;
+}
+
+void TestMenu() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  Check(input.Where() == f12::Place::Menu && input.Lit() == 0 && !input.OpenPanel(), kName, "the menu has the focus first");
+  Press(input, PRVSLY_USAGE_UP);
+  Check(input.Lit() == kHide, kName, "the up arrow from the top lights the last entry");
+  Check(OpenEntry(input, 0).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel &&
+            input.OpenPanel() == f12::PanelId::Info && input.Focused() == nullptr,
+        kName, "Return opens Info, where nothing takes the focus");
+  Check(Press(input, PRVSLY_USAGE_TAB).kind == f12::Outcome::Kind::None, kName, "so Tab does nothing there");
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  Check(input.Where() == f12::Place::Menu && !input.OpenPanel(), kName, "Escape closes the panel");
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Leave, kName, "and from the menu leaves it");
+  input.Open();
+  Check(input.Lit() == 0 && OpenEntry(input, kHide).kind == f12::Outcome::Kind::Leave, kName,
+        "the menu opens again on the entry lit, and Hide leaves");
+  OpenEntry(input, kMachine);
+  Check(Press(input, PRVSLY_USAGE_F12).kind == f12::Outcome::Kind::Leave, kName, "F12 leaves from a panel too");
+  input.Open();
+  Press(input, PRVSLY_USAGE_DOWN);
+  input.Show(f12::PanelId::Startup);
+  Check(input.Where() == f12::Place::Panel && input.OpenPanel() == f12::PanelId::Startup && input.Lit() == kStartup,
+        kName, "a panel opened for a message stands beside the menu, its entry lit");
+}
+
+void TestMachinePanel() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kMachine);
+  Check(input.Focused() != nullptr && input.Focused()->setting == f12::Setting::Machine, kName,
+        "a panel focuses its first control");
+  Check(ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::Machine) && values.Choice(f12::Setting::Machine) == 1,
+        kName, "the right arrow chooses the next machine");
+  Press(input, PRVSLY_USAGE_LEFT);
+  Check(Press(input, PRVSLY_USAGE_LEFT).kind == f12::Outcome::Kind::None && values.Choice(f12::Setting::Machine) == 0, kName,
+        "and the left arrow stops at the first");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(ActOf(Press(input, PRVSLY_USAGE_SPACE), f12::Action::ChooseRom), kName, "Tab reaches Choose ROM..., Space presses it");
+  Press(input, PRVSLY_USAGE_TAB);
+  values.SetChoice(f12::Setting::Memory, 4);
+  Check(input.Focused()->setting == f12::Setting::Memory && Press(input, PRVSLY_USAGE_RIGHT).kind == f12::Outcome::Kind::None,
+        kName, "the memory slider stops at its last step");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::SwapCommandAlternate) &&
+            values.On(f12::Setting::SwapCommandAlternate),
+        kName, "Space turns a switch over");
+  input.Key({.usage = PRVSLY_USAGE_TAB, .modifiers = PRVSLY_MODIFIER_LEFT_SHIFT});
+  Check(input.Focused()->setting == f12::Setting::Memory, kName, "Shift-Tab walks back");
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::Machine, kName, "and Tab wraps from the last control to the first");
+}
+
+void TestShownControls() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kDisks);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::DriveKind, kName, "a SCSI target's kind follows the list");
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  values.SetChoice(f12::Setting::Drive, kOpticalDrive);
+  OpenEntry(input, kDisks);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::DriveConnected, kName, "an optical drive's connection in its place");
+
+  const f12::Panel &display = f12::PanelOf(f12::PanelId::Display);
+  const std::size_t without = f12::FocusableOf(display, values).count;
+  values.SetResolutionChoice(true);
+  // The picture's size and the boot screen's time and kind, and the
+  // resolution between them only where it applies.
+  Check(without == 3 && f12::FocusableOf(display, values).count == 4, kName,
+        "the resolution only where the resolution setting applies");
+  bool fits = true;
+  for (const f12::Panel &panel : f12::Panels()) {
+    fits = fits && f12::FocusableOf(panel, values).count < f12::kMaxFocusable;
+  }
+  Check(fits, kName, "every panel's controls fit the room kept for them");
+}
+
+void TestEntries() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kNetwork);
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::WebUiPin, kName, "Tab reaches the PIN");
+  input.Key({.usage = kKeyOne, .typed = U'1'});
+  Check(ChangedOf(input.Key({.usage = kKeyTwo, .typed = U'2'}), f12::Setting::WebUiPin) && values.Text(f12::Setting::WebUiPin) == "12", kName,
+        "what is typed goes into the entry");
+  Press(input, PRVSLY_USAGE_BACKSPACE);
+  Check(values.Text(f12::Setting::WebUiPin) == "1", kName, "Backspace deletes the last character");
+  Press(input, PRVSLY_USAGE_DELETE);
+  Check(values.Text(f12::Setting::WebUiPin).empty(), kName, "Delete empties it");
+  Press(input, PRVSLY_USAGE_RETURN);
+  Check(input.Focused()->setting == f12::Setting::TimeZone && ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::TimeZone),
+        kName, "Return goes on to the time zone, which the arrows step");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None, kName, "an empty list of networks takes no arrow");
+  values.SetRows(f12::Setting::WifiNetwork, 3);
+  Check(ChangedOf(Press(input, PRVSLY_USAGE_DOWN), f12::Setting::WifiNetwork), kName, "a filled one does");
+}
+
+void TestText() {
+  f12::MenuValues values;
+  Check(values.Type(f12::Setting::WifiName, U'ä') && values.Text(f12::Setting::WifiName) == "\xC3\xA4" &&
+            values.Erase(f12::Setting::WifiName) && values.Text(f12::Setting::WifiName).empty(),
+        kName, "a character beyond ASCII goes in as UTF-8 and comes out whole");
+  Check(values.Type(f12::Setting::WifiName, U'\U0001F600') && values.Text(f12::Setting::WifiName).size() == 4, kName,
+        "one of four bytes as well");
+  Check(!values.Type(f12::Setting::WifiName, U'\t') && !values.Type(f12::Setting::WifiName, 0xD800) &&
+            !values.Type(f12::Setting::WifiName, 0x110000),
+        kName, "control characters, surrogates and no code points stay out");
+  const std::string full(f12::kTextMax, 'x');
+  Check(values.SetText(f12::Setting::WifiPassword, full) && !values.Type(f12::Setting::WifiPassword, U'y') &&
+            !values.SetText(f12::Setting::WifiPassword, full + "y"),
+        kName, "nothing past 63 bytes");
+  Check(!values.Erase(f12::Setting::WebUiPin), kName, "and nothing to delete in empty text");
+}
+
+void TestQuestions() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kRestartNext);
+  Check(input.Where() == f12::Place::Question && input.Asking() == f12::Action::RestartNext && !input.ActingFocused(), kName,
+        "Restart NeXT asks first, Cancel focused");
+  Check(Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None && input.Where() == f12::Place::Question, kName,
+        "Return presses nothing");
+  Check(Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Menu, kName,
+        "Space on Cancel answers no");
+  Press(input, PRVSLY_USAGE_RETURN);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.ActingFocused() && ActOf(Press(input, PRVSLY_USAGE_SPACE), f12::Action::RestartNext), kName,
+        "Tab to Restart and Space restarts");
+  OpenEntry(input, kDisplay);
+  Check(ActOf(Press(input, PRVSLY_USAGE_POWER), f12::Action::PowerOff) && !input.Asking(), kName,
+        "the power key powers off as Power Off does, without asking");
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  Check(ActOf(OpenEntry(input, kRestartPreviously), f12::Action::RestartPreviously) &&
+            ActOf(OpenEntry(input, kPowerOff), f12::Action::PowerOff) && !input.Asking(),
+        kName, "Restart Previously and Power Off act at once: the NeXT asks itself");
+}
+
+void TestEject() {
+  f12::MenuValues values;
+  values.SetDiskInDrive(true);
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kDisks);
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->action == f12::Action::Eject && Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved &&
+            input.Where() == f12::Place::Question && input.Asking() == f12::Action::Eject && !input.ActingFocused(),
+        kName, "Eject asks first, as Previous's own dialogs do, Cancel focused");
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel &&
+            input.Focused()->action == f12::Action::Eject,
+        kName, "Escape answers no, back on Eject");
+  const f12::Control *eject = f12::ButtonOf(f12::PanelId::Disks, f12::Action::Eject);
+  Check(input.Click({.kind = f12::Target::Kind::Control, .control = eject}).kind == f12::Outcome::Kind::Moved &&
+            input.Asking() == f12::Action::Eject,
+        kName, "a click on Eject asks too");
+  Check(ActOf(input.Click({.kind = f12::Target::Kind::Acting}), f12::Action::Eject) && input.Where() == f12::Place::Panel &&
+            input.OpenPanel() == f12::PanelId::Disks,
+        kName, "and Eject answered ejects, the Disks panel still open");
+}
+
+/**
+ * @brief Whether Tab reaches a button of the open panel.
+ * @param input The menu's input, a panel open with its first control focused.
+ * @param action The button's action.
+ * @return `true` if the button takes the focus on a walk round the panel.
+ */
+bool TabReaches(f12::MenuInput &input, f12::Action action) {
+  for (std::size_t step = 0; step < f12::kMaxFocusable; ++step) {
+    const f12::Control *focused = input.Focused();
+    if (focused != nullptr && focused->kind == f12::Kind::Button && focused->action == action) {
+      return true;
+    }
+    Press(input, PRVSLY_USAGE_TAB);
+  }
+  return false;
+}
+
+void TestDisabledButtons() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kDisks);
+  const f12::Control *eject = f12::ButtonOf(f12::PanelId::Disks, f12::Action::Eject);
+  const f12::Control *blank = f12::ButtonOf(f12::PanelId::Disks, f12::Action::NewBlankDisk);
+  const f12::Control *insert = f12::ButtonOf(f12::PanelId::Disks, f12::Action::InsertDisk);
+  Check(!f12::IsEnabled(*eject, values) && f12::IsEnabled(*blank, values) && f12::IsEnabled(*insert, values), kName,
+        "a SCSI target with no disk in it leaves Eject disabled and the other two buttons enabled");
+  Check(!TabReaches(input, f12::Action::Eject) && TabReaches(input, f12::Action::NewBlankDisk) &&
+            TabReaches(input, f12::Action::InsertDisk),
+        kName, "Tab passes the disabled Eject and reaches the other two");
+  Check(input.Click({.kind = f12::Target::Kind::Control, .control = eject}).kind == f12::Outcome::Kind::None &&
+            input.Where() == f12::Place::Panel && !input.Asking(),
+        kName, "a click on the disabled Eject does nothing, and asks nothing");
+  values.SetDiskInDrive(true);
+  Check(f12::IsEnabled(*eject, values) && TabReaches(input, f12::Action::Eject), kName, "a disk in the drive enables Eject and Tab reaches it");
+  values.SetChoice(f12::Setting::Drive, kOpticalDrive);
+  Check(!f12::IsEnabled(*blank, values) && !TabReaches(input, f12::Action::NewBlankDisk) && TabReaches(input, f12::Action::InsertDisk), kName,
+        "an optical drive leaves New Blank Disk... disabled for Tab, and Insert Disk... enabled");
+  Check(input.Click({.kind = f12::Target::Kind::Control, .control = blank}).kind == f12::Outcome::Kind::None &&
+            input.Where() == f12::Place::Panel && !input.Choosing(),
+        kName, "and a click on it opens nothing");
+  Check(f12::IsEnabled(*f12::ControlOf(f12::PanelId::Disks, f12::Setting::Drive), values), kName, "a control that names no condition is always enabled");
+}
+
+/**
+ * @brief A click on a control of a panel.
+ * @param panel The panel.
+ * @param setting The value the control shows.
+ * @param option What the click picks, or `-1` for nothing.
+ * @return The click's target.
+ */
+f12::Target On(f12::PanelId panel, f12::Setting setting, int option) {
+  return {.kind = f12::Target::Kind::Control, .control = f12::ControlOf(panel, setting), .option = option};
+}
+
+void TestClicks() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  Check(input.Click({.kind = f12::Target::Kind::Entry, .entry = kStartup}).kind == f12::Outcome::Kind::Moved &&
+            input.OpenPanel() == f12::PanelId::Startup && input.Lit() == kStartup && input.Where() == f12::Place::Panel,
+        kName, "a click on an entry lights it and opens its panel");
+  Check(ChangedOf(input.Click(On(f12::PanelId::Startup, f12::Setting::StartFrom, 2)), f12::Setting::StartFrom) &&
+            values.Choice(f12::Setting::StartFrom) == 2 && input.Focused()->setting == f12::Setting::StartFrom,
+        kName, "a click on a radio button chooses it and focuses its group");
+  Check(input.Click(On(f12::PanelId::Startup, f12::Setting::StartFrom, 2)).kind == f12::Outcome::Kind::Moved, kName,
+        "and a second click on it changes nothing");
+  Check(ChangedOf(input.Click(On(f12::PanelId::Startup, f12::Setting::Verbose, -1)), f12::Setting::Verbose) &&
+            values.On(f12::Setting::Verbose) && input.Focused()->setting == f12::Setting::Verbose,
+        kName, "a click on a switch turns it over and focuses it");
+  Check(input.Click(On(f12::PanelId::Machine, f12::Setting::Machine, 1)).kind == f12::Outcome::Kind::None, kName,
+        "a control of a panel that isn't open takes no click");
+
+  input.Click({.kind = f12::Target::Kind::Entry, .entry = kNetwork});
+  Check(input.Click(On(f12::PanelId::Network, f12::Setting::WifiNetwork, 0)).kind == f12::Outcome::Kind::Moved &&
+            input.Focused()->setting == f12::Setting::WifiNetwork,
+        kName, "a click in a list of no networks only focuses it");
+  Check(ActOf(input.Click({.kind = f12::Target::Kind::Control, .control = f12::ButtonOf(f12::PanelId::Network, f12::Action::ScanWifi)}),
+              f12::Action::ScanWifi),
+        kName, "a click on a button presses it");
+
+  input.Click({.kind = f12::Target::Kind::Entry, .entry = kRestartNext});
+  Check(input.Where() == f12::Place::Question && input.Click({.kind = f12::Target::Kind::Entry, .entry = 0}).kind == f12::Outcome::Kind::None &&
+            input.Where() == f12::Place::Question,
+        kName, "a question takes no click but on its buttons");
+  Check(input.Click({.kind = f12::Target::Kind::Cancel}).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel, kName,
+        "a click on Cancel answers no, back in the panel");
+  input.Click({.kind = f12::Target::Kind::Entry, .entry = kRestartNext});
+  Check(ActOf(input.Click({.kind = f12::Target::Kind::Acting}), f12::Action::RestartNext), kName, "and one on Restart restarts");
+}
+
+/**
+ * @brief The path of the image chosen.
+ * @param input The menu's input.
+ * @return It; `"(none)"` for no image.
+ */
+std::string ChosenPath(const f12::MenuInput &input) {
+  std::array<char, prvsly::next::kCardPathBytes> path{};
+  return input.Browser().ImagePath(path) ? std::string{path.data()} : std::string{"(none)"};
+}
+
+void TestChooserKeys() {
+  f12::MenuValues values;
+  f12::MenuInput input(values, f12::testing::ReadCard);
+  input.SetBrowserRows(8);
+  input.Open();
+  OpenEntry(input, kDisks);
+  while (input.Focused()->action != f12::Action::InsertDisk) {
+    Press(input, PRVSLY_USAGE_TAB);
+  }
+  Check(Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Chooser &&
+            input.Choosing() == f12::Action::InsertDisk && input.ChooserAt() == f12::ChooserFocus::Choices,
+        kName, "Insert Disk... opens its panel, the keyboard at the browser");
+  Check(input.Browser().Columns() == 2 && input.Browser().Title(1) == "disks" && !input.Browser().ImageChosen(), kName,
+        "on the disks folder, with nothing chosen");
+  Check(Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None && input.Where() == f12::Place::Chooser, kName,
+        "Return presses nothing while no image is chosen");
+  Check(Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::Moved && input.Browser().Columns() == 3 &&
+            Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
+        kName, "down chooses a folder, which opens beside, and Return still presses nothing");
+  Check(Press(input, PRVSLY_USAGE_RIGHT).kind == f12::Outcome::Kind::Moved && ChosenPath(input) == "disks/nextstep/nextstep-3.0.img", kName,
+        "right goes into the folder and chooses its image");
+  Check(Press(input, PRVSLY_USAGE_LEFT).kind == f12::Outcome::Kind::Moved && ChosenPath(input) == "(none)" &&
+            Press(input, PRVSLY_USAGE_LEFT).kind == f12::Outcome::Kind::Moved && Press(input, PRVSLY_USAGE_LEFT).kind == f12::Outcome::Kind::None,
+        kName, "left goes back up to the root, and no further");
+  Check(Press(input, PRVSLY_USAGE_RIGHT).kind == f12::Outcome::Kind::Moved && Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::Moved &&
+            ChosenPath(input) == "disks/blank.sd",
+        kName, "and right again, down to an image");
+  Check(ActOf(Press(input, PRVSLY_USAGE_RETURN), f12::Action::InsertDisk) && input.Where() == f12::Place::Panel && !input.Choosing() &&
+            ChosenPath(input) == "disks/blank.sd",
+        kName, "Return presses Insert while an image is chosen, the panel closes and the image stays to be asked for");
+  f12::testing::OpenChooser(input, f12::Action::InsertDisk);
+  Check(input.Browser().Columns() == 2 && input.Browser().Title(1) == "disks", kName, "it opens on the folder Insert last used");
+  static_cast<void>(input.Click({.kind = f12::Target::Kind::ChoiceRow, .option = 0, .column = 1}));
+  static_cast<void>(Press(input, PRVSLY_USAGE_RIGHT));
+  static_cast<void>(Press(input, PRVSLY_USAGE_RETURN));
+  f12::testing::OpenChooser(input, f12::Action::InsertDisk);
+  Check(input.Browser().Columns() == 3 && input.Browser().Title(2) == "nextstep", kName, "and on a folder below it once that was where it was used");
+}
+
+void TestChooserButtons() {
+  f12::MenuValues values;
+  f12::MenuInput input(values, f12::testing::ReadCard);
+  f12::testing::OpenChooser(input, f12::Action::InsertDisk);
+  Check(Press(input, PRVSLY_USAGE_TAB).kind == f12::Outcome::Kind::Moved && input.ChooserAt() == f12::ChooserFocus::Cancel &&
+            Press(input, PRVSLY_USAGE_TAB).kind == f12::Outcome::Kind::Moved && input.ChooserAt() == f12::ChooserFocus::Choices,
+        kName, "Tab walks the browser and Cancel, and leaves out Insert while no image is chosen");
+  static_cast<void>(Press(input, PRVSLY_USAGE_DOWN));
+  static_cast<void>(Press(input, PRVSLY_USAGE_DOWN));
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.ChooserAt() == f12::ChooserFocus::Acting, kName, "with an image chosen Tab reaches Insert too");
+  input.Key({.usage = PRVSLY_USAGE_TAB, .modifiers = PRVSLY_MODIFIER_LEFT_SHIFT});
+  Check(input.ChooserAt() == f12::ChooserFocus::Cancel && Press(input, PRVSLY_USAGE_RIGHT).kind == f12::Outcome::Kind::Moved &&
+            input.ChooserAt() == f12::ChooserFocus::Acting,
+        kName, "Shift-Tab walks back, and an arrow moves between the buttons");
+  Check(ActOf(Press(input, PRVSLY_USAGE_SPACE), f12::Action::InsertDisk) && input.Where() == f12::Place::Panel, kName,
+        "Space on Insert inserts");
+  f12::testing::OpenChooser(input, f12::Action::InsertDisk);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel && !input.Choosing(), kName,
+        "Space on Cancel closes it without inserting");
+  f12::testing::OpenChooser(input, f12::Action::InsertDisk);
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel, kName, "Escape cancels");
+  f12::testing::OpenChooser(input, f12::Action::InsertDisk);
+  Check(Press(input, PRVSLY_USAGE_F12).kind == f12::Outcome::Kind::Leave, kName, "F12 leaves the menu");
+  input.Open();
+  Check(!input.Choosing() && input.Where() == f12::Place::Menu, kName, "and the menu opens again without the panel");
+}
+
+void TestChooserClicks() {
+  f12::MenuValues values;
+  f12::MenuInput input(values, f12::testing::ReadCard);
+  input.SetBrowserRows(1);
+  Check(f12::testing::OpenChooser(input, f12::Action::InsertDisk).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Chooser, kName,
+        "a click on Insert Disk... opens its panel");
+  Check(input.Click({.kind = f12::Target::Kind::ChoiceRow, .option = 0, .column = 1}).kind == f12::Outcome::Kind::Moved &&
+            input.Browser().Columns() == 3 && input.Click({.kind = f12::Target::Kind::Acting}).kind == f12::Outcome::Kind::None,
+        kName, "a click on a folder chooses it, and Insert takes no click while a folder is chosen");
+  Check(input.Click({.kind = f12::Target::Kind::ChoiceRow, .option = 2, .column = 1}).kind == f12::Outcome::Kind::Moved &&
+            ChosenPath(input) == "disks/nextstep-3.3.img" && input.Browser().Top(1) == 2,
+        kName, "a click on an image chooses it, its row scrolled into sight");
+  Check(input.Click({.kind = f12::Target::Kind::ChoiceRow, .option = 9, .column = 1}).kind == f12::Outcome::Kind::None, kName,
+        "a click on a row that is not there does nothing");
+  Check(input.Click({.kind = f12::Target::Kind::ChoiceArrow, .option = -1, .column = 1}).kind == f12::Outcome::Kind::Moved &&
+            input.Browser().Top(1) == 1 && input.Click({.kind = f12::Target::Kind::ChoiceArrow, .option = 1, .column = 1}).kind == f12::Outcome::Kind::Moved &&
+            input.Click({.kind = f12::Target::Kind::ChoiceArrow, .option = 1, .column = 1}).kind == f12::Outcome::Kind::None,
+        kName, "a column's arrows scroll it, to its end");
+  Check(input.Click({.kind = f12::Target::Kind::StripArrow, .option = -1}).kind == f12::Outcome::Kind::None, kName,
+        "the strip's arrow does nothing while every column shows");
+  Check(ActOf(input.Click({.kind = f12::Target::Kind::Acting}), f12::Action::InsertDisk) && input.Where() == f12::Place::Panel, kName,
+        "a click on Insert inserts");
+  f12::testing::OpenChooser(input, f12::Action::InsertDisk);
+  Check(input.Click({.kind = f12::Target::Kind::Entry, .entry = 0}).kind == f12::Outcome::Kind::None && input.Where() == f12::Place::Chooser &&
+            input.Click({.kind = f12::Target::Kind::Cancel}).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel,
+        kName, "the panel takes no click but its own, and Cancel closes it");
+}
+
+/// The size New Blank Disk... has chosen when it opens for a SCSI target: the sixth of the hard disks, 660 MB.
+constexpr std::size_t kHardDiskDefault = 5;
+/// The rows of the list of sizes the tests show at once.
+constexpr std::size_t kSizesInView = 3;
+
+/**
+ * @brief The drive row of the Disks panel that takes a kind of blank disk.
+ * @param kind The kind: none for a drive that comes formatted.
+ * @return The row, from `0`; the first that has this kind.
+ */
+int DriveTaking(std::optional<prvsly::next::BlankKind> kind) {
+  int row = 0;
+  while (prvsly::next::BlankKindFor(static_cast<std::size_t>(row)) != kind) {
+    ++row;
+  }
+  return row;
+}
+
+void TestNewBlankDisk() {
+  f12::MenuValues values;
+  f12::MenuInput input(values, f12::testing::ReadCard);
+  input.SetSizeRows(kSizesInView);
+  Check(f12::testing::OpenChooser(input, f12::Action::NewBlankDisk).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Chooser &&
+            input.Choosing() == f12::Action::NewBlankDisk && input.ChooserAt() == f12::ChooserFocus::Choices,
+        kName, "New Blank Disk... opens its panel, the keyboard at the list of sizes");
+  Check(input.Sizes().Chosen() == kHardDiskDefault && input.ChosenBlank() != nullptr && input.ChosenBlank()->file == "blank660.sd" &&
+            input.Sizes().Top() + kSizesInView > kHardDiskDefault,
+        kName, "a SCSI target's list has the 660 MB disk chosen and in sight");
+  Check(Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::Moved && input.ChosenBlank()->file == "blank660x.sd" &&
+            Press(input, PRVSLY_USAGE_UP).kind == f12::Outcome::Kind::Moved && Press(input, PRVSLY_USAGE_UP).kind == f12::Outcome::Kind::Moved &&
+            input.ChosenBlank()->file == "blank400.sd",
+        kName, "up and down choose the size before and after");
+  Check(Press(input, PRVSLY_USAGE_LEFT).kind == f12::Outcome::Kind::None && Press(input, PRVSLY_USAGE_RIGHT).kind == f12::Outcome::Kind::None, kName,
+        "left and right move nowhere in a list of one column");
+  Check(Press(input, PRVSLY_USAGE_TAB).kind == f12::Outcome::Kind::Moved && input.ChooserAt() == f12::ChooserFocus::Cancel &&
+            Press(input, PRVSLY_USAGE_TAB).kind == f12::Outcome::Kind::Moved && input.ChooserAt() == f12::ChooserFocus::Acting,
+        kName, "Tab reaches Cancel and Create, which a size always lets act");
+  Check(ActOf(Press(input, PRVSLY_USAGE_SPACE), f12::Action::NewBlankDisk) && input.Where() == f12::Place::Panel && !input.Choosing() &&
+            input.ChosenBlank()->file == "blank400.sd",
+        kName, "Space on it acts, the panel closes and the size stays to be asked for");
+  f12::testing::OpenChooser(input, f12::Action::NewBlankDisk);
+  Check(input.Sizes().Chosen() == kHardDiskDefault, kName, "and it opens on the default again");
+  Check(ActOf(Press(input, PRVSLY_USAGE_RETURN), f12::Action::NewBlankDisk), kName, "Return acts from the list");
+  f12::testing::OpenChooser(input, f12::Action::NewBlankDisk);
+  Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel && !input.Choosing(), kName,
+        "Escape cancels");
+}
+
+void TestNewBlankDiskClicks() {
+  f12::MenuValues values;
+  f12::MenuInput input(values, f12::testing::ReadCard);
+  input.SetSizeRows(kSizesInView);
+  f12::testing::OpenChooser(input, f12::Action::NewBlankDisk);
+  Check(input.Click({.kind = f12::Target::Kind::ChoiceRow, .option = 1, .column = 0}).kind == f12::Outcome::Kind::Moved &&
+            input.ChosenBlank()->file == "blank250.sd" && input.Sizes().Top() <= 1,
+        kName, "a click on a size chooses it, its row scrolled into sight");
+  Check(input.Click({.kind = f12::Target::Kind::ChoiceRow, .option = 99, .column = 0}).kind == f12::Outcome::Kind::None &&
+            input.ChosenBlank()->file == "blank250.sd",
+        kName, "a click on a row that is not there does nothing");
+  Check(input.Click({.kind = f12::Target::Kind::ChoiceArrow, .option = 1, .column = 0}).kind == f12::Outcome::Kind::Moved &&
+            input.Click({.kind = f12::Target::Kind::ChoiceArrow, .option = -1, .column = 0}).kind == f12::Outcome::Kind::Moved,
+        kName, "the list's arrows scroll it");
+  Check(ActOf(input.Click({.kind = f12::Target::Kind::Acting}), f12::Action::NewBlankDisk) && input.Where() == f12::Place::Panel, kName,
+        "a click on Create acts");
+  f12::testing::OpenChooser(input, f12::Action::NewBlankDisk);
+  Check(input.Click({.kind = f12::Target::Kind::Cancel}).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel, kName,
+        "and one on Cancel closes it");
+}
+
+void TestNewBlankDiskDrives() {
+  f12::MenuValues values;
+  f12::MenuInput input(values, f12::testing::ReadCard);
+  values.SetChoice(f12::Setting::Drive, DriveTaking(prvsly::next::BlankKind::Floppy));
+  f12::testing::OpenChooser(input, f12::Action::NewBlankDisk);
+  Check(input.Where() == f12::Place::Chooser && input.ChosenBlank() != nullptr && input.ChosenBlank()->file == "blank1440.fd", kName,
+        "the floppy drive's list has the 1.44 MB floppy chosen");
+  static_cast<void>(Press(input, PRVSLY_USAGE_ESCAPE));
+  values.SetChoice(f12::Setting::Drive, DriveTaking(std::nullopt));
+  Check(f12::testing::OpenChooser(input, f12::Action::NewBlankDisk).kind == f12::Outcome::Kind::None && input.Where() == f12::Place::Panel &&
+            !input.Choosing(),
+        kName, "an optical drive has no blank disk, and the button opens nothing");
+}
+
+void TestDrag() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  input.Show(f12::PanelId::Machine);
+  const f12::Control *memory = f12::ControlOf(f12::PanelId::Machine, f12::Setting::Memory);
+  const f12::Control *mouse = f12::ControlOf(f12::PanelId::Machine, f12::Setting::MouseSpeed);
+  Check(input.Dragging() == nullptr && input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, 3)).kind == f12::Outcome::Kind::None, kName,
+        "a pointer moved with the button held that was not pressed on a slider drags nothing");
+  Check(ChangedOf(input.Click(On(f12::PanelId::Machine, f12::Setting::Memory, 1)), f12::Setting::Memory) && input.Dragging() == memory &&
+            values.Choice(f12::Setting::Memory) == 1,
+        kName, "a press on a slider chooses its step and starts a drag of it");
+  Check(ChangedOf(input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, 3)), f12::Setting::Memory) &&
+            values.Choice(f12::Setting::Memory) == 3 && ChangedOf(input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, 0)), f12::Setting::Memory) &&
+            values.Choice(f12::Setting::Memory) == 0,
+        kName, "the knob follows the pointer, to either side");
+  Check(input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, 0)).kind == f12::Outcome::Kind::None, kName,
+        "a move that stays on the step changes nothing");
+  Check(input.Drag(On(f12::PanelId::Machine, f12::Setting::MouseSpeed, 2)).kind == f12::Outcome::Kind::None && input.Drag({}).kind == f12::Outcome::Kind::None &&
+            input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, -1)).kind == f12::Outcome::Kind::None && mouse != nullptr,
+        kName, "it moves no other control, and a pointer on no step leaves the knob");
+  input.Release();
+  Check(input.Dragging() == nullptr && input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, 4)).kind == f12::Outcome::Kind::None &&
+            values.Choice(f12::Setting::Memory) == 0,
+        kName, "letting go ends the drag");
+  static_cast<void>(input.Click(On(f12::PanelId::Machine, f12::Setting::Machine, 2)));
+  Check(input.Dragging() == nullptr, kName, "a press on a control that is no slider starts none");
+  static_cast<void>(input.Click(On(f12::PanelId::Machine, f12::Setting::Memory, 2)));
+  input.Open();
+  Check(input.Dragging() == nullptr, kName, "and the menu opened again starts without one");
+}
+
+void TestOffered() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kMachine);
+  const f12::Control &memory = *f12::ControlOf(f12::PanelId::Machine, f12::Setting::Memory);
+  Check(f12::Offered(memory, values) == 5, kName, "a control offers all its options until told fewer");
+  values.SetRows(f12::Setting::Memory, 3);
+  values.SetChoice(f12::Setting::Memory, 2);
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(f12::Offered(memory, values) == 3 && input.Focused() == &memory &&
+            Press(input, PRVSLY_USAGE_RIGHT).kind == f12::Outcome::Kind::None && values.Choice(f12::Setting::Memory) == 2,
+        kName, "and the arrows stop at the last it offers, as the memory a NeXTstation takes");
+  Check(input.Click({.kind = f12::Target::Kind::Control, .control = &memory, .option = 4}).kind == f12::Outcome::Kind::Moved &&
+            values.Choice(f12::Setting::Memory) == 2,
+        kName, "a click past it changes nothing");
+  values.SetRows(f12::Setting::WifiNetwork, 4);
+  Check(f12::Offered(*f12::ControlOf(f12::PanelId::Network, f12::Setting::WifiNetwork), values) == 4, kName,
+        "a list the machine fills offers its rows");
+}
+
+void TestLookUps() {
+  const f12::Control *machine = f12::ControlOf(f12::PanelId::Machine, f12::Setting::Machine);
+  const f12::Control *rom = f12::ControlOf(f12::PanelId::Info, f12::Setting::Rom);
+  Check(machine != nullptr && machine->kind == f12::Kind::Cells && rom != nullptr && rom->kind == f12::Kind::Reading &&
+            f12::ControlOf(f12::PanelId::Info, f12::Setting::Volume) == nullptr,
+        kName, "a panel's control for a value, a reading where nothing changes it, none where the panel lacks it");
+  const f12::Control *eject = f12::ButtonOf(f12::PanelId::Disks, f12::Action::Eject);
+  Check(eject != nullptr && eject->kind == f12::Kind::Button && f12::ButtonOf(f12::PanelId::Network, f12::Action::ScanWifi) != nullptr &&
+            f12::ButtonOf(f12::PanelId::Info, f12::Action::Eject) == nullptr,
+        kName, "a panel's button for an action, in a group or along its foot");
+}
+
+}  // namespace
+
+int main() {
+  TestMenu();
+  TestMachinePanel();
+  TestShownControls();
+  TestEntries();
+  TestText();
+  TestQuestions();
+  TestEject();
+  TestDisabledButtons();
+  TestClicks();
+  TestDrag();
+  TestChooserKeys();
+  TestChooserButtons();
+  TestChooserClicks();
+  TestNewBlankDisk();
+  TestNewBlankDiskClicks();
+  TestNewBlankDiskDrives();
+  TestOffered();
+  TestLookUps();
+  return prvsly::test::Finish();
+}

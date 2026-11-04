@@ -1,0 +1,558 @@
+/**
+ * @file menu_input.cpp
+ * @brief The F12 menu's keyboard: see `menu_input.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "interface/f12/menu_input.hpp"
+
+#include "core/input/usages.h"
+#include "core/memory/span_at.hpp"
+#include "interface/f12/menu_layout.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <span>
+
+namespace prvsly::f12 {
+
+namespace {
+
+/// Both Shift keys in the modifier byte, either of which turns Tab back.
+constexpr unsigned kShift = PRVSLY_MODIFIER_LEFT_SHIFT | PRVSLY_MODIFIER_RIGHT_SHIFT;
+/// A step back along a list of controls or choices: `-1`.
+constexpr int kBack = -1;
+/// A step forward: `1`.
+constexpr int kForward = 1;
+
+/**
+ * @brief Whether a key confirms: Return or the keypad's Enter.
+ * @param usage The key's usage.
+ * @return `true` for either.
+ */
+constexpr bool IsReturn(unsigned usage) { return usage == PRVSLY_USAGE_RETURN || usage == PRVSLY_USAGE_KEYPAD_ENTER; }
+
+/**
+ * @brief How a choice moves for a key.
+ * @param usage The key's usage.
+ * @return `-1` for the up and left arrows, `1` for the down and right arrows,
+ *         `0` for any other key.
+ */
+constexpr int ChoiceStep(unsigned usage) {
+  if (usage == PRVSLY_USAGE_UP || usage == PRVSLY_USAGE_LEFT) {
+    return kBack;
+  }
+  if (usage == PRVSLY_USAGE_DOWN || usage == PRVSLY_USAGE_RIGHT) {
+    return kForward;
+  }
+  return 0;
+}
+
+/**
+ * @brief Whether a control moves a choice with the arrow keys.
+ * @param kind The control's kind.
+ * @return `true` for radio buttons, a slider, the cells, a list and a
+ *         stepper.
+ */
+constexpr bool Chooses(Kind kind) {
+  return kind == Kind::Radio || kind == Kind::Slider || kind == Kind::Cells || kind == Kind::List ||
+         kind == Kind::Stepper;
+}
+
+/// The outcome of a key that redraws and changes nothing else.
+constexpr Outcome kMoved{.kind = Outcome::Kind::Moved};
+/// The outcome of a key that closes the menu.
+constexpr Outcome kLeave{.kind = Outcome::Kind::Leave};
+
+/**
+ * @brief The outcome of a changed value.
+ * @param setting The value.
+ * @return `Changed` for it.
+ */
+constexpr Outcome Changed(Setting setting) { return {.kind = Outcome::Kind::Changed, .setting = setting}; }
+
+/**
+ * @brief Turns a switch over.
+ * @param values The values.
+ * @param control The switch.
+ * @return `Changed` for its value.
+ */
+Outcome Toggle(MenuValues &values, const Control &control) {
+  values.SetOn(control.setting, !values.On(control.setting));
+  return Changed(control.setting);
+}
+
+/**
+ * @brief Chooses one of a control's options: a radio button, a cell, a
+ *        list's row, a slider's step or a time zone.
+ * @param values The values.
+ * @param control The control.
+ * @param chosen The option asked for, any; one before the first is the
+ *        first, one past the last the last.
+ * @return `Changed` for its value; nothing where the choice stays, or the
+ *         control has nothing to choose, as a list of no networks.
+ */
+Outcome Choose(MenuValues &values, const Control &control, int chosen) {
+  const auto rows = static_cast<int>(Offered(control, values));
+  const int kept = std::clamp(chosen, 0, std::max(rows - 1, 0));
+  if (rows == 0 || kept == values.Choice(control.setting)) {
+    return {};
+  }
+  values.SetChoice(control.setting, kept);
+  return Changed(control.setting);
+}
+
+/**
+ * @brief The kind of blank disk New Blank Disk... makes for the drive the Disks
+ *        panel shows.
+ * @param values The values, whose list chooses the drive.
+ * @return The kind; none for an optical drive.
+ */
+std::optional<next::BlankKind> BlankKindShown(const MenuValues &values) {
+  return next::BlankKindFor(static_cast<std::size_t>(std::max(values.Choice(Setting::Drive), 0)));
+}
+
+}  // namespace
+
+bool IsShown(const Control &control, const MenuValues &values) {
+  switch (control.shown) {
+    case Shown::ScsiDrive:
+      return IsScsiDrive(values.Choice(Setting::Drive));
+    case Shown::OtherDrive:
+      return !IsScsiDrive(values.Choice(Setting::Drive));
+    case Shown::ResolutionChoice:
+      return values.ResolutionChoice();
+    case Shown::Always:
+      break;
+  }
+  return true;
+}
+
+bool IsEnabled(const Control &control, const MenuValues &values) {
+  switch (control.enabled) {
+    case Enabled::DiskInDrive:
+      return values.DiskInDrive();
+    case Enabled::BlankDiskDrive:
+      return BlankKindShown(values).has_value();
+    case Enabled::Always:
+      break;
+  }
+  return true;
+}
+
+Focusable FocusableOf(const Panel &panel, const MenuValues &values) {
+  Focusable focusable;
+  const auto add = [&focusable, &values](const Control &control) {
+    if (control.kind != Kind::Reading && IsShown(control, values) && IsEnabled(control, values) &&
+        focusable.count < kMaxFocusable) {
+      At(std::span{focusable.controls}, focusable.count++) = &control;
+    }
+  };
+  for (const Group &group : panel.groups) {
+    std::ranges::for_each(group.controls, add);
+  }
+  std::ranges::for_each(panel.buttons, add);
+  return focusable;
+}
+
+std::size_t Offered(const Control &control, const MenuValues &values) {
+  const auto rows = static_cast<std::size_t>(std::max(values.Rows(control.setting), 0));
+  if (control.options.empty()) {
+    return rows;
+  }
+  return rows == 0 ? control.options.size() : std::min(rows, control.options.size());
+}
+
+const Control *ControlOf(PanelId panel, Setting setting) {
+  const Control *found = nullptr;
+  for (const Group &group : PanelOf(panel).groups) {
+    for (const Control &control : group.controls) {
+      if (control.setting == setting && (found == nullptr || control.kind != Kind::Reading)) {
+        found = &control;
+      }
+    }
+  }
+  return found;
+}
+
+const Control *ButtonOf(PanelId panel, Action action) {
+  const Panel &shown = PanelOf(panel);
+  const auto does = [action](const Control &control) { return control.kind == Kind::Button && control.action == action; };
+  for (const Group &group : shown.groups) {
+    if (const auto found = std::ranges::find_if(group.controls, does); found != group.controls.end()) {
+      return &*found;
+    }
+  }
+  const auto found = std::ranges::find_if(shown.buttons, does);
+  return found != shown.buttons.end() ? &*found : nullptr;
+}
+
+void MenuInput::Open() {
+  m_Place = Place::Menu;
+  m_OpenPanel.reset();
+  m_nFocus = 0;
+  m_Asking.reset();
+  m_bActingFocused = false;
+  m_Choosing.reset();
+  m_ChooserFocus = ChooserFocus::Choices;
+  m_pDragging = nullptr;
+}
+
+void MenuInput::Show(PanelId panel) {
+  Open();
+  const std::span<const Entry> entries = Entries();
+  const auto entry = std::ranges::find_if(entries, [panel](const Entry &each) { return each.opens == panel; });
+  if (entry != entries.end()) {
+    m_nLit = static_cast<int>(entry - entries.begin());
+    static_cast<void>(OpenLit());
+  }
+}
+
+const Control *MenuInput::Focused() const {
+  if (m_Place != Place::Panel || !m_OpenPanel) {
+    return nullptr;
+  }
+  const Focusable focusable = FocusableOf(PanelOf(*m_OpenPanel), *m_pValues);
+  if (focusable.count == 0) {
+    return nullptr;
+  }
+  return At(std::span{focusable.controls}, std::min(m_nFocus, focusable.count - 1));
+}
+
+Outcome MenuInput::Key(const KeyPress &key) {
+  if (key.usage == PRVSLY_USAGE_F12) {
+    return kLeave;
+  }
+  if (key.usage == PRVSLY_USAGE_POWER && m_Place != Place::Question) {
+    return {.kind = Outcome::Kind::Act, .action = Action::PowerOff};
+  }
+  switch (m_Place) {
+    case Place::Menu:
+      return MenuKey(key.usage);
+    case Place::Panel:
+      return PanelKey(key);
+    case Place::Question:
+      return QuestionKey(key.usage);
+    case Place::Chooser:
+      return ChooserKey(key);
+  }
+  return {};
+}
+
+Outcome MenuInput::MenuKey(unsigned usage) {
+  const auto entries = static_cast<int>(Entries().size());
+  if (usage == PRVSLY_USAGE_UP || usage == PRVSLY_USAGE_DOWN) {
+    m_nLit = (m_nLit + entries + (usage == PRVSLY_USAGE_UP ? kBack : kForward)) % entries;
+    return kMoved;
+  }
+  if (IsReturn(usage) || usage == PRVSLY_USAGE_RIGHT || usage == PRVSLY_USAGE_SPACE) {
+    return OpenLit();
+  }
+  if (usage == PRVSLY_USAGE_ESCAPE) {
+    return kLeave;
+  }
+  return {};
+}
+
+Outcome MenuInput::OpenLit() {
+  const Entry &entry = At(Entries(), static_cast<std::size_t>(m_nLit));
+  if (entry.opens) {
+    m_OpenPanel = entry.opens;
+    m_Place = Place::Panel;
+    m_nFocus = 0;
+    return kMoved;
+  }
+  if (entry.action == Action::Hide) {
+    return kLeave;
+  }
+  return Press(entry.action);
+}
+
+Outcome MenuInput::Press(Action action) {
+  if (QuestionFor(action)) {
+    return Ask(action);
+  }
+  if (!ChooserLayout(action).parts.empty()) {
+    return OpenChooser(action);
+  }
+  return {.kind = Outcome::Kind::Act, .action = action};
+}
+
+Outcome MenuInput::Ask(Action action) {
+  m_Asking = action;
+  m_bActingFocused = false;
+  m_Place = Place::Question;
+  return kMoved;
+}
+
+Outcome MenuInput::PanelKey(const KeyPress &key) {
+  if (key.usage == PRVSLY_USAGE_ESCAPE) {
+    m_OpenPanel.reset();
+    m_Place = Place::Menu;
+    return kMoved;
+  }
+  if (key.usage == PRVSLY_USAGE_TAB) {
+    return Walk((key.modifiers & kShift) != 0 ? kBack : kForward);
+  }
+  const Control *control = Focused();
+  if (control == nullptr) {
+    return {};
+  }
+  return ControlKey(*control, key);
+}
+
+Outcome MenuInput::ControlKey(const Control &control, const KeyPress &key) {
+  MenuValues &values = *m_pValues;
+  const unsigned usage = key.usage;
+  const char32_t typed = key.typed;
+  if (control.kind == Kind::Switch && usage == PRVSLY_USAGE_SPACE) {
+    return Toggle(values, control);
+  }
+  if (control.kind == Kind::Button && (usage == PRVSLY_USAGE_SPACE || IsReturn(usage))) {
+    return Press(control.action);
+  }
+  if (Chooses(control.kind) && ChoiceStep(usage) != 0) {
+    return Choose(values, control, values.Choice(control.setting) + ChoiceStep(usage));
+  }
+  if (control.kind == Kind::Entry) {
+    if (IsReturn(usage)) {
+      return Walk(kForward);
+    }
+    if (usage == PRVSLY_USAGE_BACKSPACE) {
+      return values.Erase(control.setting) ? Changed(control.setting) : Outcome{};
+    }
+    if (usage == PRVSLY_USAGE_DELETE) {
+      return values.SetText(control.setting, {}) ? Changed(control.setting) : Outcome{};
+    }
+    if (typed != 0) {
+      return values.Type(control.setting, typed) ? Changed(control.setting) : Outcome{};
+    }
+  }
+  return {};
+}
+
+Outcome MenuInput::Walk(int step) {
+  if (!m_OpenPanel) {
+    return {};
+  }
+  const Focusable focusable = FocusableOf(PanelOf(*m_OpenPanel), *m_pValues);
+  if (focusable.count == 0) {
+    return {};
+  }
+  const auto count = static_cast<int>(focusable.count);
+  const int at = static_cast<int>(std::min(m_nFocus, focusable.count - 1));
+  m_nFocus = static_cast<std::size_t>((at + count + step) % count);
+  return kMoved;
+}
+
+Outcome MenuInput::QuestionKey(unsigned usage) {
+  if (usage == PRVSLY_USAGE_ESCAPE) {
+    return Answer(false);
+  }
+  if (usage == PRVSLY_USAGE_TAB || usage == PRVSLY_USAGE_LEFT || usage == PRVSLY_USAGE_RIGHT) {
+    m_bActingFocused = !m_bActingFocused;
+    return kMoved;
+  }
+  if (usage == PRVSLY_USAGE_SPACE) {
+    return Answer(m_bActingFocused);
+  }
+  // Return presses nothing: every question the menu asks costs something
+  // that does not come back, and the kit lets such a button take no Return.
+  return {};
+}
+
+Outcome MenuInput::OpenChooser(Action action) {
+  if (ChoosesFromList(action)) {
+    const std::optional<next::BlankKind> kind = BlankKindShown(*m_pValues);
+    if (!kind) {
+      return {};
+    }
+    m_BlankKind = *kind;
+    m_Sizes.Clear();
+    static_cast<void>(m_Sizes.Pick(next::DefaultBlankOf(*kind), SizeList()));
+  } else {
+    m_Browser.Open();
+  }
+  m_Choosing = action;
+  m_ChooserFocus = ChooserFocus::Choices;
+  m_Place = Place::Chooser;
+  return kMoved;
+}
+
+Outcome MenuInput::CloseChooser(bool act) {
+  const Action action = m_Choosing.value_or(Action::None);
+  if (act && !ChoosesFromList(action)) {
+    m_Browser.Remember();
+  }
+  m_Choosing.reset();
+  m_ChooserFocus = ChooserFocus::Choices;
+  m_Place = m_OpenPanel ? Place::Panel : Place::Menu;
+  return act ? Outcome{.kind = Outcome::Kind::Act, .action = action} : kMoved;
+}
+
+next::RowList MenuInput::SizeList() const { return {.rows = BlankDisks().size(), .in_view = m_nSizeRows}; }
+
+bool MenuInput::CanAct() const {
+  if (!m_Choosing) {
+    return false;
+  }
+  return ChoosesFromList(*m_Choosing) ? m_Sizes.Chosen().has_value() : m_Browser.ImageChosen();
+}
+
+const next::BlankDisk *MenuInput::ChosenBlank() const {
+  const std::optional<std::size_t> chosen = m_Sizes.Chosen();
+  const std::span<const next::BlankDisk> blanks = BlankDisks();
+  return chosen && *chosen < blanks.size() ? &At(blanks, *chosen) : nullptr;
+}
+
+Outcome MenuInput::WalkChooser(int step) {
+  constexpr std::array<ChooserFocus, 3> kOrder{ChooserFocus::Choices, ChooserFocus::Cancel, ChooserFocus::Acting};
+  const std::span<const ChooserFocus> order = std::span{kOrder}.first(CanAct() ? kOrder.size() : kOrder.size() - 1);
+  const auto count = static_cast<int>(order.size());
+  const auto at = static_cast<int>(std::ranges::find(order, m_ChooserFocus) - order.begin());
+  m_ChooserFocus = At(order, static_cast<std::size_t>((at + count + step) % count));
+  return kMoved;
+}
+
+Outcome MenuInput::MoveChoice(unsigned usage) {
+  const bool up = usage == PRVSLY_USAGE_UP;
+  if (m_Choosing && ChoosesFromList(*m_Choosing)) {
+    // A list of sizes has one column: only up and down move through it.
+    if (!up && usage != PRVSLY_USAGE_DOWN) {
+      return {};
+    }
+    return m_Sizes.Step(up ? next::Move::Up : next::Move::Down, SizeList()) ? kMoved : Outcome{};
+  }
+  std::optional<next::Move> move;
+  if (up) {
+    move = next::Move::Up;
+  } else if (usage == PRVSLY_USAGE_DOWN) {
+    move = next::Move::Down;
+  } else if (usage == PRVSLY_USAGE_LEFT) {
+    move = next::Move::Left;
+  } else if (usage == PRVSLY_USAGE_RIGHT) {
+    move = next::Move::Right;
+  }
+  return move && m_Browser.Go(*move) ? kMoved : Outcome{};
+}
+
+Outcome MenuInput::ChooserKey(const KeyPress &key) {
+  const unsigned usage = key.usage;
+  const bool actable = CanAct();
+  if (usage == PRVSLY_USAGE_ESCAPE) {
+    return CloseChooser(false);
+  }
+  if (IsReturn(usage)) {
+    return actable ? CloseChooser(true) : Outcome{};
+  }
+  if (usage == PRVSLY_USAGE_TAB) {
+    return WalkChooser((key.modifiers & kShift) != 0 ? kBack : kForward);
+  }
+  if (m_ChooserFocus == ChooserFocus::Choices) {
+    return MoveChoice(usage);
+  }
+  if (usage == PRVSLY_USAGE_SPACE) {
+    return m_ChooserFocus == ChooserFocus::Acting ? CloseChooser(true) : CloseChooser(false);
+  }
+  if (ChoiceStep(usage) != 0 && actable) {
+    m_ChooserFocus = m_ChooserFocus == ChooserFocus::Cancel ? ChooserFocus::Acting : ChooserFocus::Cancel;
+    return kMoved;
+  }
+  return {};
+}
+
+Outcome MenuInput::ChooserClick(const Target &target) {
+  const std::size_t column = target.column < 0 ? 0 : static_cast<std::size_t>(target.column);
+  const bool sizes = m_Choosing && ChoosesFromList(*m_Choosing);
+  switch (target.kind) {
+    case Target::Kind::Cancel:
+      return CloseChooser(false);
+    case Target::Kind::Acting:
+      return CanAct() ? CloseChooser(true) : Outcome{};
+    case Target::Kind::ChoiceRow: {
+      m_ChooserFocus = ChooserFocus::Choices;
+      if (target.option < 0) {
+        return {};
+      }
+      const auto row = static_cast<std::size_t>(target.option);
+      return (sizes ? m_Sizes.Pick(row, SizeList()) : m_Browser.Choose(column, row)) ? kMoved : Outcome{};
+    }
+    case Target::Kind::ChoiceArrow: {
+      const next::Move move = target.option < 0 ? next::Move::Up : next::Move::Down;
+      return (sizes ? m_Sizes.Scroll(move, SizeList()) : m_Browser.ScrollRows(column, move)) ? kMoved : Outcome{};
+    }
+    case Target::Kind::StripArrow:
+      return !sizes && m_Browser.ScrollView(target.option < 0 ? next::Move::Left : next::Move::Right) ? kMoved : Outcome{};
+    default:
+      return {};
+  }
+}
+
+Outcome MenuInput::Answer(bool acting) {
+  const Action action = m_Asking.value_or(Action::None);
+  m_Asking.reset();
+  m_Place = m_OpenPanel ? Place::Panel : Place::Menu;
+  return acting ? Outcome{.kind = Outcome::Kind::Act, .action = action} : kMoved;
+}
+
+Outcome MenuInput::Click(const Target &target) {
+  if (m_Place == Place::Chooser) {
+    return ChooserClick(target);
+  }
+  if (m_Place == Place::Question) {
+    if (target.kind == Target::Kind::Cancel || target.kind == Target::Kind::Acting) {
+      return Answer(target.kind == Target::Kind::Acting);
+    }
+    return {};
+  }
+  if (target.kind == Target::Kind::Entry && target.entry >= 0 && target.entry < static_cast<int>(Entries().size())) {
+    m_nLit = target.entry;
+    m_Place = Place::Menu;
+    return OpenLit();
+  }
+  if (target.kind == Target::Kind::Control && target.control != nullptr) {
+    return ControlClick(*target.control, target.option);
+  }
+  return {};
+}
+
+Outcome MenuInput::ControlClick(const Control &control, int option) {
+  if (!m_OpenPanel) {
+    return {};
+  }
+  const Focusable focusable = FocusableOf(PanelOf(*m_OpenPanel), *m_pValues);
+  const std::span<const Control *const> controls = std::span{focusable.controls}.first(focusable.count);
+  const auto found = std::ranges::find(controls, &control);
+  if (found == controls.end()) {
+    return {};
+  }
+  m_Place = Place::Panel;
+  m_nFocus = static_cast<std::size_t>(found - controls.begin());
+  MenuValues &values = *m_pValues;
+  if (control.kind == Kind::Switch) {
+    return Toggle(values, control);
+  }
+  if (control.kind == Kind::Button) {
+    return Press(control.action);
+  }
+  if (Chooses(control.kind) && option >= 0) {
+    if (control.kind == Kind::Slider) {
+      m_pDragging = &control;
+    }
+    const Outcome chosen = Choose(values, control, option);
+    return chosen.kind == Outcome::Kind::None ? kMoved : chosen;
+  }
+  return kMoved;
+}
+
+Outcome MenuInput::Drag(const Target &target) {
+  if (m_pDragging == nullptr || target.kind != Target::Kind::Control || target.control != m_pDragging || target.option < 0) {
+    return {};
+  }
+  return Choose(*m_pValues, *m_pDragging, target.option);
+}
+
+}  // namespace prvsly::f12

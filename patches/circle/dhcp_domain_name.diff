@@ -1,0 +1,292 @@
+diff --git a/include/circle/net/dhcpclient.h b/include/circle/net/dhcpclient.h
+index 6bbd148..8613e10 100644
+--- a/include/circle/net/dhcpclient.h
++++ b/include/circle/net/dhcpclient.h
+@@ -21,6 +21,7 @@
+ #define _circle_net_dhcpclient_h
+ 
+ #include <circle/sched/task.h>
++#include <circle/net/dhcpdomainname.h>
+ #include <circle/net/netsubsystem.h>
+ #include <circle/net/socket.h>
+ #include <circle/string.h>
+@@ -99,6 +100,7 @@ private:
+ 	u32 m_nRxSubnetMask;		// 1
+ 	u32 m_nRxRouter;		// 3
+ 	u32 m_nRxDNSServer;		// 6
++	char m_RxDomainName[DHCP_DOMAIN_NAME_MAX+1];	// 15, "" if absent or no domain name
+ 
+ 	u32 m_nRxIPAddressLeaseTime;	// 51
+ 	u8  m_nRxOptionsOverload;	// 52
+diff --git a/include/circle/net/dhcpdomainname.h b/include/circle/net/dhcpdomainname.h
+new file mode 100644
+index 0000000..a2d9986
+--- /dev/null
++++ b/include/circle/net/dhcpdomainname.h
+@@ -0,0 +1,95 @@
++//
++// dhcpdomainname.h
++//
++// The domain name a DHCP server gives (option 15 of its reply), read as the
++// name the network knows this host under: the host name and the domain make
++// `next5.fritz.box`. It comes from the network and is used to decide which
++// names a web page may call this host by, so it is read strictly: letters,
++// digits and hyphens in labels of 1 to 63 characters, joined by dots, in
++// at most 253 characters.
++//
++// Added by Previously (`patches/circle/dhcp_domain_name.diff`).
++//
++#ifndef _circle_net_dhcpdomainname_h
++#define _circle_net_dhcpdomainname_h
++
++#include <circle/types.h>
++
++/// The most characters of a domain name: `253`, as the DNS limits a name, not
++/// counting the NUL that ends the text
++#define DHCP_DOMAIN_NAME_MAX		253
++/// The most characters of one label of a domain name, between two dots: `63`,
++/// as the DNS limits a label
++#define DHCP_DOMAIN_LABEL_MAX		63
++
++/// \brief Reads the value of a Domain Name option
++/// \param pValue The option's value, `nLength` bytes
++/// \param nLength Its bytes, any. NUL bytes at its end and one dot after the last label,
++///	   which write a name out in full, are not part of the name
++/// \param pDomainName Where the name goes, `DHCP_DOMAIN_NAME_MAX + 1` bytes: the name and its NUL,
++///	   or an empty text if the value is no domain name
++/// \return `TRUE` once `pDomainName` holds the name; `FALSE` for an empty value, a name of
++///	    more than `DHCP_DOMAIN_NAME_MAX` characters, an empty label, a label of more than
++///	    `DHCP_DOMAIN_LABEL_MAX` characters or one that begins or ends with a hyphen, and any
++///	    character that is no letter, digit, hyphen or dot
++inline boolean DHCPReadDomainName (const u8 *pValue, unsigned nLength, char *pDomainName)
++{
++	pDomainName[0] = '\0';
++
++	while (nLength > 0 && pValue[nLength-1] == '\0')
++	{
++		nLength--;
++	}
++	if (nLength > 0 && pValue[nLength-1] == '.')
++	{
++		nLength--;
++	}
++	if (nLength == 0 || nLength > DHCP_DOMAIN_NAME_MAX)
++	{
++		return FALSE;
++	}
++
++	unsigned nLabelLength = 0;
++	for (unsigned i = 0; i < nLength; i++)
++	{
++		char chChar = (char) pValue[i];
++		if (chChar == '.')
++		{
++			if (nLabelLength == 0 || pValue[i-1] == '-')
++			{
++				return FALSE;
++			}
++
++			nLabelLength = 0;
++			continue;
++		}
++
++		boolean bLetterOrDigit =    (chChar >= 'a' && chChar <= 'z')
++					 || (chChar >= 'A' && chChar <= 'Z')
++					 || (chChar >= '0' && chChar <= '9');
++		if (!bLetterOrDigit && !(chChar == '-' && nLabelLength > 0))
++		{
++			return FALSE;
++		}
++
++		if (++nLabelLength > DHCP_DOMAIN_LABEL_MAX)
++		{
++			return FALSE;
++		}
++	}
++
++	if (pValue[nLength-1] == '-')
++	{
++		return FALSE;
++	}
++
++	for (unsigned i = 0; i < nLength; i++)
++	{
++		pDomainName[i] = (char) pValue[i];
++	}
++	pDomainName[nLength] = '\0';
++
++	return TRUE;
++}
++
++#endif
+diff --git a/include/circle/net/netconfig.h b/include/circle/net/netconfig.h
+index 90f5450..71e5cfa 100644
+--- a/include/circle/net/netconfig.h
++++ b/include/circle/net/netconfig.h
+@@ -20,6 +20,7 @@
+ #ifndef _circle_net_netconfig_h
+ #define _circle_net_netconfig_h
+ 
++#include <circle/net/dhcpdomainname.h>
+ #include <circle/net/ipaddress.h>
+ #include <circle/types.h>
+ 
+@@ -37,6 +38,9 @@ public:
+ 	void SetNetMask (u32 nNetMask);
+ 	void SetDefaultGateway (u32 nAddress);
+ 	void SetDNSServer (u32 nAddress);
++	// `pDomainName` is the domain name DHCP gave, `DHCP_DOMAIN_NAME_MAX` characters at most (`dhcpdomainname.h`);
++	// `""` for none. Called from the DHCP client's task, read from others, which the scheduler never interrupts
++	void SetDomainName (const char *pDomainName);
+ 
+ 	void SetIPAddress (const u8 *pAddress);
+ 	void SetNetMask (const u8 *pNetMask);
+@@ -50,6 +54,8 @@ public:
+ 	const CIPAddress *GetDefaultGateway (void) const;
+ 	const CIPAddress *GetDNSServer (void) const;
+ 	const CIPAddress *GetBroadcastAddress (void) const;		// directed broadcast
++	// The domain name DHCP gave, valid as long as this object; `""` before DHCP is bound and with a fixed address
++	const char *GetDomainName (void) const;
+ 
+ private:
+ 	void UpdateBroadcastAddress (void);
+@@ -62,6 +68,7 @@ private:
+ 	CIPAddress m_DefaultGateway;
+ 	CIPAddress m_DNSServer;
+ 	CIPAddress m_BroadcastAddress;
++	char m_DomainName[DHCP_DOMAIN_NAME_MAX+1];
+ };
+ 
+ #endif
+diff --git a/lib/net/dhcpclient.cpp b/lib/net/dhcpclient.cpp
+index cad2177..f775aca 100644
+--- a/lib/net/dhcpclient.cpp
++++ b/lib/net/dhcpclient.cpp
+@@ -74,6 +74,7 @@ struct TDHCPOption
+ #define DHCP_OPTION_ROUTER	3
+ #define DHCP_OPTION_DNSSERVER	6
+ #define DHCP_OPTION_HOSTNAME	12
++#define DHCP_OPTION_DOMAINNAME	15
+ #define DHCP_OPTION_REQIPADDR	50
+ #define DHCP_OPTION_LEASETIME	51
+ 	#define DHCP_OPTION_LEASETIME_INFINITE	((u32) -1)
+@@ -300,6 +301,7 @@ TDHCPStatus CDHCPClient::SelectAndRequest (void)
+ 	m_pNetConfig->SetNetMask (m_nRxSubnetMask);
+ 	m_pNetConfig->SetDefaultGateway (m_nRxRouter);
+ 	m_pNetConfig->SetDNSServer (m_nRxDNSServer);
++	m_pNetConfig->SetDomainName (m_RxDomainName);
+ 
+ 	m_nIPAddressLeaseTime = m_nRxIPAddressLeaseTime;
+ 	m_nRenewalTimeValue   = m_nRxRenewalTimeValue;
+@@ -417,6 +419,8 @@ TDHCPStatus CDHCPClient::RenewOrRebind (boolean bRenew, unsigned nTimeout)
+ 		return DHCPStatusConfigChanged;
+ 	}
+ 
++	m_pNetConfig->SetDomainName (m_RxDomainName);
++
+ 	// times may have changed
+ 	m_nIPAddressLeaseTime = m_nRxIPAddressLeaseTime;
+ 	m_nRenewalTimeValue   = m_nRxRenewalTimeValue;
+@@ -491,10 +495,11 @@ boolean CDHCPClient::SendDiscover (void)
+ 	static const u8 Options[] =
+ 	{
+ 		DHCP_OPTION_MSGTYPE,  1, DHCP_OPTION_MSGTYPE_DISCOVER,
+-		DHCP_OPTION_PARMLIST, 6,
++		DHCP_OPTION_PARMLIST, 7,
+ 			DHCP_OPTION_SUBNETMASK,
+ 			DHCP_OPTION_ROUTER,
+ 			DHCP_OPTION_DNSSERVER,
++			DHCP_OPTION_DOMAINNAME,
+ 			DHCP_OPTION_LEASETIME,
+ 			DHCP_OPTION_RENEWALTIME,
+ 			DHCP_OPTION_REBINDTIME,
+@@ -520,10 +525,11 @@ boolean CDHCPClient::SendRequest (u32 nCIAddr)
+ #define REQ_OFFSET_SERVERID	5
+ 			DHCP_OPTION_REQIPADDR, 4, 0, 0, 0, 0,
+ #define REQ_OFFSET_REQIPADDR	11
+-			DHCP_OPTION_PARMLIST,  6,
++			DHCP_OPTION_PARMLIST,  7,
+ 				DHCP_OPTION_SUBNETMASK,
+ 				DHCP_OPTION_ROUTER,
+ 				DHCP_OPTION_DNSSERVER,
++				DHCP_OPTION_DOMAINNAME,
+ 				DHCP_OPTION_LEASETIME,
+ 				DHCP_OPTION_RENEWALTIME,
+ 				DHCP_OPTION_REBINDTIME,
+@@ -541,10 +547,11 @@ boolean CDHCPClient::SendRequest (u32 nCIAddr)
+ 		const static u8 Options[] =
+ 		{
+ 			DHCP_OPTION_MSGTYPE,   1, DHCP_OPTION_MSGTYPE_REQUEST,
+-			DHCP_OPTION_PARMLIST,  6,
++			DHCP_OPTION_PARMLIST,  7,
+ 				DHCP_OPTION_SUBNETMASK,
+ 				DHCP_OPTION_ROUTER,
+ 				DHCP_OPTION_DNSSERVER,
++				DHCP_OPTION_DOMAINNAME,
+ 				DHCP_OPTION_LEASETIME,
+ 				DHCP_OPTION_RENEWALTIME,
+ 				DHCP_OPTION_REBINDTIME,
+@@ -653,6 +660,7 @@ boolean CDHCPClient::ReceiveMessage (void)
+ 	m_nRxSubnetMask		= 0;
+ 	m_nRxRouter		= 0;
+ 	m_nRxDNSServer		= 0;
++	m_RxDomainName[0]	= '\0';
+ 	m_nRxIPAddressLeaseTime = 0;
+ 	m_nRxOptionsOverload	= 0;
+ 	m_nRxMessageType	= 0;
+@@ -728,6 +736,13 @@ void CDHCPClient::ScanOptions (const u8 *pOptions, unsigned nOptionsSize)
+ 			}
+ 			goto Skip;
+ 
++		case DHCP_OPTION_DOMAINNAME:
++			if ((u8 *) pOption+pOption->Len+2 <= pOptionsEnd)
++			{
++				(void) DHCPReadDomainName (pOption->Value, pOption->Len, m_RxDomainName);
++			}
++			goto Skip;
++
+ 		case DHCP_OPTION_LEASETIME:
+ 			if (   pOption->Len == 4
+ 			    && (u8 *) pOption+4+2 <= pOptionsEnd)
+diff --git a/lib/net/netconfig.cpp b/lib/net/netconfig.cpp
+index 2aaa714..b3258a8 100644
+--- a/lib/net/netconfig.cpp
++++ b/lib/net/netconfig.cpp
+@@ -37,6 +37,7 @@ void CNetConfig::Reset (void)
+ 	m_NetMask.Set (NullAddress);
+ 	m_DefaultGateway.Set (NullAddress);
+ 	m_DNSServer.Set (NullAddress);
++	m_DomainName[0] = '\0';
+ 
+ 	UpdateBroadcastAddress ();
+ }
+@@ -70,6 +71,17 @@ void CNetConfig::SetDNSServer (u32 nAddress)
+ 	m_DNSServer.Set (nAddress);
+ }
+ 
++void CNetConfig::SetDomainName (const char *pDomainName)
++{
++	unsigned i = 0;
++	while (i < DHCP_DOMAIN_NAME_MAX && pDomainName[i] != '\0')
++	{
++		m_DomainName[i] = pDomainName[i];
++		i++;
++	}
++	m_DomainName[i] = '\0';
++}
++
+ void CNetConfig::SetIPAddress (const u8 *pAddress)
+ {
+ 	m_IPAddress.Set (pAddress);
+@@ -124,6 +136,11 @@ const CIPAddress *CNetConfig::GetBroadcastAddress (void) const
+ 	return &m_BroadcastAddress;
+ }
+ 
++const char *CNetConfig::GetDomainName (void) const
++{
++	return m_DomainName;
++}
++
+ void CNetConfig::UpdateBroadcastAddress (void)
+ {
+ 	u32 nIPAddress;

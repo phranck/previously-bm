@@ -1,0 +1,277 @@
+/**
+ * @file card.cpp
+ * @brief The SD card's files and folders: see `card.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "boards/raspberry-pi/storage/card.hpp"
+
+#include <algorithm>
+#include <limits>
+
+namespace prvsly::card {
+
+namespace {
+
+/// `f_mount()`'s option to mount the volume now rather than on first use:
+/// `1`, so `Mount()` reports a card FatFs can't read as the Pi starts.
+/// `0` would mount it at the first file opened.
+constexpr BYTE kMountNow = 1;
+/// Bytes in a KB, for the card's space: `1024`.
+constexpr std::uint64_t kBytesPerKb = 1024;
+/// FatFs's first two entries of the allocation table, which are no
+/// clusters: `2`. `FreeSpace()` leaves them out of the card's size.
+constexpr DWORD kReservedClusters = 2;
+/// The name a folder lists for itself: `"."`, which `List()` leaves out.
+constexpr std::string_view kSelf = ".";
+/// The name a folder lists for its parent: `".."`, left out as `kSelf` is.
+constexpr std::string_view kParent = "..";
+
+/**
+ * @brief FatFs's mode bits, combined as unsigned: FatFs's flags are int macros.
+ * @param mode How the file is opened.
+ * @return `f_open()`'s mode, as `Mode` lists it.
+ */
+BYTE OpenMode(Mode mode) {
+  switch (mode) {
+  case Mode::Write:
+    return static_cast<BYTE>(static_cast<unsigned>(FA_WRITE) | static_cast<unsigned>(FA_CREATE_ALWAYS));
+  case Mode::Append:
+    return static_cast<BYTE>(static_cast<unsigned>(FA_WRITE) | static_cast<unsigned>(FA_OPEN_APPEND));
+  case Mode::Read:
+    break;
+  }
+  return FA_READ;
+}
+
+/**
+ * @brief What FatFs's result means here.
+ * @param result FatFs's, any.
+ * @return Ours, as `Result` lists which of FatFs's it stands for;
+ *         `Result::Error` for every other.
+ */
+Result ResultOf(FRESULT result) {
+  switch (result) {
+  case FR_OK:
+    return Result::Ok;
+  case FR_NO_FILE:
+  case FR_NO_PATH:
+    return Result::NotFound;
+  case FR_EXIST:
+    return Result::Exists;
+  case FR_DENIED:
+  case FR_WRITE_PROTECTED:
+  case FR_LOCKED:
+    return Result::Denied;
+  case FR_INVALID_NAME:
+    return Result::Invalid;
+  default:
+    return Result::Error;
+  }
+}
+
+/** @brief A path on the card with the card's volume, as FatFs takes it. */
+class FatPath {
+public:
+  /**
+   * @brief Puts the volume in front of a path.
+   * @param path The path on the card, from its root; empty for the root.
+   */
+  explicit FatPath(std::string_view path) : m_bFits(card::VolumePath(path, m_Text) != 0) {}
+
+  /**
+   * @brief Whether the path fit.
+   * @return `true` if it did; `false` if it is longer than `kPathBytes` with
+   *         its volume and NUL, and the calls then answer `Result::Invalid`
+   *         without asking FatFs.
+   */
+  [[nodiscard]] bool Fits() const { return m_bFits; }
+
+  /**
+   * @brief The path for FatFs.
+   * @return It, with its NUL; empty if it didn't fit.
+   */
+  [[nodiscard]] const char *CString() const { return m_Text.data(); }
+
+private:
+  /// The path and its NUL, `kPathBytes` of room; all `0` at the start.
+  std::array<char, kPathBytes> m_Text{};
+  /// Whether it fit, from the constructor.
+  bool m_bFits;
+};
+
+/**
+ * @brief An entry as FatFs found it, in our terms.
+ * @param info FatFs's, as `f_stat()` or `f_readdir()` filled it.
+ * @param entry Where it goes: its name cut to `kNameLengthMax`, its size,
+ *        whether it is a folder, and its time.
+ */
+void ToEntry(const FILINFO &info, Entry &entry) {
+  const std::string_view name{std::data(info.fname)};
+  const std::size_t length = std::min(name.size(), kNameLengthMax);
+  std::copy_n(name.begin(), length, entry.name.begin());
+  entry.name.at(length) = '\0';
+  entry.size = static_cast<std::uint32_t>(info.fsize);
+  entry.folder = (static_cast<unsigned>(info.fattrib) & static_cast<unsigned>(AM_DIR)) != 0;
+  entry.modified = FromFatStamp({.date = info.fdate, .time = info.ftime});
+}
+
+}  // namespace
+
+Result Mount(FATFS &file_system) {
+  const FatPath root{std::string_view{}};
+  return ResultOf(f_mount(&file_system, root.CString(), kMountNow));
+}
+
+File::~File() {
+  if (m_bOpen) {
+    static_cast<void>(Close());  // Nobody is left to tell.
+  }
+}
+
+Result File::Open(std::string_view path, Mode mode) {
+  if (m_bOpen) {
+    static_cast<void>(Close());  // The file asked for next is what matters.
+  }
+  const FatPath fat_path{path};
+  if (!fat_path.Fits()) {
+    return Result::Invalid;
+  }
+  const Result result = ResultOf(f_open(&m_File, fat_path.CString(), OpenMode(mode)));
+  m_bOpen = result == Result::Ok;
+  return result;
+}
+
+Result File::Read(std::span<char> buffer, std::size_t &read) {
+  read = 0;
+  if (!m_bOpen) {
+    return Result::Invalid;
+  }
+  UINT count = 0;
+  const UINT wanted = static_cast<UINT>(std::min<std::size_t>(buffer.size(), std::numeric_limits<UINT>::max()));
+  const Result result = ResultOf(f_read(&m_File, buffer.data(), wanted, &count));
+  read = count;
+  return result;
+}
+
+Result File::Write(std::span<const char> bytes) {
+  if (!m_bOpen) {
+    return Result::Invalid;
+  }
+  if (bytes.size() > std::numeric_limits<UINT>::max()) {
+    return Result::Invalid;
+  }
+  UINT count = 0;
+  const Result result = ResultOf(f_write(&m_File, bytes.data(), static_cast<UINT>(bytes.size()), &count));
+  if (result != Result::Ok) {
+    return result;
+  }
+  return count == bytes.size() ? Result::Ok : Result::Error;
+}
+
+Result File::Seek(std::uint64_t offset) { return m_bOpen ? ResultOf(f_lseek(&m_File, static_cast<FSIZE_t>(offset))) : Result::Invalid; }
+
+std::uint32_t File::Size() const { return m_bOpen ? static_cast<std::uint32_t>(f_size(&m_File)) : 0; }
+
+bool File::AtEnd() const { return !m_bOpen || f_eof(&m_File) != 0; }
+
+Result File::Sync() { return m_bOpen ? ResultOf(f_sync(&m_File)) : Result::Invalid; }
+
+Result File::Close() {
+  if (!m_bOpen) {
+    return Result::Invalid;
+  }
+  m_bOpen = false;
+  return ResultOf(f_close(&m_File));
+}
+
+Result Stat(std::string_view path, Entry *entry) {
+  const FatPath fat_path{path};
+  if (!fat_path.Fits()) {
+    return Result::Invalid;
+  }
+  FILINFO info{};
+  const Result result = ResultOf(f_stat(fat_path.CString(), &info));
+  if (result == Result::Ok && entry != nullptr) {
+    ToEntry(info, *entry);
+  }
+  return result;
+}
+
+Result Rename(std::string_view from, std::string_view to) {  // NOLINT(bugprone-easily-swappable-parameters): from and to, in std::rename()'s order
+  const FatPath old_path{from};
+  const FatPath new_path{to};
+  if (!old_path.Fits() || !new_path.Fits()) {
+    return Result::Invalid;
+  }
+  return ResultOf(f_rename(old_path.CString(), new_path.CString()));
+}
+
+Result Remove(std::string_view path) {
+  const FatPath fat_path{path};
+  return fat_path.Fits() ? ResultOf(f_unlink(fat_path.CString())) : Result::Invalid;
+}
+
+Result MakeFolder(std::string_view path) {
+  const FatPath fat_path{path};
+  if (!fat_path.Fits()) {
+    return Result::Invalid;
+  }
+  const FRESULT result = f_mkdir(fat_path.CString());
+  return result == FR_EXIST ? Result::Ok : ResultOf(result);
+}
+
+Result List(std::string_view path, ListVisitor &visitor) {
+  const FatPath fat_path{path};
+  if (!fat_path.Fits()) {
+    return Result::Invalid;
+  }
+  DIR folder{};
+  Result result = ResultOf(f_opendir(&folder, fat_path.CString()));
+  if (result != Result::Ok) {
+    return result;
+  }
+  FILINFO info{};
+  Entry entry;
+  for (;;) {
+    result = ResultOf(f_readdir(&folder, &info));
+    if (result != Result::Ok || info.fname[0] == '\0') {
+      break;
+    }
+    const std::string_view name{std::data(info.fname)};
+    if (name == kSelf || name == kParent) {
+      continue;
+    }
+    ToEntry(info, entry);
+    if (!visitor.Visit(entry)) {
+      break;
+    }
+  }
+  f_closedir(&folder);
+  return result;
+}
+
+Result FreeSpace(Space &space) {
+  const FatPath root{std::string_view{}};
+  DWORD free_clusters = 0;
+  FATFS *file_system = nullptr;
+  const Result result = ResultOf(f_getfree(root.CString(), &free_clusters, &file_system));
+  if (result != Result::Ok || file_system == nullptr) {
+    return result == Result::Ok ? Result::Error : result;
+  }
+#if FF_MAX_SS != FF_MIN_SS
+  const std::uint64_t sector_bytes = file_system->ssize;
+#else
+  const std::uint64_t sector_bytes = FF_MAX_SS;
+#endif
+  const std::uint64_t cluster_bytes = std::uint64_t{file_system->csize} * sector_bytes;
+  const std::uint64_t clusters = file_system->n_fatent > kReservedClusters ? file_system->n_fatent - kReservedClusters : 0;
+  space.total_kb = clusters * cluster_bytes / kBytesPerKb;
+  space.free_kb = std::uint64_t{free_clusters} * cluster_bytes / kBytesPerKb;
+  return Result::Ok;
+}
+
+std::size_t VolumePath(std::string_view path, std::span<char> out) { return prvsly::VolumePath(kVolume, path, out); }
+
+}  // namespace prvsly::card

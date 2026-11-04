@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Previously, the F12 menu: mockup</title>
+<style>
+  body { margin: 24px; font: 14px/1.45 -apple-system, Helvetica, sans-serif; background: #2b2b33; color: #e8e8ee; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.lead { margin: 0 0 18px; color: #b8b8c4; max-width: 1280px; }
+  .layout { display: grid; grid-template-columns: max-content 1fr; gap: 28px; align-items: start; }
+  /* The view larger than it is, so every pixel the kernel draws is seen. The
+     desk draws itself larger (desk.html?scale), as the kit does with its body's
+     zoom: a zoom on the frame itself moves the attention panel off its
+     place. */
+  iframe { width: 1200px; height: 900px; border: 0; display: block; }
+  .side h2 { font-size: 15px; margin: 0 0 8px; }
+  .side ul { margin: 0 0 18px; padding-left: 18px; }
+  .side li { margin: 0 0 4px; }
+  .side button { font: inherit; margin: 0 6px 6px 0; padding: 3px 10px; }
+  kbd { font: 12px ui-monospace, Menlo, monospace; background: #44444f; padding: 1px 5px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<h1>The F12 menu</h1>
+<p class="lead">The view F12 opens in the middle of the screen, always 800 by 600 and twice that on a screen with room for it, shown here at one and a half times its size. Its menu and panels stay where they are. It is built from the admin's own kit, so the menu, the panels and the questions look as they do in the admin. Every entry of today's menu has its place in one of the panels.</p>
+<div class="layout">
+  <iframe src="desk.html?scale=1.5" title="The F12 menu"></iframe>
+  <div class="side">
+    <h2>Panels</h2>
+    <div>
+      <button data-open="f12-info">Info</button><button data-open="f12-disks">Disks</button><button data-open="f12-machine">Machine</button><button data-open="f12-startup">Startup</button><br>
+      <button data-open="f12-display">Display</button><button data-open="f12-sound">Sound</button><button data-open="f12-network">Network</button><br>
+      <button data-open="restart-next">Restart NeXT</button>
+    </div>
+    <h2 style="margin-top: 14px">Keyboard</h2>
+    <ul>
+      <li><kbd>↑</kbd> <kbd>↓</kbd> walk the menu, <kbd>Return</kbd> opens the panel or asks.</li>
+      <li><kbd>Tab</kbd> walks a panel's controls, <kbd>Space</kbd> sets a switch or radio button, the arrow keys move a slider or a list.</li>
+      <li><kbd>Esc</kbd> closes the panel or the question, and from the menu leaves the view, as <kbd>F12</kbd> does.</li>
+    </ul>
+    <h2>Where today's entries went</h2>
+    <ul>
+      <li><b>Disks</b>: the seven SCSI drives, two optical drives and the floppy in one list; kind, write protection, Insert Disk..., New Blank Disk..., Eject.</li>
+      <li><b>Machine</b>: the machine, ROM, memory, Command and Alternate, mouse speed, the NeXT's Ethernet, variable speed.</li>
+      <li><b>Startup</b>: what the NeXT starts from and every power-on test (today under Machine, Boot).</li>
+      <li><b>Display</b>: picture size, resolution, and the boot screen, which <a href="boot.html">boot.html</a> shows running. <b>Sound</b>: volume, output, both test tones.</li>
+      <li><b>Network</b>: the address, Ethernet or Wi-Fi, the Wi-Fi networks in reach with name, password and country, the web UI with its PIN, the time zone.</li>
+      <li><b>Info</b>: version, machine, ROM, speed, display, network, board. <b>Restart NeXT</b> asks first. <b>Restart Previously</b> and <b>Power Off</b> have NeXTSTEP ask whether to shut down, and Previously follows once it has.</li>
+    </ul>
+  </div>
+</div>
+<script>
+  const frame = document.querySelector("iframe");
+  for (const button of document.querySelectorAll("[data-open]")) {
+    button.addEventListener("click", () => {
+      frame.contentWindow.postMessage({ open: button.dataset.open }, "*");
+      frame.focus();
+    });
+  }
+</script>
+</body>
+</html>

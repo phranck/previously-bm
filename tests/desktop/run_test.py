@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Tests of run.py's helpers: a key's script lines, the keys of a menu's
+path, the white pixels of a screenshot, the sound frames of the "audio"
+lines, a line of previous.cfg in its section, and the count of failed checks.
+
+    python3 tests/desktop/run_test.py
+
+None of them runs the simulator, so they take no time and need no ROMs.
+"""
+
+import contextlib
+import io
+import re
+import unittest
+
+import run
+
+# A screenshot of three pixels: white, black, white.
+PPM = b"P6\n3 1\n255\n" + bytes((255, 255, 255, 0, 0, 0, 255, 255, 255))
+
+
+class HelpersTest(unittest.TestCase):
+    """run.py's helpers."""
+
+    def test_key(self):
+        """A key is pressed at its frame and let go two frames later."""
+        self.assertEqual(run.key(run.USAGE_F12, 100), "100 key 69 1\n102 key 69 0\n")
+
+    def test_keys(self):
+        """The keys of a path, one after the other."""
+        self.assertEqual(run.keys([(run.USAGE_DOWN, 10), (run.USAGE_RETURN, 20)]),
+                         "10 key 81 1\n12 key 81 0\n20 key 40 1\n22 key 40 0\n")
+
+    def test_white_pixels(self):
+        """Only pixels white in all three channels count."""
+        self.assertEqual(run.white_pixels(PPM), 2)
+
+    def test_sound_frames(self):
+        """The sound frames of each "audio" line, in order."""
+        log = ("[sim] frame 420: audio written 1 frames in 1 writes, queue before write min 0, after write max 0,"
+               " underruns 0, changing samples 0, sound 2786 frames\n[log] sound\n"
+               "[sim] frame 800: audio written 2 frames in 2 writes, queue before write min 0, after write max 0,"
+               " underruns 0, changing samples 0, sound 98786 frames\n")
+        self.assertEqual(run.sound_frames(log), [2786, 98786])
+
+    def test_section_line(self):
+        """A key two sections have is found in the section asked for only."""
+        config = "[HardDisk]\nbDiskInserted0 = TRUE\n[MO]\nbDiskInserted0 = FALSE\n"
+
+        def found(section, line):
+            return re.search(run.section_line(section, line), config, re.MULTILINE) is not None
+
+        self.assertTrue(found("HardDisk", "bDiskInserted0 = TRUE"))
+        self.assertFalse(found("HardDisk", "bDiskInserted0 = FALSE"))
+        self.assertTrue(found("MO", "bDiskInserted0 = FALSE"))
+
+    def test_results(self):
+        """A failed check is counted and reported, a passed one only reported."""
+        results = run.Results()
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertTrue(results.check(True, "boot", "fine"))
+            self.assertFalse(results.check(False, "boot", "broken"))
+        self.assertEqual(results.failed, 1)
+        self.assertIn("PASS  boot: fine", output.getvalue())
+        self.assertIn("FAIL  boot: broken", output.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

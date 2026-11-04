@@ -1,0 +1,67 @@
+/**
+ * @file pi_admin.cpp
+ * @brief The admin on the Pi: see `pi_admin.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "boards/raspberry-pi/admin/pi_admin.hpp"
+
+#include "boards/raspberry-pi/admin/log_source.hpp"
+#include "boards/raspberry-pi/admin/shown_claim_code.hpp"
+#include "boards/raspberry-pi/log/log.hpp"
+#include "interface/admin-files/built_files.hpp"
+
+#include <circle/sched/scheduler.h>
+
+#include <new>
+
+namespace prvsly {
+
+namespace {
+
+/// What the hash and the writing of a picture of the screen call now and then: lets Circle's other tasks and the emulator run, since each takes a good part of a second.
+void YieldToTasks() { CScheduler::Get()->Yield(); }
+
+}  // namespace
+
+PiAdmin::PiAdmin(CNetSubSystem &network, const CoreMeters &meters)
+    : m_Password(m_File, m_Workspace.Bytes(), YieldToTasks),
+      m_Files(admin::BuiltFiles()),
+      m_FolderParts{&m_Disks},
+      m_Configuration(m_MachineStore, m_FolderParts, &m_Disks),
+      m_StatusParts{&m_EmulatorRoutes, &m_Configuration},
+      m_Machine(m_Platform, m_StatusParts),
+      m_pJobs(new (std::nothrow) JobTask),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
+      m_EmulatorRoutes(m_Emulator, m_Pictures, m_Machine, YieldToTasks, m_pJobs),
+      m_Board(meters),
+      m_Pi(m_Platform, m_Board),
+      m_Activity(m_Platform, m_Board),
+      m_Disks(m_DiskStore, m_Platform, m_Machine),
+      m_Listed(m_ListedStore),
+      m_Kernel(m_KernelStore),
+#if PRVSLY_TEST_API
+      m_Test(PublishedClaimCode),
+#endif
+#if PRVSLY_TEST_API
+      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_Kernel, &m_Test.Routes()},
+#else
+      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_Kernel},
+#endif
+      m_Frame(m_Platform, m_Workspace.Bytes().empty() ? nullptr : &m_Password, m_Sessions, m_Attempts, m_RouteSets, &m_StartsFile, &m_KernelStore),
+      m_Listener(network),
+      m_Server(m_Frame, m_Log, m_Listener) {
+  if (!HasPassword()) {
+    LogLine(kAdminLogSource, LogWarning) << "No memory for the password hash: nobody can sign in or set a password";
+  }
+  if (m_pJobs == nullptr) {
+    LogLine(kAdminLogSource, LogWarning) << "No memory for the task of the long jobs: a stop or a restart holds every other request until it ends";
+  }
+}
+
+void PiAdmin::Step(double now) {
+  m_Server.Accept(now);
+  m_Server.Serve(now);
+}
+
+}  // namespace prvsly

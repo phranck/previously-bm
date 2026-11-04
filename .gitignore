@@ -1,11 +1,18 @@
+# The folder settings macOS's Finder leaves.
 .DS_Store
+
+# What make builds: the kernels, the boards' libraries, the host tests, the
+# documentation and the card.
+/build/
+
+# Python's compiled scripts and caches.
+__pycache__/
+.pytest_cache/
+*.pyc
 
 # The venv is for developing on a Mac, where pip is blocked by PEP 668. On the
 # Pi everything comes from Debian packages, so nothing here is ever deployed.
 admin/.venv/
-__pycache__/
-.pytest_cache/
-*.pyc
 
 # What packaging/build.py lays out and writes. Built from the tree beside it,
 # so keeping it would be keeping a copy of the repository in the repository.
@@ -23,7 +30,9 @@ admin/display/pixel-exact.so
 # runs the built interface, and esbuild and Oxlint are what a person building
 # it needs on their own machine.
 admin/node_modules/
-admin/package-lock.json
+
+# What npm installs for the mockup's measuring tool.
+/tools/f12-mockup/node_modules/
 
 # Where the browser automation leaves its snapshots while a page is being
 # looked at.

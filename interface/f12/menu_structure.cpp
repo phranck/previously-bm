@@ -1,0 +1,409 @@
+/**
+ * @file menu_structure.cpp
+ * @brief The F12 menu's structure: see `menu_structure.hpp`.
+ *
+ * Every label, choice and note is the mockup's (`docs/f12-mockup/desk.html`),
+ * and every effect today's menu's (`src/port/menu.c`, checked against
+ * Previous's `change.c`, P068's findings).
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "interface/f12/menu_structure.hpp"
+
+#include "core/memory/span_at.hpp"
+#include "core/next/next_choices.hpp"
+
+#include <array>
+#include <cstddef>
+#include <span>
+#include <string_view>
+
+namespace prvsly::f12 {
+
+namespace {
+
+/**
+ * @brief The words of a table of choices, as a control's options or ticks.
+ *
+ * Only the compiler runs it, as each table it fills is a constant, so the
+ * kernel holds the words and not the code that picks them.
+ *
+ * @param items The choices (`core/next/next_choices.hpp`).
+ * @param words The member holding each one's words.
+ * @return Their words, in the table's order.
+ */
+template <typename Item, std::size_t Count>
+consteval std::array<std::string_view, Count> Words(const std::array<Item, Count> &items, std::string_view Item::*words) {
+  std::array<std::string_view, Count> found{};
+  for (std::size_t at = 0; at < Count; ++at) {
+    At(std::span{found}, at) = At(std::span{items}, at).*words;
+  }
+  return found;
+}
+
+// --- Info -------------------------------------------------------------------
+
+/// The Info panel's readings of the NeXT: machine, ROM and speed.
+constexpr std::array kInfoNow{
+    Control{.kind = Kind::Reading, .label = "Machine", .setting = Setting::Machine},
+    Control{.kind = Kind::Reading, .label = "ROM", .setting = Setting::Rom},
+    Control{.kind = Kind::Reading, .label = "Speed", .setting = Setting::Speed},
+};
+/// Its readings of what the NeXT runs on: display, network and board.
+constexpr std::array kInfoAround{
+    Control{.kind = Kind::Reading, .label = "Display", .setting = Setting::Display},
+    Control{.kind = Kind::Reading, .label = "Network", .setting = Setting::Address},
+    Control{.kind = Kind::Reading, .label = "Board", .setting = Setting::Board},
+};
+/// The caption under the drawing of the board: Previously's version.
+constexpr std::array kInfoPortrait{
+    Control{.kind = Kind::Reading, .setting = Setting::Version},
+};
+/// The Info panel's groups: the portrait, then both columns of readings.
+constexpr std::array kInfoGroups{
+    Group{.controls = kInfoPortrait},
+    Group{.controls = kInfoNow},
+    Group{.controls = kInfoAround},
+};
+
+// --- Disks ------------------------------------------------------------------
+
+/// The drives the Disks panel lists: the SCSI targets, the optical drives, the floppy drive.
+constexpr std::array<std::string_view, next::kDrives> kDrives{
+    "SCSI Disk 0", "SCSI Disk 1",     "SCSI Disk 2",     "SCSI Disk 3",  "SCSI Disk 4",
+    "SCSI Disk 5", "SCSI Disk 6",     "Optical Drive 0", "Optical Drive 1", "Floppy Drive"};
+/// A SCSI target's kinds, as Previous names them: hard disk, CD-ROM, floppy or none.
+constexpr std::array kDriveKinds = Words(next::kScsiKinds, &next::ScsiKind::name);
+
+/// The list of drives, which chooses the one the group beside it shows.
+constexpr std::array kDriveList{
+    Control{.kind = Kind::List, .setting = Setting::Drive, .options = kDrives},
+};
+/// What the group shows of the chosen drive.
+constexpr std::array kDriveControls{
+    Control{.kind = Kind::Reading, .label = "Disk", .setting = Setting::DriveDisk},
+    Control{.kind = Kind::Radio,
+            .setting = Setting::DriveKind,
+            .effect = Effect::RestartsNext,
+            .options = kDriveKinds,
+            .shown = Shown::ScsiDrive},
+    Control{.kind = Kind::Switch,
+            .label = "Drive Connected",
+            .setting = Setting::DriveConnected,
+            .effect = Effect::RestartsNext,
+            .shown = Shown::OtherDrive},
+    Control{.kind = Kind::Switch,
+            .label = "Write Protected",
+            .setting = Setting::WriteProtected,
+            .effect = Effect::RestartsNextForHardDisk},
+};
+/// The Disks panel's groups: the list, and the group named after the chosen drive.
+constexpr std::array kDisksGroups{
+    Group{.controls = kDriveList},
+    Group{.named_by = Setting::Drive, .controls = kDriveControls},
+};
+/// The Disks panel's buttons, left to right.
+constexpr std::array kDisksButtons{
+    Control{.kind = Kind::Button,
+            .label = "Eject",
+            .effect = Effect::Action,
+            .action = Action::Eject,
+            .enabled = Enabled::DiskInDrive},
+    Control{.kind = Kind::Button,
+            .label = "New Blank Disk...",
+            .effect = Effect::Action,
+            .action = Action::NewBlankDisk,
+            .enabled = Enabled::BlankDiskDrive},
+    Control{.kind = Kind::Button, .label = "Insert Disk...", .effect = Effect::Action, .action = Action::InsertDisk},
+};
+
+// --- Machine ----------------------------------------------------------------
+
+/// The seven machines, as the Config Editor names them.
+constexpr std::array kMachines = Words(next::kMachines, &next::Machine::name);
+/// The memory sizes, as the slider's figure says them.
+constexpr std::array kMemory = Words(next::kMemorySizes, &next::MemorySize::name);
+/// Their tick marks.
+constexpr std::array kMemoryTicks = Words(next::kMemorySizes, &next::MemorySize::tick);
+/// The mouse speeds, slowest to fastest.
+constexpr std::array kMouseSpeeds = Words(next::kMouseSpeeds, &next::MouseSpeed::name);
+/// Five unmarked ticks, for the mouse speed's slider.
+constexpr std::array<std::string_view, 5> kUnmarked{"", "", "", "", ""};
+
+/// The machines as the Config Editor's cells.
+constexpr std::array kMachineCells{
+    Control{.kind = Kind::Cells, .setting = Setting::Machine, .effect = Effect::RestartsNext, .options = kMachines},
+};
+/// The ROM file, the button that chooses another, and the memory.
+constexpr std::array kRomAndMemory{
+    Control{.kind = Kind::Reading, .setting = Setting::Rom},
+    Control{.kind = Kind::Button,
+            .label = "Choose ROM...",
+            .setting = Setting::Rom,
+            .effect = Effect::Action,
+            .action = Action::ChooseRom},
+    Control{.kind = Kind::Slider,
+            .setting = Setting::Memory,
+            .effect = Effect::RestartsNext,
+            .options = kMemory,
+            .ticks = kMemoryTicks,
+            .unit = "MB"},
+};
+/// The keys and the mouse.
+constexpr std::array kKeyboardAndMouse{
+    Control{.kind = Kind::Switch,
+            .label = "Swap Command and Alternate",
+            .setting = Setting::SwapCommandAlternate,
+            .effect = Effect::AtOnce},
+    Control{.kind = Kind::Slider,
+            .setting = Setting::MouseSpeed,
+            .effect = Effect::AtOnce,
+            .options = kMouseSpeeds,
+            .ticks = kUnmarked,
+            .unit = "Mouse"},
+};
+/// How the NeXT runs: its Ethernet and Previous's variable speed.
+constexpr std::array kRunning{
+    Control{.kind = Kind::Switch,
+            .label = "Ethernet Connected",
+            .setting = Setting::EthernetConnected,
+            .effect = Effect::AtOnce},
+    Control{.kind = Kind::Switch, .label = "Variable Speed", .setting = Setting::VariableSpeed, .effect = Effect::RestartsNext},
+};
+/// The Machine panel's groups.
+constexpr std::array kMachineGroups{
+    Group{.legend = "Machine", .controls = kMachineCells},
+    Group{.legend = "ROM and Memory", .controls = kRomAndMemory},
+    Group{.legend = "Keyboard and Mouse", .controls = kKeyboardAndMouse},
+    Group{.legend = "Running", .controls = kRunning},
+};
+
+// --- Startup ----------------------------------------------------------------
+
+/// What the NeXT starts from, as Previous's Boot dialog offers it.
+constexpr std::array kStartDevices = Words(next::kStartDevices, &next::StartDevice::name);
+
+/// The start device as radio buttons.
+constexpr std::array kStartFrom{
+    Control{.kind = Kind::Radio, .setting = Setting::StartFrom, .effect = Effect::RestartsNext, .options = kStartDevices},
+};
+/// The power-on tests, in the mockup's order, row by row.
+constexpr std::array kTests{
+    Control{.kind = Kind::Switch, .label = "Memory Test", .setting = Setting::MemoryTest, .effect = Effect::RestartsNext},
+    Control{.kind = Kind::Switch,
+            .label = "Extended Diagnostics",
+            .setting = Setting::ExtendedDiagnostics,
+            .effect = Effect::RestartsNext},
+    Control{.kind = Kind::Switch, .label = "Power-On Test", .setting = Setting::PowerOnTest, .effect = Effect::RestartsNext},
+    Control{.kind = Kind::Switch, .label = "Show the Display", .setting = Setting::ShowDisplay, .effect = Effect::RestartsNext},
+    Control{.kind = Kind::Switch, .label = "Sound Out Test", .setting = Setting::SoundOutTest, .effect = Effect::RestartsNext},
+    Control{.kind = Kind::Switch, .label = "Loop Until a Key", .setting = Setting::LoopUntilKey, .effect = Effect::RestartsNext},
+    Control{.kind = Kind::Switch, .label = "SCSI Tests", .setting = Setting::ScsiTests, .effect = Effect::RestartsNext},
+    Control{.kind = Kind::Switch, .label = "Verbose", .setting = Setting::Verbose, .effect = Effect::RestartsNext},
+};
+/// The Startup panel's groups.
+constexpr std::array kStartupGroups{
+    Group{.legend = "Start From", .controls = kStartFrom},
+    Group{.legend = "Tests at Power-On", .controls = kTests},
+};
+
+// --- Display ----------------------------------------------------------------
+
+/// The picture's sizes, as the slider's figure says them.
+constexpr std::array<std::string_view, 5> kPictureSizes{"80 %", "85 %", "90 %", "95 %", "100 %"};
+/// Their tick marks.
+constexpr std::array<std::string_view, 5> kPictureSizeTicks{"80", "85", "90", "95", "100"};
+/// The display's modes.
+constexpr std::array<std::string_view, 3> kResolutions{"Automatic", "1920 × 1080", "1280 × 720"};
+
+/// The picture's size as a slider.
+constexpr std::array kPictureSize{
+    Control{.kind = Kind::Slider,
+            .setting = Setting::PictureSize,
+            .effect = Effect::AtOnce,
+            .options = kPictureSizes,
+            .ticks = kPictureSizeTicks,
+            .unit = "%"},
+};
+/// The mode as radio buttons.
+constexpr std::array kResolution{
+    Control{.kind = Kind::Radio,
+            .setting = Setting::Resolution,
+            .effect = Effect::AtOnce,
+            .options = kResolutions,
+            .shown = Shown::ResolutionChoice},
+};
+/// How long the boot screen stands, 2 to 6 s in steps of half a second, as
+/// the slider's figure says it (`PRVSLY_BOOT_SCREEN_TIME_MIN` to
+/// `PRVSLY_BOOT_SCREEN_TIME_MAX` in `core/settings/settings.h`).
+constexpr std::array<std::string_view, 9> kBootScreenTimes{"2 s",   "2.5 s", "3 s",   "3.5 s", "4 s",
+                                                           "4.5 s", "5 s",   "5.5 s", "6 s"};
+/// Their tick marks: the whole seconds.
+constexpr std::array<std::string_view, 9> kBootScreenTimeTicks{"2", "", "3", "", "4", "", "5", "", "6"};
+/// What the boot screen shows, in `prvsly_boot_screen`'s order.
+constexpr std::array<std::string_view, 3> kBootScreens{"Off", "Still", "Animated"};
+
+/// How long the boot screen stands, as a slider.
+constexpr std::array kBootScreenTime{
+    Control{.kind = Kind::Slider,
+            .setting = Setting::BootScreenTime,
+            .effect = Effect::AfterRestart,
+            .options = kBootScreenTimes,
+            .ticks = kBootScreenTimeTicks,
+            .unit = "s"},
+};
+/// What the boot screen shows, as radio buttons.
+constexpr std::array kBootScreen{
+    Control{.kind = Kind::Radio, .setting = Setting::BootScreen, .effect = Effect::AfterRestart, .options = kBootScreens},
+};
+/// The Display panel's groups, row by row as the mockup has them: the
+/// picture's size and the mode, then the boot screen's time and what it shows.
+constexpr std::array kDisplayGroups{
+    Group{.legend = "Picture Size", .controls = kPictureSize},
+    Group{.legend = "Resolution", .controls = kResolution},
+    Group{.legend = "Boot Screen Time", .controls = kBootScreenTime},
+    Group{.legend = "Boot Screen", .controls = kBootScreen},
+};
+
+// --- Sound ------------------------------------------------------------------
+
+/// The volumes, off to full, as the slider's figure says them.
+constexpr std::array<std::string_view, 11> kVolumes{"Off",  "10 %", "20 %", "30 %", "40 %", "50 %",
+                                                    "60 %", "70 %", "80 %", "90 %", "100 %"};
+/// Their tick marks: off, half and full.
+constexpr std::array<std::string_view, 11> kVolumeTicks{"0", "", "", "", "", "50", "", "", "", "", "100"};
+/// Where the sound goes.
+constexpr std::array<std::string_view, 3> kOutputs{"Automatic", "HDMI", "Headphone Jack"};
+
+/// The volume as a slider.
+constexpr std::array kVolume{
+    Control{.kind = Kind::Slider,
+            .setting = Setting::Volume,
+            .effect = Effect::AtOnce,
+            .options = kVolumes,
+            .ticks = kVolumeTicks,
+            .unit = "%"},
+};
+/// The output as radio buttons.
+constexpr std::array kOutput{
+    Control{.kind = Kind::Radio, .setting = Setting::Output, .effect = Effect::AfterRestart, .options = kOutputs},
+};
+/// The Sound panel's groups.
+constexpr std::array kSoundGroups{
+    Group{.legend = "Volume", .controls = kVolume},
+    Group{.legend = "Output", .controls = kOutput},
+};
+/// The Sound panel's buttons, left to right.
+constexpr std::array kSoundButtons{
+    Control{.kind = Kind::Button, .label = "Play NeXT Tone", .effect = Effect::Action, .action = Action::PlayNextTone},
+    Control{.kind = Kind::Button, .label = "Play Test Tone", .effect = Effect::Action, .action = Action::PlayTestTone},
+};
+
+// --- Network ----------------------------------------------------------------
+
+/// How the Pi is connected.
+constexpr std::array<std::string_view, 3> kConnections{"Off", "Ethernet", "Wi-Fi"};
+/// The time zones today's menu offers, UTC-12 to UTC+14 by whole hours.
+constexpr std::array<std::string_view, 27> kTimeZones{
+    "UTC-12", "UTC-11", "UTC-10", "UTC-9", "UTC-8", "UTC-7", "UTC-6", "UTC-5", "UTC-4",
+    "UTC-3",  "UTC-2",  "UTC-1",  "UTC",   "UTC+1", "UTC+2", "UTC+3", "UTC+4", "UTC+5",
+    "UTC+6",  "UTC+7",  "UTC+8",  "UTC+9", "UTC+10", "UTC+11", "UTC+12", "UTC+13", "UTC+14"};
+
+/// The Pi's address, above the groups.
+constexpr std::array kAddress{
+    Control{.kind = Kind::Reading, .label = "Address", .setting = Setting::Address},
+};
+/// The connection as radio buttons.
+constexpr std::array kConnection{
+    Control{.kind = Kind::Radio, .setting = Setting::Connection, .effect = Effect::AfterRestart, .options = kConnections},
+};
+/// The web UI, its PIN and the time zone.
+constexpr std::array kWebUiAndTime{
+    Control{.kind = Kind::Switch, .label = "Web UI", .setting = Setting::WebUi, .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Entry, .label = "PIN", .setting = Setting::WebUiPin, .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Stepper,
+            .label = "Time Zone",
+            .setting = Setting::TimeZone,
+            .effect = Effect::AfterRestart,
+            .options = kTimeZones},
+};
+/// The Wi-Fi networks in reach, the one chosen and the button that looks for them.
+constexpr std::array kWifi{
+    Control{.kind = Kind::List, .setting = Setting::WifiNetwork, .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Entry, .label = "Name", .setting = Setting::WifiName, .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Entry, .label = "Country", .setting = Setting::WifiCountry, .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Entry, .label = "Password", .setting = Setting::WifiPassword, .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Button, .label = "Scan", .effect = Effect::Action, .action = Action::ScanWifi},
+};
+/// The Network panel's groups.
+constexpr std::array kNetworkGroups{
+    Group{.controls = kAddress},
+    Group{.legend = "Connection", .controls = kConnection},
+    Group{.legend = "Web UI and Time", .controls = kWebUiAndTime},
+    Group{.legend = "Wi-Fi", .controls = kWifi},
+};
+
+// --- The panels, the menu and its questions ---------------------------------
+
+/// The seven panels, in the menu's order.
+constexpr std::array kPanels{
+    Panel{.id = PanelId::Info,
+          .title = "Info",
+          .groups = kInfoGroups,
+          .note = "The NeXT is emulated by Previous, by Andreas Grabher, Simon Schubiger and Gilles Fetis. Its ROM and "
+                  "NeXTSTEP are your own."},
+    Panel{.id = PanelId::Disks,
+          .title = "Disks",
+          .groups = kDisksGroups,
+          .note = "Disk images are in the disks folder on the card. Changing a hard disk restarts the NeXT.",
+          .buttons = kDisksButtons},
+    Panel{.id = PanelId::Machine,
+          .title = "Machine",
+          .groups = kMachineGroups,
+          .note = "A change of machine, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM "
+                  "2.x, the Turbos ROM 3.x."},
+    Panel{.id = PanelId::Startup,
+          .title = "Startup",
+          .groups = kStartupGroups,
+          .note = "A change here restarts the NeXT. Its ROM monitor (NeXT>) offers more: p sets these, b starts from a "
+                  "device."},
+    Panel{.id = PanelId::Display,
+          .title = "Display",
+          .groups = kDisplayGroups,
+          .note = "If the screen cuts off the edges of the picture, make it smaller."},
+    Panel{.id = PanelId::Sound,
+          .title = "Sound",
+          .groups = kSoundGroups,
+          .note = "Previously takes a new output after it restarts.",
+          .buttons = kSoundButtons},
+    Panel{.id = PanelId::Network,
+          .title = "Network",
+          .groups = kNetworkGroups,
+          .note = "Previously takes changes here after it restarts."},
+};
+
+/// The menu's entries, from the top.
+constexpr std::array kEntries{
+    Entry{.label = "Info...", .opens = PanelId::Info},
+    Entry{.label = "Disks...", .opens = PanelId::Disks},
+    Entry{.label = "Machine...", .opens = PanelId::Machine},
+    Entry{.label = "Startup...", .opens = PanelId::Startup},
+    Entry{.label = "Display...", .opens = PanelId::Display},
+    Entry{.label = "Sound...", .opens = PanelId::Sound},
+    Entry{.label = "Network...", .opens = PanelId::Network},
+    Entry{.label = "Restart NeXT", .action = Action::RestartNext},
+    Entry{.label = "Restart Previously", .action = Action::RestartPreviously},
+    Entry{.label = "Power Off", .action = Action::PowerOff},
+    Entry{.label = "Hide", .action = Action::Hide},
+};
+
+}  // namespace
+
+std::span<const Entry> Entries() { return kEntries; }
+
+std::span<const Panel> Panels() { return kPanels; }
+
+const Panel &PanelOf(PanelId id) { return At(std::span{kPanels}, static_cast<std::size_t>(id)); }
+
+}  // namespace prvsly::f12

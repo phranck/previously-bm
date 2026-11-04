@@ -1,0 +1,174 @@
+/**
+ * @file pi_admin.hpp
+ * @brief The admin on the Pi, whole: its machine, its password on the card, its sessions, its attempts, its routes, its frame, its listening socket and its server.
+ *
+ * The password hash needs `crypto::ScryptWorkspaceBytes({})` bytes, 16 MiB, of
+ * working memory. They are taken from the heap when the admin is made. If the
+ * heap has no room, the admin still runs but has no password to check, which
+ * means nobody can sign in or set one (`AccessRoutes`).
+ *
+ * The routes about the NeXT drive the emulator the kernel runs and keep the
+ * pictures of its screen on the card (`PiEmulator`, `CardPictures`); their
+ * stops, restarts and switchings off run in a task of their own (`JobTask`),
+ * so the admin answers meanwhile. The
+ * routes of the machine's configuration keep `previous.cfg` and the saved
+ * configurations on the card (`CardMachineStore`). The routes about the disks
+ * stand on the card and the emulator's drives (`CardDiskStore`). The routes
+ * that download and upload the files of the list keep them on the card
+ * (`CardListedFileStore`). The route that installs a new kernel keeps it on
+ * the card where the firmware of this board loads it from (`CardKernelStore`).
+ * A test build (`PRVSLY_TEST_API`) has one set of routes more, the test
+ * loop's (`PiTestRoutes`).
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_PI_ADMIN_HPP_
+#define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_PI_ADMIN_HPP_
+
+#include "boards/raspberry-pi/admin-disks/card_disk_store.hpp"
+#include "boards/raspberry-pi/admin-emulator/card_pictures.hpp"
+#include "boards/raspberry-pi/admin-emulator/pi_emulator.hpp"
+#include "boards/raspberry-pi/admin-machine/card_machine_store.hpp"
+#include "boards/raspberry-pi/admin/card_kernel_store.hpp"
+#include "boards/raspberry-pi/admin/card_listed_file_store.hpp"
+#include "boards/raspberry-pi/admin/card_password_file.hpp"
+#include "boards/raspberry-pi/admin/circle_peer.hpp"
+#include "boards/raspberry-pi/admin/hash_workspace.hpp"
+#include "boards/raspberry-pi/admin/job_task.hpp"
+#include "boards/raspberry-pi/admin/pi_board_source.hpp"
+#include "boards/raspberry-pi/admin/pi_log_sink.hpp"
+#include "boards/raspberry-pi/admin/pi_platform.hpp"
+#include "boards/raspberry-pi/admin/starts_file.hpp"
+#include "boards/raspberry-pi/circle/headers.hpp"
+#include "core/idle/core_meters.hpp"
+#include "prvsly_test_api.h"
+#include "interface/admin-access/attempts.hpp"
+#include "interface/admin-access/password.hpp"
+#include "interface/admin-access/sessions.hpp"
+#include "interface/admin-board/activity_routes.hpp"
+#include "interface/admin-board/pi_routes.hpp"
+#include "interface/admin-disks/disk_routes.hpp"
+#include "interface/admin-emulator/emulator_routes.hpp"
+#include "interface/admin-files/file_routes.hpp"
+#include "interface/admin-frame/folder_part.hpp"
+#include "interface/admin-frame/frame.hpp"
+#include "interface/admin-frame/machine_routes.hpp"
+#include "interface/admin-frame/routes.hpp"
+#include "interface/admin-frame/server.hpp"
+#include "interface/admin-frame/status_part.hpp"
+#include "interface/admin-kernel/kernel_routes.hpp"
+#include "interface/admin-listed-files/listed_file_routes.hpp"
+#include "interface/admin-machine/configuration_routes.hpp"
+
+#if PRVSLY_TEST_API
+#include "boards/raspberry-pi/admin-test/pi_test_routes.hpp"
+#endif
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
+namespace prvsly {
+
+/** @brief The admin and everything it stands on, made together. */
+class PiAdmin {
+public:
+  /**
+   * @brief An admin that is not listening yet.
+   * @param network Circle's network, which is up; it outlives the admin.
+   * @param meters What the cores keep of the time they wait, which the admin shows as their load; they outlive the admin.
+   */
+  PiAdmin(CNetSubSystem &network, const CoreMeters &meters);
+  PiAdmin(const PiAdmin &) = delete;
+  PiAdmin &operator=(const PiAdmin &) = delete;
+  PiAdmin(PiAdmin &&) = delete;
+  PiAdmin &operator=(PiAdmin &&) = delete;
+
+  /** @brief Closes every connection. */
+  ~PiAdmin() { m_Server.CloseAll(); }
+
+  /**
+   * @brief Starts listening.
+   * @param port The port.
+   * @return `false` if the port cannot be bound or the socket put to listen.
+   */
+  [[nodiscard]] bool Listen(std::uint16_t port) { return m_Listener.Listen(port); }
+
+  /**
+   * @brief Accepts the clients that are connected and serves every connection once; it does not wait.
+   * @param now The time in seconds on a clock that only goes forward.
+   */
+  void Step(double now);
+
+  /**
+   * @brief Whether the last step left the next piece of an answer waiting for a socket that still takes bytes (`admin::Server::Sending()`).
+   * @return `true` if so, and the caller steps again at once; `false` otherwise, which is the default before the first step.
+   */
+  [[nodiscard]] bool Sending() const { return m_Server.Sending(); }
+
+  /**
+   * @brief How many requests the admin has answered.
+   * @return The count since it was made, any answer counted whatever its status; `0` at the start.
+   */
+  [[nodiscard]] std::uint64_t Handled() const { return m_Frame.Handled(); }
+
+  /**
+   * @brief Whether the admin has a password to check.
+   * @return `false` if the heap had no room for the hash's working memory.
+   */
+  [[nodiscard]] bool HasPassword() const { return !m_Workspace.Bytes().empty(); }
+
+  /**
+   * @brief The claim code the Pi shows while the admin has no password (`admin::Frame::ClaimCode()`); it reads the password file.
+   * @return The code; `std::nullopt` once the admin has a password.
+   */
+  [[nodiscard]] std::optional<std::string_view> ClaimCode() { return m_Frame.ClaimCode(); }
+
+private:
+  PiPlatform m_Platform;                       ///< The Pi.
+  PiLogSink m_Log;                             ///< Takes the connections' log lines.
+  CardPasswordFile m_File;                     ///< Where the password is kept: on the card.
+  HashWorkspace m_Workspace;                   ///< The working memory of the hash; empty if there was no room.
+  admin::Password m_Password;                  ///< The machine's password; used only if `m_Workspace` is not empty.
+  admin::Sessions m_Sessions;                  ///< The browsers signed in.
+  admin::Attempts m_Attempts;                  ///< The wrong answers by source.
+  admin::FileRoutes m_Files;                   ///< The files of the interface the kernel was built with.
+  PiEmulator m_Emulator;                       ///< The NeXT the kernel runs.
+  CardPictures m_Pictures;                     ///< The kept pictures of its screen, on the card.
+  CardMachineStore m_MachineStore;             ///< The emulator's configuration and the saved configurations, on the card.
+  /// How many parts the tree of files holds before Machines: `1`, the disks'.
+  static constexpr std::size_t kFolderPartCount = 1;
+  std::array<admin::FolderPart *, kFolderPartCount> m_FolderParts;  ///< What the tree of files holds before Machines: the disks' folders.
+  admin::ConfigurationRoutes m_Configuration;  ///< The machine's configuration: the settled view, the tree of files, the saved ones, and the status's configuration, its file and whether the Pi is set up, which asks the disks whether a system is on the card.
+  std::array<const admin::StatusPart *, 2> m_StatusParts;  ///< What the status adds to the machine's facts: the emulator's, then the configuration's.
+  admin::MachineRoutes m_Machine;              ///< The status and the reboot.
+  /// The task the stops, restarts and switchings off of the Pi run in, which the scheduler owns from its constructor on; `nullptr` if the heap had no room for it, and then each runs inside its request.
+  JobTask *m_pJobs = nullptr;
+  admin::EmulatorRoutes m_EmulatorRoutes;      ///< Starting and stopping the NeXT, and the pictures of its screen.
+  PiBoardSource m_Board;                       ///< The Pi's temperature, power, memory, card, cores and emulator, for the two sets below.
+  admin::PiRoutes m_Pi;                        ///< How the board is doing and what is worth saying about it.
+  admin::ActivityRoutes m_Activity;            ///< What Activity Monitor draws, once and as a stream.
+  CardDiskStore m_DiskStore;                   ///< The card and the NeXT's drives, as the disk routes use them.
+  admin::DiskRoutes m_Disks;                   ///< The routes about the disks, and the tree's folders about the card.
+  CardListedFileStore m_ListedStore;           ///< The files of the list, on the card.
+  admin::ListedFileRoutes m_Listed;            ///< The download and the upload of the files of the list.
+  CardKernelStore m_KernelStore;               ///< This board's kernel on the card, `kBoardKernelName` in the root and in `kKernelPrefixFolder`; the frame asks it before a restart whether the next start finds a kernel.
+  admin::KernelRoutes m_Kernel;                ///< The route that installs a new kernel.
+#if PRVSLY_TEST_API
+  PiTestRoutes m_Test;                         ///< The test loop's routes: the screen, the keys, the mouse, the test card and the log; only a test build has them.
+#endif
+  /// How many sets of routes the frame is asked after its own: `10` in a test build, the files', the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's, the kernel's and the test loop's; `9` otherwise, without the last.
+  static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 10 : 9;
+  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the files, the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's, the kernel's, the test loop's.
+  CardStartsFile m_StartsFile;                 ///< The start counter on the card, which the frame clears before a restart it asks for.
+  admin::Frame m_Frame;                        ///< Decides about the requests.
+  CircleListener m_Listener;                   ///< The listening socket.
+  admin::Server m_Server;                      ///< Moves the bytes between the sockets and the connections.
+};
+
+}  // namespace prvsly
+
+#endif  // PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_PI_ADMIN_HPP_

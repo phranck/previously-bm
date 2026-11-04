@@ -1,0 +1,267 @@
+/**
+ * @file host_entry.cpp
+ * @brief `host/`'s functions on the desktop, which the emulator calls.
+ *
+ * Each passes the call on to the simulator (`simulator.hpp`) or to the part
+ * of the desktop board that does the work, as the Pi's `host_entry.cpp`
+ * does on the Pi. The `host/` headers say what each call gives on the
+ * desktop.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "host/clock.h"
+#include "host/input.h"
+#include "host/log.h"
+#include "host/networking.h"
+#include "host/picture.h"
+#include "host/settings.h"
+#include "host/sound_output.h"
+#include "host/system.h"
+
+#include "boards/desktop/network/host_network.hpp"
+#include "boards/desktop/simulator/simulator.hpp"
+#include "core/memory/span_at.hpp"
+#include "core/settings/settings.h"
+#include "core/text/copy_text.hpp"
+#include "core/text/text_line.hpp"
+
+#include <array>
+#include <cstddef>
+#include <span>
+#include <string_view>
+
+namespace {
+
+using prvsly::desktop::Simulator;
+
+/// The display's width, as a 720p screen's: `1280` pixels.
+/// `prvsly_display_size()` gives it, which the menu's About shows. Nothing
+/// else is laid out by it: the simulator has no window.
+constexpr int kDisplayWidth = 1280;
+/// The display's height, as a 720p screen's: `720` rows, given as
+/// `kDisplayWidth` is.
+constexpr int kDisplayHeight = 720;
+/// The bytes in a pixel of the frame buffer, RGB565: `2`.
+/// `prvsly_picture_open()` gives the emulator the pitch in bytes as
+/// `SimPicture::Pitch()` times it.
+constexpr int kBytesPerPixel = 2;
+/// The machine's name: `"Desktop simulator"`, which the F12 menu's Info
+/// panel shows as the board.
+constexpr const char *kBoardName = "Desktop simulator";
+
+/// The Wi-Fi networks that seem to be around with `PRVSLY_SIM_WIFI`, as
+/// `prvsly_wifi_scan()` gives them to the menu, which lists them strongest
+/// first: `"CoffeeShop"` at `-71` dBm, open; `"StdWiFiPoint"` at `-48` dBm,
+/// secure; `"A very long network name, 32 ch."`, `32` characters, the most an SSID has, at `-80`
+/// dBm, secure; and `"AppleNet"` at `-60` dBm, open.
+constexpr std::array<prvsly_wifi_network, 4> kNetworksAround{{
+    {"CoffeeShop", -71, 0},
+    {"StdWiFiPoint", -48, 1},
+    {"A very long network name, 32 ch.", -80, 1},
+    {"AppleNet", -60, 0},
+}};
+
+}  // namespace
+
+// host/ fixes these functions' signatures, which are C.
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+extern "C" {
+
+const char *prvsly_setting_text(const char *name, const char *default_value) {
+  return Simulator::Get().Settings().Text(name, default_value);
+}
+
+int prvsly_setting_int(const char *name, int default_value) { return Simulator::Get().Settings().Integer(name, default_value); }
+
+double prvsly_setting_real(const char *name, double default_value) {
+  return Simulator::Get().Settings().Real(name, default_value);
+}
+
+int prvsly_setting_set(const char *name, const char *value) { return Simulator::Get().Settings().Set(name, value) ? 1 : 0; }
+
+int prvsly_settings_save(void) { return Simulator::Get().Settings().Save() ? 1 : 0; }
+
+double prvsly_time(void) { return Simulator::Get().Clock().Now(); }
+
+void prvsly_sleep_us(unsigned us) { Simulator::Get().Sleep(us); }
+
+int prvsly_picture_open(int width, int height, uint16_t **pixels, int *pitch) {
+  prvsly::desktop::SimPicture &picture = Simulator::Get().Picture();
+  if (!picture.Open(width, height)) {
+    return 1;
+  }
+  *pixels = picture.Pixels().data();
+  *pitch = picture.Pitch() * kBytesPerPixel;
+  return 0;
+}
+
+void prvsly_picture_view(int x, int y, int w, int h, double aspect) {
+  Simulator::Get().SetView({.left = x, .top = y, .width = w, .height = h}, aspect);
+}
+
+void prvsly_picture_replace(const uint16_t *pixels, int width, int height, uint16_t border) {
+  Simulator::Get().Picture().SetReplacement({.pixels = pixels, .width = width, .height = height, .border = border});
+}
+
+void prvsly_picture_show(int wait_vsync) { Simulator::Get().Show(wait_vsync != 0); }
+
+int prvsly_picture_ready(void) { return 1; }  // The simulator has no display to wait for.
+
+void prvsly_picture_times(double *tasks, double *log, double *picture) {
+  // Nothing else shares the emulator's thread.
+  *tasks = 0.0;
+  *log = 0.0;
+  *picture = 0.0;
+}
+
+void prvsly_display_size(int *width, int *height) {
+  *width = kDisplayWidth;
+  *height = kDisplayHeight;
+}
+
+int prvsly_display_match_rate(double /*fps*/) { return 0; }
+
+int prvsly_display_resolution_choice(void) { return 0; }
+
+unsigned prvsly_sound_open(unsigned /*freq*/, int channels, unsigned latency_frames) {
+  // The output plays at its own rate, which the emulator is told.
+  return Simulator::Get().OpenSound(channels > 1 ? 2U : 1U, latency_frames);
+}
+
+unsigned prvsly_sound_latency_frames(void) { return Simulator::Get().SoundLatencyFrames(); }
+
+unsigned prvsly_sound_free_frames(void) { return Simulator::Get().SoundFreeFrames(); }
+
+void prvsly_sound_write(const int16_t *samples, unsigned frames) {
+  Simulator &simulator = Simulator::Get();
+  simulator.WriteSound(std::span<const int16_t>{samples, std::size_t{frames} * simulator.SoundChannels()}, frames);
+}
+
+int prvsly_key_event(int *usage, int *pressed) {
+  Simulator &simulator = Simulator::Get();
+  simulator.Tick();
+  const std::optional<input::KeyChange> change = simulator.Input().Next();
+  if (!change) {
+    return 0;
+  }
+  *usage = change->usage;
+  *pressed = change->pressed ? 1 : 0;
+  return 1;
+}
+
+int prvsly_key_down(int usage) { return usage >= 0 && Simulator::Get().Input().Down(static_cast<unsigned>(usage)) ? 1 : 0; }
+
+unsigned prvsly_key_modifiers(void) { return Simulator::Get().Input().Modifiers(); }
+
+int prvsly_mouse_read(int *dx, int *dy, int *buttons) {
+  const std::optional<input::MouseMotion> motion = Simulator::Get().Input().TakeMouse();
+  if (!motion) {
+    return 0;
+  }
+  *dx = motion->dx;
+  *dy = motion->dy;
+  *buttons = static_cast<int>(motion->buttons);
+  return 1;
+}
+
+void prvsly_reboot(void) { Simulator::Get().Exit("reboot"); }
+
+void prvsly_power_off(void) { Simulator::Get().Exit("power off"); }
+
+const char *prvsly_network_name(void) {
+  return prvsly_hostname(Simulator::Get().Settings().Text(PRVSLY_SETTING_HOSTNAME, nullptr));
+}
+
+int prvsly_network_address(char *address, unsigned size) {
+  const std::optional<std::string_view> found = Simulator::Get().Address();
+  if (!found) {
+    return 0;
+  }
+  prvsly::CopyText(*found, std::span<char>{address, size});
+  return 1;
+}
+
+int prvsly_admin_claim_code(char * /*code*/, unsigned /*size*/) { return 0; }  // The desktop simulator runs no admin.
+
+void prvsly_network_status(char *text, unsigned size) {
+  const std::optional<std::string_view> address = Simulator::Get().Address();
+  prvsly::TextLine line;
+  if (address) {
+    line << "Wi-Fi " << *address;
+  } else {
+    line << "Off";
+  }
+  prvsly::CopyText(line.View(), std::span<char>{text, size});
+}
+
+int prvsly_wifi_scan(struct prvsly_wifi_network *networks, int max) {
+  if (!Simulator::Get().Wifi()) {
+    return -1;
+  }
+  const std::span<prvsly_wifi_network> out{networks, max > 0 ? static_cast<std::size_t>(max) : 0};
+  const std::size_t count = std::min(out.size(), kNetworksAround.size());
+  for (std::size_t index = 0; index < count; ++index) {
+    prvsly::At(out, index) = prvsly::At(std::span{kNetworksAround}, index);
+  }
+  return static_cast<int>(count);
+}
+
+int prvsly_tcp_connect(const char *host, const char *port) { return prvsly::desktop::TcpConnect(host, port); }
+
+int prvsly_tcp_recv(int connection, void *buffer, unsigned size) {
+  return prvsly::desktop::TcpReceive(connection, std::span<std::byte>{static_cast<std::byte *>(buffer), size});
+}
+
+int prvsly_tcp_send(int connection, const void *buffer, unsigned size) {
+  return prvsly::desktop::TcpSend(connection, std::span<const std::byte>{static_cast<const std::byte *>(buffer), size});
+}
+
+void prvsly_tcp_close(int connection) { prvsly::desktop::CloseSocket(connection); }
+
+int prvsly_udp_open(void) { return prvsly::desktop::UdpOpen(); }
+
+int prvsly_udp_send(int handle, uint32_t ip, unsigned port, const void *data, unsigned size) {
+  return prvsly::desktop::UdpSend(handle, {.ip = ip, .port = port},
+                                  std::span<const std::byte>{static_cast<const std::byte *>(data), size});
+}
+
+int prvsly_udp_recv(int handle, void *buffer, unsigned size, uint32_t *ip, unsigned *port) {
+  prvsly::desktop::UdpAddress from{};
+  const int received = prvsly::desktop::UdpReceive(handle, std::span<std::byte>{static_cast<std::byte *>(buffer), size}, from);
+  *ip = from.ip;
+  *port = from.port;
+  return received;
+}
+
+void prvsly_udp_close(int handle) { prvsly::desktop::CloseSocket(handle); }
+
+int prvsly_dns_server(uint32_t *ip) {
+  const std::optional<std::uint32_t> server = prvsly::desktop::HostNameServer();
+  if (!server) {
+    return 0;
+  }
+  *ip = *server;
+  return 1;
+}
+
+int prvsly_run_in_background(void (*fn)(void *arg), void *arg) { return prvsly::desktop::RunInBackground(fn, arg) ? 1 : 0; }
+
+const char *prvsly_board_name(void) { return kBoardName; }
+
+enum prvsly_board prvsly_which_board(void) { return PRVSLY_BOARD_OTHER; }
+
+void prvsly_cpu_status(unsigned *mhz, unsigned *celsius) {
+  // The host's clock and temperature are nothing the NeXT's speed depends on here.
+  *mhz = 0;
+  *celsius = 0;
+}
+
+void prvsly_log(const char *message) {
+  prvsly::TextLine line;
+  line << "[log] " << message;
+  Simulator::Report(line.View());
+}
+
+}  // extern "C"
+// NOLINTEND(bugprone-easily-swappable-parameters)

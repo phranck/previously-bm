@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>F12 menu, the notifications over the NeXT's picture</title>
+<link rel="stylesheet" href="nextstep.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  /* The NeXT's screen at its own 1120 by 832, NeXTSTEP 3.3 as it runs, which
+     the notifications stand on as the kernel would draw them into its
+     picture. */
+  html, body { margin: 0; width: 1120px; height: 832px; overflow: hidden; }
+  body { background: url("grabs/preferences-mouse.png") no-repeat 0 0; }
+</style>
+</head>
+<body>
+<nx-notifications></nx-notifications>
+<script type="module">
+import { defineTheKit } from "./nextstep.js";
+
+defineTheKit();
+/* What the kernel shows over the NeXT's picture today, as the admin shows a
+   notification: beside the dock, the newest under the others. Each goes
+   after a few seconds or when its close button is clicked (P119). */
+const stack = document.querySelector("nx-notifications");
+stack.post("webui", { art: "sign-info", headline: "Web UI", message: "http://10.0.0.159/ opens it from any browser on the network." });
+stack.post("disk", { art: "sign-alert", headline: "SCSI Disk 0", message: "nextstep-3.3.img is not on the card, so the drive is empty." });
+stack.post("previous", { art: "stop", headline: "Previous", message: "Error saving config file." });
+</script>
+</body>
+</html>

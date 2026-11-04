@@ -1,0 +1,256 @@
+/**
+ * @file video_output.cpp
+ * @brief The Pi 4 and Pi 5 display: see `video_output.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "boards/raspberry-pi/picture/video_output.hpp"
+
+#include "boards/raspberry-pi/picture/log_source.hpp"
+#include "boards/raspberry-pi/log/log.hpp"
+#include "boards/raspberry-pi/log/log_device.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+namespace {
+
+/// The scale `Allocate()` lays the whole buffer out at: `1.0`, as large as
+/// the screen takes, until the emulator sets its own view with the `scale`
+/// setting.
+constexpr double kWholeScale = 1.0;
+
+}  // namespace
+
+bool Pi4Video::Initialize(Driver driver) {
+  m_Driver = driver;
+  m_Display = av::QueryDisplaySize();
+  if (!m_Framebuffer.Initialize(m_Display)) {
+    return false;
+  }
+  m_bHaveFramebuffer = true;
+  FlushStartupLog();
+
+  // The direct display driver takes over from the firmware's framebuffer,
+  // which stays as the fall back if it can't.
+  if (driver != Driver::Firmware) {
+    m_Kms = std::make_unique<av::KmsScreen>();
+    if (!m_Kms->Attach(m_Framebuffer.Memory(), m_Framebuffer.Pitch())) {
+      m_Kms.reset();
+    } else {
+      prvsly::LogLine(av::kLogSource, LogNotice) << "Picture by the kernel's display lists on the HVS";
+    }
+  }
+  FlushStartupLog();
+  return true;
+}
+
+av::SourcePicture Pi4Video::Source() const {
+  if (Bordered()) {
+    const kms::Size size = m_BorderedLayout.size;
+    return {.pixels = m_Bordered.Span(), .pitch = size.width, .view = {.left = 0, .top = 0, .width = size.width, .height = size.height}};
+  }
+  if (Replaced()) {
+    const auto width = static_cast<unsigned>(m_Replacement.width);
+    const auto height = static_cast<unsigned>(m_Replacement.height);
+    return {.pixels = {m_Replacement.pixels, std::size_t{width} * height},
+            .pitch = width,
+            .view = {.left = 0, .top = 0, .width = width, .height = height}};
+  }
+  return {.pixels = m_Source.Span(), .pitch = m_nSourceWidth, .view = m_View};
+}
+
+bool Pi4Video::Replaced() const { return prvsly_replacement_present(&m_Replacement) != 0; }
+
+bool Pi4Video::Bordered() const {
+  return Replaced() && !m_Bordered.Empty() &&
+         m_Bordered.Span().size() == std::size_t{m_BorderedLayout.size.width} * m_BorderedLayout.size.height;
+}
+
+void Pi4Video::FitBorder() {
+  if (!Replaced()) {
+    m_Bordered.Reset();
+    return;
+  }
+  const av::Bordered layout = av::BorderPicture(DisplaySize(), {.width = static_cast<unsigned>(m_Replacement.width),
+                                                                .height = static_cast<unsigned>(m_Replacement.height)});
+  const std::size_t pixels = std::size_t{layout.size.width} * layout.size.height;
+  if (m_Bordered.Span().size() != pixels && !m_Bordered.Allocate(pixels)) {
+    return;
+  }
+  m_BorderedLayout = layout;
+  m_Bordered.Fill(m_Replacement.border);
+  CopyIntoBorder();
+}
+
+void Pi4Video::CopyIntoBorder() {
+  if (!Bordered()) {
+    return;
+  }
+  const auto width = static_cast<std::size_t>(m_Replacement.width);
+  const auto height = static_cast<std::size_t>(m_Replacement.height);
+  const std::span<const std::uint16_t> picture{m_Replacement.pixels, width * height};
+  const std::span<std::uint16_t> bordered = m_Bordered.Span();
+  for (std::size_t row = 0; row < height; ++row) {
+    const std::size_t start = (m_BorderedLayout.top + row) * m_BorderedLayout.size.width + m_BorderedLayout.left;
+    std::ranges::copy(picture.subspan(row * width, width), bordered.subspan(start, width).begin());
+  }
+}
+
+av::ViewRequest Pi4Video::Request(av::PictureFit fit) const {
+  if (Replaced()) {
+    const av::ViewRect shown = Source().view;
+    return {.view_height = shown.height,
+            .aspect = static_cast<double>(shown.width) / shown.height,
+            .scale = kWholeScale,
+            .fit = av::PictureFit::WholeMultiples};
+  }
+  return {.view_height = m_View.height, .aspect = m_fAspect, .scale = m_fScale, .fit = fit};
+}
+
+void Pi4Video::LayOut() {
+  FitBorder();
+  const av::ViewRect view = Source().view;
+  if (view.width == 0 || view.height == 0) {
+    return;
+  }
+  if (m_Kms) {
+    SetViewKms();
+    return;
+  }
+  m_Framebuffer.Place(Request(av::PictureFit::WholeMultiples), view);
+}
+
+void Pi4Video::SetReplacement(const prvsly_replacement &replacement) {
+  const bool was = Replaced();
+  const av::ViewRect before = Source().view;
+  m_Replacement = prvsly_replacement_present(&replacement) != 0 ? replacement : prvsly_replacement{};
+  const av::ViewRect after = Source().view;
+  // Only another picture or another size is laid out again: new pixels of
+  // the same size are read with the next frame.
+  if (m_bHaveFramebuffer && (was != Replaced() || before.width != after.width || before.height != after.height)) {
+    LayOut();
+  }
+}
+
+int Pi4Video::Allocate(int width, int height, uint16_t **pixels, int *pitch) {
+  if (!m_bHaveFramebuffer || width <= 0 || height <= 0) {
+    return -1;
+  }
+  const auto columns = static_cast<unsigned>(width);
+  const auto lines = static_cast<unsigned>(height);
+  if (!m_Source.Allocate(std::size_t{columns} * lines)) {
+    m_nSourceWidth = 0;
+    return -1;
+  }
+  m_nSourceWidth = columns;
+  m_Source.Fill(0);
+  *pixels = m_Source.Span().data();
+  *pitch = width * static_cast<int>(sizeof(std::uint16_t));
+  SetView({.left = 0, .top = 0, .width = width, .height = height, .aspect = static_cast<double>(width) / height},
+          kWholeScale);
+  return 0;
+}
+
+void Pi4Video::SetView(const HostView &view, double scale) {
+  if (!m_bHaveFramebuffer || view.left < 0 || view.top < 0 || view.width <= 0 || view.height <= 0) {
+    return;
+  }
+  m_View = {.left = static_cast<unsigned>(view.left),
+            .top = static_cast<unsigned>(view.top),
+            .width = static_cast<unsigned>(view.width),
+            .height = static_cast<unsigned>(view.height)};
+  m_fAspect = view.aspect;
+  m_fScale = scale;
+  // A picture shown in place of the emulator's keeps its place; the view is
+  // laid out when it goes.
+  if (!Replaced()) {
+    LayOut();
+  }
+}
+
+void Pi4Video::SetViewKms() {
+  const av::ViewRect view = Source().view;
+  const av::Placement placement = av::PlaceView(m_Kms->Size(), Request(av::PictureFit::Fill), av::kHvsAlignment);
+  // The HVS takes the view as it is and scales it: sharply at a whole
+  // multiple of the view's height, smoothly at any other size, where
+  // nearest neighbour would show some lines more often than others or
+  // leave some out.
+  if (!m_Kms->ShowPicture({.source = {.width = view.width, .height = view.height},
+                           .left = placement.left,
+                           .top = placement.top,
+                           .shown = {.width = placement.width, .height = placement.height},
+                           .nearest = placement.whole_multiple})) {
+    // Back to the firmware's framebuffer.
+    prvsly::LogLine(av::kLogSource, LogWarning) << "Can't show the picture on the HVS; using the framebuffer";
+    m_Kms->Release();
+    m_Kms.reset();
+    LayOut();
+  }
+}
+
+void Pi4Video::Present(bool wait_vsync) {
+  if (!m_bHaveFramebuffer || m_Source.Empty()) {
+    return;
+  }
+  CopyIntoBorder();
+  if (m_Kms) {
+    if (m_bKmsResize && Source().view.width > 0) {
+      m_bKmsResize = false;
+      FitBorder();
+      SetViewKms();
+    }
+    // SetViewKms() may have fallen back to the framebuffer.
+    if (m_Kms) {
+      PresentKms(wait_vsync);
+      return;
+    }
+  }
+  PresentFramebuffer(wait_vsync);
+}
+
+void Pi4Video::PresentFramebuffer(bool wait_vsync) {
+  m_Framebuffer.DrawSharp(Source());
+  m_Framebuffer.Flip(wait_vsync);
+}
+
+void Pi4Video::PresentKms(bool wait_vsync) {
+  const av::SourcePicture source = Source();
+  // Nothing to draw or show when the screen already shows the view as it
+  // is; waits for the vertical blank are still waited for.
+  if (!wait_vsync && m_Kms->ShowsView(source)) {
+    return;
+  }
+  m_Kms->PresentView(source, wait_vsync);
+}
+
+bool Pi4Video::FrameReady() const { return !m_Kms || m_Kms->CanPresent(); }
+
+kms::Size Pi4Video::DisplaySize() const { return m_Kms ? m_Kms->Size() : m_Display; }
+
+bool Pi4Video::MatchRate(double fps, unsigned audio_fs, unsigned lines) {
+  if (!m_Kms || m_Driver != Driver::Kms) {
+    return false;
+  }
+  const av::RateMatch match = m_Kms->MatchRate({.fps = fps, .audio_sample_rate = audio_fs, .lines = lines});
+  if (match.resized) {
+    // A new size: the picture is laid out again before the next frame.
+    m_bKmsResize = true;
+  }
+  return match.changed;
+}
+
+bool Pi4Video::ResolutionChoice() const { return m_Kms && m_Driver == Driver::Kms; }
+
+void Pi4Video::Blank() {
+  if (m_Kms) {
+    m_Kms->Blank();
+    return;
+  }
+  if (m_bHaveFramebuffer) {
+    m_Framebuffer.Clear();
+  }
+}

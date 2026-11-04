@@ -1,0 +1,161 @@
+/**
+ * @file server.hpp
+ * @brief The admin's server: a table of clients, and the loop step that moves bytes between their sockets and their connections.
+ *
+ * The server owns a `Connection` and a `Peer` for each slot of the
+ * `ConnectionTable`. A step accepts the clients that are waiting, tells the
+ * frame's sets of routes the time, then serves every slot once: it reads what
+ * has arrived into the connection, takes the event that is due from a stream,
+ * sends the piece of an answer that waits, and closes a connection that is
+ * done, gone or late. A large body goes out one piece a step, so every other
+ * slot is served between two of its pieces. The server decides nothing about a
+ * request (the `Frame` behind the connections does) and waits for nothing, so
+ * the caller decides how a step is paced: the desktop waits in `poll()` for the
+ * sockets, the Pi sleeps between steps, and yields only while `Sending()`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_INTERFACE_ADMIN_FRAME_SERVER_HPP_
+#define PRVSLY_INTERFACE_ADMIN_FRAME_SERVER_HPP_
+
+#include "interface/admin-frame/connection.hpp"
+#include "interface/admin-frame/connection_table.hpp"
+#include "interface/admin-frame/frame.hpp"
+#include "interface/admin-frame/peer.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+
+namespace prvsly::admin {
+
+/// The seconds the server waits for the client to close its end after an answer that restarts the machine or switches it off, before the machine acts anyway: `2`.
+inline constexpr double kPowerPeerSeconds = 2.0;
+
+/// The bytes the server reads and drops at a time from a client it waits on to close: `64`.
+inline constexpr std::size_t kLingerReadBytes = 64;
+
+/** @brief What a slot's connection waits for, so a poll loop can wait for the same. */
+struct Waiting {
+  int handle = kNoHandle;        ///< The peer's `Peer::Handle()`; `kNoHandle` for a free slot and for a peer without one. `kNoHandle` by default.
+  bool for_receive = false;      ///< Whether the connection has room for more bytes. `false` by default.
+  bool for_send = false;         ///< Whether an answer waits to be sent. `false` by default.
+};
+
+/** @brief Moves the bytes between the clients' sockets and their connections. */
+class Server {
+public:
+  /**
+   * @brief A server with no clients.
+   * @param frame Answers the requests; it outlives the server.
+   * @param log Takes the log lines; it outlives the server.
+   * @param listener Where the clients come from; it outlives the server.
+   */
+  Server(Frame &frame, LogSink &log, Listener &listener) : m_pFrame(&frame), m_pLog(&log), m_pListener(&listener) {}
+  Server(const Server &) = delete;
+  Server &operator=(const Server &) = delete;
+  Server(Server &&) = delete;
+  Server &operator=(Server &&) = delete;
+  ~Server() = default;
+
+  /**
+   * @brief Takes every client that is waiting, and gives each a slot where the table allows.
+   * @param now The time in seconds, from any steady clock the caller keeps.
+   */
+  void Accept(double now);
+
+  /**
+   * @brief Tells the frame's sets of routes the time (`Frame::Tick()`), so they move their work on, then serves every slot once: reads, answers, takes a stream's event, sends one piece of what waits, and closes what is done, gone or late.
+   * @param now The time in seconds.
+   */
+  void Serve(double now);
+
+  /** @brief Closes every client. */
+  void CloseAll();
+
+  /**
+   * @brief What the connection in a slot waits for.
+   * @param slot A slot from `0` to `kConnectionSlots - 1`.
+   * @return What it waits for; the default for a free slot.
+   */
+  [[nodiscard]] Waiting WaitingFor(std::size_t slot) const;
+
+  /**
+   * @brief Whether the last `Serve()` stopped a slot at the end of a piece of its answer while the socket still took bytes and the next piece already waits.
+   * @return `true` if so, and the caller steps again at once instead of pausing; `false` when every answer is out or every socket that has one waiting took all it could, which is the default.
+   */
+  [[nodiscard]] bool Sending() const { return m_bSending; }
+
+private:
+  /** @brief How sending a slot's answer ended for one step. */
+  enum class SendResult : std::uint8_t {
+    kBroken,     ///< The socket failed; the caller closes the slot.
+    kHeld,       ///< Nothing waits any more, or the socket takes no more for now.
+    kNextPiece,  ///< A whole piece went out and the next one waits for the next step.
+  };
+
+  /** @brief One slot: the client's socket and the connection over it. */
+  struct Client {
+    std::unique_ptr<Peer> peer;                ///< The client's socket; null for a free slot.
+    std::unique_ptr<Connection> connection;    ///< What speaks HTTP over it; null for a free slot.
+    bool peer_gone = false;                    ///< Whether the peer closed its end; the answers waiting are still sent. `false` by default.
+    bool lingering = false;                    ///< Whether the answer that restarts the machine or switches it off is out and the slot waits for the client to close; `false` by default.
+    double linger_until = 0.0;                 ///< The time in seconds the wait ends; `0` by default.
+  };
+
+  /**
+   * @brief Waits for the client of a slot to close its end after the answer that restarts the machine or switches it off, and has the machine act when it has or the time is up (`Abandon()`).
+   * @param slot The slot, which holds a lingering client.
+   * @param now The time in seconds.
+   */
+  void Linger(std::size_t slot, double now);
+
+  /**
+   * @brief Moves the bytes of one slot, and ends its connection if it is done, gone or late.
+   * @param slot The slot.
+   * @param now The time in seconds.
+   *
+   * A streaming connection whose peer is still there takes its next event that
+   * is due (`Connection::Pump()`) before the server sends.
+   */
+  void ServeSlot(std::size_t slot, double now);
+
+  /**
+   * @brief Sends the piece of the answer that waits, as far as the socket takes it, and stops at its end.
+   * @param client The slot's client, which holds a peer and a connection.
+   * @param now The time in seconds.
+   * @return `SendResult::kBroken` if the socket is broken, and the caller closes the slot then; `SendResult::kNextPiece` if the piece went out whole and a body from a source has its next piece waiting; `SendResult::kHeld` otherwise.
+   */
+  [[nodiscard]] static SendResult SendPending(Client &client, double now);
+
+  /**
+   * @brief Closes the slot of a client that failed, is late or was waited for, and then has the machine restart or switch off if its last request asked for that (`Frame::Power()`): the request was allowed, whether or not the client read the answer.
+   * @param slot The slot, which holds a client.
+   */
+  void Abandon(std::size_t slot);
+
+  /**
+   * @brief Lets the peer read the last answer, then closes the slot.
+   * @param slot The slot, which holds a client.
+   */
+  void Finish(std::size_t slot);
+
+  /**
+   * @brief Closes a slot's socket, drops its connection, and frees the slot in the table.
+   * @param slot The slot.
+   */
+  void Close(std::size_t slot);
+
+  Frame *m_pFrame;                                      ///< Answers the requests; never null.
+  LogSink *m_pLog;                                      ///< Takes the log lines; never null.
+  Listener *m_pListener;                                ///< Where the clients come from; never null.
+  ConnectionTable m_Table;                              ///< Which slots are taken, and by whom.
+  std::array<Client, kConnectionSlots> m_Clients{};     ///< The slots' sockets and connections.
+  bool m_bSending = false;                              ///< What `Sending()` answers: set by `Serve()` for the step it ran; `false` by default.
+};
+
+}  // namespace prvsly::admin
+
+#endif  // PRVSLY_INTERFACE_ADMIN_FRAME_SERVER_HPP_

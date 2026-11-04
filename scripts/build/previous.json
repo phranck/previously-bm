@@ -1,0 +1,10 @@
+{
+  "url": "https://svn.code.sf.net/p/previous/code/trunk",
+  "revision": 1858,
+  "left_out": [
+    "src/*.BIN",
+    "src/*.ASM",
+    "src/dimension/i860*",
+    "disks"
+  ]
+}

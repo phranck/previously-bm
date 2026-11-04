@@ -1,0 +1,297 @@
+/**
+ * @file video_output.hpp
+ * @brief The Pi 4 and Pi 5 display, as the kernel and the emulator use it.
+ *
+ * The emulator draws RGB565 into a buffer this gives it. The picture goes
+ * to the screen one of two ways: through the firmware's framebuffer
+ * (`framebuffer_screen.hpp`), into which its sharp pixels are copied, or
+ * through the kernel's own display driver on the HVS (`kms_screen.hpp`),
+ * which takes the picture as it is and scales it. The `video_driver` option
+ * chooses, and the HVS falls back to the framebuffer if it can't.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_BOARDS_RASPBERRY_PI_PICTURE_VIDEO_OUTPUT_HPP_
+#define PRVSLY_BOARDS_RASPBERRY_PI_PICTURE_VIDEO_OUTPUT_HPP_
+
+#include "boards/raspberry-pi/picture/framebuffer_screen.hpp"
+#include "boards/raspberry-pi/picture/kms_screen.hpp"
+#include "core/picture/replacement.h"
+#include "core/picture/source_picture.hpp"
+#include "core/picture/view_layout.hpp"
+#include "host/view.hpp"
+#include "core/memory/heap_array.hpp"
+
+#include <cstdint>
+#include <memory>
+
+/**
+ * @brief The display of a Pi 4 or Pi 5.
+ *
+ * `HostAv` holds one (`boards/raspberry-pi/kernel/host_av.hpp`) and passes
+ * the emulator's picture calls to it.
+ */
+class Pi4Video {
+public:
+  Pi4Video() = default;
+  Pi4Video(const Pi4Video &) = delete;
+  Pi4Video &operator=(const Pi4Video &) = delete;
+  Pi4Video(Pi4Video &&) = delete;
+  Pi4Video &operator=(Pi4Video &&) = delete;
+  ~Pi4Video() = default;
+
+  /**
+   * @brief Which driver puts the picture on the screen: the `video_driver`
+   *        option, as `HostAv`'s `VideoDriver()` reads it.
+   */
+  enum class Driver {
+    /// The firmware's framebuffer, scaled by the ARM:
+    /// `video_driver=firmware`. The menu offers no resolution.
+    Firmware,
+    /// The kernel's display lists on the HVS, on the firmware's video mode:
+    /// `video_driver=hvs`. The menu offers no resolution, and `MatchRate()`
+    /// changes nothing.
+    Hvs,
+    /// As `Hvs`, with the kernel setting the mode too: `video_driver=kms`,
+    /// the default, and anything unknown. Only with it does `MatchRate()`
+    /// set a mode and does the menu offer the resolution.
+    Kms,
+  };
+
+  /**
+   * @brief Takes a double buffered framebuffer and, if asked to, the HVS;
+   *        core 0, at start up.
+   *
+   * The framebuffer is the display's size (`QueryDisplaySize()`) and stays
+   * as the fall back. With `Hvs` or `Kms` the direct driver takes the HDMI
+   * port over, and the log hears `"Picture by the kernel's display lists on
+   * the HVS"`; if it can't, the framebuffer shows the picture. The log is
+   * written to the card after each step (`FlushStartupLog()`).
+   *
+   * @param driver The `video_driver` option.
+   * @return `false` if the firmware gives no framebuffer, and the start then
+   *         fails; `true` otherwise.
+   */
+  bool Initialize(Driver driver);
+
+  /**
+   * @brief Gives the emulator a buffer to draw into; core 1 (see
+   *        `host/picture.h`).
+   *
+   * The buffer is black, its rows without a gap, and the whole of it is the
+   * view until the emulator sets one, at its own aspect.
+   *
+   * @param width Its pixels a line, more than `0`: the NeXT's `1120`.
+   * @param height Its lines, more than `0`: `832`.
+   * @param pixels Where the buffer's address goes.
+   * @param pitch Where its bytes a line go: @p width times `2`.
+   * @return `0`, or `-1` without a framebuffer, with a side of `0` or less,
+   *         or without the memory; @p pixels and @p pitch are then left as
+   *         they were.
+   */
+  int Allocate(int width, int height, uint16_t **pixels, int *pitch);
+
+  /**
+   * @brief Shows a part of the emulator's picture; core 1.
+   *
+   * On the HVS the part fills the screen as far as its aspect and the
+   * scale allow; in the framebuffer it is the largest whole multiple of its
+   * height. A part with a negative edge or a side of `0` or less changes
+   * nothing. While a picture is shown in place of the emulator's, the part
+   * is kept for when it goes.
+   *
+   * @param view The part and its aspect, as the emulator asks for it: the
+   *        NeXT's whole screen, or the menu's `640` by `460`.
+   * @param scale The share of the screen it fills, on the side it fills
+   *        (the `scale` option): above `0.1` and up to `1.0`, any other
+   *        value counting as `1.0` (`av::PlaceView()`).
+   */
+  void SetView(const HostView &view, double scale);
+
+  /**
+   * @brief Shows a picture in place of the emulator's from the next frame on,
+   *        or the emulator's again; core 1.
+   *
+   * The picture stands in the middle of the screen at the largest whole
+   * multiple of its size the screen takes, sharp, or shrunk to fit a smaller
+   * screen, on the HVS as in the framebuffer; the `scale` setting doesn't
+   * apply. Its border color fills the screen around it: the screens show a
+   * bordered copy of it (`av::BorderPicture()`), into which its pixels are
+   * copied at every frame, so what is drawn into them shows from the next
+   * frame on. Without the memory for the copy the screen around it is
+   * black. The emulator's buffer and view stay as they are and are laid out
+   * again when it goes.
+   *
+   * @param replacement The picture; one without pixels, or with a side
+   *        outside `1` to `PRVSLY_REPLACEMENT_SIDE_MAX`, shows the emulator's
+   *        again.
+   */
+  void SetReplacement(const prvsly_replacement &replacement);
+
+  /**
+   * @brief Shows the emulator's picture as it is now; core 1.
+   *
+   * Does nothing before `Allocate()`. On the HVS a frame the screen
+   * already shows is left as it is unless @p wait_vsync asks to wait, and
+   * after a mode of another size the view is laid out again first.
+   *
+   * @param wait_vsync `true` to wait for the vertical blank, `false` to show
+   *        and return.
+   */
+  void Present(bool wait_vsync);
+
+  /**
+   * @brief Whether `Present(false)` would show a frame now without waiting;
+   *        core 1.
+   *
+   * On the HVS the buffer drawn next stays on the screen until the frame
+   * after the last flip, and `Present()` waits for it. The front end shows
+   * its frames only once this answers `true` (`prvsly_picture_ready()`).
+   *
+   * @return `false` on the HVS while the buffer drawn next is still on the
+   *         screen (`av::KmsScreen::CanPresent()`); `true` otherwise, with
+   *         the framebuffer, and before `Initialize()` took one.
+   */
+  [[nodiscard]] bool FrameReady() const;
+
+  /**
+   * @brief The screen's size, for the emulator; core 1.
+   * @return The mode's size on the HVS, else the display's as the firmware
+   *         reported it at the start.
+   */
+  [[nodiscard]] kms::Size DisplaySize() const;
+
+  /**
+   * @brief Runs the display in the mode the resolution setting asks for, at
+   *        a frame rate, if it can, with the `Kms` driver; core 1.
+   * @param fps The frames a second the emulator asks for, more than `0`.
+   * @param audio_fs The HDMI sound's sample rate, `48000`, for the mode's
+   *        audio clock.
+   * @param lines `1080` or `720` for that size, `PRVSLY_RESOLUTION_AUTO_LINES`,
+   *        `0`, for the display's preferred mode.
+   * @return `true` if the mode changed, or a failed change was undone;
+   *         `false` without the HVS, with another driver, or if the mode
+   *         stayed. A mode of another size has the view laid out again
+   *         before the next frame.
+   */
+  bool MatchRate(double fps, unsigned audio_fs, unsigned lines);
+
+  /**
+   * @brief Whether `MatchRate()`'s lines are used.
+   * @return `true` with the `Kms` driver while the HVS is in use; `false`
+   *         otherwise, also after a fall back to the framebuffer.
+   */
+  [[nodiscard]] bool ResolutionChoice() const;
+
+  /** @brief Shows a black screen, before halting. */
+  void Blank();
+
+private:
+  /**
+   * @brief What the screens show: the picture in place of the emulator's,
+   *        whole and bordered where there was the memory, while there is
+   *        one, else the emulator's picture and the view.
+   * @return It, for the screens.
+   */
+  [[nodiscard]] av::SourcePicture Source() const;
+
+  /**
+   * @brief Whether the picture in place of the emulator's is shown bordered.
+   * @return `true` while there is one and its bordered copy is laid out for
+   *         it; `false` otherwise.
+   */
+  [[nodiscard]] bool Bordered() const;
+
+  /** @brief Lays the bordered copy out for the screen's size and the picture
+   *         in place of the emulator's, and fills it with its border color;
+   *         without one, or without the memory, there is none. */
+  void FitBorder();
+
+  /** @brief Copies the picture in place of the emulator's into the middle of
+   *         its bordered copy; nothing while it isn't shown bordered. */
+  void CopyIntoBorder();
+
+  /**
+   * @brief Whether a picture is shown in place of the emulator's.
+   * @return `true` while `SetReplacement()` gave one; `false` otherwise.
+   */
+  [[nodiscard]] bool Replaced() const;
+
+  /**
+   * @brief How large `Source()`'s view is made.
+   * @param fit How large the emulator's view is made: `Fill` on the HVS,
+   *        `WholeMultiples` in the framebuffer.
+   * @return The emulator's view's height, aspect and scale with @p fit; for a
+   *         picture in place of it, its height, its own aspect, the whole
+   *         screen and whole multiples, so it stays sharp.
+   */
+  [[nodiscard]] av::ViewRequest Request(av::PictureFit fit) const;
+
+  /**
+   * @brief Places `Source()`'s view on the HVS, or in the framebuffer and
+   *        clears its pages for it. Nothing for a view of no size.
+   */
+  void LayOut();
+
+  /**
+   * @brief Places the view on the HVS and gives it the picture.
+   *
+   * The picture fills the screen as far as the aspect and the scale allow,
+   * scaled sharply at a whole multiple of the view's height and smoothly at
+   * any other. Falls back to the framebuffer if the HVS can't show it, and
+   * logs `"Can't show the picture on the HVS; using the framebuffer"`.
+   */
+  void SetViewKms();
+
+  /**
+   * @brief Shows the picture on the HVS.
+   * @param wait_vsync `true` to wait until it is on the screen.
+   */
+  void PresentKms(bool wait_vsync);
+
+  /**
+   * @brief Shows the picture in the framebuffer.
+   * @param wait_vsync `true` to wait for the vertical blank.
+   */
+  void PresentFramebuffer(bool wait_vsync);
+
+  /// The `video_driver` option, from `Initialize()`; `Driver::Firmware` at
+  /// the start.
+  Driver m_Driver = Driver::Firmware;
+  kms::Size m_Display;                   ///< The display's size, at the start.
+
+  av::FramebufferScreen m_Framebuffer;   ///< The firmware's framebuffer.
+  /// Whether `Initialize()` took it; `false` at the start, and every call
+  /// but `Initialize()` then does nothing.
+  bool m_bHaveFramebuffer = false;
+  /// The direct display driver, when it is in use; none with
+  /// `Driver::Firmware`, when it can't take the port, and after a fall back.
+  std::unique_ptr<av::KmsScreen> m_Kms;
+
+  /// The emulator's RGB565 picture; none before `Allocate()`.
+  prvsly::HeapArray<std::uint16_t> m_Source;
+  unsigned m_nSourceWidth = 0;                ///< Its pixels a line; `0` at first.
+  av::ViewRect m_View;                        ///< The part of it shown; none at first.
+  /// The last `SetView()`'s aspect; `av::kSquareAspect`, `1.0`, at the start.
+  double m_fAspect = av::kSquareAspect;
+  /// The last `SetView()`'s scale; `1.0`, the whole screen, at the start.
+  double m_fScale = 1.0;
+
+  /// Whether `SetViewKms()` runs again at the next frame: `true` after a
+  /// mode of another size, `false` at the start and once it ran.
+  bool m_bKmsResize = false;
+
+  /// The picture in place of the emulator's, from `SetReplacement()`; none,
+  /// all zeroed, at the start.
+  prvsly_replacement m_Replacement{};
+  /// Its bordered copy, `m_BorderedLayout`'s size, which the screens show in
+  /// its place; none at the start, without a picture, and without the
+  /// memory.
+  prvsly::HeapArray<std::uint16_t> m_Bordered;
+  /// The bordered copy's size and the picture's place in it
+  /// (`av::BorderPicture()`); none at the start.
+  av::Bordered m_BorderedLayout;
+};
+
+#endif  // PRVSLY_BOARDS_RASPBERRY_PI_PICTURE_VIDEO_OUTPUT_HPP_

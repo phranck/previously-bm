@@ -1,0 +1,389 @@
+/**
+ * @file previous_run.cpp
+ * @brief Previous started and run on the emulator's thread, and its main
+ *        calls (Main_*).
+ *
+ * Previous's `main.c` runs the CPU on a thread of its own and the SDL front
+ * end on the main one. Here the CPU runs on the one thread there is, and
+ * every 5 ms of the NeXT's time its core calls `Main_EventHandler()`, which
+ * gives the front end its turn (`GuiEvent_EventHandler()`,
+ * `front_end.cpp`) and keeps the NeXT to real time (`timing.c`'s
+ * `Timing_Sync()` sleeps while the NeXT is ahead).
+ *
+ * The NeXT can switch itself off (NeXTSTEP's Power Off, or the power key in
+ * its ROM monitor), and its CPU can halt (a ROM that isn't the machine's):
+ * the CPU stops, a message says so, and a key starts the NeXT again. Only
+ * the calls something that is built makes are here.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "core/text/copy_text.hpp"
+#include "core/text/text_line.hpp"
+#include "emulator/previous/machine/machine_internal.hpp"
+#include "emulator/previous/machine/machine_rules.hpp"
+#include "emulator/previous/machine/next_machine.h"
+#include "host/clock.h"
+#include "host/log.h"
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <span>
+
+#include <configuration.h>
+// Previous's headers here declare C functions without saying so.
+extern "C" {
+#include <cycInt.h>
+#include <debugui.h>
+#include <dialog.h>
+#include <dsp.h>
+#include <event.h>
+#include <file.h>
+// Before ioMem.h, whose "memory.h" is the CPU core's: on the Pi the C
+// library has a memory.h of its own, earlier in the search, and m68000.h
+// brings the CPU core's through newcpu.h. paths.h is the C library's too,
+// so Previous's is named by its folder.
+#include <m68000.h>
+#include <includes/paths.h>
+#include <ioMem.h>
+#include <keymap.h>
+#include <log.h>
+#include <main.h>
+#include <snd.h>
+#include <timing.h>
+}
+#include <NextBus.hpp>
+
+/// Whether Previous is to quit: `false` at the start, `true` once
+/// `prvsly::machine::Stop()` stops it. Previous's `main.h` declares it, its
+/// CPU core stops when it is set, and the run then returns why.
+volatile bool bQuitProgram = false;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): Previous's, see above
+/// Whether the NeXT runs rather than paused: `false` at the start and while
+/// the menu or a wait has it paused, `true` while it runs
+/// (`Main_PauseEmulation` and `Main_UnPauseEmulation`). Previous's `main.h`
+/// declares it.
+volatile bool bEmulationActive = false;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): Previous's, see above
+
+namespace {
+
+/// Why Previous stopped: a sentence and a path, `FILENAME_MAX` and `80`
+/// bytes with its NUL; a longer reason is cut.
+constexpr std::size_t kStopTextBytes = FILENAME_MAX + 80;
+/// `Main_SpeedMsg()`'s text: `32` bytes with its NUL.
+constexpr std::size_t kSpeedTextBytes = 32;
+/// The ticks from one measure of the speed to the next: `400`, 2 s of the
+/// NeXT's time at 5 ms a tick (`kTickMicroseconds`).
+constexpr unsigned kSpeedEvents = 400;
+/// The time from one tick to the next: `5000` microseconds of the NeXT's
+/// time, 200 a second. Each tick polls the input, the network and the
+/// display, and syncs the NeXT to real time.
+constexpr std::uint64_t kTickMicroseconds = 1000000 / 200;
+/// The time to the first tick after the CPU starts: `1000` microseconds.
+constexpr std::uint64_t kFirstTickMicroseconds = 1000;
+/// What Previous's paths take its program to be: `"/previous"`, so its data
+/// folder is `/` (`BIN2DATADIR` in
+/// `emulator/previous/host/include/config.h`).
+constexpr const char *kPathsName = "/previous";
+/// Why, where nobody said: `"Previous stopped"`.
+constexpr const char *kStopped = "Previous stopped";
+/// The message after the CPU halted, until a key is pressed, where the front
+/// end has no panel of its own (`WaitToRestart`).
+constexpr const char *kHaltedText =
+    "The NeXT's CPU halted (is the ROM the machine's?). Press a key to restart it, or F12 for the menu.";
+/// The message after the NeXT switched itself off, until a key is pressed,
+/// as `kHaltedText`.
+constexpr const char *kSwitchedOffText = "The NeXT has switched itself off. Press a key to switch it on again.";
+/// What the log says when the NeXT switched itself off:
+/// `"the NeXT switched itself off"`. `tests/pi/testloop.py` and
+/// `tests/desktop/run.py` wait for it.
+constexpr const char *kSwitchedOffLine = "the NeXT switched itself off";
+/// What the log says when the NeXT is switched off at once, as asked
+/// (`prvsly::machine::SwitchOffNow()`): `"the NeXT is switched off at once, as asked"`.
+constexpr const char *kSwitchedOffNowLine = "the NeXT is switched off at once, as asked";
+
+/** @brief Where the run is; only the emulator's thread touches it. */
+struct Run {
+  /// The NeXT switched itself off: `true` from `Main_RequestQuit()` until
+  /// the run takes it up; `false` at the start.
+  bool switched_off = false;
+  /// Its CPU halted: `true` from `Main_Halt()` until the run takes it up;
+  /// `false` at the start.
+  bool halted = false;
+  /// The NeXT runs, switched on (`prvsly::machine::NextRuns()`): `true` from
+  /// the run's first start until it switches itself off or halts, and again
+  /// once it starts again; `false` at the start.
+  bool running = false;
+  /// How often the NeXT was started, each cold reset counted
+  /// (`Main_SpeedReset()`), from `0` at the start up; the admin tells a NeXT
+  /// that was switched on again by it (`prvsly_next_starts()`).
+  unsigned starts = 0;
+  /// When the NeXT was last started, in `prvsly_time()`'s seconds; `0.0` at
+  /// the start (`prvsly_next_switched_on_at()`).
+  double switched_on_at = 0.0;
+  /// Why Previous stopped, the first reason `prvsly::machine::Stop()` was
+  /// given; empty at the start.
+  std::array<char, kStopTextBytes> stop{};
+  /// When the speed was last measured, in Previous's microseconds of real
+  /// time; `0` at the start.
+  std::uint64_t speed_time = 0;
+  /// The CPU's cycles then; `0` at the start.
+  std::uint64_t speed_cycles = 0;
+  /// The NeXT's speed over the last measure, a share of the real machine's,
+  /// `1.0` for its speed; `1.0` at the start.
+  double speed = 1.0;
+  /// `Main_SpeedMsg()`'s text, as `"33MHz/"`; empty at the start.
+  std::array<char, kSpeedTextBytes> speed_text{};
+  /// The ticks since the speed was last measured, from `0` to
+  /// `kSpeedEvents`; `0` at the start.
+  unsigned events = 0;
+};
+
+/// The run.
+Run s_Run;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the NeXT's one run, see above
+
+/**
+ * @brief Why Previous stopped.
+ * @return The first reason given, or `kStopped`.
+ */
+const char *StopText() {
+  return s_Run.stop.front() != '\0' ? s_Run.stop.data() : kStopped;
+}
+
+/**
+ * @brief Measures how fast the NeXT ran since the last measure, against
+ *        Previous's `nCpuFreq`.
+ * @param now Previous's real time, in microseconds; the time of the last
+ *        measure changes nothing.
+ */
+void MeasureSpeed(std::uint64_t now) {
+  if (now == s_Run.speed_time) {
+    return;
+  }
+  s_Run.speed = prvsly::SpeedFactor(nCyclesMainCounter - s_Run.speed_cycles, ConfigureParams.System.nCpuFreq,
+                                    now - s_Run.speed_time);
+  s_Run.speed_time = now;
+  s_Run.speed_cycles = nCyclesMainCounter;
+}
+
+}  // namespace
+
+namespace prvsly::machine {
+
+bool NextRuns() { return s_Run.running && !bQuitProgram; }
+
+void SwitchOffNow() {
+  prvsly_log(kSwitchedOffNowLine);
+  s_Run.switched_off = true;
+  M68000_Stop();
+}
+
+void Stop(const char *why) {
+  if (s_Run.stop.front() == '\0') {
+    CopyText(why, s_Run.stop);
+  }
+  TextLine line;
+  line << "Previous stops: " << why;
+  prvsly_log(line.CString());
+  bQuitProgram = true;
+  M68000_Stop();
+}
+
+const char *RunPrevious(const char *config_file) {
+  // Previous's main(): its settings, the choices made here over them.
+  Paths_Init(kPathsName);
+  Configuration_SetDefault();
+  CopyText(config_file, sConfigFileName);
+  const bool new_card = !File_Exists(config_file);
+  if (new_card) {
+    NoteSettingsChanged();  // a card without previous.cfg gets one
+  }
+  Configuration_Load(nullptr);
+  if (new_card) {
+    // NeXTSTEP's clock is right only with its Ethernet plugged in, where
+    // Previous's time server is (`StartupSettings()`); Previous has it
+    // unplugged until the menu's Machine panel plugs it in.
+    ConfigureParams.Ethernet.bEthernetConnected = true;
+  }
+  StartupSettings();
+  Configuration_Apply(true);
+  // Its Main_Init().
+  if (Log_Init() == 0) {
+    return "Previous's log could not be started";
+  }
+  Keymap_Init();
+  M68000_Init();
+  DSP_Init();
+  IoMem_Init();
+  CycInt_Reset();
+  DebugUI_Init();
+  Dialog_CheckFiles();
+  if (!bQuitProgram) {
+    ApplyGuestTimeZone();  // before the NeXT opens its disks
+    prvsly_next_cold_reset();
+  }
+  if (bQuitProgram) {
+    return StopText();
+  }
+  SaveSettingsIfChanged();
+  // Its Main_Loop(), and its CPU thread's starting the CPU again.
+  Main_UnPauseEmulation();
+  s_Run.running = true;
+  for (;;) {
+    CycInt_AddTimeEvent(kFirstTickMicroseconds, 0, EVENT_MAIN_EVENT);
+    M68000_Start();
+    if (bQuitProgram) {
+      return StopText();
+    }
+    if (s_Run.switched_off || s_Run.halted) {
+      s_Run.running = false;
+      WriteFilesOut();  // what the NeXT wrote last, before anything waits for a person
+      if (!s_Run.halted) {
+        // The Pi may have waited for this, and then switches off or restarts now.
+        FinishShutdown();
+      }
+      const enum prvsly_stop stop = s_Run.halted ? PRVSLY_STOP_HALTED : PRVSLY_STOP_SWITCHED_OFF;
+      const char *text = s_Run.halted ? kHaltedText : kSwitchedOffText;
+      s_Run.switched_off = false;
+      s_Run.halted = false;
+      Main_PauseEmulation(false);
+      // The starts so far, each cold reset counted (`Main_SpeedReset()`): what ended the wait may have started the
+      // NeXT itself.
+      const unsigned starts_before_wait = s_Run.starts;
+      WaitToRestart(stop, text);
+      Main_UnPauseEmulation();
+      // The one start after a stop. A request that ends the wait can start the NeXT itself: a restart, a start from a
+      // disk image, or a menu setting that needs the NeXT started again, all of which reset it as they do while it runs
+      // (`HandleRequests()`, `prvsly_next_settings_apply()`). Where nothing did, as after a key, the NeXT starts here.
+      // It stops Previous where the NeXT's memory can't be had again.
+      if (s_Run.starts == starts_before_wait && !bQuitProgram) {
+        prvsly_next_cold_reset();
+      }
+      if (bQuitProgram) {
+        return StopText();
+      }
+      s_Run.running = true;
+    }
+  }
+}
+
+}  // namespace prvsly::machine
+
+extern "C" {
+
+int prvsly_next_speed_percent() {
+  return prvsly::Percent(s_Run.speed);
+}
+
+int prvsly_next_runs() { return prvsly::machine::NextRuns() ? 1 : 0; }
+
+int prvsly_next_previous_runs() { return s_Run.starts > 0 && !bQuitProgram ? 1 : 0; }
+
+unsigned prvsly_next_starts() { return s_Run.starts; }
+
+double prvsly_next_switched_on_at() { return s_Run.switched_on_at; }
+
+/** @brief The NeXT starts, at each cold reset (Previous's `reset.c`): the
+ *         speed is measured again from Previous's real time and the CPU's
+ *         cycles now, and the start is counted and its time kept
+ *         (`prvsly_next_starts()`, `prvsly_next_switched_on_at()`). */
+void Main_SpeedReset() {
+  std::uint64_t real_time = 0;
+  std::uint64_t host_time = 0;
+  Timing_GetTimes(&real_time, &host_time);
+  s_Run.speed_time = real_time;
+  s_Run.speed_cycles = nCyclesMainCounter;
+  s_Run.switched_on_at = prvsly_time();
+  ++s_Run.starts;
+}
+
+/**
+ * @brief The NeXT's speed for Previous's status line, in MHz.
+ * @return Previous's `nCpuFreq` times the measured speed, rounded, and
+ *         `"MHz/"`, as `"33MHz/"`, which the next call writes over.
+ */
+const char *Main_SpeedMsg() {
+  prvsly::TextLine line;
+  line << std::lround(ConfigureParams.System.nCpuFreq * s_Run.speed) << "MHz/";
+  prvsly::CopyText(line.View(), s_Run.speed_text);
+  return s_Run.speed_text.data();
+}
+
+/**
+ * @brief Pauses the NeXT: its time, its sound and its bus.
+ *
+ * The front end pauses it for the menu, and the run while it waits to
+ * restart it.
+ *
+ * @return `true` once it is paused; `false` if it was paused already, and
+ *         then nothing changes.
+ */
+bool Main_PauseEmulation(bool /*visualize*/) {
+  if (!bEmulationActive) {
+    return false;
+  }
+  bEmulationActive = false;
+  Timing_Pause(true);
+  Sound_Pause(true);
+  NextBus_Pause(true);
+  return true;
+}
+
+/**
+ * @brief Lets the NeXT run again: its bus, its sound and its time.
+ * @return `true` once it runs; `false` if it ran already, and then nothing
+ *         changes.
+ */
+bool Main_UnPauseEmulation() {
+  if (bEmulationActive) {
+    return false;
+  }
+  NextBus_Pause(false);
+  Sound_Pause(false);
+  Timing_Pause(false);
+  bEmulationActive = true;
+  return true;
+}
+
+/**
+ * @brief The CPU halted, a double bus fault: the wrong ROM for the machine,
+ *        for one. Previous asks whether to start it again, which would halt
+ *        it at once in that case; here the NeXT stops until a key is pressed.
+ *
+ * The log hears `"the NeXT's CPU halted"`, and the run shows `kHaltedText`.
+ */
+void Main_Halt() {
+  prvsly_log("the NeXT's CPU halted");
+  s_Run.halted = true;
+  M68000_Stop();
+}
+
+/** @brief The NeXT switched itself off (`rtcnvram.c`), or Previous's
+ *         debugger or a shortcut quit. The log hears `kSwitchedOffLine`, and
+ *         the run shows `kSwitchedOffText`; whether Previous asks to confirm
+ *         is left aside. */
+void Main_RequestQuit(bool /*confirm*/) {
+  prvsly_log(kSwitchedOffLine);
+  s_Run.switched_off = true;
+  M68000_Stop();
+}
+
+/** @brief The CPU core's tick, every 5 ms of the NeXT's time
+ *         (`EVENT_MAIN_EVENT`, `kTickMicroseconds`): the speed every
+ *         `kSpeedEvents` ticks, the front end's turn, and the sync to real
+ *         time. */
+void Main_EventHandler() {
+  if (++s_Run.events >= kSpeedEvents) {
+    std::uint64_t real_time = 0;
+    std::uint64_t host_time = 0;
+    Timing_GetTimes(&real_time, &host_time);
+    MeasureSpeed(real_time);
+    s_Run.events = 0;
+  }
+  GuiEvent_EventHandler();
+  Timing_Sync();
+  CycInt_AddTimeEvent(kTickMicroseconds, 0, EVENT_MAIN_EVENT);
+}
+
+}  // extern "C"

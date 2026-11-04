@@ -1,0 +1,69 @@
+/**
+ * @file disk_reasons.hpp
+ * @brief The names the disk routes give what happened, which the page's catalogs say in words as `told.<reason>`.
+ *
+ * Each is a reason of the Python admin's (`admin/interface/answers.d.ts`), so
+ * the interface's sentences, `.one` and `.other` forms included, fit the
+ * kernel's answers unchanged. The frame's own reasons are in
+ * `interface/admin-frame/reasons.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_INTERFACE_ADMIN_DISKS_DISK_REASONS_HPP_
+#define PRVSLY_INTERFACE_ADMIN_DISKS_DISK_REASONS_HPP_
+
+#include <string_view>
+
+namespace prvsly::admin {
+
+/// No system has the identifier the request sent: `disk.no-such`, with the identifier as `asked`. Answered `409`.
+inline constexpr std::string_view kReasonDiskNoSuch = "disk.no-such";
+/// The system's disk is not on the card: `disk.not-here`, with its `name`. Answered `409`.
+inline constexpr std::string_view kReasonDiskNotHere = "disk.not-here";
+/// The machine boots the disk from its next start: `disk.booting`, with the system's name as `machine` and the settings changed as `lines`.
+inline constexpr std::string_view kReasonDiskBooting = "disk.booting";
+/// The machine booted that disk already: `disk.was-already-set`, with `machine`.
+inline constexpr std::string_view kReasonDiskWasAlreadySet = "disk.was-already-set";
+/// No disc of that name is in the folder of discs: `disc.no-such`. Answered `409`.
+inline constexpr std::string_view kReasonDiscNoSuch = "disc.no-such";
+/// Every drive but the first holds a disk: `disc.no-free-slot`. Answered `409`.
+inline constexpr std::string_view kReasonDiscNoFreeSlot = "disc.no-free-slot";
+/// The drive asked for is none of the seven: `disc.no-such-slot`. Answered `409`.
+inline constexpr std::string_view kReasonDiscNoSuchSlot = "disc.no-such-slot";
+/// The drive asked for holds the disk the machine boots: `disc.that-is-the-disk`. Answered `409`.
+inline constexpr std::string_view kReasonDiscThatIsTheDisk = "disc.that-is-the-disk";
+/// The drive asked for holds nothing: `disc.nothing-there`. Answered `409`.
+inline constexpr std::string_view kReasonDiscNothingThere = "disc.nothing-there";
+/// The disc is in a drive from the machine's next start: `disc.inserted`, with its name as `machine` and the settings changed as `lines`.
+inline constexpr std::string_view kReasonDiscInserted = "disc.inserted";
+/// The drive held that disc already: `disc.was-already-in`, with `machine`.
+inline constexpr std::string_view kReasonDiscWasAlreadyIn = "disc.was-already-in";
+/// The disc is out from the machine's next start: `disc.ejected`, with its name as `machine` and the settings changed as `lines`.
+inline constexpr std::string_view kReasonDiscEjected = "disc.ejected";
+/// The drive held nothing already: `disc.was-already-out`, with `machine`.
+inline constexpr std::string_view kReasonDiscWasAlreadyOut = "disc.was-already-out";
+/// A copy is under way: `setup.asked`, with the job as `job`.
+inline constexpr std::string_view kReasonSetupAsked = "setup.asked";
+/// The request named a system there is none of: `setup.no-such-system`. Answered `409`.
+inline constexpr std::string_view kReasonNoSuchSystem = "setup.no-such-system";
+/// A copy is under way already: `setup.one-at-a-time`. Answered `409`.
+inline constexpr std::string_view kReasonOneAtATime = "setup.one-at-a-time";
+/// The drives' last request has not been taken up yet: `setup.request-refused`. Answered `409`.
+inline constexpr std::string_view kReasonRequestRefused = "setup.request-refused";
+/// The copy names no system: `setup.no-system-named`, in the record.
+inline constexpr std::string_view kReasonNoSystemNamed = "setup.no-system-named";
+/// The disk is in one of the NeXT's drives: `setup.machine-is-running`, in the record.
+inline constexpr std::string_view kReasonMachineIsRunning = "setup.machine-is-running";
+/// The system's disk is not on the card: `setup.system-is-not-here`, with its `name`, in the record.
+inline constexpr std::string_view kReasonSystemIsNotHere = "setup.system-is-not-here";
+/// The copy would leave too little room: `setup.no-room`, with `name`, `free` and `needed`, in the record.
+inline constexpr std::string_view kReasonNoRoom = "setup.no-room";
+/// The copy to put back is not in the folder of copies: `setup.no-such-copy`, in the record.
+inline constexpr std::string_view kReasonNoSuchCopy = "setup.no-such-copy";
+/// The copy could not be written whole: `setup.cannot-copy`, with `name`, in the record.
+inline constexpr std::string_view kReasonCannotCopy = "setup.cannot-copy";
+
+}  // namespace prvsly::admin
+
+#endif  // PRVSLY_INTERFACE_ADMIN_DISKS_DISK_REASONS_HPP_

@@ -1,0 +1,25 @@
+{
+  "about": "Parts of NeXTSTEP 3.3's screen that tell what it shows, as the SHA-1 of their pixels in a screenshot (core/screenshot/screenshot.h). region is left, top, right, bottom, right and bottom excluded. With anywhere true, template names the gzip-compressed recording whose region is found at any position.",
+  "workspace": {
+    "about": "The Workspace menu's title bar, there once the Workspace is up, without the three rightmost pixel columns that differ between monochrome and color.",
+    "region": [0, 0, 93, 20],
+    "sha1": "b73dfc12c9726167a27a3083998bb074f60b6ebe"
+  },
+  "power_panel": {
+    "about": "The title of the Power panel that the NeXT's power key (F10) opens in the Workspace, without the NeXT icon whose pixels differ between monochrome and color. The exact pixels are found wherever NeXTSTEP places the panel.",
+    "region": [432, 222, 500, 252],
+    "sha1": "14ca62ab3ebf8c17a8c48e6347c541ef1b0ee0a7",
+    "template": "next5-2026-11-04-power-panel.ppm.gz",
+    "anywhere": true
+  },
+  "switched_off": {
+    "about": "The title of the Switched Off panel that Previously shows once the NeXT has switched itself off, on Previously's 800 by 600 picture. Measured on November 2, 2026 on a Raspberry Pi 4 (next4.fritz.box).",
+    "region": [262, 110, 356, 132],
+    "sha1": "b1aa79bfd3ddc1cb786b97a8510b62e86981e6de"
+  },
+  "f12_menu": {
+    "about": "The title bar of the F12 menu's own menu, whose 800 by 600 picture a screenshot shows in place of the NeXT's while it is open (interface/f12/menu_front.h). The same with any entry lit and any panel open. Measured on October 31, 2026 on a Raspberry Pi 4.",
+    "region": [8, 8, 156, 29],
+    "sha1": "1ae545232cfa594365ae4993d630c996848c08d8"
+  }
+}

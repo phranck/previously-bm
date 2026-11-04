@@ -1,0 +1,332 @@
+/**
+ * @file pi_kernel.cpp
+ * @brief The Pi's kernel: see `pi_kernel.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "boards/raspberry-pi/kernel/pi_kernel.hpp"
+
+#include "boards/raspberry-pi/admin/admin_start.hpp"
+#include "boards/raspberry-pi/circle/clock.hpp"
+#include "boards/raspberry-pi/kernel/idle_wait.hpp"
+#include "boards/raspberry-pi/kernel/log_source.hpp"
+#include "boards/raspberry-pi/log/log.hpp"
+#include "boards/raspberry-pi/network/link.hpp"
+#include "boards/raspberry-pi/storage/card.hpp"
+#include "core/settings/settings.h"
+#include "host/log.h"
+
+#include <circle/bcmpropertytags.h>
+#include <circle/bcmwatchdog.h>
+#include <circle/startup.h>
+#include <circle/synchronize.h>
+#include <circle_glue.h>
+
+#if RASPPI >= 5
+#include "boards/raspberry-pi/kernel/pi5_power_button.hpp"
+#endif
+
+#include <array>
+#include <cstddef>
+#include <span>
+#include <string_view>
+
+// The emulator's entry point, which runs on core 1, and its request to
+// restart or switch off.
+#include "emulator/previous/machine/next_machine.h"
+
+namespace prvsly {
+
+namespace {
+
+/// The serial port's speed, in bits a second: `115200`, which a terminal on
+/// GPIO14 and GPIO15 has to be set to.
+constexpr unsigned kSerialBaud = 115200;
+/// The serial port on GPIO14/15, as on every board: Circle's device number
+/// `0`, which the Pi 5's kernel asks for. Circle's default on the Pi 5 is
+/// the 3-pin debug connector, which the Pi 500 lacks (Circle,
+/// `include/circle/serial.h`, `SERIAL_DEVICE_DEFAULT`). The Pi 4's kernel
+/// takes Circle's default.
+constexpr unsigned kSerialGpio14 = 0;
+/// The settings file on the card, which the menu writes and which wins over
+/// `cmdline.txt`: `"/previously.cfg"`, `PRVSLY_SETTINGS_FILE` in the card's
+/// root. `StartCard()` loads it, and its saves go there.
+constexpr const char *kSettingsFile = "/" PRVSLY_SETTINGS_FILE;
+/// The logger's text is copied to a new log file in pieces of this size:
+/// `512` bytes, a buffer on the stack, until the logger has none left.
+constexpr std::size_t kLogCopyBytes = 512;
+/// How long the log takes to leave the serial port before the Pi switches
+/// off: `100` ms, about 1150 characters at 115200 baud.
+constexpr unsigned kUartDrainMs = 100;
+/// The firmware's mailbox tag `RPI_FIRMWARE_NOTIFY_REBOOT`, `0x00030048`,
+/// with no data (Linux, `include/soc/bcm2835/raspberrypi-firmware.h`).
+/// `PowerOff()` sends it before the halt, as Linux does.
+constexpr u32 kTagNotifyReboot = 0x00030048;
+
+/**
+ * @brief Logs that a step of the start failed: `"Cannot start "` and the
+ *        step, as an error.
+ * @param step What failed, such as `"the timer"`, `"the SD card"`,
+ *        `"stdio"`, `"USB"`, `"the display"` or `"the cores"`.
+ * @return `false`, for the start to return.
+ */
+bool StartFailed(std::string_view step) {
+  LogLine(kKernelLogSource, LogError) << "Cannot start " << step;
+  return false;
+}
+
+}  // namespace
+
+Kernel *Kernel::s_pThis = nullptr;
+
+EmulatorCores::EmulatorCores(CMemorySystem *memory, Core1Beat &beat, CoreMeters &meters, Workers &workers)
+    : CMultiCoreSupport(memory), m_pBeat(&beat), m_pMeters(&meters), m_pWorkers(&workers) {}
+
+void EmulatorCores::Launch() {
+  m_bLaunch.store(true, std::memory_order_release);
+  DataSyncBarrier();
+  SendEvent();
+}
+
+void EmulatorCores::Run(unsigned nCore) {
+  if (nCore == kEmulatorCore) {
+    {
+      const IdleWait wait(*m_pMeters, nCore);
+      while (!m_bLaunch.load(std::memory_order_acquire)) {
+        WaitForEvent();
+      }
+    }
+    // From here core 0's watch reports where core 1 stopped.
+    m_pBeat->Beat(Core1Stage::StartingEmulator);
+    m_pMeters->StartEmulator(ClockNowCount());
+    prvsly_next_main();
+    // Core 1 has nothing to do once the emulator returns.
+    for (;;) {
+      AwaitInterrupt(*m_pMeters, nCore);
+    }
+  }
+  // Every other core Circle starts is a worker. A post sends the event after
+  // its job is in the queue, so a post between RunAll() and the wait ends the
+  // wait at once.
+  for (;;) {
+    m_pWorkers->RunAll();
+    const IdleWait wait(*m_pMeters, nCore);
+    WaitForEvent();
+  }
+}
+
+Kernel::Kernel()
+    :
+#if RASPPI >= 5
+      m_Serial(nullptr, FALSE, kSerialGpio14),
+#endif
+      m_Log(&m_Serial),
+      m_Timer(&m_Interrupt),
+      m_Logger(m_KernelOptions.GetLogLevel(), &m_Timer),
+      m_CpuThrottle(CPUSpeedMaximum),
+      m_Emmc(&m_Interrupt, &m_Timer, &m_ActLed),
+      m_Usb(&m_Interrupt, &m_Timer, TRUE),
+      m_Console(&m_Serial, &m_Log),
+      m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers),
+      m_Av(m_Settings, m_Log, m_Core1Beat, m_Workers) {
+  s_pThis = this;
+}
+
+bool Kernel::Start() {
+  if (!StartLog()) {
+    return false;
+  }
+  LogLine(kKernelLogSource, LogNotice) << "Previously " PRVSLY_VERSION " (" PRVSLY_COMMIT ", Previous "
+                                          PRVSLY_PREVIOUS_REVISION ")";
+  if (!m_Timer.Initialize()) {
+    return StartFailed("the timer");
+  }
+  LogLine(kKernelLogSource, LogNotice) << "CPU clock " << m_CpuThrottle.GetClockRate() / kHzPerMHz << " MHz ("
+                                       << m_CpuThrottle.GetMinClockRate() / kHzPerMHz << " to "
+                                       << m_CpuThrottle.GetMaxClockRate() / kHzPerMHz << " MHz)";
+  if (!StartCard() || !StartConsole()) {
+    return false;
+  }
+  StartNetwork(m_Settings);
+  StartAdminServer(m_Settings, m_Meters);
+  m_Log.Flush();
+  if (!m_Usb.Initialize()) {
+    return StartFailed("USB");
+  }
+  m_Log.Flush();
+  if (!m_Av.Initialize(m_Interrupt)) {
+    return StartFailed("the display");
+  }
+  const bool cores = m_Cores.Initialize();
+  m_Log.Flush();
+  return cores || StartFailed("the cores");
+}
+
+bool Kernel::StartLog() {
+  if (!m_Serial.Initialize(kSerialBaud) || !m_Interrupt.Initialize() || !m_Logger.Initialize(&m_Log)) {
+    return false;
+  }
+  m_Logger.RegisterPanicHandler(PanicHandler);
+  return true;
+}
+
+bool Kernel::StartCard() {
+  if (!m_Emmc.Initialize()) {
+    return StartFailed("the SD card");
+  }
+  if (card::Mount(m_FileSystem) != card::Result::Ok) {
+    return StartFailed("the SD card's file system");
+  }
+  m_Settings.Load(kSettingsFile);
+  return true;
+}
+
+bool Kernel::StartConsole() {
+  // Until here the log went to the serial port; without the setting it goes
+  // nowhere.
+  const std::string_view logging = m_Settings.Text(PRVSLY_SETTING_LOGGING, PRVSLY_SETTING_LOGGING_DEFAULT);
+  if (logging == PRVSLY_LOGGING_FILE) {
+    SetLogDestination(PRVSLY_LOG_FILE);
+  } else if (logging != PRVSLY_LOGGING_UART) {
+    SetLogDestination(PRVSLY_LOG_OFF);
+  }
+  if (!m_Console.Initialize()) {
+    return StartFailed("stdio");
+  }
+  CGlueStdioInit(m_Console);
+  m_Log.Flush();
+  return true;
+}
+
+void Kernel::AttachUsbDevices() {
+  m_Keyboards.Attach(m_DeviceNames);
+  m_Mouse.Attach(m_DeviceNames);
+}
+
+void Kernel::Run() {
+  AttachUsbDevices();
+  m_Log.Flush();
+  m_bStarting.store(false, std::memory_order_release);
+  m_Cores.Launch();
+
+  // Interrupts keep being handled on core 0, between the looks below.
+  Core1Watch watch;
+  for (;;) {
+    if (m_Usb.UpdatePlugAndPlay()) {
+      AttachUsbDevices();
+    }
+    const ClockTicks now = ClockNow();
+    ReportCore1(watch.Look(m_Core1Beat.Count(), now));
+#if RASPPI >= 5
+    if (m_PowerButton.Update(Pi5PowerButtonDown(), now)) {
+      LogLine(kKernelLogSource, LogNotice) << "Power button: Shut Down";
+      prvsly_next_request_power(PRVSLY_POWER_OFF);
+    }
+#endif
+    // Core 0 is a worker too, between its interrupts, which keep their order
+    // since they interrupt a job as they interrupt anything else. Core 0
+    // waits for interrupts, not events, so a post wakes the other workers
+    // first, and core 0 runs what is left at its next interrupt.
+    m_Workers.RunAll();
+    // The wait ends when its interrupt is taken, so the handlers' time is core 0's busy time.
+    AwaitInterrupt(m_Meters, kKernelCore);
+  }
+}
+
+void Kernel::ReportCore1(const WatchEvent &event) {
+  switch (event.kind) {
+  case WatchEvent::Kind::None:
+    break;
+  case WatchEvent::Kind::Resumed:
+    LogLine(kKernelLogSource, LogNotice) << "Emulator running again after " << event.stalled_for.count() << " ms";
+    break;
+  case WatchEvent::Kind::Stalled:
+    LogLine(kKernelLogSource, LogWarning) << "Emulator has not moved for " << Core1Watch::kStall.count()
+                                          << " s; last seen: " << Core1StageName(m_Core1Beat.Stage());
+    // The line is on the serial port now, and reaches the file once core 1
+    // moves again. Core 0 never writes the file itself: core 1 may be stuck
+    // inside FatFs with the card's volume locked, reading the NeXT's disk,
+    // and the lock spins (Circle's addon/fatfs/ffsystem.cpp:78, a
+    // CGenericLock built without NO_BUSY_WAIT), which would stop USB and
+    // the Pi 5's power button with core 0.
+    break;
+  }
+}
+
+void Kernel::Reboot() {
+  LogLine(kKernelLogSource, LogNotice) << "Rebooting";
+  m_Log.Close();
+  reboot();
+}
+
+void Kernel::PowerOff() {
+  LogLine(kKernelLogSource, LogNotice) << "Powering off";
+  m_Log.Close();
+  m_Av.Blank();
+  CTimer::SimpleMsDelay(kUartDrainMs);
+  // First tell the firmware, as Linux does before every reboot, halt or
+  // power off (drivers/firmware/raspberrypi.c, rpi_firmware_notify_reboot
+  // and rpi_firmware_shutdown). Circle's GetTag() needs room for at least
+  // one value, so the simple tag.
+  {
+    CBcmPropertyTags tags;
+    TPropertyTagSimple tag{};
+    tags.GetTag(kTagNotifyReboot, &tag, sizeof tag, 0);
+  }
+  // Then a restart into "partition 63", which the firmware takes as a halt,
+  // as Linux's power off on the Raspberry Pi does (bcm2835_wdt.c,
+  // bcm2835_power_off). The Pi 4 B's bootloader then halts, waking on GPIO3
+  // (WAKE_ON_GPIO=1, its default; with 0 and POWER_OFF_ON_HALT=1 it
+  // switches its outputs off); the Pi 400's switches off, and its power key
+  // turns it back on (rpi-eeprom firmware-2711/release-notes.md). The Pi 5,
+  // 500 and 500+ halt until their power button or key is pressed (Raspberry
+  // Pi documentation, "Raspberry Pi 5 power button").
+  CBcmWatchdog watchdog;
+  watchdog.Restart(CBcmWatchdog::PartitionHalt);
+}
+
+// A panic on any core halts them all (Circle's CMultiCoreSupport::HaltAll),
+// so the log, with the panic's message, goes out now or never.
+void Kernel::PanicHandler() {
+  Kernel *kernel = Kernel::Get();
+  if (kernel != nullptr) {
+    kernel->m_Log.Flush();
+  }
+}
+
+bool Kernel::SetLogDestination(int destination) {
+  // Read before the change, which SetDestination() makes alone: core 0 calls
+  // this as the Pi starts, before core 1 runs.
+  const bool becomes_file = destination == PRVSLY_LOG_FILE && m_Log.GetDestination() != PRVSLY_LOG_FILE;
+  if (!m_Log.SetDestination(destination)) {
+    return false;
+  }
+  if (becomes_file) {
+    // The file starts with what was logged since the Pi started, once: the
+    // lines after that reach the file as they are logged.
+    std::array<char, kLogCopyBytes> text{};
+    int length = 0;
+    while ((length = m_Logger.Read(text.data(), text.size())) > 0) {
+      m_Log.WriteFile(std::span<const char>(text).first(static_cast<std::size_t>(length)));
+    }
+  }
+  return true;
+}
+
+}  // namespace prvsly
+
+/**
+ * @brief During the start, writes the log to the card now if it goes to the
+ *        file (see `prvsly::LogDevice::Flush()`); afterwards does nothing.
+ *
+ * A crash during the start then leaves the log so far, with the crash
+ * report, on the card before the Pi halts. The display's start calls it
+ * (`boards/raspberry-pi/picture/video_output.cpp`).
+ */
+void FlushStartupLog() {
+  prvsly::Kernel *kernel = prvsly::Kernel::Get();
+  if (kernel != nullptr && kernel->m_bStarting.load(std::memory_order_acquire)) {
+    kernel->m_Log.Flush();
+  }
+}

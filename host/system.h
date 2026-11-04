@@ -1,0 +1,131 @@
+/**
+ * @file system.h
+ * @brief The machine itself: how its ARM runs, background work, and
+ *        switching it off or restarting it.
+ *
+ * Everything here is called on core 1.
+ *
+ * This header is C, for the emulator's C as much as the kernel's C++.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_HOST_SYSTEM_H_
+#define PRVSLY_HOST_SYSTEM_H_
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * @brief The ARM's clock and the chip's temperature now.
+ *
+ * The front end logs both every 10 s, the clock followed by `" MHz "` and
+ * the temperature followed by `" C"` (`ReportSpeed` in
+ * `emulator/previous/machine/front_end.cpp`).
+ *
+ * @param mhz Where the clock goes, in MHz, as Circle's CPU throttle reads it
+ *        (`CCPUThrottle`); `0` without the throttle, and always in the
+ *        desktop simulator.
+ * @param celsius Where the temperature goes, in degrees Celsius; `0` if it
+ *        is unknown, as when the firmware doesn't answer, without the
+ *        throttle, and always in the desktop simulator.
+ */
+void prvsly_cpu_status(unsigned *mhz, unsigned *celsius);
+
+/**
+ * @brief The machine's name, for people.
+ *
+ * The F12 menu's Info panel shows it as the board (`interface/f12/menu_front.cpp`).
+ *
+ * @return On the Pi the name Circle reads from the firmware, such as
+ *         `"Raspberry Pi 5 Model B"` (`CMachineInfo::GetMachineName`), or
+ *         `"Raspberry Pi"` where it has none; `"Desktop simulator"` in the
+ *         desktop simulator. Valid as long as the machine runs.
+ */
+const char *prvsly_board_name(void);
+
+/** @brief The boards the F12 menu's Info panel has a drawing of (`prvsly_which_board()`). */
+enum prvsly_board {
+	/** `0`: any other board, and the desktop simulator. The Info panel shows
+	    the Pi 5's drawing for it, as the web UI does for a board it has no
+	    drawing of (`interface/f12/menu_picture.cpp`). */
+	PRVSLY_BOARD_OTHER = 0,
+	/** `1`: a Raspberry Pi 4 Model B. */
+	PRVSLY_BOARD_PI4 = 1,
+	/** `2`: a Raspberry Pi 5 Model B. */
+	PRVSLY_BOARD_PI5 = 2,
+	/** `3`: a Compute Module 4. */
+	PRVSLY_BOARD_CM4 = 3,
+	/** `4`: a Compute Module 5. */
+	PRVSLY_BOARD_CM5 = 4
+};
+
+/**
+ * @brief Which board the machine is, for the drawing of it the F12 menu's
+ *        Info panel shows.
+ *
+ * The four boards are those the web UI has drawings of
+ * (`admin/web/parts/board-*.svg`).
+ *
+ * @return On the Pi the board Circle reads from the firmware
+ *         (`CMachineInfo::GetMachineModel`): `PRVSLY_BOARD_PI4`,
+ *         `PRVSLY_BOARD_PI5`, `PRVSLY_BOARD_CM4` or `PRVSLY_BOARD_CM5`, and
+ *         `PRVSLY_BOARD_OTHER` for any other, a Pi 400 or a Pi 500 among
+ *         them; `PRVSLY_BOARD_OTHER` in the desktop simulator.
+ */
+enum prvsly_board prvsly_which_board(void);
+
+/**
+ * @brief Runs a function in the background, for work that waits on the
+ *        network, which the emulator must not wait for.
+ *
+ * On the Pi the function runs as a Circle task on core 1: it runs while
+ * the emulator waits or shows a frame, and whenever it waits itself the
+ * emulator goes on. Circle's scheduler deletes the task when the function
+ * returns. In the desktop simulator it runs on a thread of its own
+ * (`RunInBackground` in `boards/desktop/network/host_network.cpp`). The
+ * emulator's socket table connects the NeXT's TCP sockets this way
+ * (`RunConnect` in `emulator/previous/sockets/socket_table.cpp`).
+ *
+ * @param fn The function, not `NULL`; it runs once.
+ * @param arg What it gets, any pointer, which has to stay valid until @p fn
+ *        is done with it.
+ * @return `1` once the function is started, which is always so on the Pi;
+ *         `0` if it can't be, as when the desktop simulator gets no thread.
+ *         The socket table then fails the NeXT's connect with
+ *         `ENETUNREACH`.
+ */
+int prvsly_run_in_background(void (*fn)(void *arg), void *arg);
+
+/**
+ * @brief Writes the log out and restarts the machine; doesn't return.
+ *
+ * The emulator calls it once it has written the NeXT's files out, for a
+ * restart the menu or the web UI asked for (`Power` in
+ * `emulator/previous/machine/requests.cpp`). The Pi logs `"Rebooting"`,
+ * closes the log file and restarts (`Kernel::Reboot`). The desktop
+ * simulator reports `"[sim] reboot requested at frame "` and the frame to
+ * the standard error and ends with the exit status `0`.
+ */
+void prvsly_reboot(void);
+
+/**
+ * @brief Writes the log out and switches the machine off, or halts it.
+ *
+ * The emulator calls it once it has written the NeXT's files out, for the
+ * keyboard's power key, the Pi 5's power button, the menu or the web UI
+ * (`Power` in `emulator/previous/machine/requests.cpp`). The Pi logs
+ * `"Powering off"`, closes the log file, blanks the screen and halts
+ * (`Kernel::PowerOff`): the Pi 4 B then waits for GPIO3, the Pi 400 switches
+ * off, and the Pi 5, 500 and 500+ wait for their power button or key. The
+ * desktop simulator reports `"[sim] power off requested at frame "` and the
+ * frame to the standard error and ends with the exit status `0`.
+ */
+void prvsly_power_off(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* PRVSLY_HOST_SYSTEM_H_ */

@@ -1,0 +1,40 @@
+# The documentation gate (docs.sh): Doxygen reads the code that meets the
+# bar (bar.mk), and a file, type, function, member or parameter without
+# its documentation fails it. docs.sh gives INPUT and OUTPUT_DIRECTORY.
+
+PROJECT_NAME           = Previously
+QUIET                  = YES
+
+# Only XML, into a scratch folder: the gate needs Doxygen's warnings, not
+# its pages, and Doxygen wants one output format.
+GENERATE_HTML          = NO
+GENERATE_LATEX         = NO
+GENERATE_XML           = YES
+
+# Everything is looked at, private members, static functions and anonymous
+# namespaces included.
+EXTRACT_ALL            = NO
+EXTRACT_PRIVATE        = YES
+EXTRACT_PRIV_VIRTUAL   = YES
+EXTRACT_STATIC         = YES
+EXTRACT_LOCAL_CLASSES  = YES
+EXTRACT_ANON_NSPACES   = YES
+
+# The C headers (the modules' .h headers, host/'s among them) are read as C++
+# like the rest.
+EXTENSION_MAPPING      = h=C++
+
+# Circle's PACKED marks a struct's layout; it is not a declaration. The
+# gate reads what the test build compiles, as tidy.sh does: its endpoints
+# (PRVSLY_TEST_API). docs.sh and scripts/build/docs.py add a Pi's RASPPI and
+# Circle's options (circle_options.py).
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = PACKED= PRVSLY_TEST_API=1
+
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_IF_INCOMPLETE_DOC = YES
+WARN_NO_PARAMDOC       = YES
+WARN_AS_ERROR          = FAIL_ON_WARNINGS

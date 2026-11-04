@@ -1,0 +1,155 @@
+/**
+ * @file menu_layout.cpp
+ * @brief Where every part of the F12 menu stands: see `menu_layout.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "interface/f12/menu_layout.hpp"
+
+#include "core/memory/span_at.hpp"
+
+#include "prvsly_f12_layout.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <functional>
+
+namespace prvsly::f12 {
+
+namespace {
+
+/// Each panel's layout, in `PanelId`'s order.
+constexpr std::array<std::reference_wrapper<const PanelLayout>, 7> kPanelLayouts{
+    generated::kInfo,    generated::kDisks, generated::kMachine, generated::kStartup,
+    generated::kDisplay, generated::kSound, generated::kNetwork};
+
+/// A pixel's middle, half a pixel in from its edges.
+constexpr float kPixelMiddle = 0.5F;
+/// The layout of an action that asks no question and offers nothing to
+/// choose: no parts.
+constexpr PanelLayout kNoQuestion{};
+
+}  // namespace
+
+nextstep::Rect Snapped(const Box &box) {
+  const auto left = static_cast<int>(std::lround(box.left));
+  const auto top = static_cast<int>(std::lround(box.top));
+  return {.left = left,
+          .top = top,
+          .width = static_cast<int>(std::lround(box.left + box.width)) - left,
+          .height = static_cast<int>(std::lround(box.top + box.height)) - top};
+}
+
+bool Contains(const Box &box, nextstep::Point pixel) {
+  const float column = static_cast<float>(pixel.column) + kPixelMiddle;
+  const float row = static_cast<float>(pixel.row) + kPixelMiddle;
+  return column >= box.left && column < box.left + box.width && row >= box.top && row < box.top + box.height;
+}
+
+bool Contains(const nextstep::Rect &rect, nextstep::Point pixel) {
+  return pixel.column >= rect.left && pixel.column < rect.left + rect.width && pixel.row >= rect.top &&
+         pixel.row < rect.top + rect.height;
+}
+
+Box MenuFrame() { return generated::kMenuFrame; }
+
+std::span<const Box> MenuEntryBoxes() { return generated::kMenuEntries; }
+
+const PanelLayout &LayoutOf(PanelId id, bool other_drive) {
+  if (id == PanelId::Disks && other_drive) {
+    return generated::kDisksOtherDrive;
+  }
+  return At(std::span{kPanelLayouts}, static_cast<std::size_t>(id)).get();
+}
+
+const PanelLayout &QuestionLayout(Action action) {
+  // Restart NeXT switches the NeXT off and on at once, and Previous's own
+  // dialogs ask before an eject (dlgSCSI.c, dlgOpticalDisk.c, dlgFloppy.c).
+  // Restart Previously and Power Off ask nothing: while the NeXT runs it asks
+  // itself whether to shut down, and the Pi follows once it has
+  // (emulator/previous/machine/requests.cpp).
+  switch (action) {
+    case Action::RestartNext:
+      return generated::kQuestionRestartNext;
+    case Action::Eject:
+      return generated::kQuestionEject;
+    default:
+      return kNoQuestion;
+  }
+}
+
+const PanelLayout &ChooserLayout(Action action) {
+  switch (action) {
+    case Action::InsertDisk:
+      return generated::kChooserInsertDisk;
+    case Action::NewBlankDisk:
+      return generated::kChooserNewBlankDisk;
+    default:
+      return kNoQuestion;
+  }
+}
+
+const Part *ChoicesPartOf(const PanelLayout &layout) {
+  const auto found = std::ranges::find_if(layout.parts, [](const Part &part) { return part.kind == PartKind::Browser || part.kind == PartKind::List; });
+  return found == layout.parts.end() ? nullptr : &*found;
+}
+
+bool ChoosesFromList(Action action) {
+  const Part *choices = ChoicesPartOf(ChooserLayout(action));
+  return choices != nullptr && choices->kind == PartKind::List;
+}
+
+Question WordsOf(const PanelLayout &layout) {
+  Question words;
+  bool first_line = true;
+  bool first_button = true;
+  for (const Part &part : layout.parts) {
+    if (part.kind == PartKind::Name) {
+      words.name = part.text;
+    } else if (part.kind == PartKind::Line) {
+      (first_line ? words.text : words.warning) = part.text;
+      first_line = false;
+    } else if (part.kind == PartKind::Button) {
+      (first_button ? words.safe : words.confirm) = part.text;
+      first_button = false;
+    }
+  }
+  return words;
+}
+
+Question ChooserFor(Action action) {
+  const PanelLayout &layout = ChooserLayout(action);
+  if (layout.parts.empty()) {
+    return {};
+  }
+  Question words = WordsOf(layout);
+  words.action = action;
+  words.returns = true;
+  return words;
+}
+
+std::optional<Question> QuestionFor(Action action) {
+  const PanelLayout &layout = QuestionLayout(action);
+  if (layout.parts.empty()) {
+    return std::nullopt;
+  }
+  Question question = WordsOf(layout);
+  question.action = action;
+  return question;
+}
+
+const PanelLayout &MessageLayout(prvsly_stop stop) {
+  switch (stop) {
+    case PRVSLY_STOP_SWITCHED_OFF:
+      return generated::kMessageSwitchedOff;
+    case PRVSLY_STOP_HALTED:
+      return generated::kMessageHalted;
+    default:
+      return generated::kMessagePreviousStopped;
+  }
+}
+
+}  // namespace prvsly::f12

@@ -1,0 +1,165 @@
+// Measures the F12 menu's mockup (docs/f12-mockup/desk.html) in WebKit at
+// 800 by 600 and writes where every part of it stands, which
+// scripts/build/f12_layout.py turns into the kernel's layout:
+//
+//   npm install --prefix tools/f12-mockup
+//   node tools/f12-mockup/measure.mjs URL docs/f12-mockup/layout.json
+//
+// URL serves desk.html beside the admin's kit, as docs/f12-mockup/README.md
+// says. The Playwright it runs in is the one package.json pins, the version
+// the kit's parts were measured with. The menu, every panel, the two
+// questions, Insert Disk...'s and New Blank Disk...'s panels and the three
+// messages are measured, the attention panels with their words.
+// Each part is told by its class, and a part that shows or changes a
+// value by its data-f12 attribute: a Setting's name, a Setting and an
+// option's index ("Output:1"), or an Action's name.
+import { webkit } from 'playwright';
+import { writeFileSync } from 'node:fs';
+
+const [base, out] = process.argv.slice(2);
+const browser = await webkit.launch();
+const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+await page.goto(`${base}/desk.html`);
+await page.evaluate(() => document.fonts.ready);
+await page.waitForTimeout(300);
+
+// Every part of the element a selector names, in the order the page has them.
+const parts = (selector) => page.evaluate((selector) => {
+  const box = (element) => {
+    const rect = element.getBoundingClientRect();
+    return [rect.x, rect.y, rect.width, rect.height].map((value) => +value.toFixed(3));
+  };
+  const shown = (element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
+  const text = (element) => element.textContent.trim().replace(/\s+/g, ' ');
+  const root = document.querySelector(selector);
+  const found = [];
+  const add = (part) => found.push(part);
+  // A browser is one part, its box the whole: its columns, titles and rows
+  // are the kit's tokens, which the kernel lays out itself.
+  const browsers = [...root.querySelectorAll('nx-scroller.browser')];
+  for (const element of root.querySelectorAll('*')) {
+    if (!shown(element)) continue;
+    if (browsers.some((browser) => browser !== element && browser.contains(element))) continue;
+    const key = element.dataset.f12 ?? '';
+    if (element.matches('nx-scroller.browser')) {
+      add({ kind: 'browser', box: box(element), key });
+    } else if (element.matches('fieldset.group')) {
+      const legend = element.querySelector(':scope > legend');
+      add({ kind: 'group', box: box(element), text: legend ? text(legend) : '', key: legend?.dataset.f12 ?? '',
+            legend: legend ? box(legend) : null });
+    } else if (element.matches('label.two-state')) {
+      const input = element.querySelector('input');
+      add({ kind: input.type === 'radio' ? 'radio' : 'switch', box: box(element), key: input.dataset.f12 ?? '',
+            text: text(element.querySelector('span')) });
+    } else if (element.matches('nx-slider')) {
+      add({ kind: 'slider', box: box(element), key });
+    } else if (element.matches('.slid > .figure')) {
+      add({ kind: 'figure', box: box(element), key });
+    } else if (element.matches('.choices')) {
+      add({ kind: 'cells', box: box(element), key, cells: [...element.querySelectorAll('.choice')].map(box) });
+    } else if (element.matches('nx-scroller')) {
+      const options = element.querySelector('.options');
+      add({ kind: 'list', box: box(element), key: options.dataset.f12 ?? '', content: box(options),
+            rows: [...options.children].map(box) });
+    } else if (element.matches('nx-field')) {
+      add({ kind: 'reading', box: box(element), key, text: text(element) });
+    } else if (element.matches('nx-row > label, .pair > b')) {
+      add({ kind: element.matches('nx-row > label') ? 'row-label' : 'label', box: box(element), text: text(element) });
+    } else if (element.matches('input.entry')) {
+      add({ kind: 'entry', box: box(element), key, text: element.placeholder });
+    } else if (element.matches('button')) {
+      add({ kind: 'button', box: box(element), key, text: text(element) });
+    } else if (element.matches('p.note')) {
+      add({ kind: 'note', box: box(element), text: text(element) });
+    } else if (element.matches('.naming > .icon')) {
+      // Its picture's name, out of the kit's `var(--name)` the panel set.
+      add({ kind: 'icon', box: box(element), text: element.style.backgroundImage.match(/--([\w-]+)/)?.[1] ?? '' });
+    } else if (element.matches('.naming .name')) {
+      add({ kind: 'name', box: box(element), text: text(element) });
+    } else if (element.matches('.naming .subtitle')) {
+      add({ kind: 'subtitle', box: box(element), text: text(element) });
+    } else if (element.matches('.lines > p')) {
+      add({ kind: 'line', box: box(element), text: text(element) });
+    } else if (element.matches('nx-ask .panel > .pane')) {
+      add({ kind: 'pane', box: box(element) });
+    } else if (element.matches('nx-portrait')) {
+      const caption = element.querySelector('.caption');
+      add({ kind: 'portrait', box: box(element), icon: box(element.querySelector('.icon')), caption: box(caption),
+            key: caption.dataset.f12 ?? '' });
+    }
+  }
+  const window = root.closest('nx-window, nx-ask .panel') ?? root;
+  return { frame: box(window), title: window.querySelector('.titlebar .title')?.textContent.trim() ?? '', parts: found };
+}, selector);
+
+const open = (name) => page.evaluate((name) => window.postMessage({ open: name }, '*'), name);
+
+const layout = { kit: 'this repository, admin/interface as served', view: [800, 600], panels: {} };
+layout.menu = await page.evaluate(() => {
+  const box = (element) => {
+    const rect = element.getBoundingClientRect();
+    return [rect.x, rect.y, rect.width, rect.height].map((value) => +value.toFixed(3));
+  };
+  const menu = document.querySelector('nx-menu');
+  return { frame: box(menu), entries: [...menu.querySelectorAll('nx-menu-item')].map(box) };
+});
+for (const panel of ['Info', 'Disks', 'Machine', 'Startup', 'Display', 'Sound', 'Network']) {
+  await open(`f12-${panel.toLowerCase()}`);
+  await page.waitForTimeout(250);
+  layout.panels[panel] = await parts(`nx-window[data-f12="${panel}"]`);
+}
+// The Disks panel showing an optical drive: Drive Connected in place of the kinds.
+await open('f12-disks');
+await page.waitForTimeout(150);
+await page.evaluate(() => {
+  const list = document.getElementById('drives');
+  list.children[7].click();
+});
+await page.waitForTimeout(250);
+layout.panels.DisksOtherDrive = await parts('nx-window[data-f12="Disks"]');
+
+// A fresh page, as an attention panel stays until it is answered.
+const reload = async () => {
+  await page.goto(`${base}/desk.html`);
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(300);
+};
+// The questions asked before an entry or a button acts, with their words:
+// Restart NeXT's, and Eject's in the Disks panel.
+layout.questions = {};
+await reload();
+await open('restart-next');
+await page.waitForTimeout(250);
+layout.questions['restart-next'] = await parts('nx-ask .panel');
+await reload();
+await open('f12-disks');
+await page.waitForTimeout(150);
+await page.evaluate(() => document.getElementById('eject').click());
+await page.waitForTimeout(250);
+layout.questions.eject = await parts('nx-ask .panel');
+// The panels that offer something to choose before they act, with their
+// words: Insert Disk...'s browser and New Blank Disk...'s list of sizes.
+layout.choosers = {};
+await reload();
+await open('f12-disks');
+await page.waitForTimeout(150);
+await page.evaluate(() => document.getElementById('insert').click());
+await page.waitForTimeout(300);
+layout.choosers['insert-disk'] = await parts('nx-ask .panel');
+await reload();
+await open('f12-disks');
+await page.waitForTimeout(150);
+await page.evaluate(() => document.getElementById('new-blank').click());
+await page.waitForTimeout(300);
+layout.choosers['new-blank-disk'] = await parts('nx-ask .panel');
+// The messages why the NeXT stopped, each on a page of its own, as a message
+// hides the menu for good.
+layout.messages = {};
+for (const message of ['switched-off', 'halted', 'stopped']) {
+  await reload();
+  await page.evaluate((message) => window.postMessage({ message }, '*'), message);
+  await page.waitForTimeout(250);
+  layout.messages[message] = await parts('nx-ask .panel');
+}
+writeFileSync(out, JSON.stringify(layout, null, 1) + '\n');
+await browser.close();

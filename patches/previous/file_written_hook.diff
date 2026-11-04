@@ -1,0 +1,12 @@
+diff --git a/src/file.c b/src/file.c
+index 71db447..3fb03f3 100644
+--- a/src/file.c
++++ b/src/file.c
+@@ -829,6 +829,7 @@ bool File_Write(uint8_t *data, uint32_t size, off_t offset, FILE *fp)
+ 		fprintf(stderr, "Error occured while writing file.\n");
+ 		return false;
+ 	}
++	prvsly_next_file_written(size);
+ 	return true;
+ }
+ 

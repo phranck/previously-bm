@@ -1,0 +1,8 @@
+# boards/raspberry-pi/admin-test: The Pi's side of the admin's test routes: the emulator's screen, keys and mouse, and the log and Wi-Fi files on the card.
+
+MODULES += boards/raspberry-pi/admin-test
+boards/raspberry-pi/admin-test.interface := boards/raspberry-pi/admin-test/pi_test_routes.hpp
+boards/raspberry-pi/admin-test.sources := boards/raspberry-pi/admin-test/pi_test_machine.cpp boards/raspberry-pi/admin-test/pi_test_routes.cpp
+boards/raspberry-pi/admin-test.depends := boards/raspberry-pi/circle boards/raspberry-pi/log boards/raspberry-pi/storage core/settings interface/admin-frame interface/admin-test interface/test-api
+boards/raspberry-pi/admin-test.test_api := 1
+boards/raspberry-pi/admin-test.tests :=

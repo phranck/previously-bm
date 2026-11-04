@@ -1,0 +1,116 @@
+//
+// card_folders_test.cpp
+//
+// Tests reading the card's folders as Insert Disk... browses them
+// (emulator/previous/machine/card_folders.hpp) on a card the test makes in
+// a folder of its own and removes again: the folders and disk images
+// listed, folders first, hidden names and other files left out, a folder
+// in a folder, and a folder that isn't there.
+//
+//   make -f scripts/build/host_tests.mk test
+//
+// This file is part of Previously. See LICENSE for licensing details.
+//
+
+#include "core/testing/check.hpp"
+#include "emulator/previous/machine/card_folders.hpp"
+#include "emulator/previous/machine/next_machine.h"
+
+#include <unistd.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+
+namespace {
+
+using prvsly::test::Check;
+
+constexpr const char *kName = "card folders";
+
+/// The card the test makes: its root, a folder in the system's temporary
+/// folder; empty until `MakeCard()`.
+std::string s_Root;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one card, read by prvsly_next_card_root()
+
+/**
+ * @brief Makes the card: a disks folder with images, a hidden one and a
+ *        note, a folder in it, and a roms folder.
+ * @return `true` once it is there.
+ */
+bool MakeCard() {
+  std::string pattern = (std::filesystem::temp_directory_path() / "prvsly-card-folders-XXXXXX").string();
+  if (mkdtemp(pattern.data()) == nullptr) {
+    return false;
+  }
+  s_Root = pattern;
+  const std::filesystem::path root{s_Root};
+  std::filesystem::create_directories(root / "disks" / "nextstep");
+  std::filesystem::create_directories(root / "disks" / "folder.dd");
+  std::filesystem::create_directories(root / "roms");
+  for (const char *file : {"previously-pi4.img", "disks/nextstep-3.3.dd", "disks/Developer.ISO", "disks/.hidden.dd", "disks/notes.txt",
+                           "disks/nextstep/nextstep-3.0.img", "roms/Rev_2.5_v66.BIN"}) {
+    std::ofstream{root / file} << "x";
+  }
+  return true;
+}
+
+void TestRead() {
+  prvsly::next::CardFolder folder;
+  Check(prvsly::machine::ReadCardFolder("disks", folder), kName, "a folder is read");
+  constexpr std::array<std::string_view, 4> kDisks{"folder.dd", "nextstep", "Developer.ISO", "nextstep-3.3.dd"};
+  constexpr std::array<bool, 4> kDisksFolders{true, true, false, false};
+  Check(std::ranges::equal(folder.Names(), kDisks) && std::ranges::equal(folder.Folders(), kDisksFolders), kName,
+        "its folders, then its disk images, a folder named like an image a folder, hidden names and other files left out");
+  Check(prvsly::machine::ReadCardFolder("disks/nextstep", folder) && folder.Names().size() == 1 &&
+            folder.Names()[0] == "nextstep-3.0.img",
+        kName, "a folder in a folder");
+  Check(prvsly::machine::ReadCardFolder("", folder) && folder.Names().size() == 2 && folder.Names()[0] == "disks" &&
+            !folder.Find("previously-pi4.img") &&
+            prvsly::machine::ReadCardFolder("roms", folder) && folder.Names().empty(),
+        kName, "the root, which lists folders alone and not its kernel, and a folder of ROMs, which are no disk images");
+  Check(!prvsly::machine::ReadCardFolder("gone", folder) && folder.Names().empty(), kName,
+        "a folder that isn't there is not read, and lists nothing");
+  Check(!prvsly::machine::ReadCardFolder(std::string(FILENAME_MAX, 'a'), folder) && folder.Names().empty(), kName,
+        "a folder whose path doesn't fit is not read");
+}
+
+void TestUnreadableRows() {
+  const std::filesystem::path root{s_Root};
+  std::filesystem::create_symlink(root / "gone.dd", root / "disks" / "broken.dd");
+  prvsly::next::CardFolder folder;
+  Check(prvsly::machine::ReadCardFolder("disks", folder) && !folder.Find("broken.dd"), kName,
+        "an image that can't be looked at, a link to nothing, is left out");
+  // A folder whose own path fits and a file whose path, with that folder's,
+  // doesn't.
+  constexpr std::size_t kLevels = 4;
+  constexpr std::size_t kLevelBytes = 200;
+  std::string deep;
+  for (std::size_t level = 0; level < kLevels; ++level) {
+    deep += (level == 0 ? "" : "/") + std::string(kLevelBytes, static_cast<char>('a' + level));
+  }
+  std::filesystem::create_directories(root / deep);
+  std::ofstream{root / deep / (std::string(kLevelBytes, 'z') + ".dd")} << "x";
+  Check(prvsly::machine::ReadCardFolder(deep, folder) && folder.Names().empty(), kName,
+        "an image whose path doesn't fit is left out");
+}
+
+}  // namespace
+
+extern "C" const char *prvsly_next_card_root() { return s_Root.c_str(); }
+
+int main() {
+  if (!MakeCard()) {
+    Check(false, kName, "the test's card is made");
+    return prvsly::test::Finish();
+  }
+  TestRead();
+  TestUnreadableRows();
+  std::error_code ignored;
+  std::filesystem::remove_all(s_Root, ignored);
+  return prvsly::test::Finish();
+}

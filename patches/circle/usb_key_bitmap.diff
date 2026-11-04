@@ -1,0 +1,219 @@
+diff --git a/include/circle/usb/usbhiddevice.h b/include/circle/usb/usbhiddevice.h
+index 51bcce5..0216f0c 100644
+--- a/include/circle/usb/usbhiddevice.h
++++ b/include/circle/usb/usbhiddevice.h
+@@ -33,7 +33,11 @@ public:
+ 	CUSBHIDDevice (CUSBFunction *pFunction, unsigned nMaxReportSize = 0);
+ 	~CUSBHIDDevice (void);
+ 
+-	boolean ConfigureHID (unsigned nMaxReportSize = 0);
++	// With `bSetProtocol` `TRUE`, the default, a boot interface is set to
++	// boot protocol; `FALSE` leaves it in the protocol it is in, which is
++	// report protocol after a reset. The keyboard driver passes `FALSE` for
++	// a keyboard whose reports have a bit for each key (`usbkeybitmap.h`)
++	boolean ConfigureHID (unsigned nMaxReportSize = 0, boolean bSetProtocol = TRUE);
+ 
+ protected:
+ 	// has to be called from Configure() in derived class, when initialization is done
+diff --git a/include/circle/usb/usbkeybitmap.h b/include/circle/usb/usbkeybitmap.h
+new file mode 100644
+index 0000000..11cbe0a
+--- /dev/null
++++ b/include/circle/usb/usbkeybitmap.h
+@@ -0,0 +1,94 @@
++//
++// usbkeybitmap.h
++//
++// A keyboard report with a bit for each key, as the Logitech Bolt
++// receiver's keyboard sends it in report protocol, read as the boot
++// protocol report the keyboard driver takes (`usbkeyboard.cpp`): the
++// modifier byte, a reserved byte and the usages of up to six keys down.
++// With more keys down than that, all six are ErrorRollOver, as a boot
++// keyboard reports it.
++//
++// Added by Previously (`patches/circle/usb_key_bitmap.diff`).
++//
++#ifndef _circle_usb_usbkeybitmap_h
++#define _circle_usb_usbkeybitmap_h
++
++#include <circle/types.h>
++
++/// The bitmap report's bytes: `16`, the modifier byte and 15 bytes of key
++/// bits. The keyboard driver configures such a keyboard for reports of this
++/// size, and a report of any other size is no bitmap report
++#define KEYBITMAP_REPORT_SIZE		16
++/// The keys a boot report holds, after its modifier byte and reserved byte:
++/// `6`, so a boot report has 8 bytes, which the keyboard driver checks
++/// against `USBKEYB_REPORT_SIZE`
++#define KEYBITMAP_BOOT_KEYS		6
++/// The usage each of a boot report's keys has when more than
++/// `KEYBITMAP_BOOT_KEYS` keys are down: `0x01`, ErrorRollOver. Previously's
++/// kernel then leaves its keys as they were (`kRolloverError` in
++/// `core/input/key_state.hpp`)
++#define KEYBITMAP_ERROR_ROLL_OVER	0x01
++
++/// A run of the bitmap's bits that stand for usages one after the other
++struct TKeyBitmapRun
++{
++	u8 ucFirstUsage;	///< The usage of the run's first bit; each next bit stands for the next usage
++	u8 ucBits;		///< The run's bits, `1` and more
++};
++
++/// The bitmap's runs, from the report's second byte on, each byte's lowest
++/// bit first: `112` bits for the usages `0x04` to `0x73`, `5` for `0x87` to
++/// `0x8B` and `3` for `0x90` to `0x92`, `120` bits, all 15 key bytes
++static const TKeyBitmapRun KeyBitmapRuns[] =
++{
++	{0x04, 112},		// A to F24
++	{0x87, 5},		// International1 to International5
++	{0x90, 3}		// LANG1 to LANG3
++};
++
++/// \brief Reads a bitmap report as a boot protocol report
++/// \param pReport The report, `nReportSize` bytes
++/// \param nReportSize Its bytes, any; only `KEYBITMAP_REPORT_SIZE` is a bitmap report
++/// \param pBootReport Where the boot report goes, `2 + KEYBITMAP_BOOT_KEYS` bytes: the
++///	   modifier byte, `0`, and the usages of the keys down in the runs' order,
++///	   `0` after the last; all `KEYBITMAP_ERROR_ROLL_OVER` with more keys down
++/// \return `TRUE` once `pBootReport` holds it; `FALSE`, with `pBootReport` as it was,
++///	    if the report is no bitmap report
++inline boolean KeyBitmapToBootReport (const u8 *pReport, unsigned nReportSize, u8 *pBootReport)
++{
++	if (nReportSize != KEYBITMAP_REPORT_SIZE)
++	{
++		return FALSE;
++	}
++
++	u8 Keys[KEYBITMAP_BOOT_KEYS] = {0};
++	unsigned nKeys = 0;
++	unsigned nBit = 0;
++	for (const TKeyBitmapRun &Run : KeyBitmapRuns)
++	{
++		for (unsigned i = 0; i < Run.ucBits; i++, nBit++)
++		{
++			if ((pReport[1 + nBit / 8] & (1U << (nBit % 8))) == 0)
++			{
++				continue;
++			}
++
++			if (nKeys < KEYBITMAP_BOOT_KEYS)
++			{
++				Keys[nKeys] = (u8) (Run.ucFirstUsage + i);
++			}
++			nKeys++;
++		}
++	}
++
++	pBootReport[0] = pReport[0];
++	pBootReport[1] = 0;
++	for (unsigned i = 0; i < KEYBITMAP_BOOT_KEYS; i++)
++	{
++		pBootReport[2 + i] = nKeys > KEYBITMAP_BOOT_KEYS ? (u8) KEYBITMAP_ERROR_ROLL_OVER : Keys[i];
++	}
++
++	return TRUE;
++}
++
++#endif
+diff --git a/include/circle/usb/usbkeyboard.h b/include/circle/usb/usbkeyboard.h
+index 476d462..7079946 100644
+--- a/include/circle/usb/usbkeyboard.h
++++ b/include/circle/usb/usbkeyboard.h
+@@ -73,6 +73,11 @@ private:
+ 
+ private:
+ 	unsigned m_nReportSize;
++	// `TRUE` for the Logitech Bolt receiver's keyboard, whose reports have a
++	// bit a key (`usbkeybitmap.h`): it is configured for
++	// `KEYBITMAP_REPORT_SIZE` bytes in the protocol it is in, and each report
++	// is read as a boot report. `FALSE`, the default, for any other keyboard
++	boolean m_bKeyBitmap;
+ 
+ 	CKeyboardBehaviour m_Behaviour;
+ 
+diff --git a/lib/usb/usbhiddevice.cpp b/lib/usb/usbhiddevice.cpp
+index 0ea164f..18b1666 100644
+--- a/lib/usb/usbhiddevice.cpp
++++ b/lib/usb/usbhiddevice.cpp
+@@ -65,7 +65,7 @@ CUSBHIDDevice::~CUSBHIDDevice (void)
+ 	m_pReportEndpoint = 0;
+ }
+ 
+-boolean CUSBHIDDevice::ConfigureHID (unsigned nMaxReportSize)
++boolean CUSBHIDDevice::ConfigureHID (unsigned nMaxReportSize, boolean bSetProtocol)
+ {
+ 	if (GetNumEndpoints () < 1)
+ 	{
+@@ -118,7 +118,8 @@ boolean CUSBHIDDevice::ConfigureHID (unsigned nMaxReportSize)
+ 		return FALSE;
+ 	}
+ 
+-	if (   GetInterfaceClass ()    == 3	// HID class
++	if (   bSetProtocol
++	    && GetInterfaceClass ()    == 3	// HID class
+ 	    && GetInterfaceSubClass () == 1	// boot class
+ 	    && GetInterfaceProtocol () > 0)
+ 	{
+diff --git a/lib/usb/usbkeyboard.cpp b/lib/usb/usbkeyboard.cpp
+index 8188952..61069bf 100644
+--- a/lib/usb/usbkeyboard.cpp
++++ b/lib/usb/usbkeyboard.cpp
+@@ -18,6 +18,7 @@
+ // along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ //
+ #include <circle/usb/usbkeyboard.h>
++#include <circle/usb/usbkeybitmap.h>
+ #include <circle/devicenameservice.h>
+ #include <circle/usb/usbhostcontroller.h>
+ #include <circle/synchronize.h>
+@@ -34,6 +35,7 @@ static const char DevicePrefix[] = "ukbd";
+ CUSBKeyboardDevice::CUSBKeyboardDevice (CUSBFunction *pFunction)
+ :	CUSBHIDDevice (pFunction),
+ 	m_nReportSize (USBKEYB_REPORT_SIZE),
++	m_bKeyBitmap (FALSE),
+ 	m_pKeyStatusHandlerRaw (0),
+ 	m_pKeyStatusHandlerRawArg (0),
+ 	m_bMixedMode (FALSE),
+@@ -71,12 +73,23 @@ boolean CUSBKeyboardDevice::Configure (void)
+ 		m_nReportSize++;
+ 	}
+ 
++	// The Logitech Bolt receiver's keyboard, Logitech's vendor `0x046D` and
++	// the receiver's product `0xC548`, stays in report protocol, which it
++	// shares with the receiver's mouse, and has a bit for each key.
++	if (   pDeviceDesc->idVendor == 0x046D
++	    && pDeviceDesc->idProduct == 0xC548)
++	{
++		m_bKeyBitmap = TRUE;
++
++		return ConfigureKeyboard (KEYBITMAP_REPORT_SIZE);
++	}
++
+ 	return ConfigureKeyboard (m_nReportSize);
+ }
+ 
+ boolean CUSBKeyboardDevice::ConfigureKeyboard (unsigned nReportSize)
+ {
+-	if (!CUSBHIDDevice::ConfigureHID (nReportSize))
++	if (!CUSBHIDDevice::ConfigureHID (nReportSize, !m_bKeyBitmap))
+ 	{
+ 		CLogger::Get ()->Write (FromUSBKbd, LogError, "Cannot configure HID device");
+ 
+@@ -192,6 +205,17 @@ boolean CUSBKeyboardDevice::SetLEDs (u8 ucStatus)
+ 
+ void CUSBKeyboardDevice::ReportHandler (const u8 *pReport, unsigned nReportSize)
+ {
++	// A report with a bit for each key, read as the boot report it stands for.
++	static_assert (2 + KEYBITMAP_BOOT_KEYS == USBKEYB_REPORT_SIZE, "a boot report's six keys");
++	u8 BootReport[USBKEYB_REPORT_SIZE];
++	if (   pReport != 0
++	    && m_bKeyBitmap
++	    && KeyBitmapToBootReport (pReport, nReportSize, BootReport))
++	{
++		pReport = BootReport;
++		nReportSize = sizeof BootReport;
++	}
++
+ 	// Ignore report ID, if it is included.
+ 	if (   pReport != 0
+ 	    && m_nReportSize > USBKEYB_REPORT_SIZE)

@@ -1,0 +1,187 @@
+//
+// screen_copy_test.cpp
+//
+// Tests the NeXT's display copied to a frame buffer
+// (emulator/previous/screen/screen_copy.hpp): the four greys and the
+// colours as RGB565, the lines of a machine that isn't a Turbo and of one
+// that is, only the lines that changed copied, everything when forced or
+// when the format changes, the overlay's lines when asked, a display that
+// shows nothing blanked once, and video memory too short or a frame buffer
+// too small left alone.
+//
+//   make -f scripts/build/host_tests.mk test
+//
+// This file is part of Previously. See LICENSE for licensing details.
+//
+
+#include "emulator/previous/screen/screen_copy.hpp"
+#include "core/testing/check.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace {
+
+using prvsly::kNextScreenHeight;
+using prvsly::kNextScreenWidth;
+using prvsly::ScreenCopy;
+using prvsly::test::Check;
+using prvsly::VideoFormat;
+
+constexpr std::size_t kPitch = 1200;                      ///< The test's frame buffer's pixels a line, more than shown.
+constexpr std::size_t kGreyLine = 288;                    ///< A monochrome line's bytes on a machine that isn't a Turbo.
+constexpr std::size_t kGreyTurboLine = 280;               ///< On a Turbo.
+constexpr std::size_t kColorLine = 2304;                  ///< A colour line's bytes on a machine that isn't a Turbo.
+constexpr std::size_t kVideoBytes = 0x200000;             ///< The video memory the test gives, a colour machine's.
+constexpr std::uint16_t kWhite = 0xFFFF;                  ///< White, RGB565.
+constexpr std::uint16_t kLightGrey = 0xAD55;              ///< The NeXT's light grey, 0xAA on 8 bits.
+constexpr std::uint16_t kDarkGrey = 0x52AA;               ///< Its dark grey, 0x55.
+constexpr std::uint16_t kBlack = 0x0000;                  ///< Black.
+constexpr std::uint16_t kMarker = 0x1234;                 ///< A pixel no copy writes.
+constexpr std::size_t kOverlayLines = 28;                 ///< The lines at the bottom something draws over.
+constexpr VideoFormat kGrey{.color = false, .turbo = false};
+constexpr VideoFormat kGreyTurbo{.color = false, .turbo = true};
+constexpr VideoFormat kColor{.color = true, .turbo = false};
+
+/** @brief A frame buffer and video memory for one test. */
+struct Machine {
+  std::vector<std::uint16_t> frame = std::vector<std::uint16_t>(kPitch * kNextScreenHeight, kMarker);  ///< The frame buffer.
+  std::vector<std::uint8_t> video = std::vector<std::uint8_t>(kVideoBytes, 0);                        ///< The video memory.
+  ScreenCopy copy;  ///< What copies one to the other.
+
+  Machine() { copy.Attach(frame, kPitch); }
+
+  /**
+   * @brief A pixel of the frame buffer.
+   * @param x Its column.
+   * @param y Its line.
+   * @return The pixel.
+   */
+  [[nodiscard]] std::uint16_t Pixel(std::size_t x, std::size_t y) const { return frame.at((y * kPitch) + x); }
+
+  /**
+   * @brief Writes the marker over a pixel.
+   * @param x Its column.
+   * @param y Its line.
+   */
+  void Mark(std::size_t x, std::size_t y) { frame.at((y * kPitch) + x) = kMarker; }
+};
+
+void TestGreys() {
+  const char *name = "greys";
+  Machine machine;
+  machine.video.at(0) = 0x1B;  // the four greys, 0 to 3, the first in the top bits
+  machine.video.at(1) = 0xFF;
+  Check(machine.copy.Copy(machine.video, kGrey, false), name, "the first copy copies");
+  Check(machine.Pixel(0, 0) == kWhite && machine.Pixel(1, 0) == kLightGrey && machine.Pixel(2, 0) == kDarkGrey &&
+            machine.Pixel(3, 0) == kBlack,
+        name, "grey 0 is white and 3 black, with the light and dark grey between");
+  Check(machine.Pixel(4, 0) == kBlack && machine.Pixel(8, 0) == kWhite, name, "four pixels a byte");
+  Check(machine.Pixel(kNextScreenWidth, 0) == kMarker, name, "the frame buffer past the display is left alone");
+}
+
+void TestColors() {
+  const char *name = "colours";
+  Machine machine;
+  const std::vector<std::uint8_t> words{0xF0, 0x0F, 0x0F, 0x0F, 0x00, 0xFF, 0xFF, 0xF0};
+  std::copy(words.begin(), words.end(), machine.video.begin());
+  (void)machine.copy.Copy(machine.video, kColor, false);
+  Check(machine.Pixel(0, 0) == 0xF800 && machine.Pixel(1, 0) == 0x07E0 && machine.Pixel(2, 0) == 0x001F &&
+            machine.Pixel(3, 0) == kWhite,
+        name, "red, green and blue, big endian, the low 4 bits not shown");
+}
+
+void TestLines() {
+  const char *name = "lines";
+  Machine machine;
+  machine.video.at(kGreyLine) = 0xFF;  // line 1's first byte on a machine that isn't a Turbo
+  (void)machine.copy.Copy(machine.video, kGrey, false);
+  Check(machine.Pixel(0, 1) == kBlack && machine.Pixel(0, 0) == kWhite, name,
+        "a line holds 32 pixels more than shown on a machine that isn't a Turbo");
+  (void)machine.copy.Copy(machine.video, kGreyTurbo, false);
+  constexpr std::size_t kPixelsPerByte = 4;
+  Check(machine.Pixel(0, 1) == kWhite && machine.Pixel((kGreyLine - kGreyTurboLine) * kPixelsPerByte, 1) == kBlack, name,
+        "and none more on a Turbo, where that byte is line 1's ninth");
+  Machine color;
+  color.video.at(kColorLine) = 0xFF;
+  (void)color.copy.Copy(color.video, kColor, false);
+  Check(color.Pixel(0, 1) != kBlack && color.Pixel(0, 0) == kBlack, name, "and so for colour");
+}
+
+void TestChanges() {
+  const char *name = "changes";
+  Machine machine;
+  (void)machine.copy.Copy(machine.video, kGrey, false);
+  machine.Mark(0, 0);
+  machine.Mark(0, 5);
+  Check(!machine.copy.Copy(machine.video, kGrey, false) && machine.Pixel(0, 0) == kMarker, name,
+        "nothing changed, nothing is copied");
+  machine.video.at(5 * kGreyLine) = 0xC0;
+  Check(machine.copy.Copy(machine.video, kGrey, false) && machine.Pixel(0, 5) == kBlack && machine.Pixel(0, 0) == kMarker,
+        name, "only the line that changed is copied");
+  Check(machine.copy.Copy(machine.video, kGrey, true) && machine.Pixel(0, 0) == kWhite, name, "forced, all of it is");
+  machine.Mark(0, 0);
+  (void)machine.copy.Copy(machine.video, kGreyTurbo, false);
+  Check(machine.Pixel(0, 0) == kWhite, name, "and when the format changes");
+  machine.Mark(0, 0);
+  machine.copy.Invalidate();
+  (void)machine.copy.Copy(machine.video, kGreyTurbo, false);
+  Check(machine.Pixel(0, 0) == kWhite, name, "and after a reset");
+}
+
+void TestBottom() {
+  const char *name = "bottom";
+  Machine machine;
+  (void)machine.copy.Copy(machine.video, kGrey, false);
+  machine.Mark(0, kNextScreenHeight - 1);
+  machine.Mark(0, kNextScreenHeight - kOverlayLines);
+  machine.Mark(0, kNextScreenHeight - kOverlayLines - 1);
+  machine.copy.RedrawBottom(kOverlayLines);
+  Check(machine.copy.Copy(machine.video, kGrey, false), name, "the overlay's lines are copied when asked");
+  Check(machine.Pixel(0, kNextScreenHeight - 1) == kWhite &&
+            machine.Pixel(0, kNextScreenHeight - kOverlayLines) == kWhite &&
+            machine.Pixel(0, kNextScreenHeight - kOverlayLines - 1) == kMarker,
+        name, "those and no others");
+  machine.Mark(0, kNextScreenHeight - 1);
+  (void)machine.copy.Copy(machine.video, kGrey, false);
+  Check(machine.Pixel(0, kNextScreenHeight - 1) == kMarker, name, "once");
+}
+
+void TestBlank() {
+  const char *name = "blank";
+  Machine machine;
+  (void)machine.copy.Copy(machine.video, kGrey, false);
+  Check(machine.copy.Copy({}, kGrey, false) && machine.Pixel(0, 0) == kBlack, name, "a display showing nothing is blanked");
+  machine.Mark(0, 0);
+  Check(!machine.copy.Copy({}, kGrey, false) && machine.Pixel(0, 0) == kMarker, name, "once");
+  Check(machine.copy.Copy({}, kGrey, true) && machine.Pixel(0, 0) == kBlack, name, "and again when forced");
+  Check(machine.copy.Copy(machine.video, kGrey, false) && machine.Pixel(0, 0) == kWhite, name,
+        "and copied whole once it shows something");
+}
+
+void TestTooSmall() {
+  const char *name = "too small";
+  Machine machine;
+  const std::vector<std::uint8_t> short_video(kGreyLine * (kNextScreenHeight - 1));
+  Check(!machine.copy.Copy(short_video, kGrey, true) && machine.Pixel(0, 0) == kMarker, name,
+        "video memory too short is left alone");
+  std::vector<std::uint16_t> small(kPitch * (kNextScreenHeight - 1), kMarker);
+  machine.copy.Attach(small, kPitch);
+  Check(!machine.copy.Copy(machine.video, kGrey, true) && small.at(0) == kMarker, name, "and so is a frame buffer too small");
+  machine.copy.Attach(machine.frame, kNextScreenWidth - 1);
+  Check(!machine.copy.Copy(machine.video, kGrey, true), name, "or one whose lines are too short");
+}
+
+}  // namespace
+
+int main() {
+  TestGreys();
+  TestColors();
+  TestLines();
+  TestChanges();
+  TestBottom();
+  TestBlank();
+  TestTooSmall();
+  return prvsly::test::Finish();
+}

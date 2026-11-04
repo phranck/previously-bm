@@ -1,0 +1,26 @@
+# The sources of our modules that no host test runs, and where they are
+# tested instead. scripts/gates/coverage.py fails a source that is neither
+# in a host test nor here. A path ending in / stands for the folder's
+# sources. One path a line, then the reason; # starts a comment.
+
+boards/raspberry-pi/                      Circle's devices and the Pi's hardware: on the Pi, by tests/pi/testloop.py
+interface/test-api/                       the test build's endpoints, on Circle's network: on the Pi, by tests/pi/testloop.py
+interface/f12/front_picture.cpp           the picture the F12 menu and its messages share, through the host's calls: on the Pi, by tests/pi/testloop.py
+interface/f12/menu_front.cpp              the F12 menu's turn on the emulator's thread, through the host's calls: on the Pi, by tests/pi/testloop.py
+interface/f12/message_front.cpp           the F12 menu's messages on the emulator's thread, through the host's calls: on the Pi, by tests/pi/testloop.py
+interface/boot/boot_front.cpp             the boot screen's turn on the emulator's thread, through the host's calls: on the Pi, by tests/pi/testloop.py and its log
+boards/desktop/simulator/                 the simulator's program, which puts the desktop board together: by tests/desktop/run.py
+emulator/previous/bus/next_bus.cpp        Previous's NeXTbus calls, which need Previous: in the simulator, by tests/desktop/run.py
+emulator/previous/input/input_calls.cpp   Previous's keyboard and mouse calls: in the simulator, by tests/desktop/run.py
+emulator/previous/machine/dialog_calls.cpp      Previous's dialogs: in the simulator, by tests/desktop/run.py
+emulator/previous/machine/front_end.cpp         the front end's turn in Previous's main loop: in the simulator, by tests/desktop/run.py
+emulator/previous/machine/guest_zone.cpp        the Pi's time zone written into the NeXT's disk image through Previous's settings: in the simulator, by tests/desktop/run.py
+emulator/previous/machine/machine_settings.cpp  Previous's settings and ROMs on the card: in the simulator, by tests/desktop/run.py
+emulator/previous/machine/next_settings.cpp     Previous's settings as the F12 menu reads and writes them: on the Pi, by tests/pi/testloop.py
+emulator/previous/machine/previous_run.cpp      Previous started and run: in the simulator, by tests/desktop/run.py
+emulator/previous/machine/requests.cpp          the requests to restart the NeXT or switch the machine off: in the simulator, by tests/desktop/run.py
+emulator/previous/network/server_sockets.cpp    Previous's servers' sockets, polled: in the simulator, by tests/desktop/run.py
+emulator/previous/network/slirp_calls.cpp       SLiRP on the emulator's thread: in the simulator, by tests/desktop/run.py
+emulator/previous/screen/screen_calls.cpp       Previous's screen calls: in the simulator, by tests/desktop/run.py
+emulator/previous/screen/status_bar.cpp         Previous's status bar calls: in the simulator, by tests/desktop/run.py
+emulator/previous/sound/sound_calls.cpp         Previous's sound calls: in the simulator, by tests/desktop/run.py

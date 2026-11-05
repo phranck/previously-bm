@@ -390,7 +390,8 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
                 body = error.read().decode("utf-8", "replace").strip()
             raise Refused(method, path, error.code, body)
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
-            # The address kept may be one the Pi no longer has.
+            # The address kept may be one the Pi no longer has. An answer cut
+            # short (IncompleteRead) is no answer either, as a reset is not.
             ANSWERING.pop(host, None)
             if not repeatable or time.monotonic() + pause > deadline:
                 raise NoAnswer("%s %s: %s" % (method, path, error))

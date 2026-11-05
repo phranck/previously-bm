@@ -75,6 +75,7 @@ include scripts/gates/bar.mk
 STANDARD := $(PRVSLY_CXX_STANDARD)
 
 include $(CIRCLEHOME)/Rules.mk
+include scripts/build/compiler_cache.mk
 
 # Each compilation writes its dependency file beside its object. -MD keeps
 # vendored headers passed with -isystem, which the emulator still depends
@@ -91,19 +92,19 @@ endif
 $(OBJ)/%.o: %.S
 	@mkdir -p $(dir $@)
 	@echo "  AS    $<"
-	@$(AS) $(AFLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(AS)) $(AFLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
 	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 $(OBJ)/%.o: %.c
 	@mkdir -p $(dir $@)
 	@echo "  CC    $<"
-	@$(CC) $(CFLAGS) $(C_STANDARD) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(CC)) $(CFLAGS) $(C_STANDARD) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
 	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 $(OBJ)/%.o: %.cpp
 	@mkdir -p $(dir $@)
 	@echo "  CPP   $<"
-	@$(CPP) $(CPPFLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(CPP)) $(CPPFLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
 	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 # The root for the project's own includes (#include "core/text/text_line.hpp"),

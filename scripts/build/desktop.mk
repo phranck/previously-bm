@@ -29,6 +29,7 @@ include scripts/gates/bar.mk
 include scripts/build/kit.mk
 include scripts/build/stamp.mk
 include scripts/build/version.mk
+include scripts/build/compiler_cache.mk
 
 CC ?= cc
 CXX ?= c++
@@ -118,7 +119,7 @@ MODULE_HEADERS := $(foreach module,$(DESKTOP_MODULES),$(wildcard $(module)/*.hpp
 $(addprefix $(OBJ)/,$(MODULE_SRCS:.cpp=.o)): $(OBJ)/%.o: %.cpp $(MODULE_HEADERS)
 	@mkdir -p $(dir $@)
 	@echo "  CPP   $<"
-	@$(CXX) $(MODULE_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(CXX)) $(MODULE_FLAGS) -c -o $@ $<
 
 print-build-dir:
 	@echo $(B)

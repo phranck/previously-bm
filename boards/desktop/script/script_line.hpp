@@ -72,8 +72,8 @@ enum class ScriptCommand : std::uint8_t {
   /// in its Machine panel, the NeXTcube after the NeXT Computer, a change
   /// that needs the NeXT started again, and then does what the argument
   /// names (`ReadF12Closing()`, `machine::CloseWithSettings()`); another
-  /// argument does nothing. The simulator shows Previous's own menu
-  /// (`src/port/menu.c`), so this stands in for the F12 menu's close.
+  /// argument does nothing. It closes the menu without its keys, which the
+  /// tests of the menu itself press (`test_menu` in `tests/desktop/run.py`).
   kF12,
   /// `quit`: the end of the test. The simulator reports `"[sim] quit at
   /// frame "` with the frame and the time, and ends with status `0`. A

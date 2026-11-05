@@ -11,6 +11,7 @@ export const de = {
   "menu.about.key": "b",
   "menu.files.key": "d",
   "menu.activity-monitor.key": "k",
+  "menu.log.key": "l",
   "menu.preferences.key": "p",
   "menu.password.key": "s",
   "menu.picture": "Bild",
@@ -149,6 +150,14 @@ export const de = {
 
   /* --- the applications, as they are called in words ------------------ */
   "app.activity-monitor": "Aktivitätsanzeige",
+  "app.log": "Protokoll",
+  "log.current": "Aktuelles Protokoll",
+  "log.older": "Älteres Protokoll",
+  "log.explain": "Das ältere Protokoll enthält die Zeilen, die bei 1 MiB aus dem aktuellen Protokoll herausgerollt sind.",
+  "log.older-absent": "Das ältere Protokoll liegt noch nicht auf der Karte.\nDas aktuelle Protokoll erreicht erst 1 MiB, bevor etwas dorthin verschoben wird.",
+  "log.older-absent-note": "Dieses Fenster schreibt nichts in das ältere Protokoll.",
+  "log.busy": "Gerade werden andere Dateien gelesen oder geschrieben. Wähle das Protokoll gleich noch einmal.",
+  "log.unreadable": "Das Protokoll konnte nicht gelesen werden.",
   "app.config-editor": "Konfigurationseditor",
   "app.grab": "Grab",
   "app.preview": "Preview",

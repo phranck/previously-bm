@@ -7,6 +7,9 @@ away without saying so. This is what says so.
 """
 
 import importlib.util
+import io
+
+from PIL import Image
 
 import pytest
 
@@ -32,10 +35,22 @@ def test_each_sign_is_what_the_drawer_says(signs, name):
     assert served == signs.drawing(name), "run design/signs.py"
 
 
-def test_the_alert_sign_is_also_the_picture_the_drawer_paints(signs):
+@pytest.mark.parametrize("compression", [None, 0, 9])
+def test_the_alert_sign_is_also_the_picture_the_drawer_paints(signs, compression):
     served = signs.picture_path("alert").read_bytes()
+    painted = signs.picture("alert")
+    if compression is not None:
+        # PNG encoders can compress the same pixels differently. Exercise
+        # both extremes without changing the committed picture.
+        with Image.open(io.BytesIO(painted)) as image:
+            buffer = io.BytesIO()
+            image.save(buffer, "PNG", compress_level=compression)
+            painted = buffer.getvalue()
 
-    assert served == signs.picture("alert"), "run design/signs.py"
+    with Image.open(io.BytesIO(served)) as stored, Image.open(io.BytesIO(painted)) as drawn:
+        assert stored.mode == drawn.mode == "RGBA", "run design/signs.py"
+        assert stored.size == drawn.size, "run design/signs.py"
+        assert stored.tobytes() == drawn.tobytes(), "run design/signs.py"
 
 
 def test_painting_the_alert_sign_twice_gives_the_same_bytes(signs):

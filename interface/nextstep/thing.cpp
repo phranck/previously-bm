@@ -35,21 +35,27 @@ struct Rounding {
   bool bottom = false;  ///< Its two bottom corners; `false` by default.
 };
 
+/** @brief The circle of the mark's radius that rounds one of its corners. */
+struct Corner {
+  /// The circle's middle, at the corner of the pixels around it; column and
+  /// row `0` by default.
+  Point middle{};
+};
+
 /**
- * @brief How much of a pixel lies inside a circle of the mark's radius, as
- *        WebKit smooths a rounded corner by its share of the pixel.
+ * @brief How much of a pixel lies inside a corner's circle, as WebKit smooths
+ *        a rounded corner by its share of the pixel.
  * @param pixel The pixel.
- * @param column The circle's middle's column, at a pixel's edge.
- * @param row Its row, likewise.
+ * @param corner The corner.
  * @return The share, `0` for none to `kFullCoverage` for all of it.
  */
-std::uint8_t CornerCoverage(Point pixel, int column, int row) {
+std::uint8_t CornerCoverage(Point pixel, Corner corner) {
   const auto radius = static_cast<float>(kit::kHiliteRadius);
   int inside = 0;
   for (int down = 0; down < kCornerSamples; ++down) {
     for (int across = 0; across < kCornerSamples; ++across) {
-      const float away_across = static_cast<float>(pixel.column - column) + ((static_cast<float>(across) + kSampleMiddle) / kCornerSamples);
-      const float away_down = static_cast<float>(pixel.row - row) + ((static_cast<float>(down) + kSampleMiddle) / kCornerSamples);
+      const float away_across = static_cast<float>(pixel.column - corner.middle.column) + ((static_cast<float>(across) + kSampleMiddle) / kCornerSamples);
+      const float away_down = static_cast<float>(pixel.row - corner.middle.row) + ((static_cast<float>(down) + kSampleMiddle) / kCornerSamples);
       if ((away_across * away_across) + (away_down * away_down) <= radius * radius) {
         ++inside;
       }
@@ -82,10 +88,10 @@ void FillHalf(Canvas &canvas, const Rect &box, Rounding rounding, std::uint16_t 
         continue;
       }
       // The corner's circle has its middle a radius in from both edges.
-      const int middle_column = left_band ? box.left + radius : right - radius;
-      const int middle_row = top_band ? box.top + radius : bottom - radius;
-      canvas.Blend({.column = column, .row = row},
-                   {.color = color, .coverage = CornerCoverage({.column = column, .row = row}, middle_column, middle_row)});
+      const Corner corner{.middle = {.column = left_band ? box.left + radius : right - radius,
+                                     .row = top_band ? box.top + radius : bottom - radius}};
+      const Point pixel{.column = column, .row = row};
+      canvas.Blend(pixel, {.color = color, .coverage = CornerCoverage(pixel, corner)});
     }
   }
 }
@@ -102,20 +108,22 @@ void FillCrooks(Canvas &canvas, const Rect &slot, std::uint16_t color) {
   const int radius = kit::kHiliteRadius;
   const int foot = slot.top + slot.height;
   const int right = slot.left + slot.width;
-  const auto beyond = [](int column, int row, int middle_column, int middle_row) {
-    const float across = static_cast<float>(column - middle_column) + kSampleMiddle;
-    const float down = static_cast<float>(row - middle_row) + kSampleMiddle;
+  const auto beyond = [](Point pixel, Corner corner) {
+    const float across = static_cast<float>(pixel.column - corner.middle.column) + kSampleMiddle;
+    const float down = static_cast<float>(pixel.row - corner.middle.row) + kSampleMiddle;
     return (across * across) + (down * down) > static_cast<float>(kit::kHiliteRadius * kit::kHiliteRadius);
   };
+  const Corner left_corner{.middle = {.column = slot.left - radius, .row = foot - radius}};
+  const Corner right_corner{.middle = {.column = right + radius, .row = foot - radius}};
   for (int row = foot - radius; row < foot; ++row) {
     for (int step = 0; step < radius; ++step) {
-      const int left_column = slot.left - radius + step;
-      if (beyond(left_column, row, slot.left - radius, foot - radius)) {
-        canvas.Set({.column = left_column, .row = row}, color);
+      const Point left_pixel{.column = slot.left - radius + step, .row = row};
+      if (beyond(left_pixel, left_corner)) {
+        canvas.Set(left_pixel, color);
       }
-      const int right_column = right + step;
-      if (beyond(right_column, row, right + radius, foot - radius)) {
-        canvas.Set({.column = right_column, .row = row}, color);
+      const Point right_pixel{.column = right + step, .row = row};
+      if (beyond(right_pixel, right_corner)) {
+        canvas.Set(right_pixel, color);
       }
     }
   }

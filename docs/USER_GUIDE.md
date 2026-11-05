@@ -49,7 +49,7 @@ The menu writes the drives back as it closes. Changing a hard disk, a SCSI targe
 
 ## The F12 menu
 
-**F12** opens the F12 menu, in NeXTSTEP's look, and the NeXT stops while it's open. Its 800 by 600 picture stands in the middle of the screen, twice as large on a screen of 1600 by 1200 or more, with the desk's purple around it. The menu is at its upper left, and each entry's panel opens beside it.
+**F12** opens the F12 menu, in NeXTSTEP's look, and the NeXT stops while it's open. Its 800 by 600 picture stands in the middle of the screen, twice as large on a screen of 1600 by 1200 or more, with the desk's purple around it. The menu is at its upper left, and each entry's panel opens beside it. It opens as it was left: the panel open when it closed opens again, and without one no entry is lit.
 
 The keyboard reaches everything. The up and down arrows light an entry, and **Return** opens its panel or asks its question. In a panel, **Tab** walks the controls (**Shift-Tab** walks back), the arrow keys move a choice, a slider or a list, **Space** turns a switch over or presses a button, and what is typed goes into an entry. **Esc** goes back, and **F12** closes the menu wherever it is. The mouse works too: NeXTSTEP's arrow follows it, a click picks what it lands on, and a slider can be dragged.
 

@@ -59,9 +59,11 @@
   /* The seven machines wrap onto a second row, as the Config Editor's do. */
   #machines { flex-wrap: wrap; }
 
-  /* What a slider sets, said beside it, as the Controls chapter asks. */
+  /* What a slider sets, said beside it, as the Controls chapter asks. It
+     stands right after the slider, in a column wide enough for the longest
+     figure, so the slider keeps its width whatever the figure says. */
   .slid { display: grid; grid-template-columns: 1fr 64px; gap: 8px; align-items: end; }
-  .slid .figure { text-align: right; }
+  .slid .figure { text-align: left; }
 </style>
 </head>
 <body>
@@ -141,7 +143,7 @@
       <fieldset class="group">
         <legend>ROM and Memory</legend>
         <div class="stack">
-          <div class="pair"><nx-field data-f12="Rom">Rev_3.3_v74.BIN</nx-field><button id="choose-rom" data-f12="ChooseRom">Choose ROM...</button></div>
+          <div class="pair"><button id="choose-rom" data-f12="ChooseRom">Choose ROM...</button><nx-field data-f12="Rom">Rev_3.3_v74.BIN</nx-field></div>
           <div class="slid"><nx-slider id="memory" data-f12="Memory"></nx-slider><span class="figure" id="memory-figure" data-f12="Memory">32 MB</span></div>
         </div>
       </fieldset>
@@ -155,9 +157,22 @@
     </div>
     <fieldset class="group">
       <legend>Running</legend>
+      <!-- Each switch says under it what it does as it stands, in the kit's
+           note, as the admin's Config Editor says it under its controls: the
+           words for on and for off are the note's data-on and data-off. -->
       <div class="two-columns">
-        <label class="two-state"><input type="checkbox" class="switch" checked data-f12="EthernetConnected"><span>Ethernet Connected</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" data-f12="VariableSpeed"><span>Variable Speed</span></label>
+        <div>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="EthernetConnected"><span>Ethernet Connected</span></label>
+          <p class="note" data-f12="EthernetConnected"
+             data-on="The NeXT's Ethernet cable is plugged in. NeXTSTEP reaches the network and the internet through the Pi."
+             data-off="The NeXT's Ethernet cable is unplugged. NeXTSTEP has no network."></p>
+        </div>
+        <div>
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="VariableSpeed"><span>Variable Speed</span></label>
+          <p class="note" data-f12="VariableSpeed"
+             data-on="The NeXT runs as fast as the Pi can, no longer at its exact clock."
+             data-off="The NeXT keeps its exact clock, as the real machine does."></p>
+        </div>
       </div>
     </fieldset>
   </div>
@@ -402,6 +417,15 @@ for (const [name, chosen] of [["NeXT Computer", false], ["NeXTcube", false], ["N
     for (const each of machines.children) each.toggleAttribute("chosen", each === cell);
   });
   machines.append(cell);
+}
+
+/* A note bound to a switch (data-f12) says its data-on while the switch is on
+   and its data-off while it is off, again each time it is switched. */
+for (const note of document.querySelectorAll("p.note[data-on]")) {
+  const toggle = document.querySelector(`input.switch[data-f12="${note.dataset.f12}"]`);
+  const show = () => { note.textContent = toggle.checked ? note.dataset.on : note.dataset.off; };
+  toggle.addEventListener("change", show);
+  show();
 }
 
 /* --- the sliders, each with what it sets beside it ------------------------- */

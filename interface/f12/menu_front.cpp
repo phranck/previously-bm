@@ -447,8 +447,9 @@ void SetSetting(const char *name, const char *value) {
  * @brief Puts a change of one of Previously's own settings into effect as
  *        it is made: the picture's size and the display's mode at once, the
  *        volume at once and kept by the emulator, the sound's output, the
- *        boot screen, the web UI (the `admin` setting) and the time zone for the next
- *        start. The NeXT's settings, the connection and the Wi-Fi file wait
+ *        boot screen, the web UI (the `admin` setting), its address at each
+ *        start (`admin_address`) and the time zone for the next start. The
+ *        NeXT's settings, the connection and the Wi-Fi file wait
  *        for the menu to close (`Finish()`), as a network chosen from the
  *        list changes the name and the connection together.
  * @param changed The value that changed.
@@ -458,6 +459,9 @@ void ApplyChange(Setting changed) {
   switch (changed) {
     case Setting::WebUi:
       SetSetting(PRVSLY_SETTING_ADMIN, values.On(changed) ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF);
+      break;
+    case Setting::AdminAddress:
+      SetSetting(PRVSLY_SETTING_ADMIN_ADDRESS, values.On(changed) ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF);
       break;
     case Setting::TimeZone: {
       TextLine minutes;
@@ -522,6 +526,8 @@ void ShowNetworkPanel() {
   ShowNetworkSettings({.connection = prvsly_setting_text(PRVSLY_SETTING_NETWORK, PRVSLY_SETTING_NETWORK_DEFAULT),
                        .web_ui = admin_on,
                        .admin_held_off = admin_on && admin::HeldOffByStarts(admin_on, prvsly_admin_starts()),
+                       .admin_address = prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_ADMIN_ADDRESS, nullptr),
+                                                          PRVSLY_SETTING_ADMIN_ADDRESS_DEFAULT),
                        .time_zone = prvsly_setting_int(PRVSLY_SETTING_TIMEZONE, PRVSLY_SETTING_TIMEZONE_DEFAULT),
                        .wifi = s_Menu.saved_wifi},
                       s_Menu.values);

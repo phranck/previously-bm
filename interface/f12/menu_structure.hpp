@@ -131,6 +131,7 @@ enum class Setting : std::uint8_t {
   Output,                ///< Where the sound goes.
   Connection,            ///< Off, Ethernet or Wi-Fi.
   WebUi,                 ///< The web UI, the HTTP admin, on or off.
+  AdminAddress,          ///< The admin's address shown at each start, on or off.
   TimeZone,              ///< The time zone, UTC-12 to UTC+14.
   WifiNetwork,           ///< The Wi-Fi network chosen from those in reach.
   WifiName,              ///< The Wi-Fi network's name.

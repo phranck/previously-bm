@@ -85,6 +85,13 @@ struct Seen {
   /// Previous's settings as a change of them began (`prvsly_next_settings_begin()`), which
   /// `RevertSettings()` puts back; all `0` at the start.
   CNF_PARAMS before{};
+  bool next_runs = false;       ///< Whether the NeXT runs (`NextRuns()`); `false` at the start.
+  bool needs_restart = false;   ///< Whether the change needs the NeXT started again (`SettingsNeedRestart()`); `false` at the start.
+  bool held = false;            ///< Whether settings wait for the NeXT's next start (`HoldSettings()`); `false` at the start.
+  int settings_starts = 0;      ///< How often the NeXT was asked to start with the held settings (`RequestSettingsStart()`); `0` at the start.
+  int restarts = 0;             ///< How often the NeXT was asked to restart (`prvsly_next_request_restart()`); `0` at the start.
+  int powers = 0;               ///< How often the Pi was asked to restart or switch off (`prvsly_next_request_power()`); `0` at the start.
+  int power_off = -1;           ///< What the last of those asked for, `PRVSLY_POWER_OFF` or `PRVSLY_POWER_RESTART`; `-1`, none, at the start.
 };
 
 /// What the stand-ins saw.
@@ -278,6 +285,40 @@ void TestMachineAndMemory() {
         kName, "the NeXTstation chosen is Previous's NeXTstation, without the Turbo and the Color");
 }
 
+/**
+ * @brief Closes the F12 menu with another machine chosen and the rest as it
+ *        showed them.
+ * @param after What the menu closes with.
+ */
+void CloseWithMachine(prvsly::machine::AfterSettings after) {
+  prvsly::machine::NextSettings chosen = prvsly::machine::ReadNextSettings();
+  chosen.machine = chosen.machine == kNextComputer ? kNextStation : kNextComputer;
+  prvsly::machine::CloseWithSettings(chosen, prvsly::machine::ReadNextSettings(), after);
+}
+
+/** @brief A change that needs the NeXT started again waits while it runs, and each way to close asks for its own next step. */
+void TestHeldWhileTheNextRuns() {
+  ConfigureParams = CNF_PARAMS{};
+  s_Seen = Seen{.root = s_Seen.root, .next_runs = true, .needs_restart = true};
+  CloseWithMachine(prvsly::machine::AfterSettings::Nothing);
+  Check(s_Seen.held && s_Seen.applies == 0 && s_Seen.settings_starts == 1, kName,
+        "a new machine while the NeXT runs waits for its next start, which the menu asks for, and nothing is applied");
+  CloseWithMachine(prvsly::machine::AfterSettings::RestartNext);
+  Check(s_Seen.restarts == 1 && s_Seen.settings_starts == 1, kName, "Restart NeXT asks for the NeXT's one restart");
+  CloseWithMachine(prvsly::machine::AfterSettings::RestartPi);
+  Check(s_Seen.powers == 1 && s_Seen.power_off == PRVSLY_POWER_RESTART, kName, "Restart Previously asks the Pi to restart");
+  CloseWithMachine(prvsly::machine::AfterSettings::PowerOffPi);
+  Check(s_Seen.powers == 2 && s_Seen.power_off == PRVSLY_POWER_OFF, kName, "Power Off asks the Pi to switch off");
+  s_Seen.next_runs = false;
+  CloseWithMachine(prvsly::machine::AfterSettings::Nothing);
+  Check(s_Seen.applies == 1 && s_Seen.settings_starts == 1, kName,
+        "where the NeXT doesn't run, a change that needs it started is applied, which starts it");
+  const int powers = s_Seen.powers;
+  prvsly::machine::NextSettings same = prvsly::machine::ReadNextSettings();
+  prvsly::machine::CloseWithSettings(same, same, prvsly::machine::AfterSettings::PowerOffPi);
+  Check(s_Seen.applies == 1 && s_Seen.powers == powers + 1, kName, "settings left as shown write nothing, and the close still asks for its step");
+}
+
 /** @brief The Disks panel's drives reach Previous's settings and the running NeXT as Previous's own dialogs take them. */
 void TestDrives() {
   ConfigureParams = CNF_PARAMS{};
@@ -376,24 +417,32 @@ void prvsly_next_settings_apply(int force_reset) {
 
 void prvsly_log(const char *message) { s_Seen.log += std::string(message) + "\n"; }
 
-void prvsly_next_request_restart() {}
+void prvsly_next_request_restart() { ++s_Seen.restarts; }
 
-void prvsly_next_request_power(int power_off) { static_cast<void>(power_off); }
+void prvsly_next_request_power(int power_off) {
+  ++s_Seen.powers;
+  s_Seen.power_off = power_off;
+}
 
 }  // extern "C"
 
 void prvsly::machine::NoteSettingsChanged() {}
 
-// The NeXT doesn't run here, and no change needs it started again, so each
+// Whether the NeXT runs and whether a change needs it started again are the
+// test's to say (`Seen`); by default it doesn't run and none does, so each
 // close writes the settings twice and puts them into effect at once, the
 // disks into the running NeXT too.
-bool prvsly::machine::NextRuns() { return false; }
-bool prvsly::machine::SettingsNeedRestart() { return false; }
-bool prvsly::machine::TakeHeldSettings() { return false; }
-void prvsly::machine::HoldSettings() {}
+bool prvsly::machine::NextRuns() { return s_Seen.next_runs; }
+bool prvsly::machine::SettingsNeedRestart() { return s_Seen.needs_restart; }
+bool prvsly::machine::TakeHeldSettings() {
+  const bool held = s_Seen.held;
+  s_Seen.held = false;
+  return held;
+}
+void prvsly::machine::HoldSettings() { s_Seen.held = true; }
 void prvsly::machine::RevertSettings() { ConfigureParams = s_Seen.before; }
 CNF_PARAMS &prvsly::machine::NextStartSettings() { return ConfigureParams; }
-void prvsly::machine::RequestSettingsStart() {}
+void prvsly::machine::RequestSettingsStart() { ++s_Seen.settings_starts; }
 
 int main() {
   if (!MakeCard()) {
@@ -403,6 +452,7 @@ int main() {
   TestMachineChange();
   TestRomChosen();
   TestMachineAndMemory();
+  TestHeldWhileTheNextRuns();
   TestDrives();
   std::error_code ignored;
   std::filesystem::remove_all(s_Seen.root, ignored);

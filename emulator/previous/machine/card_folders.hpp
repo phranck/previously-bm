@@ -16,6 +16,7 @@
 #ifndef PRVSLY_EMULATOR_PREVIOUS_MACHINE_CARD_FOLDERS_HPP_
 #define PRVSLY_EMULATOR_PREVIOUS_MACHINE_CARD_FOLDERS_HPP_
 
+#include "core/next/next_choices.hpp"
 #include "core/next/next_folder.hpp"
 
 #include <dirent.h>
@@ -100,20 +101,24 @@ private:
 bool ReadCardFolder(std::string_view folder, next::CardFolder &out);
 
 /**
- * @brief Reads the ROMs in a folder on the card, as Choose ROM... lists them.
+ * @brief Reads the ROMs in a folder on the card that start a machine, as
+ *        Choose ROM... lists them.
  *
- * It lists the regular files whose names are a ROM's (`IsRomName()`) and
- * whose size is one (`KindOfRom()`), each with the machines its kind starts
- * beside it (`RomMachines()`), and sorts them (`CardFolder::Sort()`). Rows
- * past what a `next::CardFolder` holds are left out.
+ * It lists the regular files whose names are a ROM's (`IsRomName()`), whose
+ * size is one (`KindOfRom()`) and whose kind starts the machine
+ * (`RomStarts()`), each with the machines its kind starts beside it
+ * (`RomMachines()`), and sorts them (`CardFolder::Sort()`). Rows past what a
+ * `next::CardFolder` holds are left out.
  *
  * @param folder The folder, from the card's root: `next::kRomsFolder` for
  *        Choose ROM....
+ * @param machine The machine the ROMs are to start: the one the Machine
+ *        panel has chosen.
  * @param out Where its ROMs go; emptied first.
  * @return `true` once it is read; `false` where it can't be opened, and then
  *         @p out is empty.
  */
-bool ReadRomFolder(std::string_view folder, next::CardFolder &out);
+bool ReadRomFolder(std::string_view folder, const next::Machine &machine, next::CardFolder &out);
 
 }  // namespace prvsly::machine
 

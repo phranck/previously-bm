@@ -65,6 +65,100 @@ inline constexpr std::array<Machine, 7> kMachines{{
  */
 [[nodiscard]] std::optional<std::size_t> MachineOf(Model model, bool turbo, bool color);
 
+/// The boards in the order the Machine panel shows them, each as an icon:
+/// the NeXT Computer, the NeXTcube and the NeXTstation. A board's place here
+/// is its value in the panel.
+inline constexpr std::array<Model, 3> kModels{Model::Cube030, Model::Cube040, Model::Station};
+
+/**
+ * @brief What the Machine panel calls a board: the name of its first machine
+ *        in `kMachines`, which is its Standard model.
+ *
+ * A constant expression, so the menu's structure holds the words and not
+ * the code that finds them.
+ *
+ * @param model The board.
+ * @return `"NeXT Computer"`, `"NeXTcube"` or `"NeXTstation"`.
+ */
+[[nodiscard]] constexpr std::string_view ModelNameOf(Model model) { return std::ranges::find(kMachines, model, &Machine::model)->name; }
+
+/** @brief One of the models a board comes in, as the Machine panel offers them. */
+struct Variant {
+  std::string_view name{};  ///< What the menu calls it, as `"Turbo Color"`; empty by default.
+  bool turbo = false;       ///< Whether it is a Turbo; `false` by default.
+  bool color = false;       ///< Whether it is a Color; `false` by default.
+};
+
+/// The models, in the radio buttons' order: Standard, Turbo, Color and Turbo
+/// Color. Each board comes in the first few of them (`VariantsOf()`).
+inline constexpr std::array<Variant, 4> kVariants{{
+    {.name = "Standard"},
+    {.name = "Turbo", .turbo = true},
+    {.name = "Color", .color = true},
+    {.name = "Turbo Color", .turbo = true, .color = true},
+}};
+
+/**
+ * @brief How many of the models a board comes in.
+ * @param model The board.
+ * @return The first few of `kVariants` it comes in: `1` for the NeXT
+ *         Computer, `2` for the NeXTcube, `4` for the NeXTstation.
+ */
+[[nodiscard]] std::size_t VariantsOf(Model model);
+
+/**
+ * @brief The machine a board in one of its models is.
+ * @param model The board.
+ * @param variant The model's place in `kVariants`, any.
+ * @return Its place in `kMachines`; none for a model the board doesn't come
+ *         in, or past `kVariants`.
+ */
+[[nodiscard]] std::optional<std::size_t> MachineOf(Model model, std::size_t variant);
+
+/**
+ * @brief The machine a board is when it is chosen while a model is: the
+ *        board in that model where it comes in it, and its Standard, which
+ *        every board comes in, where it doesn't.
+ * @param model The board.
+ * @param variant The model chosen, its place in `kVariants`, any.
+ * @return Its place in `kMachines`.
+ */
+[[nodiscard]] std::size_t MachineFor(Model model, std::size_t variant);
+
+/**
+ * @brief A board's place in the order the Machine panel shows them.
+ * @param model The board.
+ * @return Its place in `kModels`.
+ */
+[[nodiscard]] std::size_t ModelPlaceOf(Model model);
+
+/**
+ * @brief The model a machine is of its board.
+ * @param machine The machine.
+ * @return Its place in `kVariants`.
+ */
+[[nodiscard]] std::size_t VariantOf(const Machine &machine);
+
+/// The clock of a NeXT that is no Turbo, in megahertz: `25`.
+inline constexpr int kPlainMegahertz = 25;
+/// The clock of a Turbo: `33`.
+inline constexpr int kTurboMegahertz = 33;
+
+/**
+ * @brief A machine's processor's clock.
+ * @param machine The machine.
+ * @return `kTurboMegahertz` for a Turbo, `kPlainMegahertz` for any other.
+ */
+[[nodiscard]] constexpr int MegahertzOf(const Machine &machine) { return machine.turbo ? kTurboMegahertz : kPlainMegahertz; }
+
+/**
+ * @brief The processor a board has.
+ * @param model The board.
+ * @return `"68030"` for the NeXT Computer, `"68040"` for the NeXTcube and the
+ *         NeXTstation.
+ */
+[[nodiscard]] constexpr std::string_view ProcessorOf(Model model) { return model == Model::Cube030 ? "68030" : "68040"; }
+
 /// The memory in one of the four banks, in megabytes, as Previous's
 /// `nMemoryBankSize` has it; `0` for an empty bank.
 using Banks = std::array<int, 4>;

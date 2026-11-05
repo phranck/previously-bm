@@ -77,9 +77,9 @@ enum class Kind : std::uint8_t {
   /// A slider over `Control::options`, its figure beside it; the arrow keys
   /// move it a step.
   Slider,
-  /// The Config Editor's cells, one of `Control::options` chosen; the arrow
-  /// keys move the choice.
-  Cells,
+  /// A shelf of things, each a picture with its name under it, one of
+  /// `Control::options` chosen; the arrow keys move the choice.
+  Shelf,
   /// A selection list, its rows `Control::options` or filled at run time;
   /// the arrow keys move the choice, and Return, Space or a click on the
   /// chosen row takes it again.
@@ -103,7 +103,9 @@ enum class Kind : std::uint8_t {
 enum class Setting : std::uint8_t {
   None,                  ///< No value: a button. The default.
   Version,               ///< Previously's version, a reading.
-  Machine,               ///< Which of the seven NeXTs runs.
+  Machine,               ///< Which of the seven NeXTs runs, its place in `next::kMachines`, as `Model` and `Variant` choose it.
+  Model,                 ///< Which board, its place in `next::kModels`: the NeXT Computer, the NeXTcube or the NeXTstation.
+  Variant,               ///< Which of the board's models, its place in `next::kVariants`: Standard, Turbo, Color or Turbo Color.
   Rom,                   ///< The ROM file the machine starts from.
   Memory,                ///< The NeXT's memory, 8 to 128 MB.
   SwapCommandAlternate,  ///< Command and Alternate swapped.
@@ -197,9 +199,9 @@ struct Control {
   std::string_view label{};
   Setting setting = Setting::None;  ///< The value it shows or changes; none by default.
   Effect effect = Effect::None;     ///< What a change does; nothing by default.
-  /// The choices of a radio group, a slider, the cells, a list or a
-  /// stepper, in order, each as shown; a slider's figure beside it. Empty
-  /// by default, and for a list filled at run time.
+  /// The choices of a radio group, a slider, a shelf, a list or a stepper,
+  /// in order, each as shown; a slider's figure beside it. Empty by default,
+  /// and for a list filled at run time.
   std::span<const std::string_view> options{};
   /// A slider's tick marks, one a step and empty for an unmarked step;
   /// empty by default and for every other kind.

@@ -16,7 +16,8 @@
 // sample in each that the kernel fills in, the admin's unclaimed and claimed.
 // Each part is told by its class, and a part that shows or changes a
 // value by its data-f12 attribute: a Setting's name, a Setting and an
-// option's index ("Output:1"), or an Action's name. A note under a switch
+// option's index ("Output:1"), or an Action's name; a thing on a shelf by
+// the shelf's Setting and its place on it. A note under a switch
 // carries the switch's key and its words for on and for off (data-on,
 // data-off).
 import { webkit } from 'playwright';
@@ -61,8 +62,14 @@ const parts = (selector) => page.evaluate((selector) => {
       add({ kind: 'slider', box: box(element), key });
     } else if (element.matches('.slid > .figure')) {
       add({ kind: 'figure', box: box(element), key });
-    } else if (element.matches('.choices')) {
-      add({ kind: 'cells', box: box(element), key, cells: [...element.querySelectorAll('.choice')].map(box) });
+    } else if (element.matches('nx-shelf[data-f12] > nx-thing')) {
+      // A thing on a shelf bound to a value: the option it stands for, its
+      // whole box, the two halves of its mark, the slot and the name, and
+      // the words under the name.
+      const shelf = element.parentElement;
+      add({ kind: 'thing', box: box(element), key: `${shelf.dataset.f12}:${[...shelf.children].indexOf(element)}`,
+            text: element.getAttribute('label') ?? '', marks: [box(element.querySelector('.slot')), box(element.querySelector('.name'))],
+            caption: box(element.querySelector('.cpu')) });
     } else if (element.matches('nx-scroller')) {
       const options = element.querySelector('.options');
       add({ kind: 'list', box: box(element), key: options.dataset.f12 ?? '', content: box(options),

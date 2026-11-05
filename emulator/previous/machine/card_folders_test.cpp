@@ -6,13 +6,15 @@
 // a folder of its own and removes again: the folders and disk images
 // listed, folders first, hidden names and other files left out, a folder
 // in a folder, and a folder that isn't there; and the ROMs Choose ROM...
-// lists, each with the machines it starts.
+// lists for a machine, those that start it, each with the machines it
+// starts.
 //
 //   make -f scripts/build/host_tests.mk test
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
+#include "core/next/next_choices.hpp"
 #include "core/testing/check.hpp"
 #include "emulator/previous/machine/card_folders.hpp"
 #include "emulator/previous/machine/next_machine.h"
@@ -26,6 +28,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -103,16 +106,26 @@ void TestRoms() {
   std::filesystem::create_directories(std::filesystem::path{s_Root} / "roms" / "old.bin");
   prvsly::next::CardFolder roms;
   constexpr std::array<std::string_view, 3> kRoms{"Rev_1.0_v41.BIN", "Rev_2.5_v66.BIN", "Rev_3.3_v74.BIN"};
+  const auto machine = [](std::string_view name) -> const prvsly::next::Machine & {
+    return *std::ranges::find(prvsly::next::kMachines, name, &prvsly::next::Machine::name);
+  };
   // MakeCard()'s Rev_2.5_v66.BIN is one byte, which is no ROM's size.
-  Check(prvsly::machine::ReadRomFolder("roms", roms) && roms.Names().size() == 2 && roms.Names()[0] == kRoms[0] &&
-            roms.Names()[1] == kRoms[2],
-        kName, "the ROMs of a ROM's size, sorted; hidden names, other sizes, other files and folders left out");
-  Check(roms.Notes().size() == 2 && roms.Notes()[0] == "NeXT Computer" && roms.Notes()[1] == "Turbos and Color", kName,
-        "each with the machines its kind starts beside it");
+  Check(prvsly::machine::ReadRomFolder("roms", machine("NeXTstation Color"), roms) && roms.Names().size() == 1 &&
+            roms.Names()[0] == kRoms[2] && roms.Notes()[0] == "Turbos and Color",
+        kName, "the ROMs of a ROM's size that start the machine, each with the machines its kind starts beside it; hidden names, "
+               "other sizes, other files and folders left out");
+  Check(prvsly::machine::ReadRomFolder("roms", machine("NeXT Computer"), roms) && roms.Names().size() == 1 && roms.Names()[0] == kRoms[0] &&
+            roms.Notes()[0] == "NeXT Computer",
+        kName, "the NeXT Computer's 64K ROM for the NeXT Computer alone");
   WriteZeros("roms/Rev_2.5_v66.BIN", kLargeRomBytes);
-  Check(prvsly::machine::ReadRomFolder("roms", roms) && std::ranges::equal(roms.Names(), kRoms) && roms.Notes()[1] == "NeXTcube, NeXTstation",
-        kName, "a 128K ROM 2.x starts the NeXTcube and the NeXTstation");
-  Check(!prvsly::machine::ReadRomFolder("gone", roms) && roms.Names().empty(), kName, "a folder that isn't there lists no ROM");
+  Check(prvsly::machine::ReadRomFolder("roms", machine("NeXTstation Color"), roms) && std::ranges::equal(roms.Names(), std::span{kRoms}.subspan(1)) &&
+            roms.Notes()[0] == "NeXTcube, NeXTstation, NeXTstation Color",
+        kName, "the NeXTstation Color starts from both ROMs of 128K, sorted");
+  Check(prvsly::machine::ReadRomFolder("roms", machine("NeXTcube"), roms) && roms.Names().size() == 1 && roms.Names()[0] == kRoms[1] &&
+            prvsly::machine::ReadRomFolder("roms", machine("NeXTcube Turbo"), roms) && roms.Names().size() == 1 && roms.Names()[0] == kRoms[2],
+        kName, "a NeXTcube from the ROM 2.x alone, a Turbo from the ROM 3.x alone");
+  Check(!prvsly::machine::ReadRomFolder("gone", machine("NeXTcube"), roms) && roms.Names().empty(), kName,
+        "a folder that isn't there lists no ROM");
 }
 
 void TestUnreadableRows() {

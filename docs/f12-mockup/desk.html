@@ -64,7 +64,8 @@
   /* The processor a machine has with the model chosen, under its name,
      smaller and gray as what a list row says beside its name. */
   #machines .cpu { font-size: var(--status-size); color: var(--dark); margin-top: 2px; }
-  #machines nx-thing:focus-visible { outline: 1px solid var(--black); outline-offset: -1px; }
+  /* No ring round the machine chosen: its white mark shows it. */
+  #machines nx-thing:focus-visible { outline: none; }
 
   /* What a slider sets, said beside it, as the Controls chapter asks. It
      stands right after the slider, in a column wide enough for the longest
@@ -378,6 +379,23 @@ function choose(list, at) {
   options.forEach((option, each) => option.toggleAttribute("chosen", each === index));
   list.dispatchEvent(new CustomEvent("pick", { detail: index }));
 }
+/* Tab reaches every control, as it does in the kernel's menu. Safari's Tab
+   passes buttons, switches and radio buttons unless its setting to highlight
+   each item is on, and stops at them once they carry a tabindex, so each one
+   gets it, the attention panels' buttons too as the kit makes them. */
+const CONTROLS = "input, button";
+const tabbable = (root) => {
+  const controls = [...(root.querySelectorAll?.(CONTROLS) ?? [])];
+  if (root.matches?.(CONTROLS)) controls.push(root);
+  for (const control of controls) {
+    if (!control.hasAttribute("tabindex")) control.tabIndex = 0;
+  }
+};
+tabbable(document);
+new MutationObserver((changes) => {
+  for (const change of changes) change.addedNodes.forEach(tabbable);
+}).observe(document.body, { childList: true, subtree: true });
+
 /* A selection list takes the arrow keys while it has the focus, which the kit's
    lists do not: the F12 menu has to be usable without a mouse. */
 for (const list of document.querySelectorAll(".options[tabindex]")) {
@@ -462,6 +480,8 @@ function showMachine() {
     const mhz = isTurbo(variantFor(at, variantAt)) ? TURBO_MHZ : PLAIN_MHZ;
     thing.querySelector(".cpu").textContent = `${MACHINES[at].cpu}, ${mhz} MHz`;
     thing.toggleAttribute("chosen", at === machineAt);
+    // The shelf is one stop for Tab, at the machine chosen, as in the menu.
+    thing.tabIndex = at === machineAt ? 0 : -1;
   });
   variants.forEach((radio, variant) => {
     radio.disabled = variant >= MACHINES[machineAt].variants;

@@ -470,9 +470,11 @@ std::string_view PictureNameOf(next::Model model) { return model == next::Model:
 
 /**
  * @brief Draws a thing on the Machine panel's shelf: a board's picture and
- *        name, the white mark round them while it is the one chosen, the
- *        processor and clock it has under its name, and the ring round the
- *        whole of it while it is chosen and the keyboard is at the shelf.
+ *        name, the white mark round them while it is the one chosen, and the
+ *        processor and clock it has under its name.
+ *
+ * The shelf has no keyboard ring: the white mark shows the board chosen,
+ * which the arrows move while the keyboard is at the shelf.
  *
  * The clock is the board's in the model it would take if it were chosen now
  * (`next::MachineFor()`), so a Turbo's 33 MHz shows under every board that
@@ -496,9 +498,6 @@ void DrawThingPart(Canvas &canvas, const Scene &scene, const Part &part) {
   processor << next::ProcessorOf(model) << kClockAfter << next::MegahertzOf(taken) << kMegahertz;
   DrawWords(canvas, part.caption,
             {.text = processor.View(), .style = {.size = kit::kStatusSize, .color = kit::kDark}, .align = Align::Center});
-  if (chosen && HasFocus(scene, part)) {
-    nextstep::DrawFrameLine(canvas, Snapped(part.box));
-  }
 }
 
 /**

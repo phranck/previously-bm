@@ -277,8 +277,9 @@ constexpr std::array<std::string_view, 11> kVolumes{"Off",  "10 %", "20 %", "30 
                                                     "60 %", "70 %", "80 %", "90 %", "100 %"};
 /// Their tick marks: off, half and full.
 constexpr std::array<std::string_view, 11> kVolumeTicks{"0", "", "", "", "", "50", "", "", "", "", "100"};
-/// Where the sound goes.
-constexpr std::array<std::string_view, 3> kOutputs{"Automatic", "HDMI", "Headphone Jack"};
+/// Where the sound goes, in the order `OutputValue()` in `menu_settings.hpp`
+/// writes them.
+constexpr std::array<std::string_view, 4> kOutputs{"Automatic", "USB", "HDMI", "Headphone Jack"};
 
 /// The volume as a slider.
 constexpr std::array kVolume{
@@ -293,10 +294,16 @@ constexpr std::array kVolume{
 constexpr std::array kOutput{
     Control{.kind = Kind::Radio, .setting = Setting::Output, .effect = Effect::AfterRestart, .options = kOutputs},
 };
+/// The output that plays now, below the groups, which changes while the
+/// panel is open.
+constexpr std::array kSoundPlaying{
+    Control{.kind = Kind::Reading, .label = "Playing On", .setting = Setting::SoundPlaying},
+};
 /// The Sound panel's groups.
 constexpr std::array kSoundGroups{
     Group{.legend = "Volume", .controls = kVolume},
     Group{.legend = "Output", .controls = kOutput},
+    Group{.controls = kSoundPlaying},
 };
 /// The Sound panel's buttons, left to right.
 constexpr std::array kSoundButtons{
@@ -453,7 +460,7 @@ constexpr std::array kPanels{
     Panel{.id = PanelId::Sound,
           .title = "Sound",
           .groups = kSoundGroups,
-          .note = "Previously takes a new output after it restarts.",
+          .note = "A USB sound device takes over as it is plugged in. Previously takes another choice after it restarts.",
           .buttons = kSoundButtons},
     Panel{.id = PanelId::Network,
           .title = "Network",

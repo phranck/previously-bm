@@ -430,14 +430,14 @@ static inline bool prvsly_setting_on(const char *value, bool default_value)
  *
  * The Pi turns each into its sound's output (`SoundOutput` in
  * `boards/raspberry-pi/kernel/host_av_pi4.cpp`), and the F12 menu's Sound
- * panel indexes its radio buttons by them (`OutputChoice()` in
+ * panel finds the radio button of each (`OutputChoice()` in
  * `interface/f12/menu_settings.hpp`).
  */
 enum prvsly_audio_out {
 	PRVSLY_SOUND_AUTO,        /**< The board's choice: `0`, `"auto"`. */
 	PRVSLY_SOUND_HDMI,        /**< HDMI: `1`, `"hdmi"`. */
 	PRVSLY_SOUND_HEADPHONES,  /**< The headphone jack: `2`, `"analog"` or `"headphones"`. */
-	PRVSLY_SOUND_USB          /**< A USB sound device: `3`, `"usb"`, after the menu's values. */
+	PRVSLY_SOUND_USB          /**< A USB sound device: `3`, `"usb"`. */
 };
 
 /**

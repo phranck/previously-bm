@@ -11,7 +11,8 @@
 // and the time zone each way, what it shows of the settings and the Wi-Fi
 // file, the networks a scan found in order, a network chosen from them,
 // Wi-Fi written only with a network the Pi can join, and the web UI switched
-// on setting the HTTP admin's start counter back to none.
+// on setting the HTTP admin's start counter back to none; and the Sound
+// panel's outputs each way and what it says plays.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -26,6 +27,7 @@
 #include "core/settings/settings.h"
 #include "core/testing/check.hpp"
 #include "host/networking.h"
+#include "host/sound_output.h"
 #include "interface/admin-frame/memory_starts_file.hpp"
 #include "interface/admin-frame/start_guard.hpp"
 #include "interface/admin-machine/machine_catalogue.hpp"
@@ -299,15 +301,30 @@ void TestResolutionAndOutput() {
             std::string_view{f12::ResolutionValue(2)} == PRVSLY_RESOLUTION_720 &&
             std::string_view{f12::ResolutionValue(7)} == PRVSLY_RESOLUTION_AUTO,
         kName, "and each button its resolution, one outside automatic");
-  Check(f12::OutputChoice("hdmi") == 1 && f12::OutputChoice("analog") == 2 && f12::OutputChoice("headphones") == 2 &&
-            f12::OutputChoice("") == 0,
-        kName, "each output its button, both names of the headphone jack the third");
-  Check(f12::OutputChoice("usb") >= static_cast<int>(OptionsOf(f12::Setting::Output).size()), kName,
-        "usb chooses none of the buttons");
-  Check(std::string_view{f12::OutputValue(2)} == PRVSLY_AUDIO_OUT_ANALOG && std::string_view{f12::OutputValue(-1)} == PRVSLY_AUDIO_OUT_AUTO,
-        kName, "and the third button writes analog, one outside automatic");
-  Check(OptionsOf(f12::Setting::Resolution).size() == 3 && OptionsOf(f12::Setting::Output).size() == 3, kName,
+  Check(f12::OutputChoice("usb") == 1 && f12::OutputChoice("hdmi") == 2 && f12::OutputChoice("analog") == 3 &&
+            f12::OutputChoice("headphones") == 3 && f12::OutputChoice("") == 0,
+        kName, "each output its button in the mockup's order, both names of the headphone jack the last");
+  Check(std::string_view{f12::OutputValue(1)} == PRVSLY_AUDIO_OUT_USB && std::string_view{f12::OutputValue(3)} == PRVSLY_AUDIO_OUT_ANALOG &&
+            std::string_view{f12::OutputValue(-1)} == PRVSLY_AUDIO_OUT_AUTO,
+        kName, "and the second button writes usb, the last analog, one outside automatic");
+  bool round_trip = true;
+  for (int button = 0; button < static_cast<int>(OptionsOf(f12::Setting::Output).size()); ++button) {
+    round_trip = round_trip && f12::OutputChoice(f12::OutputValue(button)) == button;
+  }
+  Check(round_trip, kName, "every button's value chooses that button again");
+  Check(OptionsOf(f12::Setting::Resolution).size() == 3 && OptionsOf(f12::Setting::Output).size() == 4, kName,
         "as many buttons as values");
+}
+
+void TestSoundPlaying() {
+  Check(f12::SoundPlayingText(PRVSLY_PLAYS_USB, "NeXT SoundBox mini").View() == "NeXT SoundBox mini (USB)", kName,
+        "a USB sound device playing shows its product name and that it is USB, as the mockup does");
+  Check(f12::SoundPlayingText(PRVSLY_PLAYS_HDMI, "HDMI1").View() == "HDMI1" &&
+            f12::SoundPlayingText(PRVSLY_PLAYS_HEADPHONE_JACK, "Headphone jack").View() == "Headphone jack",
+        kName, "HDMI and the headphone jack show the name the kernel gives them");
+  Check(f12::SoundPlayingText(PRVSLY_PLAYS_NOTHING, "").View() == "None" &&
+            f12::SoundPlayingText(PRVSLY_PLAYS_NOTHING, "HDMI0").View() == "None",
+        kName, "and nothing playing shows None, whatever name came with it");
 }
 
 void TestVolume() {
@@ -544,6 +561,7 @@ int main() {
   TestAdminHeldOff();
   TestPictureSize();
   TestResolutionAndOutput();
+  TestSoundPlaying();
   TestVolume();
   TestShown();
   TestChosen();

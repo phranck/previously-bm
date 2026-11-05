@@ -11,6 +11,7 @@ export const it = {
   "menu.about.key": "n",
   "menu.files.key": "f",
   "menu.activity-monitor.key": "m",
+  "menu.log.key": "r",
   "menu.preferences.key": "p",
   "menu.password.key": "s",
   "menu.picture": "Immagine",
@@ -149,6 +150,14 @@ export const it = {
 
   /* --- the applications, as they are called in words ------------------ */
   "app.activity-monitor": "Monitoraggio Attività",
+  "app.log": "Registro",
+  "log.current": "Registro attuale",
+  "log.older": "Registro precedente",
+  "log.explain": "Il registro precedente contiene le righe uscite dal registro attuale al raggiungimento di 1 MiB.",
+  "log.older-absent": "Il registro precedente non è ancora sulla scheda.\nIl registro attuale raggiunge 1 MiB prima che vi venga spostato qualcosa.",
+  "log.older-absent-note": "Questa finestra non scrive nulla nel registro precedente.",
+  "log.busy": "Ora si leggono o si scrivono altri file. Scegli di nuovo il registro tra poco.",
+  "log.unreadable": "Il registro non si è potuto leggere.",
   "app.config-editor": "Editor di configurazione",
   "app.grab": "Grab",
   "app.preview": "Preview",

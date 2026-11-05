@@ -11,6 +11,7 @@ export const fr = {
   "menu.about.key": "r",
   "menu.files.key": "f",
   "menu.activity-monitor.key": "u",
+  "menu.log.key": "l",
   "menu.preferences.key": "p",
   "menu.password.key": "m",
   "menu.picture": "Image",
@@ -149,6 +150,14 @@ export const fr = {
 
   /* --- the applications, as they are called in words ------------------ */
   "app.activity-monitor": "Moniteur d’activité",
+  "app.log": "Journal",
+  "log.current": "Journal actuel",
+  "log.older": "Journal précédent",
+  "log.explain": "Le journal précédent contient les lignes sorties du journal actuel à 1 MiB.",
+  "log.older-absent": "Le journal précédent n’est pas encore sur la carte.\nLe journal actuel atteint 1 MiB avant que quoi que ce soit y soit déplacé.",
+  "log.older-absent-note": "Cette fenêtre n’écrit rien dans le journal précédent.",
+  "log.busy": "D’autres fichiers sont en cours de lecture ou d’écriture. Choisissez le journal à nouveau dans un instant.",
+  "log.unreadable": "Le journal n’a pas pu être lu.",
   "app.config-editor": "Éditeur de configuration",
   "app.grab": "Grab",
   "app.preview": "Preview",

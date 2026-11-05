@@ -17,13 +17,13 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_KERNEL_PI_KERNEL_HPP_
 
 #include "boards/raspberry-pi/circle/headers.hpp"
+#include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "boards/raspberry-pi/circle/workers.hpp"
 #include "boards/raspberry-pi/input/keyboards.hpp"
 #include "boards/raspberry-pi/input/mouse.hpp"
 #include "boards/raspberry-pi/kernel/host_av.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "boards/raspberry-pi/settings/card_settings.hpp"
-#include "core/idle/core_meters.hpp"
 #include "core/watch/core1_watch.hpp"
 #include "core/watch/power_button.hpp"
 
@@ -61,7 +61,7 @@ public:
    * @param meters What each core keeps of the time it waits.
    * @param workers The work queue the other cores take jobs from.
    */
-  EmulatorCores(CMemorySystem *memory, Core1Beat &beat, CoreMeters &meters, Workers &workers);
+  EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers);
 
   /**
    * @brief Each core's work, from Circle once the cores are started
@@ -85,7 +85,7 @@ public:
 
 private:
   Core1Beat *m_pBeat;                  ///< Core 1's beat, from the constructor.
-  CoreMeters *m_pMeters;               ///< The cores' meters, from the constructor.
+  PiCoreMeters *m_pMeters;             ///< The cores' meters, from the constructor.
   Workers *m_pWorkers;                 ///< The work queue, from the constructor; never null.
   /// Whether core 1 may start: `false` at the start, `true` from `Launch()`
   /// on.
@@ -217,7 +217,7 @@ public:
    *         (`IdleWait`, and `AwaitInterrupt()` for a wait for an
    *         interrupt), and the admin reads them (`PiBoardSource`).
    */
-  CoreMeters &GetMeters() { return m_Meters; }
+  PiCoreMeters &GetMeters() { return m_Meters; }
 
   /**
    * @brief The one kernel.
@@ -310,7 +310,7 @@ private:
   CUSBHCIDevice m_Usb;                      ///< USB, with plug and play.
   CConsole m_Console;                       ///< stdio.
   Core1Beat m_Core1Beat;                    ///< What core 1 reports to core 0.
-  CoreMeters m_Meters;                      ///< What each core keeps of the time it waits.
+  PiCoreMeters m_Meters;                    ///< What each core keeps of the time it waits.
   /// The jobs every core but the emulator's runs: core 0 between its
   /// interrupts, the others between the events that wake them.
   Workers m_Workers;

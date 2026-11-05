@@ -13,7 +13,7 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_ADMIN_TASK_HPP_
 
 #include "boards/raspberry-pi/circle/headers.hpp"
-#include "core/idle/core_meters.hpp"
+#include "boards/raspberry-pi/circle/pi_cores.hpp"
 
 #include <circle/sched/task.h>
 
@@ -42,7 +42,7 @@ public:
    * @param meters What the cores keep of the time they wait; they outlive the task.
    * @param sound The Pi's sound, whose output playing the status tells; it outlives the task.
    */
-  AdminTask(CNetSubSystem &network, const CoreMeters &meters, Pi4Sound &sound);
+  AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound);
 
   /**
    * @brief The task's work: waits until the network has its address, makes the admin, listens on the first of `kAdminPorts` that takes it, and steps the admin for ever: every `kAdminStepMilliseconds`, or after a yield to the other tasks while the next piece of an answer waits (`PiAdmin::Sending()`).
@@ -54,9 +54,9 @@ public:
   void Run() override;
 
 private:
-  CNetSubSystem *m_pNetwork;    ///< Circle's network, from the constructor; never null.
-  const CoreMeters *m_pMeters;  ///< What the cores keep of the time they wait, from the constructor; never null.
-  Pi4Sound *m_pSound = nullptr; ///< The Pi's sound, from the constructor; `nullptr` only before the constructor sets it.
+  CNetSubSystem *m_pNetwork;      ///< Circle's network, from the constructor; never null.
+  const PiCoreMeters *m_pMeters;  ///< What the cores keep of the time they wait, from the constructor; never null.
+  Pi4Sound *m_pSound = nullptr;   ///< The Pi's sound, from the constructor; `nullptr` only before the constructor sets it.
 };
 
 /// The task's stack while the admin is left off: `0x4000` bytes, 16 KiB, for a sleep and one write of the counter file.

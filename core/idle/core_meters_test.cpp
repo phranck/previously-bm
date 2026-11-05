@@ -1,6 +1,6 @@
 /**
  * @file core_meters_test.cpp
- * @brief Tests the cores' meters (`core_meters.hpp`): each core on its own, a core out of range, and what the emulator on core 1 has cost.
+ * @brief Tests the cores' meters (`core_meters.hpp`): each core on its own, a core out of range, a board's own count of cores, and what the emulator on core 1 has cost.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -13,10 +13,15 @@
 
 namespace {
 
-using prvsly::CoreMeters;
 using prvsly::kEmulatorCore;
-using prvsly::kPiCores;
 using prvsly::test::Check;
+
+/// The cores the meters keep in most tests: `4`, as many as a Pi has.
+constexpr std::size_t kCores = 4;
+/// The meters most tests keep.
+using CoreMeters = prvsly::CoreMeters<kCores>;
+/// The fewest cores a board can have: `2`, the kernel's and the emulator's.
+constexpr std::size_t kFewestCores = 2;
 
 constexpr const char *kName = "core meters";
 constexpr std::uint64_t kBegin = 100;
@@ -25,7 +30,7 @@ constexpr std::uint64_t kLater = 1000;
 constexpr std::uint64_t kEmulatorBegin = 500;
 constexpr std::uint64_t kEmulatorWaits = 700;
 constexpr std::uint64_t kEmulatorRuns = 800;
-constexpr std::size_t kNotACore = kPiCores;
+constexpr std::size_t kNotACore = kCores;
 constexpr std::size_t kCoreZero = 0;
 constexpr std::size_t kCoreTwo = 2;
 constexpr std::uint64_t kInterruptWait = 300;     ///< How long a core waits until its interrupt comes, in ticks.
@@ -58,6 +63,13 @@ void TestACoreOutOfRangeIsLeftAlone() {
   meters.EndIdle(kNotACore, kEnd);
   Check(meters.BusyAt(kNotACore, kLater) == 0, kName, "a core the Pi does not have was busy for none of the time");
   Check(meters.BusyAt(kCoreZero, kLater) == kLater, kName, "and asking after it changes none that it has");
+}
+
+void TestTheCountIsTheBoards() {
+  prvsly::CoreMeters<kFewestCores> meters;
+  meters.BeginIdle(kCoreTwo, kBegin);
+  Check(meters.BusyAt(kCoreTwo, kLater) == 0 && meters.BusyAt(kEmulatorCore, kLater) == kLater, kName,
+        "a board with two cores has no core 2, and its emulator's core is measured");
 }
 
 void TestNoEmulatorBeforeItBegan() {
@@ -136,6 +148,7 @@ int main() {
   TestACoreIsBusyForTheTimeItDidNotWait();
   TestEveryCoreIsMeasuredOnItsOwn();
   TestACoreOutOfRangeIsLeftAlone();
+  TestTheCountIsTheBoards();
   TestNoEmulatorBeforeItBegan();
   TestTheEmulatorCostsTheBusyTimeOfItsCoreSinceItBegan();
   TestTimeBeforeTheEmulatorBeganIsNotItsCost();

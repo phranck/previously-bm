@@ -80,7 +80,7 @@ bool StartFailed(std::string_view step) {
 
 Kernel *Kernel::s_pThis = nullptr;
 
-EmulatorCores::EmulatorCores(CMemorySystem *memory, Core1Beat &beat, CoreMeters &meters, Workers &workers)
+EmulatorCores::EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers)
     : CMultiCoreSupport(memory), m_pBeat(&beat), m_pMeters(&meters), m_pWorkers(&workers) {}
 
 void EmulatorCores::Launch() {

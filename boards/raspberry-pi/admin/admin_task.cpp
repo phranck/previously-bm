@@ -27,7 +27,7 @@
 
 namespace prvsly {
 
-AdminTask::AdminTask(CNetSubSystem &network, const CoreMeters &meters, Pi4Sound &sound)
+AdminTask::AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound)
     : CTask(kAdminTaskStackBytes), m_pNetwork(&network), m_pMeters(&meters), m_pSound(&sound) {
   SetName("admin");
 }

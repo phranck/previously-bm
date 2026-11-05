@@ -11,10 +11,10 @@
 #include "boards/raspberry-pi/admin/card_kernel_store.hpp"
 #include "boards/raspberry-pi/admin/log_source.hpp"
 #include "boards/raspberry-pi/admin/starts_file.hpp"
+#include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/network/link.hpp"
 #include "boards/raspberry-pi/settings/card_settings.hpp"
-#include "core/idle/core_meters.hpp"
 #include "core/settings/settings.h"
 #include "interface/admin-frame/start_guard.hpp"
 
@@ -22,7 +22,7 @@
 
 namespace prvsly {
 
-void StartAdminServer(CardSettings &settings, const CoreMeters &meters, Pi4Sound &sound) {
+void StartAdminServer(CardSettings &settings, const PiCoreMeters &meters, Pi4Sound &sound) {
   LogKernelPlace();
   const bool wanted = settings.On(PRVSLY_SETTING_ADMIN, PRVSLY_SETTING_ADMIN_DEFAULT);
   if (!wanted) {

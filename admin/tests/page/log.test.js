@@ -40,6 +40,7 @@ function shown() {
 }
 
 layThePage();
+const { t } = await import("../../interface/strings.js");
 const { wireLog } = await import("../../interface/app/log.js");
 wireLog();
 
@@ -74,14 +75,26 @@ test("choosing the current log again reads it again", async () => {
   assert.equal(shown(), CURRENT);
 });
 
-test("an older log that is not on the card says so, and shows nothing", async () => {
+test("an older log that is not on the card says so where the log would stand, and that the window writes none", async () => {
   delete FILES["/api/file/log-older"];
   requested = [];
   document.getElementById("log-older").click();
   await settled();
 
-  assert.equal(shown(), "");
-  assert.notEqual(document.getElementById("log-note").textContent, "");
+  assert.equal(shown(), t("log.older-absent"));
+  assert.equal(document.getElementById("log-note").textContent, "");
+  assert.equal(document.getElementById("log-explain").hidden, true);
+  assert.equal(document.getElementById("log-absent-note").hidden, false);
+});
+
+test("a log that is shown again brings the explanation back", async () => {
+  requested = [];
+  document.getElementById("log-current").click();
+  await settled();
+
+  assert.equal(shown(), CURRENT);
+  assert.equal(document.getElementById("log-explain").hidden, false);
+  assert.equal(document.getElementById("log-absent-note").hidden, true);
 });
 
 test("a log that is read while the service is busy says so, and keeps no old text", async () => {

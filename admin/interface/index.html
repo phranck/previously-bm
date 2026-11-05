@@ -258,7 +258,9 @@
 <!-- The kernel's log: the current one, and the older one it moved aside at its
      size limit. Read when the window opens and when one of the two is chosen,
      and never while the window is closed. Which of them is chosen is shown by
-     the cell that is `chosen`. -->
+     the cell that is `chosen`. An older log that is not on the card yet is
+     said where its lines would stand, and the note under it then says that
+     the window writes none. -->
 <nx-window name="log" data-t-title="app.log" x="180" y="60" w="560" h="380" min-w="340" min-h="240" closed>
   <div class="choices subjects log-choices">
     <div class="choice" id="log-current" chosen><div class="choice-name" data-t="log.current"></div></div>
@@ -268,7 +270,8 @@
     <pre class="log-text" id="log-text"></pre>
   </nx-scroller>
   <p class="note" id="log-note"></p>
-  <p class="note" data-t="log.explain"></p>
+  <p class="note" id="log-explain" data-t="log.explain"></p>
+  <p class="note" id="log-absent-note" data-t="log.older-absent-note" hidden></p>
 </nx-window>
 
 <!-- Everything this tool holds, arranged the way NeXTSTEP arranged things.

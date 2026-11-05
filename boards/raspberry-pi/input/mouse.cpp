@@ -10,7 +10,7 @@
 
 #include "boards/raspberry-pi/input/mouse.hpp"
 
-#include "boards/raspberry-pi/input/device_lookup.hpp"
+#include "boards/raspberry-pi/circle/device_lookup.hpp"
 
 #include "boards/raspberry-pi/input/log_source.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
@@ -32,7 +32,7 @@ void Mouse::Attach(CDeviceNameService &names) {
   if (m_pDevice != nullptr) {
     return;
   }
-  m_pDevice = FindDevice<CMouseDevice>(names, kMouseName, kMouseNumber);
+  m_pDevice = prvsly::FindDevice<CMouseDevice>(names, kMouseName, kMouseNumber);
   if (m_pDevice == nullptr) {
     return;
   }

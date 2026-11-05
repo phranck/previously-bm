@@ -8,9 +8,10 @@ reads LAYOUT, which tools/f12-mockup/measure.mjs wrote by measuring
 docs/f12-mockup/desk.html in WebKit at 800 by 600, and writes OUT: the
 menu's frame and entries, each panel's frame, title and parts, the Disks
 panel as it stands for an optical or floppy drive, the questions Restart
-NeXT and Eject ask, Insert Disk...'s, New Blank Disk...'s and Choose ROM...'s
-panels, the three messages why the NeXT stopped and the three before it starts
-from a disk no drive holds, all with their words, as
+NeXT, Restart Previously, Power Off and Eject ask, Insert Disk...'s, New Blank
+Disk...'s and Choose ROM...'s panels, the three messages why the NeXT stopped
+and the three before it starts from a disk no drive holds, all with their
+words, as
 prvsly::f12::generated's tables of the types in interface/f12/menu_layout.hpp.
 With them go the notifications over the NeXT's picture, which measure.mjs
 measured in docs/f12-mockup/notify.html at the NeXT's own 1120 by 832, each
@@ -34,7 +35,8 @@ HEADER_GUARD = "PRVSLY_F12_LAYOUT_HPP_"
 PANELS = ["Info", "Disks", "Machine", "Startup", "Display", "Sound", "Network", "DisksOtherDrive"]
 # The questions, by their key in LAYOUT, and the C++ name of each one's table,
 # which is the Action it asks for.
-QUESTIONS = {"restart-next": "RestartNext", "eject": "Eject"}
+QUESTIONS = {"restart-next": "RestartNext", "restart-previously": "RestartPreviously", "power-off": "PowerOff",
+             "eject": "Eject"}
 # The panels that offer something to choose before they act, by their key in
 # LAYOUT, and the C++ name of each one's table, which is the Action it does.
 CHOOSERS = {"insert-disk": "InsertDisk", "new-blank-disk": "NewBlankDisk", "choose-rom": "ChooseRom"}

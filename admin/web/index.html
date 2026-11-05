@@ -154,7 +154,8 @@
     <nx-row><label data-t="pi.memory"></label><nx-leds id="activity-memory"></nx-leds></nx-row>
 
     <nx-row class="charted"><label data-t="activity.load"></label>
-      <div class="charted-reading"><nx-chart id="activity-load-chart"></nx-chart><span class="figure" id="activity-load">&mdash;</span></div></nx-row>
+      <div class="charted-reading"><nx-chart id="activity-load-chart"></nx-chart><span class="figure" id="activity-load">&mdash;</span>
+        <p class="note" data-t="activity.load.about"></p></div></nx-row>
     <nx-row class="charted"><label data-t="pi.emulator"></label>
       <div class="charted-reading"><nx-chart id="activity-emulator-chart"></nx-chart><span class="figure" id="activity-emulator">&mdash;</span></div></nx-row>
   </div>
@@ -389,6 +390,7 @@
           <button id="updates-look" data-t="button.look-now"></button>
         </div>
         <p class="note" data-t="updates.hint"></p>
+        <p class="note" id="updates-source" data-t="told.update.no-source" hidden></p>
       </fieldset>
     </div>
    </div>

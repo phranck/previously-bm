@@ -277,9 +277,13 @@ void TestQuestions() {
   Check(ActOf(Press(input, PRVSLY_USAGE_POWER), f12::Action::PowerOff) && !input.Asking(), kName,
         "the power key powers off as Power Off does, without asking");
   Press(input, PRVSLY_USAGE_ESCAPE);
-  Check(ActOf(OpenEntry(input, kRestartPreviously), f12::Action::RestartPreviously) &&
-            ActOf(OpenEntry(input, kPowerOff), f12::Action::PowerOff) && !input.Asking(),
-        kName, "Restart Previously and Power Off act at once: the NeXT asks itself");
+  OpenEntry(input, kRestartPreviously);
+  Check(input.Where() == f12::Place::Question && input.Asking() == f12::Action::RestartPreviously && !input.ActingFocused(), kName,
+        "Restart Previously asks first, Cancel focused, as Restart NeXT does");
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  OpenEntry(input, kPowerOff);
+  Check(input.Where() == f12::Place::Question && input.Asking() == f12::Action::PowerOff && !input.ActingFocused(), kName,
+        "Power Off asks first, Cancel focused, as Restart NeXT does");
 }
 
 void TestEject() {

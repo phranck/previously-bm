@@ -1418,6 +1418,7 @@ def serve(settings, password=None):
     Handler.attempts = Attempts()
     address = (settings.address, settings.port)
     updates.watch(settings.state_directory)
+    activity.keep_the_load()
     with http.server.ThreadingHTTPServer(address, Handler) as httpd:
         print("previously %s on http://%s:%d"
               % (VERSION, settings.address, settings.port), flush=True)

@@ -27,7 +27,8 @@
 
 namespace prvsly {
 
-AdminTask::AdminTask(CNetSubSystem &network, const CoreMeters &meters) : CTask(kAdminTaskStackBytes), m_pNetwork(&network), m_pMeters(&meters) {
+AdminTask::AdminTask(CNetSubSystem &network, const CoreMeters &meters, Pi4Sound &sound)
+    : CTask(kAdminTaskStackBytes), m_pNetwork(&network), m_pMeters(&meters), m_pSound(&sound) {
   SetName("admin");
 }
 
@@ -35,7 +36,7 @@ void AdminTask::Run() {
   while (!m_pNetwork->IsRunning()) {
     CScheduler::Get()->Sleep(kAdminNetworkWaitSeconds);
   }
-  const std::unique_ptr<PiAdmin> machine{new (std::nothrow) PiAdmin(*m_pNetwork, *m_pMeters)};
+  const std::unique_ptr<PiAdmin> machine{new (std::nothrow) PiAdmin(*m_pNetwork, *m_pMeters, *m_pSound)};
   if (!machine) {
     LogLine(kAdminLogSource, LogError) << "No memory for the HTTP admin";
     return;

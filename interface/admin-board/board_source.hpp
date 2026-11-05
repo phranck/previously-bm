@@ -1,6 +1,6 @@
 /**
  * @file board_source.hpp
- * @brief What the admin asks of the board it runs on to tell how it is doing: its temperature and power, its memory, its card, how busy its cores are and what the emulator costs.
+ * @brief What the admin asks of the board it runs on to tell how it is doing: its temperature and power, its memory, its card, how busy its cores are, what the emulator costs and which sound output plays.
  *
  * The board answers from its hardware (the Pi's firmware and counters), a test
  * or the desktop simulator from values it sets (`fixed_board.hpp`). A reading
@@ -14,6 +14,7 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_BOARD_BOARD_SOURCE_HPP_
 #define PRVSLY_INTERFACE_ADMIN_BOARD_BOARD_SOURCE_HPP_
 
+#include "core/sound/sound_state.hpp"
 #include "host/system.h"
 
 #include <cstddef>
@@ -106,6 +107,12 @@ public:
    * @return Its reading, or none where it is not running.
    */
   [[nodiscard]] virtual std::optional<EmulatorReading> Emulator() const = 0;
+
+  /**
+   * @brief Which sound output plays.
+   * @return The state the board keeps of it (`core/sound/sound_state.hpp`), whose output is none while nothing plays; none where the board has no sound of its own to tell.
+   */
+  [[nodiscard]] virtual std::optional<SoundState> Sound() const = 0;
 };
 
 }  // namespace prvsly::admin

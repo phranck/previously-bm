@@ -25,7 +25,7 @@ void YieldToTasks() { CScheduler::Get()->Yield(); }
 
 }  // namespace
 
-PiAdmin::PiAdmin(CNetSubSystem &network, const CoreMeters &meters)
+PiAdmin::PiAdmin(CNetSubSystem &network, const CoreMeters &meters, Pi4Sound &sound)
     : m_Password(m_File, m_Workspace.Bytes(), YieldToTasks),
       m_Files(admin::BuiltFiles()),
       m_FolderParts{&m_Disks},
@@ -34,7 +34,7 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const CoreMeters &meters)
       m_Machine(m_Platform, m_StatusParts),
       m_pJobs(new (std::nothrow) JobTask),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
       m_EmulatorRoutes(m_Emulator, m_Pictures, m_Machine, YieldToTasks, m_pJobs),
-      m_Board(meters),
+      m_Board(meters, sound),
       m_Pi(m_Platform, m_Board),
       m_Activity(m_Platform, m_Board),
       m_Disks(m_DiskStore, m_Platform, m_Machine),

@@ -287,8 +287,8 @@ function costOf(emulator) {
  * A figure with two places after the point, written the way the language
  * being read writes one.
  * @param {number} value
- * @returns {string} Two places, which is how the kernel writes a load average
- *   and how every tool that shows one has shown it.
+ * @returns {string} Two places, which is how Activity Monitor writes the load
+ *   and how every tool that shows a load has shown it.
  */
 function decimal(value) {
   return new Intl.NumberFormat(currentLocale(),

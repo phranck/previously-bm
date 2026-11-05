@@ -62,6 +62,13 @@ public:
   Job &operator=(Job &&) = delete;
 
   /**
+   * @brief Whether the job is neither queued nor running; any core.
+   * @return `true` in `State::Idle`, when no worker uses the job; `false`
+   *         while it is queued or runs.
+   */
+  [[nodiscard]] bool Idle() const { return m_State.load(std::memory_order_acquire) == State::Idle; }
+
+  /**
    * @brief The work, on the worker that took the job.
    *
    * It sees everything written before the post it runs for. It never runs on

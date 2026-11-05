@@ -12,6 +12,7 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_BOARD_FIXED_BOARD_HPP_
 #define PRVSLY_INTERFACE_ADMIN_BOARD_FIXED_BOARD_HPP_
 
+#include "core/sound/sound_state.hpp"
 #include "interface/admin-board/board_source.hpp"
 
 #include <algorithm>
@@ -73,6 +74,12 @@ public:
    */
   [[nodiscard]] std::optional<EmulatorReading> Emulator() const override { return m_Emulator; }
 
+  /**
+   * @brief The sound output playing.
+   * @return What `SetSound()` set; none by default, which the status gives as `null`.
+   */
+  [[nodiscard]] std::optional<SoundState> Sound() const override { return m_Sound; }
+
   /** @brief Sets which board this is. @param board One of `prvsly_board`. */
   void SetBoard(prvsly_board board) { m_Board = board; }
 
@@ -100,6 +107,9 @@ public:
   /** @brief Sets the emulator. @param emulator Its reading, or none for an emulator that is not running. */
   void SetEmulator(std::optional<EmulatorReading> emulator) { m_Emulator = emulator; }
 
+  /** @brief Sets the sound output playing. @param sound Its state, whose output is none while nothing plays, or none for a board with no sound to tell. */
+  void SetSound(const std::optional<SoundState> &sound) { m_Sound = sound; }
+
 private:
   static constexpr double kQuietTemperature = 52.1;  ///< The temperature of a quiet board: `52.1` degrees Celsius.
   static constexpr std::uint32_t kQuietTotalMb = 8192;       ///< The memory of the quiet board: `8192` megabytes.
@@ -117,6 +127,7 @@ private:
   std::array<CoreTime, kCoresMax> m_Cores{};                       ///< The cores' times; all `0` by default.
   std::size_t m_nCores = 0;                                        ///< How many of them are set; `0` by default.
   std::optional<EmulatorReading> m_Emulator;                       ///< The emulator; none by default.
+  std::optional<SoundState> m_Sound;                               ///< The sound output playing; none by default.
 };
 
 }  // namespace prvsly::admin

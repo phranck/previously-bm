@@ -14,6 +14,8 @@
  *   <frame> audio                      the sound output's statistics, to the log
  *   <frame> webui <reboot|reboot-at-once|coldstart>   a request from the admin
  *   <frame> run <path>                 the NeXT started from a disk image
+ *   <frame> f12 <close|restart-next|restart-previously|power-off>
+ *                                      the F12 menu closed with another machine chosen
  *   <frame> quit                       the end of the test
  * @endverbatim
  *
@@ -66,6 +68,13 @@ enum class ScriptCommand : std::uint8_t {
   /// argument names (`prvsly_next_request_start_from()`), which is cut to
   /// 599 characters there.
   kRun,
+  /// `f12`: the F12 menu closes with the machine after the one set chosen
+  /// in its Machine panel, the NeXTcube after the NeXT Computer, a change
+  /// that needs the NeXT started again, and then does what the argument
+  /// names (`ReadF12Closing()`, `machine::CloseWithSettings()`); another
+  /// argument does nothing. The simulator shows Previous's own menu
+  /// (`src/port/menu.c`), so this stands in for the F12 menu's close.
+  kF12,
   /// `quit`: the end of the test. The simulator reports `"[sim] quit at
   /// frame "` with the frame and the time, and ends with status `0`. A
   /// script that ends without it leaves the NeXT running until it passes
@@ -133,6 +142,17 @@ enum class WebUiRequest : std::uint8_t {
 };
 
 /**
+ * @brief What an `f12` command's menu closes with, as `Simulator::Run`
+ *        passes it to `machine::CloseWithSettings()`.
+ */
+enum class F12Closing : std::uint8_t {
+  kClose,              ///< `close`: the menu only closes, as Hide, Escape or F12 close it.
+  kRestartNext,        ///< `restart-next`: Restart NeXT, answered yes.
+  kRestartPreviously,  ///< `restart-previously`: Restart Previously, answered yes.
+  kPowerOff,           ///< `power-off`: Power Off, answered yes.
+};
+
+/**
  * @brief Reads a script's line.
  * @param line The line, any text, without its line end. Its words are
  *        separated by spaces and tabs (`kBlanks` in `script_line.cpp`).
@@ -168,6 +188,14 @@ enum class WebUiRequest : std::uint8_t {
  * @return The request, or `std::nullopt` for any other word.
  */
 [[nodiscard]] std::optional<WebUiRequest> ReadWebUiRequest(std::string_view argument);
+
+/**
+ * @brief Reads an `f12` command's argument.
+ * @param argument `"close"`, `"restart-next"`, `"restart-previously"` or
+ *        `"power-off"` as its first word; words after it are left aside.
+ * @return What the menu closes with, or `std::nullopt` for any other word.
+ */
+[[nodiscard]] std::optional<F12Closing> ReadF12Closing(std::string_view argument);
 
 }  // namespace prvsly::desktop
 

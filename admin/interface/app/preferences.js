@@ -8,7 +8,9 @@ import { drawTheInstaller, drawTheTabs, setupState } from "./installer.js";
 import { drawTheMenu } from "./menu.js";
 import { changeNotificationSettings, notificationSettings, redrawTheNotifications,
          refreshTheNotifications } from "./notifications.js";
-import { ask, tell } from "./service.js";
+import { tell } from "./service.js";
+import { whenSignedIn } from "./session.js";
+import { askAboutUpdates, hasAnUpdateSource } from "./update.js";
 import { byId } from "./page.js";
 import { showTheNotesAgain } from "./preview.js";
 import { drawSizes } from "./size.js";
@@ -102,8 +104,21 @@ const LOOKED_MS = 5000;
  * in force, and Check Now usable only while it looks manually.
  * @param {boolean | null} automatic - What the Pi said, or null where it did
  *   not answer, which leaves the page as it stands.
+ *
+ * A machine with nowhere to look for updates says so under the radio buttons,
+ * and neither they nor Check Now can be used: there is nothing to choose
+ * between.
  */
 function drawUpdateSettings(automatic) {
+  const withoutASource = !hasAnUpdateSource();
+  byId("updates-source").hidden = !withoutASource;
+  for (const radio of document.querySelectorAll('input[name="updates-mode"]')) {
+    if (radio instanceof HTMLInputElement) radio.disabled = withoutASource;
+  }
+  if (withoutASource) {
+    byId("updates-look", HTMLButtonElement).disabled = true;
+    return;
+  }
   if (automatic === null) return;
   for (const radio of document.querySelectorAll('input[name="updates-mode"]')) {
     if (radio instanceof HTMLInputElement) {
@@ -115,7 +130,7 @@ function drawUpdateSettings(automatic) {
 
 /** Asks the Pi how it looks for updates, and shows it. */
 async function refreshUpdateSettings() {
-  const answer = await ask("/api/updates");
+  const answer = await askAboutUpdates("/api/updates");
   drawUpdateSettings(answer ? answer.automatic : null);
 }
 
@@ -140,6 +155,7 @@ function wireUpdateSettings() {
     setTimeout(refreshTheNotifications, LOOKED_MS);
   });
   refreshUpdateSettings();
+  whenSignedIn(refreshUpdateSettings);
 }
 
 /** Wires the row of modules, and draws the one that starts up chosen. */

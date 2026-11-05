@@ -145,7 +145,8 @@ void prvsly_next_request_restart_at_once(void);
  *         script ask. While the NeXT runs, the next tick takes it up and
  *         starts it again; a NeXT that waits to be switched on after it
  *         stopped is started once, as a key starts it, when the request ends
- *         that wait. */
+ *         that wait. Settings the F12 menu held for the NeXT's next start
+ *         come with that start's one reset. */
 void prvsly_next_request_restart(void);
 
 /**

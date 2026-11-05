@@ -23,6 +23,7 @@
 
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
+#include "emulator/previous/input/next_input.h"
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
 #include "emulator/previous/machine/next_machine.h"
@@ -239,25 +240,29 @@ const char *RunPrevious(const char *config_file) {
     if (s_Run.switched_off || s_Run.halted) {
       s_Run.running = false;
       WriteFilesOut();  // what the NeXT wrote last, before anything waits for a person
-      if (!s_Run.halted) {
-        // The Pi may have waited for this, and then switches off or restarts now.
-        FinishShutdown();
-      }
+      // The Pi may have waited for this, and then switches off or restarts now; or the NeXT is to start again at once
+      // with the settings the F12 menu held for it.
+      const bool start_at_once = !s_Run.halted && FinishShutdown();
       const enum prvsly_stop stop = s_Run.halted ? PRVSLY_STOP_HALTED : PRVSLY_STOP_SWITCHED_OFF;
       s_Run.switched_off = false;
       s_Run.halted = false;
-      Main_PauseEmulation(false);
       // The starts so far, each cold reset counted (`Main_SpeedReset()`): what ended the wait may have started the
       // NeXT itself.
       const unsigned starts_before_wait = s_Run.starts;
-      WaitToRestart(stop);
-      Main_UnPauseEmulation();
+      if (start_at_once) {
+        prvsly_next_release_keys();  // as the wait lets them go
+      } else {
+        Main_PauseEmulation(false);
+        WaitToRestart(stop);
+        Main_UnPauseEmulation();
+      }
       // The one start after a stop. A request that ends the wait can start the NeXT itself: a restart, a start from a
       // disk image, or a menu setting that needs the NeXT started again, all of which reset it as they do while it runs
-      // (`HandleRequests()`, `prvsly_next_settings_apply()`). Where nothing did, as after a key, the NeXT starts here.
-      // It stops Previous where the NeXT's memory can't be had again.
+      // (`HandleRequests()`, `prvsly_next_settings_apply()`). Where nothing did, as after a key, the NeXT starts here,
+      // with the settings held for its next start where there are any (`StartNext()`). It stops Previous where the
+      // NeXT's memory can't be had again.
       if (s_Run.starts == starts_before_wait && !bQuitProgram) {
-        prvsly_next_cold_reset();
+        StartNext();
       }
       AskForStartDisk();  // reset, and its CPU not yet running
       if (bQuitProgram) {

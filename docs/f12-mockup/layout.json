@@ -2708,174 +2708,15 @@
    744,
    8,
    300,
-   351.094
+   334.906
   ],
   "notices": {
    "admin": {
     "art": "sign-info",
     "headline": "Admin",
-    "message": "http://10.0.0.159/ or http://next5.fritz.box/ opens it from any browser on the network.\nAdmin code: 12345678",
-    "sample": "http://10.0.0.159/ or http://next5.fritz.box/",
+    "message": "http://10.0.0.159/ opens it from any browser on the network.\nAdmin code: 12345678",
+    "sample": "http://10.0.0.159/",
     "code": "12345678",
-    "frame": [
-     744,
-     8,
-     300,
-     132.734
-    ],
-    "close": [
-     1025,
-     12,
-     15,
-     15
-    ],
-    "sign": [
-     749,
-     41,
-     61,
-     48
-    ],
-    "headline_box": [
-     818,
-     43,
-     213,
-     15.984
-    ],
-    "message_box": [
-     818,
-     62.984,
-     213,
-     64.75
-    ],
-    "lines": [
-     [
-      818,
-      62.486,
-      104.076,
-      17.184
-     ],
-     [
-      818,
-      78.674,
-      202.536,
-      17.184
-     ],
-     [
-      818,
-      94.861,
-      197.484,
-      17.184
-     ],
-     [
-      818,
-      111.049,
-      53.376,
-      17.184
-     ]
-    ]
-   },
-   "disk": {
-    "art": "sign-alert",
-    "headline": "SCSI Disk 0",
-    "message": "nextstep-3.3.img is not on the card, so the drive is empty.",
-    "sample": "nextstep-3.3.img",
-    "code": "",
-    "frame": [
-     744,
-     148.734,
-     300,
-     100.359
-    ],
-    "close": [
-     1025,
-     152.734,
-     15,
-     15
-    ],
-    "sign": [
-     749,
-     181.734,
-     61,
-     48
-    ],
-    "headline_box": [
-     818,
-     183.734,
-     213,
-     15.984
-    ],
-    "message_box": [
-     818,
-     203.719,
-     213,
-     32.375
-    ],
-    "lines": [
-     [
-      818,
-      203.22,
-      202.716,
-      17.184
-     ],
-     [
-      818,
-      219.408,
-      96.228,
-      17.184
-     ]
-    ]
-   },
-   "previous": {
-    "art": "stop",
-    "headline": "Previously",
-    "message": "Error saving config file.",
-    "sample": "Error saving config file.",
-    "code": "",
-    "frame": [
-     744,
-     257.094,
-     300,
-     94
-    ],
-    "close": [
-     1025,
-     261.094,
-     15,
-     15
-    ],
-    "sign": [
-     749,
-     290.094,
-     61,
-     48
-    ],
-    "headline_box": [
-     818,
-     292.094,
-     213,
-     15.984
-    ],
-    "message_box": [
-     818,
-     312.078,
-     213,
-     16.188
-    ],
-    "lines": [
-     [
-      818,
-      311.58,
-      121.74,
-      17.184
-     ]
-    ]
-   },
-   "admin-claimed": {
-    "art": "sign-info",
-    "headline": "Admin",
-    "message": "http://10.0.0.159/ or http://next5.fritz.box/ opens it from any browser on the network.",
-    "sample": "http://10.0.0.159/ or http://next5.fritz.box/",
-    "code": "",
     "frame": [
      744,
      8,
@@ -2910,18 +2751,165 @@
      [
       818,
       62.486,
-      104.076,
+      185.148,
       17.184
      ],
      [
       818,
       78.674,
-      202.536,
+      127.572,
       17.184
      ],
      [
       818,
       94.861,
+      123.288,
+      17.184
+     ]
+    ]
+   },
+   "disk": {
+    "art": "sign-alert",
+    "headline": "SCSI Disk 0",
+    "message": "nextstep-3.3.img is not on the card, so the drive is empty.",
+    "sample": "nextstep-3.3.img",
+    "code": "",
+    "frame": [
+     744,
+     132.547,
+     300,
+     100.359
+    ],
+    "close": [
+     1025,
+     136.547,
+     15,
+     15
+    ],
+    "sign": [
+     749,
+     165.547,
+     61,
+     48
+    ],
+    "headline_box": [
+     818,
+     167.547,
+     213,
+     15.984
+    ],
+    "message_box": [
+     818,
+     187.531,
+     213,
+     32.375
+    ],
+    "lines": [
+     [
+      818,
+      187.033,
+      202.716,
+      17.184
+     ],
+     [
+      818,
+      203.22,
+      96.228,
+      17.184
+     ]
+    ]
+   },
+   "previous": {
+    "art": "stop",
+    "headline": "Previously",
+    "message": "Error saving config file.",
+    "sample": "Error saving config file.",
+    "code": "",
+    "frame": [
+     744,
+     240.906,
+     300,
+     94
+    ],
+    "close": [
+     1025,
+     244.906,
+     15,
+     15
+    ],
+    "sign": [
+     749,
+     273.906,
+     61,
+     48
+    ],
+    "headline_box": [
+     818,
+     275.906,
+     213,
+     15.984
+    ],
+    "message_box": [
+     818,
+     295.891,
+     213,
+     16.188
+    ],
+    "lines": [
+     [
+      818,
+      295.392,
+      121.74,
+      17.184
+     ]
+    ]
+   },
+   "admin-claimed": {
+    "art": "sign-info",
+    "headline": "Admin",
+    "message": "http://10.0.0.159/ opens it from any browser on the network.",
+    "sample": "http://10.0.0.159/",
+    "code": "",
+    "frame": [
+     744,
+     8,
+     300,
+     100.359
+    ],
+    "close": [
+     1025,
+     12,
+     15,
+     15
+    ],
+    "sign": [
+     749,
+     41,
+     61,
+     48
+    ],
+    "headline_box": [
+     818,
+     43,
+     213,
+     15.984
+    ],
+    "message_box": [
+     818,
+     62.984,
+     213,
+     32.375
+    ],
+    "lines": [
+     [
+      818,
+      62.486,
+      185.148,
+      17.184
+     ],
+     [
+      818,
+      78.674,
       127.572,
       17.184
      ]

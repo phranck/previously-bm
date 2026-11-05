@@ -8,7 +8,8 @@
 #   scripts/gates/tidy.sh pi4|pi5|desktop
 #
 # Each C++ source is checked with the exact flags the board's build gives
-# it (make -n), for a Pi an AArch64 target's, together with the bar's
+# it, which one make -n prints for all of them before any check starts, for
+# a Pi an AArch64 target's, together with the bar's
 # headers it includes; so a Pi's libraries have to be built ("make check"
 # builds them). The modules' .h headers, host/'s among them, are C, shared
 # with the port's C, and are checked as C as well.
@@ -47,18 +48,47 @@ TARGET=""
 CXX_FILTER=$(header_filter ${bar_headers[@]+"${bar_headers[@]}"})
 C_FILTER=$(header_filter ${bar_c_headers[@]+"${bar_c_headers[@]}"})
 
-# Checks one C++ source with the flags its build gives it; prints what
+# The object a C++ source of the board's build compiles to.
+object_of() {
+    printf 'build/%s/obj/%s.o' "$BOARD" "${1%.cpp}"
+}
+
+# Writes each of the bar's sources and the line that compiles it into the
+# folder $1, as the files <index>.source and <index>.command, the index
+# being the source's in bar_sources. One make is asked for all of them, so
+# the makefiles are read once and the dependency files and the kit's
+# headers are made by one make alone; -W takes each
+# source as changed, so make -n prints its line even when its object is up
+# to date. Prints make's output and fails when a source has no line.
+compile_commands() {
+    local folder=$1 source made command index=0 status=0
+    local goals=()
+    for source in "${bar_sources[@]}"; do
+        goals+=(-W "$source" "$(object_of "$source")")
+    done
+    # make -n also prints each rule's echo, which has no " -c ".
+    made=$(kernel_make -n "${goals[@]}" 2>&1)
+    for source in "${bar_sources[@]}"; do
+        command=$(printf '%s\n' "$made" | grep -F -- " -c " | grep -F -- " -o $(object_of "$source") " | head -1)
+        if [ -z "$command" ]; then
+            printf 'No compile command for %s (are the %s'"'"'s libraries built?)\n' "$source" "$BOARD" >&2
+            status=1
+        fi
+        printf '%s\n' "$source" > "$folder/$index.source"
+        printf '%s\n' "$command" > "$folder/$index.command"
+        index=$((index + 1))
+    done
+    [ "$status" -eq 0 ] || printf '%s\n' "$made" >&2
+    return "$status"
+}
+
+# Checks the C++ source of index $1 with the line its build compiles it
+# with, both of which compile_commands wrote into COMMANDS; prints what
 # clang-tidy found once it is done, and fails with a finding.
 check_source() {
-    local source=$1 object made command flags output
-    object=build/$BOARD/obj/${source%.cpp}.o
-    # The line that compiles it: make -n also prints the rule's echo.
-    made=$(kernel_make -n -W "$source" "$object" 2>&1)
-    command=$(printf '%s\n' "$made" | grep -F -- " -c " | grep -F -- "$source" | head -1)
-    if [ -z "$command" ]; then
-        printf 'No compile command for %s (are the %s'"'"'s libraries built?):\n%s\n' "$source" "$BOARD" "$made" >&2
-        return 1
-    fi
+    local source command flags output
+    source=$(cat "$COMMANDS/$1.source")
+    command=$(cat "$COMMANDS/$1.command")
     # The compiler's flags, without the compiler, "-c", "-o <object>" and the
     # source. They are left as make wrote them for the shell (the version
     # defines carry escaped quotes), and the shell below reads them so.
@@ -89,23 +119,20 @@ check_c_header() {
     return "$status"
 }
 
-export -f kernel_make check_source check_c_header
-export BOARD ROOT CLANG_TIDY CXX_CHECKS C_CHECKS CXX_FILTER C_FILTER TARGET
+# The sources and their compile lines, for the checks that run at once.
+COMMANDS=$(mktemp -d /tmp/prvsly-tidy-commands.XXXXXX)
+trap 'command rm -rf "$COMMANDS"' EXIT
 
-# make -n still remakes the makefiles the build includes, the sources' .d
-# files among them, which go out of date once the kit's headers are made
-# again, as after a commit. One run here brings them up to date, so the
-# checks below only read them; several at once writing the same .d file
-# leave one of them reading half of it ("missing separator").
-if [ ${#bar_sources[@]} -gt 0 ]; then
-    first=${bar_sources[0]}
-    kernel_make -n -W "$first" "build/$BOARD/obj/${first%.cpp}.o" > /dev/null 2>&1
-fi
+export -f check_source check_c_header
+export BOARD ROOT CLANG_TIDY CXX_CHECKS C_CHECKS CXX_FILTER C_FILTER TARGET COMMANDS
 
 failed=0
-if [ ${#bar_sources[@]} -gt 0 ] &&
-    ! printf '%s\0' "${bar_sources[@]}" | xargs -0 -n 1 -P "$JOBS" bash -c 'check_source "$1"' _; then
-    failed=1
+if [ ${#bar_sources[@]} -gt 0 ]; then
+    if ! compile_commands "$COMMANDS"; then
+        failed=1
+    elif ! seq 0 $((${#bar_sources[@]} - 1)) | xargs -n 1 -P "$JOBS" bash -c 'check_source "$1"' _; then
+        failed=1
+    fi
 fi
 if [ ${#bar_c_headers[@]} -gt 0 ] &&
     ! printf '%s\0' "${bar_c_headers[@]}" | xargs -0 -n 1 -P "$JOBS" bash -c 'check_c_header "$1"' _; then

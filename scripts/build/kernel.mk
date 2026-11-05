@@ -76,42 +76,35 @@ STANDARD := $(PRVSLY_CXX_STANDARD)
 
 include $(CIRCLEHOME)/Rules.mk
 
-# Every object and dependency file goes into the board's folder. Circle's
-# Rules.mk would build each beside its source, so these rules take an
-# object under $(OBJ) from the source of the same path; Circle's never
-# match there, as no source lies under build/. A dependency file names its
-# object and itself, and -MP adds a target for each header it names, so a
-# header moved or deleted leaves make no rule it lacks, and an incremental
-# build goes on; GCC refuses -MP without -M, so it stays out of the compile
-# flags.
-PRVSLY_DEPENDENCY_FLAGS = -M -MG -MP -MT $(OBJ)/$*.o -MT $@ -MF $@
+# Each compilation writes its dependency file beside its object. -MD keeps
+# vendored headers passed with -isystem, which the emulator still depends
+# on; -MP lets a removed header be replaced in the source before rebuilding.
+# The dependency file is replaced only after a successful compilation.
+# Empty dependency targets suppress Circle's separate preprocessing rules.
+ifeq ($(strip $(CHECK_DEPS)),1)
+PRVSLY_DEPENDENCY_FLAGS = -MD -MP -MT $@ -MF $(@:.o=.d).tmp
+PRVSLY_KEEP_DEPENDENCIES = mv -f $(@:.o=.d).tmp $(@:.o=.d)
+$(OBJS): $(OBJ)/%.o: $(OBJ)/%.d
+$(DEPS): ;
+endif
 
 $(OBJ)/%.o: %.S
 	@mkdir -p $(dir $@)
 	@echo "  AS    $<"
-	@$(AS) $(AFLAGS) -c -o $@ $<
+	@$(AS) $(AFLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 $(OBJ)/%.o: %.c
 	@mkdir -p $(dir $@)
 	@echo "  CC    $<"
-	@$(CC) $(CFLAGS) $(C_STANDARD) -c -o $@ $<
+	@$(CC) $(CFLAGS) $(C_STANDARD) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 $(OBJ)/%.o: %.cpp
 	@mkdir -p $(dir $@)
 	@echo "  CPP   $<"
-	@$(CPP) $(CPPFLAGS) -c -o $@ $<
-
-$(OBJ)/%.d: %.S
-	@mkdir -p $(dir $@)
-	@$(AS) $(AFLAGS) $(PRVSLY_DEPENDENCY_FLAGS) $<
-
-$(OBJ)/%.d: %.c
-	@mkdir -p $(dir $@)
-	@$(CC) $(CFLAGS) $(PRVSLY_DEPENDENCY_FLAGS) $<
-
-$(OBJ)/%.d: %.cpp
-	@mkdir -p $(dir $@)
-	@$(CPP) $(CPPFLAGS) $(PRVSLY_DEPENDENCY_FLAGS) $<
+	@$(CPP) $(CPPFLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 # The root for the project's own includes (#include "core/text/text_line.hpp"),
 # with -iquote, so only those quoted includes look there.
@@ -140,9 +133,9 @@ print-bar-files:
 include scripts/build/stamp.mk
 $(call prvsly_write_if_changed,$(B)/prvsly_test_api.h,$(prvsly_hash)define PRVSLY_TEST_API $(PRVSLY_TEST_API))
 
-# The kit's headers (scripts/build/kit.mk), made before anything is compiled
-# or its dependencies are read, so a dependency file names them as they are.
-$(OBJS) $(DEPS): | $(PRVSLY_KIT_HEADERS)
+# The kit's headers are made before compilation, so the dependency file
+# records the generated headers as the compiler includes them.
+$(OBJS): | $(PRVSLY_KIT_HEADERS)
 
 # stat() of the card's root (boards/raspberry-pi/posix/posix.cpp).
 LDFLAGS += --wrap=stat
@@ -171,16 +164,16 @@ include scripts/build/previous_library.mk
 # The PNG writer compresses with zlib's deflate, which Previous's library
 # holds; its header is included as a system's, so the bar holds our code and
 # not zlib's.
-$(OBJ)/core/png/%.o $(OBJ)/core/png/%.d: CPPFLAGS += -isystem $(ZLIB)
+$(OBJ)/core/png/%.o: CPPFLAGS += -isystem $(ZLIB)
 
 # The menu's drawing includes stb_truetype's header as a system's, so its
 # code is held to its own standard and not the bar's (interface/nextstep/truetype.cpp).
-$(OBJ)/interface/nextstep/%.o $(OBJ)/interface/nextstep/%.d: CPPFLAGS += -isystem third_party/stb
+$(OBJ)/interface/nextstep/%.o: CPPFLAGS += -isystem third_party/stb
 
 # The emulator's modules include Previous's headers and SLiRP's as a
 # system's, so the bar holds our code and not theirs, with the headers the
 # Pi's C library lacks (boards/raspberry-pi/posix/include/).
-$(OBJ)/emulator/previous/%.o $(OBJ)/emulator/previous/%.d: CPPFLAGS += $(subst -I ,-isystem ,$(PREVIOUS_INCLUDES)) \
+$(OBJ)/emulator/previous/%.o: CPPFLAGS += $(subst -I ,-isystem ,$(PREVIOUS_INCLUDES)) \
 	-isystem $(PREVIOUS)/slirp -isystem boards/raspberry-pi/posix/include $(PREVIOUS_SLIRP_CFLAGS)
 
 $(TARGET).img: $(PREVIOUS_LIB)
@@ -198,4 +191,4 @@ LIBS := $(PREVIOUS_LIB) $(foreach library,$(PRVSLY_NEWLIB_LIBRARIES),$(CIRCLE_ST
 .DEFAULT_GOAL := $(TARGET).img
 .PHONY: print-bar-files
 
--include $(DEPS)
+-include $(wildcard $(DEPS))

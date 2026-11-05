@@ -41,7 +41,7 @@
 #include "boards/raspberry-pi/admin/pi_platform.hpp"
 #include "boards/raspberry-pi/admin/starts_file.hpp"
 #include "boards/raspberry-pi/circle/headers.hpp"
-#include "core/idle/core_meters.hpp"
+#include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "prvsly_test_api.h"
 #include "interface/admin-access/attempts.hpp"
 #include "interface/admin-access/password.hpp"
@@ -82,7 +82,7 @@ public:
    * @param meters What the cores keep of the time they wait, which the admin shows as their load; they outlive the admin.
    * @param sound The Pi's sound, whose output playing the status tells; it outlives the admin.
    */
-  PiAdmin(CNetSubSystem &network, const CoreMeters &meters, Pi4Sound &sound);
+  PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound);
   PiAdmin(const PiAdmin &) = delete;
   PiAdmin &operator=(const PiAdmin &) = delete;
   PiAdmin(PiAdmin &&) = delete;

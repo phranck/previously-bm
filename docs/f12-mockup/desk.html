@@ -64,7 +64,8 @@
   /* The processor a machine has with the model chosen, under its name,
      smaller and gray as what a list row says beside its name. */
   #machines .cpu { font-size: var(--status-size); color: var(--dark); margin-top: 2px; }
-  #machines nx-thing:focus-visible { outline: 1px solid var(--black); outline-offset: -1px; }
+  /* No ring round the machine chosen: its white mark shows it. */
+  #machines nx-thing:focus-visible { outline: none; }
 
   /* What a slider sets, said beside it, as the Controls chapter asks. It
      stands right after the slider, in a column wide enough for the longest

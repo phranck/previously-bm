@@ -550,7 +550,7 @@ void TestMachine() {
   const f12::Part &cube = ThingOf(machine, kCubeBoard);
   const f12::Part &station = ThingOf(machine, kStationBoard);
   Check(DifferIn(first, second, computer.box) && DifferIn(first, second, cube.box) && !DifferIn(first, second, station.box), kName,
-        "the right arrow moves the mark and the ring to the next board on the shelf");
+        "the right arrow moves the mark to the next board on the shelf");
   values.SetChoice(f12::Setting::Variant, kTurboModel);
   const Picture turbo = Draw(input, values);
   Check(DifferIn(second, turbo, cube.caption) && DifferIn(second, turbo, station.caption) && !DifferIn(second, turbo, computer.caption),
@@ -565,9 +565,10 @@ void TestMachine() {
   Press(input, PRVSLY_USAGE_TAB);
   const Picture rom = Draw(input, values);
   Check(DifferIn(cube_models, rom, Around(PartOf(machine, f12::PartKind::Button, f12::Action::ChooseRom).box)) &&
-            !DifferIn(cube_models, rom, BoxOf(machine, f12::PartKind::Reading, f12::Setting::Rom, -1)) &&
-            DifferIn(cube_models, rom, cube.box),
-        kName, "Tab past the models rings Choose ROM..., and not the ROM it changes, and the shelf's ring is gone");
+            !DifferIn(cube_models, rom, BoxOf(machine, f12::PartKind::Reading, f12::Setting::Rom, -1)),
+        kName, "Tab past the models rings Choose ROM..., and not the ROM it changes");
+  Check(!DifferIn(cube_models, rom, Around(cube.box)), kName,
+        "the shelf has no ring: its white mark alone shows the board chosen, the keyboard at the shelf or not");
 }
 
 void TestOfferedSteps() {

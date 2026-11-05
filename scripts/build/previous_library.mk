@@ -28,6 +28,7 @@
 #
 
 include scripts/build/stamp.mk
+include scripts/build/compiler_cache.mk
 
 PREVIOUS := third_party/previous/src
 ZLIB := third_party/zlib
@@ -145,13 +146,13 @@ $(addprefix $(PREVIOUS_GEN)/,$(wordlist 2,$(words $(PREVIOUS_CPUGEN_SRCS)),$(PRE
 # takes the first rule that matches).
 $(PREVIOUS_GEN_OBJS): $(PREVIOUS_GEN)/%.o: $(PREVIOUS_GEN)/%.c $(PREVIOUS_FLAGS_STAMP)
 	@echo "  CC    $<"
-	@$(PREVIOUS_CC) $(PREVIOUS_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(PREVIOUS_FLAGS) -c -o $@ $<
 
 # Before the rule below: make 3.81 takes the first that matches.
 $(B)/previous/slirp/%.o: $(PREVIOUS)/slirp/%.c $(SOCKET_REDIRECT) $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $<"
-	@$(PREVIOUS_CC) $(SLIRP_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(SLIRP_FLAGS) -c -o $@ $<
 
 # The files of src/ that patches/previous/ changes are built from a copy of
 # their own, SLiRP's with its flags. Static pattern rules come before the
@@ -161,14 +162,14 @@ ifneq ($(PREVIOUS_PATCHED_OBJS),)
 $(PREVIOUS_PATCHED_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP) $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $(PREVIOUS_PATCHED_DIR)/src/$*.c"
-	@$(PREVIOUS_CC) $(PREVIOUS_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.c
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(PREVIOUS_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.c
 endif
 
 ifneq ($(PREVIOUS_PATCHED_SLIRP_OBJS),)
 $(PREVIOUS_PATCHED_SLIRP_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP) $(SOCKET_REDIRECT) $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $(PREVIOUS_PATCHED_DIR)/src/$*.c"
-	@$(PREVIOUS_CC) $(SLIRP_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.c
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(SLIRP_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.c
 endif
 
 $(PREVIOUS_PATCHED_STAMP): $(PREVIOUS_PATCHES) $(addprefix $(PREVIOUS)/,$(PREVIOUS_PATCHED))
@@ -183,12 +184,12 @@ endif
 $(B)/previous/%.o: $(PREVIOUS)/%.c $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $<"
-	@$(PREVIOUS_CC) $(PREVIOUS_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(PREVIOUS_FLAGS) -c -o $@ $<
 
 $(B)/zlib/%.o: $(ZLIB)/%.c $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $<"
-	@$(PREVIOUS_CC) $(ZLIB_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(ZLIB_FLAGS) -c -o $@ $<
 
 $(PREVIOUS_LIB): $(PREVIOUS_OBJS)
 	@echo "  AR    $@"

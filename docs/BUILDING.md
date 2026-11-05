@@ -42,6 +42,8 @@ The first build of a board copies the committed sources of circle-stdlib, with C
 
 Each Pi compilation writes its header dependencies with the object. Vendored headers remain dependencies even when passed with `-isystem`. A missing dependency file rebuilds its object, and a moved header does not leave make with a missing target. The isolated integration tests run the actual kernel makefile with C, C++ and assembly fixtures during `make check`.
 
+If `ccache` is on `PATH`, single-source compilations use it for the Arm kernels, Previous and zlib, and the desktop simulator. `make pi4 PRVSLY_CCACHE=/path/to/ccache` selects another executable; `PRVSLY_CCACHE=` disables it. Nothing is downloaded or installed for caching. A cold cache adds overhead, while repeated compilations can reuse identical objects. Header dependencies, including generated headers, still determine what must rebuild. Links, multi-source generators and the host test programs run their compiler directly. clang-tidy always runs every enabled check and does not use a result cache.
+
 | Command | What it does |
 |---|---|
 | `make`, `make all` | Both kernels |

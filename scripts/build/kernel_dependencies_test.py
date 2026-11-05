@@ -8,8 +8,10 @@ The fixture owns every source, generated header, object and dependency file
 it changes. It never touches production source timestamps or build outputs.
 """
 
+import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -62,7 +64,7 @@ class KernelDependenciesTest(unittest.TestCase):
             'make', '-s', '-j3', '-f', str(ROOT / 'scripts/build/kernel.mk'),
             'BOARD=pi4', 'STDLIB=' + str(self.stdlib), 'OBJS=' + ' '.join(self.objects),
             'BUILT_MODULES=fixture', 'PRVSLY_KIT_HEADERS=fixtures/generated.hpp',
-            'PRVSLY_VERSION=fixture', 'PRVSLY_COMMIT=fixture',
+            'PRVSLY_VERSION=fixture', 'PRVSLY_COMMIT=fixture', 'PRVSLY_CCACHE=',
             'CC=' + str(self.folder / 'compiler-c'),
             'CPP=' + str(self.folder / 'compiler-cpp'),
             'AS=' + str(self.folder / 'compiler-c')]
@@ -144,6 +146,46 @@ class KernelDependenciesTest(unittest.TestCase):
         self.assertEqual(compiles, [])
         self.assertEqual(scans, [], 'make -n must not run dependency generation')
         self.assertEqual(before, {p: p.stat().st_mtime_ns for p in before})
+
+    def test_cache_reuse_and_generated_header_invalidation(self):
+        cache = os.environ.get('PRVSLY_TEST_CCACHE') or shutil.which('ccache')
+        if not cache:
+            self.skipTest('ccache is optional; set PRVSLY_TEST_CCACHE to test it')
+        config = self.folder / 'ccache.conf'
+        config.write_text('')
+        self.environment = {key: value for key, value in self.environment.items()
+                            if not key.startswith('CCACHE_')}
+        self.environment.update(CCACHE_DIR=str(self.folder / 'cache'),
+                                CCACHE_CONFIGPATH=str(config))
+        compiler = str(Path(self.compiler_bin) / 'aarch64-none-elf-')
+        self.command += ['PRVSLY_CCACHE=' + cache, 'CC=' + compiler + 'gcc',
+                         'CPP=' + compiler + 'g++', 'AS=' + compiler + 'gcc']
+
+        def stats():
+            output = subprocess.check_output([cache, '--print-stats'],
+                                             env=self.environment, text=True)
+            return dict(line.split() for line in output.splitlines())
+
+        def hashes():
+            return [hashlib.sha256((self.folder / obj).read_bytes()).hexdigest()
+                    for obj in self.objects]
+
+        self.build()
+        original = hashes()
+        cold = stats()
+        for obj in self.objects:
+            (self.folder / obj).unlink()
+        self.build()
+        warm = stats()
+        self.assertEqual(hashes(), original)
+        self.assertGreater(int(warm['direct_cache_hit']) + int(warm['preprocessed_cache_hit']),
+                           int(cold['direct_cache_hit']) + int(cold['preprocessed_cache_hit']))
+        self.write('generated.hpp', '#define GENERATED 42\n')
+        self.build()
+        changed = hashes()
+        self.assertNotEqual(changed[0], original[0])
+        self.assertEqual(changed[1:], original[1:])
+        self.assertGreater(int(stats()['cache_miss']), int(warm['cache_miss']))
 
     def test_disabled_dependency_checking_still_compiles(self):
         compiles, scans = self.build('CHECK_DEPS=0')

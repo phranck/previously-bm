@@ -93,7 +93,8 @@ void TestOnePlaceEach() {
     const auto setting = static_cast<f12::Setting>(value);
     const bool reading_only = setting == f12::Setting::Version || setting == f12::Setting::Speed ||
                               setting == f12::Setting::Display || setting == f12::Setting::Address ||
-                              setting == f12::Setting::Board || setting == f12::Setting::DriveDisk;
+                              setting == f12::Setting::Board || setting == f12::Setting::DriveDisk ||
+                              setting == f12::Setting::SoundPlaying;
     once = once && (reading_only || Changing(setting).has_value());
   }
   Check(once, kName, "every value the menu changes is changed by exactly one control");
@@ -150,9 +151,9 @@ void TestChoices() {
         kName, "seven machines, five memory sizes, five mouse speeds");
   Check(options(f12::Setting::StartFrom) == 5 && options(f12::Setting::PictureSize) == 5 &&
             options(f12::Setting::Resolution) == 3 && options(f12::Setting::Volume) == 11 &&
-            options(f12::Setting::Output) == 3 && options(f12::Setting::Connection) == 3 &&
+            options(f12::Setting::Output) == 4 && options(f12::Setting::Connection) == 3 &&
             options(f12::Setting::TimeZone) == 27 && options(f12::Setting::Drive) == 10,
-        kName, "five start devices, five picture sizes, three modes, eleven volumes, three outputs, three connections, "
+        kName, "five start devices, five picture sizes, three modes, eleven volumes, four outputs, three connections, "
                "27 time zones and ten drives");
   const std::optional<f12::Control> boot_time = Changing(f12::Setting::BootScreenTime);
   Check(options(f12::Setting::BootScreen) == 3 && boot_time && boot_time->options.size() == 9 &&

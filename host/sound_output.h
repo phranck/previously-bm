@@ -112,6 +112,32 @@ unsigned prvsly_sound_free_frames(void);
  */
 void prvsly_sound_write(const int16_t *samples, unsigned frames);
 
+/** @brief Which output plays, as `prvsly_sound_playing()` tells it. */
+enum prvsly_sound_plays {
+	PRVSLY_PLAYS_NOTHING,         /**< No output plays: `0`. */
+	PRVSLY_PLAYS_USB,             /**< A USB sound device: `1`. */
+	PRVSLY_PLAYS_HDMI,            /**< HDMI0 or HDMI1: `2`. */
+	PRVSLY_PLAYS_HEADPHONE_JACK   /**< The headphone jack: `3`. */
+};
+
+/**
+ * @brief Which output plays now, and its name; on the emulator's thread,
+ *        between its frames, as the F12 menu's Sound panel reads it while it
+ *        is open (`interface/f12/menu_front.cpp`).
+ *
+ * The Pi tells the state its sound keeps, which the admin's status tells
+ * too (`Pi4Sound::State()` in `boards/raspberry-pi/sound/sound_output.hpp`).
+ * The desktop simulator, whose sound nobody hears, tells nothing.
+ *
+ * @param name Where the output's name goes, with its NUL, cut to fit: a USB
+ *        sound device's product name, `HDMI0` or `HDMI1`, or `Headphone
+ *        jack` (`core/sound/sound_state.hpp`); empty while nothing plays.
+ *        `NULL` takes nothing.
+ * @param size The bytes @p name holds; `0` takes nothing.
+ * @return The output playing; `PRVSLY_PLAYS_NOTHING` while none does.
+ */
+enum prvsly_sound_plays prvsly_sound_playing(char *name, unsigned size);
+
 #ifdef __cplusplus
 }
 #endif

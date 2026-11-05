@@ -32,6 +32,7 @@
 #include "host/networking.h"
 #include "host/picture.h"
 #include "host/settings.h"
+#include "host/sound_output.h"
 #include "host/system.h"
 #include "interface/admin-frame/start_guard.hpp"
 #include "interface/boot/boot_settings.hpp"
@@ -159,6 +160,9 @@ struct Menu {
   /// Restart NeXT, Restart Previously or Power Off, answered yes; none at
   /// the start and after it is done.
   Action closing = Action::None;
+  /// What the Sound panel's Playing On says, as last read
+  /// (`ReadSoundPlaying()`); empty at the start.
+  TextLine sound_playing{};
 };
 
 /// The menu.
@@ -180,6 +184,23 @@ std::string_view ShownRom() {
     return s_Menu.rom.FileName();
   }
   return machine::RomNameFor(static_cast<std::size_t>(std::max(s_Menu.values.Choice(Setting::Machine), 0)));
+}
+
+/**
+ * @brief Reads which output plays now (`prvsly_sound_playing()`), as the
+ *        Sound panel's Playing On says it (`SoundPlayingText()`).
+ * @return `true` where it says something else than at the last read, and
+ *         the picture is then out of date; `false` otherwise.
+ */
+bool ReadSoundPlaying() {
+  std::array<char, TextLine::kLengthMax + 1> name{};
+  const enum prvsly_sound_plays playing = prvsly_sound_playing(name.data(), static_cast<unsigned>(name.size()));
+  const TextLine text = SoundPlayingText(playing, name.data());
+  if (text.View() == s_Menu.sound_playing.View()) {
+    return false;
+  }
+  s_Menu.sound_playing = text;
+  return true;
 }
 
 /** @brief Tells Choose ROM... the ROM the Machine panel shows, which its list
@@ -215,9 +236,10 @@ void TakeChosenRom() {
  * @brief Draws the picture as the menu stands, with what the running
  *        machine says for the Info panel: the version, the machine and its
  *        ROM as Previous runs them, the speed, the display, the network, and
- *        the board's name and drawing; the disk in each drive the Disks
- *        panel still has one in; and the networks the last scan found, each
- *        with its note.
+ *        the board's name and drawing; the output that plays, as last read
+ *        (`ReadSoundPlaying()`); the disk in each drive the Disks panel
+ *        still has one in; and the networks the last scan found, each with
+ *        its note.
  * @param writing What New Blank Disk... says while it writes a disk, which
  *        shows its panel (`MenuTexts::writing`); empty, the default, while
  *        nothing is written.
@@ -265,6 +287,7 @@ void Draw(std::string_view writing = {}) {
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Rom)) =
       s_Menu.input.OpenPanel() == PanelId::Machine ? ShownRom() : machine::RomName();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Board)) = prvsly_board_name();
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::SoundPlaying)) = s_Menu.sound_playing.View();
   texts.drive_disks = disks;
   texts.networks = std::span{network_names}.first(listed.size());
   texts.network_notes = std::span{network_notes}.first(listed.size());
@@ -756,6 +779,7 @@ void RunMenu(std::optional<PanelId> panel) {
   ShowRomInUse();
   ShowPreviouslySettings();
   s_Menu.values.SetResolutionChoice(prvsly_display_resolution_choice() != 0);
+  static_cast<void>(ReadSoundPlaying());
   Draw();
   picture.Show();
   for (;;) {
@@ -768,6 +792,11 @@ void RunMenu(std::optional<PanelId> panel) {
     Next next = TakeKeys();
     if (next != Next::Close) {
       next = std::max(next, TakeMouse());
+    }
+    // A USB sound device plugged in or removed changes the output while the
+    // Sound panel shows it, so its Playing On is read each round it is open.
+    if (s_Menu.input.OpenPanel() == PanelId::Sound && ReadSoundPlaying()) {
+      next = std::max(next, Next::Draw);
     }
     if (next == Next::Close) {
       break;

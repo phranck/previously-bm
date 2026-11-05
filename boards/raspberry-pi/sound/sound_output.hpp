@@ -216,7 +216,8 @@ public:
 
   /**
    * @brief Which output plays now, and its name; the admin's status asks
-   *        for it (`PiBoardSource::Sound()`).
+   *        for it (`PiBoardSource::Sound()`), and the F12 menu's Sound panel
+   *        between the emulator's frames (`prvsly_sound_playing()`).
    *
    * The admin answers in a Circle task, and Circle's scheduler runs a task
    * on the core that yields (`lib/sched/scheduler.cpp`, `Yield()`), which

@@ -129,6 +129,7 @@ enum class Setting : std::uint8_t {
   BootScreenTime,        ///< How long the boot screen stands, 2 to 6 s.
   Volume,                ///< The volume, off to 100 %.
   Output,                ///< Where the sound goes.
+  SoundPlaying,          ///< The output that plays now, and its name.
   Connection,            ///< Off, Ethernet or Wi-Fi.
   WebUi,                 ///< The web UI, the HTTP admin, on or off.
   AdminAddress,          ///< The admin's address shown at each start, on or off.

@@ -38,8 +38,11 @@ KIT_SOURCES = ROOT / "design" / "kit"
 LANGUAGES = ("en", "de", "fr", "it", "es", "sv")
 # The language every other falls back to.
 ENGLISH = "en"
-# One entry of a catalog: a quoted key, a colon, a quoted sentence.
-CATALOG_ENTRY = re.compile(r'^\s*"([^"]+)":\s*"(.*)",\s*$')
+# One entry of a catalog: a quoted key, a colon, a quoted sentence, whose
+# escapes, such as `\n` for a line break, are those of a JSON string. The same
+# reader is `ENTRY` in conftest.py, which this file cannot import because it
+# runs on Python's standard library alone.
+CATALOG_ENTRY = re.compile(r'^\s*"([^"]+)":\s*("(?:[^"\\]|\\.)*"),\s*$')
 # How long a sentence has to be before finding it in the script says which
 # catalog it came from. Shorter ones read the same in several languages or turn
 # up inside the code itself.
@@ -100,7 +103,7 @@ def catalog(language):
     for line in text.splitlines():
         match = CATALOG_ENTRY.match(line)
         if match:
-            found[match.group(1)] = match.group(2)
+            found[match.group(1)] = json.loads(match.group(2))
     return found
 
 

@@ -47,15 +47,22 @@ async function readLog(route) {
  * @param {string} route - The file's route.
  * @param {Response | null} answer - What the service answered, or null.
  * @returns {string} The sentence, from the catalog.
- *
- * An older log that is not there yet is the normal case, because the kernel
- * moves a log aside only once it reaches its size limit, so it says that and
- * nothing harsher.
  */
 function noteFor(route, answer) {
-  if (answer?.status === 404 && route === OLDER_ROUTE) return t("log.older-absent");
   if (answer?.status === 503) return t("log.busy");
   return t("log.unreadable");
+}
+
+/**
+ * Whether an answer says that the older log is not on the card. That is the
+ * normal case, because the kernel moves a log aside only once it reaches its
+ * size limit, so the window says it in the log's place and nothing harsher.
+ * @param {string} route - The file's route.
+ * @param {Response | null} answer - What the service answered, or null.
+ * @returns {boolean} True for the older log's route answered with 404.
+ */
+function olderAbsent(route, answer) {
+  return answer?.status === 404 && route === OLDER_ROUTE;
 }
 
 /**
@@ -67,8 +74,11 @@ async function showLog(route) {
   const answer = await readLog(route);
   if (read !== reads) return;
   const shown = answer?.ok === true;
-  byId("log-text").textContent = shown ? await answer.text() : "";
-  byId("log-note").textContent = shown ? "" : noteFor(route, answer);
+  const absent = olderAbsent(route, answer);
+  byId("log-text").textContent = shown ? await answer.text() : absent ? t("log.older-absent") : "";
+  byId("log-note").textContent = shown || absent ? "" : noteFor(route, answer);
+  byId("log-explain").hidden = absent;
+  byId("log-absent-note").hidden = !absent;
 }
 
 /**

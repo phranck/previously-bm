@@ -6,6 +6,7 @@ Tests therefore start from DEFAULTS and override what they care about, which is
 what this helper is for.
 """
 
+import json
 import pathlib
 import re
 
@@ -22,8 +23,11 @@ INTERFACE = pathlib.Path(__file__).resolve().parent.parent / "interface"
 #: first because it is the one the others are measured against.
 LANGUAGES = ["en", "de", "fr", "it", "es", "sv"]
 
-#: One entry of a catalog: a quoted key, a colon, a quoted sentence.
-ENTRY = re.compile(r'^\s*"([^"]+)":\s*"(.*)",\s*$')
+#: One entry of a catalog: a quoted key, a colon, a quoted sentence, whose
+#: escapes, such as `\n` for a line break, are those of a JSON string. The same
+#: reader is `CATALOG_ENTRY` in kit_built_test.py, which runs on Python's
+#: standard library alone and so cannot import this one.
+ENTRY = re.compile(r'^\s*"([^"]+)":\s*("(?:[^"\\]|\\.)*"),\s*$')
 
 
 def catalogue(language):
@@ -41,7 +45,7 @@ def catalogue(language):
     for line in text.splitlines():
         match = ENTRY.match(line)
         if match:
-            found[match.group(1)] = match.group(2)
+            found[match.group(1)] = json.loads(match.group(2))
     return found
 
 

@@ -84,7 +84,7 @@ When the NeXT stops, or before it starts from a disk no drive holds, a message s
 
 ### Notifications
 
-A notification at the top right of the NeXT's picture tells of something for 3 seconds, the web UI's address for 10 seconds: the address once the Pi has one (*Web UI*), a disk image `previous.cfg` names that isn't on the card, whose drive is then empty (named after the drive), and Previous's own notices (*Previous*). A later one of the same kind and headline takes the place of the one shown.
+A notification at the top right of the NeXT's picture tells of something for 3 seconds, the web UI's address for 10 seconds: the address once the Pi has one (*Admin*), which the Network panel's *Show Address at Start* switches off, a disk image `previous.cfg` names that isn't on the card, whose drive is then empty (named after the drive), and Previous's own notices (*Previous*). A later one of the same kind and headline takes the place of the one shown.
 
 ## Keyboard and mouse
 
@@ -183,7 +183,7 @@ The admin also installs a new kernel for its own board: `previously-pi5.img` on 
 
 The admin has no file manager for the whole card. `cmdline.txt`, `config.txt` and the firmware are changed with the card in another computer.
 
-To network without the admin, set `admin=0` or switch *Web UI* off in the F12 menu's *Network* panel. After two starts in a row that did not last five minutes each, the next start leaves the admin off, and the Network panel then shows *Web UI* switched off. A restart the admin asks for, such as Reboot or after a kernel install, counts as a clean end and never as such a start. A Pi whose admin was left off brings it back at the next start once it has run five minutes, and switching *Web UI* on in the Network panel brings it back at the next start at once.
+To network without the admin, set `admin=0` or switch *Activate Web UI* off in the F12 menu's *Network* panel. After two starts in a row that did not last five minutes each, the next start leaves the admin off, and the Network panel then shows *Activate Web UI* switched off. A restart the admin asks for, such as Reboot or after a kernel install, counts as a clean end and never as such a start. A Pi whose admin was left off brings it back at the next start once it has run five minutes, and switching *Activate Web UI* on in the Network panel brings it back at the next start at once.
 
 The network also sets the Pi's clock, so files saved on the card get the right date and time. Set `timezone` to your offset from UTC in minutes, for example `timezone=600` for UTC+10, or choose it under the Network panel's *Time Zone*. (Previous sets the NeXT's clock to the Pi's date and time when it starts.)
 
@@ -210,7 +210,8 @@ saving. A disk without that file is left as it is, and the log says so.
 | `audio_buffer_ms`   | 20 to 500                    | `120`    | Sound buffer; raise it if the sound breaks up. The Pi 5 keeps at least 64 ms on HDMI |
 | `enable_logging`    | `off`, `uart`, `file`        | `off`    | Where the log goes (see Logging) |
 | `network`           | `off`, `ethernet`, `wifi`    | `off`    | Networking (see Networking and the web UI) |
-| `admin`             | `0`, `1`                     | `1`      | The admin, the web UI on port 80, when networking is on (the Network panel's *Web UI*). After two starts that did not last five minutes each, the next start leaves it off; five minutes of that start bring it back at the following one, and so does switching the Network panel's *Web UI* on (the count is `starts=N` in `previously-admin.starts` on the card) |
+| `admin`             | `0`, `1`                     | `1`      | The admin, the web UI on port 80, when networking is on (the Network panel's *Activate Web UI*). After two starts that did not last five minutes each, the next start leaves it off; five minutes of that start bring it back at the following one, and so does switching the Network panel's *Activate Web UI* on (the count is `starts=N` in `previously-admin.starts` on the card) |
+| `admin_address`     | `0`, `1`                     | `1`      | The admin's address in its notification at each start (the Network panel's *Show Address at Start*); the claim code of an admin without a password shows either way |
 | `timezone`          | minutes east of UTC          | `0`      | Time zone of the Pi's clock and of NeXTSTEP's |
 | `usbpowerdelay`     | milliseconds                 | Circle's | Circle: wait for USB devices to power up (by default 300 ms, 510 ms behind a hub) |
 

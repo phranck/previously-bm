@@ -268,11 +268,14 @@ std::string_view AdminAddress(std::span<char> out) {
 
 /** @brief Shows the address of the admin's web UI once, when there is one
  *         (`AdminAddress()`), in the admin's notification. Only while the
- *         `admin` setting is on, as `PRVSLY_SETTING_ADMIN_DEFAULT` says it is
- *         without it; once a second (`prvsly::machine::Tick`). */
+ *         `admin` and `admin_address` settings are on, as
+ *         `PRVSLY_SETTING_ADMIN_DEFAULT` and
+ *         `PRVSLY_SETTING_ADMIN_ADDRESS_DEFAULT` say they are without them;
+ *         once a second (`prvsly::machine::Tick`). */
 void ShowNetworkAddress() {
   if (s_Front.address_shown ||
-      !prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_ADMIN, nullptr), PRVSLY_SETTING_ADMIN_DEFAULT)) {
+      !prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_ADMIN, nullptr), PRVSLY_SETTING_ADMIN_DEFAULT) ||
+      !prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_ADMIN_ADDRESS, nullptr), PRVSLY_SETTING_ADMIN_ADDRESS_DEFAULT)) {
     return;
   }
   std::array<char, kWebAddressBytes> url{};

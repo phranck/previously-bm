@@ -267,7 +267,7 @@
  *  address once the network has one (`ShowAdmin` in
  *  `emulator/previous/machine/front_end.cpp`). Any value but an on word
  *  leaves it off. The F12 menu's Network panel writes `PRVSLY_SWITCH_ON` or
- *  `PRVSLY_SWITCH_OFF` from its Web UI switch (`interface/f12/menu_front.cpp`),
+ *  `PRVSLY_SWITCH_OFF` from its Activate Web UI switch (`interface/f12/menu_front.cpp`),
  *  and switching it on also clears the start counter, so the next start
  *  brings back an admin the counter kept off (`AdminStartsToReset()` in
  *  `interface/f12/menu_settings.hpp`). */
@@ -275,6 +275,19 @@
 /** Without the setting: `true`, on, so a card that names no `admin` starts
  *  the admin; `admin=0` keeps it off. */
 #define PRVSLY_SETTING_ADMIN_DEFAULT true
+/** The key of the switch for the admin's address at each start:
+ *  `"admin_address"`, read by `prvsly_setting_on()` once a second until the
+ *  address is shown. On shows the admin's address in its notification once
+ *  the network has one (`ShowNetworkAddress` in
+ *  `emulator/previous/machine/front_end.cpp`); off leaves it out. The claim
+ *  code of an admin without a password is shown either way (`ShowAdmin`), as
+ *  nobody could claim it otherwise. The F12 menu's Network panel writes
+ *  `PRVSLY_SWITCH_ON` or `PRVSLY_SWITCH_OFF` from its Show Address at Start
+ *  switch (`interface/f12/menu_front.cpp`). */
+#define PRVSLY_SETTING_ADMIN_ADDRESS "admin_address"
+/** Without the setting: `true`, on, so a card that names no `admin_address`
+ *  shows the address at each start. */
+#define PRVSLY_SETTING_ADMIN_ADDRESS_DEFAULT true
 /** @} */
 
 /** @name Sound. */

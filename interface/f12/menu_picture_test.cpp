@@ -551,6 +551,45 @@ void TestOfferedSteps() {
   Check(past == Draw(input, values), kName, "and a choice past them stands on the last it offers");
 }
 
+void TestSwitchNotes() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kMachine);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
+  const f12::Box ethernet = BoxOf(machine, f12::PartKind::Note, f12::Setting::EthernetConnected, -1);
+  const f12::Box speed = BoxOf(machine, f12::PartKind::Note, f12::Setting::VariableSpeed, -1);
+  const Picture unplugged = Draw(input, values);
+  values.SetOn(f12::Setting::EthernetConnected, true);
+  const Picture plugged = Draw(input, values);
+  Check(ethernet.width > 0 && speed.width > 0 && DifferIn(unplugged, plugged, ethernet) && !DifferIn(unplugged, plugged, speed),
+        kName, "Ethernet Connected's note says what the switch does as it stands, and Variable Speed's stays as its switch does");
+}
+
+void TestSliderFigures() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kMachine);
+  const f12::Box figure = BoxOf(f12::LayoutOf(f12::PanelId::Machine, false), f12::PartKind::Figure, f12::Setting::Memory, -1);
+  // "8 MB", the narrowest of the memory's figures, far narrower than its column.
+  values.SetChoice(f12::Setting::Memory, 0);
+  const Picture smallest = Draw(input, values);
+  // The column's last pixels hold none of it, so they show what is under it.
+  const auto right = static_cast<int>(std::floor(figure.left + figure.width)) - 1;
+  const auto top = static_cast<int>(std::ceil(figure.top));
+  const std::uint16_t under = PixelAt(smallest, right, top);
+  // The column's first pixels: a figure at its left is inked there.
+  constexpr int kStart = 6;
+  bool inked = false;
+  for (int row = top; row < top + kit::kLine; ++row) {
+    for (int column = static_cast<int>(std::ceil(figure.left)); column < static_cast<int>(std::ceil(figure.left)) + kStart; ++column) {
+      inked = inked || PixelAt(smallest, column, row) != under;
+    }
+  }
+  Check(figure.width > 0 && inked, kName, "a slider's figure stands at the left of its column, right after the slider");
+}
+
 void TestTimeZone() {
   f12::MenuValues values;
   f12::MenuInput input(values);
@@ -648,6 +687,8 @@ int main() {
   TestStartDiskProtection();
   TestMachine();
   TestOfferedSteps();
+  TestSwitchNotes();
+  TestSliderFigures();
   TestTimeZone();
   TestLongReading();
   TestBoard();

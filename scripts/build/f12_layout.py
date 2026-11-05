@@ -119,10 +119,10 @@ def table(name, parts, lines):
             lines.append("inline constexpr std::array<Box, %d> %s{{%s}};" % (len(boxes), boxes_name, ", ".join(box(each) for each in boxes)))
         setting, option, action = binding(part)
         inner = part.get("legend") or part.get("content") or part.get("icon")
-        entries.append("    Part{.kind = PartKind::%s, .box = %s, .text = %s, .setting = %s, .option = %d, .action = %s, "
-                       ".inner = %s, .caption = %s, .boxes = %s}"
-                       % (kind, box(part["box"]), cpp_string(part.get("text", "")), setting, option, action,
-                          box(inner), box(part.get("caption")), boxes_name))
+        entries.append("    Part{.kind = PartKind::%s, .box = %s, .text = %s, .off_text = %s, .setting = %s, .option = %d, "
+                       ".action = %s, .inner = %s, .caption = %s, .boxes = %s}"
+                       % (kind, box(part["box"]), cpp_string(part.get("text", "")), cpp_string(part.get("off", "")), setting,
+                          option, action, box(inner), box(part.get("caption")), boxes_name))
     lines.append("/// The parts of `%s`, in the mockup's order." % name)
     lines.append("inline constexpr std::array<Part, %d> %sParts{{" % (len(entries), name))
     lines.append(",\n".join(entries))

@@ -112,7 +112,7 @@ The F12 menu's *Startup* panel has Previous's boot options, which the NeXT keeps
 
 The Machine panel's machines choose the NeXT, each with its own CPU, as Previous sets them: the NeXT Computer's 68030 at 25 MHz, the 68040 at 25 MHz in the NeXTcube and NeXTstation, at 33 MHz in the Turbos. The Color models show 4096 colours, the others four greys. The memory is 8 to 128 MB, as much as the machine takes: up to 128 MB for a Turbo, 64 MB for a cube and 32 MB for a NeXTstation or a Color, each laid out in its banks as Previous's own dialog does.
 
-Previous normally keeps the NeXT's time by its CPU: a busy NeXT on a Pi that can't keep up runs slow, clock and all. *Variable Speed* runs the NeXT's clock in real time instead while programs run, as Previous's own option does, so it keeps time whatever the Pi manages. A change of it restarts the NeXT.
+Previous normally keeps the NeXT's time by its CPU: a busy NeXT on a Pi that can't keep up runs slow, clock and all. *Variable Speed* runs the NeXT's clock in real time instead while programs run, as Previous's own option does, so it keeps time whatever the Pi manages. A change of it restarts the NeXT. The panel says under the switch what it does as it stands: off, the NeXT keeps its exact clock; on, it runs as fast as the Pi can.
 
 Not emulated: sound input, the laser printer, and the NeXTdimension board (the NeXTcube's
 32-bit colour graphics board with its own Intel i860, planned for later).
@@ -131,7 +131,7 @@ While the NeXT starts, the boot screen shows a drawing of the Pi it runs on and 
 
 ## The NeXT's network
 
-The Machine panel's *Ethernet Connected* plugs the NeXT's Ethernet in or out (it is plugged in on a new card). The NeXT is then on a small network of its own inside Previously, with a router (SLiRP, as in Previous) that takes its connections out through the Pi's own network: turn that on too (the Network panel, below). NeXTSTEP gets its address (10.0.2.15) and its router (10.0.2.2) by itself as it starts, and can reach what the Pi can: ftp, telnet, web servers.
+The Machine panel's *Ethernet Connected* plugs the NeXT's Ethernet in or out (it is plugged in on a new card), and the line under it says which. The NeXT is then on a small network of its own inside Previously, with a router (SLiRP, as in Previous) that takes its connections out through the Pi's own network: turn that on too (the Network panel, below). NeXTSTEP gets its address (10.0.2.15) and its router (10.0.2.2) by itself as it starts, and can reach what the Pi can: ftp, telnet, web servers.
 
 The network inside has Previous's own servers too, which NeXTSTEP asks for
 its settings as it starts (NetInfo), and an NFS server sharing the SD card

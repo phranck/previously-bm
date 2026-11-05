@@ -3,7 +3,7 @@
  * @brief Starting, stopping and restarting the NeXT from the admin, in the order the Python service's `kiosk.py` takes.
  *
  * A stop holds the NeXT down first, then shuts NeXTSTEP down the way a person
- * would: the power key, and Return to its Power panel every few seconds until
+ * would: the power key, and a check for its Power panel every few seconds until
  * the NeXT has switched itself off. A guest that may still be starting is
  * watched until its screen stands still before the key goes in, because
  * NeXTSTEP drops the key while it brings up its window server. A NeXT whose
@@ -43,7 +43,7 @@ inline constexpr double kShutdownSeconds = next::NextShutdown::kWaitSeconds;
 /// How often the kiosk looks while it waits, in seconds: `1`.
 inline constexpr double kPollSeconds = 1.0;
 
-/// How many looks pass between two presses of Return while the guest shuts down: `4`, and the first comes at the fourth look. NeXTSTEP raised its Power panel three seconds after the key on a Pi 5 on 23.10.2026; a press before that reaches whatever is showing instead.
+/// How many looks pass between requests to answer a recognized Power panel: `4`, and the first comes at the fourth look. The emulator checks the panel before sending Return.
 inline constexpr std::uint32_t kConfirmEveryPolls = 4;
 
 /// How long the screen has to stand still before the power key goes in to a NeXT that may still be starting, in seconds: `15`. In twelve boots measured on a Pi 4 and a Pi 5 on 23.10.2026 it never stood still for longer than 8 seconds before the Workspace, and the clock in the dock turns over once a minute.
@@ -147,7 +147,8 @@ private:
   void WaitForAStillScreen();
 
   /**
-   * @brief Waits for the NeXT to switch itself off, pressing Return every `kConfirmEveryPolls` looks.
+   * @brief Waits for the NeXT to switch itself off, asking to answer its
+   *        recognized Power panel every `kConfirmEveryPolls` looks.
    * @param timeout_seconds How long in all.
    * @return `true` once it is off; `false` if it still runs when the time is up.
    */

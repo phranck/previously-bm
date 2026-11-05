@@ -185,9 +185,9 @@ void StartNext();
 /** @brief Asks for the NeXT to switch itself off and start again at once
  *         with the settings held for its next start (`HoldSettings()`): the
  *         next tick presses its power key while it runs, and NeXTSTEP shuts
- *         down. A NeXT that does not switch itself off within
- *         `next::NextShutdown::kWaitSeconds` keeps running, its settings
- *         waiting for its next start. */
+ *         down. A NeXT that takes longer than
+ *         `next::NextShutdown::kWaitSeconds` still starts with them once it
+ *         has switched itself off. */
 void RequestSettingsStart();
 
 /** @brief Takes up the requests that wait: first a start from a disk image,
@@ -210,9 +210,10 @@ void RequestSettingsStart();
  *         itself off in time; the Pi stays on"`; a restart keeps waiting for
  *         the NeXT, and the log hears `"the NeXT did not switch itself off in
  *         time; the Pi still restarts once the NeXT is off"`; a start with
- *         the held settings is dropped, and the log hears `"the NeXT did not
- *         switch itself off in time; its new settings wait for its next
- *         start"`. Each tick and each wait calls it (`front_end.cpp`). */
+ *         the held settings keeps waiting as well, and the log hears `"the
+ *         NeXT did not switch itself off in time; it still starts with its new
+ *         settings once it is off"`. Each tick and each wait calls it
+ *         (`front_end.cpp`). */
 void HandleRequests();
 
 /**
@@ -288,6 +289,20 @@ void WaitToRestart(enum prvsly_stop stop);
  * `"no drive holds the disk the NeXT is set to start from"`.
  */
 void AskForStartDisk();
+
+/**
+ * @brief Whether the NeXT's screen shows NeXTSTEP's Power panel: the title
+ *        `tests/pi/screens.json`'s `power_panel` names, anywhere on it
+ *        (`prvsly_power_panel.hpp`, made by `scripts/build/power_panel.py`).
+ *
+ * It reads the whole frame buffer, so the requests look only every
+ * `next::NextShutdown::kPanelLookSeconds` while the NeXT is asked to switch
+ * itself off (`HandleRequests()`).
+ *
+ * @return `true` where it does; `false` where it does not, and without a
+ *         display.
+ */
+bool PowerPanelShown();
 
 /** @brief The front end's part of the emulator's 200 ticks a second: the
  *         network, the display, the menu, the files and the requests, and

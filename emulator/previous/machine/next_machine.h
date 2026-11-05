@@ -5,8 +5,9 @@
  *        Previous's settings on the card.
  *
  * The board starts it (`prvsly_next_main()`); the menu, the admin and the
- * Pi's power button ask it things. The emulator's thread runs it, and only
- * `prvsly_next_request_power()` is called from another core.
+ * Pi's power button ask it things. The emulator's thread runs it.
+ * `prvsly_next_request_power()` and `prvsly_next_press_power()` may be
+ * called from another core.
  *
  * This header is C, for the emulator's C as much as its C++.
  *
@@ -111,19 +112,40 @@ void prvsly_next_display_mode_changed(void);
  * @brief Asks for the Pi to restart or switch off, once the NeXT's files are
  *        written out; any core may ask.
  *
- * The keyboard's power key, the Pi 5's power button
- * (`boards/raspberry-pi/kernel/pi_kernel.cpp`), the menu, the admin and the
- * desktop simulator's script ask. The next tick, or the next round of a
- * menu's wait, takes the request up; a later request before then replaces
- * an earlier one. While the NeXT runs, its power key is pressed first, the
- * NeXT asks itself and shuts down, and the Pi follows once it has switched
- * itself off; a NeXT that doesn't within 120 s leaves the Pi on
+ * The menu, the admin and the desktop simulator's script ask, each having
+ * asked its person already. The next tick, or the next round of a menu's
+ * wait, takes the request up; a later request before then replaces an
+ * earlier one. While the NeXT runs, its power key is pressed first, the
+ * requests answer NeXTSTEP's Power panel with Turn It Off, NeXTSTEP shuts
+ * down, and the Pi follows once the NeXT has switched itself off. Switching
+ * off is dropped where that takes more than 120 s; a restart keeps waiting
  * (`emulator/previous/machine/requests.cpp`).
  *
  * @param power_off `PRVSLY_POWER_OFF`, or any value but `0`, to switch off;
  *        `PRVSLY_POWER_RESTART` to restart.
  */
 void prvsly_next_request_power(int power_off);
+
+/**
+ * @brief The keyboard's power key or the Pi 5's power button was pressed:
+ *        the Pi is to switch off, as `prvsly_next_request_power()` asks, but
+ *        NeXTSTEP's Power panel is left for the person at the Pi, who may
+ *        still cancel; any core may call it.
+ *
+ * The front end calls it for the key (`GuiEvent_EventHandler()` in
+ * `emulator/previous/machine/front_end.cpp`), the Pi's kernel for the button
+ * (`boards/raspberry-pi/kernel/pi_kernel.cpp`).
+ */
+void prvsly_next_press_power(void);
+
+/**
+ * @brief Asks the emulator to answer NeXTSTEP's Power panel if it is shown.
+ *
+ * The admin's kiosk asks on the emulator's core. The next tick checks the
+ * same title as the menu's shutdown request before pressing Return. Another
+ * window, or a NeXT that no longer runs, receives no key.
+ */
+void prvsly_next_request_panel_answer(void);
 
 /**
  * @brief Asks for the Pi to restart at once, once the NeXT's files are

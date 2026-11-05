@@ -10,10 +10,9 @@
  * itself off; that is when the Pi switches off or restarts. Cancelled, or
  * not answered at all, the request lapses after `kWaitSeconds`. A request to
  * switch the Pi off is then dropped, so a NeXT used on doesn't switch the Pi
- * off much later, and so is one to start the NeXT again with the F12 menu's
- * settings, which then wait for its next start. A request to restart the Pi
- * keeps waiting, and the Pi
- * restarts once the NeXT has switched itself off
+ * off much later. A request to restart the Pi, and one to start the NeXT again
+ * with the F12 menu's settings, keep waiting: the Pi restarts, or the NeXT
+ * starts with those settings, once the NeXT has switched itself off
  * (`emulator/previous/machine/requests.cpp`).
  *
  * Pure computation, the host tests (`scripts/build/host_tests.mk`) cover it.
@@ -38,6 +37,16 @@ enum class PiPower : std::uint8_t {
   StaysOn,
 };
 
+/** @brief Who answers NeXTSTEP's Power panel that a request's power key raises. */
+enum class PanelAnswer : std::uint8_t {
+  /// The person at the Pi, who pressed the power key or the Pi's power
+  /// button and may still cancel; the default.
+  Person,
+  /// The requests, with Return, since the person already chose in the F12
+  /// menu or the admin (`emulator/previous/machine/requests.cpp`).
+  Requests,
+};
+
 /** @brief A request for the Pi, waiting for the NeXT to switch itself off. */
 class NextShutdown {
 public:
@@ -46,6 +55,15 @@ public:
   /// is for a person to answer its panel, and an application's panel about
   /// unsaved documents.
   static constexpr double kWaitSeconds = 120.0;
+  /// How often NeXTSTEP's Power panel is looked for while a request waits, in
+  /// seconds: `0.5`. NeXTSTEP raised the panel three seconds after the power
+  /// key on a Pi 5 (`interface/admin-emulator/kiosk.hpp`), and each look reads
+  /// the whole screen.
+  static constexpr double kPanelLookSeconds = 0.5;
+  /// How long nobody looks after the panel was answered, in seconds: `5.0`,
+  /// longer than NeXTSTEP takes to take the panel down, so one panel gets one
+  /// Return.
+  static constexpr double kPanelAnswerGapSeconds = 5.0;
 
   /**
    * @brief Asks for the Pi to switch off or restart once the NeXT has
@@ -54,8 +72,9 @@ public:
    * @param power What the Pi does; replaces a request waiting.
    * @param now The time, in seconds, on a clock that only goes forward; the
    *        wait starts from it.
+   * @param answer Who answers the Power panel; the person by default.
    */
-  void Ask(PiPower power, double now);
+  void Ask(PiPower power, double now, PanelAnswer answer = PanelAnswer::Person);
 
   /**
    * @brief The NeXT has switched itself off.
@@ -68,9 +87,9 @@ public:
    * @brief Whether the wait ran out.
    * @param now The time, as `Ask()` takes it.
    * @return The request whose wait ran out, once, when `kWaitSeconds` or
-   *         more have passed since the last `Ask()`: `PiPower::Off` and
-   *         `PiPower::StaysOn` are then dropped, and `PiPower::Restart`
-   *         keeps waiting for `SwitchedOff()`. None otherwise, and without a
+   *         more have passed since the last `Ask()`: `PiPower::Off` is then
+   *         dropped, and `PiPower::Restart` and `PiPower::StaysOn` keep
+   *         waiting for `SwitchedOff()`. None otherwise, and without a
    *         request.
    */
   std::optional<PiPower> LapsedAt(double now);
@@ -78,14 +97,38 @@ public:
   /**
    * @brief Whether a request waits.
    * @return `true` from `Ask()` until the NeXT switched itself off, or until
-   *         the wait ran out for `PiPower::Off` or `PiPower::StaysOn`;
-   *         `false` otherwise.
+   *         the wait ran out for `PiPower::Off`; `false` otherwise.
    */
   [[nodiscard]] bool Waiting() const { return m_Power.has_value(); }
+
+  /**
+   * @brief Whether NeXTSTEP's Power panel is to be looked for now, which the
+   *        power key of this request raised; a `true` counts as the look.
+   * @param now The time, as `Ask()` takes it.
+   * @return `true` while a request the requests answer for waits
+   *         (`PanelAnswer::Requests`), at its `Ask()` and then every
+   *         `kPanelLookSeconds`, but not within `kPanelAnswerGapSeconds` of
+   *         `PanelAnswered()`; `false` otherwise, and always for a person's.
+   */
+  [[nodiscard]] bool PanelLookDue(double now);
+
+  /**
+   * @brief Notes that the Power panel was answered.
+   * @param now The time, as `Ask()` takes it.
+   */
+  void PanelAnswered(double now);
 
 private:
   std::optional<PiPower> m_Power{};  ///< The request waiting; none at the start.
   double m_fAsked = 0.0;             ///< When it was asked, in seconds; `0` at the start.
+  /// Who answers its Power panel; the person at the start.
+  PanelAnswer m_Answer = PanelAnswer::Person;
+  /// When the panel was last looked for, in seconds; none at the start and
+  /// from each `Ask()`, so the first look comes at once.
+  std::optional<double> m_Looked{};
+  /// When the panel was last answered, in seconds; none at the start and
+  /// from each `Ask()`.
+  std::optional<double> m_Answered{};
   /// Whether `LapsedAt()` has told of the request's lapse: `false` at the
   /// start and from each `Ask()`, `true` once it has, so a restart that
   /// keeps waiting lapses only once.

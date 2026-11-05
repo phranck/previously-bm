@@ -14,7 +14,7 @@ interface/f12/menu_layout_test.sources := interface/f12/menu_layout_test.cpp int
 interface/f12/wifi_file_test.sources := interface/f12/wifi_file_test.cpp interface/f12/wifi_file.cpp core/network/wifi_config.cpp core/storage/open_file.cpp core/text/span_writer.cpp
 interface/f12/notification_layout_test.sources := interface/f12/notification_layout_test.cpp interface/f12/notification_layout.cpp
 interface/f12/menu_pointer_test.sources := interface/f12/menu_pointer_test.cpp interface/f12/menu_pointer.cpp
-interface/f12/menu_settings_test.sources = interface/f12/menu_settings_test.cpp interface/f12/menu_settings.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp core/network/wifi_config.cpp interface/admin-frame/start_guard.cpp core/next/next_images.cpp core/text/span_writer.cpp interface/admin-machine/previous_config.cpp $(interface/admin-machine/settings_sources)
+interface/f12/menu_settings_test.sources = interface/f12/menu_settings_test.cpp interface/f12/menu_settings.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp core/network/wifi_config.cpp interface/admin-frame/start_guard.cpp core/next/next_images.cpp core/text/span_writer.cpp core/text/text_line.cpp interface/admin-machine/previous_config.cpp $(interface/admin-machine/settings_sources)
 # What draws the menu, which its picture's test and its clicks' test build
 # on. Expanded when a rule is made, since interface/nextstep/module.mk is
 # read after this one.

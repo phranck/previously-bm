@@ -31,6 +31,7 @@
 #include "boards/raspberry-pi/network/name.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "core/memory/span_at.hpp"
+#include "core/sound/sound_state.hpp"
 #include "interface/test-api/testapi.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
@@ -112,6 +113,29 @@ std::optional<input::KeyChange> NextKey(prvsly::Kernel &kernel) {
   }
 #endif
   return change;
+}
+
+/**
+ * @brief The output playing, as `prvsly_sound_playing()` tells it.
+ * @param port The output, as the sound's state names it; none while nothing
+ *        plays.
+ * @return `PRVSLY_PLAYS_USB`, `PRVSLY_PLAYS_HDMI` or
+ *         `PRVSLY_PLAYS_HEADPHONE_JACK` for the output; `PRVSLY_PLAYS_NOTHING`
+ *         for none.
+ */
+enum prvsly_sound_plays PlaysOf(std::optional<prvsly::SoundPort> port) {
+  if (!port) {
+    return PRVSLY_PLAYS_NOTHING;
+  }
+  switch (*port) {
+    case prvsly::SoundPort::Usb:
+      return PRVSLY_PLAYS_USB;
+    case prvsly::SoundPort::Hdmi:
+      return PRVSLY_PLAYS_HDMI;
+    case prvsly::SoundPort::HeadphoneJack:
+      return PRVSLY_PLAYS_HEADPHONE_JACK;
+  }
+  return PRVSLY_PLAYS_NOTHING;
 }
 
 }  // namespace
@@ -209,6 +233,14 @@ unsigned prvsly_sound_latency_frames(void) { return RunningKernel().GetAv().Soun
 unsigned prvsly_sound_free_frames(void) { return RunningKernel().GetAv().SoundFreeFrames(); }
 
 void prvsly_sound_write(const int16_t *samples, unsigned frames) { RunningKernel().GetAv().SoundWrite(samples, frames); }
+
+enum prvsly_sound_plays prvsly_sound_playing(char *name, unsigned size) {
+  const prvsly::SoundState state = RunningKernel().GetAv().Sound().State();
+  if (name != nullptr && size != 0) {
+    prvsly::CopyText(state.name.View(), std::span<char>{name, size});
+  }
+  return PlaysOf(state.port);
+}
 
 int prvsly_key_event(int *usage, int *pressed) {
   prvsly::Kernel &kernel = RunningKernel();

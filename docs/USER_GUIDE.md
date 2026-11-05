@@ -60,7 +60,7 @@ The keyboard reaches everything. The up and down arrows light an entry, and **Re
 | Machine...         | The machine, its ROM (Choose ROM...) and memory, Swap Command and Alternate, the mouse's speed, the NeXT's Ethernet, Variable Speed |
 | Startup...         | What the NeXT starts from, and its tests at power-on (see Startup) |
 | Display...         | The picture's size, the resolution, the boot screen and how long it stands (see Display) |
-| Sound...           | The volume, HDMI or the headphone jack, and two test tones |
+| Sound...           | The volume, the output (automatic, USB, HDMI or the headphone jack), the output playing now, and two test tones |
 | Network...         | The Pi's address, its connection, the web UI, the time zone, and Wi-Fi with its scan (see Networking and the web UI) |
 | Restart NeXT       | Switches the NeXT off and on, after asking |
 | Restart Previously | Restarts the Pi once NeXTSTEP has shut down |
@@ -206,7 +206,7 @@ saving. A disk without that file is left as it is, and the log says so.
 | `boot_screen_time`  | 2.0 to 6.0, in steps of 0.5  | `3.5`    | Seconds the boot screen's board stands or glides past the middle (the Display panel's *Boot Screen Time*) |
 | `sound`             | `0`, `1`                     | `1`      | Sound on or off |
 | `volume`            | 0 to 100                     | `100`    | Sound volume (the Sound panel's *Volume*) |
-| `audio_out`         | `auto`, `usb`, `hdmi`, `headphones` | `auto` | Where the sound goes (`auto`: a USB sound device, else HDMI, else the headphone jack if the display takes no sound; `usb`: a USB sound device alone, and no sound without one, which the log says). With `auto` and `usb` a USB sound device plugged in while NeXTSTEP runs takes the sound over, on any socket. Once it is removed, `auto` goes back to HDMI and `usb` plays nothing until one is plugged in again. The Sound panel's *Output* sets it, and writes `analog` for the headphone jack |
+| `audio_out`         | `auto`, `usb`, `hdmi`, `headphones` | `auto` | Where the sound goes (`auto`: a USB sound device, else HDMI, else the headphone jack if the display takes no sound; `usb`: a USB sound device alone, and no sound without one, which the log says). With `auto` and `usb` a USB sound device plugged in while NeXTSTEP runs takes the sound over, on any socket. Once it is removed, `auto` goes back to HDMI and `usb` plays nothing until one is plugged in again. The Sound panel's *Output* sets it, and writes `analog` for the headphone jack. Its *Playing On* names the output playing now, and changes while the panel is open |
 | `audio_buffer_ms`   | 20 to 500                    | `120`    | Sound buffer; raise it if the sound breaks up. The Pi 5 keeps at least 64 ms on HDMI |
 | `enable_logging`    | `off`, `uart`, `file`        | `off`    | Where the log goes (see Logging) |
 | `network`           | `off`, `ethernet`, `wifi`    | `off`    | Networking (see Networking and the web UI) |

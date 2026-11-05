@@ -102,8 +102,10 @@ constexpr int kLastVolume = PRVSLY_SETTING_VOLUME_MAX / kVolumeStep;
 /// The resolutions, in the radio buttons' order.
 constexpr std::array<const char *, 3> kResolutionValues{PRVSLY_RESOLUTION_AUTO, PRVSLY_RESOLUTION_1080,
                                                        PRVSLY_RESOLUTION_720};
-/// The outputs, in the radio buttons' order, which is `prvsly_audio_out`'s.
-constexpr std::array<const char *, 3> kOutputValues{PRVSLY_AUDIO_OUT_AUTO, PRVSLY_AUDIO_OUT_HDMI, PRVSLY_AUDIO_OUT_ANALOG};
+/// The outputs, in the radio buttons' order, the mockup's: automatic, a USB
+/// sound device, HDMI and the headphone jack.
+constexpr std::array<const char *, 4> kOutputValues{PRVSLY_AUDIO_OUT_AUTO, PRVSLY_AUDIO_OUT_USB, PRVSLY_AUDIO_OUT_HDMI,
+                                                    PRVSLY_AUDIO_OUT_ANALOG};
 /// The connections, in the radio buttons' order, off first, which is also
 /// what an unknown value is.
 constexpr std::array<const char *, 3> kConnectionValues{PRVSLY_NETWORK_OFF, PRVSLY_NETWORK_ETHERNET, PRVSLY_NETWORK_WIFI};
@@ -223,9 +225,36 @@ int ResolutionChoice(const char *value) {
 
 const char *ResolutionValue(int choice) { return ValueOf(kResolutionValues, choice); }
 
-int OutputChoice(const char *value) { return static_cast<int>(prvsly_audio_out(value)); }
+int OutputChoice(const char *value) {
+  // The button whose value names the same output, which every unknown value
+  // shares with automatic, and `headphones` with `analog`.
+  const enum prvsly_audio_out output = prvsly_audio_out(value);
+  for (std::size_t button = 0; button < kOutputValues.size(); ++button) {
+    if (prvsly_audio_out(At(std::span{kOutputValues}, button)) == output) {
+      return static_cast<int>(button);
+    }
+  }
+  return 0;
+}
 
 const char *OutputValue(int choice) { return ValueOf(kOutputValues, choice); }
+
+TextLine SoundPlayingText(enum prvsly_sound_plays playing, std::string_view name) {
+  TextLine text;
+  switch (playing) {
+    case PRVSLY_PLAYS_USB:
+      text << name << kUsbPlays;
+      break;
+    case PRVSLY_PLAYS_HDMI:
+    case PRVSLY_PLAYS_HEADPHONE_JACK:
+      text << name;
+      break;
+    case PRVSLY_PLAYS_NOTHING:
+      text << kNothingPlays;
+      break;
+  }
+  return text;
+}
 
 int VolumeChoice(int percent) {
   const int volume = std::clamp(percent, 0, PRVSLY_SETTING_VOLUME_MAX);

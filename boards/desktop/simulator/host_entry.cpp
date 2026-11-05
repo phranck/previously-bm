@@ -142,6 +142,13 @@ void prvsly_sound_write(const int16_t *samples, unsigned frames) {
   simulator.WriteSound(std::span<const int16_t>{samples, std::size_t{frames} * simulator.SoundChannels()}, frames);
 }
 
+enum prvsly_sound_plays prvsly_sound_playing(char *name, unsigned size) {
+  if (name != nullptr && size != 0) {
+    prvsly::CopyText({}, std::span<char>{name, size});
+  }
+  return PRVSLY_PLAYS_NOTHING;
+}
+
 int prvsly_key_event(int *usage, int *pressed) {
   Simulator &simulator = Simulator::Get();
   simulator.Tick();

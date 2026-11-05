@@ -21,8 +21,10 @@
 
 #include "core/network/wifi_config.hpp"
 #include "core/settings/settings.h"
+#include "core/text/text_line.hpp"
 #include "emulator/previous/machine/next_settings.hpp"
 #include "host/networking.h"
+#include "host/sound_output.h"
 #include "interface/boot/boot_settings.hpp"
 #include "interface/f12/menu_structure.hpp"
 #include "interface/f12/menu_values.hpp"
@@ -95,19 +97,40 @@ inline constexpr int kVolumeStep = 10;
 /**
  * @brief The Sound panel's output radio button for an `audio_out`.
  * @param value The setting's value, not `NULL`.
- * @return `0` for automatic, as anything unknown is (`prvsly_audio_out()`),
- *         `1` for HDMI, `2` for the headphone jack, `3` for a USB sound
- *         device, for which the panel has no button, so none is chosen.
+ * @return In the mockup's order: `0` for automatic, as anything unknown is
+ *         (`prvsly_audio_out()`), `1` for a USB sound device, `2` for HDMI,
+ *         `3` for the headphone jack, by either of its names.
  */
 [[nodiscard]] int OutputChoice(const char *value);
 
 /**
  * @brief The `audio_out` a radio button sets.
- * @param choice The button, `0` to `2`; outside, automatic.
- * @return `PRVSLY_AUDIO_OUT_AUTO`, `PRVSLY_AUDIO_OUT_HDMI` or
- *         `PRVSLY_AUDIO_OUT_ANALOG`.
+ * @param choice The button, `0` to `3`; outside, automatic.
+ * @return `PRVSLY_AUDIO_OUT_AUTO`, `PRVSLY_AUDIO_OUT_USB`,
+ *         `PRVSLY_AUDIO_OUT_HDMI` or `PRVSLY_AUDIO_OUT_ANALOG`.
  */
 [[nodiscard]] const char *OutputValue(int choice);
+
+/// What the Sound panel's Playing On says while no output plays: `"None"`.
+inline constexpr std::string_view kNothingPlays = "None";
+/// What follows a USB sound device's name there: `" (USB)"`, as the mockup
+/// writes `NeXT SoundBox mini (USB)`.
+inline constexpr std::string_view kUsbPlays = " (USB)";
+
+/**
+ * @brief What the Sound panel's Playing On says for the output playing.
+ *
+ * The name is the one the kernel keeps for the output
+ * (`core/sound/sound_state.hpp`), so the panel, the admin and the log name
+ * the same output the same way.
+ *
+ * @param playing The output playing, as `prvsly_sound_playing()` tells it.
+ * @param name Its name, as `prvsly_sound_playing()` writes it.
+ * @return @p name and `kUsbPlays` for a USB sound device; @p name for HDMI
+ *         and the headphone jack; `kNothingPlays` while nothing plays,
+ *         whatever @p name says.
+ */
+[[nodiscard]] TextLine SoundPlayingText(enum prvsly_sound_plays playing, std::string_view name);
 
 /**
  * @brief The Sound panel's volume slider's step for a volume.

@@ -232,22 +232,24 @@
 
 <!-- Sound: how loud, and where it goes. -->
 <nx-window data-f12="Sound" name="f12-sound" title="Sound" fixed x="164" y="8" w="628" closed>
-  <div class="columns" style="grid-template-columns: 1fr 180px">
-    <fieldset class="group">
-      <legend>Volume</legend>
-      <div class="slid"><nx-slider id="volume" data-f12="Volume"></nx-slider><span class="figure" id="volume-figure" data-f12="Volume">80 %</span></div>
-    </fieldset>
-    <fieldset class="group">
-      <legend>Output</legend>
-      <div class="one-column">
-        <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:0" checked><span>Automatic</span></label>
-        <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:1"><span>USB</span></label>
-        <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:2"><span>HDMI</span></label>
-        <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:3"><span>Headphone Jack</span></label>
-      </div>
-    </fieldset>
+  <div class="stack">
+    <div class="columns" style="grid-template-columns: 1fr 180px">
+      <fieldset class="group">
+        <legend>Volume</legend>
+        <div class="slid"><nx-slider id="volume" data-f12="Volume"></nx-slider><span class="figure" id="volume-figure" data-f12="Volume">80 %</span></div>
+      </fieldset>
+      <fieldset class="group">
+        <legend>Output</legend>
+        <div class="one-column">
+          <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:0" checked><span>Automatic</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:1"><span>USB</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:2"><span>HDMI</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="output" data-f12="Output:3"><span>Headphone Jack</span></label>
+        </div>
+      </fieldset>
+    </div>
+    <div class="pair"><b>Playing On</b><nx-field data-f12="SoundPlaying">NeXT SoundBox mini (USB)</nx-field></div>
   </div>
-  <div class="pair"><b>Playing On</b><nx-field data-f12="SoundPlaying">NeXT SoundBox mini (USB)</nx-field></div>
   <p class="note">A USB sound device takes over as it is plugged in. Previously takes another choice after it restarts.</p>
   <div class="buttons">
     <button data-f12="PlayNextTone">Play NeXT Tone</button>

@@ -40,6 +40,6 @@ $(PRVSLY_KIT_FACES): scripts/build/kit_faces.py scripts/build/kit_tokens.py $(PR
 	@echo "  GEN   $@"
 	@python3 $< $@
 
-$(PRVSLY_F12_LAYOUT): scripts/build/f12_layout.py docs/f12-mockup/layout.json
+$(PRVSLY_F12_LAYOUT): scripts/build/f12_layout.py scripts/build/kit_tokens.py docs/f12-mockup/layout.json
 	@echo "  GEN   $@"
 	@python3 $< docs/f12-mockup/layout.json $@

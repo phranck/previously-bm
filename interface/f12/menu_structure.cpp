@@ -125,8 +125,25 @@ constexpr std::array kDisksButtons{
 
 // --- Machine ----------------------------------------------------------------
 
-/// The seven machines, as the Config Editor names them.
-constexpr std::array kMachines = Words(next::kMachines, &next::Machine::name);
+/**
+ * @brief The boards' names, as the shelf's things say them.
+ *
+ * Only the compiler runs it, as `Words()` above.
+ *
+ * @return `next::ModelNameOf()` of each of `next::kModels`, in its order.
+ */
+consteval std::array<std::string_view, next::kModels.size()> ModelNames() {
+  std::array<std::string_view, next::kModels.size()> names{};
+  for (std::size_t at = 0; at < names.size(); ++at) {
+    At(std::span{names}, at) = next::ModelNameOf(At(std::span{next::kModels}, at));
+  }
+  return names;
+}
+
+/// The boards, as the shelf's things name them.
+constexpr std::array kModelNames = ModelNames();
+/// The models each board comes in, as the radio buttons name them.
+constexpr std::array kVariantNames = Words(next::kVariants, &next::Variant::name);
 /// The memory sizes, as the slider's figure says them.
 constexpr std::array kMemory = Words(next::kMemorySizes, &next::MemorySize::name);
 /// Their tick marks.
@@ -136,9 +153,12 @@ constexpr std::array kMouseSpeeds = Words(next::kMouseSpeeds, &next::MouseSpeed:
 /// Five unmarked ticks, for the mouse speed's slider.
 constexpr std::array<std::string_view, 5> kUnmarked{"", "", "", "", ""};
 
-/// The machines as the Config Editor's cells.
-constexpr std::array kMachineCells{
-    Control{.kind = Kind::Cells, .setting = Setting::Machine, .effect = Effect::RestartsNext, .options = kMachines},
+/// The boards as a shelf of things, and beside it the models the chosen one
+/// comes in as radio buttons, those it doesn't come in disabled
+/// (`MenuValues::Rows()`); together they choose the machine.
+constexpr std::array kMachineChoice{
+    Control{.kind = Kind::Shelf, .setting = Setting::Model, .effect = Effect::RestartsNext, .options = kModelNames},
+    Control{.kind = Kind::Radio, .setting = Setting::Variant, .effect = Effect::RestartsNext, .options = kVariantNames},
 };
 /// The button that chooses the ROM, the ROM file beside it, and the memory.
 constexpr std::array kRomAndMemory{
@@ -178,7 +198,7 @@ constexpr std::array kRunning{
 };
 /// The Machine panel's groups.
 constexpr std::array kMachineGroups{
-    Group{.legend = "Machine", .controls = kMachineCells},
+    Group{.legend = "Machine", .controls = kMachineChoice},
     Group{.legend = "ROM and Memory", .controls = kRomAndMemory},
     Group{.legend = "Keyboard and Mouse", .controls = kKeyboardAndMouse},
     Group{.legend = "Running", .controls = kRunning},

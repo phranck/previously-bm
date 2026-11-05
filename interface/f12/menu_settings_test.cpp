@@ -51,10 +51,20 @@ constexpr const char *kName = "f12 menu settings";
 /// The machines' places in `next::kMachines`.
 constexpr std::size_t kCube = 1;
 constexpr std::size_t kCubeTurbo = 2;      ///< As `kCube`.
+constexpr std::size_t kStation = 3;        ///< As `kCube`.
 constexpr std::size_t kStationColor = 5;   ///< As `kCube`.
 constexpr std::size_t kStationTurboColor = 6;  ///< As `kCube`.
 /// The largest memory, 128 MB, a Turbo's as the admin writes it: its place in `next::kMemorySizes`.
 constexpr std::size_t kLargestMemory = 4;
+/// The boards' places on the shelf, `next::kModels`.
+constexpr std::size_t kComputerPlace = 0;
+constexpr std::size_t kCubePlace = 1;     ///< As `kComputerPlace`.
+constexpr std::size_t kStationPlace = 2;  ///< As `kComputerPlace`.
+/// The models' places among the radio buttons, `next::kVariants`.
+constexpr int kStandard = 0;
+constexpr int kTurbo = 1;        ///< As `kStandard`.
+constexpr int kColor = 2;        ///< As `kStandard`.
+constexpr int kTurboColor = 3;   ///< As `kStandard`.
 
 /// Settings with every value off its default.
 constexpr NextSettings kSome{.machine = kCube,
@@ -73,6 +83,9 @@ void TestShown() {
             values.Rows(f12::Setting::Memory) == 4 && values.Choice(f12::Setting::MouseSpeed) == 4 &&
             values.Choice(f12::Setting::StartFrom) == 1,
         kName, "the machine, its memory of the four sizes a cube takes, the mouse and the start device");
+  Check(values.Choice(f12::Setting::Model) == static_cast<int>(kCubePlace) && values.Choice(f12::Setting::Variant) == kStandard &&
+            values.Rows(f12::Setting::Variant) == 2,
+        kName, "the machine as its board on the shelf and its model, of the two a NeXTcube comes in");
   Check(values.On(f12::Setting::SwapCommandAlternate) && values.On(f12::Setting::EthernetConnected) &&
             values.On(f12::Setting::VariableSpeed) && values.On(f12::Setting::MemoryTest) && values.On(f12::Setting::LoopUntilKey) &&
             values.On(f12::Setting::Verbose) && !values.On(f12::Setting::ScsiTests),
@@ -105,8 +118,9 @@ void TestFileMachine() {
   const NextSettings shown = f12::FileMachine(kSome, AdminWrote("nextstation-turbo-color"));
   f12::MenuValues values;
   f12::ShowNextSettings(shown, values);
-  Check(values.Choice(f12::Setting::Machine) == static_cast<int>(kStationTurboColor), kName,
-        "the admin writes a machine while the NeXT runs, and the Machine panel opens on it");
+  Check(values.Choice(f12::Setting::Machine) == static_cast<int>(kStationTurboColor) &&
+            values.Choice(f12::Setting::Model) == static_cast<int>(kStationPlace) && values.Choice(f12::Setting::Variant) == kTurboColor,
+        kName, "the admin writes a machine while the NeXT runs, and the Machine panel opens on it");
   Check(shown.memory == kLargestMemory && shown.mouse_speed == kSome.mouse_speed && shown.start_from == kSome.start_from, kName,
         "with the file's memory, and the rest as Previous holds it");
   Check(f12::FileMachine(kSome, "") == kSome && f12::FileMachine(kSome, "a line before any header\n") == kSome &&
@@ -127,20 +141,46 @@ void TestCustomMemory() {
   Check(f12::ChosenNextSettings(values, custom).memory == 1, kName, "a size chosen replaces them");
 }
 
+/**
+ * @brief Chooses a value as the menu's input does, and keeps the others
+ *        consistent with it.
+ * @param values The values.
+ * @param setting The value.
+ * @param choice Its choice.
+ */
+void Choose(f12::MenuValues &values, f12::Setting setting, int choice) {
+  values.SetChoice(setting, choice);
+  f12::FollowChange(setting, values);
+}
+
 void TestNewMachine() {
   f12::MenuValues values;
   f12::ShowNextSettings(kSome, values);
-  values.SetChoice(f12::Setting::Machine, static_cast<int>(kStationColor));
-  f12::FollowChange(f12::Setting::Machine, values);
-  Check(values.Rows(f12::Setting::Memory) == 3 && values.Choice(f12::Setting::Memory) == 2, kName,
-        "a Color offers three sizes and stands on its largest");
-  values.SetChoice(f12::Setting::Machine, static_cast<int>(kCubeTurbo));
-  f12::FollowChange(f12::Setting::Machine, values);
+  Choose(values, f12::Setting::Model, static_cast<int>(kStationPlace));
+  Check(values.Choice(f12::Setting::Machine) == static_cast<int>(kStation) && values.Rows(f12::Setting::Variant) == 4, kName,
+        "the NeXTstation chosen on the shelf is the machine, in the model the cube was, and offers its four models");
+  Choose(values, f12::Setting::Variant, kColor);
+  Check(values.Choice(f12::Setting::Machine) == static_cast<int>(kStationColor) && values.Rows(f12::Setting::Memory) == 3 &&
+            values.Choice(f12::Setting::Memory) == 2,
+        kName, "a Color offers three sizes and stands on its largest");
+  Choose(values, f12::Setting::Variant, kTurbo);
+  Choose(values, f12::Setting::Model, static_cast<int>(kCubePlace));
+  Check(values.Choice(f12::Setting::Machine) == static_cast<int>(kCubeTurbo) && values.Choice(f12::Setting::Variant) == kTurbo &&
+            values.Rows(f12::Setting::Variant) == 2,
+        kName, "a cube chosen keeps the Turbo, which it comes in too");
   Check(values.Rows(f12::Setting::Memory) == 5 && values.Choice(f12::Setting::Memory) == 4 &&
-            f12::ChosenNextSettings(values, kSome).memory == 4,
-        kName, "a Turbo five, and the new machine's memory is chosen");
+            f12::ChosenNextSettings(values, kSome).memory == 4 && f12::ChosenNextSettings(values, kSome).machine == kCubeTurbo,
+        kName, "a Turbo five, and the new machine and its memory are chosen");
+  Choose(values, f12::Setting::Model, static_cast<int>(kComputerPlace));
+  Check(values.Choice(f12::Setting::Machine) == 0 && values.Choice(f12::Setting::Variant) == kStandard &&
+            values.Rows(f12::Setting::Variant) == 1,
+        kName, "the NeXT Computer, which comes in no Turbo, is chosen as its Standard");
   f12::FollowChange(f12::Setting::Verbose, values);
-  Check(values.Choice(f12::Setting::Memory) == 4, kName, "another change leaves the memory");
+  Check(values.Choice(f12::Setting::Memory) == 3 && values.Choice(f12::Setting::Machine) == 0, kName,
+        "another change leaves the machine and the memory");
+  Check(f12::ChoosesMachine(f12::Setting::Model) && f12::ChoosesMachine(f12::Setting::Variant) &&
+            !f12::ChoosesMachine(f12::Setting::Memory) && !f12::ChoosesMachine(f12::Setting::Machine),
+        kName, "the board and its model choose the machine, and nothing else does");
 }
 
 /// The drives' places in the Disks panel's list.

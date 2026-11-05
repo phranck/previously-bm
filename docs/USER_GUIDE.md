@@ -27,7 +27,7 @@ The NeXT writes straight to its disk images on the card, and Previously pushes w
 
 ## ROMs
 
-A NeXT starts from its ROM. NeXT's ROMs are copyrighted and not included: copy images of yours into the card's `roms` folder (see [ROMS.txt](ROMS.txt)). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). Another can be chosen in the F12 menu's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder, each with the machines it starts, and *Choose* takes the one chosen for the machine the panel shows.
+A NeXT starts from its ROM. NeXT's ROMs are copyrighted and not included: copy images of yours into the card's `roms` folder (see [ROMS.txt](ROMS.txt)). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). Another can be chosen in the F12 menu's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder that start the machine the panel has chosen, each with the machines it starts, and *Choose* takes the one chosen for that machine.
 
 A new card's NeXT starts in its ROM monitor, the `NeXT>` prompt (`help`
 there lists its commands), until a hard disk is put in SCSI disk 0 (see
@@ -110,14 +110,11 @@ The F12 menu's *Startup* panel has Previous's boot options, which the NeXT keeps
 
 ## Machines and speed
 
-The Machine panel's machines choose the NeXT, each with its own CPU, as Previous sets them: the NeXT Computer's 68030 at 25 MHz, the 68040 at 25 MHz in the NeXTcube and NeXTstation, at 33 MHz in the Turbos. The Color models show 4096 colours, the others four greys. The memory is 8 to 128 MB, as much as the machine takes: up to 128 MB for a Turbo, 64 MB for a cube and 32 MB for a NeXTstation or a Color, each laid out in its banks as Previous's own dialog does.
+The Machine panel shows the three NeXTs as icons, the NeXT Computer, the NeXTcube and the NeXTstation, each with its processor and clock under it. Beside them stand the models: Standard, Turbo, Color and Turbo Color, and a model the chosen NeXT doesn't come in is disabled. The NeXT Computer has a 68030 at 25 MHz, the NeXTcube and the NeXTstation a 68040 at 25 MHz, and the Turbos one at 33 MHz, as Previous sets them. The Color models show 4096 colors, the others four grays. The memory is 8 to 128 MB, as much as the machine takes: up to 128 MB for a Turbo, 64 MB for a cube and 32 MB for a NeXTstation or a Color, each laid out in its banks as Previous's own dialog does.
 
 Previous normally keeps the NeXT's time by its CPU: a busy NeXT on a Pi that can't keep up runs slow, clock and all. *Variable Speed* runs the NeXT's clock in real time instead while programs run, as Previous's own option does, so it keeps time whatever the Pi manages. A change of it restarts the NeXT. The panel says under the switch what it does as it stands: off, the NeXT keeps its exact clock; on, it runs as fast as the Pi can.
 
-Not emulated: sound input, the laser printer, and the NeXTdimension board (the NeXTcube's
-32-bit colour graphics board with its own Intel i860, planned for later).
-For colour, choose the NeXTstation Color or NeXTstation Turbo Color: 4096
-colours on the same display, which NeXTSTEP shows in colour as it is.
+Not emulated: sound input, the laser printer, and the NeXTdimension board (the NeXTcube's 32-bit color graphics board with its own Intel i860, planned for later). For color, choose the NeXTstation in Color or Turbo Color: 4096 colors on the same display, which NeXTSTEP shows in color as it is.
 
 ## Display
 

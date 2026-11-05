@@ -3,9 +3,10 @@
 //
 // Tests what a click on the F12 menu's picture lands on
 // (interface/f12/menu_target.hpp): an entry, a radio button with its
-// option, a cell, a slider's step, a list's row, a button, nothing on a
-// label or a control not there now, and while a question is asked only its
-// two buttons, where the picture draws them.
+// option, a thing on a shelf, a slider's step, a list's row, a button,
+// nothing on a label, a control not there now or a model the board doesn't
+// come in, and while a question is asked only its two buttons, where the
+// picture draws them.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -82,10 +83,15 @@ void TestControls() {
 
   Open(input, values, kMachine);
   const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
-  const auto cells = std::ranges::find_if(machine.parts, [](const f12::Part &part) { return part.kind == f12::PartKind::Cells; });
-  const f12::Target cell = f12::TargetAt(input, values, Middle(cells->boxes[4]));
-  Check(cell.option == 4 && cell.control == f12::ControlOf(f12::PanelId::Machine, f12::Setting::Machine), kName,
-        "a click on a cell lands on the machines with that one");
+  const f12::Target station = f12::TargetAt(input, values, Middle(BoxOf(machine, f12::PartKind::Thing, f12::Setting::Model, 2)));
+  Check(station.option == 2 && station.control == f12::ControlOf(f12::PanelId::Machine, f12::Setting::Model), kName,
+        "a click on a thing on the shelf lands on the shelf with that board");
+  values.SetRows(f12::Setting::Variant, 1);
+  const f12::Target color = f12::TargetAt(input, values, Middle(BoxOf(machine, f12::PartKind::Radio, f12::Setting::Variant, 2)));
+  const f12::Target standard = f12::TargetAt(input, values, Middle(BoxOf(machine, f12::PartKind::Radio, f12::Setting::Variant, 0)));
+  Check(color.kind == f12::Target::Kind::None && standard.option == 0, kName,
+        "a model the board doesn't come in takes no click, one it comes in does");
+  values.SetRows(f12::Setting::Variant, 0);
   const f12::Box memory = BoxOf(machine, f12::PartKind::Slider, f12::Setting::Memory, -1);
   const f12::Target slider = f12::TargetAt(
       input, values, {.column = static_cast<int>(memory.left + memory.width) - 1, .row = static_cast<int>(Middle(memory).row)});
@@ -125,10 +131,10 @@ void TestMoreControls() {
   const f12::Target figure = f12::TargetAt(input, values, Middle(BoxOf(machine, f12::PartKind::Figure, f12::Setting::Memory, -1)));
   Check(figure.control == f12::ControlOf(f12::PanelId::Machine, f12::Setting::Memory) && figure.option == -1, kName,
         "one on the figure beside a slider lands on the slider and picks no step");
-  const auto cells = std::ranges::find_if(machine.parts, [](const f12::Part &part) { return part.kind == f12::PartKind::Cells; });
-  const prvsly::nextstep::Point beside{.column = static_cast<int>(cells->box.left + cells->box.width) - 3,
-                                       .row = Middle(cells->boxes[cells->boxes.size() - 1]).row};
-  Check(f12::TargetAt(input, values, beside).kind == f12::Target::Kind::None, kName, "one beside the last row of cells lands on nothing");
+  const f12::Box last = BoxOf(machine, f12::PartKind::Thing, f12::Setting::Model, 2);
+  const prvsly::nextstep::Point beside{.column = static_cast<int>(last.left + last.width) + 3, .row = Middle(last).row};
+  Check(f12::TargetAt(input, values, beside).kind == f12::Target::Kind::None, kName,
+        "one between the shelf and the models lands on nothing");
 
   Open(input, values, kNetwork);
   const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network, false);

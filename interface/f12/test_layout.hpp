@@ -81,19 +81,25 @@ inline bool ReadCard(std::string_view folder, next::CardFolder &out) {
 }
 
 /**
- * @brief A card's roms folder as Choose ROM... lists it: a ROM of each kind,
- *        each with the machines it starts.
+ * @brief A card's roms folder as Choose ROM... lists it for a machine: a ROM
+ *        of each kind on the card, each with the machines it starts, the
+ *        68030's alone for the NeXT Computer and the two of 128K for every
+ *        other machine, which is enough to tell which machine was asked for.
  * @param folder The folder from the card's root.
+ * @param machine The machine the ROMs are to start.
  * @param out Where its ROMs go.
  * @return `true` for `next::kRomsFolder`, `false` for any other.
  */
-inline bool ReadRoms(std::string_view folder, next::CardFolder &out) {
+inline bool ReadRoms(std::string_view folder, const next::Machine &machine, next::CardFolder &out) {
   out.Clear();
   if (folder != next::kRomsFolder) {
     return false;
   }
-  static_cast<void>(out.Add("Rev_1.0_v41.BIN", false, "NeXT Computer"));
-  static_cast<void>(out.Add("Rev_2.5_v66.BIN", false, "NeXTcube, NeXTstation"));
+  if (machine.model == next::Model::Cube030) {
+    static_cast<void>(out.Add("Rev_1.0_v41.BIN", false, "NeXT Computer"));
+    return true;
+  }
+  static_cast<void>(out.Add("Rev_2.5_v66.BIN", false, "NeXTcube, NeXTstation, NeXTstation Color"));
   static_cast<void>(out.Add("Rev_3.3_v74.BIN", false, "Turbos and Color"));
   return true;
 }

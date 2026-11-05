@@ -151,9 +151,10 @@ inline constexpr std::string_view kUsbPlays = " (USB)";
  * @brief Fills the Machine, Startup and Disks panels' values from the NeXT's
  *        settings.
  *
- * The memory offers the sizes the machine takes; banks laid out otherwise
- * show its largest. The Disks panel's group shows the drive its list
- * chooses.
+ * The machine shows as its board on the shelf and its model, the radio
+ * buttons offering the models the board comes in. The memory offers the
+ * sizes the machine takes; banks laid out otherwise show its largest. The
+ * Disks panel's group shows the drive its list chooses.
  *
  * @param settings The settings, as read.
  * @param values Where the values go.
@@ -236,13 +237,30 @@ void EjectDisk(MenuValues &values, machine::Drives &drives);
 bool InsertDisk(MenuValues &values, machine::Drives &drives, std::string_view image);
 
 /**
- * @brief Keeps the values consistent after one changed: a new machine
- *        offers the memory it takes and stands on its largest, as Previous
- *        sets a new machine's memory.
- * @param changed The value that changed.
+ * @brief Keeps the values consistent after one changed.
+ *
+ * A board chosen on the shelf, or one of its models, is the machine they
+ * choose together (`next::MachineOf()`): a board keeps the model chosen
+ * where it comes in that one, and is its Standard where it doesn't, and the
+ * radio buttons offer the models it comes in. The new machine offers the
+ * memory it takes and stands on its largest, as Previous sets a new
+ * machine's memory.
+ *
+ * @param changed The value that changed; any other than `Setting::Model`
+ *        and `Setting::Variant` leaves the values as they are.
  * @param values The values.
  */
 void FollowChange(Setting changed, MenuValues &values);
+
+/**
+ * @brief Whether a change of a value chooses another machine, which then
+ *        starts from its own ROM rather than one chosen for the machine
+ *        before.
+ * @param changed The value that changed.
+ * @return `true` for `Setting::Model` and `Setting::Variant`; `false` for
+ *         every other.
+ */
+[[nodiscard]] constexpr bool ChoosesMachine(Setting changed) { return changed == Setting::Model || changed == Setting::Variant; }
 
 /**
  * @brief The Network panel's connection radio button for a `network`.

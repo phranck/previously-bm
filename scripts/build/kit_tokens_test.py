@@ -2,13 +2,16 @@
 """Tests of kit_tokens.py and interface_kit.py: the colors and lengths of
 a stylesheet's :root rules become constants named after their properties,
 nothing else does, a property declared twice must agree with itself, and
-a kit file is read out of this tree, and the kit's stylesheet keeps a
-notification message's line breaks, where the kernel breaks its lines too.
+a kit file is read out of this tree, a changed header replaces its file
+whole, and the kit's stylesheet keeps a notification message's line
+breaks, where the kernel breaks its lines too.
 
     python3 scripts/build/kit_tokens_test.py
 """
 
+import os
 import re
+import tempfile
 import unittest
 
 import interface_kit
@@ -122,6 +125,36 @@ class TokensTest(unittest.TestCase):
         self.assertIn("/// `--face`: `linear-gradient(to bottom, var(--black) 0 2px)`.\n"
                       "inline constexpr std::array<ColorStop, 1> kFace = {{{kBlack, 0, 2}}};", text)
         self.assertLess(text.index("struct ColorStop"), text.index("kFace"))
+
+
+class WriteTest(unittest.TestCase):
+    """How a header reaches its file."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory(prefix="kit-tokens-test.")
+        self.path = os.path.join(self.folder.name, "header.hpp")
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_a_changed_header_replaces_its_file_whole(self):
+        """A changed header is a new file put in the old one's place, so a
+        make that reads the old one while another writes reads all of it."""
+        kit_tokens.write_if_changed(self.path, "old\n")
+        with open(self.path, encoding="utf-8") as reading:
+            kit_tokens.write_if_changed(self.path, "new\n")
+            self.assertEqual(reading.read(), "old\n")
+        with open(self.path, encoding="utf-8") as written:
+            self.assertEqual(written.read(), "new\n")
+        self.assertEqual(os.listdir(self.folder.name), ["header.hpp"])
+
+    def test_an_unchanged_header_leaves_its_file(self):
+        """A header that holds the text already keeps its file and its time."""
+        kit_tokens.write_if_changed(self.path, "same\n")
+        before = os.stat(self.path)
+        kit_tokens.write_if_changed(self.path, "same\n")
+        after = os.stat(self.path)
+        self.assertEqual((before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns))
 
 
 class KitTest(unittest.TestCase):

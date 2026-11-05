@@ -49,7 +49,10 @@ enum class PartKind : std::uint8_t {
   Switch,    ///< A switch and its words.
   Slider,    ///< A slider: its unit, ticks and trough.
   Figure,    ///< The words beside a slider saying what it is set to, at the left of the box.
-  Cells,     ///< The Config Editor's cells, each in `Part::boxes`.
+  /// A thing on a shelf, the option `Part::option` of `Part::setting`: its
+  /// box the whole thing, its slot and its name's mark in `Part::boxes`, and
+  /// the words under its name in `Part::caption`.
+  Thing,
   List,      ///< A scroller round a selection list: the list in `Part::inner`, its rows in `Part::boxes`.
   Reading,   ///< A reading: text on the window's gray, cut with an ellipsis.
   RowLabel,  ///< A name in a column of names before their readings or entries (`nx-row`): bold, at the right of its box.
@@ -81,15 +84,19 @@ struct Part {
   /// mockup's `data-off` has it; empty by default and for every other part.
   std::string_view off_text{};
   Setting setting = Setting::None;  ///< The value it shows or changes; none by default.
-  /// The option of `setting` a radio button stands for, from `0`; `-1`, the
-  /// default, for every other part.
+  /// The option of `setting` a radio button or a thing stands for, from
+  /// `0`; `-1`, the default, for every other part.
   int option = -1;
   Action action = Action::None;     ///< What a button does; nothing by default.
   /// A second box: a group's legend, a list's rows' view, the portrait's
   /// icon; nothing by default.
   Box inner{};
-  Box caption{};                    ///< The portrait's caption; nothing by default and for every other part.
-  std::span<const Box> boxes{};     ///< The cells of `Cells`, the rows of `List`; none by default.
+  /// The portrait's caption, the words under a thing's name; nothing by
+  /// default and for every other part.
+  Box caption{};
+  /// The rows of `List`, the slot and the name's mark of `Thing` in that
+  /// order; none by default.
+  std::span<const Box> boxes{};
 };
 
 /** @brief A panel, or an attention panel, as the mockup lays it out. */

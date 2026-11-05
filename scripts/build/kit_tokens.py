@@ -20,6 +20,7 @@ Only Python's standard library is needed (docs/adr/0008).
 import os
 import re
 import sys
+import tempfile
 
 import interface_kit
 
@@ -266,14 +267,27 @@ def header(found, source):
 
 
 def write_if_changed(path, text):
-    """Writes TEXT to PATH unless PATH holds it already."""
+    """Writes TEXT to PATH unless PATH holds it already.
+
+    The text goes into a file of its own beside PATH, which then takes
+    PATH's place in one step, because scripts/gates/tidy.sh runs many makes
+    at once and each makes the headers: a header written in place could be
+    read half written by another make.
+    """
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as existing:
             if existing.read() == text:
                 return
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as output:
-        output.write(text)
+    folder = os.path.dirname(path) or "."
+    os.makedirs(folder, exist_ok=True)
+    handle, written = tempfile.mkstemp(dir=folder, prefix=os.path.basename(path) + ".")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as output:
+            output.write(text)
+        os.replace(written, path)
+    except OSError:
+        os.unlink(written)
+        raise
 
 
 def main(arguments):

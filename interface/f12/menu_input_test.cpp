@@ -178,13 +178,17 @@ void TestMachinePanel() {
   f12::MenuInput input(values);
   input.Open();
   OpenEntry(input, kMachine);
-  Check(input.Focused() != nullptr && input.Focused()->setting == f12::Setting::Machine, kName,
-        "a panel focuses its first control");
-  Check(ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::Machine) && values.Choice(f12::Setting::Machine) == 1,
-        kName, "the right arrow chooses the next machine");
+  Check(input.Focused() != nullptr && input.Focused()->setting == f12::Setting::Model, kName,
+        "a panel focuses its first control, the shelf of boards");
+  Check(ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::Model) && values.Choice(f12::Setting::Model) == 1,
+        kName, "the right arrow chooses the next board");
   Press(input, PRVSLY_USAGE_LEFT);
-  Check(Press(input, PRVSLY_USAGE_LEFT).kind == f12::Outcome::Kind::None && values.Choice(f12::Setting::Machine) == 0, kName,
+  Check(Press(input, PRVSLY_USAGE_LEFT).kind == f12::Outcome::Kind::None && values.Choice(f12::Setting::Model) == 0, kName,
         "and the left arrow stops at the first");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::Variant &&
+            ChangedOf(Press(input, PRVSLY_USAGE_DOWN), f12::Setting::Variant) && values.Choice(f12::Setting::Variant) == 1,
+        kName, "Tab reaches the models beside the shelf, and the arrows choose one");
   Press(input, PRVSLY_USAGE_TAB);
   Check(Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && input.Choosing() == f12::Action::ChooseRom, kName,
         "Tab reaches Choose ROM..., Space presses it, and its panel opens");
@@ -205,7 +209,7 @@ void TestMachinePanel() {
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
-  Check(input.Focused()->setting == f12::Setting::Machine, kName, "and Tab wraps from the last control to the first");
+  Check(input.Focused()->setting == f12::Setting::Model, kName, "and Tab wraps from the last control to the first");
 }
 
 void TestShownControls() {
@@ -422,7 +426,7 @@ void TestClicks() {
   Check(ChangedOf(input.Click(On(f12::PanelId::Startup, f12::Setting::Verbose, -1)), f12::Setting::Verbose) &&
             values.On(f12::Setting::Verbose) && input.Focused()->setting == f12::Setting::Verbose,
         kName, "a click on a switch turns it over and focuses it");
-  Check(input.Click(On(f12::PanelId::Machine, f12::Setting::Machine, 1)).kind == f12::Outcome::Kind::None, kName,
+  Check(input.Click(On(f12::PanelId::Machine, f12::Setting::Model, 1)).kind == f12::Outcome::Kind::None, kName,
         "a control of a panel that isn't open takes no click");
 
   input.Click({.kind = f12::Target::Kind::Entry, .entry = kNetwork});
@@ -669,11 +673,14 @@ void TestNewBlankDiskDrives() {
 
 /// The rows Choose ROM...'s list shows at once in the test.
 constexpr std::size_t kRomsInView = 3;
-/// The Turbos' ROM's row in `f12::testing::ReadRoms`.
-constexpr std::size_t kTurboRomRow = 2;
+/// The Turbos' ROM's row in `f12::testing::ReadRoms` for a 68040 machine.
+constexpr std::size_t kTurboRomRow = 1;
+/// The NeXTstation Turbo Color's place in `next::kMachines`.
+constexpr int kStationTurboColor = 6;
 
 void TestChooseRom() {
   f12::MenuValues values;
+  values.SetChoice(f12::Setting::Machine, kStationTurboColor);
   f12::MenuInput input(values, {.folders = f12::testing::ReadCard, .roms = f12::testing::ReadRoms});
   input.SetRomRows(kRomsInView);
   input.SetRomInUse("Rev_3.3_v74.BIN");
@@ -681,9 +688,9 @@ void TestChooseRom() {
             input.Where() == f12::Place::Chooser && input.Choosing() == f12::Action::ChooseRom &&
             input.ChooserAt() == f12::ChooserFocus::Choices,
         kName, "Choose ROM... opens its panel, the keyboard at the list of the card's ROMs");
-  Check(input.ListNames().size() == 3 && input.ListNotes()[0] == "NeXT Computer" && input.ListChoice().Chosen() == kTurboRomRow &&
+  Check(input.ListNames().size() == 2 && input.ListNotes()[1] == "Turbos and Color" && input.ListChoice().Chosen() == kTurboRomRow &&
             input.ChosenRom() == "Rev_3.3_v74.BIN" && input.CanAct(),
-        kName, "each ROM with the machines it starts, the one in use chosen");
+        kName, "each ROM that starts the machine chosen with the machines it starts, the one in use chosen");
   Check(Press(input, PRVSLY_USAGE_UP).kind == f12::Outcome::Kind::Moved && input.ChosenRom() == "Rev_2.5_v66.BIN" &&
             ActOf(Press(input, PRVSLY_USAGE_RETURN), f12::Action::ChooseRom) && input.Where() == f12::Place::Panel &&
             input.ChosenRom() == "Rev_2.5_v66.BIN",
@@ -695,9 +702,14 @@ void TestChooseRom() {
         "Escape cancels, acting on nothing");
   f12::testing::OpenChooser(input, f12::Action::ChooseRom, f12::PanelId::Machine);
   Check(input.Click({.kind = f12::Target::Kind::ChoiceRow, .option = 0, .column = 0}).kind == f12::Outcome::Kind::Moved &&
-            input.ChosenRom() == "Rev_1.0_v41.BIN" && input.Click({.kind = f12::Target::Kind::Cancel}).kind == f12::Outcome::Kind::Moved &&
+            input.ChosenRom() == "Rev_2.5_v66.BIN" && input.Click({.kind = f12::Target::Kind::Cancel}).kind == f12::Outcome::Kind::Moved &&
             !input.Choosing(),
         kName, "a click on a ROM chooses it, and one on Cancel closes the panel without acting");
+  values.SetChoice(f12::Setting::Machine, 0);
+  f12::testing::OpenChooser(input, f12::Action::ChooseRom, f12::PanelId::Machine);
+  Check(input.ListNames().size() == 1 && input.ListNames()[0] == "Rev_1.0_v41.BIN" && !input.ListChoice().Chosen(), kName,
+        "the NeXT Computer chosen, it lists the ROMs that start it, the one in use not among them");
+  static_cast<void>(Press(input, PRVSLY_USAGE_ESCAPE));
   input.SetRomInUse("Rev_0.8_v31.BIN");
   f12::testing::OpenChooser(input, f12::Action::ChooseRom, f12::PanelId::Machine);
   Check(!input.ListChoice().Chosen() && input.ChosenRom().empty() && !input.CanAct() &&
@@ -730,7 +742,7 @@ void TestDrag() {
   Check(input.Dragging() == nullptr && input.Drag(On(f12::PanelId::Machine, f12::Setting::Memory, 4)).kind == f12::Outcome::Kind::None &&
             values.Choice(f12::Setting::Memory) == 0,
         kName, "letting go ends the drag");
-  static_cast<void>(input.Click(On(f12::PanelId::Machine, f12::Setting::Machine, 2)));
+  static_cast<void>(input.Click(On(f12::PanelId::Machine, f12::Setting::Model, 2)));
   Check(input.Dragging() == nullptr, kName, "a press on a control that is no slider starts none");
   static_cast<void>(input.Click(On(f12::PanelId::Machine, f12::Setting::Memory, 2)));
   input.Open();
@@ -746,6 +758,8 @@ void TestOffered() {
   Check(f12::Offered(memory, values) == 5, kName, "a control offers all its options until told fewer");
   values.SetRows(f12::Setting::Memory, 3);
   values.SetChoice(f12::Setting::Memory, 2);
+  // Past the shelf, the models and Choose ROM....
+  Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
   Check(f12::Offered(memory, values) == 3 && input.Focused() == &memory &&
@@ -757,12 +771,21 @@ void TestOffered() {
   values.SetRows(f12::Setting::WifiNetwork, 4);
   Check(f12::Offered(*f12::ControlOf(f12::PanelId::Network, f12::Setting::WifiNetwork), values) == 4, kName,
         "a list the machine fills offers its rows");
+  values.SetRows(f12::Setting::Variant, 2);
+  values.SetChoice(f12::Setting::Variant, 1);
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  OpenEntry(input, kMachine);
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::Variant && Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None &&
+            input.Click(On(f12::PanelId::Machine, f12::Setting::Variant, 3)).kind == f12::Outcome::Kind::Moved &&
+            values.Choice(f12::Setting::Variant) == 1,
+        kName, "the models stop at the last a NeXTcube comes in, and a click on one it doesn't changes nothing");
 }
 
 void TestLookUps() {
-  const f12::Control *machine = f12::ControlOf(f12::PanelId::Machine, f12::Setting::Machine);
+  const f12::Control *shelf = f12::ControlOf(f12::PanelId::Machine, f12::Setting::Model);
   const f12::Control *rom = f12::ControlOf(f12::PanelId::Info, f12::Setting::Rom);
-  Check(machine != nullptr && machine->kind == f12::Kind::Cells && rom != nullptr && rom->kind == f12::Kind::Reading &&
+  Check(shelf != nullptr && shelf->kind == f12::Kind::Shelf && rom != nullptr && rom->kind == f12::Kind::Reading &&
             f12::ControlOf(f12::PanelId::Info, f12::Setting::Volume) == nullptr,
         kName, "a panel's control for a value, a reading where nothing changes it, none where the panel lacks it");
   const f12::Control *eject = f12::ButtonOf(f12::PanelId::Disks, f12::Action::Eject);

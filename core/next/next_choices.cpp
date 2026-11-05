@@ -7,6 +7,8 @@
 
 #include "core/next/next_choices.hpp"
 
+#include "core/memory/span_at.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <ranges>
@@ -35,6 +37,38 @@ std::optional<std::size_t> MachineOf(Model model, bool turbo, bool color) {
     return std::nullopt;
   }
   return static_cast<std::size_t>(found - kMachines.begin());
+}
+
+std::size_t VariantsOf(Model model) {
+  // The models a board comes in are the first of them: a later one it comes
+  // in without an earlier one would leave a gap in the radio buttons.
+  std::size_t count = 0;
+  while (count < kVariants.size() && MachineOf(model, count)) {
+    ++count;
+  }
+  return count;
+}
+
+std::optional<std::size_t> MachineOf(Model model, std::size_t variant) {
+  if (variant >= kVariants.size()) {
+    return std::nullopt;
+  }
+  const Variant &chosen = At(std::span{kVariants}, variant);
+  return MachineOf(model, chosen.turbo, chosen.color);
+}
+
+std::size_t MachineFor(Model model, std::size_t variant) {
+  // The first of `kMachines` of a board is its Standard.
+  const auto standard = static_cast<std::size_t>(std::ranges::find(kMachines, model, &Machine::model) - kMachines.begin());
+  return MachineOf(model, variant).value_or(standard);
+}
+
+std::size_t ModelPlaceOf(Model model) { return static_cast<std::size_t>(std::ranges::find(kModels, model) - kModels.begin()); }
+
+std::size_t VariantOf(const Machine &machine) {
+  const auto found = std::ranges::find_if(
+      kVariants, [&machine](const Variant &variant) { return variant.turbo == machine.turbo && variant.color == machine.color; });
+  return static_cast<std::size_t>(found - kVariants.begin());
 }
 
 std::span<const Banks> MemoryOf(const Machine &machine) {

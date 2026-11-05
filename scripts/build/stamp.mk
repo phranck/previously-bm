@@ -9,10 +9,15 @@
 # first, and a header missing then is recorded without its folder, which no
 # rule can make.
 #
+# Each reading writes TEXT to a file of its own beside FILE and moves it
+# over FILE in one step, because scripts/gates/tidy.sh reads a makefile many
+# times at once: with one shared file, a reading compares a file another is
+# still writing, finds it different and moves it over FILE, which gives
+# FILE a new time and every file that depends on it a rebuild.
 
 prvsly_write_if_changed = $(shell mkdir -p $(dir $(1)) && \
-        printf '%s\n' '$(2)' > $(1).new && \
-        { cmp -s $(1).new $(1) && rm -f $(1).new || mv $(1).new $(1); })
+        new=$$(mktemp $(1).XXXXXX) && printf '%s\n' '$(2)' > "$$new" && \
+        { cmp -s "$$new" $(1) && rm -f "$$new" || mv "$$new" $(1); })
 
 # A "#" in a call would start a comment; in an assignment "\#" is one.
 prvsly_hash := \#

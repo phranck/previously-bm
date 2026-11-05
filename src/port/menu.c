@@ -25,6 +25,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "host/clock.h"
 #include "host/settings.h"
 #include "host/picture.h"
 #include "host/networking.h"
@@ -50,6 +51,10 @@
 #endif
 
 #define WPA_CONFIG "wpa_supplicant.conf"
+
+/* The wait while the output is full, before the test tone looks again: 1000
+   microseconds, 1 ms. */
+#define TONE_WAIT_US 1000
 
 /* Something changed that only takes effect after a reboot. */
 static int reboot_needed;
@@ -698,7 +703,10 @@ static void sound_menu(void)
 			continue;
 		}
 		if (chosen == S_TONE || chosen == S_TONE_NEXT) {
+			/* This menu waits for the whole tone, as it draws nothing while it plays. */
 			prvsly_next_sound_test_tone(chosen == S_TONE_NEXT);
+			while (prvsly_next_sound_test_tone_step())
+				prvsly_sleep_us(TONE_WAIT_US);
 			continue;
 		}
 		if (chosen != S_OUTPUT)

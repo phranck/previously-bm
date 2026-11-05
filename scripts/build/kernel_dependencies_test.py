@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Exercise the real kernel makefile in an isolated source and output tree.
+
+    python3 scripts/build/kernel_dependencies_test.py
+
+Requires the pinned Arm toolchain and built Pi 4 libraries (make pi4).
+The fixture owns every source, generated header, object and dependency file
+it changes. It never touches production source timestamps or build outputs.
+"""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+# Fixture makes own their parallel jobs. Python closes the parent make's
+# jobserver descriptors; inherited MAKEFLAGS would refer to closed pipes.
+MAKE_ENV = {key: value for key, value in os.environ.items()
+            if key not in {'MAKEFLAGS', 'MFLAGS', 'GNUMAKEFLAGS', 'MAKELEVEL'}}
+
+
+class KernelDependenciesTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.stdlib = ROOT / 'build/pi4/circle-stdlib'
+        if not (cls.stdlib / '.built').exists():
+            raise unittest.SkipTest('build Pi 4 libraries with make pi4 first')
+        cls.compiler_bin = subprocess.check_output(
+            ['make', '-s', 'print-toolchain-bin'], cwd=ROOT, env=MAKE_ENV, text=True).strip()
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='previously-deps-')
+        self.addCleanup(self.temporary.cleanup)
+        self.folder = Path(self.temporary.name)
+        for name in ['scripts', 'third_party', 'emulator', 'admin']:
+            (self.folder / name).symlink_to(ROOT / name, target_is_directory=True)
+        self.fixtures = self.folder / 'fixtures'
+        self.fixtures.mkdir()
+        self.write('value.h', '#define VALUE 7\n')
+        self.write('generated.hpp', '#define GENERATED 5\n')
+        self.write('probe.cpp', '#include "value.h"\n#include "generated.hpp"\n'
+                               'int probe() { return VALUE + GENERATED; }\n')
+        self.write('cprobe.c', '#include "value.h"\nint probe_c(void) { return VALUE; }\n')
+        self.write('aprobe.S', '#include "value.h"\n.text\n.global probe_asm\n'
+                              'probe_asm:\n mov w0, #VALUE\n ret\n')
+        self.log = self.folder / 'compiler.jsonl'
+        for name, compiler in [('c', 'gcc'), ('cpp', 'g++')]:
+            executable = str(Path(self.compiler_bin) / ('aarch64-none-elf-' + compiler))
+            wrapper = self.folder / ('compiler-' + name)
+            wrapper.write_text(
+                '#!/usr/bin/env python3\nimport json, os, sys\n'
+                'with open(' + repr(str(self.log)) + ', "a") as log:\n'
+                '    log.write(json.dumps(sys.argv[1:]) + "\\n")\n'
+                'os.execv(' + repr(executable) + ', [' + repr(executable) + '] + sys.argv[1:])\n')
+            wrapper.chmod(0o755)
+        self.objects = ['build/pi4/obj/fixtures/' + name + '.o'
+                        for name in ['probe', 'cprobe', 'aprobe']]
+        self.command = [
+            'make', '-s', '-j3', '-f', str(ROOT / 'scripts/build/kernel.mk'),
+            'BOARD=pi4', 'STDLIB=' + str(self.stdlib), 'OBJS=' + ' '.join(self.objects),
+            'BUILT_MODULES=fixture', 'PRVSLY_KIT_HEADERS=fixtures/generated.hpp',
+            'PRVSLY_VERSION=fixture', 'PRVSLY_COMMIT=fixture',
+            'CC=' + str(self.folder / 'compiler-c'),
+            'CPP=' + str(self.folder / 'compiler-cpp'),
+            'AS=' + str(self.folder / 'compiler-c')]
+        self.environment = dict(MAKE_ENV, PATH=self.compiler_bin + ':' + os.environ['PATH'])
+
+    def write(self, name, content):
+        path = self.fixtures / name
+        # GNU make 3.81 compares whole seconds. Shift only owned fixture
+        # inputs and outputs together, preserving their relative ordering.
+        # The changed file is then newer without waiting for the wall clock.
+        if list((self.folder / 'build').rglob('*.o')):
+            for subtree in [self.fixtures, self.folder / 'build']:
+                for owned in subtree.rglob('*'):
+                    if owned.is_file() and not owned.is_symlink():
+                        stamp = owned.stat()
+                        os.utime(owned, ns=(stamp.st_atime_ns, stamp.st_mtime_ns - 2_000_000_000))
+        path.write_text(content)
+        return path
+
+    def build(self, *options, succeeds=True):
+        self.log.write_text('')
+        result = subprocess.run(self.command + list(options) + self.objects,
+                                cwd=self.folder, env=self.environment, text=True, capture_output=True)
+        if succeeds:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        return [call for call in calls if '-c' in call], [call for call in calls if '-M' in call]
+
+    def test_compilation_keeps_dependencies_without_a_second_pass(self):
+        compiles, scans = self.build()
+        self.assertEqual(len(compiles), 3)
+        self.assertEqual(scans, [], 'dependency generation must be part of compilation')
+        self.assertTrue(all((self.folder / obj.replace('.o', '.d')).exists() for obj in self.objects))
+        self.assertEqual(self.build(), ([], []), 'an unchanged build does no compilation')
+
+    def test_header_changes_and_deleted_dependency_files_rebuild(self):
+        self.build()
+        self.write('value.h', '#define VALUE 8\n')
+        compiles, scans = self.build()
+        self.assertEqual(len(compiles), 3)
+        self.assertEqual(scans, [])
+        dependency = self.folder / self.objects[0].replace('.o', '.d')
+        dependency.unlink()
+        compiles, scans = self.build()
+        self.assertEqual(len(compiles), 1)
+        self.assertEqual(scans, [])
+        self.assertTrue(dependency.exists())
+
+    def test_moved_header_and_generated_header_rebuild(self):
+        self.build()
+        (self.fixtures / 'value.h').rename(self.fixtures / 'renamed.h')
+        for name in ['probe.cpp', 'cprobe.c', 'aprobe.S']:
+            path = self.fixtures / name
+            self.write(name, path.read_text().replace('value.h', 'renamed.h'))
+        compiles, scans = self.build()
+        self.assertEqual(len(compiles), 3)
+        self.assertEqual(scans, [])
+        self.write('generated.hpp', '#define GENERATED 9\n')
+        compiles, scans = self.build()
+        self.assertEqual(len(compiles), 1)
+        self.assertEqual(scans, [])
+
+    def test_system_header_dependencies_are_retained(self):
+        vendor = self.fixtures / 'vendor'
+        vendor.mkdir()
+        (vendor / 'vendor.hpp').write_text('#define VENDOR 3\n')
+        self.write('probe.cpp', '#include <vendor.hpp>\nint probe() { return VENDOR; }\n')
+        self.command.append('EXTRAINCLUDE=-isystem ' + str(vendor))
+        self.build()
+        dependency = self.folder / self.objects[0].replace('.o', '.d')
+        self.assertIn('vendor.hpp', dependency.read_text())
+
+    def test_dry_run_does_not_compile_or_rewrite_dependencies(self):
+        self.build()
+        before = {p: p.stat().st_mtime_ns for p in (self.folder / 'build').rglob('*.d')}
+        compiles, scans = self.build('-n', '-W', 'fixtures/probe.cpp')
+        self.assertEqual(compiles, [])
+        self.assertEqual(scans, [], 'make -n must not run dependency generation')
+        self.assertEqual(before, {p: p.stat().st_mtime_ns for p in before})
+
+    def test_disabled_dependency_checking_still_compiles(self):
+        compiles, scans = self.build('CHECK_DEPS=0')
+        self.assertEqual(len(compiles), 3)
+        self.assertEqual(scans, [])
+        self.assertFalse(list((self.folder / 'build').rglob('*.d')))
+
+
+if __name__ == '__main__':
+    unittest.main()

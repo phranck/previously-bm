@@ -40,6 +40,8 @@ builds both kernels: `build/pi4/previously-pi4.img` for the Pi 4 B and Pi 400, a
 
 The first build of a board copies the committed sources of circle-stdlib, with Circle and newlib, into `build/<board>/circle-stdlib`. It applies `patches/circle/` there, configures the copy for the board with Circle's options (`scripts/build/circle_options.mk`) and builds it with the addons the kernel links (`scripts/build/libraries.mk`). That takes a while. Later builds make only what changed, and a new revision of circle-stdlib, a patch added, changed or taken away, or another option builds the board's libraries again. The sources in `third_party/` are never changed.
 
+Each Pi compilation writes its header dependencies with the object. Vendored headers remain dependencies even when passed with `-isystem`. A missing dependency file rebuilds its object, and a moved header does not leave make with a missing target. The isolated integration tests run the actual kernel makefile with C, C++ and assembly fixtures during `make check`.
+
 | Command | What it does |
 |---|---|
 | `make`, `make all` | Both kernels |

@@ -64,6 +64,7 @@ test:
 # headers have to be there for the sources that include them.
 check: $(foreach board,$(PRVSLY_BOARDS),$(call prvsly_libraries,$(board))) $(PRVSLY_TOOLCHAIN_GCC) $(PRVSLY_KIT_HEADERS)
 	@python3 scripts/gates/depends.py
+	@python3 scripts/build/kernel_dependencies_test.py
 	@$(MAKE) --no-print-directory kit-lint
 	@for board in $(PRVSLY_BOARDS) desktop; do \
 		scripts/gates/tidy.sh $$board || exit 1; \

@@ -27,11 +27,14 @@ esac
 PATH="$(make -s print-toolchain-bin):$PATH"
 export PATH
 
+# Analysis needs compiler flags without writes to dependency files.
+# These overrides affect only command introspection.
 kernel_make() {
     if [ "$BOARD" = desktop ]; then
         make -s -f scripts/build/desktop.mk "$@"
     else
-        make -s -f scripts/build/kernel.mk BOARD="$BOARD" PRVSLY_TEST_API=1 "$@"
+        make -s -f scripts/build/kernel.mk BOARD="$BOARD" PRVSLY_TEST_API=1 \
+            PRVSLY_DEPENDENCY_FLAGS= PRVSLY_KEEP_DEPENDENCIES= "$@"
     fi
 }
 

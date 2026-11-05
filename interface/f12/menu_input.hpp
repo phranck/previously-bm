@@ -17,8 +17,9 @@
  * presses Insert while a disk image is chosen and Tab walks the browser and
  * the two buttons. In New Blank Disk...'s panel the up and down keys move the
  * choice through the list of sizes, Return presses Create and Tab walks the
- * list and the two buttons. Choose ROM...'s panel lists the card's ROMs the
- * same way, the one in use chosen, and Return presses Choose. Escape goes
+ * list and the two buttons. Choose ROM...'s panel lists the card's ROMs that
+ * start the machine chosen the same way, the one in use chosen, and Return
+ * presses Choose. Escape goes
  * back, F12 leaves. The keys are the mockup's
  * (`docs/f12-mockup/index.html`), and a keyboard alone reaches everything,
  * as P030 asks.
@@ -190,7 +191,7 @@ struct Target {
   /// With `Kind::Control`, the control; none otherwise and by default.
   const Control *control = nullptr;
   /// With `Kind::Control`, what the click picks: the radio button's option,
-  /// the cell, the list's row or the slider's step, from `0`; `-1` where it
+  /// the thing, the list's row or the slider's step, from `0`; `-1` where it
   /// picks none, as on a switch, a button or an entry, and by default.
   int option = -1;
   /// With `ChoiceRow` and `ChoiceArrow`, the browser's column, from `0`; `-1`
@@ -198,15 +199,27 @@ struct Target {
   int column = -1;
 };
 
+/**
+ * @brief How the card's ROMs that start a machine are read, as
+ *        `machine::ReadRomFolder()` reads them.
+ * @param folder The folder, from the card's root.
+ * @param machine The machine the ROMs are to start.
+ * @param out Where the ROMs go, each with the machines it starts as its note;
+ *        emptied first.
+ * @return `true` once the folder is read; `false` where it can't be, and
+ *         then @p out is empty.
+ */
+using ReadRoms = bool (*)(std::string_view folder, const next::Machine &machine, next::CardFolder &out);
+
 /** @brief How the menu's choosers read the card, each a reader of its own. */
 struct CardReaders {
   /// How the card's folders are read for Insert Disk...'s browser
   /// (`machine::ReadCardFolder()`); null, the default, reads nothing.
   next::ReadFolder folders = nullptr;
   /// How the card's ROMs are read for Choose ROM...'s list, from
-  /// `next::kRomsFolder` (`machine::ReadRomFolder()`); null, the default,
-  /// reads none.
-  next::ReadFolder roms = nullptr;
+  /// `next::kRomsFolder`, those that start the machine the Machine panel has
+  /// chosen (`machine::ReadRomFolder()`); null, the default, reads none.
+  ReadRoms roms = nullptr;
 };
 
 /// The menu's lit entry while none is lit: `-1`, as the menu opens without a
@@ -255,8 +268,9 @@ public:
    * A click on an entry lights it and opens it, as Return does. A click on a
    * control of the open panel gives it the focus and does what Space does
    * there, or picks its `option`: a switch turns over, a button acts or asks
-   * its question, a radio button, a cell, a list's row or a slider's step is
-   * chosen, and a list's chosen row is taken again. While a
+   * its question, a radio button, a thing on a shelf, a list's row or a
+   * slider's step is chosen, and a list's chosen row is taken again. An
+   * option the control doesn't offer now (`Offered()`) is not chosen. While a
    * question is asked only its two buttons answer, as Space on them does.
    *
    * @param target What it lands on.
@@ -556,8 +570,9 @@ private:
    */
   next::RowChoice &ActiveChoice();
 
-  /** @brief Reads the card's ROMs for Choose ROM...'s list and chooses the one
-   *         in use (`SetRomInUse()`) where the card holds it. */
+  /** @brief Reads the card's ROMs that start the machine the Machine panel has
+   *         chosen (`ChosenMachine()`) for Choose ROM...'s list, and chooses
+   *         the one in use (`SetRomInUse()`) where the card holds it. */
   void OpenRoms();
 
   /**
@@ -613,7 +628,7 @@ private:
   next::RowChoice m_Sizes;                 ///< New Blank Disk...'s chosen size and first row shown; nothing chosen at the top at the start.
   next::BlankKind m_BlankKind = next::BlankKind::HardDisk;  ///< The kind of blank disk its list offers; the hard disks at the start.
   std::size_t m_nSizeRows = 1;             ///< The rows its list shows at once, from `1`; `1` until set.
-  next::ReadFolder m_ReadRoms;             ///< How the card's ROMs are read; null reads none.
+  ReadRoms m_ReadRoms;                     ///< How the card's ROMs are read; null reads none.
   next::CardFolder m_Roms;                 ///< Choose ROM...'s ROMs, as last read; none at the start.
   next::RowChoice m_RomChoice;             ///< Choose ROM...'s chosen ROM and first row shown; nothing chosen at the top at the start.
   std::size_t m_nRomRows = 1;              ///< The rows its list shows at once, from `1`; `1` until set.

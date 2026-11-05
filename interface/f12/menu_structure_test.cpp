@@ -91,7 +91,8 @@ void TestOnePlaceEach() {
   bool once = true;
   for (std::size_t value = static_cast<std::size_t>(f12::Setting::Machine); value < f12::kSettings; value++) {
     const auto setting = static_cast<f12::Setting>(value);
-    const bool reading_only = setting == f12::Setting::Version || setting == f12::Setting::Speed ||
+    // The machine is a reading too: the board and its model choose it.
+    const bool reading_only = setting == f12::Setting::Machine || setting == f12::Setting::Version || setting == f12::Setting::Speed ||
                               setting == f12::Setting::Display || setting == f12::Setting::Address ||
                               setting == f12::Setting::Board || setting == f12::Setting::DriveDisk ||
                               setting == f12::Setting::SoundPlaying;
@@ -114,7 +115,8 @@ void TestEffects() {
     const std::optional<f12::Control> control = Changing(setting);
     return control ? control->effect : f12::Effect::None;
   };
-  Check(effect(f12::Setting::Machine) == f12::Effect::RestartsNext && effect(f12::Setting::Rom) == f12::Effect::Action &&
+  Check(effect(f12::Setting::Model) == f12::Effect::RestartsNext && effect(f12::Setting::Variant) == f12::Effect::RestartsNext &&
+            effect(f12::Setting::Rom) == f12::Effect::Action &&
             effect(f12::Setting::Memory) == f12::Effect::RestartsNext &&
             effect(f12::Setting::VariableSpeed) == f12::Effect::RestartsNext,
         kName, "machine, memory and variable speed restart the NeXT, a ROM is chosen by a button");
@@ -146,9 +148,9 @@ void TestChoices() {
     const std::optional<f12::Control> control = Changing(setting);
     return control ? control->options.size() : 0;
   };
-  Check(options(f12::Setting::Machine) == 7 && options(f12::Setting::Memory) == 5 &&
+  Check(options(f12::Setting::Model) == 3 && options(f12::Setting::Variant) == 4 && options(f12::Setting::Memory) == 5 &&
             options(f12::Setting::MouseSpeed) == 5,
-        kName, "seven machines, five memory sizes, five mouse speeds");
+        kName, "three boards in four models, five memory sizes, five mouse speeds");
   Check(options(f12::Setting::StartFrom) == 5 && options(f12::Setting::PictureSize) == 5 &&
             options(f12::Setting::Resolution) == 3 && options(f12::Setting::Volume) == 11 &&
             options(f12::Setting::Output) == 4 && options(f12::Setting::Connection) == 3 &&

@@ -90,8 +90,10 @@ bool Placed(const f12::PanelLayout &layout, const f12::Control &control) {
     case f12::Kind::Button:
       return HasButton(layout, control.action);
     case f12::Kind::Radio:
+    case f12::Kind::Shelf:
       for (std::size_t option = 0; option < control.options.size(); option++) {
-        if (!Has(layout, f12::PartKind::Radio, control.setting, static_cast<int>(option))) {
+        const f12::PartKind part = control.kind == f12::Kind::Radio ? f12::PartKind::Radio : f12::PartKind::Thing;
+        if (!Has(layout, part, control.setting, static_cast<int>(option))) {
           return false;
         }
       }
@@ -101,8 +103,6 @@ bool Placed(const f12::PanelLayout &layout, const f12::Control &control) {
     case f12::Kind::Slider:
       return Has(layout, f12::PartKind::Slider, control.setting, -1) &&
              Has(layout, f12::PartKind::Figure, control.setting, -1);
-    case f12::Kind::Cells:
-      return Has(layout, f12::PartKind::Cells, control.setting, -1);
     case f12::Kind::List:
       return Has(layout, f12::PartKind::List, control.setting, -1);
     case f12::Kind::Entry:
@@ -131,6 +131,26 @@ void TestPanels() {
   Check(&f12::LayoutOf(f12::PanelId::Disks, true) != &f12::LayoutOf(f12::PanelId::Disks, false) &&
             &f12::LayoutOf(f12::PanelId::Info, true) == &f12::LayoutOf(f12::PanelId::Info, false),
         kName, "only the Disks panel stands otherwise for an optical or floppy drive");
+}
+
+void TestShelf() {
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
+  std::size_t things = 0;
+  bool laid_out = true;
+  for (const f12::Part &part : machine.parts) {
+    if (part.kind != f12::PartKind::Thing) {
+      continue;
+    }
+    ++things;
+    // The slot, then the name's mark under it, both inside the thing, and the
+    // words under the name below both.
+    laid_out = laid_out && part.boxes.size() == 2 && part.boxes[0].top >= part.box.top &&
+               part.boxes[1].top == part.boxes[0].top + part.boxes[0].height && part.boxes[1].width >= part.boxes[0].width &&
+               part.caption.top >= part.boxes[1].top + part.boxes[1].height &&
+               part.caption.top + part.caption.height <= part.box.top + part.box.height && !part.text.empty();
+  }
+  Check(things == prvsly::next::kModels.size() && laid_out, kName,
+        "a thing for each board on the shelf, its slot above its name's mark and the words under them, inside it");
 }
 
 void TestMenu() {
@@ -457,6 +477,7 @@ void TestChooseRomMeasured() {
 
 int main() {
   TestPanels();
+  TestShelf();
   TestMenu();
   TestControlsPlaced();
   TestNetworkColumns();

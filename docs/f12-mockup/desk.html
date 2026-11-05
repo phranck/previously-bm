@@ -56,8 +56,15 @@
      gives it. */
   .browser { height: 168px; }
   .choice:focus-visible { outline: 1px solid var(--black); outline-offset: 1px; }
-  /* The seven machines wrap onto a second row, as the Config Editor's do. */
-  #machines { flex-wrap: wrap; }
+  /* The three machines as icons on a shelf, the chosen one's model beside
+     them. The shelf is as wide as its three tiles and no wider, so the models
+     stand right beside the last one. */
+  .machine { display: grid; grid-template-columns: max-content 1fr; gap: 12px; align-items: center; }
+  #machines { grid-template-columns: repeat(3, var(--tile)); padding: 2px 0; background: none; }
+  /* The processor a machine has with the model chosen, under its name,
+     smaller and gray as what a list row says beside its name. */
+  #machines .cpu { font-size: var(--status-size); color: var(--dark); margin-top: 2px; }
+  #machines nx-thing:focus-visible { outline: 1px solid var(--black); outline-offset: -1px; }
 
   /* What a slider sets, said beside it, as the Controls chapter asks. It
      stands right after the slider, in a column wide enough for the longest
@@ -137,13 +144,21 @@
   <div class="stack">
     <fieldset class="group">
       <legend>Machine</legend>
-      <div class="choices" id="machines" data-f12="Machine"></div>
+      <div class="machine">
+        <nx-shelf id="machines" data-f12="Model"></nx-shelf>
+        <div class="one-column" id="variants">
+          <label class="two-state"><input type="radio" class="radio" name="variant" data-f12="Variant:0"><span>Standard</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="variant" data-f12="Variant:1"><span>Turbo</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="variant" data-f12="Variant:2"><span>Color</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="variant" data-f12="Variant:3"><span>Turbo Color</span></label>
+        </div>
+      </div>
     </fieldset>
     <div class="columns">
       <fieldset class="group">
         <legend>ROM and Memory</legend>
         <div class="stack">
-          <div class="pair"><button id="choose-rom" data-f12="ChooseRom">Choose ROM...</button><nx-field data-f12="Rom">Rev_3.3_v74.BIN</nx-field></div>
+          <div class="pair"><button id="choose-rom" data-f12="ChooseRom">Choose ROM...</button><nx-field id="rom" data-f12="Rom">Rev_3.3_v74.BIN</nx-field></div>
           <div class="slid"><nx-slider id="memory" data-f12="Memory"></nx-slider><span class="figure" id="memory-figure" data-f12="Memory">32 MB</span></div>
         </div>
       </fieldset>
@@ -402,22 +417,80 @@ fill(byId("networks"), [["Brandstätter", "secure, strong"], ["Bodensee-Gast", "
     option.append(label, signal);
   });
 
-/* The machines, as the Config Editor offers them: raised cells, the chosen one
-   white. */
+/* The three machines as icons, and the models each comes in, in the order of
+   the radio buttons beside them: Standard, Turbo, Color, Turbo Color. A model
+   a machine does not come in is disabled, so the buttons stand in the same
+   place whatever machine is chosen. Each machine and model together is one of
+   Previous's seven (kMachines and kVariants in core/next/next_choices.hpp). */
+const VARIANTS = { STANDARD: 0, TURBO: 1, COLOR: 2, TURBO_COLOR: 3 };
+const MACHINES = [
+  { name: "NeXT Computer", icon: "nextcube", cpu: "68030", variants: 1 },
+  { name: "NeXTcube", icon: "nextcube", cpu: "68040", variants: 2 },
+  { name: "NeXTstation", icon: "nextstation", cpu: "68040", variants: 4 },
+];
+/* The clock of a plain machine and of a Turbo (kPlainMegahertz and
+   kTurboMegahertz in core/next/next_choices.hpp). */
+const PLAIN_MHZ = 25;
+const TURBO_MHZ = 33;
+const isTurbo = (variant) => variant === VARIANTS.TURBO || variant === VARIANTS.TURBO_COLOR;
+/* The model a machine takes when it is chosen: the one chosen where it comes
+   in that one, Standard where it does not. */
+const variantFor = (at, variant) => (variant < MACHINES[at].variants ? variant : VARIANTS.STANDARD);
+
 const machines = byId("machines");
-for (const [name, chosen] of [["NeXT Computer", false], ["NeXTcube", false], ["NeXTcube Turbo", false],
-                              ["NeXTstation", false], ["NeXTstation Turbo", false],
-                              ["NeXTstation Color", false], ["NeXTstation Turbo Color", true]]) {
-  const cell = document.createElement("div");
-  cell.className = "choice";
-  cell.tabIndex = 0;
-  cell.textContent = name;
-  cell.toggleAttribute("chosen", chosen);
-  cell.addEventListener("click", () => {
-    for (const each of machines.children) each.toggleAttribute("chosen", each === cell);
+const variants = [...byId("variants").querySelectorAll("input.radio")];
+let machineAt = 2;
+let variantAt = VARIANTS.TURBO_COLOR;
+
+const things = MACHINES.map((machine) => {
+  const thing = document.createElement("nx-thing");
+  thing.setAttribute("icon", machine.icon);
+  thing.setAttribute("label", machine.name);
+  thing.tabIndex = 0;
+  machines.append(thing);
+  const cpu = document.createElement("span");
+  cpu.className = "cpu";
+  thing.append(cpu);
+  return thing;
+});
+
+/* Says under each icon the processor it has with the model it would take,
+   marks the chosen machine, and sets the radio buttons to the models it
+   comes in. */
+function showMachine() {
+  things.forEach((thing, at) => {
+    const mhz = isTurbo(variantFor(at, variantAt)) ? TURBO_MHZ : PLAIN_MHZ;
+    thing.querySelector(".cpu").textContent = `${MACHINES[at].cpu}, ${mhz} MHz`;
+    thing.toggleAttribute("chosen", at === machineAt);
   });
-  machines.append(cell);
+  variants.forEach((radio, variant) => {
+    radio.disabled = variant >= MACHINES[machineAt].variants;
+    radio.checked = variant === variantAt;
+  });
 }
+/* Each change of machine or model shows it, and the ROM follows it. */
+const chooseMachine = (at) => {
+  machineAt = at;
+  variantAt = variantFor(at, variantAt);
+  showMachine();
+  followRom();
+};
+things.forEach((thing, at) => {
+  thing.addEventListener("click", () => chooseMachine(at));
+  /* The arrow keys walk the shelf while it has the focus, as a list's do. */
+  thing.addEventListener("keydown", (event) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (by === undefined) return;
+    event.preventDefault();
+    const next = Math.max(0, Math.min(at + by, things.length - 1));
+    things[next].focus();
+    chooseMachine(next);
+  });
+});
+variants.forEach((radio, variant) => {
+  radio.addEventListener("change", () => { variantAt = variant; showMachine(); followRom(); });
+});
+showMachine();
 
 /* A note bound to a switch (data-f12) says its data-on while the switch is on
    and its data-off while it is off, again each time it is switched. */
@@ -541,15 +614,42 @@ function listed(rows, chosen) {
   });
   return scroller;
 }
-/* Choose ROM... lists the ROM files in the card's roms folder, each with the
-   machines it starts, as docs/ROMS.txt says, the one in use chosen; the
-   panel wears the machine's picture. Shown to phranck before it is built
+/* The ROM files in the card's roms folder, each with the machines it starts,
+   as docs/ROMS.txt says: `starts` tells whether it starts a machine in a
+   model, numbered as MACHINES and VARIANTS are (RomStarts in
+   emulator/previous/machine/machine_rules.hpp). */
+const ROMS = [
+  { file: "Rev_1.0_v41.BIN", says: "NeXT Computer", starts: (machine) => machine === 0 },
+  { file: "Rev_2.5_v66.BIN", says: "NeXTcube, NeXTstation, NeXTstation Color",
+    starts: (machine, variant) => machine !== 0 && !isTurbo(variant) },
+  { file: "Rev_3.3_v74.BIN", says: "Turbos and Color",
+    starts: (machine, variant) => machine !== 0 && variant !== VARIANTS.STANDARD },
+];
+const VARIANT_NAMES = ["", " Turbo", " Color", " Turbo Color"];
+/* A ROM that does not start the machine and model chosen gives way to the
+   first that does, as Previously finds a machine's ROM where none is
+   chosen. */
+function followRom() {
+  const field = byId("rom");
+  const fits = ROMS.filter((rom) => rom.starts(machineAt, variantAt));
+  if (!fits.some((rom) => rom.file === field.textContent)) field.textContent = fits[0].file;
+}
+/* Choose ROM... lists only the ROMs that start the machine and model chosen,
+   the one in use chosen, in a panel that wears the machine's picture; Choose
+   puts the one chosen in the field. Shown to phranck before it is built
    (P118). */
-byId("choose-rom").addEventListener("click", () => ask.ask({
-  name: "Choose ROM", subtitle: "for the NeXTstation Turbo Color", icon: "nextstation",
-  text: [listed([["Rev_1.0_v41.BIN", "NeXT Computer"], ["Rev_2.5_v66.BIN", "NeXTcube, NeXTstation"],
-                 ["Rev_3.3_v74.BIN", "Turbos and Color"]], 2)],
-  confirm: "Choose", cancel: "Cancel" }));
+byId("choose-rom").addEventListener("click", () => {
+  const machine = MACHINES[machineAt];
+  const roms = ROMS.filter((rom) => rom.starts(machineAt, variantAt));
+  const field = byId("rom");
+  const list = listed(roms.map((rom) => [rom.file, rom.says]), Math.max(roms.findIndex((rom) => rom.file === field.textContent), 0));
+  ask.ask({ name: "Choose ROM", subtitle: `for the ${machine.name}${VARIANT_NAMES[variantAt]}`, icon: machine.icon,
+            text: [list], confirm: "Choose", cancel: "Cancel" })
+    .then((chose) => {
+      const at = [...list.querySelector(".options").children].findIndex((option) => option.hasAttribute("chosen"));
+      if (chose && at >= 0) field.textContent = roms[at].file;
+    });
+});
 /* A card to browse: what each folder holds, a folder's name ending in "/".
    Only folders and disk images are listed, as the Open panel lists only what
    the application can open. */

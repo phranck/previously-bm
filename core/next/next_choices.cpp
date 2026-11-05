@@ -57,6 +57,12 @@ std::optional<std::size_t> MachineOf(Model model, std::size_t variant) {
   return MachineOf(model, chosen.turbo, chosen.color);
 }
 
+std::size_t MachineFor(Model model, std::size_t variant) {
+  // The first of `kMachines` of a board is its Standard.
+  const auto standard = static_cast<std::size_t>(std::ranges::find(kMachines, model, &Machine::model) - kMachines.begin());
+  return MachineOf(model, variant).value_or(standard);
+}
+
 std::size_t ModelPlaceOf(Model model) { return static_cast<std::size_t>(std::ranges::find(kModels, model) - kModels.begin()); }
 
 std::size_t VariantOf(const Machine &machine) {

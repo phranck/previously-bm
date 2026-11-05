@@ -93,6 +93,22 @@ std::size_t SizesOf(std::size_t machine) {
  */
 std::size_t ShownMemory(const machine::NextSettings &settings) { return settings.memory.value_or(SizesOf(settings.machine) - 1); }
 
+/**
+ * @brief Shows a machine as the Machine panel chooses it: the machine, its
+ *        board on the shelf, and its model among those the board comes in.
+ * @param machine The machine's place in `next::kMachines`, any; one out of
+ *        range is the first.
+ * @param values Where the values go.
+ */
+void ShowMachine(std::size_t machine, MenuValues &values) {
+  const std::size_t known = machine < next::kMachines.size() ? machine : 0;
+  const next::Machine &shown = At(std::span{next::kMachines}, known);
+  values.SetChoice(Setting::Machine, static_cast<int>(known));
+  values.SetChoice(Setting::Model, static_cast<int>(next::ModelPlaceOf(shown.model)));
+  values.SetRows(Setting::Variant, static_cast<int>(next::VariantsOf(shown.model)));
+  values.SetChoice(Setting::Variant, static_cast<int>(next::VariantOf(shown)));
+}
+
 /// Percent in a whole: `100`, `scale`'s `1.0`.
 constexpr double kPercent = 100.0;
 /// The picture size slider's last step: `4`, for 100 %.
@@ -284,6 +300,7 @@ void ShowNextSettings(const machine::NextSettings &settings, MenuValues &values)
   for (const ChoiceField &choice : kChoices) {
     values.SetChoice(choice.setting, static_cast<int>(settings.*choice.field));
   }
+  ShowMachine(settings.machine, values);
   values.SetRows(Setting::Memory, static_cast<int>(SizesOf(settings.machine)));
   values.SetChoice(Setting::Memory, static_cast<int>(ShownMemory(settings)));
   for (const SwitchField &on : kSwitches) {
@@ -334,10 +351,14 @@ machine::NextSettings FileMachine(const machine::NextSettings &running, std::str
 }
 
 void FollowChange(Setting changed, MenuValues &values) {
-  if (changed != Setting::Machine) {
+  if (!ChoosesMachine(changed)) {
     return;
   }
-  const std::size_t sizes = SizesOf(static_cast<std::size_t>(values.Choice(Setting::Machine)));
+  const auto place = std::min(static_cast<std::size_t>(values.Choice(Setting::Model)), next::kModels.size() - 1);
+  const std::size_t machine =
+      next::MachineFor(At(std::span{next::kModels}, place), static_cast<std::size_t>(values.Choice(Setting::Variant)));
+  ShowMachine(machine, values);
+  const std::size_t sizes = SizesOf(machine);
   values.SetRows(Setting::Memory, static_cast<int>(sizes));
   values.SetChoice(Setting::Memory, static_cast<int>(sizes - 1));
 }

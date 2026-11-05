@@ -3,7 +3,7 @@
  * @brief What every control of the F12 menu shows now.
  *
  * One row a `Setting` (`menu_structure.hpp`): the choice of a radio group, a
- * slider, the cells, a list or a stepper; whether a switch is on; an
+ * slider, a shelf, a list or a stepper; whether a switch is on; an
  * entry's text; how many rows a list filled at run time has. The menu's
  * input changes them as keys come (`menu_input.hpp`), and the menu's panels
  * in the kernel (P068) fill them from where each value lives and write the
@@ -29,8 +29,8 @@ namespace prvsly::f12 {
 class MenuValues {
 public:
   /**
-   * @brief A choice: the option chosen of a radio group, a slider, the
-   *        cells, a list or a stepper.
+   * @brief A choice: the option chosen of a radio group, a slider, a shelf,
+   *        a list or a stepper.
    * @param setting The value, any.
    * @return The option's index, from `0`; `0` until set.
    */
@@ -106,8 +106,8 @@ public:
   /**
    * @brief How many rows a list filled at run time has, the Wi-Fi networks
    *        in reach; or how many of a control's own options it offers now,
-   *        the first ones, as the memory a machine takes (`Offered()` in
-   *        `menu_input.hpp`).
+   *        the first ones, as the memory a machine takes and the models a
+   *        board comes in (`Offered()` in `menu_input.hpp`).
    * @param setting The value, any.
    * @return The rows, from `0`; `0` until set, which for a control with
    *         options of its own offers all of them.
@@ -177,6 +177,14 @@ private:
   bool m_bResolutionChoice = false;       ///< Whether the resolution applies; `false` at the start.
   bool m_bDiskInDrive = false;            ///< Whether the drive shown has a disk in it; `false` at the start.
 };
+
+/**
+ * @brief The machine the Machine panel has chosen (`Setting::Machine`), whose
+ *        ROMs Choose ROM... lists and whose picture and name its panel shows.
+ * @param values The values.
+ * @return Its entry in `next::kMachines`; the first for a choice past them.
+ */
+[[nodiscard]] const next::Machine &ChosenMachine(const MenuValues &values);
 
 }  // namespace prvsly::f12
 

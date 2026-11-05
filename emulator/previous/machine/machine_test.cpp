@@ -3,7 +3,8 @@
 //
 // Tests what the NeXT's machine works out without Previous
 // (emulator/previous/machine/machine_rules.hpp): the kind of ROM each
-// machine starts from, a ROM's kind by its size and name, a ROM's file name, the newer of two ROMs, a path on the card
+// machine starts from and the kinds that start it, a ROM's kind by its size
+// and name, a ROM's file name, the newer of two ROMs, a path on the card
 // that fits or doesn't, a frame due once a refresh and again from now after
 // a pause, a display's refresh rate and its measure with a refresh missed,
 // the NeXT's speed, and a share in percent.
@@ -43,9 +44,25 @@ void TestRoms() {
         name, "the NeXT Computer starts from the 68030's ROM, the other machines without a Turbo from the 68040's");
   Check(kind_of("NeXTcube Turbo") == RomKind::kTurbo && kind_of("NeXTstation Turbo Color") == RomKind::kTurbo, name,
         "a Turbo starts from the Turbos' ROM");
-  Check(prvsly::RomMachines(RomKind::k68030) == "NeXT Computer" && prvsly::RomMachines(RomKind::k68040) == "NeXTcube, NeXTstation" &&
+  Check(prvsly::RomMachines(RomKind::k68030) == "NeXT Computer" &&
+            prvsly::RomMachines(RomKind::k68040) == "NeXTcube, NeXTstation, NeXTstation Color" &&
             prvsly::RomMachines(RomKind::kTurbo) == "Turbos and Color",
         name, "each kind names the machines it starts, in the mockup's words");
+  const auto starts = [](RomKind kind, std::string_view machine) {
+    return prvsly::RomStarts(kind, *std::ranges::find(prvsly::next::kMachines, machine, &prvsly::next::Machine::name));
+  };
+  Check(starts(RomKind::k68030, "NeXT Computer") && !starts(RomKind::k68040, "NeXT Computer") &&
+            !starts(RomKind::kTurbo, "NeXT Computer"),
+        name, "the NeXT Computer starts from the 68030's ROM alone");
+  Check(starts(RomKind::k68040, "NeXTcube") && !starts(RomKind::kTurbo, "NeXTcube") && starts(RomKind::k68040, "NeXTstation") &&
+            !starts(RomKind::k68030, "NeXTstation"),
+        name, "the NeXTcube and the NeXTstation from the 68040's alone");
+  Check(starts(RomKind::k68040, "NeXTstation Color") && starts(RomKind::kTurbo, "NeXTstation Color") &&
+            !starts(RomKind::k68030, "NeXTstation Color"),
+        name, "the NeXTstation Color from the 68040's and the Turbos', as docs/ROMS.txt says");
+  Check(starts(RomKind::kTurbo, "NeXTcube Turbo") && !starts(RomKind::k68040, "NeXTcube Turbo") &&
+            starts(RomKind::kTurbo, "NeXTstation Turbo Color") && !starts(RomKind::k68040, "NeXTstation Turbo Color"),
+        name, "a Turbo from the Turbos' alone");
   Check(KindOfRom("Rev_1.0_v41.BIN", kSmallRom) == RomKind::k68030, name, "64K is the 68030's");
   Check(KindOfRom("Rev_2.5_v66.BIN", kLargeRom) == RomKind::k68040 && KindOfRom("Rev_3.3_v74.BIN", kLargeRom) == RomKind::kTurbo,
         name, "128K: 2.x is the 68040's and 3.x the Turbos'");

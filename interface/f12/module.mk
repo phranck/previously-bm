@@ -18,7 +18,7 @@ interface/f12/menu_settings_test.sources = interface/f12/menu_settings_test.cpp 
 # What draws the menu, which its picture's test and its clicks' test build
 # on. Expanded when a rule is made, since interface/nextstep/module.mk is
 # read after this one.
-interface/f12/drawing_sources = interface/f12/menu_picture.cpp interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp $(interface/f12/choose_sources) $(interface/nextstep.sources) core/text/text_line.cpp core/text/utf8.cpp
+interface/f12/drawing_sources = interface/f12/menu_picture.cpp interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp $(interface/f12/choose_sources) $(interface/nextstep.sources) core/next/next_choices.cpp core/text/text_line.cpp core/text/utf8.cpp
 interface/f12/menu_picture_test.sources = interface/f12/menu_picture_test.cpp $(interface/f12/drawing_sources)
 interface/f12/menu_target_test.sources = interface/f12/menu_target_test.cpp interface/f12/menu_target.cpp $(interface/f12/drawing_sources)
 interface/f12/menu_message_test.sources = interface/f12/menu_message_test.cpp interface/f12/menu_message.cpp $(interface/f12/drawing_sources)

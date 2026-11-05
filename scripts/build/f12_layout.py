@@ -53,7 +53,7 @@ NOTICES = {"admin": "Admin", "admin-claimed": "AdminClaimed", "disk": "MissingDi
 # A part's kind in LAYOUT, and its PartKind.
 KINDS = {
     "group": "Group", "radio": "Radio", "switch": "Switch", "slider": "Slider", "figure": "Figure",
-    "cells": "Cells", "list": "List", "reading": "Reading", "row-label": "RowLabel", "label": "Label",
+    "thing": "Thing", "list": "List", "reading": "Reading", "row-label": "RowLabel", "label": "Label",
     "entry": "Entry", "button": "Button", "note": "Note", "portrait": "Portrait", "icon": "Icon",
     "name": "Name", "line": "Line", "pane": "Pane", "subtitle": "Subtitle", "browser": "Browser",
 }
@@ -105,17 +105,17 @@ def binding(part):
 
 def table(name, parts, lines):
     """Appends PARTS as the table NAME, and before it the tables of boxes the
-    cells and rows among them need, to LINES."""
+    lists' rows and the things' marks among them need, to LINES."""
     entries = []
     for at, part in enumerate(parts):
         kind = KINDS.get(part["kind"])
         if kind is None:
             raise LayoutError("%s: no kind %r" % (name, part["kind"]))
-        boxes = part.get("cells") or part.get("rows") or []
+        boxes = part.get("rows") or part.get("marks") or []
         boxes_name = "{}"
         if boxes:
             boxes_name = "%sBoxes%d" % (name, at)
-            lines.append("/// The boxes of `%s`'s part %d: its %s." % (name, at, "cells" if part.get("cells") else "rows"))
+            lines.append("/// The boxes of `%s`'s part %d: its %s." % (name, at, "rows" if part.get("rows") else "slot and name"))
             lines.append("inline constexpr std::array<Box, %d> %s{{%s}};" % (len(boxes), boxes_name, ", ".join(box(each) for each in boxes)))
         setting, option, action = binding(part)
         inner = part.get("legend") or part.get("content") or part.get("icon")

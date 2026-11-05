@@ -66,13 +66,13 @@ ENTRY_SOUND = 5
 ENTRY_RESTART_NEXT = 7
 # The Tabs from a panel's first control to one of its own, in the order Tab
 # walks them (FocusableOf() in interface/f12/menu_input.hpp): in the Machine
-# panel from the machines' cells past Choose ROM..., the memory and Swap
-# Command and Alternate to the mouse's speed, and one more to Ethernet
-# Connected; in the Disks panel, for a SCSI target with no disk in it, from
-# the list of drives past the kinds and Write Protected to New Blank Disk...,
-# as the disabled Eject takes no focus.
-TABS_TO_MOUSE_SPEED = 4
-TABS_TO_ETHERNET = 5
+# panel from the shelf of boards past the models, Choose ROM..., the memory
+# and Swap Command and Alternate to the mouse's speed, and one more to
+# Ethernet Connected; in the Disks panel, for a SCSI target with no disk in
+# it, from the list of drives past the kinds and Write Protected to New Blank
+# Disk..., as the disabled Eject takes no focus.
+TABS_TO_MOUSE_SPEED = 5
+TABS_TO_ETHERNET = 6
 TABS_TO_NEW_BLANK_DISK = 3
 MOUSE_SPEEDS = 5  # the Machine panel's mouse speeds: the right arrow this often reaches the fastest from any
 # The Up presses that take New Blank Disk...'s list from its default, 660 MB

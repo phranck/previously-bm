@@ -7,8 +7,9 @@
 // resolution choice, a password drawn as dots, each network's note beside
 // its name and the rows a panel's list shows, the question with its focus
 // on Cancel first, a disabled button and Write Protected disabled for the
-// disk the NeXT starts from, the machines' cells, the keyboard's ring round a
-// button and the time zone, a reading cut where its field ends, the drawing
+// disk the NeXT starts from, the shelf of boards with the processor each has
+// and the models the chosen one doesn't come in disabled, the keyboard's
+// ring round a button and the time zone, a reading cut where its field ends, the drawing
 // of the board in the Info panel's portrait, Choose ROM...'s panel with the
 // card's ROMs and the machine's picture, and a message on the desk alone.
 // Each check but the portrait's compares two pictures that differ in one
@@ -402,12 +403,13 @@ void TestNewBlankDisk() {
  * @brief The card's roms folder as `f12::testing::ReadRoms` holds it, but
  *        with nothing beside its ROMs.
  * @param folder The folder from the card's root.
+ * @param machine The machine the ROMs are to start.
  * @param out Where its ROMs go.
  * @return As `f12::testing::ReadRoms()`.
  */
-bool ReadRomsWithoutNotes(std::string_view folder, prvsly::next::CardFolder &out) {
+bool ReadRomsWithoutNotes(std::string_view folder, const prvsly::next::Machine &machine, prvsly::next::CardFolder &out) {
   prvsly::next::CardFolder noted;
-  const bool read = f12::testing::ReadRoms(folder, noted);
+  const bool read = f12::testing::ReadRoms(folder, machine, noted);
   out.Clear();
   for (const std::string_view name : noted.Names()) {
     static_cast<void>(out.Add(name, false));
@@ -515,6 +517,26 @@ void TestStartDiskProtection() {
         kName, "Write Protected's words are dark gray for the hard disk the NeXT starts from, black for one it does not");
 }
 
+/**
+ * @brief A thing on the Machine panel's shelf.
+ * @param layout The Machine panel's layout.
+ * @param board The board's place on the shelf.
+ * @return Its part.
+ */
+const f12::Part &ThingOf(const f12::PanelLayout &layout, int board) {
+  return *std::ranges::find_if(layout.parts, [board](const f12::Part &part) { return part.kind == f12::PartKind::Thing && part.option == board; });
+}
+
+/// The boards' places on the shelf, `next::kModels`.
+constexpr int kComputerBoard = 0;
+constexpr int kCubeBoard = 1;     ///< As `kComputerBoard`.
+constexpr int kStationBoard = 2;  ///< As `kComputerBoard`.
+/// The Turbo's place among the models.
+constexpr int kTurboModel = 1;
+/// The Color's and the Turbo Color's.
+constexpr int kColorModel = 2;
+constexpr int kTurboColorModel = 3;  ///< As `kColorModel`.
+
 void TestMachine() {
   f12::MenuValues values;
   f12::MenuInput input(values);
@@ -524,14 +546,28 @@ void TestMachine() {
   Press(input, PRVSLY_USAGE_RIGHT);
   const Picture second = Draw(input, values);
   const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
-  const f12::Part &cells = PartOf(machine, f12::PartKind::Cells, f12::Action::None);
-  Check(DifferIn(first, second, cells.boxes[0]) && DifferIn(first, second, cells.boxes[1]) && !DifferIn(first, second, cells.boxes[3]),
-        kName, "the right arrow moves the chosen machine to the next cell");
+  const f12::Part &computer = ThingOf(machine, kComputerBoard);
+  const f12::Part &cube = ThingOf(machine, kCubeBoard);
+  const f12::Part &station = ThingOf(machine, kStationBoard);
+  Check(DifferIn(first, second, computer.box) && DifferIn(first, second, cube.box) && !DifferIn(first, second, station.box), kName,
+        "the right arrow moves the mark and the ring to the next board on the shelf");
+  values.SetChoice(f12::Setting::Variant, kTurboModel);
+  const Picture turbo = Draw(input, values);
+  Check(DifferIn(second, turbo, cube.caption) && DifferIn(second, turbo, station.caption) && !DifferIn(second, turbo, computer.caption),
+        kName, "a Turbo chosen shows 33 MHz under the boards that come in one, and the NeXT Computer keeps its 25");
+  values.SetRows(f12::Setting::Variant, 2);
+  const Picture cube_models = Draw(input, values);
+  Check(DifferIn(turbo, cube_models, BoxOf(machine, f12::PartKind::Radio, f12::Setting::Variant, kColorModel)) &&
+            DifferIn(turbo, cube_models, BoxOf(machine, f12::PartKind::Radio, f12::Setting::Variant, kTurboColorModel)) &&
+            !DifferIn(turbo, cube_models, BoxOf(machine, f12::PartKind::Radio, f12::Setting::Variant, kTurboModel)),
+        kName, "the models the board doesn't come in are drawn disabled, those it does as they were");
+  Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
   const Picture rom = Draw(input, values);
-  Check(DifferIn(second, rom, Around(PartOf(machine, f12::PartKind::Button, f12::Action::ChooseRom).box)) &&
-            !DifferIn(second, rom, BoxOf(machine, f12::PartKind::Reading, f12::Setting::Rom, -1)),
-        kName, "Tab rings Choose ROM..., and not the ROM it changes");
+  Check(DifferIn(cube_models, rom, Around(PartOf(machine, f12::PartKind::Button, f12::Action::ChooseRom).box)) &&
+            !DifferIn(cube_models, rom, BoxOf(machine, f12::PartKind::Reading, f12::Setting::Rom, -1)) &&
+            DifferIn(cube_models, rom, cube.box),
+        kName, "Tab past the models rings Choose ROM..., and not the ROM it changes, and the shelf's ring is gone");
 }
 
 void TestOfferedSteps() {

@@ -56,10 +56,7 @@ it refuses a tree with uncommitted changes before it builds.
 Only Python's standard library is needed (docs/adr/0008).
 """
 
-<<<<<<< main
 import collections
-=======
->>>>>>> issue/testloop-incomplete-read
 import http.client
 import itertools
 import json
@@ -393,12 +390,8 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
                 body = error.read().decode("utf-8", "replace").strip()
             raise Refused(method, path, error.code, body)
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
-<<<<<<< main
-            # The address kept may be one the Pi no longer has.
-=======
             # The address kept may be one the Pi no longer has. An answer cut
             # short (IncompleteRead) is no answer either, as a reset is not.
->>>>>>> issue/testloop-incomplete-read
             ANSWERING.pop(host, None)
             if not repeatable or time.monotonic() + pause > deadline:
                 raise NoAnswer("%s %s: %s" % (method, path, error))

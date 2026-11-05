@@ -27,6 +27,7 @@
 #include "core/network/web_address.hpp"
 #include "core/next/file_sync.hpp"
 #include "core/next/next_choices.hpp"
+#include "core/picture/find_part.hpp"
 #include "core/settings/settings.h"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/host/prefix.h"
@@ -48,6 +49,8 @@
 #include "host/picture.h"
 #include "host/settings.h"
 #include "host/system.h"
+
+#include "prvsly_power_panel.hpp"
 
 #include <unistd.h>
 
@@ -426,6 +429,18 @@ void WriteFilesOut() {
   s_Front.sync.Synced();
 }
 
+bool PowerPanelShown() {
+  const std::span<std::uint16_t> pixels = FrameBuffer();
+  return ContainsPart({.pixels = pixels,
+                       .pitch = static_cast<std::size_t>(s_Front.pitch),
+                       .width = PRVSLY_NEXT_SCREEN_WIDTH,
+                       .height = PRVSLY_NEXT_SCREEN_HEIGHT},
+                      {.pixels = next::generated::kPowerPanelTitle,
+                       .pitch = static_cast<std::size_t>(next::generated::kPowerPanelTitleWidth),
+                       .width = next::generated::kPowerPanelTitleWidth,
+                       .height = next::generated::kPowerPanelTitleHeight});
+}
+
 void WaitToRestart(enum prvsly_stop stop) {
   if (prvsly_front_stopped(stop, nullptr) == 0) {
     WaitForKey();
@@ -510,12 +525,12 @@ extern "C" {
 
 /** @brief The CPU core's call to the front end, 200 times a second of the
  *         NeXT's time (`Main_EventHandler()`): the keyboards and the mouse,
- *         a press of the power key as a request to switch off, and the
- *         tick. */
+ *         a press of the power key as a request to switch off whose Power
+ *         panel the person answers, and the tick. */
 void GuiEvent_EventHandler() {
   prvsly_next_input_poll();
   if (prvsly_next_power_requested() != 0) {
-    prvsly_next_request_power(PRVSLY_POWER_OFF);
+    prvsly_next_press_power();
   }
   prvsly::machine::Tick();
 }

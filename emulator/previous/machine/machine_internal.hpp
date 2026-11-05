@@ -290,6 +290,20 @@ void WaitToRestart(enum prvsly_stop stop);
  */
 void AskForStartDisk();
 
+/**
+ * @brief Whether the NeXT's screen shows NeXTSTEP's Power panel: the title
+ *        `tests/pi/screens.json`'s `power_panel` names, anywhere on it
+ *        (`prvsly_power_panel.hpp`, made by `scripts/build/power_panel.py`).
+ *
+ * It reads the whole frame buffer, so the requests look only every
+ * `next::NextShutdown::kPanelLookSeconds` while the NeXT is asked to switch
+ * itself off (`HandleRequests()`).
+ *
+ * @return `true` where it does; `false` where it does not, and without a
+ *         display.
+ */
+bool PowerPanelShown();
+
 /** @brief The front end's part of the emulator's 200 ticks a second: the
  *         network, the display, the menu, the files and the requests, and
  *         after a start they caused, the disk to start from looked for

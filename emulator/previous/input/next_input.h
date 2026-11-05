@@ -58,7 +58,7 @@ int prvsly_next_menu_requested(void);
  * @brief Whether the power key was pressed since the last call.
  *
  * The front end then asks to switch off
- * (`prvsly_next_request_power(PRVSLY_POWER_OFF)` in `GuiEvent_EventHandler`),
+ * (`prvsly_next_press_power()` in `GuiEvent_EventHandler`),
  * which asks the NeXT first while it runs.
  *
  * @return `1` if it was, and then `0` until it is pressed again; `0` if

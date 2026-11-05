@@ -23,7 +23,7 @@ Raspberry Pi. How fast NeXTSTEP runs on a Pi is not known yet.
 | `Documents/Pictures/` | Pictures of the NeXT's screen taken in the HTTP admin, as `Screen YYYY-MM-DD HH.MM.SS.png` in the Pi's local time (written by Previously) |
 | `firmware/`      | Wi-Fi firmware                                              |
 
-The NeXT writes straight to its disk images on the card, and Previously pushes what it wrote out to the card two seconds after the NeXT stopped writing, and at the latest five seconds after the first write that waits while it keeps writing. Shutting NeXTSTEP down first keeps its disk tidy: Power Off in the Workspace, F10 (the NeXT's power key) and then Turn It Off, or the Pi 5's power button and the F12 menu's Power Off, which press the NeXT's power key and switch the Pi off once the NeXT has switched itself off. Switching the Pi off without that leaves NeXTSTEP's disk marked as not shut down, and the next start checks the whole file system, as on a real NeXT.
+The NeXT writes straight to its disk images on the card, and Previously pushes what it wrote out to the card two seconds after the NeXT stopped writing, and at the latest five seconds after the first write that waits while it keeps writing. Shutting NeXTSTEP down first keeps its disk tidy. The F12 menu's Power Off presses the NeXT's power key, answers NeXTSTEP's Power panel with Turn It Off, and switches the Pi off once the NeXT has switched itself off. The NeXT's F10 power key and the Pi 5's power button leave the Power panel for you to answer. Switching the Pi off without shutting NeXTSTEP down leaves its disk marked as not shut down, and the next start checks the whole file system, as on a real NeXT.
 
 ## ROMs
 
@@ -70,6 +70,8 @@ The keyboard reaches everything. The up and down arrows light an entry, and **Re
 The Info panel shows how fast the emulation runs, as a percentage of the real machine's speed. Under 100% the Pi can't keep up with the machine.
 
 The NeXT's settings (the machine, its ROM and memory, the disks, what it starts from) are Previous's, kept in `previous.cfg`. The menu writes them back once, as it closes, so the NeXT restarts once at most, and only where a change needs it, as in Previous's own settings dialog; each panel's note says which changes do. Previously's own settings (display, sound, network) are kept in `previously.cfg`, which the menu saves as it closes. The picture's size, the resolution and the volume change at once; the sound's output, the boot screen and everything on the Network panel take effect after Previously restarts.
+
+A settings change that needs a restart asks NeXTSTEP to shut down first. Previously recognizes its Power panel and answers Turn It Off, then starts the NeXT with the new settings once it has switched itself off. Restart Previously answers the same panel and restarts the Pi afterwards. Both keep waiting if NeXTSTEP takes longer than two minutes. A question from an application about unsaved documents still needs your answer.
 
 ### Messages
 

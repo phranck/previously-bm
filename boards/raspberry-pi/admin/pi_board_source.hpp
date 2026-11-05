@@ -16,8 +16,8 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_PI_BOARD_SOURCE_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_PI_BOARD_SOURCE_HPP_
 
+#include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "boards/raspberry-pi/sound/sound_output.hpp"
-#include "core/idle/core_meters.hpp"
 #include "core/sound/sound_state.hpp"
 #include "interface/admin-board/board_source.hpp"
 
@@ -36,7 +36,7 @@ public:
    * @param meters What the cores keep as they wait; it outlives the source.
    * @param sound The Pi's sound; it outlives the source.
    */
-  PiBoardSource(const CoreMeters &meters, Pi4Sound &sound) : m_pMeters(&meters), m_pSound(&sound) {}
+  PiBoardSource(const PiCoreMeters &meters, Pi4Sound &sound) : m_pMeters(&meters), m_pSound(&sound) {}
 
   /**
    * @brief Which board this is.
@@ -88,8 +88,8 @@ public:
   [[nodiscard]] std::optional<SoundState> Sound() const override;
 
 private:
-  const CoreMeters *m_pMeters;  ///< What the cores keep as they wait; never null.
-  Pi4Sound *m_pSound = nullptr; ///< The Pi's sound, whose state `Sound()` reads; `nullptr` only before the constructor sets it.
+  const PiCoreMeters *m_pMeters;  ///< What the cores keep as they wait; never null.
+  Pi4Sound *m_pSound = nullptr;   ///< The Pi's sound, whose state `Sound()` reads; `nullptr` only before the constructor sets it.
 };
 
 }  // namespace prvsly

@@ -29,6 +29,9 @@ constexpr unsigned kTagValueBytes = 4;
 /// The thousandths of a degree the firmware counts in, for one degree: `1000.0`.
 constexpr double kMilliDegreesPerDegree = 1000.0;
 
+// The admin's readings hold every core of the Pi, so `Cores()` leaves none out.
+static_assert(kPiCores <= admin::kCoresMax, "the admin's readings hold every core Circle starts");
+
 /**
  * @brief Ticks of the system clock as seconds.
  * @param ticks The ticks.

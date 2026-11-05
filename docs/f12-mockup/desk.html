@@ -480,6 +480,8 @@ function showMachine() {
     const mhz = isTurbo(variantFor(at, variantAt)) ? TURBO_MHZ : PLAIN_MHZ;
     thing.querySelector(".cpu").textContent = `${MACHINES[at].cpu}, ${mhz} MHz`;
     thing.toggleAttribute("chosen", at === machineAt);
+    // The shelf is one stop for Tab, at the machine chosen, as in the menu.
+    thing.tabIndex = at === machineAt ? 0 : -1;
   });
   variants.forEach((radio, variant) => {
     radio.disabled = variant >= MACHINES[machineAt].variants;

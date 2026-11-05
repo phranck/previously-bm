@@ -242,12 +242,15 @@ enum class PanelId : std::uint8_t {
   Network,  ///< How the Pi is connected, Wi-Fi, the web UI, the time zone.
 };
 
-/** @brief One panel: its groups, its buttons and the note under them. */
+/**
+ * @brief One panel: its groups and its buttons. Its notes, the one under the
+ *        groups and those under its switches, are the mockup's words in its
+ *        layout (`menu_layout.hpp`).
+ */
 struct Panel {
   PanelId id = PanelId::Info;      ///< Which panel; Info by default.
   std::string_view title{};        ///< Its title bar's text; empty by default.
   std::span<const Group> groups{}; ///< Its groups, in order; none by default.
-  std::string_view note{};         ///< The note under the groups; empty by default.
   std::span<const Control> buttons{};  ///< The buttons along its foot, left to right; none by default.
 };
 

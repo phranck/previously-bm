@@ -404,7 +404,7 @@
     164,
     8,
     628,
-    327
+    367
    ],
    "title": "Machine",
    "parts": [
@@ -497,26 +497,26 @@
      ]
     },
     {
-     "kind": "reading",
-     "box": [
-      185,
-      153.5,
-      155.484,
-      16
-     ],
-     "key": "Rom",
-     "text": "Rev_3.3_v74.BIN"
-    },
-    {
      "kind": "button",
      "box": [
-      348.484,
+      185,
       149,
       112.516,
       25
      ],
      "key": "ChooseRom",
      "text": "Choose ROM..."
+    },
+    {
+     "kind": "reading",
+     "box": [
+      305.516,
+      153.5,
+      155.484,
+      16
+     ],
+     "key": "Rom",
+     "text": "Rev_3.3_v74.BIN"
     },
     {
      "kind": "slider",
@@ -592,7 +592,7 @@
       173,
       238,
       610,
-      48
+      88
      ],
      "text": "Running",
      "key": "",
@@ -615,6 +615,18 @@
      "text": "Ethernet Connected"
     },
     {
+     "kind": "note",
+     "box": [
+      185,
+      282,
+      287,
+      32
+     ],
+     "key": "EthernetConnected",
+     "text": "The NeXT's Ethernet cable is plugged in. NeXTSTEP reaches the network and the internet through the Pi.",
+     "off": "The NeXT's Ethernet cable is unplugged. NeXTSTEP has no network."
+    },
+    {
      "kind": "switch",
      "box": [
       484,
@@ -628,8 +640,20 @@
     {
      "kind": "note",
      "box": [
+      484,
+      282,
+      287,
+      16
+     ],
+     "key": "VariableSpeed",
+     "text": "The NeXT runs as fast as the Pi can, no longer at its exact clock.",
+     "off": "The NeXT keeps its exact clock, as the real machine does."
+    },
+    {
+     "kind": "note",
+     "box": [
       173,
-      294,
+      334,
       610,
       32
      ],

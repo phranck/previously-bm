@@ -48,14 +48,17 @@ enum class PartKind : std::uint8_t {
   Radio,     ///< A radio button and its words, the option `Part::option` of `Part::setting`.
   Switch,    ///< A switch and its words.
   Slider,    ///< A slider: its unit, ticks and trough.
-  Figure,    ///< The words beside a slider saying what it is set to, at the right of the box.
+  Figure,    ///< The words beside a slider saying what it is set to, at the left of the box.
   Cells,     ///< The Config Editor's cells, each in `Part::boxes`.
   List,      ///< A scroller round a selection list: the list in `Part::inner`, its rows in `Part::boxes`.
   Reading,   ///< A reading: text on the window's gray, cut with an ellipsis.
   RowLabel,  ///< A name in a column of names before their readings or entries (`nx-row`): bold, at the right of its box.
   Entry,     ///< A text field.
   Button,    ///< A push button, doing `Part::action`.
-  Note,      ///< The note under a panel's groups, in the small type, wrapped.
+  /// A note in the small type, wrapped: the one under a panel's groups, or
+  /// one under a switch (`Part::setting`), which says `Part::text` while the
+  /// switch is on and `Part::off_text` while it is off.
+  Note,
   Portrait,  ///< The Info panel's well: the board's drawing's box in `Part::inner`, the caption's in `Part::caption`.
   Icon,      ///< An attention panel's icon, its picture's name in `Part::text`; the Workspace's where that is empty.
   Name,      ///< An attention panel's name beside its icon.
@@ -71,8 +74,12 @@ struct Part {
   Box box{};                        ///< Where it stands; nothing by default.
   /// The words the mockup gives it: a label's, a button's, a note's, an
   /// entry's placeholder, and a reading's sample, which a value given at run
-  /// time replaces; empty by default.
+  /// time replaces; for a note bound to a switch (`setting`), what it says
+  /// while the switch is on. Empty by default.
   std::string_view text{};
+  /// What a note bound to a switch says while the switch is off, as the
+  /// mockup's `data-off` has it; empty by default and for every other part.
+  std::string_view off_text{};
   Setting setting = Setting::None;  ///< The value it shows or changes; none by default.
   /// The option of `setting` a radio button stands for, from `0`; `-1`, the
   /// default, for every other part.

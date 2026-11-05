@@ -16,7 +16,9 @@
 // sample in each that the kernel fills in, the admin's unclaimed and claimed.
 // Each part is told by its class, and a part that shows or changes a
 // value by its data-f12 attribute: a Setting's name, a Setting and an
-// option's index ("Output:1"), or an Action's name.
+// option's index ("Output:1"), or an Action's name. A note under a switch
+// carries the switch's key and its words for on and for off (data-on,
+// data-off).
 import { webkit } from 'playwright';
 import { writeFileSync } from 'node:fs';
 
@@ -73,6 +75,9 @@ const parts = (selector) => page.evaluate((selector) => {
       add({ kind: 'entry', box: box(element), key, text: element.placeholder });
     } else if (element.matches('button')) {
       add({ kind: 'button', box: box(element), key, text: text(element) });
+    } else if (element.matches('p.note[data-on]')) {
+      // A switch's note: its words for on and for off, and the switch's key.
+      add({ kind: 'note', box: box(element), key, text: element.dataset.on, off: element.dataset.off });
     } else if (element.matches('p.note')) {
       add({ kind: 'note', box: box(element), text: text(element) });
     } else if (element.matches('.naming > .icon')) {

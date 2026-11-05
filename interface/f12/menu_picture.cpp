@@ -273,7 +273,7 @@ void DrawTwoStatePart(Canvas &canvas, const Scene &scene, const Part &part) {
 
 /**
  * @brief Draws a slider as its value stands, or the words beside it saying
- *        what it is set to.
+ *        what it is set to, at the left of their column.
  * @param canvas Where.
  * @param scene The panel, the values and the focus.
  * @param part The slider or its figure.
@@ -288,7 +288,8 @@ void DrawSliderPart(Canvas &canvas, const Scene &scene, const Part &part) {
   const std::size_t offered = std::max<std::size_t>(Offered(*control, *scene.values), 1);
   const auto at = std::min(static_cast<std::size_t>(scene.values->Choice(part.setting)), offered - 1);
   if (part.kind == PartKind::Figure) {
-    DrawWords(canvas, part.box, {.text = At(control->options, at), .align = Align::Right});
+    // At the left of its column, right after the slider, as `.slid .figure`.
+    DrawWords(canvas, part.box, {.text = At(control->options, at)});
     return;
   }
   nextstep::DrawSlider(canvas, Snapped(part.box),
@@ -585,7 +586,8 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
       DrawButtonPart(canvas, scene, part);
       break;
     case PartKind::Note:
-      DrawNote(canvas, part.box, part.text);
+      // A switch's note says what the switch does as it stands.
+      DrawNote(canvas, part.box, part.setting == Setting::None || scene.values->On(part.setting) ? part.text : part.off_text);
       break;
     case PartKind::Portrait:
       DrawPortraitPart(canvas, scene, part);

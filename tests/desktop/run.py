@@ -56,8 +56,9 @@ USAGE_Y = 0x1C  # the answer to the ROM monitor's "really power down?"
 KEY_HELD_FRAMES = 2
 MENU_KEY_FRAMES = 10  # from one key the menu is given to the next, as the menu tests press them
 # The F12 menu's entries, by their place from the top (kEntries in
-# interface/f12/menu_structure.cpp). A run's first F12 opens the menu on the
-# first, Info, and Return opens the entry lit.
+# interface/f12/menu_structure.cpp). A run's first F12 opens the menu with no
+# entry lit, the first Down lights Info (downs_to()), and Return opens the
+# entry lit.
 ENTRY_DISKS = 1
 ENTRY_MACHINE = 2
 ENTRY_STARTUP = 3
@@ -127,7 +128,7 @@ HALTING_SYSTEM = "nMachineType = 2\nnCpuLevel = 3\n"  # a NeXTstation given a 68
 HALTED_START_FRAME = 300  # a start of the NeXT, asked for or a key, with its CPU halted and waiting
 HALTED_QUIT_FRAME = 600  # past the start and the CPU's next halt
 HALTED_LINE = "the NeXT's CPU halted"  # what the log says each time the CPU halts
-HALTED_MENU_QUIT_FRAME = 800  # past a start the menu's settings ask for, the menu closed at frame 360, and the next halt
+HALTED_MENU_QUIT_FRAME = 800  # past a start the menu's settings ask for, the menu closed at frame 370, and the next halt
 # What the log says each time no drive holds the disk the NeXT is set to start
 # from (kNoStartDiskLine in emulator/previous/machine/front_end.cpp), just
 # before the F12 menu's No Start Disk message shows.
@@ -137,7 +138,7 @@ NO_START_DISK_SYSTEM = "nMachineType = 0\n[Boot]\nnBootDevice = 1\n"
 NO_START_DISK_SHOT_FRAME = 60  # the No Start Disk message, shown before the NeXT's first start
 NO_START_DISK_ANSWER_FRAME = 70  # Space on its Start NeXT
 # Space on the No Start Disk message that a start from SCSI Disk with no disk
-# brings, past the menu that set it (closed at frame 360) and the restart.
+# brings, past the menu that set it (closed at frame 370) and the restart.
 HALTED_NO_START_DISK_FRAME = 450
 # What the log says at each start of the NeXT, as Previous makes its memory
 # again and loads the ROM into it (memory_init() at each cold reset).
@@ -220,12 +221,20 @@ def keys(usages_and_frames):
     return "".join(key(usage, frame) for usage, frame in usages_and_frames)
 
 
+def downs_to(entry):
+    """The Down presses that light the F12 menu's entry ENTRY (ENTRY_DISKS and
+    the like) in a menu opened with no entry lit, as a run's first F12 opens
+    it (MenuInput::Open() in interface/f12/menu_input.hpp): one more than its
+    place, as the first lights Info."""
+    return entry + 1
+
+
 def menu_keys(frame, entry, panel_keys, close=True):
     """The keys, from FRAME on and MENU_KEY_FRAMES apart, that open the F12
     menu, go down to its entry ENTRY (ENTRY_DISKS and the like) and open it
     with Return, press each usage of PANEL_KEYS in turn, and close the menu
     with F12, or leave it open where CLOSE is False."""
-    usages = [USAGE_F12] + [USAGE_DOWN] * entry + [USAGE_RETURN] + list(panel_keys) + ([USAGE_F12] if close else [])
+    usages = [USAGE_F12] + [USAGE_DOWN] * downs_to(entry) + [USAGE_RETURN] + list(panel_keys) + ([USAGE_F12] if close else [])
     return keys([(usage, frame + MENU_KEY_FRAMES * step) for step, usage in enumerate(usages)])
 
 
@@ -239,7 +248,7 @@ def picture_size(ppm):
 def boot_from_scsi_keys(frame):
     """The keys, from FRAME on, that open the F12 menu's Startup panel, choose
     SCSI Disk in its Start From (the right arrow from ROM Monitor), and close
-    the menu again 60 frames after FRAME."""
+    the menu again 70 frames after FRAME."""
     return menu_keys(frame, ENTRY_STARTUP, [USAGE_RIGHT])
 
 
@@ -611,7 +620,7 @@ def test_menu(simulator, results):
     # at its ROM monitor, has switched itself off, and goes in as it starts
     # again.
     blank_keys = [USAGE_TAB] * TABS_TO_NEW_BLANK_DISK + [USAGE_SPACE] + [USAGE_UP] * UPS_TO_SMALLEST_BLANK + [USAGE_RETURN]
-    closed = REQUEST_FRAME + MENU_KEY_FRAMES * (ENTRY_DISKS + len(blank_keys) + 2)
+    closed = REQUEST_FRAME + MENU_KEY_FRAMES * (downs_to(ENTRY_DISKS) + len(blank_keys) + 2)
     blank = simulator.run("blank", menu_keys(REQUEST_FRAME, ENTRY_DISKS, blank_keys) +
                           key(USAGE_Y, closed + BLANK_ANSWER_FRAMES) +
                           "%d quit\n" % (closed + BLANK_ANSWER_FRAMES + MONITOR_FRAMES))

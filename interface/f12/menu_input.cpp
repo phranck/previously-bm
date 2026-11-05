@@ -209,10 +209,7 @@ const Control *ButtonOf(PanelId panel, Action action) {
   return found != shown.buttons.end() ? &*found : nullptr;
 }
 
-void MenuInput::Open() {
-  m_Place = Place::Menu;
-  m_OpenPanel.reset();
-  m_nFocus = 0;
+void MenuInput::Forget() {
   m_Asking.reset();
   m_bActingFocused = false;
   m_Choosing.reset();
@@ -220,8 +217,21 @@ void MenuInput::Open() {
   m_pDragging = nullptr;
 }
 
+void MenuInput::Open() {
+  Forget();
+  if (m_OpenPanel) {
+    m_Place = Place::Panel;
+    return;
+  }
+  m_Place = Place::Menu;
+  m_nLit = kNoEntry;
+  m_nFocus = 0;
+}
+
 void MenuInput::Show(PanelId panel) {
-  Open();
+  Forget();
+  m_OpenPanel.reset();
+  m_Place = Place::Menu;
   const std::span<const Entry> entries = Entries();
   const auto entry = std::ranges::find_if(entries, [panel](const Entry &each) { return each.opens == panel; });
   if (entry != entries.end()) {
@@ -264,7 +274,13 @@ Outcome MenuInput::Key(const KeyPress &key) {
 Outcome MenuInput::MenuKey(unsigned usage) {
   const auto entries = static_cast<int>(Entries().size());
   if (usage == PRVSLY_USAGE_UP || usage == PRVSLY_USAGE_DOWN) {
-    m_nLit = (m_nLit + entries + (usage == PRVSLY_USAGE_UP ? kBack : kForward)) % entries;
+    const bool up = usage == PRVSLY_USAGE_UP;
+    if (m_nLit == kNoEntry) {
+      // From no entry lit, the arrows light the nearer end.
+      m_nLit = up ? entries - 1 : 0;
+    } else {
+      m_nLit = (m_nLit + entries + (up ? kBack : kForward)) % entries;
+    }
     return kMoved;
   }
   if (IsReturn(usage) || usage == PRVSLY_USAGE_RIGHT || usage == PRVSLY_USAGE_SPACE) {
@@ -277,6 +293,9 @@ Outcome MenuInput::MenuKey(unsigned usage) {
 }
 
 Outcome MenuInput::OpenLit() {
+  if (m_nLit == kNoEntry) {
+    return {};
+  }
   const Entry &entry = At(Entries(), static_cast<std::size_t>(m_nLit));
   if (entry.opens) {
     m_OpenPanel = entry.opens;

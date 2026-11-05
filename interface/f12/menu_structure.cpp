@@ -385,9 +385,13 @@ constexpr std::array kAddress{
 constexpr std::array kConnection{
     Control{.kind = Kind::Radio, .setting = Setting::Connection, .effect = Effect::AfterRestart, .options = kConnections},
 };
-/// The web UI and the time zone.
+/// The web UI, its address at each start, and the time zone.
 constexpr std::array kWebUiAndTime{
-    Control{.kind = Kind::Switch, .label = "Web UI", .setting = Setting::WebUi, .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Switch, .label = "Activate Web UI", .setting = Setting::WebUi, .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Switch,
+            .label = "Show Address at Start",
+            .setting = Setting::AdminAddress,
+            .effect = Effect::AfterRestart},
     Control{.kind = Kind::Stepper,
             .label = "Time Zone",
             .setting = Setting::TimeZone,

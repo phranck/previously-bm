@@ -270,6 +270,10 @@ struct NetworkSettings {
   /// whatever `web_ui` says, so switching it on sets the counter back
   /// (`AdminStartsToReset()`); `false`, the default, shows `web_ui`.
   bool admin_held_off = false;
+  /// `admin_address`, whether the admin's address is shown at each start, as
+  /// `prvsly_setting_on()` reads it: `true` for on, `false` for off;
+  /// `PRVSLY_SETTING_ADMIN_ADDRESS_DEFAULT`, on, by default.
+  bool admin_address = PRVSLY_SETTING_ADMIN_ADDRESS_DEFAULT;
   /// `timezone`, minutes east of UTC; `PRVSLY_SETTING_TIMEZONE_DEFAULT`, UTC,
   /// by default.
   int time_zone = PRVSLY_SETTING_TIMEZONE_DEFAULT;
@@ -283,7 +287,8 @@ struct NetworkSettings {
  *        file.
  * @param settings What they say.
  * @param values Where the values go: the connection, the web UI, off while
- *        the admin's start counter keeps the admin off, the time zone, and
+ *        the admin's start counter keeps the admin off, its address at each
+ *        start, the time zone, and
  *        the Wi-Fi network's name, password and country. A text
  *        longer than an entry holds (`kTextMax`) shows empty.
  */

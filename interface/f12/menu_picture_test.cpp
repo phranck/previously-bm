@@ -553,10 +553,11 @@ void TestTimeZone() {
   input.Open();
   OpenEntry(input, kNetwork);
   Press(input, PRVSLY_USAGE_TAB);
-  const Picture web_ui = Draw(input, values);
+  Press(input, PRVSLY_USAGE_TAB);
+  const Picture address = Draw(input, values);
   Press(input, PRVSLY_USAGE_TAB);
   const Picture zone = Draw(input, values);
-  Check(DifferIn(web_ui, zone, Around(BoxOf(f12::LayoutOf(f12::PanelId::Network, false), f12::PartKind::Reading, f12::Setting::TimeZone, -1))),
+  Check(DifferIn(address, zone,Around(BoxOf(f12::LayoutOf(f12::PanelId::Network, false), f12::PartKind::Reading, f12::Setting::TimeZone, -1))),
         kName, "the keyboard's ring goes round the time zone while it steps");
 }
 

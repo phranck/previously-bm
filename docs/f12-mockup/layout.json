@@ -1266,13 +1266,24 @@
       16
      ],
      "key": "WebUi",
-     "text": "Web UI"
+     "text": "Activate Web UI"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      185,
+      198,
+      176,
+      16
+     ],
+     "key": "AdminAddress",
+     "text": "Show Address at Start"
     },
     {
      "kind": "row-label",
      "box": [
       185,
-      198,
+      219,
       60.016,
       16
      ],
@@ -1282,7 +1293,7 @@
      "kind": "reading",
      "box": [
       253.016,
-      198,
+      219,
       107.984,
       16
      ],

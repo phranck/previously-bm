@@ -203,8 +203,13 @@ void TestEntries() {
   OpenEntry(input, kNetwork);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
+  const bool address_shown = values.On(f12::Setting::AdminAddress);
+  Check(input.Focused()->setting == f12::Setting::AdminAddress && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::AdminAddress) &&
+            values.On(f12::Setting::AdminAddress) != address_shown,
+        kName, "Tab goes from the web UI on to the address at start, which Space turns over");
+  Press(input, PRVSLY_USAGE_TAB);
   Check(input.Focused()->setting == f12::Setting::TimeZone && ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::TimeZone),
-        kName, "Tab goes from the web UI on to the time zone, which the arrows step");
+        kName, "and on to the time zone, which the arrows step");
   Press(input, PRVSLY_USAGE_TAB);
   Check(Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None && Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
         kName, "an empty list of networks takes no arrow and no Return");

@@ -18,6 +18,7 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_ADMIN_START_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_ADMIN_START_HPP_
 
+#include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "core/network/web_address.hpp"
 
 #include <array>
@@ -28,7 +29,6 @@ class Pi4Sound;
 namespace prvsly {
 
 class CardSettings;
-class CoreMeters;
 
 /// The port the admin listens on: `kHttpPort`, `80`, HTTP's own, so a browser reaches it at the Pi's bare address.
 inline constexpr std::uint16_t kAdminPort = kHttpPort;
@@ -54,7 +54,7 @@ inline constexpr std::array<std::uint16_t, 2> kAdminPorts = {kAdminPort, kAdminF
  * @param meters What the cores keep of the time they wait, which the admin shows as their load; it outlives the admin.
  * @param sound The Pi's sound, whose output playing the admin's status tells (`Pi4Sound::State()`); it outlives the admin.
  */
-void StartAdminServer(CardSettings &settings, const CoreMeters &meters, Pi4Sound &sound);
+void StartAdminServer(CardSettings &settings, const PiCoreMeters &meters, Pi4Sound &sound);
 
 }  // namespace prvsly
 

@@ -19,7 +19,7 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_KERNEL_IDLE_WAIT_HPP_
 
 #include "boards/raspberry-pi/circle/clock.hpp"
-#include "core/idle/core_meters.hpp"
+#include "boards/raspberry-pi/circle/pi_cores.hpp"
 
 #include <circle/synchronize.h>
 
@@ -35,7 +35,7 @@ public:
    * @param meters The cores' meters; they outlive the wait.
    * @param core The core that waits, which must be the one that makes this.
    */
-  IdleWait(CoreMeters &meters, std::size_t core) : m_pMeters(&meters), m_Core(core) { meters.BeginIdle(core, ClockNowCount()); }
+  IdleWait(PiCoreMeters &meters, std::size_t core) : m_pMeters(&meters), m_Core(core) { meters.BeginIdle(core, ClockNowCount()); }
   IdleWait(const IdleWait &) = delete;
   IdleWait &operator=(const IdleWait &) = delete;
   IdleWait(IdleWait &&) = delete;
@@ -45,8 +45,8 @@ public:
   ~IdleWait() { m_pMeters->EndIdle(m_Core, ClockNowCount()); }
 
 private:
-  CoreMeters *m_pMeters;  ///< The cores' meters; never null.
-  std::size_t m_Core;     ///< The core that waits.
+  PiCoreMeters *m_pMeters;  ///< The cores' meters; never null.
+  std::size_t m_Core;       ///< The core that waits.
 };
 
 /**
@@ -61,7 +61,7 @@ private:
  * @param meters The cores' meters; they outlive the wait.
  * @param core The core that waits, which must be the calling one.
  */
-inline void AwaitInterrupt(CoreMeters &meters, std::size_t core) {
+inline void AwaitInterrupt(PiCoreMeters &meters, std::size_t core) {
   meters.AwaitInterrupt(core, ClockNowCount, [] { DisableIRQs(); }, [] { WaitForInterrupt(); }, [] { EnableIRQs(); });
 }
 

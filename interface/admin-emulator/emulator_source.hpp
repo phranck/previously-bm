@@ -66,8 +66,9 @@ public:
   virtual bool PressPower() = 0;
 
   /**
-   * @brief Presses Return, which answers the Power panel with its default button.
-   * @return `true` once the key is on its way; `false` if the NeXT does not run, and then nothing is pressed.
+   * @brief Asks to answer NeXTSTEP's recognized Power panel with its default
+   *        button. Another window receives no key.
+   * @return `true` once queued; `false` if the NeXT does not run.
    */
   virtual bool PressConfirm() = 0;
 

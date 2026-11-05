@@ -35,14 +35,15 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include <configuration.h>
 
 namespace {
 
 /// No restart or switching off asked for: `-1`, the start, and what each
-/// take-up leaves; otherwise `PRVSLY_POWER_RESTART`, `PRVSLY_POWER_OFF` or
-/// `kRestartAtOnce`.
+/// take-up leaves; otherwise `PRVSLY_POWER_RESTART`, `PRVSLY_POWER_OFF`,
+/// `kRestartAtOnce` or `kOffAtPi`.
 constexpr int kNoPower = -1;
 /// The Pi's restart at once, without asking the NeXT
 /// (`prvsly_next_request_restart_at_once()`): `2`, beside
@@ -51,6 +52,11 @@ constexpr int kNoPower = -1;
 /// but `0` as switching off.
 constexpr int kRestartAtOnce = 2;
 static_assert(kRestartAtOnce != kNoPower && kRestartAtOnce != PRVSLY_POWER_RESTART && kRestartAtOnce != PRVSLY_POWER_OFF, "the restart at once is a request of its own");
+/// Switching the Pi off from its power key or power button
+/// (`prvsly_next_press_power()`), whose Power panel the person answers: `3`.
+constexpr int kOffAtPi = 3;
+static_assert(kOffAtPi != kNoPower && kOffAtPi != PRVSLY_POWER_RESTART && kOffAtPi != PRVSLY_POWER_OFF && kOffAtPi != kRestartAtOnce,
+              "switching off at the Pi is a request of its own");
 /// What the log says when the Pi restarts at once, before `Power()`'s own
 /// line; `tests/desktop/run.py` reads it.
 constexpr const char *kRestartAtOnceLine = "the Pi restarts at once, without the NeXT switching itself off";
@@ -61,8 +67,8 @@ constexpr const char *kRestartAtOnceLine = "the Pi restarts at once, without the
 constexpr std::size_t kPathBytes = sizeof(SCSIDISK::szImageName);
 
 /// The Pi's restart or switching off asked for, from any core: `kNoPower`,
-/// `PRVSLY_POWER_RESTART`, `PRVSLY_POWER_OFF` or `kRestartAtOnce`;
-/// `kNoPower` at the start.
+/// `PRVSLY_POWER_RESTART`, `PRVSLY_POWER_OFF`, `kRestartAtOnce` or
+/// `kOffAtPi`; `kNoPower` at the start.
 std::atomic<int> s_Power{kNoPower};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one request, see above
 
 /// The Pi's request waiting for the NeXT to switch itself off; only the
@@ -89,6 +95,10 @@ constexpr const char *kLapsedStartLine =
 /// `tests/desktop/run.py` reads it.
 constexpr const char *kSettingsAskedLine =
     "the NeXT is asked to switch itself off, and then it starts again with its new settings";
+
+/// What the log says when the requests answer NeXTSTEP's Power panel, which
+/// their power key raised, with Return, its default button Turn It Off.
+constexpr const char *kPanelAnsweredLine = "NeXTSTEP's Power panel is answered with Turn It Off";
 
 /// The SCSI drives a drive request may set: `ESP_MAX_DEVS`, `7`, numbered from `0`.
 constexpr unsigned kScsiDrives = ESP_MAX_DEVS;
@@ -134,6 +144,9 @@ struct Requests {
   /// (`prvsly::machine::RequestSettingsStart()`); `false` at the start and
   /// once taken up. It waits only while the NeXT runs, as `switch_off`.
   bool settings_start = false;
+  /// The admin asks to answer a Power panel; checked at the next tick,
+  /// never sent as an unchecked Return to the NeXT. `false` at the start.
+  bool panel_answer = false;
   /// The SCSI drive to be set; none waits at the start.
   DriveRequest drive{};
 };
@@ -215,11 +228,12 @@ void Power(bool off) {
  *        it has (`prvsly::machine::FinishShutdown()`), or until the wait
  *        lapses (`NextShutdown::LapsedAt()`).
  * @param after What follows once the NeXT has switched itself off.
+ * @param answer Who answers NeXTSTEP's Power panel (`AnswerPowerPanel()`).
  * @param line What the log hears first.
  */
-void AskNextToSwitchOff(prvsly::next::PiPower after, const char *line) {
+void AskNextToSwitchOff(prvsly::next::PiPower after, prvsly::next::PanelAnswer answer, const char *line) {
   prvsly_log(line);
-  s_Shutdown.Ask(after, prvsly_time());
+  s_Shutdown.Ask(after, prvsly_time(), answer);
   prvsly_next_press_power_key();
 }
 
@@ -240,6 +254,31 @@ const char *LapsedLine(prvsly::next::PiPower lapsed) {
       break;
   }
   return kLapsedOffLine;
+}
+
+/**
+ * @brief Answers NeXTSTEP's Power panel with Return while the NeXT is asked
+ *        to switch itself off, so nobody has to be at the Pi for it.
+ *
+ * Only the panel of a request whose person already chose is answered: the
+ * F12 menu's settings, Restart Previously and Power Off, and the admin's
+ * (`next::PanelAnswer::Requests`), looked for every
+ * `NextShutdown::kPanelLookSeconds` while it waits
+ * (`prvsly::machine::PowerPanelShown()`). The power key and the Pi's power
+ * button leave it to the person at the Pi (`prvsly_next_press_power()`). An
+ * application's question about unsaved documents is not the panel, and
+ * stays for the person.
+ *
+ * @param now The time, in seconds.
+ */
+void AnswerPowerPanel(double now) {
+  const bool kiosk = std::exchange(s_Requests.panel_answer, false);
+  if (!prvsly::machine::NextRuns() || (!kiosk && !s_Shutdown.PanelLookDue(now)) || !prvsly::machine::PowerPanelShown()) {
+    return;
+  }
+  prvsly_log(kPanelAnsweredLine);
+  prvsly_next_tap_key(PRVSLY_USAGE_RETURN);
+  s_Shutdown.PanelAnswered(now);
 }
 
 }  // namespace
@@ -275,12 +314,13 @@ void HandleRequests() {
   if (s_Requests.settings_start) {
     s_Requests.settings_start = false;
     if (NextRuns()) {
-      AskNextToSwitchOff(prvsly::next::PiPower::StaysOn, kSettingsAskedLine);
+      AskNextToSwitchOff(prvsly::next::PiPower::StaysOn, prvsly::next::PanelAnswer::Requests, kSettingsAskedLine);
     }
   }
   if (const std::optional<prvsly::next::PiPower> lapsed = s_Shutdown.LapsedAt(prvsly_time())) {
     prvsly_log(LapsedLine(*lapsed));
   }
+  AnswerPowerPanel(prvsly_time());
   const int power = s_Power.exchange(kNoPower, std::memory_order_acq_rel);
   if (power == kNoPower) {
     return;
@@ -296,6 +336,7 @@ void HandleRequests() {
     return;
   }
   AskNextToSwitchOff(off ? prvsly::next::PiPower::Off : prvsly::next::PiPower::Restart,
+                     power == kOffAtPi ? prvsly::next::PanelAnswer::Person : prvsly::next::PanelAnswer::Requests,
                      off ? "the NeXT is asked to switch itself off, and then the Pi switches off"
                          : "the NeXT is asked to switch itself off, and then the Pi restarts");
 }
@@ -321,6 +362,12 @@ extern "C" {
 void prvsly_next_request_power(int power_off) {
   s_Power.store(power_off != 0 ? PRVSLY_POWER_OFF : PRVSLY_POWER_RESTART, std::memory_order_release);
 }
+
+void prvsly_next_press_power() {
+  s_Power.store(kOffAtPi, std::memory_order_release);
+}
+
+void prvsly_next_request_panel_answer() { s_Requests.panel_answer = true; }
 
 void prvsly_next_request_restart_at_once() {
   s_Power.store(kRestartAtOnce, std::memory_order_release);

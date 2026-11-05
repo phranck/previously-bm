@@ -108,7 +108,7 @@ bool Kiosk::WaitForShutdown(double timeout_seconds) {
       return true;
     }
     if (look % kConfirmEveryPolls == kConfirmEveryPolls - 1) {
-      static_cast<void>(m_pEmulator->PressConfirm());  // a press that does not arrive changes nothing: the next one comes a few looks later
+      static_cast<void>(m_pEmulator->PressConfirm());  // the emulator checks the panel at its next tick
     }
     m_pEmulator->Wait(kPollSeconds);
   }

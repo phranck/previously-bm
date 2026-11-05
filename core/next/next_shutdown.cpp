@@ -9,10 +9,13 @@
 
 namespace prvsly::next {
 
-void NextShutdown::Ask(PiPower power, double now) {
+void NextShutdown::Ask(PiPower power, double now, PanelAnswer answer) {
   m_Power = power;
   m_fAsked = now;
+  m_Answer = answer;
   m_bLapsed = false;
+  m_Looked.reset();
+  m_Answered.reset();
 }
 
 std::optional<PiPower> NextShutdown::SwitchedOff() {
@@ -51,5 +54,16 @@ std::optional<PiPower> NextShutdown::LapsedAt(double now) {
   }
   return lapsed;
 }
+
+bool NextShutdown::PanelLookDue(double now) {
+  if (!m_Power || m_Answer != PanelAnswer::Requests || (m_Looked && now - *m_Looked < kPanelLookSeconds) ||
+      (m_Answered && now - *m_Answered < kPanelAnswerGapSeconds)) {
+    return false;
+  }
+  m_Looked = now;
+  return true;
+}
+
+void NextShutdown::PanelAnswered(double now) { m_Answered = now; }
 
 }  // namespace prvsly::next

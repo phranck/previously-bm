@@ -24,7 +24,6 @@
 
 #include <array>
 #include <cmath>
-#include <cstdio>
 #include <cstddef>
 #include <string_view>
 
@@ -193,7 +192,6 @@ void TestPlaces() {
   for (std::size_t at = 0; as_wide && at < wrapped; ++at) {
     as_wide = Near(f12::MessageLineWidth(lines.at(at)), admin.lines[at].width, kWidthTolerance);
   }
-  for (std::size_t probe = 0; probe < wrapped; ++probe) { std::fprintf(stderr, "PROBE %zu [%.*s]\n", probe, static_cast<int>(lines[probe].size()), lines[probe].data()); }
   Check(as_wide && lines[0] == "http://10.0.0.159/ opens it from any" && lines.at(wrapped - 1) == "Admin code: 12345678", kName,
         "a message wraps where WebKit wraps it, each line as wide, and its line break starts the code's line");
   f12::PlacesOf(stack.Standing(), kNarrowWidth, places);

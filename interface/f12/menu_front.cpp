@@ -248,8 +248,8 @@ void CreateBlankDisk() {
  * @param action The action.
  * @return `Next::Close` for Restart NeXT, Restart Previously and Power Off,
  *         which are done once the menu has closed (`Finish()`), and for Hide;
- *         `Next::Stay` for the test tones, which play while the menu stays as
- *         it is; `Next::Draw` for Eject, whose drive is then empty in the
+ *         `Next::Stay` for the test tones, which start here and play on as
+ *         the menu goes round (`RunMenu()`); `Next::Draw` for Eject, whose drive is then empty in the
  *         Disks panel and is written back as the menu closes, for Insert
  *         in Insert Disk...'s panel and Create in New Blank Disk...'s, whose
  *         disk is then in the drive the panel shows and is written back as
@@ -509,6 +509,8 @@ void RunMenu(std::optional<PanelId> panel) {
   Draw();
   picture.Show();
   for (;;) {
+    // Before the idle round, which keeps the output half full with silence and would put it between the tone's pieces.
+    static_cast<void>(prvsly_next_sound_test_tone_step());
     prvsly_next_idle();
     if (prvsly_next_pending_requests() != 0) {
       break;

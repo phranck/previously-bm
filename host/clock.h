@@ -60,9 +60,9 @@ double prvsly_time(void);
  *        come in parts of at most 1 s (`kLongestSleepPartUs` in
  *        `emulator/previous/host/host_calls.cpp`), the front end waits 1 s
  *        at a time for ever without a display (`kNoDisplaySleepUs` in
- *        `emulator/previous/machine/front_end.cpp`), the test tone waits
- *        1 ms for room in the sound output (`kToneWaitUs` in
- *        `emulator/previous/sound/sound_calls.cpp`), and the Pi's Wi-Fi scan
+ *        `emulator/previous/machine/front_end.cpp`), the old menu waits
+ *        1 ms at a time for room for the test tone (`TONE_WAIT_US` in
+ *        `src/port/menu.c`), and the Pi's Wi-Fi scan
  *        waits 100 ms between its looks (`ScanWifi` in
  *        `boards/raspberry-pi/network/link.cpp`).
  */

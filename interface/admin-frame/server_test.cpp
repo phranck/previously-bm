@@ -68,6 +68,7 @@ constexpr std::string_view kGetThenClose = "GET /api/health HTTP/1.1\r\nHost: lo
 constexpr std::string_view kGetStream = "GET /api/test/stream HTTP/1.1\r\nHost: localhost:8810\r\n\r\n";
 constexpr std::string_view kRetryLine = "retry: 2000\n\n";  // the first bytes of every stream's body
 constexpr double kLongAfter = 3600.0;                       // far past every deadline that has an end
+constexpr std::size_t kBrowserConnectionsPerHost = 6;       // what Chromium and Firefox open to one host for a page load, all at once
 
 /** @brief The log, which these tests do not read. */
 class DiscardingLog final : public LogSink {
@@ -300,6 +301,19 @@ void TestASourceThatHoldsItsShareLosesItsIdlestClient() {
   Check(!clients.at(kConnectionsPerSource).destroyed, kName, "the new one is served");
 }
 
+void TestEveryConnectionOfAPageLoadIsAnswered() {
+  std::array<Script, kBrowserConnectionsPerHost> clients;
+  Bench bench;
+  for (Script &client : clients) {
+    client.incoming = std::string(kGet);
+    bench.stack.Connect(client);
+  }
+  bench.server.Accept(kStart);
+  bench.Settle(kStart);
+  Check(std::all_of(clients.begin(), clients.end(), [](const Script &script) { return ReadReply(script.outgoing).status == kStatusOk && !script.destroyed; }), kName,
+        "every connection a browser opens at once is answered, though they all arrived before the server read any");
+}
+
 void TestWhatASlotWaitsFor() {
   Script client{.send_limit = 0, .handle = kFirstHandle};
   client.incoming = std::string(kGet);
@@ -428,6 +442,7 @@ int main() {
   TestASilentClientIsClosedWhenItsTimeIsUp();
   TestAClientThatCannotBeKeptIsSkipped();
   TestASourceThatHoldsItsShareLosesItsIdlestClient();
+  TestEveryConnectionOfAPageLoadIsAnswered();
   TestWhatASlotWaitsFor();
   TestARestartWaitsForTheClientToClose();
   TestARestartDoesNotWaitLongerThanItsLimit();

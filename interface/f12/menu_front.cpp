@@ -381,8 +381,8 @@ void ScanNetworks() {
  * @param action The action.
  * @return `Next::Close` for Restart NeXT, Restart Previously and Power Off,
  *         which are done once the menu has closed (`Finish()`), and for Hide;
- *         `Next::Stay` for the test tones, which play while the menu stays as
- *         it is; `Next::Draw` for Eject, whose drive is then empty in the
+ *         `Next::Stay` for the test tones, which start here and play on as
+ *         the menu goes round (`RunMenu()`); `Next::Draw` for Eject, whose drive is then empty in the
  *         Disks panel and is written back as the menu closes, for Insert
  *         in Insert Disk...'s panel and Create in New Blank Disk...'s, whose
  *         disk is then in the drive the panel shows and is written back as
@@ -678,12 +678,31 @@ void WriteNetwork() {
 }
 
 /**
- * @brief Puts what the menu chose into effect once it has closed: the
- *        NeXT's settings written back once where they changed, which
- *        restarts the NeXT where one needs it, what the Network panel
- *        changed (`WriteNetwork()`), Previously's own settings saved to the
- *        card once where they changed, and then Restart NeXT, Restart
- *        Previously or Power Off asked for where one was answered yes.
+ * @brief What the menu closes with, in the NeXT's settings' terms.
+ * @param closing Restart NeXT, Restart Previously or Power Off, answered
+ *        yes; any other action, as none, closes without more.
+ * @return `RestartNext`, `RestartPi` or `PowerOffPi` for those three;
+ *         `Nothing` for any other.
+ */
+machine::AfterSettings AfterSettingsOf(Action closing) {
+  switch (closing) {
+    case Action::RestartNext:
+      return machine::AfterSettings::RestartNext;
+    case Action::RestartPreviously:
+      return machine::AfterSettings::RestartPi;
+    case Action::PowerOff:
+      return machine::AfterSettings::PowerOffPi;
+    default:
+      return machine::AfterSettings::Nothing;
+  }
+}
+
+/**
+ * @brief Puts what the menu chose into effect once it has closed: what the
+ *        Network panel changed (`WriteNetwork()`), Previously's own settings
+ *        saved to the card once where they changed, then the NeXT's settings
+ *        and what the menu closes with, Restart NeXT, Restart Previously or
+ *        Power Off where one was answered yes (`machine::CloseWithSettings()`).
  *
  * Restart NeXT is a request (`prvsly_next_request_restart()`), as the web
  * UI's is: the emulator starts the NeXT once for it, whether it runs or
@@ -691,12 +710,6 @@ void WriteNetwork() {
  * it a second time.
  */
 void Finish() {
-  machine::NextSettings chosen = ChosenNextSettings(s_Menu.values, s_Menu.shown);
-  chosen.drives = s_Menu.drives;
-  chosen.rom = s_Menu.rom;
-  if (!(chosen == s_Menu.shown)) {
-    machine::WriteNextSettings(chosen);
-  }
   WriteNetwork();
   if (s_Menu.settings_changed) {
     s_Menu.settings_changed = false;
@@ -704,21 +717,12 @@ void Finish() {
       prvsly_log("F12 menu: " PRVSLY_SETTINGS_FILE " was not saved");
     }
   }
+  machine::NextSettings chosen = ChosenNextSettings(s_Menu.values, s_Menu.shown);
+  chosen.drives = s_Menu.drives;
+  chosen.rom = s_Menu.rom;
   const Action closing = s_Menu.closing;
   s_Menu.closing = Action::None;
-  switch (closing) {
-    case Action::RestartNext:
-      prvsly_next_request_restart();
-      break;
-    case Action::RestartPreviously:
-      prvsly_next_request_power(PRVSLY_POWER_RESTART);
-      break;
-    case Action::PowerOff:
-      prvsly_next_request_power(PRVSLY_POWER_OFF);
-      break;
-    default:
-      break;
-  }
+  machine::CloseWithSettings(chosen, s_Menu.shown, AfterSettingsOf(closing));
 }
 
 }  // namespace
@@ -749,6 +753,8 @@ void RunMenu(std::optional<PanelId> panel) {
   Draw();
   picture.Show();
   for (;;) {
+    // Before the idle round, which keeps the output half full with silence and would put it between the tone's pieces.
+    static_cast<void>(prvsly_next_sound_test_tone_step());
     prvsly_next_idle();
     if (prvsly_next_pending_requests() != 0) {
       break;

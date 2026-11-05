@@ -1,8 +1,9 @@
 /**
  * @file requests.cpp
  * @brief The requests to restart the NeXT, to start it from a disk image,
- *        to switch it off at once, to set one of its SCSI drives, and to
- *        restart or switch off the Pi.
+ *        to switch it off at once, to set one of its SCSI drives, to start it
+ *        again with the F12 menu's settings once it has switched itself off,
+ *        and to restart or switch off the Pi.
  *
  * The Pi's power button asks on core 0, the menu and the admin on
  * core 1, where the emulator takes the request up at its next tick, so the
@@ -77,6 +78,17 @@ constexpr const char *kLapsedOffLine = "the NeXT did not switch itself off in ti
 /// (`NextShutdown::LapsedAt()`). Its start is `kLapsedOffLine`'s.
 constexpr const char *kLapsedRestartLine =
     "the NeXT did not switch itself off in time; the Pi still restarts once the NeXT is off";
+/// What the log says when a request to start the NeXT again with the F12
+/// menu's settings lapses: the request is dropped, and the settings wait for
+/// the NeXT's next start (`NextShutdown::LapsedAt()`). Its start is
+/// `kLapsedOffLine`'s.
+constexpr const char *kLapsedStartLine =
+    "the NeXT did not switch itself off in time; its new settings wait for its next start";
+/// What the log says as the NeXT is asked to switch itself off for the F12
+/// menu's settings (`prvsly::machine::RequestSettingsStart()`);
+/// `tests/desktop/run.py` reads it.
+constexpr const char *kSettingsAskedLine =
+    "the NeXT is asked to switch itself off, and then it starts again with its new settings";
 
 /// The SCSI drives a drive request may set: `ESP_MAX_DEVS`, `7`, numbered from `0`.
 constexpr unsigned kScsiDrives = ESP_MAX_DEVS;
@@ -117,6 +129,11 @@ struct Requests {
   /// waits only while the NeXT runs, so it never ends a wait to switch the
   /// NeXT on again (`prvsly_next_pending_requests()`).
   bool switch_off = false;
+  /// The NeXT to be asked to switch itself off and then started again with
+  /// the settings held for its next start
+  /// (`prvsly::machine::RequestSettingsStart()`); `false` at the start and
+  /// once taken up. It waits only while the NeXT runs, as `switch_off`.
+  bool settings_start = false;
   /// The SCSI drive to be set; none waits at the start.
   DriveRequest drive{};
 };
@@ -128,8 +145,9 @@ Requests s_Requests;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variabl
  * @brief Starts the NeXT again from a disk image, as its first SCSI hard disk.
  *
  * Previous's first SCSI target becomes a hard disk with the image inserted,
- * the NeXT boots from SCSI, and the settings are applied with a restart
- * and saved in `previous.cfg`. The log hears
+ * the NeXT boots from SCSI, and the settings, those held for the NeXT's next
+ * start where there are any (`prvsly::machine::TakeHeldSettings()`), are
+ * applied with a restart and saved in `previous.cfg`. The log hears
  * `"the NeXT starts again from "` and the path.
  *
  * @param path The image, as the request gave it.
@@ -139,6 +157,7 @@ void StartFrom(const char *path) {
   line << "the NeXT starts again from " << path;
   prvsly_log(line.CString());
   prvsly_next_settings_begin();
+  static_cast<void>(prvsly::machine::TakeHeldSettings());  // this start is the one they wait for
   SCSIDISK &disk = ConfigureParams.SCSI.target[prvsly::next::kStartTarget];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the first disk
   prvsly::CopyText(path, disk.szImageName);
   disk.nDeviceType = SD_HARDDISK;
@@ -148,8 +167,9 @@ void StartFrom(const char *path) {
 }
 
 /**
- * @brief Sets one SCSI drive in Previous's settings and saves them, for the
- *        NeXT's next start; nothing is reset.
+ * @brief Sets one SCSI drive in the settings the NeXT starts with next
+ *        (`prvsly::machine::NextStartSettings()`) and saves them; nothing is
+ *        reset.
  *
  * The log hears `"the NeXT's SCSI drive "`, the drive and
  * `" is set for its next start"`.
@@ -160,7 +180,7 @@ void SetDrive(const DriveRequest &request) {
   prvsly::TextLine line;
   line << "the NeXT's SCSI drive " << request.slot << " is set for its next start";
   prvsly_log(line.CString());
-  SCSIDISK &disk = ConfigureParams.SCSI.target[request.slot];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the slot checked as it was asked
+  SCSIDISK &disk = prvsly::machine::NextStartSettings().SCSI.target[request.slot];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the slot checked as it was asked
   prvsly::CopyText(request.path.data(), disk.szImageName);
   disk.nDeviceType = request.device;
   disk.bDiskInserted = request.path.front() != '\0';
@@ -189,6 +209,39 @@ void Power(bool off) {
   }
 }
 
+/**
+ * @brief Asks the NeXT that runs to switch itself off: its power key is
+ *        pressed, and NeXTSTEP asks and shuts down. What follows waits until
+ *        it has (`prvsly::machine::FinishShutdown()`), or until the wait
+ *        lapses (`NextShutdown::LapsedAt()`).
+ * @param after What follows once the NeXT has switched itself off.
+ * @param line What the log hears first.
+ */
+void AskNextToSwitchOff(prvsly::next::PiPower after, const char *line) {
+  prvsly_log(line);
+  s_Shutdown.Ask(after, prvsly_time());
+  prvsly_next_press_power_key();
+}
+
+/**
+ * @brief What the log says when a request's wait for the NeXT lapses.
+ * @param lapsed The request.
+ * @return `kLapsedRestartLine` for the Pi's restart, `kLapsedStartLine` for
+ *         the NeXT's start with the F12 menu's settings, `kLapsedOffLine`
+ *         for switching the Pi off.
+ */
+const char *LapsedLine(prvsly::next::PiPower lapsed) {
+  switch (lapsed) {
+    case prvsly::next::PiPower::Restart:
+      return kLapsedRestartLine;
+    case prvsly::next::PiPower::StaysOn:
+      return kLapsedStartLine;
+    case prvsly::next::PiPower::Off:
+      break;
+  }
+  return kLapsedOffLine;
+}
+
 }  // namespace
 
 namespace prvsly::machine {
@@ -210,8 +263,8 @@ void HandleRequests() {
     s_Requests.restart = false;
     prvsly_log("the NeXT starts again, as asked");
     // A NeXT that waits to be started is started here as well, and the run then leaves its own start after the wait
-    // out (`RunPrevious()` in `previous_run.cpp`).
-    prvsly_next_cold_reset();
+    // out (`RunPrevious()` in `previous_run.cpp`). Settings the F12 menu held for this start come with its one reset.
+    StartNext();
   }
   if (s_Requests.switch_off) {
     s_Requests.switch_off = false;
@@ -219,8 +272,14 @@ void HandleRequests() {
       SwitchOffNow();
     }
   }
+  if (s_Requests.settings_start) {
+    s_Requests.settings_start = false;
+    if (NextRuns()) {
+      AskNextToSwitchOff(prvsly::next::PiPower::StaysOn, kSettingsAskedLine);
+    }
+  }
   if (const std::optional<prvsly::next::PiPower> lapsed = s_Shutdown.LapsedAt(prvsly_time())) {
-    prvsly_log(*lapsed == prvsly::next::PiPower::Restart ? kLapsedRestartLine : kLapsedOffLine);
+    prvsly_log(LapsedLine(*lapsed));
   }
   const int power = s_Power.exchange(kNoPower, std::memory_order_acq_rel);
   if (power == kNoPower) {
@@ -236,17 +295,24 @@ void HandleRequests() {
     Power(off);
     return;
   }
-  prvsly_log(off ? "the NeXT is asked to switch itself off, and then the Pi switches off"
-                 : "the NeXT is asked to switch itself off, and then the Pi restarts");
-  s_Shutdown.Ask(off ? prvsly::next::PiPower::Off : prvsly::next::PiPower::Restart, prvsly_time());
-  prvsly_next_press_power_key();
+  AskNextToSwitchOff(off ? prvsly::next::PiPower::Off : prvsly::next::PiPower::Restart,
+                     off ? "the NeXT is asked to switch itself off, and then the Pi switches off"
+                         : "the NeXT is asked to switch itself off, and then the Pi restarts");
 }
 
-void FinishShutdown() {
-  if (const std::optional<prvsly::next::PiPower> power = s_Shutdown.SwitchedOff()) {
-    Power(*power == prvsly::next::PiPower::Off);
+bool FinishShutdown() {
+  const std::optional<prvsly::next::PiPower> power = s_Shutdown.SwitchedOff();
+  if (!power) {
+    return false;
   }
+  if (*power == prvsly::next::PiPower::StaysOn) {
+    return true;
+  }
+  Power(*power == prvsly::next::PiPower::Off);
+  return false;
 }
+
+void RequestSettingsStart() { s_Requests.settings_start = true; }
 
 }  // namespace prvsly::machine
 
@@ -290,7 +356,11 @@ int prvsly_next_request_drive(unsigned slot, int device, const char *path, int w
 }
 
 int prvsly_next_pending_requests() {
-  return prvsly::machine::PowerRequested() || s_Requests.restart || s_Requests.start_from || (s_Requests.switch_off && prvsly::machine::NextRuns()) ? 1 : 0;
+  const bool runs = prvsly::machine::NextRuns();
+  return prvsly::machine::PowerRequested() || s_Requests.restart || s_Requests.start_from ||
+                 ((s_Requests.switch_off || s_Requests.settings_start) && runs)
+             ? 1
+             : 0;
 }
 
 }  // extern "C"

@@ -31,6 +31,7 @@ enum class ListedFile : std::uint8_t {
   kSavedMachines,   ///< The configurations the owner saved in the admin, `previously-machines.json`.
   kWifi,            ///< The Wi-Fi network's settings, `wpa_supplicant.conf`.
   kLog,             ///< The kernel's log file, `previously.log`, which takes no upload.
+  kOlderLog,        ///< The log file the kernel moved aside at its size limit, `previously.log.old`, which takes no upload.
 };
 
 /** @brief An entry of the list: which file, the name a request gives it, and what an upload of it may be. */
@@ -59,8 +60,11 @@ inline constexpr std::string_view kEntryWifi = "wifi";
 /// The name of the log's entry: `"log"`.
 inline constexpr std::string_view kEntryLog = "log";
 
-/// How many entries the list has: `5`, one per value of `ListedFile`.
-inline constexpr std::size_t kListedFileCount = 5;
+/// The name of the older log's entry: `"log-older"`.
+inline constexpr std::string_view kEntryLogOlder = "log-older";
+
+/// How many entries the list has: `6`, one per value of `ListedFile`.
+inline constexpr std::size_t kListedFileCount = 6;
 
 /**
  * @brief The list, in the order of `ListedFile`.

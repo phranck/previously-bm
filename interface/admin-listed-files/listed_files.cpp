@@ -21,6 +21,8 @@ const std::array<ListedFileEntry, kListedFileCount> &ListedFiles() {
       {.file = ListedFile::kWifi, .name = kEntryWifi, .uploads = true, .upload_bytes_max = kBodyBytesMax},
       // The kernel keeps the log open to append to it, so it takes no upload.
       {.file = ListedFile::kLog, .name = kEntryLog, .uploads = false, .upload_bytes_max = 0},
+      // The kernel moved this file aside and does not write it again, but it is a log like the one above, so it takes no upload either.
+      {.file = ListedFile::kOlderLog, .name = kEntryLogOlder, .uploads = false, .upload_bytes_max = 0},
   }};
   return kList;
 }

@@ -22,10 +22,10 @@ namespace {
 /// them, and `ReadScriptLine()` drops one of them before the argument.
 constexpr std::string_view kBlanks = " \t";
 /// The commands by their words: `"key"`, `"type"`, `"mouse"`, `"shot"`,
-/// `"audio"`, `"webui"`, `"run"` and `"quit"`, each matched whole and in
-/// lower case. `ReadScriptLine()` leaves out a line whose command is none
-/// of them.
-constexpr std::array<std::pair<std::string_view, ScriptCommand>, 8> kCommands{{
+/// `"audio"`, `"webui"`, `"run"`, `"f12"` and `"quit"`, each matched whole
+/// and in lower case. `ReadScriptLine()` leaves out a line whose command is
+/// none of them.
+constexpr std::array<std::pair<std::string_view, ScriptCommand>, 9> kCommands{{
     {"key", ScriptCommand::kKey},
     {"type", ScriptCommand::kType},
     {"mouse", ScriptCommand::kMouse},
@@ -33,6 +33,7 @@ constexpr std::array<std::pair<std::string_view, ScriptCommand>, 8> kCommands{{
     {"audio", ScriptCommand::kAudio},
     {"webui", ScriptCommand::kWebUi},
     {"run", ScriptCommand::kRun},
+    {"f12", ScriptCommand::kF12},
     {"quit", ScriptCommand::kQuit},
 }};
 /// The web UI's requests by their words: `"reboot"`, `"reboot-at-once"` and
@@ -42,6 +43,15 @@ constexpr std::array<std::pair<std::string_view, WebUiRequest>, 3> kWebUiRequest
     {"reboot", WebUiRequest::kReboot},
     {"reboot-at-once", WebUiRequest::kRebootAtOnce},
     {"coldstart", WebUiRequest::kColdStart},
+}};
+/// What an `f12` command's menu closes with, by their words: `"close"`,
+/// `"restart-next"`, `"restart-previously"` and `"power-off"`, each matched
+/// whole and in lower case. `ReadF12Closing()` gives none for any other word.
+constexpr std::array<std::pair<std::string_view, F12Closing>, 4> kF12Closings{{
+    {"close", F12Closing::kClose},
+    {"restart-next", F12Closing::kRestartNext},
+    {"restart-previously", F12Closing::kRestartPreviously},
+    {"power-off", F12Closing::kPowerOff},
 }};
 
 /**
@@ -77,6 +87,28 @@ std::string_view NextWord(std::string_view &text) {
 template <typename Number>
 std::optional<Number> ReadNumber(std::string_view word, bool hex) {
   return hex ? DecimalOrHexNumber<Number>(word) : WholeNumber<Number>(word);
+}
+
+/**
+ * @brief What an argument's first word names in a table of words.
+ * @tparam Meaning What the table's words name.
+ * @tparam Count How many words the table has.
+ * @param words The table: each word, matched whole and in lower case, and
+ *        what it names.
+ * @param argument The argument; words after its first are left aside.
+ * @return What the first word names, or `std::nullopt` for a word the table
+ *         doesn't have.
+ */
+template <typename Meaning, std::size_t Count>
+std::optional<Meaning> MeaningOf(const std::array<std::pair<std::string_view, Meaning>, Count> &words,
+                                 std::string_view argument) {
+  const std::string_view word = NextWord(argument);
+  for (const auto &[name, meaning] : words) {
+    if (name == word) {
+      return meaning;
+    }
+  }
+  return std::nullopt;
 }
 
 }  // namespace
@@ -120,14 +152,8 @@ std::optional<MouseArgument> ReadMouseArgument(std::string_view argument) {
   return MouseArgument{.dx = *dx, .dy = *dy, .buttons = *buttons};
 }
 
-std::optional<WebUiRequest> ReadWebUiRequest(std::string_view argument) {
-  const std::string_view word = NextWord(argument);
-  for (const auto &[name, request] : kWebUiRequests) {
-    if (name == word) {
-      return request;
-    }
-  }
-  return std::nullopt;
-}
+std::optional<WebUiRequest> ReadWebUiRequest(std::string_view argument) { return MeaningOf(kWebUiRequests, argument); }
+
+std::optional<F12Closing> ReadF12Closing(std::string_view argument) { return MeaningOf(kF12Closings, argument); }
 
 }  // namespace prvsly::desktop

@@ -7,9 +7,11 @@
 
 #include "boards/desktop/simulator/simulator.hpp"
 
+#include "core/next/next_choices.hpp"
 #include "core/settings/settings.h"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/machine/next_machine.h"
+#include "emulator/previous/machine/next_settings.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -61,6 +63,41 @@ TextLine FrameReport(long frame) {
   TextLine line;
   line << "[sim] frame " << frame << ": ";
   return line;
+}
+
+/**
+ * @brief What the F12 menu closes with, in the NeXT's settings' terms.
+ * @param closing What an `f12` command names.
+ * @return `Nothing` for `kClose`, `RestartNext`, `RestartPi` or
+ *         `PowerOffPi` for the others.
+ */
+machine::AfterSettings AfterSettingsOf(F12Closing closing) {
+  switch (closing) {
+    case F12Closing::kRestartNext:
+      return machine::AfterSettings::RestartNext;
+    case F12Closing::kRestartPreviously:
+      return machine::AfterSettings::RestartPi;
+    case F12Closing::kPowerOff:
+      return machine::AfterSettings::PowerOffPi;
+    case F12Closing::kClose:
+      break;
+  }
+  return machine::AfterSettings::Nothing;
+}
+
+/**
+ * @brief Closes the F12 menu as `ScriptCommand::kF12` says: the machine
+ *        after the one set chosen in its Machine panel, its memory left to
+ *        the new machine's, and then what @p closing names
+ *        (`machine::CloseWithSettings()`).
+ * @param closing What the menu closes with.
+ */
+void CloseF12Menu(F12Closing closing) {
+  const machine::NextSettings shown = machine::ReadNextSettings();
+  machine::NextSettings chosen = shown;
+  chosen.machine = (shown.machine + 1) % next::kMachines.size();
+  chosen.memory.reset();
+  machine::CloseWithSettings(chosen, shown, AfterSettingsOf(closing));
 }
 
 }  // namespace
@@ -252,6 +289,11 @@ void Simulator::Run(const ScriptLine &line) {
     break;
   case ScriptCommand::kRun:
     prvsly_next_request_start_from(std::string{line.argument}.c_str());
+    break;
+  case ScriptCommand::kF12:
+    if (const std::optional<F12Closing> closing = ReadF12Closing(line.argument)) {
+      CloseF12Menu(*closing);
+    }
     break;
   case ScriptCommand::kQuit: {
     TextLine report;

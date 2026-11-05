@@ -27,6 +27,7 @@
 #include "prvsly_kit_tokens.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <initializer_list>
@@ -350,10 +351,22 @@ void TestNetworkColumns() {
 /// rows, the kit's line height.
 constexpr float kOneLine = 16.0F;
 
+/** @brief A question and how many paragraphs it says, as the mockup has it. */
+struct AskedLines {
+  f12::Action action = f12::Action::None;  ///< What asks; none by default.
+  long lines = 0;                          ///< Its paragraphs, a line each; `0` by default.
+};
+
 void TestQuestions() {
+  // Restart NeXT and Eject say what is lost in a second paragraph; Restart
+  // Previously and Power Off say in one that NeXTSTEP shuts down first.
+  constexpr std::array<AskedLines, 4> kAsked{{{.action = f12::Action::RestartNext, .lines = 2},
+                                              {.action = f12::Action::RestartPreviously, .lines = 1},
+                                              {.action = f12::Action::PowerOff, .lines = 1},
+                                              {.action = f12::Action::Eject, .lines = 2}}};
   bool laid_out = true;
-  for (const f12::Action action : {f12::Action::RestartNext, f12::Action::Eject}) {
-    const f12::PanelLayout &question = f12::QuestionLayout(action);
+  for (const AskedLines &asked : kAsked) {
+    const f12::PanelLayout &question = f12::QuestionLayout(asked.action);
     const auto count = [&](f12::PartKind kind) {
       return std::ranges::count_if(question.parts, [&](const f12::Part &part) { return part.kind == kind; });
     };
@@ -361,10 +374,10 @@ void TestQuestions() {
       return part.kind != f12::PartKind::Line || part.box.height == kOneLine;
     });
     laid_out = laid_out && Inside(question.frame) && count(f12::PartKind::Icon) == 1 && count(f12::PartKind::Name) == 1 &&
-               count(f12::PartKind::Pane) == 1 && count(f12::PartKind::Line) == 2 && count(f12::PartKind::Button) == 2 &&
-               lines_one_each;
+               count(f12::PartKind::Pane) == 1 && count(f12::PartKind::Line) == asked.lines &&
+               count(f12::PartKind::Button) == 2 && lines_one_each;
   }
-  Check(laid_out, kName, "each question: icon, name, pane, two paragraphs of a line each, two buttons");
+  Check(laid_out, kName, "each question: icon, name, pane, its paragraphs of a line each, two buttons");
   const std::optional<f12::Question> restart = f12::QuestionFor(f12::Action::RestartNext);
   Check(restart && restart->action == f12::Action::RestartNext && restart->name == "Restart NeXT" &&
             restart->safe == f12::kCancel && restart->confirm == "Restart" && !restart->warning.empty() && !restart->returns,
@@ -372,10 +385,20 @@ void TestQuestions() {
   const std::optional<f12::Question> eject = f12::QuestionFor(f12::Action::Eject);
   Check(eject && eject->name == "Eject" && eject->confirm == "Eject" && !eject->text.empty() && !eject->warning.empty(),
         kName, "Eject asks first, as Previous's own dialogs do");
-  Check(!f12::QuestionFor(f12::Action::RestartPreviously) && !f12::QuestionFor(f12::Action::PowerOff) &&
-            !f12::QuestionFor(f12::Action::Hide) && !f12::QuestionFor(f12::Action::InsertDisk) &&
+  const std::optional<f12::Question> restart_previously = f12::QuestionFor(f12::Action::RestartPreviously);
+  Check(restart_previously && restart_previously->name == "Restart Previously" &&
+            restart_previously->text == "NeXTSTEP shuts down first, then Previously restarts." &&
+            restart_previously->warning.empty() && restart_previously->safe == f12::kCancel &&
+            restart_previously->confirm == "Restart" && !restart_previously->returns,
+        kName, "Restart Previously asks first, in the mockup's words, Return pressing nothing");
+  const std::optional<f12::Question> power_off = f12::QuestionFor(f12::Action::PowerOff);
+  Check(power_off && power_off->name == "Power Off" &&
+            power_off->text == "NeXTSTEP shuts down first, then the Pi switches off." && power_off->warning.empty() &&
+            power_off->safe == f12::kCancel && power_off->confirm == "Power Off" && !power_off->returns,
+        kName, "Power Off asks first, in the mockup's words, Return pressing nothing");
+  Check(!f12::QuestionFor(f12::Action::Hide) && !f12::QuestionFor(f12::Action::InsertDisk) &&
             f12::QuestionLayout(f12::Action::Hide).parts.empty(),
-        kName, "nothing else asks: Restart Previously and Power Off leave it to the NeXT");
+        kName, "nothing else asks");
 }
 
 /**

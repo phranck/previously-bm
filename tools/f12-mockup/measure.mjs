@@ -7,7 +7,7 @@
 //
 // URL serves desk.html beside the admin's kit, as docs/f12-mockup/README.md
 // says. The Playwright it runs in is the one package.json pins, the version
-// the kit's parts were measured with. The menu, every panel, the two
+// the kit's parts were measured with. The menu, every panel, the four
 // questions, Insert Disk...'s, New Blank Disk...'s and Choose ROM...'s panels,
 // the three messages why the NeXT stopped and the three before it starts from
 // a disk no drive holds are measured, the attention panels with their words.
@@ -129,12 +129,15 @@ const reload = async () => {
   await page.waitForTimeout(300);
 };
 // The questions asked before an entry or a button acts, with their words:
-// Restart NeXT's, and Eject's in the Disks panel.
+// Restart NeXT's, Restart Previously's and Power Off's, and Eject's in the
+// Disks panel.
 layout.questions = {};
-await reload();
-await open('restart-next');
-await page.waitForTimeout(250);
-layout.questions['restart-next'] = await parts('nx-ask .panel');
+for (const entry of ['restart-next', 'restart-previously', 'power-off']) {
+  await reload();
+  await open(entry);
+  await page.waitForTimeout(250);
+  layout.questions[entry] = await parts('nx-ask .panel');
+}
 await reload();
 await open('f12-disks');
 await page.waitForTimeout(150);

@@ -1,0 +1,46 @@
+--- a/src/scsi.c
++++ b/src/scsi.c
+@@ -71,6 +71,8 @@
+ #define SC_NO_ERROR         0x00    /* 0 */
+ #define SC_NO_SECTOR        0x01    /* 4 */
+ #define SC_WRITE_FAULT      0x03    /* 5 */
++#define SC_UNRECOVERED_READ 0x11    /* 11h/00h, UNRECOVERED READ ERROR (T10 ASC-NUM) */
++#define SC_WRITE_ERROR      0x0C    /* 0Ch/00h, WRITE ERROR (T10 ASC-NUM) */
+ #define SC_NOT_READY        0x04    /* 2 */
+ #define SC_INVALID_CMD      0x20    /* 5 */
+ #define SC_INVALID_LBA      0x21    /* 5 */
+@@ -490,7 +492,15 @@
+     
+     if (offset < SCSIdisk[target].size) {
+         if (ConfigureParams.SCSI.nWriteProtection != WRITEPROT_ON) {
+-            File_Write(scsi_buffer.data, SCSIdisk[target].blocksize, offset, SCSIdisk[target].dsk);
++            if (!File_Write(scsi_buffer.data, SCSIdisk[target].blocksize, offset, SCSIdisk[target].dsk)) {
++                SCSIdisk[target].status = STAT_CHECK_COND;
++                SCSIdisk[target].sense.key = SK_MEDIA;
++                SCSIdisk[target].sense.code = SC_WRITE_ERROR;
++                SCSIdisk[target].sense.info = SCSIdisk[target].lba;
++                SCSIdisk[target].sense.valid = true;
++                SCSIbus.phase = PHASE_ST;
++                return;
++            }
+         } else {
+             Log_Printf(LOG_SCSI_LEVEL, "[SCSI] WARNING: File write disabled!");
+             if(SCSIdisk[target].shadow) {
+@@ -571,8 +581,15 @@
+     if (offset < SCSIdisk[target].size) {
+         if (SCSIdisk[target].shadow && SCSIdisk[target].shadow[SCSIdisk[target].lba]) {
+             memcpy(scsi_buffer.data, SCSIdisk[target].shadow[SCSIdisk[target].lba], SCSIdisk[target].blocksize);
+-        } else {
+-            File_Read(scsi_buffer.data, SCSIdisk[target].blocksize, offset, SCSIdisk[target].dsk);
++        } else if (!File_Read(scsi_buffer.data, SCSIdisk[target].blocksize, offset, SCSIdisk[target].dsk)) {
++            SCSIdisk[target].status = STAT_CHECK_COND;
++            SCSIdisk[target].sense.key = SK_MEDIA;
++            SCSIdisk[target].sense.code = SC_UNRECOVERED_READ;
++            SCSIdisk[target].sense.info = SCSIdisk[target].lba;
++            SCSIdisk[target].sense.valid = true;
++            scsi_buffer.size = scsi_buffer.limit = 0;
++            SCSIbus.phase = PHASE_ST;
++            return;
+         }
+         scsi_buffer.size = scsi_buffer.limit = SCSIdisk[target].blocksize;
+         

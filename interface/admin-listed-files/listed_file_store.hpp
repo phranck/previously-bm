@@ -46,7 +46,7 @@ public:
 
   /**
    * @brief Replaces a file with new bytes, so a failure at any step leaves the old file in place.
-   * @param file Which file; never `kLog`, which takes no upload.
+   * @param file Which file; never `kLog` or `kOlderLog`, which take no upload.
    * @param bytes The new bytes, at most the entry's `upload_bytes_max`.
    * @return `true` once the new bytes are the file; `false` if the store could not write them, and then the old file is unchanged.
    */

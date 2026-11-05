@@ -4,9 +4,9 @@
  *
  * All of it runs on core 1 and never waits: the emulator asks how much
  * fits and writes no more (`emulator/previous/sound/sound_calls.cpp`). The
- * Pi plays the sound on HDMI or its headphone jack, as the `audio_out`
- * setting chooses, and writes it to the driver from a worker core (`Pi4Sound`
- * in `boards/raspberry-pi/sound/sound_output.hpp`). The desktop simulator
+ * Pi plays the sound on a USB sound device, HDMI or its headphone jack, as
+ * the `audio_out` setting chooses, and writes it to the driver from a worker
+ * core (`Pi4Sound` in `boards/raspberry-pi/sound/sound_output.hpp`). The desktop simulator
  * keeps a queue that plays on its simulated clock and that nobody hears
  * (`SoundPace` in `boards/desktop/sound/sound_pace.hpp`).
  *
@@ -54,8 +54,10 @@ extern "C" {
  * @return The rate the output plays at, to which the emulator converts the
  *         NeXT's sound: `48000` on the Pi, and in the desktop simulator
  *         `PRVSLY_SIM_RATE` from `8000` up, else `44100`. `0` on the Pi
- *         without sound, as when no output started, and the emulator then logs
- *         `"sound: no output"` and plays nothing.
+ *         without sound, as when no output started and `audio_out` is
+ *         `hdmi` or `headphones`, and the emulator then logs `"sound: no
+ *         output"` and plays nothing. With `auto` and `usb` the Pi returns
+ *         its rate, as a USB sound device plugged in later plays.
  */
 unsigned prvsly_sound_open(unsigned freq, int channels, unsigned latency_frames);
 
@@ -85,7 +87,10 @@ unsigned prvsly_sound_latency_frames(void);
  *
  * @return Frames at the output's rate: the latency the output keeps
  *         (`prvsly_sound_latency_frames()`) less the frames it holds; `0`
- *         once it holds that much, and while no output is open.
+ *         once it holds that much, and while no output is open. On the Pi,
+ *         while it is open and nothing plays, half the latency, where the
+ *         emulator's pacing runs as it does with an output, and what is
+ *         written is dropped.
  */
 unsigned prvsly_sound_free_frames(void);
 

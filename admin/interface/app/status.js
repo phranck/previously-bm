@@ -4,9 +4,10 @@ import { t, writeTitle, writeWords } from "../strings.js";
 import { drawTheMenu } from "./menu.js";
 import { isAStatus } from "./outcome.js";
 import { byId, show, theWindow } from "./page.js";
-import { askForPassword, askPanel } from "./panels.js";
+import { askPanel } from "./panels.js";
 import { drawPi } from "./pi.js";
 import { Kiosk, ask, operate } from "./service.js";
+import { askAboutThePassword, isSignedOut } from "./session.js";
 import { Needs, begin, end, heard, hold } from "./system.js";
 import { markCurrent } from "./viewer.js";
 import { Art, NOTHING, changedLine, cpuOf, machineArt, modelOf, nameOf, say, screenOf, since, writtenLine } from "./words.js";
@@ -29,9 +30,13 @@ function drawStatus(status) {
 
   if (status === null) {
     /* Nothing can be asked of a machine that is not answering, and while it
-       restarts it will not answer for a minute or two. */
-    state.replaceChildren(document.createTextNode(t("state.unreachable")));
-    show("info-caption", t("info.no-contact"));
+       restarts it will not answer for a minute or two. A machine that answers
+       and keeps its readings behind the password is a different thing, and
+       saying it is unreachable would send somebody to look at the network. */
+    const signedOut = isSignedOut();
+    state.replaceChildren(document.createTextNode(
+      t(signedOut ? "state.signed-out" : "state.unreachable")));
+    show("info-caption", t(signedOut ? "info.signed-out" : "info.no-contact"));
     heard(null);
     return;
   }
@@ -261,7 +266,7 @@ function isSetUp() {
 /** Wires the three buttons and the menu's own way to the password. */
 function wireButtons() {
   document.querySelector('nx-menu-item[name="password"]')
-    ?.addEventListener("click", () => askForPassword());
+    ?.addEventListener("click", () => askAboutThePassword());
 
   hold("#kiosk-start", Needs.Quiet, () => !lastStatus?.running && isSetUp());
   hold("#kiosk-stop", Needs.Quiet, () => Boolean(lastStatus?.running));

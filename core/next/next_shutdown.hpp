@@ -10,7 +10,9 @@
  * itself off; that is when the Pi switches off or restarts. Cancelled, or
  * not answered at all, the request lapses after `kWaitSeconds`. A request to
  * switch the Pi off is then dropped, so a NeXT used on doesn't switch the Pi
- * off much later. A request to restart the Pi keeps waiting, and the Pi
+ * off much later, and so is one to start the NeXT again with the F12 menu's
+ * settings, which then wait for its next start. A request to restart the Pi
+ * keeps waiting, and the Pi
  * restarts once the NeXT has switched itself off
  * (`emulator/previous/machine/requests.cpp`).
  *
@@ -31,6 +33,9 @@ namespace prvsly::next {
 enum class PiPower : std::uint8_t {
   Off,      ///< It switches off; the default.
   Restart,  ///< It restarts.
+  /// It stays on, and the NeXT starts again at once, with the settings the
+  /// F12 menu changed while it ran (`emulator/previous/machine/requests.cpp`).
+  StaysOn,
 };
 
 /** @brief A request for the Pi, waiting for the NeXT to switch itself off. */
@@ -63,16 +68,18 @@ public:
    * @brief Whether the wait ran out.
    * @param now The time, as `Ask()` takes it.
    * @return The request whose wait ran out, once, when `kWaitSeconds` or
-   *         more have passed since the last `Ask()`: `PiPower::Off` is then
-   *         dropped, and `PiPower::Restart` keeps waiting for
-   *         `SwitchedOff()`. None otherwise, and without a request.
+   *         more have passed since the last `Ask()`: `PiPower::Off` and
+   *         `PiPower::StaysOn` are then dropped, and `PiPower::Restart`
+   *         keeps waiting for `SwitchedOff()`. None otherwise, and without a
+   *         request.
    */
   std::optional<PiPower> LapsedAt(double now);
 
   /**
    * @brief Whether a request waits.
    * @return `true` from `Ask()` until the NeXT switched itself off, or until
-   *         the wait ran out for `PiPower::Off`; `false` otherwise.
+   *         the wait ran out for `PiPower::Off` or `PiPower::StaysOn`;
+   *         `false` otherwise.
    */
   [[nodiscard]] bool Waiting() const { return m_Power.has_value(); }
 

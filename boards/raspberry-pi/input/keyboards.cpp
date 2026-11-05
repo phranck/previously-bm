@@ -10,7 +10,7 @@
 
 #include "boards/raspberry-pi/input/keyboards.hpp"
 
-#include "boards/raspberry-pi/input/device_lookup.hpp"
+#include "boards/raspberry-pi/circle/device_lookup.hpp"
 
 #include "boards/raspberry-pi/input/log_source.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
@@ -42,7 +42,7 @@ void Keyboards::Attach(CDeviceNameService &names) {
     if (slot.device != nullptr) {
       continue;
     }
-    slot.device = FindDevice<CUSBKeyboardDevice>(names, kKeyboardName, slot.index + 1);
+    slot.device = prvsly::FindDevice<CUSBKeyboardDevice>(names, kKeyboardName, slot.index + 1);
     if (slot.device == nullptr) {
       continue;
     }

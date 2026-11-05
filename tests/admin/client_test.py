@@ -52,7 +52,8 @@ WRONG_ATTEMPTS = 10
 IDLE_SECONDS = 5.0
 HEADER_SECONDS = 10.0
 DEADLINE_SLACK_SECONDS = 2.0
-CONNECTIONS_PER_SOURCE = 4
+# The slots one source holds, `kConnectionsPerSource` in `interface/admin-frame/connection_table.hpp`, which this client sees only from outside.
+CONNECTIONS_PER_SOURCE = 6
 SETTLE_SECONDS = 0.3
 SESSION_MAX_AGE = 30 * 24 * 60 * 60
 PASSWORD_SMALLEST = 8
@@ -79,6 +80,8 @@ STREAM_PATH = "/api/activity/stream"
 BOARDS = ("pi4", "pi5", "cm4", "cm5")
 # The causes the firmware reports for throttling, in the order of its bits.
 THROTTLING_CAUSES = ("under-voltage", "frequency-capped", "throttled", "temperature-limit")
+# The sound outputs the status names: a USB sound device, HDMI, the headphone jack, and none while nothing plays.
+SOUND_OUTPUTS = ("usb", "hdmi", "jack", "none")
 # How long a case waits for the next event of a stream: the longest gap between two events is half a second.
 EVENT_SECONDS = 5.0
 # The routes about the disks that change the machine, each of which reads a body of its own keys.
@@ -362,8 +365,11 @@ def case_the_pi_says_how_the_board_is_doing(machine):
     pi = answer.json()
     expect_members(pi, (("version", text), ("model", lambda v: null_or(text, v)), ("board", lambda v: v is None or v in BOARDS), ("uptime_seconds", whole),
                         ("temperature_c", lambda v: null_or(number, v)), ("temperature_limit_c", whole), ("throttling", lambda v: True),
-                        ("emulator", lambda v: True), ("crashes", lambda v: v is None), ("sound", lambda v: v is None), ("disk", lambda v: True),
+                        ("emulator", lambda v: True), ("crashes", lambda v: v is None), ("sound", lambda v: True), ("disk", lambda v: True),
                         ("memory", lambda v: True)), "the board")
+    if pi["sound"] is not None:
+        expect_members(pi["sound"], (("output", lambda v: v in SOUND_OUTPUTS), ("name", text)), "sound")
+        expect((pi["sound"]["output"] == "none") == (pi["sound"]["name"] == ""), "sound %r: none has no name, and an output that plays has one" % pi["sound"])
     if pi["throttling"] is not None:
         expect_members(pi["throttling"], (("raw", whole), ("now", causes), ("since_boot", causes)), "throttling")
     if pi["emulator"] is not None:

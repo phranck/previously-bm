@@ -78,7 +78,23 @@ struct MachineSettings {
   /// A setting changed since `previous.cfg` was last saved or read:
   /// `NoteSettingsChanged()` sets it, a save clears it; `false` at the start.
   bool changed = false;
+  /// Previous's settings for the NeXT's next start, which the F12 menu's
+  /// changes wait in where they need the NeXT started again while it runs
+  /// (`HoldSettings()`); each save writes them in place of the running
+  /// NeXT's. None at the start and once the NeXT starts with them
+  /// (`TakeHeldSettings()`).
+  std::optional<CNF_PARAMS> held{};
+  /// The running NeXT's settings, put aside while `SaveSettings()` saves
+  /// those held in their place, and as they were then afterwards; all `0`
+  /// before. Kept here rather than on the stack, and apart from `running`,
+  /// which `RenderedText()` uses during that save.
+  CNF_PARAMS aside{};
 };
+/// What the log says as the F12 menu's changes wait for the NeXT's next start
+/// (`HoldSettings()`).
+constexpr const char *kHeldLine = "the NeXT's new settings wait for its next start";
+/// What the log says as the NeXT starts with them (`StartNext()`).
+constexpr const char *kHeldStartLine = "the NeXT starts with its new settings";
 
 /// The settings' state.
 MachineSettings s_Settings;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the NeXT's one set, see above
@@ -212,10 +228,10 @@ std::string ForgetFileRoms() {
 }
 
 /**
- * @brief Saves Previous's settings in `previous.cfg`, keeping what another
- *        writer changed in it meanwhile (`KeepOtherWrites()`), and without
- *        the ROM keys where a machine was chosen since the last save
- *        (`ForgetFileRoms()`).
+ * @brief Saves Previous's settings as they stand in `previous.cfg`, keeping
+ *        what another writer changed in it meanwhile (`KeepOtherWrites()`),
+ *        and without the ROM keys where a machine was chosen since the last
+ *        save (`ForgetFileRoms()`).
  *
  * A file as Previous read or last wrote it is saved without more. Where
  * another writer wrote it before Previous's first save, that save first
@@ -225,7 +241,7 @@ std::string ForgetFileRoms() {
  * writer's keys were kept: then it stays Previous's own, so the next save
  * keeps them again.
  */
-void SaveSettings() {
+void SaveRunningSettings() {
   const std::string current = FileText(static_cast<const char *>(sConfigFileName));
   const bool written_by_another = current != s_Settings.read;
   if (written_by_another && s_Settings.written.empty()) {
@@ -246,6 +262,20 @@ void SaveSettings() {
   s_Settings.read = std::move(read);
   s_Settings.written = std::move(own);
   s_Settings.changed = false;
+}
+
+/** @brief Saves the settings the NeXT starts with next in `previous.cfg`
+ *         (`SaveRunningSettings()`): those held for its next start where there
+ *         are any, the running NeXT's otherwise, which stay as they are. */
+void SaveSettings() {
+  if (!s_Settings.held) {
+    SaveRunningSettings();
+    return;
+  }
+  s_Settings.aside = ConfigureParams;
+  ConfigureParams = *s_Settings.held;
+  SaveRunningSettings();
+  ConfigureParams = s_Settings.aside;
 }
 
 }  // namespace
@@ -282,6 +312,38 @@ void SaveSettingsIfChanged() {
   if (s_Settings.changed) {
     SaveSettings();
   }
+}
+
+bool SettingsNeedRestart() { return Change_DoNeedReset(&s_Settings.before, &ConfigureParams); }
+
+void RevertSettings() { ConfigureParams = s_Settings.before; }
+
+void HoldSettings() {
+  s_Settings.held = ConfigureParams;
+  ConfigureParams = s_Settings.before;
+  prvsly_log(kHeldLine);
+  SaveSettings();
+}
+
+bool TakeHeldSettings() {
+  if (!s_Settings.held) {
+    return false;
+  }
+  ConfigureParams = *s_Settings.held;
+  s_Settings.held.reset();
+  return true;
+}
+
+CNF_PARAMS &NextStartSettings() { return s_Settings.held ? *s_Settings.held : ConfigureParams; }
+
+void StartNext() {
+  prvsly_next_settings_begin();
+  if (TakeHeldSettings()) {
+    prvsly_log(kHeldStartLine);
+    prvsly_next_settings_apply(1);
+    return;
+  }
+  prvsly_next_cold_reset();
 }
 
 }  // namespace prvsly::machine

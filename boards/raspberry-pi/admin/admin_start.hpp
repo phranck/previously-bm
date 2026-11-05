@@ -23,6 +23,8 @@
 #include <array>
 #include <cstdint>
 
+class Pi4Sound;
+
 namespace prvsly {
 
 class CardSettings;
@@ -50,8 +52,9 @@ inline constexpr std::array<std::uint16_t, 2> kAdminPorts = {kAdminPort, kAdminF
  *
  * @param settings The settings: `admin` (`PRVSLY_SETTING_ADMIN`) says whether the admin is wanted.
  * @param meters What the cores keep of the time they wait, which the admin shows as their load; it outlives the admin.
+ * @param sound The Pi's sound, whose output playing the admin's status tells (`Pi4Sound::State()`); it outlives the admin.
  */
-void StartAdminServer(CardSettings &settings, const CoreMeters &meters);
+void StartAdminServer(CardSettings &settings, const CoreMeters &meters, Pi4Sound &sound);
 
 }  // namespace prvsly
 

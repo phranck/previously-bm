@@ -76,7 +76,10 @@ void TestAPostedJobRunsOnce() {
   RunLog log;
   RecordingJob job(log, 1);
   Check(!queue.RunOne(), kName, "an empty queue runs nothing");
-  Check(queue.Post(job) && queue.RunOne() && !queue.RunOne() && log.count == 1, kName, "a posted job runs once");
+  Check(job.Idle(), kName, "a new job is idle");
+  Check(queue.Post(job) && !job.Idle(), kName, "a queued job is not idle");
+  Check(queue.RunOne() && job.Idle() && !queue.RunOne() && log.count == 1, kName,
+        "a posted job runs once and is idle afterwards");
 }
 
 /** @brief A job posted again before it ran is in the queue once, and runs once. */

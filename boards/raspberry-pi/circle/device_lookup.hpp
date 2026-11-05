@@ -1,9 +1,9 @@
 /**
  * @file device_lookup.hpp
- * @brief Finding a USB input device by its name in Circle.
+ * @brief Finding a device of Circle's by its name.
  *
- * Circle's USB drivers register each device under a name prefix and a
- * number (`"ukbd1"`, `"upad2"`, `"mouse1"`), as a `CDevice`.
+ * Circle's drivers register each device under a name prefix and a number
+ * (`"ukbd1"`, `"mouse1"`, `"uaudio1-1"`), as a `CDevice`.
  *
  * Source: Circle, `include/circle/devicenameservice.h` (`GetDevice()` with a
  * prefix and an index, which it joins as `"%s%u"`).
@@ -11,19 +11,21 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
-#ifndef PRVSLY_BOARDS_RASPBERRY_PI_INPUT_DEVICE_LOOKUP_HPP_
-#define PRVSLY_BOARDS_RASPBERRY_PI_INPUT_DEVICE_LOOKUP_HPP_
+#ifndef PRVSLY_BOARDS_RASPBERRY_PI_CIRCLE_DEVICE_LOOKUP_HPP_
+#define PRVSLY_BOARDS_RASPBERRY_PI_CIRCLE_DEVICE_LOOKUP_HPP_
 
 #include <circle/devicenameservice.h>
 
-namespace input {
+namespace prvsly {
 
 /**
  * @brief A device of Circle's, by its name, among the character devices.
  *
  * The keyboards look up `"ukbd"` with `CUSBKeyboardDevice`
- * (`keyboards.cpp`), the mouse `"mouse"` with `CMouseDevice`
- * (`mouse.cpp`).
+ * (`boards/raspberry-pi/input/keyboards.cpp`), the mouse `"mouse"` with
+ * `CMouseDevice` (`boards/raspberry-pi/input/mouse.cpp`), and the sound a USB
+ * audio device's streaming interfaces, `"uaudio1-"`, with
+ * `CUSBAudioStreamingDevice` (`boards/raspberry-pi/sound/sound_output.cpp`).
  *
  * @tparam Device The class Circle registers under that prefix.
  * @param names Circle's device names.
@@ -38,6 +40,6 @@ Device *FindDevice(CDeviceNameService &names, const char *prefix, unsigned numbe
   return static_cast<Device *>(names.GetDevice(prefix, number, FALSE));  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast): see above
 }
 
-}  // namespace input
+}  // namespace prvsly
 
-#endif  // PRVSLY_BOARDS_RASPBERRY_PI_INPUT_DEVICE_LOOKUP_HPP_
+#endif  // PRVSLY_BOARDS_RASPBERRY_PI_CIRCLE_DEVICE_LOOKUP_HPP_

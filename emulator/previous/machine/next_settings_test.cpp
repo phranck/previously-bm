@@ -82,6 +82,9 @@ struct Seen {
   int scsi_ejected = -1;   ///< The SCSI target `SCSI_Eject` took a disk out of last; `-1`, none, at the start.
   bool floppy_refuses = false;  ///< Whether `Floppy_Insert` refuses the floppy, as one of a size the drive doesn't take; `false` at the start.
   std::string log{};       ///< Every line the log heard, each ending in a line feed; empty at the start.
+  /// Previous's settings as a change of them began (`prvsly_next_settings_begin()`), which
+  /// `RevertSettings()` puts back; all `0` at the start.
+  CNF_PARAMS before{};
 };
 
 /// What the stand-ins saw.
@@ -143,6 +146,15 @@ std::string FileNameOf(std::span<const char> setting) {
 }
 
 /**
+ * @brief Closes the F12 menu with the settings chosen, the menu having shown
+ *        them as they stand now, and nothing more to do.
+ * @param chosen The settings chosen.
+ */
+void Close(const prvsly::machine::NextSettings &chosen) {
+  prvsly::machine::CloseWithSettings(chosen, prvsly::machine::ReadNextSettings(), prvsly::machine::AfterSettings::Nothing);
+}
+
+/**
  * @brief Sets the machine Previous runs, as the menu's machine shows it.
  * @param machine Its place in `kMachines`.
  */
@@ -161,7 +173,7 @@ void RunMachine(std::size_t machine) {
 void ChooseMachine(std::size_t machine) {
   prvsly::machine::NextSettings chosen = prvsly::machine::ReadNextSettings();
   chosen.machine = machine;
-  prvsly::machine::WriteNextSettings(chosen);
+  Close(chosen);
 }
 
 /** @brief A machine chosen starts on the card's ROM of its kind, whatever the settings named before. */
@@ -200,18 +212,18 @@ void TestRomChosen() {
   SetPath(ConfigureParams.Rom.szRomTurboFileName, RomPath(kTurboRom));
   prvsly::machine::NextSettings chosen = prvsly::machine::ReadNextSettings();
   Check(chosen.rom.View().empty(), kName, "the settings as read name no ROM chosen");
-  prvsly::machine::WriteNextSettings(chosen);
+  Close(chosen);
   Check(prvsly::machine::RomOf(prvsly::RomKind::kTurbo) == RomPath(kTurboRom) &&
             prvsly::machine::RomOf(prvsly::RomKind::k68040) == RomPath(k68040Rom),
         kName, "a close without a ROM chosen, as after Cancel, writes no ROM");
   static_cast<void>(chosen.rom.Set(RomPath(k68040Rom)));
-  prvsly::machine::WriteNextSettings(chosen);
+  Close(chosen);
   Check(FileNameOf(ConfigureParams.Rom.szRomTurboFileName) == k68040Rom && FileNameOf(ConfigureParams.Rom.szRom040FileName) == k68040Rom &&
             FileNameOf(ConfigureParams.Rom.szRom030FileName) == k68030Rom,
         kName, "a ROM chosen for the NeXTstation Turbo Color goes into the Turbos' setting, szRomTurboFileName, and no other");
   chosen.machine = kNextComputer;
   static_cast<void>(chosen.rom.Set(RomPath(kTurboRom)));
-  prvsly::machine::WriteNextSettings(chosen);
+  Close(chosen);
   Check(FileNameOf(ConfigureParams.Rom.szRom030FileName) == kTurboRom && !prvsly::machine::TakeRomsToForget(), kName,
         "a ROM chosen with a new machine goes into the new machine's setting, and previous.cfg keeps its ROM keys");
   Check(prvsly::machine::RomNameFor(kNextComputer) == kTurboRom && prvsly::machine::RomNameFor(kNextCubeTurbo) == kTurboRom &&
@@ -246,7 +258,7 @@ template <typename Change>
 void WriteDrives(Change change) {
   prvsly::machine::NextSettings chosen = prvsly::machine::ReadNextSettings();
   change(chosen.drives);
-  prvsly::machine::WriteNextSettings(chosen);
+  Close(chosen);
 }
 
 /** @brief The memory and the NeXTstation chosen in the Machine panel reach Previous's settings. */
@@ -255,12 +267,12 @@ void TestMachineAndMemory() {
   RunMachine(kNextStationTurboColor);
   prvsly::machine::NextSettings chosen = prvsly::machine::ReadNextSettings();
   chosen.memory = 0;
-  prvsly::machine::WriteNextSettings(chosen);
+  Close(chosen);
   const prvsly::next::Banks &smallest = prvsly::next::MemoryOf(prvsly::next::kMachines.at(kNextStationTurboColor)).front();
   Check(std::ranges::equal(ConfigureParams.Memory.nMemoryBankSize, smallest), kName, "the memory chosen lies in the machine's banks as Previous lays it out");
   chosen = prvsly::machine::ReadNextSettings();
   chosen.machine = kNextStation;
-  prvsly::machine::WriteNextSettings(chosen);
+  Close(chosen);
   Check(ConfigureParams.System.nMachineType == NEXT_STATION && !ConfigureParams.System.bTurbo && !ConfigureParams.System.bColor &&
             prvsly::machine::ReadNextSettings().machine == kNextStation,
         kName, "the NeXTstation chosen is Previous's NeXTstation, without the Turbo and the Color");
@@ -355,7 +367,7 @@ void prvsly_next_card_path(char *path, unsigned size, const char *folder, const 
   }
 }
 
-void prvsly_next_settings_begin() {}
+void prvsly_next_settings_begin() { s_Seen.before = ConfigureParams; }
 
 void prvsly_next_settings_apply(int force_reset) {
   static_cast<void>(force_reset);
@@ -364,9 +376,24 @@ void prvsly_next_settings_apply(int force_reset) {
 
 void prvsly_log(const char *message) { s_Seen.log += std::string(message) + "\n"; }
 
+void prvsly_next_request_restart() {}
+
+void prvsly_next_request_power(int power_off) { static_cast<void>(power_off); }
+
 }  // extern "C"
 
 void prvsly::machine::NoteSettingsChanged() {}
+
+// The NeXT doesn't run here, and no change needs it started again, so each
+// close writes the settings twice and puts them into effect at once, the
+// disks into the running NeXT too.
+bool prvsly::machine::NextRuns() { return false; }
+bool prvsly::machine::SettingsNeedRestart() { return false; }
+bool prvsly::machine::TakeHeldSettings() { return false; }
+void prvsly::machine::HoldSettings() {}
+void prvsly::machine::RevertSettings() { ConfigureParams = s_Seen.before; }
+CNF_PARAMS &prvsly::machine::NextStartSettings() { return ConfigureParams; }
+void prvsly::machine::RequestSettingsStart() {}
 
 int main() {
   if (!MakeCard()) {

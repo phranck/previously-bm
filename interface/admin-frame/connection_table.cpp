@@ -11,17 +11,17 @@
 
 namespace prvsly::admin {
 
-Admission ConnectionTable::Admit(SourceAddress source, double now) {
+Admission ConnectionTable::Admit(SourceAddress source) {
   if (HeldBy(source) >= kConnectionsPerSource) {
-    return Replace(IdlestSlot(source), source, now);
+    return Replace(IdlestSlot(source), source);
   }
   for (std::size_t index = 0; index < m_Slots.size(); ++index) {
     if (!m_Slots.at(index).used) {
-      m_Slots.at(index) = {.used = true, .idle = true, .source = source, .idle_since = now};
+      m_Slots.at(index) = Arrived(source);
       return {.kind = AdmissionKind::kAdmitted, .slot = index};
     }
   }
-  return Replace(IdlestSlot(std::nullopt), source, now);
+  return Replace(IdlestSlot(std::nullopt), source);
 }
 
 std::optional<std::size_t> ConnectionTable::IdlestSlot(std::optional<SourceAddress> source) const {
@@ -36,13 +36,15 @@ std::optional<std::size_t> ConnectionTable::IdlestSlot(std::optional<SourceAddre
   return idlest;
 }
 
-Admission ConnectionTable::Replace(std::optional<std::size_t> slot, SourceAddress source, double now) {
+Admission ConnectionTable::Replace(std::optional<std::size_t> slot, SourceAddress source) {
   if (!slot) {
     return {};
   }
-  m_Slots.at(*slot) = {.used = true, .idle = true, .source = source, .idle_since = now};
+  m_Slots.at(*slot) = Arrived(source);
   return {.kind = AdmissionKind::kReplaced, .slot = *slot};
 }
+
+ConnectionTable::Slot ConnectionTable::Arrived(SourceAddress source) { return {.used = true, .idle = false, .source = source, .idle_since = 0.0}; }
 
 void ConnectionTable::Release(std::size_t slot) { m_Slots.at(slot) = Slot{}; }
 

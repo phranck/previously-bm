@@ -254,8 +254,10 @@ private:
   bool StartConsole();
 
   /**
-   * @brief Takes the USB keyboards and mouse plugged in; core 0, as `Run()`
-   *        starts and whenever USB's plug and play finds a change.
+   * @brief Takes the USB keyboards and mouse plugged in, and lets the sound
+   *        follow the USB sound devices (`HostAv::AttachUsbSound()`); core
+   *        0, as `Run()` starts and whenever USB's plug and play finds a
+   *        change.
    */
   void AttachUsbDevices();
 

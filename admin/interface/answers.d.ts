@@ -170,6 +170,30 @@ export interface ToldValues {
   "setup.no-disk-in-the-archive": { name: string };
   /** `error` is the OSError's text. */
   "setup.file-error": { error: string };
+
+  // what the kernel's admin refuses with, from interface/admin-frame/reasons.hpp
+  // of the fork. None of them carries a value.
+  "request.another-host": {};
+  "request.another-origin": {};
+  "request.too-large": {};
+  "request.unreadable": {};
+  "request.not-found": {};
+  "password.required": {};
+  "password.refused": {};
+  "claim.code-refused": {};
+  "password.too-many-attempts": {};
+  "password.not-acceptable": {};
+  "password.nowhere-to-keep-it": {};
+  "password.cannot-be-kept": {};
+  "password.unreadable": {};
+  "password.no-randomness": {};
+  "stream.too-many": {};
+  "server.busy": {};
+  "server.error": {};
+  "machine.set-for-next-start": {};
+  /** Beside the fields of GET /api/update and GET /api/updates rather than
+   *  instead of them. */
+  "update.no-source": {};
 }
 
 /** Every name the service can answer with. */
@@ -610,6 +634,27 @@ export interface MemoryReading {
   available_mb: number;
 }
 
+/** The sound as the Linux service reads it: the card with a stream open, or
+ *  the first card. */
+export interface CardSound {
+  /** The card's full name from /proc/asound/cards, or its short id where that
+   *  file does not name it. */
+  card: string;
+  /** Whether the card's playback stream is running. */
+  playing: boolean;
+}
+
+/** The sound as the kernel keeps it: the one output it plays on now. */
+export interface OutputSound {
+  /** `usb` for a USB sound device, `hdmi` for one of the board's HDMI outputs,
+   *  `jack` for the headphone jack, and `none` where nothing plays. */
+  output: "usb" | "hdmi" | "jack" | "none";
+  /** What the kernel's log calls that output: the device's product name for
+   *  `usb`, `HDMI0` or `HDMI1` for `hdmi`, `Headphone jack` for `jack`, and an
+   *  empty string for `none`. */
+  name: string;
+}
+
 /** GET /api/pi: server.VERSION beside pi.readings. Every reading is null where
  *  it cannot be had. */
 export interface PiAnswer {
@@ -650,12 +695,10 @@ export interface PiAnswer {
     /** Unix timestamp in whole seconds. */
     last: number;
   } | null;
-  /** The card with a stream open, or the first card. */
-  sound: {
-    /** The card's id from /proc/asound. */
-    card: string;
-    playing: boolean;
-  } | null;
+  /** Where the sound goes: a card from the Linux service, or an output from
+   *  the kernel. Null where the Linux service finds no card, or where the
+   *  kernel answering reports no sound. */
+  sound: CardSound | OutputSound | null;
   /** The root file system. */
   disk: {
     free_mb: number;
@@ -753,6 +796,14 @@ export interface UpdateAnswer {
   progress: SetupProgress | null;
 }
 
+/** GET /api/update as it is read: the same fields, and from the kernel's
+ *  admin `reason` `update.no-source` where it has nowhere to look for a
+ *  release. Absent otherwise, and always from the Python service. Apart from
+ *  UpdateAnswer because the POST's answer carries a `reason` of its own. */
+export interface UpdateReading extends UpdateAnswer {
+  reason?: "update.no-source";
+}
+
 
 /** One thing the Pi decided is worth a notification, as notifications.py
  *  `worth_saying` makes it. */
@@ -777,6 +828,9 @@ export interface NotificationsAnswer {
 /** GET /api/updates: whether the Pi looks for updates on its own. */
 export interface UpdatesAnswer {
   automatic: boolean;
+  /** As in UpdateAnswer: `update.no-source` where there is nowhere to look,
+   *  and `automatic` is then false. */
+  reason?: "update.no-source";
 }
 
 /** POST /api/updates and /api/updates/look: the choice as it now stands. */
@@ -966,7 +1020,7 @@ export interface GetAnswers {
   "/api/machine/settled": SettledAnswer;
   "/api/session": SessionAnswer;
   "/api/setup": SetupAnswer;
-  "/api/update": UpdateAnswer;
+  "/api/update": UpdateReading;
   "/api/update/notes": ReleaseNotesAnswer;
   "/api/notifications": NotificationsAnswer;
   "/api/updates": UpdatesAnswer;

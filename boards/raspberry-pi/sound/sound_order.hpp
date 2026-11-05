@@ -1,0 +1,181 @@
+/**
+ * @file sound_order.hpp
+ * @brief Which of the Pi's sound outputs the `audio_out` setting tries, in
+ *        which order, and how the sound follows a USB sound device that is
+ *        plugged in or removed.
+ *
+ * `Pi4Sound::Initialize()` (`sound_output.cpp`) tries the outputs in this
+ * order as the Pi starts and keeps the first that plays, and
+ * `Pi4Sound::Attach()` switches them as USB's plug and play finds a change.
+ * Knows nothing of Circle, so `sound_order_test.cpp` tests it on the host.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_BOARDS_RASPBERRY_PI_SOUND_SOUND_ORDER_HPP_
+#define PRVSLY_BOARDS_RASPBERRY_PI_SOUND_SOUND_ORDER_HPP_
+
+#include "core/sound/sound_port.hpp"
+
+#include <array>
+#include <cstddef>
+#include <span>
+
+namespace prvsly {
+
+/**
+ * @brief Where the sound goes: the `audio_out` setting, as `HostAv`'s
+ *        `SoundOutput()` in `boards/raspberry-pi/kernel/host_av_pi4.cpp`
+ *        reads it. `Pi4Sound::Output` is this.
+ */
+enum class SoundChoice {
+  /// A USB sound device, then HDMI, then the headphone jack where the board
+  /// has one: `audio_out=auto`, the default, and anything unknown. A USB
+  /// sound device plugged in later takes the sound over, and once it is
+  /// removed the sound goes back to HDMI, then the headphone jack.
+  Auto,
+  /// HDMI alone, and no sound if the display takes none: `audio_out=hdmi`.
+  /// USB sound devices change nothing.
+  Hdmi,
+  /// The headphone jack alone: `audio_out=analog` or `headphones`. HDMI
+  /// alone on a board without one, the Pi 400 and 5, with a warning in the
+  /// log. USB sound devices change nothing.
+  Headphones,
+  /// A USB sound device alone: `audio_out=usb`. It names one device, so
+  /// without one nothing plays and the log says so, where `Headphones` on a
+  /// board without a jack plays on HDMI. One plugged in later takes the
+  /// sound, and once it is removed nothing plays until one is plugged in
+  /// again.
+  Usb,
+};
+
+/**
+ * @brief Whether a setting follows the USB sound devices plugged in and
+ *        removed.
+ * @param choice What `audio_out` asks for.
+ * @return `true` for `Auto` and `Usb`, which `SoundSwitchOrder()` switches;
+ *         `false` for `Hdmi` and `Headphones`, which stay on their output.
+ */
+constexpr bool FollowsUsb(SoundChoice choice) { return choice == SoundChoice::Auto || choice == SoundChoice::Usb; }
+
+/** @brief What the board has now, of the outputs that can be missing. */
+struct SoundBoard {
+  /// `true` where a USB sound device with an output is plugged in, at start
+  /// or, for `SoundSwitchOrder()`, one that has not been tried yet; `false`,
+  /// the default, without one.
+  bool usb = false;
+  /// `true` on a board with a headphone jack, the Pi 4 B; `false`, the
+  /// default, on the Pi 400, 5, 500 and 500+.
+  bool jack = false;
+};
+
+/** @brief The outputs to try, in order, and what to warn of in the log. */
+struct SoundOrder {
+  /// The outputs, the first `count` of them in the order they are tried; the
+  /// rest are unused. An order holds at most `kSoundPortCount`, one of each
+  /// `SoundPort`. Each is `SoundPort::Usb`, the first, until set.
+  std::array<SoundPort, kSoundPortCount> ports{};
+  /// How many of `ports` are tried, `0` to `kSoundPortCount`; `0` by default.
+  std::size_t count = 0;
+  /// `true` where the headphone jack was asked for on a board without one,
+  /// and HDMI plays instead; `false` by default. The log warns of it.
+  bool jack_missing = false;
+  /// `true` where a USB sound device was asked for and none is plugged in,
+  /// so nothing is tried; `false` by default. The log says so.
+  bool usb_missing = false;
+
+  /**
+   * @brief The outputs to try.
+   * @return The first `count` of `ports`, in order.
+   */
+  [[nodiscard]] constexpr std::span<const SoundPort> Tried() const { return std::span{ports}.first(count); }
+};
+
+/**
+ * @brief The outputs a setting tries, in order, on a board.
+ * @param choice What `audio_out` asks for; see `SoundChoice` for each.
+ * @param board The outputs the board has.
+ * @return `Auto`: a USB sound device if the board has one, then
+ *         HDMI, then the headphone jack if the board has one. `Usb`: the USB
+ *         sound device; nothing, with `usb_missing` set, without one. `Hdmi`:
+ *         HDMI. `Headphones`: the headphone jack; HDMI on a board without
+ *         one, with `jack_missing` set.
+ */
+constexpr SoundOrder SoundOutputOrder(SoundChoice choice, SoundBoard board) {
+  SoundOrder order{};
+  const auto add = [&order](SoundPort port) {
+    order.ports.at(order.count) = port;
+    ++order.count;
+  };
+  switch (choice) {
+  case SoundChoice::Hdmi:
+    add(SoundPort::Hdmi);
+    return order;
+  case SoundChoice::Headphones:
+    order.jack_missing = !board.jack;
+    add(board.jack ? SoundPort::HeadphoneJack : SoundPort::Hdmi);
+    return order;
+  case SoundChoice::Usb:
+    order.usb_missing = !board.usb;
+    if (board.usb) {
+      add(SoundPort::Usb);
+    }
+    return order;
+  case SoundChoice::Auto:
+    break;
+  }
+  if (board.usb) {
+    add(SoundPort::Usb);
+  }
+  add(SoundPort::Hdmi);
+  if (board.jack) {
+    add(SoundPort::HeadphoneJack);
+  }
+  return order;
+}
+
+/** @brief What a change in the USB sound devices does to the sound. */
+struct SoundSwitch {
+  /// `true` where the output playing is gone and is given up first, so
+  /// nothing plays unless one of `order` starts; `false`, the default, where
+  /// it plays on unless one of `order` starts and takes its place.
+  bool drop = false;
+  /// The outputs to try, in order; the first that starts plays from then on.
+  /// Empty, the default, where nothing is tried.
+  SoundOrder order{};
+};
+
+/**
+ * @brief How the sound follows a USB sound device plugged in or removed.
+ * @param choice What `audio_out` asks for; see `SoundChoice` for each.
+ * @param board The outputs the board has now: `usb` where a USB sound device
+ *        is plugged in that has not been tried yet.
+ * @param usb_gone `true` where the USB sound device playing was removed;
+ *        `false` where it plays on, or where none plays.
+ * @return For `Hdmi` and `Headphones`, nothing. For `Auto` and `Usb`, after
+ *         a removal the output playing is dropped and `SoundOutputOrder()`
+ *         is tried for the board now: a USB sound device plugged in on
+ *         another socket first, then for `Auto` HDMI and the headphone jack,
+ *         and for `Usb` nothing, with `usb_missing` set, without one. Without
+ *         a removal, a USB sound device not tried yet is tried, and the
+ *         output playing plays on if it doesn't start.
+ */
+constexpr SoundSwitch SoundSwitchOrder(SoundChoice choice, SoundBoard board, bool usb_gone) {
+  SoundSwitch change{};
+  if (!FollowsUsb(choice)) {
+    return change;
+  }
+  if (usb_gone) {
+    change.drop = true;
+    change.order = SoundOutputOrder(choice, board);
+    return change;
+  }
+  if (board.usb) {
+    change.order = SoundOutputOrder(SoundChoice::Usb, board);
+  }
+  return change;
+}
+
+}  // namespace prvsly
+
+#endif  // PRVSLY_BOARDS_RASPBERRY_PI_SOUND_SOUND_ORDER_HPP_

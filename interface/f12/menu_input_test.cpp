@@ -112,7 +112,7 @@ void TestMenu() {
   f12::MenuValues values;
   f12::MenuInput input(values);
   input.Open();
-  Check(input.Where() == f12::Place::Menu && input.Lit() == 0 && !input.OpenPanel(), kName, "the menu has the focus first");
+  Check(input.Where() == f12::Place::Menu && input.Lit() == f12::kNoEntry && !input.OpenPanel(), kName, "the menu has the focus first");
   Press(input, PRVSLY_USAGE_UP);
   Check(input.Lit() == kHide, kName, "the up arrow from the top lights the last entry");
   Check(OpenEntry(input, 0).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel &&
@@ -123,8 +123,8 @@ void TestMenu() {
   Check(input.Where() == f12::Place::Menu && !input.OpenPanel(), kName, "Escape closes the panel");
   Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Leave, kName, "and from the menu leaves it");
   input.Open();
-  Check(input.Lit() == 0 && OpenEntry(input, kHide).kind == f12::Outcome::Kind::Leave, kName,
-        "the menu opens again on the entry lit, and Hide leaves");
+  Check(input.Lit() == f12::kNoEntry && OpenEntry(input, kHide).kind == f12::Outcome::Kind::Leave, kName,
+        "the menu left without a panel opens again with no entry lit, and Hide leaves");
   OpenEntry(input, kMachine);
   Check(Press(input, PRVSLY_USAGE_F12).kind == f12::Outcome::Kind::Leave, kName, "F12 leaves from a panel too");
   input.Open();
@@ -132,6 +132,45 @@ void TestMenu() {
   input.Show(f12::PanelId::Startup);
   Check(input.Where() == f12::Place::Panel && input.OpenPanel() == f12::PanelId::Startup && input.Lit() == kStartup,
         kName, "a panel opened for a message stands beside the menu, its entry lit");
+}
+
+void TestReopen() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  Check(input.Where() == f12::Place::Menu && input.Lit() == f12::kNoEntry && !input.OpenPanel(), kName,
+        "the menu opens first with no entry lit and no panel");
+  Check(Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None && !input.OpenPanel(), kName,
+        "so Return opens nothing");
+  Press(input, PRVSLY_USAGE_DOWN);
+  Check(input.Lit() == 0, kName, "and the down arrow lights the first entry");
+  OpenEntry(input, kNetwork);
+  Press(input, PRVSLY_USAGE_TAB);
+  const f12::Control *focused = input.Focused();
+  Press(input, PRVSLY_USAGE_F12);
+  input.Open();
+  Check(input.Where() == f12::Place::Panel && input.OpenPanel() == f12::PanelId::Network && input.Lit() == kNetwork &&
+            input.Focused() == focused,
+        kName, "a panel open as the menu closed opens again, its entry lit and the focus where it was");
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  input.Open();
+  Check(input.Where() == f12::Place::Menu && input.Lit() == f12::kNoEntry && !input.OpenPanel(), kName,
+        "a menu left without a panel opens with no entry lit");
+  OpenEntry(input, kRestartNext);
+  Press(input, PRVSLY_USAGE_F12);
+  input.Open();
+  Check(!input.Asking() && input.Lit() == f12::kNoEntry, kName, "nor with a question it was asking");
+  OpenEntry(input, kDisks);
+  values.SetDiskInDrive(true);
+  while (input.Focused()->action != f12::Action::Eject) {
+    Press(input, PRVSLY_USAGE_TAB);
+  }
+  Press(input, PRVSLY_USAGE_SPACE);
+  Press(input, PRVSLY_USAGE_F12);
+  input.Open();
+  Check(!input.Asking() && input.Where() == f12::Place::Panel && input.OpenPanel() == f12::PanelId::Disks && input.Lit() == kDisks,
+        kName, "a question asked over a panel does not come back, the panel under it does");
 }
 
 void TestMachinePanel() {
@@ -513,7 +552,8 @@ void TestChooserButtons() {
   f12::testing::OpenChooser(input, f12::Action::InsertDisk);
   Check(Press(input, PRVSLY_USAGE_F12).kind == f12::Outcome::Kind::Leave, kName, "F12 leaves the menu");
   input.Open();
-  Check(!input.Choosing() && input.Where() == f12::Place::Menu, kName, "and the menu opens again without the panel");
+  Check(!input.Choosing() && input.Where() == f12::Place::Panel && input.OpenPanel() == f12::PanelId::Disks, kName,
+        "and the menu opens again on the Disks panel, without the chooser");
 }
 
 void TestChooserClicks() {
@@ -735,6 +775,7 @@ void TestLookUps() {
 
 int main() {
   TestMenu();
+  TestReopen();
   TestMachinePanel();
   TestShownControls();
   TestEntries();

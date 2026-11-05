@@ -209,6 +209,10 @@ struct CardReaders {
   next::ReadFolder roms = nullptr;
 };
 
+/// The menu's lit entry while none is lit: `-1`, as the menu opens without a
+/// panel (`MenuInput::Open()`).
+inline constexpr int kNoEntry = -1;
+
 /** @brief The F12 menu's focus, moved by keys. */
 class MenuInput {
 public:
@@ -222,15 +226,18 @@ public:
       : m_pValues(&values), m_Browser(readers.folders), m_ReadRoms(readers.roms) {}
 
   /**
-   * @brief Starts as F12 opens the menu: the focus in the menu, on the entry
-   *        lit when it last closed, no panel and no question.
+   * @brief Starts as F12 opens the menu, as it was left: the panel open as it
+   *        last closed opens again, its entry lit and its focus where it was;
+   *        without one the menu alone shows, no entry lit (`kNoEntry`). A
+   *        question or a chooser open as it closed, and a slider dragged, are
+   *        gone.
    */
   void Open();
 
   /**
-   * @brief Starts as `Open()` does, with a panel open beside the menu and its
-   *        entry lit, as a message's Previously Menu... opens the Machine panel
-   *        (`menu_message.hpp`).
+   * @brief Starts with a panel open beside the menu and its entry lit, as a
+   *        message's Previously Menu... opens the Machine panel
+   *        (`menu_message.hpp`), whatever was open as the menu last closed.
    * @param panel The panel.
    */
   void Show(PanelId panel);
@@ -289,7 +296,8 @@ public:
 
   /**
    * @brief The entry lit in the menu.
-   * @return Its index in `Entries()`, from `0`; `0` at the start.
+   * @return Its index in `Entries()`, from `0`; `kNoEntry` while none is
+   *         lit, as at the start.
    */
   [[nodiscard]] int Lit() const { return m_nLit; }
 
@@ -561,9 +569,13 @@ private:
 
   /**
    * @brief Opens the lit entry: its panel, its question, or Hide.
-   * @return What it did.
+   * @return What it did; nothing while no entry is lit (`kNoEntry`).
    */
   Outcome OpenLit();
+
+  /** @brief Lets go of what stands over a panel or the menu for one opening
+   *         only: the question asked, the chooser open and the slider dragged. */
+  void Forget();
 
   /**
    * @brief Presses an entry or a button: it asks its question, or acts.
@@ -589,7 +601,7 @@ private:
 
   MenuValues *m_pValues;                 ///< The values, never null.
   Place m_Place = Place::Menu;           ///< What has the focus; the menu at the start.
-  int m_nLit = 0;                        ///< The entry lit, from `0`; Info at the start.
+  int m_nLit = kNoEntry;                 ///< The entry lit, from `0`; none, `kNoEntry`, at the start.
   std::optional<PanelId> m_OpenPanel;    ///< The panel open; none at the start.
   std::size_t m_nFocus = 0;              ///< The focused control's index among `FocusableOf()`; `0` at the start.
   std::optional<Action> m_Asking;        ///< The question asked; none at the start.

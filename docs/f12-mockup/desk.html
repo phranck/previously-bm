@@ -379,6 +379,23 @@ function choose(list, at) {
   options.forEach((option, each) => option.toggleAttribute("chosen", each === index));
   list.dispatchEvent(new CustomEvent("pick", { detail: index }));
 }
+/* Tab reaches every control, as it does in the kernel's menu. Safari's Tab
+   passes buttons, switches and radio buttons unless its setting to highlight
+   each item is on, and stops at them once they carry a tabindex, so each one
+   gets it, the attention panels' buttons too as the kit makes them. */
+const CONTROLS = "input, button";
+const tabbable = (root) => {
+  const controls = [...(root.querySelectorAll?.(CONTROLS) ?? [])];
+  if (root.matches?.(CONTROLS)) controls.push(root);
+  for (const control of controls) {
+    if (!control.hasAttribute("tabindex")) control.tabIndex = 0;
+  }
+};
+tabbable(document);
+new MutationObserver((changes) => {
+  for (const change of changes) change.addedNodes.forEach(tabbable);
+}).observe(document.body, { childList: true, subtree: true });
+
 /* A selection list takes the arrow keys while it has the focus, which the kit's
    lists do not: the F12 menu has to be usable without a mouse. */
 for (const list of document.querySelectorAll(".options[tabindex]")) {

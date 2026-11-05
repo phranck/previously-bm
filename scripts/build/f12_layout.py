@@ -25,8 +25,9 @@ Only Python's standard library is needed (docs/adr/0008).
 """
 
 import json
-import os
 import sys
+
+import kit_tokens
 
 # The header's include guard.
 HEADER_GUARD = "PRVSLY_F12_LAYOUT_HPP_"
@@ -211,17 +212,6 @@ def header(layout, source):
     return "\n".join(lines)
 
 
-def write_if_changed(path, text):
-    """Writes TEXT to PATH unless PATH holds it already."""
-    if os.path.isfile(path):
-        with open(path, encoding="utf-8") as existing:
-            if existing.read() == text:
-                return
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as output:
-        output.write(text)
-
-
 def main(arguments):
     """Writes the header (see the module's docstring)."""
     if len(arguments) != 2:
@@ -234,7 +224,7 @@ def main(arguments):
     except (OSError, ValueError, KeyError, LayoutError) as error:
         print("f12_layout: %s" % error, file=sys.stderr)
         return 1
-    write_if_changed(out, text)
+    kit_tokens.write_if_changed(out, text)
     return 0
 
 

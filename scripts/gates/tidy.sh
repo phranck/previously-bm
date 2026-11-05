@@ -12,6 +12,10 @@
 # headers it includes; so a Pi's libraries have to be built ("make check"
 # builds them). The modules' .h headers, host/'s among them, are C, shared
 # with the port's C, and are checked as C as well.
+#
+# Each file is checked on its own, as many at once as the Mac has cores
+# (PRVSLY_TIDY_JOBS sets another count, 1 checks one after the other), and
+# each check's findings come out together once it ends.
 # Needs clang-tidy from Homebrew's llvm.
 #
 
@@ -25,6 +29,8 @@ DOC_CHECKS='clang-diagnostic-documentation*'
 # Guidelines'.
 C_CHECKS="-*,cert-*,bugprone-*,clang-analyzer-*,readability-magic-numbers,$DOC_CHECKS"
 CXX_CHECKS="-*,cert-*,bugprone-*,clang-analyzer-*,cppcoreguidelines-*,$DOC_CHECKS"
+# How many files are checked at once: the Mac's cores, unless set.
+JOBS=${PRVSLY_TIDY_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 1)}
 
 if [ ! -x "$CLANG_TIDY" ]; then
     echo "No clang-tidy at $CLANG_TIDY (brew install llvm, or set CLANG_TIDY)." >&2
@@ -34,48 +40,77 @@ fi
 bar_files || exit 2
 
 # A Pi's code is checked for its AArch64 target, the desktop's for the host.
-target=()
-[ "$BOARD" != desktop ] && target=(--target=aarch64-none-elf)
+TARGET=""
+[ "$BOARD" != desktop ] && TARGET=--target=aarch64-none-elf
 
 # Only the bar's headers are reported, wherever they are included from.
-cxx_filter=$(header_filter ${bar_headers[@]+"${bar_headers[@]}"})
-c_filter=$(header_filter ${bar_c_headers[@]+"${bar_c_headers[@]}"})
+CXX_FILTER=$(header_filter ${bar_headers[@]+"${bar_headers[@]}"})
+C_FILTER=$(header_filter ${bar_c_headers[@]+"${bar_c_headers[@]}"})
 
-failed=0
-for source in ${bar_sources[@]+"${bar_sources[@]}"}; do
+# Checks one C++ source with the flags its build gives it; prints what
+# clang-tidy found once it is done, and fails with a finding.
+check_source() {
+    local source=$1 object made command flags output
     object=build/$BOARD/obj/${source%.cpp}.o
     # The line that compiles it: make -n also prints the rule's echo.
-    command=$(kernel_make -n -W "$source" "$object" 2>/dev/null | grep -F -- " -c " | grep -F -- "$source" | head -1)
+    made=$(kernel_make -n -W "$source" "$object" 2>&1)
+    command=$(printf '%s\n' "$made" | grep -F -- " -c " | grep -F -- "$source" | head -1)
     if [ -z "$command" ]; then
-        echo "No compile command for $source (are the $BOARD's libraries built?)" >&2
-        failed=1
-        continue
+        printf 'No compile command for %s (are the %s'"'"'s libraries built?):\n%s\n' "$source" "$BOARD" "$made" >&2
+        return 1
     fi
     # The compiler's flags, without the compiler, "-c", "-o <object>" and the
     # source. They are left as make wrote them for the shell (the version
     # defines carry escaped quotes), and the shell below reads them so.
     flags=$(printf '%s\n' "$command" |
         sed -E "s#^[^ ]+ ##; s# -c( |\$)# #; s# -o [^ ]+# #; s# $source( |\$)# #")
-    if ! bash -c "\"\$1\" --quiet --warnings-as-errors='*' --checks=\"\$2\" \
+    if ! output=$(bash -c "\"\$1\" --quiet --warnings-as-errors='*' --checks=\"\$2\" \
             --header-filter=\"\$3\" \"\$4\" -- \$5 $flags -Wdocumentation" \
-            _ "$CLANG_TIDY" "$CXX_CHECKS" "$cxx_filter" "$source" "${target[*]+${target[*]}}"; then
-        failed=1
+            _ "$CLANG_TIDY" "$CXX_CHECKS" "$CXX_FILTER" "$source" "$TARGET" 2>&1); then
+        printf '%s\n' "$output"
+        return 1
     fi
-done
+}
 
-# The C headers, each through a file that only includes it, with the
-# tree's root for their quoted includes, as every build has it.
-probe=$(mktemp /tmp/prvsly-tidy.XXXXXX)
-command mv "$probe" "$probe.c"
-probe=$probe.c
-for header in ${bar_c_headers[@]+"${bar_c_headers[@]}"}; do
+# Checks one C header through a file that only includes it, with the tree's
+# root for its quoted includes, as every build has it.
+check_c_header() {
+    local header=$1 probe output status=0
+    probe=$(mktemp /tmp/prvsly-tidy.XXXXXX)
+    command mv "$probe" "$probe.c"
+    probe=$probe.c
     printf '#include "%s"\n' "$ROOT/$header" > "$probe"
-    if ! "$CLANG_TIDY" --quiet --warnings-as-errors='*' --checks="$C_CHECKS" \
-        --header-filter="$c_filter" "$probe" -- -std=c11 -iquote "$ROOT" -Wall -Wextra -Wdocumentation; then
-        failed=1
+    if ! output=$("$CLANG_TIDY" --quiet --warnings-as-errors='*' --checks="$C_CHECKS" \
+            --header-filter="$C_FILTER" "$probe" -- -std=c11 -iquote "$ROOT" -Wall -Wextra -Wdocumentation 2>&1); then
+        printf '%s\n' "$output"
+        status=1
     fi
-done
-command rm -f "$probe"
+    command rm -f "$probe"
+    return "$status"
+}
+
+export -f kernel_make check_source check_c_header
+export BOARD ROOT CLANG_TIDY CXX_CHECKS C_CHECKS CXX_FILTER C_FILTER TARGET
+
+# make -n still remakes the makefiles the build includes, the sources' .d
+# files among them, which go out of date once the kit's headers are made
+# again, as after a commit. One run here brings them up to date, so the
+# checks below only read them; several at once writing the same .d file
+# leave one of them reading half of it ("missing separator").
+if [ ${#bar_sources[@]} -gt 0 ]; then
+    first=${bar_sources[0]}
+    kernel_make -n -W "$first" "build/$BOARD/obj/${first%.cpp}.o" > /dev/null 2>&1
+fi
+
+failed=0
+if [ ${#bar_sources[@]} -gt 0 ] &&
+    ! printf '%s\0' "${bar_sources[@]}" | xargs -0 -n 1 -P "$JOBS" bash -c 'check_source "$1"' _; then
+    failed=1
+fi
+if [ ${#bar_c_headers[@]} -gt 0 ] &&
+    ! printf '%s\0' "${bar_c_headers[@]}" | xargs -0 -n 1 -P "$JOBS" bash -c 'check_c_header "$1"' _; then
+    failed=1
+fi
 
 if [ "$failed" -eq 0 ]; then
     echo "clang-tidy ($BOARD): no findings in the bar's ${#bar_sources[@]} C++ sources, ${#bar_headers[@]} C++ headers and ${#bar_c_headers[@]} C headers."

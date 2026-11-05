@@ -8,7 +8,6 @@
 #include "boards/raspberry-pi/admin-emulator/pi_emulator.hpp"
 
 #include "boards/raspberry-pi/circle/task_sleep.hpp"
-#include "core/input/usages.h"
 #include "core/screenshot/screen_capture.hpp"
 #include "emulator/previous/input/next_input.h"
 #include "emulator/previous/machine/next_machine.h"
@@ -51,7 +50,7 @@ bool PiEmulator::PressConfirm() {
   if (!Running()) {
     return false;
   }
-  prvsly_next_tap_key(PRVSLY_USAGE_RETURN);
+  prvsly_next_request_panel_answer();
   return true;
 }
 

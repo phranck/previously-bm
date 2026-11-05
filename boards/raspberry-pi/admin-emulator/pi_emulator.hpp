@@ -58,8 +58,9 @@ public:
   bool PressPower() override;
 
   /**
-   * @brief Presses Return (`prvsly_next_tap_key()` with `PRVSLY_USAGE_RETURN`).
-   * @return `false` while the NeXT does not run, and then nothing is pressed.
+   * @brief Asks to answer the recognized Power panel at the emulator's next
+   *        tick (`prvsly_next_request_panel_answer()`).
+   * @return `true` once queued; `false` while the NeXT does not run.
    */
   bool PressConfirm() override;
 

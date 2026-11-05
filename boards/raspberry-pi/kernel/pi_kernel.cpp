@@ -222,7 +222,8 @@ void Kernel::Run() {
 #if RASPPI >= 5
     if (m_PowerButton.Update(Pi5PowerButtonDown(), now)) {
       LogLine(kKernelLogSource, LogNotice) << "Power button: Shut Down";
-      prvsly_next_request_power(PRVSLY_POWER_OFF);
+      // The person at the Pi pressed it, and answers NeXTSTEP's Power panel.
+      prvsly_next_press_power();
     }
 #endif
     // Core 0 is a worker too, between its interrupts, which keep their order

@@ -209,10 +209,14 @@ void TestMenu() {
   Check(PixelAt(first, 0, 0) == desk && PixelAt(first, f12::kPictureWidth - 1, f12::kPictureHeight - 1) == desk &&
             PixelAt(first, static_cast<int>(panel.left + (panel.width / 2)), static_cast<int>(panel.top + (panel.height / 2))) == desk,
         kName, "the menu alone on the desk");
+  const auto rows = f12::MenuEntryBoxes();
+  Press(input, PRVSLY_USAGE_DOWN);
+  const Picture info_lit = Draw(input, values);
+  Check(DifferIn(first, info_lit, rows[0]) && !DifferIn(first, info_lit, rows[1]), kName,
+        "the menu opens with no entry lit, and the down arrow lights Info");
   Press(input, PRVSLY_USAGE_DOWN);
   const Picture second = Draw(input, values);
-  const auto rows = f12::MenuEntryBoxes();
-  Check(DifferIn(first, second, rows[0]) && DifferIn(first, second, rows[1]) && !DifferIn(first, second, rows[2]), kName,
+  Check(DifferIn(info_lit, second, rows[0]) && DifferIn(info_lit, second, rows[1]) && !DifferIn(info_lit, second, rows[2]), kName,
         "the down arrow moves the light from Info to Disks");
   Press(input, PRVSLY_USAGE_UP);
   Press(input, PRVSLY_USAGE_RETURN);
@@ -564,8 +568,7 @@ void TestTimeZone() {
 void TestLongReading() {
   f12::MenuValues values;
   f12::MenuInput input(values);
-  input.Open();
-  Press(input, PRVSLY_USAGE_RETURN);
+  input.Show(f12::PanelId::Info);
   const auto info = [&](std::string_view machine) {
     f12::MenuTexts texts;
     prvsly::At(std::span{texts.readings}, static_cast<std::size_t>(f12::Setting::Machine)) = machine;
@@ -579,8 +582,7 @@ void TestLongReading() {
 void TestBoard() {
   f12::MenuValues values;
   f12::MenuInput input(values);
-  input.Open();
-  Press(input, PRVSLY_USAGE_RETURN);
+  input.Show(f12::PanelId::Info);
   const auto info = [&](prvsly_board board) {
     f12::MenuTexts texts;
     texts.board = board;

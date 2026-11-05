@@ -10,10 +10,9 @@
  * itself off; that is when the Pi switches off or restarts. Cancelled, or
  * not answered at all, the request lapses after `kWaitSeconds`. A request to
  * switch the Pi off is then dropped, so a NeXT used on doesn't switch the Pi
- * off much later, and so is one to start the NeXT again with the F12 menu's
- * settings, which then wait for its next start. A request to restart the Pi
- * keeps waiting, and the Pi
- * restarts once the NeXT has switched itself off
+ * off much later. A request to restart the Pi, and one to start the NeXT again
+ * with the F12 menu's settings, keep waiting: the Pi restarts, or the NeXT
+ * starts with those settings, once the NeXT has switched itself off
  * (`emulator/previous/machine/requests.cpp`).
  *
  * Pure computation, the host tests (`scripts/build/host_tests.mk`) cover it.
@@ -68,9 +67,9 @@ public:
    * @brief Whether the wait ran out.
    * @param now The time, as `Ask()` takes it.
    * @return The request whose wait ran out, once, when `kWaitSeconds` or
-   *         more have passed since the last `Ask()`: `PiPower::Off` and
-   *         `PiPower::StaysOn` are then dropped, and `PiPower::Restart`
-   *         keeps waiting for `SwitchedOff()`. None otherwise, and without a
+   *         more have passed since the last `Ask()`: `PiPower::Off` is then
+   *         dropped, and `PiPower::Restart` and `PiPower::StaysOn` keep
+   *         waiting for `SwitchedOff()`. None otherwise, and without a
    *         request.
    */
   std::optional<PiPower> LapsedAt(double now);
@@ -78,8 +77,7 @@ public:
   /**
    * @brief Whether a request waits.
    * @return `true` from `Ask()` until the NeXT switched itself off, or until
-   *         the wait ran out for `PiPower::Off` or `PiPower::StaysOn`;
-   *         `false` otherwise.
+   *         the wait ran out for `PiPower::Off`; `false` otherwise.
    */
   [[nodiscard]] bool Waiting() const { return m_Power.has_value(); }
 

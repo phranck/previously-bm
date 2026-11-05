@@ -2,8 +2,9 @@
  * @file menu_structure.cpp
  * @brief The F12 menu's structure: see `menu_structure.hpp`.
  *
- * Every label, choice and note is the mockup's (`docs/f12-mockup/desk.html`),
- * and every effect Previous's own (`change.c`, P068's findings).
+ * Every label and choice is the mockup's (`docs/f12-mockup/desk.html`), whose
+ * notes the layout holds (`menu_layout.hpp`), and every effect Previous's own
+ * (`change.c`, P068's findings).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -139,14 +140,14 @@ constexpr std::array<std::string_view, 5> kUnmarked{"", "", "", "", ""};
 constexpr std::array kMachineCells{
     Control{.kind = Kind::Cells, .setting = Setting::Machine, .effect = Effect::RestartsNext, .options = kMachines},
 };
-/// The ROM file, the button that chooses another, and the memory.
+/// The button that chooses the ROM, the ROM file beside it, and the memory.
 constexpr std::array kRomAndMemory{
-    Control{.kind = Kind::Reading, .setting = Setting::Rom},
     Control{.kind = Kind::Button,
             .label = "Choose ROM...",
             .setting = Setting::Rom,
             .effect = Effect::Action,
             .action = Action::ChooseRom},
+    Control{.kind = Kind::Reading, .setting = Setting::Rom},
     Control{.kind = Kind::Slider,
             .setting = Setting::Memory,
             .effect = Effect::RestartsNext,
@@ -433,39 +434,13 @@ constexpr std::array kNetworkGroups{
 
 /// The seven panels, in the menu's order.
 constexpr std::array kPanels{
-    Panel{.id = PanelId::Info,
-          .title = "Info",
-          .groups = kInfoGroups,
-          .note = "The NeXT is emulated by Previous, by Andreas Grabher, Simon Schubiger and Gilles Fetis. Its ROM and "
-                  "NeXTSTEP are your own."},
-    Panel{.id = PanelId::Disks,
-          .title = "Disks",
-          .groups = kDisksGroups,
-          .note = "Disk images are in the disks folder on the card. Changing a hard disk restarts the NeXT.",
-          .buttons = kDisksButtons},
-    Panel{.id = PanelId::Machine,
-          .title = "Machine",
-          .groups = kMachineGroups,
-          .note = "A change of machine, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM "
-                  "2.x, the Turbos ROM 3.x."},
-    Panel{.id = PanelId::Startup,
-          .title = "Startup",
-          .groups = kStartupGroups,
-          .note = "A change here restarts the NeXT. Its ROM monitor (NeXT>) offers more: p sets these, b starts from a "
-                  "device."},
-    Panel{.id = PanelId::Display,
-          .title = "Display",
-          .groups = kDisplayGroups,
-          .note = "If the screen cuts off the edges of the picture, make it smaller."},
-    Panel{.id = PanelId::Sound,
-          .title = "Sound",
-          .groups = kSoundGroups,
-          .note = "A USB sound device takes over as it is plugged in. Previously takes another choice after it restarts.",
-          .buttons = kSoundButtons},
-    Panel{.id = PanelId::Network,
-          .title = "Network",
-          .groups = kNetworkGroups,
-          .note = "Previously takes changes here after it restarts."},
+    Panel{.id = PanelId::Info, .title = "Info", .groups = kInfoGroups},
+    Panel{.id = PanelId::Disks, .title = "Disks", .groups = kDisksGroups, .buttons = kDisksButtons},
+    Panel{.id = PanelId::Machine, .title = "Machine", .groups = kMachineGroups},
+    Panel{.id = PanelId::Startup, .title = "Startup", .groups = kStartupGroups},
+    Panel{.id = PanelId::Display, .title = "Display", .groups = kDisplayGroups},
+    Panel{.id = PanelId::Sound, .title = "Sound", .groups = kSoundGroups, .buttons = kSoundButtons},
+    Panel{.id = PanelId::Network, .title = "Network", .groups = kNetworkGroups},
 };
 
 /// The menu's entries, from the top.

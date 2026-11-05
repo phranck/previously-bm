@@ -20,6 +20,8 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_MACHINE_MACHINE_CATALOGUE_HPP_
 #define PRVSLY_INTERFACE_ADMIN_MACHINE_MACHINE_CATALOGUE_HPP_
 
+#include "core/next/next_choices.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -41,11 +43,11 @@ inline constexpr std::int64_t kNextStation = 2;
 /// board runs at it, and the file has no setting for a Nitro besides.
 inline constexpr std::int64_t kNitroMhz = 40;
 /// What a machine without a turbo board runs at where nothing else was
-/// chosen, in megahertz: `25`.
-inline constexpr std::int64_t kPlainMhz = 25;
+/// chosen, in megahertz: `next::kPlainMegahertz`, `25`.
+inline constexpr std::int64_t kPlainMhz = next::kPlainMegahertz;
 /// What a machine with a turbo board runs at where nothing else was chosen,
-/// in megahertz: `33`.
-inline constexpr std::int64_t kTurboMhz = 33;
+/// in megahertz: `next::kTurboMegahertz`, `33`.
+inline constexpr std::int64_t kTurboMhz = next::kTurboMegahertz;
 /// The clocks a machine can run at, slowest first, in megahertz, from the CPU
 /// clock group of Previous's `src/gui-sdl/dlgAdvanced.c`: `16`, `20`, `25`
 /// and `33` for every machine, and `kNitroMhz` last, for a turbo board only.

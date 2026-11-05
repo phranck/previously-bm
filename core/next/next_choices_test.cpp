@@ -52,6 +52,12 @@ void TestModelsAndVariants() {
   Check(every, kName, "each of the seven machines is a board in one of the models it comes in, and back");
   Check(!next::MachineOf(next::Model::Cube040, 2) && !next::MachineOf(next::Model::Station, next::kVariants.size()), kName,
         "a model the board doesn't come in, and one past the models, is no machine");
+  Check(next::MachineFor(next::Model::Cube040, 1) == kCubeTurbo && next::MachineFor(next::Model::Cube040, 3) == kCube &&
+            next::MachineFor(next::Model::Station, 2) == kStationColor && next::MachineFor(next::Model::Cube030, 1) == 0,
+        kName, "a board chosen while a model is takes it where it comes in it, and is its Standard where not");
+  Check(next::ModelNameOf(next::Model::Cube030) == "NeXT Computer" && next::ModelNameOf(next::Model::Cube040) == "NeXTcube" &&
+            next::ModelNameOf(next::Model::Station) == "NeXTstation",
+        kName, "each board is called by the name of its Standard model");
   Check(next::ProcessorOf(next::Model::Cube030) == "68030" && next::ProcessorOf(next::Model::Station) == "68040" &&
             next::MegahertzOf(next::kMachines[kCube]) == 25 && next::MegahertzOf(next::kMachines[kCubeTurbo]) == 33,
         kName, "the NeXT Computer has a 68030, the others a 68040, at 25 MHz and 33 MHz for a Turbo");

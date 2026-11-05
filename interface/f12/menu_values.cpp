@@ -137,4 +137,9 @@ int MenuValues::Rows(Setting setting) const { return SlotOf(setting).rows; }
 
 void MenuValues::SetRows(Setting setting, int rows) { SlotOf(setting).rows = std::max(rows, 0); }
 
+const next::Machine &ChosenMachine(const MenuValues &values) {
+  const auto chosen = static_cast<std::size_t>(values.Choice(Setting::Machine));
+  return At(std::span{next::kMachines}, chosen < next::kMachines.size() ? chosen : 0);
+}
+
 }  // namespace prvsly::f12

@@ -13,7 +13,6 @@
 #include "interface/f12/menu_layout.hpp"
 #include "interface/nextstep/browser.hpp"
 #include "interface/nextstep/button.hpp"
-#include "interface/nextstep/choices.hpp"
 #include "interface/nextstep/edges.hpp"
 #include "interface/nextstep/field.hpp"
 #include "interface/nextstep/frame.hpp"
@@ -25,6 +24,7 @@
 #include "interface/nextstep/scroller.hpp"
 #include "interface/nextstep/slider.hpp"
 #include "interface/nextstep/text.hpp"
+#include "interface/nextstep/thing.hpp"
 #include "interface/nextstep/two_state.hpp"
 #include "interface/nextstep/window.hpp"
 
@@ -73,12 +73,22 @@ constexpr unsigned kContinuationMask = 0xC0U;
 constexpr unsigned kContinuation = 0x80U;
 /// The menu's entries, as many as `Entries()` gives.
 constexpr std::size_t kMenuEntries = 11;
-/// The kit's picture of a cube, which Choose ROM...'s panel wears for the NeXT
-/// Computer and the NeXTcubes: `"nextcube"`, as `--nextcube` names it.
+/// The kit's picture of a cube, which the Machine panel's shelf and Choose
+/// ROM...'s panel show for the NeXT Computer and the NeXTcubes: `"nextcube"`,
+/// as `--nextcube` names it.
 constexpr std::string_view kCubePicture = "nextcube";
-/// The kit's picture of a NeXTstation, which the panel wears for the
-/// NeXTstations: `"nextstation"`, as the approved mockup's panel wears it.
+/// The kit's picture of a NeXTstation, which they show for the NeXTstations:
+/// `"nextstation"`, as the approved mockup shows it.
 constexpr std::string_view kStationPicture = "nextstation";
+/// Between a board's processor and its clock under its name on the shelf:
+/// `", "`, as the mockup's `68040, 33 MHz`.
+constexpr std::string_view kClockAfter = ", ";
+/// After the clock: `" MHz"`.
+constexpr std::string_view kMegahertz = " MHz";
+/// The slot's place among a thing's boxes (`Part::boxes`): `0`.
+constexpr std::size_t kSlotBox = 0;
+/// The name's mark's place: `1`, after the slot.
+constexpr std::size_t kNameBox = 1;
 /// What Insert Disk...'s subtitle says before the drive: `"into "`, as the
 /// mockup's `into SCSI Disk 0`.
 constexpr std::string_view kIntoDrive = "into ";
@@ -247,8 +257,9 @@ void DrawGroupPart(Canvas &canvas, const Scene &scene, const Part &part) {
 }
 
 /**
- * @brief Draws a switch or a radio button, its words gray where it can't be
- *        used now, and the ring round it while the keyboard is at it: round a
+ * @brief Draws a switch or a radio button, disabled where it can't be used
+ *        now or its option isn't offered now, as a model the board doesn't
+ *        come in, and the ring round it while the keyboard is at it: round a
  *        radio group's chosen button.
  * @param canvas Where.
  * @param scene The panel, the values and the focus.
@@ -257,10 +268,13 @@ void DrawGroupPart(Canvas &canvas, const Scene &scene, const Part &part) {
 void DrawTwoStatePart(Canvas &canvas, const Scene &scene, const Part &part) {
   const bool radio = part.kind == PartKind::Radio;
   const bool on = radio ? scene.values->Choice(part.setting) == part.option : scene.values->On(part.setting);
+  const Control *control = ControlOf(scene.panel, part.setting);
+  const bool not_offered =
+      radio && control != nullptr && part.option >= 0 && static_cast<std::size_t>(part.option) >= Offered(*control, *scene.values);
   const nextstep::TwoState button{.label = part.text,
                                   .kind = radio ? nextstep::TwoStateKind::Radio : nextstep::TwoStateKind::Switch,
                                   .on = on,
-                                  .disabled = IsDrawnDisabled(scene, ControlOf(scene.panel, part.setting))};
+                                  .disabled = IsDrawnDisabled(scene, control) || not_offered};
   const Point top_left = TopLeft(part.box);
   nextstep::DrawTwoState(canvas, top_left, button);
   if (HasFocus(scene, part) && (!radio || on)) {
@@ -297,39 +311,6 @@ void DrawSliderPart(Canvas &canvas, const Scene &scene, const Part &part) {
                         .at = at,
                         .unit = control->unit,
                         .focused = HasFocus(scene, part)});
-}
-
-/**
- * @brief Draws the Config Editor's cells, row by row as the mockup wraps
- *        them, the chosen one white.
- * @param canvas Where.
- * @param scene The panel, the values and the focus.
- * @param part The cells.
- */
-void DrawCellsPart(Canvas &canvas, const Scene &scene, const Part &part) {
-  const Control *control = ControlOf(scene.panel, part.setting);
-  if (control == nullptr || control->options.size() != part.boxes.size()) {
-    return;
-  }
-  const auto chosen = static_cast<std::size_t>(scene.values->Choice(part.setting));
-  const bool focused = HasFocus(scene, part);
-  std::array<nextstep::Choice, kMenuEntries> row{};
-  std::size_t first = 0;
-  while (first < part.boxes.size()) {
-    // A row: the cells standing on the first one's line.
-    std::size_t end = first;
-    std::size_t count = 0;
-    while (end < part.boxes.size() && At(part.boxes, end).top == At(part.boxes, first).top && count < row.size()) {
-      At(std::span{row}, count++) = {.label = At(control->options, end), .chosen = end == chosen};
-      end++;
-    }
-    std::optional<std::size_t> ring;
-    if (focused && chosen >= first && chosen < end) {
-      ring = chosen - first;
-    }
-    nextstep::DrawChoices(canvas, TopLeft(At(part.boxes, first)), std::span{row}.first(count), ring);
-    first = end;
-  }
 }
 
 /**
@@ -480,6 +461,47 @@ const kit::Picture &IconPictureNamed(std::string_view name) {
 }
 
 /**
+ * @brief The name of a board's picture.
+ * @param model The board.
+ * @return `kStationPicture` for the NeXTstation, `kCubePicture` for the NeXT
+ *         Computer and the NeXTcube.
+ */
+std::string_view PictureNameOf(next::Model model) { return model == next::Model::Station ? kStationPicture : kCubePicture; }
+
+/**
+ * @brief Draws a thing on the Machine panel's shelf: a board's picture and
+ *        name, the white mark round them while it is the one chosen, the
+ *        processor and clock it has under its name, and the ring round the
+ *        whole of it while it is chosen and the keyboard is at the shelf.
+ *
+ * The clock is the board's in the model it would take if it were chosen now
+ * (`next::MachineFor()`), so a Turbo's 33 MHz shows under every board that
+ * comes in a Turbo while one is chosen.
+ *
+ * @param canvas Where.
+ * @param scene The panel, the values and the focus.
+ * @param part The thing.
+ */
+void DrawThingPart(Canvas &canvas, const Scene &scene, const Part &part) {
+  if (part.boxes.size() <= kNameBox || part.option < 0 || static_cast<std::size_t>(part.option) >= next::kModels.size()) {
+    return;
+  }
+  const next::Model model = At(std::span{next::kModels}, static_cast<std::size_t>(part.option));
+  const bool chosen = scene.values->Choice(part.setting) == part.option;
+  nextstep::DrawThing(canvas, {.slot = Snapped(At(part.boxes, kSlotBox)), .name = Snapped(At(part.boxes, kNameBox))},
+                      {.picture = &IconPictureNamed(PictureNameOf(model)), .name = part.text, .chosen = chosen});
+  const next::Machine &taken = At(std::span{next::kMachines},
+                                  next::MachineFor(model, static_cast<std::size_t>(scene.values->Choice(Setting::Variant))));
+  TextLine processor;
+  processor << next::ProcessorOf(model) << kClockAfter << next::MegahertzOf(taken) << kMegahertz;
+  DrawWords(canvas, part.caption,
+            {.text = processor.View(), .style = {.size = kit::kStatusSize, .color = kit::kDark}, .align = Align::Center});
+  if (chosen && HasFocus(scene, part)) {
+    nextstep::DrawFrameLine(canvas, Snapped(part.box));
+  }
+}
+
+/**
  * @brief Draws an attention panel's icon: its picture at its own size from
  *        the well's outer edge, and the raised edge over its outermost
  *        pixels, as the original draws a bezel over an image.
@@ -561,8 +583,8 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
     case PartKind::Figure:
       DrawSliderPart(canvas, scene, part);
       break;
-    case PartKind::Cells:
-      DrawCellsPart(canvas, scene, part);
+    case PartKind::Thing:
+      DrawThingPart(canvas, scene, part);
       break;
     case PartKind::List:
       DrawListPart(canvas, scene, part);
@@ -655,16 +677,6 @@ std::string_view ChosenDriveName(const MenuValues &values) {
 }
 
 /**
- * @brief The machine the Machine panel has chosen.
- * @param values The values.
- * @return It, the first for a choice past the machines.
- */
-const next::Machine &ChosenMachine(const MenuValues &values) {
-  const auto chosen = static_cast<std::size_t>(std::max(values.Choice(Setting::Machine), 0));
-  return At(std::span{next::kMachines}, chosen < next::kMachines.size() ? chosen : 0);
-}
-
-/**
  * @brief Draws a chooser, the attention panel holding what Insert Disk...,
  *        New Blank Disk... or Choose ROM... chooses from: its frame, icon,
  *        name, the line under the name, the groove, the browser of disk
@@ -721,7 +733,7 @@ void DrawChooser(Canvas &canvas, const Scene &scene, Action action) {
     if (part.kind == PartKind::Subtitle && (writing || action == Action::InsertDisk || action == Action::ChooseRom)) {
       drawn.text = subtitle.CString();
     } else if (part.kind == PartKind::Icon && action == Action::ChooseRom) {
-      drawn.text = machine.model == next::Model::Station ? kStationPicture : kCubePicture;
+      drawn.text = PictureNameOf(machine.model);
     }
     DrawAttentionPart(canvas, drawn);
   }

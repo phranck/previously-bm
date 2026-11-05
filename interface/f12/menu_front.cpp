@@ -585,7 +585,7 @@ Next NextOf(const Outcome &outcome) {
       return Next::Stay;
     case Outcome::Kind::Changed:
       FollowChange(outcome.setting, s_Menu.values);
-      if (outcome.setting == Setting::Machine) {
+      if (ChoosesMachine(outcome.setting)) {
         // A ROM was chosen for the machine before; the new one starts on its own.
         s_Menu.rom.Clear();
         ShowRomInUse();

@@ -70,6 +70,18 @@ inline constexpr std::array<Machine, 7> kMachines{{
 /// is its value in the panel.
 inline constexpr std::array<Model, 3> kModels{Model::Cube030, Model::Cube040, Model::Station};
 
+/**
+ * @brief What the Machine panel calls a board: the name of its first machine
+ *        in `kMachines`, which is its Standard model.
+ *
+ * A constant expression, so the menu's structure holds the words and not
+ * the code that finds them.
+ *
+ * @param model The board.
+ * @return `"NeXT Computer"`, `"NeXTcube"` or `"NeXTstation"`.
+ */
+[[nodiscard]] constexpr std::string_view ModelNameOf(Model model) { return std::ranges::find(kMachines, model, &Machine::model)->name; }
+
 /** @brief One of the models a board comes in, as the Machine panel offers them. */
 struct Variant {
   std::string_view name{};  ///< What the menu calls it, as `"Turbo Color"`; empty by default.
@@ -102,6 +114,16 @@ inline constexpr std::array<Variant, 4> kVariants{{
  *         in, or past `kVariants`.
  */
 [[nodiscard]] std::optional<std::size_t> MachineOf(Model model, std::size_t variant);
+
+/**
+ * @brief The machine a board is when it is chosen while a model is: the
+ *        board in that model where it comes in it, and its Standard, which
+ *        every board comes in, where it doesn't.
+ * @param model The board.
+ * @param variant The model chosen, its place in `kVariants`, any.
+ * @return Its place in `kMachines`.
+ */
+[[nodiscard]] std::size_t MachineFor(Model model, std::size_t variant);
 
 /**
  * @brief A board's place in the order the Machine panel shows them.

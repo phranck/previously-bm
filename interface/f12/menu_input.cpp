@@ -55,11 +55,11 @@ constexpr int ChoiceStep(unsigned usage) {
 /**
  * @brief Whether a control moves a choice with the arrow keys.
  * @param kind The control's kind.
- * @return `true` for radio buttons, a slider, the cells, a list and a
+ * @return `true` for radio buttons, a slider, a shelf, a list and a
  *         stepper.
  */
 constexpr bool Chooses(Kind kind) {
-  return kind == Kind::Radio || kind == Kind::Slider || kind == Kind::Cells || kind == Kind::List ||
+  return kind == Kind::Radio || kind == Kind::Slider || kind == Kind::Shelf || kind == Kind::List ||
          kind == Kind::Stepper;
 }
 
@@ -87,8 +87,8 @@ Outcome Toggle(MenuValues &values, const Control &control) {
 }
 
 /**
- * @brief Chooses one of a control's options: a radio button, a cell, a
- *        list's row, a slider's step or a time zone.
+ * @brief Chooses one of a control's options: a radio button, a thing on a
+ *        shelf, a list's row, a slider's step or a time zone.
  * @param values The values.
  * @param control The control.
  * @param chosen The option asked for, any; one before the first is the
@@ -459,7 +459,7 @@ std::string_view MenuInput::ChosenRom() const {
 }
 
 void MenuInput::OpenRoms() {
-  if (m_ReadRoms == nullptr || !m_ReadRoms(next::kRomsFolder, m_Roms)) {
+  if (m_ReadRoms == nullptr || !m_ReadRoms(next::kRomsFolder, ChosenMachine(*m_pValues), m_Roms)) {
     m_Roms.Clear();
   }
   m_RomChoice.Clear();
@@ -614,6 +614,11 @@ Outcome MenuInput::ControlClick(const Control &control, int option) {
     return Press(control.action);
   }
   if (Chooses(control.kind) && option >= 0) {
+    // An option the control doesn't offer now, as a model the board doesn't
+    // come in, is drawn disabled and takes no click.
+    if (static_cast<std::size_t>(option) >= Offered(control, values)) {
+      return kMoved;
+    }
     if (control.kind == Kind::Slider) {
       m_pDragging = &control;
     }

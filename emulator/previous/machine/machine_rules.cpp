@@ -49,11 +49,19 @@ constexpr double kHighestRate = 250.0;
 constexpr double kPercent = 100.0;
 /// The machines each kind of ROM starts, by `RomKind`, in the approved
 /// mockup's words (`desk.html`).
-constexpr std::array<std::string_view, 3> kRomMachines{"NeXT Computer", "NeXTcube, NeXTstation", "Turbos and Color"};
+constexpr std::array<std::string_view, 3> kRomMachines{"NeXT Computer", "NeXTcube, NeXTstation, NeXTstation Color",
+                                                       "Turbos and Color"};
 
 }  // namespace
 
 std::string_view RomMachines(RomKind kind) { return At(std::span{kRomMachines}, static_cast<std::size_t>(kind)); }
+
+bool RomStarts(RomKind kind, const next::Machine &machine) {
+  // A Color that is no Turbo starts from a Turbo's ROM 3.x as well as from
+  // the 68040's ROM 2.x it is set up with (`RomKindOf()`).
+  const bool color_too = kind == RomKind::kTurbo && machine.color && !machine.turbo;
+  return kind == RomKindOf(machine) || color_too;
+}
 
 RomKind RomKindOf(const next::Machine &machine) {
   if (machine.model == next::Model::Cube030) {

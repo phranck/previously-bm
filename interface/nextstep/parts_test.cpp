@@ -2,11 +2,11 @@
 // parts_test.cpp
 //
 // Tests the parts the F12 menu's panels are built from (interface/nextstep/
-// group.hpp, list.hpp, choices.hpp, field.hpp and the canvas's clip) against
-// how WebKit draws `fieldset.group`, `.options`, `.choice` and `input.entry`
+// group.hpp, list.hpp, thing.hpp, field.hpp and the canvas's clip) against
+// how WebKit draws `fieldset.group`, `.options`, `nx-thing` and `input.entry`
 // with the kit, TeX Gyre Heros and Inconsolata (Playwright 1.64.1): the
-// groove and the name over it, a list's rows and the chosen one, a row of
-// cells and the widths they take, and a field's words and the ring round it.
+// groove and the name over it, a list's rows and the chosen one, a thing's
+// mark, picture and name, and a field's words and the ring round it.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -14,21 +14,25 @@
 //
 
 #include "core/testing/check.hpp"
-#include "interface/nextstep/choices.hpp"
 #include "interface/nextstep/field.hpp"
 #include "interface/nextstep/group.hpp"
 #include "interface/nextstep/list.hpp"
+#include "interface/nextstep/pictures.hpp"
 #include "interface/nextstep/test_screen.hpp"
+#include "interface/nextstep/thing.hpp"
 
+#include "prvsly_kit_pictures.hpp"
 #include "prvsly_kit_tokens.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 namespace {
 
 namespace kit = prvsly::kit;
-using prvsly::nextstep::Choice;
 using prvsly::nextstep::Color565;
 using prvsly::nextstep::Rect;
 using prvsly::nextstep::testing::Ink;
@@ -84,20 +88,50 @@ void TestList() {
   Check(cut.top == 58 && cut.bottom == 59, kName, "the fourth row is cut at the list's foot");
 }
 
-void TestChoices() {
+/**
+ * @brief Whether a pixel lies strictly between the window's gray and white,
+ *        as a smoothed edge of the mark does.
+ * @param pixel The pixel, RGB565.
+ * @return `true` for a gray lighter than the window's and darker than white.
+ */
+bool Between(std::uint16_t pixel) { return pixel > Color565(kit::kLight) && pixel < Color565(kit::kWhite); }
+
+void TestThing() {
+  // The Machine panel's NeXTstation chosen and NeXTcube not, as WebKit lays
+  // them out at slot 472, 61 and name 467, 115, and slot 344, 61 and name
+  // 339, 115, moved by 441, 59 and by 113, 59.
   Screen screen{kit::kLight};
-  constexpr std::array<Choice, 3> kCells{{{.label = "HIH"}, {.label = "Turbo Color", .chosen = true}, {.label = "HIH"}}};
-  Check(prvsly::nextstep::ChoicesHeight() == 26 && prvsly::nextstep::ChoicesWidth(kCells) == 200, kName,
-        "cells are 26 tall, and these three 200 wide, as WebKit's 60, 80.281 and 60 add up");
-  prvsly::nextstep::DrawChoices(screen.canvas, {.column = 10, .row = 100}, kCells);
-  Check(screen.At(10, 100) == Color565(kit::kWhite) && screen.At(70, 100) == Color565(kit::kWhite) &&
-            screen.At(150, 100) == Color565(kit::kWhite) && screen.At(149, 120) == Color565(kit::kBlack) &&
-            screen.At(209, 120) == Color565(kit::kBlack),
-        kName, "the cells touch at 70 and 150 and end at 210, where WebKit puts their edges");
-  const Ink first = screen.InkIn({.left = 13, .top = 103, .width = 54, .height = 20}, Color565(kit::kLight), Color565(kit::kBlack));
-  Check(first.left == 30 && first.right == 49 && first.top == 109 && first.bottom == 117, kName,
-        "a cell's words are centered where WebKit sets them");
-  Check(screen.At(100, 104) == Color565(kit::kWhite), kName, "the chosen cell is white");
+  prvsly::nextstep::DrawThing(screen.canvas,
+                              {.slot = {.left = 31, .top = 2, .width = 66, .height = 54}, .name = {.left = 26, .top = 56, .width = 76, .height = 22}},
+                              {.name = "NeXTstation", .chosen = true});
+  Check(screen.At(60, 2) == Color565(kit::kWhite) && screen.At(31, 2) == Color565(kit::kLight) &&
+            screen.At(32, 2) == Color565(kit::kLight) && Between(screen.At(33, 2)) && Between(screen.At(32, 3)) &&
+            Between(screen.At(31, 4)) && screen.At(31, 7) == Color565(kit::kWhite),
+        kName, "the slot's top corners are rounded by 5 and smoothed, where WebKit draws them");
+  Check(screen.At(30, 51) == Color565(kit::kLight) && screen.At(30, 53) == Color565(kit::kWhite) &&
+            screen.At(27, 55) == Color565(kit::kLight) && screen.At(28, 55) == Color565(kit::kWhite) &&
+            screen.At(97, 51) == Color565(kit::kLight) && screen.At(97, 54) == Color565(kit::kWhite),
+        kName, "the crooks where the slot meets the name are filled with a hard concave curve, as WebKit's gradient draws them");
+  Check(screen.At(25, 61) == Color565(kit::kLight) && screen.At(26, 61) == Color565(kit::kWhite) &&
+            screen.At(60, 77) == Color565(kit::kWhite) && screen.At(60, 78) == Color565(kit::kLight) &&
+            Between(screen.At(28, 56)) && Between(screen.At(28, 77)) && screen.At(101, 61) == Color565(kit::kWhite) &&
+            screen.At(102, 61) == Color565(kit::kLight),
+        kName, "the name's mark has all four corners rounded, from column 26 to 101 and row 56 to 77");
+
+  Screen plain{kit::kLight};
+  prvsly::nextstep::DrawThing(plain.canvas,
+                              {.slot = {.left = 31, .top = 2, .width = 66, .height = 54}, .name = {.left = 26, .top = 56, .width = 76, .height = 22}},
+                              {.picture = &kit::kNextcube, .name = "NeXTcube"});
+  const Ink name = plain.InkIn({.left = 26, .top = 56, .width = 76, .height = 22}, Color565(kit::kLight), Color565(kit::kBlack));
+  // The N's stem begins just short of column 37, and column 36 WebKit inks
+  // faintly where stb_truetype leaves it, as with the list's H above.
+  Check(name.top == 63 && name.bottom == 72 && name.left >= 36 && name.left <= 37 && name.right == 91, kName,
+        "a name is centered on its line where WebKit sets it");
+  Screen picture{kit::kLight};
+  prvsly::nextstep::DrawPicture(picture.canvas, {.column = 40, .row = 6}, kit::kNextcube);
+  Check(plain.InkIn({.left = 31, .top = 2, .width = 66, .height = 54}, Color565(kit::kLight), Color565(kit::kBlack)).top == 6 &&
+            std::equal(plain.pixels.begin(), plain.pixels.begin() + (static_cast<std::ptrdiff_t>(56) * 400), picture.pixels.begin()),
+        kName, "its picture stands 9 in and 4 down in its slot, as WebKit centers it, and an unchosen thing has no mark");
 }
 
 void TestField() {
@@ -161,7 +195,7 @@ int main() {
   TestClip();
   TestGroup();
   TestList();
-  TestChoices();
+  TestThing();
   TestField();
   return prvsly::test::Finish();
 }

@@ -413,7 +413,7 @@ constexpr std::array kAddress{
 constexpr std::array kConnection{
     Control{.kind = Kind::Radio, .setting = Setting::Connection, .effect = Effect::AfterRestart, .options = kConnections},
 };
-/// The web UI, its address at each start, and the time zone.
+/// The web UI, UTCP, its address at each start, and the time zone.
 constexpr std::array kWebUiAndTime{
     Control{.kind = Kind::Switch, .label = "Activate Web UI", .setting = Setting::WebUi, .effect = Effect::AfterRestart},
     Control{.kind = Kind::Switch, .label = "UTCP", .setting = Setting::Utcp, .effect = Effect::AtOnce, .enabled = Enabled::TestBuild},

@@ -229,6 +229,13 @@ void WriteUtcpTool(json::Writer &body, const ToolSpec &tool) {
   body.String(std::string(kOriginPlaceholder) + std::string(tool.path));
   body.Key("http_method");
   body.String(http::MethodName(tool.method));
+  if (tool.method == http::Method::kPost) {
+    body.Key("headers");
+    body.BeginObject();
+    body.Key("Origin");
+    body.String(kOriginPlaceholder);
+    body.EndObject();
+  }
   if (tool.input_location == InputLocation::kJsonBody) {
     body.Key("content_type");
     body.String("application/json");
@@ -253,12 +260,11 @@ void WriteOpenApiMethod(json::Writer &body, http::Method method) {
 }
 
 /**
- * @brief Writes an operation's OpenAPI query parameters.
- * @param body The destination after the `parameters` key.
+ * @brief Writes an operation's OpenAPI query parameters inside the parameters array.
+ * @param body The destination inside the parameters array.
  * @param inputs The query arguments.
  */
 void WriteOpenApiParameters(json::Writer &body, std::span<const InputSpec> inputs) {
-  body.BeginArray();
   for (const InputSpec &input : inputs) {
     body.BeginObject();
     body.Key("name");
@@ -273,7 +279,30 @@ void WriteOpenApiParameters(json::Writer &body, std::span<const InputSpec> input
     WritePropertySchema(body, input);
     body.EndObject();
   }
+}
+
+/**
+ * @brief Writes the required Origin header of every OpenAPI POST operation.
+ * @param body The destination inside the parameters array.
+ */
+void WriteOpenApiOriginParameter(json::Writer &body) {
+  body.BeginObject();
+  body.Key("name");
+  body.String("Origin");
+  body.Key("in");
+  body.String("header");
+  body.Key("required");
+  body.Bool(true);
+  body.Key("schema");
+  body.BeginObject();
+  body.Key("type");
+  body.String("string");
+  body.Key("enum");
+  body.BeginArray();
+  body.String(kOriginPlaceholder);
   body.EndArray();
+  body.EndObject();
+  body.EndObject();
 }
 
 /**
@@ -308,9 +337,16 @@ void WriteOpenApiOperation(json::Writer &body, const ToolSpec &tool) {
   body.String(tool.name);
   body.Key("summary");
   body.String(tool.description);
-  if (tool.input_location == InputLocation::kQuery) {
+  if (tool.method == http::Method::kPost || tool.input_location == InputLocation::kQuery) {
     body.Key("parameters");
-    WriteOpenApiParameters(body, tool.inputs);
+    body.BeginArray();
+    if (tool.method == http::Method::kPost) {
+      WriteOpenApiOriginParameter(body);
+    }
+    if (tool.input_location == InputLocation::kQuery) {
+      WriteOpenApiParameters(body, tool.inputs);
+    }
+    body.EndArray();
   }
   if (tool.input_location == InputLocation::kJsonBody) {
     body.Key("requestBody");
@@ -347,15 +383,6 @@ void WriteUtcp(json::Writer &body) {
   body.String(kUtcpVersion);
   body.Key("manual_version");
   body.String(kManualVersion);
-  body.Key("info");
-  body.BeginObject();
-  body.Key("title");
-  body.String("Previously Admin");
-  body.Key("version");
-  body.String(kManualVersion);
-  body.Key("description");
-  body.String("Structured host, configuration and Previous operations through native HTTP.");
-  body.EndObject();
   body.Key("tools");
   body.BeginArray();
   for (const ToolSpec &tool : kTools) {

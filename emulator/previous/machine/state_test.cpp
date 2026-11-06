@@ -66,6 +66,10 @@ void TestDialogChangesAndNames() {
 
 }  // namespace
 
+/**
+ * @brief Runs every structured-dialog state test.
+ * @return The check framework's result.
+ */
 int main() {
   TestColdResetPrecedesTheMainRun();
   TestStartCheckPrecedesTheMainRun();

@@ -44,7 +44,7 @@ constexpr std::string_view kSwitchOffPath = "/api/test/switch-off-next";
 /// The failure reason for a release build or with `utcp=0`.
 constexpr std::string_view kReasonUtcpUnavailable = "utcp.unavailable";
 /// The recovery image used by `start_from_disk`.
-constexpr std::string_view kRecoveryImage = "/disks/nextstep-3.3.img";
+constexpr auto kRecoveryImage = std::to_array("/disks/nextstep-3.3.img");
 /// The only folder from which a drive change accepts an image.
 constexpr std::string_view kDiskFolder = "/disks/";
 /// The largest drive-kind name the route reads.
@@ -196,7 +196,8 @@ std::optional<DriveInput> ParseDrive(const json::Value &arguments) {
   if (arguments.GetKind() != json::Kind::kObject || !arguments.OnlyMembers(allowed)) {
     return std::nullopt;
   }
-  const std::optional<std::int64_t> slot = arguments.Member("slot") ? arguments.Member("slot")->Integer() : std::nullopt;
+  const std::optional<json::Value> slot_value = arguments.Member("slot");
+  const std::optional<std::int64_t> slot = slot_value ? slot_value->Integer() : std::nullopt;
   std::array<char, kDeviceNameBytesMax> device_text{};
   const std::optional<std::string> device = TextOf(arguments.Member("device"), device_text);
   std::array<char, next::kCardPathBytes> path_text{};

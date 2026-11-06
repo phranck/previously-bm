@@ -156,6 +156,23 @@ bool Contains(const std::optional<prvsly::json::Value> &values, std::string_view
   return false;
 }
 
+/**
+ * @brief Counts non-overlapping occurrences of a string.
+ *
+ * @param body The text to search.
+ * @param needle The string to count.
+ * @return The number of occurrences.
+ */
+std::size_t CountOccurrences(const std::string &body, std::string_view needle) {
+  std::size_t count = 0;
+  std::size_t at = 0;
+  while ((at = body.find(needle, at)) != std::string::npos) {
+    ++count;
+    at += needle.size();
+  }
+  return count;
+}
+
 /** @brief A frame with discovery, native system routes and the existing power routes. */
 struct CatalogRig {
   Rig rig;                                             ///< The admin frame.
@@ -270,6 +287,7 @@ void TestUtcpCatalog() {
   const prvsly::json::Value root = document.Root();
   Check(TextOf(root.Member("utcp_version")) == "1.0.1", kName, "the UTCP version is explicit");
   Check(TextOf(root.Member("manual_version")) == "1.0.0", kName, "the manual has its own version");
+  Check(!root.Member("info"), kName, "the official UTCP model rejects unknown top-level members");
   const std::optional<prvsly::json::Value> tools = root.Member("tools");
   Check(tools && tools->GetKind() == prvsly::json::Kind::kArray && tools->Size() == kToolCount, kName, "every approved tool is present");
   for (const ExpectedTool &expected : kExpected) {
@@ -280,6 +298,9 @@ void TestUtcpCatalog() {
     Check(TextOf(Member(call, "call_template_type")) == "http", kName, "the tool uses native HTTP");
     Check(TextOf(Member(call, "http_method")) == prvsly::http::MethodName(expected.method), kName, "the advertised method matches");
     Check(TextOf(Member(call, "url")) == std::string(kOriginPlaceholder) + std::string(expected.path), kName, "the advertised URL uses the origin placeholder");
+    if (expected.method == prvsly::http::Method::kPost) {
+      Check(TextOf(Member(Member(call, "headers"), "Origin")) == kOriginPlaceholder, kName, "every advertised POST sends the admin Origin");
+    }
     const std::optional<prvsly::json::Value> auth = Member(call, "auth");
     if (expected.access == prvsly::admin::RouteAccess::kSession) {
       Check(TextOf(Member(auth, "auth_type")) == "api_key" && TextOf(Member(auth, "api_key")) == kSessionPlaceholder &&
@@ -375,6 +396,8 @@ void TestOpenApiCatalog() {
     const std::string security = expected.access == prvsly::admin::RouteAccess::kSession ? R"("security":[{"previously_session":[]}])" : R"("security":[])";
     Check(sent.reply.body.find(security) != std::string::npos, kName, "the OpenAPI operation keeps its access level");
   }
+  Check(CountOccurrences(sent.reply.body, R"("name":"Origin","in":"header","required":true,"schema":{"type":"string","enum":["${PRVSLY_ADMIN_ORIGIN}"]})") == 7,
+        kName, "every OpenAPI POST requires the admin Origin header");
   Check(sent.reply.body.find(R"("requestBody":{"required":true,"content":{"application/json":{"schema":)") != std::string::npos, kName,
         "the drive operation has a JSON request body");
   Check(sent.reply.body.find(R"("maximum":6)") != std::string::npos && sent.reply.body.find(R"("maxLength":639)") != std::string::npos &&

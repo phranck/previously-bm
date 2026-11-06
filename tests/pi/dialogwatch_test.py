@@ -329,6 +329,44 @@ class NoStartDiskTest(Watching):
         self.assertEqual(presses, [(WATCHED_HOST, TEST_USAGE)])
         self.assertEqual(lines[-1].split(" ", 2)[2], "%s %s" % (ANSWERED_DIALOG, close_panel.__name__))
 
+    def test_utcp_unavailable_keeps_visual_dialogs_working(self):
+        for name, answer, usage in (("power_panel", close_panel, TEST_USAGE),
+                                    ("switched_off", dialogwatch.answer_switched_off, testloop.USAGE_RETURN)):
+            with self.subTest(dialog=name):
+                def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+                    raise testloop.Refused(method, path, FORBIDDEN, '{"reason":"utcp.unavailable"}')
+
+                screenshots = []
+                presses = []
+                testloop.request = request
+                testloop.screenshot = lambda host: screenshots.append(host) or ppm(DIALOG_PIXEL)
+                testloop.key = lambda host, pressed: presses.append((host, pressed))
+                screens.load_screens = lambda: {name: TEST_SCREENS[ANSWERED_DIALOG]}
+                dialogwatch.ANSWERS = {name: answer}
+                lines = []
+                watch = {}
+                dialogwatch.watch_host(WATCHED_HOST, watch, 0, lines.append)
+                dialogwatch.watch_host(WATCHED_HOST, watch, dialogwatch.STABLE_SECONDS, lines.append)
+                self.assertEqual(screenshots, [WATCHED_HOST, WATCHED_HOST])
+                self.assertEqual(presses, [(WATCHED_HOST, usage)])
+                self.assertEqual(lines[-1].split(" ", 2)[2], "%s %s" % (name, answer.__name__))
+
+    def test_utcp_unavailable_does_not_use_visual_no_start_disk_recovery(self):
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            raise testloop.Refused(method, path, FORBIDDEN, '{"reason":"utcp.unavailable"}')
+
+        screenshots = []
+        testloop.request = request
+        testloop.screenshot = lambda host: screenshots.append(host) or ppm(DIALOG_PIXEL)
+        testloop.key = lambda host, usage: self.fail("No Start Disk must not be recovered while UTCP is off")
+        screens.load_screens = lambda: {dialogwatch.NO_START_DISK: TEST_SCREENS[ANSWERED_DIALOG]}
+        lines = []
+        watch = {}
+        dialogwatch.watch_host(WATCHED_HOST, watch, 0, lines.append)
+        dialogwatch.watch_host(WATCHED_HOST, watch, dialogwatch.STABLE_SECONDS, lines.append)
+        self.assertEqual(screenshots, [WATCHED_HOST, WATCHED_HOST])
+        self.assertEqual([line.split(" ", 2)[2] for line in lines], [dialogwatch.STATE_WATCHED])
+
 
 class PowerPanelTest(Watching):
     """answer_power_panel(): Return only while a request to switch the NeXT off waits."""

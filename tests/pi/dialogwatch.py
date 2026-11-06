@@ -68,6 +68,9 @@ HELD_STABLE_SECONDS = 90
 # The reason the admin gives a wrong password (kReasonPasswordRefused,
 # interface/admin-frame/reasons.hpp).
 REASON_PASSWORD_REFUSED = "password.refused"
+# The reason discovery and structured state are switched off, while the
+# existing screenshot and key routes remain available.
+REASON_UTCP_UNAVAILABLE = "utcp.unavailable"
 # The exit status after Ctrl-C: 128 plus SIGINT's number, as a shell reports
 # a program that SIGINT ended.
 EXIT_INTERRUPTED = 130
@@ -248,7 +251,12 @@ def watch_host(host, watch, now, write):
             state, dialog = STATE_NOT_TEST_BUILD, None
         else:
             state = STATE_WATCHED if holder is None else "%s %s" % (STATE_HELD, holder)
-            dialog = no_start_disk_dialog(host)
+            try:
+                dialog = no_start_disk_dialog(host)
+            except testloop.Refused as refused:
+                if refused.reason != REASON_UTCP_UNAVAILABLE:
+                    raise
+                dialog = None
             if dialog is None:
                 dialog = identify(testloop.screenshot(host))
         stable_seconds = STABLE_SECONDS if holder is None else HELD_STABLE_SECONDS

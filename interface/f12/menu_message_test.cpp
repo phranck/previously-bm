@@ -56,7 +56,7 @@ void TestWords() {
 void TestNoStartDisk() {
   const f12::Message scsi = f12::NoStartDiskMessage(PRVSLY_START_DISK_SCSI);
   Check(scsi.panel.name == "No Start Disk" && scsi.panel.text == "The NeXT starts from SCSI Disk, and no SCSI drive holds a disk." &&
-            scsi.panel.warning == "Without one its ROM waits a minute and stops at NeXT>." && scsi.panel.safe == "Start NeXT" &&
+            scsi.panel.warning == "Insert a disk or choose another start device." && scsi.panel.safe == "Start NeXT" &&
             scsi.panel.confirm == "Previously Menu..." && scsi.panel.returns,
         kName, "No Start Disk for SCSI Disk says what the mockup says, and Return opens the menu");
   Check(scsi.safe == Reply::SwitchOn && scsi.acting == Reply::DisksPanel && !scsi.again_after_menu, kName,
@@ -66,6 +66,9 @@ void TestNoStartDisk() {
             f12::NoStartDiskMessage(PRVSLY_START_DISK_FLOPPY).panel.text ==
                 "The NeXT starts from Floppy Disk, and no floppy drive holds a disk.",
         kName, "the optical and the floppy message name their own drives");
+  Check(f12::NoStartDiskMessage(PRVSLY_START_DISK_OPTICAL).panel.warning == scsi.panel.warning &&
+            f12::NoStartDiskMessage(PRVSLY_START_DISK_FLOPPY).panel.warning == scsi.panel.warning,
+        kName, "all missing-disk messages offer the same next step without predicting a ROM's response");
   const f12::MessageInput input(scsi);
   const f12::QuestionButtons buttons = f12::QuestionButtonsOf(f12::NoStartDiskLayout(PRVSLY_START_DISK_SCSI), scsi.panel);
   Check(input.Click(f12::testing::Middle(buttons.safe)) == Reply::SwitchOn &&

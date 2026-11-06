@@ -589,13 +589,11 @@ const MESSAGES = {
   "switched-off": { name: "Switched Off", text: ["The NeXT has switched itself off.", "Switch it on again, or shut Previously down as well."], confirm: "Switch NeXT On", cancel: "Power Off Previously", icon: "Workspace" },
   "halted": { name: "CPU Halted", text: ["The NeXT's CPU halted, as it does with another machine's ROM.", "Choose its ROM in the Machine panel, or restart the NeXT."], confirm: "Restart NeXT", cancel: "Previously Menu...", icon: "Workspace" },
   "stopped": { name: "Previous Stopped", text: ["No ROM for the NeXTcube Turbo: Rev_3.3_v74.BIN is not there.", "The log says more, as the User Guide explains."], confirm: "Restart Previously", cancel: "Power Off Previously", icon: "Workspace" },
-  /* Before the NeXT starts from a disk no drive holds, in place of the
-     minute its ROM waits for one. phranck approved the SCSI one on November
-     1, 2026 (P121); the optical and floppy ones say the same of their
-     drives. */
-  "no-start-disk": { name: "No Start Disk", text: ["The NeXT starts from SCSI Disk, and no SCSI drive holds a disk.", "Without one its ROM waits a minute and stops at NeXT>."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
-  "no-start-optical-disk": { name: "No Start Disk", text: ["The NeXT starts from Optical Disk, and no optical drive holds a disk.", "Without one its ROM has nothing to start from."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
-  "no-start-floppy-disk": { name: "No Start Disk", text: ["The NeXT starts from Floppy Disk, and no floppy drive holds a disk.", "Without one its ROM has nothing to start from."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
+  /* Before the NeXT starts from a disk no drive holds, each message names
+     its drive and offers the same next step. ROM responses differ by ROM. */
+  "no-start-disk": { name: "No Start Disk", text: ["The NeXT starts from SCSI Disk, and no SCSI drive holds a disk.", "Insert a disk or choose another start device."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
+  "no-start-optical-disk": { name: "No Start Disk", text: ["The NeXT starts from Optical Disk, and no optical drive holds a disk.", "Insert a disk or choose another start device."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
+  "no-start-floppy-disk": { name: "No Start Disk", text: ["The NeXT starts from Floppy Disk, and no floppy drive holds a disk.", "Insert a disk or choose another start device."], confirm: "Previously Menu...", cancel: "Start NeXT", icon: "Workspace" },
 };
 
 function openLit() {

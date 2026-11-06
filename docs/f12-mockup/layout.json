@@ -2790,7 +2790,7 @@
       400,
       16
      ],
-     "text": "Without one its ROM waits a minute and stops at NeXT>."
+     "text": "Insert a disk or choose another start device."
     },
     {
      "kind": "button",
@@ -2872,7 +2872,7 @@
       400,
       16
      ],
-     "text": "Without one its ROM has nothing to start from."
+     "text": "Insert a disk or choose another start device."
     },
     {
      "kind": "button",
@@ -2954,7 +2954,7 @@
       400,
       16
      ],
-     "text": "Without one its ROM has nothing to start from."
+     "text": "Insert a disk or choose another start device."
     },
     {
      "kind": "button",

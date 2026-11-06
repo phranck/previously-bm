@@ -308,6 +308,7 @@
         <legend>Web UI and Time</legend>
         <div class="stack" style="gap: var(--reading-gap)">
           <label class="two-state"><input type="checkbox" class="switch" checked data-f12="WebUi"><span>Activate Web UI</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="Mcp"><span>MCP Server</span></label>
           <label class="two-state"><input type="checkbox" class="switch" checked data-f12="AdminAddress"><span>Show Address at Start</span></label>
           <div class="fields">
             <nx-row><label>Time Zone</label><nx-field data-f12="TimeZone">UTC+1</nx-field></nx-row>
@@ -328,7 +329,7 @@
       </fieldset>
     </div>
   </div>
-  <p class="note">Previously takes changes here after it restarts.</p>
+  <p class="note">Previously takes connection, Web UI, address and time zone changes after it restarts. MCP Server takes effect at once.</p>
 </nx-window>
 
 <nx-ask id="ask"></nx-ask>

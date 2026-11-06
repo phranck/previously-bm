@@ -246,10 +246,15 @@ void TestEntries() {
   OpenEntry(input, kNetwork);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
+  const bool mcp_enabled = values.On(f12::Setting::Mcp);
+  Check(input.Focused()->setting == f12::Setting::Mcp && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::Mcp) &&
+            values.On(f12::Setting::Mcp) != mcp_enabled,
+        kName, "Tab goes from the web UI to MCP Server, which Space turns over");
+  Press(input, PRVSLY_USAGE_TAB);
   const bool address_shown = values.On(f12::Setting::AdminAddress);
   Check(input.Focused()->setting == f12::Setting::AdminAddress && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::AdminAddress) &&
             values.On(f12::Setting::AdminAddress) != address_shown,
-        kName, "Tab goes from the web UI on to the address at start, which Space turns over");
+        kName, "and on to the address at start, which Space turns over");
   Press(input, PRVSLY_USAGE_TAB);
   Check(input.Focused()->setting == f12::Setting::TimeZone && ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::TimeZone),
         kName, "and on to the time zone, which the arrows step");

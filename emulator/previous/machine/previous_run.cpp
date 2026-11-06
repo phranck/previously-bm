@@ -305,7 +305,7 @@ void Main_SpeedReset() {
   s_Run.speed_time = real_time;
   s_Run.speed_cycles = nCyclesMainCounter;
   s_Run.switched_on_at = prvsly_time();
-  SetDialog(Dialog::Starting);
+  prvsly::machine::SetDialog(prvsly::machine::Dialog::Starting);
   ++s_Run.starts;
 }
 
@@ -367,7 +367,7 @@ bool Main_UnPauseEmulation() {
  * (`WaitToRestart()`).
  */
 void Main_Halt() {
-  SetDialog(Dialog::Halted);
+  prvsly::machine::SetDialog(prvsly::machine::Dialog::Halted);
   prvsly_log("the NeXT's CPU halted");
   s_Run.halted = true;
   M68000_Stop();
@@ -378,7 +378,7 @@ void Main_Halt() {
  *         the run shows the Switched Off message (`WaitToRestart()`); whether
  *         Previous asks to confirm is left aside. */
 void Main_RequestQuit(bool /*confirm*/) {
-  SetDialog(Dialog::SwitchedOff);
+  prvsly::machine::SetDialog(prvsly::machine::Dialog::SwitchedOff);
   prvsly_log(kSwitchedOffLine);
   s_Run.switched_off = true;
   M68000_Stop();

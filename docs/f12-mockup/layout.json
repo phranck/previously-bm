@@ -1304,7 +1304,7 @@
     164,
     8,
     628,
-    275
+    293
    ],
    "title": "Network",
    "parts": [
@@ -1385,7 +1385,7 @@
       173,
       159,
       200,
-      91
+      109
      ],
      "text": "Web UI and Time",
      "key": "",
@@ -1415,6 +1415,17 @@
       176,
       16
      ],
+     "key": "Mcp",
+     "text": "MCP Server"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      185,
+      219,
+      176,
+      16
+     ],
      "key": "AdminAddress",
      "text": "Show Address at Start"
     },
@@ -1422,7 +1433,7 @@
      "kind": "row-label",
      "box": [
       185,
-      219,
+      240,
       60.016,
       16
      ],
@@ -1432,7 +1443,7 @@
      "kind": "reading",
      "box": [
       253.016,
-      219,
+      240,
       107.984,
       16
      ],
@@ -1445,7 +1456,7 @@
       383,
       65,
       400,
-      185
+      203
      ],
      "text": "Wi-Fi",
      "key": "",
@@ -1576,11 +1587,11 @@
      "kind": "note",
      "box": [
       173,
-      258,
+      276,
       610,
       16
      ],
-     "text": "Previously takes changes here after it restarts."
+     "text": "Previously takes connection, Web UI, address and time zone changes after it restarts. MCP Server takes effect at once."
     }
    ]
   },

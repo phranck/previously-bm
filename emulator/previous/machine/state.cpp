@@ -32,6 +32,8 @@ Dialog DialogOf(prvsly_start_disk disk) {
 
 Dialog CurrentDialog() { return s_Dialog.load(std::memory_order_relaxed); }
 
+void NoteStartDiskCheck() { SetDialog(Dialog::Starting); }
+
 void SetDialog(Dialog dialog) { s_Dialog.store(dialog, std::memory_order_relaxed); }
 
 std::string_view DialogName(Dialog dialog) {

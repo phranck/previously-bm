@@ -19,13 +19,21 @@ using prvsly::machine::CurrentDialog;
 using prvsly::machine::Dialog;
 using prvsly::machine::DialogName;
 using prvsly::machine::DialogOf;
+using prvsly::machine::NoteStartDiskCheck;
 using prvsly::machine::SetDialog;
 using prvsly::test::Check;
 
 /** @brief A cold reset starts in the structured starting state. */
-void TestTheBootStartsWithServices() {
-  Check(CurrentDialog() == Dialog::Starting, "state", "the boot starts with NeXT services");
+void TestColdResetPrecedesTheMainRun() {
+  Check(CurrentDialog() == Dialog::Starting, "state", "a cold reset precedes the CPU's main run");
   Check(DialogName(CurrentDialog()) == std::string_view("starting"), "state", "and that state is named starting");
+}
+
+/** @brief A start-disk check returns to Starting until the CPU enters its main run. */
+void TestStartCheckPrecedesTheMainRun() {
+  SetDialog(Dialog::NoStartDiskScsi);
+  NoteStartDiskCheck();
+  Check(CurrentDialog() == Dialog::Starting, "state", "leaving a start-disk check does not claim the Workspace or no dialog");
 }
 
 /** @brief Every kind of missing start disk has a distinct value. */
@@ -59,7 +67,8 @@ void TestDialogChangesAndNames() {
 }  // namespace
 
 int main() {
-  TestTheBootStartsWithServices();
+  TestColdResetPrecedesTheMainRun();
+  TestStartCheckPrecedesTheMainRun();
   TestEveryStartDiskMapsToItsOwnDialog();
   TestDialogChangesAndNames();
   return prvsly::test::Finish();

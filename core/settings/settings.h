@@ -290,6 +290,22 @@
 #define PRVSLY_SETTING_ADMIN_ADDRESS_DEFAULT true
 /** @} */
 
+/** @name The MCP test endpoint.
+ *
+ * The admin reads the switch for every MCP request, so the F12 menu's change
+ * takes effect at once. Only a test build offers the endpoint, regardless of
+ * this switch. */
+/** @{ */
+/** The key of the MCP switch: `"mcp"`, read by `prvsly_setting_on()`. On
+ *  accepts authenticated MCP requests; off closes `/api/mcp`. The F12 menu's
+ *  Network panel writes `PRVSLY_SWITCH_ON` or `PRVSLY_SWITCH_OFF` from its
+ *  MCP Server switch (`interface/f12/menu_front.cpp`). */
+#define PRVSLY_SETTING_MCP "mcp"
+/** Without the setting: `true`, on, so a test build offers MCP until it is
+ *  switched off. */
+#define PRVSLY_SETTING_MCP_DEFAULT true
+/** @} */
+
 /** @name Sound. */
 /** @{ */
 /** The key of the NeXT's sound switch: `"sound"`, read by

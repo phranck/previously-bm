@@ -404,7 +404,7 @@ int prvsly_next_request_drive(unsigned slot, int device, const char *path, int w
 
 int prvsly_next_pending_requests() {
   const bool runs = prvsly::machine::NextRuns();
-  return prvsly::machine::PowerRequested() || s_Requests.restart || s_Requests.start_from ||
+  return prvsly::machine::PowerRequested() || s_Requests.restart || s_Requests.start_from || s_Requests.drive.waiting ||
                  ((s_Requests.switch_off || s_Requests.settings_start) && runs)
              ? 1
              : 0;

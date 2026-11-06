@@ -411,7 +411,7 @@ void WaitForKey() {
  * @param why Why.
  */
 [[noreturn]] void Stopped(const char *why) {
-  SetDialog(Dialog::Stopped);
+  prvsly::machine::SetDialog(prvsly::machine::Dialog::Stopped);
   static_cast<void>(prvsly_front_stopped(PRVSLY_STOP_PREVIOUS, why));
   for (;;) {
     prvsly_next_idle();
@@ -454,7 +454,7 @@ void WaitToRestart(enum prvsly_stop stop) {
 
 void AskForStartDisk() {
   for (;;) {
-    SetDialog(Dialog::None);
+    NoteStartDiskCheck();
     s_Front.starts.Looked(prvsly_next_starts());
     const NextSettings settings = ReadNextSettings();
     const next::BootDevice start = At(std::span{next::kStartDevices}, settings.start_from).device;
@@ -474,7 +474,7 @@ void AskForStartDisk() {
     prvsly_next_release_keys();
     HandleRequests();
     if (answer != PRVSLY_START_LOOK_AGAIN) {
-      SetDialog(Dialog::None);
+      NoteStartDiskCheck();
       return;
     }
   }

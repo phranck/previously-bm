@@ -19,7 +19,7 @@ namespace prvsly::machine {
 
 /** @brief What currently waits for a person or for NeXTSTEP to finish starting. */
 enum class Dialog {
-  Starting,             ///< NeXTSTEP is starting its services.
+  Starting,             ///< A cold reset has occurred and the CPU has not entered its main run yet.
   None,                 ///< No dialog is waiting for a person.
   NoStartDiskScsi,      ///< No SCSI drive holds the selected start disk.
   NoStartDiskOptical,   ///< No optical drive holds the selected start disk.
@@ -37,10 +37,18 @@ enum class Dialog {
 [[nodiscard]] Dialog DialogOf(prvsly_start_disk disk);
 
 /**
- * @brief Returns the current dialog on the emulator's thread.
- * @return The dialog value; `Dialog::Starting` at boot.
+ * @brief Returns the current dialog, which the emulator's thread writes and the admin reads atomically.
+ * @return The dialog value; `Dialog::Starting` after a cold reset and before the CPU's main run.
  */
 [[nodiscard]] Dialog CurrentDialog();
+
+/**
+ * @brief Marks a start-disk check after a cold reset and before the CPU's main run.
+ *
+ * A missing-disk dialog may replace this state while the check waits. Leaving
+ * the check returns to it until the CPU enters its main run.
+ */
+void NoteStartDiskCheck();
 
 /**
  * @brief Changes the current dialog on the emulator's thread.

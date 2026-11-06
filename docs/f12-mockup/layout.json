@@ -726,11 +726,11 @@
       484,
       331.594,
       287,
-      16
+      32
      ],
      "key": "VariableSpeed",
-     "text": "The NeXT runs as fast as the Pi can, no longer at its exact clock.",
-     "off": "The NeXT keeps its exact clock, as the real machine does."
+     "text": "The NeXT is running as fast as the Pi can, no longer at its exact clock.",
+     "off": "The NeXT is keeping its exact clock, as the real machine does."
     },
     {
      "kind": "note",

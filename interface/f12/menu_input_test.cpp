@@ -246,10 +246,10 @@ void TestEntries() {
   OpenEntry(input, kNetwork);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
-  const bool mcp_enabled = values.On(f12::Setting::Mcp);
-  Check(input.Focused()->setting == f12::Setting::Mcp && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::Mcp) &&
-            values.On(f12::Setting::Mcp) != mcp_enabled,
-        kName, "Tab goes from the web UI to MCP Server, which Space turns over");
+  const bool utcp_enabled = values.On(f12::Setting::Utcp);
+  Check(input.Focused()->setting == f12::Setting::Utcp && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::Utcp) &&
+            values.On(f12::Setting::Utcp) != utcp_enabled,
+        kName, "Tab goes from the web UI to UTCP, which Space turns over");
   Press(input, PRVSLY_USAGE_TAB);
   const bool address_shown = values.On(f12::Setting::AdminAddress);
   Check(input.Focused()->setting == f12::Setting::AdminAddress && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::AdminAddress) &&

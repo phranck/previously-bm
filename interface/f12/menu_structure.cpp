@@ -416,7 +416,7 @@ constexpr std::array kConnection{
 /// The web UI, its address at each start, and the time zone.
 constexpr std::array kWebUiAndTime{
     Control{.kind = Kind::Switch, .label = "Activate Web UI", .setting = Setting::WebUi, .effect = Effect::AfterRestart},
-    Control{.kind = Kind::Switch, .label = "MCP Server", .setting = Setting::Mcp, .effect = Effect::AtOnce, .enabled = Enabled::TestBuild},
+    Control{.kind = Kind::Switch, .label = "UTCP", .setting = Setting::Utcp, .effect = Effect::AtOnce, .enabled = Enabled::TestBuild},
     Control{.kind = Kind::Switch,
             .label = "Show Address at Start",
             .setting = Setting::AdminAddress,

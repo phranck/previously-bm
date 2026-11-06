@@ -1415,8 +1415,8 @@
       176,
       16
      ],
-     "key": "Mcp",
-     "text": "MCP Server"
+     "key": "Utcp",
+     "text": "UTCP"
     },
     {
      "kind": "switch",
@@ -1591,7 +1591,7 @@
       610,
       16
      ],
-     "text": "Previously takes connection, Web UI, address and time zone changes after it restarts. MCP Server takes effect at once."
+     "text": "Previously takes connection, Web UI, address and time zone changes after it restarts. UTCP takes effect at once."
     }
    ]
   },

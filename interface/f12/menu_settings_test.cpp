@@ -424,7 +424,7 @@ prvsly_wifi_network Network(std::string_view name, int signal, bool secure) {
 const f12::NetworkSettings kNetwork{.connection = PRVSLY_NETWORK_ETHERNET,
                                     .web_ui = false,
                                     .admin_address = false,
-                                    .mcp = false,
+                                    .utcp = false,
                                     .time_zone = 60,
                                     .wifi = {.name = "Home", .password = "secret password", .country = "AT"}};
 
@@ -432,8 +432,8 @@ void TestNetworkShown() {
   f12::MenuValues values;
   f12::ShowNetworkSettings(kNetwork, values);
   Check(values.Choice(f12::Setting::Connection) == 1 && !values.On(f12::Setting::WebUi) &&
-            !values.On(f12::Setting::AdminAddress) && !values.On(f12::Setting::Mcp) && values.Choice(f12::Setting::TimeZone) == 13,
-        kName, "the connection, the web UI, the admin's address at start, MCP and the time zone shown");
+            !values.On(f12::Setting::AdminAddress) && !values.On(f12::Setting::Utcp) && values.Choice(f12::Setting::TimeZone) == 13,
+        kName, "the connection, the web UI, the admin's address at start, UTCP and the time zone shown");
   Check(values.Text(f12::Setting::WifiName) == "Home" && values.Text(f12::Setting::WifiPassword) == "secret password" &&
             values.Text(f12::Setting::WifiCountry) == "AT",
         kName, "and the Wi-Fi file's name, password and country");
@@ -445,7 +445,7 @@ void TestNetworkShown() {
   none.wifi.password = long_password;
   f12::ShowNetworkSettings(none, values);
   Check(values.Choice(f12::Setting::Connection) == 0 && values.On(f12::Setting::WebUi) && values.On(f12::Setting::AdminAddress) &&
-            values.On(f12::Setting::Mcp) && values.Text(f12::Setting::WifiPassword).empty() &&
+            values.On(f12::Setting::Utcp) && values.Text(f12::Setting::WifiPassword).empty() &&
             values.Choice(f12::Setting::TimeZone) == 12 && values.Text(f12::Setting::WifiName).empty() &&
             values.Text(f12::Setting::WifiCountry) == prvsly::kWifiCountryDefault,
         kName, "the defaults show off, the web UI and its address at start on, UTC and no network, and a password too long for an entry none");

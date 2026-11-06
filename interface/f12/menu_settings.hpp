@@ -315,10 +315,10 @@ struct NetworkSettings {
   /// `prvsly_setting_on()` reads it: `true` for on, `false` for off;
   /// `PRVSLY_SETTING_ADMIN_ADDRESS_DEFAULT`, on, by default.
   bool admin_address = PRVSLY_SETTING_ADMIN_ADDRESS_DEFAULT;
-  /// `mcp`, whether a test build accepts MCP requests, as `prvsly_setting_on()`
-  /// reads it: `true` for on, `false` for off; `PRVSLY_SETTING_MCP_DEFAULT`, on,
+  /// `utcp`, whether a test build accepts UTCP requests, as `prvsly_setting_on()`
+  /// reads it: `true` for on, `false` for off; `PRVSLY_SETTING_UTCP_DEFAULT`, on,
   /// by default.
-  bool mcp = PRVSLY_SETTING_MCP_DEFAULT;
+  bool utcp = PRVSLY_SETTING_UTCP_DEFAULT;
   /// `timezone`, minutes east of UTC; `PRVSLY_SETTING_TIMEZONE_DEFAULT`, UTC,
   /// by default.
   int time_zone = PRVSLY_SETTING_TIMEZONE_DEFAULT;
@@ -333,7 +333,7 @@ struct NetworkSettings {
  * @param settings What they say.
  * @param values Where the values go: the connection, the web UI, off while
  *        the admin's start counter keeps the admin off, its address at each
- *        start, MCP, the time zone, and
+ *        start, UTCP, the time zone, and
  *        the Wi-Fi network's name, password and country. A text
  *        longer than an entry holds (`kTextMax`) shows empty.
  */

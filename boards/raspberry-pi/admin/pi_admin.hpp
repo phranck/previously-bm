@@ -17,9 +17,9 @@
  * that download and upload the files of the list keep them on the card
  * (`CardListedFileStore`). The route that installs a new kernel keeps it on
  * the card where the firmware of this board loads it from (`CardKernelStore`).
- * A test build (`PRVSLY_TEST_API`) has two sets of routes more, the
- * structured UTCP endpoint (`admin::SystemRoutes`) and the test loop's
- * (`PiTestRoutes`).
+ * A test build (`PRVSLY_TEST_API`) has three sets of routes more, the
+ * discovery documents (`admin::CatalogRoutes`), the structured UTCP endpoint
+ * (`admin::SystemRoutes`) and the test loop's (`PiTestRoutes`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -64,6 +64,7 @@
 
 #if PRVSLY_TEST_API
 #include "boards/raspberry-pi/admin-test/pi_test_routes.hpp"
+#include "interface/admin-utcp/catalog_routes.hpp"
 #include "interface/admin-utcp/system_routes.hpp"
 #endif
 
@@ -161,12 +162,13 @@ private:
   CardKernelStore m_KernelStore;               ///< This board's kernel on the card, `kBoardKernelName` in the root and in `kKernelPrefixFolder`; the frame asks it before a restart whether the next start finds a kernel.
   admin::KernelRoutes m_Kernel;                ///< The route that installs a new kernel.
 #if PRVSLY_TEST_API
+  admin::CatalogRoutes m_Catalog;              ///< The OpenAPI and UTCP discovery documents; only a test build has them.
   admin::SystemRoutes m_System;                ///< The structured UTCP state and control endpoint; only a test build has it.
   PiTestRoutes m_Test;                         ///< The test loop's routes: the screen, the keys, the mouse, the test card and the log; only a test build has them.
 #endif
-  /// How many sets of routes the frame is asked after its own: `11` in a test build, the files', the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's, the kernel's, UTCP and the test loop's; `9` otherwise, without the last two.
-  static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 11 : 9;
-  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the files, the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's, the kernel's, UTCP, the test loop's.
+  /// How many sets of routes the frame is asked after its own: `12` in a test build, the files', the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's, the kernel's, discovery, UTCP and the test loop's; `9` otherwise, without the last three.
+  static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 12 : 9;
+  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the files, the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's, the kernel's, discovery, UTCP, the test loop's.
   CardStartsFile m_StartsFile;                 ///< The start counter on the card, which the frame clears before a restart it asks for.
   admin::Frame m_Frame;                        ///< Decides about the requests.
   CircleListener m_Listener;                   ///< The listening socket.

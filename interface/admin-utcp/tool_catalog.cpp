@@ -1,0 +1,415 @@
+/**
+ * @file tool_catalog.cpp
+ * @brief The shared operation catalog and both discovery writers: see `tool_catalog.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "interface/admin-utcp/tool_catalog.hpp"
+
+#include <array>
+#include <string_view>
+
+namespace prvsly::admin {
+
+namespace {
+
+/// The UTCP protocol version described by the manual.
+constexpr std::string_view kUtcpVersion = "1.0.1";
+/// The version of this admin manual.
+constexpr std::string_view kManualVersion = "1.0.0";
+/// The client-side admin origin placeholder.
+constexpr std::string_view kOriginPlaceholder = "${PRVSLY_ADMIN_ORIGIN}";
+/// The client-side admin session placeholder.
+constexpr std::string_view kSessionPlaceholder = "${PRVSLY_ADMIN_SESSION}";
+/// The UTCP argument that carries a native JSON request body.
+constexpr std::string_view kBodyField = "body";
+/// The longest image path accepted by the native drive route.
+constexpr std::size_t kImagePathLengthMax = 639;
+
+/// The allowed values of a boolean flag in an existing query string.
+constexpr std::array<std::string_view, 2> kFlagChoices{"0", "1"};
+/// The only update-check value that has an effect.
+constexpr std::array<std::string_view, 1> kUpdateChoices{"1"};
+
+/// The optional update-check query argument.
+constexpr std::array<InputSpec, 1> kUpdateInputs{{
+    {.name = "check", .description = "Check the current build again without changing it.", .choices = kUpdateChoices, .max_length = 1},
+}};
+
+/// The optional draft fields of the existing settled-machine route.
+constexpr std::array<InputSpec, 14> kSettledInputs{{
+    {.name = "kind", .description = "The machine kind number.", .max_length = 10, .pattern = "^[0-9]{1,10}$"},
+    {.name = "turbo", .description = "Whether a turbo board is present.", .choices = kFlagChoices, .max_length = 1},
+    {.name = "colour", .description = "Whether a color board is present.", .choices = kFlagChoices, .max_length = 1},
+    {.name = "dimensions", .description = "Comma-separated NeXTdimension memory sizes.", .max_length = 256, .pattern = "^[0-9]+(,[0-9]+)*$"},
+    {.name = "mhz", .description = "The clock in megahertz.", .max_length = 10, .pattern = "^[0-9]{1,10}$"},
+    {.name = "memory", .description = "The total memory in megabytes.", .max_length = 10, .pattern = "^[0-9]{1,10}$"},
+    {.name = "banks", .description = "Comma-separated memory-bank sizes.", .max_length = 256, .pattern = "^[0-9]+(,[0-9]+)*$"},
+    {.name = "dsp", .description = "The DSP name.", .max_length = 64, .pattern = "^[A-Za-z0-9_.+-]{1,64}$"},
+    {.name = "dsp_memory", .description = "The DSP memory in kilobytes.", .max_length = 10, .pattern = "^[0-9]{1,10}$"},
+    {.name = "floppy", .description = "Whether a floppy drive is present.", .choices = kFlagChoices, .max_length = 1},
+    {.name = "optical", .description = "Whether an optical drive is present.", .choices = kFlagChoices, .max_length = 1},
+    {.name = "ethernet", .description = "Whether Ethernet is present.", .choices = kFlagChoices, .max_length = 1},
+    {.name = "socket", .description = "The Ethernet socket name.", .max_length = 64, .pattern = "^[A-Za-z0-9_.+-]{1,64}$"},
+    {.name = "printer", .description = "Whether the printer port is in use.", .choices = kFlagChoices, .max_length = 1},
+}};
+
+/// The properties accepted by the native drive-change request body.
+constexpr std::array<InputSpec, 4> kDriveInputs{{
+    {.name = "slot", .description = "The SCSI target.", .type = SchemaType::kInteger, .required = true, .minimum = 0, .maximum = 6},
+    {.name = "device", .description = "The device kind.", .required = true, .max_length = 9, .pattern = "^(none|hard_disk|cd_rom)$"},
+    {.name = "path", .description = "An empty path for none, or a matching image directly below /disks/.", .required = true, .max_length = kImagePathLengthMax, .pattern = R"(^$|^/disks/[A-Za-z0-9._-]+$)"},
+    {.name = "write_protected", .description = "Whether to protect the inserted image; omitted preserves it.", .type = SchemaType::kBoolean},
+}};
+
+/// Every approved operation, with no raw screenshots, streams or credential-bearing files.
+constexpr std::array<ToolSpec, 22> kTools{{
+    {.name = "get_health", .description = "Read the admin installation and configuration health.", .path = "/api/health", .access = RouteAccess::kPublic},
+    {.name = "get_status", .description = "Read the machine, build, emulator and configuration status.", .path = "/api/status"},
+    {.name = "get_session", .description = "Read whether the current caller has an admin session.", .path = "/api/session", .access = RouteAccess::kPublic},
+    {.name = "get_update", .description = "Read the installed and published update state.", .path = "/api/update", .input_location = InputLocation::kQuery, .inputs = kUpdateInputs},
+    {.name = "get_updates", .description = "Read whether automatic updates are enabled.", .path = "/api/updates"},
+    {.name = "get_pi", .description = "Read the Raspberry Pi sensors, memory, card, cores and sound.", .path = "/api/pi", .access = RouteAccess::kPublic},
+    {.name = "get_activity", .description = "Read one Activity Monitor snapshot without opening a stream.", .path = "/api/activity", .access = RouteAccess::kPublic},
+    {.name = "get_notifications", .description = "Read the host's current notifications.", .path = "/api/notifications", .access = RouteAccess::kPublic},
+    {.name = "get_setup", .description = "Read the available systems and current setup job.", .path = "/api/setup"},
+    {.name = "get_files", .description = "Read the File Viewer tree without file contents.", .path = "/api/files"},
+    {.name = "get_settled_machine", .description = "Read the configuration and choices produced by a machine draft.", .path = "/api/machine/settled", .input_location = InputLocation::kQuery, .inputs = kSettledInputs},
+    {.name = "get_log", .description = "Download the current Previously log.", .path = "/api/file/log"},
+    {.name = "get_older_log", .description = "Download the previous Previously log.", .path = "/api/file/log-older"},
+    {.name = "get_test_log", .description = "Download the test machine's log.", .path = "/api/test/log"},
+    {.name = "get_system_state", .description = "Read structured kernel, Previous, start-device and drive state without a screenshot.", .path = "/api/test/system-state", .native = true},
+    {.name = "start_from_disk", .description = "Queue a start from the recovery image in the first SCSI target.", .method = http::Method::kPost, .path = "/api/test/start-from-disk", .native = true},
+    {.name = "set_drive", .description = "Queue a validated SCSI drive change.", .method = http::Method::kPost, .path = "/api/test/drive", .input_location = InputLocation::kJsonBody, .inputs = kDriveInputs, .native = true},
+    {.name = "restart_next", .description = "Queue an immediate NeXT restart.", .method = http::Method::kPost, .path = "/api/test/restart-next", .native = true},
+    {.name = "switch_off_next", .description = "Queue an immediate NeXT switch-off.", .method = http::Method::kPost, .path = "/api/test/switch-off-next", .native = true},
+    {.name = "restart_pi", .description = "Restart the Pi after NeXTSTEP shuts down.", .method = http::Method::kPost, .path = "/api/reboot"},
+    {.name = "restart_pi_at_once", .description = "Restart the Pi immediately without asking NeXTSTEP to shut down.", .method = http::Method::kPost, .path = "/api/pi/reboot"},
+    {.name = "power_off_pi", .description = "Shut down NeXTSTEP and then switch off the Pi.", .method = http::Method::kPost, .path = "/api/pi/poweroff"},
+}};
+
+/**
+ * @brief Writes one property schema.
+ * @param body The destination.
+ * @param input The argument definition.
+ */
+void WritePropertySchema(json::Writer &body, const InputSpec &input) {
+  body.BeginObject();
+  body.Key("description");
+  body.String(input.description);
+  body.Key("type");
+  switch (input.type) {
+    case SchemaType::kString:
+      body.String("string");
+      break;
+    case SchemaType::kInteger:
+      body.String("integer");
+      break;
+    case SchemaType::kBoolean:
+      body.String("boolean");
+      break;
+  }
+  if (!input.choices.empty()) {
+    body.Key("enum");
+    body.BeginArray();
+    for (const std::string_view choice : input.choices) {
+      body.String(choice);
+    }
+    body.EndArray();
+  }
+  if (input.type == SchemaType::kInteger) {
+    body.Key("minimum");
+    body.Integer(input.minimum);
+    body.Key("maximum");
+    body.Integer(input.maximum);
+  }
+  if (input.max_length != 0) {
+    body.Key("maxLength");
+    body.Integer(static_cast<std::int64_t>(input.max_length));
+  }
+  if (!input.pattern.empty()) {
+    body.Key("pattern");
+    body.String(input.pattern);
+  }
+  body.EndObject();
+}
+
+/**
+ * @brief Writes an object schema from property definitions.
+ * @param body The destination.
+ * @param inputs The properties.
+ */
+void WriteObjectSchema(json::Writer &body, std::span<const InputSpec> inputs) {
+  body.BeginObject();
+  body.Key("type");
+  body.String("object");
+  body.Key("properties");
+  body.BeginObject();
+  for (const InputSpec &input : inputs) {
+    body.Key(input.name);
+    WritePropertySchema(body, input);
+  }
+  body.EndObject();
+  body.Key("required");
+  body.BeginArray();
+  for (const InputSpec &input : inputs) {
+    if (input.required) {
+      body.String(input.name);
+    }
+  }
+  body.EndArray();
+  body.Key("additionalProperties");
+  body.Bool(false);
+  body.EndObject();
+}
+
+/**
+ * @brief Writes a tool's UTCP input schema.
+ * @param body The destination.
+ * @param tool The operation.
+ */
+void WriteUtcpInputs(json::Writer &body, const ToolSpec &tool) {
+  if (tool.input_location != InputLocation::kJsonBody) {
+    WriteObjectSchema(body, tool.inputs);
+    return;
+  }
+  body.BeginObject();
+  body.Key("type");
+  body.String("object");
+  body.Key("properties");
+  body.BeginObject();
+  body.Key(kBodyField);
+  WriteObjectSchema(body, tool.inputs);
+  body.EndObject();
+  body.Key("required");
+  body.BeginArray();
+  body.String(kBodyField);
+  body.EndArray();
+  body.Key("additionalProperties");
+  body.Bool(false);
+  body.EndObject();
+}
+
+/**
+ * @brief Writes the session authentication for a protected UTCP tool.
+ * @param body The destination after the `auth` key.
+ */
+void WriteUtcpAuth(json::Writer &body) {
+  body.BeginObject();
+  body.Key("auth_type");
+  body.String("api_key");
+  body.Key("api_key");
+  body.String(kSessionPlaceholder);
+  body.Key("var_name");
+  body.String(kSessionCookie);
+  body.Key("location");
+  body.String("cookie");
+  body.EndObject();
+}
+
+/**
+ * @brief Writes one UTCP tool.
+ * @param body The destination inside the tools array.
+ * @param tool The operation.
+ */
+void WriteUtcpTool(json::Writer &body, const ToolSpec &tool) {
+  body.BeginObject();
+  body.Key("name");
+  body.String(tool.name);
+  body.Key("description");
+  body.String(tool.description);
+  body.Key("inputs");
+  WriteUtcpInputs(body, tool);
+  body.Key("tool_call_template");
+  body.BeginObject();
+  body.Key("call_template_type");
+  body.String("http");
+  body.Key("url");
+  body.String(std::string(kOriginPlaceholder) + std::string(tool.path));
+  body.Key("http_method");
+  body.String(http::MethodName(tool.method));
+  if (tool.input_location == InputLocation::kJsonBody) {
+    body.Key("content_type");
+    body.String("application/json");
+    body.Key("body_field");
+    body.String(kBodyField);
+  }
+  if (tool.access == RouteAccess::kSession) {
+    body.Key("auth");
+    WriteUtcpAuth(body);
+  }
+  body.EndObject();
+  body.EndObject();
+}
+
+/**
+ * @brief Writes an OpenAPI method name as the key of an operation object.
+ * @param body The destination inside a path object.
+ * @param method The native HTTP method.
+ */
+void WriteOpenApiMethod(json::Writer &body, http::Method method) {
+  body.Key(method == http::Method::kGet ? "get" : "post");
+}
+
+/**
+ * @brief Writes an operation's OpenAPI query parameters.
+ * @param body The destination after the `parameters` key.
+ * @param inputs The query arguments.
+ */
+void WriteOpenApiParameters(json::Writer &body, std::span<const InputSpec> inputs) {
+  body.BeginArray();
+  for (const InputSpec &input : inputs) {
+    body.BeginObject();
+    body.Key("name");
+    body.String(input.name);
+    body.Key("in");
+    body.String("query");
+    body.Key("description");
+    body.String(input.description);
+    body.Key("required");
+    body.Bool(input.required);
+    body.Key("schema");
+    WritePropertySchema(body, input);
+    body.EndObject();
+  }
+  body.EndArray();
+}
+
+/**
+ * @brief Writes an operation's OpenAPI request body.
+ * @param body The destination after the `requestBody` key.
+ * @param tool The operation.
+ */
+void WriteOpenApiRequestBody(json::Writer &body, const ToolSpec &tool) {
+  body.BeginObject();
+  body.Key("required");
+  body.Bool(true);
+  body.Key("content");
+  body.BeginObject();
+  body.Key("application/json");
+  body.BeginObject();
+  body.Key("schema");
+  WriteObjectSchema(body, tool.inputs);
+  body.EndObject();
+  body.EndObject();
+  body.EndObject();
+}
+
+/**
+ * @brief Writes one OpenAPI operation.
+ * @param body The destination inside a path object.
+ * @param tool The operation.
+ */
+void WriteOpenApiOperation(json::Writer &body, const ToolSpec &tool) {
+  WriteOpenApiMethod(body, tool.method);
+  body.BeginObject();
+  body.Key("operationId");
+  body.String(tool.name);
+  body.Key("summary");
+  body.String(tool.description);
+  if (tool.input_location == InputLocation::kQuery) {
+    body.Key("parameters");
+    WriteOpenApiParameters(body, tool.inputs);
+  }
+  if (tool.input_location == InputLocation::kJsonBody) {
+    body.Key("requestBody");
+    WriteOpenApiRequestBody(body, tool);
+  }
+  body.Key("security");
+  body.BeginArray();
+  if (tool.access == RouteAccess::kSession) {
+    body.BeginObject();
+    body.Key(kSessionCookie);
+    body.BeginArray();
+    body.EndArray();
+    body.EndObject();
+  }
+  body.EndArray();
+  body.Key("responses");
+  body.BeginObject();
+  body.Key("200");
+  body.BeginObject();
+  body.Key("description");
+  body.String("The native admin response.");
+  body.EndObject();
+  body.EndObject();
+  body.EndObject();
+}
+
+}  // namespace
+
+std::span<const ToolSpec> Tools() { return kTools; }
+
+void WriteUtcp(json::Writer &body) {
+  body.BeginObject();
+  body.Key("utcp_version");
+  body.String(kUtcpVersion);
+  body.Key("manual_version");
+  body.String(kManualVersion);
+  body.Key("info");
+  body.BeginObject();
+  body.Key("title");
+  body.String("Previously Admin");
+  body.Key("version");
+  body.String(kManualVersion);
+  body.Key("description");
+  body.String("Structured host, configuration and Previous operations through native HTTP.");
+  body.EndObject();
+  body.Key("tools");
+  body.BeginArray();
+  for (const ToolSpec &tool : kTools) {
+    WriteUtcpTool(body, tool);
+  }
+  body.EndArray();
+  body.EndObject();
+}
+
+void WriteOpenApi(json::Writer &body) {
+  body.BeginObject();
+  body.Key("openapi");
+  body.String("3.1.0");
+  body.Key("info");
+  body.BeginObject();
+  body.Key("title");
+  body.String("Previously Admin");
+  body.Key("version");
+  body.String(kManualVersion);
+  body.Key("description");
+  body.String("Structured host, configuration and Previous operations through native HTTP.");
+  body.EndObject();
+  body.Key("servers");
+  body.BeginArray();
+  body.BeginObject();
+  body.Key("url");
+  body.String(kOriginPlaceholder);
+  body.EndObject();
+  body.EndArray();
+  body.Key("paths");
+  body.BeginObject();
+  for (const ToolSpec &tool : kTools) {
+    body.Key(tool.path);
+    body.BeginObject();
+    WriteOpenApiOperation(body, tool);
+    body.EndObject();
+  }
+  body.EndObject();
+  body.Key("components");
+  body.BeginObject();
+  body.Key("securitySchemes");
+  body.BeginObject();
+  body.Key(kSessionCookie);
+  body.BeginObject();
+  body.Key("type");
+  body.String("apiKey");
+  body.Key("in");
+  body.String("cookie");
+  body.Key("name");
+  body.String(kSessionCookie);
+  body.EndObject();
+  body.EndObject();
+  body.EndObject();
+  body.EndObject();
+}
+
+}  // namespace prvsly::admin

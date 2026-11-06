@@ -16,6 +16,7 @@
 #include "host/settings.h"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-http/response_head.hpp"
+#include "interface/admin-utcp/json_response.hpp"
 #include "interface/admin-json/json_reader.hpp"
 
 #include <array>
@@ -69,32 +70,6 @@ std::optional<std::string> TextOf(const std::optional<json::Value> &value, std::
   }
   const std::optional<std::size_t> length = value->Text(room);
   return length ? std::optional<std::string>(std::string(room.data(), *length)) : std::nullopt;
-}
-
-/**
- * @brief Sends one direct JSON value through a kept body.
- *
- * @param answer The answer.
- *
- * @param bodies The available bodies.
- *
- * @param write_value Writes the JSON value.
- */
-template <typename WriteValue>
-void SendJson(Answer &answer, JsonBodies &bodies, WriteValue write_value) {
-  JsonBody *kept = bodies.Take();
-  if (kept == nullptr) {
-    answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
-    return;
-  }
-  json::Writer &body = kept->Begin();
-  write_value(body);
-  if (!kept->Finish()) {
-    kept->Release();
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
-  answer.SetSource(*kept, kJsonContentType);
 }
 
 /**
@@ -416,14 +391,6 @@ void WriteState(json::Writer &body, const SystemState &state) {
   body.EndArray();
   body.EndObject();
 }
-
-/**
- * @brief Whether a state or no-argument action carries no input.
- *
- * @param request The request.
- * @return Whether its query and body are empty.
- */
-bool NoInput(const Request &request) { return request.head->query.empty() && request.body.empty(); }
 
 /**
  * @brief Handles the structured state.

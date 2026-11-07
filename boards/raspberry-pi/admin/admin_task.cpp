@@ -58,7 +58,7 @@ void AdminTask::Run() {
   PublishClaimCode(machine->ClaimCode());
   double code_published = Seconds(started);
   for (;;) {
-    admin::RunPasswordRequest([&machine](std::string_view typed) { return machine->SetPassword(typed); });
+    admin::RunPasswordRequest([](std::string_view typed, void *context) { return static_cast<PiAdmin *>(context)->SetPassword(typed); }, machine.get());
     const ClockTicks now = ClockNow();
     machine->Step(Seconds(now));
     if (Seconds(now) - code_published >= kClaimCodeLookSeconds) {

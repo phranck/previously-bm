@@ -42,18 +42,35 @@ void TestUnavailable() {
   Check(ConsumePasswordRequestState() == PasswordRequestState::kIdle, kName, "an available admin starts idle");
 }
 
+/** @brief What a test's callback sees. */
+struct Call {
+  std::string_view seen;  ///< The password view passed by the queue.
+  bool result = true;     ///< The result to return; `true` by default.
+  int calls = 0;          ///< How often the callback ran; `0` by default.
+};
+
+/**
+ * @brief Records a password and returns the requested result.
+ * @param text The password view passed by the queue.
+ * @param context The `Call` to update.
+ * @return `Call::result`.
+ */
+bool SetPasswordForTest(std::string_view text, void *context) {
+  Call &call = *static_cast<Call *>(context);
+  ++call.calls;
+  Check(text == kGood, kName, "the consumer receives the complete password");
+  call.seen = text;
+  return call.result;
+}
+
 void TestChanged() {
   ResetPasswordRequests();
   PublishPasswordRequestAvailability(true);
   Check(QueuePasswordRequest(kGood) && ConsumePasswordRequestState() == PasswordRequestState::kBusy && !QueuePasswordRequest("another password"),
         kName, "a pending request reports busy and rejects a second producer");
-  std::string_view seen;
-  RunPasswordRequest([&](std::string_view text) {
-    Check(text == kGood, kName, "the consumer receives the complete password");
-    seen = text;
-    return true;
-  });
-  Check(seen.size() == kGood.size() && Cleared(seen), kName, "the consumer overwrites the whole plaintext buffer");
+  Call call;
+  RunPasswordRequest(SetPasswordForTest, &call);
+  Check(call.seen.size() == kGood.size() && Cleared(call.seen), kName, "the consumer overwrites the whole plaintext buffer");
   Check(ConsumePasswordRequestState() == PasswordRequestState::kChanged && ConsumePasswordRequestState() == PasswordRequestState::kIdle &&
             ConsumePasswordRequestState() == PasswordRequestState::kIdle,
         kName, "a successful result is consumed once and then stays idle");
@@ -63,12 +80,10 @@ void TestFailed() {
   ResetPasswordRequests();
   PublishPasswordRequestAvailability(true);
   static_cast<void>(QueuePasswordRequest(kGood));
-  std::string_view seen;
-  RunPasswordRequest([&](std::string_view text) {
-    seen = text;
-    return false;
-  });
-  Check(Cleared(seen) && ConsumePasswordRequestState() == PasswordRequestState::kFailed &&
+  Call call;
+  call.result = false;
+  RunPasswordRequest(SetPasswordForTest, &call);
+  Check(Cleared(call.seen) && ConsumePasswordRequestState() == PasswordRequestState::kFailed &&
             ConsumePasswordRequestState() == PasswordRequestState::kIdle,
         kName, "a failed request clears its buffer and reports failure once");
 }
@@ -78,12 +93,11 @@ void TestLimitsAndIdleConsumer() {
   PublishPasswordRequestAvailability(true);
   Check(!QueuePasswordRequest(std::string(kPasswordBytesMax + 1, 'x')) && ConsumePasswordRequestState() == PasswordRequestState::kIdle,
         kName, "an oversized password is refused without changing the queue");
-  int calls = 0;
-  RunPasswordRequest([&](std::string_view) {
-    ++calls;
-    return true;
-  });
-  Check(calls == 0 && ConsumePasswordRequestState() == PasswordRequestState::kIdle, kName, "an idle queue calls no setter");
+  Call call;
+  RunPasswordRequest(SetPasswordForTest, &call);
+  Check(call.calls == 0 && ConsumePasswordRequestState() == PasswordRequestState::kIdle, kName, "an idle queue calls no setter");
+  RunPasswordRequest(nullptr, nullptr);
+  Check(call.calls == 0 && ConsumePasswordRequestState() == PasswordRequestState::kIdle, kName, "a null setter is refused without a call");
 }
 
 }  // namespace

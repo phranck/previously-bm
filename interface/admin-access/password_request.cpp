@@ -89,6 +89,17 @@ std::string_view TakePasswordRequest() {
   return {s_Text.data(), s_Length};
 }
 
+void RunPasswordRequest(PasswordSetter setter, void *context) {
+  if (setter == nullptr) {
+    return;
+  }
+  const std::string_view typed = TakePasswordRequest();
+  if (typed.data() == nullptr) {
+    return;
+  }
+  FinishPasswordRequest(setter(typed, context));
+}
+
 void FinishPasswordRequest(bool changed) {
   ClearTextSecurely(s_Text);
   s_Length = 0;

@@ -17,7 +17,6 @@
 
 #include <cstdint>
 #include <string_view>
-#include <utility>
 
 namespace prvsly::admin {
 
@@ -65,19 +64,15 @@ void PublishPasswordRequestAvailability(bool available);
  */
 void FinishPasswordRequest(bool changed);
 
+/// The admin's password setter: the password and the context given to `RunPasswordRequest()`.
+using PasswordSetter = bool (*)(std::string_view typed, void *context);
+
 /**
  * @brief Runs one pending request with the admin's own setter.
- * @tparam Setter A callable accepting `std::string_view` and returning `bool`.
- * @param setter The password setter, called only for a pending request.
+ * @param setter The password setter, called only for a pending request; `nullptr` is ignored.
+ * @param context The objects the setter works with, passed through unchanged.
  */
-template <typename Setter>
-void RunPasswordRequest(Setter &&setter) {
-  const std::string_view typed = TakePasswordRequest();
-  if (typed.data() == nullptr) {
-    return;
-  }
-  FinishPasswordRequest(std::forward<Setter>(setter)(typed));
-}
+void RunPasswordRequest(PasswordSetter setter, void *context);
 
 }  // namespace prvsly::admin
 

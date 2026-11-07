@@ -7,6 +7,8 @@
 
 #include "interface/admin-utcp/tool_catalog.hpp"
 
+#include "core/next/next_blanks.hpp"
+
 #include <array>
 #include <string_view>
 
@@ -74,8 +76,14 @@ constexpr std::array<InputSpec, 1> kEjectInputs{{
     {.name = "slot", .description = "The drive's place in the drive list.", .type = SchemaType::kInteger, .required = true, .minimum = 0, .maximum = 9},
 }};
 
+/// The properties accepted by the blank floppy creation request body.
+constexpr std::array<InputSpec, 2> kBlankFloppyInputs{{
+    {.name = "bytes", .description = "The blank floppy size in bytes: 737280, 1474560 or 2949120.", .type = SchemaType::kInteger, .required = true, .minimum = static_cast<std::int64_t>(next::kFloppyBlanks.front().bytes), .maximum = static_cast<std::int64_t>(next::kFloppyBlanks.back().bytes)},
+    {.name = "write_protected", .description = "Whether to protect the inserted image; omitted leaves it writable.", .type = SchemaType::kBoolean},
+}};
+
 /// Every approved operation, with no raw screenshots, streams or credential-bearing files.
-constexpr std::array<ToolSpec, 24> kTools{{
+constexpr std::array<ToolSpec, 25> kTools{{
     {.name = "get_health", .description = "Read the admin installation and configuration health.", .path = "/api/health", .access = RouteAccess::kPublic},
     {.name = "get_status", .description = "Read the machine, build, emulator and configuration status.", .path = "/api/status"},
     {.name = "get_session", .description = "Read whether the current caller has an admin session.", .path = "/api/session", .access = RouteAccess::kPublic},
@@ -95,6 +103,7 @@ constexpr std::array<ToolSpec, 24> kTools{{
     {.name = "set_drive", .description = "Queue a validated SCSI drive change.", .method = http::Method::kPost, .path = "/api/test/drive", .input_location = InputLocation::kJsonBody, .inputs = kDriveInputs, .native = true},
     {.name = "set_drive_connection", .description = "Connect or disconnect an optical or floppy drive.", .method = http::Method::kPost, .path = "/api/test/drive-connection", .input_location = InputLocation::kJsonBody, .inputs = kConnectionInputs, .native = true},
     {.name = "eject_drive", .description = "Eject the image from any drive.", .method = http::Method::kPost, .path = "/api/test/drive-eject", .input_location = InputLocation::kJsonBody, .inputs = kEjectInputs, .native = true},
+    {.name = "make_blank_floppy", .description = "Create and insert a blank floppy image.", .method = http::Method::kPost, .path = "/api/test/blank-floppy", .input_location = InputLocation::kJsonBody, .inputs = kBlankFloppyInputs, .native = true},
     {.name = "restart_next", .description = "Queue an immediate NeXT restart.", .method = http::Method::kPost, .path = "/api/test/restart-next", .native = true},
     {.name = "switch_off_next", .description = "Queue an immediate NeXT switch-off.", .method = http::Method::kPost, .path = "/api/test/switch-off-next", .native = true},
     {.name = "restart_pi", .description = "Restart the Pi after NeXTSTEP shuts down.", .method = http::Method::kPost, .path = "/api/reboot"},

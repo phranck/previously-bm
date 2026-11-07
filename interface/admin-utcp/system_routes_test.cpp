@@ -58,6 +58,8 @@ constexpr std::string_view kSwitchOffPath = "/api/test/switch-off-next";
 constexpr std::string_view kConnectionPath = "/api/test/drive-connection";
 /// The drive eject route.
 constexpr std::string_view kEjectPath = "/api/test/drive-eject";
+/// The blank floppy creation route.
+constexpr std::string_view kBlankFloppyPath = "/api/test/blank-floppy";
 
 /**
  * @brief A platform whose test-build flag can be changed.
@@ -146,6 +148,12 @@ struct EjectCall {
   unsigned slot = 0;  ///< The drive's place in the drive list.
 };
 
+/// One blank floppy creation request.
+struct BlankFloppyCall {
+  unsigned bytes = 0;           ///< The requested image size.
+  int write_protected = 0;      ///< Whether the inserted image is protected.
+};
+
 /**
  * @brief The requests the Previous mocks received and the state they report.
  */
@@ -154,6 +162,7 @@ struct RequestLog {
   std::vector<DriveCall> drives;                   ///< Every requested drive change.
   std::vector<ConnectionCall> connections;         ///< Every requested optical or floppy connection change.
   std::vector<EjectCall> ejects;                   ///< Every requested drive eject.
+  std::vector<BlankFloppyCall> blank_floppies;     ///< Every requested blank floppy.
   unsigned restarts = 0;                           ///< How often the NeXT was asked to restart.
   unsigned switch_offs = 0;                        ///< How often the NeXT was asked to switch off.
   bool pending = false;                            ///< What `prvsly_next_pending_requests()` returns.
@@ -273,11 +282,11 @@ struct SystemRig {
 void TestASessionIsRequired() {
   SystemRig rig;
   Check(rig.Send(RigGet(kStatePath)).reply.status == 403, kName, "an unsigned state request is refused");
-  for (const std::string_view path : {kStartPath, kDrivePath, kConnectionPath, kEjectPath, kRestartPath, kSwitchOffPath}) {
+  for (const std::string_view path : {kStartPath, kDrivePath, kConnectionPath, kEjectPath, kBlankFloppyPath, kRestartPath, kSwitchOffPath}) {
     Check(rig.PostUnsigned(path).reply.status == 403, kName, "an unsigned action is refused");
   }
-  Check(s_Requests.start_from.empty() && s_Requests.drives.empty() && s_Requests.connections.empty() && s_Requests.ejects.empty() && s_Requests.restarts == 0 &&
-            s_Requests.switch_offs == 0,
+  Check(s_Requests.start_from.empty() && s_Requests.drives.empty() && s_Requests.connections.empty() && s_Requests.ejects.empty() && s_Requests.blank_floppies.empty() &&
+            s_Requests.restarts == 0 && s_Requests.switch_offs == 0,
         kName, "no refused request reaches Previous");
   Check(rig.routes.AccessOf(prvsly::http::Method::kPost, "/api/mcp") == prvsly::admin::RouteAccess::kNone, kName, "MCP is not offered");
 }
@@ -411,6 +420,34 @@ void TestDriveConnectionAndEject() {
 }
 
 /**
+ * @brief Blank floppies are created natively with a validated size and protection.
+ */
+void TestBlankFloppy() {
+  SystemRig rig;
+  const RigSent made = rig.Post(kBlankFloppyPath, R"({"bytes":1474560,"write_protected":true})");
+  Check(prvsly::admin::TrueIn(made.reply.body, "accepted") && s_Requests.blank_floppies.size() == 1 &&
+            s_Requests.blank_floppies.front().bytes == 1474560 && s_Requests.blank_floppies.front().write_protected == 1,
+        kName, "a protected 1.44 MB blank floppy is accepted");
+  s_Requests.pending = false;
+  const RigSent writable = rig.Post(kBlankFloppyPath, R"({"bytes":737280})");
+  Check(prvsly::admin::TrueIn(writable.reply.body, "accepted") && s_Requests.blank_floppies.size() == 2 &&
+            s_Requests.blank_floppies.at(1).bytes == 737280 && s_Requests.blank_floppies.at(1).write_protected == 0,
+        kName, "a writable 720 KB blank floppy is accepted by default");
+  Check(rig.Post(kBlankFloppyPath, R"({"bytes":1})").reply.status == 400, kName, "an unknown floppy size is refused");
+  Check(rig.Post(kBlankFloppyPath, R"({})").reply.status == 400, kName, "a missing floppy size is refused");
+  Check(rig.Post(kBlankFloppyPath, R"({"bytes":2949120,"write_protected":"yes"})").reply.status == 400, kName,
+        "a non-boolean blank protection is refused");
+  Check(rig.Post(kBlankFloppyPath, R"({"bytes":2949120,"path":"/disks/blank.fd"})").reply.status == 400, kName,
+        "an unknown blank floppy property is refused");
+  Check(rig.Post(std::string(kBlankFloppyPath) + "?unexpected=1", R"({"bytes":2949120})").reply.status == 400, kName,
+        "blank floppy creation takes no query");
+  const RigSent busy = rig.Post(kBlankFloppyPath, R"({"bytes":2949120})");
+  Check(!prvsly::admin::TrueIn(busy.reply.body, "accepted") && prvsly::admin::TextOf(busy.reply.body, "reason") == "previous_busy", kName,
+        "a pending request refuses blank floppy creation");
+  Check(s_Requests.blank_floppies.size() == 2, kName, "invalid and busy blank floppy requests never reach Previous");
+}
+
+/**
  * @brief Previous restart and immediate switch-off use their existing requests.
  */
 void TestPreviousControls() {
@@ -504,13 +541,17 @@ void TestAvailability() {
   Check(rig.Post(kStartPath).reply.status == 403, kName, "utcp=0 closes actions before they run");
   Check(rig.Post(kConnectionPath, R"({"slot":7,"connected":false})").reply.status == 403, kName, "utcp=0 closes the connection action");
   Check(rig.Post(kEjectPath, R"({"slot":7})").reply.status == 403, kName, "utcp=0 closes the eject action");
-  Check(s_Requests.start_from.empty() && s_Requests.connections.empty() && s_Requests.ejects.empty(), kName, "no action runs while UTCP is disabled");
+  Check(rig.Post(kBlankFloppyPath, R"({"bytes":1474560})").reply.status == 403, kName, "utcp=0 closes blank floppy creation");
+  Check(s_Requests.start_from.empty() && s_Requests.connections.empty() && s_Requests.ejects.empty() && s_Requests.blank_floppies.empty(), kName,
+        "no action runs while UTCP is disabled");
   s_UtcpEnabled = true;
   rig.platform.SetTestBuild(false);
   Check(rig.Get(kStatePath).reply.status == 403 && rig.Post(kRestartPath).reply.status == 403, kName, "a release build has no native test routes");
   Check(rig.Post(kConnectionPath, R"({"slot":7,"connected":false})").reply.status == 403, kName, "a release build has no connection action");
   Check(rig.Post(kEjectPath, R"({"slot":7})").reply.status == 403, kName, "a release build has no eject action");
-  Check(s_Requests.restarts == 0 && s_Requests.connections.empty() && s_Requests.ejects.empty(), kName, "and no release request reaches Previous");
+  Check(rig.Post(kBlankFloppyPath, R"({"bytes":1474560})").reply.status == 403, kName, "a release build has no blank floppy action");
+  Check(s_Requests.restarts == 0 && s_Requests.connections.empty() && s_Requests.ejects.empty() && s_Requests.blank_floppies.empty(), kName,
+        "and no release request reaches Previous");
 }
 
 }  // namespace
@@ -613,6 +654,21 @@ extern "C" int prvsly_next_request_eject(unsigned slot) {
 }
 
 /**
+ * @brief Records a blank floppy creation.
+ *
+ * @param bytes The requested image size.
+ *
+ * @param write_protected Whether the inserted image is protected.
+ *
+ * @return `1` for the test double.
+ */
+extern "C" int prvsly_next_request_blank_floppy(unsigned bytes, int write_protected) {
+  s_Requests.blank_floppies.push_back({.bytes = bytes, .write_protected = write_protected});
+  s_Requests.pending = true;
+  return 1;
+}
+
+/**
  * @brief Reports the test's pending state.
  * @return `1` while a request is pending, otherwise `0`.
  */
@@ -629,6 +685,7 @@ int main() {
   TestSetDrive();
   TestSetDriveRefusals();
   TestDriveConnectionAndEject();
+  TestBlankFloppy();
   TestPreviousControls();
   TestTransportRefusals();
   TestAvailability();

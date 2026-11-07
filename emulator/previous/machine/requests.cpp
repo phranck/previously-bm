@@ -25,6 +25,7 @@
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/input/next_input.h"
+#include "emulator/previous/machine/blank_disks.hpp"
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
@@ -144,6 +145,16 @@ struct EjectRequest {
   unsigned slot = 0;
 };
 
+/** @brief One blank floppy to create and insert. */
+struct BlankFloppyRequest {
+  /// Whether one waits; `false` at the start and once taken up. While `true`, another blank floppy is refused.
+  bool waiting = false;
+  /// The image size in bytes, one of `next::kFloppyBlanks`; `0` at the start.
+  unsigned bytes = 0;
+  /// Whether the inserted image is write protected; `0` for writable.
+  int write_protected = 0;
+};
+
 /** @brief The requests from core 1 alone; only the emulator and the admin, taking turns, touch them. */
 struct Requests {
   /// The NeXT to start again; `false` at the start and once taken up.
@@ -173,6 +184,8 @@ struct Requests {
   ConnectionRequest connection{};
   /// The drive to be ejected; none waits at the start.
   EjectRequest eject{};
+  /// The blank floppy to create and insert; none waits at the start.
+  BlankFloppyRequest blank_floppy{};
 };
 
 /// The requests from core 1.
@@ -268,6 +281,51 @@ void EjectDrive(const EjectRequest &request) {
   drive.inserted = false;
   drive.image.Clear();
   drive.write_protected = false;
+  prvsly::machine::CloseWithSettings(chosen, shown, prvsly::machine::AfterSettings::Nothing);
+}
+
+/**
+ * @brief Finds a blank floppy by its size.
+ *
+ * @param bytes The requested image size.
+ * @return Its table entry, or null for a size Previous does not take.
+ */
+const prvsly::next::BlankDisk *BlankFloppyOf(unsigned bytes) {
+  for (const prvsly::next::BlankDisk &blank : prvsly::next::kFloppyBlanks) {
+    if (blank.bytes == bytes) {
+      return &blank;
+    }
+  }
+  return nullptr;
+}
+
+/**
+ * @brief Creates and inserts a blank floppy as the F12 menu's New Blank Disk... does.
+ *
+ * The image is written without overwriting an existing name and inserted at once. The drive is connected if necessary. This change alone does not restart the NeXT.
+ *
+ * @param request The image size and requested write protection.
+ */
+void MakeBlankFloppy(const BlankFloppyRequest &request) {
+  const prvsly::next::BlankDisk *blank = BlankFloppyOf(request.bytes);
+  if (blank == nullptr) {
+    return;
+  }
+  std::array<char, prvsly::next::kCardPathBytes> path{};
+  if (prvsly::machine::MakeBlankDisk(*blank, path) != prvsly::machine::BlankOutcome::Made) {
+    prvsly_log("the blank floppy could not be made");
+    return;
+  }
+  prvsly::TextLine line;
+  line << "the blank floppy " << path.data() << " is made";
+  prvsly_log(line.CString());
+  const prvsly::machine::NextSettings shown = prvsly::machine::ReadNextSettings();
+  prvsly::machine::NextSettings chosen = shown;
+  prvsly::machine::DriveSettings &drive = chosen.drives.at(prvsly::next::kFirstFloppyDrive);
+  drive.connected = true;
+  drive.inserted = true;
+  static_cast<void>(drive.image.Set(path.data()));
+  drive.write_protected = request.write_protected != 0;
   prvsly::machine::CloseWithSettings(chosen, shown, prvsly::machine::AfterSettings::Nothing);
 }
 
@@ -372,6 +430,10 @@ void HandleRequests() {
   if (s_Requests.eject.waiting) {
     EjectDrive(s_Requests.eject);
     s_Requests.eject.waiting = false;
+  }
+  if (s_Requests.blank_floppy.waiting) {
+    MakeBlankFloppy(s_Requests.blank_floppy);
+    s_Requests.blank_floppy.waiting = false;
   }
   if (s_Requests.restart) {
     s_Requests.restart = false;
@@ -496,10 +558,20 @@ int prvsly_next_request_eject(unsigned slot) {
   return 1;
 }
 
+int prvsly_next_request_blank_floppy(unsigned bytes, int write_protected) {
+  if (s_Requests.blank_floppy.waiting || BlankFloppyOf(bytes) == nullptr || (write_protected != 0 && write_protected != 1)) {
+    return 0;
+  }
+  s_Requests.blank_floppy.bytes = bytes;
+  s_Requests.blank_floppy.write_protected = write_protected;
+  s_Requests.blank_floppy.waiting = true;
+  return 1;
+}
+
 int prvsly_next_pending_requests() {
   const bool runs = prvsly::machine::NextRuns();
   return prvsly::machine::PowerRequested() || s_Requests.restart || s_Requests.start_from || s_Requests.drive.waiting || s_Requests.connection.waiting ||
-                  s_Requests.eject.waiting || ((s_Requests.switch_off || s_Requests.settings_start) && runs)
+                  s_Requests.eject.waiting || s_Requests.blank_floppy.waiting || ((s_Requests.switch_off || s_Requests.settings_start) && runs)
               ? 1
               : 0;
 }

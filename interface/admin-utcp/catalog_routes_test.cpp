@@ -57,7 +57,7 @@ constexpr std::string_view kSessionPlaceholder = "${PRVSLY_ADMIN_SESSION}";
 /// The session cookie's name.
 constexpr std::string_view kSessionCookie = "previously_session";
 /// The number of operations in the approved catalog.
-constexpr std::size_t kToolCount = 24;
+constexpr std::size_t kToolCount = 25;
 
 /** @brief Whether the `utcp` setting is on; `true` by default. */
 bool s_UtcpEnabled = true;
@@ -92,6 +92,7 @@ constexpr std::array<ExpectedTool, kToolCount> kExpected{{
     {"set_drive", prvsly::http::Method::kPost, "/api/test/drive", prvsly::admin::RouteAccess::kSession, true},
     {"set_drive_connection", prvsly::http::Method::kPost, "/api/test/drive-connection", prvsly::admin::RouteAccess::kSession, true},
     {"eject_drive", prvsly::http::Method::kPost, "/api/test/drive-eject", prvsly::admin::RouteAccess::kSession, true},
+    {"make_blank_floppy", prvsly::http::Method::kPost, "/api/test/blank-floppy", prvsly::admin::RouteAccess::kSession, true},
     {"restart_next", prvsly::http::Method::kPost, "/api/test/restart-next", prvsly::admin::RouteAccess::kSession, true},
     {"switch_off_next", prvsly::http::Method::kPost, "/api/test/switch-off-next", prvsly::admin::RouteAccess::kSession, true},
     {"restart_pi", prvsly::http::Method::kPost, "/api/reboot", prvsly::admin::RouteAccess::kSession},
@@ -375,6 +376,17 @@ void TestInputSchemas() {
             Member(eject_slot, "maximum").value_or(prvsly::json::Value(document, 0)).Integer() == 9,
         kName, "the eject slot covers every drive");
   Check(Contains(Member(eject_body, "required"), "slot"), kName, "the eject slot is required");
+  const std::optional<prvsly::json::Value> blank = tools ? FindTool(*tools, "make_blank_floppy") : std::nullopt;
+  const std::optional<prvsly::json::Value> blank_body = Member(Member(blank, "inputs"), "properties").value_or(prvsly::json::Value(document, 0)).Member("body");
+  const std::optional<prvsly::json::Value> blank_properties = Member(blank_body, "properties");
+  Check(blank_properties && blank_properties->Size() == 2, kName, "the blank floppy body has exactly bytes and write_protected");
+  const std::optional<prvsly::json::Value> bytes = Member(blank_properties, "bytes");
+  Check(TextOf(Member(bytes, "type")) == "integer" && Member(bytes, "minimum").value_or(prvsly::json::Value(document, 0)).Integer() == 737280 &&
+            Member(bytes, "maximum").value_or(prvsly::json::Value(document, 0)).Integer() == 2949120,
+        kName, "the blank floppy size covers all three floppy formats");
+  Check(Contains(Member(blank_body, "required"), "bytes") && !Contains(Member(blank_body, "required"), "write_protected"), kName,
+        "the blank floppy size is required and protection is optional");
+  Check(TextOf(Member(Member(blank_properties, "write_protected"), "type")) == "boolean", kName, "the blank floppy protection is boolean");
   const std::optional<prvsly::json::Value> update = tools ? FindTool(*tools, "get_update") : std::nullopt;
   const std::optional<prvsly::json::Value> update_properties = Member(Member(update, "inputs"), "properties");
   Check(Contains(Member(Member(update_properties, "check"), "enum"), "1") && !Contains(Member(Member(update, "inputs"), "required"), "check"), kName,
@@ -416,7 +428,7 @@ void TestOpenApiCatalog() {
     const std::string security = expected.access == prvsly::admin::RouteAccess::kSession ? R"("security":[{"previously_session":[]}])" : R"("security":[])";
     Check(sent.reply.body.find(security) != std::string::npos, kName, "the OpenAPI operation keeps its access level");
   }
-  Check(CountOccurrences(sent.reply.body, R"("name":"Origin","in":"header","required":true,"schema":{"type":"string","enum":["${PRVSLY_ADMIN_ORIGIN}"]})") == 9,
+  Check(CountOccurrences(sent.reply.body, R"("name":"Origin","in":"header","required":true,"schema":{"type":"string","enum":["${PRVSLY_ADMIN_ORIGIN}"]})") == 10,
         kName, "every OpenAPI POST requires the admin Origin header");
   Check(sent.reply.body.find(R"("requestBody":{"required":true,"content":{"application/json":{"schema":)") != std::string::npos, kName,
         "the drive operation has a JSON request body");
@@ -486,6 +498,13 @@ extern "C" int prvsly_next_request_drive_connection(unsigned slot, int connected
 /** @brief Accepts a drive eject without running it. */
 extern "C" int prvsly_next_request_eject(unsigned slot) {
   static_cast<void>(slot);
+  return 1;
+}
+
+/** @brief Accepts a blank floppy creation without running it. */
+extern "C" int prvsly_next_request_blank_floppy(unsigned bytes, int write_protected) {
+  static_cast<void>(bytes);
+  static_cast<void>(write_protected);
   return 1;
 }
 

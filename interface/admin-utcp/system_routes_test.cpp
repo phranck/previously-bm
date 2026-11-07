@@ -424,24 +424,25 @@ void TestDriveConnectionAndEject() {
  */
 void TestBlankFloppy() {
   SystemRig rig;
-  const RigSent made = rig.Post(kBlankFloppyPath, R"({"bytes":1474560,"write_protected":true})");
+  const RigSent made = rig.Post(kBlankFloppyPath, R"({"bytes":"1474560","write_protected":true})");
   Check(prvsly::admin::TrueIn(made.reply.body, "accepted") && s_Requests.blank_floppies.size() == 1 &&
             s_Requests.blank_floppies.front().bytes == 1474560 && s_Requests.blank_floppies.front().write_protected == 1,
         kName, "a protected 1.44 MB blank floppy is accepted");
   s_Requests.pending = false;
-  const RigSent writable = rig.Post(kBlankFloppyPath, R"({"bytes":737280})");
+  const RigSent writable = rig.Post(kBlankFloppyPath, R"({"bytes":"737280"})");
   Check(prvsly::admin::TrueIn(writable.reply.body, "accepted") && s_Requests.blank_floppies.size() == 2 &&
             s_Requests.blank_floppies.at(1).bytes == 737280 && s_Requests.blank_floppies.at(1).write_protected == 0,
         kName, "a writable 720 KB blank floppy is accepted by default");
-  Check(rig.Post(kBlankFloppyPath, R"({"bytes":1})").reply.status == 400, kName, "an unknown floppy size is refused");
+  Check(rig.Post(kBlankFloppyPath, R"({"bytes":"1000000"})").reply.status == 400, kName, "an intermediate floppy size is refused");
+  Check(rig.Post(kBlankFloppyPath, R"({"bytes":1474560})").reply.status == 400, kName, "a numeric floppy size is refused");
   Check(rig.Post(kBlankFloppyPath, R"({})").reply.status == 400, kName, "a missing floppy size is refused");
-  Check(rig.Post(kBlankFloppyPath, R"({"bytes":2949120,"write_protected":"yes"})").reply.status == 400, kName,
+  Check(rig.Post(kBlankFloppyPath, R"({"bytes":"2949120","write_protected":"yes"})").reply.status == 400, kName,
         "a non-boolean blank protection is refused");
-  Check(rig.Post(kBlankFloppyPath, R"({"bytes":2949120,"path":"/disks/blank.fd"})").reply.status == 400, kName,
+  Check(rig.Post(kBlankFloppyPath, R"({"bytes":"2949120","path":"/disks/blank.fd"})").reply.status == 400, kName,
         "an unknown blank floppy property is refused");
-  Check(rig.Post(std::string(kBlankFloppyPath) + "?unexpected=1", R"({"bytes":2949120})").reply.status == 400, kName,
+  Check(rig.Post(std::string(kBlankFloppyPath) + "?unexpected=1", R"({"bytes":"2949120"})").reply.status == 400, kName,
         "blank floppy creation takes no query");
-  const RigSent busy = rig.Post(kBlankFloppyPath, R"({"bytes":2949120})");
+  const RigSent busy = rig.Post(kBlankFloppyPath, R"({"bytes":"2949120"})");
   Check(!prvsly::admin::TrueIn(busy.reply.body, "accepted") && prvsly::admin::TextOf(busy.reply.body, "reason") == "previous_busy", kName,
         "a pending request refuses blank floppy creation");
   Check(s_Requests.blank_floppies.size() == 2, kName, "invalid and busy blank floppy requests never reach Previous");
@@ -541,7 +542,7 @@ void TestAvailability() {
   Check(rig.Post(kStartPath).reply.status == 403, kName, "utcp=0 closes actions before they run");
   Check(rig.Post(kConnectionPath, R"({"slot":7,"connected":false})").reply.status == 403, kName, "utcp=0 closes the connection action");
   Check(rig.Post(kEjectPath, R"({"slot":7})").reply.status == 403, kName, "utcp=0 closes the eject action");
-  Check(rig.Post(kBlankFloppyPath, R"({"bytes":1474560})").reply.status == 403, kName, "utcp=0 closes blank floppy creation");
+  Check(rig.Post(kBlankFloppyPath, R"({"bytes":"1474560"})").reply.status == 403, kName, "utcp=0 closes blank floppy creation");
   Check(s_Requests.start_from.empty() && s_Requests.connections.empty() && s_Requests.ejects.empty() && s_Requests.blank_floppies.empty(), kName,
         "no action runs while UTCP is disabled");
   s_UtcpEnabled = true;
@@ -549,7 +550,7 @@ void TestAvailability() {
   Check(rig.Get(kStatePath).reply.status == 403 && rig.Post(kRestartPath).reply.status == 403, kName, "a release build has no native test routes");
   Check(rig.Post(kConnectionPath, R"({"slot":7,"connected":false})").reply.status == 403, kName, "a release build has no connection action");
   Check(rig.Post(kEjectPath, R"({"slot":7})").reply.status == 403, kName, "a release build has no eject action");
-  Check(rig.Post(kBlankFloppyPath, R"({"bytes":1474560})").reply.status == 403, kName, "a release build has no blank floppy action");
+  Check(rig.Post(kBlankFloppyPath, R"({"bytes":"1474560"})").reply.status == 403, kName, "a release build has no blank floppy action");
   Check(s_Requests.restarts == 0 && s_Requests.connections.empty() && s_Requests.ejects.empty() && s_Requests.blank_floppies.empty(), kName,
         "and no release request reaches Previous");
 }

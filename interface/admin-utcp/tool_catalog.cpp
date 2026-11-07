@@ -7,8 +7,6 @@
 
 #include "interface/admin-utcp/tool_catalog.hpp"
 
-#include "core/next/next_blanks.hpp"
-
 #include <array>
 #include <string_view>
 
@@ -78,7 +76,7 @@ constexpr std::array<InputSpec, 1> kEjectInputs{{
 
 /// The properties accepted by the blank floppy creation request body.
 constexpr std::array<InputSpec, 2> kBlankFloppyInputs{{
-    {.name = "bytes", .description = "The blank floppy size in bytes: 737280, 1474560 or 2949120.", .type = SchemaType::kInteger, .required = true, .minimum = static_cast<std::int64_t>(next::kFloppyBlanks.front().bytes), .maximum = static_cast<std::int64_t>(next::kFloppyBlanks.back().bytes)},
+    {.name = "bytes", .description = "The blank floppy size in bytes: 737280, 1474560 or 2949120.", .required = true, .max_length = 7, .pattern = "^(737280|1474560|2949120)$"},
     {.name = "write_protected", .description = "Whether to protect the inserted image; omitted leaves it writable.", .type = SchemaType::kBoolean},
 }};
 

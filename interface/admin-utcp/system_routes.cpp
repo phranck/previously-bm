@@ -56,6 +56,8 @@ constexpr auto kRecoveryImage = std::to_array("/disks/nextstep-3.3.img");
 constexpr std::string_view kDiskFolder = "/disks/";
 /// The largest drive-kind name the route reads.
 constexpr std::size_t kDeviceNameBytesMax = 16;
+/// The bytes in a blank floppy size string, including room for all seven digits.
+constexpr std::size_t kFloppySizeTextBytesMax = 8;
 /// The failure reason when an earlier Previous request is still pending.
 constexpr std::string_view kReasonPreviousBusy = "previous_busy";
 /// The failure reason when Previous cannot take a request.
@@ -318,19 +320,22 @@ std::optional<BlankFloppyRequest> ParseBlankFloppy(const json::Value &arguments)
   if (arguments.GetKind() != json::Kind::kObject || !arguments.OnlyMembers(allowed)) {
     return std::nullopt;
   }
-  const std::optional<json::Value> bytes_value = arguments.Member("bytes");
-  const std::optional<std::int64_t> bytes = bytes_value ? bytes_value->Integer() : std::nullopt;
+  std::array<char, kFloppySizeTextBytesMax> bytes_text{};
+  const std::optional<std::string> bytes = TextOf(arguments.Member("bytes"), bytes_text);
   if (!bytes) {
     return std::nullopt;
   }
+  BlankFloppyRequest request;
   bool known = false;
   for (const next::BlankDisk &blank : next::kFloppyBlanks) {
-    known = known || (*bytes >= 0 && static_cast<std::uint64_t>(*bytes) == blank.bytes);
+    if (*bytes == std::to_string(blank.bytes)) {
+      request.bytes = static_cast<unsigned>(blank.bytes);
+      known = true;
+    }
   }
   if (!known) {
     return std::nullopt;
   }
-  BlankFloppyRequest request{.bytes = static_cast<unsigned>(*bytes)};
   if (const std::optional<json::Value> protection = arguments.Member("write_protected")) {
     if (protection->GetKind() != json::Kind::kTrue && protection->GetKind() != json::Kind::kFalse) {
       return std::nullopt;

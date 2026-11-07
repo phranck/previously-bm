@@ -1,8 +1,9 @@
 /**
  * @file requests.cpp
  * @brief The requests to restart the NeXT, to start it from a disk image,
- *        to switch it off at once, to set one of its SCSI drives, to start it
- *        again with the F12 menu's settings once it has switched itself off,
+ *        to switch it off at once, to set or eject its drives and change
+ *        their connections, to start it again with the F12 menu's settings
+ *        once it has switched itself off,
  *        and to restart or switch off the Pi.
  *
  * The Pi's power button asks on core 0, the menu and the admin on
@@ -26,6 +27,7 @@
 #include "emulator/previous/input/next_input.h"
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/next_machine.h"
+#include "emulator/previous/machine/next_settings.hpp"
 #include "host/clock.h"
 #include "host/log.h"
 #include "host/system.h"
@@ -124,6 +126,24 @@ struct DriveRequest {
   int write_protected = PRVSLY_DRIVE_KEEP_PROTECTION;
 };
 
+/** @brief One optical or floppy connection change. */
+struct ConnectionRequest {
+  /// Whether one waits; `false` at the start and once taken up. While `true`, another connection change is refused.
+  bool waiting = false;
+  /// The drive, from `7` to `9`; `7` at the start.
+  unsigned slot = prvsly::next::kFirstOpticalDrive;
+  /// Whether the drive is connected; `0` for disconnected.
+  int connected = 0;
+};
+
+/** @brief One drive eject. */
+struct EjectRequest {
+  /// Whether one waits; `false` at the start and once taken up. While `true`, another eject is refused.
+  bool waiting = false;
+  /// The drive, from `0` to `9`; `0` at the start.
+  unsigned slot = 0;
+};
+
 /** @brief The requests from core 1 alone; only the emulator and the admin, taking turns, touch them. */
 struct Requests {
   /// The NeXT to start again; `false` at the start and once taken up.
@@ -149,6 +169,10 @@ struct Requests {
   bool panel_answer = false;
   /// The SCSI drive to be set; none waits at the start.
   DriveRequest drive{};
+  /// The optical or floppy connection to be set; none waits at the start.
+  ConnectionRequest connection{};
+  /// The drive to be ejected; none waits at the start.
+  EjectRequest eject{};
 };
 
 /// The requests from core 1.
@@ -202,6 +226,49 @@ void SetDrive(const DriveRequest &request) {
   }
   prvsly::machine::NoteSettingsChanged();
   prvsly::machine::SaveSettingsIfChanged();
+}
+
+/**
+ * @brief Connects or disconnects an optical or floppy drive as the F12 menu does.
+ *
+ * Disconnecting also ejects the current image and clears write protection. A changed connection restarts the NeXT after NeXTSTEP has shut down.
+ *
+ * @param request The drive and its requested connection.
+ */
+void SetDriveConnection(const ConnectionRequest &request) {
+  prvsly::TextLine line;
+  line << "the NeXT's drive connection " << request.slot << " is set for its next start";
+  prvsly_log(line.CString());
+  const prvsly::machine::NextSettings shown = prvsly::machine::ReadNextSettings();
+  prvsly::machine::NextSettings chosen = shown;
+  prvsly::machine::DriveSettings &drive = chosen.drives.at(request.slot);
+  drive.connected = request.connected != 0;
+  if (!drive.connected) {
+    drive.inserted = false;
+    drive.image.Clear();
+    drive.write_protected = false;
+  }
+  prvsly::machine::CloseWithSettings(chosen, shown, prvsly::machine::AfterSettings::Nothing);
+}
+
+/**
+ * @brief Ejects an image from any drive, as the F12 menu's Eject does.
+ *
+ * A hard disk is ejected as the NeXT restarts after NeXTSTEP has shut down. A CD-ROM, an optical disk or a floppy is ejected at once. Image path and write protection are cleared. The connection and a CD-ROM or floppy target's kind are kept.
+ *
+ * @param request The drive to eject.
+ */
+void EjectDrive(const EjectRequest &request) {
+  prvsly::TextLine line;
+  line << "the NeXT's drive " << request.slot << " is ejected";
+  prvsly_log(line.CString());
+  const prvsly::machine::NextSettings shown = prvsly::machine::ReadNextSettings();
+  prvsly::machine::NextSettings chosen = shown;
+  prvsly::machine::DriveSettings &drive = chosen.drives.at(request.slot);
+  drive.inserted = false;
+  drive.image.Clear();
+  drive.write_protected = false;
+  prvsly::machine::CloseWithSettings(chosen, shown, prvsly::machine::AfterSettings::Nothing);
 }
 
 /**
@@ -297,6 +364,14 @@ void HandleRequests() {
   if (s_Requests.drive.waiting) {
     SetDrive(s_Requests.drive);
     s_Requests.drive.waiting = false;
+  }
+  if (s_Requests.connection.waiting) {
+    SetDriveConnection(s_Requests.connection);
+    s_Requests.connection.waiting = false;
+  }
+  if (s_Requests.eject.waiting) {
+    EjectDrive(s_Requests.eject);
+    s_Requests.eject.waiting = false;
   }
   if (s_Requests.restart) {
     s_Requests.restart = false;
@@ -402,12 +477,31 @@ int prvsly_next_request_drive(unsigned slot, int device, const char *path, int w
   return 1;
 }
 
+int prvsly_next_request_drive_connection(unsigned slot, int connected) {
+  if (s_Requests.connection.waiting || slot < prvsly::next::kFirstOpticalDrive || slot >= prvsly::next::kDrives || (connected != 0 && connected != 1)) {
+    return 0;
+  }
+  s_Requests.connection.slot = slot;
+  s_Requests.connection.connected = connected;
+  s_Requests.connection.waiting = true;
+  return 1;
+}
+
+int prvsly_next_request_eject(unsigned slot) {
+  if (s_Requests.eject.waiting || slot >= prvsly::next::kDrives) {
+    return 0;
+  }
+  s_Requests.eject.slot = slot;
+  s_Requests.eject.waiting = true;
+  return 1;
+}
+
 int prvsly_next_pending_requests() {
   const bool runs = prvsly::machine::NextRuns();
-  return prvsly::machine::PowerRequested() || s_Requests.restart || s_Requests.start_from || s_Requests.drive.waiting ||
-                 ((s_Requests.switch_off || s_Requests.settings_start) && runs)
-             ? 1
-             : 0;
+  return prvsly::machine::PowerRequested() || s_Requests.restart || s_Requests.start_from || s_Requests.drive.waiting || s_Requests.connection.waiting ||
+                  s_Requests.eject.waiting || ((s_Requests.switch_off || s_Requests.settings_start) && runs)
+              ? 1
+              : 0;
 }
 
 }  // extern "C"

@@ -17,6 +17,7 @@
 #include "interface/admin-emulator/fixed_emulator.hpp"
 #include "interface/admin-frame/fixed_platform.hpp"
 #include "interface/admin-frame/frame_rig.hpp"
+#include "interface/admin-utcp/json_response.hpp"
 #include "interface/admin-utcp/system_routes.hpp"
 
 #include <cstdint>
@@ -334,6 +335,8 @@ void TestSetDriveRefusals() {
   Check(rig.Post(kDrivePath, R"({"slot":0,"device":"none","path":"","owner":"anyone"})").reply.status == 400, kName, "an unknown argument is invalid");
   Check(rig.Post(kDrivePath, R"({"slot":0,"device":"none","path":"","slot":1})").reply.status == 400, kName, "a duplicate argument is invalid");
   Check(rig.Post(kDrivePath, "not json").reply.status == 400, kName, "malformed JSON is invalid");
+  Check(rig.Post(std::string(kDrivePath) + "?unexpected=1", R"({"slot":0,"device":"none","path":""})").reply.status == 400, kName,
+        "a drive change takes no query");
   Check(s_Requests.drives.empty(), kName, "invalid requests never reach Previous");
   s_Requests.pending = true;
   const RigSent busy = rig.Post(kDrivePath, R"({"slot":0,"device":"none","path":""})");
@@ -348,16 +351,61 @@ void TestPreviousControls() {
   const RigSent restarted = rig.Post(kRestartPath);
   Check(prvsly::admin::TrueIn(restarted.reply.body, "accepted") && s_Requests.restarts == 1, kName, "restart_next reaches the existing request");
   Check(rig.Post(kRestartPath, "{}").reply.status == 400 && s_Requests.restarts == 1, kName, "a no-argument action rejects a body");
+  Check(rig.Post(kSwitchOffPath, "{}").reply.status == 400 && s_Requests.switch_offs == 0, kName, "switch-off rejects a body before looking at the pending state");
   s_Requests.pending = false;
   const RigSent stopped = rig.Post(kSwitchOffPath);
   Check(prvsly::admin::TrueIn(stopped.reply.body, "accepted") && s_Requests.switch_offs == 1, kName, "switch_off_next reaches the existing request");
   const RigSent busy = rig.Post(kRestartPath);
   Check(!prvsly::admin::TrueIn(busy.reply.body, "accepted") && s_Requests.restarts == 1, kName, "a pending Previous request refuses another action");
+  const RigSent busy_stop = rig.Post(kSwitchOffPath);
+  Check(!prvsly::admin::TrueIn(busy_stop.reply.body, "accepted") && prvsly::admin::TextOf(busy_stop.reply.body, "reason") == "previous_busy" &&
+            s_Requests.switch_offs == 1,
+        kName, "a pending Previous request refuses another switch-off");
   s_Requests.pending = false;
   rig.emulator.SetRunning(false);
   const RigSent not_running = rig.Post(kSwitchOffPath);
   Check(!prvsly::admin::TrueIn(not_running.reply.body, "accepted") && prvsly::admin::TextOf(not_running.reply.body, "reason") == "next_not_running",
         kName, "switching off an off NeXT reports its state");
+}
+
+/**
+ * @brief A kept JSON response goes out and reports exhausted bodies and a document that does not fit.
+ */
+void TestJsonResponse() {
+  prvsly::admin::JsonBodies bodies;
+  std::array<char, prvsly::admin::kAnswerBodyBytesMax> buffer{};
+  std::string text;
+  const auto write = [&](prvsly::json::Writer &body) {
+    if (text.empty()) {
+      body.Null();
+    } else {
+      body.String(text);
+    }
+  };
+  prvsly::admin::Answer success{buffer};
+  prvsly::admin::SendJson(success, bodies, write);
+  const prvsly::admin::BodySource *source = success.Source();
+  Check(success.Status() == 200 && source != nullptr, kName, "a complete response uses a kept body");
+  if (source != nullptr) {
+    source->Release();
+  }
+  std::array<prvsly::admin::JsonBody *, prvsly::admin::kJsonBodiesMax> held{};
+  for (prvsly::admin::JsonBody *&body : held) {
+    body = bodies.Take();
+    Check(body != nullptr, kName, "a response body can be held");
+    static_cast<void>(body->Begin());
+  }
+  prvsly::admin::Answer busy{buffer};
+  prvsly::admin::SendJson(busy, bodies, write);
+  Check(busy.Status() == 503 && busy.Reason() == prvsly::admin::kReasonBodiesBusy, kName, "no free response body reports busy");
+  for (prvsly::admin::JsonBody *body : held) {
+    body->Release();
+  }
+  text.assign(prvsly::admin::kJsonBodyBytesMax, 'x');
+  prvsly::admin::Answer failed{buffer};
+  prvsly::admin::SendJson(failed, bodies, write);
+  Check(failed.Status() == 500 && failed.Reason() == prvsly::admin::kReasonServerError, kName, "a response that does not fit reports a server error");
+  Check(bodies.Take() != nullptr, kName, "the failed response releases its body");
 }
 
 /**
@@ -484,5 +532,6 @@ int main() {
   TestPreviousControls();
   TestTransportRefusals();
   TestAvailability();
+  TestJsonResponse();
   return prvsly::test::Finish();
 }

@@ -38,7 +38,8 @@ interface/f12/notification_picture_test.flags := -isystem third_party/stb
 interface/f12/notification_front_test.flags := -isystem third_party/stb
 
 # Both sides of the UTCP switch, and the test-build behavior everywhere else.
-interface/f12/utcp_switch_test.sources = interface/f12/utcp_switch_test.cpp interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp $(interface/f12/choose_sources)
-interface/f12/utcp_switch_release_test.sources = $(interface/f12/utcp_switch_test.sources)
+interface/f12/utcp_switch_sources = interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp $(interface/f12/choose_sources)
+interface/f12/utcp_switch_test.sources = interface/f12/utcp_switch_test.cpp $(interface/f12/utcp_switch_sources)
+interface/f12/utcp_switch_release_test.sources = interface/f12/utcp_switch_release_test.cpp $(interface/f12/utcp_switch_sources)
 $(foreach test,$(filter-out interface/f12/utcp_switch_release_test,$(interface/f12.tests)),$(eval $(test).flags += -DPRVSLY_TEST_API=1))
 interface/f12/utcp_switch_release_test.flags := -DPRVSLY_TEST_API=0

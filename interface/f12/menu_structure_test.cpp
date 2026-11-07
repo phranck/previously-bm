@@ -141,6 +141,16 @@ void TestEffects() {
             effect(f12::Setting::WriteProtected) == f12::Effect::RestartsNextForHardDisk &&
             effect(f12::Setting::Drive) == f12::Effect::None,
         kName, "a drive's kind and connection restart the NeXT, protection only for a hard disk");
+  const f12::Group &admin = f12::PanelOf(f12::PanelId::Network).groups.back();
+  Check(admin.legend == "Admin Password" && admin.controls.size() == 3 && admin.controls[0].kind == f12::Kind::Entry &&
+            admin.controls[0].setting == f12::Setting::AdminPassword && admin.controls[0].label == "New Password" &&
+            admin.controls[0].effect == f12::Effect::None && admin.controls[0].length_max == 512 && admin.controls[0].code_points_max == 128 &&
+            admin.controls[1].kind == f12::Kind::Entry && admin.controls[1].setting == f12::Setting::AdminPasswordAgain &&
+            admin.controls[1].label == "Repeat Password" && admin.controls[1].effect == f12::Effect::None &&
+            admin.controls[1].length_max == 512 && admin.controls[1].code_points_max == 128 && admin.controls[2].kind == f12::Kind::Button &&
+            admin.controls[2].label == "Set Password..." && admin.controls[2].action == f12::Action::SetAdminPassword &&
+            admin.controls[2].effect == f12::Effect::Action,
+        kName, "two bounded admin password entries and their explicit action");
 }
 
 void TestChoices() {

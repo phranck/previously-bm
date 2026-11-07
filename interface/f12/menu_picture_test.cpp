@@ -281,6 +281,24 @@ void TestEntries() {
   values.SetText(f12::Setting::WifiPassword, "abc");
   Check(DifferIn(second, Draw(input, values), BoxOf(layout, f12::PartKind::Entry, f12::Setting::WifiPassword, -1)), kName,
         "and a dot more for a character more");
+
+  values.SetText(f12::Setting::AdminPassword, "ab");
+  values.SetText(f12::Setting::AdminPasswordAgain, "ab");
+  const Picture admin_first = Draw(input, values);
+  values.SetText(f12::Setting::AdminPassword, "cd");
+  values.SetText(f12::Setting::AdminPasswordAgain, "cd");
+  const Picture admin_second = Draw(input, values);
+  const f12::Box admin_entry = BoxOf(layout, f12::PartKind::Entry, f12::Setting::AdminPassword, -1);
+  const f12::Box repeated_entry = BoxOf(layout, f12::PartKind::Entry, f12::Setting::AdminPasswordAgain, -1);
+  Check(!DifferIn(admin_first, admin_second, admin_entry) && !DifferIn(admin_first, admin_second, repeated_entry), kName,
+        "both admin passwords are drawn as one dot a character, whatever they are");
+  values.SetText(f12::Setting::AdminPassword, "abc");
+  Check(DifferIn(admin_second, Draw(input, values), admin_entry), kName, "and the first admin password gains a dot for a character more");
+
+  f12::MenuTexts status;
+  prvsly::At(std::span{status.notes}, static_cast<std::size_t>(f12::Setting::AdminPassword)) = "Password changed.";
+  const f12::Box note = BoxOf(layout, f12::PartKind::Note, f12::Setting::AdminPassword, -1);
+  Check(DifferIn(admin_second, Draw(input, values, status), note), kName, "the note under the first admin password shows the request status");
 }
 
 void TestNetworks() {

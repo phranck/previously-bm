@@ -439,8 +439,26 @@ constexpr std::array kWifi{
             .setting = Setting::WifiCountry,
             .effect = Effect::AfterRestart,
             .length_max = kWifiCountryBytes},
-    Control{.kind = Kind::Entry, .label = "Password", .setting = Setting::WifiPassword, .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Entry,
+            .label = "Password",
+            .setting = Setting::WifiPassword,
+            .effect = Effect::AfterRestart,
+            .length_max = kWifiPasswordBytesMax},
     Control{.kind = Kind::Button, .label = "Scan", .effect = Effect::Action, .action = Action::ScanWifi},
+};
+/// The admin password typed twice and its explicit action, applied at once.
+constexpr std::array kAdminPassword{
+    Control{.kind = Kind::Entry,
+            .label = "New Password",
+            .setting = Setting::AdminPassword,
+            .length_max = admin::kPasswordBytesMax,
+            .code_points_max = admin::kPasswordLongest},
+    Control{.kind = Kind::Entry,
+            .label = "Repeat Password",
+            .setting = Setting::AdminPasswordAgain,
+            .length_max = admin::kPasswordBytesMax,
+            .code_points_max = admin::kPasswordLongest},
+    Control{.kind = Kind::Button, .label = "Set Password...", .effect = Effect::Action, .action = Action::SetAdminPassword},
 };
 /// The Network panel's groups.
 constexpr std::array kNetworkGroups{
@@ -448,6 +466,7 @@ constexpr std::array kNetworkGroups{
     Group{.legend = "Connection", .controls = kConnection},
     Group{.legend = "Web UI and Time", .controls = kWebUiAndTime},
     Group{.legend = "Wi-Fi", .controls = kWifi},
+    Group{.legend = "Admin Password", .controls = kAdminPassword},
 };
 
 // --- The panels, the menu and its questions ---------------------------------

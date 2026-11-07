@@ -384,7 +384,7 @@ void DrawListPart(Canvas &canvas, const Scene &scene, const Part &part) {
 void DrawEntryPart(Canvas &canvas, const Scene &scene, const Part &part) {
   std::string_view text = scene.values->Text(part.setting);
   std::array<char, kDotsMax> dots{};
-  if (part.setting == Setting::WifiPassword) {
+  if (part.setting == Setting::WifiPassword || part.setting == Setting::AdminPassword || part.setting == Setting::AdminPasswordAgain) {
     std::size_t length = 0;
     for (const char byte : text) {
       // One dot for each character: the bytes that begin one, which are
@@ -606,10 +606,15 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
     case PartKind::Button:
       DrawButtonPart(canvas, scene, part);
       break;
-    case PartKind::Note:
-      // A switch's note says what the switch does as it stands.
-      DrawNote(canvas, part.box, part.setting == Setting::None || scene.values->On(part.setting) ? part.text : part.off_text);
+    case PartKind::Note: {
+      const std::string_view changing = part.setting == Setting::None
+                                            ? std::string_view{}
+                                            : At(std::span{scene.texts->notes}, static_cast<std::size_t>(part.setting));
+      // A changing note replaces the mockup's words; a switch's note says what the switch does as it stands.
+      DrawNote(canvas, part.box,
+               !changing.empty() ? changing : part.setting == Setting::None || scene.values->On(part.setting) ? part.text : part.off_text);
       break;
+    }
     case PartKind::Portrait:
       DrawPortraitPart(canvas, scene, part);
       break;

@@ -38,6 +38,9 @@ struct MenuTexts {
   /// the speed, the display, the address, the board. An empty one shows the
   /// mockup's sample in its place, all empty by default.
   std::array<std::string_view, kSettings> readings{};
+  /// A note's changing text, by `Setting`, such as the admin password request's
+  /// status. An empty one shows the mockup's words, all empty by default.
+  std::array<std::string_view, kSettings> notes{};
   /// The disk in each drive of the Disks panel's list, by row; a row past
   /// these, or an empty one, says `"empty"`. None by default.
   std::span<const std::string_view> drive_disks{};

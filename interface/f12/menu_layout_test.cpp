@@ -365,6 +365,16 @@ void TestNetworkColumns() {
   Check(zone.width > 0.0F && zone_label.width > 0.0F && Right(zone_label) < zone.left, kName,
         "Time Zone stands as a label before its reading");
   Check(GroupsEndTogether(network), kName, "Web UI and Time ends on Wi-Fi's bottom edge");
+
+  const f12::Box first_password = BoxOf(network, f12::PartKind::Entry, f12::Setting::AdminPassword, -1);
+  const f12::Box repeated_password = BoxOf(network, f12::PartKind::Entry, f12::Setting::AdminPasswordAgain, -1);
+  const f12::Box note = BoxOf(network, f12::PartKind::Note, f12::Setting::AdminPassword, -1);
+  const f12::Box set_password = ButtonBoxOf(network, f12::Action::SetAdminPassword);
+  Check(Same(first_password.left, note.left) && Same(first_password.width, note.width) && ReadingGapApart(first_password, note),
+        kName, "the admin password note is left-aligned under the first entry");
+  Check(Same(first_password.width, repeated_password.width) && Same(Right(repeated_password), Right(set_password)) &&
+            Same(set_password.top - note.top, static_cast<float>(prvsly::kit::kReadingGap)),
+        kName, "both entries share their width and Set Password sits 5 pixels below the note at the right");
 }
 
 /// The height of a paragraph on one line, as the mockup measures it: `16`
@@ -378,12 +388,12 @@ struct AskedLines {
 };
 
 void TestQuestions() {
-  // Restart NeXT and Eject say what is lost in a second paragraph; Restart
-  // Previously and Power Off say in one that NeXTSTEP shuts down first.
-  constexpr std::array<AskedLines, 4> kAsked{{{.action = f12::Action::RestartNext, .lines = 2},
+  // Restart NeXT, Eject and Set Admin Password have a second paragraph.
+  constexpr std::array<AskedLines, 5> kAsked{{{.action = f12::Action::RestartNext, .lines = 2},
                                               {.action = f12::Action::RestartPreviously, .lines = 1},
                                               {.action = f12::Action::PowerOff, .lines = 1},
-                                              {.action = f12::Action::Eject, .lines = 2}}};
+                                              {.action = f12::Action::Eject, .lines = 2},
+                                              {.action = f12::Action::SetAdminPassword, .lines = 2}}};
   bool laid_out = true;
   for (const AskedLines &asked : kAsked) {
     const f12::PanelLayout &question = f12::QuestionLayout(asked.action);
@@ -416,6 +426,11 @@ void TestQuestions() {
             power_off->text == "NeXTSTEP shuts down first, then the Pi switches off." && power_off->warning.empty() &&
             power_off->safe == f12::kCancel && power_off->confirm == "Power Off" && !power_off->returns,
         kName, "Power Off asks first, in the mockup's words, Return pressing nothing");
+  const std::optional<f12::Question> password = f12::QuestionFor(f12::Action::SetAdminPassword);
+  Check(password && password->action == f12::Action::SetAdminPassword && password->name == "Set Admin Password" &&
+            password->text == "The new password replaces the current admin password." && password->warning == "Every browser has to sign in again." &&
+            password->safe == f12::kCancel && password->confirm == "Set Password" && !password->returns,
+        kName, "Set Admin Password asks in the approved words, with Cancel safe and Return doing nothing");
   Check(!f12::QuestionFor(f12::Action::Hide) && !f12::QuestionFor(f12::Action::InsertDisk) &&
             f12::QuestionLayout(f12::Action::Hide).parts.empty(),
         kName, "nothing else asks");

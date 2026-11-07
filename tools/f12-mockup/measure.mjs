@@ -86,7 +86,7 @@ const parts = (selector) => page.evaluate((selector) => {
       // A switch's note: its words for on and for off, and the switch's key.
       add({ kind: 'note', box: box(element), key, text: element.dataset.on, off: element.dataset.off });
     } else if (element.matches('p.note')) {
-      add({ kind: 'note', box: box(element), text: text(element) });
+      add({ kind: 'note', box: box(element), key, text: text(element) });
     } else if (element.matches('.naming > .icon')) {
       // Its picture's name, out of the kit's `var(--name)` the panel set.
       add({ kind: 'icon', box: box(element), text: element.style.backgroundImage.match(/--([\w-]+)/)?.[1] ?? '' });
@@ -156,6 +156,12 @@ await page.waitForTimeout(150);
 await page.evaluate(() => document.getElementById('eject').click());
 await page.waitForTimeout(250);
 layout.questions.eject = await parts('nx-ask .panel');
+await reload();
+await open('f12-network');
+await page.waitForTimeout(150);
+await page.evaluate(() => document.getElementById('set-admin-password').click());
+await page.waitForTimeout(250);
+layout.questions['set-admin-password'] = await parts('nx-ask .panel');
 // The panels that offer something to choose before they act, with their
 // words: Insert Disk...'s browser, New Blank Disk...'s list of sizes and
 // Choose ROM...'s list of the card's ROMs.

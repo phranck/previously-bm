@@ -23,6 +23,7 @@
 
 #include "core/network/wifi_config.hpp"
 #include "core/next/next_choices.hpp"
+#include "interface/admin-access/password.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -32,10 +33,9 @@
 
 namespace prvsly::f12 {
 
-/// The most bytes an entry's text holds: `63`, `kWifiPasswordBytesMax`, the
-/// longest Wi-Fi password, and more than a network's name or a country code
-/// take (`Control::length_max`).
-constexpr std::size_t kTextMax = kWifiPasswordBytesMax;
+/// The most bytes an entry's text holds: `512`, enough for the longest admin
+/// password when every code point takes UTF-8's widest form.
+constexpr std::size_t kTextMax = admin::kPasswordBytesMax;
 
 /// The time zone farthest west the Network panel's stepper offers, in whole
 /// hours east of UTC: `-12`, UTC-12, its first step.
@@ -144,12 +144,14 @@ enum class Setting : std::uint8_t {
   DriveDisk,             ///< The disk in the drive shown, a reading.
   DriveKind,             ///< A SCSI target's kind.
   DriveConnected,        ///< An optical or floppy drive connected.
-  WriteProtected,        ///< The disk in the drive write protected; the last.
+  WriteProtected,        ///< The disk in the drive write protected.
+  AdminPassword,         ///< The new admin password and its request's status note.
+  AdminPasswordAgain,    ///< The new admin password repeated; the last.
 };
 
 /// How many values `Setting` names, `None` included: one more than its last,
-/// `WriteProtected`. A table of every value has this many rows.
-constexpr std::size_t kSettings = static_cast<std::size_t>(Setting::WriteProtected) + 1;
+/// `AdminPasswordAgain`. A table of every value has this many rows.
+constexpr std::size_t kSettings = static_cast<std::size_t>(Setting::AdminPasswordAgain) + 1;
 
 /** @brief What a button or a menu entry does. */
 enum class Action : std::uint8_t {
@@ -165,6 +167,7 @@ enum class Action : std::uint8_t {
   RestartPreviously,  ///< The Pi restarted, once the NeXT has asked itself and shut down.
   PowerOff,           ///< The Pi shut down for the power to go, once the NeXT has asked itself and shut down.
   Hide,               ///< The menu closed, as F12 or Escape close it.
+  SetAdminPassword,   ///< The new admin password written, after a question.
 };
 
 /** @brief When a control is there; it is left out otherwise. */
@@ -219,6 +222,9 @@ struct Control {
   /// `kTextMax`, the default, for the password and every other kind, which
   /// types nothing.
   std::size_t length_max = kTextMax;
+  /// The most Unicode code points an entry takes, from `1`; `0`, the default,
+  /// applies only `length_max`. The admin password uses `admin::kPasswordLongest`.
+  std::size_t code_points_max = 0;
 };
 
 /** @brief A group of controls under a legend, as the kit's `fieldset.group`. */

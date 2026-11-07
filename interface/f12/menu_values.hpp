@@ -75,6 +75,12 @@ public:
   bool SetText(Setting setting, std::string_view text);
 
   /**
+   * @brief Overwrites an entry's text and makes it empty.
+   * @param setting The value, any.
+   */
+  void ClearText(Setting setting);
+
+  /**
    * @brief Types a character at the end of an entry's text.
    * @param entry The entry: its value (`Control::setting`) and the most bytes
    *        its text takes (`Control::length_max`), of which more than

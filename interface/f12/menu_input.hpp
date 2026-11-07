@@ -103,7 +103,7 @@ struct KeyPress {
 };
 
 /// The most controls of one panel that take the focus: `16`, more than the
-/// Network panel's nine, which has the most.
+/// Network panel's twelve, which has the most.
 constexpr std::size_t kMaxFocusable = 16;
 
 /** @brief The controls of a panel that take the focus, in Tab's order. */

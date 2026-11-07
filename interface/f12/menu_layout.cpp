@@ -80,6 +80,8 @@ const PanelLayout &QuestionLayout(Action action) {
       return generated::kQuestionPowerOff;
     case Action::Eject:
       return generated::kQuestionEject;
+    case Action::SetAdminPassword:
+      return generated::kQuestionSetAdminPassword;
     default:
       return kNoQuestion;
   }

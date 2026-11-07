@@ -8,6 +8,8 @@
 #include "interface/f12/menu_values.hpp"
 
 #include "core/memory/span_at.hpp"
+#include "core/text/secure_text.hpp"
+#include "core/text/utf8.hpp"
 
 #include <algorithm>
 #include <array>
@@ -101,6 +103,12 @@ bool MenuValues::SetText(Setting setting, std::string_view text) {
   return true;
 }
 
+void MenuValues::ClearText(Setting setting) {
+  Slot &slot = SlotOf(setting);
+  ClearTextSecurely(slot.text);
+  slot.length = 0;
+}
+
 bool MenuValues::Type(const Control &entry, char32_t code_point) {
   if (code_point < kFirstTyped || code_point == kDelete || code_point >= kPastUnicode ||
       (code_point >= kFirstSurrogate && code_point <= kLastSurrogate)) {
@@ -110,6 +118,9 @@ bool MenuValues::Type(const Control &entry, char32_t code_point) {
   const std::size_t length = Encode(code_point, bytes);
   Slot &slot = SlotOf(entry.setting);
   if (slot.length + length > std::min(entry.length_max, kTextMax)) {
+    return false;
+  }
+  if (entry.code_points_max > 0 && CountCodePoints({slot.text.data(), slot.length}) >= entry.code_points_max) {
     return false;
   }
   std::copy_n(bytes.begin(), length, std::span{slot.text}.subspan(slot.length).begin());

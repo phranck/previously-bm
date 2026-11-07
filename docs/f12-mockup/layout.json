@@ -170,6 +170,7 @@
       610,
       32
      ],
+     "key": "",
      "text": "The NeXT is emulated by Previous, by Andreas Grabher, Simon Schubiger and Gilles Fetis. Its ROM and NeXTSTEP are your own."
     }
    ]
@@ -362,6 +363,7 @@
       610,
       16
      ],
+     "key": "",
      "text": "Disk images are in the disks folder on the card. Changing a hard disk restarts the NeXT."
     },
     {
@@ -740,6 +742,7 @@
       610,
       32
      ],
+     "key": "",
      "text": "A change of machine, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
     }
    ]
@@ -938,6 +941,7 @@
       610,
       16
      ],
+     "key": "",
      "text": "A change here restarts the NeXT. Its ROM monitor (NeXT>) offers more: p sets these, b starts from a device."
     }
    ]
@@ -1133,6 +1137,7 @@
       610,
       16
      ],
+     "key": "",
      "text": "If the screen cuts off the edges of the picture, make it smaller."
     }
    ]
@@ -1273,6 +1278,7 @@
       610,
       16
      ],
+     "key": "",
      "text": "A USB sound device takes over as it is plugged in. Previously takes another choice after it restarts."
     },
     {
@@ -1304,7 +1310,7 @@
     164,
     8,
     628,
-    275
+    370
    ],
    "title": "Network",
    "parts": [
@@ -1573,14 +1579,96 @@
      "text": "Scan"
     },
     {
+     "kind": "group",
+     "box": [
+      173,
+      260,
+      610,
+      85
+     ],
+     "text": "Admin Password",
+     "key": "",
+     "legend": [
+      427.281,
+      260,
+      101.438,
+      16
+     ]
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      185,
+      280,
+      84.703,
+      16
+     ],
+     "text": "New Password"
+    },
+    {
+     "kind": "entry",
+     "box": [
+      277.703,
+      278,
+      188.719,
+      20
+     ],
+     "key": "AdminPassword",
+     "text": ""
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      474.422,
+      280,
+      99.859,
+      16
+     ],
+     "text": "Repeat Password"
+    },
+    {
+     "kind": "entry",
+     "box": [
+      582.281,
+      278,
+      188.719,
+      20
+     ],
+     "key": "AdminPasswordAgain",
+     "text": ""
+    },
+    {
+     "kind": "note",
+     "box": [
+      277.703,
+      303,
+      188.719,
+      16
+     ],
+     "key": "AdminPassword",
+     "text": "8 to 128 characters."
+    },
+    {
+     "kind": "button",
+     "box": [
+      657.563,
+      308,
+      113.438,
+      25
+     ],
+     "key": "SetAdminPassword",
+     "text": "Set Password..."
+    },
+    {
      "kind": "note",
      "box": [
       173,
-      258,
+      353,
       610,
       16
      ],
-     "text": "Previously takes changes here after it restarts."
+     "key": "",
+     "text": "Network changes take effect after Previously restarts. A new admin password takes effect at once."
     }
    ]
   },
@@ -1739,6 +1827,7 @@
       610,
       16
      ],
+     "key": "",
      "text": "Disk images are in the disks folder on the card. Changing a hard disk restarts the NeXT."
     },
     {
@@ -2159,6 +2248,88 @@
      ],
      "key": "",
      "text": "Eject"
+    }
+   ]
+  },
+  "set-admin-password": {
+   "frame": [
+    185,
+    60,
+    430,
+    214
+   ],
+   "title": "",
+   "parts": [
+    {
+     "kind": "icon",
+     "box": [
+      200,
+      97,
+      48,
+      48
+     ],
+     "text": "Workspace"
+    },
+    {
+     "kind": "name",
+     "box": [
+      262,
+      113,
+      151.391,
+      15.984
+     ],
+     "text": "Set Admin Password"
+    },
+    {
+     "kind": "pane",
+     "box": [
+      186,
+      160,
+      428,
+      113
+     ]
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      175,
+      400,
+      16
+     ],
+     "text": "The new password replaces the current admin password."
+    },
+    {
+     "kind": "line",
+     "box": [
+      200,
+      199,
+      400,
+      16
+     ],
+     "text": "Every browser has to sign in again."
+    },
+    {
+     "kind": "button",
+     "box": [
+      421.203,
+      234,
+      67.359,
+      25
+     ],
+     "key": "",
+     "text": "Cancel"
+    },
+    {
+     "kind": "button",
+     "box": [
+      496.563,
+      234,
+      103.438,
+      25
+     ],
+     "key": "",
+     "text": "Set Password"
     }
    ]
   }

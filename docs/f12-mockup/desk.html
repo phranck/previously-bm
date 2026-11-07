@@ -327,8 +327,16 @@
         </div>
       </fieldset>
     </div>
+    <fieldset class="group">
+      <legend>Admin Password</legend>
+      <div class="fields" style="grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr)">
+        <nx-row><label for="admin-password">New Password</label><input class="entry" id="admin-password" name="admin-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required data-f12="AdminPassword" value="new password"><label for="admin-password-again">Repeat Password</label><input class="entry" id="admin-password-again" name="admin-password-again" type="password" autocomplete="new-password" minlength="8" maxlength="128" required data-f12="AdminPasswordAgain" value="new password"></nx-row>
+        <p class="note" style="grid-column: 2; margin: 0; align-self: start" data-f12="AdminPassword">8 to 128 characters.</p>
+        <div class="buttons" style="grid-column: 4; margin-top: var(--reading-gap); justify-self: end"><button type="button" id="set-admin-password" data-f12="SetAdminPassword">Set Password...</button></div>
+      </div>
+    </fieldset>
   </div>
-  <p class="note">Previously takes changes here after it restarts.</p>
+  <p class="note">Network changes take effect after Previously restarts. A new admin password takes effect at once.</p>
 </nx-window>
 
 <nx-ask id="ask"></nx-ask>
@@ -582,6 +590,10 @@ for (const [name, question] of Object.entries(ACTIONS)) {
 byId("eject").addEventListener("click", () => ask.ask({
   name: "Eject", text: ["The disk is taken out of the drive.", "Whatever NeXTSTEP has not written to it is lost."],
   confirm: "Eject", cancel: "Cancel", dangerous: true, icon: "Workspace" }));
+
+byId("set-admin-password").addEventListener("click", () => ask.ask({
+  name: "Set Admin Password", text: ["The new password replaces the current admin password.", "Every browser has to sign in again."],
+  confirm: "Set Password", cancel: "Cancel", dangerous: true, icon: "Workspace" }));
 
 /* What the front end says when the NeXT stops, in the panel the menu asks its
    questions in: the button Return presses at the right, the other beside it. */

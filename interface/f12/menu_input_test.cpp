@@ -294,16 +294,27 @@ void TestText() {
   Check(!values.Type(f12::Setting::WifiName, U'\t') && !values.Type(f12::Setting::WifiName, 0xD800) &&
             !values.Type(f12::Setting::WifiName, 0x110000),
         kName, "control characters, surrogates and no code points stay out");
-  const std::string full(f12::kTextMax, 'x');
-  Check(values.SetText(f12::Setting::WifiPassword, full) && !values.Type(f12::Setting::WifiPassword, U'y') &&
-            !values.SetText(f12::Setting::WifiPassword, full + "y"),
-        kName, "nothing past 63 bytes");
+  const std::string wifi_full(prvsly::kWifiPasswordBytesMax, 'x');
+  Check(values.SetText(f12::Setting::WifiPassword, wifi_full) && !values.Type(*f12::ControlOf(f12::PanelId::Network, f12::Setting::WifiPassword), U'y'),
+        kName, "the Wi-Fi password keeps its 63-byte limit");
+  Check(!values.SetText(f12::Setting::WifiPassword, std::string(f12::kTextMax + 1, 'x')), kName, "no entry takes more than the shared buffer");
   Check(!values.Erase(f12::Setting::WifiCountry), kName, "and nothing to delete in empty text");
   const f12::Control one_byte{.kind = f12::Kind::Entry, .setting = f12::Setting::WifiCountry, .length_max = 1};
   const f12::Control three_bytes{.kind = f12::Kind::Entry, .setting = f12::Setting::WifiName, .length_max = 3};
   Check(values.Type(one_byte, U'A') && !values.Type(one_byte, U'T') && !values.Type(three_bytes, U'\U0001F600') &&
             values.Text(f12::Setting::WifiCountry) == "A",
         kName, "nor past a smaller limit, which takes a character whole or not at all");
+
+  const f12::Control &admin = *f12::ControlOf(f12::PanelId::Network, f12::Setting::AdminPassword);
+  for (std::size_t typed = 0; typed < 128; ++typed) {
+    Check(values.Type(admin, U'\U0001F600'), kName, "each of the 128 admin password code points is accepted");
+  }
+  Check(values.Text(f12::Setting::AdminPassword).size() == 512 && !values.Type(admin, U'x'), kName,
+        "the admin password takes 128 four-byte code points and no 129th");
+  const std::string_view held = values.Text(f12::Setting::AdminPassword);
+  values.ClearText(f12::Setting::AdminPassword);
+  Check(values.Text(f12::Setting::AdminPassword).empty() && std::ranges::all_of(held, [](char byte) { return byte == 0; }),
+        kName, "clearing an admin password overwrites every byte");
 }
 
 void TestQuestions() {
@@ -332,6 +343,17 @@ void TestQuestions() {
   OpenEntry(input, kPowerOff);
   Check(input.Where() == f12::Place::Question && input.Asking() == f12::Action::PowerOff && !input.ActingFocused(), kName,
         "Power Off asks first, Cancel focused, as Restart NeXT does");
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  OpenEntry(input, kNetwork);
+  const f12::Control *set_password = f12::ButtonOf(f12::PanelId::Network, f12::Action::SetAdminPassword);
+  Check(input.Click({.kind = f12::Target::Kind::Control, .control = set_password}).kind == f12::Outcome::Kind::Moved &&
+            input.Asking() == f12::Action::SetAdminPassword && !input.ActingFocused() &&
+            Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
+        kName, "Set Password asks first with Cancel focused and Return doing nothing");
+  Check(Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && !input.Asking(), kName, "Cancel keeps the old password");
+  input.Click({.kind = f12::Target::Kind::Control, .control = set_password});
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(ActOf(Press(input, PRVSLY_USAGE_SPACE), f12::Action::SetAdminPassword), kName, "only the acting button confirms the new password");
 }
 
 void TestEject() {

@@ -19,6 +19,7 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_ACCESS_PASSWORD_HPP_
 #define PRVSLY_INTERFACE_ADMIN_ACCESS_PASSWORD_HPP_
 
+#include "core/text/utf8.hpp"
 #include "interface/admin-access/password_file.hpp"
 #include "interface/admin-access/stored_hash.hpp"
 #include "interface/admin-crypto/scrypt.hpp"
@@ -35,6 +36,9 @@ inline constexpr std::size_t kPasswordShortest = 8;
 
 /// The most code points a password has: `128`.
 inline constexpr std::size_t kPasswordLongest = 128;
+
+/// The most bytes a password has when every code point takes UTF-8's widest form: `512`.
+inline constexpr std::size_t kPasswordBytesMax = kPasswordLongest * kUtf8BytesMax;
 
 /// Whether the machine has a password.
 enum class PasswordState : std::uint8_t {

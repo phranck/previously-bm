@@ -7,7 +7,7 @@
 
 #include "interface/admin-frame/access_routes.hpp"
 
-#include "core/text/utf8.hpp"
+#include "interface/admin-access/password_change.hpp"
 #include "interface/admin-access/random_check.hpp"
 #include "interface/admin-access/stored_hash.hpp"
 #include "interface/admin-frame/reasons.hpp"
@@ -33,7 +33,6 @@ constexpr std::string_view kKeySignedIn = "signed_in";          ///< Answered by
 constexpr std::string_view kKeySmallest = "smallest";           ///< Answered by it: the fewest code points of a password.
 constexpr std::string_view kKeyLargest = "largest";             ///< Answered by it: the most code points of a password.
 constexpr std::string_view kHeaderCookie = "cookie";            ///< The request header the session comes in.
-constexpr std::size_t kPasswordBytesMax = kPasswordLongest * kUtf8BytesMax;  ///< A password of the most code points, each as wide as UTF-8 makes one.
 
 /**
  * @brief Whether a source of randomness gave two draws that look sound.
@@ -206,20 +205,15 @@ void AccessRoutes::ChoosePassword(const Request &request, Answer &answer) {
     answer.Refuse(http::kStatusBadRequest, kReasonNotAcceptable);
     return;
   }
-  std::array<std::uint8_t, kSaltBytes> salt{};
-  if (!m_pPlatform->FillRandom(salt)) {
-    answer.Refuse(http::kStatusUnavailable, kReasonNoRandomness);
-    return;
-  }
-  if (!m_pPassword->Set(typed.text, salt)) {
-    answer.Refuse(http::kStatusUnavailable, kReasonCannotBeKept);
+  PasswordChangeFailure failure = PasswordChangeFailure::kNone;
+  if (!ChangePassword(*m_pPassword, *m_pSessions, *m_pPlatform, typed.text, &failure)) {
+    answer.Refuse(http::kStatusUnavailable, failure == PasswordChangeFailure::kRandom ? kReasonNoRandomness : kReasonCannotBeKept);
     return;
   }
   if (claiming) {
     m_Code.Spend();
     m_pAttempts->Forget(request.source);
   }
-  m_pSessions->ForgetThemAll();
   HandOverSession(request, answer);
 }
 

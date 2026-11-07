@@ -36,6 +36,7 @@
 #include "host/system.h"
 #include "interface/admin-frame/start_guard.hpp"
 #include "interface/boot/boot_settings.hpp"
+#include "interface/f12/admin_password.hpp"
 #include "interface/f12/front_picture.hpp"
 #include "interface/f12/menu_input.hpp"
 #include "interface/f12/menu_layout.hpp"
@@ -92,6 +93,13 @@ constexpr std::size_t kNetworksMax = 20;
 /// Why a connection set to Wi-Fi stays as it was when the card took no Wi-Fi
 /// file, as a clause for the log, as `WifiFault()` gives its own.
 constexpr std::string_view kWifiFileUnwritten = "its file could not be written";
+/// The admin password request's states under the first entry.
+constexpr std::string_view kAdminPasswordWorking = "Setting password...";
+constexpr std::string_view kAdminPasswordChanged = "Password changed.";             ///< After a successful change.
+constexpr std::string_view kAdminPasswordMismatch = "Passwords do not match.";      ///< The two entries differ.
+constexpr std::string_view kAdminPasswordUnacceptable = "Use 8 to 128 characters."; ///< The password is invalid.
+constexpr std::string_view kAdminPasswordUnavailable = "Admin is not available.";   ///< No admin accepts requests.
+constexpr std::string_view kAdminPasswordFailed = "Password could not be set.";     ///< The write or random source failed.
 
 /** @brief What a round of keys asks of the menu, the strongest last. */
 enum class Next : std::uint8_t {
@@ -163,6 +171,12 @@ struct Menu {
   /// What the Sound panel's Playing On says, as last read
   /// (`ReadSoundPlaying()`); empty at the start.
   TextLine sound_playing{};
+  /// Whether the admin task is still changing the password; `false` at the start
+  /// and after a completed result.
+  bool admin_password_pending = false;
+  /// What the note under the first password entry says; empty shows the mockup's
+  /// password rule. Empty by default.
+  std::string_view admin_password_note{};
 };
 
 /// The menu.
@@ -288,6 +302,7 @@ void Draw(std::string_view writing = {}) {
       s_Menu.input.OpenPanel() == PanelId::Machine ? ShownRom() : machine::RomName();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Board)) = prvsly_board_name();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::SoundPlaying)) = s_Menu.sound_playing.View();
+  At(std::span{texts.notes}, static_cast<std::size_t>(Setting::AdminPassword)) = s_Menu.admin_password_note;
   texts.drive_disks = disks;
   texts.networks = std::span{network_names}.first(listed.size());
   texts.network_notes = std::span{network_notes}.first(listed.size());
@@ -399,6 +414,66 @@ void ScanNetworks() {
   ShowNetworks(ListedNetworks(), s_Menu.values);
 }
 
+/** @brief Overwrites both admin password entries. */
+void ClearAdminPasswordEntries() {
+  s_Menu.values.ClearText(Setting::AdminPassword);
+  s_Menu.values.ClearText(Setting::AdminPasswordAgain);
+}
+
+/**
+ * @brief Validates and queues the confirmed password for the running admin.
+ * @return `Next::Draw` with the validation result or the pending state shown;
+ *         `Next::Stay` when another request is already running.
+ */
+Next QueueAdminPassword() {
+  if (s_Menu.admin_password_pending) {
+    return Next::Stay;
+  }
+  const std::string_view typed = s_Menu.values.Text(Setting::AdminPassword);
+  const std::string_view repeated = s_Menu.values.Text(Setting::AdminPasswordAgain);
+  switch (ValidateAdminPassword(typed, repeated)) {
+    case AdminPasswordProblem::kMismatch:
+      s_Menu.admin_password_note = kAdminPasswordMismatch;
+      return Next::Draw;
+    case AdminPasswordProblem::kUnacceptable:
+      s_Menu.admin_password_note = kAdminPasswordUnacceptable;
+      return Next::Draw;
+    case AdminPasswordProblem::kNone:
+      break;
+  }
+  if (prvsly_admin_password_set(typed.data(), static_cast<unsigned>(typed.size())) == 0) {
+    s_Menu.admin_password_note = kAdminPasswordUnavailable;
+    return Next::Draw;
+  }
+  s_Menu.admin_password_pending = true;
+  s_Menu.admin_password_note = kAdminPasswordWorking;
+  ClearAdminPasswordEntries();
+  return Next::Draw;
+}
+
+/**
+ * @brief Shows the result of the running admin password request.
+ * @return `Next::Draw` when a result arrives; `Next::Stay` while it runs or no request exists.
+ */
+Next PollAdminPassword() {
+  if (!s_Menu.admin_password_pending) {
+    return Next::Stay;
+  }
+  const enum prvsly_admin_password_status status = prvsly_admin_password_poll();
+  if (status == PRVSLY_ADMIN_PASSWORD_IDLE || status == PRVSLY_ADMIN_PASSWORD_BUSY) {
+    return Next::Stay;
+  }
+  s_Menu.admin_password_pending = false;
+  if (status == PRVSLY_ADMIN_PASSWORD_CHANGED) {
+    s_Menu.admin_password_note = kAdminPasswordChanged;
+  } else if (status == PRVSLY_ADMIN_PASSWORD_UNAVAILABLE) {
+    s_Menu.admin_password_note = kAdminPasswordUnavailable;
+  } else {
+    s_Menu.admin_password_note = kAdminPasswordFailed;
+  }
+  return Next::Draw;
+}
+
 /**
  * @brief Takes what a button or an answered question asks.
  * @param action The action.
@@ -444,6 +519,8 @@ Next Act(Action action) {
     case Action::ScanWifi:
       ScanNetworks();
       return Next::Draw;
+    case Action::SetAdminPassword:
+      return QueueAdminPassword();
     default:
       return Next::Draw;
   }
@@ -504,6 +581,12 @@ void ApplyChange(Setting changed) {
     case Setting::WifiCountry:
       s_Menu.wifi_changed = true;
       break;
+    case Setting::AdminPassword:
+    case Setting::AdminPasswordAgain:
+      if (!s_Menu.admin_password_pending) {
+        s_Menu.admin_password_note = {};
+      }
+      break;
     case Setting::PictureSize: {
       TextLine scale;
       scale << Fixed{.value = PictureSizeScale(values.Choice(changed)), .decimals = kScaleDecimals};
@@ -540,6 +623,10 @@ void ApplyChange(Setting changed) {
  *         (`PRVSLY_WIFI_CONFIG_PATH`), as the menu opens, and its list from
  *         the last scan. */
 void ShowNetworkPanel() {
+  ClearAdminPasswordEntries();
+  if (!s_Menu.admin_password_pending) {
+    s_Menu.admin_password_note = {};
+  }
   s_Menu.saved_wifi = ParseWifiConfig(ReadWifiFile(PRVSLY_WIFI_CONFIG_PATH, s_Menu.wifi_file));
   s_Menu.wifi_changed = false;
   s_Menu.connection_changed = false;
@@ -739,6 +826,7 @@ machine::AfterSettings AfterSettingsOf(Action closing) {
  * it a second time.
  */
 void Finish() {
+  ClearAdminPasswordEntries();
   WriteNetwork();
   if (s_Menu.settings_changed) {
     s_Menu.settings_changed = false;
@@ -789,7 +877,8 @@ void RunMenu(std::optional<PanelId> panel) {
     if (prvsly_next_pending_requests() != 0) {
       break;
     }
-    Next next = TakeKeys();
+    Next next = PollAdminPassword();
+    next = std::max(next, TakeKeys());
     if (next != Next::Close) {
       next = std::max(next, TakeMouse());
     }

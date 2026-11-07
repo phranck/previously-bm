@@ -47,6 +47,9 @@ public:
   /**
    * @brief The task's work: waits until the network has its address, makes the admin, listens on the first of `kAdminPorts` that takes it, and steps the admin for ever: every `kAdminStepMilliseconds`, or after a yield to the other tasks while the next piece of an answer waits (`PiAdmin::Sending()`).
    *
+   * A queued F12 password request runs in this same context, which keeps the
+   * password and session objects off the emulator's context.
+   *
    * After the admin has answered a request and run `admin::kProofSeconds`, it
    * writes the count of starts back to `admin::kStartsAfterProof`. It returns, with
    * the reason logged, if neither port can be listened on.

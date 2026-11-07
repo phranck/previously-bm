@@ -17,6 +17,7 @@ Raspberry Pi. How fast NeXTSTEP runs on a Pi is not known yet.
 | `config.txt`     | Raspberry Pi firmware settings: the display mode            |
 | `cmdline.txt`    | Previously's options (see Options)                              |
 | `previously.cfg`     | Settings changed in the F12 menu (written by Previously)    |
+| `previously.password` | The admin password's scrypt hash, never its plaintext (written by the admin or F12) |
 | `previous.cfg`   | Previous's settings: the machine, ROMs, memory, the disks (written when the F12 menu changes them, and by a start that finds none or has to change one) |
 | `roms/`          | The NeXT's ROMs: your own (see ROMs)                        |
 | `disks/`         | For your disk images (any folder works)                     |
@@ -61,7 +62,7 @@ The keyboard reaches everything. The up and down arrows light an entry, and **Re
 | Startup...         | What the NeXT starts from, and its tests at power-on (see Startup) |
 | Display...         | The picture's size, the resolution, the boot screen and how long it stands (see Display) |
 | Sound...           | The volume, the output (automatic, USB, HDMI or the headphone jack), the output playing now, and two test tones |
-| Network...         | The Pi's address, its connection, the web UI, the time zone, and Wi-Fi with its scan (see Networking and the web UI) |
+| Network...         | The Pi's address, its connection, the web UI and its admin password, the time zone, and Wi-Fi with its scan (see Networking and the web UI) |
 | Restart NeXT       | Switches the NeXT off and on, after asking |
 | Restart Previously | Restarts the Pi once NeXTSTEP has shut down |
 | Power Off          | Shuts the Pi down once NeXTSTEP has, so the power can go |
@@ -69,7 +70,7 @@ The keyboard reaches everything. The up and down arrows light an entry, and **Re
 
 The Info panel shows how fast the emulation runs, as a percentage of the real machine's speed. Under 100% the Pi can't keep up with the machine.
 
-The NeXT's settings (the machine, its ROM and memory, the disks, what it starts from) are Previous's, kept in `previous.cfg`. The menu writes them back once, as it closes, so the NeXT restarts once at most, and only where a change needs it, as in Previous's own settings dialog; each panel's note says which changes do. Previously's own settings (display, sound, network) are kept in `previously.cfg`, which the menu saves as it closes. The picture's size, the resolution and the volume change at once; the sound's output, the boot screen and everything on the Network panel take effect after Previously restarts.
+The NeXT's settings (the machine, its ROM and memory, the disks, what it starts from) are Previous's, kept in `previous.cfg`. The menu writes them back once, as it closes, so the NeXT restarts once at most, and only where a change needs it, as in Previous's own settings dialog; each panel's note says which changes do. Previously's own settings (display, sound, network) are kept in `previously.cfg`, which the menu saves as it closes. The picture's size, the resolution and the volume change at once; the sound's output, the boot screen and the Network panel's connection settings take effect after Previously restarts. A new admin password takes effect at once.
 
 A settings change that needs a restart asks NeXTSTEP to shut down first. Previously recognizes its Power panel and answers Turn It Off, then starts the NeXT with the new settings once it has switched itself off. Restart Previously answers the same panel and restarts the Pi afterwards. Both keep waiting if NeXTSTEP takes longer than two minutes. A question from an application about unsaved documents still needs your answer.
 
@@ -175,6 +176,8 @@ The Pi can also be reached by its name, whatever address it gets: `previously.lo
 The admin answers to that name and to the name under the domain the router gives the Pi through DHCP, such as `studio.fritz.box`. It refuses a name under any other domain.
 
 A Pi whose admin has no password shows a claim code of eight digits in the web UI's notification (`http://192.168.1.50/ with the admin code 12345678 opens it from any browser on the network.`), again every 20 seconds. The admin takes a password only together with that code, so only somebody who sees the screen can set it. The code holds until the password is set or the Pi restarts, and a wrong code counts as a wrong password: ten of them in five minutes lock that computer out for the rest of the five minutes. Every visit after that asks for the password.
+
+The F12 menu's *Network* panel can also set or replace the admin password locally. Type it into *New Password* and *Repeat Password*, each with 8 to 128 characters, and choose *Set Password...*. The confirmation names the replacement and the new sign-in required in every browser. *Cancel* is focused first, so Return does not change the password. Only the scrypt hash is written to `previously.password`; neither the settings nor the log holds the plaintext. Existing admin sessions end after a successful change, and the new password works at once. This works with or without an existing password while the admin is running. The note under the first entry reports the result. If no admin is running, it says that the admin is unavailable and the old password stays unchanged.
 
 From the admin you can download and replace `previously.cfg`, `previous.cfg`, `wpa_supplicant.conf` and the saved machines, and download the log. It also handles the disk images and the machine, takes pictures of the NeXT's screen, and restarts or shuts down the Pi. A changed setting takes effect after a reboot.
 

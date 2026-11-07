@@ -1,7 +1,6 @@
 /**
  * @file admin.h
- * @brief The HTTP admin's start counter, as the F12 menu's Network panel reads
- *        and resets it.
+ * @brief The HTTP admin's start counter and the F12 menu's password requests.
  *
  * The counter is `PRVSLY_ADMIN_STARTS_FILE` in the card's root, `starts=N`
  * (`interface/admin-frame/start_guard.hpp`). The Network panel shows the web
@@ -15,6 +14,11 @@
  * simulator's admin keeps no count (`boards/desktop/admin/` neither reads nor
  * writes one), so there the count is always `admin::kStartsAfterProof` and a
  * reset is kept nowhere.
+ *
+ * Password requests are copied into a bounded queue and run in the admin task's
+ * own context, so the emulator never shares the password or session objects with
+ * it. The queue overwrites its plaintext after use. The desktop simulator runs
+ * no admin and reports password requests as unavailable.
  *
  * This header is C, as the rest of `host/` is.
  *
@@ -45,6 +49,36 @@ unsigned prvsly_admin_starts(void);
  *         unchanged.
  */
 int prvsly_admin_reset_starts(void);
+
+/** @brief What the F12 menu learns about its admin password request. */
+enum prvsly_admin_password_status {
+  PRVSLY_ADMIN_PASSWORD_IDLE = 0,  /**< No request is pending or running. */
+  PRVSLY_ADMIN_PASSWORD_BUSY,      /**< A request is being copied, waiting or running. */
+  PRVSLY_ADMIN_PASSWORD_CHANGED,   /**< The password changed; this result is consumed once. */
+  PRVSLY_ADMIN_PASSWORD_FAILED,    /**< The admin could not change the password; this result is consumed once. */
+  PRVSLY_ADMIN_PASSWORD_UNAVAILABLE /**< No running admin accepts a request. */
+};
+
+/**
+ * @brief Queues a new admin password for the running admin task.
+ *
+ * The caller's text is copied into a bounded handoff buffer and is not retained
+ * by the caller. The admin task overwrites that buffer after processing it.
+ *
+ * @param text The UTF-8 password bytes, at most `admin::kPasswordBytesMax`.
+ * @param length How many bytes @p text holds.
+ * @return `1` once queued; `0` for a null pointer, oversized input, another
+ *         request still running, or no running admin.
+ */
+int prvsly_admin_password_set(const char *text, unsigned length);
+
+/**
+ * @brief Reads the state of the F12 password request and consumes a completed result.
+ * @return `PRVSLY_ADMIN_PASSWORD_BUSY` while it runs, `PRVSLY_ADMIN_PASSWORD_CHANGED`
+ *         or `PRVSLY_ADMIN_PASSWORD_FAILED` once, `PRVSLY_ADMIN_PASSWORD_IDLE`
+ *         otherwise, or `PRVSLY_ADMIN_PASSWORD_UNAVAILABLE` without a running admin.
+ */
+enum prvsly_admin_password_status prvsly_admin_password_poll(void);
 
 #ifdef __cplusplus
 }

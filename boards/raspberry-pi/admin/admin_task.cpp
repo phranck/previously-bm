@@ -15,6 +15,7 @@
 #include "boards/raspberry-pi/admin/starts_file.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
+#include "interface/admin-access/password_request.hpp"
 #include "interface/admin-frame/listen_ports.hpp"
 #include "interface/admin-frame/start_guard.hpp"
 
@@ -24,6 +25,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <string_view>
 
 namespace prvsly {
 
@@ -48,12 +50,15 @@ void AdminTask::Run() {
   }
   LogLine(kAdminLogSource, LogNotice) << "HTTP admin listening on port " << *port;
   PublishAdminPort(*port);
+  admin::ResetPasswordRequests();
+  admin::PublishPasswordRequestAvailability(true);
 
   const ClockTicks started = ClockNow();
   bool proven = false;
   PublishClaimCode(machine->ClaimCode());
   double code_published = Seconds(started);
   for (;;) {
+    admin::RunPasswordRequest([&machine](std::string_view typed) { return machine->SetPassword(typed); });
     const ClockTicks now = ClockNow();
     machine->Step(Seconds(now));
     if (Seconds(now) - code_published >= kClaimCodeLookSeconds) {

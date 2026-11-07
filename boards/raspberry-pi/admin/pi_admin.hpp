@@ -123,6 +123,15 @@ public:
   [[nodiscard]] bool HasPassword() const { return !m_Workspace.Bytes().empty(); }
 
   /**
+   * @brief Replaces the password and invalidates all existing sessions on success.
+   * @param typed The new password, valid UTF-8 of 8 to 128 code points.
+   * @return `true` after the new hash was stored and sessions invalidated;
+   *         `false` for invalid input, a random-source failure or a write failure,
+   *         and then the old hash and sessions remain unchanged.
+   */
+  [[nodiscard]] bool SetPassword(std::string_view typed);
+
+  /**
    * @brief The claim code the Pi shows while the admin has no password (`admin::Frame::ClaimCode()`); it reads the password file.
    * @return The code; `std::nullopt` once the admin has a password.
    */

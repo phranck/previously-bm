@@ -58,8 +58,8 @@ enum class Effect : std::uint8_t {
   /// optical disk or a floppy: what a disk change does depends on the drive.
   RestartsNextForHardDisk,
   /// Previously takes the change after it restarts: the sound output, the
-  /// boot screen and everything on the Network panel are read once, as it
-  /// starts.
+  /// boot screen and the Network panel's connection settings are read once,
+  /// as it starts. The admin password takes effect at once.
   AfterRestart,
   /// A button, which does something and holds no value (`Action`).
   Action,
@@ -247,7 +247,7 @@ enum class PanelId : std::uint8_t {
   Startup,  ///< What the NeXT starts from and what it tests first.
   Display,  ///< How large the picture is, the mode the screen runs in, and the boot screen.
   Sound,    ///< How loud, and where it goes.
-  Network,  ///< How the Pi is connected, Wi-Fi, the web UI, the time zone.
+  Network,  ///< How the Pi is connected, Wi-Fi, the web UI and its admin password, the time zone.
 };
 
 /**

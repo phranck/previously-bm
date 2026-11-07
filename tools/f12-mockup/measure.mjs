@@ -7,7 +7,7 @@
 //
 // URL serves desk.html beside the admin's kit, as docs/f12-mockup/README.md
 // says. The Playwright it runs in is the one package.json pins, the version
-// the kit's parts were measured with. The menu, every panel, the four
+// the kit's parts were measured with. The menu, every panel, the five
 // questions, Insert Disk...'s, New Blank Disk...'s and Choose ROM...'s panels,
 // the three messages why the NeXT stopped and the three before it starts from
 // a disk no drive holds are measured, the attention panels with their words.

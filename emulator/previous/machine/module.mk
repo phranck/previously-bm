@@ -18,5 +18,5 @@ emulator/previous/machine/start_disk_test.sources := emulator/previous/machine/s
 # include Previous's configuration.h and its drives' headers, as
 # emulator/previous/host/module.mk gives its test Previous's headers.
 emulator/previous/machine/next_settings_test.flags = -isystem third_party/previous/src/includes -isystem $(PRVSLY_PREVIOUS_INCLUDE)
-emulator/previous/machine/requests_test.sources := emulator/previous/machine/requests_test.cpp emulator/previous/machine/requests.cpp core/next/next_shutdown.cpp core/text/copy_text.cpp core/text/text_line.cpp
+emulator/previous/machine/requests_test.sources := emulator/previous/machine/requests_test.cpp emulator/previous/machine/requests.cpp core/next/next_folder.cpp core/next/next_images.cpp core/next/next_shutdown.cpp core/text/any_case.cpp core/text/copy_text.cpp core/text/text_line.cpp
 emulator/previous/machine/requests_test.flags = -isystem third_party/previous/src/includes -isystem $(PRVSLY_PREVIOUS_INCLUDE)

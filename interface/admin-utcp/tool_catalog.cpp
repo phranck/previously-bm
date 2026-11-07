@@ -63,8 +63,19 @@ constexpr std::array<InputSpec, 4> kDriveInputs{{
     {.name = "write_protected", .description = "Whether to protect the inserted image; omitted preserves it.", .type = SchemaType::kBoolean},
 }};
 
+/// The properties accepted by the optical and floppy connection request body.
+constexpr std::array<InputSpec, 2> kConnectionInputs{{
+    {.name = "slot", .description = "The optical or floppy drive's place in the drive list.", .type = SchemaType::kInteger, .required = true, .minimum = 7, .maximum = 9},
+    {.name = "connected", .description = "Whether the drive is connected.", .type = SchemaType::kBoolean, .required = true},
+}};
+
+/// The property accepted by every drive eject request body.
+constexpr std::array<InputSpec, 1> kEjectInputs{{
+    {.name = "slot", .description = "The drive's place in the drive list.", .type = SchemaType::kInteger, .required = true, .minimum = 0, .maximum = 9},
+}};
+
 /// Every approved operation, with no raw screenshots, streams or credential-bearing files.
-constexpr std::array<ToolSpec, 22> kTools{{
+constexpr std::array<ToolSpec, 24> kTools{{
     {.name = "get_health", .description = "Read the admin installation and configuration health.", .path = "/api/health", .access = RouteAccess::kPublic},
     {.name = "get_status", .description = "Read the machine, build, emulator and configuration status.", .path = "/api/status"},
     {.name = "get_session", .description = "Read whether the current caller has an admin session.", .path = "/api/session", .access = RouteAccess::kPublic},
@@ -82,6 +93,8 @@ constexpr std::array<ToolSpec, 22> kTools{{
     {.name = "get_system_state", .description = "Read structured kernel, Previous, start-device and drive state without a screenshot.", .path = "/api/test/system-state", .native = true},
     {.name = "start_from_disk", .description = "Queue a start from the recovery image in the first SCSI target.", .method = http::Method::kPost, .path = "/api/test/start-from-disk", .native = true},
     {.name = "set_drive", .description = "Queue a validated SCSI drive change.", .method = http::Method::kPost, .path = "/api/test/drive", .input_location = InputLocation::kJsonBody, .inputs = kDriveInputs, .native = true},
+    {.name = "set_drive_connection", .description = "Connect or disconnect an optical or floppy drive.", .method = http::Method::kPost, .path = "/api/test/drive-connection", .input_location = InputLocation::kJsonBody, .inputs = kConnectionInputs, .native = true},
+    {.name = "eject_drive", .description = "Eject the image from any drive.", .method = http::Method::kPost, .path = "/api/test/drive-eject", .input_location = InputLocation::kJsonBody, .inputs = kEjectInputs, .native = true},
     {.name = "restart_next", .description = "Queue an immediate NeXT restart.", .method = http::Method::kPost, .path = "/api/test/restart-next", .native = true},
     {.name = "switch_off_next", .description = "Queue an immediate NeXT switch-off.", .method = http::Method::kPost, .path = "/api/test/switch-off-next", .native = true},
     {.name = "restart_pi", .description = "Restart the Pi after NeXTSTEP shuts down.", .method = http::Method::kPost, .path = "/api/reboot"},

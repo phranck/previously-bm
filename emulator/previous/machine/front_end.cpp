@@ -521,6 +521,7 @@ void Tick() {
   // runs again only after this tick.
   if (s_Front.starts.Unlooked(prvsly_next_starts())) {
     AskForStartDisk();
+    SetDialog(Dialog::None);
     ShowNextAgain();
   }
 }

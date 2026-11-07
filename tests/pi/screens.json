@@ -17,6 +17,11 @@
     "region": [262, 110, 356, 132],
     "sha1": "b1aa79bfd3ddc1cb786b97a8510b62e86981e6de"
   },
+  "no_start_disk": {
+    "about": "The title of Previously's No Start Disk panel on its 800 by 600 picture. This is a visual reference only; dialogwatch uses the structured dialog state instead. Measured on November 6, 2026 on a Raspberry Pi 4 (next4.fritz.box).",
+    "region": [262, 110, 356, 132],
+    "sha1": "2832f34ea59cd00f5e0856d114e9bbfcaaa0c5f6"
+  },
   "f12_menu": {
     "about": "The title bar of the F12 menu's own menu, whose 800 by 600 picture a screenshot shows in place of the NeXT's while it is open (interface/f12/menu_run.hpp). The same with any entry lit and any panel open. Measured on October 31, 2026 on a Raspberry Pi 4.",
     "region": [8, 8, 156, 29],

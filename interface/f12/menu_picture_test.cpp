@@ -634,6 +634,7 @@ void TestTimeZone() {
   OpenEntry(input, kNetwork);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
   const Picture address = Draw(input, values);
   Press(input, PRVSLY_USAGE_TAB);
   const Picture zone = Draw(input, values);

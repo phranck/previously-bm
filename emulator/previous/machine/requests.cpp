@@ -302,7 +302,7 @@ const prvsly::next::BlankDisk *BlankFloppyOf(unsigned bytes) {
 /**
  * @brief Creates and inserts a blank floppy as the F12 menu's New Blank Disk... does.
  *
- * The image is written without overwriting an existing name and inserted at once. The drive is connected if necessary. This change alone does not restart the NeXT.
+ * The image is written without overwriting an existing name and inserted. The drive is connected if necessary. With an already connected drive, the image goes in at once. With a disconnected one, the connection and insertion take effect as the NeXT restarts after NeXTSTEP has shut down.
  *
  * @param request The image size and requested write protection.
  */

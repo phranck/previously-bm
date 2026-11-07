@@ -245,7 +245,7 @@ int prvsly_next_request_eject(unsigned slot);
 /**
  * @brief Asks to create a blank floppy image and insert it, as the F12 menu's New Blank Disk... does.
  *
- * The admin asks (`/api/test/blank-floppy`). The next tick creates the image in the card's `disks` folder without overwriting an existing name and inserts it into the floppy drive at once. The drive is connected if necessary. The NeXT does not restart for this change alone.
+ * The admin asks (`/api/test/blank-floppy`). The next tick creates the image in the card's `disks` folder without overwriting an existing name and inserts it into the floppy drive. The drive is connected if necessary. With an already connected drive, the image goes in at once. With a disconnected one, the connection and insertion take effect as the NeXT restarts after NeXTSTEP has shut down.
  *
  * @param bytes The image size: `737280`, `1474560` or `2949120`; other values are dropped.
  * @param write_protected `1` to protect the inserted image, `0` to leave it writable; other values are dropped.

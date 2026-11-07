@@ -381,9 +381,9 @@ void TestInputSchemas() {
   const std::optional<prvsly::json::Value> blank_properties = Member(blank_body, "properties");
   Check(blank_properties && blank_properties->Size() == 2, kName, "the blank floppy body has exactly bytes and write_protected");
   const std::optional<prvsly::json::Value> bytes = Member(blank_properties, "bytes");
-  Check(TextOf(Member(bytes, "type")) == "integer" && Member(bytes, "minimum").value_or(prvsly::json::Value(document, 0)).Integer() == 737280 &&
-            Member(bytes, "maximum").value_or(prvsly::json::Value(document, 0)).Integer() == 2949120,
-        kName, "the blank floppy size covers all three floppy formats");
+  Check(TextOf(Member(bytes, "type")) == "string" && Member(bytes, "maxLength").value_or(prvsly::json::Value(document, 0)).Integer() == 7 &&
+            TextOf(Member(bytes, "pattern")) == "^(737280|1474560|2949120)$",
+        kName, "the blank floppy schema allows exactly the three formats and no intermediate size");
   Check(Contains(Member(blank_body, "required"), "bytes") && !Contains(Member(blank_body, "required"), "write_protected"), kName,
         "the blank floppy size is required and protection is optional");
   Check(TextOf(Member(Member(blank_properties, "write_protected"), "type")) == "boolean", kName, "the blank floppy protection is boolean");
@@ -435,6 +435,7 @@ void TestOpenApiCatalog() {
   Check(sent.reply.body.find(R"("maximum":6)") != std::string::npos && sent.reply.body.find(R"("maxLength":639)") != std::string::npos &&
             sent.reply.body.find(R"("additionalProperties":false)") != std::string::npos,
         kName, "OpenAPI carries the bounded drive schema");
+  Check(CountOccurrences(sent.reply.body, R"("pattern":"^(737280|1474560|2949120)$")") == 1, kName, "OpenAPI carries the exact blank floppy sizes");
   Check(sent.reply.body.find(kSessionPlaceholder) == std::string::npos, kName, "OpenAPI names the cookie without carrying a session value");
   for (const std::string_view excluded : std::array<std::string_view, 12>{"/api/test/screen", "/api/activity/stream", "/api/file/wifi", "/api/file/settings", "/api/file/emulator-config", "/api/mcp",
                                           "structuredContent", "jsonrpc", "secret password", "wpa_supplicant", "psk", rig.session}) {

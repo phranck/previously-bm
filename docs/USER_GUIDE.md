@@ -61,7 +61,7 @@ The keyboard reaches everything. The up and down arrows light an entry, and **Re
 | Startup...         | What the NeXT starts from, and its tests at power-on (see Startup) |
 | Display...         | The picture's size, the resolution, the boot screen and how long it stands (see Display) |
 | Sound...           | The volume, the output (automatic, USB, HDMI or the headphone jack), the output playing now, and two test tones |
-| Network...         | The Pi's address, its connection, the web UI, the time zone, and Wi-Fi with its scan (see Networking and the web UI) |
+| Network...         | The Pi's address, its connection, the web UI, UTCP on a test build, the time zone, and Wi-Fi with its scan (see Networking and the web UI) |
 | Restart NeXT       | Switches the NeXT off and on, after asking |
 | Restart Previously | Restarts the Pi once NeXTSTEP has shut down |
 | Power Off          | Shuts the Pi down once NeXTSTEP has, so the power can go |
@@ -69,7 +69,7 @@ The keyboard reaches everything. The up and down arrows light an entry, and **Re
 
 The Info panel shows how fast the emulation runs, as a percentage of the real machine's speed. Under 100% the Pi can't keep up with the machine.
 
-The NeXT's settings (the machine, its ROM and memory, the disks, what it starts from) are Previous's, kept in `previous.cfg`. The menu writes them back once, as it closes, so the NeXT restarts once at most, and only where a change needs it, as in Previous's own settings dialog; each panel's note says which changes do. Previously's own settings (display, sound, network) are kept in `previously.cfg`, which the menu saves as it closes. The picture's size, the resolution and the volume change at once; the sound's output, the boot screen and everything on the Network panel take effect after Previously restarts.
+The NeXT's settings (the machine, its ROM and memory, the disks, what it starts from) are Previous's, kept in `previous.cfg`. The menu writes them back once, as it closes, so the NeXT restarts once at most, and only where a change needs it, as in Previous's own settings dialog; each panel's note says which changes do. Previously's own settings (display, sound, network) are kept in `previously.cfg`, which the menu saves as it closes. The picture's size, the resolution, the volume and UTCP on a test build change at once; the sound's output, the boot screen and the other Network panel settings take effect after Previously restarts.
 
 A settings change that needs a restart asks NeXTSTEP to shut down first. Previously recognizes its Power panel and answers Turn It Off, then starts the NeXT with the new settings once it has switched itself off. Restart Previously answers the same panel and restarts the Pi afterwards. Both keep waiting if NeXTSTEP takes longer than two minutes. A question from an application about unsaved documents still needs your answer.
 
@@ -184,6 +184,8 @@ The admin has no file manager for the whole card. `cmdline.txt`, `config.txt` an
 
 To network without the admin, set `admin=0` or switch *Activate Web UI* off in the F12 menu's *Network* panel. After two starts in a row that did not last five minutes each, the next start leaves the admin off, and the Network panel then shows *Activate Web UI* switched off. A restart the admin asks for, such as Reboot or after a kernel install, counts as a clean end and never as such a start. A Pi whose admin was left off brings it back at the next start once it has run five minutes, and switching *Activate Web UI* on in the Network panel brings it back at the next start at once.
 
+On a test build, *UTCP* in the Network panel switches the OpenAPI and UTCP discovery documents and the native structured state and Previous-control endpoints on or off at once. It is on by default and has no effect on the other admin routes. `GET /utcp`, `GET /openapi.json` and `GET /api/test/system-state` describe the available operations and the current machine state without screenshot bytes. A missing start disk can be recovered with `POST /api/test/start-from-disk`, also without a screenshot. These endpoints require the admin session and exist only in test builds.
+
 The network also sets the Pi's clock, so files saved on the card get the right date and time. Set `timezone` to your offset from UTC in minutes, for example `timezone=600` for UTC+10, or choose it under the Network panel's *Time Zone*. (Previous sets the NeXT's clock to the Pi's date and time when it starts.)
 
 NeXTSTEP shows its time in the same zone, with or without networking. As the Pi starts, it writes the zone into
@@ -211,6 +213,7 @@ saving. A disk without that file is left as it is, and the log says so.
 | `network`           | `off`, `ethernet`, `wifi`    | `off`    | Networking (see Networking and the web UI) |
 | `admin`             | `0`, `1`                     | `1`      | The admin, the web UI on port 80, when networking is on (the Network panel's *Activate Web UI*). After two starts that did not last five minutes each, the next start leaves it off; five minutes of that start bring it back at the following one, and so does switching the Network panel's *Activate Web UI* on (the count is `starts=N` in `previously-admin.starts` on the card) |
 | `admin_address`     | `0`, `1`                     | `1`      | The admin's address in its notification at each start (the Network panel's *Show Address at Start*); the claim code of an admin without a password shows either way |
+| `utcp`              | `0`, `1`                     | `1`      | OpenAPI and UTCP discovery and the native structured state and Previous-control endpoints on a test build (the Network panel's *UTCP*); takes effect at once |
 | `timezone`          | minutes east of UTC          | `0`      | Time zone of the Pi's clock and of NeXTSTEP's |
 | `usbpowerdelay`     | milliseconds                 | Circle's | Circle: wait for USB devices to power up (by default 300 ms, 510 ms behind a hub) |
 

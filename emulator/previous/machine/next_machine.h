@@ -222,6 +222,38 @@ void prvsly_next_request_start_from(const char *path);
 int prvsly_next_request_drive(unsigned slot, int device, const char *path, int write_protected);
 
 /**
+ * @brief Asks to connect or disconnect an optical or floppy drive for the NeXT's next start.
+ *
+ * The admin asks (`/api/test/drive-connection`). The next tick writes the connection through the F12 menu's settings path. A changed connection restarts the NeXT after NeXTSTEP has shut down. While the drive is being disconnected, its disk is ejected and its protection is cleared.
+ *
+ * @param slot The drive, from `7` to `9`; other values are dropped.
+ * @param connected `1` to connect, `0` to disconnect.
+ * @return `1` once it is asked; `0` while an earlier one waits, and for a request that is dropped.
+ */
+int prvsly_next_request_drive_connection(unsigned slot, int connected);
+
+/**
+ * @brief Asks to eject the image from any of the NeXT's drives.
+ *
+ * The admin asks (`/api/test/drive-eject`). A hard disk is ejected as the NeXT restarts after NeXTSTEP has shut down, while a CD-ROM, an optical disk or a floppy is ejected at once. The image path and write protection are cleared. The drive's connection and a CD-ROM or floppy target's kind are kept.
+ *
+ * @param slot The drive, from `0` to `9`; a higher one is dropped.
+ * @return `1` once it is asked; `0` while an earlier one waits, and for a request that is dropped.
+ */
+int prvsly_next_request_eject(unsigned slot);
+
+/**
+ * @brief Asks to create a blank floppy image and insert it, as the F12 menu's New Blank Disk... does.
+ *
+ * The admin asks (`/api/test/blank-floppy`). The next tick creates the image in the card's `disks` folder without overwriting an existing name and inserts it into the floppy drive. The drive is connected if necessary. With an already connected drive, the image goes in at once. With a disconnected one, the connection and insertion take effect as the NeXT restarts after NeXTSTEP has shut down.
+ *
+ * @param bytes The image size: `737280`, `1474560` or `2949120`; other values are dropped.
+ * @param write_protected `1` to protect the inserted image, `0` to leave it writable; other values are dropped.
+ * @return `1` once it is asked; `0` while an earlier one waits, and for a request that is dropped.
+ */
+int prvsly_next_request_blank_floppy(unsigned bytes, int write_protected);
+
+/**
  * @brief Asks for the NeXT to be switched off at once, without asking
  *        NeXTSTEP, as though it had switched itself off.
  *

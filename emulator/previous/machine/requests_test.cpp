@@ -5,16 +5,20 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "emulator/previous/machine/blank_disks.hpp"
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/next_machine.h"
+#include "emulator/previous/machine/next_settings.hpp"
 
 #include "core/next/next_shutdown.hpp"
 #include "core/testing/check.hpp"
+#include "core/text/copy_text.hpp"
 #include "emulator/previous/input/next_input.h"
 #include "host/clock.h"
 #include "host/log.h"
 #include "host/system.h"
 
+#include <cstdint>
 #include <vector>
 #include <string_view>
 
@@ -28,6 +32,14 @@ unsigned s_PowerKeys = 0;
 unsigned s_Reboots = 0;
 unsigned s_PowerOffs = 0;
 unsigned s_Starts = 0;
+unsigned s_Closes = 0;
+prvsly::machine::NextSettings s_Settings;
+prvsly::machine::NextSettings s_Chosen;
+prvsly::machine::NextSettings s_Shown;
+prvsly::machine::AfterSettings s_After = prvsly::machine::AfterSettings::Nothing;
+unsigned s_BlankCalls = 0;
+std::uint64_t s_BlankBytes = 0;
+prvsly::machine::BlankOutcome s_BlankOutcome = prvsly::machine::BlankOutcome::Made;
 std::vector<int> s_Keys;
 
 void TestSettingsWaitForTheirPanelAndShutdown() {
@@ -114,6 +126,106 @@ void TestOtherRequestsKeepTheirOrder() {
   prvsly::test::Check(s_Starts == 1, kName, "a requested start wakes it");
 }
 
+void TestDriveConnectionAndEject() {
+  using prvsly::machine::AfterSettings;
+  using prvsly::machine::DriveSettings;
+  using prvsly::next::ScsiDevice;
+  s_Closes = 0;
+  s_Settings = prvsly::machine::NextSettings{};
+  const auto fill = [](DriveSettings &drive, ScsiDevice device, std::string_view image, bool connected = false) {
+    drive.device = device;
+    drive.connected = connected;
+    drive.inserted = true;
+    drive.write_protected = true;
+    static_cast<void>(drive.image.Set(image));
+  };
+  fill(s_Settings.drives.at(0), ScsiDevice::HardDisk, "/disks/nextstep.img");
+  fill(s_Settings.drives.at(1), ScsiDevice::CdRom, "/disks/developer.iso");
+  fill(s_Settings.drives.at(7), ScsiDevice::None, "/disks/work.od", true);
+  fill(s_Settings.drives.at(9), ScsiDevice::None, "/disks/blank.fd", true);
+  prvsly::test::Check(prvsly_next_request_drive_connection(7, 0) == 1, kName, "an optical disconnect is accepted");
+  prvsly::test::Check(prvsly_next_pending_requests() != 0, kName, "the connection change is pending");
+  prvsly::machine::HandleRequests();
+  const DriveSettings &disconnected = s_Chosen.drives.at(7);
+  prvsly::test::Check(s_Closes == 1 && s_After == AfterSettings::Nothing && s_Shown.drives.at(7).inserted && !disconnected.connected && !disconnected.inserted &&
+                          disconnected.image.View().empty() && !disconnected.write_protected && prvsly_next_pending_requests() == 0,
+                      kName, "an optical disconnect uses the F12 settings path and empties the drive");
+  prvsly::test::Check(prvsly_next_request_drive_connection(7, 1) == 1, kName, "an optical reconnect is accepted");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_Closes == 2 && s_Chosen.drives.at(7).connected && !s_Chosen.drives.at(7).inserted, kName, "an optical drive reconnects empty");
+  fill(s_Settings.drives.at(7), ScsiDevice::None, "/disks/work.od", true);
+  prvsly::test::Check(prvsly_next_request_drive_connection(7, 1) == 1, kName, "keeping an optical drive connected is accepted");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_Closes == 3 && s_Chosen.drives.at(7).inserted && s_Chosen.drives.at(7).image.View() == "/disks/work.od" &&
+                          s_Chosen.drives.at(7).write_protected,
+                      kName, "connecting an already connected drive keeps its image and protection");
+  prvsly::test::Check(prvsly_next_request_eject(7) == 1, kName, "an optical eject is accepted");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_Closes == 4 && s_After == AfterSettings::Nothing && s_Chosen.drives.at(7).connected && !s_Chosen.drives.at(7).inserted &&
+                          s_Chosen.drives.at(7).image.View().empty() && !s_Chosen.drives.at(7).write_protected,
+                      kName, "an optical eject keeps the connection and clears the image and protection");
+  prvsly::test::Check(prvsly_next_request_drive_connection(9, 0) == 1, kName, "a floppy disconnect is accepted");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_Closes == 5 && !s_Chosen.drives.at(9).connected && !s_Chosen.drives.at(9).inserted &&
+                          s_Chosen.drives.at(9).image.View().empty() && !s_Chosen.drives.at(9).write_protected,
+                      kName, "a floppy disconnect uses the F12 settings path and empties the drive");
+  prvsly::test::Check(prvsly_next_request_drive_connection(9, 1) == 1, kName, "a floppy reconnect is accepted");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_Closes == 6 && s_Chosen.drives.at(9).connected && !s_Chosen.drives.at(9).inserted, kName, "a floppy drive reconnects empty");
+  fill(s_Settings.drives.at(9), ScsiDevice::None, "/disks/blank.fd", true);
+  prvsly::test::Check(prvsly_next_request_eject(9) == 1, kName, "a floppy eject is accepted");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_Closes == 7 && s_Chosen.drives.at(9).connected && !s_Chosen.drives.at(9).inserted &&
+                          s_Chosen.drives.at(9).image.View().empty() && !s_Chosen.drives.at(9).write_protected,
+                      kName, "a floppy eject keeps the connection and clears the image and protection");
+  prvsly::test::Check(prvsly_next_request_eject(0) == 1, kName, "a hard disk eject is accepted");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_Closes == 8 && s_Chosen.drives.at(0).device == ScsiDevice::HardDisk && !s_Chosen.drives.at(0).inserted &&
+                          s_Chosen.drives.at(0).image.View().empty() && !s_Chosen.drives.at(0).write_protected,
+                      kName, "a hard disk eject leaves its kind to the F12 settings path");
+  prvsly::test::Check(prvsly_next_request_eject(1) == 1, kName, "a CD eject is accepted");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_Closes == 9 && s_Chosen.drives.at(1).device == ScsiDevice::CdRom && !s_Chosen.drives.at(1).inserted &&
+                          s_Chosen.drives.at(1).image.View().empty() && !s_Chosen.drives.at(1).write_protected,
+                      kName, "a CD eject keeps the target's kind");
+  prvsly::test::Check(prvsly_next_request_drive_connection(6, 0) == 0 && prvsly_next_request_drive_connection(10, 0) == 0 &&
+                          prvsly_next_request_eject(10) == 0 && s_Closes == 9 && prvsly_next_pending_requests() == 0,
+                      kName, "invalid drive actions are refused without pending work");
+  prvsly::test::Check(prvsly_next_request_drive_connection(7, 0) == 1 && prvsly_next_request_drive_connection(8, 0) == 0, kName,
+                      "only one connection request waits");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(prvsly_next_request_eject(0) == 1 && prvsly_next_request_eject(1) == 0, kName, "only one eject request waits");
+  prvsly::machine::HandleRequests();
+}
+
+void TestBlankFloppy() {
+  s_BlankCalls = 0;
+  s_BlankOutcome = prvsly::machine::BlankOutcome::Made;
+  s_Closes = 0;
+  s_Settings = prvsly::machine::NextSettings{};
+  prvsly::test::Check(prvsly_next_request_blank_floppy(1474560, 1) == 1 && prvsly_next_request_blank_floppy(737280, 0) == 0, kName,
+                      "only one blank floppy request waits");
+  prvsly::test::Check(prvsly_next_pending_requests() != 0, kName, "a blank floppy request is pending");
+  prvsly::machine::HandleRequests();
+  const prvsly::machine::DriveSettings &made = s_Chosen.drives.at(9);
+  prvsly::test::Check(s_BlankCalls == 1 && s_BlankBytes == 1474560 && s_Closes == 1 && s_After == prvsly::machine::AfterSettings::Nothing &&
+                          made.connected && made.inserted && made.image.View() == "/disks/blank1440.fd" && made.write_protected &&
+                          prvsly_next_pending_requests() == 0,
+                      kName, "a blank floppy is made and inserted with protection through the F12 settings path");
+  s_BlankOutcome = prvsly::machine::BlankOutcome::NotCreated;
+  prvsly::test::Check(prvsly_next_request_blank_floppy(737280, 0) == 1, kName, "a 720 KB blank floppy is accepted");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_BlankCalls == 2 && s_BlankBytes == 737280 && s_Closes == 1 && prvsly_next_pending_requests() == 0, kName,
+                      "a failed blank floppy does not change the drive settings");
+  s_BlankOutcome = prvsly::machine::BlankOutcome::Made;
+  prvsly::test::Check(prvsly_next_request_blank_floppy(2949120, 0) == 1, kName, "a 2.88 MB blank floppy is accepted");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_BlankCalls == 3 && s_BlankBytes == 2949120 && s_Closes == 2 && !s_Chosen.drives.at(9).write_protected, kName,
+                      "the largest blank floppy can be writable");
+  prvsly::test::Check(prvsly_next_request_blank_floppy(1, 0) == 0 && prvsly_next_request_blank_floppy(1474560, 2) == 0 && s_BlankCalls == 3,
+                      kName, "an unknown size or protection is refused without creating a file");
+}
+
 void TestPowerWithoutARunningNext() {
   s_Running = false;
   prvsly_next_request_power(PRVSLY_POWER_OFF);
@@ -170,7 +282,21 @@ namespace prvsly::machine {
 bool NextRuns() { return s_Running; }
 bool PowerPanelShown() { return s_Panel; }
 bool TakeHeldSettings() { return false; }
+NextSettings ReadNextSettings() { return s_Settings; }
+void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, AfterSettings after) {
+  ++s_Closes;
+  s_Chosen = chosen;
+  s_Shown = shown;
+  s_After = after;
+  s_Settings = chosen;
+}
 CNF_PARAMS &NextStartSettings() { return ConfigureParams; }
+BlankOutcome MakeBlankDisk(const next::BlankDisk &blank, std::span<char> path, BlankProgress, void *) {
+  ++s_BlankCalls;
+  s_BlankBytes = blank.bytes;
+  prvsly::CopyText("/disks/blank1440.fd", path);
+  return s_BlankOutcome;
+}
 void NoteSettingsChanged() {}
 void SaveSettingsIfChanged() {}
 void WriteFilesOut() {}
@@ -197,6 +323,8 @@ int main() {
   TestPhysicalPowerLeavesThePanelForThePerson();
   TestRequestedRestartAnswersAndWaits();
   TestOtherRequestsKeepTheirOrder();
+  TestDriveConnectionAndEject();
+  TestBlankFloppy();
   TestPowerWithoutARunningNext();
   TestLapsedPowerRequests();
   TestKioskAnswersOnlyThePanelPresentAtTheTick();

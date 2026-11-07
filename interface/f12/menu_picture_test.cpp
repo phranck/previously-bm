@@ -298,7 +298,10 @@ void TestEntries() {
   f12::MenuTexts status;
   prvsly::At(std::span{status.notes}, static_cast<std::size_t>(f12::Setting::AdminPassword)) = "Password changed.";
   const f12::Box note = BoxOf(layout, f12::PartKind::Note, f12::Setting::AdminPassword, -1);
-  Check(DifferIn(admin_second, Draw(input, values, status), note), kName, "the note under the first admin password shows the request status");
+  const Picture default_note = Draw(input, values);
+  Check(CountColor(default_note, note, prvsly::nextstep::Color565(kit::kBlack)) > 0, kName,
+        "the password rule is visible before any request status replaces it");
+  Check(DifferIn(default_note, Draw(input, values, status), note), kName, "the note under the first admin password shows the request status");
 }
 
 void TestNetworks() {

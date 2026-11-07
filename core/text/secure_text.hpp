@@ -14,13 +14,12 @@
 namespace prvsly {
 
 /**
- * @brief Overwrites text through a volatile pointer, so the compiler keeps the writes.
+ * @brief Overwrites text through volatile references, so the compiler keeps the writes.
  * @param text The bytes to overwrite with zeroes.
  */
 inline void ClearTextSecurely(std::span<char> text) {
-  volatile char *const out = text.data();
-  for (std::size_t index = 0; index < text.size(); ++index) {
-    out[index] = 0;
+  for (volatile char &byte : text) {
+    byte = 0;
   }
 }
 

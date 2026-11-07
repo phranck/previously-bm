@@ -17,6 +17,7 @@
 
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 namespace prvsly::admin {
 
@@ -75,7 +76,7 @@ void RunPasswordRequest(Setter &&setter) {
   if (typed.data() == nullptr) {
     return;
   }
-  FinishPasswordRequest(setter(typed));
+  FinishPasswordRequest(std::forward<Setter>(setter)(typed));
 }
 
 }  // namespace prvsly::admin

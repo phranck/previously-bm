@@ -610,9 +610,13 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
       const std::string_view changing = part.setting == Setting::None
                                             ? std::string_view{}
                                             : At(std::span{scene.texts->notes}, static_cast<std::size_t>(part.setting));
-      // A changing note replaces the mockup's words; a switch's note says what the switch does as it stands.
-      DrawNote(canvas, part.box,
-               !changing.empty() ? changing : part.setting == Setting::None || scene.values->On(part.setting) ? part.text : part.off_text);
+      std::string_view text = changing;
+      if (text.empty()) {
+        // A switch's note says what the switch does as it stands. Without words
+        // for off, the mockup's own note stays, as the admin password's rule does.
+        text = part.setting != Setting::None && !scene.values->On(part.setting) && !part.off_text.empty() ? part.off_text : part.text;
+      }
+      DrawNote(canvas, part.box, text);
       break;
     }
     case PartKind::Portrait:

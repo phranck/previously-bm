@@ -360,6 +360,21 @@ void TestDrives() {
   Check(prvsly::machine::ReadNextSettings().drives.at(kFloppyDrive).image.View() == "disks/blank1440.fd", kName, "one it takes goes in");
 }
 
+/** @brief A blank floppy goes in at once only when its drive was already connected. */
+void TestBlankFloppyConnectionRestart() {
+  ConfigureParams = CNF_PARAMS{};
+  ConfigureParams.Floppy.drive[0].bDriveConnected = true;
+  s_Seen = Seen{.root = s_Seen.root, .next_runs = true};
+  WriteDrives([](prvsly::machine::Drives &drives) { drives.at(kFloppyDrive) = DriveWith(prvsly::next::ScsiDevice::None, "disks/blank1440.fd"); });
+  Check(s_Seen.inserts == 1 && s_Seen.applies == 1 && s_Seen.settings_starts == 0 && !s_Seen.held, kName,
+        "a blank floppy goes into an already connected drive at once without a restart");
+  ConfigureParams = CNF_PARAMS{};
+  s_Seen = Seen{.root = s_Seen.root, .next_runs = true, .needs_restart = true};
+  WriteDrives([](prvsly::machine::Drives &drives) { drives.at(kFloppyDrive) = DriveWith(prvsly::next::ScsiDevice::None, "disks/blank1440.fd"); });
+  Check(s_Seen.held && s_Seen.applies == 0 && s_Seen.settings_starts == 1 && s_Seen.inserts == 0, kName,
+        "connecting a disconnected drive for its blank floppy holds the insertion for a graceful restart");
+}
+
 }  // namespace
 
 // The stand-ins for what the settings call outside this test's sources.
@@ -454,6 +469,7 @@ int main() {
   TestMachineAndMemory();
   TestHeldWhileTheNextRuns();
   TestDrives();
+  TestBlankFloppyConnectionRestart();
   std::error_code ignored;
   std::filesystem::remove_all(s_Seen.root, ignored);
   return prvsly::test::Finish();

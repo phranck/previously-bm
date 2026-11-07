@@ -7,6 +7,7 @@
 
 #include "interface/admin-utcp/system_routes.hpp"
 
+#include "core/next/next_blanks.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_images.hpp"
 #include "core/settings/settings.h"
@@ -41,6 +42,12 @@ constexpr std::string_view kDrivePath = "/api/test/drive";
 constexpr std::string_view kRestartPath = "/api/test/restart-next";
 /// The immediate NeXT switch-off route.
 constexpr std::string_view kSwitchOffPath = "/api/test/switch-off-next";
+/// The optical or floppy drive connection route.
+constexpr std::string_view kConnectionPath = "/api/test/drive-connection";
+/// The drive eject route.
+constexpr std::string_view kEjectPath = "/api/test/drive-eject";
+/// The blank floppy creation route.
+constexpr std::string_view kBlankFloppyPath = "/api/test/blank-floppy";
 /// The failure reason for a release build or with `utcp=0`.
 constexpr std::string_view kReasonUtcpUnavailable = "utcp.unavailable";
 /// The recovery image used by `start_from_disk`.
@@ -49,6 +56,8 @@ constexpr auto kRecoveryImage = std::to_array("/disks/nextstep-3.3.img");
 constexpr std::string_view kDiskFolder = "/disks/";
 /// The largest drive-kind name the route reads.
 constexpr std::size_t kDeviceNameBytesMax = 16;
+/// The bytes in a blank floppy size string, including room for all seven digits.
+constexpr std::size_t kFloppySizeTextBytesMax = 8;
 /// The failure reason when an earlier Previous request is still pending.
 constexpr std::string_view kReasonPreviousBusy = "previous_busy";
 /// The failure reason when Previous cannot take a request.
@@ -238,6 +247,102 @@ std::optional<DriveInput> ParseDrive(const json::Value &arguments) {
     input.write_protected = protection->GetKind() == json::Kind::kTrue ? 1 : 0;
   }
   return input;
+}
+
+/** @brief A validated optical or floppy connection change. */
+struct ConnectionRequest {
+  unsigned slot = static_cast<unsigned>(next::kFirstOpticalDrive);  ///< The drive, from `7` to `9`.
+  int connected = 0;  ///< Whether the drive is connected.
+};
+
+/** @brief A validated drive eject. */
+struct EjectRequest {
+  unsigned slot = 0;  ///< The drive, from `0` to `9`.
+};
+
+/**
+ * @brief Parses and validates a drive-connection request body.
+ *
+ * @param arguments The argument object.
+ * @return The drive and requested connection, or none when invalid.
+ */
+std::optional<ConnectionRequest> ParseConnection(const json::Value &arguments) {
+  constexpr std::array<std::string_view, 2> allowed{"slot", "connected"};
+  if (arguments.GetKind() != json::Kind::kObject || !arguments.OnlyMembers(allowed)) {
+    return std::nullopt;
+  }
+  const std::optional<json::Value> slot = arguments.Member("slot");
+  const std::optional<json::Value> connected = arguments.Member("connected");
+  if (!slot || !connected) {
+    return std::nullopt;
+  }
+  const std::optional<std::int64_t> number = slot->Integer();
+  const bool valid = connected->GetKind() == json::Kind::kTrue || connected->GetKind() == json::Kind::kFalse;
+  if (!number || !valid || *number < static_cast<std::int64_t>(next::kFirstOpticalDrive) || *number >= static_cast<std::int64_t>(next::kDrives)) {
+    return std::nullopt;
+  }
+  return ConnectionRequest{.slot = static_cast<unsigned>(*number), .connected = connected->GetKind() == json::Kind::kTrue ? 1 : 0};
+}
+
+/**
+ * @brief Parses and validates a drive-eject request body.
+ *
+ * @param arguments The argument object.
+ * @return The drive to eject, or none when invalid.
+ */
+std::optional<EjectRequest> ParseEject(const json::Value &arguments) {
+  constexpr std::array<std::string_view, 1> allowed{"slot"};
+  if (arguments.GetKind() != json::Kind::kObject || !arguments.OnlyMembers(allowed)) {
+    return std::nullopt;
+  }
+  const std::optional<json::Value> slot = arguments.Member("slot");
+  if (!slot) {
+    return std::nullopt;
+  }
+  const std::optional<std::int64_t> number = slot->Integer();
+  return number && *number >= 0 && *number < static_cast<std::int64_t>(next::kDrives) ? std::optional(EjectRequest{.slot = static_cast<unsigned>(*number)}) : std::nullopt;
+}
+
+/** @brief A validated blank floppy creation. */
+struct BlankFloppyRequest {
+  unsigned bytes = 0;       ///< The image size, one of `next::kFloppyBlanks`.
+  int write_protected = 0;  ///< Whether the inserted image is write protected.
+};
+
+/**
+ * @brief Parses and validates a blank-floppy request body.
+ *
+ * @param arguments The argument object.
+ * @return The image size and protection, or none when invalid.
+ */
+std::optional<BlankFloppyRequest> ParseBlankFloppy(const json::Value &arguments) {
+  constexpr std::array<std::string_view, 2> allowed{"bytes", "write_protected"};
+  if (arguments.GetKind() != json::Kind::kObject || !arguments.OnlyMembers(allowed)) {
+    return std::nullopt;
+  }
+  std::array<char, kFloppySizeTextBytesMax> bytes_text{};
+  const std::optional<std::string> bytes = TextOf(arguments.Member("bytes"), bytes_text);
+  if (!bytes) {
+    return std::nullopt;
+  }
+  BlankFloppyRequest request;
+  bool known = false;
+  for (const next::BlankDisk &blank : next::kFloppyBlanks) {
+    if (*bytes == std::to_string(blank.bytes)) {
+      request.bytes = static_cast<unsigned>(blank.bytes);
+      known = true;
+    }
+  }
+  if (!known) {
+    return std::nullopt;
+  }
+  if (const std::optional<json::Value> protection = arguments.Member("write_protected")) {
+    if (protection->GetKind() != json::Kind::kTrue && protection->GetKind() != json::Kind::kFalse) {
+      return std::nullopt;
+    }
+    request.write_protected = protection->GetKind() == json::Kind::kTrue ? 1 : 0;
+  }
+  return request;
 }
 
 /**
@@ -451,6 +556,111 @@ void SetDrive(const Request &request, Answer &answer, EmulatorSource &emulator, 
 }
 
 /**
+ * @brief Handles an optical or floppy connection change.
+ *
+ * @param request The request and JSON body.
+ *
+ * @param answer The answer.
+ *
+ * @param emulator Previous.
+ *
+ * @param bodies The response bodies.
+ */
+void SetDriveConnection(const Request &request, Answer &answer, EmulatorSource &emulator, JsonBodies &bodies) {
+  if (!request.head->query.empty()) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  json::Document document;
+  if (!document.Parse(request.body)) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  const std::optional<ConnectionRequest> connection = ParseConnection(document.Root());
+  if (!connection) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  const std::string_view unavailable = PreviousUnavailable(emulator);
+  if (!unavailable.empty()) {
+    ActionResult(answer, bodies, false, unavailable);
+    return;
+  }
+  const bool accepted = prvsly_next_request_drive_connection(connection->slot, connection->connected) != 0;
+  ActionResult(answer, bodies, accepted, accepted ? std::string_view{} : kReasonPreviousBusy);
+}
+
+/**
+ * @brief Handles a drive eject.
+ *
+ * @param request The request and JSON body.
+ *
+ * @param answer The answer.
+ *
+ * @param emulator Previous.
+ *
+ * @param bodies The response bodies.
+ */
+void EjectDrive(const Request &request, Answer &answer, EmulatorSource &emulator, JsonBodies &bodies) {
+  if (!request.head->query.empty()) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  json::Document document;
+  if (!document.Parse(request.body)) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  const std::optional<EjectRequest> eject = ParseEject(document.Root());
+  if (!eject) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  const std::string_view unavailable = PreviousUnavailable(emulator);
+  if (!unavailable.empty()) {
+    ActionResult(answer, bodies, false, unavailable);
+    return;
+  }
+  const bool accepted = prvsly_next_request_eject(eject->slot) != 0;
+  ActionResult(answer, bodies, accepted, accepted ? std::string_view{} : kReasonPreviousBusy);
+}
+
+/**
+ * @brief Handles blank floppy creation.
+ *
+ * @param request The request and JSON body.
+ *
+ * @param answer The answer.
+ *
+ * @param emulator Previous.
+ *
+ * @param bodies The response bodies.
+ */
+void MakeBlankFloppy(const Request &request, Answer &answer, EmulatorSource &emulator, JsonBodies &bodies) {
+  if (!request.head->query.empty()) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  json::Document document;
+  if (!document.Parse(request.body)) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  const std::optional<BlankFloppyRequest> blank = ParseBlankFloppy(document.Root());
+  if (!blank) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  const std::string_view unavailable = PreviousUnavailable(emulator);
+  if (!unavailable.empty()) {
+    ActionResult(answer, bodies, false, unavailable);
+    return;
+  }
+  const bool accepted = prvsly_next_request_blank_floppy(blank->bytes, blank->write_protected) != 0;
+  ActionResult(answer, bodies, accepted, accepted ? std::string_view{} : kReasonPreviousBusy);
+}
+
+/**
  * @brief Handles one Previous action with no input.
  *
  * @param request The request.
@@ -515,7 +725,9 @@ SystemRoutes::SystemRoutes(Platform &platform, EmulatorSource &emulator) : m_pPl
 
 RouteAccess SystemRoutes::AccessOf(http::Method method, std::string_view path) const {
   const bool state = method == http::Method::kGet && path == kStatePath;
-  const bool action = method == http::Method::kPost && (path == kStartPath || path == kDrivePath || path == kRestartPath || path == kSwitchOffPath);
+  const bool action = method == http::Method::kPost &&
+                      (path == kStartPath || path == kDrivePath || path == kConnectionPath || path == kEjectPath || path == kBlankFloppyPath || path == kRestartPath ||
+                       path == kSwitchOffPath);
   return state || action ? RouteAccess::kSession : RouteAccess::kNone;
 }
 
@@ -530,6 +742,12 @@ void SystemRoutes::Handle(const Request &request, Answer &answer) {
     GetSystemState(request, answer, *m_pPlatform, *m_pEmulator, m_Bodies);
   } else if (path == kDrivePath) {
     SetDrive(request, answer, *m_pEmulator, m_Bodies);
+  } else if (path == kConnectionPath) {
+    SetDriveConnection(request, answer, *m_pEmulator, m_Bodies);
+  } else if (path == kEjectPath) {
+    EjectDrive(request, answer, *m_pEmulator, m_Bodies);
+  } else if (path == kBlankFloppyPath) {
+    MakeBlankFloppy(request, answer, *m_pEmulator, m_Bodies);
   } else if (path == kStartPath || path == kRestartPath) {
     RestartNext(request, answer, *m_pEmulator, m_Bodies, path == kStartPath);
   } else {

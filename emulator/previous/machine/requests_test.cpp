@@ -5,17 +5,20 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "emulator/previous/machine/blank_disks.hpp"
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
 
 #include "core/next/next_shutdown.hpp"
 #include "core/testing/check.hpp"
+#include "core/text/copy_text.hpp"
 #include "emulator/previous/input/next_input.h"
 #include "host/clock.h"
 #include "host/log.h"
 #include "host/system.h"
 
+#include <cstdint>
 #include <vector>
 #include <string_view>
 
@@ -34,6 +37,9 @@ prvsly::machine::NextSettings s_Settings;
 prvsly::machine::NextSettings s_Chosen;
 prvsly::machine::NextSettings s_Shown;
 prvsly::machine::AfterSettings s_After = prvsly::machine::AfterSettings::Nothing;
+unsigned s_BlankCalls = 0;
+std::uint64_t s_BlankBytes = 0;
+prvsly::machine::BlankOutcome s_BlankOutcome = prvsly::machine::BlankOutcome::Made;
 std::vector<int> s_Keys;
 
 void TestSettingsWaitForTheirPanelAndShutdown() {
@@ -192,6 +198,34 @@ void TestDriveConnectionAndEject() {
   prvsly::machine::HandleRequests();
 }
 
+void TestBlankFloppy() {
+  s_BlankCalls = 0;
+  s_BlankOutcome = prvsly::machine::BlankOutcome::Made;
+  s_Closes = 0;
+  s_Settings = prvsly::machine::NextSettings{};
+  prvsly::test::Check(prvsly_next_request_blank_floppy(1474560, 1) == 1 && prvsly_next_request_blank_floppy(737280, 0) == 0, kName,
+                      "only one blank floppy request waits");
+  prvsly::test::Check(prvsly_next_pending_requests() != 0, kName, "a blank floppy request is pending");
+  prvsly::machine::HandleRequests();
+  const prvsly::machine::DriveSettings &made = s_Chosen.drives.at(9);
+  prvsly::test::Check(s_BlankCalls == 1 && s_BlankBytes == 1474560 && s_Closes == 1 && s_After == prvsly::machine::AfterSettings::Nothing &&
+                          made.connected && made.inserted && made.image.View() == "/disks/blank1440.fd" && made.write_protected &&
+                          prvsly_next_pending_requests() == 0,
+                      kName, "a blank floppy is made and inserted with protection through the F12 settings path");
+  s_BlankOutcome = prvsly::machine::BlankOutcome::NotCreated;
+  prvsly::test::Check(prvsly_next_request_blank_floppy(737280, 0) == 1, kName, "a 720 KB blank floppy is accepted");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_BlankCalls == 2 && s_BlankBytes == 737280 && s_Closes == 1 && prvsly_next_pending_requests() == 0, kName,
+                      "a failed blank floppy does not change the drive settings");
+  s_BlankOutcome = prvsly::machine::BlankOutcome::Made;
+  prvsly::test::Check(prvsly_next_request_blank_floppy(2949120, 0) == 1, kName, "a 2.88 MB blank floppy is accepted");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_BlankCalls == 3 && s_BlankBytes == 2949120 && s_Closes == 2 && !s_Chosen.drives.at(9).write_protected, kName,
+                      "the largest blank floppy can be writable");
+  prvsly::test::Check(prvsly_next_request_blank_floppy(1, 0) == 0 && prvsly_next_request_blank_floppy(1474560, 2) == 0 && s_BlankCalls == 3,
+                      kName, "an unknown size or protection is refused without creating a file");
+}
+
 void TestPowerWithoutARunningNext() {
   s_Running = false;
   prvsly_next_request_power(PRVSLY_POWER_OFF);
@@ -257,6 +291,12 @@ void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, Af
   s_Settings = chosen;
 }
 CNF_PARAMS &NextStartSettings() { return ConfigureParams; }
+BlankOutcome MakeBlankDisk(const next::BlankDisk &blank, std::span<char> path, BlankProgress, void *) {
+  ++s_BlankCalls;
+  s_BlankBytes = blank.bytes;
+  prvsly::CopyText("/disks/blank1440.fd", path);
+  return s_BlankOutcome;
+}
 void NoteSettingsChanged() {}
 void SaveSettingsIfChanged() {}
 void WriteFilesOut() {}
@@ -284,6 +324,7 @@ int main() {
   TestRequestedRestartAnswersAndWaits();
   TestOtherRequestsKeepTheirOrder();
   TestDriveConnectionAndEject();
+  TestBlankFloppy();
   TestPowerWithoutARunningNext();
   TestLapsedPowerRequests();
   TestKioskAnswersOnlyThePanelPresentAtTheTick();

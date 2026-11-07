@@ -7,6 +7,7 @@
 
 #include "interface/admin-utcp/system_routes.hpp"
 
+#include "core/next/next_blanks.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_images.hpp"
 #include "core/settings/settings.h"
@@ -45,6 +46,8 @@ constexpr std::string_view kSwitchOffPath = "/api/test/switch-off-next";
 constexpr std::string_view kConnectionPath = "/api/test/drive-connection";
 /// The drive eject route.
 constexpr std::string_view kEjectPath = "/api/test/drive-eject";
+/// The blank floppy creation route.
+constexpr std::string_view kBlankFloppyPath = "/api/test/blank-floppy";
 /// The failure reason for a release build or with `utcp=0`.
 constexpr std::string_view kReasonUtcpUnavailable = "utcp.unavailable";
 /// The recovery image used by `start_from_disk`.
@@ -296,6 +299,45 @@ std::optional<EjectRequest> ParseEject(const json::Value &arguments) {
   }
   const std::optional<std::int64_t> number = slot->Integer();
   return number && *number >= 0 && *number < static_cast<std::int64_t>(next::kDrives) ? std::optional(EjectRequest{.slot = static_cast<unsigned>(*number)}) : std::nullopt;
+}
+
+/** @brief A validated blank floppy creation. */
+struct BlankFloppyRequest {
+  unsigned bytes = 0;       ///< The image size, one of `next::kFloppyBlanks`.
+  int write_protected = 0;  ///< Whether the inserted image is write protected.
+};
+
+/**
+ * @brief Parses and validates a blank-floppy request body.
+ *
+ * @param arguments The argument object.
+ * @return The image size and protection, or none when invalid.
+ */
+std::optional<BlankFloppyRequest> ParseBlankFloppy(const json::Value &arguments) {
+  constexpr std::array<std::string_view, 2> allowed{"bytes", "write_protected"};
+  if (arguments.GetKind() != json::Kind::kObject || !arguments.OnlyMembers(allowed)) {
+    return std::nullopt;
+  }
+  const std::optional<json::Value> bytes_value = arguments.Member("bytes");
+  const std::optional<std::int64_t> bytes = bytes_value ? bytes_value->Integer() : std::nullopt;
+  if (!bytes) {
+    return std::nullopt;
+  }
+  bool known = false;
+  for (const next::BlankDisk &blank : next::kFloppyBlanks) {
+    known = known || (*bytes >= 0 && static_cast<std::uint64_t>(*bytes) == blank.bytes);
+  }
+  if (!known) {
+    return std::nullopt;
+  }
+  BlankFloppyRequest request{.bytes = static_cast<unsigned>(*bytes)};
+  if (const std::optional<json::Value> protection = arguments.Member("write_protected")) {
+    if (protection->GetKind() != json::Kind::kTrue && protection->GetKind() != json::Kind::kFalse) {
+      return std::nullopt;
+    }
+    request.write_protected = protection->GetKind() == json::Kind::kTrue ? 1 : 0;
+  }
+  return request;
 }
 
 /**
@@ -579,6 +621,41 @@ void EjectDrive(const Request &request, Answer &answer, EmulatorSource &emulator
 }
 
 /**
+ * @brief Handles blank floppy creation.
+ *
+ * @param request The request and JSON body.
+ *
+ * @param answer The answer.
+ *
+ * @param emulator Previous.
+ *
+ * @param bodies The response bodies.
+ */
+void MakeBlankFloppy(const Request &request, Answer &answer, EmulatorSource &emulator, JsonBodies &bodies) {
+  if (!request.head->query.empty()) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  json::Document document;
+  if (!document.Parse(request.body)) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  const std::optional<BlankFloppyRequest> blank = ParseBlankFloppy(document.Root());
+  if (!blank) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  const std::string_view unavailable = PreviousUnavailable(emulator);
+  if (!unavailable.empty()) {
+    ActionResult(answer, bodies, false, unavailable);
+    return;
+  }
+  const bool accepted = prvsly_next_request_blank_floppy(blank->bytes, blank->write_protected) != 0;
+  ActionResult(answer, bodies, accepted, accepted ? std::string_view{} : kReasonPreviousBusy);
+}
+
+/**
  * @brief Handles one Previous action with no input.
  *
  * @param request The request.
@@ -644,7 +721,8 @@ SystemRoutes::SystemRoutes(Platform &platform, EmulatorSource &emulator) : m_pPl
 RouteAccess SystemRoutes::AccessOf(http::Method method, std::string_view path) const {
   const bool state = method == http::Method::kGet && path == kStatePath;
   const bool action = method == http::Method::kPost &&
-                      (path == kStartPath || path == kDrivePath || path == kConnectionPath || path == kEjectPath || path == kRestartPath || path == kSwitchOffPath);
+                      (path == kStartPath || path == kDrivePath || path == kConnectionPath || path == kEjectPath || path == kBlankFloppyPath || path == kRestartPath ||
+                       path == kSwitchOffPath);
   return state || action ? RouteAccess::kSession : RouteAccess::kNone;
 }
 
@@ -663,6 +741,8 @@ void SystemRoutes::Handle(const Request &request, Answer &answer) {
     SetDriveConnection(request, answer, *m_pEmulator, m_Bodies);
   } else if (path == kEjectPath) {
     EjectDrive(request, answer, *m_pEmulator, m_Bodies);
+  } else if (path == kBlankFloppyPath) {
+    MakeBlankFloppy(request, answer, *m_pEmulator, m_Bodies);
   } else if (path == kStartPath || path == kRestartPath) {
     RestartNext(request, answer, *m_pEmulator, m_Bodies, path == kStartPath);
   } else {

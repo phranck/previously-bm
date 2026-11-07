@@ -28,9 +28,12 @@ MONOCHROME_WORKSPACE = "next5-2026-11-04-before.ppm.gz"
 # The Workspace with no panel in front of it on next4.fritz.box, a NeXTstation
 # TurboColor, recorded on November 4, 2026.
 TURBOCOLOR_WORKSPACE = "next4-2026-11-04-workspace.ppm.gz"
-# The screens.json entries of the Power panel and the Workspace.
+# The No Start Disk panel on next4.fritz.box, recorded on November 6, 2026.
+NO_START_DISK_RECORDING = "next4-2026-11-06-no-start-disk.ppm.gz"
+# The screens.json entries of the Power panel, the Workspace and No Start Disk.
 POWER_PANEL = "power_panel"
 WORKSPACE = "workspace"
+NO_START_DISK = "no_start_disk"
 
 
 class PowerPanelTest(unittest.TestCase):
@@ -60,6 +63,18 @@ class WorkspaceTest(unittest.TestCase):
         for name in (MONOCHROME_POWER_PANEL, TURBOCOLOR_POWER_PANEL):
             with self.subTest(recording=name):
                 self.assertFalse(screens.shows(recording(name), WORKSPACE))
+
+
+class NoStartDiskTest(unittest.TestCase):
+    """The No Start Disk fixture is a visual reference, not a polling input."""
+
+    def test_the_recorded_panel_matches_its_visual_reference(self):
+        self.assertTrue(screens.shows(recording(NO_START_DISK_RECORDING), NO_START_DISK))
+
+    def test_the_workspace_alone_is_not_no_start_disk(self):
+        for name in (MONOCHROME_WORKSPACE, TURBOCOLOR_WORKSPACE):
+            with self.subTest(recording=name):
+                self.assertFalse(screens.shows(recording(name), NO_START_DISK))
 
 
 if __name__ == "__main__":

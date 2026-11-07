@@ -38,6 +38,7 @@
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
 #include "emulator/previous/machine/start_disk.hpp"
+#include "emulator/previous/machine/state.hpp"
 #include "emulator/previous/network/next_network.h"
 #include "emulator/previous/profile/profile.h"
 #include "emulator/previous/screen/next_screen.h"
@@ -410,6 +411,7 @@ void WaitForKey() {
  * @param why Why.
  */
 [[noreturn]] void Stopped(const char *why) {
+  prvsly::machine::SetDialog(prvsly::machine::Dialog::Stopped);
   static_cast<void>(prvsly_front_stopped(PRVSLY_STOP_PREVIOUS, why));
   for (;;) {
     prvsly_next_idle();
@@ -442,6 +444,7 @@ bool PowerPanelShown() {
 }
 
 void WaitToRestart(enum prvsly_stop stop) {
+  SetDialog(stop == PRVSLY_STOP_SWITCHED_OFF ? Dialog::SwitchedOff : stop == PRVSLY_STOP_HALTED ? Dialog::Halted : Dialog::Stopped);
   if (prvsly_front_stopped(stop, nullptr) == 0) {
     WaitForKey();
   }
@@ -451,6 +454,7 @@ void WaitToRestart(enum prvsly_stop stop) {
 
 void AskForStartDisk() {
   for (;;) {
+    NoteStartDiskCheck();
     s_Front.starts.Looked(prvsly_next_starts());
     const NextSettings settings = ReadNextSettings();
     const next::BootDevice start = At(std::span{next::kStartDevices}, settings.start_from).device;
@@ -458,6 +462,7 @@ void AskForStartDisk() {
     if (!missing || bQuitProgram) {
       return;
     }
+    SetDialog(DialogOf(*missing));
     prvsly_log(kNoStartDiskLine);
     // Paused while it asks, as while it waits to restart, so the NeXT's time
     // doesn't run on; left as it was found, which at the first start is paused.
@@ -469,6 +474,7 @@ void AskForStartDisk() {
     prvsly_next_release_keys();
     HandleRequests();
     if (answer != PRVSLY_START_LOOK_AGAIN) {
+      NoteStartDiskCheck();
       return;
     }
   }
@@ -515,6 +521,7 @@ void Tick() {
   // runs again only after this tick.
   if (s_Front.starts.Unlooked(prvsly_next_starts())) {
     AskForStartDisk();
+    SetDialog(Dialog::None);
     ShowNextAgain();
   }
 }

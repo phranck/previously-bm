@@ -91,7 +91,9 @@ void TestOtherRequestsKeepTheirOrder() {
   prvsly::test::Check(prvsly_next_request_drive(0, PRVSLY_DRIVE_HARD_DISK, nullptr, 1) == 1 &&
                       prvsly_next_request_drive(0, PRVSLY_DRIVE_CD_ROM, "ignored.iso", 0) == 0, kName,
                       "only one drive request waits");
+  prvsly::test::Check(prvsly_next_pending_requests() != 0, kName, "a queued drive request is visible as pending");
   prvsly::machine::HandleRequests();
+  prvsly::test::Check(prvsly_next_pending_requests() == 0, kName, "taking up the drive request clears its pending state");
   prvsly::test::Check(!ConfigureParams.SCSI.target[0].bDiskInserted && ConfigureParams.SCSI.target[0].bWriteProtected,
                       kName, "an empty protected drive is applied");
   static_cast<void>(prvsly_next_request_drive(0, PRVSLY_DRIVE_CD_ROM, "disc.iso", PRVSLY_DRIVE_KEEP_PROTECTION));

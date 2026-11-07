@@ -1,0 +1,18 @@
+/**
+ * @file utcp_switch_test.cpp
+ * @brief Tests the UTCP switch in a test build.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "core/testing/check.hpp"
+#include "interface/f12/utcp_switch_test.hpp"
+
+/**
+ * @brief Runs the UTCP switch test with the test API enabled.
+ * @return The check framework's result.
+ */
+int main() {
+  prvsly::test::Check(prvsly::f12::UtcpSwitchMatchesBuild(), "UTCP switch", "the switch is enabled exactly in a test build");
+  return prvsly::test::Finish();
+}

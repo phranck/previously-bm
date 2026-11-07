@@ -9,8 +9,9 @@
  * Previous's own settings dialog does, but for a change that needs the NeXT
  * started again, which waits until NeXTSTEP has shut down
  * (`CloseWithSettings()`). This header names none of Previous's types, so the menu
- * and its host tests use it without Previous. Only the emulator's thread
- * calls these.
+ * and its host tests use it without Previous. The emulator and the admin call
+ * these on core 1 without yielding. Circle schedules the admin only while the
+ * emulator waits, so neither reads nor writes these settings concurrently.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

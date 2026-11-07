@@ -27,6 +27,7 @@
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
 #include "emulator/previous/machine/next_machine.h"
+#include "emulator/previous/machine/state.hpp"
 #include "host/clock.h"
 #include "host/log.h"
 
@@ -171,12 +172,14 @@ namespace prvsly::machine {
 bool NextRuns() { return s_Run.running && !bQuitProgram; }
 
 void SwitchOffNow() {
+  SetDialog(Dialog::SwitchedOff);
   prvsly_log(kSwitchedOffNowLine);
   s_Run.switched_off = true;
   M68000_Stop();
 }
 
 void Stop(const char *why) {
+  SetDialog(Dialog::Stopped);
   if (s_Run.stop.front() == '\0') {
     CopyText(why, s_Run.stop);
   }
@@ -230,6 +233,7 @@ const char *RunPrevious(const char *config_file) {
   }
   // Its Main_Loop(), and its CPU thread's starting the CPU again.
   Main_UnPauseEmulation();
+  SetDialog(Dialog::None);
   s_Run.running = true;
   for (;;) {
     CycInt_AddTimeEvent(kFirstTickMicroseconds, 0, EVENT_MAIN_EVENT);
@@ -268,6 +272,7 @@ const char *RunPrevious(const char *config_file) {
       if (bQuitProgram) {
         return StopText();
       }
+      SetDialog(Dialog::None);
       s_Run.running = true;
     }
   }
@@ -300,6 +305,7 @@ void Main_SpeedReset() {
   s_Run.speed_time = real_time;
   s_Run.speed_cycles = nCyclesMainCounter;
   s_Run.switched_on_at = prvsly_time();
+  prvsly::machine::SetDialog(prvsly::machine::Dialog::Starting);
   ++s_Run.starts;
 }
 
@@ -361,6 +367,7 @@ bool Main_UnPauseEmulation() {
  * (`WaitToRestart()`).
  */
 void Main_Halt() {
+  prvsly::machine::SetDialog(prvsly::machine::Dialog::Halted);
   prvsly_log("the NeXT's CPU halted");
   s_Run.halted = true;
   M68000_Stop();
@@ -371,6 +378,7 @@ void Main_Halt() {
  *         the run shows the Switched Off message (`WaitToRestart()`); whether
  *         Previous asks to confirm is left aside. */
 void Main_RequestQuit(bool /*confirm*/) {
+  prvsly::machine::SetDialog(prvsly::machine::Dialog::SwitchedOff);
   prvsly_log(kSwitchedOffLine);
   s_Run.switched_off = true;
   M68000_Stop();

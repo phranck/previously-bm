@@ -58,8 +58,8 @@ enum class Effect : std::uint8_t {
   /// optical disk or a floppy: what a disk change does depends on the drive.
   RestartsNextForHardDisk,
   /// Previously takes the change after it restarts: the sound output, the
-  /// boot screen and everything on the Network panel are read once, as it
-  /// starts.
+  /// boot screen and the Network panel's connection, web UI, address and time
+  /// zone are read once, as it starts. UTCP uses `AtOnce` instead.
   AfterRestart,
   /// A button, which does something and holds no value (`Action`).
   Action,
@@ -134,6 +134,7 @@ enum class Setting : std::uint8_t {
   SoundPlaying,          ///< The output that plays now, and its name.
   Connection,            ///< Off, Ethernet or Wi-Fi.
   WebUi,                 ///< The web UI, the HTTP admin, on or off.
+  Utcp,                  ///< The UTCP endpoint in a test build, on or off.
   AdminAddress,          ///< The admin's address shown at each start, on or off.
   TimeZone,              ///< The time zone, UTC-12 to UTC+14.
   WifiNetwork,           ///< The Wi-Fi network chosen from those in reach.
@@ -178,6 +179,7 @@ enum class Shown : std::uint8_t {
 /** @brief When a control can be used; it is drawn disabled otherwise. */
 enum class Enabled : std::uint8_t {
   Always,       ///< Always. The default.
+  TestBuild,    ///< Only in a test build (`PRVSLY_TEST_API`): the UTCP switch.
   DiskInDrive,  ///< While the drive the Disks panel shows has a disk in it: Eject.
   /// While New Blank Disk... makes disks for the drive the Disks panel shows,
   /// which it does for a SCSI target and a floppy drive and not for an optical

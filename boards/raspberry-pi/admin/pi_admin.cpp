@@ -41,10 +41,11 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_Listed(m_ListedStore),
       m_Kernel(m_KernelStore),
 #if PRVSLY_TEST_API
+      m_System(m_Platform, m_Emulator),
       m_Test(PublishedClaimCode),
 #endif
 #if PRVSLY_TEST_API
-      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_Kernel, &m_Test.Routes()},
+      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_Kernel, &m_Catalog, &m_System, &m_Test.Routes()},
 #else
       m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_Kernel},
 #endif

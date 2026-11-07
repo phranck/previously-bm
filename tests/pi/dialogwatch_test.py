@@ -101,7 +101,7 @@ class Watching(unittest.TestCase):
     """Gives a test TEST_SCREENS in place of screens.json, and puts back
     every module attribute a test replaces."""
 
-    TESTLOOP_NAMES = ("status", "screenshot", "key", "read_log")
+    TESTLOOP_NAMES = ("status", "screenshot", "key", "read_log", "request")
     DIALOGWATCH_NAMES = ("STABLE_SECONDS", "POLL_SECONDS", "HOSTS", "ANSWERS", "held_by")
 
     def setUp(self):
@@ -133,6 +133,8 @@ class Watching(unittest.TestCase):
         testloop.status = status
         testloop.screenshot = screenshot
         testloop.key = lambda host, usage: presses.append((host, usage))
+        testloop.request = lambda host, path, data=None, method="GET", timeout=None, repeatable=None: json.dumps(
+            {"previous": {"dialog": "none"}}).encode("utf-8")
         return screenshots, presses
 
 
@@ -241,6 +243,129 @@ def log_of(*events):
     """A Pi's log with the EVENTS, one line each, after a line of kernel noise."""
     return "Nov  2 17:55:21.47 prvsly: speed 116%\n" + "".join(
         "Nov  2 17:56:30.21 prvsly: %s\n" % event for event in events)
+
+
+class NoStartDiskTest(Watching):
+    """No Start Disk uses structured state and native recovery, never pixels."""
+
+    def setUp(self):
+        super().setUp()
+        dialogwatch.ANSWERS[dialogwatch.NO_START_DISK] = dialogwatch.answer_no_start_disk
+        testloop.status = lambda host: {"test_build": True}
+
+    def test_every_no_start_disk_variant_is_recognized(self):
+        for variant in ("no_start_disk_scsi", "no_start_disk_optical", "no_start_disk_floppy"):
+            with self.subTest(variant=variant):
+                requests = []
+
+                def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+                    requests.append(path)
+                    return json.dumps({"previous": {"dialog": variant}}).encode("utf-8")
+
+                testloop.request = request
+                self.assertEqual(dialogwatch.no_start_disk_dialog(WATCHED_HOST), dialogwatch.NO_START_DISK)
+                self.assertEqual(requests, ["/api/test/system-state"])
+
+    def test_another_structured_dialog_is_not_no_start_disk(self):
+        testloop.request = lambda host, path, data=None, method="GET", timeout=None, repeatable=None: json.dumps(
+            {"previous": {"dialog": "power_panel"}}).encode("utf-8")
+        self.assertIsNone(dialogwatch.no_start_disk_dialog(WATCHED_HOST))
+
+    def test_recovery_reports_only_acceptance(self):
+        for accepted, expected in ((True, True), (False, False)):
+            with self.subTest(accepted=accepted):
+                calls = []
+
+                def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+                    calls.append((path, data, method))
+                    return json.dumps({"accepted": accepted}).encode("utf-8")
+
+                testloop.request = request
+                self.assertEqual(dialogwatch.answer_no_start_disk(WATCHED_HOST), expected)
+                self.assertEqual(calls, [("/api/test/start-from-disk", b"", "POST")])
+
+    def test_watch_host_recovers_every_variant_without_a_screenshot(self):
+        for variant in ("no_start_disk_scsi", "no_start_disk_optical", "no_start_disk_floppy"):
+            with self.subTest(variant=variant):
+                calls = []
+
+                def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+                    calls.append((method, path))
+                    if method == "POST":
+                        return b'{"accepted":true}'
+                    return json.dumps({"previous": {"dialog": variant}}).encode("utf-8")
+
+                testloop.request = request
+                testloop.screenshot = lambda host: self.fail("No Start Disk must not request a screenshot")
+                lines = []
+                watch = {}
+                dialogwatch.watch_host(WATCHED_HOST, watch, 0, lines.append)
+                dialogwatch.watch_host(WATCHED_HOST, watch, dialogwatch.STABLE_SECONDS, lines.append)
+                self.assertEqual(calls, [("GET", "/api/test/system-state"),
+                                         ("GET", "/api/test/system-state"),
+                                         ("POST", "/api/test/start-from-disk")])
+                self.assertEqual(lines[-1].split(" ", 2)[2],
+                                 "%s %s" % (dialogwatch.NO_START_DISK, dialogwatch.answer_no_start_disk.__name__))
+
+    def test_another_dialog_keeps_the_screenshot_path(self):
+        calls = []
+
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            self.assertEqual(method, "GET")
+            calls.append(path)
+            return json.dumps({"previous": {"dialog": "power_panel"}}).encode("utf-8")
+
+        screenshots = []
+        presses = []
+        testloop.request = request
+        testloop.screenshot = lambda host: screenshots.append(host) or ppm(DIALOG_PIXEL)
+        testloop.key = lambda host, usage: presses.append((host, usage))
+        lines = []
+        watch = {}
+        dialogwatch.watch_host(WATCHED_HOST, watch, 0, lines.append)
+        dialogwatch.watch_host(WATCHED_HOST, watch, dialogwatch.STABLE_SECONDS, lines.append)
+        self.assertEqual(calls, ["/api/test/system-state", "/api/test/system-state"])
+        self.assertEqual(screenshots, [WATCHED_HOST, WATCHED_HOST])
+        self.assertEqual(presses, [(WATCHED_HOST, TEST_USAGE)])
+        self.assertEqual(lines[-1].split(" ", 2)[2], "%s %s" % (ANSWERED_DIALOG, close_panel.__name__))
+
+    def test_utcp_unavailable_keeps_visual_dialogs_working(self):
+        for name, answer, usage in (("power_panel", close_panel, TEST_USAGE),
+                                    ("switched_off", dialogwatch.answer_switched_off, testloop.USAGE_RETURN)):
+            with self.subTest(dialog=name):
+                def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+                    raise testloop.Refused(method, path, FORBIDDEN, '{"reason":"utcp.unavailable"}')
+
+                screenshots = []
+                presses = []
+                testloop.request = request
+                testloop.screenshot = lambda host: screenshots.append(host) or ppm(DIALOG_PIXEL)
+                testloop.key = lambda host, pressed: presses.append((host, pressed))
+                screens.load_screens = lambda: {name: TEST_SCREENS[ANSWERED_DIALOG]}
+                dialogwatch.ANSWERS = {name: answer}
+                lines = []
+                watch = {}
+                dialogwatch.watch_host(WATCHED_HOST, watch, 0, lines.append)
+                dialogwatch.watch_host(WATCHED_HOST, watch, dialogwatch.STABLE_SECONDS, lines.append)
+                self.assertEqual(screenshots, [WATCHED_HOST, WATCHED_HOST])
+                self.assertEqual(presses, [(WATCHED_HOST, usage)])
+                self.assertEqual(lines[-1].split(" ", 2)[2], "%s %s" % (name, answer.__name__))
+
+    def test_utcp_unavailable_does_not_use_visual_no_start_disk_recovery(self):
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            raise testloop.Refused(method, path, FORBIDDEN, '{"reason":"utcp.unavailable"}')
+
+        screenshots = []
+        testloop.request = request
+        testloop.screenshot = lambda host: screenshots.append(host) or ppm(DIALOG_PIXEL)
+        testloop.key = lambda host, usage: self.fail("No Start Disk must not be recovered while UTCP is off")
+        screens.load_screens = lambda: {dialogwatch.NO_START_DISK: TEST_SCREENS[ANSWERED_DIALOG]}
+        lines = []
+        watch = {}
+        dialogwatch.watch_host(WATCHED_HOST, watch, 0, lines.append)
+        dialogwatch.watch_host(WATCHED_HOST, watch, dialogwatch.STABLE_SECONDS, lines.append)
+        self.assertEqual(screenshots, [WATCHED_HOST, WATCHED_HOST])
+        self.assertEqual([line.split(" ", 2)[2] for line in lines], [dialogwatch.STATE_WATCHED])
 
 
 class PowerPanelTest(Watching):
@@ -471,6 +596,7 @@ class AdminTest(SignedIn):
 
     def test_a_dialog_on_an_admin_is_answered_with_its_key(self):
         bodies = {"/api/status": json.dumps({"test_build": True}).encode("utf-8"),
+                  "/api/test/system-state": b'{"previous":{"dialog":"none"}}',
                   "/api/test/screen": ppm(DIALOG_PIXEL)}
         lines = []
         watch = {}
@@ -483,6 +609,21 @@ class AdminTest(SignedIn):
         self.assertEqual(admin.paths("GET").count("/api/test/screen"), 2)
         self.assertEqual([line.split(" ", 2)[2] for line in lines],
                          [dialogwatch.STATE_WATCHED, "%s %s" % (ANSWERED_DIALOG, close_panel.__name__)])
+
+    def test_no_start_disk_on_an_admin_is_recovered_without_a_screenshot(self):
+        dialogwatch.ANSWERS[dialogwatch.NO_START_DISK] = dialogwatch.answer_no_start_disk
+        bodies = {"/api/status": json.dumps({"test_build": True}).encode("utf-8"),
+                  "/api/test/system-state": b'{"previous":{"dialog":"no_start_disk_scsi"}}',
+                  "/api/test/start-from-disk": b'{"accepted":true}'}
+        lines = []
+        watch = {}
+        with testloop_test.StandInAdmin(bodies=bodies) as admin:
+            dialogwatch.watch_host(admin.host, watch, 0, lines.append)
+            dialogwatch.watch_host(admin.host, watch, dialogwatch.STABLE_SECONDS, lines.append)
+        self.assertNotIn("/api/test/screen", admin.paths("GET"))
+        self.assertEqual(admin.paths("POST").count("/api/test/start-from-disk"), 1)
+        self.assertEqual(lines[-1].split(" ", 2)[2],
+                         "%s %s" % (dialogwatch.NO_START_DISK, dialogwatch.answer_no_start_disk.__name__))
 
 
 if __name__ == "__main__":

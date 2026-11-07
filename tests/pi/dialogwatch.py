@@ -2,20 +2,19 @@
 """Answers the NeXTSTEP dialogs the test Pis are left in, with nobody at them.
 
 A test Pi that a session leaves in a dialog, such as the Power panel that
-the power key (F10) opens, sits in it until somebody answers it. This tool
-looks at the screen of both test Pis every POLL_SECONDS over their admin's
-test routes (tests/pi/testloop.py) and tells a known dialog by its entry in
-tests/pi/screens.json (tests/pi/screens.py). A dialog that stays on the
-screen for STABLE_SECONDS is put to the answer ANSWERS names for it, and a
-Pi that was just answered gets STABLE_SECONDS more before its next answer.
-An answer that finds nothing to do returns False and writes no line. A
-dialog is considered exactly when ANSWERS and screens.json both name it. A
-Pi that runs no test build is left alone, and
-a Pi that a session holds by tests/pi/pilock.py is answered only after
-HELD_STABLE_SECONDS, since that session normally answers its own dialogs. Each
-Pi is polled in a
-thread of its own, so a Pi that does not answer, for which testloop.py
-tries again for up to a minute, holds up only itself.
+the power key (F10) opens, sits in it until somebody answers it. Every
+POLL_SECONDS this tool reads the structured Previous dialog state through
+tests/pi/testloop.py. No Start Disk is recognized and recovered through
+native HTTP without a screenshot. Every other dialog is told from a
+screenshot by its entry in tests/pi/screens.json (tests/pi/screens.py). A
+dialog that stays for STABLE_SECONDS is put to the answer ANSWERS names for
+it, and a Pi that was just answered gets STABLE_SECONDS more before its next
+answer. An answer that finds nothing to do returns False and writes no line.
+A Pi that runs no test build is left alone, and a Pi that a session holds by
+tests/pi/pilock.py is answered only after HELD_STABLE_SECONDS, since that
+session normally answers its own dialogs. Each Pi is polled in a thread of
+its own, so a Pi that does not answer, for which testloop.py tries again for
+up to a minute, holds up only itself.
 
     dialogwatch.py [--log FILE]
 
@@ -34,6 +33,7 @@ standard library is needed (docs/adr/0008).
 
 import argparse
 import datetime
+import json
 import sys
 import threading
 import time
@@ -68,6 +68,9 @@ HELD_STABLE_SECONDS = 90
 # The reason the admin gives a wrong password (kReasonPasswordRefused,
 # interface/admin-frame/reasons.hpp).
 REASON_PASSWORD_REFUSED = "password.refused"
+# The reason discovery and structured state are switched off, while the
+# existing screenshot and key routes remain available.
+REASON_UTCP_UNAVAILABLE = "utcp.unavailable"
 # The exit status after Ctrl-C: 128 plus SIGINT's number, as a shell reports
 # a program that SIGINT ended.
 EXIT_INTERRUPTED = 130
@@ -144,42 +147,72 @@ def answer_switched_off(host):
     return True
 
 
-# Each dialog that is answered, by its name in screens.json, to the function
-# that answers it on a host. The function's name is the answer's name in the
-# log line, and it returns True if it answered.
+# The one dialog name shared by the structured state, screens.json and ANSWERS.
+NO_START_DISK = "no_start_disk"
+# The three values Previous's dialog tracker reports for a missing start disk.
+NO_START_DISK_VARIANTS = ("no_start_disk_scsi", "no_start_disk_optical", "no_start_disk_floppy")
+# The native structured-state and recovery routes.
+SYSTEM_STATE_ROUTE = "/api/test/system-state"
+START_FROM_DISK_ROUTE = "/api/test/start-from-disk"
+
+
+def no_start_disk_dialog(host):
+    """Returns NO_START_DISK if HOST's structured state names a missing start
+    disk, and None for every other dialog. Reads only the native JSON state,
+    without requesting a screenshot.
+    """
+    state = json.loads(testloop.request(host, SYSTEM_STATE_ROUTE))
+    dialog = state.get("previous", {}).get("dialog")
+    return NO_START_DISK if dialog in NO_START_DISK_VARIANTS else None
+
+
+def answer_no_start_disk(host):
+    """Queues the existing recovery image in the first SCSI target on HOST.
+    Returns True only when the native route accepts the request, never as a
+    claim that NeXTSTEP reached the Workspace.
+    """
+    answer = json.loads(testloop.request(host, START_FROM_DISK_ROUTE, b"", "POST"))
+    return answer.get("accepted") is True
+
+
+# Each dialog that is answered, by its structured or visual name, to the
+# function that answers it on a host. The function's name is the answer's name
+# in the log line, and it returns True if it answered.
 ANSWERS = {
     "power_panel": answer_power_panel,
     "switched_off": answer_switched_off,
+    NO_START_DISK: answer_no_start_disk,
 }
 
 
 def identify(ppm):
-    """The name of the dialog the binary PPM PPM shows, or None.
+    """The name of a visual dialog the binary PPM PPM shows, or None.
 
     A dialog is one that ANSWERS and screens.json both name and screens.shows()
-    recognizes. screens.json is read at every call, so an entry added to it
-    counts from the next poll on.
+    recognizes, except No Start Disk, which belongs only to the structured
+    state. screens.json is read at every call, so an entry added to it counts
+    from the next poll on.
     """
     for name in screens.load_screens():
-        if name in ANSWERS and screens.shows(ppm, name):
+        if name in ANSWERS and name != NO_START_DISK and screens.shows(ppm, name):
             return name
     return None
 
 
 def due(watch, dialog, now, stable_seconds=None):
-    """Records that a Pi's screen shows DIALOG at NOW and returns True if
-    DIALOG is to be answered now.
+    """Records that a Pi shows DIALOG at NOW and returns True if DIALOG is to
+    be answered now.
 
     WATCH is the Pi's record, a dict that is empty at the start: "dialog" is
     the dialog last seen (None for none), "since" the time it was first seen
     without a break, and "answered" the time of the Pi's last answer. DIALOG
-    is a name from identify() or None. NOW is a monotonic time in seconds.
-    A dialog shows unchanged while identify() gives the same name, since its
-    region then has the same pixels. A dialog that goes away or is replaced
-    starts the time again. The answer is due once the dialog has shown for
-    STABLE_SECONDS, or for stable_seconds if given (watch_host() passes
-    HELD_STABLE_SECONDS for a Pi a session holds), and the Pi's last answer
-    lies at least as long back.
+    is a name from no_start_disk_dialog(), identify() or None. NOW is a
+    monotonic time in seconds. A dialog stays unchanged while the structured
+    state or the visual comparison gives the same name. A dialog that goes
+    away or is replaced starts the time again. The answer is due once the
+    dialog has shown for STABLE_SECONDS, or for stable_seconds if given
+    (watch_host() passes HELD_STABLE_SECONDS for a Pi a session holds), and
+    the Pi's last answer lies at least as long back.
     """
     if stable_seconds is None:
         stable_seconds = STABLE_SECONDS
@@ -218,7 +251,14 @@ def watch_host(host, watch, now, write):
             state, dialog = STATE_NOT_TEST_BUILD, None
         else:
             state = STATE_WATCHED if holder is None else "%s %s" % (STATE_HELD, holder)
-            dialog = identify(testloop.screenshot(host))
+            try:
+                dialog = no_start_disk_dialog(host)
+            except testloop.Refused as refused:
+                if refused.reason != REASON_UTCP_UNAVAILABLE:
+                    raise
+                dialog = None
+            if dialog is None:
+                dialog = identify(testloop.screenshot(host))
         stable_seconds = STABLE_SECONDS if holder is None else HELD_STABLE_SECONDS
         if due(watch, dialog, now, stable_seconds):
             answer = ANSWERS[dialog]

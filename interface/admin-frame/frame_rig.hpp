@@ -409,6 +409,7 @@ struct RigRequest {
   std::string host{kRigHost};           ///< The `Host` header; `kRigHost`, this machine's own page, by default.
   std::string origin;                   ///< The `Origin` header; none if empty, which is the default.
   std::string cookie;                   ///< The `Cookie` header, as `CookieOf()` makes it; none if empty, which is the default.
+  std::string extra_headers;            ///< Additional complete header lines, each ended by CRLF; none by default.
   std::string body;                     ///< The body handed over with the head; empty by default.
   std::string declared_length;          ///< The `Content-Length` to declare, any text; if empty, the default, the body's size for a `POST` and none for any other method.
   SourceAddress source = kRigSource;    ///< Where it comes from; `kRigSource` by default.
@@ -450,10 +451,11 @@ inline RigRequest RigPost(std::string_view target, std::string_view body = {}, s
 /**
  * @brief The head of a request as it goes over the wire.
  * @param request The request.
- * @return The request line, `Host`, then `Origin`, `Cookie` and `Content-Length` where the request has them, and the blank line; the body is not part of it.
+ * @return The request line, `Host`, `extra_headers`, then `Origin`, `Cookie` and `Content-Length` where the request has them, and the blank line; the body is not part of it.
  */
 inline std::string RequestText(const RigRequest &request) {
   std::string raw = request.method + " " + request.target + " HTTP/1.1\r\nHost: " + request.host + "\r\n";
+  raw += request.extra_headers;
   if (!request.origin.empty()) {
     raw += "Origin: " + request.origin + "\r\n";
   }

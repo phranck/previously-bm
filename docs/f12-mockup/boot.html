@@ -21,7 +21,7 @@
 </head>
 <body>
 <h1>The boot screen</h1>
-<p class="lead">What the kernel shows while the NeXT starts behind it. Animated, the board flies in from the left and slows down just before the middle (CSS's ease-out), glides on slowly for the time set to just past the middle, and flies out to the right, speeding up (CSS's ease-in). Its speed streaks are as long as it is fast: they shrink into the board as it slows down, are gone while it glides, and grow out of it again as it leaves. The wordmark stands under it throughout, white at I and O and a little darker for each letter further out, its letters falling from weight 400 to 220 from left to right. Still, the board and the wordmark stand in the middle for the time set, coming and going together over the times the flights take.</p>
+<p class="lead">What the kernel shows while the NeXT starts behind it. Animated, the board flies in from the left and slows down just before the middle (CSS's ease-out), glides on slowly for the time set to just past the middle, and flies out to the right, speeding up (CSS's ease-in). Its speed streaks are as long as it is fast: they shrink into the board as it slows down, are gone while it glides, and grow out of it again as it leaves. The wordmark stands under it throughout, white at I and O and a little darker for each letter further out, its letters falling from weight 400 to 220 from left to right. Still, the board and the wordmark stand a quarter of the board's height above the vertical middle for the time set, coming and going together over the times the flights take.</p>
 <div class="layout">
   <canvas id="screen"></canvas>
   <div class="side">
@@ -76,6 +76,8 @@ const WEIGHTS = [...WORDMARK].map((_, index) => FIRST_WEIGHT - WEIGHT_STEP * ind
 /* How far below the board the wordmark begins, as the line stood in the boot
    picture Linux shows. */
 const WORDMARK_GAP = 28;
+/* The board-height divisor for the boot picture's upward shift. */
+const BOARD_LIFT_DIVISOR = 4;
 
 /* The smear, as previous.li's hero.py lays it down: copies of the board, each
    one pixel further along and weaker than the last, reaching one board width.
@@ -259,7 +261,7 @@ async function start() {
   screen.height = screenHeight;
   const context = screen.getContext("2d");
   context.imageSmoothingEnabled = false;
-  const boardTop = Math.round((screenHeight - board.height) / 2);
+  const boardTop = Math.round((screenHeight - board.height) / 2) - Math.trunc(board.height / BOARD_LIFT_DIVISOR);
   const middle = Math.round((screenWidth - board.width) / 2);
   /* The word is as wide as its letters without the room after the last. */
   const wordmarkLeft = Math.round((screenWidth - (WORDMARK.length * DOTS_TO_A_LETTER - 1) * dot) / 2);
@@ -294,8 +296,8 @@ async function start() {
     context.globalAlpha = 1;
     drawWordmark(state.shown);
   };
-  /* Still, the board and the wordmark stand in the middle and come and go
-     together, over the times and along the curves the flights take
+  /* Still, the board and the wordmark stand above the vertical middle and come
+     and go together, over the times and along the curves the flights take
      (phranck on November 1, 2026). */
   const stillAt = (seconds) => {
     if (seconds >= motion.in + motion.time + motion.out) return null;

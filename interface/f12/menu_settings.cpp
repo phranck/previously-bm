@@ -93,6 +93,15 @@ std::size_t SizesOf(std::size_t machine) {
  */
 std::size_t ShownMemory(const machine::NextSettings &settings) { return settings.memory.value_or(SizesOf(settings.machine) - 1); }
 
+/// The NeXTdimension memory slider's 32 MB step, its default where Previous's
+/// banks have a layout the four choices do not name: `2`.
+constexpr std::size_t kDimensionMemoryDefault = 2;
+
+/** @brief The NeXTdimension memory shown for settings. */
+std::size_t ShownDimensionMemory(const machine::NextSettings &settings) {
+  return settings.dimension_memory.value_or(kDimensionMemoryDefault);
+}
+
 /**
  * @brief Shows a machine as the Machine panel chooses it: the machine, its
  *        board on the shelf, and its model among those the board comes in.
@@ -303,6 +312,8 @@ void ShowNextSettings(const machine::NextSettings &settings, MenuValues &values)
   ShowMachine(settings.machine, values);
   values.SetRows(Setting::Memory, static_cast<int>(SizesOf(settings.machine)));
   values.SetChoice(Setting::Memory, static_cast<int>(ShownMemory(settings)));
+  values.SetOn(Setting::Dimension, settings.dimension && At(std::span{next::kMachines}, settings.machine).model != next::Model::Station);
+  values.SetChoice(Setting::DimensionMemory, static_cast<int>(ShownDimensionMemory(settings)));
   for (const SwitchField &on : kSwitches) {
     values.SetOn(on.setting, settings.*on.field);
   }
@@ -320,6 +331,12 @@ machine::NextSettings ChosenNextSettings(const MenuValues &values, const machine
   const auto memory = static_cast<std::size_t>(values.Choice(Setting::Memory));
   if (shown.memory || chosen.machine != shown.machine || memory != ShownMemory(shown)) {
     chosen.memory = memory;
+  }
+  chosen.dimension = values.On(Setting::Dimension) && ChosenMachine(values).model != next::Model::Station;
+  const auto dimension_memory = static_cast<std::size_t>(values.Choice(Setting::DimensionMemory));
+  if (shown.dimension_memory || (chosen.dimension && (chosen.dimension != shown.dimension || chosen.machine != shown.machine)) ||
+      dimension_memory != ShownDimensionMemory(shown)) {
+    chosen.dimension_memory = dimension_memory;
   }
   for (const SwitchField &on : kSwitches) {
     chosen.*on.field = values.On(on.setting);

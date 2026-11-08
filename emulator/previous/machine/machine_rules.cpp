@@ -49,8 +49,10 @@ constexpr double kHighestRate = 250.0;
 constexpr double kPercent = 100.0;
 /// The machines each kind of ROM starts, by `RomKind`, in the approved
 /// mockup's words (`desk.html`).
-constexpr std::array<std::string_view, 3> kRomMachines{"NeXT Computer", "NeXTcube, NeXTstation, NeXTstation Color",
-                                                       "Turbos and Color"};
+constexpr std::array<std::string_view, 4> kRomMachines{"NeXT Computer", "NeXTcube, NeXTstation, NeXTstation Color",
+                                                       "Turbos and Color", "NeXTdimension"};
+/// The prefix of a NeXTdimension ROM's name, as Previous's `ND_step1_v43.BIN`.
+constexpr std::string_view kDimensionPrefix = "ND_";
 
 }  // namespace
 
@@ -76,6 +78,9 @@ std::optional<RomKind> KindOfRom(std::string_view name, std::uint64_t bytes) {
   }
   if (bytes != k68040RomBytes) {
     return std::nullopt;
+  }
+  if (name.size() >= kDimensionPrefix.size() && EqualAnyCase(name.substr(0, kDimensionPrefix.size()), kDimensionPrefix)) {
+    return RomKind::kDimension;
   }
   // The first major revision in the name decides: a 2 or a 3 before '.' or '_'.
   const auto revision = std::ranges::adjacent_find(name, [](char digit, char next) {

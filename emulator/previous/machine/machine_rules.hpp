@@ -38,6 +38,8 @@ enum class RomKind : std::uint8_t {
   k68040,
   /// The Turbos', ROM 3.x, 128K: `2`, for `szRomTurboFileName`.
   kTurbo,
+  /// The NeXTdimension's, 128K: `3`, for its board's `szRomFileName`.
+  kDimension,
 };
 
 /**
@@ -47,7 +49,8 @@ enum class RomKind : std::uint8_t {
  * @param kind The kind.
  * @return `"NeXT Computer"` for `RomKind::k68030`, `"NeXTcube, NeXTstation,
  *         NeXTstation Color"` for `RomKind::k68040`, `"Turbos and Color"` for
- *         `RomKind::kTurbo`; a string literal each, as `RomStarts()` has it.
+ *         `RomKind::kTurbo`, and `"NeXTdimension"` for `RomKind::kDimension`;
+ *         a string literal each, as `RomStarts()` has it.
  */
 [[nodiscard]] std::string_view RomMachines(RomKind kind);
 
@@ -59,7 +62,8 @@ enum class RomKind : std::uint8_t {
  * @return For the NeXT Computer `RomKind::k68030` alone; for a Turbo
  *         `RomKind::kTurbo` alone; for the NeXTstation Color both
  *         `RomKind::k68040` and `RomKind::kTurbo`; for the NeXTcube and the
- *         NeXTstation `RomKind::k68040` alone. `false` for every other pair.
+ *         NeXTstation `RomKind::k68040` alone. `RomKind::kDimension` starts
+ *         no CPU board. `false` for every other pair.
  */
 [[nodiscard]] bool RomStarts(RomKind kind, const next::Machine &machine);
 
@@ -75,9 +79,10 @@ enum class RomKind : std::uint8_t {
 /**
  * @brief Which ROM a file is: 64K for the 68030, 128K for the others, the
  *        Turbos' told by `"3."` or `"3_"` or `v74` in its name (Previous's
- *        own are `Rev_2.5_v66.BIN` and `Rev_3.3_v74.BIN`).
+ *        own are `Rev_2.5_v66.BIN` and `Rev_3.3_v74.BIN`). A 128K file whose
+ *        name starts `ND_` in any letter case is the NeXTdimension's.
  *
- * For a 128K file the first `2` or `3` followed by `.` or `_` decides:
+ * For every other 128K file the first `2` or `3` followed by `.` or `_` decides:
  * `3` is a Turbo's, `2` a 68040's. Without one, `v74` in any case makes it
  * a Turbo's, and anything else a 68040's.
  *

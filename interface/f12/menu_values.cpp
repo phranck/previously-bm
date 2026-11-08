@@ -80,7 +80,18 @@ const MenuValues::Slot &MenuValues::SlotOf(Setting setting) const {
 
 int MenuValues::Choice(Setting setting) const { return SlotOf(setting).choice; }
 
-void MenuValues::SetChoice(Setting setting, int choice) { SlotOf(setting).choice = std::max(choice, 0); }
+void MenuValues::SetChoice(Setting setting, int choice) {
+  const int kept = std::max(choice, 0);
+  const auto model = static_cast<std::size_t>(kept);
+  const auto shown = static_cast<std::size_t>(Choice(Setting::Model));
+  if (setting == Setting::Model && model < next::kModels.size() && shown < next::kModels.size() && model != shown) {
+    At(std::span{m_Dimensions}, shown) = On(Setting::Dimension);
+    SlotOf(setting).choice = kept;
+    SlotOf(Setting::Dimension).on = model != next::kModels.size() - 1 && At(std::span{m_Dimensions}, model);
+    return;
+  }
+  SlotOf(setting).choice = kept;
+}
 
 bool MenuValues::On(Setting setting) const { return SlotOf(setting).on; }
 

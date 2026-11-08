@@ -33,7 +33,7 @@ import kit_tokens
 HEADER_GUARD = "PRVSLY_F12_LAYOUT_HPP_"
 # The panels in the menu's order, by their key in LAYOUT, and the C++ name of
 # each one's table.
-PANELS = ["Info", "Disks", "Machine", "Startup", "Display", "Sound", "Network", "DisksOtherDrive"]
+PANELS = ["Info", "Disks", "Machine", "Startup", "Display", "Sound", "Network", "DisksOtherDrive", "MachineStation", "MachineDimension"]
 # The questions, by their key in LAYOUT, and the C++ name of each one's table,
 # which is the Action it asks for.
 QUESTIONS = {"restart-next": "RestartNext", "restart-previously": "RestartPreviously", "power-off": "PowerOff",

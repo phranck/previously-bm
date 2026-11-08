@@ -110,6 +110,10 @@ enum class Setting : std::uint8_t {
   Memory,                ///< The NeXT's memory, 8 to 128 MB.
   SwapCommandAlternate,  ///< Command and Alternate swapped.
   MouseSpeed,            ///< How fast the mouse moves, five steps.
+  Dimension,             ///< Whether the cube holds a NeXTdimension.
+  DimensionProcessor,    ///< The board's i860XR at 33 MHz, a reading.
+  DimensionMemory,       ///< The board's memory, 4, 16, 32 or 64 MB.
+  DimensionRom,          ///< The ROM file the NeXTdimension starts from.
   EthernetConnected,     ///< The NeXT's Ethernet.
   VariableSpeed,         ///< Previous's variable speed.
   Speed,                 ///< How fast the NeXT runs against the real one, a reading.
@@ -159,6 +163,7 @@ enum class Action : std::uint8_t {
   NewBlankDisk,       ///< New Blank Disk..., asking for a size.
   Eject,              ///< The disk out of the drive shown.
   ChooseRom,          ///< Choose ROM..., asking for a file from the roms folder.
+  ChooseDimensionRom, ///< The same for the NeXTdimension's own ROMs.
   PlayNextTone,       ///< The test tone through the NeXT's own sound.
   PlayTestTone,       ///< The 440 Hz test tone straight to the output.
   ScanWifi,           ///< The Wi-Fi networks in reach looked for.
@@ -168,12 +173,17 @@ enum class Action : std::uint8_t {
   Hide,               ///< The menu closed, as F12 or Escape close it.
 };
 
+/** @brief Whether an action opens Choose ROM..., for either the machine or its NeXTdimension. */
+[[nodiscard]] constexpr bool IsRomChooser(Action action) { return action == Action::ChooseRom || action == Action::ChooseDimensionRom; }
+
 /** @brief When a control is there; it is left out otherwise. */
 enum class Shown : std::uint8_t {
   Always,            ///< Always. The default.
   ScsiDrive,         ///< While the Disks panel shows a SCSI target.
   OtherDrive,        ///< While it shows an optical or floppy drive.
   ResolutionChoice,  ///< Where the resolution setting applies (`prvsly_display_resolution_choice()`).
+  Cube,              ///< A NeXT Computer or NeXTcube, which has a NeXTbus.
+  Dimension,         ///< While the cube chosen holds a NeXTdimension.
 };
 
 /** @brief When a control can be used; it is drawn disabled otherwise. */

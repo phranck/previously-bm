@@ -11,11 +11,14 @@ Which ROM for which machine:
   NeXTcube, NeXTstation        a 128K ROM 2.x (Rev_2.5_v66.BIN)
   The Turbos and Color models  a 128K ROM 3.x (Rev_3.3_v74.BIN); the
                                NeXTstation Color can use 2.5 too
+  NeXTdimension                a 128K ROM whose name starts ND_
+                               (ND_step1_v43.BIN)
 
 Previously finds them by their size; a 128K ROM whose name has "3." or "3_"
 in it (or "v74") is taken for a Turbo's. Another can be chosen in the F12
-menu: Machine..., Choose ROM..., which lists the ROMs in this folder. Any
-file ending .bin or .rom works.
+menu: Machine..., Choose ROM..., which lists the ROMs in this folder. With a
+NeXTdimension enabled, its own Choose ROM... lists only its ROMs. Any file
+ending .bin or .rom works.
 
 NeXTSTEP and OPENSTEP go on a disk image (a SCSI hard disk, in the disks
 folder): put it in with the F12 menu (Disks..., SCSI Disk 0, Insert

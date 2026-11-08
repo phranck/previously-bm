@@ -522,7 +522,7 @@
      "kind": "radio",
      "box": [
       581,
-      71.297,
+      58.797,
       190,
       16
      ],
@@ -533,7 +533,7 @@
      "kind": "radio",
      "box": [
       581,
-      90.297,
+      77.797,
       190,
       16
      ],
@@ -544,7 +544,7 @@
      "kind": "radio",
      "box": [
       581,
-      109.297,
+      96.797,
       190,
       16
      ],
@@ -555,12 +555,23 @@
      "kind": "radio",
      "box": [
       581,
-      128.297,
+      115.797,
       190,
       16
      ],
      "key": "Variant:3",
      "text": "Turbo Color"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      581,
+      140.797,
+      190,
+      16
+     ],
+     "key": "Dimension",
+     "text": "NeXTdimension"
     },
     {
      "kind": "group",
@@ -599,7 +610,7 @@
       16
      ],
      "key": "Rom",
-     "text": "Rev_3.3_v74.BIN"
+     "text": "Rev_2.5_v66.BIN"
     },
     {
      "kind": "slider",
@@ -740,7 +751,7 @@
       610,
       32
      ],
-     "text": "A change of machine, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
     }
    ]
   },
@@ -1784,6 +1795,787 @@
      ],
      "key": "InsertDisk",
      "text": "Insert Disk..."
+    }
+   ]
+  },
+  "MachineStation": {
+   "frame": [
+    164,
+    8,
+    628,
+    416.594
+   ],
+   "title": "Machine",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      173,
+      39,
+      610,
+      131.594
+     ],
+     "text": "Machine",
+     "key": "",
+     "legend": [
+      449.313,
+      39,
+      57.359,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      185,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:0",
+     "text": "NeXT Computer",
+     "marks": [
+      [
+       216,
+       61,
+       66,
+       54
+      ],
+      [
+       202.703,
+       115,
+       92.578,
+       21.594
+      ]
+     ],
+     "caption": [
+      215.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      313,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:1",
+     "text": "NeXTcube",
+     "marks": [
+      [
+       344,
+       61,
+       66,
+       54
+      ],
+      [
+       339,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      343.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      441,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:2",
+     "text": "NeXTstation",
+     "marks": [
+      [
+       472,
+       61,
+       66,
+       54
+      ],
+      [
+       467,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      471.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      581,
+      58.797,
+      190,
+      16
+     ],
+     "key": "Variant:0",
+     "text": "Standard"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      581,
+      77.797,
+      190,
+      16
+     ],
+     "key": "Variant:1",
+     "text": "Turbo"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      581,
+      96.797,
+      190,
+      16
+     ],
+     "key": "Variant:2",
+     "text": "Color"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      581,
+      115.797,
+      190,
+      16
+     ],
+     "key": "Variant:3",
+     "text": "Turbo Color"
+    },
+    {
+     "kind": "group",
+     "box": [
+      173,
+      180.594,
+      300,
+      97
+     ],
+     "text": "ROM and Memory",
+     "key": "",
+     "legend": [
+      267.922,
+      180.594,
+      110.141,
+      16
+     ]
+    },
+    {
+     "kind": "button",
+     "box": [
+      185,
+      198.594,
+      112.516,
+      25
+     ],
+     "key": "ChooseRom",
+     "text": "Choose ROM..."
+    },
+    {
+     "kind": "reading",
+     "box": [
+      305.516,
+      203.094,
+      155.484,
+      16
+     ],
+     "key": "Rom",
+     "text": "Rev_2.5_v66.BIN"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      185,
+      233.594,
+      204,
+      32
+     ],
+     "key": "Memory"
+    },
+    {
+     "kind": "figure",
+     "box": [
+      397,
+      249.594,
+      64,
+      16
+     ],
+     "key": "Memory"
+    },
+    {
+     "kind": "group",
+     "box": [
+      483,
+      180.594,
+      300,
+      97
+     ],
+     "text": "Keyboard and Mouse",
+     "key": "",
+     "legend": [
+      570.266,
+      180.594,
+      125.469,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      495,
+      198.594,
+      276,
+      16
+     ],
+     "key": "SwapCommandAlternate",
+     "text": "Swap Command and Alternate"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      495,
+      224.594,
+      204,
+      32
+     ],
+     "key": "MouseSpeed"
+    },
+    {
+     "kind": "figure",
+     "box": [
+      707,
+      240.594,
+      64,
+      16
+     ],
+     "key": "MouseSpeed"
+    },
+    {
+     "kind": "group",
+     "box": [
+      173,
+      287.594,
+      610,
+      88
+     ],
+     "text": "Running",
+     "key": "",
+     "legend": [
+      449.703,
+      287.594,
+      56.578,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      185,
+      307.594,
+      287,
+      16
+     ],
+     "key": "EthernetConnected",
+     "text": "Ethernet Connected"
+    },
+    {
+     "kind": "note",
+     "box": [
+      185,
+      331.594,
+      287,
+      32
+     ],
+     "key": "EthernetConnected",
+     "text": "The NeXT's Ethernet cable is plugged in. NeXTSTEP reaches the network and the internet through the Pi.",
+     "off": "The NeXT's Ethernet cable is unplugged. NeXTSTEP has no network."
+    },
+    {
+     "kind": "switch",
+     "box": [
+      484,
+      307.594,
+      287,
+      16
+     ],
+     "key": "VariableSpeed",
+     "text": "Variable Speed"
+    },
+    {
+     "kind": "note",
+     "box": [
+      484,
+      331.594,
+      287,
+      32
+     ],
+     "key": "VariableSpeed",
+     "text": "The NeXT is running as fast as the Pi can, no longer at its exact clock.",
+     "off": "The NeXT is keeping its exact clock, as the real machine does."
+    },
+    {
+     "kind": "note",
+     "box": [
+      173,
+      383.594,
+      610,
+      32
+     ],
+     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
+    }
+   ]
+  },
+  "MachineDimension": {
+   "frame": [
+    164,
+    8,
+    628,
+    509.594
+   ],
+   "title": "Machine",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      173,
+      39,
+      610,
+      131.594
+     ],
+     "text": "Machine",
+     "key": "",
+     "legend": [
+      449.313,
+      39,
+      57.359,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      185,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:0",
+     "text": "NeXT Computer",
+     "marks": [
+      [
+       216,
+       61,
+       66,
+       54
+      ],
+      [
+       202.703,
+       115,
+       92.578,
+       21.594
+      ]
+     ],
+     "caption": [
+      215.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      313,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:1",
+     "text": "NeXTcube",
+     "marks": [
+      [
+       344,
+       61,
+       66,
+       54
+      ],
+      [
+       339,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      343.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "thing",
+     "box": [
+      441,
+      59,
+      128,
+      97.594
+     ],
+     "key": "Model:2",
+     "text": "NeXTstation",
+     "marks": [
+      [
+       472,
+       61,
+       66,
+       54
+      ],
+      [
+       467,
+       115,
+       76,
+       21.594
+      ]
+     ],
+     "caption": [
+      471.094,
+      138.594,
+      67.813,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      581,
+      58.797,
+      190,
+      16
+     ],
+     "key": "Variant:0",
+     "text": "Standard"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      581,
+      77.797,
+      190,
+      16
+     ],
+     "key": "Variant:1",
+     "text": "Turbo"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      581,
+      96.797,
+      190,
+      16
+     ],
+     "key": "Variant:2",
+     "text": "Color"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      581,
+      115.797,
+      190,
+      16
+     ],
+     "key": "Variant:3",
+     "text": "Turbo Color"
+    },
+    {
+     "kind": "switch",
+     "box": [
+      581,
+      140.797,
+      190,
+      16
+     ],
+     "key": "Dimension",
+     "text": "NeXTdimension"
+    },
+    {
+     "kind": "group",
+     "box": [
+      173,
+      180.594,
+      610,
+      83
+     ],
+     "text": "NeXTdimension",
+     "key": "",
+     "legend": [
+      429.313,
+      180.594,
+      97.359,
+      16
+     ]
+    },
+    {
+     "kind": "label",
+     "box": [
+      185,
+      198.594,
+      58.703,
+      16
+     ],
+     "text": "Processor"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      251.703,
+      198.594,
+      221.297,
+      16
+     ],
+     "key": "DimensionProcessor",
+     "text": "i860XR, 33 MHz"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      185,
+      219.594,
+      216,
+      32
+     ],
+     "key": "DimensionMemory"
+    },
+    {
+     "kind": "figure",
+     "box": [
+      409,
+      235.594,
+      64,
+      16
+     ],
+     "key": "DimensionMemory"
+    },
+    {
+     "kind": "button",
+     "box": [
+      483,
+      223.094,
+      112.516,
+      25
+     ],
+     "key": "ChooseDimensionRom",
+     "text": "Choose ROM..."
+    },
+    {
+     "kind": "reading",
+     "box": [
+      603.516,
+      227.594,
+      167.484,
+      16
+     ],
+     "key": "DimensionRom",
+     "text": "ND_step1_v43.BIN"
+    },
+    {
+     "kind": "group",
+     "box": [
+      173,
+      273.594,
+      300,
+      97
+     ],
+     "text": "ROM and Memory",
+     "key": "",
+     "legend": [
+      267.922,
+      273.594,
+      110.141,
+      16
+     ]
+    },
+    {
+     "kind": "button",
+     "box": [
+      185,
+      291.594,
+      112.516,
+      25
+     ],
+     "key": "ChooseRom",
+     "text": "Choose ROM..."
+    },
+    {
+     "kind": "reading",
+     "box": [
+      305.516,
+      296.094,
+      155.484,
+      16
+     ],
+     "key": "Rom",
+     "text": "Rev_2.5_v66.BIN"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      185,
+      326.594,
+      204,
+      32
+     ],
+     "key": "Memory"
+    },
+    {
+     "kind": "figure",
+     "box": [
+      397,
+      342.594,
+      64,
+      16
+     ],
+     "key": "Memory"
+    },
+    {
+     "kind": "group",
+     "box": [
+      483,
+      273.594,
+      300,
+      97
+     ],
+     "text": "Keyboard and Mouse",
+     "key": "",
+     "legend": [
+      570.266,
+      273.594,
+      125.469,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      495,
+      291.594,
+      276,
+      16
+     ],
+     "key": "SwapCommandAlternate",
+     "text": "Swap Command and Alternate"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      495,
+      317.594,
+      204,
+      32
+     ],
+     "key": "MouseSpeed"
+    },
+    {
+     "kind": "figure",
+     "box": [
+      707,
+      333.594,
+      64,
+      16
+     ],
+     "key": "MouseSpeed"
+    },
+    {
+     "kind": "group",
+     "box": [
+      173,
+      380.594,
+      610,
+      88
+     ],
+     "text": "Running",
+     "key": "",
+     "legend": [
+      449.703,
+      380.594,
+      56.578,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      185,
+      400.594,
+      287,
+      16
+     ],
+     "key": "EthernetConnected",
+     "text": "Ethernet Connected"
+    },
+    {
+     "kind": "note",
+     "box": [
+      185,
+      424.594,
+      287,
+      32
+     ],
+     "key": "EthernetConnected",
+     "text": "The NeXT's Ethernet cable is plugged in. NeXTSTEP reaches the network and the internet through the Pi.",
+     "off": "The NeXT's Ethernet cable is unplugged. NeXTSTEP has no network."
+    },
+    {
+     "kind": "switch",
+     "box": [
+      484,
+      400.594,
+      287,
+      16
+     ],
+     "key": "VariableSpeed",
+     "text": "Variable Speed"
+    },
+    {
+     "kind": "note",
+     "box": [
+      484,
+      424.594,
+      287,
+      32
+     ],
+     "key": "VariableSpeed",
+     "text": "The NeXT is running as fast as the Pi can, no longer at its exact clock.",
+     "off": "The NeXT is keeping its exact clock, as the real machine does."
+    },
+    {
+     "kind": "note",
+     "box": [
+      173,
+      476.594,
+      610,
+      32
+     ],
+     "text": "A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x."
     }
    ]
   }

@@ -66,6 +66,8 @@ constexpr std::string_view k68030Rom = "Rev_1.0_v41.BIN";
 constexpr std::string_view k68040Rom = "Rev_2.5_v66.BIN";
 /// The Turbos' ROM.
 constexpr std::string_view kTurboRom = "Rev_3.3_v74.BIN";
+/// The NeXTdimension's ROM.
+constexpr std::string_view kDimensionRom = "ND_step1_v43.BIN";
 
 /// The machines the test chooses, by their place in `kMachines`.
 constexpr std::size_t kNextComputer = 0;
@@ -122,6 +124,7 @@ bool MakeCard() {
   WriteZeros(std::filesystem::path{kRomsFolder} / k68030Rom, kSmallRomBytes);
   WriteZeros(std::filesystem::path{kRomsFolder} / k68040Rom, kLargeRomBytes);
   WriteZeros(std::filesystem::path{kRomsFolder} / kTurboRom, kLargeRomBytes);
+  WriteZeros(std::filesystem::path{kRomsFolder} / kDimensionRom, kLargeRomBytes);
   return true;
 }
 
@@ -236,6 +239,41 @@ void TestRomChosen() {
   Check(prvsly::machine::RomNameFor(kNextComputer) == kTurboRom && prvsly::machine::RomNameFor(kNextCubeTurbo) == kTurboRom &&
             prvsly::machine::RomNameFor(kNextStationTurboColor) == kTurboRom,
         kName, "the ROM a machine starts from: the running one's own, another one's the card's of its kind");
+}
+
+/** @brief The NeXTdimension switch, memory, ROM and console slot reach Previous and read back. */
+void TestDimension() {
+  ConfigureParams = CNF_PARAMS{};
+  RunMachine(kNextComputer);
+  prvsly_next_find_roms();
+  Check(s_Seen.log.find("no NeXTdimension ROM") == std::string::npos, kName,
+        "a cube without the board does not warn about its optional ROM");
+  prvsly::machine::NextSettings chosen = prvsly::machine::ReadNextSettings();
+  Check(!chosen.dimension && !chosen.dimension_memory, kName, "a cube without the board reads its switch off and no standard memory layout");
+  chosen.dimension = true;
+  chosen.dimension_memory = 2;
+  static_cast<void>(chosen.dimension_rom.Set(RomPath(kDimensionRom)));
+  Close(chosen);
+  Check(ConfigureParams.Dimension.board[0].bEnabled && ConfigureParams.Dimension.board[0].nMemoryBankSize[0] == 16 &&
+            ConfigureParams.Dimension.board[0].nMemoryBankSize[1] == 16 && ConfigureParams.Dimension.board[0].nMemoryBankSize[2] == 0 &&
+            ConfigureParams.Dimension.nConsoleSlot == 2 && ConfigureParams.Screen.nSingleModeSlot == 2,
+        kName, "the board is enabled in slot 2 with 32 MB in two banks, and the console follows it");
+  Check(prvsly::machine::RomOf(prvsly::RomKind::kDimension) == RomPath(kDimensionRom) &&
+            prvsly::machine::DimensionRomName() == kDimensionRom,
+        kName, "Choose ROM... writes the board's own szRomFileName, which its reading names");
+  chosen = prvsly::machine::ReadNextSettings();
+  Check(chosen.dimension && chosen.dimension_memory == 2, kName, "the switch and memory read back as chosen");
+  chosen.dimension = false;
+  Close(chosen);
+  Check(!ConfigureParams.Dimension.board[0].bEnabled && ConfigureParams.Dimension.nConsoleSlot == 0 &&
+            ConfigureParams.Screen.nSingleModeSlot == 0 && ConfigureParams.Dimension.board[0].nMemoryBankSize[0] == 16,
+        kName, "switching the board off returns the console to the CPU board and keeps its memory choice");
+  chosen = prvsly::machine::ReadNextSettings();
+  chosen.machine = kNextStation;
+  chosen.dimension = true;
+  Close(chosen);
+  Check(!ConfigureParams.Dimension.board[0].bEnabled && ConfigureParams.Dimension.nConsoleSlot == 0, kName,
+        "a NeXTstation cannot enable the board even if a caller asks for one");
 }
 
 /// The drives the test writes, by their place in `Drives`.
@@ -466,6 +504,7 @@ int main() {
   }
   TestMachineChange();
   TestRomChosen();
+  TestDimension();
   TestMachineAndMemory();
   TestHeldWhileTheNextRuns();
   TestDrives();

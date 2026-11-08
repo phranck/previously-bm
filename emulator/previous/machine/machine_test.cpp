@@ -69,6 +69,10 @@ void TestRoms() {
   Check(KindOfRom("turbo_v74.rom", kLargeRom) == RomKind::kTurbo && KindOfRom("next.rom", kLargeRom) == RomKind::k68040, name,
         "without a revision, v74 is the Turbos', and anything else the 68040's");
   Check(KindOfRom("Rev_3_3.bin", kLargeRom) == RomKind::kTurbo, name, "a revision with '_' counts too");
+  Check(KindOfRom("ND_step1_v43.BIN", kLargeRom) == RomKind::kDimension &&
+            KindOfRom("nd_step1_v43.rom", kLargeRom) == RomKind::kDimension &&
+            prvsly::RomMachines(RomKind::kDimension) == "NeXTdimension" && !starts(RomKind::kDimension, "NeXTcube"),
+        name, "the NeXTdimension's 128K ROM is its own kind, in any letter case, and starts no CPU board");
   Check(!KindOfRom("Rev_3.3_v74.BIN", kLargeRom + 1).has_value(), name, "another size is no ROM");
   Check(prvsly::IsRomName("Rev_3.3_v74.BIN") && prvsly::IsRomName("x.Rom") && !prvsly::IsRomName("bin") &&
             !prvsly::IsRomName("rom.txt"),

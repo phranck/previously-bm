@@ -190,8 +190,13 @@ void TestMachinePanel() {
             ChangedOf(Press(input, PRVSLY_USAGE_DOWN), f12::Setting::Variant) && values.Choice(f12::Setting::Variant) == 1,
         kName, "Tab reaches the models beside the shelf, and the arrows choose one");
   Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::Dimension && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::Dimension) &&
+            values.On(f12::Setting::Dimension),
+        kName, "Tab reaches the NeXTdimension switch on a cube, and Space turns it on");
+  Press(input, PRVSLY_USAGE_SPACE);
+  Press(input, PRVSLY_USAGE_TAB);
   Check(Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && input.Choosing() == f12::Action::ChooseRom, kName,
-        "Tab reaches Choose ROM..., Space presses it, and its panel opens");
+        "the next Tab reaches Choose ROM..., Space presses it, and its panel opens");
   Check(Press(input, PRVSLY_USAGE_ESCAPE).kind == f12::Outcome::Kind::Moved && input.Where() == f12::Place::Panel, kName,
         "Escape takes the focus back to the Machine panel");
   Press(input, PRVSLY_USAGE_TAB);
@@ -237,6 +242,16 @@ void TestShownControls() {
     fits = fits && f12::FocusableOf(panel, values).count < f12::kMaxFocusable;
   }
   Check(fits, kName, "every panel's controls fit the room kept for them");
+  const f12::Panel &machine = f12::PanelOf(f12::PanelId::Machine);
+  values.SetChoice(f12::Setting::Model, 0);
+  values.SetOn(f12::Setting::Dimension, false);
+  const std::size_t cube_without = f12::FocusableOf(machine, values).count;
+  values.SetOn(f12::Setting::Dimension, true);
+  Check(cube_without == 9 && f12::FocusableOf(machine, values).count == cube_without + 2, kName,
+        "a cube's NeXTdimension adds its ROM button and memory slider to the tab order while enabled");
+  values.SetChoice(f12::Setting::Model, 2);
+  Check(!values.On(f12::Setting::Dimension) && f12::FocusableOf(machine, values).count == cube_without - 1, kName,
+        "a station offers neither the switch nor the board's controls");
 }
 
 void TestEntries() {
@@ -720,6 +735,13 @@ void TestChooseRom() {
   Check(!input.ListChoice().Chosen() && input.ChosenRom().empty() && !input.CanAct() &&
             Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
         kName, "a ROM in use the card doesn't hold chooses none, and Choose can't be pressed until one is");
+  static_cast<void>(Press(input, PRVSLY_USAGE_ESCAPE));
+  values.SetOn(f12::Setting::Dimension, true);
+  input.SetRomInUse("ND_step1_v43.BIN");
+  f12::testing::OpenChooser(input, f12::Action::ChooseDimensionRom, f12::PanelId::Machine);
+  Check(input.ListNames().size() == 1 && input.ListNames()[0] == "ND_step1_v43.BIN" && input.ListNotes()[0] == "NeXTdimension" &&
+            input.ChosenRom() == "ND_step1_v43.BIN",
+        kName, "with a NeXTdimension chosen, the same chooser lists only its own ROM, not the machine's");
 }
 
 void TestDrag() {
@@ -763,7 +785,8 @@ void TestOffered() {
   Check(f12::Offered(memory, values) == 5, kName, "a control offers all its options until told fewer");
   values.SetRows(f12::Setting::Memory, 3);
   values.SetChoice(f12::Setting::Memory, 2);
-  // Past the shelf, the models and Choose ROM....
+  // Past the shelf, the models, the NeXTdimension switch and Choose ROM....
+  Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);

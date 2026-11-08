@@ -407,9 +407,9 @@ void TestNewBlankDisk() {
  * @param out Where its ROMs go.
  * @return As `f12::testing::ReadRoms()`.
  */
-bool ReadRomsWithoutNotes(std::string_view folder, const prvsly::next::Machine &machine, prvsly::next::CardFolder &out) {
+bool ReadRomsWithoutNotes(std::string_view folder, const prvsly::next::Machine &machine, bool dimension, prvsly::next::CardFolder &out) {
   prvsly::next::CardFolder noted;
-  const bool read = f12::testing::ReadRoms(folder, machine, noted);
+  const bool read = f12::testing::ReadRoms(folder, machine, dimension, noted);
   out.Clear();
   for (const std::string_view name : noted.Names()) {
     static_cast<void>(out.Add(name, false));
@@ -563,12 +563,47 @@ void TestMachine() {
         kName, "the models the board doesn't come in are drawn disabled, those it does as they were");
   Press(input, PRVSLY_USAGE_TAB);
   Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
   const Picture rom = Draw(input, values);
   Check(DifferIn(cube_models, rom, Around(PartOf(machine, f12::PartKind::Button, f12::Action::ChooseRom).box)) &&
             !DifferIn(cube_models, rom, BoxOf(machine, f12::PartKind::Reading, f12::Setting::Rom, -1)),
-        kName, "Tab past the models rings Choose ROM..., and not the ROM it changes");
+        kName, "Tab past the models and the NeXTdimension switch rings Choose ROM..., and not the ROM it changes");
   Check(!DifferIn(cube_models, rom, Around(cube.box)), kName,
         "the shelf has no ring: its white mark alone shows the board chosen, the keyboard at the shelf or not");
+}
+
+void TestDimension() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kMachine);
+  const Picture without = Draw(input, values);
+  const f12::Box switch_box = BoxOf(f12::LayoutOf(f12::PanelId::Machine, false), f12::PartKind::Switch, f12::Setting::Dimension, -1);
+  values.SetChoice(f12::Setting::Model, kStationBoard);
+  const Picture station = Draw(input, values);
+  Check(DifferIn(without, station, switch_box), kName, "a cube shows the NeXTdimension switch before it is enabled, a station does not");
+  values.SetChoice(f12::Setting::Model, kComputerBoard);
+  values.SetOn(f12::Setting::Dimension, true);
+  const Picture with = Draw(input, values);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false, true);
+  const auto group = std::ranges::find_if(machine.parts, [](const f12::Part &part) {
+    return part.kind == f12::PartKind::Group && part.text == "NeXTdimension";
+  });
+  Check(group != machine.parts.end() && DifferIn(without, with, group->box) &&
+            DifferIn(without, with, BoxOf(machine, f12::PartKind::Reading, f12::Setting::DimensionProcessor, -1)),
+        kName, "enabling a cube's NeXTdimension draws its group and processor");
+  values.SetChoice(f12::Setting::DimensionMemory, 3);
+  const Picture memory = Draw(input, values);
+  Check(DifferIn(with, memory, BoxOf(machine, f12::PartKind::Figure, f12::Setting::DimensionMemory, -1)) &&
+            !DifferIn(with, memory, BoxOf(machine, f12::PartKind::Figure, f12::Setting::Memory, -1)),
+        kName, "the board's memory slider changes its own figure alone");
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  Press(input, PRVSLY_USAGE_TAB);
+  const Picture rom = Draw(input, values);
+  Check(DifferIn(memory, rom, Around(PartOf(machine, f12::PartKind::Button, f12::Action::ChooseDimensionRom).box)) &&
+            !DifferIn(memory, rom, Around(PartOf(machine, f12::PartKind::Button, f12::Action::ChooseRom).box)),
+        kName, "the NeXTdimension's ROM button gets its own focus ring, not the machine's");
 }
 
 void TestOfferedSteps() {
@@ -724,6 +759,7 @@ int main() {
   TestDisabledButtons();
   TestStartDiskProtection();
   TestMachine();
+  TestDimension();
   TestOfferedSteps();
   TestSwitchNotes();
   TestSliderFigures();

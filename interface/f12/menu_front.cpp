@@ -127,6 +127,8 @@ struct Menu {
   /// the NeXT's settings as it closes; empty, none, at the start, as the menu
   /// opens and when another machine is chosen.
   next::ImagePath rom{};
+  /// The same for the NeXTdimension, while the Machine panel holds one.
+  next::ImagePath dimension_rom{};
   /// Whether one of Previously's own settings changed since the menu
   /// opened, which it then saves to the card as it closes; `false` at the
   /// start and after it saved them.
@@ -179,11 +181,21 @@ std::span<const prvsly_wifi_network> ListedNetworks() { return std::span{s_Menu.
  *        one the machine the panel has chosen starts from.
  * @return Its file name; empty where the card has none for the machine.
  */
-std::string_view ShownRom() {
+std::string_view ShownMachineRom() {
   if (!s_Menu.rom.View().empty()) {
     return s_Menu.rom.FileName();
   }
   return machine::RomNameFor(static_cast<std::size_t>(std::max(s_Menu.values.Choice(Setting::Machine), 0)));
+}
+
+std::string_view ShownRom() {
+  if (s_Menu.values.On(Setting::Dimension)) {
+    if (!s_Menu.dimension_rom.View().empty()) {
+      return s_Menu.dimension_rom.FileName();
+    }
+    return machine::DimensionRomName();
+  }
+  return ShownMachineRom();
 }
 
 /**
@@ -223,7 +235,8 @@ void TakeChosenRom() {
   CopyText(next::kRomsFolder, folder);
   CopyText(name, file);
   prvsly_next_card_path(path.data(), static_cast<unsigned>(path.size()), folder.data(), file.data());
-  if (!s_Menu.rom.Set(path.data())) {
+  next::ImagePath &chosen = s_Menu.values.On(Setting::Dimension) ? s_Menu.dimension_rom : s_Menu.rom;
+  if (!chosen.Set(path.data())) {
     TextLine line;
     line << "F12 menu: " << name << " could not be chosen: its path is too long";
     prvsly_log(line.CString());
@@ -285,9 +298,10 @@ void Draw(std::string_view writing = {}) {
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Machine)) =
       At(std::span{next::kMachines}, s_Menu.running_machine).name;
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Rom)) =
-      s_Menu.input.OpenPanel() == PanelId::Machine ? ShownRom() : machine::RomName();
+      s_Menu.input.OpenPanel() == PanelId::Machine ? ShownMachineRom() : machine::RomName();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Board)) = prvsly_board_name();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::SoundPlaying)) = s_Menu.sound_playing.View();
+  At(std::span{texts.readings}, static_cast<std::size_t>(Setting::DimensionRom)) = ShownRom();
   texts.drive_disks = disks;
   texts.networks = std::span{network_names}.first(listed.size());
   texts.network_notes = std::span{network_notes}.first(listed.size());
@@ -426,6 +440,7 @@ Next Act(Action action) {
       CreateBlankDisk();
       return Next::Draw;
     case Action::ChooseRom:
+    case Action::ChooseDimensionRom:
       TakeChosenRom();
       return Next::Draw;
     case Action::RestartNext:
@@ -594,6 +609,10 @@ Next NextOf(const Outcome &outcome) {
         s_Menu.rom.Clear();
         ShowRomInUse();
       }
+      if (outcome.setting == Setting::Dimension) {
+        // The switch moves Choose ROM... between the machine and its board.
+        ShowRomInUse();
+      }
       FollowDriveChange(outcome.setting, s_Menu.values, s_Menu.drives);
       FollowNetworkChange(outcome.setting, s_Menu.values, ListedNetworks(), s_Menu.saved_wifi);
       ApplyChange(outcome.setting);
@@ -753,6 +772,7 @@ void Finish() {
   machine::NextSettings chosen = ChosenNextSettings(s_Menu.values, s_Menu.shown);
   chosen.drives = s_Menu.drives;
   chosen.rom = s_Menu.rom;
+  chosen.dimension_rom = s_Menu.dimension_rom;
   const Action closing = s_Menu.closing;
   s_Menu.closing = Action::None;
   machine::CloseWithSettings(chosen, s_Menu.shown, AfterSettingsOf(closing));
@@ -775,6 +795,7 @@ void RunMenu(std::optional<PanelId> panel) {
   s_Menu.input.SetSizeRows(ChooserRowsInView(ChooserLayout(Action::NewBlankDisk)));
   s_Menu.input.SetRomRows(ChooserRowsInView(ChooserLayout(Action::ChooseRom)));
   s_Menu.rom.Clear();
+  s_Menu.dimension_rom.Clear();
   const machine::NextSettings running = machine::ReadNextSettings();
   s_Menu.running_machine = running.machine;
   s_Menu.shown = FileMachine(running, machine::SettingsFileText());

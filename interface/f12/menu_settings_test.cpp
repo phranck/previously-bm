@@ -69,6 +69,8 @@ constexpr int kTurboColor = 3;   ///< As `kStandard`.
 /// Settings with every value off its default.
 constexpr NextSettings kSome{.machine = kCube,
                              .memory = 2,
+                             .dimension = true,
+                             .dimension_memory = 3,
                              .mouse_speed = 4,
                              .swap_command_alternate = true,
                              .ethernet_connected = true,
@@ -86,6 +88,8 @@ void TestShown() {
   Check(values.Choice(f12::Setting::Model) == static_cast<int>(kCubePlace) && values.Choice(f12::Setting::Variant) == kStandard &&
             values.Rows(f12::Setting::Variant) == 2,
         kName, "the machine as its board on the shelf and its model, of the two a NeXTcube comes in");
+  Check(values.On(f12::Setting::Dimension) && values.Choice(f12::Setting::DimensionMemory) == 3, kName,
+        "the NeXTdimension and its 64 MB, the last of the board's four sizes");
   Check(values.On(f12::Setting::SwapCommandAlternate) && values.On(f12::Setting::EthernetConnected) &&
             values.On(f12::Setting::VariableSpeed) && values.On(f12::Setting::MemoryTest) && values.On(f12::Setting::LoopUntilKey) &&
             values.On(f12::Setting::Verbose) && !values.On(f12::Setting::ScsiTests),
@@ -128,6 +132,31 @@ void TestFileMachine() {
         kName, "an empty file, one that does not read, and one without a machine leave the machine as Previous runs it");
   Check(f12::FileMachine(kSome, "[System]\nnMachineType = 1\nbColor = TRUE\n") == kSome, kName,
         "a machine none of the seven is, a Color cube, leaves it as well");
+}
+
+void Choose(f12::MenuValues &values, f12::Setting setting, int choice);
+
+void TestDimension() {
+  NextSettings shown{};
+  f12::MenuValues values;
+  f12::ShowNextSettings(shown, values);
+  Check(!values.On(f12::Setting::Dimension) && values.Choice(f12::Setting::DimensionMemory) == 2 &&
+            !f12::ChosenNextSettings(values, shown).dimension_memory,
+        kName, "no NeXTdimension shows the switch off and 32 MB, whose untouched custom banks stay as they are");
+  values.SetOn(f12::Setting::Dimension, true);
+  values.SetChoice(f12::Setting::DimensionMemory, 0);
+  NextSettings chosen = f12::ChosenNextSettings(values, shown);
+  Check(chosen.dimension && chosen.dimension_memory == 0, kName, "the switch and the board's 4 MB choice reach its settings");
+  Choose(values, f12::Setting::Model, static_cast<int>(kCubePlace));
+  Check(!values.On(f12::Setting::Dimension), kName, "the other cube starts without a board of its own");
+  values.SetOn(f12::Setting::Dimension, true);
+  Choose(values, f12::Setting::Model, static_cast<int>(kStationPlace));
+  Check(!values.On(f12::Setting::Dimension) && !f12::ChosenNextSettings(values, shown).dimension, kName,
+        "a NeXTstation has no NeXTdimension switch and chooses no board");
+  Choose(values, f12::Setting::Model, static_cast<int>(kComputerPlace));
+  Check(values.On(f12::Setting::Dimension), kName, "each cube keeps its own switch while another board is chosen");
+  Choose(values, f12::Setting::Model, static_cast<int>(kCubePlace));
+  Check(values.On(f12::Setting::Dimension), kName, "the second cube's choice is kept too");
 }
 
 void TestCustomMemory() {
@@ -581,6 +610,7 @@ void TestUntouchedMenuChoosesTheShownSettings() {
         NextSettings shown = kSome;
         shown.machine = machine;
         shown.memory = none ? std::nullopt : std::optional<std::size_t>{memory};
+        shown.dimension = shown.dimension && machine < kStation;
         f12::MenuValues values;
         f12::ShowNextSettings(shown, values);
         Check(f12::ChosenNextSettings(values, shown) == shown, kName,
@@ -607,6 +637,7 @@ int main() {
   TestShown();
   TestChosen();
   TestFileMachine();
+  TestDimension();
   TestCustomMemory();
   TestNewMachine();
   TestDrives();

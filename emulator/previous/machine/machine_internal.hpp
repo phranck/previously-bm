@@ -52,8 +52,8 @@ const char *RunPrevious(const char *config_file);
 void Stop(const char *why);
 
 /** @brief The choices Previous's settings are given before it starts: the
- *         ROMs on the card, no NeXTdimension, no dialog and no status bar of
- *         Previous's own, one screen of the NeXT's own, and the `sound`
+ *         ROMs on the card, the NeXTdimension's settings, no dialog and no
+ *         status bar of Previous's own, one screen of the NeXT's own, and the `sound`
  *         setting, `true` without it, as Previous's `bEnableSound`. First it
  *         keeps Previous's settings and `previous.cfg`'s text as read, so a
  *         save can tell what another writer changed in the file since. */

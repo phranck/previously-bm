@@ -120,6 +120,17 @@ bool ReadCardFolder(std::string_view folder, next::CardFolder &out);
  */
 bool ReadRomFolder(std::string_view folder, const next::Machine &machine, next::CardFolder &out);
 
+/**
+ * @brief Reads either a machine's ROMs or only the NeXTdimension's.
+ * @param folder The folder, from the card's root.
+ * @param machine The machine the Machine panel has chosen.
+ * @param dimension `true` to list only `RomKind::kDimension`, `false` for the
+ *        machine's ROMs as above.
+ * @param out Where its ROMs go; emptied first.
+ * @return `true` once it is read; `false` where it can't be opened.
+ */
+bool ReadRomFolder(std::string_view folder, const next::Machine &machine, bool dimension, next::CardFolder &out);
+
 }  // namespace prvsly::machine
 
 #endif  // PRVSLY_EMULATOR_PREVIOUS_MACHINE_CARD_FOLDERS_HPP_

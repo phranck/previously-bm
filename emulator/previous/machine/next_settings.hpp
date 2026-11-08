@@ -95,6 +95,12 @@ struct NextSettings {
   /// banks laid out otherwise than the machine's sizes, which writing leaves
   /// as they are.
   std::optional<std::size_t> memory{};
+  /// Whether a cube holds a NeXTdimension in slot 2, Previous's
+  /// `Dimension.board[0].bEnabled`; off by default and always for a station.
+  bool dimension = false;
+  /// The board's memory, its place in the F12 slider's 4, 16, 32 and 64 MB;
+  /// none for banks laid out otherwise, which writing leaves as they are.
+  std::optional<std::size_t> dimension_memory{};
   /// The mouse's speed, its place in `next::kMouseSpeeds`; Normal, `2`, by
   /// default.
   std::size_t mouse_speed = 2;
@@ -111,6 +117,9 @@ struct NextSettings {
   /// `ReadNextSettings()` gives it, for none, which leaves the machine on the
   /// ROM it has, and a new machine on the card's ROM of its kind.
   next::ImagePath rom{};
+  /// A ROM chosen for the NeXTdimension, in the same form as `rom`. Empty
+  /// leaves the board on the ROM it has or the card's NeXTdimension ROM.
+  next::ImagePath dimension_rom{};
 
   /**
    * @brief Whether two sets of settings are the same.
@@ -193,6 +202,13 @@ void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, Af
  *         kind. Valid until Previous's settings or the card's ROMs change.
  */
 std::string_view RomNameFor(std::size_t machine);
+
+/**
+ * @brief The NeXTdimension ROM the board uses, or the card's newest one where
+ *        its setting names no file that is there.
+ * @return Its name without its folder; empty where the card has none.
+ */
+std::string_view DimensionRomName();
 
 /**
  * @brief `previous.cfg`'s text as it stands on the card now, which another

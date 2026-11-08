@@ -204,12 +204,13 @@ struct Target {
  *        `machine::ReadRomFolder()` reads them.
  * @param folder The folder, from the card's root.
  * @param machine The machine the ROMs are to start.
+ * @param dimension `true` to list only the NeXTdimension's ROMs.
  * @param out Where the ROMs go, each with the machines it starts as its note;
  *        emptied first.
  * @return `true` once the folder is read; `false` where it can't be, and
  *         then @p out is empty.
  */
-using ReadRoms = bool (*)(std::string_view folder, const next::Machine &machine, next::CardFolder &out);
+using ReadRoms = bool (*)(std::string_view folder, const next::Machine &machine, bool dimension, next::CardFolder &out);
 
 /** @brief How the menu's choosers read the card, each a reader of its own. */
 struct CardReaders {

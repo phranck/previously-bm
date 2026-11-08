@@ -148,6 +148,9 @@ constexpr std::array kVariantNames = Words(next::kVariants, &next::Variant::name
 constexpr std::array kMemory = Words(next::kMemorySizes, &next::MemorySize::name);
 /// Their tick marks.
 constexpr std::array kMemoryTicks = Words(next::kMemorySizes, &next::MemorySize::tick);
+/// The NeXTdimension's memory sizes and their tick marks, 4 to 64 MB.
+constexpr std::array<std::string_view, 4> kDimensionMemory{"4 MB", "16 MB", "32 MB", "64 MB"};
+constexpr std::array<std::string_view, 4> kDimensionMemoryTicks{"4", "16", "32", "64"};
 /// The mouse speeds, slowest to fastest.
 constexpr std::array kMouseSpeeds = Words(next::kMouseSpeeds, &next::MouseSpeed::name);
 /// Five unmarked ticks, for the mouse speed's slider.
@@ -159,6 +162,29 @@ constexpr std::array<std::string_view, 5> kUnmarked{"", "", "", "", ""};
 constexpr std::array kMachineChoice{
     Control{.kind = Kind::Shelf, .setting = Setting::Model, .effect = Effect::RestartsNext, .options = kModelNames},
     Control{.kind = Kind::Radio, .setting = Setting::Variant, .effect = Effect::RestartsNext, .options = kVariantNames},
+    Control{.kind = Kind::Switch,
+            .label = "NeXTdimension",
+            .setting = Setting::Dimension,
+            .effect = Effect::RestartsNext,
+            .shown = Shown::Cube},
+};
+/// The NeXTdimension's fixed processor, its ROM and its memory, while it holds one.
+constexpr std::array kDimension{
+    Control{.kind = Kind::Reading, .label = "Processor", .setting = Setting::DimensionProcessor, .shown = Shown::Dimension},
+    Control{.kind = Kind::Button,
+            .label = "Choose ROM...",
+            .setting = Setting::DimensionRom,
+            .effect = Effect::Action,
+            .action = Action::ChooseDimensionRom,
+            .shown = Shown::Dimension},
+    Control{.kind = Kind::Reading, .setting = Setting::DimensionRom, .shown = Shown::Dimension},
+    Control{.kind = Kind::Slider,
+            .setting = Setting::DimensionMemory,
+            .effect = Effect::RestartsNext,
+            .options = kDimensionMemory,
+            .ticks = kDimensionMemoryTicks,
+            .unit = "MB",
+            .shown = Shown::Dimension},
 };
 /// The button that chooses the ROM, the ROM file beside it, and the memory.
 constexpr std::array kRomAndMemory{
@@ -199,6 +225,7 @@ constexpr std::array kRunning{
 /// The Machine panel's groups.
 constexpr std::array kMachineGroups{
     Group{.legend = "Machine", .controls = kMachineChoice},
+    Group{.legend = "NeXTdimension", .controls = kDimension},
     Group{.legend = "ROM and Memory", .controls = kRomAndMemory},
     Group{.legend = "Keyboard and Mouse", .controls = kKeyboardAndMouse},
     Group{.legend = "Running", .controls = kRunning},

@@ -100,6 +100,7 @@ void TestRoms() {
   constexpr std::size_t kLargeRomBytes = std::size_t{128} * 1024U;
   WriteZeros("roms/Rev_3.3_v74.BIN", kLargeRomBytes);
   WriteZeros("roms/Rev_1.0_v41.BIN", kSmallRomBytes);
+  WriteZeros("roms/ND_step1_v43.BIN", kLargeRomBytes);
   WriteZeros("roms/.hidden.bin", kSmallRomBytes);
   WriteZeros("roms/short.rom", kSmallRomBytes - 1);
   std::ofstream{std::filesystem::path{s_Root} / "roms" / "README.txt"} << "x";
@@ -124,6 +125,9 @@ void TestRoms() {
   Check(prvsly::machine::ReadRomFolder("roms", machine("NeXTcube"), roms) && roms.Names().size() == 1 && roms.Names()[0] == kRoms[1] &&
             prvsly::machine::ReadRomFolder("roms", machine("NeXTcube Turbo"), roms) && roms.Names().size() == 1 && roms.Names()[0] == kRoms[2],
         kName, "a NeXTcube from the ROM 2.x alone, a Turbo from the ROM 3.x alone");
+  Check(prvsly::machine::ReadRomFolder("roms", machine("NeXTcube"), true, roms) && roms.Names().size() == 1 &&
+            roms.Names()[0] == "ND_step1_v43.BIN" && roms.Notes()[0] == "NeXTdimension",
+        kName, "the NeXTdimension's chooser lists its own 128K ROM alone");
   Check(!prvsly::machine::ReadRomFolder("gone", machine("NeXTcube"), roms) && roms.Names().empty(), kName,
         "a folder that isn't there lists no ROM");
 }

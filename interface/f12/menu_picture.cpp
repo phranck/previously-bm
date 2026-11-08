@@ -706,7 +706,9 @@ void DrawChooser(Canvas &canvas, const Scene &scene, Action action) {
   TextLine subtitle;
   if (writing) {
     subtitle << scene.texts->writing;
-  } else if (action == Action::ChooseRom) {
+  } else if (action == Action::ChooseDimensionRom) {
+    subtitle << "for the NeXTdimension";
+  } else if (IsRomChooser(action)) {
     subtitle << kForMachine << machine.name;
   } else {
     subtitle << kIntoDrive << ChosenDriveName(*scene.values);
@@ -729,9 +731,9 @@ void DrawChooser(Canvas &canvas, const Scene &scene, Action action) {
       continue;
     }
     Part drawn = part;
-    if (part.kind == PartKind::Subtitle && (writing || action == Action::InsertDisk || action == Action::ChooseRom)) {
+    if (part.kind == PartKind::Subtitle && (writing || action == Action::InsertDisk || IsRomChooser(action))) {
       drawn.text = subtitle.CString();
-    } else if (part.kind == PartKind::Icon && action == Action::ChooseRom) {
+    } else if (part.kind == PartKind::Icon && IsRomChooser(action)) {
       drawn.text = PictureNameOf(machine.model);
     }
     DrawAttentionPart(canvas, drawn);
@@ -821,7 +823,8 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
   const std::optional<PanelId> panel = input.OpenPanel();
   const Scene scene{.panel = panel.value_or(PanelId::Info), .input = &input, .values = &values, .texts = &texts};
   if (panel) {
-    const PanelLayout &layout = LayoutOf(*panel, !IsScsiDrive(values.Choice(Setting::Drive)));
+    const PanelLayout &layout = LayoutOf(*panel, !IsScsiDrive(values.Choice(Setting::Drive)), values.On(Setting::Dimension),
+                                     values.Choice(Setting::Model) != static_cast<int>(next::Model::Station));
     nextstep::DrawWindow(canvas, Snapped(layout.frame), layout.title,
                          input.Where() == Place::Panel && texts.writing.empty() ? nextstep::WindowState::Active
                                                                                 : nextstep::WindowState::Inactive);

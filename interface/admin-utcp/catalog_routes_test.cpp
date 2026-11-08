@@ -57,7 +57,7 @@ constexpr std::string_view kSessionPlaceholder = "${PRVSLY_ADMIN_SESSION}";
 /// The session cookie's name.
 constexpr std::string_view kSessionCookie = "previously_session";
 /// The number of operations in the approved catalog.
-constexpr std::size_t kToolCount = 25;
+constexpr std::size_t kToolCount = 26;
 
 /** @brief Whether the `utcp` setting is on; `true` by default. */
 bool s_UtcpEnabled = true;
@@ -93,6 +93,7 @@ constexpr std::array<ExpectedTool, kToolCount> kExpected{{
     {"set_drive_connection", prvsly::http::Method::kPost, "/api/test/drive-connection", prvsly::admin::RouteAccess::kSession, true},
     {"eject_drive", prvsly::http::Method::kPost, "/api/test/drive-eject", prvsly::admin::RouteAccess::kSession, true},
     {"make_blank_floppy", prvsly::http::Method::kPost, "/api/test/blank-floppy", prvsly::admin::RouteAccess::kSession, true},
+    {"set_dimension", prvsly::http::Method::kPost, "/api/test/dimension", prvsly::admin::RouteAccess::kSession, true},
     {"restart_next", prvsly::http::Method::kPost, "/api/test/restart-next", prvsly::admin::RouteAccess::kSession, true},
     {"switch_off_next", prvsly::http::Method::kPost, "/api/test/switch-off-next", prvsly::admin::RouteAccess::kSession, true},
     {"restart_pi", prvsly::http::Method::kPost, "/api/reboot", prvsly::admin::RouteAccess::kSession},
@@ -387,6 +388,18 @@ void TestInputSchemas() {
   Check(Contains(Member(blank_body, "required"), "bytes") && !Contains(Member(blank_body, "required"), "write_protected"), kName,
         "the blank floppy size is required and protection is optional");
   Check(TextOf(Member(Member(blank_properties, "write_protected"), "type")) == "boolean", kName, "the blank floppy protection is boolean");
+  const std::optional<prvsly::json::Value> dimension = tools ? FindTool(*tools, "set_dimension") : std::nullopt;
+  const std::optional<prvsly::json::Value> dimension_body = Member(Member(dimension, "inputs"), "properties").value_or(prvsly::json::Value(document, 0)).Member("body");
+  const std::optional<prvsly::json::Value> dimension_properties = Member(dimension_body, "properties");
+  Check(dimension_properties && dimension_properties->Size() == 3, kName, "the dimension body has exactly enabled, memory_mb and rom");
+  Check(TextOf(Member(Member(dimension_properties, "enabled"), "type")) == "boolean" && Contains(Member(dimension_body, "required"), "enabled"), kName,
+        "the dimension enable flag is boolean and required");
+  const std::optional<prvsly::json::Value> memory = Member(dimension_properties, "memory_mb");
+  Check(TextOf(Member(memory, "type")) == "integer" && Member(memory, "minimum").value_or(prvsly::json::Value(document, 0)).Integer() == 4 &&
+            Member(memory, "maximum").value_or(prvsly::json::Value(document, 0)).Integer() == 64,
+        kName, "the dimension memory is bounded from 4 to 64 MB");
+  Check(Member(Member(dimension_properties, "rom"), "maxLength").value_or(prvsly::json::Value(document, 0)).Integer() == 639, kName,
+        "the dimension ROM path is bounded");
   const std::optional<prvsly::json::Value> update = tools ? FindTool(*tools, "get_update") : std::nullopt;
   const std::optional<prvsly::json::Value> update_properties = Member(Member(update, "inputs"), "properties");
   Check(Contains(Member(Member(update_properties, "check"), "enum"), "1") && !Contains(Member(Member(update, "inputs"), "required"), "check"), kName,
@@ -428,7 +441,7 @@ void TestOpenApiCatalog() {
     const std::string security = expected.access == prvsly::admin::RouteAccess::kSession ? R"("security":[{"previously_session":[]}])" : R"("security":[])";
     Check(sent.reply.body.find(security) != std::string::npos, kName, "the OpenAPI operation keeps its access level");
   }
-  Check(CountOccurrences(sent.reply.body, R"("name":"Origin","in":"header","required":true,"schema":{"type":"string","enum":["${PRVSLY_ADMIN_ORIGIN}"]})") == 10,
+  Check(CountOccurrences(sent.reply.body, R"("name":"Origin","in":"header","required":true,"schema":{"type":"string","enum":["${PRVSLY_ADMIN_ORIGIN}"]})") == 11,
         kName, "every OpenAPI POST requires the admin Origin header");
   Check(sent.reply.body.find(R"("requestBody":{"required":true,"content":{"application/json":{"schema":)") != std::string::npos, kName,
         "the drive operation has a JSON request body");
@@ -463,6 +476,12 @@ namespace prvsly::machine {
  * @return The settings.
  */
 NextSettings ReadNextSettings() { return {}; }
+
+void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, AfterSettings after) {
+  static_cast<void>(chosen);
+  static_cast<void>(shown);
+  static_cast<void>(after);
+}
 
 }  // namespace prvsly::machine
 

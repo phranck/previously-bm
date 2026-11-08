@@ -60,6 +60,8 @@ constexpr std::string_view kConnectionPath = "/api/test/drive-connection";
 constexpr std::string_view kEjectPath = "/api/test/drive-eject";
 /// The blank floppy creation route.
 constexpr std::string_view kBlankFloppyPath = "/api/test/blank-floppy";
+/// The NeXTdimension settings route.
+constexpr std::string_view kDimensionPath = "/api/test/dimension";
 
 /**
  * @brief A platform whose test-build flag can be changed.
@@ -167,6 +169,8 @@ struct RequestLog {
   unsigned switch_offs = 0;                        ///< How often the NeXT was asked to switch off.
   bool pending = false;                            ///< What `prvsly_next_pending_requests()` returns.
   bool accept_drive = true;                        ///< Whether `prvsly_next_request_drive()` accepts a request.
+  std::optional<prvsly::machine::NextSettings> dimension;  ///< The settings the dimension action last composed.
+  prvsly::machine::AfterSettings after = prvsly::machine::AfterSettings::Nothing;  ///< What that action closed with.
 };
 
 /// The request log shared by the C mocks.
@@ -532,8 +536,24 @@ void TestTransportRefusals() {
         "no transport refusal causes an action");
 }
 
+/** @brief The dimension action uses the same settings path as F12, including for recovery without a ROM. */
+void TestDimension() {
+  SystemRig rig;
+  const RigSent enabled = rig.Post(kDimensionPath, R"({"enabled":true,"memory_mb":64,"rom":"/roms/ND_step1_v43.BIN"})");
+  Check(enabled.reply.status == 200 && s_Requests.dimension && s_Requests.dimension->dimension && s_Requests.dimension->dimension_memory == 3 &&
+            s_Requests.dimension->dimension_rom.View() == "/roms/ND_step1_v43.BIN" && s_Requests.after == prvsly::machine::AfterSettings::Nothing,
+        kName, "enabling a NeXTdimension passes its memory and ROM through the F12 settings path");
+  s_Requests = {};
+  const RigSent disabled = rig.Post(kDimensionPath, R"({"enabled":false})");
+  Check(disabled.reply.status == 200 && s_Requests.dimension && !s_Requests.dimension->dimension &&
+            s_Requests.dimension->dimension_rom.View().empty(),
+        kName, "disabling it for recovery needs neither a ROM nor a screenshot");
+  Check(rig.Post(kDimensionPath, R"({"enabled":true,"memory_mb":8})").reply.status == 400, kName, "an invalid memory size is refused");
+  Check(rig.Post(kDimensionPath, R"({"memory_mb":32})").reply.status == 400, kName, "the enabled flag is required");
+}
+
 /**
- * @brief The F12 setting and release build close every native operation at once.
+ * @brief Only the F12 setting closes native operations; a release keeps them.
  */
 void TestAvailability() {
   SystemRig rig;
@@ -547,12 +567,16 @@ void TestAvailability() {
         "no action runs while UTCP is disabled");
   s_UtcpEnabled = true;
   rig.platform.SetTestBuild(false);
-  Check(rig.Get(kStatePath).reply.status == 403 && rig.Post(kRestartPath).reply.status == 403, kName, "a release build has no native test routes");
-  Check(rig.Post(kConnectionPath, R"({"slot":7,"connected":false})").reply.status == 403, kName, "a release build has no connection action");
-  Check(rig.Post(kEjectPath, R"({"slot":7})").reply.status == 403, kName, "a release build has no eject action");
-  Check(rig.Post(kBlankFloppyPath, R"({"bytes":"1474560"})").reply.status == 403, kName, "a release build has no blank floppy action");
-  Check(s_Requests.restarts == 0 && s_Requests.connections.empty() && s_Requests.ejects.empty() && s_Requests.blank_floppies.empty(), kName,
-        "and no release request reaches Previous");
+  Check(rig.Get(kStatePath).reply.status == 200 && rig.Post(kRestartPath).reply.status == 200 && s_Requests.restarts == 1, kName,
+        "a release keeps native state and restart available");
+  s_Requests = {};
+  Check(rig.Post(kConnectionPath, R"({"slot":7,"connected":false})").reply.status == 200 && s_Requests.connections.size() == 1, kName,
+        "a release keeps the connection action");
+  s_Requests = {};
+  Check(rig.Post(kEjectPath, R"({"slot":7})").reply.status == 200 && s_Requests.ejects.size() == 1, kName, "a release keeps the eject action");
+  s_Requests = {};
+  Check(rig.Post(kBlankFloppyPath, R"({"bytes":"1474560"})").reply.status == 200 && s_Requests.blank_floppies.size() == 1, kName,
+        "a release keeps blank floppy creation");
 }
 
 }  // namespace
@@ -576,6 +600,12 @@ namespace prvsly::machine {
  * @return The settings.
  */
 NextSettings ReadNextSettings() { return {.start_from = 1, .drives = DrivesWithDisk()}; }
+
+void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, AfterSettings after) {
+  static_cast<void>(shown);
+  s_Requests.dimension = chosen;
+  s_Requests.after = after;
+}
 
 }  // namespace prvsly::machine
 
@@ -689,6 +719,7 @@ int main() {
   TestBlankFloppy();
   TestPreviousControls();
   TestTransportRefusals();
+  TestDimension();
   TestAvailability();
   TestJsonResponse();
   return prvsly::test::Finish();

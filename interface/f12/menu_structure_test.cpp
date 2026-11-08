@@ -180,7 +180,7 @@ void TestChoices() {
   Check(f12::IsScsiDrive(6) && !f12::IsScsiDrive(7), kName, "seven SCSI targets first");
 }
 
-/** @brief The Network panel offers an immediate UTCP switch in a test build. */
+/** @brief The Network panel offers an immediate UTCP switch in every build. */
 void TestUtcpSwitch() {
   const std::optional<f12::Control> control = Changing(f12::Setting::Utcp);
   Check(control && control->kind == f12::Kind::Switch && control->label == "UTCP" && control->effect == f12::Effect::AtOnce, kName,
@@ -202,10 +202,9 @@ void TestEnabled() {
   EachControl([&](const f12::Panel &, const f12::Control &control) {
     const bool disk_buttons = control.kind == f12::Kind::Button && (control.action == f12::Action::Eject || control.action == f12::Action::NewBlankDisk);
     const bool protection = control.setting == f12::Setting::WriteProtected;
-    const bool test_only = control.setting == f12::Setting::Utcp;
-    only_the_expected = only_the_expected && (control.enabled == f12::Enabled::Always) != (disk_buttons || protection || test_only);
+    only_the_expected = only_the_expected && (control.enabled == f12::Enabled::Always) != (disk_buttons || protection);
   });
-  Check(only_the_expected, kName, "Eject, New Blank Disk..., Write Protected and UTCP name a condition, and no other control does");
+  Check(only_the_expected, kName, "only Eject, New Blank Disk... and Write Protected name a condition; UTCP is available in every build");
   const std::optional<f12::Control> protect = Changing(f12::Setting::WriteProtected);
   Check(protect && protect->enabled == f12::Enabled::NotStartDisk, kName, "Write Protected wants a disk other than the one the NeXT starts from");
   std::optional<f12::Control> eject;

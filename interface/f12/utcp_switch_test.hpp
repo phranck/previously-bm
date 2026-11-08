@@ -14,18 +14,14 @@ namespace prvsly::f12 {
 
 /**
  * @brief Checks the UTCP switch's structure and availability in the current build.
- * @return `true` when the switch has the approved behavior and is enabled exactly in a test build.
+ * @return `true` when the switch has the approved behavior and is enabled in
+ *         every build, unless the user switches it off.
  */
 inline bool UtcpSwitchMatchesBuild() {
   const Control *control = ControlOf(PanelId::Network, Setting::Utcp);
-#if PRVSLY_TEST_API
-  constexpr bool kExpected = true;
-#else
-  constexpr bool kExpected = false;
-#endif
   MenuValues values;
   return control != nullptr && control->kind == Kind::Switch && control->label == "UTCP" && control->effect == Effect::AtOnce &&
-         control->enabled == Enabled::TestBuild && IsEnabled(*control, values) == kExpected;
+         control->enabled == Enabled::Always && IsEnabled(*control, values);
 }
 
 }  // namespace prvsly::f12

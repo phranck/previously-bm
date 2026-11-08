@@ -13,6 +13,6 @@
  * @return The check framework's result.
  */
 int main() {
-  prvsly::test::Check(prvsly::f12::UtcpSwitchMatchesBuild(), "UTCP switch", "the switch is disabled in a release build");
+  prvsly::test::Check(prvsly::f12::UtcpSwitchMatchesBuild(), "UTCP switch", "the switch is enabled in a release build too");
   return prvsly::test::Finish();
 }

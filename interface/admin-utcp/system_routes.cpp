@@ -20,6 +20,7 @@
 #include "interface/admin-utcp/json_response.hpp"
 #include "interface/admin-json/json_reader.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -48,7 +49,9 @@ constexpr std::string_view kConnectionPath = "/api/test/drive-connection";
 constexpr std::string_view kEjectPath = "/api/test/drive-eject";
 /// The blank floppy creation route.
 constexpr std::string_view kBlankFloppyPath = "/api/test/blank-floppy";
-/// The failure reason for a release build or with `utcp=0`.
+/// The NeXTdimension settings route.
+constexpr std::string_view kDimensionPath = "/api/test/dimension";
+/// The failure reason with `utcp=0`.
 constexpr std::string_view kReasonUtcpUnavailable = "utcp.unavailable";
 /// The recovery image used by `start_from_disk`.
 constexpr auto kRecoveryImage = std::to_array("/disks/nextstep-3.3.img");
@@ -301,6 +304,51 @@ std::optional<EjectRequest> ParseEject(const json::Value &arguments) {
   }
   const std::optional<std::int64_t> number = slot->Integer();
   return number && *number >= 0 && *number < static_cast<std::int64_t>(next::kDrives) ? std::optional(EjectRequest{.slot = static_cast<unsigned>(*number)}) : std::nullopt;
+}
+
+/** @brief A validated NeXTdimension change. */
+struct DimensionRequest {
+  bool enabled = false;                                      ///< Whether a cube holds the board.
+  std::optional<std::size_t> memory;                         ///< Its memory choice, 4, 16, 32 or 64 MB.
+  next::ImagePath rom;                                       ///< Its optional ROM path.
+};
+
+/**
+ * @brief Parses and validates a NeXTdimension request body.
+ *
+ * @param arguments The argument object.
+ * @return The change, or none when invalid.
+ */
+std::optional<DimensionRequest> ParseDimension(const json::Value &arguments) {
+  constexpr std::array<std::string_view, 3> allowed{"enabled", "memory_mb", "rom"};
+  if (arguments.GetKind() != json::Kind::kObject || !arguments.OnlyMembers(allowed)) {
+    return std::nullopt;
+  }
+  const std::optional<json::Value> enabled = arguments.Member("enabled");
+  if (!enabled || (enabled->GetKind() != json::Kind::kTrue && enabled->GetKind() != json::Kind::kFalse)) {
+    return std::nullopt;
+  }
+  DimensionRequest request{.enabled = enabled->GetKind() == json::Kind::kTrue, .memory = std::nullopt, .rom = {}};
+  if (const std::optional<json::Value> memory = arguments.Member("memory_mb")) {
+    const std::optional<std::int64_t> megabytes = memory->Integer();
+    if (!megabytes) {
+      return std::nullopt;
+    }
+    constexpr std::array<std::int64_t, 4> choices{4, 16, 32, 64};
+    const auto found = std::ranges::find(choices, *megabytes);
+    if (found == choices.end()) {
+      return std::nullopt;
+    }
+    request.memory = static_cast<std::size_t>(found - choices.begin());
+  }
+  if (const std::optional<json::Value> rom = arguments.Member("rom")) {
+    std::array<char, next::kCardPathBytes> path{};
+    const std::optional<std::string> text = TextOf(rom, path);
+    if (!text || text->empty() || !request.rom.Set(*text)) {
+      return std::nullopt;
+    }
+  }
+  return request;
 }
 
 /** @brief A validated blank floppy creation. */
@@ -661,6 +709,45 @@ void MakeBlankFloppy(const Request &request, Answer &answer, EmulatorSource &emu
 }
 
 /**
+ * @brief Handles a NeXTdimension change through the F12 settings path.
+ *
+ * @param request The request and JSON body.
+ * @param answer The answer.
+ * @param emulator Previous.
+ * @param bodies The response bodies.
+ */
+void SetDimension(const Request &request, Answer &answer, EmulatorSource &emulator, JsonBodies &bodies) {
+  if (!request.head->query.empty()) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  json::Document document;
+  if (!document.Parse(request.body)) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  const std::optional<DimensionRequest> change = ParseDimension(document.Root());
+  if (!change) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  const std::string_view unavailable = PreviousUnavailable(emulator);
+  if (!unavailable.empty()) {
+    ActionResult(answer, bodies, false, unavailable);
+    return;
+  }
+  const machine::NextSettings shown = machine::ReadNextSettings();
+  machine::NextSettings chosen = shown;
+  chosen.dimension = change->enabled;
+  if (change->memory) {
+    chosen.dimension_memory = *change->memory;
+  }
+  chosen.dimension_rom = change->rom;
+  machine::CloseWithSettings(chosen, shown, machine::AfterSettings::Nothing);
+  ActionResult(answer, bodies, true);
+}
+
+/**
  * @brief Handles one Previous action with no input.
  *
  * @param request The request.
@@ -726,14 +813,13 @@ SystemRoutes::SystemRoutes(Platform &platform, EmulatorSource &emulator) : m_pPl
 RouteAccess SystemRoutes::AccessOf(http::Method method, std::string_view path) const {
   const bool state = method == http::Method::kGet && path == kStatePath;
   const bool action = method == http::Method::kPost &&
-                      (path == kStartPath || path == kDrivePath || path == kConnectionPath || path == kEjectPath || path == kBlankFloppyPath || path == kRestartPath ||
+                      (path == kStartPath || path == kDrivePath || path == kConnectionPath || path == kEjectPath || path == kBlankFloppyPath || path == kDimensionPath || path == kRestartPath ||
                        path == kSwitchOffPath);
   return state || action ? RouteAccess::kSession : RouteAccess::kNone;
 }
 
 void SystemRoutes::Handle(const Request &request, Answer &answer) {
-  if (!m_pPlatform->Facts().test_build ||
-      !prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_UTCP, nullptr), PRVSLY_SETTING_UTCP_DEFAULT)) {
+  if (!prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_UTCP, nullptr), PRVSLY_SETTING_UTCP_DEFAULT)) {
     answer.Refuse(http::kStatusForbidden, kReasonUtcpUnavailable);
     return;
   }
@@ -748,6 +834,8 @@ void SystemRoutes::Handle(const Request &request, Answer &answer) {
     EjectDrive(request, answer, *m_pEmulator, m_Bodies);
   } else if (path == kBlankFloppyPath) {
     MakeBlankFloppy(request, answer, *m_pEmulator, m_Bodies);
+  } else if (path == kDimensionPath) {
+    SetDimension(request, answer, *m_pEmulator, m_Bodies);
   } else if (path == kStartPath || path == kRestartPath) {
     RestartNext(request, answer, *m_pEmulator, m_Bodies, path == kStartPath);
   } else {

@@ -717,6 +717,7 @@ void MakeBlankFloppy(const Request &request, Answer &answer, EmulatorSource &emu
  * @param bodies The response bodies.
  */
 void SetDimension(const Request &request, Answer &answer, EmulatorSource &emulator, JsonBodies &bodies) {
+  static_cast<void>(emulator);
   if (!request.head->query.empty()) {
     answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
     return;
@@ -731,9 +732,8 @@ void SetDimension(const Request &request, Answer &answer, EmulatorSource &emulat
     answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
     return;
   }
-  const std::string_view unavailable = PreviousUnavailable(emulator);
-  if (!unavailable.empty()) {
-    ActionResult(answer, bodies, false, unavailable);
+  if (prvsly_next_pending_requests() != 0) {
+    ActionResult(answer, bodies, false, kReasonPreviousBusy);
     return;
   }
   const machine::NextSettings shown = machine::ReadNextSettings();

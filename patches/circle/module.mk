@@ -1,4 +1,4 @@
-# patches/circle: Changes to Circle, applied to each board's copy by scripts/build/libraries.mk, and the host tests of the heap, FatFs read-ahead, FatFs cluster map, USB key bitmap, socket listening table, DHCP domain name, TCP repeated SYN and TCP reset timer patches.
+# patches/circle: Changes to Circle, applied to each board's copy by scripts/build/libraries.mk, and the host tests of the heap, FatFs read-ahead, FatFs cluster map, USB key bitmap, socket listening table, DHCP domain name, TCP repeated SYN, TCP reset timer and 2038/NTP patches.
 
 MODULES += patches/circle
 patches/circle.interface :=
@@ -29,7 +29,23 @@ CIRCLE_TEST_FLAGS := -Ipatches/circle/stubs -isystem $(CIRCLE_COPY)/include -isy
 CIRCLE_FATFS_OBJECTS := $(OUT)/patches/circle/ff.o $(OUT)/patches/circle/ffunicode.o
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
 CIRCLE_WARNINGS := -Wall -Werror
-CUSTOM_TESTS += patches/circle/heap_large_blocks_test patches/circle/fatfs_read_ahead_test patches/circle/fatfs_cluster_map_test patches/circle/usb_key_bitmap_test patches/circle/socket_listen_table_test patches/circle/dhcp_domain_name_test patches/circle/tcp_repeated_syn_test patches/circle/tcp_reset_timer_test
+CUSTOM_TESTS += patches/circle/timer_2038_ntp_era_test patches/circle/heap_large_blocks_test patches/circle/fatfs_read_ahead_test patches/circle/fatfs_cluster_map_test patches/circle/usb_key_bitmap_test patches/circle/socket_listen_table_test patches/circle/dhcp_domain_name_test patches/circle/tcp_repeated_syn_test patches/circle/tcp_reset_timer_test
+
+# The clock tests use Circle's real timer.h, not the monotonic timer stub
+# used by the TCP tests. The other stand-ins provide only what timer.cpp
+# and ntpclient.cpp need on the host. RASPPI=1 keeps Arm-specific timer
+# instructions out of the host build without changing the calendar code.
+CIRCLE_CLOCK_TEST_FLAGS := -Ipatches/circle/clock_stubs -isystem $(CIRCLE_COPY)/include -isystem $(CIRCLE_COPY)/addon/fatfs \
+                           -DAARCH=64 -DRASPPI=1 -DSTDLIB_SUPPORT=3 $(addprefix -D,$(PRVSLY_CIRCLE_OPTIONS))
+CIRCLE_CLOCK_TEST_HEADERS := $(wildcard patches/circle/clock_stubs/circle/*.h patches/circle/clock_stubs/circle/*/*.h \
+                                        patches/circle/clock_stubs/circle/*/*/*.h)
+CIRCLE_CLOCK_LDFLAGS := -Wl,--gc-sections
+ifeq ($(shell uname),Darwin)
+CIRCLE_CLOCK_LDFLAGS := -Wl,-dead_strip
+endif
+# timer.cpp increments volatile counters in its IRQ path, which C++20
+# deprecates. That existing code is outside this patch.
+CIRCLE_CLOCK_WARNINGS := $(CIRCLE_WARNINGS) -Wno-deprecated-volatile
 
 # The copy depends on this file too, so a change to the flags below builds Circle's files again.
 $(CIRCLE_COPY)/.patched: $(CIRCLE_PATCHES) patches/circle/module.mk
@@ -106,4 +122,25 @@ $(OUT)/patches/circle/tcp_repeated_syn_test $(OUT)/patches/circle/tcp_reset_time
     patches/circle/%.cpp $(CIRCLE_TCP_OBJECTS) $(CIRCLE_TCP_TEST_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_TCP_OBJECTS)
+
+$(OUT)/patches/circle/timer.o: $(CIRCLE_COPY)/.patched $(CIRCLE_CLOCK_TEST_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) $(CIRCLE_CLOCK_WARNINGS) \
+		-ffunction-sections -fdata-sections -c -o $@ $(CIRCLE_COPY)/lib/timer.cpp
+
+$(OUT)/patches/circle/ntpclient.o: $(CIRCLE_COPY)/.patched $(CIRCLE_CLOCK_TEST_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) $(CIRCLE_CLOCK_WARNINGS) \
+		-ffunction-sections -fdata-sections -c -o $@ $(CIRCLE_COPY)/lib/net/ntpclient.cpp
+
+$(OUT)/patches/circle/ptrlist.o: $(CIRCLE_COPY)/.patched $(CIRCLE_CLOCK_TEST_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) $(CIRCLE_CLOCK_WARNINGS) \
+		-ffunction-sections -fdata-sections -c -o $@ $(CIRCLE_COPY)/lib/ptrlist.cpp
+
+$(OUT)/patches/circle/timer_2038_ntp_era_test: patches/circle/timer_2038_ntp_era_test.cpp \
+    $(OUT)/patches/circle/timer.o $(OUT)/patches/circle/ntpclient.o $(OUT)/patches/circle/ptrlist.o $(CIRCLE_CLOCK_TEST_HEADERS) core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) $(CIRCLE_CLOCK_LDFLAGS) -o $@ $< \
+		$(OUT)/patches/circle/timer.o $(OUT)/patches/circle/ntpclient.o $(OUT)/patches/circle/ptrlist.o
 endif

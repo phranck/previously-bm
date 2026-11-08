@@ -26,12 +26,18 @@ constexpr unsigned kTemperatureDecimals = 1;
 constexpr unsigned kLoadDecimals = 2;
 /// The decimals of a core's or the emulator's share: `0`.
 constexpr unsigned kShareDecimals = 0;
-/// One minute, hour and day in seconds.
+/// One minute in seconds: `60`.
 constexpr std::uint64_t kMinuteSeconds = 60;
+/// One hour in seconds: `3600`.
 constexpr std::uint64_t kHourSeconds = 60 * kMinuteSeconds;
+/// One day in seconds: `86400`.
 constexpr std::uint64_t kDaySeconds = 24 * kHourSeconds;
 /// One whole, as a percentage: `100`.
 constexpr std::uint32_t kPercent = 100;
+/// The base of the two decimal digits in an uptime: `10`.
+constexpr std::uint64_t kDecimalBase = 10;
+/// The hexadecimal digits in the firmware's raw power bits: `8`.
+constexpr unsigned kPowerDigits = 8;
 
 /**
  * @brief Makes a line from typed parts.
@@ -46,7 +52,10 @@ TextLine Line(Fill fill) {
   return line;
 }
 
-/** @brief The text for a value the board cannot take. */
+/**
+ * @brief The text for a value the board cannot take.
+ * @return `kUnavailable`, never a fabricated reading.
+ */
 TextLine Unavailable() { return Line([](TextLine &line) { line << kUnavailable; }); }
 
 /**
@@ -55,7 +64,7 @@ TextLine Unavailable() { return Line([](TextLine &line) { line << kUnavailable; 
  * @param value The value, from 0 to 59.
  */
 void TwoDigits(TextLine &line, std::uint64_t value) {
-  if (value < 10) {
+  if (value < kDecimalBase) {
     line << '0';
   }
   line << value;
@@ -107,6 +116,7 @@ void LiveReadings::Put(LiveId id, const TextLine &text) {
   ++m_nRevision;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): seconds and megahertz are different units, and the API's order is intentional
 void LiveReadings::Update(double now, unsigned arm_mhz) {
   if (m_NextUpdate > 0.0 && now < m_NextUpdate) {
     return;
@@ -123,7 +133,7 @@ void LiveReadings::Update(double now, unsigned arm_mhz) {
       temperature ? Line([&](TextLine &line) { line << Fixed{.value = *temperature, .decimals = kTemperatureDecimals} << " \xC2\xB0" << 'C'; })
                   : Unavailable());
   const std::optional<std::uint32_t> power = board.Throttled();
-  Put(LiveId::Power, power ? Line([&](TextLine &line) { line << "0x" << Hex{.value = *power, .digits = 8}; }) : Unavailable());
+  Put(LiveId::Power, power ? Line([&](TextLine &line) { line << "0x" << Hex{.value = *power, .digits = kPowerDigits}; }) : Unavailable());
   const std::optional<admin::MemoryReading> memory = board.Memory();
   Put(LiveId::Memory, memory ? Line([&](TextLine &line) { line << memory->available_mb << " / " << memory->total_mb << " MB free"; })
                              : Unavailable());
@@ -160,9 +170,9 @@ void LiveReadings::Update(double now, unsigned arm_mhz) {
 namespace {
 
 /// The desktop's fixed board, whose missing values appear as `n/a`.
-admin::FixedBoard s_DesktopBoard;
+const admin::FixedBoard s_DesktopBoard;
 /// The global readings, on the desktop until the Pi registers its source.
-LiveReadings s_Readings{s_DesktopBoard};
+LiveReadings s_Readings{s_DesktopBoard};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables,bugprone-throwing-static-initialization,cert-err58-cpp): the one live sampling history
 
 }  // namespace
 

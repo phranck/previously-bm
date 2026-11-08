@@ -393,6 +393,22 @@
     <!-- One group per board that is in, built by the page, because how many
          there are is what the slots above decide. -->
     <div class="boards-memory" id="editor-dimension-memory" subject="graphics"></div>
+    <fieldset class="group" subject="graphics" id="editor-dimension-rom-group">
+      <legend data-t="editor.dimension-rom"></legend>
+      <div class="readings">
+        <nx-row><label data-t="info.file"></label><nx-field id="editor-dimension-rom-file"></nx-field></nx-row>
+        <nx-row><label data-t="editor.dimension-rom.path"></label><nx-field id="editor-dimension-rom-path"></nx-field></nx-row>
+        <nx-row><label data-t="editor.dimension-rom.source"></label><nx-field><a id="editor-dimension-rom-source" target="_blank" rel="noopener noreferrer" hidden></a></nx-field></nx-row>
+        <nx-row><label data-t="editor.dimension-rom.bytes"></label><nx-field id="editor-dimension-rom-bytes"></nx-field></nx-row>
+        <nx-row><label data-t="editor.dimension-rom.sha256"></label><nx-field id="editor-dimension-rom-sha256"></nx-field></nx-row>
+        <nx-row><label data-t="info.state"></label><nx-field id="editor-dimension-rom-presence"></nx-field></nx-row>
+      </div>
+      <p class="note" id="editor-dimension-rom-note"></p>
+      <div class="buttons">
+        <button id="editor-dimension-rom-download" data-t="button.fetch" hidden></button>
+        <button id="editor-dimension-rom-install" data-t="button.install" hidden></button>
+      </div>
+    </fieldset>
     <fieldset class="group" subject="fitted">
       <legend data-t="editor.drives"></legend>
       <div class="choices" id="editor-drives"></div>

@@ -25,7 +25,9 @@ DesktopAdmin::DesktopAdmin(std::string config_path, admin::LogSink &log)
       m_Pi(m_Platform, m_Board),
       m_Activity(m_Platform, m_Board),
       m_Disks(m_DiskStore, m_Platform, m_Machine),
-      m_RouteSets{&m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks},
+      m_Listed(m_ListedStore),
+      m_DimensionRom(m_ListedStore, m_RomBodies),
+      m_RouteSets{&m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom},
       m_Frame(m_Platform, &m_Password, m_Sessions, m_Attempts, m_RouteSets),
       m_Server(m_Frame, log) {}
 

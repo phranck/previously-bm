@@ -166,6 +166,7 @@ constexpr std::array kMemory = Words(next::kMemorySizes, &next::MemorySize::name
 constexpr std::array kMemoryTicks = Words(next::kMemorySizes, &next::MemorySize::tick);
 /// The NeXTdimension's memory sizes and their tick marks, 4 to 64 MB.
 constexpr std::array<std::string_view, 4> kDimensionMemory{"4 MB", "16 MB", "32 MB", "64 MB"};
+/// The NeXTdimension memory slider's tick marks, in megabytes.
 constexpr std::array<std::string_view, 4> kDimensionMemoryTicks{"4", "16", "32", "64"};
 /// The mouse speeds, slowest to fastest.
 constexpr std::array kMouseSpeeds = Words(next::kMouseSpeeds, &next::MouseSpeed::name);

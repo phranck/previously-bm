@@ -9,10 +9,11 @@ import { byId, explain, show, theWindow } from "./page.js";
 import { askPanelFor } from "./panels.js";
 import { Saved, ask, tell } from "./service.js";
 import { refresh } from "./status.js";
-import { Needs, allowed, hold } from "./system.js";
+import { Needs, allowed, hold, holdTheControls } from "./system.js";
 import { drawMachines } from "./viewer.js";
 import { EDITOR, chipsOf, cpuOf, fitted, machineArt, nameOf, say, screenOf } from "./words.js";
 
+/** @typedef {import("../answers.js").DimensionRomAnswer} DimensionRomAnswer */
 /** @typedef {import("../answers.js").MachineDescription} MachineDescription */
 /** @typedef {import("../answers.js").MachineEntry} MachineEntry */
 /** @typedef {import("../answers.js").Offers} Offers */
@@ -53,6 +54,9 @@ const FOLLOWS_THE_MACHINE = ["mhz", "dsp", "dsp_memory", "banks"];
  *  own group, so this decides only where somebody starts. */
 const DIMENSION_DEFAULT_MEMORY = 32;
 
+/** Where the bundled NeXTdimension ROM is read and restored. */
+const DIMENSION_ROM = "/api/dimension-rom";
+
 /** What the editor shows one of at a time, and what each is called, in the order
  *  a machine is put together: what it is, what runs in it, what it remembers,
  *  what it draws with, and what is plugged into it. Every group in the markup
@@ -88,6 +92,19 @@ let drafted = null;
  *  than drawn over it. */
 let asking = 0;
 
+/** The last ROM metadata answer. Undefined until the first answer arrives, null
+ *  where the service could not provide one.
+ *  @type {DimensionRomAnswer | null | undefined} */
+let dimensionRom;
+
+/** Which ROM metadata request is current, so an answer for a machine that was
+ *  left cannot be drawn over the one now in the window. */
+let askingForRom = 0;
+
+/** Whether a restore is on its way, which keeps a second press from sending
+ *  another one. */
+let installingDimensionRom = false;
+
 /**
  * Opens the editor on a machine.
  * @param {MachineEntry | MachineDescription | null | undefined} machine - An
@@ -116,6 +133,11 @@ function editConfiguration(machine, asker) {
   /* Nothing to save until the service has said what this is, so the button
      cannot send the machine the window held before. */
   drafted = null;
+
+  dimensionRom = undefined;
+  installingDimensionRom = false;
+  drawTheDimensionRom(undefined);
+  refreshTheDimensionRom();
 
   drawTheTitle();
   theWindow(EDITOR)?.open(asker);
@@ -228,6 +250,7 @@ function holding(control, settled) {
  *  Every word in it is this page's, so a change of language is redrawn from what
  *  is already here rather than by asking the service what it just said. */
 function redrawTheEditor() {
+  drawTheDimensionRom(dimensionRom);
   if (!drafted) return;
   drawTheMachineInTheEditor(drafted.machine);
   drawTheChoices(drafted.offers, settledOf(drafted));
@@ -439,6 +462,76 @@ function drawWhatSavingWillDo() {
     : t("editor.into-a-new-one"));
 }
 
+/** Asks what bundled ROM the service has, and whether its file is on the card. */
+async function refreshTheDimensionRom() {
+  const mine = ++askingForRom;
+  const answer = await ask(DIMENSION_ROM);
+  if (mine === askingForRom) drawTheDimensionRom(answer);
+}
+
+/**
+ * Draws the ROM file and what can be done with it.
+ * @param {DimensionRomAnswer | null | undefined} state - What the service said,
+ *   null where it did not answer, or undefined while the first answer is on
+ *   its way.
+ *
+ * Every fact and both addresses come from the service. Without an answer the
+ * fields are empty and the actions are gone, rather than filled from what this
+ * page expects the bundled ROM to be.
+ */
+function drawTheDimensionRom(state) {
+  dimensionRom = state;
+  show("editor-dimension-rom-file", state?.file ?? "");
+  show("editor-dimension-rom-path", state?.path ?? "");
+  show("editor-dimension-rom-bytes", state ? String(state.bytes) : "");
+  show("editor-dimension-rom-sha256", state?.sha256 ?? "");
+  show("editor-dimension-rom-presence", state
+    ? t(state.present ? "editor.dimension-rom.present" : "editor.dimension-rom.absent")
+    : state === null ? t("info.no-contact") : "");
+  show("editor-dimension-rom-note", state === null ? t("note.no-service") : "");
+
+  const source = byId("editor-dimension-rom-source");
+  source.hidden = !state;
+  source.textContent = state?.source ?? "";
+  if (state) source.setAttribute("href", state.source_url);
+  else source.removeAttribute("href");
+
+  byId("editor-dimension-rom-install", HTMLButtonElement).hidden =
+    state?.present !== false;
+  byId("editor-dimension-rom-download", HTMLButtonElement).hidden =
+    state?.present !== true;
+  holdTheControls();
+}
+
+/** Restores the bundled ROM and draws the metadata the service returns. */
+async function installTheDimensionRom() {
+  if (installingDimensionRom || dimensionRom?.present !== false) return;
+  const mine = askingForRom;
+  installingDimensionRom = true;
+  holdTheControls();
+
+  const answer = await tell(DIMENSION_ROM);
+  if (mine !== askingForRom) return;
+  installingDimensionRom = false;
+
+  if (answer === null || !("present" in answer)) {
+    drawTheDimensionRom(dimensionRom);
+    show("editor-dimension-rom-note",
+         answer === null ? t("note.no-service") : say(answer));
+    return;
+  }
+  drawTheDimensionRom(answer);
+}
+
+/** Hands the ROM on the card to the browser to save. */
+function downloadTheDimensionRom() {
+  if (dimensionRom?.present !== true) return;
+  const link = document.createElement("a");
+  link.href = dimensionRom.download;
+  link.download = dimensionRom.file;
+  link.click();
+}
+
 /**
  * Saves what the editor is showing.
  *
@@ -487,7 +580,13 @@ function wireEditor() {
      needs the service and nothing more. */
   hold("#editor-save", Needs.Contact);
   hold('nx-menu-item[name="editor-save"]', Needs.Contact);
+  hold("#editor-dimension-rom-install", Needs.Contact,
+       () => dimensionRom?.present === false && !installingDimensionRom);
   byId("editor-save").addEventListener("click", saveTheDraft);
+  byId("editor-dimension-rom-install", HTMLButtonElement)
+    .addEventListener("click", installTheDimensionRom);
+  byId("editor-dimension-rom-download", HTMLButtonElement)
+    .addEventListener("click", downloadTheDimensionRom);
   document.querySelector('nx-menu-item[name="editor-save"]')
     ?.addEventListener("click", saveTheDraft);
 }

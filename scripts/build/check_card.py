@@ -41,8 +41,12 @@ REQUIRED = [
     "licenses/README.txt", "licenses/previous.txt", "licenses/slirp.txt", "licenses/zlib.txt",
     "licenses/Apache-2.0.txt", "licenses/GPL-2.0.txt", "licenses/newlib.txt", "licenses/libgloss.txt",
     "licenses/GCC-Runtime.txt", "licenses/stb_truetype.txt", "licenses/GUST-FONT-LICENSE.txt",
-    "disks/README.txt", "roms/ROMS.txt",
+    "disks/README.txt", "roms/ROMS.txt", "roms/ND_step1_v43.BIN",
 ]
+
+# The NeXTdimension ROM every card carries, with its pinned digest.
+DIMENSION_ROM = "roms/ND_step1_v43.BIN"
+DIMENSION_ROM_SHA256 = "46dea61c6c5278ad324c7a804a792f163e79bdf5a2ecc3c02d058f2d1605cb92"
 
 # Notices copied from the sources the kernels are built with, which must be
 # those sources'.
@@ -59,9 +63,9 @@ COPIED_NOTICES = {
 OS_PREFIX = re.compile(r"^#?os_prefix=([^/\s]+)/?$", re.MULTILINE)
 DEVICE_TREE_SUFFIX = ".dtb"
 
-# What a test build's kernel holds: its endpoints let anyone on the network
-# operate NeXTSTEP (interface/test-api/testapi.hpp).
-TEST_ENDPOINT = b"/api/test/"
+# What only a test build's kernel holds: its screenshot and input routes let
+# anyone on the network operate NeXTSTEP (interface/test-api/testapi.hpp).
+TEST_ENDPOINT = b"/api/test/screen"
 # The banner of a kernel built from uncommitted changes.
 DIRTY = re.compile(rb"Previously [^ ]+ \([0-9a-f]+-dirty,")
 
@@ -88,6 +92,9 @@ def check(folder, release):
             problems.append("Missing: " + name)
         elif not has_content(path):
             problems.append("Empty: " + name)
+    rom = os.path.join(folder, DIMENSION_ROM)
+    if has_content(rom) and sha256_of(rom) != DIMENSION_ROM_SHA256:
+        problems.append("%s is not the pinned NeXTdimension ROM" % DIMENSION_ROM)
     notices = os.path.join(folder, "licenses")
     for name in sorted(os.listdir(notices)) if os.path.isdir(notices) else []:
         if name.endswith(".txt") and not has_content(os.path.join(notices, name)):

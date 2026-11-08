@@ -747,6 +747,28 @@ export interface ActivityAnswer {
  *  where there is one, Discs where there is one, Documents and Machines. */
 export type FilesAnswer = Folder<TreeEntry>;
 
+/** The bundled NeXTdimension ROM, whether its file is on the card or not. */
+export interface DimensionRomAnswer {
+  /** What the ROM is called. */
+  name: string;
+  /** The file's own name. */
+  file: string;
+  /** Where Previous looks for the file. */
+  path: string;
+  /** The ROM's size in bytes. */
+  bytes: number;
+  /** The ROM's SHA-256 digest. */
+  sha256: string;
+  /** The Previous release the bundled ROM comes from. */
+  source: string;
+  /** Where that release can be read about or downloaded. */
+  source_url: string;
+  /** The route that serves the ROM bytes. */
+  download: string;
+  /** Whether the file is on the card. */
+  present: boolean;
+}
+
 /** GET /api/machine/settled, from Handler._settled_configuration. */
 export interface SettledAnswer {
   /** The settled machine as /api/machine/save takes it. */
@@ -1017,6 +1039,7 @@ export interface GetAnswers {
   "/api/pi": PiAnswer;
   "/api/activity": ActivityAnswer;
   "/api/files": FilesAnswer;
+  "/api/dimension-rom": DimensionRomAnswer;
   "/api/machine/settled": SettledAnswer;
   "/api/session": SessionAnswer;
   "/api/setup": SetupAnswer;
@@ -1034,6 +1057,7 @@ export interface PostAnswers {
   "/api/pi/reboot": BoardAnswer;
   "/api/pi/poweroff": BoardAnswer;
   "/api/machine": MachineAnswer;
+  "/api/dimension-rom": DimensionRomAnswer | Refusal;
   "/api/disk": DiskAnswer;
   "/api/disc": DiscAnswer;
   "/api/disc/eject": DiscEjectAnswer;

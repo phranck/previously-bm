@@ -100,7 +100,10 @@ private:
   std::uint32_t m_nRevision = 0;                    ///< How many texts have changed; `0` at the start.
 };
 
-/** @brief Registers the real board for the global F12 readings. */
+/**
+ * @brief Registers the real board for the global F12 readings.
+ * @param board The board to read from the next update; it outlives the readings.
+ */
 void SetLiveBoardSource(const admin::BoardSource &board);
 
 /**
@@ -109,7 +112,10 @@ void SetLiveBoardSource(const admin::BoardSource &board);
  */
 void UpdateLiveReadings(double now);
 
-/** @brief The global readings' current revision. */
+/**
+ * @brief The global readings' current revision.
+ * @return A number that increases whenever a displayed text changes.
+ */
 [[nodiscard]] std::uint32_t LiveReadingsRevision();
 
 /**

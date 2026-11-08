@@ -194,6 +194,11 @@ std::string_view ShownMachineRom() {
   return machine::RomNameFor(static_cast<std::size_t>(std::max(s_Menu.values.Choice(Setting::Machine), 0)));
 }
 
+/**
+ * @brief The ROM shown beside the Machine panel's ROM choices.
+ * @return The NeXTdimension ROM while that board is enabled, otherwise the
+ *         machine ROM, as a file name without its folder.
+ */
 std::string_view ShownRom() {
   if (s_Menu.values.On(Setting::Dimension)) {
     if (!s_Menu.dimension_rom.View().empty()) {

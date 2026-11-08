@@ -295,10 +295,10 @@ def test_the_installer_asks_for_jobs_the_service_knows(page):
 HELD = re.compile(r'\bhold\(\s*"#([^"]+)"')
 
 #: The buttons that read something and change nothing, which the system's state
-#: leaves alone: what a release says about itself can be read in Preview whatever
-#: the machine is doing, and asking GitHub and the archive whether there is
-#: anything newer changes nothing on the machine either.
-READING_BUTTONS = {"pi-notes", "updates-look"}
+#: leaves alone. Release notes can be read in Preview whatever the machine is
+#: doing. Looking for updates changes nothing on the machine, and downloading a
+#: ROM only reads a file that is already on the card.
+READING_BUTTONS = {"pi-notes", "updates-look", "editor-dimension-rom-download"}
 
 
 def test_every_button_that_changes_something_follows_the_system(page, markup):

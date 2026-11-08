@@ -39,15 +39,16 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_Activity(m_Platform, m_Board),
       m_Disks(m_DiskStore, m_Platform, m_Machine),
       m_Listed(m_ListedStore),
+      m_DimensionRom(m_ListedStore, m_RomBodies),
       m_Kernel(m_KernelStore),
       m_System(m_Platform, m_Emulator),
 #if PRVSLY_TEST_API
       m_Test(PublishedClaimCode),
 #endif
 #if PRVSLY_TEST_API
-      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_Kernel, &m_Catalog, &m_System, &m_Test.Routes()},
+      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System, &m_Test.Routes()},
 #else
-      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_Kernel, &m_Catalog, &m_System},
+      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System},
 #endif
       m_Frame(m_Platform, m_Workspace.Bytes().empty() ? nullptr : &m_Password, m_Sessions, m_Attempts, m_RouteSets, &m_StartsFile, &m_KernelStore),
       m_Listener(network),

@@ -94,6 +94,7 @@ card: test
 	@cp docs/SDCARD_README.txt $(PRVSLY_CARD)/README.txt
 	@printf '%s\r\n' '$(prvsly_disks_readme)' > $(PRVSLY_CARD)/disks/README.txt
 	@cp docs/ROMS.txt $(PRVSLY_CARD)/roms/ROMS.txt
+	@cp sdcard/roms/ND_step1_v43.BIN $(PRVSLY_CARD)/roms/
 	@cp $(foreach board,$(PRVSLY_BOARDS),build/$(board)/previously-$(board).img) $(PRVSLY_CARD)/
 	@cp $(call prvsly_stdlib,pi4)/libs/circle/boot/armstub8-rpi4.bin $(PRVSLY_CARD)/
 	@python3 scripts/build/check_card.py $(PRVSLY_CARD)

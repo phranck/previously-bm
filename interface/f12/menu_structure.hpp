@@ -185,7 +185,11 @@ enum class Action : std::uint8_t {
   Hide,               ///< The menu closed, as F12 or Escape close it.
 };
 
-/** @brief Whether an action opens Choose ROM..., for either the machine or its NeXTdimension. */
+/**
+ * @brief Whether an action opens a ROM chooser.
+ * @param action The action to check.
+ * @return `true` for Choose ROM... for the machine or its NeXTdimension.
+ */
 [[nodiscard]] constexpr bool IsRomChooser(Action action) { return action == Action::ChooseRom || action == Action::ChooseDimensionRom; }
 
 /** @brief When a control is there; it is left out otherwise. */

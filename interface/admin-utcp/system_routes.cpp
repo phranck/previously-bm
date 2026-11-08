@@ -739,7 +739,7 @@ void SetDimension(const Request &request, Answer &answer, EmulatorSource &emulat
   machine::NextSettings chosen = shown;
   chosen.dimension = change->enabled;
   if (change->memory) {
-    chosen.dimension_memory = *change->memory;
+    chosen.dimension_memory = change->memory;
   }
   chosen.dimension_rom = change->rom;
   // DlgMissing_Rom disables the board only in memory. Write the requested state

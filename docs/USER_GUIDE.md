@@ -18,7 +18,7 @@ Raspberry Pi. How fast NeXTSTEP runs on a Pi is not known yet.
 | `cmdline.txt`    | Previously's options (see Options)                              |
 | `previously.cfg`     | Settings changed in the F12 menu (written by Previously)    |
 | `previous.cfg`   | Previous's settings: the machine, ROMs, memory, the disks (written when the F12 menu changes them, and by a start that finds none or has to change one) |
-| `roms/`          | The NeXT's ROMs: your own (see ROMs)                        |
+| `roms/`          | Your system ROMs and the included NeXTdimension ROM (see ROMs) |
 | `disks/`         | For your disk images (any folder works)                     |
 | `Documents/Pictures/` | Pictures of the NeXT's screen taken in the HTTP admin, as `Screen YYYY-MM-DD HH.MM.SS.png` in the Pi's local time (written by Previously) |
 | `firmware/`      | Wi-Fi firmware                                              |
@@ -27,7 +27,7 @@ The NeXT writes straight to its disk images on the card, and Previously pushes w
 
 ## ROMs
 
-A NeXT starts from its ROM. NeXT's ROMs are copyrighted and not included: copy images of yours into the card's `roms` folder (see [ROMS.txt](ROMS.txt)). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). A NeXTdimension ROM is 128K too, with a name that starts `ND_`, as `ND_step1_v43.BIN`. Another can be chosen in the F12 menu's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder that start the machine the panel has chosen, each with the machines it starts, and *Choose* takes the one chosen for that machine. With a NeXTdimension enabled, its own *Choose ROM...* lists only the board's ROMs.
+A NeXT starts from its ROM. The NeXT's system ROMs are copyrighted and not included: copy images of yours into the card's `roms` folder (see [ROMS.txt](ROMS.txt)). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). The NeXTdimension ROM is included from [Previous 4.5 (r1858)](https://previous.nextcommunity.net/release/Previous_4.5-macOS-r1858.zip) as `ND_step1_v43.BIN`. The web admin shows its source, size and SHA-256, installs it in the card's `roms` folder if it is missing, and offers it for download. Another ROM can be chosen in the F12 menu's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder that start the machine the panel has chosen, each with the machines it starts, and *Choose* takes the one chosen for that machine. With a NeXTdimension enabled, its own *Choose ROM...* lists only the board's ROMs.
 
 A new card's NeXT starts in its ROM monitor, the `NeXT>` prompt (`help`
 there lists its commands), until a hard disk is put in SCSI disk 0 (see

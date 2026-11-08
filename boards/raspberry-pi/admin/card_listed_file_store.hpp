@@ -2,8 +2,8 @@
  * @file card_listed_file_store.hpp
  * @brief The files of the admin's list (`interface/admin-listed-files/listed_files.hpp`), kept on the card.
  *
- * Each entry has the path the rest of the kernel already uses for its file,
- * all in the card's root. A file is sent as it is on the card, or, where a
+ * Each entry has its fixed path on the card, in the root or the `roms` folder.
+ * A file is sent as it is on the card, or, where a
  * replacement lost its power between removing the old file and renaming the
  * new one, as the new one (`card::ReadReplaced()` reads the same way). A file
  * is replaced through `card::WriteReplaced()`, the rule the settings file,

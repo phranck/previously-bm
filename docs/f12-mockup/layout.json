@@ -10,7 +10,7 @@
     164,
     8,
     628,
-    167.594
+    318.594
    ],
    "title": "Info",
    "parts": [
@@ -163,10 +163,279 @@
      "text": "Raspberry Pi 5"
     },
     {
+     "kind": "group",
+     "box": [
+      173,
+      126.594,
+      610,
+      151
+     ],
+     "text": "Live",
+     "key": "",
+     "legend": [
+      461.109,
+      126.594,
+      33.781,
+      16
+     ]
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      185,
+      144.594,
+      72.031,
+      16
+     ],
+     "text": "ARM"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      265.031,
+      144.594,
+      207.969,
+      16
+     ],
+     "key": "ArmClock",
+     "text": "1500 MHz"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      185,
+      165.594,
+      72.031,
+      16
+     ],
+     "text": "Temperature"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      265.031,
+      165.594,
+      207.969,
+      16
+     ],
+     "key": "Temperature",
+     "text": "52.1 °C"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      185,
+      186.594,
+      72.031,
+      16
+     ],
+     "text": "Power"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      265.031,
+      186.594,
+      207.969,
+      16
+     ],
+     "key": "Power",
+     "text": "0x00000000"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      185,
+      207.594,
+      72.031,
+      16
+     ],
+     "text": "Memory"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      265.031,
+      207.594,
+      207.969,
+      16
+     ],
+     "key": "MemoryAvailable",
+     "text": "7000 / 8192 MB free"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      185,
+      228.594,
+      72.031,
+      16
+     ],
+     "text": "Card"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      265.031,
+      228.594,
+      207.969,
+      16
+     ],
+     "key": "CardSpace",
+     "text": "20000 / 30000 MB free, 33 % used"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      185,
+      249.594,
+      72.031,
+      16
+     ],
+     "text": "Uptime"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      265.031,
+      249.594,
+      207.969,
+      16
+     ],
+     "key": "Uptime",
+     "text": "1d 01:01:01"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      483,
+      144.594,
+      51.891,
+      16
+     ],
+     "text": "Load"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      542.891,
+      144.594,
+      228.109,
+      16
+     ],
+     "key": "LoadAverage",
+     "text": "0.32 / 0.07 / 0.02"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      483,
+      165.594,
+      51.891,
+      16
+     ],
+     "text": "Core 0"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      542.891,
+      165.594,
+      228.109,
+      16
+     ],
+     "key": "Core0",
+     "text": "100 %"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      483,
+      186.594,
+      51.891,
+      16
+     ],
+     "text": "Core 1"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      542.891,
+      186.594,
+      228.109,
+      16
+     ],
+     "key": "Core1",
+     "text": "100 %"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      483,
+      207.594,
+      51.891,
+      16
+     ],
+     "text": "Core 2"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      542.891,
+      207.594,
+      228.109,
+      16
+     ],
+     "key": "Core2",
+     "text": "50 %"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      483,
+      228.594,
+      51.891,
+      16
+     ],
+     "text": "Core 3"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      542.891,
+      228.594,
+      228.109,
+      16
+     ],
+     "key": "Core3",
+     "text": "25 %"
+    },
+    {
+     "kind": "row-label",
+     "box": [
+      483,
+      249.594,
+      51.891,
+      16
+     ],
+     "text": "Emulator"
+    },
+    {
+     "kind": "reading",
+     "box": [
+      542.891,
+      249.594,
+      228.109,
+      16
+     ],
+     "key": "EmulatorActivity",
+     "text": "100 %, 128 MB"
+    },
+    {
      "kind": "note",
      "box": [
       173,
-      134.594,
+      285.594,
       610,
       32
      ],

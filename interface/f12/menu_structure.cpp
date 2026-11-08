@@ -64,11 +64,27 @@ constexpr std::array kInfoAround{
 constexpr std::array kInfoPortrait{
     Control{.kind = Kind::Reading, .setting = Setting::Version},
 };
-/// The Info panel's groups: the portrait, then both columns of readings.
+/// The live Pi readings: the board at the left, its activity at the right.
+constexpr std::array kInfoLive{
+    Control{.kind = Kind::Reading, .label = "ARM", .setting = Setting::ArmClock},
+    Control{.kind = Kind::Reading, .label = "Temperature", .setting = Setting::Temperature},
+    Control{.kind = Kind::Reading, .label = "Power", .setting = Setting::Power},
+    Control{.kind = Kind::Reading, .label = "Memory", .setting = Setting::MemoryAvailable},
+    Control{.kind = Kind::Reading, .label = "Card", .setting = Setting::CardSpace},
+    Control{.kind = Kind::Reading, .label = "Uptime", .setting = Setting::Uptime},
+    Control{.kind = Kind::Reading, .label = "Load", .setting = Setting::LoadAverage},
+    Control{.kind = Kind::Reading, .label = "Core 0", .setting = Setting::Core0},
+    Control{.kind = Kind::Reading, .label = "Core 1", .setting = Setting::Core1},
+    Control{.kind = Kind::Reading, .label = "Core 2", .setting = Setting::Core2},
+    Control{.kind = Kind::Reading, .label = "Core 3", .setting = Setting::Core3},
+    Control{.kind = Kind::Reading, .label = "Emulator", .setting = Setting::EmulatorActivity},
+};
+/// The Info panel's groups: the portrait, both columns of readings, then live.
 constexpr std::array kInfoGroups{
     Group{.controls = kInfoPortrait},
     Group{.controls = kInfoNow},
     Group{.controls = kInfoAround},
+    Group{.legend = "Live", .controls = kInfoLive},
 };
 
 // --- Disks ------------------------------------------------------------------

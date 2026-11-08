@@ -16,6 +16,7 @@
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "core/settings/settings.h"
 #include "host/log.h"
+#include "interface/admin-board/live_readings.hpp"
 
 #include <circle/bcmpropertytags.h>
 #include <circle/bcmwatchdog.h>
@@ -129,7 +130,8 @@ Kernel::Kernel()
       m_Usb(&m_Interrupt, &m_Timer, TRUE),
       m_Console(&m_Serial, &m_Log),
       m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers),
-      m_Av(m_Settings, m_Log, m_Core1Beat, m_Workers) {
+      m_Av(m_Settings, m_Log, m_Core1Beat, m_Workers),
+      m_BoardSource(m_Meters, m_Av.Sound()) {
   s_pThis = this;
 }
 
@@ -158,6 +160,7 @@ bool Kernel::Start() {
   if (!m_Av.Initialize(m_Interrupt)) {
     return StartFailed("the display");
   }
+  f12::SetLiveBoardSource(m_BoardSource);
   const bool cores = m_Cores.Initialize();
   m_Log.Flush();
   return cores || StartFailed("the cores");

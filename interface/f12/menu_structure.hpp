@@ -120,6 +120,18 @@ enum class Setting : std::uint8_t {
   Display,               ///< The display's size and refresh rate, a reading.
   Address,               ///< The Pi's address and connection, a reading.
   Board,                 ///< Which Raspberry Pi this is, a reading.
+  ArmClock,              ///< The ARM's current clock in MHz.
+  Temperature,           ///< The chip's temperature in degrees Celsius.
+  Power,                 ///< The firmware's raw throttling bits.
+  MemoryAvailable,       ///< Available and total memory in MB.
+  CardSpace,             ///< Free and total card space and its used share.
+  Uptime,                ///< The board's uptime.
+  LoadAverage,           ///< The load over 1, 5 and 15 minutes.
+  Core0,                 ///< Core 0's busy share.
+  Core1,                 ///< Core 1's busy share.
+  Core2,                 ///< Core 2's busy share.
+  Core3,                 ///< Core 3's busy share.
+  EmulatorActivity,      ///< The emulator's busy share and memory.
   StartFrom,             ///< What the NeXT starts from.
   MemoryTest,            ///< The power-on memory test.
   ExtendedDiagnostics,   ///< The extended power-on diagnostics.

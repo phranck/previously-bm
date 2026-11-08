@@ -95,7 +95,8 @@ void TestOnePlaceEach() {
     const bool reading_only = setting == f12::Setting::Machine || setting == f12::Setting::Version || setting == f12::Setting::Speed ||
                               setting == f12::Setting::Display || setting == f12::Setting::Address ||
                               setting == f12::Setting::Board || setting == f12::Setting::DriveDisk ||
-                              setting == f12::Setting::SoundPlaying || setting == f12::Setting::DimensionProcessor;
+                              setting == f12::Setting::SoundPlaying || setting == f12::Setting::DimensionProcessor ||
+                              (value >= static_cast<std::size_t>(f12::Setting::ArmClock) && value <= static_cast<std::size_t>(f12::Setting::EmulatorActivity));
     once = once && (reading_only || Changing(setting).has_value());
   }
   Check(once, kName, "every value the menu changes is changed by exactly one control");

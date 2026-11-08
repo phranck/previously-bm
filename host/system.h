@@ -34,6 +34,15 @@ extern "C" {
 void prvsly_cpu_status(unsigned *mhz, unsigned *celsius);
 
 /**
+ * @brief Gives the F12 live readings their once-a-second turn.
+ *
+ * The board's host entry point calls `f12::UpdateLiveReadings()` with the
+ * current clock. The readings themselves rate-limit this to two seconds and
+ * keep the load and per-core histories while the menu is closed.
+ */
+void prvsly_live_readings_tick(void);
+
+/**
  * @brief The machine's name, for people.
  *
  * The F12 menu's Info panel shows it as the board (`interface/f12/menu_front.cpp`).

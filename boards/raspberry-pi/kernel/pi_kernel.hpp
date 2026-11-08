@@ -16,6 +16,7 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_KERNEL_PI_KERNEL_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_KERNEL_PI_KERNEL_HPP_
 
+#include "boards/raspberry-pi/admin/pi_board_source.hpp"
 #include "boards/raspberry-pi/circle/headers.hpp"
 #include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "boards/raspberry-pi/circle/workers.hpp"
@@ -316,6 +317,9 @@ private:
   Workers m_Workers;
   EmulatorCores m_Cores;                    ///< The other cores.
   HostAv m_Av;                              ///< The picture and sound.
+  /// The real board behind the F12 live readings, registered before the
+  /// emulator starts. The admin has its own source over the same hardware.
+  PiBoardSource m_BoardSource;
   input::Keyboards m_Keyboards;             ///< The USB keyboards.
   input::Mouse m_Mouse;                     ///< The USB mouse.
 #if RASPPI >= 5

@@ -27,6 +27,7 @@
 #include "core/settings/settings.h"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
+#include "interface/admin-board/live_readings.hpp"
 #include "interface/admin-frame/start_guard.hpp"
 
 #include <array>
@@ -274,6 +275,8 @@ void prvsly_cpu_status(unsigned *mhz, unsigned *celsius) {
   *mhz = 0;
   *celsius = 0;
 }
+
+void prvsly_live_readings_tick(void) { prvsly::f12::UpdateLiveReadings(prvsly_time()); }
 
 void prvsly_log(const char *message) {
   prvsly::TextLine line;

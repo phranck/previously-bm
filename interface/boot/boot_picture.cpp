@@ -20,6 +20,8 @@ namespace {
 
 /// The black the boot screen stands on, RGB565.
 constexpr std::uint16_t kBlack = 0;
+/// The board-height divisor for the boot picture's upward shift: `4`.
+constexpr int kBoardLiftDivisor = 4;
 
 /**
  * @brief How much of a picture shows, as the drawing takes it.
@@ -42,7 +44,9 @@ int Centered(int canvas_width, int width) {
 
 }  // namespace
 
-int BoardTop(int canvas_height, int board_height) { return Centered(canvas_height, board_height); }
+int BoardTop(int canvas_height, int board_height) {
+  return Centered(canvas_height, board_height) - (board_height / kBoardLiftDivisor);
+}
 
 void DrawFrame(nextstep::Canvas &canvas, const Scene &scene, const Frame &frame) {
   canvas.Fill({.left = 0, .top = 0, .width = canvas.Width(), .height = canvas.Height()}, kBlack);

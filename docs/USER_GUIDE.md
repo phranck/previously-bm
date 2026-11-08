@@ -128,7 +128,7 @@ The F12 menu's *Display* panel sets the picture's size (*Picture Size*, 80 to 10
 
 ### The boot screen
 
-While the NeXT starts, the boot screen shows a drawing of the Pi it runs on and the wordmark in place of the NeXT's picture, and the NeXT starts behind it. *Animated*, the default, flies the board in, lets it glide past the middle and flies it out again; *Still* has it stand in the middle; *Off* shows the NeXT's own picture from the start (`boot_screen`). *Boot Screen Time* sets how long the board glides or stands, from 2 to 6 seconds in half seconds, 3.5 seconds by default (`boot_screen_time`); coming in and going take their own time besides. A change shows the next time Previously starts.
+While the NeXT starts, the boot screen shows a drawing of the Pi it runs on and the wordmark in place of the NeXT's picture, and the NeXT starts behind it. *Animated*, the default, flies the board in, lets it glide past the middle and flies it out again; *Still* has it stand above the vertical middle; *Off* shows the NeXT's own picture from the start (`boot_screen`). *Boot Screen Time* sets how long the board glides or stands, from 2 to 6 seconds in half seconds, 3.5 seconds by default (`boot_screen_time`); coming in and going take their own time besides. A change shows the next time Previously starts.
 
 ## The NeXT's network
 
@@ -205,7 +205,7 @@ saving. A disk without that file is left as it is, and the log says so.
 | `scale`             | 0.1 to 1.0                   | `1.0`    | Size of the picture as a fraction of what the screen takes (the Display panel's *Picture Size*; less for a TV that cuts off the edges) |
 | `resolution`        | `auto`, `1920x1080`, `1280x720` | `auto` | Pi 4 and 5, with `video_driver=kms`: the display's mode (the Display panel's *Resolution*); `auto` is the display's own preferred mode from its EDID |
 | `video_driver`      | `kms`, `hvs`, `firmware`     | `kms`    | Pi 4 and 5: `kms` sets the display mode itself (60 Hz); `hvs` leaves the mode set in `config.txt`; `firmware` uses the firmware's framebuffer, if the others give trouble (see [PI4.md](PI4.md) and [PI5.md](PI5.md)) |
-| `boot_screen`       | `off`, `still`, `animated`   | `animated` | What shows while the NeXT starts: nothing, the board and the wordmark standing in the middle, or the board flying past (the Display panel's *Boot Screen*; see The boot screen) |
+| `boot_screen`       | `off`, `still`, `animated`   | `animated` | What shows while the NeXT starts: nothing, the board and the wordmark standing above the vertical middle, or the board flying past (the Display panel's *Boot Screen*; see The boot screen) |
 | `boot_screen_time`  | 2.0 to 6.0, in steps of 0.5  | `3.5`    | Seconds the boot screen's board stands or glides past the middle (the Display panel's *Boot Screen Time*) |
 | `sound`             | `0`, `1`                     | `1`      | Sound on or off |
 | `volume`            | 0 to 100                     | `100`    | Sound volume (the Sound panel's *Volume*) |

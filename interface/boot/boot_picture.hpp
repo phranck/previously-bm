@@ -3,11 +3,12 @@
  * @brief One frame of the boot screen drawn: black, the board's speed
  *        streaks, the board and the wordmark under it.
  *
- * The board stands in the middle of the picture's rows and moves across it
- * as `core/boot/boot_motion.hpp` says; its streaks are the left half of its
- * trail (`core/boot/boot_trail.hpp`) squeezed to the columns the frame gives
- * them, ending where the board begins; the wordmark stands centered under
- * it, as phranck approved it on the mockup (`docs/f12-mockup/boot.html`).
+ * The board stands a quarter of its height above the middle of the picture's
+ * rows and moves across it as `core/boot/boot_motion.hpp` says; its streaks
+ * are the left half of its trail (`core/boot/boot_trail.hpp`) squeezed to the
+ * columns the frame gives them, ending where the board begins; the wordmark
+ * stands centered under it, as phranck approved it on the mockup
+ * (`docs/f12-mockup/boot.html`).
  * Knows nothing of a board or a screen, so `boot_picture_test.cpp` tests it
  * on the host.
  *
@@ -48,8 +49,8 @@ struct Scene {
  * @brief The row the board's top stands on.
  * @param canvas_height The picture's rows.
  * @param board_height The board's rows.
- * @return The row that puts the board in the middle of the picture's rows,
- *         half a row rounding up.
+ * @return The row that puts the board a quarter of its height above the
+ *         middle of the picture's rows, half a row rounding up.
  */
 [[nodiscard]] int BoardTop(int canvas_height, int board_height);
 

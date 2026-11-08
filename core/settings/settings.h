@@ -384,9 +384,9 @@
 #define PRVSLY_SETTING_BOOT_SCREEN "boot_screen"  /**< The key: `"boot_screen"`. */
 /** None: `"off"`. The NeXT's own picture shows from the start. */
 #define PRVSLY_BOOT_SCREEN_OFF "off"
-/** The board and the wordmark standing in the middle: `"still"`. They come
- *  in and go as the animated ones fly in and out, and stand for the time
- *  set in between. */
+/** The board and the wordmark standing above the vertical middle: `"still"`.
+ *  They come in and go as the animated ones fly in and out, and stand for the
+ *  time set in between. */
 #define PRVSLY_BOOT_SCREEN_STILL "still"
 /** The board flying in, gliding past the middle for the time set and flying
  *  out, its wordmark coming and going with it: `"animated"`, and so any

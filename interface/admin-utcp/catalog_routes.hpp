@@ -13,7 +13,7 @@
 
 namespace prvsly::admin {
 
-/** @brief The admin's OpenAPI and UTCP discovery routes, registered only in a test build. */
+/** @brief The admin's OpenAPI and UTCP discovery routes, registered in every build. */
 class CatalogRoutes final : public Routes {
 public:
   /**

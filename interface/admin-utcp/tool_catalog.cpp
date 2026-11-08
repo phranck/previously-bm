@@ -74,6 +74,13 @@ constexpr std::array<InputSpec, 1> kEjectInputs{{
     {.name = "slot", .description = "The drive's place in the drive list.", .type = SchemaType::kInteger, .required = true, .minimum = 0, .maximum = 9},
 }};
 
+/// The properties accepted by the NeXTdimension settings request body.
+constexpr std::array<InputSpec, 3> kDimensionInputs{{
+    {.name = "enabled", .description = "Whether a cube holds a NeXTdimension.", .type = SchemaType::kBoolean, .required = true},
+    {.name = "memory_mb", .description = "The board memory: 4, 16, 32 or 64 MB.", .type = SchemaType::kInteger, .minimum = 4, .maximum = 64},
+    {.name = "rom", .description = "The board ROM's path on the card.", .max_length = 639, .pattern = "^/.*$"},
+}};
+
 /// The properties accepted by the blank floppy creation request body.
 constexpr std::array<InputSpec, 2> kBlankFloppyInputs{{
     {.name = "bytes", .description = "The blank floppy size in bytes: 737280, 1474560 or 2949120.", .required = true, .max_length = 7, .pattern = "^(737280|1474560|2949120)$"},
@@ -81,7 +88,7 @@ constexpr std::array<InputSpec, 2> kBlankFloppyInputs{{
 }};
 
 /// Every approved operation, with no raw screenshots, streams or credential-bearing files.
-constexpr std::array<ToolSpec, 25> kTools{{
+constexpr std::array<ToolSpec, 26> kTools{{
     {.name = "get_health", .description = "Read the admin installation and configuration health.", .path = "/api/health", .access = RouteAccess::kPublic},
     {.name = "get_status", .description = "Read the machine, build, emulator and configuration status.", .path = "/api/status"},
     {.name = "get_session", .description = "Read whether the current caller has an admin session.", .path = "/api/session", .access = RouteAccess::kPublic},
@@ -102,6 +109,7 @@ constexpr std::array<ToolSpec, 25> kTools{{
     {.name = "set_drive_connection", .description = "Connect or disconnect an optical or floppy drive.", .method = http::Method::kPost, .path = "/api/test/drive-connection", .input_location = InputLocation::kJsonBody, .inputs = kConnectionInputs, .native = true},
     {.name = "eject_drive", .description = "Eject the image from any drive.", .method = http::Method::kPost, .path = "/api/test/drive-eject", .input_location = InputLocation::kJsonBody, .inputs = kEjectInputs, .native = true},
     {.name = "make_blank_floppy", .description = "Create and insert a blank floppy image.", .method = http::Method::kPost, .path = "/api/test/blank-floppy", .input_location = InputLocation::kJsonBody, .inputs = kBlankFloppyInputs, .native = true},
+    {.name = "set_dimension", .description = "Enable or disable the NeXTdimension and optionally set its memory and ROM.", .method = http::Method::kPost, .path = "/api/test/dimension", .input_location = InputLocation::kJsonBody, .inputs = kDimensionInputs, .native = true},
     {.name = "restart_next", .description = "Queue an immediate NeXT restart.", .method = http::Method::kPost, .path = "/api/test/restart-next", .native = true},
     {.name = "switch_off_next", .description = "Queue an immediate NeXT switch-off.", .method = http::Method::kPost, .path = "/api/test/switch-off-next", .native = true},
     {.name = "restart_pi", .description = "Restart the Pi after NeXTSTEP shuts down.", .method = http::Method::kPost, .path = "/api/reboot"},

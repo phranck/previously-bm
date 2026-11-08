@@ -315,7 +315,7 @@ struct NetworkSettings {
   /// `prvsly_setting_on()` reads it: `true` for on, `false` for off;
   /// `PRVSLY_SETTING_ADMIN_ADDRESS_DEFAULT`, on, by default.
   bool admin_address = PRVSLY_SETTING_ADMIN_ADDRESS_DEFAULT;
-  /// `utcp`, whether a test build accepts UTCP requests, as `prvsly_setting_on()`
+  /// `utcp`, whether the build accepts UTCP requests, as `prvsly_setting_on()`
   /// reads it: `true` for on, `false` for off; `PRVSLY_SETTING_UTCP_DEFAULT`, on,
   /// by default.
   bool utcp = PRVSLY_SETTING_UTCP_DEFAULT;

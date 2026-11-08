@@ -24,7 +24,8 @@ namespace prvsly {
 
 void StartAdminServer(CardSettings &settings, const PiCoreMeters &meters, Pi4Sound &sound) {
   LogKernelPlace();
-  const bool wanted = settings.On(PRVSLY_SETTING_ADMIN, PRVSLY_SETTING_ADMIN_DEFAULT);
+  const bool wanted = settings.On(PRVSLY_SETTING_ADMIN, PRVSLY_SETTING_ADMIN_DEFAULT) ||
+                      settings.On(PRVSLY_SETTING_UTCP, PRVSLY_SETTING_UTCP_DEFAULT);
   if (!wanted) {
     return;
   }

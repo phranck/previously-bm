@@ -293,8 +293,8 @@
 /** @name The UTCP discovery and native test endpoints.
  *
  * The admin reads the switch for every UTCP discovery and native system
- * request, so the F12 menu's change takes effect at once. Only a test build
- * offers these routes, regardless of this switch. */
+ * request, so the F12 menu's change takes effect at once. Every build offers
+ * these routes while the switch is on. */
 /** @{ */
 /** The key of the UTCP switch: `"utcp"`, read by `prvsly_setting_on()`. On
  *  accepts authenticated discovery and native system requests; off closes
@@ -302,7 +302,7 @@
  *  Network panel writes `PRVSLY_SWITCH_ON` or `PRVSLY_SWITCH_OFF` from its
  *  UTCP switch (`interface/f12/menu_front.cpp`). */
 #define PRVSLY_SETTING_UTCP "utcp"
-/** Without the setting: `true`, on, so a test build offers UTCP until it is
+/** Without the setting: `true`, on, so every build offers UTCP until it is
  *  switched off. */
 #define PRVSLY_SETTING_UTCP_DEFAULT true
 /** @} */

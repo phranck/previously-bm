@@ -445,6 +445,13 @@ void ComposeNextSettings(const NextSettings &settings, DriveWrite reach) {
   if (!settings.rom.View().empty()) {
     SetRom(RomKindOf(machine), settings.rom.View());
   }
+  if (dimension.bEnabled && settings.dimension_rom.View().empty()) {
+    const std::string configured{RomOf(RomKind::kDimension)};
+    const std::string_view found = FoundRomOf(RomKind::kDimension);
+    if (!File_Exists(configured.c_str()) && !found.empty()) {
+      SetRom(RomKind::kDimension, found);
+    }
+  }
   if (!settings.dimension_rom.View().empty()) {
     SetRom(RomKind::kDimension, settings.dimension_rom.View());
   }

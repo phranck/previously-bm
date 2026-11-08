@@ -545,10 +545,11 @@ void TestDimension() {
         kName, "enabling a NeXTdimension passes its memory and ROM through the F12 settings path");
   s_Requests = {};
   rig.emulator.SetReady(false);
+  rig.emulator.SetRunning(false);
   const RigSent disabled = rig.Post(kDimensionPath, R"({"enabled":false})");
   Check(disabled.reply.status == 200 && s_Requests.dimension && !s_Requests.dimension->dimension &&
-            s_Requests.dimension->dimension_rom.View().empty(),
-        kName, "disabling it for recovery needs neither a ROM nor a screenshot");
+            s_Requests.dimension->dimension_rom.View().empty() && s_Requests.after == prvsly::machine::AfterSettings::RestartPi,
+        kName, "disabling it for recovery needs neither a ROM nor a screenshot and restarts a stopped Pi");
   Check(rig.Post(kDimensionPath, R"({"enabled":true,"memory_mb":8})").reply.status == 400, kName, "an invalid memory size is refused");
   Check(rig.Post(kDimensionPath, R"({"memory_mb":32})").reply.status == 400, kName, "the enabled flag is required");
   s_Requests.pending = true;

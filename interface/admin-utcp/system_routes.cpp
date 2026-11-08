@@ -717,7 +717,6 @@ void MakeBlankFloppy(const Request &request, Answer &answer, EmulatorSource &emu
  * @param bodies The response bodies.
  */
 void SetDimension(const Request &request, Answer &answer, EmulatorSource &emulator, JsonBodies &bodies) {
-  static_cast<void>(emulator);
   if (!request.head->query.empty()) {
     answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
     return;
@@ -747,7 +746,8 @@ void SetDimension(const Request &request, Answer &answer, EmulatorSource &emulat
   // even then, because previous.cfg still enables it and the next start needs it.
   machine::NextSettings requested = shown;
   requested.dimension = !change->enabled;
-  machine::CloseWithSettings(chosen, requested, machine::AfterSettings::RestartNext);
+  machine::CloseWithSettings(chosen, requested,
+                             emulator.Running() ? machine::AfterSettings::RestartNext : machine::AfterSettings::RestartPi);
   ActionResult(answer, bodies, true);
 }
 

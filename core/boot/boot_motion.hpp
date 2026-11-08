@@ -9,9 +9,9 @@
  * flies in from the left along CSS's ease-out, glides past the middle for
  * the time set and flies out to the right along CSS's ease-in, its streaks
  * as long as it is fast and the wordmark coming and going with the flights;
- * still, the board and the wordmark stand in the middle and come and go over
- * the same times. Each flight is the glide's speed plus an eased share of
- * the rest of its way, so it meets the glide at the glide's speed and the
+ * still, the board and the wordmark stand above the vertical middle and come
+ * and go over the same times. Each flight is the glide's speed plus an eased
+ * share of the rest of its way, so it meets the glide at the glide's speed and the
  * board never jerks. The page and this compute the same, so what phranck
  * judged there is what the kernel draws (`interface/boot/`).
  *

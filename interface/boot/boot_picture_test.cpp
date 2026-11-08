@@ -2,10 +2,10 @@
 // boot_picture_test.cpp
 //
 // Tests one frame of the boot screen drawn (interface/boot/boot_picture.hpp):
-// black under everything, the board in the middle of the rows at its column,
-// its streaks squeezed into the columns before it from the trail's left
-// half, the wordmark centered under it, and what shows nothing drawn as
-// nothing.
+// black under everything, the board a quarter of its height above the middle
+// of the rows at its column, its streaks squeezed into the columns before it
+// from the trail's left half, the wordmark centered under it, and what shows
+// nothing drawn as nothing.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -96,6 +96,7 @@ void TestWhole() {
   Screen screen{kWhite};
   DrawFrame(screen.canvas, kScene, {.board_left = kBoardLeft, .streak = 2, .board_shown = 1.0, .wordmark_shown = 1.0});
   Check(prvsly::boot::BoardTop(kRows, 1) == kBoardRow, name, "the board stands in the middle of the rows");
+  Check(prvsly::boot::BoardTop(100, 40) == 20, name, "the board rises by a quarter of its height");
   Check(screen.At(0, 0) == Color565(0) && screen.At(19, 59) == Color565(0), name, "black under everything");
   Check(screen.At(kBoardLeft, kBoardRow) == Color565(kRed) && screen.At(kBoardLeft + 1, kBoardRow) == Color565(kGreen), name,
         "the board at its column");

@@ -1,0 +1,210 @@
+/**
+ * @file i860.cpp
+ * @brief The standalone NeXTdimension i860 adapter: see `i860.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "emulator/dimension/i860.hpp"
+
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+// The i860's register numbers, byte shifts, delay lengths and reversed floating-point register file follow its hardware layout.
+// NOLINTBEGIN(bugprone-signed-bitwise,cppcoreguidelines-avoid-magic-numbers,cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-bounds-pointer-arithmetic)
+namespace prvsly::dimension {
+
+NdI860::NdI860(Bus &bus)
+    : m_iregs{},
+      m_frg{},
+      m_cregs{},
+      m_pc(0),
+      m_KR{},
+      m_KI{},
+      m_T{},
+      m_merge(0),
+      m_A{},
+      m_M{},
+      m_L{},
+      m_G{},
+      m_pin_bus_hold(0),
+      m_pin_reset(0),
+      m_exiting_readmem(0),
+      m_exiting_ifetch(0),
+      m_pc_updated(0),
+      m_pending_trap(0),
+      m_fir_gets_trap_addr(0),
+      m_single_stepping(0),
+      m_Dim(DualMode::None),
+      m_DimOp(false),
+      m_FpOpSkipped(false),
+      m_DelaySlotPc(0),
+      m_DimCc(false),
+      m_DimCcValid(false),
+      m_InstructionCache{},
+      m_InstructionCacheAddress{},
+      m_pBus(&bus),
+      m_Program(*this),
+      m_program(&m_Program),
+      m_icount(0),
+      m_Halted(false),
+      m_ExternalInterrupt(false) {
+  Reset();
+}
+
+void NdI860::Reset() {
+  m_pin_bus_hold = 0;
+  m_pin_reset = 0;
+  m_exiting_readmem = 0;
+  m_exiting_ifetch = 0;
+  m_pc_updated = 0;
+  m_pending_trap = 0;
+  m_fir_gets_trap_addr = 0;
+  m_single_stepping = 0;
+  m_Dim = DualMode::None;
+  m_DimOp = false;
+  m_FpOpSkipped = false;
+  m_DelaySlotPc = 0;
+  m_DimCc = false;
+  m_DimCcValid = false;
+  m_icount = 0;
+  m_Halted = false;
+  m_ExternalInterrupt = false;
+  reset_i860();
+}
+
+void NdI860::SetExternalInterrupt(bool active) {
+  m_ExternalInterrupt = active;
+  constexpr std::uint32_t kEpsrInt = 1U << 17;
+  if (active) {
+    m_cregs[CR_EPSR] |= kEpsrInt;
+  } else {
+    m_cregs[CR_EPSR] &= ~kEpsrInt;
+  }
+}
+
+std::uint32_t NdI860::DelayReturnOffset() const { return m_Dim != DualMode::None ? 12 : 8; }
+std::uint32_t NdI860::DelayNotTakenOffset() const { return DelayReturnOffset(); }
+
+void NdI860::ClearFlow() {
+  m_exiting_readmem = 0;
+  m_exiting_ifetch = 0;
+  m_pc_updated = 0;
+  m_pending_trap = 0;
+}
+
+void NdI860::MarkDualInstruction(std::uint32_t insn) {
+  constexpr std::uint32_t kNopDual = 0xb0000200U;
+  constexpr std::uint32_t kDualMask = 0xfc000200U;
+  constexpr std::uint32_t kFloatingDual = 0x48000200U;
+  if (insn == kNopDual) {
+    m_DimOp = m_Dim != DualMode::None;
+  } else if ((insn & kDualMask) == kFloatingDual) {
+    m_DimOp = true;
+  }
+}
+
+bool NdI860::SkipFloatingInstruction(std::uint32_t insn) {
+  constexpr std::uint32_t kPrimaryMask = 0xfc000000U;
+  constexpr std::uint32_t kFloating = 0x48000000U;
+  constexpr std::uint32_t kPsrKnf = 1U << 15;
+  if ((insn & kPrimaryMask) == kFloating && (m_cregs[CR_PSR] & kPsrKnf) != 0 && !m_FpOpSkipped) {
+    m_FpOpSkipped = true;
+    return true;
+  }
+  return false;
+}
+
+void NdI860::SetConditionCode(std::uint32_t value) {
+  if (!m_DimCcValid) {
+    m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1U << 2)) | ((value & 1U) << 2);
+  }
+}
+
+void NdI860::InvalidateInstructionCache() {
+  m_InstructionCache.fill(0);
+  m_InstructionCacheAddress.fill(0xffffffffU);
+}
+
+void NdI860::ExecuteDelaySlot(std::uint32_t original_pc) {
+  m_DimCcValid = false;
+  DimSwitch();
+  m_pc += 4;
+  m_DelaySlotPc = m_pc;
+  std::uint32_t insn = ifetch(original_pc + 4);
+  MarkDualInstruction(insn);
+  if (m_FpOpSkipped) {
+    m_FpOpSkipped = false;
+    m_cregs[CR_PSR] &= ~(1U << 15);
+  } else if (!SkipFloatingInstruction(insn)) {
+    decode_exec(insn, 0);
+  }
+  if (m_Dim != DualMode::None) {
+    m_pc += 4;
+    insn = ifetch(original_pc + 8);
+    decode_exec(insn, 0);
+  }
+  m_pc = original_pc;
+}
+
+std::uint8_t NdI860::Program::read_byte(std::uint32_t address) {
+  return m_pCore->m_pBus->Read8(address, (m_pCore->m_cregs[CR_EPSR] & (1U << 23)) != 0);
+}
+
+std::uint16_t NdI860::Program::read_word(std::uint32_t address) {
+  return m_pCore->m_pBus->Read16(address, (m_pCore->m_cregs[CR_EPSR] & (1U << 23)) != 0);
+}
+
+std::uint32_t NdI860::Program::read_dword(std::uint32_t address) {
+  return m_pCore->m_pBus->Read32(address, (m_pCore->m_cregs[CR_EPSR] & (1U << 23)) != 0);
+}
+
+void NdI860::Program::write_byte(std::uint32_t address, std::uint8_t value) {
+  m_pCore->m_pBus->Write8(address, value, (m_pCore->m_cregs[CR_EPSR] & (1U << 23)) != 0);
+}
+
+void NdI860::Program::write_word(std::uint32_t address, std::uint16_t value) {
+  m_pCore->m_pBus->Write16(address, value, (m_pCore->m_cregs[CR_EPSR] & (1U << 23)) != 0);
+}
+
+void NdI860::Program::write_dword(std::uint32_t address, std::uint32_t value) {
+  m_pCore->m_pBus->Write32(address, value, (m_pCore->m_cregs[CR_EPSR] & (1U << 23)) != 0);
+}
+
+#include "third_party/mame-i860/i860dec.hxx"
+
+std::uint32_t NdI860::ReadFloat32Bits(std::size_t index) const {
+  const std::uint8_t *bytes = &m_frg[(31 - index) * 4];
+  return (static_cast<std::uint32_t>(bytes[0]) << 24) | (static_cast<std::uint32_t>(bytes[1]) << 16) |
+         (static_cast<std::uint32_t>(bytes[2]) << 8) | static_cast<std::uint32_t>(bytes[3]);
+}
+
+std::uint64_t NdI860::ReadFloat64Bits(std::size_t index) const {
+  const std::uint8_t *bytes = &m_frg[(31 - (index + 1)) * 4];
+  return (static_cast<std::uint64_t>(bytes[0]) << 56) | (static_cast<std::uint64_t>(bytes[1]) << 48) |
+         (static_cast<std::uint64_t>(bytes[2]) << 40) | (static_cast<std::uint64_t>(bytes[3]) << 32) |
+         (static_cast<std::uint64_t>(bytes[4]) << 24) | (static_cast<std::uint64_t>(bytes[5]) << 16) |
+         (static_cast<std::uint64_t>(bytes[6]) << 8) | static_cast<std::uint64_t>(bytes[7]);
+}
+
+void NdI860::WriteFloat32Bits(std::size_t index, std::uint32_t value) {  // NOLINT(bugprone-easily-swappable-parameters): the register index precedes its bits throughout the core API
+  float converted{};
+  static_assert(sizeof(converted) == sizeof(value));
+  std::memcpy(&converted, &value, sizeof(converted));
+  set_fregval_s(static_cast<int>(index), converted);
+}
+
+void NdI860::WriteFloat64Bits(std::size_t index, std::uint64_t value) {  // NOLINT(bugprone-easily-swappable-parameters): the register index precedes its bits throughout the core API
+  double converted{};
+  static_assert(sizeof(converted) == sizeof(value));
+  std::memcpy(&converted, &value, sizeof(converted));
+  set_fregval_d(static_cast<int>(index), converted);
+}
+
+}  // namespace prvsly::dimension
+// NOLINTEND(bugprone-signed-bitwise,cppcoreguidelines-avoid-magic-numbers,cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-bounds-pointer-arithmetic)

@@ -33,7 +33,8 @@ constexpr std::size_t kPitch = 1200;                      ///< The test's frame 
 constexpr std::size_t kGreyLine = 288;                    ///< A monochrome line's bytes on a machine that isn't a Turbo.
 constexpr std::size_t kGreyTurboLine = 280;               ///< On a Turbo.
 constexpr std::size_t kColorLine = 2304;                  ///< A colour line's bytes on a machine that isn't a Turbo.
-constexpr std::size_t kVideoBytes = 0x200000;             ///< The video memory the test gives, a colour machine's.
+constexpr std::size_t kDimensionLine = 4608;              ///< A NeXTdimension line's bytes, including its 32 hidden pixels.
+constexpr std::size_t kVideoBytes = 0x400000;             ///< The video memory the test gives, enough for a NeXTdimension.
 constexpr std::uint16_t kWhite = 0xFFFF;                  ///< White, RGB565.
 constexpr std::uint16_t kLightGrey = 0xAD55;              ///< The NeXT's light grey, 0xAA on 8 bits.
 constexpr std::uint16_t kDarkGrey = 0x52AA;               ///< Its dark grey, 0x55.
@@ -43,6 +44,7 @@ constexpr std::size_t kOverlayLines = 28;                 ///< The lines at the 
 constexpr VideoFormat kGrey{.color = false, .turbo = false};
 constexpr VideoFormat kGreyTurbo{.color = false, .turbo = true};
 constexpr VideoFormat kColor{.color = true, .turbo = false};
+constexpr VideoFormat kDimension{.turbo = true, .dimension = true};
 
 /** @brief A frame buffer and video memory for one test. */
 struct Machine {
@@ -107,6 +109,32 @@ void TestLines() {
   color.video.at(kColorLine) = 0xFF;
   (void)color.copy.Copy(color.video, kColor, false);
   Check(color.Pixel(0, 1) != kBlack && color.Pixel(0, 0) == kBlack, name, "and so for colour");
+}
+
+void TestDimension() {
+  const char *name = "dimension";
+  Machine machine;
+  machine.video.at(0) = 0xFF;
+  machine.video.at(5) = 0xFF;
+  machine.video.at(10) = 0xFF;
+  machine.video.at(3) = 0;
+  for (std::size_t index = 12; index < 16; ++index) {
+    machine.video.at(index) = 0xFF;
+  }
+  machine.video.at(kDimensionLine) = 0xFF;
+  machine.video.at(kDimensionLine + 1) = 0xFF;
+  machine.video.at(kDimensionLine + 2) = 0xFF;
+  Check(machine.copy.Copy(machine.video, kDimension, false), name, "the first dimension copy copies");
+  Check(machine.Pixel(0, 0) == 0x001F && machine.Pixel(1, 0) == 0x07E0 && machine.Pixel(2, 0) == 0xF800 && machine.Pixel(3, 0) == kWhite,
+        name, "blue, green and red come in that order and alpha is ignored");
+  Check(machine.Pixel(0, 1) == kWhite && machine.Pixel(kNextScreenWidth, 0) == kMarker,
+        name, "the second line starts after 4608 bytes and only visible pixels are written");
+  machine.Mark(0, 0);
+  Check(!machine.copy.Copy(machine.video, kDimension, false) && machine.Pixel(0, 0) == kMarker, name, "an unchanged frame is not copied again");
+  Check(machine.copy.Copy({}, kDimension, false) && machine.Pixel(0, 0) == kBlack, name, "a disabled dimension source blanks once");
+  const std::vector<std::uint8_t> short_video(kDimensionLine * (kNextScreenHeight - 1));
+  machine.Mark(0, 0);
+  Check(!machine.copy.Copy(short_video, kDimension, true) && machine.Pixel(0, 0) == kMarker, name, "a short dimension source is refused");
 }
 
 void TestChanges() {
@@ -190,6 +218,7 @@ int main() {
   TestGreys();
   TestColors();
   TestLines();
+  TestDimension();
   TestChanges();
   TestRedrawn();
   TestBlank();

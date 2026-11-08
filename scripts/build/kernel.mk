@@ -116,6 +116,7 @@ INCLUDE := $(CIRCLE_STDLIB_INCLUDES) $(INCLUDE) -I $(CIRCLEHOME)/addon/fatfs \
 # version's defines join them below, which only the files that show the
 # version need: Previous's objects are built again when their flags change.
 PREVIOUS_BOARD_CFLAGS := $(CFLAGS)
+PREVIOUS_BOARD_CXXFLAGS := $(CPPFLAGS)
 
 # The code that meets the bar for code quality (docs/BUILDING.md): the
 # modules', with the headers in a module's include/ folder, whose paths
@@ -157,6 +158,7 @@ $(addprefix $(OBJ)/,boards/raspberry-pi/admin/pi_platform.o boards/raspberry-pi/
 # defines otherwise (boards/raspberry-pi/posix/posix.h, and the headers
 # SLiRP includes that it hasn't, boards/raspberry-pi/posix/include/).
 PREVIOUS_CC = $(CC)
+PREVIOUS_CXX = $(CPP)
 PREVIOUS_AR = $(AR)
 PREVIOUS_BOARD_PREFIX := -include boards/raspberry-pi/posix/posix.h
 PREVIOUS_BOARD_SLIRP := -I boards/raspberry-pi/posix/include
@@ -176,6 +178,9 @@ $(OBJ)/interface/nextstep/%.o: CPPFLAGS += -isystem third_party/stb
 # Pi's C library lacks (boards/raspberry-pi/posix/include/).
 $(OBJ)/emulator/previous/%.o: CPPFLAGS += $(subst -I ,-isystem ,$(PREVIOUS_INCLUDES)) \
 	-isystem $(PREVIOUS)/slirp -isystem boards/raspberry-pi/posix/include $(PREVIOUS_SLIRP_CFLAGS)
+
+# The structured admin state also reads the NeXTdimension's board interface.
+$(OBJ)/interface/admin-utcp/%.o: CPPFLAGS += $(subst -I ,-isystem ,$(PREVIOUS_INCLUDES))
 
 $(TARGET).img: $(PREVIOUS_LIB)
 

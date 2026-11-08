@@ -78,6 +78,9 @@ void TestAtomics() {
   atomic_int atomic{};
   Check(host_atomic_set(&atomic, 5) == 0 && atomic.value == 5, name, "set gives what it held");
   Check(host_atomic_add(&atomic, 3) == 5 && atomic.value == 8, name, "add gives what it held, and adds");
+  Check(host_atomic_get(&atomic) == 8, name, "get reads what it holds");
+  Check(host_atomic_cas(&atomic, 8, 11) == 1 && atomic.value == 11, name, "CAS replaces a matching value");
+  Check(host_atomic_cas(&atomic, 8, 12) == 0 && atomic.value == 11, name, "CAS leaves a mismatching value alone");
   host_atomic_set(&atomic, INT_MAX);
   Check(host_atomic_add(&atomic, 1) == INT_MAX && atomic.value == INT_MIN, name, "past INT_MAX it wraps");
 }

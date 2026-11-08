@@ -14,7 +14,7 @@ Previous is kept in Subversion on SourceForge (`https://svn.code.sf.net/p/previo
 | `emulator/previous/host/include/SDL3/SDL.h` | The SDL types Previous's `host.h` names its locks and threads after |
 | `emulator/previous/machine/` | Previous's `main.c` without SDL or threads: start up, the CPU loop, `Main_EventHandler()`; the front end's `GuiEvent_EventHandler()`; and the same functions as Previous's `src/gui-sdl/` dialog files |
 | `emulator/previous/host/host_calls.cpp` | Previous's `host.h` (`src/gui-sdl/sdlhost.c`) on one thread: the calls that are built, without threads or semaphores |
-| `emulator/previous/bus/` | Previous's `NextBus.cpp` without the NeXTdimension, and the NeXTdimension's functions as stubs |
+| `emulator/previous/bus/` | The NeXTbus slot's address mapping; Previous's `NextBus.cpp` and the NeXTdimension supply the production bus |
 | `emulator/previous/network/` | `enet_slirp.c` without its thread: SLiRP polled from the emulator's event handler, its DNS server from the machine's network; and `src/slirp/rpc/csocket.c`, `udpsocket.c` and `tcpsocket.c` without their threads: Previous's NFS, NetInfo and other servers' sockets polled |
 | `emulator/previous/sockets/` | The BSD sockets SLiRP and the servers use (`socket_redirect.h`, `-include`d, makes their calls `prvsly_socket_*`): 127.0.0.1 in memory, the rest through the machine's TCP and UDP (`host/networking.h`) |
 | `boards/raspberry-pi/posix/include/sys/` | `uio.h`, `ioctl.h` and `un.h`: what SLiRP includes and newlib for Circle hasn't |
@@ -59,21 +59,12 @@ To update, move the submodule to a new circle-stdlib release, run
 patch no longer applies, update it from the matching BMC64 patch or by
 hand.
 
-## The NeXTdimension, later
+## The NeXTdimension
 
-The NeXTdimension (`src/dimension/`) is left out for now. To add it:
+The NeXTdimension's CPU uses MAME's BSD 3-clause i860 decoder in `third_party/mame-i860/`. Previous's `src/dimension/i860*` files remain excluded because their noncommercial restriction is incompatible with Previously's GPL distribution. The standalone `NdI860` adapter in `emulator/dimension/` implements the board's bus, CS8, endianness, dual-instruction execution, interrupts and synchronous timing. MAME's notice is in `sdcard/licenses/mame-i860.txt`.
 
-1. Settle the i860 emulator's licence. Previous's copy
-   (`src/dimension/i860*`) still says "MAME license, non-commercial"; MAME's
-   copy of the same code by the same author (`src/devices/cpu/i860/` in
-   MAME) has been BSD 3-clause since 2016. Asking Previous's maintainers (or
-   Jason Eckhardt) to confirm, and to update Previous's headers, is the
-   clean way; then take `src/dimension/i860*` out of `left_out` in `scripts/build/previous.json`.
-2. Build `src/dimension/` (C++) in place of `emulator/previous/bus/`'s stubs,
-   with `nd_sdl.cpp` replaced by one of our own, and the board's 32-bit
-   1120x832 picture copied by `emulator/previous/screen/`.
-3. Run the i860 first in Previous's no-thread mode (`bI860Thread = false`,
-   on the emulator's core), then on a core of its own (Circle's cores 2 and
-   3 are free), which needs locks that wait and `host.h`'s thread calls in
-   `emulator/previous/host/host_calls.cpp`.
-4. The board needs its own ROM (`ND_step1_v43.BIN`). It is included from Previous 4.5 (r1858) in `sdcard/roms/`. The web admin shows that provenance and installs the image on existing cards.
+`NextBus.cpp` and six NeXTdimension board files are built from Previous: `dimension.cpp`, `nd_mem.cpp`, `nd_nbic.cpp`, `nd_devs.cpp`, `nd_vio.cpp` and `nd_rom.cpp`. `scripts/build/previous_sources_test.py` enforces exactly this list. Previous's `nd_sdl.cpp` is replaced by the SDL-free holder in `emulator/previous/screen/nd_sdl.cpp`.
+
+The i860 runs synchronously with `bI860Thread = false`. The selected board's 32-bit 1120x832 picture is converted into the existing RGB565 framebuffer in `emulator/previous/screen/`. `get_system_state` reports the selected display slot, board presence and video enablement for structured tests.
+
+The board needs its own ROM (`ND_step1_v43.BIN`). It is included from Previous 4.5 (r1858) in `sdcard/roms/`. The web admin shows that provenance and installs the image on existing cards.

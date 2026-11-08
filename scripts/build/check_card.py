@@ -40,7 +40,7 @@ REQUIRED = [
     "LICENSE.txt", "README.txt", "wpa_supplicant.conf.example",
     "licenses/README.txt", "licenses/previous.txt", "licenses/slirp.txt", "licenses/zlib.txt",
     "licenses/Apache-2.0.txt", "licenses/GPL-2.0.txt", "licenses/newlib.txt", "licenses/libgloss.txt",
-    "licenses/GCC-Runtime.txt", "licenses/stb_truetype.txt", "licenses/GUST-FONT-LICENSE.txt",
+    "licenses/GCC-Runtime.txt", "licenses/stb_truetype.txt", "licenses/GUST-FONT-LICENSE.txt", "licenses/mame-i860.txt",
     "disks/README.txt", "roms/ROMS.txt", "roms/ND_step1_v43.BIN",
 ]
 

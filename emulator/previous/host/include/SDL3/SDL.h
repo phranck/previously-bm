@@ -49,4 +49,13 @@ typedef struct SDL_Semaphore SDL_Semaphore;
 /** A mutex, `host.h`'s `mutex_t`, as `host_calls.cpp` defines it. */
 typedef struct SDL_Mutex SDL_Mutex;
 
+/** An SDL window, only named as a pointer by the NeXTdimension's display holder. */
+typedef struct SDL_Window SDL_Window;
+
+/** An SDL renderer, only named as a pointer by the NeXTdimension's display holder. */
+typedef struct SDL_Renderer SDL_Renderer;
+
+/** An SDL texture, only named as a pointer by the NeXTdimension's display holder. */
+typedef struct SDL_Texture SDL_Texture;
+
 #endif /* PRVSLY_EMULATOR_PREVIOUS_HOST_SDL3_SDL_H_ */

@@ -1,0 +1,7 @@
+# MAME i860 decoder
+
+`i860dec.hxx` comes from MAME's `src/devices/cpu/i860/i860dec.hxx` at commit `5cfcb7fec6ce311c08f18edc18cee5e6db1b9774`.
+
+The file is licensed under BSD-3-Clause by Jason Eckhardt. It is not taken from Previous's `src/dimension/i860*`, whose copy carries a noncommercial license.
+
+Previously keeps the MAME decoder as the instruction baseline and implements the NeXTdimension bus, CS8 fetch, big-endian accesses, dual instruction execution, interrupt levels and synchronous scheduling in `emulator/dimension/`.

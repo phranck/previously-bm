@@ -10,6 +10,8 @@
 #include "core/testing/check.hpp"
 #include "core/next/next_images.hpp"
 #include "core/settings/settings.h"
+
+#include <configuration.h>
 #include "host/settings.h"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
@@ -177,6 +179,11 @@ struct RequestLog {
 RequestLog s_Requests;
 /// Whether the `utcp` setting is on; `true` by default.
 bool s_UtcpEnabled = true;
+/// The dimension settings used by the state mocks.
+bool s_DimensionConfigured = false;
+bool s_DimensionPresent = true;
+bool s_DimensionVideoEnabled = true;
+std::uint32_t s_DimensionVram = 0;
 
 /**
  * @brief The image path used by the test drive.
@@ -212,6 +219,10 @@ prvsly::machine::Drives DrivesWithDisk() {
 void ResetRequests() {
   s_Requests = {};
   s_UtcpEnabled = true;
+  s_DimensionConfigured = false;
+  s_DimensionPresent = true;
+  s_DimensionVideoEnabled = true;
+  ConfigureParams = CNF_PARAMS{};
   prvsly::machine::SetDialog(prvsly::machine::Dialog::None);
 }
 
@@ -318,6 +329,26 @@ void TestSystemState() {
         "the state contains no session or password");
   Check(state.reply.body.size() > prvsly::admin::kAnswerBodyBytesMax, kName, "the complete state uses a kept JSON body");
   Check(rig.Get(std::string(kStatePath) + "?unexpected=1").reply.status == 400, kName, "unexpected state input is refused");
+}
+
+/**
+ * @brief The display state names both slot decisions and the board's actual presence and video state.
+ */
+void TestDisplayState() {
+  SystemRig rig;
+  ConfigureParams.Screen.nSingleModeSlot = 2;
+  ConfigureParams.Dimension.nConsoleSlot = 2;
+  s_DimensionConfigured = true;
+  RigSent state = rig.Get(kStatePath);
+  Check(state.reply.body.find(R"("mode":0)") != std::string::npos && state.reply.body.find(R"("single_mode_slot":2)") != std::string::npos &&
+            state.reply.body.find(R"("console_slot":2)") != std::string::npos,
+        kName, "single and console slots are reported independently");
+  Check(state.reply.body.find(R"("dimension_configured":true)") != std::string::npos && state.reply.body.find(R"("dimension_present":true)") != std::string::npos &&
+            state.reply.body.find(R"("dimension_video_enabled":true)") != std::string::npos,
+        kName, "a configured board with VRAM and enabled video is structured");
+  s_DimensionVideoEnabled = false;
+  state = rig.Get(kStatePath);
+  Check(state.reply.body.find(R"("dimension_video_enabled":false)") != std::string::npos, kName, "a disabled dimension video is structured without a screenshot");
 }
 
 /**
@@ -586,6 +617,17 @@ void TestAvailability() {
 
 }  // namespace
 
+CNF_PARAMS ConfigureParams;
+
+extern "C" std::uint32_t *nd_vram_for_slot(int slot) {
+  return slot > 0 && s_DimensionPresent ? &s_DimensionVram : nullptr;
+}
+
+extern "C" bool nd_video_enabled(int slot) {
+  static_cast<void>(slot);
+  return s_DimensionVideoEnabled;
+}
+
 /**
  * @brief Reads the UTCP switch and leaves every other setting at its fallback.
  *
@@ -604,7 +646,7 @@ namespace prvsly::machine {
  * @brief Returns the test settings.
  * @return The settings.
  */
-NextSettings ReadNextSettings() { return {.start_from = 1, .drives = DrivesWithDisk()}; }
+NextSettings ReadNextSettings() { return {.dimension = s_DimensionConfigured, .start_from = 1, .drives = DrivesWithDisk()}; }
 
 void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, AfterSettings after) {
   static_cast<void>(shown);
@@ -717,6 +759,7 @@ extern "C" int prvsly_next_pending_requests() { return s_Requests.pending ? 1 : 
 int main() {
   TestASessionIsRequired();
   TestSystemState();
+  TestDisplayState();
   TestStartFromDisk();
   TestSetDrive();
   TestSetDriveRefusals();

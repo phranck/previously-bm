@@ -19,6 +19,7 @@
 #include "interface/admin-http/response_head.hpp"
 #include "interface/admin-utcp/json_response.hpp"
 #include "interface/admin-json/json_reader.hpp"
+#include "third_party/previous/src/dimension/dimension.hpp"
 
 #include <algorithm>
 #include <array>
@@ -407,6 +408,12 @@ struct SystemState {
   bool pending = false;                      ///< Whether a Previous request is pending.
   machine::Dialog dialog = machine::Dialog::Stopped;  ///< The current emulator dialog.
   machine::NextSettings settings;            ///< The next start's settings.
+  int mode = 0;                              ///< Previous's screen mode.
+  int single_mode_slot = 0;                  ///< The monitor the host displays.
+  int console_slot = 0;                      ///< The monitor NeXTSTEP uses as console.
+  bool dimension_configured = false;         ///< Whether a NeXTdimension is configured.
+  bool dimension_present = false;            ///< Whether that board's VRAM exists.
+  bool dimension_video_enabled = false;      ///< Whether that VRAM may be displayed.
 };
 
 /**
@@ -429,6 +436,12 @@ SystemState ReadState(Platform &platform, EmulatorSource &emulator) {
   state.pending = prvsly_next_pending_requests() != 0;
   state.dialog = machine::CurrentDialog();
   state.settings = machine::ReadNextSettings();
+  state.mode = ConfigureParams.Screen.nMode;
+  state.single_mode_slot = ConfigureParams.Screen.nSingleModeSlot;
+  state.console_slot = ConfigureParams.Dimension.nConsoleSlot;
+  state.dimension_configured = state.settings.dimension;
+  state.dimension_present = state.console_slot > 0 && nd_vram_for_slot(state.console_slot) != nullptr;
+  state.dimension_video_enabled = state.dimension_present && nd_video_enabled(state.console_slot);
   return state;
 }
 
@@ -511,6 +524,21 @@ void WriteState(json::Writer &body, const SystemState &state) {
   body.Bool(state.pending);
   body.Key("dialog");
   body.String(machine::DialogName(state.dialog));
+  body.EndObject();
+  body.Key("display");
+  body.BeginObject();
+  body.Key("mode");
+  body.Integer(state.mode);
+  body.Key("single_mode_slot");
+  body.Integer(state.single_mode_slot);
+  body.Key("console_slot");
+  body.Integer(state.console_slot);
+  body.Key("dimension_configured");
+  body.Bool(state.dimension_configured);
+  body.Key("dimension_present");
+  body.Bool(state.dimension_present);
+  body.Key("dimension_video_enabled");
+  body.Bool(state.dimension_video_enabled);
   body.EndObject();
   body.Key("start_from");
   body.BeginObject();

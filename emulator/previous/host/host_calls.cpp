@@ -4,9 +4,9 @@
  *        mutexes, the clock and sleeping.
  *
  * Previous runs on one thread, the emulator's, and none of its parts that
- * start threads of their own are built: the NeXTdimension's i860
- * (`src/dimension/`), SLiRP's thread (`enet_slirp.c`) and the SDL front
- * end's repaint thread (`src/gui-sdl/`). So a lock or a mutex is never
+ * start threads of their own are built: SLiRP's thread (`enet_slirp.c`) and
+ * the SDL front end's repaint thread (`src/gui-sdl/`). The NeXTdimension's
+ * i860 runs synchronously on that same thread. So a lock or a mutex is never
  * wanted by two threads at once, and one that is found held was taken twice
  * by the one thread, which would wait for ever: that is reported in the
  * log, and the thread goes on. `host.h`'s thread and semaphore calls are
@@ -123,6 +123,27 @@ void host_unlock(lock_t *lock) {
  */
 int host_atomic_set(atomic_int *atomic, int newValue) {
   return std::atomic_ref<int>{atomic->value}.exchange(newValue);
+}
+
+/**
+ * @brief Reads an atomic int.
+ * @param atomic The int.
+ * @return What it holds.
+ */
+int host_atomic_get(atomic_int *atomic) {
+  return std::atomic_ref<int>{atomic->value}.load();
+}
+
+/**
+ * @brief Compares and swaps an atomic int.
+ * @param atomic The int.
+ * @param oldValue The value it must hold for a swap.
+ * @param newValue What it becomes on success.
+ * @return `1` when the swap happened, `0` when another value was there.
+ */
+int host_atomic_cas(atomic_int *atomic, int oldValue, int newValue) {  // NOLINT(bugprone-easily-swappable-parameters): Previous's host API orders the old value before the new one
+  int expected = oldValue;
+  return std::atomic_ref<int>{atomic->value}.compare_exchange_strong(expected, newValue) ? 1 : 0;
 }
 
 /**

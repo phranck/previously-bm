@@ -3,13 +3,13 @@
  * @brief The NeXT's display, copied from its video memory to an RGB565
  *        frame buffer, the lines that changed.
  *
- * The NeXT's display is 1120x832, in one of two formats in its video
- * memory: monochrome, 2 bits a pixel (four greys, `0` white), four pixels a
- * byte; or colour, 16 bits a pixel, big endian, 4 bits each of red, green
- * and blue and 4 that are not shown. The machines that are not Turbos have
- * 32 pixels more on each line, which are not shown either. A copy compares
- * each line with what the last one saw and converts only those that
- * changed, which on the NeXT's mostly still desktop are few.
+ * The NeXT's display is 1120x832. The CPU board holds monochrome pixels as
+ * 2 bits each or color pixels as 16 bits each, big endian. A NeXTdimension
+ * holds 32 bits per pixel in blue, green, red, alpha order. The CPU boards
+ * that are not Turbos and every NeXTdimension have 32 hidden pixels after
+ * each visible line. A copy compares each line with what the last one saw
+ * and converts only those that changed, which on the mostly still desktop
+ * are few.
  *
  * Knows nothing of Previous, so `screen_copy_test.cpp` tests it on the
  * host; `screen_calls.cpp` hands it Previous's video memory and keeps the
@@ -48,6 +48,9 @@ struct VideoFormat {
   /// `false`, the default, for the others, whose lines have 32 more.
   /// `screen_calls.cpp` passes Previous's `bTurbo`.
   bool turbo = false;
+  /// `true` for a NeXTdimension's 32-bit BGRA pixels, with blue, green, red
+  /// and an unused alpha byte in that order; `false` for the CPU board.
+  bool dimension = false;
 };
 
 /** @brief Copies the NeXT's display to a frame buffer. */
@@ -66,9 +69,10 @@ public:
   /**
    * @brief Copies the lines of the display that changed since the last copy.
    *
-   * The first copy sets aside room for every line's bytes in colour, 2240
-   * bytes a line, and copies nothing while that room can't be had. A
-   * format other than the last one's copies every line, as @p force does.
+   * The first copy sets aside room for every line's bytes in the largest
+   * format, 4480 bytes a line for a NeXTdimension, and copies nothing while
+   * that room can't be had. A format other than the last one's copies every
+   * line, as @p force does.
    *
    * @param video The NeXT's video memory, from its first line; empty while
    *        the NeXT shows nothing, which blanks the frame buffer once.
@@ -102,12 +106,12 @@ public:
 private:
   /**
    * @brief Converts one line of the display into the frame buffer.
-   * @param line The line in video memory, what is shown of it: 2240 bytes in
-   *        colour, 280 in monochrome.
-   * @param color `true` if it is 16 bits a pixel, `false` for 2.
+   * @param line The line in video memory, what is shown of it: 4480 bytes in
+   *        a NeXTdimension, 2240 in colour, 280 in monochrome.
+   * @param format How the line holds its pixels.
    * @param out The frame buffer's line, `kNextScreenWidth` pixels.
    */
-  static void Convert(std::span<const std::uint8_t> line, bool color, std::span<std::uint16_t> out);
+  static void Convert(std::span<const std::uint8_t> line, const VideoFormat &format, std::span<std::uint16_t> out);
 
   /** @brief Writes black over the whole frame buffer. */
   void Blank();

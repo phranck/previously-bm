@@ -70,7 +70,7 @@ ROOT_INCLUDE := -iquote .
 
 # The modules: the bar's flags (scripts/gates/bar.mk), and Previous's and
 # SLiRP's headers as a system's, so the bar holds our code and not theirs.
-MODULE_FLAGS = -O2 -g $(DESKTOP_SANITIZER_FLAGS) $(PRVSLY_CXX_STANDARD) $(PRVSLY_BAR_WARNINGS) $(ROOT_INCLUDE) \
+MODULE_FLAGS = -O2 -g $(DESKTOP_SANITIZER_FLAGS) -DPRVSLY_TEST_API=0 $(PRVSLY_CXX_STANDARD) $(PRVSLY_BAR_WARNINGS) $(ROOT_INCLUDE) \
                $(subst -I ,-isystem ,$(PREVIOUS_INCLUDES)) -isystem $(PREVIOUS)/slirp $(PREVIOUS_SLIRP_CFLAGS) \
                $(PREVIOUS_BOARD_SLIRP) $(PRVSLY_GENERATED_INCLUDE)
 

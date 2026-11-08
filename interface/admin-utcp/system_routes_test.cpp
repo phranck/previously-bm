@@ -541,7 +541,7 @@ void TestDimension() {
   SystemRig rig;
   const RigSent enabled = rig.Post(kDimensionPath, R"({"enabled":true,"memory_mb":64,"rom":"/roms/ND_step1_v43.BIN"})");
   Check(enabled.reply.status == 200 && s_Requests.dimension && s_Requests.dimension->dimension && s_Requests.dimension->dimension_memory == 3 &&
-            s_Requests.dimension->dimension_rom.View() == "/roms/ND_step1_v43.BIN" && s_Requests.after == prvsly::machine::AfterSettings::Nothing,
+            s_Requests.dimension->dimension_rom.View() == "/roms/ND_step1_v43.BIN" && s_Requests.after == prvsly::machine::AfterSettings::RestartNext,
         kName, "enabling a NeXTdimension passes its memory and ROM through the F12 settings path");
   s_Requests = {};
   rig.emulator.SetReady(false);

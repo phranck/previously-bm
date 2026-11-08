@@ -87,13 +87,18 @@ inline bool ReadCard(std::string_view folder, next::CardFolder &out) {
  *        other machine, which is enough to tell which machine was asked for.
  * @param folder The folder from the card's root.
  * @param machine The machine the ROMs are to start.
+ * @param dimension `true` to list only the NeXTdimension's ROM.
  * @param out Where its ROMs go.
  * @return `true` for `next::kRomsFolder`, `false` for any other.
  */
-inline bool ReadRoms(std::string_view folder, const next::Machine &machine, next::CardFolder &out) {
+inline bool ReadRoms(std::string_view folder, const next::Machine &machine, bool dimension, next::CardFolder &out) {
   out.Clear();
   if (folder != next::kRomsFolder) {
     return false;
+  }
+  if (dimension) {
+    static_cast<void>(out.Add("ND_step1_v43.BIN", false, "NeXTdimension"));
+    return true;
   }
   if (machine.model == next::Model::Cube030) {
     static_cast<void>(out.Add("Rev_1.0_v41.BIN", false, "NeXT Computer"));

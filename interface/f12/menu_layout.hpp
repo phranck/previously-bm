@@ -151,9 +151,13 @@ std::span<const Box> MenuEntryBoxes();
  * @param other_drive For the Disks panel, `true` for the layout of an optical
  *        or floppy drive, whose Drive Connected stands in place of the kinds;
  *        left out for every other panel.
+ * @param dimension For the Machine panel, `true` while a cube holds a
+ *        NeXTdimension, which shows the board's group; `false` otherwise.
+ * @param cube For the Machine panel, `false` for a NeXTstation, which has no
+ *        NeXTdimension switch; `true`, the default, for a cube.
  * @return Its layout.
  */
-const PanelLayout &LayoutOf(PanelId id, bool other_drive);
+const PanelLayout &LayoutOf(PanelId id, bool other_drive, bool dimension = false, bool cube = true);
 
 /**
  * @brief How the question an entry or a button asks before it acts is laid

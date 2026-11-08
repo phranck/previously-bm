@@ -40,17 +40,17 @@ namespace {
 /// first, then `""`, the root itself. Of two ROMs of a kind the later path
 /// wins, folder and name compared as one (`prvsly::LaterRomName()`).
 constexpr std::array<const char *, 2> kRomFolders{"roms", ""};
-/// The ROM kinds there are: `3`, one for each `prvsly::RomKind`.
-constexpr std::size_t kRomKinds = 3;
+/// The ROM kinds there are: `4`, one for each `prvsly::RomKind`.
+constexpr std::size_t kRomKinds = 4;
 /// The newest ROM of each kind found, by `RomKind`, a path of up to
 /// `FILENAME_MAX` bytes with its NUL; `""` for none.
 using FoundRoms = std::array<std::array<char, FILENAME_MAX>, kRomKinds>;
 
-/// Each kind as the log names it, by `RomKind`: `"68030"`, `"68040"` and
-/// `"Turbo"`.
-constexpr std::array<const char *, kRomKinds> kRomKindNames{"68030", "68040", "Turbo"};
+/// Each kind as the log names it, by `RomKind`.
+constexpr std::array<const char *, kRomKinds> kRomKindNames{"68030", "68040", "Turbo", "NeXTdimension"};
 /// The kinds, in `RomKind`'s order, for walking all of them.
-constexpr std::array<prvsly::RomKind, kRomKinds> kAllRomKinds{prvsly::RomKind::k68030, prvsly::RomKind::k68040, prvsly::RomKind::kTurbo};
+constexpr std::array<prvsly::RomKind, kRomKinds> kAllRomKinds{prvsly::RomKind::k68030, prvsly::RomKind::k68040,
+                                                              prvsly::RomKind::kTurbo, prvsly::RomKind::kDimension};
 
 /** @brief The ROMs' state; only the emulator's thread touches it. */
 struct RomSettings {
@@ -97,9 +97,11 @@ std::span<char> RomSetting(prvsly::RomKind kind) {
     case prvsly::RomKind::k68040:
       return ConfigureParams.Rom.szRom040FileName;
     case prvsly::RomKind::kTurbo:
+      return ConfigureParams.Rom.szRomTurboFileName;
+    case prvsly::RomKind::kDimension:
       break;
   }
-  return ConfigureParams.Rom.szRomTurboFileName;
+  return ConfigureParams.Dimension.board[0].szRomFileName;
 }
 
 /**
@@ -197,6 +199,10 @@ extern "C" void prvsly_next_find_roms() {
     SearchRoms(folder);
   }
   for (const prvsly::RomKind kind : kAllRomKinds) {
+    const bool dimension = kind == prvsly::RomKind::kDimension;
+    if (dimension && std::ranges::none_of(ConfigureParams.Dimension.board, [](const NDBOARD &board) { return board.bEnabled; })) {
+      continue;
+    }
     UseRom(RomSetting(kind), kind, prvsly::At(std::span{kRomKindNames}, static_cast<std::size_t>(kind)));
   }
 }

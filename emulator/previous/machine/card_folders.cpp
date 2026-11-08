@@ -87,6 +87,10 @@ bool ReadCardFolder(std::string_view folder, next::CardFolder &out) {
 }
 
 bool ReadRomFolder(std::string_view folder, const next::Machine &machine, next::CardFolder &out) {
+  return ReadRomFolder(folder, machine, false, out);
+}
+
+bool ReadRomFolder(std::string_view folder, const next::Machine &machine, bool dimension, next::CardFolder &out) {
   out.Clear();
   CardRows rows{folder};
   if (!rows.Opened()) {
@@ -95,7 +99,7 @@ bool ReadRomFolder(std::string_view folder, const next::Machine &machine, next::
   CardRow row;
   while (rows.Next(row)) {
     const std::optional<RomKind> kind = row.file && IsRomName(row.name) ? KindOfRom(row.name, row.bytes) : std::nullopt;
-    if (kind && RomStarts(*kind, machine)) {
+    if (kind && (dimension ? *kind == RomKind::kDimension : RomStarts(*kind, machine))) {
       // A row past what the folder holds is left out, as the header says.
       static_cast<void>(out.Add(row.name, false, RomMachines(*kind)));
     }

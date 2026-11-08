@@ -27,7 +27,7 @@ The NeXT writes straight to its disk images on the card, and Previously pushes w
 
 ## ROMs
 
-A NeXT starts from its ROM. NeXT's ROMs are copyrighted and not included: copy images of yours into the card's `roms` folder (see [ROMS.txt](ROMS.txt)). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). Another can be chosen in the F12 menu's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder that start the machine the panel has chosen, each with the machines it starts, and *Choose* takes the one chosen for that machine.
+A NeXT starts from its ROM. NeXT's ROMs are copyrighted and not included: copy images of yours into the card's `roms` folder (see [ROMS.txt](ROMS.txt)). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). A NeXTdimension ROM is 128K too, with a name that starts `ND_`, as `ND_step1_v43.BIN`. Another can be chosen in the F12 menu's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder that start the machine the panel has chosen, each with the machines it starts, and *Choose* takes the one chosen for that machine. With a NeXTdimension enabled, its own *Choose ROM...* lists only the board's ROMs.
 
 A new card's NeXT starts in its ROM monitor, the `NeXT>` prompt (`help`
 there lists its commands), until a hard disk is put in SCSI disk 0 (see
@@ -57,7 +57,7 @@ The keyboard reaches everything. The up and down arrows light an entry, and **Re
 |--------------------|-------------|
 | Info...            | The version under a drawing of the board, the machine, its ROM, how fast the NeXT runs, the display, the network and the board |
 | Disks...           | The SCSI disks, the optical drives and the floppy drive, with Insert Disk..., New Blank Disk... and Eject (see Disks) |
-| Machine...         | The machine, its ROM (Choose ROM...) and memory, Swap Command and Alternate, the mouse's speed, the NeXT's Ethernet, Variable Speed |
+| Machine...         | The machine, its ROM (Choose ROM...) and memory, the NeXTdimension's settings on a cube, Swap Command and Alternate, the mouse's speed, the NeXT's Ethernet, Variable Speed |
 | Startup...         | What the NeXT starts from, and its tests at power-on (see Startup) |
 | Display...         | The picture's size, the resolution, the boot screen and how long it stands (see Display) |
 | Sound...           | The volume, the output (automatic, USB, HDMI or the headphone jack), the output playing now, and two test tones |
@@ -114,9 +114,11 @@ The F12 menu's *Startup* panel has Previous's boot options, which the NeXT keeps
 
 The Machine panel shows the three NeXTs as icons, the NeXT Computer, the NeXTcube and the NeXTstation, each with its processor and clock under it. Beside them stand the models: Standard, Turbo, Color and Turbo Color, and a model the chosen NeXT doesn't come in is disabled. The NeXT Computer has a 68030 at 25 MHz, the NeXTcube and the NeXTstation a 68040 at 25 MHz, and the Turbos one at 33 MHz, as Previous sets them. The Color models show 4096 colors, the others four grays. The memory is 8 to 128 MB, as much as the machine takes: up to 128 MB for a Turbo, 64 MB for a cube and 32 MB for a NeXTstation or a Color, each laid out in its banks as Previous's own dialog does.
 
+The NeXT Computer and NeXTcube also have a *NeXTdimension* switch. It opens the board's group with its fixed i860XR processor at 33 MHz, 4, 16, 32 or 64 MB of memory and its own *Choose ROM...*. Each cube keeps its switch while you look at another machine. A NeXTstation has no switch because it has no NeXTbus for the board. Enabling the board or changing its memory restarts the NeXT.
+
 Previous normally keeps the NeXT's time by its CPU: a busy NeXT on a Pi that can't keep up runs slow, clock and all. *Variable Speed* runs the NeXT's clock in real time instead while programs run, as Previous's own option does, so it keeps time whatever the Pi manages. A change of it restarts the NeXT. The panel says under the switch what it does as it stands: off, the NeXT keeps its exact clock; on, it runs as fast as the Pi can.
 
-Not emulated: sound input, the laser printer, and the NeXTdimension board (the NeXTcube's 32-bit color graphics board with its own Intel i860, planned for later). For color, choose the NeXTstation in Color or Turbo Color: 4096 colors on the same display, which NeXTSTEP shows in color as it is.
+Not emulated: sound input, the laser printer, and the NeXTdimension board (the NeXTcube's 32-bit color graphics board with its own Intel i860, planned for later). The Machine panel writes the board's settings into `previous.cfg`, but these settings alone do not emulate its processor or second color display. For color, choose the NeXTstation in Color or Turbo Color: 4096 colors on the same display, which NeXTSTEP shows in color as it is.
 
 ## Display
 

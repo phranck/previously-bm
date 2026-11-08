@@ -145,6 +145,10 @@ bool IsShown(const Control &control, const MenuValues &values) {
       return !IsScsiDrive(values.Choice(Setting::Drive));
     case Shown::ResolutionChoice:
       return values.ResolutionChoice();
+    case Shown::Cube:
+      return values.Choice(Setting::Model) != static_cast<int>(next::Model::Station);
+    case Shown::Dimension:
+      return values.On(Setting::Dimension);
     case Shown::Always:
       break;
   }
@@ -412,7 +416,7 @@ Outcome MenuInput::QuestionKey(unsigned usage) {
 }
 
 Outcome MenuInput::OpenChooser(Action action) {
-  if (action == Action::ChooseRom) {
+  if (IsRomChooser(action)) {
     OpenRoms();
   } else if (ChoosesFromList(action)) {
     const std::optional<next::BlankKind> kind = BlankKindShown(*m_pValues);
@@ -446,16 +450,16 @@ next::RowList MenuInput::SizeList() const { return {.rows = BlankDisks().size(),
 
 next::RowList MenuInput::RomList() const { return {.rows = m_Roms.Names().size(), .in_view = m_nRomRows}; }
 
-next::RowList MenuInput::ActiveList() const { return m_Choosing == Action::ChooseRom ? RomList() : SizeList(); }
+next::RowList MenuInput::ActiveList() const { return m_Choosing && IsRomChooser(*m_Choosing) ? RomList() : SizeList(); }
 
-next::RowChoice &MenuInput::ActiveChoice() { return m_Choosing == Action::ChooseRom ? m_RomChoice : m_Sizes; }
+next::RowChoice &MenuInput::ActiveChoice() { return m_Choosing && IsRomChooser(*m_Choosing) ? m_RomChoice : m_Sizes; }
 
-const next::RowChoice &MenuInput::ListChoice() const { return m_Choosing == Action::ChooseRom ? m_RomChoice : m_Sizes; }
+const next::RowChoice &MenuInput::ListChoice() const { return m_Choosing && IsRomChooser(*m_Choosing) ? m_RomChoice : m_Sizes; }
 
-std::span<const std::string_view> MenuInput::ListNames() const { return m_Choosing == Action::ChooseRom ? m_Roms.Names() : BlankNames(); }
+std::span<const std::string_view> MenuInput::ListNames() const { return m_Choosing && IsRomChooser(*m_Choosing) ? m_Roms.Names() : BlankNames(); }
 
 std::span<const std::string_view> MenuInput::ListNotes() const {
-  return m_Choosing == Action::ChooseRom ? m_Roms.Notes() : std::span<const std::string_view>{};
+  return m_Choosing && IsRomChooser(*m_Choosing) ? m_Roms.Notes() : std::span<const std::string_view>{};
 }
 
 std::string_view MenuInput::ChosenRom() const {
@@ -465,7 +469,8 @@ std::string_view MenuInput::ChosenRom() const {
 }
 
 void MenuInput::OpenRoms() {
-  if (m_ReadRoms == nullptr || !m_ReadRoms(next::kRomsFolder, ChosenMachine(*m_pValues), m_Roms)) {
+  if (m_ReadRoms == nullptr ||
+      !m_ReadRoms(next::kRomsFolder, ChosenMachine(*m_pValues), m_pValues->On(Setting::Dimension), m_Roms)) {
     m_Roms.Clear();
   }
   m_RomChoice.Clear();

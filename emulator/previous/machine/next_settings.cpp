@@ -25,6 +25,7 @@
 #include <configuration.h>
 // Previous's headers here declare C functions without saying so.
 extern "C" {
+#include <file.h>
 #include <floppy.h>
 #include <mo.h>
 #include <scsi.h>
@@ -109,6 +110,37 @@ next::Banks BanksOf(const CNF_PARAMS &params) {
   next::Banks banks{};
   std::ranges::copy(std::span{params.Memory.nMemoryBankSize}, banks.begin());
   return banks;
+}
+
+/// The NeXTdimension memory choices, 4, 16, 32 and 64 MB, in Previous's four
+/// banks, as its own NeXTdimension dialog lays them out (`dlgDimension.c`).
+constexpr std::array<next::Banks, 4> kDimensionMemory{{{4, 0, 0, 0}, {16, 0, 0, 0}, {16, 16, 0, 0}, {16, 16, 16, 16}}};
+
+/**
+ * @brief The NeXTdimension's memory choice in a set of Previous's settings.
+ * @param params The settings.
+ * @return Its place in `kDimensionMemory`, or none for banks laid out otherwise.
+ */
+std::optional<std::size_t> DimensionMemoryOf(const CNF_PARAMS &params) {
+  next::Banks banks{};
+  std::ranges::copy(std::span{params.Dimension.board[0].nMemoryBankSize}, banks.begin());
+  const auto found = std::ranges::find(kDimensionMemory, banks);
+  return found == kDimensionMemory.end() ? std::nullopt : std::optional<std::size_t>{static_cast<std::size_t>(found - kDimensionMemory.begin())};
+}
+
+/**
+ * @brief The slot the console is drawn from: the first NeXTdimension's, or
+ *        the CPU board's without one.
+ * @param params The settings.
+ * @return `2`, `4` or `6` for the first enabled board, `0` for none.
+ */
+int ConsoleSlotOf(const CNF_PARAMS &params) {
+  for (std::size_t board = 0; board < std::size(params.Dimension.board); ++board) {
+    if (At(std::span{params.Dimension.board}, board).bEnabled) {
+      return static_cast<int>((board + 1) * 2);
+    }
+  }
+  return 0;
 }
 
 /**
@@ -324,6 +356,8 @@ NextSettings SettingsOf(const CNF_PARAMS &params) {
   const std::size_t machine = MachineIn(params);
   return {.machine = machine,
           .memory = next::MemorySizeOf(At(std::span{next::kMachines}, machine), BanksOf(params)),
+          .dimension = params.Dimension.board[0].bEnabled && At(std::span{next::kMachines}, machine).model != next::Model::Station,
+          .dimension_memory = DimensionMemoryOf(params),
           .mouse_speed = next::MouseSpeedOf(params.Mouse.fLinScale),
           .swap_command_alternate = params.Keyboard.bSwapCmdAlt,
           .ethernet_connected = params.Ethernet.bEthernetConnected,
@@ -382,6 +416,13 @@ void ComposeNextSettings(const NextSettings &settings, DriveWrite reach) {
   if (settings.memory && *settings.memory < sizes.size()) {
     std::ranges::copy(At(sizes, *settings.memory), std::span{ConfigureParams.Memory.nMemoryBankSize}.begin());
   }
+  NDBOARD &dimension = ConfigureParams.Dimension.board[0];
+  dimension.bEnabled = settings.dimension && machine.model != next::Model::Station;
+  if (settings.dimension_memory && *settings.dimension_memory < kDimensionMemory.size()) {
+    std::ranges::copy(At(std::span{kDimensionMemory}, *settings.dimension_memory), std::span{dimension.nMemoryBankSize}.begin());
+  }
+  ConfigureParams.Dimension.nConsoleSlot = ConsoleSlotOf(ConfigureParams);
+  ConfigureParams.Screen.nSingleModeSlot = ConfigureParams.Dimension.nConsoleSlot;
   if (settings.mouse_speed < next::kMouseSpeeds.size()) {
     ConfigureParams.Mouse.fLinScale = At(std::span{next::kMouseSpeeds}, settings.mouse_speed).scale;
   }
@@ -403,6 +444,9 @@ void ComposeNextSettings(const NextSettings &settings, DriveWrite reach) {
   WriteDrives(settings.drives, reach);
   if (!settings.rom.View().empty()) {
     SetRom(RomKindOf(machine), settings.rom.View());
+  }
+  if (!settings.dimension_rom.View().empty()) {
+    SetRom(RomKind::kDimension, settings.dimension_rom.View());
   }
 }
 
@@ -487,6 +531,14 @@ std::string_view RomNameFor(std::size_t machine) {
     return RomName();
   }
   return next::FileNameOf(FoundRomOf(RomKindOf(At(std::span{next::kMachines}, machine))));
+}
+
+std::string_view DimensionRomName() {
+  const std::string_view configured = RomOf(RomKind::kDimension);
+  if (!configured.empty() && File_Exists(std::string(configured).c_str())) {
+    return next::FileNameOf(configured);
+  }
+  return next::FileNameOf(FoundRomOf(RomKind::kDimension));
 }
 
 }  // namespace prvsly::machine

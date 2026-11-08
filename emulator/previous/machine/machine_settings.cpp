@@ -287,15 +287,12 @@ void StartupSettings() {
   s_Settings.loaded = ConfigureParams;
   s_Settings.read = FileText(static_cast<const char *>(sConfigFileName));
   prvsly_next_find_roms();
-  for (NDBOARD &board : ConfigureParams.Dimension.board) {
-    Assign(board.bEnabled, false);  // the NeXTbus has no NeXTdimension (emulator/previous/bus/)
-  }
   Assign(ConfigureParams.Dimension.bI860Thread, false);
   // The menu is Previous's settings dialog, and the display the NeXT's alone.
   Assign(ConfigureParams.ConfigDialog.bShowConfigDialogAtStartup, false);
   Assign(ConfigureParams.Screen.bShowStatusbar, false);
   Assign(ConfigureParams.Screen.nMode, SCREEN_SINGLE);
-  Assign(ConfigureParams.Screen.nSingleModeSlot, 0);
+  Assign(ConfigureParams.Screen.nSingleModeSlot, ConfigureParams.Dimension.nConsoleSlot);
   // NeXTSTEP takes the date from its disk's last write unless the NetInfo
   // database names a time server (`src/slirp/rpc/netinfo.c`), which is
   // Previous's own, on the NeXT's Ethernet. The menu has no switch for it.

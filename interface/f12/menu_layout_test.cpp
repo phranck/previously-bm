@@ -128,9 +128,26 @@ void TestPanels() {
   }
   Check(titled, kName, "each panel under its own title");
   Check(inside, kName, "every panel and every part inside the 800 by 600 picture");
+  const f12::PanelLayout &dimension = f12::LayoutOf(f12::PanelId::Machine, false, true);
+  Check(std::ranges::all_of(dimension.parts, [](const f12::Part &part) { return Inside(part.box); }), kName,
+        "every part of the Machine panel with a NeXTdimension is inside the picture too");
   Check(&f12::LayoutOf(f12::PanelId::Disks, true) != &f12::LayoutOf(f12::PanelId::Disks, false) &&
-            &f12::LayoutOf(f12::PanelId::Info, true) == &f12::LayoutOf(f12::PanelId::Info, false),
-        kName, "only the Disks panel stands otherwise for an optical or floppy drive");
+            &dimension != &f12::LayoutOf(f12::PanelId::Machine, false) &&
+            &f12::LayoutOf(f12::PanelId::Info, true, true) == &f12::LayoutOf(f12::PanelId::Info, false),
+        kName, "the Disks panel stands otherwise for another drive, and the Machine panel for a NeXTdimension");
+}
+
+void TestDimensionLayouts() {
+  const f12::PanelLayout &cube = f12::LayoutOf(f12::PanelId::Machine, false);
+  const f12::PanelLayout &station = f12::LayoutOf(f12::PanelId::Machine, false, false, false);
+  const f12::PanelLayout &enabled = f12::LayoutOf(f12::PanelId::Machine, false, true);
+  Check(Has(cube, f12::PartKind::Switch, f12::Setting::Dimension, -1) &&
+            !Has(station, f12::PartKind::Switch, f12::Setting::Dimension, -1) &&
+            Has(enabled, f12::PartKind::Switch, f12::Setting::Dimension, -1) &&
+            Has(enabled, f12::PartKind::Reading, f12::Setting::DimensionProcessor, -1),
+        kName, "a cube shows the NeXTdimension switch whether its group is open or not, a station shows neither");
+  Check(&f12::LayoutOf(f12::PanelId::Machine, false, true, false) == &station, kName,
+        "a station never selects the NeXTdimension layout, even if a caller enables the flag");
 }
 
 void TestShelf() {
@@ -169,7 +186,7 @@ void TestControlsPlaced() {
         // A drive's kinds stand only where a SCSI target is chosen, its
         // connection only where another drive is.
         const bool other_drive = control.shown == f12::Shown::OtherDrive;
-        placed = placed && Placed(f12::LayoutOf(panel.id, other_drive), control);
+        placed = placed && Placed(f12::LayoutOf(panel.id, other_drive, panel.id == f12::PanelId::Machine), control);
       }
     }
     for (const f12::Control &button : panel.buttons) {
@@ -477,6 +494,7 @@ void TestChooseRomMeasured() {
 
 int main() {
   TestPanels();
+  TestDimensionLayouts();
   TestShelf();
   TestMenu();
   TestControlsPlaced();

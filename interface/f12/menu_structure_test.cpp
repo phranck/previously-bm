@@ -95,7 +95,7 @@ void TestOnePlaceEach() {
     const bool reading_only = setting == f12::Setting::Machine || setting == f12::Setting::Version || setting == f12::Setting::Speed ||
                               setting == f12::Setting::Display || setting == f12::Setting::Address ||
                               setting == f12::Setting::Board || setting == f12::Setting::DriveDisk ||
-                              setting == f12::Setting::SoundPlaying;
+                              setting == f12::Setting::SoundPlaying || setting == f12::Setting::DimensionProcessor;
     once = once && (reading_only || Changing(setting).has_value());
   }
   Check(once, kName, "every value the menu changes is changed by exactly one control");
@@ -120,6 +120,10 @@ void TestEffects() {
             effect(f12::Setting::Memory) == f12::Effect::RestartsNext &&
             effect(f12::Setting::VariableSpeed) == f12::Effect::RestartsNext,
         kName, "machine, memory and variable speed restart the NeXT, a ROM is chosen by a button");
+  Check(effect(f12::Setting::Dimension) == f12::Effect::RestartsNext &&
+            effect(f12::Setting::DimensionMemory) == f12::Effect::RestartsNext &&
+            effect(f12::Setting::DimensionRom) == f12::Effect::Action,
+        kName, "the NeXTdimension and its memory restart the NeXT, its ROM is chosen by its own button");
   Check(effect(f12::Setting::SwapCommandAlternate) == f12::Effect::AtOnce &&
             effect(f12::Setting::MouseSpeed) == f12::Effect::AtOnce &&
             effect(f12::Setting::EthernetConnected) == f12::Effect::AtOnce,
@@ -151,6 +155,7 @@ void TestChoices() {
   Check(options(f12::Setting::Model) == 3 && options(f12::Setting::Variant) == 4 && options(f12::Setting::Memory) == 5 &&
             options(f12::Setting::MouseSpeed) == 5,
         kName, "three boards in four models, five memory sizes, five mouse speeds");
+  Check(options(f12::Setting::DimensionMemory) == 4, kName, "the NeXTdimension offers 4, 16, 32 and 64 MB");
   Check(options(f12::Setting::StartFrom) == 5 && options(f12::Setting::PictureSize) == 5 &&
             options(f12::Setting::Resolution) == 3 && options(f12::Setting::Volume) == 11 &&
             options(f12::Setting::Output) == 4 && options(f12::Setting::Connection) == 3 &&
@@ -186,9 +191,10 @@ void TestShown() {
   const std::optional<f12::Control> kind = Changing(f12::Setting::DriveKind);
   const std::optional<f12::Control> connected = Changing(f12::Setting::DriveConnected);
   const std::optional<f12::Control> resolution = Changing(f12::Setting::Resolution);
+  const std::optional<f12::Control> dimension = Changing(f12::Setting::Dimension);
   Check(kind && kind->shown == f12::Shown::ScsiDrive && connected && connected->shown == f12::Shown::OtherDrive &&
-            resolution && resolution->shown == f12::Shown::ResolutionChoice,
-        kName, "a SCSI target's kind, another drive's connection, the resolution where it applies");
+            resolution && resolution->shown == f12::Shown::ResolutionChoice && dimension && dimension->shown == f12::Shown::Cube,
+        kName, "a SCSI target's kind, another drive's connection, the resolution where it applies, the NeXTdimension on a cube");
 }
 
 void TestEnabled() {

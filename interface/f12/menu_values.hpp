@@ -174,6 +174,9 @@ private:
   [[nodiscard]] const Slot &SlotOf(Setting setting) const;
 
   std::array<Slot, kSettings> m_Slots{};  ///< Every value's row; all at their start.
+  /// Whether each board on the shelf holds a NeXTdimension. The station's
+  /// stays off; the two cubes' choices survive switching between them.
+  std::array<bool, next::kModels.size()> m_Dimensions{};
   bool m_bResolutionChoice = false;       ///< Whether the resolution applies; `false` at the start.
   bool m_bDiskInDrive = false;            ///< Whether the drive shown has a disk in it; `false` at the start.
 };

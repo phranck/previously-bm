@@ -66,6 +66,8 @@
   #machines .cpu { font-size: var(--status-size); color: var(--dark); margin-top: 2px; }
   /* No ring round the machine chosen: its white mark shows it. */
   #machines nx-thing:focus-visible { outline: none; }
+  /* The NeXTdimension switch is no model, so it stands apart from them. */
+  #variants .dimension { margin-top: 6px; }
 
   /* What a slider sets, said beside it, as the Controls chapter asks. It
      stands right after the slider, in a column wide enough for the longest
@@ -152,7 +154,20 @@
           <label class="two-state"><input type="radio" class="radio" name="variant" data-f12="Variant:1"><span>Turbo</span></label>
           <label class="two-state"><input type="radio" class="radio" name="variant" data-f12="Variant:2"><span>Color</span></label>
           <label class="two-state"><input type="radio" class="radio" name="variant" data-f12="Variant:3"><span>Turbo Color</span></label>
+          <label class="two-state dimension"><input type="checkbox" class="switch" id="dimension" data-f12="Dimension"><span>NeXTdimension</span></label>
         </div>
+      </div>
+    </fieldset>
+    <!-- What only the NeXTdimension board has, as Previous's own dialog shows
+         it: its fixed processor, then its memory and its ROM. -->
+    <fieldset class="group" id="dimension-group" hidden>
+      <legend>NeXTdimension</legend>
+      <div class="columns" style="margin-bottom: var(--reading-gap)">
+        <div class="pair"><b>Processor</b><nx-field data-f12="DimensionProcessor">i860XR, 33 MHz</nx-field></div>
+      </div>
+      <div class="columns">
+        <div class="slid"><nx-slider id="dimension-memory" data-f12="DimensionMemory"></nx-slider><span class="figure" id="dimension-memory-figure" data-f12="DimensionMemory">32 MB</span></div>
+        <div class="pair"><button id="choose-dimension-rom" data-f12="ChooseDimensionRom">Choose ROM...</button><nx-field data-f12="DimensionRom">ND_step1_v43.BIN</nx-field></div>
       </div>
     </fieldset>
     <div class="columns">
@@ -192,7 +207,7 @@
       </div>
     </fieldset>
   </div>
-  <p class="note">A change of machine, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x.</p>
+  <p class="note">A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x.</p>
 </nx-window>
 
 <!-- Startup: what the NeXT starts from and what it tests first. -->
@@ -458,6 +473,9 @@ const variantFor = (at, variant) => (variant < MACHINES[at].variants ? variant :
 
 const machines = byId("machines");
 const variants = [...byId("variants").querySelectorAll("input.radio")];
+const dimension = byId("dimension");
+/* Each cube keeps whether it holds a NeXTdimension; the station never does. */
+const dimensionOf = MACHINES.map(() => false);
 let machineAt = 2;
 let variantAt = VARIANTS.TURBO_COLOR;
 
@@ -488,7 +506,13 @@ function showMachine() {
     radio.disabled = variant >= MACHINES[machineAt].variants;
     radio.checked = variant === variantAt;
   });
+  /* A station has no NeXTbus, so it shows no switch. Its room stays, so the
+     models above it stand where they stand for a cube. */
+  dimension.closest("label").style.visibility = machineAt === 2 ? "hidden" : "";
+  dimension.checked = machineAt !== 2 && dimensionOf[machineAt];
+  byId("dimension-group").hidden = !dimension.checked;
 }
+dimension.addEventListener("change", () => { dimensionOf[machineAt] = dimension.checked; showMachine(); });
 /* Each change of machine or model shows it, and the ROM follows it. */
 const chooseMachine = (at) => {
   machineAt = at;
@@ -533,6 +557,7 @@ function slider(id, steps, value, figure) {
   });
 }
 slider("memory", [8, 16, 32, 64, 128].map((mb) => ({ value: mb, label: `${mb} MB`, tick: String(mb) })), 32, "memory-figure");
+slider("dimension-memory", [4, 16, 32, 64].map((mb) => ({ value: mb, label: `${mb} MB`, tick: String(mb) })), 32, "dimension-memory-figure");
 slider("mouse", ["Slowest", "Slow", "Normal", "Fast", "Fastest"].map((name) => ({ value: name, label: name, tick: "" })), "Normal", "mouse-figure");
 slider("size", [80, 85, 90, 95, 100].map((size) => ({ value: size, label: `${size} %`, tick: String(size) })), 100, "size-figure");
 slider("volume", Array.from({ length: 11 }, (_, at) => at * 10).map((level) => ({
@@ -542,6 +567,7 @@ slider("volume", Array.from({ length: 11 }, (_, at) => at * 10).map((level) => (
 slider("boot-time", Array.from({ length: 9 }, (_, at) => 2 + at / 2).map((seconds) => ({
   value: seconds, label: `${seconds} s`, tick: Number.isInteger(seconds) ? String(seconds) : "" })), 3.5, "boot-time-figure");
 byId("memory").says = "MB";
+byId("dimension-memory").says = "MB";
 byId("size").says = "%";
 byId("boot-time").says = "s";
 byId("volume").says = "%";
@@ -663,6 +689,18 @@ byId("choose-rom").addEventListener("click", () => {
   const field = byId("rom");
   const list = listed(roms.map((rom) => [rom.file, rom.says]), Math.max(roms.findIndex((rom) => rom.file === field.textContent), 0));
   ask.ask({ name: "Choose ROM", subtitle: `for the ${machine.name}${VARIANT_NAMES[variantAt]}`, icon: machine.icon,
+            text: [list], confirm: "Choose", cancel: "Cancel" })
+    .then((chose) => {
+      const at = [...list.querySelector(".options").children].findIndex((option) => option.hasAttribute("chosen"));
+      if (chose && at >= 0) field.textContent = roms[at].file;
+    });
+});
+/* The NeXTdimension's button lists its own ROMs alone. */
+byId("choose-dimension-rom").addEventListener("click", () => {
+  const roms = [{ file: "ND_step1_v43.BIN", says: "NeXTdimension" }];
+  const field = document.querySelector('nx-field[data-f12="DimensionRom"]');
+  const list = listed(roms.map((rom) => [rom.file, rom.says]), Math.max(roms.findIndex((rom) => rom.file === field.textContent), 0));
+  ask.ask({ name: "Choose ROM", subtitle: "for the NeXTdimension", icon: MACHINES[machineAt].icon,
             text: [list], confirm: "Choose", cancel: "Cancel" })
     .then((chose) => {
       const at = [...list.querySelector(".options").children].findIndex((option) => option.hasAttribute("chosen"));

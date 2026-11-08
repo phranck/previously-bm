@@ -121,6 +121,10 @@ layout.menu = await page.evaluate(() => {
 });
 for (const panel of ['Info', 'Disks', 'Machine', 'Startup', 'Display', 'Sound', 'Network']) {
   await open(`f12-${panel.toLowerCase()}`);
+  if (panel === 'Machine') {
+    // A cube without the board: its switch is shown, its group is not.
+    await page.evaluate(() => document.getElementById('machines').children[1].click());
+  }
   await page.waitForTimeout(250);
   layout.panels[panel] = await parts(`nx-window[data-f12="${panel}"]`);
 }
@@ -133,6 +137,18 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(250);
 layout.panels.DisksOtherDrive = await parts('nx-window[data-f12="Disks"]');
+// A station has no switch, then a cube holding a NeXTdimension has both.
+await open('f12-machine');
+await page.waitForTimeout(150);
+await page.evaluate(() => document.getElementById('machines').children[2].click());
+await page.waitForTimeout(250);
+layout.panels.MachineStation = await parts('nx-window[data-f12="Machine"]');
+await page.evaluate(() => {
+  document.getElementById('machines').children[1].click();
+  document.getElementById('dimension').click();
+});
+await page.waitForTimeout(250);
+layout.panels.MachineDimension = await parts('nx-window[data-f12="Machine"]');
 
 // A fresh page, as an attention panel stays until it is answered.
 const reload = async () => {

@@ -5,7 +5,8 @@
  *
  * The arrow is the one NeXTSTEP 3.3 draws, cut pixel for pixel out of its
  * screen on a Raspberry Pi 5 on October 31, 2026: 11 by 16, black with a
- * white edge, approved by phranck as the menu's pointer. A click counts at
+ * yellow edge. The yellow distinguishes the menu's pointer from NeXTSTEP's.
+ * A click counts at
  * its tip, its first black pixel. It lies over the picture like a sprite:
  * the pixels under it are kept and put back before it moves, so a move
  * draws the arrow's pixels and not the picture.
@@ -30,6 +31,8 @@ namespace prvsly::f12 {
 constexpr int kArrowWidth = 11;
 /// Its height: `16` rows.
 constexpr int kArrowHeight = 16;
+/// The pointer edge's yellow, as `0xRRGGBB`: `#ffd600`.
+inline constexpr std::uint32_t kPointerEdgeRgb = 0xFFD600U;
 
 /** @brief What the mouse's left button did since the last look. */
 enum class ButtonStep : std::uint8_t {

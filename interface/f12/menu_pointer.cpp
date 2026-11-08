@@ -20,9 +20,9 @@ namespace {
 
 /// A pixel of the arrow that is black.
 constexpr char kInk = '#';
-/// One that is white, its edge.
+/// One that is yellow, its edge.
 constexpr char kEdge = 'o';
-/// The arrow, a row a line: `kInk` black, `kEdge` white, anything else
+/// The arrow, a row a line: `kInk` black, `kEdge` yellow, anything else
 /// leaves the picture as it is.
 constexpr std::array<std::string_view, kArrowHeight> kArrow{
     "oo.........",
@@ -87,7 +87,7 @@ void Pointer::MoveBy(int right, int down) { MoveTo({.column = m_Tip.column + rig
 void Pointer::Draw(std::span<std::uint16_t> picture) {
   m_Drawn = {.column = m_Tip.column - kHotSpot.column, .row = m_Tip.row - kHotSpot.row};
   const std::uint16_t ink = nextstep::Color565(kit::kBlack);
-  const std::uint16_t edge = nextstep::Color565(kit::kWhite);
+  const std::uint16_t edge = nextstep::Color565(kPointerEdgeRgb);
   for (int down = 0; down < kArrowHeight; ++down) {
     const std::string_view line = At(std::span{kArrow}, static_cast<std::size_t>(down));
     for (int across = 0; across < kArrowWidth; ++across) {

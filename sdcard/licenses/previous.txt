@@ -24,7 +24,10 @@ and others) and UAE (Bernd Schmidt and others); its DSP56001 emulation from
 ARAnyM and Hatari (GPL version 2 or later).
 
 Previous's NeXTdimension emulation, and its i860 emulator, are not in
-Previously (yet), nor are NeXT's ROMs.
+Previously (yet). NeXT's system ROMs are not included either. The
+NeXTdimension ROM is included from Previous 4.5 (r1858), with its size and
+SHA-256 pinned. The web admin reports that provenance and installs it on
+existing cards.
 
 Previous's floating point emulation (src/softfloat/, from QEMU and
 Hatari) is derived from

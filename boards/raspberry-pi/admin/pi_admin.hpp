@@ -60,6 +60,7 @@
 #include "interface/admin-frame/server.hpp"
 #include "interface/admin-frame/status_part.hpp"
 #include "interface/admin-kernel/kernel_routes.hpp"
+#include "interface/admin-listed-files/dimension_rom_routes.hpp"
 #include "interface/admin-listed-files/listed_file_routes.hpp"
 #include "interface/admin-machine/configuration_routes.hpp"
 
@@ -161,6 +162,8 @@ private:
   admin::DiskRoutes m_Disks;                   ///< The routes about the disks, and the tree's folders about the card.
   CardListedFileStore m_ListedStore;           ///< The files of the list, on the card.
   admin::ListedFileRoutes m_Listed;            ///< The download and the upload of the files of the list.
+  admin::JsonBodies m_RomBodies;                      ///< The NeXTdimension ROM's metadata responses.
+  admin::DimensionRomRoutes m_DimensionRom;    ///< The NeXTdimension ROM's provenance and installation.
   CardKernelStore m_KernelStore;               ///< This board's kernel on the card, `kBoardKernelName` in the root and in `kKernelPrefixFolder`; the frame asks it before a restart whether the next start finds a kernel.
   admin::KernelRoutes m_Kernel;                ///< The route that installs a new kernel.
   admin::CatalogRoutes m_Catalog;              ///< The OpenAPI and UTCP discovery documents, in every build.
@@ -168,9 +171,9 @@ private:
 #if PRVSLY_TEST_API
   PiTestRoutes m_Test;                         ///< The test loop's routes: the screen, the keys, the mouse, the test card and the log; only a test build has them.
 #endif
-  /// How many sets of routes the frame is asked after its own: `12` in a test build, `11` in a release, which leaves out only the test loop's.
-  static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 12 : 11;
-  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the files, the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's, the kernel's, discovery, UTCP, the test loop's.
+  /// How many sets of routes the frame is asked after its own: `13` in a test build, `12` in a release, which leaves out only the test loop's.
+  static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 13 : 12;
+  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the files, the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's, the dimension ROM's, the kernel's, discovery, UTCP, the test loop's.
   CardStartsFile m_StartsFile;                 ///< The start counter on the card, which the frame clears before a restart it asks for.
   admin::Frame m_Frame;                        ///< Decides about the requests.
   CircleListener m_Listener;                   ///< The listening socket.

@@ -97,6 +97,14 @@ void TestMissingAndLongUptime() {
   Check(Text(readings, Id::Uptime) == "1d 01:01:01", kName, "uptime includes whole days and padded hours, minutes and seconds");
 }
 
+void TestGlobalApi() {
+  prvsly::admin::FixedBoard board;
+  prvsly::f12::SetLiveBoardSource(board);
+  prvsly::f12::UpdateLiveReadings(100.0);
+  Check(prvsly::f12::LiveReadingsRevision() > 0 && prvsly::f12::LiveReadingText(prvsly::f12::LiveId::ArmClock).View() == "1500 MHz",
+        kName, "the global source, update, revision and text functions");
+}
+
 }  // namespace
 
 extern "C" void prvsly_cpu_status(unsigned *megahertz, unsigned *celsius) {
@@ -107,5 +115,6 @@ extern "C" void prvsly_cpu_status(unsigned *megahertz, unsigned *celsius) {
 int main() {
   TestEveryReading();
   TestMissingAndLongUptime();
+  TestGlobalApi();
   return prvsly::test::Finish();
 }

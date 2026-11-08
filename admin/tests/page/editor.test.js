@@ -51,29 +51,56 @@ const WITH_A_BOARD = {
   machine: { ...NEXTCUBE.machine, dimension: true },
 };
 
+/** What the service says about the bundled ROM when its file is on the card. */
+const ROM_PRESENT = {
+  name: "NeXTdimension ROM",
+  file: "ND_step1_v43.BIN",
+  path: "/roms/ND_step1_v43.BIN",
+  bytes: 131072,
+  sha256: "0123456789abcdef".repeat(8),
+  source: "Previous 4.5 (r1858)",
+  source_url: "https://example.com/Previous-4.5-r1858.zip",
+  download: "/api/file/dimension-rom",
+  present: true,
+};
+
+/** The same bundled ROM, with its file still to be restored. */
+const ROM_ABSENT = { ...ROM_PRESENT, present: false };
+
 answering(() => never());
 
 const editor = await import("../../interface/app/editor.js");
 const { t } = await import("../../interface/strings.js");
+const system = await import("../../interface/app/system.js");
 
 /**
- * Opens the editor on a NeXTcube, answers its first question, and from then
- * on writes down every question and answers none.
+ * Opens the editor on a NeXTcube, answers its first machine question and its ROM
+ * question, and from then on writes down every machine question and answers none.
  * @param {object} [answer] - What the service settles the machine as.
- * @returns {Promise<URLSearchParams[]>} What each later question asked, filled
- *   in as they are asked.
+ * @param {object | null} [rom] - What the service says about the ROM, or null
+ *   where that request fails.
+ * @returns {Promise<URLSearchParams[]>} What each later machine question asked,
+ *   filled in as they are asked.
  */
-async function openWithoutFurtherAnswers(answer = NEXTCUBE) {
+async function openWithoutFurtherAnswers(answer = NEXTCUBE, rom = ROM_PRESENT) {
   layThePage();
+  editor.wireEditor();
+  system.heard({ running: false });
   /** @type {URLSearchParams[]} */
   const asked = [];
   let answered = false;
   answering((route) => {
+    const url = new URL(route, "http://next.local");
+    if (url.pathname === "/api/dimension-rom") {
+      return Promise.resolve(rom === null
+        ? json({ error: "not available" }, 503)
+        : json(rom));
+    }
     if (!answered) {
       answered = true;
       return Promise.resolve(json(answer));
     }
-    asked.push(new URL(route, "http://next.local").searchParams);
+    asked.push(url.searchParams);
     return never();
   });
   /* As the File Viewer hands the machine over. */
@@ -121,4 +148,102 @@ test("a machine with a NeXTdimension board is drawn whole", async () => {
      them leaves undone. */
   assert.equal(document.getElementById("editor-note").textContent,
                t("editor.into-a-new-one"));
+});
+
+test("the ROM group shows the metadata and its source and download actions", async () => {
+  await openWithoutFurtherAnswers(NEXTCUBE, ROM_PRESENT);
+  const group = document.getElementById("editor-dimension-rom-group");
+  const source = document.getElementById("editor-dimension-rom-source");
+
+  assert.equal(group.getAttribute("subject"), "graphics");
+  assert.equal(document.getElementById("editor-dimension-rom-file").textContent,
+               ROM_PRESENT.file);
+  assert.equal(document.getElementById("editor-dimension-rom-path").textContent,
+               ROM_PRESENT.path);
+  assert.equal(document.getElementById("editor-dimension-rom-bytes").textContent,
+               String(ROM_PRESENT.bytes));
+  assert.equal(document.getElementById("editor-dimension-rom-sha256").textContent,
+               ROM_PRESENT.sha256);
+  assert.equal(document.getElementById("editor-dimension-rom-presence").textContent,
+               t("editor.dimension-rom.present"));
+  assert.equal(source.textContent, ROM_PRESENT.source);
+  assert.equal(source.getAttribute("href"), ROM_PRESENT.source_url);
+  assert.equal(source.getAttribute("target"), "_blank");
+  assert.equal(source.getAttribute("rel"), "noopener noreferrer");
+  assert.equal(source.hidden, false);
+  assert.equal(document.getElementById("editor-dimension-rom-install").hidden, true);
+  assert.equal(document.getElementById("editor-dimension-rom-download").hidden, false);
+});
+
+test("an absent ROM keeps its metadata and offers Install instead", async () => {
+  await openWithoutFurtherAnswers(NEXTCUBE, ROM_ABSENT);
+
+  assert.equal(document.getElementById("editor-dimension-rom-file").textContent,
+               ROM_ABSENT.file);
+  assert.equal(document.getElementById("editor-dimension-rom-presence").textContent,
+               t("editor.dimension-rom.absent"));
+  assert.equal(document.getElementById("editor-dimension-rom-install").hidden, false);
+  assert.equal(document.getElementById("editor-dimension-rom-download").hidden, true);
+});
+
+test("Install posts no body and redraws from the answer", async () => {
+  await openWithoutFurtherAnswers(NEXTCUBE, ROM_ABSENT);
+  const sent = [];
+  answering((route, options = {}) => {
+    sent.push([route, options]);
+    return Promise.resolve(json(ROM_PRESENT));
+  });
+
+  document.getElementById("editor-dimension-rom-install").click();
+  await settled();
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], "/api/dimension-rom");
+  assert.equal(sent[0][1].method, "POST");
+  assert.equal(sent[0][1].body, undefined);
+  assert.equal(document.getElementById("editor-dimension-rom-presence").textContent,
+               t("editor.dimension-rom.present"));
+  assert.equal(document.getElementById("editor-dimension-rom-install").hidden, true);
+  assert.equal(document.getElementById("editor-dimension-rom-download").hidden, false);
+});
+
+test("Download hands the file route and its own name to the browser", async () => {
+  await openWithoutFurtherAnswers(NEXTCUBE, ROM_PRESENT);
+  const create = document.createElement.bind(document);
+  let saved = null;
+  document.createElement = (name, options) => {
+    const element = create(name, options);
+    if (name === "a") {
+      element.click = () => {
+        saved = { route: element.getAttribute("href"), name: element.download };
+      };
+    }
+    return element;
+  };
+
+  try {
+    document.getElementById("editor-dimension-rom-download").click();
+  } finally {
+    document.createElement = create;
+  }
+
+  assert.deepEqual(saved, { route: ROM_PRESENT.download, name: ROM_PRESENT.file });
+});
+
+test("a failed ROM request shows no invented metadata or actions", async () => {
+  await openWithoutFurtherAnswers(NEXTCUBE, null);
+
+  for (const field of ["file", "path", "bytes", "sha256"]) {
+    assert.equal(document.getElementById(`editor-dimension-rom-${field}`).textContent, "");
+  }
+  const source = document.getElementById("editor-dimension-rom-source");
+  assert.equal(source.textContent, "");
+  assert.equal(source.getAttribute("href"), null);
+  assert.equal(source.hidden, true);
+  assert.equal(document.getElementById("editor-dimension-rom-presence").textContent,
+               t("info.no-contact"));
+  assert.equal(document.getElementById("editor-dimension-rom-note").textContent,
+               t("note.no-service"));
+  assert.equal(document.getElementById("editor-dimension-rom-install").hidden, true);
+  assert.equal(document.getElementById("editor-dimension-rom-download").hidden, true);
 });

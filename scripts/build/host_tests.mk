@@ -93,6 +93,7 @@ test: $(PROGRAMS)
 	@python3 scripts/build/svg_pictures_test.py
 	@python3 scripts/build/kit_faces_test.py
 	@python3 scripts/build/admin_files_test.py
+	@python3 scripts/build/dimension_rom_test.py
 	@python3 scripts/build/version_test.py
 
 # The test programs, for scripts/gates/coverage.py.

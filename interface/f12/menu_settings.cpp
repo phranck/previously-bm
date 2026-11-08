@@ -97,7 +97,11 @@ std::size_t ShownMemory(const machine::NextSettings &settings) { return settings
 /// banks have a layout the four choices do not name: `2`.
 constexpr std::size_t kDimensionMemoryDefault = 2;
 
-/** @brief The NeXTdimension memory shown for settings. */
+/**
+ * @brief The NeXTdimension memory shown for settings.
+ * @param settings The settings as read from Previous.
+ * @return Their layout's place, or `kDimensionMemoryDefault` for another one.
+ */
 std::size_t ShownDimensionMemory(const machine::NextSettings &settings) {
   return settings.dimension_memory.value_or(kDimensionMemoryDefault);
 }

@@ -30,6 +30,7 @@ enum class ListedFile : std::uint8_t {
   kEmulatorConfig,  ///< The emulator's configuration, `previous.cfg`.
   kSavedMachines,   ///< The configurations the owner saved in the admin, `previously-machines.json`.
   kWifi,            ///< The Wi-Fi network's settings, `wpa_supplicant.conf`.
+  kDimensionRom,    ///< The NeXTdimension ROM, `roms/ND_step1_v43.BIN`.
   kLog,             ///< The kernel's log file, `previously.log`, which takes no upload.
   kOlderLog,        ///< The log file the kernel moved aside at its size limit, `previously.log.old`, which takes no upload.
 };
@@ -57,14 +58,20 @@ inline constexpr std::string_view kEntrySavedMachines = "saved-machines";
 /// The name of the Wi-Fi settings' entry: `"wifi"`.
 inline constexpr std::string_view kEntryWifi = "wifi";
 
+/// The name of the NeXTdimension ROM's entry: `"dimension-rom"`.
+inline constexpr std::string_view kEntryDimensionRom = "dimension-rom";
+
+/// The NeXTdimension ROM's exact size and upload ceiling: `131072` bytes.
+inline constexpr std::size_t kDimensionRomBytes = std::size_t{128} * 1024;
+
 /// The name of the log's entry: `"log"`.
 inline constexpr std::string_view kEntryLog = "log";
 
 /// The name of the older log's entry: `"log-older"`.
 inline constexpr std::string_view kEntryLogOlder = "log-older";
 
-/// How many entries the list has: `6`, one per value of `ListedFile`.
-inline constexpr std::size_t kListedFileCount = 6;
+/// How many entries the list has: `7`, one per value of `ListedFile`.
+inline constexpr std::size_t kListedFileCount = 7;
 
 /**
  * @brief The list, in the order of `ListedFile`.

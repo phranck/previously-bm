@@ -23,8 +23,9 @@ PRVSLY_F12_LAYOUT := $(PRVSLY_GENERATED)/prvsly_f12_layout.hpp
 # The title of NeXTSTEP's Power panel, which the kernel answers when it asked
 # for it (power_panel.py), out of the tests' screens.json and its recording.
 PRVSLY_POWER_PANEL := $(PRVSLY_GENERATED)/prvsly_power_panel.hpp
+PRVSLY_DIMENSION_ROM := $(PRVSLY_GENERATED)/prvsly_dimension_rom.hpp
 PRVSLY_KIT_HEADERS := $(PRVSLY_KIT_TOKENS) $(PRVSLY_KIT_EDGES) $(PRVSLY_KIT_PICTURES) $(PRVSLY_KIT_FACES) $(PRVSLY_F12_LAYOUT) \
-                      $(PRVSLY_POWER_PANEL)
+                      $(PRVSLY_POWER_PANEL) $(PRVSLY_DIMENSION_ROM)
 # What each header is made from besides its own script: the files of the
 # interface it reads, so a change to one makes the headers again.
 PRVSLY_KIT_INPUTS := scripts/build/interface_kit.py $(shell find admin/web -type f)
@@ -51,5 +52,9 @@ $(PRVSLY_F12_LAYOUT): scripts/build/f12_layout.py scripts/build/kit_tokens.py do
 
 $(PRVSLY_POWER_PANEL): scripts/build/power_panel.py scripts/build/kit_tokens.py tests/pi/screens.py tests/pi/screens.json \
                        $(wildcard tests/pi/recordings/*.ppm.gz)
+	@echo "  GEN   $@"
+	@python3 $< $@
+
+$(PRVSLY_DIMENSION_ROM): scripts/build/dimension_rom.py scripts/build/admin_files.py scripts/build/kit_tokens.py sdcard/roms/ND_step1_v43.BIN
 	@echo "  GEN   $@"
 	@python3 $< $@

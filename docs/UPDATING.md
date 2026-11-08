@@ -2,7 +2,7 @@
 
 ## Previous
 
-Previous is kept in Subversion on SourceForge (`https://svn.code.sf.net/p/previous/code/trunk`), so it is not a submodule. `third_party/previous` holds an export of its trunk at the revision `scripts/build/previous.json` pins. `scripts/build/fetch_previous.py` makes that export, which needs `svn`, and leaves out what `previous.json` lists: the NeXT's ROMs and a ROM disassembly (`src/*.BIN`, `src/*.ASM`), the NeXTdimension's i860 core (`src/dimension/i860*`) and Previous's blank disk images. The F12 menu makes blank disks itself. Previous is changed only by the patches in `patches/previous/`, which [patches/README.md](../patches/README.md) lists, and everything that connects it to the kernel is in `scripts/build/`, `emulator/previous/` and `boards/raspberry-pi/posix/`:
+Previous is kept in Subversion on SourceForge (`https://svn.code.sf.net/p/previous/code/trunk`), so it is not a submodule. `third_party/previous` holds an export of its trunk at the revision `scripts/build/previous.json` pins. `scripts/build/fetch_previous.py` makes that export, which needs `svn`, and leaves out what `previous.json` lists: the NeXT's ROMs and a ROM disassembly (`src/*.BIN`, `src/*.ASM`), the NeXTdimension's i860 core (`src/dimension/i860*`) and Previous's blank disk images. The F12 menu makes blank disks itself. The NeXTdimension ROM is kept separately in `sdcard/roms/ND_step1_v43.BIN` with its digest pinned, so an export cannot remove it from the cards. Previous is changed only by the patches in `patches/previous/`, which [patches/README.md](../patches/README.md) lists, and everything that connects it to the kernel is in `scripts/build/`, `emulator/previous/` and `boards/raspberry-pi/posix/`:
 
 | File | What it has to do with Previous |
 |---|---|
@@ -76,5 +76,4 @@ The NeXTdimension (`src/dimension/`) is left out for now. To add it:
    on the emulator's core), then on a core of its own (Circle's cores 2 and
    3 are free), which needs locks that wait and `host.h`'s thread calls in
    `emulator/previous/host/host_calls.cpp`.
-4. The board needs its own ROM (`ND_step1_v43.BIN`), the user's, like the
-   NeXT's.
+4. The board needs its own ROM (`ND_step1_v43.BIN`). It is included from Previous 4.5 (r1858) in `sdcard/roms/`. The web admin shows that provenance and installs the image on existing cards.

@@ -12,7 +12,7 @@ Previous's 68030 and 68040 CPU core comes from WinUAE and UAE; its DSP56001 emul
 
 Left out of `third_party/previous` (and so of Previously):
 
-- NeXT's ROM images and a ROM disassembly, which Previous's trunk includes (`src/*.BIN`, `src/ROMV66-0001E-02588.ASM`): they are NeXT's (now Apple's) copyright. Users supply their own ROMs.
+- NeXT's ROM images and a ROM disassembly, which Previous's trunk includes (`src/*.BIN`, `src/ROMV66-0001E-02588.ASM`): they are NeXT's (now Apple's) copyright. Users supply their own system ROMs. The NeXTdimension ROM is included separately in `sdcard/roms/ND_step1_v43.BIN` from Previous 4.5 (r1858), with its size and SHA-256 pinned. The web admin reports that provenance and installs the same image on existing cards.
 - The NeXTdimension's Intel i860 emulator (`src/dimension/i860*`), by Jason Eckhardt. Previous's copy still carries the old MAME licence (non-commercial use), which is not compatible with the GPL. MAME's own copy of the same emulator has been under the BSD 3-clause licence (GPL compatible) since MAME's relicensing in 2016, so the NeXTdimension can come later, once that is settled (see [UPDATING.md](UPDATING.md)). The rest of `src/dimension/` is there but not built.
 - Blank disk images (`disks/`).
 

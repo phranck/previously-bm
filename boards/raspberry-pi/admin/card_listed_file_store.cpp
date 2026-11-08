@@ -37,6 +37,7 @@ constexpr std::array<std::string_view, admin::kListedFileCount> kPaths{
     kCardEmulatorConfigPath,    // `kEmulatorConfig`
     kCardSavedMachinesPath,     // `kSavedMachines`
     PRVSLY_WIFI_CONFIG_PATH,    // `kWifi`
+    "/roms/ND_step1_v43.BIN",  // `kDimensionRom`
     kLogFilePath,               // `kLog`
     kOlderLogFilePath,          // `kOlderLog`
 };

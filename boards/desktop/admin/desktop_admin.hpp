@@ -39,6 +39,9 @@
 #include "interface/admin-frame/machine_routes.hpp"
 #include "interface/admin-frame/routes.hpp"
 #include "interface/admin-frame/status_part.hpp"
+#include "interface/admin-listed-files/dimension_rom_routes.hpp"
+#include "interface/admin-listed-files/listed_file_routes.hpp"
+#include "interface/admin-listed-files/memory_listed_file_store.hpp"
 #include "interface/admin-machine/configuration_routes.hpp"
 #include "interface/admin-machine/memory_machine_store.hpp"
 
@@ -104,8 +107,8 @@ private:
   admin::ConfigurationRoutes m_Configuration;  ///< The routes of the machine's configuration, the tree of files, and what the status says the machine is set to, its file and whether it is set up, which asks the disks whether a system is on the card.
   /// How many parts the status adds to the machine's facts: `2`, the emulator's and the configuration's.
   static constexpr std::size_t kStatusPartCount = 2;
-  /// How many sets of routes the frame is asked after its own: `6`, the same as the Pi's without the files' and the test loop's.
-  static constexpr std::size_t kRouteSetCount = 6;
+  /// How many sets of routes the frame is asked after its own: `8`, including the listed files and the dimension ROM.
+  static constexpr std::size_t kRouteSetCount = 8;
   std::array<const admin::StatusPart *, kStatusPartCount> m_StatusParts;  ///< What the status adds to the machine's facts: the emulator's, then the configuration's.
   admin::MachineRoutes m_Machine;           ///< The status and the reboot.
   admin::EmulatorRoutes m_EmulatorRoutes;   ///< Starting and stopping the NeXT, and the pictures of its screen.
@@ -114,7 +117,11 @@ private:
   admin::ActivityRoutes m_Activity;         ///< What Activity Monitor draws, once and as a stream.
   admin::MemoryDiskStore m_DiskStore;       ///< The card and the drives the disk routes see: in memory, empty at the start.
   admin::DiskRoutes m_Disks;                ///< The routes about the disks, and the tree's folders about the card.
-  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks'.
+  admin::MemoryListedFileStore m_ListedStore;  ///< The listed files and the NeXTdimension ROM, in memory.
+  admin::ListedFileRoutes m_Listed;         ///< The listed files' download and upload.
+  admin::JsonBodies m_RomBodies;                     ///< The NeXTdimension ROM's metadata responses.
+  admin::DimensionRomRoutes m_DimensionRom; ///< The NeXTdimension ROM's provenance and installation.
+  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's and the dimension ROM's.
   admin::Frame m_Frame;                     ///< Decides about the requests.
   AdminServer m_Server;                     ///< Moves the bytes.
 };

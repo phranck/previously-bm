@@ -1,25 +1,18 @@
 NeXT ROMs
 =========
 
-A NeXT starts from its ROM, which tests the machine and then boots from a
-disk (or shows its ROM monitor, the "NeXT>" prompt, when there is none).
-NeXT's ROMs are copyrighted and not included with Previously: copy images of
-your own machine's into this folder.
+A NeXT starts from its ROM, which tests the machine and then boots from a disk or shows its ROM monitor when there is none.
+
+The NeXT's system ROMs are copyrighted and are not included with Previously. Copy images of your own machine into this folder.
+
+The NeXTdimension ROM is included from Previous 4.5 (r1858) at https://previous.nextcommunity.net/release/Previous_4.5-macOS-r1858.zip. It is ND_step1_v43.BIN, 131072 bytes, with SHA-256 46dea61c6c5278ad324c7a804a792f163e79bdf5a2ecc3c02d058f2d1605cb92. The web admin shows this provenance and installs the same image in this folder if it is missing. The admin also offers the file for download.
 
 Which ROM for which machine:
   NeXT Computer (68030)        a 64K ROM, 0.8 to 1.2 (Rev_1.0_v41.BIN)
   NeXTcube, NeXTstation        a 128K ROM 2.x (Rev_2.5_v66.BIN)
-  The Turbos and Color models  a 128K ROM 3.x (Rev_3.3_v74.BIN); the
-                               NeXTstation Color can use 2.5 too
-  NeXTdimension                a 128K ROM whose name starts ND_
-                               (ND_step1_v43.BIN)
+  The Turbos and Color models  a 128K ROM 3.x (Rev_3.3_v74.BIN); the NeXTstation Color can use 2.5 too
+  NeXTdimension                the included 128K ND_step1_v43.BIN
 
-Previously finds them by their size; a 128K ROM whose name has "3." or "3_"
-in it (or "v74") is taken for a Turbo's. Another can be chosen in the F12
-menu: Machine..., Choose ROM..., which lists the ROMs in this folder. With a
-NeXTdimension enabled, its own Choose ROM... lists only its ROMs. Any file
-ending .bin or .rom works.
+Previously finds the system ROMs by their size. A 128K ROM whose name has "3." or "3_" in it (or "v74") is taken for a Turbo's. Another can be chosen in the F12 menu with Machine..., Choose ROM..., which lists the ROMs in this folder. With a NeXTdimension enabled, its own Choose ROM... lists only its ROMs. Any file ending .bin or .rom works.
 
-NeXTSTEP and OPENSTEP go on a disk image (a SCSI hard disk, in the disks
-folder): put it in with the F12 menu (Disks..., SCSI Disk 0, Insert
-Disk...).
+NeXTSTEP and OPENSTEP go on a disk image, which is a SCSI hard disk in the disks folder. Put it in with the F12 menu using Disks..., SCSI Disk 0 and Insert Disk....

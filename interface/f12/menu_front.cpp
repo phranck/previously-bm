@@ -27,6 +27,7 @@
 #include "emulator/previous/sound/next_sound.h"
 #include "core/settings/settings.h"
 #include "host/admin.h"
+#include "host/clock.h"
 #include "host/input.h"
 #include "host/log.h"
 #include "host/networking.h"
@@ -37,6 +38,7 @@
 #include "interface/admin-frame/start_guard.hpp"
 #include "interface/boot/boot_settings.hpp"
 #include "interface/f12/front_picture.hpp"
+#include "interface/admin-board/live_readings.hpp"
 #include "interface/f12/menu_input.hpp"
 #include "interface/f12/menu_layout.hpp"
 #include "interface/f12/menu_picture.hpp"
@@ -55,6 +57,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace prvsly::f12 {
 
@@ -165,6 +168,9 @@ struct Menu {
   /// What the Sound panel's Playing On says, as last read
   /// (`ReadSoundPlaying()`); empty at the start.
   TextLine sound_playing{};
+  /// The live readings' revision in the last picture, `0` at the start. The
+  /// Info panel is drawn again when their next update changes it.
+  std::uint32_t live_revision = 0;
 };
 
 /// The menu.
@@ -302,6 +308,24 @@ void Draw(std::string_view writing = {}) {
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Board)) = prvsly_board_name();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::SoundPlaying)) = s_Menu.sound_playing.View();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::DimensionRom)) = ShownRom();
+  constexpr std::array<std::pair<Setting, LiveId>, kLiveReadings> kLive{{
+      {Setting::ArmClock, LiveId::ArmClock},
+      {Setting::Temperature, LiveId::Temperature},
+      {Setting::Power, LiveId::Power},
+      {Setting::MemoryAvailable, LiveId::Memory},
+      {Setting::CardSpace, LiveId::Card},
+      {Setting::Uptime, LiveId::Uptime},
+      {Setting::LoadAverage, LiveId::Load},
+      {Setting::Core0, LiveId::Core0},
+      {Setting::Core1, LiveId::Core1},
+      {Setting::Core2, LiveId::Core2},
+      {Setting::Core3, LiveId::Core3},
+      {Setting::EmulatorActivity, LiveId::Emulator},
+  }};
+  for (const auto &[setting, id] : kLive) {
+    At(std::span{texts.readings}, static_cast<std::size_t>(setting)) = LiveReadingText(id).CString();
+  }
+  s_Menu.live_revision = LiveReadingsRevision();
   texts.drive_disks = disks;
   texts.networks = std::span{network_names}.first(listed.size());
   texts.network_notes = std::span{network_notes}.first(listed.size());
@@ -805,6 +829,7 @@ void RunMenu(std::optional<PanelId> panel) {
   ShowPreviouslySettings();
   s_Menu.values.SetResolutionChoice(prvsly_display_resolution_choice() != 0);
   static_cast<void>(ReadSoundPlaying());
+  UpdateLiveReadings(prvsly_time());
   Draw();
   picture.Show();
   for (;;) {
@@ -817,6 +842,12 @@ void RunMenu(std::optional<PanelId> panel) {
     Next next = TakeKeys();
     if (next != Next::Close) {
       next = std::max(next, TakeMouse());
+    }
+    // The readings keep their two-second interval here too while the machine's
+    // own tick is paused for the menu. Only a changed text causes a redraw.
+    UpdateLiveReadings(prvsly_time());
+    if (s_Menu.input.OpenPanel() == PanelId::Info && LiveReadingsRevision() != s_Menu.live_revision) {
+      next = std::max(next, Next::Draw);
     }
     // A USB sound device plugged in or removed changes the output while the
     // Sound panel shows it, so its Playing On is read each round it is open.

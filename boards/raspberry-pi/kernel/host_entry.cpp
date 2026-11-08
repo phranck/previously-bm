@@ -32,6 +32,7 @@
 #include "boards/raspberry-pi/log/log.hpp"
 #include "core/memory/span_at.hpp"
 #include "core/sound/sound_state.hpp"
+#include "interface/admin-board/live_readings.hpp"
 #include "interface/test-api/testapi.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
@@ -377,6 +378,8 @@ void prvsly_cpu_status(unsigned *mhz, unsigned *celsius) {
   *mhz = throttle != nullptr ? throttle->GetClockRate() / kHzPerMHz : 0;
   *celsius = throttle != nullptr ? throttle->GetTemperature() : 0;
 }
+
+void prvsly_live_readings_tick(void) { prvsly::f12::UpdateLiveReadings(prvsly_time()); }
 
 void prvsly_log(const char *message) { prvsly::LogText(prvsly::kKernelLogSource, LogNotice, message); }
 

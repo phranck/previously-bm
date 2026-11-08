@@ -508,6 +508,7 @@ void Tick() {
   }
   if (now - s_Front.last_second >= kSecond) {
     s_Front.last_second = now;
+    prvsly_live_readings_tick();
     ShowNetworkAddress();
     ShowAdmin(now);
     if (++s_Front.speed_seconds >= kReportSeconds) {

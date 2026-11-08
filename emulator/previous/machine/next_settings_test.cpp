@@ -245,19 +245,26 @@ void TestRomChosen() {
 void TestDimension() {
   ConfigureParams = CNF_PARAMS{};
   RunMachine(kNextComputer);
+  SetPath(ConfigureParams.Dimension.board[0].szRomFileName, (std::filesystem::path{s_Seen.root} / kDimensionRom).string());
   prvsly_next_find_roms();
   Check(s_Seen.log.find("no NeXTdimension ROM") == std::string::npos, kName,
         "a cube without the board does not warn about its optional ROM");
+  Check(prvsly::machine::DimensionRomName() == kDimensionRom, kName,
+        "a setting whose old root path is absent names the ROM in roms/");
   prvsly::machine::NextSettings chosen = prvsly::machine::ReadNextSettings();
   Check(!chosen.dimension && !chosen.dimension_memory, kName, "a cube without the board reads its switch off and no standard memory layout");
   chosen.dimension = true;
   chosen.dimension_memory = 2;
-  static_cast<void>(chosen.dimension_rom.Set(RomPath(kDimensionRom)));
   Close(chosen);
   Check(ConfigureParams.Dimension.board[0].bEnabled && ConfigureParams.Dimension.board[0].nMemoryBankSize[0] == 16 &&
             ConfigureParams.Dimension.board[0].nMemoryBankSize[1] == 16 && ConfigureParams.Dimension.board[0].nMemoryBankSize[2] == 0 &&
             ConfigureParams.Dimension.nConsoleSlot == 2 && ConfigureParams.Screen.nSingleModeSlot == 2,
         kName, "the board is enabled in slot 2 with 32 MB in two banks, and the console follows it");
+  Check(prvsly::machine::RomOf(prvsly::RomKind::kDimension) == RomPath(kDimensionRom), kName,
+        "enabling the board without a ROM choice replaces its absent old root path with the ROM in roms/");
+  chosen = prvsly::machine::ReadNextSettings();
+  static_cast<void>(chosen.dimension_rom.Set(RomPath(kDimensionRom)));
+  Close(chosen);
   Check(prvsly::machine::RomOf(prvsly::RomKind::kDimension) == RomPath(kDimensionRom) &&
             prvsly::machine::DimensionRomName() == kDimensionRom,
         kName, "Choose ROM... writes the board's own szRomFileName, which its reading names");

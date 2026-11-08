@@ -10,7 +10,8 @@ interface/f12/menu_front.cpp              the F12 menu's turn on the emulator's 
 interface/f12/message_front.cpp           the F12 menu's messages on the emulator's thread, through the host's calls: on the Pi, by tests/pi/testloop.py
 interface/boot/boot_front.cpp             the boot screen's turn on the emulator's thread, through the host's calls: on the Pi, by tests/pi/testloop.py and its log
 boards/desktop/simulator/                 the simulator's program, which puts the desktop board together: by tests/desktop/run.py
-emulator/previous/bus/next_bus.cpp        Previous's NeXTbus calls, which need Previous: in the simulator, by tests/desktop/run.py
+emulator/previous/dimension/i860.cpp    Previous's synchronous i860 board adapter: with the NeXTdimension ROM in the simulator and on the Pi
+emulator/previous/screen/nd_sdl.cpp     the NeXTdimension's SDL-free display holder: with the NeXTdimension ROM in the simulator and on the Pi
 emulator/previous/input/input_calls.cpp   Previous's keyboard and mouse calls: in the simulator, by tests/desktop/run.py
 emulator/previous/machine/dialog_calls.cpp      Previous's dialogs: in the simulator, by tests/desktop/run.py
 emulator/previous/machine/front_end.cpp         the front end's turn in Previous's main loop: in the simulator, by tests/desktop/run.py

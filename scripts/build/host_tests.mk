@@ -63,6 +63,9 @@ $(OUT)/$(1): $($(1).sources) $$(HEADERS)
 endef
 $(foreach test,$(TESTS),$(eval $(call test_rule,$(test))))
 
+# The standalone core's implementation includes this decoder directly.
+$(OUT)/emulator/dimension/i860_test: third_party/mame-i860/i860dec.hxx
+
 .PHONY: all test print-programs print-sources
 all: $(PROGRAMS)
 

@@ -1,0 +1,365 @@
+/**
+ * @file i860.hpp
+ * @brief The standalone i860XR core used by the NeXTdimension board.
+ *
+ * The instruction decoder comes from MAME's BSD-3-Clause core. This adapter
+ * owns the board-facing bus, reset state, interrupt levels and synchronous
+ * execution. It does not use MAME's device runtime or Previous's i860 sources.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_EMULATOR_DIMENSION_I860_HPP_
+#define PRVSLY_EMULATOR_DIMENSION_I860_HPP_
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+
+namespace prvsly::dimension {
+
+/** @brief The i860 control registers, in their instruction encoding order. */
+enum class Control : std::uint8_t {
+  Fir = 0,
+  Psr = 1,
+  Dirbase = 2,
+  Db = 3,
+  Fsr = 4,
+  Epsr = 5,
+};
+
+/** @brief The dual-instruction mode's execution state, not its saved PSR bits. */
+enum class DualMode : std::uint8_t {
+  None,
+  Temp,
+  Full,
+};
+
+/** @brief A synchronous i860XR with a NeXTdimension bus. */
+class NdI860 {
+public:
+  /** @brief The board's physical memory and CS8 ROM access. */
+  class Bus {
+  public:
+    Bus() = default;
+    virtual ~Bus() = default;
+    Bus(const Bus &) = delete;
+    Bus &operator=(const Bus &) = delete;
+    Bus(Bus &&) = delete;
+    Bus &operator=(Bus &&) = delete;
+
+    /** @brief Reads one data byte. @param address Physical address. @param big_endian Whether EPSR.BE is active. @return The byte. */
+    virtual std::uint8_t Read8(std::uint32_t address, bool big_endian) = 0;
+    /** @brief Reads one 16-bit data word. @param address Physical address. @param big_endian Whether EPSR.BE is active. @return The word. */
+    virtual std::uint16_t Read16(std::uint32_t address, bool big_endian) = 0;
+    /** @brief Reads one 32-bit data word. @param address Physical address. @param big_endian Whether EPSR.BE is active. @return The word. */
+    virtual std::uint32_t Read32(std::uint32_t address, bool big_endian) = 0;
+    /** @brief Reads one 64-bit data word. @param address Physical address. @param big_endian Whether EPSR.BE is active. @return Its two words in board callback order. */
+    virtual std::array<std::uint32_t, 2> Read64(std::uint32_t address, bool big_endian) = 0;
+    /** @brief Reads one 128-bit data word. @param address Physical address. @param big_endian Whether EPSR.BE is active. @return Its four words in board callback order. */
+    virtual std::array<std::uint32_t, 4> Read128(std::uint32_t address, bool big_endian) = 0;
+
+    /** @brief Writes one data byte. @param address Physical address. @param value The byte. @param big_endian Whether EPSR.BE is active. */
+    virtual void Write8(std::uint32_t address, std::uint8_t value, bool big_endian) = 0;
+    /** @brief Writes one 16-bit data word. @param address Physical address. @param value The word. @param big_endian Whether EPSR.BE is active. */
+    virtual void Write16(std::uint32_t address, std::uint16_t value, bool big_endian) = 0;
+    /** @brief Writes one 32-bit data word. @param address Physical address. @param value The word. @param big_endian Whether EPSR.BE is active. */
+    virtual void Write32(std::uint32_t address, std::uint32_t value, bool big_endian) = 0;
+    /** @brief Writes one 64-bit data word. @param address Physical address. @param value Its two words in board callback order. @param big_endian Whether EPSR.BE is active. */
+    virtual void Write64(std::uint32_t address, const std::array<std::uint32_t, 2> &value, bool big_endian) = 0;
+    /** @brief Writes one 128-bit data word. @param address Physical address. @param value Its four words in board callback order. @param big_endian Whether EPSR.BE is active. */
+    virtual void Write128(std::uint32_t address, const std::array<std::uint32_t, 4> &value, bool big_endian) = 0;
+
+    /** @brief Reads one instruction word through CS8. @param address Physical address. @return The word in instruction order. */
+    virtual std::uint32_t ReadCs8(std::uint32_t address) = 0;
+  };
+
+  /**
+   * @brief Constructs and resets a core.
+   * @param bus The board's memory; it outlives the core.
+   */
+  explicit NdI860(Bus &bus);
+
+  /** @brief Restores the reset state, including CS8 execution. */
+  void Reset();
+
+  /** @brief Executes one aligned 64-bit instruction pair, including trap and interrupt handling. */
+  void RunCycle();
+
+  /** @brief Changes the external interrupt level. @param active Whether INT is asserted. */
+  void SetExternalInterrupt(bool active);
+
+  /** @brief Stops or resumes instruction execution. @param paused Whether execution is paused. */
+  void Pause(bool paused) { m_Halted = paused; }
+
+  /** @brief Whether execution is paused. @return `true` while paused. */
+  [[nodiscard]] bool IsHalted() const { return m_Halted; }
+
+  /** @brief The current program counter. @return The PC. */
+  [[nodiscard]] std::uint32_t Pc() const { return m_pc; }
+
+  // MAME's decoder addresses these register files, pipelines, bit positions and decode tables directly.
+  // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-magic-numbers,cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-type-union-access,cppcoreguidelines-use-default-member-init,cppcoreguidelines-use-enum-class,cert-int09-c)
+  /** @brief Reads a control register. @param control The register. @return Its value. */
+  [[nodiscard]] std::uint32_t ReadControl(Control control) const { return m_cregs[static_cast<std::size_t>(control)]; }
+
+  /** @brief Writes a control register for setup and tests. @param control The register. @param value Its new value. */
+  void WriteControl(Control control, std::uint32_t value) { m_cregs[static_cast<std::size_t>(control)] = value; }
+
+  /** @brief Reads an integer register. @param index Its number, from 0 to 31. @return Its value. */
+  [[nodiscard]] std::uint32_t ReadInteger(std::size_t index) const { return m_iregs[index]; }
+
+  /** @brief Writes an integer register for setup and tests. @param index Its number, from 0 to 31. @param value Its new value. */
+  void WriteInteger(std::size_t index, std::uint32_t value) { m_iregs[index] = index == 0 ? 0 : value; }
+
+  /** @brief Reads a single-precision register's bits. @param index Its number, from 0 to 31. @return The bits. */
+  [[nodiscard]] std::uint32_t ReadFloat32Bits(std::size_t index) const;
+
+  /** @brief Reads a double-precision register's bits. @param index Its even number, from 0 to 30. @return The bits. */
+  [[nodiscard]] std::uint64_t ReadFloat64Bits(std::size_t index) const;
+
+  /** @brief Writes a single-precision register's bits for setup and tests. @param index Its number, from 0 to 31. @param value The bits. */
+  void WriteFloat32Bits(std::size_t index, std::uint32_t value);
+
+  /** @brief Writes a double-precision register's bits for setup and tests. @param index Its even number, from 0 to 30. @param value The bits. */
+  void WriteFloat64Bits(std::size_t index, std::uint64_t value);
+
+private:
+  enum {
+    CR_FIR = 0,
+    CR_PSR = 1,
+    CR_DIRBASE = 2,
+    CR_DB = 3,
+    CR_FSR = 4,
+    CR_EPSR = 5,
+    DEC_PIN_BUS_HOLD,
+    DEC_PIN_RESET,
+  };
+
+  /** @brief MAME's little-endian address-space calls, forwarded to the board. */
+  class Program {
+  public:
+    /** @brief Selects the core whose bus serves these calls. @param core The core. */
+    explicit Program(NdI860 &core) : m_pCore(&core) {}
+
+    /** @brief Reads one byte. @param address Its physical address. @return The byte. */
+    [[nodiscard]] std::uint8_t read_byte(std::uint32_t address);
+    /** @brief Reads one 16-bit word. @param address Its physical address. @return The word. */
+    [[nodiscard]] std::uint16_t read_word(std::uint32_t address);
+    /** @brief Reads one 32-bit word. @param address Its physical address. @return The word. */
+    [[nodiscard]] std::uint32_t read_dword(std::uint32_t address);
+    /** @brief Writes one byte. @param address Its physical address. @param value The byte. */
+    void write_byte(std::uint32_t address, std::uint8_t value);
+    /** @brief Writes one 16-bit word. @param address Its physical address. @param value The word. */
+    void write_word(std::uint32_t address, std::uint16_t value);
+    /** @brief Writes one 32-bit word. @param address Its physical address. @param value The word. */
+    void write_dword(std::uint32_t address, std::uint32_t value);
+
+  private:
+    NdI860 *m_pCore;  ///< The core whose bus serves these calls.
+  };
+
+  /** @brief Gives a delayed call's return offset. @return The offset in bytes. */
+  [[nodiscard]] std::uint32_t DelayReturnOffset() const;
+  /** @brief Gives a delayed branch's not-taken offset. @return The offset in bytes. */
+  [[nodiscard]] std::uint32_t DelayNotTakenOffset() const;
+  /** @brief Clears the decoder's per-cycle flow state. */
+  void ClearFlow();
+  /** @brief Records whether an instruction requests dual-instruction mode. @param insn The instruction word. */
+  void MarkDualInstruction(std::uint32_t insn);
+  /** @brief Applies KNF to an instruction. @param insn The instruction word. @return Whether to skip it. */
+  [[nodiscard]] bool SkipFloatingInstruction(std::uint32_t insn);
+  /** @brief Sets the integer condition code unless DIM saved it. @param value The new condition code. */
+  void SetConditionCode(std::uint32_t value);
+  /** @brief Invalidates every tagged instruction pair. */
+  void InvalidateInstructionCache();
+  /** @brief Advances the execution-side DIM state at a pair boundary. */
+  void DimSwitch();
+  /** @brief Enters the trap vector and saves the architectural state. @param savepc The PC to save in FIR unless a delay slot has its own. */
+  void HandleTrap(std::uint32_t savepc);
+  /** @brief Restores the execution-side DIM state when `bri` returns. */
+  void ReturnFromTrap();
+  /** @brief Executes the one or two instructions in a delay slot. @param original_pc The branch instruction's PC. */
+  void ExecuteDelaySlot(std::uint32_t original_pc);
+  /** @brief Accepts MAME's optional trace messages without emitting them. */
+  void NdLog(const char *) {}
+
+  /** @cond */
+  std::uint32_t m_iregs[32];
+  std::uint8_t m_frg[32 * 4];
+  std::uint32_t m_cregs[6];
+  std::uint32_t m_pc;
+  union {
+    float s;
+    double d;
+  } m_KR, m_KI, m_T;
+  std::uint64_t m_merge;
+
+  struct {
+    union {
+      float s;
+      double d;
+    } val;
+    struct {
+      char arp;
+    } stat;
+  } m_A[3];
+
+  struct {
+    union {
+      float s;
+      double d;
+    } val;
+    struct {
+      char mrp;
+    } stat;
+  } m_M[3];
+
+  struct {
+    union {
+      float s;
+      double d;
+    } val;
+    struct {
+      char lrp;
+    } stat;
+  } m_L[3];
+
+  struct {
+    union {
+      float s;
+      double d;
+    } val;
+    struct {
+      char irp;
+    } stat;
+  } m_G;
+
+  int m_pin_bus_hold;
+  int m_pin_reset;
+  int m_exiting_readmem;
+  int m_exiting_ifetch;
+  int m_pc_updated;
+  int m_pending_trap;
+  int m_fir_gets_trap_addr;
+  int m_single_stepping;
+  DualMode m_Dim;
+  bool m_DimOp;
+  bool m_FpOpSkipped;
+  std::uint32_t m_DelaySlotPc;
+  bool m_DimCc;
+  bool m_DimCcValid;
+  std::array<std::uint64_t, 512> m_InstructionCache;         ///< Aligned instruction pairs tagged by virtual address.
+  std::array<std::uint32_t, 512> m_InstructionCacheAddress;  ///< Each pair's virtual address, or `0xffffffff` when invalid.
+  Bus *m_pBus;
+  Program m_Program;
+  Program *m_program;
+  int m_icount;
+  bool m_Halted;
+  bool m_ExternalInterrupt;
+
+  void reset_i860();
+  void i860_set_pin(int pin, int val);
+  void i860_gen_interrupt();
+  void writememi_emu(std::uint32_t addr, int size, std::uint32_t data);
+  void fp_readmem_emu(std::uint32_t addr, int size, std::uint8_t *dest);
+  void fp_writemem_emu(std::uint32_t addr, int size, std::uint8_t *data, std::uint32_t wmask);
+  void unrecog_opcode(std::uint32_t pc, std::uint32_t insn);
+  void insn_ld_ctrl(std::uint32_t insn);
+  void insn_st_ctrl(std::uint32_t insn);
+  void insn_ldx(std::uint32_t insn);
+  void insn_stx(std::uint32_t insn);
+  void insn_fsty(std::uint32_t insn);
+  void insn_fldy(std::uint32_t insn);
+  void insn_pstd(std::uint32_t insn);
+  void insn_ixfr(std::uint32_t insn);
+  void insn_addu(std::uint32_t insn);
+  void insn_addu_imm(std::uint32_t insn);
+  void insn_adds(std::uint32_t insn);
+  void insn_adds_imm(std::uint32_t insn);
+  void insn_subu(std::uint32_t insn);
+  void insn_subu_imm(std::uint32_t insn);
+  void insn_subs(std::uint32_t insn);
+  void insn_subs_imm(std::uint32_t insn);
+  void insn_shl(std::uint32_t insn);
+  void insn_shl_imm(std::uint32_t insn);
+  void insn_shr(std::uint32_t insn);
+  void insn_shr_imm(std::uint32_t insn);
+  void insn_shra(std::uint32_t insn);
+  void insn_shra_imm(std::uint32_t insn);
+  void insn_shrd(std::uint32_t insn);
+  void insn_and(std::uint32_t insn);
+  void insn_and_imm(std::uint32_t insn);
+  void insn_andh_imm(std::uint32_t insn);
+  void insn_andnot(std::uint32_t insn);
+  void insn_andnot_imm(std::uint32_t insn);
+  void insn_andnoth_imm(std::uint32_t insn);
+  void insn_or(std::uint32_t insn);
+  void insn_or_imm(std::uint32_t insn);
+  void insn_orh_imm(std::uint32_t insn);
+  void insn_xor(std::uint32_t insn);
+  void insn_xor_imm(std::uint32_t insn);
+  void insn_xorh_imm(std::uint32_t insn);
+  void insn_trap(std::uint32_t insn);
+  void insn_intovr(std::uint32_t insn);
+  void insn_bte(std::uint32_t insn);
+  void insn_bte_imm(std::uint32_t insn);
+  void insn_btne(std::uint32_t insn);
+  void insn_btne_imm(std::uint32_t insn);
+  void insn_bc(std::uint32_t insn);
+  void insn_bnc(std::uint32_t insn);
+  void insn_bct(std::uint32_t insn);
+  void insn_bnct(std::uint32_t insn);
+  void insn_call(std::uint32_t insn);
+  void insn_br(std::uint32_t insn);
+  void insn_bri(std::uint32_t insn);
+  void insn_calli(std::uint32_t insn);
+  void insn_bla(std::uint32_t insn);
+  void insn_flush(std::uint32_t insn);
+  void insn_fmul(std::uint32_t insn);
+  void insn_fmlow(std::uint32_t insn);
+  void insn_fadd_sub(std::uint32_t insn);
+  void insn_dualop(std::uint32_t insn);
+  void insn_frcp(std::uint32_t insn);
+  void insn_frsqr(std::uint32_t insn);
+  void insn_fxfr(std::uint32_t insn);
+  void insn_fix(std::uint32_t insn);
+  void insn_ftrunc(std::uint32_t insn);
+  void insn_famov(std::uint32_t insn);
+  void insn_fiadd_sub(std::uint32_t insn);
+  void insn_fcmp(std::uint32_t insn);
+  void insn_fzchk(std::uint32_t insn);
+  void insn_form(std::uint32_t insn);
+  void insn_faddp(std::uint32_t insn);
+  void insn_faddz(std::uint32_t insn);
+  void decode_exec(std::uint32_t insn, std::uint32_t non_shadow);
+  float get_fregval_s(int fr);
+  double get_fregval_d(int fr);
+  void set_fregval_s(int fr, float s);
+  void set_fregval_d(int fr, double d);
+  int has_delay_slot(std::uint32_t insn);
+  std::uint64_t ifetch64(std::uint32_t pc);
+  std::uint32_t ifetch(std::uint32_t pc);
+  std::uint32_t get_address_translation(std::uint32_t vaddr, int is_dataref, int is_write);
+  std::uint32_t readmemi_emu(std::uint32_t addr, int size);
+  float get_fval_from_optype_s(std::uint32_t insn, int optype);
+  double get_fval_from_optype_d(std::uint32_t insn, int optype);
+
+  /** @brief A pointer to one MAME instruction implementation. */
+  typedef void (NdI860::*insn_func)(std::uint32_t);
+  /** @brief One decode table entry. */
+  struct decode_tbl_t {
+    insn_func insn_exec;  ///< The instruction implementation.
+    char flags;           ///< Whether decoding is complete or continues into another table.
+  };
+  static const decode_tbl_t decode_tbl[64];
+  static const decode_tbl_t core_esc_decode_tbl[8];
+  static const decode_tbl_t fp_decode_tbl[128];
+  /** @endcond */
+  // NOLINTEND(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-magic-numbers,cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-type-union-access,cppcoreguidelines-use-default-member-init,cppcoreguidelines-use-enum-class,cert-int09-c)
+};
+
+}  // namespace prvsly::dimension
+
+#endif  // PRVSLY_EMULATOR_DIMENSION_I860_HPP_

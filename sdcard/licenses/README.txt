@@ -20,6 +20,8 @@ projects; this folder has their notices and licences:
                   for the GCC runtime code the kernels link.
   stb_truetype.txt stb_truetype, which draws the menu's text (MIT
                   licence, or public domain).
+  mame-i860.txt   MAME's i860 decoder, by Jason Eckhardt (BSD 3-clause
+                  license).
   GUST-FONT-LICENSE.txt
                   TeX Gyre Heros, the face the menu's text is set in (GUST
                   Font License).

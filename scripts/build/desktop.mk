@@ -51,8 +51,10 @@ CFLAGS := -O2 -g -DPRVSLY_HOST_LIBC $(DESKTOP_SANITIZER_FLAGS)
 # Previous, its CPU core and zlib, with SLiRP's ioctl() header as the
 # host's C library has it.
 PREVIOUS_CC = $(CC)
+PREVIOUS_CXX = $(CXX)
 PREVIOUS_AR = ar
 PREVIOUS_BOARD_CFLAGS = $(CFLAGS)
+PREVIOUS_BOARD_CXXFLAGS = -O2 -g -DPRVSLY_HOST_LIBC $(DESKTOP_SANITIZER_FLAGS) $(PRVSLY_CXX_STANDARD)
 PREVIOUS_BOARD_PREFIX :=
 PREVIOUS_BOARD_SLIRP := $(if $(wildcard /usr/include/sys/filio.h)$(filter Darwin,$(shell uname)),-DHAVE_SYS_FILIO_H)
 include scripts/build/previous_library.mk
@@ -120,6 +122,9 @@ $(addprefix $(OBJ)/,$(MODULE_SRCS:.cpp=.o)): $(OBJ)/%.o: %.cpp $(MODULE_HEADERS)
 	@mkdir -p $(dir $@)
 	@echo "  CPP   $<"
 	@$(call prvsly_compile,$(CXX)) $(MODULE_FLAGS) -c -o $@ $<
+
+# The standalone core includes this decoder from its own implementation file.
+$(OBJ)/emulator/dimension/i860.o: third_party/mame-i860/i860dec.hxx
 
 print-build-dir:
 	@echo $(B)

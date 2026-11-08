@@ -5,9 +5,11 @@
 #
 #   B                      the build's folder
 #   PREVIOUS_CC            the C compiler
+#   PREVIOUS_CXX           the C++ compiler
 #   PREVIOUS_AR            the archiver
 #   PREVIOUS_BOARD_CFLAGS  the build's own C flags (a Pi's Circle flags,
 #                          the desktop's sanitizers)
+#   PREVIOUS_BOARD_CXXFLAGS the build's own C++ flags
 #   PREVIOUS_BOARD_PREFIX  what is included before each of Previous's files
 #                          after emulator/previous/host/prefix.h
 #   PREVIOUS_BOARD_SLIRP   what SLiRP needs of the build's C library
@@ -70,8 +72,12 @@ $(PREVIOUS_SOURCES_MK): scripts/build/previous_sources.py $(PREVIOUS)/CMakeLists
 # after the one with config.h and <SDL3/SDL.h> (emulator/previous/host/).
 PREVIOUS_INCLUDE_DIRS := includes debug dsp softfloat dimension cpu
 PREVIOUS_INCLUDES = -I $(PRVSLY_PREVIOUS_INCLUDE) $(addprefix -I $(PREVIOUS)/,$(PREVIOUS_INCLUDE_DIRS)) \
-                    -I $(PREVIOUS) -I $(PREVIOUS_GEN) -I $(ZLIB)
+                    -I $(PREVIOUS) -I $(PREVIOUS_GEN) -I $(ZLIB) -isystem emulator/previous/dimension
 PREVIOUS_PREFIX = -include $(PRVSLY_PREVIOUS_PREFIX) $(PREVIOUS_BOARD_PREFIX)
+
+# The C++ board objects embed the local i860 adapter and the standalone core.
+# Their sizes and member offsets must follow every local header change.
+PREVIOUS_LOCAL_HEADERS := emulator/previous/dimension/i860.hpp emulator/previous/dimension/i860cfg.h emulator/dimension/i860.hpp
 
 # The flags Previous's build gives its sources: the CPU core is WinUAE's
 # and kept in step with it, so its warnings are left alone (-w); -fwrapv as
@@ -83,6 +89,8 @@ PREVIOUS_PREFIX = -include $(PRVSLY_PREVIOUS_PREFIX) $(PREVIOUS_BOARD_PREFIX)
 # the macOS linker otherwise gathers them in a common section whose
 # alignment it has to reduce.
 PREVIOUS_CFLAGS := -std=gnu11 -fwrapv -fno-common -w -Wno-incompatible-pointer-types
+# The C++ board and bus sources use the project's C++ standard and no C-only flags.
+PREVIOUS_CXXFLAGS := $(PRVSLY_CXX_STANDARD) -fwrapv -fno-common -w
 # What SLiRP's CMake build finds (src/slirp/CMakeLists.txt) on a C library
 # with BSD sockets.
 PREVIOUS_SLIRP_CFLAGS := -DHAVE_SYS_IOCTL_H -DHAVE_UNISTD_H -DHAVE_STRERROR
@@ -90,6 +98,7 @@ PREVIOUS_SLIRP_CFLAGS := -DHAVE_SYS_IOCTL_H -DHAVE_UNISTD_H -DHAVE_STRERROR
 ZLIB_CFLAGS := -DHAVE_UNISTD_H -DHAVE_STDARG_H -fno-common -w
 
 PREVIOUS_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(PREVIOUS_CFLAGS) $(PREVIOUS_INCLUDES) $(PREVIOUS_PREFIX)
+PREVIOUS_CXX_FLAGS = $(PREVIOUS_BOARD_CXXFLAGS) $(PREVIOUS_CXXFLAGS) $(PREVIOUS_INCLUDES) $(PREVIOUS_PREFIX) -iquote . -isystem emulator/previous/dimension
 # SLiRP's and Previous's servers' socket calls are the NeXT network's
 # (emulator/previous/sockets/socket_redirect.h, with the tree's root for
 # its quoted includes).
@@ -98,7 +107,7 @@ SLIRP_FLAGS = $(PREVIOUS_FLAGS) -I $(PREVIOUS)/slirp $(PREVIOUS_SLIRP_CFLAGS) $(
               -include $(SOCKET_REDIRECT)
 ZLIB_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(ZLIB_CFLAGS)
 
-$(call prvsly_write_if_changed,$(PREVIOUS_FLAGS_STAMP),$(PREVIOUS_FLAGS) $(SLIRP_FLAGS) $(ZLIB_FLAGS))
+$(call prvsly_write_if_changed,$(PREVIOUS_FLAGS_STAMP),$(PREVIOUS_FLAGS) $(PREVIOUS_CXX_FLAGS) $(SLIRP_FLAGS) $(ZLIB_FLAGS))
 
 # The rules below need the lists, which the first reading hasn't yet.
 ifneq ($(PREVIOUS_CPUGEN_SRCS),)
@@ -106,13 +115,14 @@ ifneq ($(PREVIOUS_CPUGEN_SRCS),)
 PREVIOUS_PATCHED_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(filter-out $(PREVIOUS_PATCHED_SLIRP),$(PREVIOUS_PATCHED))))
 PREVIOUS_PATCHED_SLIRP_OBJS := $(addprefix $(B)/previous/,$(PREVIOUS_PATCHED_SLIRP:.c=.o))
 PREVIOUS_GEN_OBJS := $(addprefix $(PREVIOUS_GEN)/,$(PREVIOUS_CPUGEN_SRCS:.c=.o) $(PREVIOUS_CPUDEFS_SRC:.c=.o))
-PREVIOUS_OBJS := $(addprefix $(B)/previous/,$(PREVIOUS_CORE_SRCS:.c=.o)) \
-                 $(addprefix $(B)/previous/cpu/,$(PREVIOUS_CPU_SRCS:.c=.o)) \
+PREVIOUS_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_CORE_SRCS)))) \
+                 $(addprefix $(B)/previous/cpu/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_CPU_SRCS)))) \
                  $(PREVIOUS_GEN_OBJS) \
-                 $(addprefix $(B)/previous/softfloat/,$(PREVIOUS_SOFTFLOAT_SRCS:.c=.o)) \
-                 $(addprefix $(B)/previous/dsp/,$(PREVIOUS_DSP_SRCS:.c=.o)) \
-                 $(addprefix $(B)/previous/debug/,$(PREVIOUS_DEBUG_SRCS:.c=.o)) \
-                 $(addprefix $(B)/previous/slirp/,$(PREVIOUS_SLIRP_SRCS:.c=.o)) \
+                 $(addprefix $(B)/previous/softfloat/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_SOFTFLOAT_SRCS)))) \
+                 $(addprefix $(B)/previous/dsp/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_DSP_SRCS)))) \
+                 $(addprefix $(B)/previous/debug/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_DEBUG_SRCS)))) \
+                 $(addprefix $(B)/previous/slirp/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_SLIRP_SRCS)))) \
+                 $(addprefix $(B)/previous/dimension/,$(PREVIOUS_DIMENSION_SRCS:.cpp=.o)) \
                  $(addprefix $(B)/zlib/,$(ZLIB_SRCS:.c=.o))
 
 # The generators, built for this computer with its compiler.
@@ -180,6 +190,11 @@ $(PREVIOUS_PATCHED_STAMP): $(PREVIOUS_PATCHES) $(addprefix $(PREVIOUS)/,$(PREVIO
 	done
 	@touch $@
 endif
+
+$(B)/previous/%.o: $(PREVIOUS)/%.cpp $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP) $(PREVIOUS_LOCAL_HEADERS)
+	@mkdir -p $(dir $@)
+	@echo "  CPP   $<"
+	@$(call prvsly_compile,$(PREVIOUS_CXX)) $(PREVIOUS_CXX_FLAGS) -c -o $@ $<
 
 $(B)/previous/%.o: $(PREVIOUS)/%.c $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)

@@ -1,0 +1,56 @@
+diff --git a/lib/timer.cpp b/lib/timer.cpp
+index b678339..38e2e6c 100644
+--- a/lib/timer.cpp
++++ b/lib/timer.cpp
+@@ -184,8 +184,10 @@ boolean CTimer::SetTime (unsigned nTime, boolean bLocal)
+ 
+ 	if (!bLocal)
+ 	{
++		// Keep the Unix time unsigned here. A cast to int would reject every
++		// value after 2038 when the offset is negative.
+ 		if (    nSecondsDiff < 0
+-		    && -nSecondsDiff > (int) nTime)
++		    && nTime < (unsigned) -nSecondsDiff)
+ 		{
+ 			return FALSE;
+ 		}
+@@ -333,7 +335,9 @@ unsigned CTimer::GetUniversalTime (void) const
+ 	unsigned nResult = m_nTime;
+ 
+ 	int nSecondsDiff = m_nMinutesDiff * 60;
+-	if (nSecondsDiff > (int) nResult)
++	// Only a positive offset can precede the Unix epoch. Keeping nResult
++	// unsigned also makes this check valid after 2038.
++	if (nSecondsDiff > 0 && (unsigned) nSecondsDiff > nResult)
+ 	{
+ 		return 0;
+ 	}
+@@ -351,7 +355,9 @@ boolean CTimer::GetUniversalTime (unsigned *pSeconds, unsigned *pMicroSeconds)
+ 	m_TimeSpinLock.Release ();
+ 
+ 	int nSecondsDiff = m_nMinutesDiff * 60;
+-	if (nSecondsDiff > (int) nTime)
++	// As above, do not turn the unsigned Unix time into a negative int
++	// after 2038. Only a positive offset needs this underflow check.
++	if (nSecondsDiff > 0 && (unsigned) nSecondsDiff > nTime)
+ 	{
+ 		return FALSE;
+ 	}
+diff --git a/lib/net/ntpclient.cpp b/lib/net/ntpclient.cpp
+index afdaae7..e5a603a 100644
+--- a/lib/net/ntpclient.cpp
++++ b/lib/net/ntpclient.cpp
+@@ -101,11 +101,8 @@ unsigned CNTPClient::GetTime (CIPAddress &rServerIP)
+ 			     | (unsigned) RecvPacket[42] << 8
+ 			     | (unsigned) RecvPacket[43];
+ 
+-	if (nSecondsSince1900 < SEVENTY_YEARS)
+-	{
+-		return 0;
+-	}
+-
++	// The NTP seconds wrap at 2036. Unsigned subtraction maps both the
++	// first era after 1970 and the next one to Unix time through 2106.
+ 	unsigned nTime = nSecondsSince1900 - SEVENTY_YEARS;
+ 	
+ 	return nTime;

@@ -9,7 +9,6 @@ request is refused before an action. The proxy stops after the test.
 import http.client
 import json
 import threading
-import time
 import urllib.error
 import urllib.request
 
@@ -17,14 +16,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 
 HOST = "next4.fritz.box"
-EXPECTED = "This machine does not answer to the name this page was opened under. Open it under the machine's own name or address."
+EXPECTED = ("This machine does not answer to the name this page was opened under. "
+            "Open it under the machine's own name or address.")
 
 
 class Proxy(BaseHTTPRequestHandler):
     def forward(self, method):
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length) if length else None
-        headers = {"Host": HOST + "." if self.path.startswith("/api/") and not self.path.startswith("/api/status") and not self.path.startswith("/api/session") else HOST}
+        wrong_host = (self.path.startswith("/api/")
+                      and not self.path.startswith("/api/status")
+                      and not self.path.startswith("/api/session"))
+        headers = {"Host": HOST + "." if wrong_host else HOST}
         for name in ("Cookie", "Content-Type", "Origin"):
             value = self.headers.get(name)
             if value is not None:
@@ -40,7 +43,10 @@ class Proxy(BaseHTTPRequestHandler):
                 self.send_header("Set-Cookie", answer.getheader("Set-Cookie"))
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.wfile.write(data)
+            except BrokenPipeError:
+                pass
         finally:
             connection.close()
 
@@ -69,25 +75,33 @@ def main():
             raise AssertionError("the proxy did not return the Pi's 421")
 
         password = open("/tmp/f12-174-changed-password", encoding="utf-8").readline().rstrip("\r\n")
-        request = urllib.request.Request(address + "/api/session", data=json.dumps({"password": password}).encode("utf-8"),
-                                         headers={"Content-Type": "application/json", "Origin": "http://next4.fritz.box"}, method="POST")
+        request = urllib.request.Request(
+            address + "/api/session",
+            data=json.dumps({"password": password}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": "http://next4.fritz.box"},
+            method="POST")
         with urllib.request.urlopen(request, timeout=10) as response:
-            cookie_name, cookie_value = response.headers.get("Set-Cookie").split(";", 1)[0].split("=", 1)
+            cookie = response.headers.get("Set-Cookie").split(";", 1)[0]
+            cookie_name, cookie_value = cookie.split("=", 1)
 
         with sync_playwright() as playwright:
             browser = playwright.webkit.launch(headless=True)
             context = browser.new_context(viewport={"width": 1700, "height": 1150})
-            context.add_cookies([{"name": cookie_name, "value": cookie_value, "domain": "127.0.0.1", "path": "/"}])
+            context.add_cookies([
+                {"name": cookie_name, "value": cookie_value, "domain": "127.0.0.1", "path": "/"},
+            ])
             page = context.new_page()
             page.goto(address)
-            page.evaluate("document.querySelector('nx-ask').close?.(true)")
+            page.evaluate(
+                "document.querySelector('nx-ask').close?.(true)")
             page.wait_for_timeout(1000)
             page.evaluate("document.querySelector('nx-window[name=pi]').open()")
             page.wait_for_function("document.getElementById('pi-reboot').disabled === false")
             page.evaluate("document.getElementById('pi-reboot').click()")
             page.evaluate("document.querySelector('#ask [data-answer=yes]').focus()")
             page.keyboard.press("Space")
-            page.wait_for_function("document.getElementById('pi-note').textContent.includes(%s)" % repr(EXPECTED))
+            page.wait_for_function(
+                "document.getElementById('pi-note').textContent.includes(%s)" % repr(EXPECTED))
             browser.close()
         print("request.another-host is shown in headless WebKit")
     finally:

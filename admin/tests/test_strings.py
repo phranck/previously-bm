@@ -134,6 +134,45 @@ def test_every_answer_the_service_can_give_has_a_sentence(english):
         assert key in english or any(other.startswith(key + ".") for other in english), key
 
 
+#: The kernel's admin, one module per subject in `interface/admin-*/` of the
+#: repository, which declares each name it answers with as a constant.
+KERNEL_ADMIN = INTERFACE.parent.parent / "interface"
+
+#: A name the kernel declares, such as `kReasonKioskBusy = "emulator.busy"`.
+#: Only the `topic.what-happened` form counts, because `kReasonUnknown` in
+#: `admin-http/response_head.hpp` is the HTTP reason phrase `Unknown`, which
+#: goes into a status line and never reaches the page.
+KERNEL_REASON = re.compile(r'constexpr std::string_view kReason\w* = "([a-z]+\.[a-z-]+)"')
+
+#: The kernel's modules whose routes no page asks: `admin-test`, which
+#: `tests/pi/testloop.py` drives, and `admin-utcp`, which a tool client reads.
+NOT_FOR_THE_PAGE = {"admin-test", "admin-utcp"}
+
+#: A name every kernel answers with, so a scan that finds it has read the
+#: modules at all.
+ALWAYS_DECLARED = "request.unreadable"
+
+
+def test_every_answer_the_kernel_can_give_has_a_sentence(english):
+    """The kernel sends a name for what happened, as the Python service does,
+    and the page says it through the same catalogs. A name declared there and
+    missing here reaches the screen as `told.emulator.busy`."""
+    declared = set()
+    for path in sorted(KERNEL_ADMIN.glob("admin-*/*.[ch]pp")):
+        if path.parent.name in NOT_FOR_THE_PAGE or path.stem.endswith("_test"):
+            continue
+        declared.update(KERNEL_REASON.findall(path.read_text(encoding="utf-8")))
+
+    assert ALWAYS_DECLARED in declared
+    missing = [
+        reason for reason in sorted(declared)
+        if f"told.{reason}" not in english
+        and not any(other.startswith(f"told.{reason}.") for other in english)
+    ]
+
+    assert missing == []
+
+
 def test_every_setting_the_editor_offers_has_a_sentence(english):
     """The note under a group is the sentence for what is chosen there, keyed
     by the value, so a value the service can offer and the catalog cannot

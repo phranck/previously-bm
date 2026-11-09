@@ -14,6 +14,7 @@ import urllib.request
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
+import testloop
 
 HOST = "next4.fritz.box"
 EXPECTED = ("This machine does not answer to the name this page was opened under. "
@@ -74,7 +75,7 @@ def main():
         else:
             raise AssertionError("the proxy did not return the Pi's 421")
 
-        password = open("/tmp/f12-174-changed-password", encoding="utf-8").readline().rstrip("\r\n")
+        password = testloop.admin_password()
         request = urllib.request.Request(
             address + "/api/session",
             data=json.dumps({"password": password}).encode("utf-8"),

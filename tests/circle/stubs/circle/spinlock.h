@@ -1,7 +1,7 @@
 //
 // spinlock.h
 //
-// Stands in for Circle's `CSpinLock` in the host tests of `patches/circle/`,
+// Stands in for Circle's `CSpinLock` in the host tests of `tests/circle/`,
 // which run Circle's code on one thread, so the lock has nothing to hold
 // off. The heap allocator holds its lock around its free lists
 // (`lib/heapallocator.cpp`), the network code around its queues and timers.

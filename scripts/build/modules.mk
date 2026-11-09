@@ -5,6 +5,6 @@
 # the build and the gate find the same modules.
 #
 
-PRVSLY_MODULE_ROOTS := core host boards emulator interface patches
+PRVSLY_MODULE_ROOTS := core host boards emulator interface patches tests
 MODULES :=
 include $(sort $(shell find $(wildcard $(PRVSLY_MODULE_ROOTS)) -name module.mk))

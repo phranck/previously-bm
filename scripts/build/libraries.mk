@@ -6,7 +6,7 @@
 # time. Each board therefore gets its own copy, build/<board>/circle-stdlib,
 # made from the committed sources of third_party/circle-stdlib and the
 # submodules the build needs, so the working tree is never patched. The
-# copy gets patches/circle/ and patches/circle-newlib/, is configured for
+# copy gets patches/circle-newlib/, is configured for
 # the board with Circle's options (scripts/build/circle_options.mk), and
 # built with the addons the kernel links.
 #
@@ -24,7 +24,6 @@ PRVSLY_BOARDS := pi4 pi5
 prvsly_stdlib_sources := third_party/circle-stdlib
 # The submodules circle-stdlib's configure and build read.
 prvsly_stdlib_submodules := libs/circle libs/circle-newlib libs/circle/addon/wlan/hostap
-prvsly_circle_patches := $(sort $(wildcard patches/circle/*.diff))
 prvsly_circle_newlib_patches := $(sort $(wildcard patches/circle-newlib/*.diff))
 # The addons the kernel links besides those circle-stdlib builds: the
 # card's file system and Wi-Fi.
@@ -46,7 +45,7 @@ prvsly_raspi = $(patsubst pi%,%,$(1))
 # newer than the copy as well.
 prvsly_stdlib_inputs := $(shell git -C $(prvsly_stdlib_sources) rev-parse HEAD) \
 	$(foreach submodule,$(prvsly_stdlib_submodules),$(shell git -C $(prvsly_stdlib_sources)/$(submodule) rev-parse HEAD)) \
-	$(prvsly_circle_patches) $(prvsly_circle_newlib_patches) $(PRVSLY_CIRCLE_OPTIONS)
+	$(prvsly_circle_newlib_patches) $(PRVSLY_CIRCLE_OPTIONS)
 
 # circle-stdlib's configure needs bash 4 and GNU getopt; on macOS they come
 # from Homebrew (brew install bash gnu-getopt), ahead of the system's.
@@ -73,16 +72,13 @@ build/$(1)/stdlib-inputs: FORCE
 	@echo '$(prvsly_stdlib_inputs)' > $$@.new
 	@cmp -s $$@.new $$@ && rm -f $$@.new || mv $$@.new $$@
 
-$(call prvsly_stdlib,$(1))/.copied: build/$(1)/stdlib-inputs $(prvsly_circle_patches) $(prvsly_circle_newlib_patches)
+$(call prvsly_stdlib,$(1))/.copied: build/$(1)/stdlib-inputs $(prvsly_circle_newlib_patches)
 	@echo "  COPY  circle-stdlib for the $(1)"
 	@rm -rf $(call prvsly_stdlib,$(1)) && mkdir -p $(call prvsly_stdlib,$(1))
 	@git -C $(prvsly_stdlib_sources) archive HEAD | tar -x -C $(call prvsly_stdlib,$(1))
 	@for submodule in $(prvsly_stdlib_submodules); do \
 		mkdir -p $(call prvsly_stdlib,$(1))/$$$$submodule && \
 		git -C $(prvsly_stdlib_sources)/$$$$submodule archive HEAD | tar -x -C $(call prvsly_stdlib,$(1))/$$$$submodule || exit 1; \
-	done
-	@for patch in $(prvsly_circle_patches); do \
-		echo "  PATCH $$$$patch"; patch -s -p1 -d $(call prvsly_stdlib,$(1))/libs/circle < $$$$patch || exit 1; \
 	done
 	@for patch in $(prvsly_circle_newlib_patches); do \
 		echo "  PATCH $$$$patch"; patch -s -p1 -d $(call prvsly_stdlib,$(1))/libs/circle-newlib < $$$$patch || exit 1; \

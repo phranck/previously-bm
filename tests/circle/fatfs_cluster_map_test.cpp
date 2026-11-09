@@ -2,7 +2,7 @@
 // fatfs_cluster_map_test.cpp
 //
 // Tests of the cluster map FatFs makes for a big file as it is opened
-// (patches/circle/fatfs_cluster_map.diff), on a FAT16 volume in memory: a
+// (tests/circle/fatfs_cluster_map.diff), on a FAT16 volume in memory: a
 // file of 1 MiB or more gets its map, as big as it needs, and a smaller one
 // or one opened to append gets none; a seek back by one cluster costs one
 // read with the map and the whole cluster chain without; what is read after

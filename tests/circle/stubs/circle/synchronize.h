@@ -2,7 +2,7 @@
 // synchronize.h
 //
 // Stands in for Circle's `synchronize.h` in the host tests of
-// `patches/circle/`. The heap allocator needs only the cache line length its
+// `tests/circle/`. The heap allocator needs only the cache line length its
 // blocks are aligned to, and the network code the level its spin locks run
 // at; Circle's own header also has the Arm barriers, which the host can't
 // build.

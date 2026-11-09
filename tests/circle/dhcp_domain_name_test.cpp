@@ -3,7 +3,7 @@
 //
 // Tests of the domain name a DHCP server gives, read from the value of its
 // option 15 (include/circle/net/dhcpdomainname.h, which
-// patches/circle/dhcp_domain_name.diff adds to Circle): a name of labels
+// tests/circle/dhcp_domain_name.diff adds to Circle): a name of labels
 // joined by dots is kept as it is; NUL bytes at the end and one dot after the
 // last label are dropped; and a value that is empty, too long, has an empty
 // or too long label, a label that begins or ends with a hyphen, or any

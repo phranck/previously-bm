@@ -18,7 +18,7 @@ import depends
 # interface, and a board module that uses both and a file outside the
 # modules.
 PASSING_TREE = {
-    "scripts/build/modules.mk": "PRVSLY_MODULE_ROOTS := core host boards patches\n",
+    "scripts/build/modules.mk": "PRVSLY_MODULE_ROOTS := core host boards patches tests\n",
     "core/text/module.mk": (
         "MODULES += core/text\n"
         "core/text.interface := core/text/text.hpp\n"
@@ -149,11 +149,11 @@ class GateTest(unittest.TestCase):
                         "core/text: its test_depends names core/testing, which it doesn't include")
 
     def test_custom_test_counts(self):
-        self.write("patches/circle/module.mk", (
-            "MODULES += patches/circle\npatches/circle.sources :=\npatches/circle.depends :=\n"
-            "patches/circle.test_depends := core/testing\npatches/circle.tests :=\n"
-            "ifdef HOST_TESTS\nCUSTOM_TESTS += patches/circle/heap_test\nendif\n"))
-        self.write("patches/circle/heap_test.cpp", '#include "core/testing/check.hpp"\n')
+        self.write("tests/circle/module.mk", (
+            "MODULES += tests/circle\ntests/circle.sources :=\ntests/circle.depends :=\n"
+            "tests/circle.test_depends := core/testing\ntests/circle.tests :=\n"
+            "ifdef HOST_TESTS\nCUSTOM_TESTS += tests/circle/heap_test\nendif\n"))
+        self.write("tests/circle/heap_test.cpp", '#include "core/testing/check.hpp"\n')
         self.assertEqual(self.problems(), [])
 
     def test_include_not_rooted(self):

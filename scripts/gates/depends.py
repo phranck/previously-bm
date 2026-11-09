@@ -42,6 +42,7 @@ LAYERS = {
     "interface": {"core", "host", "emulator", "interface"},
     "boards": {"core", "host", "emulator", "interface", "boards"},
     "patches": {"core"},
+    "tests": {"core"},
 }
 # The makefiles that write headers no tree holds: the test build's switch
 # (kernel.mk's prvsly_write_if_changed), and the kit's headers and the F12

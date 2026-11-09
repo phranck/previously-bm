@@ -12,9 +12,9 @@ CIRCLE_NEWLIB_SOURCES := third_party/circle-stdlib/libs/circle-newlib
 CIRCLE_NEWLIB_COPY := $(OUT)/patches/circle-newlib/circle-newlib
 CIRCLE_NEWLIB_PATCHES := $(sort $(wildcard patches/circle-newlib/*.diff))
 CIRCLE_NEWLIB_TEST_OBJECTS := $(OUT)/patches/circle-newlib/io.o $(OUT)/patches/circle-newlib/filetable.o
-CIRCLE_NEWLIB_FATFS_OBJECTS := $(OUT)/patches/circle/ff.o $(OUT)/patches/circle/ffunicode.o
+CIRCLE_NEWLIB_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 # The host's off_t has the same 64-bit width as newlib's _off_t on AArch64.
-CIRCLE_NEWLIB_TEST_FLAGS = -Ipatches/circle-newlib/stubs -Ipatches/circle/stubs \
+CIRCLE_NEWLIB_TEST_FLAGS = -Ipatches/circle-newlib/stubs -Itests/circle/stubs \
                            -isystem $(CIRCLE_NEWLIB_COPY)/libgloss/circle \
                            -isystem third_party/circle-stdlib/include \
                            -isystem $(CIRCLE_NEWLIB_COPY)/host-include \
@@ -35,7 +35,7 @@ $(CIRCLE_NEWLIB_COPY)/.patched: $(CIRCLE_NEWLIB_PATCHES)
 	@touch $@
 
 $(CIRCLE_NEWLIB_TEST_OBJECTS): $(OUT)/patches/circle-newlib/%.o: $(CIRCLE_NEWLIB_COPY)/.patched \
-    $(OUT)/patches/circle/circle/.patched $(CIRCLE_NEWLIB_TEST_HEADERS)
+    $(OUT)/tests/circle/circle/.copied $(CIRCLE_NEWLIB_TEST_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_NEWLIB_TEST_FLAGS) -Wall -c -o $@ \
 		$(CIRCLE_NEWLIB_COPY)/libgloss/circle/$*.cpp

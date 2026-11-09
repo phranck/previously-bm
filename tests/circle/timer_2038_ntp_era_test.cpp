@@ -2,7 +2,7 @@
 // timer_2038_ntp_era_test.cpp
 //
 // Tests Circle's real timer.cpp and ntpclient.cpp after applying
-// patches/circle/timer_2038_ntp_era.diff. CTimer must keep Unix time valid
+// tests/circle/timer_2038_ntp_era.diff. CTimer must keep Unix time valid
 // after the signed 32-bit boundary, including time zones on both sides of
 // UTC. The NTP client must map era 0 and era 1 to Unix seconds, including
 // the exact rollover second.

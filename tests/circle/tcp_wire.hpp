@@ -2,8 +2,8 @@
  * @file tcp_wire.hpp
  * @brief The peer's end of the wire in the TCP tests of Circle's patches.
  *
- * `patches/circle/tcp_repeated_syn_test.cpp` and
- * `patches/circle/tcp_reset_timer_test.cpp` run Circle's real TCP code against
+ * `tests/circle/tcp_repeated_syn_test.cpp` and
+ * `tests/circle/tcp_reset_timer_test.cpp` run Circle's real TCP code against
  * the fake network layer of `stubs/circle/net/networklayer.h`. This header
  * builds the segments a peer puts on the wire and reads the segments the Pi
  * sent, in the byte order and the header layout of Circle's

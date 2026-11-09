@@ -172,7 +172,8 @@ export interface ToldValues {
   "setup.file-error": { error: string };
 
   // what the kernel's admin refuses with, from interface/admin-frame/reasons.hpp
-  // of the fork. None of them carries a value.
+  // and interface/admin-emulator/emulator_routes.hpp of the fork. Only
+  // `machine.set-for-next-start` carries values.
   "request.another-host": {};
   "request.another-origin": {};
   "request.too-large": {};
@@ -190,7 +191,13 @@ export interface ToldValues {
   "stream.too-many": {};
   "server.busy": {};
   "server.error": {};
-  "machine.set-for-next-start": {};
+  /** The kernel's answer to POST /api/machine, which writes previous.cfg for
+   *  the next start rather than restarting the emulator. `machine` is the
+   *  chosen machine's name, `lines` how many lines of previous.cfg changed. */
+  "machine.set-for-next-start": { machine: string; lines: number };
+  "screen.not-running": {};
+  "screen.unreadable": {};
+  "picture.no-such": {};
   /** Beside the fields of GET /api/update and GET /api/updates rather than
    *  instead of them. */
   "update.no-source": {};
@@ -934,10 +941,12 @@ export type ChangeFailed =
   | "rollback.back-as-before"
   | "rollback.nothing-runs";
 
-/** POST /api/machine, from change.to_machine. */
+/** POST /api/machine, from change.to_machine, and from the kernel's admin,
+ *  which answers `machine.set-for-next-start` where Python answers
+ *  `machine.running`. */
 export type MachineAnswer =
   | (Outcome<
-      "machine.running" | "machine.was-already-set",
+      "machine.running" | "machine.set-for-next-start" | "machine.was-already-set",
       "saved.not-readable" | "machine.no-such" | ChangeFailed
     > &
       StatusAnswer)

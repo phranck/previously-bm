@@ -3,7 +3,8 @@
 //
 // Stands in for Circle's `CTimer` in the TCP tests,
 // `tests/circle/tcp_repeated_syn_test.cpp` and
-// `tests/circle/tcp_reset_timer_test.cpp`. A TCP connection reads the time
+// `tests/circle/tcp_reset_timer_test.cpp`, and in the DHCP test,
+// `tests/circle/dhcp_domain_name_test.cpp`. A TCP connection reads the time
 // for its initial sequence number and starts timers for its retransmissions
 // (`lib/net/tcpconnection.cpp`). The test moves the time by hand. The timer
 // keeps a record of the kernel timers that are started and not yet cancelled,
@@ -85,6 +86,16 @@ class CTimer {
   /// @brief Reads the time.
   /// @return The whole seconds the test set.
   unsigned GetTime() const { return m_Seconds; }
+
+  /// @brief Reads the seconds since the system started, which the DHCP client
+  /// times its lease with (`lib/net/dhcpclient.cpp`).
+  /// @return The whole seconds the test set, the same as `GetTime()`.
+  unsigned GetUptime() const { return m_Seconds; }
+
+  /// @brief Reads the clock's ticks, which the DHCP client mixes into its
+  /// transaction ID (`lib/net/dhcpclient.cpp`).
+  /// @return The ticks the test set, the same as `GetTicks()`.
+  unsigned GetClockTicks() const { return m_Ticks; }
 
   /// @brief Starts a timer that never runs, and records it as live.
   /// @param delay How long Circle would wait; unused.

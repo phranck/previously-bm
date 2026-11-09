@@ -344,7 +344,7 @@ void prvsly_next_find_roms(void);
  *        (`boards/raspberry-pi/admin/pi_board_source.cpp`); any core may ask.
  * @return Its size in whole megabytes, by the machine `32`, `64` or `128`,
  *         without the video memory and the ROM; `0` before Previous allocates
- *         it and after it is freed (`prvsly_next_ram_allocated()` in
+ *         it and after it is freed (`host_ram_allocated()` in
  *         `emulator/previous/host/prefix.h`).
  */
 unsigned prvsly_next_ram_megabytes(void);

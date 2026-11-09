@@ -14,9 +14,9 @@
  * the Pi.
  *
  * It also declares the call Previous's `File_Write` makes to the front end
- * after each write to a file of the NeXT's (`prvsly_next_file_written()`),
+ * after each write to a file of the NeXT's (`host_file_written()`),
  * and the one its `memory_init` and `memory_uninit` make with the size of the
- * NeXT's RAM (`prvsly_next_ram_allocated()`).
+ * NeXT's RAM (`host_ram_allocated()`).
  *
  * Every build of Previous's files includes this with `-include`
  * (`PRVSLY_PREVIOUS_PREFIX` in `emulator/previous/host/module.mk`, used by
@@ -61,7 +61,7 @@ FILE *prvsly_temporary_file(void);
  *
  * @param size The bytes written, any.
  */
-void prvsly_next_file_written(uint32_t size);
+void host_file_written(uint32_t size);
 
 /**
  * @brief Notes how much RAM Previous holds for the NeXT.
@@ -77,7 +77,7 @@ void prvsly_next_file_written(uint32_t size);
  *        video memory and ROM left out; `0` once it is freed or its allocation
  *        failed.
  */
-void prvsly_next_ram_allocated(uint32_t bytes);
+void host_ram_allocated(uint32_t bytes);
 
 /**
  * @brief Whether the host's clock has been set to the real time.
@@ -91,7 +91,7 @@ void prvsly_next_ram_allocated(uint32_t bytes);
  *         counts from 1970 (`prvsly::ClockIsSet()` in
  *         `core/network/clock_set.hpp`).
  */
-bool prvsly_next_clock_is_set(void);
+bool host_clock_is_set(void);
 
 #ifdef __cplusplus
 }

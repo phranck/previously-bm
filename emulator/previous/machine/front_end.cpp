@@ -556,7 +556,7 @@ void prvsly_next_idle() {
   }
 }
 
-void prvsly_next_file_written(uint32_t size) {
+void host_file_written(uint32_t size) {
   s_Front.sync.Written(prvsly_time(), size);
 }
 

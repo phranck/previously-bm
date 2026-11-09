@@ -8,7 +8,8 @@ import reboot_response
 
 class AcceptedRebootTest(unittest.TestCase):
     def test_the_successful_immediate_reboot_answer(self):
-        body = b'{"ok":true,"reason":"board.on-its-way","action":"reboot","running":true}'
+        body = (b'{"ok":true,"reason":"board.on-its-way",'
+                b'"action":"reboot","running":true}')
         self.assertTrue(reboot_response.accepted_reboot(body))
 
     def test_another_action_reason_or_state_is_not_accepted(self):

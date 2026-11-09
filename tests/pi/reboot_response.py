@@ -18,8 +18,8 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import pilock
-import testloop
+import pilock  # noqa: E402
+import testloop  # noqa: E402
 
 WHO = "issue134-pi-reboot"
 REBOOT_ROUTE = "/api/pi/reboot"
@@ -60,7 +60,8 @@ def save_bytes(run_dir, relative, data):
 
 
 def save_json(run_dir, relative, value):
-    save_bytes(run_dir, relative, (json.dumps(value, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+    save_bytes(run_dir, relative,
+               (json.dumps(value, indent=2, sort_keys=True) + "\n").encode("utf-8"))
 
 
 def download_originals(host, run_dir):
@@ -130,7 +131,8 @@ def preflight(host, run_dir):
         raise Failure("the Pi does not run a test build")
     state = json.loads(testloop.request(host, SYSTEM_STATE_ROUTE))
     previous = state.get("previous", {})
-    if previous.get("running") is not True or previous.get("ready") is not True or previous.get("dialog") != "none":
+    if (previous.get("running") is not True or previous.get("ready") is not True
+            or previous.get("dialog") != "none"):
         raise Failure("the Pi does not show its original Workspace")
     save_json(run_dir, "status-before.json", status)
     save_json(run_dir, "system-state-before.json", state)
@@ -161,7 +163,8 @@ def main(arguments):
         return 2
     host, run_dir = arguments
     run_dir = os.path.abspath(run_dir)
-    if os.path.lexists(run_dir) and (not os.path.isdir(run_dir) or os.path.islink(run_dir) or os.listdir(run_dir)):
+    if os.path.lexists(run_dir) and (
+            not os.path.isdir(run_dir) or os.path.islink(run_dir) or os.listdir(run_dir)):
         print("RUN_DIR must be new or empty", file=sys.stderr)
         return 2
     os.makedirs(run_dir, mode=0o700, exist_ok=True)
@@ -188,7 +191,8 @@ def main(arguments):
         after = wait_for_new_boot(host, boot_before, response_received, run_dir)
         if after["boot"] == boot_before:
             raise Failure("the Pi did not report another boot")
-        save_bytes(run_dir, "after.ppm", testloop.wait_for_screen(host, "workspace", testloop.WORKSPACE_WAIT_SECONDS))
+        save_bytes(run_dir, "after.ppm",
+                   testloop.wait_for_screen(host, "workspace", testloop.WORKSPACE_WAIT_SECONDS))
         state = json.loads(testloop.request(host, SYSTEM_STATE_ROUTE))
         save_json(run_dir, "system-state-after.json", state)
         if not verify_original_files(host, originals, run_dir):
@@ -203,12 +207,18 @@ def main(arguments):
             "lease_released": True,
         }
     except BaseException as error:
-        report = {"host": host, "error": safe_error(error), "run_dir": run_dir, "lease_released": False}
+        report = {
+            "host": host,
+            "error": safe_error(error),
+            "run_dir": run_dir,
+            "lease_released": False,
+        }
         if reboot_started:
             try:
                 restore_original_files(host, originals)
-                save_bytes(run_dir, "recovery-workspace.ppm",
-                           testloop.wait_for_screen(host, "workspace", testloop.WORKSPACE_WAIT_SECONDS))
+                workspace = testloop.wait_for_screen(
+                    host, "workspace", testloop.WORKSPACE_WAIT_SECONDS)
+                save_bytes(run_dir, "recovery-workspace.ppm", workspace)
                 if not verify_original_files(host, originals, run_dir):
                     raise Failure("the recovery did not restore every original file")
                 report["recovery"] = "Workspace and original files restored"

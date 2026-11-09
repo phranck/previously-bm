@@ -65,6 +65,14 @@ class Network {
   /// @return The connection's handle, the lowest free one.
   int Listen() { return m_Transport.Listen(kPort, IPPROTO_TCP); }
 
+  /// @brief Gives up a handle, as `CSocket::Accept()` does for a waiting connection that has terminated.
+  /// @param handle The handle.
+  void Disconnect(int handle) {
+    m_Transport.Disconnect(handle);
+    m_Transport.Process();
+    m_Wire.TakeSent();
+  }
+
   /// @brief Sends a segment from a client to the Pi and lets the transport layer handle it.
   /// @param client_port The client's port.
   /// @param flags The segment's flags, `kFlag...` ored.
@@ -105,7 +113,7 @@ class Network {
 
 /// @brief Makes the state a busy socket has: a connection that is in SYN-RECEIVED has a higher handle than a listening one.
 ///
-/// Two connections wait. A client connects to the first one, resets, and its connection is deleted, which frees the first slot. A second
+/// Two connections wait. A client connects to the first one and resets, and its handle is given up, which frees the first slot. A second
 /// client's SYN goes to the second connection. `CSocket::Accept()` then opens a new listening connection, which takes the free first slot.
 /// @param network The network, with no connection yet.
 /// @return What the Pi answered the second client's SYN with.
@@ -116,6 +124,7 @@ Segment ArrangeSynReceivedAboveAListener(Network &network) {
   network.ClientSends(kSecondClientPort, kFlagAck, kOtherClientSequence + 1, synack.at(0).sequence + 1);
   network.ClientSends(kSecondClientPort, kFlagReset | kFlagAck, kOtherClientSequence + 1, synack.at(0).sequence + 1);
   Check(!network.HasPeer(0), kName, "the reset connection is gone");
+  network.Disconnect(0);
 
   const std::vector<Segment> answer = network.ClientSends(kFirstClientPort, kFlagSyn, kFirstClientSequence, 0);
   Check(answer.size() == 1 && answer.at(0).flags == (kFlagSyn | kFlagAck) && answer.at(0).acknowledgment == kFirstClientSequence + 1, kName,

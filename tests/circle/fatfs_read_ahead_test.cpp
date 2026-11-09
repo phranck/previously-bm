@@ -112,6 +112,7 @@ class Card {
   /// @return The sectors read, 0 while the card fails.
   static unsigned ReadAhead(void *context, u8 *buffer, u64 sector, unsigned max_count) {
     auto *card = static_cast<Card *>(context);
+    ++card->read_aheads;
     if (card->failing || sector >= kCardSectors) {
       return 0;
     }
@@ -162,9 +163,10 @@ class Card {
     return right;
   }
 
-  unsigned commands = 0;  ///< The commands the card was given.
-  unsigned largest = 0;   ///< The most sectors one command read.
-  bool failing = false;   ///< Whether a read-ahead fails.
+  unsigned commands = 0;     ///< The commands the card was given.
+  unsigned largest = 0;      ///< The most sectors one command read.
+  unsigned read_aheads = 0;  ///< The read-aheads tried, failed ones included.
+  bool failing = false;      ///< Whether a read-ahead fails.
 
  private:
   /// @brief The byte a sector holds now.
@@ -256,6 +258,43 @@ void FailedReadAheadFallsBack() {
         "a failed read-ahead leaves each read to the card");
 }
 
+/// @brief After a failed read-ahead the run reads nothing ahead, so a bad
+/// sector nobody asked for is not tried again on every read; a run that starts
+/// elsewhere tries again.
+void FailedReadAheadIsNotRetriedInTheRun() {
+  Card card;
+  CReadAhead ahead;
+  card.failing = true;
+  constexpr unsigned kCount = 5;
+  bool right = card.ReadRun(ahead, kRunStart, kCount, 1);
+  Check(right && card.read_aheads == 1, kName, "a failed read-ahead is tried once for the rest of its run");
+  constexpr std::uint64_t kElsewhere = 600;
+  right = card.ReadRun(ahead, kElsewhere, 2, 1) && right;
+  Check(right && card.read_aheads == 2, kName, "a run that starts elsewhere tries again");
+}
+
+/// @brief A read of DirectSectors or more that the buffer does not hold goes
+/// to the card whole, also where it follows the read before, so a large read
+/// is not copied through the buffer.
+void DirectReadGoesToTheCard() {
+  Card card;
+  CReadAhead ahead;
+  bool right = card.ReadSectors(ahead, kRunStart, 1);
+  right = card.ReadSectors(ahead, kRunStart + 1, CReadAhead::DirectSectors) && right;
+  Check(right && card.read_aheads == 0 && card.largest == CReadAhead::DirectSectors, kName,
+        "a following read of DirectSectors the buffer does not hold goes to the card whole");
+}
+
+/// @brief A read the buffer holds comes from the buffer, whatever its size.
+void HeldReadComesFromTheBuffer() {
+  Card card;
+  CReadAhead ahead;
+  bool right = card.ReadRun(ahead, kRunStart, 2, 1);
+  const unsigned before = card.commands;
+  right = card.ReadSectors(ahead, kRunStart + 1, CReadAhead::DirectSectors) && right;
+  Check(right && card.commands == before, kName, "a read of DirectSectors the buffer holds comes from the buffer");
+}
+
 /// @brief A read elsewhere ends a run.
 void ReadElsewhereEndsTheRun() {
   Card card;
@@ -299,6 +338,9 @@ int main() {
   WrittenSectorsAreServed();
   StopsAtTheEnd();
   FailedReadAheadFallsBack();
+  FailedReadAheadIsNotRetriedInTheRun();
+  DirectReadGoesToTheCard();
+  HeldReadComesFromTheBuffer();
   ReadElsewhereEndsTheRun();
   LargeReadGoesToTheCard();
   InvalidateForgets();

@@ -1,8 +1,8 @@
 //
 // tcp_reset_timer_test.cpp
 //
-// Tests that a TCP connection of Circle's (lib/net/tcpconnection.cpp, which
-// tests/circle/tcp_reset_timer.diff changes) runs no retransmission timer
+// Tests that a TCP connection of Circle's (lib/net/tcpconnection.cpp in the
+// pinned integration) runs no retransmission timer
 // once it is closed. A connection that is closed by a reset, or by the ACK
 // of its last FIN, stays in Circle's table until the transport layer's next
 // pass deletes it (CTransportLayer::Process() in lib/net/transportlayer.cpp).

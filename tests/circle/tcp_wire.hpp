@@ -1,6 +1,6 @@
 /**
  * @file tcp_wire.hpp
- * @brief The peer's end of the wire in the TCP tests of Circle's patches.
+ * @brief The peer's end of the wire in the TCP tests of Circle's integration.
  *
  * `tests/circle/tcp_repeated_syn_test.cpp` and
  * `tests/circle/tcp_reset_timer_test.cpp` run Circle's real TCP code against

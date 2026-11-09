@@ -5,7 +5,9 @@
 // CTimer must keep Unix time valid
 // after the signed 32-bit boundary, including time zones on both sides of
 // UTC. The NTP client must map era 0 and era 1 to Unix seconds, including
-// the exact rollover second.
+// the exact rollover second, refuse a reply whose Transmit Timestamp is 0 in
+// all eight bytes (RFC 4330 section 5), and refuse a reply too short to hold
+// that timestamp.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -14,6 +16,7 @@
 
 #include <circle/interrupt.h>
 #include <circle/net/ntpclient.h>
+#include <circle/net/socket.h>
 #include <circle/timer.h>
 
 #include <cstdio>
@@ -23,6 +26,8 @@
 
 namespace circle_clock_test {
 unsigned ntp_seconds = 0;
+unsigned ntp_fraction = 0;
+unsigned ntp_length = kNtpPacketSize;
 }
 
 namespace {
@@ -80,8 +85,19 @@ void TestWestOfUtc() {
   Check(timer.SetTime(1000, FALSE) == FALSE, kTimerName, "a time before the western offset reaches 1970 is refused");
 }
 
-unsigned ReadNtpTime(unsigned wire_seconds) {
+/// @brief Half a second as the fraction of an NTP timestamp, so a test timestamp is never 0 in all eight bytes.
+constexpr unsigned kHalfSecond = 0x80000000U;
+
+/// @brief Asks the real NTP client for the time, from a server whose reply the test sets.
+/// @param wire_seconds The seconds of the reply's Transmit Timestamp.
+/// @param fraction Its fraction of a second; `kHalfSecond` by default.
+/// @param length The reply's bytes; a whole packet by default.
+/// @return What `CNTPClient::GetTime()` returns: Unix seconds, or `0` for a refused reply.
+unsigned ReadNtpTime(unsigned wire_seconds, unsigned fraction = kHalfSecond,
+                     unsigned length = circle_clock_test::kNtpPacketSize) {
   circle_clock_test::ntp_seconds = wire_seconds;
+  circle_clock_test::ntp_fraction = fraction;
+  circle_clock_test::ntp_length = length;
   CNetSubSystem network;
   CNTPClient client(&network);
   CIPAddress server;
@@ -95,6 +111,13 @@ void TestNtp() {
   Check(ReadNtpTime(1) == 2085978497U, kNtpName, "the second after the rollover stays in era 1");
   Check(ReadNtpTime(61505151U) == kBefore2038, kNtpName, "the second before the 2038 boundary converts");
   Check(ReadNtpTime(61505152U) == kAfter2038, kNtpName, "the first second after the 2038 boundary converts");
+}
+
+void TestNtpRefused() {
+  Check(ReadNtpTime(0, 0) == 0, kNtpName, "a Transmit Timestamp of 0 in all eight bytes is refused");
+  Check(ReadNtpTime(0, 1) == 2085978496U, kNtpName, "seconds of 0 with a fraction are the rollover, not a missing timestamp");
+  Check(ReadNtpTime(3976214400U, kHalfSecond, 44) == 0, kNtpName, "a reply of 44 bytes lacks the fraction and is refused");
+  Check(ReadNtpTime(3976214400U, kHalfSecond, 47) == 0, kNtpName, "a reply of 47 bytes is refused");
 }
 
 }  // namespace
@@ -116,5 +139,6 @@ int main() {
   TestEastOfUtc();
   TestWestOfUtc();
   TestNtp();
+  TestNtpRefused();
   return prvsly::test::Finish();
 }

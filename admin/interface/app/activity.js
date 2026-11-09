@@ -6,7 +6,7 @@ import { NxChart, NxLeds } from "../nextstep.js";
 import { t } from "../strings.js";
 import { byId, show, targetName, theWindow } from "./page.js";
 import { modelOf, showBoard } from "./pi.js";
-import { NOTHING, costOf, decimal, memoryInUse } from "./words.js";
+import { NOTHING, costOf, decimal, memoryInUse, say } from "./words.js";
 
 /** @typedef {import("../answers.js").ActivityAnswer} ActivityAnswer */
 
@@ -15,6 +15,27 @@ import { NOTHING, costOf, decimal, memoryInUse } from "./words.js";
  *  twice, together the object `/api/activity` answers with. A request per
  *  reading would cost the service more than the readings themselves. */
 const STREAM = "/api/activity/stream";
+
+/**
+ * Reads why the service refused a stream. A successful diagnostic request is
+ * canceled at once, so it does not hold a stream open of its own.
+ * @returns {Promise<string | null>} The reason, or null where there is none.
+ */
+async function readTheStreamRefusal() {
+  try {
+    const answer = await fetch(STREAM);
+    if (answer.ok) {
+      try { await answer.body?.cancel(); } catch { /* The stream is already gone. */ }
+      return null;
+    }
+    const body = await answer.json();
+    const reason = typeof body?.reason === "string" ? body.reason : body?.error;
+    if (reason === "too many streams") return "stream.too-many";
+    return typeof reason === "string" && reason ? reason : null;
+  } catch {
+    return null;
+  }
+}
 
 /** How long to wait before opening the stream again where the service closed
  *  it for good, such as one that refused it for having too many open. A stream
@@ -91,8 +112,10 @@ function openTheStream() {
     lastReading = { ...lastReading, cores };
     drawActivity(lastReading);
   });
-  opened.addEventListener("error", () => {
+  opened.addEventListener("error", async () => {
     drawActivity(null);
+    const reason = await readTheStreamRefusal();
+    if (stream === opened && reason) drawActivity(null, { reason });
     if (opened.readyState !== EventSource.CLOSED || stream !== opened) return;
     stream = null;
     setTimeout(openTheStream, AGAIN_MS);
@@ -117,9 +140,12 @@ function redrawActivity() {
  * @param {ActivityAnswer | null} activity - The reading, or null where the
  *   service is not answering. Every figure inside it may be null as well, and
  *   a figure that is null is drawn as nothing rather than as zero.
+ * @param {{reason: string} | null} [refusal] - Why the service refused the
+ *   stream, where it named a reason. Its sentence replaces the generic
+ *   no-contact note.
  */
-function drawActivity(activity) {
-  show("activity-note", activity ? "" : t("note.no-service"));
+function drawActivity(activity, refusal = null) {
+  show("activity-note", refusal ? say(refusal) : activity ? "" : t("note.no-service"));
   show("activity-model", modelOf(activity));
   showBoard("activity-board", activity);
 

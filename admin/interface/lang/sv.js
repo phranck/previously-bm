@@ -342,6 +342,7 @@ export const sv = {
   "ask.board.reboot": "Starta om Raspberry Pi?",
   "ask.board.poweroff": "Stänga av Raspberry Pi?",
   "ask.board.order": "NeXTSTEP stängs först av med strömknappen. Pi:n väntar på det, eftersom en omstart under en emulator som är igång gör samma skada som att bryta strömmen mitt i en skrivning.",
+  "ask.board.poweroff-no-return": "Pi:n stängs av tills strömförsörjningen kopplas bort och återställs. Admin går inte att nå under tiden.",
   "ask.board.loss": "Osparat arbete i program som är igång går förlorat.",
 
   /* --- the board underneath --------------------------------------------- */

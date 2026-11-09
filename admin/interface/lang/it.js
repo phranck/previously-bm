@@ -342,6 +342,7 @@ export const it = {
   "ask.board.reboot": "Riavviare il Raspberry Pi?",
   "ask.board.poweroff": "Spegnere il Raspberry Pi?",
   "ask.board.order": "NeXTSTEP viene arrestato prima con il tasto di accensione. Il Pi lo aspetta, perché un riavvio sotto un emulatore in funzione fa gli stessi danni di un'interruzione di corrente nel mezzo di una scrittura.",
+  "ask.board.poweroff-no-return": "Il Pi rimane spento finché l'alimentazione non viene scollegata e ripristinata. L'admin non è raggiungibile fino ad allora.",
   "ask.board.loss": "Il lavoro non salvato nei programmi in funzione andrà perso.",
 
   /* --- the board underneath --------------------------------------------- */

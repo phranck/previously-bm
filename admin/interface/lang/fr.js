@@ -342,6 +342,7 @@ export const fr = {
   "ask.board.reboot": "Redémarrer le Raspberry Pi ?",
   "ask.board.poweroff": "Éteindre le Raspberry Pi ?",
   "ask.board.order": "NeXTSTEP est arrêté d'abord par la touche d'alimentation. Le Pi attend cela, car un redémarrage sous un émulateur en marche fait les mêmes dégâts qu'une coupure de courant au milieu d'une écriture.",
+  "ask.board.poweroff-no-return": "Le Pi reste éteint jusqu'à ce que son alimentation soit débranchée puis rétablie. L'admin est inaccessible d'ici là.",
   "ask.board.loss": "Le travail non enregistré dans les programmes en cours sera perdu.",
 
   /* --- the board underneath --------------------------------------------- */

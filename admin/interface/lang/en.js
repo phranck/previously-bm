@@ -355,6 +355,7 @@ export const en = {
   "ask.board.reboot": "Restart the Raspberry Pi?",
   "ask.board.poweroff": "Switch the Raspberry Pi off?",
   "ask.board.order": "NeXTSTEP is shut down through the power key first. The Pi waits for that, because a restart under a running emulator does the same damage as cutting the power in the middle of a write.",
+  "ask.board.poweroff-no-return": "The Pi stays off until its power is disconnected and restored. The admin cannot be reached until then.",
   "ask.board.loss": "Unsaved work in running programs is lost.",
 
   /* --- the board underneath --------------------------------------------- */

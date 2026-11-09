@@ -342,6 +342,7 @@ export const es = {
   "ask.board.reboot": "¿Reiniciar el Raspberry Pi?",
   "ask.board.poweroff": "¿Apagar el Raspberry Pi?",
   "ask.board.order": "NeXTSTEP se apaga primero con la tecla de encendido. El Pi espera a que ocurra, porque un reinicio bajo un emulador en marcha causa el mismo daño que cortar la corriente en mitad de una escritura.",
+  "ask.board.poweroff-no-return": "El Pi permanece apagado hasta que se desconecta y se restablece la alimentación. El admin no estará disponible hasta entonces.",
   "ask.board.loss": "El trabajo sin guardar en los programas en marcha se perderá.",
 
   /* --- the board underneath --------------------------------------------- */

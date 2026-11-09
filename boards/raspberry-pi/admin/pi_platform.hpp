@@ -13,7 +13,7 @@
 #include "interface/admin-frame/platform.hpp"
 
 #include <circle/bcmrandom.h>
-#include <circle/net/dhcpdomainname.h>
+#include <circle/net/netconfig.h>
 
 #include <array>
 #include <cstdint>
@@ -22,8 +22,11 @@
 
 namespace prvsly {
 
-/// The bytes the network name is joined with its domain in: `317`, a name of up to `DHCP_DOMAIN_LABEL_MAX` characters, a dot, and a domain of up to `DHCP_DOMAIN_NAME_MAX` characters. A hostname is at most 30 characters, and the responder adds at most 3 to it.
-inline constexpr std::size_t kQualifiedNameBytesMax = DHCP_DOMAIN_LABEL_MAX + 1 + DHCP_DOMAIN_NAME_MAX;
+/// The most characters of the network name: `63`, the longest label the DNS allows. A hostname is at most 30 characters, and the responder adds at most 3 to it.
+inline constexpr std::size_t kNetworkNameMax = 63;
+
+/// The bytes the network name is joined with its domain in: `317`, a name of up to `kNetworkNameMax` characters, a dot, and a domain of up to `NET_DOMAIN_NAME_MAX` characters, Circle's limit in `CNetConfig`.
+inline constexpr std::size_t kQualifiedNameBytesMax = kNetworkNameMax + 1 + NET_DOMAIN_NAME_MAX;
 
 /** @brief The Pi, as the admin sees it. */
 class PiPlatform final : public admin::Platform {

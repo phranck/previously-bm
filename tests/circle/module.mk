@@ -1,0 +1,149 @@
+# tests/circle: Host tests for Circle's integrated changes.
+
+MODULES += tests/circle
+tests/circle.interface :=
+tests/circle.sources :=
+tests/circle.depends :=
+tests/circle.test_depends := core/testing
+tests/circle.tests :=
+
+# The tests build Circle's include/, lib/ and addon/fatfs/ from the pinned
+# integration into a copy of their own, with the board's options
+# (scripts/build/circle_options.mk). Stand-ins for Circle's spin lock,
+# logger and cache line length (stubs/circle/) come before Circle's headers,
+# which count as a system's so that the bar holds the tests and not Circle.
+# Circle's own files build with Circle's warnings (-Wall), and every warning
+# stops the build (-Werror); FatFs's are C. Only the host tests
+# (scripts/build/host_tests.mk) define the rules.
+ifdef HOST_TESTS
+include scripts/build/circle_options.mk
+CIRCLE_SOURCES := third_party/circle-stdlib/libs/circle
+CIRCLE_COPY := $(OUT)/tests/circle/circle
+CIRCLE_TEST_FLAGS := -Itests/circle/stubs -isystem $(CIRCLE_COPY)/include -isystem $(CIRCLE_COPY)/addon/fatfs \
+                     -DAARCH=64 -DRASPPI=5 -DSTDLIB_SUPPORT=3 $(addprefix -D,$(PRVSLY_CIRCLE_OPTIONS))
+CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
+# The warnings Circle's own files build with: Circle's -Wall, each one an error.
+CIRCLE_WARNINGS := -Wall -Werror
+CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test
+
+# The clock tests use Circle's real timer.h, not the monotonic timer stub
+# used by the TCP tests. The other stand-ins provide only what timer.cpp
+# and ntpclient.cpp need on the host. RASPPI=1 keeps Arm-specific timer
+# instructions out of the host build without changing the calendar code.
+CIRCLE_CLOCK_TEST_FLAGS := -Itests/circle/clock_stubs -isystem $(CIRCLE_COPY)/include -isystem $(CIRCLE_COPY)/addon/fatfs \
+                           -DAARCH=64 -DRASPPI=1 -DSTDLIB_SUPPORT=3 $(addprefix -D,$(PRVSLY_CIRCLE_OPTIONS))
+CIRCLE_CLOCK_TEST_HEADERS := $(wildcard tests/circle/clock_stubs/circle/*.h tests/circle/clock_stubs/circle/*/*.h \
+                                        tests/circle/clock_stubs/circle/*/*/*.h)
+CIRCLE_CLOCK_LDFLAGS := -Wl,--gc-sections
+ifeq ($(shell uname),Darwin)
+CIRCLE_CLOCK_LDFLAGS := -Wl,-dead_strip
+endif
+# timer.cpp increments volatile counters in its IRQ path, which C++20
+# deprecates. That existing code is outside this patch.
+CIRCLE_CLOCK_WARNINGS := $(CIRCLE_WARNINGS) -Wno-deprecated-volatile
+
+# The copy depends on this file and the pinned Circle revision.
+$(OUT)/tests/circle/circle-revision: FORCE
+	@mkdir -p $(dir $@)
+	@git -C $(CIRCLE_SOURCES) rev-parse HEAD > $@.new
+	@cmp -s $@.new $@ && rm -f $@.new || mv $@.new $@
+
+$(CIRCLE_COPY)/.copied: $(OUT)/tests/circle/circle-revision tests/circle/module.mk
+	@rm -rf $(CIRCLE_COPY) && mkdir -p $(CIRCLE_COPY)
+	@git -C $(CIRCLE_SOURCES) archive HEAD include lib addon/fatfs | tar -x -C $(CIRCLE_COPY)
+	@touch $@
+
+$(OUT)/tests/circle/heapallocator.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/heapallocator.cpp
+
+$(OUT)/tests/circle/heap_large_blocks_test: tests/circle/heap_large_blocks_test.cpp \
+                                              $(OUT)/tests/circle/heapallocator.o core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(OUT)/tests/circle/heapallocator.o
+
+$(OUT)/tests/circle/fatfs_read_ahead_test: tests/circle/fatfs_read_ahead_test.cpp $(CIRCLE_COPY)/.copied \
+                                             core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $<
+
+$(CIRCLE_FATFS_OBJECTS): $(OUT)/tests/circle/%.o: $(CIRCLE_COPY)/.copied
+	@mkdir -p $(dir $@)
+	$(CC) -O1 -g $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/addon/fatfs/$*.c
+
+$(OUT)/tests/circle/fatfs_cluster_map_test: tests/circle/fatfs_cluster_map_test.cpp $(CIRCLE_FATFS_OBJECTS) \
+                                              core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_FATFS_OBJECTS)
+
+$(OUT)/tests/circle/usb_bolt_rollover_test: tests/circle/usb_bolt_rollover_test.cpp $(CIRCLE_COPY)/.copied \
+                                            core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -Itests/circle/usb_stubs -Itests/circle/stubs \
+		-I$(CIRCLE_COPY)/lib/usb -o $@ $<
+
+$(OUT)/tests/circle/socket.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/net/socket.cpp
+
+$(OUT)/tests/circle/socket_listen_table_test: tests/circle/socket_listen_table_test.cpp $(OUT)/tests/circle/socket.o \
+                                                core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(OUT)/tests/circle/socket.o
+
+$(OUT)/tests/circle/dhcp_domain_name_test: tests/circle/dhcp_domain_name_test.cpp $(CIRCLE_COPY)/.copied \
+                                              core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $<
+
+# The TCP tests run Circle's transport layer and TCP connections, with the
+# packets of a fake network layer (stubs/circle/net/networklayer.h), which
+# tests/circle/tcp_wire.hpp puts on the wire and reads back.
+CIRCLE_TCP_NET_NAMES := transportlayer tcpconnection udpconnection netconnection netbuffer netbufferqueue netqueue \
+                        reassemblyqueue retranstimeoutcalc ipaddress checksumcalculator netconfig tcprejector
+CIRCLE_TCP_LIB_NAMES := ptrarray ptrlist string
+CIRCLE_TCP_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/net/,$(addsuffix .o,$(CIRCLE_TCP_NET_NAMES))) \
+                      $(addprefix $(OUT)/tests/circle/tcp/lib/,$(addsuffix .o,$(CIRCLE_TCP_LIB_NAMES)))
+
+$(OUT)/tests/circle/tcp/net/%.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h) \
+                                   $(wildcard tests/circle/stubs/circle/*/*.h)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/net/$*.cpp
+
+$(OUT)/tests/circle/tcp/lib/%.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h) \
+                                   $(wildcard tests/circle/stubs/circle/*/*.h)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/$*.cpp
+
+CIRCLE_TCP_TEST_HEADERS := tests/circle/tcp_wire.hpp core/testing/check.hpp $(wildcard tests/circle/stubs/circle/*.h) \
+                           $(wildcard tests/circle/stubs/circle/*/*.h)
+
+$(OUT)/tests/circle/tcp_repeated_syn_test $(OUT)/tests/circle/tcp_reset_timer_test: $(OUT)/tests/circle/%: \
+    tests/circle/%.cpp $(CIRCLE_TCP_OBJECTS) $(CIRCLE_TCP_TEST_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_TCP_OBJECTS)
+
+$(OUT)/tests/circle/timer.o: $(CIRCLE_COPY)/.copied $(CIRCLE_CLOCK_TEST_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) $(CIRCLE_CLOCK_WARNINGS) \
+		-ffunction-sections -fdata-sections -c -o $@ $(CIRCLE_COPY)/lib/timer.cpp
+
+$(OUT)/tests/circle/ntpclient.o: $(CIRCLE_COPY)/.copied $(CIRCLE_CLOCK_TEST_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) $(CIRCLE_CLOCK_WARNINGS) \
+		-ffunction-sections -fdata-sections -c -o $@ $(CIRCLE_COPY)/lib/net/ntpclient.cpp
+
+$(OUT)/tests/circle/ptrlist.o: $(CIRCLE_COPY)/.copied $(CIRCLE_CLOCK_TEST_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) $(CIRCLE_CLOCK_WARNINGS) \
+		-ffunction-sections -fdata-sections -c -o $@ $(CIRCLE_COPY)/lib/ptrlist.cpp
+
+$(OUT)/tests/circle/timer_2038_ntp_era_test: tests/circle/timer_2038_ntp_era_test.cpp \
+    $(OUT)/tests/circle/timer.o $(OUT)/tests/circle/ntpclient.o $(OUT)/tests/circle/ptrlist.o $(CIRCLE_CLOCK_TEST_HEADERS) core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) $(CIRCLE_CLOCK_LDFLAGS) -o $@ $< \
+		$(OUT)/tests/circle/timer.o $(OUT)/tests/circle/ntpclient.o $(OUT)/tests/circle/ptrlist.o
+endif
+
+.PHONY: FORCE
+FORCE:

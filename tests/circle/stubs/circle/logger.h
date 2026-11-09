@@ -1,7 +1,7 @@
 //
 // logger.h
 //
-// Stands in for Circle's `CLogger` in the host tests of `patches/circle/`.
+// Stands in for Circle's `CLogger` in the host tests of `tests/circle/`.
 // Circle's heap allocator logs only when it runs out of memory and keeps a
 // reserve for that message (`lib/heapallocator.cpp`). The heap test's heaps
 // keep none (a reserve of `0` in `Setup()`), so a call there means the
@@ -24,7 +24,7 @@
 enum TLogSeverity {
   /// `0`: the system stops, in Circle. The heap allocator writes its
   /// `"Out of memory"` with it when `STDLIB_SUPPORT` is below `3`; the test
-  /// builds with `3` (`patches/circle/module.mk`).
+  /// builds with `3` (`tests/circle/module.mk`).
   LogPanic,
   /// `1`: something failed. The network code writes these for a segment it
   /// can't send.

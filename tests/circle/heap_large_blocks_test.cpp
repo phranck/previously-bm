@@ -2,7 +2,7 @@
 // heap_large_blocks_test.cpp
 //
 // Tests of Circle's heap allocator (lib/heapallocator.cpp) as
-// patches/circle/heap_large_blocks.diff leaves it: a freed block
+// tests/circle/heap_large_blocks.diff leaves it: a freed block
 // bigger than the largest bucket is taken again by a later request it is
 // big enough for, the smallest such block first, and never by a request a
 // bucket serves. Previous frees and allocates the NeXT's memory on every

@@ -2,8 +2,8 @@
 // synchronizationevent.h
 //
 // Stands in for Circle's `CSynchronizationEvent` in the TCP tests,
-// `patches/circle/tcp_repeated_syn_test.cpp` and
-// `patches/circle/tcp_reset_timer_test.cpp`. A TCP connection sets its
+// `tests/circle/tcp_repeated_syn_test.cpp` and
+// `tests/circle/tcp_reset_timer_test.cpp`. A TCP connection sets its
 // events as its state changes (`lib/net/tcpconnection.cpp`) and waits on
 // them only in the calls a socket makes, which the test does not make, so
 // the event holds nothing but whether it is set.

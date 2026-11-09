@@ -2,7 +2,7 @@
 // fatfs_read_ahead_test.cpp
 //
 // Tests of the read-ahead for FatFs's reads (addon/fatfs/readahead.h, which
-// patches/circle/fatfs_read_ahead.diff adds to Circle): a run of reads, each
+// tests/circle/fatfs_read_ahead.diff adds to Circle): a run of reads, each
 // starting within or right after the one before, costs the card one command
 // for each read-ahead, which starts at CReadAhead::FirstSectors and doubles
 // up to CReadAhead::Sectors while the run goes on. That holds for the

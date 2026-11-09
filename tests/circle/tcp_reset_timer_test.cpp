@@ -2,7 +2,7 @@
 // tcp_reset_timer_test.cpp
 //
 // Tests that a TCP connection of Circle's (lib/net/tcpconnection.cpp, which
-// patches/circle/tcp_reset_timer.diff changes) runs no retransmission timer
+// tests/circle/tcp_reset_timer.diff changes) runs no retransmission timer
 // once it is closed. A connection that is closed by a reset, or by the ACK
 // of its last FIN, stays in Circle's table until the transport layer's next
 // pass deletes it (CTransportLayer::Process() in lib/net/transportlayer.cpp).
@@ -13,7 +13,7 @@
 //
 // Each test drives one real CTCPConnection as the transport layer does, a
 // segment and then a pass of Process(), against the fake network layer
-// (stubs/circle/net/networklayer.h, through patches/circle/tcp_wire.hpp). The
+// (stubs/circle/net/networklayer.h, through tests/circle/tcp_wire.hpp). The
 // connection is not deleted when it closes, so the test sees the timers it
 // left behind. The timer stub (stubs/circle/timer.h) records every kernel
 // timer that is started and not cancelled, and runs none of them.
@@ -36,7 +36,7 @@
 #include <vector>
 
 #include "core/testing/check.hpp"
-#include "patches/circle/tcp_wire.hpp"
+#include "tests/circle/tcp_wire.hpp"
 
 namespace {
 

@@ -51,13 +51,9 @@ version in `docs/THIRD_PARTY.md` and
 
 ## circle-stdlib (Circle and newlib)
 
-circle-stdlib is a submodule in `third_party/circle-stdlib`, pinned to the
-same revision BMC64 uses. Each board's build applies the patches in `patches/circle/` to its own copy of it, and [patches/README.md](../patches/README.md) says what each one changes.
+circle-stdlib is a submodule in `third_party/circle-stdlib`. Its `libs/circle` submodule points to `phranck/circle`, whose integration branch contains the changes prepared for upstream review. The exact commits are recorded in the submodules. Only circle-newlib still uses patch files, listed in [patches/README.md](../patches/README.md).
 
-To update, move the submodule to a new circle-stdlib release, run
-`git submodule update --init --recursive`, then `make card`. If a
-patch no longer applies, update it from the matching BMC64 patch or by
-hand.
+To update, move the Circle integration branch to a new revision, update the `libs/circle` gitlink in circle-stdlib, then run `git submodule update --init --recursive` and `make card`. Rebase the pending review branches onto the new upstream `develop` and verify that every fix is still needed before updating the integration.
 
 ## The NeXTdimension
 

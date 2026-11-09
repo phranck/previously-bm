@@ -2,8 +2,8 @@
 // timer.h
 //
 // Stands in for Circle's `CTimer` in the TCP tests,
-// `patches/circle/tcp_repeated_syn_test.cpp` and
-// `patches/circle/tcp_reset_timer_test.cpp`. A TCP connection reads the time
+// `tests/circle/tcp_repeated_syn_test.cpp` and
+// `tests/circle/tcp_reset_timer_test.cpp`. A TCP connection reads the time
 // for its initial sequence number and starts timers for its retransmissions
 // (`lib/net/tcpconnection.cpp`). The test moves the time by hand. The timer
 // keeps a record of the kernel timers that are started and not yet cancelled,

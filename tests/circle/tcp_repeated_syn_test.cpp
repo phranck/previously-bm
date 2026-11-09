@@ -3,7 +3,7 @@
 //
 // Tests of how Circle's transport layer and TCP connections answer a SYN that
 // a client sends again (lib/net/transportlayer.cpp and lib/net/tcpconnection.cpp,
-// which patches/circle/tcp_repeated_syn.diff changes). A client repeats its SYN
+// which tests/circle/tcp_repeated_syn.diff changes). A client repeats its SYN
 // when the SYN/ACK is late. Circle offers every segment to its connections in
 // the order of their handles, and a listening connection takes any SYN, so a
 // listening connection with a lower handle than the one the first SYN made
@@ -15,7 +15,7 @@
 // The real transport layer and TCP connections run against a fake network layer
 // (stubs/circle/net/networklayer.h) that takes the segments the test delivers
 // and keeps the ones sent, so every check reads what the client on the other
-// side of the wire would see (patches/circle/tcp_wire.hpp).
+// side of the wire would see (tests/circle/tcp_wire.hpp).
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -32,7 +32,7 @@
 #include <vector>
 
 #include "core/testing/check.hpp"
-#include "patches/circle/tcp_wire.hpp"
+#include "tests/circle/tcp_wire.hpp"
 
 namespace {
 

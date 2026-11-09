@@ -171,9 +171,9 @@ export interface ToldValues {
   /** `error` is the OSError's text. */
   "setup.file-error": { error: string };
 
-  // what the kernel's admin refuses with, from interface/admin-frame/reasons.hpp
-  // and interface/admin-emulator/emulator_routes.hpp of the fork. Only
-  // `machine.set-for-next-start` carries values.
+  // what the kernel's admin answers with, from the `kReason` constants in
+  // interface/admin-*/ of the fork. Only `machine.set-for-next-start` carries
+  // values.
   "request.another-host": {};
   "request.another-origin": {};
   "request.too-large": {};
@@ -198,6 +198,12 @@ export interface ToldValues {
   "screen.not-running": {};
   "screen.unreadable": {};
   "picture.no-such": {};
+  "emulator.busy": {};
+  "kernel.not-startable": {};
+  "kernel.upload-out-of-order": {};
+  "kernel.upload-not-kept": {};
+  "file.unavailable": {};
+  "file.not-written": {};
   /** Beside the fields of GET /api/update and GET /api/updates rather than
    *  instead of them. */
   "update.no-source": {};

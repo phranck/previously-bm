@@ -76,11 +76,20 @@ $(OUT)/tests/circle/fatfs_cluster_map_test: tests/circle/fatfs_cluster_map_test.
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_FATFS_OBJECTS)
 
-$(OUT)/tests/circle/usb_bolt_rollover_test: tests/circle/usb_bolt_rollover_test.cpp $(CIRCLE_COPY)/.copied \
+# The keyboard test runs Circle's real USB keyboard drivers against the
+# stand-ins of tests/circle/usb_stubs/, which come before the other stubs.
+CIRCLE_USB_FLAGS := -Itests/circle/usb_stubs $(CIRCLE_TEST_FLAGS)
+CIRCLE_USB_OBJECTS := $(OUT)/tests/circle/usb/usbkeyboard.o $(OUT)/tests/circle/usb/usbkeyboardbolt.o
+
+$(OUT)/tests/circle/usb/%.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/usb_stubs/circle/*.h) \
+                               $(wildcard tests/circle/usb_stubs/circle/*/*.h) $(wildcard tests/circle/stubs/circle/*.h)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_USB_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/usb/$*.cpp
+
+$(OUT)/tests/circle/usb_bolt_rollover_test: tests/circle/usb_bolt_rollover_test.cpp $(CIRCLE_USB_OBJECTS) \
                                             core/testing/check.hpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -Itests/circle/usb_stubs -Itests/circle/stubs \
-		-I$(CIRCLE_COPY)/lib/usb -o $@ $<
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_USB_FLAGS) -o $@ $< $(CIRCLE_USB_OBJECTS)
 
 $(OUT)/tests/circle/socket.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h)
 	@mkdir -p $(dir $@)

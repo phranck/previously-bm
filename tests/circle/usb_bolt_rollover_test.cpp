@@ -1,8 +1,33 @@
-#include <usbkeyboardbolt.cpp>
+//
+// usb_bolt_rollover_test.cpp
+//
+// Tests of Circle's USB keyboard driver (lib/usb/usbkeyboard.cpp and
+// lib/usb/usbkeyboardbolt.cpp in the pinned integration). A keyboard that has
+// more keys down than its report holds fills every key field with
+// ErrorRollOver (0x01). The generic report handler keeps the keys it knew and
+// updates only the modifiers on such a report, while the raw handler still
+// gets it. The Bolt driver turns its 120-key bitmap into such boot reports, in
+// usage order, and reports a rollover above six keys.
+//
+// The real driver runs against stand-ins for the USB HID device below it and
+// the keyboard behaviour above it (tests/circle/usb_stubs/), which records
+// each key the driver reports.
+//
+//   make -f scripts/build/host_tests.mk test
+//
+// This file is part of Previously. See LICENSE for licensing details.
+//
+
+#include <circle/input/keyboardbehaviour.h>
+#include <circle/usb/usbkeyboard.h>
+#include <circle/usb/usbkeyboardbolt.h>
 
 #include <array>
-#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <initializer_list>
+#include <optional>
+#include <vector>
 
 #include "core/testing/check.hpp"
 
@@ -10,75 +35,221 @@ namespace {
 
 using prvsly::test::Check;
 
-constexpr const char *kName = "Bolt keyboard rollover";
-constexpr unsigned kLeftShift = 0x02;
-constexpr unsigned kErrorRollover = 0x01;
+constexpr const char *kName = "USB keyboard rollover";
+constexpr u8 kLeftShift = 0x02;      ///< The Left Shift bit of the modifier byte.
+constexpr u8 kLeftShiftKey = 0x81;   ///< Left Shift as the behaviour gets it: `0x80` plus its bit.
+constexpr u8 kRollOver = 0x01;       ///< ErrorRollOver.
+constexpr u8 kKeyA = 0x04;           ///< The usage of A.
+constexpr u8 kKeyB = 0x05;           ///< The usage of B.
+constexpr u8 kKeyC = 0x06;           ///< The usage of C.
+constexpr unsigned kBoltReportSize = 16;  ///< The size of a Bolt bitmap report.
 
-using BitmapReport = std::array<unsigned char, 16>;
-using BootReport = std::array<unsigned char, 8>;
+using BootReport = std::array<u8, USBKEYB_REPORT_SIZE>;  ///< A boot report: modifiers, reserved, six keys.
+using BitmapReport = std::array<u8, kBoltReportSize>;    ///< A Bolt report: modifiers and a bitmap of 120 keys.
+using RawKeys = std::array<u8, 6>;                       ///< The six key fields the raw handler gets.
 
-BitmapReport Bitmap(unsigned modifiers, std::initializer_list<unsigned> bits) {
-  BitmapReport report{};
-  report.at(0) = static_cast<unsigned char>(modifiers);
-  for (const unsigned bit : bits) {
-    report.at(1 + (bit / 8)) |= static_cast<unsigned char>(1U << (bit % 8));
+/// @brief What the raw handler got last.
+struct RawReport {
+  u8 modifiers = 0;  ///< The modifier byte; `0` by default.
+  RawKeys keys{};    ///< The six key fields; all `0` by default.
+
+  /// @brief Whether two raw reports are the same.
+  bool operator==(const RawReport &other) const = default;
+};
+
+std::optional<RawReport> g_raw;  ///< The last raw report, or none since the last `TakeRaw()`.
+
+/// @brief Records a raw report, as an application's raw handler gets it.
+/// @param modifiers The modifier byte.
+/// @param keys The six key fields.
+/// @param arg Unused.
+void RawHandler(unsigned char modifiers, const unsigned char keys[6], [[maybe_unused]] void *arg) {
+  RawReport report{.modifiers = modifiers};
+  for (unsigned index = 0; index < report.keys.size(); index++) {
+    report.keys.at(index) = keys[index];
+  }
+  g_raw = report;
+}
+
+/// @brief Takes the last raw report.
+/// @return It, or none if the raw handler got none since the last call.
+std::optional<RawReport> TakeRaw() {
+  std::optional<RawReport> raw = g_raw;
+  g_raw.reset();
+  return raw;
+}
+
+CUSBFunction g_function;  ///< The function the keyboards under test are found as.
+
+/// @brief A boot keyboard, with its report handler open to the test, in mixed mode, so both handlers get each report.
+class BootKeyboard : public CUSBKeyboardDevice {
+ public:
+  BootKeyboard() : CUSBKeyboardDevice(&g_function) { RegisterKeyStatusHandlerRaw(RawHandler, TRUE, nullptr); }
+  using CUSBKeyboardDevice::ReportHandler;
+};
+
+/// @brief A Bolt keyboard, with its report handler open to the test, in mixed mode.
+class BoltKeyboard : public CUSBKeyboardBoltDevice {
+ public:
+  BoltKeyboard() : CUSBKeyboardBoltDevice(&g_function) { RegisterKeyStatusHandlerRaw(RawHandler, TRUE, nullptr); }
+  using CUSBKeyboardBoltDevice::ReportHandler;
+};
+
+/// @brief A boot report.
+/// @param modifiers The modifier byte.
+/// @param keys The key fields, up to six.
+/// @return The report.
+BootReport Boot(u8 modifiers, std::initializer_list<u8> keys) {
+  BootReport report{};
+  report.at(0) = modifiers;
+  unsigned field = 2;
+  for (const u8 key : keys) {
+    report.at(field++) = key;
   }
   return report;
 }
 
-BootReport Decode(const BitmapReport &report) {
-  BootReport output{};
-  output.fill(0xFF);
-  const int accepted = USBKeyboardBoltDecodeReport(report.data(), static_cast<unsigned>(report.size()), output.data());
-  Check(accepted == 1, kName, "a 16-byte bitmap report is accepted");
-  return output;
+/// @brief A boot report of a rollover.
+/// @param modifiers The modifier byte.
+/// @return The report, with ErrorRollOver in all six key fields.
+BootReport RollOver(u8 modifiers) {
+  return Boot(modifiers, {kRollOver, kRollOver, kRollOver, kRollOver, kRollOver, kRollOver});
 }
 
-void TestKeyRangesAndModifiers() {
-  Check(Decode(Bitmap(kLeftShift, {0})) == BootReport{kLeftShift, 0, 0x04, 0, 0, 0, 0, 0}, kName,
-        "A and Left Shift keep their usages");
-  Check(Decode(Bitmap(0, {111})).at(2) == 0x73, kName, "the first range ends at F24");
-  Check(Decode(Bitmap(0, {112})).at(2) == 0x87 && Decode(Bitmap(0, {116})).at(2) == 0x8B, kName,
-        "the international-key range is preserved");
-  Check(Decode(Bitmap(0, {117})).at(2) == 0x90 && Decode(Bitmap(0, {119})).at(2) == 0x92, kName,
-        "the LANG range is preserved");
+/// @brief A Bolt report.
+/// @param modifiers The modifier byte.
+/// @param bits The bits of the keys that are down.
+/// @return The report.
+BitmapReport Bitmap(u8 modifiers, std::initializer_list<unsigned> bits) {
+  BitmapReport report{};
+  report.at(0) = modifiers;
+  for (const unsigned bit : bits) {
+    report.at(1 + (bit / 8)) |= static_cast<u8>(1U << (bit % 8));
+  }
+  return report;
 }
 
-void TestSixKeysAreOrdered() {
-  Check(Decode(Bitmap(0, {117, 0, 40, 3, 112, 22})) == BootReport{0, 0, 0x04, 0x07, 0x1A, 0x2C, 0x87, 0x90},
-        kName, "six keys are reported in usage order");
+/// @brief Hands a boot report to a keyboard.
+/// @param keyboard The keyboard.
+/// @param report The report.
+/// @return The keys the keyboard reported going down or up.
+std::vector<TKeyEvent> Send(BootKeyboard &keyboard, const BootReport &report) {
+  keyboard.ReportHandler(report.data(), static_cast<unsigned>(report.size()));
+  return CKeyboardBehaviour::TakeEvents();
 }
 
-void TestSevenKeysAreRollover() {
-  Check(Decode(Bitmap(kLeftShift, {0, 1, 2, 3, 4, 5, 6})) ==
-            BootReport{kLeftShift, 0, kErrorRollover, kErrorRollover, kErrorRollover, kErrorRollover,
-                       kErrorRollover, kErrorRollover},
-        kName, "seven keys produce ErrorRollOver in every key slot");
+/// @brief Hands a Bolt report to a Bolt keyboard.
+/// @param keyboard The keyboard.
+/// @param report The report.
+/// @return The boot report the raw handler got, or none.
+std::optional<RawReport> Decode(BoltKeyboard &keyboard, const BitmapReport &report) {
+  keyboard.ReportHandler(report.data(), static_cast<unsigned>(report.size()));
+  CKeyboardBehaviour::TakeEvents();
+  return TakeRaw();
 }
 
-void TestEverySetBitIsRollover() {
-  Check(Decode(Bitmap(0, {0, 1, 2, 3, 4, 5, 119})) ==
-            BootReport{0, 0, kErrorRollover, kErrorRollover, kErrorRollover, kErrorRollover, kErrorRollover,
-                       kErrorRollover},
-        kName, "a seventh key in the LANG range also produces ErrorRollOver");
+/// @brief The raw report of a boot report.
+/// @param report The boot report.
+/// @return Its modifiers and six key fields.
+RawReport Raw(const BootReport &report) {
+  RawReport raw{.modifiers = report.at(0)};
+  for (unsigned index = 0; index < raw.keys.size(); index++) {
+    raw.keys.at(index) = report.at(2 + index);
+  }
+  return raw;
 }
 
-void TestInvalidSizeLeavesOutputUntouched() {
-  BitmapReport input{};
-  BootReport output{};
-  output.fill(0xFF);
-  const int accepted = USBKeyboardBoltDecodeReport(input.data(), 8, output.data());
-  Check(accepted == 0 && output.at(0) == 0xFF && output.at(7) == 0xFF, kName,
-        "a report of another size is rejected without changing the output");
+void TestRollOverKeepsTheKeys() {
+  BootKeyboard keyboard;
+  Check(Send(keyboard, Boot(0, {kKeyA, kKeyB})) == std::vector<TKeyEvent>{{true, kKeyA}, {true, kKeyB}}, kName,
+        "A and B go down");
+  Check(Send(keyboard, RollOver(0)).empty(), kName, "a rollover reports no key, neither ErrorRollOver nor a release");
+  Check(Send(keyboard, Boot(0, {kKeyA, kKeyB, kKeyC})) == std::vector<TKeyEvent>{{true, kKeyC}}, kName,
+        "after the rollover A and B are still down, and only C goes down");
+  Check(Send(keyboard, Boot(0, {})) == std::vector<TKeyEvent>{{false, kKeyA}, {false, kKeyB}, {false, kKeyC}}, kName,
+        "and all three go up together");
+}
+
+void TestRollOverUpdatesTheModifiers() {
+  BootKeyboard keyboard;
+  Check(Send(keyboard, RollOver(kLeftShift)) == std::vector<TKeyEvent>{{true, kLeftShiftKey}}, kName,
+        "Left Shift goes down in a rollover");
+  Check(Send(keyboard, RollOver(0)) == std::vector<TKeyEvent>{{false, kLeftShiftKey}}, kName,
+        "and goes up in the next one");
+  Check(Send(keyboard, Boot(0, {})).empty(), kName, "and stays up after it");
+}
+
+void TestTheRawHandlerGetsTheRollOver() {
+  BootKeyboard keyboard;
+  TakeRaw();
+  Send(keyboard, RollOver(kLeftShift));
+  Check(TakeRaw() == Raw(RollOver(kLeftShift)), kName, "the raw handler gets the rollover as it is");
+}
+
+void TestBoltKeyRangesAndModifiers() {
+  BoltKeyboard keyboard;
+  Check(Decode(keyboard, Bitmap(kLeftShift, {0})) == Raw(Boot(kLeftShift, {kKeyA})), kName,
+        "a Bolt A and Left Shift keep their usages");
+  Check(Decode(keyboard, Bitmap(0, {111})) == Raw(Boot(0, {0x73})), kName, "the first range ends at F24");
+  Check(Decode(keyboard, Bitmap(0, {112})) == Raw(Boot(0, {0x87})) &&
+            Decode(keyboard, Bitmap(0, {116})) == Raw(Boot(0, {0x8B})),
+        kName, "the international-key range is kept");
+  Check(Decode(keyboard, Bitmap(0, {117})) == Raw(Boot(0, {0x90})) &&
+            Decode(keyboard, Bitmap(0, {119})) == Raw(Boot(0, {0x92})),
+        kName, "the LANG range is kept");
+}
+
+void TestBoltSixKeysAreOrdered() {
+  BoltKeyboard keyboard;
+  Check(Decode(keyboard, Bitmap(0, {117, 0, 40, 3, 112, 22})) == Raw(Boot(0, {0x04, 0x07, 0x1A, 0x2C, 0x87, 0x90})),
+        kName, "six Bolt keys are reported in usage order");
+}
+
+void TestBoltSevenKeysAreRollOver() {
+  BoltKeyboard keyboard;
+  Check(Decode(keyboard, Bitmap(kLeftShift, {0, 1, 2, 3, 4, 5, 6})) == Raw(RollOver(kLeftShift)), kName,
+        "seven Bolt keys are a rollover, with the modifiers kept");
+  Check(Decode(keyboard, Bitmap(0, {0, 1, 2, 3, 4, 5, 119})) == Raw(RollOver(0)), kName,
+        "a seventh key in the LANG range is a rollover too");
+}
+
+void TestBoltRollOverKeepsTheKeys() {
+  BoltKeyboard keyboard;
+  keyboard.ReportHandler(Bitmap(0, {0, 1}).data(), kBoltReportSize);
+  Check(CKeyboardBehaviour::TakeEvents() == std::vector<TKeyEvent>{{true, kKeyA}, {true, kKeyB}}, kName,
+        "a Bolt A and B go down");
+  keyboard.ReportHandler(Bitmap(0, {0, 1, 2, 3, 4, 5, 6}).data(), kBoltReportSize);
+  Check(CKeyboardBehaviour::TakeEvents().empty(), kName, "seven Bolt keys report nothing, so A and B stay down");
+}
+
+void TestBoltOtherSizeIsRefused() {
+  BoltKeyboard keyboard;
+  TakeRaw();
+  const std::array<u8, 12> report{};
+  keyboard.ReportHandler(report.data(), static_cast<unsigned>(report.size()));
+  Check(!TakeRaw().has_value() && CKeyboardBehaviour::TakeEvents().empty(), kName,
+        "a Bolt report of another size reaches no handler");
 }
 
 }  // namespace
 
+/// @brief Reports a failed `assert()` of Circle's code and stops the program, as Circle's `assert.h` expects.
+/// @param pExpr The expression that failed.
+/// @param pFile The file it stands in.
+/// @param nLine The line it stands on.
+extern "C" void assertion_failed(const char *pExpr, const char *pFile, unsigned nLine) {
+  static_cast<void>(std::fprintf(stderr, "assertion failed: %s (%s:%u)\n", pExpr, pFile, nLine));
+  std::abort();
+}
+
 int main() {
-  TestKeyRangesAndModifiers();
-  TestSixKeysAreOrdered();
-  TestSevenKeysAreRollover();
-  TestEverySetBitIsRollover();
-  TestInvalidSizeLeavesOutputUntouched();
+  TestRollOverKeepsTheKeys();
+  TestRollOverUpdatesTheModifiers();
+  TestTheRawHandlerGetsTheRollOver();
+  TestBoltKeyRangesAndModifiers();
+  TestBoltSixKeysAreOrdered();
+  TestBoltSevenKeysAreRollOver();
+  TestBoltRollOverKeepsTheKeys();
+  TestBoltOtherSizeIsRefused();
   return prvsly::test::Finish();
 }

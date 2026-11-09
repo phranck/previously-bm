@@ -78,7 +78,8 @@ function say(told) {
      five sentences: one for all of them would say nothing about any. */
   if (told.reason === "setup.asked") return t(`${key}.${told.job}`, values);
   if (told.reason === "guest.still-shutting-down") return t(key, values, told.seconds);
-  if (told.reason === "machine.running" || told.reason === "disk.booting"
+  if (told.reason === "machine.running" || told.reason === "machine.set-for-next-start"
+      || told.reason === "disk.booting"
       || told.reason === "disc.inserted" || told.reason === "disc.ejected") {
     return t(key, values, told.lines);
   }

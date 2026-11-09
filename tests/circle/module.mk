@@ -91,10 +91,18 @@ $(OUT)/tests/circle/socket_listen_table_test: tests/circle/socket_listen_table_t
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(OUT)/tests/circle/socket.o
 
-$(OUT)/tests/circle/dhcp_domain_name_test: tests/circle/dhcp_domain_name_test.cpp $(CIRCLE_COPY)/.copied \
+# The DHCP test runs Circle's DHCP client and network configuration against a
+# fake socket in the test, and builds them with the rules of the TCP objects.
+CIRCLE_DHCP_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/net/,dhcpclient.o netconfig.o ipaddress.o) \
+                       $(addprefix $(OUT)/tests/circle/tcp/lib/,macaddress.o string.o)
+# dhcpclient.cpp sizes one buffer at run time, a GNU extension that Circle's
+# GCC accepts under -Wall and that clang's -Wall reports.
+$(OUT)/tests/circle/tcp/net/dhcpclient.o: CIRCLE_WARNINGS += -Wno-vla-cxx-extension
+
+$(OUT)/tests/circle/dhcp_domain_name_test: tests/circle/dhcp_domain_name_test.cpp $(CIRCLE_DHCP_OBJECTS) \
                                               core/testing/check.hpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $<
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_DHCP_OBJECTS)
 
 # The TCP tests run Circle's transport layer and TCP connections, with the
 # packets of a fake network layer (stubs/circle/net/networklayer.h), which

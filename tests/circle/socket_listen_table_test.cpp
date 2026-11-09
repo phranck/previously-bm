@@ -2,20 +2,17 @@
 // socket_listen_table_test.cpp
 //
 // Tests of the listening table of Circle's CSocket (lib/net/socket.cpp in the
-// pinned integration): a waiting connection that
-// ends on its own leaves its handle in the table, the transport layer gives
-// the handle to a new connection, and the table then names one connection
-// twice. Accept() hands the connection out twice, two sockets close it, and
-// Circle's TCP asserts. With the patch an entry that is no waiting connection
-// of the socket gets a new one, and a connection the socket handed out never
-// counts as waiting again.
-//
-// A connection that ended while the socket Accept() made for it is still alive
-// is kept by the transport layer until the socket gives its handle up. Otherwise
-// the handle names a new connection, and the socket closes that one.
+// pinned integration). A waiting connection can end on its own, as one that a
+// client resets does. The transport layer keeps it, and its handle, until the
+// socket gives the handle up with Disconnect() (tcp_handle_ownership_test.cpp).
+// Accept() therefore replaces the entries of the table whose connection has
+// terminated, gives up their handles, and gives up the handle of a connection
+// it could not accept, so no handle stays held by nobody and every entry names
+// a connection that can still be accepted.
 //
 // The real socket.cpp runs against a transport layer of slots that gives out
-// the first free one, as Circle's does (lib/net/transportlayer.cpp, Listen()).
+// the first free one, as Circle's does (lib/net/transportlayer.cpp, Listen()),
+// and deletes a connection only once it has ended and its handle was given up.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -47,21 +44,21 @@ constexpr unsigned kForeignPortBase = 40000; ///< The first client port.
 
 /// @brief A connection of the fake transport layer.
 struct FakeConnection {
-  bool exists = false;       ///< Whether the slot holds a connection.
-  u16 port = 0;              ///< Its own port.
-  bool connected = false;    ///< Whether a client has connected.
-  bool handed_out = false;   ///< Whether the socket marked it as taken out of its table.
-  bool released = false;     ///< Whether the socket that holds its handle has given it up.
-  bool ended = false;        ///< Whether the connection has ended and awaits deletion.
-  unsigned serial = 0;       ///< Which connection the slot holds now; every new one gets the next number.
-  unsigned closes = 0;       ///< How often it was closed.
+  bool exists = false;              ///< Whether the slot holds a connection; default `false`.
+  u16 port = 0;                     ///< Its own port; default `0`.
+  bool connected = false;           ///< Whether a client has connected; default `false`.
+  bool released = false;            ///< Whether its handle was given up with `Disconnect()`; default `false`.
+  bool ended = false;               ///< Whether the connection has terminated; default `false`.
+  bool ends_during_accept = false;  ///< Whether the client resets while `Accept()` waits for it; default `false`.
+  unsigned serial = 0;              ///< Which connection the slot holds now; every new one gets the next number; default `0`.
+  unsigned closes = 0;              ///< How often it was closed; default `0`.
 };
 
 /// @brief The slots of the fake transport layer, in Circle's order of use.
 struct FakeNetwork {
-  std::vector<FakeConnection> slots;  ///< The slots; a freed one is reused first.
-  unsigned next_serial = 1;           ///< The serial the next connection gets.
-  unsigned double_closes = 0;         ///< How often a connection was closed that had been closed already.
+  std::vector<FakeConnection> slots;  ///< The slots; a freed one is reused first; default none.
+  unsigned next_serial = 1;           ///< The serial the next connection gets; default `1`.
+  unsigned double_closes = 0;         ///< How often a connection was closed that had been closed already; default `0`.
 };
 
 FakeNetwork g_network;
@@ -82,28 +79,26 @@ Storage<CNetSubSystem> g_subsystem;
 Storage<CNetConfig> g_config;
 Storage<CScheduler> g_scheduler;
 
+/// @brief The connection in a slot.
+/// @param handle The slot's handle.
+/// @return The connection.
+FakeConnection &Slot(int handle) { return g_network.slots.at(static_cast<std::size_t>(handle)); }
+
 /// @brief A client connects to the waiting connection with a handle.
 /// @param handle The handle.
-void ClientConnects(int handle) { g_network.slots.at(static_cast<std::size_t>(handle)).connected = true; }
+void ClientConnects(int handle) { Slot(handle).connected = true; }
 
-/// @brief The connection with a handle ends on its own, as a reset one does; the transport layer has not deleted it yet.
+/// @brief The connection with a handle ends on its own, as a reset one does.
 /// @param handle The handle.
-void ConnectionEndsLater(int handle) { g_network.slots.at(static_cast<std::size_t>(handle)).ended = true; }
+void ConnectionEnds(int handle) { Slot(handle).ended = true; }
 
-/// @brief The transport layer deletes the connections that have ended, except a handed out one whose socket still holds its handle (`CTransportLayer::Process()`).
+/// @brief The transport layer deletes the connections that have ended and whose handle was given up (`CTransportLayer::Process()`).
 void ProcessTransportLayer() {
   for (FakeConnection &connection : g_network.slots) {
-    if (connection.exists && connection.ended && (!connection.handed_out || connection.released)) {
+    if (connection.exists && connection.ended && connection.released) {
       connection = FakeConnection{};
     }
   }
-}
-
-/// @brief The connection with a handle ends on its own and the transport layer deletes it.
-/// @param handle The handle.
-void ConnectionEnds(int handle) {
-  ConnectionEndsLater(handle);
-  ProcessTransportLayer();
 }
 
 /// @brief A connection of another socket on another port takes the first free slot.
@@ -148,17 +143,19 @@ int CTransportLayer::Listen(u16 nOwnPort, int nProtocol) {
 int CTransportLayer::Accept(CIPAddress *pForeignIP, u16 *pForeignPort, int hConnection) {
   static_cast<void>(pForeignIP);
   *pForeignPort = static_cast<u16>(kForeignPortBase + static_cast<unsigned>(hConnection));
-  const FakeConnection &connection = g_network.slots.at(static_cast<std::size_t>(hConnection));
+  FakeConnection &connection = Slot(hConnection);
+  connection.ended = connection.ended || connection.ends_during_accept;
   return connection.exists && !connection.ended ? 0 : -1;
 }
 
 int CTransportLayer::Disconnect(int hConnection) {
-  FakeConnection &connection = g_network.slots.at(static_cast<std::size_t>(hConnection));
+  FakeConnection &connection = Slot(hConnection);
   if (!connection.exists) {
     return -1;
   }
   g_network.double_closes += connection.closes > 0 ? 1U : 0U;
   ++connection.closes;
+  connection.released = true;
   return 0;
 }
 
@@ -212,28 +209,18 @@ extern "C" void assertion_failed(const char *pExpr, const char *pFile, unsigned 
 }
 
 boolean CTransportLayer::IsConnected(int hConnection) const {
-  const FakeConnection &connection = g_network.slots.at(static_cast<std::size_t>(hConnection));
+  const FakeConnection &connection = Slot(hConnection);
   return connection.exists && connection.connected && !connection.ended;
 }
 
+boolean CTransportLayer::IsTerminated(int hConnection) const {
+  const FakeConnection &connection = Slot(hConnection);
+  return !connection.exists || connection.ended;
+}
+
 u16 CTransportLayer::GetOwnPort(int hConnection) const {
-  const FakeConnection &connection = g_network.slots.at(static_cast<std::size_t>(hConnection));
+  const FakeConnection &connection = Slot(hConnection);
   return connection.exists ? connection.port : static_cast<u16>(0);
-}
-
-boolean CTransportLayer::IsHandedOut(int hConnection) const {
-  const FakeConnection &connection = g_network.slots.at(static_cast<std::size_t>(hConnection));
-  return connection.exists && connection.handed_out;
-}
-
-void CTransportLayer::SetHandedOut(int hConnection) {
-  FakeConnection &connection = g_network.slots.at(static_cast<std::size_t>(hConnection));
-  connection.handed_out = connection.exists;
-}
-
-void CTransportLayer::Release(int hConnection) {
-  FakeConnection &connection = g_network.slots.at(static_cast<std::size_t>(hConnection));
-  connection.released = connection.exists;
 }
 
 namespace {
@@ -256,50 +243,14 @@ std::unique_ptr<CSocket> AcceptClient(CSocket &socket) {
   return std::unique_ptr<CSocket>(socket.Accept(address.Get(), &port));
 }
 
-void TestAnEndedWaitingConnectionDoesNotMakeTheTableNameOneTwice() {
-  auto socket = ListeningSocket();
-  ClientConnects(0);
-  ConnectionEnds(1);  // the waiting connection of entry 1 is reset and deleted; its slot is free
-  auto first = AcceptClient(*socket);
-  Check(first != nullptr, kName, "the client that connected is accepted");
-  ClientConnects(1);  // a client connects to whatever waits in the slot of the ended connection
-  Check(socket->GetStatus().bRxReady, kName, "the next client is ready to be accepted");
-  auto second = AcceptClient(*socket);
-  Check(second != nullptr, kName, "and is accepted");
-  Check(!socket->GetStatus().bRxReady, kName, "one client is accepted once: nobody else waits");
-  second.reset();
-  first.reset();
-  Check(g_network.double_closes == 0, kName, "no connection is closed twice");
-}
-
-void TestAConnectionHandedOutNeverWaitsAgain() {
-  auto socket = ListeningSocket();
-  ClientConnects(0);
-  auto first = AcceptClient(*socket);
-  Check(first != nullptr, kName, "the client that connected is accepted");
-  ConnectionEnds(1);
-  ConnectionEnds(2);
-  const int other = OtherConnection();  // takes slot 1 or 2, which entries of the table still name
-  Check(other == 1, kName, "the other socket gets a freed slot");
-  g_network.slots.at(static_cast<std::size_t>(other)).connected = true;
-  Check(!socket->GetStatus().bRxReady, kName, "a connection of another port that took a freed slot does not wait for this socket");
-  first.reset();
-  Check(g_network.double_closes == 0, kName, "no connection is closed twice");
-}
-
-void TestTheTableKeepsEveryEntryWaiting() {
-  auto socket = ListeningSocket();
-  ClientConnects(0);
-  ConnectionEnds(2);
-  auto first = AcceptClient(*socket);
-  Check(first != nullptr, kName, "the client that connected is accepted");
-  unsigned existing = 0;
+/// @brief Counts the connections of the socket's port that can still be accepted or are accepted.
+/// @return How many exist, have neither ended nor been given up.
+unsigned LiveConnections() {
+  unsigned live = 0;
   for (const FakeConnection &connection : g_network.slots) {
-    existing += connection.exists && connection.port == kPort ? 1U : 0U;
+    live += connection.exists && connection.port == kPort && !connection.ended && !connection.released ? 1U : 0U;
   }
-  Check(existing == kBackLog + 1, kName, "the accepted connection and as many waiting ones as the table has entries exist");
-  first.reset();
-  Check(g_network.double_closes == 0, kName, "no connection is closed twice");
+  return live;
 }
 
 /// @brief Counts the connections that were closed and are not the one a socket owned.
@@ -313,45 +264,53 @@ unsigned ClosedOtherThan(unsigned except_serial) {
   return closed;
 }
 
+void TestAnEndedWaitingConnectionIsReplaced() {
+  auto socket = ListeningSocket();
+  ClientConnects(0);
+  ConnectionEnds(1);  // the waiting connection of entry 1 is reset
+  auto first = AcceptClient(*socket);
+  Check(first != nullptr, kName, "the client that connected is accepted");
+  Check(LiveConnections() == kBackLog + 1, kName, "the accepted connection and as many waiting ones as the table has entries live");
+  Check(Slot(1).released, kName, "the handle of the ended connection is given up");
+  ProcessTransportLayer();
+  Check(!Slot(1).exists, kName, "and the ended connection is deleted");
+  first.reset();
+  Check(g_network.double_closes == 0, kName, "no connection is closed twice");
+}
+
 void TestAnAcceptedConnectionKeepsItsHandleUntilItsSocketIsGone() {
   auto socket = ListeningSocket();
   ClientConnects(0);
   auto first = AcceptClient(*socket);
   Check(first != nullptr, kName, "the client that connected is accepted");
-  const unsigned serial = g_network.slots.at(0).serial;
+  const unsigned serial = Slot(0).serial;
   ConnectionEnds(0);  // the client resets; the socket made for it is still alive
-  ConnectionEnds(1);  // a waiting connection ends as well, and its slot is free
-  Check(g_network.slots.at(0).exists && g_network.slots.at(0).serial == serial, kName, "the ended connection stays in its slot while its socket lives");
-  const int renewed = OtherConnection();
-  Check(renewed != 0, kName, "no new connection takes the slot of an accepted one");
+  ProcessTransportLayer();
+  Check(Slot(0).exists && Slot(0).serial == serial, kName, "the ended connection stays in its slot while its socket lives");
+  Check(OtherConnection() != 0, kName, "no new connection takes the slot of an accepted one");
   first.reset();
   Check(ClosedOtherThan(serial) == 0, kName, "the socket closes its own connection and none that took its handle");
   Check(g_network.double_closes == 0, kName, "no connection is closed twice");
   ProcessTransportLayer();
-  Check(!g_network.slots.at(0).exists, kName, "the connection is deleted once its socket has given the handle up");
+  Check(!Slot(0).exists, kName, "the connection is deleted once its socket has given the handle up");
 }
 
-void TestAnAcceptThatFailsLeavesNoConnectionBehind() {
+void TestAnAcceptThatFailsGivesTheHandleUp() {
   auto socket = ListeningSocket();
   ClientConnects(0);
-  ConnectionEndsLater(0);  // reset between the readiness check and Accept()
+  Slot(0).ends_during_accept = true;  // reset while Accept() waits for the connection
   auto none = AcceptClient(*socket);
   Check(none == nullptr, kName, "an ended connection is not accepted");
   ProcessTransportLayer();
-  unsigned handed_out = 0;
-  for (const FakeConnection &connection : g_network.slots) {
-    handed_out += connection.exists && connection.handed_out ? 1U : 0U;
-  }
-  Check(handed_out == 0, kName, "the connection Accept() took out of the table is deleted");
+  Check(!Slot(0).exists, kName, "the connection Accept() could not accept is deleted");
+  Check(LiveConnections() == kBackLog, kName, "and the table has as many waiting connections as entries");
 }
 
 }  // namespace
 
 int main() {
-  TestAnEndedWaitingConnectionDoesNotMakeTheTableNameOneTwice();
-  TestAConnectionHandedOutNeverWaitsAgain();
-  TestTheTableKeepsEveryEntryWaiting();
+  TestAnEndedWaitingConnectionIsReplaced();
   TestAnAcceptedConnectionKeepsItsHandleUntilItsSocketIsGone();
-  TestAnAcceptThatFailsLeavesNoConnectionBehind();
+  TestAnAcceptThatFailsGivesTheHandleUp();
   return prvsly::test::Finish();
 }

@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { answering, layThePage, never } from "./page.js";
+import { answering, json, layThePage, never, settled } from "./page.js";
 
 /** An EventSource that never reaches a network: it remembers every stream
  *  opened, and a test sends an event through `send`. */
@@ -110,6 +110,30 @@ test("a stream that breaks says so in the window", () => {
   Stream.opened[1].send("error");
 
   assert.notEqual(document.getElementById("activity-note").textContent, "");
+});
+
+test("a stream refused for having too many open says why", async () => {
+  answering(async (route) => route === "/api/activity/stream"
+    ? json({ ok: false, reason: "stream.too-many" }, 503)
+    : never());
+
+  Stream.opened.at(-1).send("error");
+  await settled();
+
+  assert.equal(document.getElementById("activity-note").textContent,
+               "This machine is already sending as many live readings as it can.");
+});
+
+test("the Python service's stream refusal says why too", async () => {
+  answering(async (route) => route === "/api/activity/stream"
+    ? json({ error: "too many streams" }, 503)
+    : never());
+
+  Stream.opened.at(-1).send("error");
+  await settled();
+
+  assert.equal(document.getElementById("activity-note").textContent,
+               "This machine is already sending as many live readings as it can.");
 });
 
 test("and keeps the drawing of the board it last heard from", () => {

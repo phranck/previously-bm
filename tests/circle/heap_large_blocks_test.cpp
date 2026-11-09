@@ -163,6 +163,22 @@ void ReAllocateFreesTheOldBlock() {
   Check(heap.Allocator().Allocate(kBlock) == block, kName, "and its old block is taken again");
 }
 
+/// @brief A large block keeps all the room it takes from the heap, which is
+/// its request rounded up to HEAP_BLOCK_ALIGN, so a later request of that
+/// size reuses it and growing into that room keeps it in place.
+void BlockKeepsItsRoom() {
+  constexpr std::size_t kOdd = kBlock + 1;
+  TestHeap reused(Aligned(3 * kBlock + kSlack));
+  void *block = reused.Allocator().Allocate(kOdd);
+  reused.Allocator().Free(block);
+  Check(reused.Allocator().Allocate(Aligned(kOdd)) == block, kName,
+        "a request of its rounded up room takes a freed large block");
+  TestHeap grown(Aligned(3 * kBlock + kSlack));
+  block = grown.Allocator().Allocate(kOdd);
+  Check(grown.Allocator().ReAllocate(block, Aligned(kOdd)) == block, kName,
+        "a large block grows into its rounded up room in place");
+}
+
 }  // namespace
 
 /// @brief Circle's assert() calls this when an assertion fails: the test
@@ -182,5 +198,6 @@ int main() {
   TooSmallBlockIsLeft();
   BucketRequestLeavesLargeBlocks();
   ReAllocateFreesTheOldBlock();
+  BlockKeepsItsRoom();
   return prvsly::test::Finish();
 }

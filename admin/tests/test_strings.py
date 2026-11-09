@@ -101,6 +101,7 @@ BUILT_FROM_A_VALUE = {
     "setup.asked": "job",
     "guest.still-shutting-down": "seconds",
     "machine.running": "lines",
+    "machine.set-for-next-start": "lines",
     "disk.booting": "lines",
     "disc.inserted": "lines",
     "disc.ejected": "lines",

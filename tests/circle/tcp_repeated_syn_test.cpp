@@ -2,8 +2,8 @@
 // tcp_repeated_syn_test.cpp
 //
 // Tests of how Circle's transport layer and TCP connections answer a SYN that
-// a client sends again (lib/net/transportlayer.cpp and lib/net/tcpconnection.cpp,
-// which tests/circle/tcp_repeated_syn.diff changes). A client repeats its SYN
+// a client sends again (lib/net/transportlayer.cpp and lib/net/tcpconnection.cpp
+// in the pinned integration). A client repeats its SYN
 // when the SYN/ACK is late. Circle offers every segment to its connections in
 // the order of their handles, and a listening connection takes any SYN, so a
 // listening connection with a lower handle than the one the first SYN made

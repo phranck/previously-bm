@@ -1,8 +1,8 @@
 //
 // socket_listen_table_test.cpp
 //
-// Tests of the listening table of Circle's CSocket (lib/net/socket.cpp, which
-// tests/circle/socket_listen_table.diff changes): a waiting connection that
+// Tests of the listening table of Circle's CSocket (lib/net/socket.cpp in the
+// pinned integration): a waiting connection that
 // ends on its own leaves its handle in the table, the transport layer gives
 // the handle to a new connection, and the table then names one connection
 // twice. Accept() hands the connection out twice, two sockets close it, and

@@ -5,7 +5,7 @@
      struct ntp_t *np = mtod(m, struct ntp_t *);
  
 -    if (np->ip.ip_dst.s_addr == alias_addr.s_addr && ((np->status>>3)&7) == NTP_VERSION) {
-+    if (np->ip.ip_dst.s_addr == alias_addr.s_addr && ((np->status>>3)&7) == NTP_VERSION && prvsly_next_clock_is_set()) {
++    if (np->ip.ip_dst.s_addr == alias_addr.s_addr && ((np->status>>3)&7) == NTP_VERSION && host_clock_is_set()) {
          ntp_reply(np);
      }
  }

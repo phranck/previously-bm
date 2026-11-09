@@ -24,7 +24,7 @@ constexpr std::uint32_t kCubeRamMegabytes = 64;    ///< What Previous allocates 
 constexpr std::uint32_t kTurboRamMegabytes = 128;  ///< What it allocates for a Turbo's (`NEXT_RAM_ALLOC_T`).
 
 /** @brief Previous allocates a NeXT's RAM. @param megabytes Its size in megabytes. */
-void Allocate(std::uint32_t megabytes) { prvsly_next_ram_allocated(static_cast<std::uint32_t>(megabytes * kBytesPerMegabyte)); }
+void Allocate(std::uint32_t megabytes) { host_ram_allocated(static_cast<std::uint32_t>(megabytes * kBytesPerMegabyte)); }
 
 void TestNoRamBeforePreviousAllocatesIt() {
   Check(prvsly_next_ram_megabytes() == 0, kName, "before Previous allocates the NeXT's RAM the emulator holds none");
@@ -39,7 +39,7 @@ void TestTheRamIsItsSizeInMegabytes() {
 
 void TestFreedRamIsNone() {
   Allocate(kCubeRamMegabytes);
-  prvsly_next_ram_allocated(0);
+  host_ram_allocated(0);
   Check(prvsly_next_ram_megabytes() == 0, kName, "RAM Previous freed is held no more");
 }
 

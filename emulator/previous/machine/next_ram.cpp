@@ -2,7 +2,7 @@
  * @file next_ram.cpp
  * @brief The RAM Previous holds for the NeXT, kept as Previous allocates and frees it and told to the admin.
  *
- * Previous tells it on the emulator's thread (`prvsly_next_ram_allocated()`,
+ * Previous tells it on the emulator's thread (`host_ram_allocated()`,
  * `patches/previous/ram_allocated_hook.diff`), and the admin asks for it
  * from wherever its task runs (`prvsly_next_ram_megabytes()`), so the size is
  * one atomic word. `next_ram_test.cpp` tests it on the host.
@@ -32,7 +32,7 @@ std::atomic<std::uint32_t> &RamBytes() {
 
 extern "C" {
 
-void prvsly_next_ram_allocated(uint32_t bytes) { RamBytes().store(bytes, std::memory_order_relaxed); }
+void host_ram_allocated(uint32_t bytes) { RamBytes().store(bytes, std::memory_order_relaxed); }
 
 unsigned prvsly_next_ram_megabytes() { return prvsly::WholeMegabytes(RamBytes().load(std::memory_order_relaxed)); }
 

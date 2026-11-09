@@ -347,6 +347,6 @@ void prvsly_next_network_poll() {
  *         (`prvsly::ClockIsSet()`); `false` if it counts from 1970, as the
  *         Pi's does until NTP sets it, or can't be read.
  */
-bool prvsly_next_clock_is_set() { return prvsly::ClockIsSet(static_cast<std::int64_t>(std::time(nullptr))); }
+bool host_clock_is_set() { return prvsly::ClockIsSet(static_cast<std::int64_t>(std::time(nullptr))); }
 
 }  // extern "C"

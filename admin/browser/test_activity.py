@@ -4,6 +4,8 @@ import time
 
 from selenium.webdriver.support.ui import WebDriverWait
 
+ACTIVITY = "nx-window[name=activity]"
+
 
 def test_the_fifth_stream_says_too_many(desk):
     """One source holds at most four streams. The fifth gets the catalog sentence."""
@@ -19,8 +21,11 @@ def test_the_fifth_stream_says_too_many(desk):
             if index == 3:
                 desk.execute_script("document.querySelector('nx-window[name=activity]').close()")
             desk.execute_script("document.querySelector('nx-window[name=activity]').open()")
-            WebDriverWait(desk, 10).until(lambda d: d.execute_script("return document.querySelector('nx-window[name=activity]').hidden === false"))
-        WebDriverWait(desk, 10).until(lambda d: not d.find_element("id", "activity-note").text == "")
+            WebDriverWait(desk, 10).until(
+                lambda d: d.execute_script(
+                    "return document.querySelector('" + ACTIVITY + "').hidden === false"))
+        WebDriverWait(desk, 10).until(
+            lambda d: not d.find_element("id", "activity-note").text == "")
         note = desk.find_element("id", "activity-note").text
         assert "This machine is already sending as many live readings as it can." in note
     finally:

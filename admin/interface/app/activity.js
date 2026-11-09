@@ -115,7 +115,7 @@ function openTheStream() {
   opened.addEventListener("error", async () => {
     drawActivity(null);
     const reason = await readTheStreamRefusal();
-    if (stream === opened && reason) drawActivity(null, { reason });
+    if (stream === opened && reason) drawActivity(null, /** @type {import("../answers.js").Said} */ ({ reason }));
     if (opened.readyState !== EventSource.CLOSED || stream !== opened) return;
     stream = null;
     setTimeout(openTheStream, AGAIN_MS);
@@ -140,7 +140,7 @@ function redrawActivity() {
  * @param {ActivityAnswer | null} activity - The reading, or null where the
  *   service is not answering. Every figure inside it may be null as well, and
  *   a figure that is null is drawn as nothing rather than as zero.
- * @param {{reason: string} | null} [refusal] - Why the service refused the
+ * @param {import("../answers.js").Said | null} [refusal] - Why the service refused the
  *   stream, where it named a reason. Its sentence replaces the generic
  *   no-contact note.
  */

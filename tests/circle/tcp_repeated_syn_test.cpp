@@ -77,6 +77,18 @@ class Network {
     return m_Wire.TakeSent();
   }
 
+  /// @brief Sends two segments from a client to the Pi before the transport layer handles either, as when both wait in its queue.
+  /// @param client_port The client's port.
+  /// @param first The first segment's flags, sequence number and acknowledgment number.
+  /// @param second The second segment's flags, sequence number and acknowledgment number.
+  /// @return The segments the Pi sent in answer to both, in the order it sent them.
+  std::vector<Segment> ClientSendsTwo(u16 client_port, const Segment &first, const Segment &second) {
+    m_Wire.Deliver(client_port, kPort, first.flags, first.sequence, first.acknowledgment);
+    m_Wire.Deliver(client_port, kPort, second.flags, second.sequence, second.acknowledgment);
+    m_Transport.Process();
+    return m_Wire.TakeSent();
+  }
+
   /// @brief Moves the clock, as time passes between a client's SYN and its repeat.
   /// @param ticks The tick the clock shows afterwards.
   void SetTick(unsigned ticks) { CTimer::Get()->SetClock(kClockSeconds, ticks); }
@@ -148,6 +160,21 @@ void TestANewClientStillReachesAWaitingConnection() {
   Check(network.HasPeer(0), kName, "by the waiting connection");
 }
 
+/// @brief A client resets its connection and connects again from the same port; the new SYN reaches a listening connection and not the one the reset closed.
+void TestASynAfterAResetReachesAListener() {
+  Network network;
+  Check(network.Listen() == 0 && network.Listen() == 1, kName, "two connections wait, with the handles 0 and 1");
+  const std::vector<Segment> synack = network.ClientSends(kFirstClientPort, kFlagSyn, kFirstClientSequence, 0);
+  const u32 acknowledgment = synack.empty() ? 0 : synack.at(0).sequence + 1;
+  network.ClientSends(kFirstClientPort, kFlagAck, kFirstClientSequence + 1, acknowledgment);
+  const std::vector<Segment> answer =
+      network.ClientSendsTwo(kFirstClientPort, {kFlagReset | kFlagAck, kFirstClientSequence + 1, acknowledgment, 0},
+                             {kFlagSyn, kOtherClientSequence, 0, 0});
+  Check(!AnyHas(answer, kFlagReset), kName, "the new SYN after the reset is not answered with a RST");
+  Check(answer.size() == 1 && answer.at(0).flags == (kFlagSyn | kFlagAck), kName, "but with a SYN/ACK");
+  Check(network.HasPeer(1), kName, "by the connection that waited");
+}
+
 }  // namespace
 
 /// @brief Dumps memory, which `CNetBuffer::Dump()` does for debugging and the test never calls; Circle's `debug.cpp` needs the Arm kernel's symbols.
@@ -177,5 +204,6 @@ int main() {
   TestARepeatedSynIsAnsweredWithTheSameSynAck();
   TestTheAckOfTheFirstSynAckIsNotReset();
   TestANewClientStillReachesAWaitingConnection();
+  TestASynAfterAResetReachesAListener();
   return prvsly::test::Finish();
 }

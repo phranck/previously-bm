@@ -25,8 +25,6 @@
 #include <circle/timer.h>
 #include <circle/types.h>
 
-#include <cstdio>
-#include <cstdlib>
 #include <vector>
 
 #include "core/testing/check.hpp"
@@ -147,15 +145,6 @@ void DebugHexDump(const void *pStart, unsigned nBytes, const char *pSource, unsi
   static_cast<void>(nBytes);
   static_cast<void>(pSource);
   static_cast<void>(nFlags);
-}
-
-/// @brief Reports a failed `assert()` of Circle's code and stops the program, as Circle's `assert.h` expects.
-/// @param pExpr The expression that failed.
-/// @param pFile The file it stands in.
-/// @param nLine The line it stands on.
-extern "C" void assertion_failed(const char *pExpr, const char *pFile, unsigned nLine) {
-  static_cast<void>(std::fprintf(stderr, "assertion failed: %s (%s:%u)\n", pExpr, pFile, nLine));
-  std::abort();
 }
 
 /// @brief Runs the tests.

@@ -31,8 +31,6 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <optional>
@@ -316,11 +314,6 @@ int CSocket::SetOptionAddMembership(const CIPAddress &) { return -1; }
 int CSocket::SetOptionDropMembership(const CIPAddress &) { return -1; }
 
 const u8 *CSocket::GetForeignIP(void) const { return nullptr; }
-
-extern "C" void assertion_failed(const char *pExpr, const char *pFile, unsigned nLine) {
-  static_cast<void>(std::fprintf(stderr, "assertion failed: %s (%s:%u)\n", pExpr, pFile, nLine));
-  std::abort();
-}
 
 namespace {
 

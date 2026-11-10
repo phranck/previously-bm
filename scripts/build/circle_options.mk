@@ -7,7 +7,9 @@
 # The emulator runs on core 1 (ARM_ALLOW_MULTI_CORE). Circle's framebuffer
 # takes no DMA channel for copying areas, which the kernel never asks of it
 # (NO_SCREEN_DMA_BURST_LENGTH). FatFs keeps the cluster map of a big file
-# (FF_USE_FASTSEEK).
+# (FF_USE_FASTSEEK), and its disk layer reads ahead of small sequential reads
+# (FATFS_READ_AHEAD, addon/fatfs/diskio.cpp), which the host test of the
+# read-ahead sets for itself (tests/circle/module.mk).
 #
 
-PRVSLY_CIRCLE_OPTIONS := ARM_ALLOW_MULTI_CORE NO_SCREEN_DMA_BURST_LENGTH FF_USE_FASTSEEK=1
+PRVSLY_CIRCLE_OPTIONS := ARM_ALLOW_MULTI_CORE NO_SCREEN_DMA_BURST_LENGTH FF_USE_FASTSEEK=1 FATFS_READ_AHEAD

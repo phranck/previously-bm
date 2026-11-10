@@ -19,8 +19,12 @@ ifdef HOST_TESTS
 include scripts/build/circle_options.mk
 CIRCLE_SOURCES := third_party/circle-stdlib/libs/circle
 CIRCLE_COPY := $(OUT)/tests/circle/circle
+# The board's options as defines, without FATFS_READ_AHEAD: only the
+# read-ahead's build of diskio.cpp and its test are given that one
+# (CIRCLE_DISKIO_FLAGS), so the build without it stays without it.
+CIRCLE_OPTION_DEFINES := $(addprefix -D,$(filter-out FATFS_READ_AHEAD,$(PRVSLY_CIRCLE_OPTIONS)))
 CIRCLE_TEST_FLAGS := -Itests/circle/stubs -isystem $(CIRCLE_COPY)/include -isystem $(CIRCLE_COPY)/addon/fatfs \
-                     -DAARCH=64 -DRASPPI=5 -DSTDLIB_SUPPORT=3 $(addprefix -D,$(PRVSLY_CIRCLE_OPTIONS))
+                     -DAARCH=64 -DRASPPI=5 -DSTDLIB_SUPPORT=3 $(CIRCLE_OPTION_DEFINES)
 CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
 CIRCLE_WARNINGS := -Wall -Werror
@@ -31,7 +35,7 @@ CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/heap_large_blo
 # and ntpclient.cpp need on the host. RASPPI=1 keeps Arm-specific timer
 # instructions out of the host build without changing the calendar code.
 CIRCLE_CLOCK_TEST_FLAGS := -Itests/circle/clock_stubs -isystem $(CIRCLE_COPY)/include -isystem $(CIRCLE_COPY)/addon/fatfs \
-                           -DAARCH=64 -DRASPPI=1 -DSTDLIB_SUPPORT=3 $(addprefix -D,$(PRVSLY_CIRCLE_OPTIONS))
+                           -DAARCH=64 -DRASPPI=1 -DSTDLIB_SUPPORT=3 $(CIRCLE_OPTION_DEFINES)
 CIRCLE_CLOCK_TEST_HEADERS := $(wildcard tests/circle/clock_stubs/circle/*.h tests/circle/clock_stubs/circle/*/*.h \
                                         tests/circle/clock_stubs/circle/*/*/*.h)
 CIRCLE_CLOCK_LDFLAGS := -Wl,--gc-sections
@@ -62,10 +66,32 @@ $(OUT)/tests/circle/heap_large_blocks_test: tests/circle/heap_large_blocks_test.
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(OUT)/tests/circle/heapallocator.o
 
-$(OUT)/tests/circle/fatfs_read_ahead_test: tests/circle/fatfs_read_ahead_test.cpp $(CIRCLE_COPY)/.copied \
-                                             core/testing/check.hpp
+# The read-ahead tests run Circle's real addon/fatfs/diskio.cpp against a card
+# of the test's own, which they register with Circle's device name service.
+# diskio.cpp and the test build once with the read-ahead (FATFS_READ_AHEAD)
+# and once without; the devices of lib/ build with the rules of the TCP
+# objects.
+CUSTOM_TESTS += tests/circle/fatfs_read_ahead_off_test
+CIRCLE_DISKIO_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/lib/,device.o devicenameservice.o ptrlist.o string.o)
+# The read-ahead's define, which only its build of diskio.cpp and its test
+# are given, whether the board's options hold it or not.
+CIRCLE_DISKIO_FLAGS :=
+$(OUT)/tests/circle/fatfs/diskio_read_ahead.o $(OUT)/tests/circle/fatfs_read_ahead_test: \
+    CIRCLE_DISKIO_FLAGS := -DFATFS_READ_AHEAD
+
+$(OUT)/tests/circle/fatfs/diskio.o $(OUT)/tests/circle/fatfs/diskio_read_ahead.o: \
+    $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $<
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) \
+		$(CIRCLE_DISKIO_FLAGS) -c -o $@ $(CIRCLE_COPY)/addon/fatfs/diskio.cpp
+
+$(OUT)/tests/circle/fatfs_read_ahead_test: $(OUT)/tests/circle/fatfs/diskio_read_ahead.o
+$(OUT)/tests/circle/fatfs_read_ahead_off_test: $(OUT)/tests/circle/fatfs/diskio.o
+$(OUT)/tests/circle/fatfs_read_ahead_test $(OUT)/tests/circle/fatfs_read_ahead_off_test: \
+    tests/circle/fatfs_read_ahead_test.cpp $(CIRCLE_DISKIO_OBJECTS) core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_DISKIO_FLAGS) -o $@ $< \
+		$(filter %.o,$^)
 
 $(CIRCLE_FATFS_OBJECTS): $(OUT)/tests/circle/%.o: $(CIRCLE_COPY)/.copied
 	@mkdir -p $(dir $@)

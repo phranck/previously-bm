@@ -1,28 +1,42 @@
 //
 // fatfs_read_ahead_test.cpp
 //
-// Tests of the read-ahead for FatFs's reads (addon/fatfs/readahead.h in the
-// pinned Circle integration): a run of reads, each
-// starting within or right after the one before, costs the card one command
-// for each read-ahead, which starts at CReadAhead::FirstSectors and doubles
-// up to CReadAhead::Sectors while the run goes on. That holds for the
-// single-sector reads FatFs makes following a cluster chain, and for the
-// two-sector reads newlib makes for each 512-byte block the NeXT reads.
-// Reads here and there cost one each and read nothing ahead; the sectors
-// served are the card's, also after a write; and the read-ahead stops at the
-// device's end, after a failed read, for a read larger than its buffer, and
-// once it was told to forget.
+// Tests of Circle's FatFs disk I/O (`addon/fatfs/diskio.cpp` in the pinned
+// integration). The real `diskio.cpp` is built once with its option
+// `FATFS_READ_AHEAD`, for `fatfs_read_ahead_test`, and once without, for
+// `fatfs_read_ahead_off_test`. The test calls its `disk_read()`,
+// `disk_write()`, `disk_initialize()` and `disk_ioctl()`, which find a card of
+// the test's own as `"emmc1"` through Circle's device name service.
+//
+// With the option, a run of small reads, each starting within or right after
+// the one before, costs the card one command for each read-ahead, which reads
+// 8 KByte at first and twice as much each time, up to 64 KByte. Reads here
+// and there cost one command each. The data read is the card's after writes
+// that partly overlap the buffer, after a failed write, after
+// `disk_initialize()` and after `CTRL_EJECT`, at the card's end, and for reads
+// that straddle the buffer's end. A bad sector ahead of the reads fails one
+// read-ahead for the whole run, and a bad sector in the requested range
+// costs two failed reads. Without the option, every read is one command for
+// exactly the sectors it asks for.
 //
 //   make -f scripts/build/host_tests.mk test
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
-#include <readahead.h>
+#include <circle/device.h>
+#include <circle/devicenameservice.h>
+// ff.h declares the types diskio.h uses.
+#include <ff.h>
+#include <diskio.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <optional>
 #include <vector>
 
 #include "core/testing/check.hpp"
@@ -31,49 +45,93 @@ namespace {
 
 using prvsly::test::Check;
 
-constexpr const char *kName = "FatFs read-ahead";
+/// @brief Whether `diskio.cpp` is built with `FATFS_READ_AHEAD`, as the test is:
+/// `true` for `fatfs_read_ahead_test`, `false` for `fatfs_read_ahead_off_test`.
+#ifdef FATFS_READ_AHEAD
+constexpr bool kReadAhead = true;
+#else
+constexpr bool kReadAhead = false;
+#endif
 
-/// @brief Bytes in a sector.
-constexpr std::size_t kSectorSize = CReadAhead::SectorSize;
+/// @brief The name the checks print, by whether the option is on.
+constexpr const char *kName = kReadAhead ? "FatFs read-ahead" : "FatFs without read-ahead";
 
-/// @brief The card's sectors.
+/// @brief FatFs's physical drive that `diskio.cpp` maps to `kCardName`: `0`.
+constexpr BYTE kDrive = 0;
+
+/// @brief The device name `diskio.cpp` looks up for drive 0: `"emmc1"`.
+constexpr const char *kCardName = "emmc1";
+
+/// @brief Bytes in a sector: FatFs's `FF_MIN_SS`, which `diskio.cpp` reads
+/// and writes in.
+constexpr std::size_t kSectorSize = FF_MIN_SS;
+
+/// @brief The first read-ahead of a run, in bytes: `0x2000`, 8 KByte, as the
+/// comment of `FATFS_READ_AHEAD` in `diskio.cpp` says, whose
+/// `READ_AHEAD_FIRST_SIZE` holds it.
+constexpr std::size_t kFirstBytes = 0x2000;
+
+/// @brief A drive's buffer and its largest read-ahead, in bytes: `0x10000`,
+/// 64 KByte, `READ_AHEAD_SIZE` in `diskio.cpp`.
+constexpr std::size_t kBufferBytes = 0x10000;
+
+/// @brief The smallest read, in bytes, that the buffer does not hold and that
+/// goes to the card directly although it follows the one before: `0x2000`,
+/// 8 KByte, `READ_AHEAD_DIRECT_SIZE` in `diskio.cpp`.
+constexpr std::size_t kDirectBytes = 0x2000;
+
+/// @brief `kFirstBytes` in sectors.
+constexpr unsigned kFirstSectors = static_cast<unsigned>(kFirstBytes / kSectorSize);
+
+/// @brief `kBufferBytes` in sectors.
+constexpr unsigned kBufferSectors = static_cast<unsigned>(kBufferBytes / kSectorSize);
+
+/// @brief `kDirectBytes` in sectors.
+constexpr unsigned kDirectSectors = static_cast<unsigned>(kDirectBytes / kSectorSize);
+
+/// @brief The card's sectors: `1000`, room for a run and its read-aheads.
 constexpr std::uint64_t kCardSectors = 1000;
 
-/// @brief Where the run of reads starts.
-constexpr std::uint64_t kRunStart = 100;
+/// @brief Where a run of reads starts: sector `100`.
+constexpr LBA_t kRunStart = 100;
+
+/// @brief Where a second run starts, far from `kRunStart`: sector `600`.
+constexpr LBA_t kElsewhere = 600;
 
 /// @brief A run of reads longer than three of the largest read-aheads.
-constexpr unsigned kRun = (3 * CReadAhead::Sectors) + 10;
+constexpr unsigned kRun = (3 * kBufferSectors) + 10;
 
-/// @brief The sectors of one of newlib's reads for a 512-byte block: `2`,
-/// its buffer of 1024 bytes.
-constexpr unsigned kPairSectors = 2;
+/// @brief Bytes a misaligned buffer starts after an aligned one: `1`, so
+/// `diskio.cpp` takes the path for buffers that are not word aligned.
+constexpr std::size_t kMisalign = 1;
 
 /// @brief How many of the read-aheads a run needs to cover a number of
 /// sectors after its first read, as the read-ahead grows: the first reads
-/// `FirstSectors`, each after it twice the one before, up to `Sectors`.
+/// `kFirstSectors`, each after it twice the one before, up to `kBufferSectors`.
 /// @param sectors The sectors after the first read.
 /// @param overlap The sectors each read-ahead after the first reads again,
-/// which the run's read that started it held already: `0` for single-sector
-/// reads, `1` for reads of two sectors that start a sector apart.
+/// which the read that started it held already: `0` for single-sector reads,
+/// `1` for reads of two sectors that start a sector apart.
 /// @return The read-aheads.
 unsigned ReadAheadsFor(unsigned sectors, unsigned overlap) {
   unsigned read_aheads = 0;
   unsigned covered = 0;
-  unsigned window = CReadAhead::FirstSectors;
+  unsigned window = kFirstSectors;
   while (covered < sectors) {
     covered += read_aheads == 0 ? window : window - overlap;
     ++read_aheads;
-    window = std::min(window * 2, CReadAhead::Sectors);
+    window = std::min(window * 2, kBufferSectors);
   }
   return read_aheads;
 }
 
-/// @brief A card in memory, each sector filled with a byte of its own,
-/// which counts the commands it is given.
-class Card {
+/// @brief A card in memory, which `diskio.cpp` reads and writes as a Circle
+/// block device. Each sector is filled with a byte of its own. The card
+/// counts the commands it is given, and fails reads of a bad sector and,
+/// when told to, writes.
+class FakeCard : public CDevice {
  public:
-  Card() : data_(kCardSectors * kSectorSize) {
+  FakeCard() : data_(kCardSectors * kSectorSize) {
     for (std::uint64_t sector = 0; sector < kCardSectors; ++sector) {
       Set(sector, Mark(sector));
     }
@@ -84,265 +142,429 @@ class Card {
   /// @return Its byte.
   static std::uint8_t Mark(std::uint64_t sector) { return static_cast<std::uint8_t>((sector * 7) + 1); }
 
-  /// @brief Fills a sector with a byte, as a write to the card does.
+  /// @brief Fills a sector with a byte, as a write that bypasses `diskio.cpp`
+  /// does.
   /// @param sector The sector.
   /// @param value The byte.
   void Set(std::uint64_t sector, std::uint8_t value) {
-    std::fill_n(data_.begin() + static_cast<std::ptrdiff_t>(sector * kSectorSize), kSectorSize, value);
+    std::memset(data_.data() + (sector * kSectorSize), value, kSectorSize);
   }
 
-  /// @brief Reads sectors as one command.
-  /// @param out Where they go.
-  /// @param sector The first.
-  /// @param count How many, the card's end permitting.
-  /// @return The sectors read.
-  unsigned Read(u8 *out, std::uint64_t sector, unsigned count) {
-    ++commands;
-    const auto available = static_cast<unsigned>(std::min<std::uint64_t>(count, kCardSectors - sector));
-    std::copy_n(data_.begin() + static_cast<std::ptrdiff_t>(sector * kSectorSize), available * kSectorSize, out);
-    largest = std::max(largest, available);
-    return available;
-  }
-
-  /// @brief CReadAhead's read function, as diskio.cpp's read_ahead().
-  /// @param context The card.
-  /// @param buffer Where the sectors go.
-  /// @param sector The first.
-  /// @param max_count How many.
-  /// @return The sectors read, 0 while the card fails.
-  static unsigned ReadAhead(void *context, u8 *buffer, u64 sector, unsigned max_count) {
-    auto *card = static_cast<Card *>(context);
-    ++card->read_aheads;
-    if (card->failing || sector >= kCardSectors) {
-      return 0;
-    }
-    return card->Read(buffer, sector, max_count);
-  }
-
-  /// @brief Reads sectors as diskio.cpp's disk_read() does: through the
-  /// read-ahead, or from the card.
-  /// @param ahead The read-ahead.
-  /// @param sector The first sector.
-  /// @param count How many.
-  /// @return Whether each sector read holds the card's byte for it.
-  bool ReadSectors(CReadAhead &ahead, std::uint64_t sector, unsigned count) {
-    std::vector<u8> out(count * kSectorSize, 0);
-    if (ahead.Read(out.data(), sector, count, &Card::ReadAhead, this) == FALSE) {
-      (void)Read(out.data(), sector, count);
-    }
-    bool right = true;
-    for (unsigned index = 0; index < count; ++index) {
-      const auto first = out.begin() + static_cast<std::ptrdiff_t>(index * kSectorSize);
-      const std::uint8_t expected = MarkNow(sector + index);
-      right = right && std::all_of(first, first + kSectorSize, [expected](u8 value) { return value == expected; });
-    }
-    return right;
-  }
-
-  /// @brief Reads one sector, as ReadSectors() does.
-  /// @param ahead The read-ahead.
-  /// @param sector The sector.
-  /// @return The sector's byte, or 0 if the sector read differs within or
-  ///         from the card's.
-  std::uint8_t ReadSector(CReadAhead &ahead, std::uint64_t sector) {
-    return ReadSectors(ahead, sector, 1) ? MarkNow(sector) : 0;
-  }
-
-  /// @brief Reads a run of reads of COUNT sectors each, each a sector on
-  /// from the one before.
-  /// @param ahead The read-ahead.
-  /// @param first The first read's first sector.
-  /// @param reads How many reads.
-  /// @param count The sectors of each.
-  /// @return Whether each held the card's bytes.
-  bool ReadRun(CReadAhead &ahead, std::uint64_t first, unsigned reads, unsigned count) {
-    bool right = true;
-    for (unsigned index = 0; index < reads; ++index) {
-      right = ReadSectors(ahead, first + index, count) && right;
-    }
-    return right;
-  }
-
-  unsigned commands = 0;     ///< The commands the card was given.
-  unsigned largest = 0;      ///< The most sectors one command read.
-  unsigned read_aheads = 0;  ///< The read-aheads tried, failed ones included.
-  bool failing = false;      ///< Whether a read-ahead fails.
-
- private:
   /// @brief The byte a sector holds now.
   /// @param sector The sector.
-  /// @return Its byte.
-  std::uint8_t MarkNow(std::uint64_t sector) const { return data_[sector * kSectorSize]; }
+  /// @return Its first byte, which is the byte of all of it.
+  std::uint8_t Byte(std::uint64_t sector) const { return data_[sector * kSectorSize]; }
 
-  std::vector<u8> data_;  ///< The sectors.
+  /// @brief One read command from the sector `Seek()` set: counts it, and
+  /// fails it if it reaches past the card's end or covers `bad_sector`.
+  /// @param buffer Where the sectors go.
+  /// @param count The bytes, whole sectors.
+  /// @return `count`, or `-1` if the read fails.
+  int Read(void *buffer, size_t count) override {
+    const std::uint64_t first = position_ / kSectorSize;
+    const auto sectors = static_cast<unsigned>(count / kSectorSize);
+    ++reads;
+    last_first = first;
+    last_count = sectors;
+    largest = std::max(largest, sectors);
+    sectors_read += sectors;
+    if (position_ + count > data_.size()) {
+      ++past_end;
+      return -1;
+    }
+    if (bad_sector.has_value() && *bad_sector >= first && *bad_sector < first + sectors) {
+      ++failed_reads;
+      return -1;
+    }
+    std::memcpy(buffer, data_.data() + position_, count);
+    position_ += count;
+    return static_cast<int>(count);
+  }
+
+  /// @brief One write command from the sector `Seek()` set: counts it and
+  /// takes the data. With `write_fails` it reports a failure after taking the
+  /// data, as a card does that fails after writing some of the sectors.
+  /// @param buffer The sectors.
+  /// @param count The bytes, whole sectors.
+  /// @return `count`, or `-1` with `write_fails`.
+  int Write(const void *buffer, size_t count) override {
+    ++writes;
+    std::memcpy(data_.data() + position_, buffer, count);
+    position_ += count;
+    return write_fails ? -1 : static_cast<int>(count);
+  }
+
+  /// @brief Sets where the next command starts.
+  /// @param offset The byte offset, a whole sector.
+  /// @return offset.
+  u64 Seek(u64 offset) override {
+    position_ = offset;
+    return offset;
+  }
+
+  /// @brief The card's size, which `diskio.cpp` clamps its read-aheads to.
+  /// @return kCardSectors sectors in bytes.
+  u64 GetSize() const override { return data_.size(); }
+
+  /// @brief Ejects the card, as `CTRL_EJECT` asks.
+  /// @return `TRUE`.
+  boolean RemoveDevice() override {
+    removed = true;
+    return TRUE;
+  }
+
+  unsigned reads = 0;                       ///< The read commands, failed ones included.
+  unsigned writes = 0;                      ///< The write commands, failed ones included.
+  unsigned sectors_read = 0;                ///< The sectors all read commands asked for.
+  unsigned largest = 0;                     ///< The most sectors one read command asked for.
+  std::uint64_t last_first = 0;             ///< The first sector of the last read command.
+  unsigned last_count = 0;                  ///< The sectors of the last read command.
+  unsigned failed_reads = 0;                ///< The read commands that covered `bad_sector`.
+  unsigned past_end = 0;                    ///< The read commands that reached past the card's end.
+  std::optional<std::uint64_t> bad_sector;  ///< A sector every read of it fails; none at first.
+  bool write_fails = false;                 ///< Whether a write reports a failure; `false` at first.
+  bool removed = false;                     ///< Whether `RemoveDevice()` was called; `false` at first.
+
+ private:
+  std::vector<std::uint8_t> data_;  ///< The sectors.
+  std::uint64_t position_ = 0;      ///< Where the next command starts, in bytes; `0` at first.
 };
 
+/// @brief A card that `diskio.cpp` finds as drive 0 while this object lives,
+/// set up with `disk_initialize()`. The card must outlive it: when the card
+/// goes, Circle calls `diskio.cpp`'s removal handler, as on a real removal.
+class Drive {
+ public:
+  /// @brief Registers the card as `kCardName` and sets the drive up.
+  /// @param card The card.
+  explicit Drive(FakeCard &card) {
+    CDeviceNameService::Get()->AddDevice(kCardName, &card, TRUE);
+    initialized = disk_initialize(kDrive) == 0;
+  }
+
+  ~Drive() { CDeviceNameService::Get()->RemoveDevice(kCardName, TRUE); }
+
+  Drive(const Drive &) = delete;
+  Drive &operator=(const Drive &) = delete;
+
+  bool initialized = false;  ///< Whether `disk_initialize()` found the card.
+};
+
+/// @brief Reads sectors through `disk_read()`.
+/// @param card The card, whose bytes the sectors read must hold.
+/// @param sector The first sector.
+/// @param count How many.
+/// @param misalign Bytes the buffer starts after an aligned one: `0`, or
+/// `kMisalign` for `diskio.cpp`'s path for buffers that are not word aligned.
+/// @return Whether `disk_read()` succeeded and each sector holds the card's
+/// byte for it.
+bool ReadMatches(const FakeCard &card, LBA_t sector, UINT count, std::size_t misalign = 0) {
+  std::vector<BYTE> buffer((count * kSectorSize) + misalign, 0);
+  BYTE *out = buffer.data() + misalign;
+  if (disk_read(kDrive, out, sector, count) != RES_OK) {
+    return false;
+  }
+  bool right = true;
+  for (UINT index = 0; index < count; ++index) {
+    const BYTE expected = card.Byte(sector + index);
+    const BYTE *first = out + (index * kSectorSize);
+    right = right && std::all_of(first, first + kSectorSize, [expected](BYTE value) { return value == expected; });
+  }
+  return right;
+}
+
+/// @brief Reads a run of reads of `count` sectors each, each a sector on from
+/// the one before.
+/// @param card The card.
+/// @param first The first read's first sector.
+/// @param reads How many reads.
+/// @param count The sectors of each.
+/// @param misalign As for `ReadMatches()`.
+/// @return Whether each read held the card's bytes.
+bool ReadRun(const FakeCard &card, LBA_t first, unsigned reads, UINT count, std::size_t misalign = 0) {
+  bool right = true;
+  for (unsigned index = 0; index < reads; ++index) {
+    right = ReadMatches(card, first + index, count, misalign) && right;
+  }
+  return right;
+}
+
+/// @brief Writes sectors through `disk_write()`, each filled with one byte.
+/// @param sector The first sector.
+/// @param count How many.
+/// @param value Their byte.
+/// @param misalign As for `ReadMatches()`.
+/// @return What `disk_write()` returns.
+DRESULT WriteSectors(LBA_t sector, UINT count, BYTE value, std::size_t misalign = 0) {
+  std::vector<BYTE> buffer((count * kSectorSize) + misalign, value);
+  return disk_write(kDrive, buffer.data() + misalign, sector, count);
+}
+
 /// @brief A run of single-sector reads costs one command, and then one for
-/// each read-ahead, which grow to the largest.
-void SingleRunCostsOneCommandPerReadAhead() {
-  Card card;
-  CReadAhead ahead;
-  const bool right = card.ReadRun(ahead, kRunStart, kRun, 1);
-  Check(right, kName, "a run of single-sector reads gets the card's sectors");
-  Check(card.commands == 1 + ReadAheadsFor(kRun - 1, 0), kName,
-        "and costs one command for each read-ahead after the first read");
-  Check(card.largest == CReadAhead::Sectors, kName, "and its read-aheads grow to the largest");
+/// each read-ahead, which grow to the buffer's size.
+void SingleSectorRun() {
+  FakeCard card;
+  Drive drive(card);
+  const bool right = ReadRun(card, kRunStart, kRun, 1);
+  Check(drive.initialized && right, kName, "a run of single-sector reads gets the card's sectors");
+  Check(card.reads == (kReadAhead ? 1 + ReadAheadsFor(kRun - 1, 0) : kRun), kName,
+        kReadAhead ? "and costs one command, then one for each read-ahead" : "and costs one command for each read");
+  Check(card.largest == (kReadAhead ? kBufferSectors : 1), kName,
+        kReadAhead ? "and its read-aheads grow to the buffer's size" : "and reads nothing ahead");
 }
 
-/// @brief A run of two-sector reads, each a sector on from the one before, as
-/// newlib reads the NeXT's 512-byte blocks one after the other, costs one
-/// command, and then one for each read-ahead.
-void PairRunCostsOneCommandPerReadAhead() {
-  Card card;
-  CReadAhead ahead;
-  const bool right = card.ReadRun(ahead, kRunStart, kRun, kPairSectors);
+/// @brief A run of two-sector reads, each a sector on from the one before,
+/// so each starts within the one before. Such reads are read ahead while two
+/// sectors are less than `kDirectSectors`, which holds for sectors of 512
+/// bytes; two sectors of 4096 bytes go to the card directly.
+void OverlappingRun() {
+  FakeCard card;
+  Drive drive(card);
+  constexpr UINT kPairSectors = 2;
+  constexpr bool kPairsReadAhead = kReadAhead && kPairSectors < kDirectSectors;
+  const bool right = ReadRun(card, kRunStart, kRun, kPairSectors);
   Check(right, kName, "a run of two-sector reads a sector apart gets the card's sectors");
-  Check(card.commands == 1 + ReadAheadsFor(kRun, 1), kName,
-        "and costs one command for each read-ahead after the first read");
-}
-
-/// @brief A short run reads only the first read-ahead's sectors ahead.
-void ShortRunReadsTheFirstReadAhead() {
-  Card card;
-  CReadAhead ahead;
-  constexpr unsigned kShortRun = 6;
-  const bool right = card.ReadRun(ahead, kRunStart, kShortRun, kPairSectors);
-  Check(right && card.commands == 2 && card.largest == CReadAhead::FirstSectors, kName,
-        "a short run costs two commands and reads the first read-ahead's sectors ahead");
+  Check(card.reads == (kPairsReadAhead ? 1 + ReadAheadsFor(kRun, 1) : kRun), kName,
+        kPairsReadAhead ? "and costs one command, then one for each read-ahead" : "and costs one command for each read");
 }
 
 /// @brief Reads here and there cost one command each and read nothing ahead.
-void ScatteredReadsCostOneEach() {
-  Card card;
-  CReadAhead ahead;
-  constexpr std::uint64_t kSectors[] = {10, 500, 3, 700, 11};
+void ScatteredReads() {
+  FakeCard card;
+  Drive drive(card);
+  constexpr LBA_t kSectors[] = {10, 500, 3, 700, 11};
   bool right = true;
-  for (std::uint64_t sector : kSectors) {
-    right = right && card.ReadSector(ahead, sector) == Card::Mark(sector);
+  for (LBA_t sector : kSectors) {
+    right = ReadMatches(card, sector, 1) && right;
   }
-  Check(right && card.commands == std::size(kSectors) && card.largest == 1, kName,
+  Check(right && card.reads == std::size(kSectors) && card.largest == 1, kName,
         "reads here and there cost one command each and read nothing ahead");
 }
 
-/// @brief A sector written after it was read ahead is served as written.
-void WrittenSectorsAreServed() {
-  Card card;
-  CReadAhead ahead;
-  (void)card.ReadRun(ahead, kRunStart, 2, 1);
-  constexpr std::uint64_t kWritten = kRunStart + 5;
-  constexpr std::uint8_t kNew = 0xEE;
-  card.Set(kWritten, kNew);
-  const std::vector<u8> written(kSectorSize, kNew);
-  ahead.Written(written.data(), kWritten, 1);
-  const unsigned before = card.commands;
-  Check(card.ReadSector(ahead, kWritten) == kNew && card.commands == before, kName,
-        "a sector written after it was read ahead is served as written");
+/// @brief A run of two single-sector reads costs one single-sector read and
+/// one read-ahead, more sectors than two single reads.
+void ShortRun() {
+  FakeCard card;
+  Drive drive(card);
+  const bool right = ReadRun(card, kElsewhere, 2, 1);
+  Check(right && card.reads == 2 && card.sectors_read == (kReadAhead ? 1 + kFirstSectors : 2), kName,
+        kReadAhead ? "a run of two single-sector reads reads the first read-ahead"
+                   : "a run of two single-sector reads reads two sectors");
 }
 
-/// @brief The read-ahead stops at the card's end.
+/// @brief Writes of several sectors that partly overlap the buffer, one
+/// ending at its first sector, one inside it and one from its last sector
+/// on from a misaligned buffer, are served as written.
+void PartlyOverlappingWrites() {
+  FakeCard card;
+  Drive drive(card);
+  bool right = ReadRun(card, kRunStart, 2, 1);
+  const LBA_t buffered = kRunStart + 1;
+  const LBA_t buffer_end = buffered + kFirstSectors;
+  constexpr UINT kWrite = 3;
+  right = WriteSectors(buffered - (kWrite - 1), kWrite, 0xA1) == RES_OK && right;
+  if constexpr (kFirstSectors > 2) {
+    right = WriteSectors(buffered + 1, kFirstSectors - 2, 0xB2) == RES_OK && right;
+  }
+  right = WriteSectors(buffer_end - 1, kWrite, 0xC3, kMisalign) == RES_OK && right;
+  const unsigned before = card.reads;
+  right = ReadRun(card, buffered, kFirstSectors, 1) && right;
+  Check(right && card.Byte(buffered) == 0xA1 && card.Byte(buffer_end - 1) == 0xC3, kName,
+        "sectors written over part of the buffer are read as written");
+  Check(card.reads - before == (kReadAhead ? 0 : kFirstSectors), kName,
+        kReadAhead ? "from the buffer" : "from the card");
+}
+
+/// @brief After a failed write, which can leave some of its sectors on the
+/// card, the card is read again.
+void FailedWriteForgets() {
+  FakeCard card;
+  Drive drive(card);
+  bool right = ReadRun(card, kRunStart, 2, 1);
+  card.write_fails = true;
+  const LBA_t written = kRunStart + 3;
+  right = WriteSectors(written, 2, 0xD4) == RES_ERROR && right;
+  const unsigned before = card.reads;
+  right = ReadMatches(card, written, 1) && right;
+  Check(right && card.Byte(written) == 0xD4 && card.reads == before + 1, kName,
+        "after a failed write the card is read again");
+}
+
+/// @brief After `disk_initialize()` the card is read again, so a sector it
+/// changed meanwhile is read as it is now.
+void InitializeForgets() {
+  FakeCard card;
+  Drive drive(card);
+  bool right = ReadRun(card, kRunStart, 2, 1);
+  const LBA_t changed = kRunStart + 5;
+  card.Set(changed, 0xE5);
+  right = disk_initialize(kDrive) == 0 && right;
+  const unsigned before = card.reads;
+  right = ReadMatches(card, changed, 1) && right;
+  Check(right && card.reads == before + 1, kName, "after disk_initialize() the card is read again");
+}
+
+/// @brief After `CTRL_EJECT` the drive reads nothing until `disk_initialize()`,
+/// and then the card as it is now.
+void EjectForgets() {
+  FakeCard card;
+  Drive drive(card);
+  bool right = ReadRun(card, kRunStart, 2, 1);
+  right = disk_ioctl(kDrive, CTRL_EJECT, nullptr) == RES_OK && card.removed && right;
+  BYTE sector[kSectorSize] = {};
+  const LBA_t changed = kRunStart + 3;
+  Check(right && disk_read(kDrive, sector, changed, 1) == RES_NOTRDY, kName, "after CTRL_EJECT the drive is not ready");
+  card.Set(changed, 0xF6);
+  right = disk_initialize(kDrive) == 0 && ReadMatches(card, changed, 1);
+  Check(right, kName, "and after disk_initialize() it reads the card as it is now");
+}
+
+/// @brief The read-ahead stops at the card's end: its last command ends
+/// there and reads fewer sectors than the read-ahead would.
 void StopsAtTheEnd() {
-  Card card;
-  CReadAhead ahead;
+  FakeCard card;
+  Drive drive(card);
   constexpr unsigned kLast = 6;
-  Check(card.ReadRun(ahead, kCardSectors - kLast, kLast, 1) && card.largest == kLast - 1, kName,
-        "the read-ahead stops at the card's end");
+  const bool right = ReadRun(card, static_cast<LBA_t>(kCardSectors - kLast), kLast, 1);
+  const bool stops = card.last_first + card.last_count == kCardSectors && card.last_count > 1;
+  Check(right && card.past_end == 0 && (kReadAhead ? stops : card.largest == 1), kName,
+        kReadAhead ? "the read-ahead stops at the card's end" : "reads at the card's end read nothing ahead");
 }
 
-/// @brief A failed read-ahead leaves the reads to the card.
-void FailedReadAheadFallsBack() {
-  Card card;
-  CReadAhead ahead;
-  card.failing = true;
-  constexpr unsigned kCount = 5;
-  Check(card.ReadRun(ahead, kRunStart, kCount, 1) && card.commands == kCount, kName,
-        "a failed read-ahead leaves each read to the card");
+/// @brief A read that straddles the buffer's end and follows the read before
+/// costs the next read-ahead, from its first sector.
+void FollowingReadStraddlesTheEnd() {
+  FakeCard card;
+  Drive drive(card);
+  const LBA_t buffer_end = kRunStart + 1 + kFirstSectors;
+  bool right = ReadRun(card, kRunStart, kFirstSectors, 1);
+  const unsigned before = card.reads;
+  constexpr UINT kStraddle = 4;
+  right = ReadMatches(card, buffer_end - 1, kStraddle) && right;
+  const bool command = card.reads == before + 1 && card.last_first == buffer_end - 1;
+  Check(right && command && card.last_count == (kReadAhead ? 2 * kFirstSectors : kStraddle), kName,
+        kReadAhead ? "a following read over the buffer's end costs the next read-ahead"
+                   : "a read over a run's end costs one command for its sectors");
 }
 
-/// @brief After a failed read-ahead the run reads nothing ahead, so a bad
-/// sector nobody asked for is not tried again on every read; a run that starts
-/// elsewhere tries again.
-void FailedReadAheadIsNotRetriedInTheRun() {
-  Card card;
-  CReadAhead ahead;
-  card.failing = true;
-  constexpr unsigned kCount = 5;
-  bool right = card.ReadRun(ahead, kRunStart, kCount, 1);
-  Check(right && card.read_aheads == 1, kName, "a failed read-ahead is tried once for the rest of its run");
-  constexpr std::uint64_t kElsewhere = 600;
-  right = card.ReadRun(ahead, kElsewhere, 2, 1) && right;
-  Check(right && card.read_aheads == 2, kName, "a run that starts elsewhere tries again");
+/// @brief A read that straddles the buffer's end and does not follow the
+/// read before goes to the card as it is.
+void OtherReadStraddlesTheEnd() {
+  FakeCard card;
+  Drive drive(card);
+  const LBA_t buffer_end = kRunStart + 1 + kFirstSectors;
+  bool right = ReadRun(card, kRunStart, 2, 1);
+  constexpr UINT kStraddle = 4;
+  right = ReadMatches(card, buffer_end - 2, kStraddle) && right;
+  Check(right && card.reads == 3 && card.last_first == buffer_end - 2 && card.last_count == kStraddle, kName,
+        "a read over the buffer's end that does not follow goes to the card as it is");
 }
 
-/// @brief A read of DirectSectors or more that the buffer does not hold goes
-/// to the card whole, also where it follows the read before, so a large read
-/// is not copied through the buffer.
-void DirectReadGoesToTheCard() {
-  Card card;
-  CReadAhead ahead;
-  bool right = card.ReadSectors(ahead, kRunStart, 1);
-  right = card.ReadSectors(ahead, kRunStart + 1, CReadAhead::DirectSectors) && right;
-  Check(right && card.read_aheads == 0 && card.largest == CReadAhead::DirectSectors, kName,
-        "a following read of DirectSectors the buffer does not hold goes to the card whole");
+/// @brief A bad sector ahead of a run, the last one of its first read-ahead,
+/// fails that read-ahead for the whole run, each read of the run goes to the
+/// card, and a run elsewhere reads ahead again.
+void BadSectorAhead() {
+  FakeCard card;
+  Drive drive(card);
+  constexpr unsigned kReads = kFirstSectors;
+  card.bad_sector = kRunStart + kReads;
+  const bool right = ReadRun(card, kRunStart, kReads, 1);
+  Check(right && card.failed_reads == (kReadAhead ? 1 : 0) && card.reads == kReads + (kReadAhead ? 1 : 0), kName,
+        kReadAhead ? "a bad sector ahead of a run fails one read-ahead, and the run's reads go to the card"
+                   : "a bad sector ahead of a run fails nothing");
+  BYTE sector[kSectorSize] = {};
+  Check(disk_read(kDrive, sector, kRunStart + kReads, 1) == RES_ERROR, kName, "reading the bad sector fails");
+  const bool again = ReadRun(card, kElsewhere, 2, 1);
+  Check(again && card.last_count == (kReadAhead ? kFirstSectors : 1), kName,
+        kReadAhead ? "a run elsewhere reads ahead again" : "a run elsewhere reads nothing ahead");
 }
 
-/// @brief A read the buffer holds comes from the buffer, whatever its size.
-void HeldReadComesFromTheBuffer() {
-  Card card;
-  CReadAhead ahead;
-  bool right = card.ReadRun(ahead, kRunStart, 2, 1);
-  const unsigned before = card.commands;
-  right = card.ReadSectors(ahead, kRunStart + 1, CReadAhead::DirectSectors) && right;
-  Check(right && card.commands == before, kName, "a read of DirectSectors the buffer holds comes from the buffer");
+/// @brief A bad sector in the requested range costs two failed reads with the
+/// option, the read-ahead's and the request's own, and one without.
+void BadSectorRequested() {
+  FakeCard card;
+  Drive drive(card);
+  card.bad_sector = kRunStart + 1;
+  bool right = ReadMatches(card, kRunStart, 1);
+  BYTE sector[kSectorSize] = {};
+  right = disk_read(kDrive, sector, kRunStart + 1, 1) == RES_ERROR && right;
+  Check(right && card.failed_reads == (kReadAhead ? 2 : 1), kName,
+        kReadAhead ? "a bad sector in a following read costs two failed reads"
+                   : "a bad sector in a following read costs one failed read");
 }
 
-/// @brief A read elsewhere ends a run.
-void ReadElsewhereEndsTheRun() {
-  Card card;
-  CReadAhead ahead;
-  constexpr std::uint64_t kElsewhere = 600;
-  bool right = card.ReadSectors(ahead, kRunStart, kPairSectors);
-  right = card.ReadSectors(ahead, kElsewhere, kPairSectors) && right;
-  right = card.ReadSectors(ahead, kRunStart + 1, kPairSectors) && right;
-  Check(right && card.commands == 3 && card.largest == kPairSectors, kName,
-        "a read elsewhere between two that follow each other reads nothing ahead");
+/// @brief A following read of `kDirectSectors` goes to the card as it is, and
+/// one a sector smaller is read ahead.
+void DirectReads() {
+  FakeCard card;
+  Drive drive(card);
+  bool right = ReadMatches(card, kRunStart, 1);
+  right = ReadMatches(card, kRunStart + 1, kDirectSectors) && right;
+  Check(right && card.reads == 2 && card.last_first == kRunStart + 1 && card.last_count == kDirectSectors, kName,
+        "a following read of the direct size goes to the card as it is");
+  right = ReadMatches(card, kElsewhere, 1);
+  right = ReadMatches(card, kElsewhere + 1, kDirectSectors - 1) && right;
+  Check(right && card.last_count == (kReadAhead ? std::max(kFirstSectors, kDirectSectors - 1) : kDirectSectors - 1),
+        kName,
+        kReadAhead ? "a following read a sector smaller is read ahead" : "a following read a sector smaller too");
 }
 
-/// @brief A read larger than the read-ahead's buffer goes to the card whole.
-void LargeReadGoesToTheCard() {
-  Card card;
-  CReadAhead ahead;
-  bool right = card.ReadSectors(ahead, kRunStart, kPairSectors);
-  right = card.ReadSectors(ahead, kRunStart + 1, CReadAhead::Sectors + 1) && right;
-  Check(right && card.commands == 2 && card.largest == CReadAhead::Sectors + 1, kName,
-        "a read larger than the buffer goes to the card whole, also where it follows the read before");
+/// @brief A read the buffer holds comes from the buffer, whatever its size,
+/// and a read larger than the buffer goes to the card as it is.
+void HeldAndLargeReads() {
+  FakeCard card;
+  Drive drive(card);
+  bool right = ReadRun(card, kRunStart, 2, 1);
+  const unsigned before = card.reads;
+  right = ReadMatches(card, kRunStart + 1, kFirstSectors) && right;
+  Check(right && card.reads == before + (kReadAhead ? 0 : 1), kName,
+        kReadAhead ? "a read of all the buffer holds comes from the buffer"
+                   : "a read of a run's sectors goes to the card");
+  right = ReadMatches(card, kElsewhere, 1);
+  right = ReadMatches(card, kElsewhere + 1, kBufferSectors + 1) && right;
+  Check(right && card.last_first == kElsewhere + 1 && card.last_count == kBufferSectors + 1, kName,
+        "a following read larger than the buffer goes to the card as it is");
 }
 
-/// @brief After Invalidate() the card is read again.
-void InvalidateForgets() {
-  Card card;
-  CReadAhead ahead;
-  (void)card.ReadRun(ahead, kRunStart, 2, 1);
-  constexpr std::uint8_t kChanged = 0x5A;
-  card.Set(kRunStart + 3, kChanged);
-  ahead.Invalidate();
-  Check(card.ReadSector(ahead, kRunStart + 3) == kChanged, kName, "once told to forget, it reads the card again");
+/// @brief Reads into buffers that are not word aligned get the card's
+/// sectors.
+void MisalignedReads() {
+  FakeCard card;
+  Drive drive(card);
+  constexpr unsigned kReads = 40;
+  Check(ReadRun(card, kRunStart, kReads, 1, kMisalign), kName,
+        "a run of reads into misaligned buffers gets the card's sectors");
 }
 
 }  // namespace
 
+/// @brief Circle's `assert()` calls this when an assertion fails: the test
+/// fails with it.
+/// @param expression The expression that was false.
+/// @param file The file it is in.
+/// @param line Its line.
+extern "C" void assertion_failed(const char *expression, const char *file, unsigned line) {
+  std::fprintf(stderr, "fatfs_read_ahead_test: assertion failed: %s (%s:%u)\n", expression, file, line);
+  std::abort();
+}
+
 int main() {
-  SingleRunCostsOneCommandPerReadAhead();
-  PairRunCostsOneCommandPerReadAhead();
-  ShortRunReadsTheFirstReadAhead();
-  ScatteredReadsCostOneEach();
-  WrittenSectorsAreServed();
+  CDeviceNameService names;
+  SingleSectorRun();
+  OverlappingRun();
+  ScatteredReads();
+  ShortRun();
+  PartlyOverlappingWrites();
+  FailedWriteForgets();
+  InitializeForgets();
+  EjectForgets();
   StopsAtTheEnd();
-  FailedReadAheadFallsBack();
-  FailedReadAheadIsNotRetriedInTheRun();
-  DirectReadGoesToTheCard();
-  HeldReadComesFromTheBuffer();
-  ReadElsewhereEndsTheRun();
-  LargeReadGoesToTheCard();
-  InvalidateForgets();
+  FollowingReadStraddlesTheEnd();
+  OtherReadStraddlesTheEnd();
+  BadSectorAhead();
+  BadSectorRequested();
+  DirectReads();
+  HeldAndLargeReads();
+  MisalignedReads();
   return prvsly::test::Finish();
 }

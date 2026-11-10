@@ -2,8 +2,7 @@
 // networklayer.h
 //
 // Stands in for Circle's `CNetworkLayer` in the TCP tests,
-// `tests/circle/tcp_repeated_syn_test.cpp` and
-// `tests/circle/tcp_reset_timer_test.cpp`. The transport layer and its
+// `tests/circle/tcp_*_test.cpp`. The transport layer and its
 // connections only receive packets from the network layer and send packets
 // to it (`lib/net/transportlayer.cpp`, `lib/net/tcpconnection.cpp`). This one
 // takes the packets the test puts in and keeps the ones sent, so the test sees

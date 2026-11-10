@@ -3,9 +3,10 @@
 //
 // Stands in for Circle's `CUSBHIDDevice` and the USB function below it in the
 // keyboard test, `tests/circle/usb_bolt_rollover_test.cpp`. The keyboard
-// driver (`lib/usb/usbkeyboard.cpp`, `lib/usb/usbkeyboardbolt.cpp`) only
-// receives reports through `ReportHandler()`, which the test calls itself, so
-// nothing here talks to a USB host.
+// drivers (`lib/usb/usbkeyboard.cpp`, `lib/usb/usbkeyboardbolt.cpp`,
+// `lib/usb/usbkeyboard8bitdo.cpp`) only receive reports through
+// `ReportHandler()`, which the test calls itself, so nothing here talks to a
+// USB host.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //

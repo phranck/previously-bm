@@ -105,7 +105,7 @@ $(OUT)/tests/circle/fatfs_cluster_map_test: tests/circle/fatfs_cluster_map_test.
 # The keyboard test runs Circle's real USB keyboard drivers against the
 # stand-ins of tests/circle/usb_stubs/, which come before the other stubs.
 CIRCLE_USB_FLAGS := -Itests/circle/usb_stubs $(CIRCLE_TEST_FLAGS)
-CIRCLE_USB_OBJECTS := $(OUT)/tests/circle/usb/usbkeyboard.o $(OUT)/tests/circle/usb/usbkeyboardbolt.o
+CIRCLE_USB_OBJECTS := $(OUT)/tests/circle/usb/usbkeyboard.o $(OUT)/tests/circle/usb/usbkeyboardbolt.o $(OUT)/tests/circle/usb/usbkeyboard8bitdo.o
 
 $(OUT)/tests/circle/usb/%.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/usb_stubs/circle/*.h) \
                                $(wildcard tests/circle/usb_stubs/circle/*/*.h) $(wildcard tests/circle/stubs/circle/*.h)

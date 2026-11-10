@@ -1,13 +1,14 @@
 //
 // usb_bolt_rollover_test.cpp
 //
-// Tests of Circle's USB keyboard driver (lib/usb/usbkeyboard.cpp and
-// lib/usb/usbkeyboardbolt.cpp in the pinned integration). A keyboard that has
-// more keys down than its report holds fills every key field with
-// ErrorRollOver (0x01). The generic report handler keeps the keys it knew and
-// updates only the modifiers on such a report, while the raw handler still
-// gets it. The Bolt driver turns its 120-key bitmap into such boot reports, in
-// usage order, and reports a rollover above six keys.
+// Tests of Circle's USB keyboard drivers (lib/usb/usbkeyboard.cpp,
+// lib/usb/usbkeyboardbolt.cpp and lib/usb/usbkeyboard8bitdo.cpp in the pinned
+// integration). A keyboard that has more keys down than its report holds fills
+// every key field with ErrorRollOver (0x01). The generic report handler keeps
+// the keys it knew and updates only the modifiers on such a report, while the
+// raw handler still gets it. The Bolt and the 8BitDo driver turn their key
+// bitmaps into such boot reports, in usage order, and report a rollover above
+// six keys.
 //
 // The real driver runs against stand-ins for the USB HID device below it and
 // the keyboard behaviour above it (tests/circle/usb_stubs/), which records
@@ -20,6 +21,7 @@
 
 #include <circle/input/keyboardbehaviour.h>
 #include <circle/usb/usbkeyboard.h>
+#include <circle/usb/usbkeyboard8bitdo.h>
 #include <circle/usb/usbkeyboardbolt.h>
 
 #include <array>
@@ -43,10 +45,13 @@ constexpr u8 kKeyA = 0x04;           ///< The usage of A.
 constexpr u8 kKeyB = 0x05;           ///< The usage of B.
 constexpr u8 kKeyC = 0x06;           ///< The usage of C.
 constexpr unsigned kBoltReportSize = 16;  ///< The size of a Bolt bitmap report.
+constexpr unsigned kEightBitDoReportSize = 17;  ///< The size of an 8BitDo bitmap report: an ID, the modifiers and 15 bitmap bytes.
+constexpr u8 kEightBitDoBitmapId = 0x0A;        ///< One of the two first bytes the 8BitDo driver takes as a bitmap report.
 
 using BootReport = std::array<u8, USBKEYB_REPORT_SIZE>;  ///< A boot report: modifiers, reserved, six keys.
 using BitmapReport = std::array<u8, kBoltReportSize>;    ///< A Bolt report: modifiers and a bitmap of 120 keys.
 using RawKeys = std::array<u8, 6>;                       ///< The six key fields the raw handler gets.
+using EightBitDoReport = std::array<u8, kEightBitDoReportSize>;  ///< An 8BitDo report: ID, modifiers and a bitmap by usage.
 
 /// @brief What the raw handler got last.
 struct RawReport {
@@ -95,6 +100,13 @@ class BoltKeyboard : public CUSBKeyboardBoltDevice {
   using CUSBKeyboardBoltDevice::ReportHandler;
 };
 
+/// @brief An 8BitDo keyboard, with its report handler open to the test, in mixed mode.
+class EightBitDoKeyboard : public CUSBKeyboard8BitDoDevice {
+ public:
+  EightBitDoKeyboard() : CUSBKeyboard8BitDoDevice(&g_function) { RegisterKeyStatusHandlerRaw(RawHandler, TRUE, nullptr); }
+  using CUSBKeyboard8BitDoDevice::ReportHandler;
+};
+
 /// @brief A boot report.
 /// @param modifiers The modifier byte.
 /// @param keys The key fields, up to six.
@@ -127,6 +139,30 @@ BitmapReport Bitmap(u8 modifiers, std::initializer_list<unsigned> bits) {
     report.at(1 + (bit / 8)) |= static_cast<u8>(1U << (bit % 8));
   }
   return report;
+}
+
+/// @brief An 8BitDo bitmap report.
+/// @param modifiers The modifier byte.
+/// @param usages The usages of the keys that are down, from `0x04` to `0x77`.
+/// @return The report.
+EightBitDoReport EightBitDoBitmap(u8 modifiers, std::initializer_list<u8> usages) {
+  EightBitDoReport report{};
+  report.at(0) = kEightBitDoBitmapId;
+  report.at(1) = modifiers;
+  for (const u8 usage : usages) {
+    report.at(2 + (usage / 8)) |= static_cast<u8>(1U << (usage % 8));
+  }
+  return report;
+}
+
+/// @brief Hands an 8BitDo bitmap report to an 8BitDo keyboard.
+/// @param keyboard The keyboard.
+/// @param report The report.
+/// @return The boot report the raw handler got, or none.
+std::optional<RawReport> Decode(EightBitDoKeyboard &keyboard, const EightBitDoReport &report) {
+  keyboard.ReportHandler(report.data(), static_cast<unsigned>(report.size()));
+  CKeyboardBehaviour::TakeEvents();
+  return TakeRaw();
 }
 
 /// @brief Hands a boot report to a keyboard.
@@ -231,6 +267,30 @@ void TestBoltOtherSizeIsRefused() {
         "a Bolt report of another size reaches no handler");
 }
 
+void TestEightBitDoSixKeysAreOrdered() {
+  EightBitDoKeyboard keyboard;
+  Check(Decode(keyboard, EightBitDoBitmap(kLeftShift, {0x77, 0x04, 0x2C, 0x07, 0x1A, 0x50})) ==
+            Raw(Boot(kLeftShift, {0x04, 0x07, 0x1A, 0x2C, 0x50, 0x77})),
+        kName, "six 8BitDo keys are reported in usage order, with the modifiers kept");
+}
+
+void TestEightBitDoSevenKeysAreRollOver() {
+  EightBitDoKeyboard keyboard;
+  Check(Decode(keyboard, EightBitDoBitmap(kLeftShift, {0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x77})) ==
+            Raw(RollOver(kLeftShift)),
+        kName, "seven 8BitDo keys are a rollover, with the modifiers kept");
+}
+
+void TestEightBitDoRollOverKeepsTheKeys() {
+  EightBitDoKeyboard keyboard;
+  keyboard.ReportHandler(EightBitDoBitmap(0, {0x10, 0x11, 0x12, 0x13, 0x14, 0x15}).data(), kEightBitDoReportSize);
+  CKeyboardBehaviour::TakeEvents();
+  keyboard.ReportHandler(EightBitDoBitmap(0, {0x04, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15}).data(),
+                         kEightBitDoReportSize);
+  Check(CKeyboardBehaviour::TakeEvents().empty(), kName,
+        "a seventh 8BitDo key below six held keys releases none of them and reports nothing");
+}
+
 }  // namespace
 
 /// @brief Reports a failed `assert()` of Circle's code and stops the program, as Circle's `assert.h` expects.
@@ -251,5 +311,8 @@ int main() {
   TestBoltSevenKeysAreRollOver();
   TestBoltRollOverKeepsTheKeys();
   TestBoltOtherSizeIsRefused();
+  TestEightBitDoSixKeysAreOrdered();
+  TestEightBitDoSevenKeysAreRollOver();
+  TestEightBitDoRollOverKeepsTheKeys();
   return prvsly::test::Finish();
 }

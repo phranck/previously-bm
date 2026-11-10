@@ -2,14 +2,14 @@
 // timer.h
 //
 // Stands in for Circle's `CTimer` in the TCP tests,
-// `tests/circle/tcp_repeated_syn_test.cpp` and
-// `tests/circle/tcp_reset_timer_test.cpp`, and in the DHCP test,
+// `tests/circle/tcp_*_test.cpp`, and in the DHCP test,
 // `tests/circle/dhcp_domain_name_test.cpp`. A TCP connection reads the time
 // for its initial sequence number and starts timers for its retransmissions
-// (`lib/net/tcpconnection.cpp`). The test moves the time by hand. The timer
-// keeps a record of the kernel timers that are started and not yet cancelled,
-// so a test can count them, and no timer ever runs: the segments a test looks
-// at are the ones the connection answers with, never a retransmission.
+// and its TIME-WAIT (`lib/net/tcpconnection.cpp`). The test moves the time by
+// hand. The timer keeps a record of the kernel timers that are started and not
+// yet cancelled, so a test can count them. A timer runs only when the test
+// calls `ExpireAll()`, so the segments a test looks at are the ones the
+// connection answers with, never a retransmission.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
@@ -19,9 +19,8 @@
 
 #include <circle/types.h>
 
-#include <array>
-#include <cstdio>
-#include <cstdlib>
+#include <algorithm>
+#include <vector>
 
 /// @brief Ticks per second, as Circle's `timer.h` defines it: `100`. The
 /// initial sequence number of a TCP connection counts in ticks.
@@ -36,26 +35,19 @@ typedef uintptr TKernelTimerHandle;
 typedef void TKernelTimerHandler(TKernelTimerHandle hTimer, void *pParam, void *pContext);
 
 /// @brief Circle's timer, with a clock the test sets and timers that are
-/// recorded and never run.
+/// recorded and run only when the test says so.
 class CTimer {
  public:
-  /// @brief The most kernel timers the record holds at once: `16`. A TCP
-  /// connection runs at most three (`TTCPTimer` in Circle's
-  /// `tcpconnection.h`), and a test runs a few connections. A test that starts
-  /// more stops with a message (`StartKernelTimer()`).
-  static constexpr unsigned kMaxLiveTimers = 16;
-
   /// @brief A kernel timer that was started and not yet cancelled, as
   /// `StartKernelTimer()` was given it.
   struct TLiveTimer {
-    /// The handle `StartKernelTimer()` returned; `0`, the default, marks a
-    /// free entry of the record.
+    /// The handle `StartKernelTimer()` returned, never `0`; default `0`.
     TKernelTimerHandle handle = 0;
-    /// What Circle would call when the timer runs; default `nullptr`.
+    /// What Circle calls when the timer runs; default `nullptr`.
     TKernelTimerHandler *handler = nullptr;
-    /// What Circle would pass on as the handler's `pParam`; default `nullptr`.
+    /// What Circle passes on as the handler's `pParam`; default `nullptr`.
     void *param = nullptr;
-    /// What Circle would pass on as the handler's `pContext`, for a TCP
+    /// What Circle passes on as the handler's `pContext`, for a TCP
     /// connection the connection itself; default `nullptr`.
     void *context = nullptr;
   };
@@ -97,47 +89,45 @@ class CTimer {
   /// @return The ticks the test set, the same as `GetTicks()`.
   unsigned GetClockTicks() const { return m_Ticks; }
 
-  /// @brief Starts a timer that never runs, and records it as live.
+  /// @brief Starts a timer, which runs only in `ExpireAll()`, and records it as live.
   /// @param delay How long Circle would wait; unused.
-  /// @param handler What Circle would call; recorded.
-  /// @param param What Circle would pass on; recorded.
-  /// @param context What Circle would pass on; recorded.
-  /// @return A handle, never `0`, the next one for each timer. With
-  /// `kMaxLiveTimers` timers live already, the program stops with a message
-  /// instead, because the record would lose the timer.
+  /// @param handler What Circle calls when the timer runs; recorded.
+  /// @param param What Circle passes on; recorded.
+  /// @param context What Circle passes on; recorded.
+  /// @return A handle, never `0`, the next one for each timer.
   TKernelTimerHandle StartKernelTimer([[maybe_unused]] unsigned delay, TKernelTimerHandler *handler, void *param,
                                       void *context) {
-    for (TLiveTimer &entry : m_Live) {
-      if (entry.handle == 0) {
-        entry = {++m_LastHandle, handler, param, context};
-        return entry.handle;
-      }
-    }
-    static_cast<void>(std::fprintf(stderr, "timer stub: more than %u live timers\n", kMaxLiveTimers));
-    std::abort();
+    m_Live.push_back({++m_LastHandle, handler, param, context});
+    return m_LastHandle;
   }
 
   /// @brief Stops a timer: takes it off the record of live timers.
   /// @param timer The timer's handle; one that is not live changes nothing.
   void CancelKernelTimer(TKernelTimerHandle timer) {
-    for (TLiveTimer &entry : m_Live) {
-      if (entry.handle == timer) {
-        entry = {};
-        return;
-      }
+    const auto found = std::ranges::find(m_Live, timer, &TLiveTimer::handle);
+    if (found != m_Live.end()) {
+      m_Live.erase(found);
     }
   }
 
   /// @brief Counts the timers that were started and not yet cancelled.
-  /// @return The count, from `0` to `kMaxLiveTimers`.
-  unsigned LiveTimers() const {
-    unsigned count = 0;
-    for (const TLiveTimer &entry : m_Live) {
-      if (entry.handle != 0) {
-        count++;
+  /// @return The count, `0` or more.
+  unsigned LiveTimers() const { return static_cast<unsigned>(m_Live.size()); }
+
+  /// @brief Runs every timer that is live now, in the order they were started,
+  /// as Circle does when each runs out: the timer leaves the record before its
+  /// handler is called. A timer that an earlier handler cancelled does not
+  /// run, and a timer a handler starts stays live.
+  void ExpireAll() {
+    const std::vector<TLiveTimer> due = m_Live;
+    for (const TLiveTimer &timer : due) {
+      const auto found = std::ranges::find(m_Live, timer.handle, &TLiveTimer::handle);
+      if (found == m_Live.end()) {
+        continue;
       }
+      m_Live.erase(found);
+      timer.handler(timer.handle, timer.param, timer.context);
     }
-    return count;
   }
 
  private:
@@ -148,9 +138,8 @@ class CTimer {
   /// The handle `StartKernelTimer()` gave last; default `0`, so the first
   /// handle is `1`.
   TKernelTimerHandle m_LastHandle = 0;
-  /// The live timers, one entry each, with free entries (handle `0`) between
-  /// them; default all free.
-  std::array<TLiveTimer, kMaxLiveTimers> m_Live{};
+  /// The live timers in the order they were started; default none.
+  std::vector<TLiveTimer> m_Live;
 };
 
 #endif  // PRVSLY_TOOLS_PATCHES_TIMER_H_

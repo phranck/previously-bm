@@ -6,9 +6,9 @@
 // new connection with "Too many clients" once MAX_CLIENTS workers serve one.
 // A worker that has served its connection keeps its task until the scheduler
 // deletes it, so the listener waits for that, instead of closing the new
-// connection, and never more than MAX_CLIENTS workers hold a task at once.
-// The listeners of all daemons do not count, so a second daemon takes no
-// place.
+// connection, and never more than MAX_CLIENTS workers of all daemons hold a
+// task at once. The listeners of all daemons do not count, so a second daemon
+// takes no place.
 //
 // The real httpdaemon.cpp runs against a socket of the test, whose Accept()
 // follows a script of steps: a client connects, the workers that wait run to
@@ -16,9 +16,10 @@
 // done, Accept() throws, because the listener's loop has no other way out. A
 // listener runs once, because it keeps its socket when it is left that way. A
 // task of the test runs only when the test calls its Run(). A worker that has
-// run is deleted only when the listener yields, as the scheduler would delete
-// a terminated task while the other tasks run. Every test runs in a process
-// of its own, so the daemon's counts of workers start at zero in each.
+// run is deleted only when the listener yields, and only one on every third
+// yield. That is slower than Circle's scheduler on purpose, so a listener
+// passes only when it yields until a place is free. Every test runs in a
+// process of its own, so the daemon's counts of workers start at zero in each.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -65,9 +66,16 @@ constexpr unsigned kContentSize = 64;  ///< The content buffer of a worker, larg
 constexpr char kRequest[] = "GET / HTTP/1.1\r\nHost: test\r\n\r\n";  ///< What every client sends.
 constexpr char kContent[] = "ok\n";    ///< What every worker answers.
 constexpr u8 kClientAddress[] = {192, 0, 2, 1};  ///< The address of every client, from TEST-NET-1 (RFC 5737).
-/// How often the listener may yield in a row without a finished worker to delete, before the test stops it as
-/// waiting for a worker that never ends: `100`, far more than any test needs, since one yield deletes them all.
+/// How many yields the test's scheduler takes to delete one finished worker: `3`. Circle's scheduler runs the
+/// other ready tasks on a yield and deletes a terminated task only when its scan meets it, so a listener that
+/// yields once, rather than until a place is free, fails here.
+constexpr unsigned kYieldsPerDeletion = 3;
+/// How often the listener may yield since the last deletion, before the test stops it as waiting for a worker
+/// that never ends: `100`, far more than the `kYieldsPerDeletion` any wait for a finished worker needs.
 constexpr unsigned kMaxIdleYields = 100;
+/// The workers the second daemon serves when the test of the limit across daemons starts: `3`, so the first
+/// daemon has `kMaxClients - kOtherWorkers` places left.
+constexpr unsigned kOtherWorkers = 3;
 
 /// @brief One step of the script that the listening socket's `Accept()` follows.
 /// @return A client's socket for `Accept()` to return, or `nullptr` to go on with the next step.
@@ -96,7 +104,7 @@ struct World {
   unsigned refused = 0;                           ///< Client sockets deleted without a worker; default `0`.
   unsigned live_workers = 0;                      ///< Workers that exist now; default `0`.
   unsigned most_live_workers = 0;                 ///< The most workers that existed at once; default `0`.
-  unsigned idle_yields = 0;                       ///< Yields in a row that found no finished worker; default `0`.
+  unsigned yields_since_deletion = 0;             ///< Yields since a finished worker was last deleted; default `0`.
 };
 
 World g_world;
@@ -197,34 +205,37 @@ void FinishWorkers() {
   }
 }
 
-/// @brief Deletes every worker that has run, as the scheduler deletes a terminated task.
-/// @return How many it deleted.
-unsigned DeleteFinishedWorkers() {
-  unsigned deleted = 0;
+/// @brief Deletes the first worker that has run and still exists, as the scheduler deletes a terminated task.
+/// @return Whether there was one to delete.
+bool DeleteAFinishedWorker() {
   for (std::size_t index = 0; index < g_world.workers_run; ++index) {
     TestDaemon *&worker = g_world.workers.at(index);
     if (worker != nullptr) {
       delete worker;
       worker = nullptr;
-      ++deleted;
+      return true;
     }
   }
-  return deleted;
+  return false;
 }
 
 }  // namespace
 
-// The scheduler of the test: a yield deletes the workers that have run, and
-// stops a listener that waits for a worker that never ends.
+// The scheduler of the test: every kYieldsPerDeletion-th yield deletes one
+// worker that has run, and a listener that waits for a worker that never ends
+// is stopped.
 
 CScheduler *CScheduler::Get(void) { return g_scheduler.Get(); }
 
 void CScheduler::Yield(void) {
-  if (DeleteFinishedWorkers() != 0) {
-    g_world.idle_yields = 0;
+  if (++g_world.yields_since_deletion < kYieldsPerDeletion) {
     return;
   }
-  if (++g_world.idle_yields > kMaxIdleYields) {
+  if (DeleteAFinishedWorker()) {
+    g_world.yields_since_deletion = 0;
+    return;
+  }
+  if (g_world.yields_since_deletion > kMaxIdleYields) {
     static_cast<void>(std::fprintf(stderr, "the listener waits for a worker that never ends\n"));
     std::abort();
   }
@@ -440,6 +451,26 @@ void TestTheLimitHolds() {
   Check(g_world.workers.size() == kMaxClients + 1, kName, "the next client after the workers have finished is served");
 }
 
+void TestTheLimitCoversAllDaemons() {
+  TestDaemon *other = NewListener(kOtherPort);
+  for (unsigned client = 0; client < kOtherWorkers; ++client) {
+    static_cast<void>(other->CreateWorker(g_subsystem.Get(), new CSocket(g_subsystem.Get(), IPPROTO_TCP)));
+  }
+  std::vector<Step> steps;
+  Connect(kMaxClients - kOtherWorkers + 1, steps);
+  steps.push_back(Expect([] {
+    Check(g_world.workers.size() == kMaxClients, kName,
+          "the workers the second daemon serves take places from the first daemon's clients");
+    Check(g_world.refused == 1, kName, "so a client beyond MAX_CLIENTS workers of both daemons is closed");
+  }));
+  steps.push_back(Finish());
+  steps.push_back(Connect());
+  Serve(steps);
+  Check(g_world.refused == 1, kName, "a client after the workers of both daemons have finished is not closed");
+  Check(g_world.most_live_workers <= kMaxClients, kName,
+        "never more than MAX_CLIENTS workers of both daemons hold a task");
+}
+
 /// @brief Runs a test in a process of its own and counts it as failed when the process ends any other way than with `0`.
 /// @param test The test.
 /// @param what What the test is about, for the line that reports a process that did not end well.
@@ -468,5 +499,6 @@ int main() {
   RunAlone(TestAFinishedWorkerTakesNoPlace, "the test of a finished worker ran to its end");
   RunAlone(TestASecondDaemonDoesNotLowerTheLimit, "the test of a second daemon ran to its end");
   RunAlone(TestTheLimitHolds, "the test of the limit ran to its end");
+  RunAlone(TestTheLimitCoversAllDaemons, "the test of the limit across daemons ran to its end");
   return prvsly::test::Finish();
 }

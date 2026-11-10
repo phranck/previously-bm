@@ -25,8 +25,6 @@
 #include <circle/usb/usbkeyboardbolt.h>
 
 #include <array>
-#include <cstdio>
-#include <cstdlib>
 #include <initializer_list>
 #include <optional>
 #include <vector>
@@ -292,15 +290,6 @@ void TestEightBitDoRollOverKeepsTheKeys() {
 }
 
 }  // namespace
-
-/// @brief Reports a failed `assert()` of Circle's code and stops the program, as Circle's `assert.h` expects.
-/// @param pExpr The expression that failed.
-/// @param pFile The file it stands in.
-/// @param nLine The line it stands on.
-extern "C" void assertion_failed(const char *pExpr, const char *pFile, unsigned nLine) {
-  static_cast<void>(std::fprintf(stderr, "assertion failed: %s (%s:%u)\n", pExpr, pFile, nLine));
-  std::abort();
-}
 
 int main() {
   TestRollOverKeepsTheKeys();

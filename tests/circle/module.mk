@@ -69,9 +69,10 @@ $(OUT)/tests/circle/heapallocator.o: $(CIRCLE_COPY)/.copied $(wildcard tests/cir
 	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/heapallocator.cpp
 
 $(OUT)/tests/circle/heap_large_blocks_test: tests/circle/heap_large_blocks_test.cpp \
-                                              $(OUT)/tests/circle/heapallocator.o core/testing/check.hpp
+                                              $(OUT)/tests/circle/heapallocator.o $(CIRCLE_ASSERT_OBJECT) core/testing/check.hpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(OUT)/tests/circle/heapallocator.o
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(OUT)/tests/circle/heapallocator.o \
+		$(CIRCLE_ASSERT_OBJECT)
 
 # The read-ahead tests run Circle's real addon/fatfs/diskio.cpp against a card
 # of the test's own, which they register with Circle's device name service.
@@ -79,7 +80,8 @@ $(OUT)/tests/circle/heap_large_blocks_test: tests/circle/heap_large_blocks_test.
 # and once without; the devices of lib/ build with the rules of the TCP
 # objects.
 CUSTOM_TESTS += tests/circle/fatfs_read_ahead_off_test
-CIRCLE_DISKIO_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/lib/,device.o devicenameservice.o ptrlist.o string.o)
+CIRCLE_DISKIO_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/lib/,device.o devicenameservice.o ptrlist.o string.o) \
+                         $(CIRCLE_ASSERT_OBJECT)
 # The read-ahead's define, which only its build of diskio.cpp and its test
 # are given, whether the board's options hold it or not.
 CIRCLE_DISKIO_FLAGS :=
@@ -115,7 +117,8 @@ $(OUT)/tests/circle/fatfs_cluster_map_test: tests/circle/fatfs_cluster_map_test.
 # The keyboard test runs Circle's real USB keyboard drivers against the
 # stand-ins of tests/circle/usb_stubs/, which come before the other stubs.
 CIRCLE_USB_FLAGS := -Itests/circle/usb_stubs $(CIRCLE_TEST_FLAGS)
-CIRCLE_USB_OBJECTS := $(OUT)/tests/circle/usb/usbkeyboard.o $(OUT)/tests/circle/usb/usbkeyboardbolt.o $(OUT)/tests/circle/usb/usbkeyboard8bitdo.o
+CIRCLE_USB_OBJECTS := $(OUT)/tests/circle/usb/usbkeyboard.o $(OUT)/tests/circle/usb/usbkeyboardbolt.o $(OUT)/tests/circle/usb/usbkeyboard8bitdo.o \
+                      $(CIRCLE_ASSERT_OBJECT)
 
 $(OUT)/tests/circle/usb/%.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/usb_stubs/circle/*.h) \
                                $(wildcard tests/circle/usb_stubs/circle/*/*.h) $(wildcard tests/circle/stubs/circle/*.h)
@@ -153,14 +156,15 @@ $(OUT)/tests/circle/socket.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stu
 	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/net/socket.cpp
 
 $(OUT)/tests/circle/socket_listen_table_test: tests/circle/socket_listen_table_test.cpp $(OUT)/tests/circle/socket.o \
-                                                core/testing/check.hpp
+                                                $(CIRCLE_ASSERT_OBJECT) core/testing/check.hpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(OUT)/tests/circle/socket.o
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(OUT)/tests/circle/socket.o \
+		$(CIRCLE_ASSERT_OBJECT)
 
 # The DHCP test runs Circle's DHCP client and network configuration against a
 # fake socket in the test, and builds them with the rules of the TCP objects.
 CIRCLE_DHCP_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/net/,dhcpclient.o netconfig.o ipaddress.o) \
-                       $(addprefix $(OUT)/tests/circle/tcp/lib/,macaddress.o string.o)
+                       $(addprefix $(OUT)/tests/circle/tcp/lib/,macaddress.o string.o) $(CIRCLE_ASSERT_OBJECT)
 # dhcpclient.cpp sizes one buffer at run time, a GNU extension that Circle's
 # GCC accepts under -Wall and that clang's -Wall reports.
 $(OUT)/tests/circle/tcp/net/dhcpclient.o: CIRCLE_WARNINGS += -Wno-vla-cxx-extension
@@ -173,7 +177,7 @@ $(OUT)/tests/circle/dhcp_domain_name_test: tests/circle/dhcp_domain_name_test.cp
 # The HTTP daemon test runs Circle's CHTTPDaemon against a socket and tasks of
 # its own, and builds the daemon with the rules of the TCP objects.
 CIRCLE_HTTPD_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/net/,httpdaemon.o ipaddress.o) \
-                        $(OUT)/tests/circle/tcp/lib/string.o
+                        $(OUT)/tests/circle/tcp/lib/string.o $(CIRCLE_ASSERT_OBJECT)
 
 $(OUT)/tests/circle/httpd_worker_count_test: tests/circle/httpd_worker_count_test.cpp $(CIRCLE_HTTPD_OBJECTS) \
                                                core/testing/check.hpp
@@ -187,7 +191,8 @@ CIRCLE_TCP_NET_NAMES := transportlayer tcpconnection udpconnection netconnection
                         reassemblyqueue retranstimeoutcalc ipaddress checksumcalculator netconfig tcprejector
 CIRCLE_TCP_LIB_NAMES := ptrarray ptrlist string
 CIRCLE_TCP_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/net/,$(addsuffix .o,$(CIRCLE_TCP_NET_NAMES))) \
-                      $(addprefix $(OUT)/tests/circle/tcp/lib/,$(addsuffix .o,$(CIRCLE_TCP_LIB_NAMES)))
+                      $(addprefix $(OUT)/tests/circle/tcp/lib/,$(addsuffix .o,$(CIRCLE_TCP_LIB_NAMES))) \
+                      $(CIRCLE_ASSERT_OBJECT)
 
 $(OUT)/tests/circle/tcp/net/%.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h) \
                                    $(wildcard tests/circle/stubs/circle/*/*.h)
@@ -224,10 +229,11 @@ $(OUT)/tests/circle/ptrlist.o: $(CIRCLE_COPY)/.copied $(CIRCLE_CLOCK_TEST_HEADER
 		-ffunction-sections -fdata-sections -c -o $@ $(CIRCLE_COPY)/lib/ptrlist.cpp
 
 $(OUT)/tests/circle/timer_2038_ntp_era_test: tests/circle/timer_2038_ntp_era_test.cpp \
-    $(OUT)/tests/circle/timer.o $(OUT)/tests/circle/ntpclient.o $(OUT)/tests/circle/ptrlist.o $(CIRCLE_CLOCK_TEST_HEADERS) core/testing/check.hpp
+    $(OUT)/tests/circle/timer.o $(OUT)/tests/circle/ntpclient.o $(OUT)/tests/circle/ptrlist.o $(CIRCLE_ASSERT_OBJECT) \
+    $(CIRCLE_CLOCK_TEST_HEADERS) core/testing/check.hpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) $(CIRCLE_CLOCK_LDFLAGS) -o $@ $< \
-		$(OUT)/tests/circle/timer.o $(OUT)/tests/circle/ntpclient.o $(OUT)/tests/circle/ptrlist.o
+		$(OUT)/tests/circle/timer.o $(OUT)/tests/circle/ntpclient.o $(OUT)/tests/circle/ptrlist.o $(CIRCLE_ASSERT_OBJECT)
 endif
 
 .PHONY: FORCE

@@ -19,9 +19,6 @@
 #include <circle/net/socket.h>
 #include <circle/timer.h>
 
-#include <cstdio>
-#include <cstdlib>
-
 #include "core/testing/check.hpp"
 
 namespace circle_clock_test {
@@ -128,11 +125,6 @@ void CInterruptSystem::ConnectIRQ([[maybe_unused]] unsigned irq, [[maybe_unused]
 void CInterruptSystem::DisconnectIRQ([[maybe_unused]] unsigned irq) {}
 
 extern "C" void DelayLoop([[maybe_unused]] unsigned count) {}
-
-extern "C" void assertion_failed(const char *expression, const char *file, unsigned line) {
-  std::fprintf(stderr, "assertion failed: %s (%s:%u)\n", expression, file, line);
-  std::abort();
-}
 
 int main() {
   TestUtc();

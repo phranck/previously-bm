@@ -33,8 +33,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <vector>
@@ -537,16 +535,6 @@ void MisalignedReads() {
 }
 
 }  // namespace
-
-/// @brief Circle's `assert()` calls this when an assertion fails: the test
-/// fails with it.
-/// @param expression The expression that was false.
-/// @param file The file it is in.
-/// @param line Its line.
-extern "C" void assertion_failed(const char *expression, const char *file, unsigned line) {
-  std::fprintf(stderr, "fatfs_read_ahead_test: assertion failed: %s (%s:%u)\n", expression, file, line);
-  std::abort();
-}
 
 int main() {
   CDeviceNameService names;

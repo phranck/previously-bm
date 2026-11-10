@@ -25,8 +25,6 @@
 #include <circle/sched/scheduler.h>
 
 #include <cstddef>
-#include <cstdio>
-#include <cstdlib>
 #include <memory>
 #include <vector>
 
@@ -202,11 +200,6 @@ boolean CIPAddress::IsNull() const { return FALSE; }
 boolean CIPAddress::IsBroadcast() const { return FALSE; }
 
 const CIPAddress *CNetConfig::GetIPAddress() const { return nullptr; }
-
-extern "C" void assertion_failed(const char *pExpr, const char *pFile, unsigned nLine) {
-  static_cast<void>(std::fprintf(stderr, "assertion failed: %s (%s:%u)\n", pExpr, pFile, nLine));
-  std::abort();
-}
 
 boolean CTransportLayer::IsConnected(int hConnection) const {
   const FakeConnection &connection = Slot(hConnection);

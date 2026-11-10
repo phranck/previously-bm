@@ -342,11 +342,6 @@ int CSocket::SetOptionAddMembership(const CIPAddress &) { return -1; }
 
 int CSocket::SetOptionDropMembership(const CIPAddress &) { return -1; }
 
-extern "C" void assertion_failed(const char *pExpr, const char *pFile, unsigned nLine) {
-  static_cast<void>(std::fprintf(stderr, "assertion failed: %s (%s:%u)\n", pExpr, pFile, nLine));
-  std::abort();
-}
-
 namespace {
 
 /// @brief A daemon's listener, which lives as long as the process, as in Circle, where a listener never ends.

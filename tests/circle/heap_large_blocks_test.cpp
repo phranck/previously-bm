@@ -181,16 +181,6 @@ void BlockKeepsItsRoom() {
 
 }  // namespace
 
-/// @brief Circle's assert() calls this when an assertion fails: the test
-/// fails with it.
-/// @param expression The expression that was false.
-/// @param file The file it is in.
-/// @param line Its line.
-extern "C" void assertion_failed(const char *expression, const char *file, unsigned line) {
-  std::fprintf(stderr, "heap_test: assertion failed: %s (%s:%u)\n", expression, file, line);
-  std::abort();
-}
-
 int main() {
   FreedBlockIsTakenAgain();
   RestartsDoNotRunOut();

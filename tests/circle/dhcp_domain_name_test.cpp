@@ -394,7 +394,7 @@ void TestLimits() {
 }
 
 void TestRefused() {
-  const std::array<std::string_view, 12> refused{"", ".", "..", "a..b", ".fritz.box", "-fritz.box", "fritz-.box", "fritz.-box", "fritz.box-", "fritz box", "fr\xC3\xBCtz.box", "fritz_box.example"};
+  const std::array<std::string_view, 14> refused{"", ".", "..", "a..", "fritz.box..", "a..b", ".fritz.box", "-fritz.box", "fritz-.box", "fritz.-box", "fritz.box-", "fritz box", "fr\xC3\xBCtz.box", "fritz_box.example"};
   for (const std::string_view value : refused) {
     Check(Taken(value).empty(), kName, ("refused: " + std::string(value)).c_str());
   }

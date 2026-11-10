@@ -91,6 +91,11 @@ $(OUT)/tests/circle/usb_bolt_rollover_test: tests/circle/usb_bolt_rollover_test.
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_USB_FLAGS) -o $@ $< $(CIRCLE_USB_OBJECTS)
 
+# socket.cpp defines INT_MAX for itself, because no header of Circle's own
+# build does. The host's headers define it too, to the same value, and the
+# compiler reports the second definition.
+$(OUT)/tests/circle/socket.o: CIRCLE_WARNINGS += -Wno-macro-redefined
+
 $(OUT)/tests/circle/socket.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h)
 	@mkdir -p $(dir $@)
 	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/net/socket.cpp

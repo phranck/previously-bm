@@ -28,7 +28,7 @@ CIRCLE_TEST_FLAGS := -Itests/circle/stubs -isystem $(CIRCLE_COPY)/include -isyst
 CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
 CIRCLE_WARNINGS := -Wall -Werror
-CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test tests/circle/tcp_handle_ownership_test tests/circle/tcp_time_wait_room_test tests/circle/httpd_worker_count_test
+CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test tests/circle/tcp_handle_ownership_test tests/circle/tcp_time_wait_room_test tests/circle/httpd_worker_count_test tests/circle/cputhrottle_fan_pin_test
 
 # The clock tests use Circle's real timer.h, not the monotonic timer stub
 # used by the TCP tests. The other stand-ins provide only what timer.cpp
@@ -45,6 +45,13 @@ endif
 # timer.cpp increments volatile counters in its IRQ path, which C++20
 # deprecates. That existing code is outside this patch.
 CIRCLE_CLOCK_WARNINGS := $(CIRCLE_WARNINGS) -Wno-deprecated-volatile
+
+# What Circle's assert() calls on the host, which the Circle tests link.
+CIRCLE_ASSERT_OBJECT := $(OUT)/tests/circle/assertion_failed.o
+
+$(CIRCLE_ASSERT_OBJECT): tests/circle/assertion_failed.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
 
 # The copy depends on this file and the pinned Circle revision.
 $(OUT)/tests/circle/circle-revision: FORCE
@@ -119,6 +126,22 @@ $(OUT)/tests/circle/usb_bolt_rollover_test: tests/circle/usb_bolt_rollover_test.
                                             core/testing/check.hpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_USB_FLAGS) -o $@ $< $(CIRCLE_USB_OBJECTS)
+
+# The CPU throttle test runs Circle's real lib/cputhrottle.cpp, built for the
+# Raspberry Pi 5, against the stand-ins of tests/circle/throttle_stubs/, which
+# come before the other stubs. The test itself answers for the firmware.
+CIRCLE_THROTTLE_FLAGS := -Itests/circle/throttle_stubs $(CIRCLE_TEST_FLAGS)
+CIRCLE_THROTTLE_HEADERS := $(wildcard tests/circle/throttle_stubs/circle/*.h)
+CIRCLE_THROTTLE_OBJECTS := $(OUT)/tests/circle/cputhrottle.o $(CIRCLE_ASSERT_OBJECT)
+
+$(OUT)/tests/circle/cputhrottle.o: $(CIRCLE_COPY)/.copied $(CIRCLE_THROTTLE_HEADERS) $(wildcard tests/circle/stubs/circle/*.h)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_THROTTLE_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/cputhrottle.cpp
+
+$(OUT)/tests/circle/cputhrottle_fan_pin_test: tests/circle/cputhrottle_fan_pin_test.cpp $(CIRCLE_THROTTLE_OBJECTS) \
+                                              $(CIRCLE_THROTTLE_HEADERS) core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_THROTTLE_FLAGS) -o $@ $< $(CIRCLE_THROTTLE_OBJECTS)
 
 # socket.cpp defines INT_MAX for itself, because no header of Circle's own
 # build does. The host's headers define it too, to the same value, and the

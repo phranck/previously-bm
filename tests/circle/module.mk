@@ -24,7 +24,7 @@ CIRCLE_TEST_FLAGS := -Itests/circle/stubs -isystem $(CIRCLE_COPY)/include -isyst
 CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
 CIRCLE_WARNINGS := -Wall -Werror
-CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test tests/circle/tcp_handle_ownership_test tests/circle/tcp_time_wait_room_test
+CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test tests/circle/tcp_handle_ownership_test tests/circle/tcp_time_wait_room_test tests/circle/httpd_worker_count_test
 
 # The clock tests use Circle's real timer.h, not the monotonic timer stub
 # used by the TCP tests. The other stand-ins provide only what timer.cpp
@@ -117,6 +117,16 @@ $(OUT)/tests/circle/dhcp_domain_name_test: tests/circle/dhcp_domain_name_test.cp
                                               core/testing/check.hpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_DHCP_OBJECTS)
+
+# The HTTP daemon test runs Circle's CHTTPDaemon against a socket and tasks of
+# its own, and builds the daemon with the rules of the TCP objects.
+CIRCLE_HTTPD_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/net/,httpdaemon.o ipaddress.o) \
+                        $(OUT)/tests/circle/tcp/lib/string.o
+
+$(OUT)/tests/circle/httpd_worker_count_test: tests/circle/httpd_worker_count_test.cpp $(CIRCLE_HTTPD_OBJECTS) \
+                                               core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_HTTPD_OBJECTS)
 
 # The TCP tests run Circle's transport layer and TCP connections, with the
 # packets of a fake network layer (stubs/circle/net/networklayer.h), which

@@ -64,6 +64,18 @@ constexpr unsigned kUartDrainMs = 100;
 /// with no data (Linux, `include/soc/bcm2835/raspberrypi-firmware.h`).
 /// `PowerOff()` sends it before the halt, as Linux does.
 constexpr u32 kTagNotifyReboot = 0x00030048;
+#if RASPPI >= 5
+/// The pin of the Pi 5's fan connector, where the Active Cooler and the case
+/// fan plug in: GPIO `45`, as Circle's `doc/cmdline.txt` names it for
+/// `gpiofanpin`. Circle's CPU throttle drives the fan on it, unless
+/// `gpiofanpin` in `cmdline.txt` names another pin, and `Kernel::Run()`
+/// lets it switch the fan by the SoC's temperature.
+constexpr unsigned kFanPin = 45;
+#else
+/// The Pi 4 has no fan connector: `0`, no fan pin of the kernel's own, so
+/// only `gpiofanpin` in `cmdline.txt` can name one.
+constexpr unsigned kFanPin = 0;
+#endif
 
 /**
  * @brief Logs that a step of the start failed: `"Cannot start "` and the
@@ -125,7 +137,7 @@ Kernel::Kernel()
       m_Log(&m_Serial),
       m_Timer(&m_Interrupt),
       m_Logger(m_KernelOptions.GetLogLevel(), &m_Timer),
-      m_CpuThrottle(CPUSpeedMaximum),
+      m_CpuThrottle(CPUSpeedMaximum, kFanPin),
       m_Emmc(&m_Interrupt, &m_Timer, &m_ActLed),
       m_Usb(&m_Interrupt, &m_Timer, TRUE),
       m_Console(&m_Serial, &m_Log),
@@ -228,6 +240,10 @@ void Kernel::Run() {
       // The person at the Pi pressed it, and answers NeXTSTEP's Power panel.
       prvsly_next_press_power();
     }
+    // Every 4 s the fan goes on above `socmaxtemp`, 60 C by default, and off
+    // 5 C below it; in between `Update()` returns at once. A failed
+    // temperature reading leaves the fan as it is until the next one.
+    static_cast<void>(m_CpuThrottle.Update());
 #endif
     // Core 0 is a worker too, between its interrupts, which keep their order
     // since they interrupt a job as they interrupt anything else. Core 0

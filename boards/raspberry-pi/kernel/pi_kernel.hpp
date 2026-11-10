@@ -6,9 +6,10 @@
  * Core 0 starts everything in `Kernel::Start()`, step by step.
  * `Kernel::Run()` then hands core 1 the emulator and keeps core 0 for USB
  * devices coming and going, for watching that core 1 keeps going and, on
- * the Pi 5, for the power button. What the emulator asks of the machine
- * (`host/`) is done by the kernel's parts: the settings, the picture and
- * sound (`host_av.hpp`), the input devices and the log (`host_entry.cpp`).
+ * the Pi 5, for the power button and the fan. What the emulator asks of
+ * the machine (`host/`) is done by the kernel's parts: the settings, the
+ * picture and sound (`host_av.hpp`), the input devices and the log
+ * (`host_entry.cpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -106,7 +107,8 @@ public:
   /**
    * @brief Constructs Circle's devices and the kernel's parts in the order
    *        of the members, without starting them; the settings read
-   *        `cmdline.txt` here, and the CPU throttle sets the highest clock.
+   *        `cmdline.txt` here, and the CPU throttle sets the highest clock
+   *        and, on the Pi 5, switches the fan on.
    */
   Kernel();
   Kernel(const Kernel &) = delete;
@@ -141,8 +143,10 @@ public:
    * log is no longer written to the card from core 0, and launches core 1.
    * Then, between interrupts, it takes new USB devices, watches core 1's
    * beat and, on the Pi 5, the power button, whose press of 50 ms or more
-   * logs `"Power button: Shut Down"` and asks the emulator to switch off, and
-   * runs the jobs queued for the worker cores (`Workers`).
+   * logs `"Power button: Shut Down"` and asks the emulator to switch off,
+   * lets the CPU throttle switch the fan by the SoC's temperature every 4 s
+   * on the Pi 5 (`CCPUThrottle::Update()`), and runs the jobs queued for the
+   * worker cores (`Workers`).
    */
   [[noreturn]] void Run();
 
@@ -302,8 +306,11 @@ private:
   /// Without an operating system asking for more, the firmware leaves the
   /// ARM at its lowest clock; this sets the highest when it is constructed,
   /// before the SD card and Wi-Fi take their clocks. The firmware still
-  /// slows it down if the chip gets too hot; Update() is never called, as
-  /// it would slow it down at 60 C.
+  /// slows it down if the chip gets too hot. On the Pi 5 it drives the fan
+  /// on the fan connector, GPIO `45`, and `Run()` calls `Update()`, which
+  /// with a fan switches the fan and leaves the clock alone. On the Pi 4
+  /// `Update()` is never called, as without a fan it would slow the CPU down
+  /// at 60 C.
   CCPUThrottle m_CpuThrottle;
   CScheduler m_Scheduler;                   ///< Circle's tasks.
   CEMMCDevice m_Emmc;                       ///< The SD card.

@@ -23,6 +23,10 @@ movement can tear.
 
 Sound goes to a USB sound device, and otherwise out over HDMI, on the port the display is plugged into (HDMI0 if both are), as `audio_out` in [PI4.md](PI4.md) says. A USB sound device plugged in or removed while NeXTSTEP runs switches the sound without a restart. The Pi 5 and Pi 500 have no headphone jack. Over HDMI the sound runs about 24 ms later than on the Pi 4, which keeps it clean on the Pi 5.
 
+## Fan
+
+The Active Cooler and the case fan, plugged into the fan connector, run while the SoC is hotter than 60 °C and stop once it has cooled below 55 °C. Previously reads the temperature every 4 seconds. `socmaxtemp` in `cmdline.txt` moves the 60 °C to anything from 40 to 78, and the fan then stops 5 °C below that. Raspberry Pi OS sets the fan's speed in steps, while Previously only switches it on and off.
+
 ## Shut Down
 
 *Shut Down* asks the NeXT first by pressing its power key. The F12 menu's Power Off recognizes NeXTSTEP's Power panel and answers Turn It Off. A keyboard's power key, a short press of the Pi 5's power button or the Pi 500's power key leaves that panel for you to answer. The ROM monitor's "really power down?" also needs your answer. Once NeXTSTEP has shut down and the NeXT has switched itself off, the Pi halts, so NeXTSTEP's disks stay clean. A NeXT that isn't switched off within two minutes leaves the Pi on. The power button or key starts the Pi again. Holding the power button down switches the Pi off at once, as the Pi 5 does without asking anything.

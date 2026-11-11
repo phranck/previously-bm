@@ -296,5 +296,7 @@ void prvsly_spare_core_wake(void) {}
 
 void prvsly_spare_core_join(void) {}
 
+int prvsly_spare_core_current(void) { return 0; }
+
 }  // extern "C"
 // NOLINTEND(bugprone-easily-swappable-parameters)

@@ -141,6 +141,9 @@ $(OBJS): | $(PRVSLY_KIT_HEADERS)
 
 # stat() of the card's root (boards/raspberry-pi/posix/posix.cpp).
 LDFLAGS += --wrap=stat
+# Previous's log lines from the NeXTdimension's spare core
+# (boards/raspberry-pi/posix/previous_log.cpp).
+LDFLAGS += --wrap=Log_PrintfInt
 
 CFLAGS += $(VERSION_DEFINES)
 CPPFLAGS += $(VERSION_DEFINES)
@@ -181,6 +184,9 @@ $(OBJ)/emulator/previous/%.o: CPPFLAGS += $(subst -I ,-isystem ,$(PREVIOUS_INCLU
 
 # The structured admin state also reads the NeXTdimension's board interface.
 $(OBJ)/interface/admin-utcp/%.o: CPPFLAGS += $(subst -I ,-isystem ,$(PREVIOUS_INCLUDES))
+
+# Previous's log on the Pi reads its log types and its log level.
+$(OBJ)/boards/raspberry-pi/posix/previous_log.o: CPPFLAGS += $(subst -I ,-isystem ,$(PREVIOUS_INCLUDES))
 
 $(TARGET).img: $(PREVIOUS_LIB)
 

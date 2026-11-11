@@ -409,5 +409,7 @@ void prvsly_spare_core_join(void) {
   }
 }
 
+int prvsly_spare_core_current(void) { return CMultiCoreSupport::ThisCore() == prvsly::kSpareCore ? 1 : 0; }
+
 }  // extern "C"
 // NOLINTEND(bugprone-easily-swappable-parameters)

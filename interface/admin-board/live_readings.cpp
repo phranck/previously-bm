@@ -118,7 +118,7 @@ void LiveReadings::Put(LiveId id, const TextLine &text) {
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): seconds and megahertz are different units, and the API's order is intentional
 void LiveReadings::Update(double now, unsigned arm_mhz) {
-  if (m_NextUpdate > 0.0 && now < m_NextUpdate) {
+  if (!Due(now)) {
     return;
   }
   m_NextUpdate = now + kLiveReadingSeconds;
@@ -179,6 +179,10 @@ LiveReadings s_Readings{s_DesktopBoard};  // NOLINT(cppcoreguidelines-avoid-non-
 void SetLiveBoardSource(const admin::BoardSource &board) { s_Readings.SetSource(board); }
 
 void UpdateLiveReadings(double now) {
+  // The F12 menu's loop calls this every round, and only a due reading needs the clock.
+  if (!s_Readings.Due(now)) {
+    return;
+  }
   unsigned megahertz = 0;
   unsigned celsius = 0;
   prvsly_cpu_status(&megahertz, &celsius);

@@ -65,7 +65,15 @@ public:
   void SetSource(const admin::BoardSource &board) { m_pBoard = &board; }
 
   /**
-   * @brief Takes new readings when the two-second interval has elapsed.
+   * @brief Whether new readings are due.
+   * @param now The board's uptime in seconds on a clock that only goes forward.
+   * @return `true` before the first update and once `kLiveReadingSeconds`
+   *         have passed since the last one; `false` in between.
+   */
+  [[nodiscard]] bool Due(double now) const { return m_NextUpdate <= 0.0 || now >= m_NextUpdate; }
+
+  /**
+   * @brief Takes new readings when they are due (`Due()`), and nothing otherwise.
    * @param now The board's uptime in seconds on a clock that only goes forward.
    * @param arm_mhz The ARM clock in megahertz, `0` where it cannot be read.
    */
@@ -107,7 +115,8 @@ private:
 void SetLiveBoardSource(const admin::BoardSource &board);
 
 /**
- * @brief Updates the global F12 readings if they are due.
+ * @brief Updates the global F12 readings if they are due, and asks for the ARM
+ *        clock (`prvsly_cpu_status()`) only then.
  * @param now The board's uptime in seconds.
  */
 void UpdateLiveReadings(double now);

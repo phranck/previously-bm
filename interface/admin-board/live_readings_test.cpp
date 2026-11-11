@@ -26,6 +26,9 @@ using prvsly::test::Check;
 
 constexpr const char *kName = "f12 live readings";
 
+/// How often the stand-in for the firmware was asked for the ARM clock (`prvsly_cpu_status()`); `0` at the start.
+unsigned s_ClockReads = 0;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): counted by the C stand-in below
+
 std::string_view Text(const prvsly::f12::LiveReadings &readings, prvsly::f12::LiveId id) { return readings.Text(id).View(); }
 
 void SetCores(prvsly::admin::FixedBoard &board, double busy, double total) {
@@ -60,8 +63,13 @@ void TestEveryReading() {
         kName, "the first load and no per-core shares until a second sample, with emulator memory already known");
   Check(readings.Revision() == prvsly::f12::kLiveReadings, kName, "the first twelve texts count as changes");
 
-  readings.Update(101.0, 1500);
-  Check(readings.Revision() == prvsly::f12::kLiveReadings, kName, "one second later no new reading is taken");
+  board.SetTemperature(60.0);
+  readings.Update(100.0 + prvsly::f12::kLiveReadingSeconds / 2, 1500);
+  Check(!readings.Due(100.0 + prvsly::f12::kLiveReadingSeconds / 2) && readings.Revision() == prvsly::f12::kLiveReadings &&
+            Text(readings, Id::Temperature) == "52.1 \xC2\xB0" "C",
+        kName, "half an interval later no new reading is taken");
+  board.SetTemperature(52.1);
+  Check(readings.Due(100.0 + prvsly::f12::kLiveReadingSeconds), kName, "a whole interval later the readings are due");
   SetCores(board, 102.0, 102.0);
   board.SetEmulator(prvsly::admin::EmulatorReading{.busy_seconds = 2.0, .uptime_seconds = 102, .memory_mb = 128});
   readings.Update(102.0, 1500);
@@ -103,11 +111,17 @@ void TestGlobalApi() {
   prvsly::f12::UpdateLiveReadings(100.0);
   Check(prvsly::f12::LiveReadingsRevision() > 0 && prvsly::f12::LiveReadingText(prvsly::f12::LiveId::ArmClock).View() == "1500 MHz",
         kName, "the global source, update, revision and text functions");
+  const unsigned asked = s_ClockReads;
+  prvsly::f12::UpdateLiveReadings(100.0 + prvsly::f12::kLiveReadingSeconds / 2);
+  Check(s_ClockReads == asked, kName, "the ARM clock is not asked for while no reading is due, as in every round of the F12 menu");
+  prvsly::f12::UpdateLiveReadings(100.0 + prvsly::f12::kLiveReadingSeconds);
+  Check(s_ClockReads == asked + 1, kName, "a due reading asks for the ARM clock once");
 }
 
 }  // namespace
 
 extern "C" void prvsly_cpu_status(unsigned *megahertz, unsigned *celsius) {
+  ++s_ClockReads;
   *megahertz = 1500;
   *celsius = 52;
 }

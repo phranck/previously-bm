@@ -2,7 +2,7 @@
 // live_readings_test.cpp
 //
 // Tests the F12 Info panel's live readings: every value's text, missing
-// values, the two-second refresh interval, the per-core and emulator shares
+// values, the refresh interval, the per-core and emulator shares
 // between samples, the load history, and the revision used for redrawing.
 //
 //   make -f scripts/build/host_tests.mk test
@@ -85,7 +85,7 @@ void TestEveryReading() {
   SetCores(board, 107.0, 107.0);
   readings.Update(107.0, 1500);
   Check(Text(readings, Id::Uptime) == "00:01:47" && readings.Revision() == prvsly::f12::kLiveReadings + 10, kName,
-        "the next two-second update changes only uptime");
+        "an update two seconds later changes only uptime");
 }
 
 void TestMissingAndLongUptime() {

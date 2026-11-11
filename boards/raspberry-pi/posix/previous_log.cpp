@@ -75,10 +75,12 @@ void __wrap_Log_PrintfInt(LOGTYPE type, const char *format, ...) {  // NOLINT(bu
     return;
   }
   std::array<char, kLineBytes> line{};
+  // NOLINTBEGIN(cppcoreguidelines-pro-type-vararg,clang-diagnostic-format-nonliteral): the call stands in for Previous's printf-style one, whose format and arguments it formats
   std::va_list arguments;
   va_start(arguments, format);
-  static_cast<void>(std::vsnprintf(line.data(), line.size(), format, arguments));  // NOLINT(clang-diagnostic-format-nonliteral): the format is Previous's, passed on as printf() takes it
+  static_cast<void>(std::vsnprintf(line.data(), line.size(), format, arguments));
   va_end(arguments);
+  // NOLINTEND(cppcoreguidelines-pro-type-vararg,clang-diagnostic-format-nonliteral)
   if (prvsly_spare_core_current() == 0) {
     __real_Log_PrintfInt(type, "%s", line.data());  // NOLINT(cppcoreguidelines-pro-type-vararg): Previous's call takes printf-style arguments
     return;

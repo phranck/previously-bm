@@ -89,7 +89,15 @@ BOARDS = {
     "Raspberry Pi 4": ("4", "previously-pi4.img"),
 }
 
+# The line the kernel logs once the NeXT switched itself off (kSwitchedOffLine
+# in emulator/previous/machine/previous_run.cpp), which tests/pi/dialogwatch.py
+# looks for.
 SWITCHED_OFF = "the NeXT switched itself off"
+# The field of /api/status that tells whether the NeXT runs: true from its
+# start until it switches itself off, is switched off or halts, false
+# otherwise (EmulatorRoutes::WriteStatus() in
+# interface/admin-emulator/emulator_routes.cpp).
+RUNNING_FIELD = "running"
 
 # The banner every kernel carries and logs as its first line, "Previously
 # VERSION (COMMIT, Previous rN)" (boards/raspberry-pi/kernel/pi_kernel.cpp);
@@ -537,10 +545,16 @@ def read_log(host):
     return request(host, "/api/test/log").decode("utf-8", "replace")
 
 
-def switched_off_since(host, log_before):
-    """True if HOST's log, after its first LOG_BEFORE characters, tells
-    that the NeXT switched itself off."""
-    return SWITCHED_OFF in read_log(host)[log_before:]
+def runs(host):
+    """True while the NeXT on HOST runs, False once it has switched itself
+    off, as /api/status tells in RUNNING_FIELD. The status is asked rather
+    than the log, whose file the Pi starts anew once it is full
+    (kLogFileLimitBytes in boards/raspberry-pi/log/log_device.hpp). Raises
+    TestLoopError where the status does not tell."""
+    running = status(host).get(RUNNING_FIELD)
+    if not isinstance(running, bool):
+        raise TestLoopError("the status of %s does not tell whether the NeXT runs (%s)" % (host, RUNNING_FIELD))
+    return running
 
 
 def shows_workspace(host):
@@ -552,16 +566,15 @@ def shows_workspace(host):
         return False
 
 
-def open_power_panel(host, log_before):
+def open_power_panel(host):
     """Presses the power key on HOST until the screen shows the Power panel.
 
     The key is pressed again every POWER_KEY_REPEAT_SECONDS, but only while
     the screen shows the Workspace with nothing in front of it and the
-    NeXT has not switched itself off since LOG_BEFORE characters of its
-    log: a panel that is coming up is left to come, and on a NeXT that is
-    off or starting the power key switches it on or off. Returns True
-    once the panel shows, False if the NeXT switched itself off; raises
-    TestLoopError after PANEL_WAIT_SECONDS.
+    NeXT still runs (runs()): a panel that is coming up is left to come,
+    and on a NeXT that is off or starting the power key switches it on or
+    off. Returns True once the panel shows, False if the NeXT switched
+    itself off; raises TestLoopError after PANEL_WAIT_SECONDS.
     """
     deadline = time.monotonic() + PANEL_WAIT_SECONDS
     key(host, USAGE_F10)
@@ -572,7 +585,7 @@ def open_power_panel(host, log_before):
             return True
         except TestLoopError:
             pass
-        if switched_off_since(host, log_before):
+        if not runs(host):
             return False
         if time.monotonic() >= deadline:
             raise TestLoopError("%s showed no Power panel within %d s" % (host, PANEL_WAIT_SECONDS))
@@ -600,18 +613,20 @@ def shutdown(host):
     then Return on the Power panel, which is checked on the screen first so
     that Return never lands in another window. An open F12 menu is closed
     first, and a Power panel already open is confirmed without pressing the
-    power key again. Returns once the kernel logs that the NeXT switched
-    itself off, without pressing Return if it did so before the panel showed,
-    as a key switches it on again."""
+    power key again. Returns once the NeXT no longer runs (runs()). A NeXT
+    that does not run at the start gets no key at all, and Return is not
+    pressed if it switched itself off before the panel showed, as a key
+    switches it on again."""
     require_test_build(host)
+    if not runs(host):
+        return
     close_f12_menu(host)
-    log_before = len(read_log(host))
-    if not shows(host, "power_panel") and not open_power_panel(host, log_before):
+    if not shows(host, "power_panel") and not open_power_panel(host):
         return
     key(host, USAGE_RETURN)
     deadline = time.time() + SHUTDOWN_WAIT_SECONDS
     while time.time() < deadline:
-        if switched_off_since(host, log_before):
+        if not runs(host):
             return
         time.sleep(POLL_SECONDS)
     raise TestLoopError("NeXTSTEP on %s did not switch itself off within %d s"

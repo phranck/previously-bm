@@ -94,8 +94,9 @@ constexpr const char *kPathsName = "/previous";
 /// Why, where nobody said: `"Previous stopped"`.
 constexpr const char *kStopped = "Previous stopped";
 /// What the log says when the NeXT switched itself off:
-/// `"the NeXT switched itself off"`. `tests/pi/testloop.py` and
-/// `tests/desktop/run.py` wait for it.
+/// `"the NeXT switched itself off"`. `tests/pi/dialogwatch.py` (through
+/// `SWITCHED_OFF` in `tests/pi/testloop.py`) and `tests/desktop/run.py` look
+/// for it.
 constexpr const char *kSwitchedOffLine = "the NeXT switched itself off";
 /// What the log says when the NeXT is switched off at once, as asked
 /// (`prvsly::machine::SwitchOffNow()`): `"the NeXT is switched off at once, as asked"`.

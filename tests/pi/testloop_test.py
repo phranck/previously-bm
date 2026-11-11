@@ -4,15 +4,16 @@ address it reaches a Pi at when the Pi's name also resolves to an old one, of
 the session the admin asks for, of the kernel sent in pieces, of a kernel
 built from uncommitted changes, which is never deployed, of its power
 key, which is never pressed on a NeXT that is off or starting, of an open F12
-menu closed before the power key, of a restart that comes without a
-reply to the reboot request, and of the lease of tests/pi/pilock.py that every
-command reaching a Pi, status aside, needs before it sends anything.
+menu closed before the power key, of a NeXT that switches itself off while the
+Pi's log file starts anew, of a restart that comes without a reply to the
+reboot request, and of the lease of tests/pi/pilock.py that every command
+reaching a Pi, status aside, needs before it sends anything.
 
     python3 tests/pi/testloop_test.py
 
 An admin that answers late or resets connections is played by a local HTTP
 server; the Power panel by stand-ins for the key presses, the screen and the
-log. The waits are shortened so the tests take a second or two.
+status. The waits are shortened so the tests take a second or two.
 """
 
 import contextlib
@@ -115,6 +116,15 @@ QUICK_RESOLVE_SECONDS = 0.3
 # How long a timeout test waits for a call that should have ended, in
 # seconds, before it counts the call as hung: `5`.
 HUNG_SECONDS = 5.0
+# The characters of the log before the shutdown in the rotation test: `1000`,
+# more than the file the log starts anew with holds.
+LOG_BEFORE_ROTATION_CHARACTERS = 1000
+# The log before that shutdown: one line of LOG_BEFORE_ROTATION_CHARACTERS
+# characters.
+LOG_BEFORE_ROTATION = "x" * (LOG_BEFORE_ROTATION_CHARACTERS - 1) + "\n"
+# The log file the Pi starts anew once the one before it is full (LogRotation
+# in core/log/log_rotation.hpp), holding only the line of the switch-off.
+ROTATED_LOG = "Nov 11 07:32:08.87 prvsly: %s\n" % testloop.SWITCHED_OFF
 
 
 def write_kernel(folder, banner, name="previously-pi5.img"):
@@ -362,7 +372,7 @@ class Quick(unittest.TestCase):
 
     NAMES = ("RETRY_SECONDS", "RETRY_PAUSE_FIRST_SECONDS", "PANEL_WAIT_SECONDS",
              "POWER_KEY_REPEAT_SECONDS", "SHUTDOWN_WAIT_SECONDS", "key", "wait_for_screen", "shows",
-             "switched_off_since", "require_test_build", "read_log", "status", "put", "shutdown",
+             "runs", "require_test_build", "read_log", "status", "put", "shutdown",
              "request", "RESTART_GRACE_SECONDS", "POLL_SECONDS", "addresses", "UPLOAD_PIECE_BYTES",
              "tree_commit", "RESTART_WAIT_SECONDS", "exchange")
 
@@ -835,11 +845,11 @@ class LeaseTest(Leased):
 
 class PowerPanelTest(Quick):
     def stand_ins(self, shows_after, workspace=True, off_after=None, menu_open=False):
-        """The keys, the screen and the log: the panel shows once the power
-        key was pressed SHOWS_AFTER times (never for None), the screen shows
-        the Workspace with nothing in front of it if WORKSPACE, the log
-        tells that the NeXT switched itself off once OFF_AFTER keys were
-        pressed (never for None), and the F12 menu shows if MENU_OPEN until
+        """The keys, the screen and the status: the panel shows once the
+        power key was pressed SHOWS_AFTER times (never for None), the screen
+        shows the Workspace with nothing in front of it if WORKSPACE, the
+        NeXT stops running once OFF_AFTER keys were pressed (never for None,
+        and from the start for 0), and the F12 menu shows if MENU_OPEN until
         its key is pressed."""
         presses = []
 
@@ -862,27 +872,27 @@ class PowerPanelTest(Quick):
                 return menu_open and testloop.USAGE_F12 not in presses
             return workspace
 
-        def switched_off_since(host, log_before):
-            return off_after is not None and len(presses) >= off_after
+        def runs(host):
+            """False once OFF_AFTER keys were pressed, True for None."""
+            return off_after is None or len(presses) < off_after
 
         testloop.key = key
         testloop.wait_for_screen = wait_for_screen
         testloop.shows = shows
-        testloop.switched_off_since = switched_off_since
+        testloop.runs = runs
         testloop.require_test_build = lambda host: None
-        testloop.read_log = lambda host: ""
         return presses
 
     def test_the_power_key_is_pressed_again_until_the_panel_shows(self):
         presses = self.stand_ins(shows_after=PRESSES_UNTIL_PANEL)
-        self.assertTrue(testloop.open_power_panel("next4", 0))
+        self.assertTrue(testloop.open_power_panel("next4"))
         self.assertEqual(presses, [testloop.USAGE_F10] * PRESSES_UNTIL_PANEL)
 
     def test_no_panel_gives_up_at_the_deadline(self):
         presses = self.stand_ins(shows_after=None)
         started = time.monotonic()
         with self.assertRaises(testloop.TestLoopError):
-            testloop.open_power_panel("next4", 0)
+            testloop.open_power_panel("next4")
         self.assertLess(time.monotonic() - started, QUICK_PANEL_WAIT_SECONDS + LATE_SECONDS)
         self.assertGreaterEqual(len(presses), 2)
 
@@ -891,14 +901,14 @@ class PowerPanelTest(Quick):
         # the NeXT starts: another press could switch it off.
         presses = self.stand_ins(shows_after=None, workspace=False)
         with self.assertRaises(testloop.TestLoopError):
-            testloop.open_power_panel("next4", 0)
+            testloop.open_power_panel("next4")
         self.assertEqual(presses, [testloop.USAGE_F10])
 
     def test_the_power_key_is_not_pressed_again_once_the_next_is_off(self):
-        # The log is asked before the screen: a key switches a NeXT that is
-        # off on again, whatever the screen shows.
+        # The status is asked before the screen: a key switches a NeXT that
+        # is off on again, whatever the screen shows.
         presses = self.stand_ins(shows_after=None, off_after=1)
-        self.assertFalse(testloop.open_power_panel("next4", 0))
+        self.assertFalse(testloop.open_power_panel("next4"))
         self.assertEqual(presses, [testloop.USAGE_F10])
 
     def test_shutdown_confirms_the_panel(self):
@@ -911,6 +921,13 @@ class PowerPanelTest(Quick):
         testloop.shutdown("next4")
         self.assertEqual(presses, [testloop.USAGE_F10])
 
+    def test_shutdown_presses_nothing_on_a_next_that_is_off(self):
+        # A key switches a NeXT that is off on again, Return on its Switched
+        # Off panel too.
+        presses = self.stand_ins(shows_after=1, off_after=0, menu_open=True)
+        testloop.shutdown("next4")
+        self.assertEqual(presses, [])
+
     def test_shutdown_closes_an_open_f12_menu_first(self):
         # The menu takes every key while it is open, the power key too.
         presses = self.stand_ins(shows_after=1, off_after=3, menu_open=True)
@@ -921,6 +938,27 @@ class PowerPanelTest(Quick):
         presses = self.stand_ins(shows_after=1, off_after=2)
         testloop.shutdown("next4")
         self.assertNotIn(testloop.USAGE_F12, presses)
+
+
+class RotatedLogTest(Quick):
+    """A NeXT that switches itself off while the Pi's log file rotates, so
+    the file after the shutdown is shorter than the one before it."""
+
+    def test_shutdown_sees_a_switch_off_while_the_log_rotated(self):
+        presses = []
+
+        def switched_off():
+            """True once Return has confirmed the Power panel."""
+            return testloop.USAGE_RETURN in presses
+
+        testloop.key = lambda host, usage: presses.append(usage)
+        testloop.shows = lambda host, name: name == "power_panel"
+        testloop.require_test_build = lambda host: None
+        testloop.read_log = lambda host: ROTATED_LOG if switched_off() else LOG_BEFORE_ROTATION
+        testloop.status = lambda host: {"test_build": True, "running": not switched_off()}
+        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
+        testloop.shutdown("next4")
+        self.assertEqual(presses, [testloop.USAGE_RETURN])
 
 
 if __name__ == "__main__":

@@ -848,8 +848,9 @@ void RunMenu(std::optional<PanelId> panel) {
     if (next != Next::Close) {
       next = std::max(next, TakeMouse());
     }
-    // The readings keep their two-second interval here too while the machine's
-    // own tick is paused for the menu. Only a changed text causes a redraw.
+    // The readings keep their interval (`kLiveReadingSeconds`) here too while
+    // the machine's own tick is paused for the menu. Only a changed text causes
+    // a redraw.
     UpdateLiveReadings(prvsly_time());
     if (s_Menu.input.OpenPanel() == PanelId::Info && LiveReadingsRevision() != s_Menu.live_revision) {
       next = std::max(next, Next::Draw);

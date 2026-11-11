@@ -27,8 +27,9 @@
 
 namespace prvsly::f12 {
 
-/// How often the board is read, in seconds: `2.0`.
-inline constexpr double kLiveReadingSeconds = 2.0;
+/// How often the board is read, in seconds: `0.5`, so the uptime, which counts
+/// whole seconds, advances one second at a time in the Info panel.
+inline constexpr double kLiveReadingSeconds = 0.5;
 
 /** @brief The twelve live readings in the Info panel. */
 enum class LiveId : std::uint8_t {

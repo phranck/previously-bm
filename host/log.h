@@ -3,7 +3,8 @@
  * @brief The machine's log, as the emulator writes to it, and where it
  *        goes.
  *
- * The emulator writes its lines on core 1. The Pi's kernel chooses where
+ * The emulator writes its lines on core 1, and the NeXTdimension's i860 on
+ * the spare core (`host/spare_core.h`). The Pi's kernel chooses where
  * the log goes as it starts, by the `enable_logging` setting
  * (`Kernel::StartConsole` in `boards/raspberry-pi/kernel/pi_kernel.cpp`).
  *

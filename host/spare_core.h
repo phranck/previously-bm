@@ -6,7 +6,7 @@
  * The NeXTdimension's i860 runs on it
  * (`emulator/previous/dimension/i860.hpp`), so the 68040 keeps its core to
  * itself. On the Pi it is core 2 (`kSpareCore` in
- * `boards/raspberry-pi/circle/spare_core.hpp`), which takes jobs from the
+ * `boards/raspberry-pi/circle/pi_cores.hpp`), which takes jobs from the
  * work queue while it has no function. The desktop simulator has none: it
  * takes the same course every time on one thread
  * (`boards/desktop/simulator/simulator.hpp`), and what would run on the core
@@ -75,6 +75,19 @@ void prvsly_spare_core_wake(void);
  *        woken it. Returns at once while the core has no function.
  */
 void prvsly_spare_core_join(void);
+
+/**
+ * @brief Whether the caller runs on the spare core; any core.
+ *
+ * Previous's log asks it, and sends a line from the spare core to the
+ * machine's log rather than to the C library's `stderr`, which only core 1
+ * may write (`boards/raspberry-pi/posix/previous_log.cpp`).
+ *
+ * @return `1` on the spare core, in its function or in a job it takes from
+ *         the work queue; `0` on every other core, and always in the desktop
+ *         simulator.
+ */
+int prvsly_spare_core_current(void);
 
 #ifdef __cplusplus
 }

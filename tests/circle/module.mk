@@ -28,7 +28,7 @@ CIRCLE_TEST_FLAGS := -Itests/circle/stubs -isystem $(CIRCLE_COPY)/include -isyst
 CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
 CIRCLE_WARNINGS := -Wall -Werror
-CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test tests/circle/tcp_handle_ownership_test tests/circle/tcp_time_wait_room_test tests/circle/httpd_worker_count_test tests/circle/cputhrottle_fan_pin_test
+CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test tests/circle/tcp_handle_ownership_test tests/circle/tcp_time_wait_room_test tests/circle/httpd_worker_count_test tests/circle/cputhrottle_fan_pin_test tests/circle/property_tags_two_cores_test
 
 # The clock tests use Circle's real timer.h, not the monotonic timer stub
 # used by the TCP tests. The other stand-ins provide only what timer.cpp
@@ -147,6 +147,22 @@ $(OUT)/tests/circle/cputhrottle_fan_pin_test: tests/circle/cputhrottle_fan_pin_t
                                               $(CIRCLE_THROTTLE_HEADERS) core/testing/check.hpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_THROTTLE_FLAGS) -o $@ $< $(CIRCLE_THROTTLE_OBJECTS)
+
+# The property tag test runs Circle's real lib/bcmpropertytags.cpp from two
+# threads, with the coherent page of tests/circle/property_stubs/, which comes
+# before the other stubs. The test itself answers for the firmware.
+CIRCLE_PROPERTY_FLAGS := -Itests/circle/property_stubs $(CIRCLE_TEST_FLAGS)
+CIRCLE_PROPERTY_HEADERS := $(wildcard tests/circle/property_stubs/circle/*.h)
+CIRCLE_PROPERTY_OBJECTS := $(OUT)/tests/circle/bcmpropertytags.o $(CIRCLE_ASSERT_OBJECT)
+
+$(OUT)/tests/circle/bcmpropertytags.o: $(CIRCLE_COPY)/.copied $(CIRCLE_PROPERTY_HEADERS) $(wildcard tests/circle/stubs/circle/*.h)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_PROPERTY_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/bcmpropertytags.cpp
+
+$(OUT)/tests/circle/property_tags_two_cores_test: tests/circle/property_tags_two_cores_test.cpp $(CIRCLE_PROPERTY_OBJECTS) \
+                                                  $(CIRCLE_PROPERTY_HEADERS) core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_PROPERTY_FLAGS) -o $@ $< $(CIRCLE_PROPERTY_OBJECTS)
 
 # socket.cpp defines INT_MAX for itself, because no header of Circle's own
 # build does. The host's headers define it too, to the same value, and the

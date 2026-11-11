@@ -9,6 +9,7 @@
 
 #include "boards/raspberry-pi/admin/admin_start.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
+#include "boards/raspberry-pi/circle/core_event.hpp"
 #include "boards/raspberry-pi/kernel/idle_wait.hpp"
 #include "boards/raspberry-pi/kernel/log_source.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
@@ -93,13 +94,12 @@ bool StartFailed(std::string_view step) {
 
 Kernel *Kernel::s_pThis = nullptr;
 
-EmulatorCores::EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers)
-    : CMultiCoreSupport(memory), m_pBeat(&beat), m_pMeters(&meters), m_pWorkers(&workers) {}
+EmulatorCores::EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers, CoreTask &spare)
+    : CMultiCoreSupport(memory), m_pBeat(&beat), m_pMeters(&meters), m_pWorkers(&workers), m_pSpare(&spare) {}
 
 void EmulatorCores::Launch() {
   m_bLaunch.store(true, std::memory_order_release);
-  DataSyncBarrier();
-  SendEvent();
+  WakeWaitingCores();
 }
 
 void EmulatorCores::Run(unsigned nCore) {
@@ -121,8 +121,13 @@ void EmulatorCores::Run(unsigned nCore) {
   }
   // Every other core Circle starts is a worker. A post sends the event after
   // its job is in the queue, so a post between RunAll() and the wait ends the
-  // wait at once.
+  // wait at once, and so does a function given to the spare core.
   for (;;) {
+    // The spare core's function keeps the core until it returns, and the
+    // queue's jobs are the other workers' meanwhile.
+    if (nCore == kSpareCore && m_pSpare->RunIfGiven()) {
+      continue;
+    }
     m_pWorkers->RunAll();
     const IdleWait wait(*m_pMeters, nCore);
     WaitForEvent();
@@ -141,7 +146,7 @@ Kernel::Kernel()
       m_Emmc(&m_Interrupt, &m_Timer, &m_ActLed),
       m_Usb(&m_Interrupt, &m_Timer, TRUE),
       m_Console(&m_Serial, &m_Log),
-      m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers),
+      m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers, m_SpareTask),
       m_Av(m_Settings, m_Log, m_Core1Beat, m_Workers),
       m_BoardSource(m_Meters, m_Av.Sound()) {
   s_pThis = this;

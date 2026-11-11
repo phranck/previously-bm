@@ -19,11 +19,13 @@
 #include "host/input.h"
 #include "host/networking.h"
 #include "host/log.h"
+#include "host/spare_core.h"
 #include "host/system.h"
 
 #include "boards/raspberry-pi/admin/shown_claim_code.hpp"
 #include "boards/raspberry-pi/admin/shown_port.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
+#include "boards/raspberry-pi/circle/core_event.hpp"
 #include "boards/raspberry-pi/kernel/idle_wait.hpp"
 #include "boards/raspberry-pi/kernel/pi_kernel.hpp"
 #include "boards/raspberry-pi/kernel/log_source.hpp"
@@ -382,6 +384,30 @@ void prvsly_cpu_status(unsigned *mhz, unsigned *celsius) {
 void prvsly_live_readings_tick(void) { prvsly::f12::UpdateLiveReadings(prvsly_time()); }
 
 void prvsly_log(const char *message) { prvsly::LogText(prvsly::kKernelLogSource, LogNotice, message); }
+
+int prvsly_spare_core_available(void) { return 1; }
+
+int prvsly_spare_core_start(void (*run)(void *context), void *context) {
+  if (!RunningKernel().GetSpareTask().Give(run, context)) {
+    return 0;
+  }
+  prvsly::WakeWaitingCores();
+  return 1;
+}
+
+void prvsly_spare_core_wait(void) {
+  const prvsly::IdleWait wait(RunningKernel().GetMeters(), prvsly::kSpareCore);
+  WaitForEvent();
+}
+
+void prvsly_spare_core_wake(void) { prvsly::WakeWaitingCores(); }
+
+void prvsly_spare_core_join(void) {
+  // The function returns within a few of its rounds once it is told to and woken, so core 1 looks until it has.
+  const prvsly::CoreTask &task = RunningKernel().GetSpareTask();
+  while (task.Busy()) {
+  }
+}
 
 }  // extern "C"
 // NOLINTEND(bugprone-easily-swappable-parameters)

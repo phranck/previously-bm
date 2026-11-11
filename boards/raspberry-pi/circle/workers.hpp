@@ -8,13 +8,13 @@
  * cores 2 and 3 wait for an event with `wfe` between jobs, and core 0, which
  * takes every interrupt, runs what is queued each time it wakes for one
  * (`Kernel::Run()` and `EmulatorCores::Run()` in
- * `boards/raspberry-pi/kernel/pi_kernel.cpp`). A post makes its job visible
- * with a data barrier and then sends the event (`sev`), so a core that found
- * the queue empty just before either wakes at once or finds the job: the event
- * stays set for a core that was not waiting yet (Arm, "Wait For Event and Send
- * Event"). Core 0 waits for interrupts and not for events, so a post wakes
- * cores 2 and 3, and core 0 picks a job up at its next interrupt at the
- * latest.
+ * `boards/raspberry-pi/kernel/pi_kernel.cpp`). Core 2 leaves the queue to the
+ * others for as long as it runs the spare core's function (`kSpareCore` in
+ * `pi_cores.hpp`). A post sends the cores' event once its job is in the queue
+ * (`WakeWaitingCores()` in `core_event.hpp`), so a core that found the queue
+ * empty just before either wakes at once or finds the job. Core 0 waits for
+ * interrupts and not for events, so a post wakes cores 2 and 3, and core 0
+ * picks a job up at its next interrupt at the latest.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -22,9 +22,8 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_CIRCLE_WORKERS_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_CIRCLE_WORKERS_HPP_
 
+#include "boards/raspberry-pi/circle/core_event.hpp"
 #include "core/concurrency/work_queue.hpp"
-
-#include <circle/synchronize.h>
 
 #include <cstddef>
 
@@ -47,8 +46,7 @@ public:
    */
   bool Post(Job &job) {
     const bool posted = m_Queue.Post(job);
-    DataSyncBarrier();
-    SendEvent();
+    WakeWaitingCores();
     return posted;
   }
 

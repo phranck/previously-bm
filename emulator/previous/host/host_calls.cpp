@@ -6,12 +6,14 @@
  * Previous runs on one thread, the emulator's, and none of its parts that
  * start threads of their own are built: SLiRP's thread (`enet_slirp.c`) and
  * the SDL front end's repaint thread (`src/gui-sdl/`). The NeXTdimension's
- * i860 runs synchronously on that same thread. So a lock or a mutex is never
- * wanted by two threads at once, and one that is found held was taken twice
- * by the one thread, which would wait for ever: that is reported in the
- * log, and the thread goes on. `host.h`'s thread and semaphore calls are
- * left out, since nothing that is built calls them; a revision of Previous
- * that does fails to link.
+ * i860 runs on the machine's spare core where it has one, and on that same
+ * thread otherwise (`emulator/previous/dimension/i860.hpp`); its code takes
+ * no lock and no mutex, and reaches the emulator's thread through atomics
+ * alone. So a lock or a mutex is never wanted by two threads at once, and
+ * one that is found held was taken twice by the one thread, which would wait
+ * for ever: that is reported in the log, and the thread goes on. `host.h`'s
+ * thread and semaphore calls are left out, since nothing that is built calls
+ * them; a revision of Previous that does fails to link.
  *
  * The atomics are atomic all the same (SEI CERT CON02-C), through
  * `std::atomic_ref` on the int that `host.h`'s `atomic_int` holds.
@@ -26,6 +28,7 @@
 #include "emulator/previous/profile/profile.h"
 #include "host/clock.h"
 #include "host/log.h"
+#include "host/spare_core.h"
 
 #include <host.h>
 
@@ -69,9 +72,8 @@ constexpr std::uint64_t kMicrosecondsPerSecond = 1000000;
 /// On the Pi each of its 1 ms steps tells core 0's watch that core 1 is
 /// alive (`host/clock.h`), so no sleep reads as a stall.
 constexpr std::uint64_t kLongestSleepPartUs = kMicrosecondsPerSecond;
-/// The cores Previous is told it has: `1`, as the emulator has one to itself.
-/// With `1`, Previous sets its setting for an i860 thread, `bI860Thread`, to
-/// `false` (`configuration.c`).
+/// The cores Previous is told it has besides a spare one: `1`, the one the
+/// emulator has to itself. `host_num_cpus()` adds the spare core.
 constexpr int kEmulatorCores = 1;
 /// What the log says when a lock is taken by the thread that holds it:
 /// `"Previous took a lock it already held"`.
@@ -248,11 +250,19 @@ std::uint64_t host_get_counter_frequency() {
 
 /**
  * @brief The cores Previous may use.
- * @return `kEmulatorCores`, `1`, so Previous's settings start no i860
- *         thread.
+ *
+ * Where it is more than `1`, Previous sets its setting for an i860 thread,
+ * `bI860Thread`, each time its settings are applied
+ * (`Configuration_CheckDimensionSettings()` in `configuration.c`), and the
+ * NeXTdimension's i860 runs on the spare core
+ * (`emulator/previous/dimension/i860.hpp`).
+ *
+ * @return `kEmulatorCores` and the spare core where the machine has one
+ *         (`prvsly_spare_core_available()`): `2` on the Pi, `1` in the
+ *         desktop simulator.
  */
 int host_num_cpus() {
-  return kEmulatorCores;
+  return kEmulatorCores + prvsly_spare_core_available();
 }
 
 }  // extern "C"

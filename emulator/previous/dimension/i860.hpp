@@ -2,6 +2,19 @@
  * @file i860.hpp
  * @brief Previous's board-facing adapter around the standalone NeXTdimension i860.
  *
+ * The i860 runs on the machine's spare core where Previous asks for a thread
+ * of its own (`bI860Thread`, which it sets where `host_num_cpus()` in
+ * `emulator/previous/host/host_calls.cpp` counts a spare core), and on the
+ * emulator's thread otherwise.
+ *
+ * On the spare core it runs in the loop of `prvsly::dimension::I860Runner`,
+ * which takes the board's messages and runs while its budget lasts. The
+ * emulator's thread sets the budget at each of the board's blanks
+ * (`ND_VBL_Handler()` in `dimension.cpp`), which holds the i860 to its clock,
+ * and wakes the loop each time the 68040 has run some cycles. On the
+ * emulator's thread the i860 runs a few cycles each of those times instead,
+ * after the board's messages.
+ *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
@@ -9,6 +22,7 @@
 #define PRVSLY_EMULATOR_PREVIOUS_DIMENSION_I860_HPP_
 
 #include "emulator/dimension/i860.hpp"
+#include "emulator/dimension/i860_runner.hpp"
 #include "emulator/previous/dimension/i860cfg.h"
 
 #include <host.h>
@@ -53,32 +67,94 @@ public:
   i860_cpu_device &operator=(const i860_cpu_device &) = delete;
   i860_cpu_device(i860_cpu_device &&) = delete;
   i860_cpu_device &operator=(i860_cpu_device &&) = delete;
-  /** @brief Stops the adapter and detaches its synchronous run function. */
+  /** @brief Stops the i860, on the spare core too, and detaches its run function. */
   ~i860_cpu_device();
 
-  /** @brief Resets the core after the board's memory exists. */
+  /** @brief Resets the core after the board's memory exists; before the i860 is started anywhere. */
   void init();
-  /** @brief Stops execution and detaches the run function. */
+  /**
+   * @brief Stops the i860: ends its loop on the spare core and waits for it,
+   *        halts the core, and detaches the run function. Does no more than
+   *        halt the core where nothing was started, so the board's
+   *        constructor and destructor both call it.
+   */
   void uninit();
-  /** @brief Selects synchronous execution for this board. */
+  /**
+   * @brief Makes this board the one the 68040's slices reach, at each reset
+   *        of the NeXT. The first time Previous wants the i860's thread
+   *        (`ConfigureParams.Dimension.bI860Thread`) it starts the loop on the
+   *        spare core, which keeps it until `uninit()`; where the core gave
+   *        none, the i860 runs on the emulator's thread.
+   */
   void set_run_func();
-  /** @brief Pauses or resumes the core. @param pause Whether to pause. */
+  /**
+   * @brief Pauses or resumes the i860, as the emulator pauses or resumes
+   *        (`NextBus_Pause()`).
+   * @param pause `true` parks the loop on the spare core and returns once it
+   *        is parked, so the board no longer changes; on the emulator's thread
+   *        it halts the core. `false` lets either go on.
+   */
   void pause(bool pause);
-  /** @brief Applies reset, interrupt and debugger messages. @param msg The message bits. @return Whether execution continues. */
+  /**
+   * @brief Applies reset, interrupt and debugger messages; the core the i860
+   *        runs on.
+   * @param msg The message bits (`i860cfg.h`). A debugger break halts the
+   *        core until the next reset of the i860, or on the emulator's thread
+   *        until `pause(false)`.
+   * @return `true`: the i860 goes on.
+   */
   bool handle_msgs(int msg);
   /** @brief Supplies the optional performance report. @param realTime The real elapsed cycles, unused. @param hostTime The host elapsed cycles, unused. @return An empty report for now. */
   const char *reports(std::uint64_t realTime, std::uint64_t hostTime);
 
-  atomic_int i860cycles{};  ///< Previous's worker budget, unused synchronously.  // NOLINT(cppcoreguidelines-non-private-member-variables-in-classes): Previous's VBL writer reads it
+  /// The cycles the i860 may still run on the spare core: Previous sets it at
+  /// each of the board's blanks (`ND_VBL_Handler()` in `dimension.cpp`), and
+  /// the loop counts its `value` down; `0` at the start. On the emulator's
+  /// thread nothing reads it.
+  atomic_int i860cycles{};  // NOLINT(cppcoreguidelines-non-private-member-variables-in-classes): Previous's VBL writer sets it
 
 private:
-  /** @brief Runs the active board for one scaled m68k slice. @param cycles The m68k cycles. */
-  static void Run(int cycles);
+  /** @brief The board as the loop on the spare core runs it. */
+  class RunnerBoard final : public prvsly::dimension::I860Runner::Board {
+  public:
+    /** @brief The board of an adapter. @param device The adapter, which outlives this. */
+    explicit RunnerBoard(i860_cpu_device &device) : m_pDevice(&device) {}
 
-  static i860_cpu_device *s_Active;  ///< The board selected by `set_run_func()`.
-  NextDimension *m_Nd;                ///< The board that owns this adapter.
-  BoardBus m_Bus;                     ///< The board's bus callbacks.
-  prvsly::dimension::NdI860 m_Core;   ///< The independent synchronous i860 core.
+    void TakeMessages() override;
+    [[nodiscard]] bool Halted() override;
+    void RunCycle() override;
+
+  private:
+    i860_cpu_device *m_pDevice;  ///< The adapter; never null.
+  };
+
+  /** @brief The machine's spare core (`host/spare_core.h`) as the loop's core. */
+  class SpareCore final : public prvsly::dimension::I860Runner::Core {
+  public:
+    [[nodiscard]] bool Start(void (*run)(void *context), void *context) override;
+    void Wait() override;
+    void Wake() override;
+    void Join() override;
+  };
+
+  /** @brief Runs the active board here for one scaled m68k slice, after its messages. @param cycles The m68k cycles. */
+  static void Run(int cycles);
+  /**
+   * @brief Raises the board's interrupt toward the 68040 where the i860 asks
+   *        for it, and wakes the loop on the spare core where a blank gave it
+   *        a budget; the active board's, each m68k slice.
+   * @param cycles The m68k cycles, unused: the blanks give the budget.
+   */
+  static void TellSpareCore(int cycles);
+
+  static i860_cpu_device *s_Active;    ///< The board selected by `set_run_func()`; none before.
+  NextDimension *m_Nd;                  ///< The board that owns this adapter.
+  BoardBus m_Bus;                       ///< The board's bus callbacks.
+  prvsly::dimension::NdI860 m_Core;     ///< The i860 core.
+  RunnerBoard m_RunnerBoard{*this};     ///< The board as the loop runs it.
+  SpareCore m_SpareCore;                ///< The core the loop runs on.
+  /// The loop on the spare core; not started until `set_run_func()` wants it.
+  prvsly::dimension::I860Runner m_Runner{m_RunnerBoard, m_SpareCore, i860cycles.value};
 };
 
 #endif  // PRVSLY_EMULATOR_PREVIOUS_DIMENSION_I860_HPP_

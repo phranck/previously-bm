@@ -8,6 +8,7 @@
 #include "emulator/previous/dimension/i860.hpp"
 
 #include "emulator/previous/dimension/i860cfg.h"
+#include "host/spare_core.h"
 
 #include <configuration.h>
 
@@ -145,6 +146,7 @@ i860_cpu_device::~i860_cpu_device() { uninit(); }
 void i860_cpu_device::init() { m_Core.Reset(); }
 
 void i860_cpu_device::uninit() {
+  m_Runner.Stop();
   m_Core.Pause(true);
   if (s_Active == this) {
     s_Active = nullptr;
@@ -154,10 +156,20 @@ void i860_cpu_device::uninit() {
 
 void i860_cpu_device::set_run_func() {
   s_Active = this;
-  i860_Run = &Run;
+  if (ConfigureParams.Dimension.bI860Thread && !m_Runner.Started()) {
+    // Refused where the spare core runs another board's i860, and then this one runs here.
+    static_cast<void>(m_Runner.Start());
+  }
+  i860_Run = m_Runner.Started() ? &TellSpareCore : &Run;
 }
 
-void i860_cpu_device::pause(bool pause) { m_Core.Pause(pause); }
+void i860_cpu_device::pause(bool pause) {
+  if (m_Runner.Started()) {
+    m_Runner.Pause(pause);
+    return;
+  }
+  m_Core.Pause(pause);
+}
 
 bool i860_cpu_device::handle_msgs(int msg) {
   const auto messages = static_cast<unsigned>(msg);
@@ -195,3 +207,26 @@ void i860_cpu_device::Run(int cycles) {
   }
   nd_nbic_interrupt();
 }
+
+void i860_cpu_device::TellSpareCore(int cycles) {
+  static_cast<void>(cycles);
+  if (s_Active == nullptr) {
+    return;
+  }
+  nd_nbic_interrupt();
+  s_Active->m_Runner.BudgetArrived();
+}
+
+void i860_cpu_device::RunnerBoard::TakeMessages() { static_cast<void>(m_pDevice->m_Nd->handle_msgs()); }
+
+bool i860_cpu_device::RunnerBoard::Halted() { return m_pDevice->m_Core.IsHalted(); }
+
+void i860_cpu_device::RunnerBoard::RunCycle() { m_pDevice->m_Core.RunCycle(); }
+
+bool i860_cpu_device::SpareCore::Start(void (*run)(void *context), void *context) { return prvsly_spare_core_start(run, context) != 0; }
+
+void i860_cpu_device::SpareCore::Wait() { prvsly_spare_core_wait(); }
+
+void i860_cpu_device::SpareCore::Wake() { prvsly_spare_core_wake(); }
+
+void i860_cpu_device::SpareCore::Join() { prvsly_spare_core_join(); }

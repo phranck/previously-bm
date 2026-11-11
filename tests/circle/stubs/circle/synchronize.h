@@ -3,15 +3,27 @@
 //
 // Stands in for Circle's `synchronize.h` in the host tests of
 // `tests/circle/`. The heap allocator needs only the cache line length its
-// blocks are aligned to, and the network code the level its spin locks run
-// at; Circle's own header also has the Arm barriers, which the host can't
-// build.
+// blocks are aligned to, the network code the level its spin locks run at,
+// and the property tags the two barriers around the firmware's buffer.
+// Circle's own header has the Arm barriers, which the host can't build, so
+// the stand-in's are the host's memory fences.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
 #ifndef PRVSLY_TOOLS_PATCHES_SYNCHRONIZE_H_
 #define PRVSLY_TOOLS_PATCHES_SYNCHRONIZE_H_
+
+#include <atomic>
+
+/// @brief Circle's barrier after a write the firmware has to see, here a full
+/// fence. `CBcmPropertyTags::GetTags()` calls it once the request is in the
+/// buffer.
+inline void DataSyncBarrier() { std::atomic_thread_fence(std::memory_order_seq_cst); }
+
+/// @brief Circle's barrier before reading what the firmware wrote, here a full
+/// fence. `CBcmPropertyTags::GetTags()` calls it before it reads the answer.
+inline void DataMemBarrier() { std::atomic_thread_fence(std::memory_order_seq_cst); }
 
 /// @brief The longest data cache line on AArch64: `64` bytes, as Circle's
 /// `synchronize64.h` defines it for the Pi 4 and 5. The heap allocator

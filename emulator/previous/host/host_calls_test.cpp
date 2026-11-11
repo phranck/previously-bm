@@ -6,8 +6,9 @@
 // (temporary_file.cpp), against a clock, a sleep and a log of the test's
 // own: a lock or a mutex taken twice is reported once and nothing else is,
 // the atomics give what they held, a long sleep goes out in parts of a
-// second and is added to the profile, the counter counts microseconds, and
-// a temporary file reads back what was written to it.
+// second and is added to the profile, the counter counts microseconds,
+// Previous is told of the spare core where the machine has one, and a
+// temporary file reads back what was written to it.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -19,6 +20,7 @@
 #include "emulator/previous/profile/profile.h"
 #include "host/clock.h"
 #include "host/log.h"
+#include "host/spare_core.h"
 
 #include <host.h>
 
@@ -36,6 +38,7 @@ using prvsly::test::Check;
 double s_Now = 0.0;                     ///< The test's clock, in seconds.
 std::vector<unsigned> s_Sleeps;         ///< Each prvsly_sleep_us() call's microseconds.
 std::vector<std::string_view> s_Lines;  ///< What prvsly_log() was given.
+int s_SpareCore = 0;                    ///< What prvsly_spare_core_available() answers: `0` for none, `1` for one.
 
 /// The microseconds in a second.
 constexpr double kMicrosecondsPerSecond = 1e6;
@@ -101,7 +104,14 @@ void TestCounter() {
   s_Now = 1.5;
   Check(host_get_counter() == 1500000 && host_get_counter_frequency() == 1000000, name,
         "the counter counts microseconds since the start");
-  Check(host_num_cpus() == 1, name, "Previous has one core");
+}
+
+void TestCores() {
+  const char *name = "cores";
+  s_SpareCore = 0;
+  Check(host_num_cpus() == 1, name, "without a spare core, Previous has the emulator's core alone");
+  s_SpareCore = 1;
+  Check(host_num_cpus() == 2, name, "with one, it has two, and gives the NeXTdimension's i860 its thread");
 }
 
 void TestTemporaryFile() {
@@ -137,6 +147,10 @@ void prvsly_log(const char *message) {
   s_Lines.emplace_back(message);
 }
 
+int prvsly_spare_core_available(void) {
+  return s_SpareCore;
+}
+
 }  // extern "C"
 
 int main() {
@@ -145,6 +159,7 @@ int main() {
   TestAtomics();
   TestSleep();
   TestCounter();
+  TestCores();
   TestTemporaryFile();
   return prvsly::test::Finish();
 }

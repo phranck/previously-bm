@@ -287,7 +287,6 @@ void StartupSettings() {
   s_Settings.loaded = ConfigureParams;
   s_Settings.read = FileText(static_cast<const char *>(sConfigFileName));
   prvsly_next_find_roms();
-  Assign(ConfigureParams.Dimension.bI860Thread, false);
   // The menu is Previous's settings dialog, and the display the NeXT's alone.
   Assign(ConfigureParams.ConfigDialog.bShowConfigDialogAtStartup, false);
   Assign(ConfigureParams.Screen.bShowStatusbar, false);

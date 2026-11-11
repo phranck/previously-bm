@@ -28,6 +28,14 @@ namespace prvsly {
 /// `workers.hpp`).
 inline constexpr std::size_t kPiCores = CORES;
 
+/// The core that runs the one function the emulator gives a spare core
+/// (`host/spare_core.h`), the NeXTdimension's i860: `2`. It is a worker like
+/// core 3 while it has no function.
+inline constexpr std::size_t kSpareCore = 2;
+
+static_assert(kSpareCore < kPiCores && kSpareCore != kKernelCore && kSpareCore != kEmulatorCore,
+              "the spare core is one Circle starts, and neither the kernel's nor the emulator's");
+
 /// The meters of the Pi's cores, one for each of `kPiCores`.
 using PiCoreMeters = CoreMeters<kPiCores>;
 

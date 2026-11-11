@@ -18,6 +18,7 @@
 #include "host/picture.h"
 #include "host/settings.h"
 #include "host/sound_output.h"
+#include "host/spare_core.h"
 #include "host/system.h"
 
 #include "boards/desktop/network/host_network.hpp"
@@ -283,6 +284,17 @@ void prvsly_log(const char *message) {
   line << "[log] " << message;
   Simulator::Report(line.View());
 }
+
+// The simulator takes the same course every time on its one thread, so it has no spare core.
+int prvsly_spare_core_available(void) { return 0; }
+
+int prvsly_spare_core_start(void (* /*run*/)(void *context), void * /*context*/) { return 0; }
+
+void prvsly_spare_core_wait(void) {}
+
+void prvsly_spare_core_wake(void) {}
+
+void prvsly_spare_core_join(void) {}
 
 }  // extern "C"
 // NOLINTEND(bugprone-easily-swappable-parameters)

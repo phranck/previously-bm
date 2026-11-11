@@ -26,6 +26,7 @@
 #include "boards/raspberry-pi/kernel/host_av.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "boards/raspberry-pi/settings/card_settings.hpp"
+#include "core/concurrency/core_task.hpp"
 #include "core/watch/core1_watch.hpp"
 #include "core/watch/power_button.hpp"
 
@@ -53,7 +54,7 @@
 
 namespace prvsly {
 
-/** @brief The cores besides core 0: core 1 runs the emulator, and the others take jobs from the work queue. */
+/** @brief The cores besides core 0: core 1 runs the emulator, core 2 the function the emulator gives the spare core, and the others take jobs from the work queue. */
 class EmulatorCores : public CMultiCoreSupport {
 public:
   /**
@@ -62,8 +63,9 @@ public:
    * @param beat Core 1's beat, which core 0 watches.
    * @param meters What each core keeps of the time it waits.
    * @param workers The work queue the other cores take jobs from.
+   * @param spare The function the emulator gives the spare core (`host/spare_core.h`).
    */
-  EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers);
+  EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers, CoreTask &spare);
 
   /**
    * @brief Each core's work, from Circle once the cores are started
@@ -73,7 +75,9 @@ public:
    *        tells the meters the emulator begins and runs it
    *        (`prvsly_next_main()`), and waits for interrupts for ever once it
    *        returns; every other core runs the queued jobs and waits for the
-   *        event of the next post, for ever. Every wait is told to the meters.
+   *        event of the next post, for ever, and `2`, `kSpareCore`, first runs
+   *        the function the emulator gave it, if any, until that returns.
+   *        Every wait is told to the meters.
    */
   void Run(unsigned nCore) override;
 
@@ -89,6 +93,7 @@ private:
   Core1Beat *m_pBeat;                  ///< Core 1's beat, from the constructor.
   PiCoreMeters *m_pMeters;             ///< The cores' meters, from the constructor.
   Workers *m_pWorkers;                 ///< The work queue, from the constructor; never null.
+  CoreTask *m_pSpare;                  ///< The spare core's function, from the constructor; never null.
   /// Whether core 1 may start: `false` at the start, `true` from `Launch()`
   /// on.
   std::atomic<bool> m_bLaunch{false};
@@ -225,6 +230,13 @@ public:
   PiCoreMeters &GetMeters() { return m_Meters; }
 
   /**
+   * @brief The function the emulator gives the spare core.
+   * @return It; `host/spare_core.h`'s calls give it, and core 2 runs it
+   *         (`EmulatorCores::Run()`).
+   */
+  CoreTask &GetSpareTask() { return m_SpareTask; }
+
+  /**
    * @brief The one kernel.
    * @return It, once constructed; `nullptr` before. The emulator's calls
    *         run only after it is.
@@ -322,6 +334,7 @@ private:
   /// The jobs every core but the emulator's runs: core 0 between its
   /// interrupts, the others between the events that wake them.
   Workers m_Workers;
+  CoreTask m_SpareTask;                     ///< The function core 2 runs for the emulator; none at the start.
   EmulatorCores m_Cores;                    ///< The other cores.
   HostAv m_Av;                              ///< The picture and sound.
   /// The real board behind the F12 live readings, registered before the

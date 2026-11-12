@@ -4763,11 +4763,14 @@ void NdI860::decode_escape (uint32_t insn)
 		}
 		else if (upper_6bits == 0x13)
 		{
-			/* Core escape instruction format handled here.  */
-			char esc_flags = core_esc_decode_tbl[insn & 0x3].flags;
+			/* Core escape instruction format handled here.  The escape
+			   code's low three bits pick the table's entry, so intovr's
+			   code 4 reaches its own.  */
+			const std::size_t esc_code = insn & (std::size (core_esc_decode_tbl) - 1);
+			char esc_flags = core_esc_decode_tbl[esc_code].flags;
 			if (esc_flags & DEC_DECODED)
 			{
-				(this->*core_esc_decode_tbl[insn & 0x3].insn_exec)(insn);
+				(this->*core_esc_decode_tbl[esc_code].insn_exec)(insn);
 				unrecognized = 0;
 			}
 		}

@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -1461,6 +1462,46 @@ void TestInterruptAndIllegalInstruction() {
         kName, "an unrecognized opcode takes an instruction trap");
 }
 
+/** @brief `intovr`, the core escape instruction with code 4, which takes the instruction trap where EPSR.OF is set. */
+constexpr std::uint32_t kTrapOnOverflow = 0x4c000004U;
+/** @brief A core escape word with code 6, which names no instruction. */
+constexpr std::uint32_t kUnknownEscape = 0x4c000006U;
+/** @brief EPSR.OF: the last integer addition overflowed. */
+constexpr std::uint32_t kEpsrOverflow = 1U << 24;
+/** @brief PSR.IT: an instruction took the trap. */
+constexpr std::uint32_t kPsrInstructionTrap = 1U << 8;
+
+/**
+ * @brief Runs one core escape word at the reset PC, before a no-operation, and tells whether it took the instruction trap.
+ * @param instruction The word.
+ * @param epsr The bits set in EPSR before it runs.
+ * @return `true` where the core is at the trap vector with PSR.IT set and `fir` at the word, `false` where it ran on
+ *         to the next pair with PSR.IT clear, and none for anything else.
+ */
+std::optional<bool> EscapeTraps(std::uint32_t instruction, std::uint32_t epsr) {
+  Memory memory;
+  memory.Instruction(kResetPc, instruction);
+  memory.Instruction(kResetPc + 4, kNoOperation);
+  NdI860 core{memory};
+  core.WriteControl(Control::Epsr, core.ReadControl(Control::Epsr) | epsr);
+  core.RunCycle();
+  const bool trap_bit = (core.ReadControl(Control::Psr) & kPsrInstructionTrap) != 0;
+  if (core.Pc() == kResetPc && trap_bit && core.ReadControl(Control::Fir) == kResetPc) {
+    return true;
+  }
+  if (core.Pc() == kResetPc + 8 && !trap_bit) {
+    return false;
+  }
+  return std::nullopt;
+}
+
+/** @brief Checks that each core escape code reaches its own instruction: `intovr` by EPSR.OF, and a code without one by the trap. */
+void TestCoreEscapes() {
+  Check(EscapeTraps(kTrapOnOverflow, 0) == false, kName, "intovr with EPSR.OF clear runs on");
+  Check(EscapeTraps(kTrapOnOverflow, kEpsrOverflow) == true, kName, "intovr with EPSR.OF set takes the instruction trap at its own address");
+  Check(EscapeTraps(kUnknownEscape, 0) == true, kName, "a core escape code without an instruction takes the instruction trap");
+}
+
 /** @brief PSR.IM: external interrupts are taken. */
 constexpr std::uint32_t kPsrInterruptMode = 1U << 4;
 /** @brief PSR.PIM: what PSR.IM was before the trap, which `bri` puts back. */
@@ -1991,6 +2032,7 @@ int main() {
   TestConditionCodeAndKnf();
   TestFixRounding();
   TestInterruptAndIllegalInstruction();
+  TestCoreEscapes();
   TestEffects();
   TestEffectsWithoutTranslation();
   TestFingerprint();

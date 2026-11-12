@@ -24,6 +24,7 @@
 #define PRVSLY_EMULATOR_PREVIOUS_SCREEN_SCREEN_COPY_HPP_
 
 #include "core/memory/heap_array.hpp"
+#include "core/picture/pixel_lines.hpp"
 #include "core/picture/row_marks.hpp"
 #include "emulator/previous/screen/next_screen.h"
 
@@ -44,8 +45,9 @@ inline constexpr std::size_t kNextScreenHeight = PRVSLY_NEXT_SCREEN_HEIGHT;
 /// NeXTdimension, which are not shown: `32`, so their lines are 1152 pixels
 /// apart in video memory.
 inline constexpr std::size_t kUnshownPixels = 32;
-/// Bytes a NeXTdimension pixel takes: blue, green, red and unused alpha, `4`.
-inline constexpr std::size_t kDimensionBytesPerPixel = 4;
+/// Bytes a NeXTdimension pixel takes: blue, green, red and unused alpha, `4`,
+/// as `av::BgraToRgb565()` reads them.
+inline constexpr std::size_t kDimensionBytesPerPixel = av::kBgraBytesPerPixel;
 /// The bytes from one line of a NeXTdimension's video memory to the next:
 /// `4608`, the shown pixels and `kUnshownPixels` more. The marks on its rows
 /// count rows in these (`dimension_rows.hpp`).

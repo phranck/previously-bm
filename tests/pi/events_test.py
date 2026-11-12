@@ -65,7 +65,7 @@ class ParseEventsTest(unittest.TestCase):
         self.assertIn('"dialog":"switched_off"', parsed[1][1])
 
     def test_leaves_out_comments_retry_id_and_unknown_fields(self):
-        stream = b": a comment\nretry: 100\nid: 7\ncolour: blue\nevent: state\ndata: {}\n\n"
+        stream = b": a comment\nretry: 100\nid: 7\ncolor: blue\nevent: state\ndata: {}\n\n"
         self.assertEqual(list(events.parse_events(lines_of(stream))), [("state", "{}")])
 
     def test_reads_lines_that_end_in_crlf(self):

@@ -3,9 +3,9 @@
 //
 // Tests the marks on the rows of the NeXTdimension's picture
 // (emulator/previous/screen/dimension_rows.hpp): a store marks the row its
-// bytes lie in, a store of four bytes at a row's end marks the next row as
-// well, a store past the shown rows marks none, and the board's start marks
-// every row.
+// bytes lie in, a store of four or eight bytes at a row's end marks the next
+// row as well, an aligned store of sixteen bytes only its own, a store past
+// the shown rows marks none, and the board's start marks every row.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -35,6 +35,10 @@ constexpr std::uint32_t kVideoBytes = 0x400000;
 constexpr std::uint32_t kLongBytes = 4;
 /// The bytes of a byte store: `1`.
 constexpr std::uint32_t kByteBytes = 1;
+/// The bytes of a 64-bit store the i860 makes in place: `8`.
+constexpr std::uint32_t kDoubleBytes = 8;
+/// The bytes of a 128-bit store the i860 makes in place: `16`.
+constexpr std::uint32_t kQuadBytes = 16;
 /// A row in the middle the test stores into: `5`.
 constexpr std::size_t kMiddleRow = 5;
 /// The offset of the last byte of row `0`: `4607`.
@@ -61,6 +65,10 @@ void TestStores() {
         "four bytes at a row's last bytes mark the next row as well");
   MarkDimensionStore(kRowEnd, kByteBytes);
   Check(DimensionRows().Take(0) && TakeAll() == 0, kName, "and a byte at a row's last byte only that row");
+  MarkDimensionStore(kDimensionLineBytes - kLongBytes, kDoubleBytes);
+  Check(DimensionRows().Take(0) && DimensionRows().Take(1) && TakeAll() == 0, kName, "eight bytes from a row's last four mark the next row as well");
+  MarkDimensionStore(kDimensionLineBytes - kQuadBytes, kQuadBytes);
+  Check(DimensionRows().Take(0) && TakeAll() == 0, kName, "sixteen bytes at a row's last sixteen, as the i860 stores them aligned, mark only that row");
   MarkDimensionStore(kMiddleRow * kDimensionLineBytes, 0);
   Check(TakeAll() == 0, kName, "a store of no bytes marks nothing");
   MarkDimensionStore(kNextScreenHeight * kDimensionLineBytes, kLongBytes);

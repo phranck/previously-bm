@@ -61,7 +61,7 @@ inline constexpr std::string_view kReasonPasswordUnreadable = "password.unreadab
 /// The source of randomness does not work, so no session or salt can be made: answered `503`.
 inline constexpr std::string_view kReasonNoRandomness = "password.no-randomness";
 
-/// The source holds as many streams as it may, or the admin as many as it can keep open (`kStreamsPerSource`, `kStreamsInAll`): answered `503`.
+/// The source holds as many streams of a route as it may, or the route as many as it keeps open (the `StreamLimits` of its `StreamCount`, `kStreamsPerSource` and `kStreamsInAll` for Activity Monitor's): answered `503`.
 inline constexpr std::string_view kReasonTooManyStreams = "stream.too-many";
 
 /// Every body the admin keeps for answers of this kind is still being sent to another browser, so this request gets none rather than one of theirs (`BodyLeases`): answered `503`.

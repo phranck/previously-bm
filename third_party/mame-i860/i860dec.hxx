@@ -343,7 +343,7 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 	{
 		/* Instructions come through the bus, which may give them in an
 		   order of its own, so the page's host memory is of no use.  */
-		uint8_t *unused = nullptr;
+		HostPage unused{};
 		paddr = get_address_translation (pc, 0, 0, unused) & ~7U;
 		m_exiting_ifetch = 0;
 		if (m_pending_trap && (GET_PSR_DAT () || GET_PSR_IAT ()))
@@ -572,7 +572,7 @@ uint32_t NdI860::translate_by_walk (uint32_t vaddr, int is_dataref, int is_write
 
 	const uint32_t frame = paddr & ~kPageOffsetMask;
 	if (entry.page != page || entry.frame != frame)
-		entry = Translation{page, frame, 0, m_pBus->PlainPage (frame)};
+		entry = Translation{page, frame, 0, OfferedPage (frame)};
 	entry.kinds |= 1U << kind;
 	return paddr;
 }
@@ -583,10 +583,10 @@ uint32_t NdI860::translate_by_walk (uint32_t vaddr, int is_dataref, int is_write
    first three arguments are walk_page_tables()'s, and so are the address
    returned and the traps taken.  Every load and store comes through
    here, so only the cache's answer is inline.
-     plain: set to the page's host memory where the bus offers the page
-            as plain RAM (Bus::PlainPage()), and to a null pointer where
-            it does not or the access traps.  */
-inline uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref, int is_write, uint8_t *&plain)
+     host: set to the page's host memory and its layout where the bus
+           offers the page in place (OfferedPage()), and to no memory
+           where it does not or the access traps.  */
+inline uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref, int is_write, HostPage &host)
 {
 	const uint32_t kind = TranslationKind (is_dataref && is_write);
 	const uint32_t page = vaddr & ~kPageOffsetMask;
@@ -594,14 +594,14 @@ inline uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref,
 
 	if (entry.page == page && ((entry.kinds >> kind) & 1))
 	{
-		plain = entry.host;
+		host = entry.host;
 		return entry.frame | (vaddr & kPageOffsetMask);
 	}
 
 	/* A walk that translates leaves the page in this entry, and one that
 	   traps leaves the entry without it.  */
 	const uint32_t paddr = translate_by_walk (vaddr, is_dataref, is_write, kind);
-	plain = entry.page == page ? entry.host : nullptr;
+	host = entry.page == page ? entry.host : HostPage{};
 	return paddr;
 }
 
@@ -621,6 +621,23 @@ static inline void put_word_msb_first (uint8_t *bytes, uint32_t word)
 	bytes[1] = static_cast<uint8_t>(word >> 16);
 	bytes[2] = static_cast<uint8_t>(word >> 8);
 	bytes[3] = static_cast<uint8_t>(word);
+}
+
+/* The four bytes at `bytes' as one word, the first of them its least
+   significant.  */
+static inline uint32_t get_word_lsb_first (const uint8_t *bytes)
+{
+	return ((uint32_t)bytes[0]) | ((uint32_t)bytes[1] << 8) |
+		((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
+}
+
+/* A word as four bytes at `bytes', its least significant the first.  */
+static inline void put_word_lsb_first (uint8_t *bytes, uint32_t word)
+{
+	bytes[0] = static_cast<uint8_t>(word);
+	bytes[1] = static_cast<uint8_t>(word >> 8);
+	bytes[2] = static_cast<uint8_t>(word >> 16);
+	bytes[3] = static_cast<uint8_t>(word >> 24);
 }
 
 /* A word with its four bytes in the opposite order.  */
@@ -683,71 +700,181 @@ static inline std::array<std::uint32_t, 4> get_register_words128 (const uint8_t 
 }
 
 
-/* What the bus's calls give and take in a page of plain RAM
-   (Bus::PlainPage()), which says how its bytes lie.  In all of them:
+/* The bytes of the aligned 64-bit word a little-endian access of 1, 2 or
+   4 bytes stays in: 8.  */
+constexpr uint32_t kLittleEndianSpan = 8;
+
+/* The bits by which the host's little-endian word of video memory is the
+   bus's word rotated right: 8, one byte (Bus::VideoPage()).  */
+constexpr int kVideoWordRotation = 8;
+
+/* The address at which a little-endian access of `size' bytes, 1, 2 or
+   4, at `address' reaches its bytes in the bus's calls: `address' with
+   its low three bits flipped for a byte, its bits 1 and 2 for a 16-bit
+   word and its bit 2 for a 32-bit word.  */
+static inline uint32_t little_endian_address (uint32_t address, int size)
+{
+	return address ^ (kLittleEndianSpan - static_cast<uint32_t>(size));
+}
+
+/* The address of the first byte an access of `size' bytes at `address'
+   reaches, as a big-endian access of one byte reaches it: `address'
+   itself where the data is big-endian (`big') or the access has 8 or 16
+   bytes, and little_endian_address() otherwise.  */
+static inline uint32_t first_byte_address (uint32_t address, int size, bool big)
+{
+	if (big || static_cast<uint32_t>(size) >= kLittleEndianSpan)
+		return address;
+	return little_endian_address (address, size);
+}
+
+
+/* What the bus's calls give and take in a page the bus offers in place
+   (Bus::PlainPage(), Bus::VideoPage()), whose bytes lie as `Layout'
+   says.  In all of them:
      page   = the page's host memory.
      offset = the access's offset in the page, a multiple of its size.
      big    = whether the data is big-endian (EPSR.BE).  */
 
-/* Read8(), Read16() or Read32(), by `size' of 1, 2 or 4.  */
-static inline uint32_t plain_read (const uint8_t *page, uint32_t offset, int size, bool big)
+/* The offset in the page's host memory of the byte a big-endian access of
+   one byte reaches at `offset'.  RAM keeps every byte at its own offset;
+   video memory keeps the bytes at a word's offsets 0 and 2 swapped.  */
+template <PageLayout Layout>
+static inline uint32_t host_offset (uint32_t offset)
 {
+	if constexpr (Layout == PageLayout::Video)
+		return offset ^ ((~offset & 1U) << 1);
+	else
+		return offset;
+}
+
+/* The word a big-endian Read32() gives at an aligned `offset'.  RAM keeps
+   its bytes most significant first; the host's little-endian word of
+   video memory is the word rotated right by kVideoWordRotation.  */
+template <PageLayout Layout>
+static inline uint32_t get_page_word (const uint8_t *page, uint32_t offset)
+{
+	if constexpr (Layout == PageLayout::Video)
+		return std::rotl (get_word_lsb_first (page + offset), kVideoWordRotation);
+	else
+		return get_word_msb_first (page + offset);
+}
+
+/* The word a big-endian Write32() stores at an aligned `offset', the
+   reverse of get_page_word().  */
+template <PageLayout Layout>
+static inline void put_page_word (uint8_t *page, uint32_t offset, uint32_t word)
+{
+	if constexpr (Layout == PageLayout::Video)
+		put_word_lsb_first (page + offset, std::rotr (word, kVideoWordRotation));
+	else
+		put_word_msb_first (page + offset, word);
+}
+
+/* Read8(), Read16() or Read32(), by `size' of 1, 2 or 4.  */
+template <PageLayout Layout>
+static inline uint32_t in_place_read (const uint8_t *page, uint32_t offset, int size, bool big)
+{
+	const uint32_t at = big ? offset : little_endian_address (offset, size);
 	if (size == 1)
-		return page[big ? offset : offset ^ 7];
+		return page[host_offset<Layout> (at)];
 	if (size == 2)
-	{
-		const uint8_t *bytes = page + (big ? offset : offset ^ 6);
-		return ((uint32_t)bytes[0] << 8) | ((uint32_t)bytes[1]);
-	}
-	return get_word_msb_first (page + (big ? offset : offset ^ 4));
+		return ((uint32_t)page[host_offset<Layout> (at)] << 8) | ((uint32_t)page[host_offset<Layout> (at + 1)]);
+	return get_page_word<Layout> (page, at);
 }
 
 /* Write8(), Write16() or Write32(), by `size' of 1, 2 or 4.  */
-static inline void plain_write (uint8_t *page, uint32_t offset, int size, uint32_t data, bool big)
+template <PageLayout Layout>
+static inline void in_place_write (uint8_t *page, uint32_t offset, int size, uint32_t data, bool big)
 {
+	const uint32_t at = big ? offset : little_endian_address (offset, size);
 	if (size == 1)
-		page[big ? offset : offset ^ 7] = static_cast<uint8_t>(data);
+		page[host_offset<Layout> (at)] = static_cast<uint8_t>(data);
 	else if (size == 2)
 	{
-		uint8_t *bytes = page + (big ? offset : offset ^ 6);
-		bytes[0] = static_cast<uint8_t>(data >> 8);
-		bytes[1] = static_cast<uint8_t>(data);
+		page[host_offset<Layout> (at)] = static_cast<uint8_t>(data >> 8);
+		page[host_offset<Layout> (at + 1)] = static_cast<uint8_t>(data);
 	}
 	else
-		put_word_msb_first (page + (big ? offset : offset ^ 4), data);
+		put_page_word<Layout> (page, at, data);
 }
 
 /* Read64().  */
-static inline std::array<std::uint32_t, 2> plain_read64 (const uint8_t *page, uint32_t offset, bool big)
+template <PageLayout Layout>
+static inline std::array<std::uint32_t, 2> in_place_read64 (const uint8_t *page, uint32_t offset, bool big)
 {
-	const uint32_t first = get_word_msb_first (page + offset);
-	const uint32_t second = get_word_msb_first (page + offset + 4);
+	const uint32_t first = get_page_word<Layout> (page, offset);
+	const uint32_t second = get_page_word<Layout> (page, offset + 4);
 	if (big)
 		return {second, first};
 	return {first, second};
 }
 
 /* Write64().  */
-static inline void plain_write64 (uint8_t *page, uint32_t offset, const std::array<std::uint32_t, 2> &words, bool big)
+template <PageLayout Layout>
+static inline void in_place_write64 (uint8_t *page, uint32_t offset, const std::array<std::uint32_t, 2> &words, bool big)
 {
-	put_word_msb_first (page + offset, big ? words[1] : words[0]);
-	put_word_msb_first (page + offset + 4, big ? words[0] : words[1]);
+	put_page_word<Layout> (page, offset, big ? words[1] : words[0]);
+	put_page_word<Layout> (page, offset + 4, big ? words[0] : words[1]);
 }
 
 /* Read128(): two halves in Read64()'s order, the one at the address
    first.  */
-static inline std::array<std::uint32_t, 4> plain_read128 (const uint8_t *page, uint32_t offset, bool big)
+template <PageLayout Layout>
+static inline std::array<std::uint32_t, 4> in_place_read128 (const uint8_t *page, uint32_t offset, bool big)
 {
-	const auto low = plain_read64 (page, offset, big);
-	const auto high = plain_read64 (page, offset + 8, big);
+	const auto low = in_place_read64<Layout> (page, offset, big);
+	const auto high = in_place_read64<Layout> (page, offset + 8, big);
 	return {low[0], low[1], high[0], high[1]};
 }
 
 /* Write128().  */
-static inline void plain_write128 (uint8_t *page, uint32_t offset, const std::array<std::uint32_t, 4> &words, bool big)
+template <PageLayout Layout>
+static inline void in_place_write128 (uint8_t *page, uint32_t offset, const std::array<std::uint32_t, 4> &words, bool big)
 {
-	plain_write64 (page, offset, {words[0], words[1]}, big);
-	plain_write64 (page, offset + 8, {words[2], words[3]}, big);
+	in_place_write64<Layout> (page, offset, {words[0], words[1]}, big);
+	in_place_write64<Layout> (page, offset + 8, {words[2], words[3]}, big);
+}
+
+/* A floating-point load of `size' bytes, 4, 8 or 16, into `dest', the
+   register file's bytes.  The register file keeps each value with its
+   most significant byte first.  A word of the bus goes into it whole: as
+   it is where the data is big-endian, and with its bytes reversed where
+   it is little-endian.  The last word of the bus is the first of the
+   register file.  */
+template <PageLayout Layout>
+static inline void fp_read_in_place (const uint8_t *page, uint32_t offset, int size, uint8_t *dest, bool big)
+{
+	if (size == 4)
+		put_word_msb_first (dest, in_place_read<Layout> (page, offset, 4, big));
+	else if (size == 8)
+		put_register_words (dest, in_place_read64<Layout> (page, offset, big), big);
+	else
+		put_register_words (dest, in_place_read128<Layout> (page, offset, big), big);
+}
+
+/* A floating-point store of `size' bytes, 4, 8 or 16, from `data', the
+   register file's bytes, the reverse of fp_read_in_place().  pst.d
+   writes the bytes its pixel mask `wmask' chooses, the byte of the
+   highest address from the first of the register file; every other
+   store has a `wmask' of 0xff.  */
+template <PageLayout Layout>
+static inline void fp_write_in_place (uint8_t *page, uint32_t offset, int size, const uint8_t *data, uint32_t wmask, bool big)
+{
+	if (size == 4)
+		in_place_write<Layout> (page, offset, 4, get_word_msb_first (data), big);
+	else if (size == 8 && wmask == 0xff)
+		in_place_write64<Layout> (page, offset, get_register_words64 (data, big), big);
+	else if (size == 16)
+		in_place_write128<Layout> (page, offset, get_register_words128 (data, big), big);
+	else
+	{
+		for (uint32_t byte = 0; byte < 8; ++byte)
+		{
+			if (wmask & (0x80U >> byte))
+				in_place_write<Layout> (page, offset + 7 - byte, 1, data[byte], big);
+		}
+	}
 }
 
 
@@ -761,12 +888,12 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
 				GET_DIRBASE_ATE (), addr, size);
 #endif
 
-	uint8_t *plain = nullptr;
+	HostPage host{};
 
 	/* If virtual mode, do translation.  */
 	if (GET_DIRBASE_ATE ())
 	{
-		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 0 /* is_write */, plain);
+		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 0 /* is_write */, host);
 		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
 		{
 #ifdef TRACE_PAGE_FAULT
@@ -787,14 +914,19 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
 		return 0;
 	}
 
-	/* Plain RAM is read in place, where the access lies in its page; the
-	   bus reads everything else.  */
-	if (plain && !(addr & (size - 1)))
-		return plain_read (plain, addr & kPageOffsetMask, size, GET_EPSR_BE ());
+	/* A page the bus offers in place is read there, where the access lies
+	   in its page; the bus reads everything else.  */
+	if (host.bytes && !(addr & (size - 1)))
+	{
+		const uint32_t offset = addr & kPageOffsetMask;
+		if (host.layout == PageLayout::Video)
+			return in_place_read<PageLayout::Video> (host.bytes, offset, size, GET_EPSR_BE ());
+		return in_place_read<PageLayout::Plain> (host.bytes, offset, size, GET_EPSR_BE ());
+	}
 
-	/* What the bus reads is an effect (Effects()), unless the bus says
-	   it is plain RAM all the same, as it is with translation off.  */
-	if (!m_pBus->PlainPage (addr))
+	/* What the bus reads is an effect (Effects()), unless the bus offers
+	   it in place all the same, as it does with translation off.  */
+	if (!OfferedPage (addr).bytes)
 		CountEffect ();
 
 	/* Now do the actual read.  */
@@ -837,7 +969,7 @@ void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
 				GET_DIRBASE_ATE (), addr, size, data);
 #endif
 
-	uint8_t *plain = nullptr;
+	HostPage host{};
 
 	/* A store is an effect, wherever it goes (Effects()).  */
 	CountEffect ();
@@ -845,7 +977,7 @@ void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
 	/* If virtual mode, do translation.  */
 	if (GET_DIRBASE_ATE ())
 	{
-		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 1 /* is_write */, plain);
+		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 1 /* is_write */, host);
 		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
 		{
 #ifdef TRACE_PAGE_FAULT
@@ -866,11 +998,20 @@ void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
 		return;
 	}
 
-	/* Plain RAM is written in place, where the access lies in its page;
-	   the bus writes everything else.  */
-	if (plain && !(addr & (size - 1)))
+	/* A page the bus offers in place is written there, where the access
+	   lies in its page; the bus writes everything else.  A store to video
+	   memory tells the bus afterwards which bytes it wrote.  */
+	if (host.bytes && !(addr & (size - 1)))
 	{
-		plain_write (plain, addr & kPageOffsetMask, size, data, GET_EPSR_BE ());
+		const bool big = GET_EPSR_BE ();
+		const uint32_t offset = addr & kPageOffsetMask;
+		if (host.layout == PageLayout::Video)
+		{
+			in_place_write<PageLayout::Video> (host.bytes, offset, size, data, big);
+			m_pBus->VideoStored (first_byte_address (addr, size, big), static_cast<uint32_t>(size));
+		}
+		else
+			in_place_write<PageLayout::Plain> (host.bytes, offset, size, data, big);
 		return;
 	}
 
@@ -903,10 +1044,10 @@ void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
 void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 {
 	assert (size == 4 || size == 8 || size == 16);
-	uint8_t *plain = nullptr;
+	HostPage host{};
 	if (GET_DIRBASE_ATE ())
 	{
-		uint32_t phys = get_address_translation (addr, 1, 0, plain);
+		uint32_t phys = get_address_translation (addr, 1, 0, host);
 		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
 		{
 			m_exiting_readmem = 3;
@@ -922,22 +1063,17 @@ void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 		return;
 	}
 
-	/* The register file keeps each value with its most significant byte
-	   first.  A word of the bus goes into it whole: as it is where the data
-	   is big-endian, and with its bytes reversed where it is little-endian.
-	   The last word of the bus is the first of the register file.  */
-	/* Plain RAM is read in place, where the access lies in its page; the
-	   bus reads everything else.  */
+	/* A page the bus offers in place is read there, where the access lies
+	   in its page; the bus reads everything else.  Either way the words go
+	   into the register file as fp_read_in_place() says.  */
 	const bool big = GET_EPSR_BE ();
-	if (plain && !(addr & (size - 1)))
+	if (host.bytes && !(addr & (size - 1)))
 	{
 		const uint32_t offset = addr & kPageOffsetMask;
-		if (size == 4)
-			put_word_msb_first (dest, plain_read (plain, offset, 4, big));
-		else if (size == 8)
-			put_register_words (dest, plain_read64 (plain, offset, big), big);
+		if (host.layout == PageLayout::Video)
+			fp_read_in_place<PageLayout::Video> (host.bytes, offset, size, dest, big);
 		else
-			put_register_words (dest, plain_read128 (plain, offset, big), big);
+			fp_read_in_place<PageLayout::Plain> (host.bytes, offset, size, dest, big);
 		return;
 	}
 
@@ -958,14 +1094,14 @@ void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t wmask)
 {
 	assert (size == 4 || size == 8 || size == 16);
-	uint8_t *plain = nullptr;
+	HostPage host{};
 
 	/* A store is an effect, wherever it goes (Effects()).  */
 	CountEffect ();
 
 	if (GET_DIRBASE_ATE ())
 	{
-		uint32_t phys = get_address_translation (addr, 1, 1, plain);
+		uint32_t phys = get_address_translation (addr, 1, 1, host);
 		if (m_pending_trap && GET_PSR_DAT ())
 		{
 			m_exiting_readmem = 4;
@@ -981,28 +1117,22 @@ void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t w
 		return;
 	}
 
-	/* Plain RAM is written in place, where the access lies in its page;
-	   the bus writes everything else.  pst.d writes the bytes its pixel
-	   mask chooses, the byte of the highest address from the first of
-	   the register file.  */
+	/* A page the bus offers in place is written there, where the access
+	   lies in its page; the bus writes everything else.  Either way pst.d
+	   writes the bytes its pixel mask chooses, as fp_write_in_place()
+	   says.  A store to video memory tells the bus afterwards which bytes
+	   it wrote, pst.d all eight it may write.  */
 	const bool big = GET_EPSR_BE ();
-	if (plain && !(addr & (size - 1)))
+	if (host.bytes && !(addr & (size - 1)))
 	{
 		const uint32_t offset = addr & kPageOffsetMask;
-		if (size == 4)
-			plain_write (plain, offset, 4, get_word_msb_first (data), big);
-		else if (size == 8 && wmask == 0xff)
-			plain_write64 (plain, offset, get_register_words64 (data, big), big);
-		else if (size == 16)
-			plain_write128 (plain, offset, get_register_words128 (data, big), big);
-		else
+		if (host.layout == PageLayout::Video)
 		{
-			for (uint32_t byte = 0; byte < 8; ++byte)
-			{
-				if (wmask & (0x80U >> byte))
-					plain_write (plain, offset + 7 - byte, 1, data[byte], big);
-			}
+			fp_write_in_place<PageLayout::Video> (host.bytes, offset, size, data, wmask, big);
+			m_pBus->VideoStored (first_byte_address (addr, size, big), static_cast<uint32_t>(size));
 		}
+		else
+			fp_write_in_place<PageLayout::Plain> (host.bytes, offset, size, data, wmask, big);
 		return;
 	}
 

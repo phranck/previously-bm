@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -150,6 +151,16 @@ inline std::uint32_t NdI860::TranslationKind(bool store) const {
 }
 
 void NdI860::InvalidateTranslationCache() { m_TranslationCache.fill(Translation{}); }
+
+NdI860::HostPage NdI860::OfferedPage(std::uint32_t address) {
+  if (std::uint8_t *plain = m_pBus->PlainPage(address)) {
+    return {.bytes = plain, .layout = PageLayout::Plain};
+  }
+  if (std::uint8_t *video = m_pBus->VideoPage(address)) {
+    return {.bytes = video, .layout = PageLayout::Video};
+  }
+  return {};
+}
 
 void NdI860::SetDirbase(std::uint32_t value) {
   m_cregs[CR_DIRBASE] = value;

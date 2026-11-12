@@ -5,6 +5,9 @@
  * The instruction decoder comes from MAME's BSD-3-Clause core. This adapter
  * owns the board-facing bus, reset state, interrupt levels and synchronous
  * execution. It does not use MAME's device runtime or Previous's i860 sources.
+ * The core reads and writes the pages of RAM and of video memory the bus
+ * offers in place (`NdI860::Bus::PlainPage()`, `NdI860::Bus::VideoPage()`)
+ * without a call, and reaches everything else through the bus's calls.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -37,6 +40,16 @@ enum class DualMode : std::uint8_t {
   None,
   Temp,
   Full,
+};
+
+/**
+ * @brief How the bytes of a page the core reads and writes in place lie in the page's host memory.
+ *
+ * The core keeps it with each page of its translation cache and puts its loads and stores in place together by it.
+ */
+enum class PageLayout : std::uint8_t {
+  Plain,  ///< As the board's RAM lies, which `NdI860::Bus::PlainPage()` promises: each byte at its own offset.
+  Video,  ///< As the board's video memory lies, which `NdI860::Bus::VideoPage()` promises: the bytes at a 32-bit word's offsets 0 and 2 swapped.
 };
 
 /** @brief A synchronous i860XR with a NeXTdimension bus. */
@@ -88,12 +101,49 @@ public:
      * every access through its calls, which is the default.
      *
      * @param address A physical address in the page.
-     * @return The page's first byte, valid as long as the bus, or `nullptr` where every access has to be a call: a
-     *         device, a ROM, memory in another byte order, or nothing at all.
+     * @return The page's first byte, valid as long as the bus, or `nullptr` where the page is no plain RAM: a device, a
+     *         ROM, video memory (`VideoPage()`), or nothing at all.
      */
     virtual std::uint8_t *PlainPage(std::uint32_t address) {
       static_cast<void>(address);
       return nullptr;
+    }
+
+    /**
+     * @brief Gives the host memory of one 4 KiB page of video memory, which the core then reads and writes without a call.
+     *
+     * A bus offers a page only where an access does nothing but move bytes, and for a store mark them afterwards
+     * (`VideoStored()`), and where those bytes lie as the board's video memory does in Previous (`ND_VRAM` in its
+     * `src/dimension/nd_mem.cpp`). The byte `Read8()` with `big_endian` set gives at an address lies at the address's
+     * offset in the page where that offset is odd, and at the offset with its bit 1 flipped where it is even. So the bytes
+     * at an aligned 32-bit word's offsets 0 and 2 are swapped, and the host's little-endian word there is the bus's word
+     * rotated right by eight bits. Every access of another width or byte order is put together from those bytes as
+     * `PlainPage()` says for RAM. A bus that offers no page answers every access through its calls, which is the default.
+     *
+     * The core asks only for a page that `PlainPage()` did not offer.
+     *
+     * @param address A physical address in the page.
+     * @return The page's first byte, valid as long as the bus, or `nullptr` where the page is no such video memory.
+     */
+    virtual std::uint8_t *VideoPage(std::uint32_t address) {
+      static_cast<void>(address);
+      return nullptr;
+    }
+
+    /**
+     * @brief Hears of a store the core made in place to a page `VideoPage()` gave, after the store.
+     *
+     * A bus whose video memory is shown marks what changed here, as its own store calls do. The default does nothing.
+     *
+     * @param address The physical address of the first byte the store wrote, as `Read8()` with `big_endian` set reaches
+     *        it: the store's own address where the data is big-endian or the store has 8 or 16 bytes, and otherwise the
+     *        address with the bits flipped that `Write8()`, `Write16()` and `Write32()` flip for little-endian data.
+     * @param bytes How many bytes from there the store wrote: `1`, `2`, `4`, `8` or `16`. A pixel store (`pst.d`) names
+     *        its eight bytes, whichever of them its pixel mask lets through.
+     */
+    virtual void VideoStored(std::uint32_t address, std::uint32_t bytes) {
+      static_cast<void>(address);
+      static_cast<void>(bytes);
     }
   };
 
@@ -136,8 +186,8 @@ public:
    *
    * While the count stands still, the core has changed nothing but what `Fingerprint()` covers. It counts:
    * - every store to memory;
-   * - every load through the bus from anything but plain RAM (`Bus::PlainPage()`), as a device may change with the
-   *   read and answer differently the next time;
+   * - every load through the bus from anything but memory the bus offers in place (`Bus::PlainPage()`,
+   *   `Bus::VideoPage()`), as a device may change with the read and answer differently the next time;
    * - every instruction pair fetched through the bus and every walk of the page tables, which fill the core's
    *   caches, and a walk also sets the accessed bits of the tables;
    * - every `st.c`, the instruction that writes a control register;
@@ -280,6 +330,12 @@ private:
   /// An entry's page while it holds no translation: `0xffffffff`, which is no page's address, as a page's low twelve bits are clear.
   static constexpr std::uint32_t kNoTranslation = 0xffffffffU;
 
+  /** @brief A page's host memory, which loads and stores of the page use in place, and how its bytes lie there. */
+  struct HostPage {
+    std::uint8_t *bytes = nullptr;          ///< The page's first byte; `nullptr` by default and where the bus offers the page in neither layout, so that every access to it is a call.
+    PageLayout layout = PageLayout::Plain;  ///< How its bytes lie: `PageLayout::Plain` by default and for RAM (`Bus::PlainPage()`), `PageLayout::Video` for video memory (`Bus::VideoPage()`); of no meaning while `bytes` is `nullptr`.
+  };
+
   /**
    * @brief One virtual page's translation, as a walk of the page tables gave it.
    *
@@ -302,8 +358,16 @@ private:
     std::uint32_t page = kNoTranslation;  ///< The virtual page's address, its low twelve bits clear, or `kNoTranslation` while the entry holds none.
     std::uint32_t frame = 0;              ///< The physical page's address, its low twelve bits clear; `0` while the entry holds none.
     std::uint32_t kinds = 0;              ///< The kinds of access a walk has allowed for the page, bit `n` for kind `n` of `TranslationKind()`; `0` while the entry holds none.
-    std::uint8_t *host = nullptr;         ///< The physical page's host memory where the bus offers it as plain RAM (`Bus::PlainPage()`), which loads and stores of the page then use; `nullptr` where it offers none and while the entry holds none.
+    HostPage host{};                      ///< The physical page's host memory and its layout where the bus offers it in place (`OfferedPage()`), which loads and stores of the page then use; no memory where it offers none and while the entry holds none.
   };
+
+  /**
+   * @brief Asks the bus for a physical page's host memory: as plain RAM (`Bus::PlainPage()`), and where it offers none,
+   *        as video memory (`Bus::VideoPage()`).
+   * @param address A physical address in the page.
+   * @return The page's host memory with its layout, or no memory where the bus offers the page in neither.
+   */
+  [[nodiscard]] HostPage OfferedPage(std::uint32_t address);
 
   /**
    * @brief Names the kind of an access, for everything a walk of the page tables decides by.
@@ -496,7 +560,7 @@ private:
   inline std::uint64_t ifetch64(std::uint32_t pc);
   std::uint64_t fetch_pair(std::uint32_t pc);
   std::uint32_t ifetch(std::uint32_t pc);
-  inline std::uint32_t get_address_translation(std::uint32_t vaddr, int is_dataref, int is_write, std::uint8_t *&plain);
+  inline std::uint32_t get_address_translation(std::uint32_t vaddr, int is_dataref, int is_write, HostPage &host);
   std::uint32_t translate_by_walk(std::uint32_t vaddr, int is_dataref, int is_write, std::uint32_t kind);
   std::uint32_t walk_page_tables(std::uint32_t vaddr, int is_dataref, int is_write, bool &translated);
   std::uint32_t readmemi_emu(std::uint32_t addr, int size);

@@ -4528,6 +4528,9 @@ void NdI860::RunCycle()
 	if (m_Halted)
 		return;
 
+	/* Only this thread writes the count, so it needs no atomic add.  */
+	m_CyclesRun.store (m_CyclesRun.load (std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+
 	ClearFlow ();
 	m_DimCcValid = false;
 	uint32_t savepc = m_pc;

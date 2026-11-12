@@ -13,6 +13,7 @@
 #define PRVSLY_EMULATOR_DIMENSION_I860_HPP_
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -98,6 +99,16 @@ public:
 
   /** @brief The current program counter. @return The PC. */
   [[nodiscard]] std::uint32_t Pc() const { return m_pc; }
+
+  /**
+   * @brief How many instruction pairs the core has executed since it was constructed.
+   *
+   * `RunCycle()` counts each pair it executes. A paused core executes none, and `Reset()` keeps the count. Any thread
+   * may read it while another runs the core.
+   *
+   * @return The count, from `0` up.
+   */
+  [[nodiscard]] std::uint64_t CyclesRun() const { return m_CyclesRun.load(std::memory_order_relaxed); }
 
   // MAME's decoder addresses these register files, pipelines, bit positions and decode tables directly.
   // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-magic-numbers,cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-type-union-access,cppcoreguidelines-use-default-member-init,cppcoreguidelines-use-enum-class,cert-int09-c)
@@ -258,6 +269,8 @@ private:
   int m_icount;
   bool m_Halted;
   bool m_ExternalInterrupt;
+  /// The instruction pairs executed since construction, from `0` up. Only the thread that runs the core writes it, so it adds with a plain load and store; another thread reads it for the log's speed line.
+  std::atomic<std::uint64_t> m_CyclesRun{0};
 
   void reset_i860();
   void i860_set_pin(int pin, int val);

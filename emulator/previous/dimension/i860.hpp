@@ -27,6 +27,9 @@
 
 #include <host.h>
 
+#include <cstdint>
+#include <optional>
+
 class NextDimension;
 
 /** @brief The signature Previous uses for one m68k-timed i860 run. */
@@ -106,6 +109,18 @@ public:
   bool handle_msgs(int msg);
   /** @brief Supplies the optional performance report. @param realTime The real elapsed cycles, unused. @param hostTime The host elapsed cycles, unused. @return An empty report for now. */
   const char *reports(std::uint64_t realTime, std::uint64_t hostTime);
+
+  /// The i860's clock in megahertz: `33`. `Run()` scales the m68k's cycles by it, and the log's speed line measures the cycles run against it (`ReportSpeed` in `emulator/previous/machine/front_end.cpp`).
+  static constexpr int kMegahertz = 33;
+
+  /**
+   * @brief How many instruction pairs the active board's i860 has executed.
+   *
+   * The count is the core's (`NdI860::CyclesRun()`), so it starts again from `0` with a new board.
+   *
+   * @return The count since the active board's core was constructed, or `std::nullopt` while no board is active.
+   */
+  [[nodiscard]] static std::optional<std::uint64_t> ActiveCyclesRun();
 
   /// What Previous's own i860 thread may still run: Previous sets it at each
   /// of the board's blanks (`ND_VBL_Handler()` in `dimension.cpp`); `0` at

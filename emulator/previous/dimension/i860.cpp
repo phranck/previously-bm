@@ -17,15 +17,13 @@
 
 namespace {
 
-/// The i860's clock in megahertz: `33`.
-constexpr int kI860Mhz = 33;
 /// The cycles a clock of 1 MHz runs in a millisecond: `1000`.
 constexpr int kCyclesPerMillisecondPerMhz = 1000;
 /// How far the 68040 may run ahead of the i860 on the spare core, in the
 /// i860's cycles: `33000`, a millisecond of its clock. A slice of the 68040
 /// is about a hundred of its cycles, so the two are compared far more often
 /// than that.
-constexpr int kMostAheadCycles = kI860Mhz * kCyclesPerMillisecondPerMhz;
+constexpr int kMostAheadCycles = i860_cpu_device::kMegahertz * kCyclesPerMillisecondPerMhz;
 /// The second byte's shift in a little-endian instruction word.
 constexpr unsigned kSecondByteShift = 8U;
 /// The third byte's shift.
@@ -41,11 +39,11 @@ extern "C" void NoI860(int cycles) {
 /**
  * @brief The cycles the i860's clock runs while the 68040 runs a slice.
  * @param m68k_cycles The 68040's cycles.
- * @return Them by `kI860Mhz` over the 68040's clock, `ConfigureParams.System.nCpuFreq`; `0` where that is not above `0`.
+ * @return Them by `i860_cpu_device::kMegahertz` over the 68040's clock, `ConfigureParams.System.nCpuFreq`; `0` where that is not above `0`.
  */
 int I860Cycles(int m68k_cycles) {
   const int host_mhz = ConfigureParams.System.nCpuFreq;
-  return host_mhz > 0 ? m68k_cycles * kI860Mhz / host_mhz : 0;
+  return host_mhz > 0 ? m68k_cycles * i860_cpu_device::kMegahertz / host_mhz : 0;
 }
 
 }  // namespace
@@ -209,6 +207,13 @@ const char *i860_cpu_device::reports(std::uint64_t realTime, std::uint64_t hostT
   static_cast<void>(realTime);
   static_cast<void>(hostTime);
   return "";
+}
+
+std::optional<std::uint64_t> i860_cpu_device::ActiveCyclesRun() {
+  if (s_Active == nullptr) {
+    return std::nullopt;
+  }
+  return s_Active->m_Core.CyclesRun();
 }
 
 void i860_cpu_device::Run(int cycles) {

@@ -7,7 +7,7 @@
 // and name, a ROM's file name, the newer of two ROMs, a path on the card
 // that fits or doesn't, a frame due once a refresh and again from now after
 // a pause, a display's refresh rate and its measure with a refresh missed,
-// the NeXT's speed, and a share in percent.
+// the NeXT's speed, the cycles a counter ran, and a share in percent.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -132,6 +132,11 @@ void TestSpeed() {
   Check(prvsly::SpeedFactor(66000000, 33.0, 2000000) == 1.0, name, "33 MHz's cycles in a second are its speed");
   Check(prvsly::SpeedFactor(33000000, 33.0, 2000000) == 0.5, name, "half of them half of it");
   Check(prvsly::SpeedFactor(1, 33.0, 0) == 1.0, name, "no time, the machine's speed");
+  Check(prvsly::CyclesSince(70000000, 4000000) == 66000000 && prvsly::CyclesSince(5, 5) == 0, name,
+        "a counter ran the cycles between two readings");
+  Check(prvsly::CyclesSince(3000000, 4000000) == 3000000, name, "a counter that started again ran all it reads");
+  Check(prvsly::Percent(prvsly::SpeedFactor(prvsly::CyclesSince(70000000, 4000000), 33.0, 10000000)) == 20, name,
+        "66 million cycles in 10 s are 20% of a 33 MHz clock");
   Check(prvsly::Percent(1.0) == 100 && prvsly::Percent(0.0) == 0, name, "all of it is 100%, none 0%");
   Check(prvsly::Percent(0.336) == 34 && prvsly::Percent(0.334) == 33, name, "rounded to the nearest percent");
 }

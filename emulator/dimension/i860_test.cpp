@@ -306,6 +306,28 @@ void TestResetAndArithmetic() {
   Check(core.ReadInteger(0) == 0, kName, "integer register zero cannot be written");
 }
 
+/** @brief Checks that the core counts the pairs it executes, and only those. */
+void TestCycleCount() {
+  Memory memory;
+  memory.Instruction(kResetPc, AddImmediate(1, 0, 1));
+  memory.Instruction(kResetPc + 4, AddImmediate(1, 1, 2));
+  memory.Instruction(kResetPc + 8, kIllegalInstruction);
+  NdI860 core{memory};
+  Check(core.CyclesRun() == 0, kName, "a new core has run no cycle");
+  core.RunCycle();
+  Check(core.CyclesRun() == 1, kName, "one executed pair counts as one cycle");
+  core.Pause(true);
+  core.RunCycle();
+  Check(core.CyclesRun() == 1, kName, "a paused core counts no cycle");
+  core.Pause(false);
+  core.RunCycle();
+  Check(core.CyclesRun() == 2 && core.Pc() == kResetPc, kName, "a pair that traps counts as a cycle");
+  core.Reset();
+  Check(core.CyclesRun() == 2, kName, "a reset keeps the count");
+  core.RunCycle();
+  Check(core.CyclesRun() == 3, kName, "the count goes on after a reset");
+}
+
 /** @brief Enters DIM through D bits and checks a delayed call with two delay instructions. */
 void TestDualAndDelayedCall() {
   Memory branch;
@@ -630,6 +652,7 @@ void TestInterruptAndIllegalInstruction() {
 int main() {
   TestInstructionCache();
   TestResetAndArithmetic();
+  TestCycleCount();
   TestDualAndDelayedCall();
   TestDataEndiannessAndWidths();
   TestWideFloatingPointLayout();

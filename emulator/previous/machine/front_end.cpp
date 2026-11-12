@@ -17,8 +17,8 @@
  * `FileSync::kQuietSeconds`, and `FileSync::kBusySeconds` after the first
  * write that waits while it keeps writing (`core/next/file_sync.hpp`).
  * Every 10 s the log hears how fast the NeXT
- * runs, where the time went (`emulator/previous/profile/`) and what the NeXT
- * has written.
+ * and a NeXTdimension's i860 run, where the time went
+ * (`emulator/previous/profile/`) and what the NeXT has written.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -30,6 +30,7 @@
 #include "core/picture/find_part.hpp"
 #include "core/settings/settings.h"
 #include "core/text/text_line.hpp"
+#include "emulator/previous/dimension/i860.hpp"
 #include "emulator/previous/host/prefix.h"
 #include "emulator/previous/input/next_input.h"
 #include "emulator/previous/machine/front_calls.h"
@@ -86,6 +87,9 @@ constexpr double kSecond = 1.0;
 constexpr std::uint64_t kBytesPerKib = 1024;
 /// How often the log hears the speed: every `10` of those seconds.
 constexpr unsigned kReportSeconds = 10;
+/// Microseconds in a second: `1000000.0`, which turns a report's seconds into
+/// the microseconds `prvsly::SpeedFactor()` measures a clock over.
+constexpr double kMicrosecondsPerSecond = 1000000.0;
 /// The first descriptor that can be a file, after the standard three: `3`.
 constexpr int kFirstFile = 3;
 /// The descriptors written out end before it: `30`, so `3` to `29` are
@@ -143,6 +147,10 @@ struct Front {
   unsigned speed_seconds = 0;
   /// When the last report was, in seconds; the start of the run at first.
   double speed_since = 0.0;
+  /// The instruction pairs the NeXTdimension's i860 had executed at the last
+  /// report (`i860_cpu_device::ActiveCyclesRun()`); `0` at the start and
+  /// after a report without an active board.
+  std::uint64_t i860_cycles = 0;
   /// Whether the admin's address notification was shown, which happens once a
   /// run (`ShowNetworkAddress()` and `ShowAdmin()`); `false` at the start.
   bool address_shown = false;
@@ -333,8 +341,9 @@ void ShowAdmin(double now) {
 }
 
 /**
- * @brief Logs how fast the NeXT runs, the ARM's clock and temperature, and
- *        the time that went to other things than the NeXT's CPU.
+ * @brief Logs how fast the NeXT runs, how much of its clock a
+ *        NeXTdimension's i860 ran, the ARM's clock and temperature, and the
+ *        time that went to other things than the NeXT's CPU.
  *
  * The line is `"speed "`, the percent, `"%, ARM "`, the MHz and the degrees
  * Celsius, then each profile kind's share of the time since the last
@@ -342,6 +351,12 @@ void ShowAdmin(double now) {
  * sums start again from `0`. It ends with `"; disk "`, the writes the NeXT
  * has made to its files since the run started, the KiB they came to, and the
  * syncs that pushed them out to the card.
+ *
+ * While a NeXTdimension is active, `", i860 "` and a percent stand between
+ * the NeXT's percent and `", ARM "`, as in `"speed 100%, i860 21%, ARM"`:
+ * the instruction pairs its i860 executed since the last report
+ * (`i860_cpu_device::ActiveCyclesRun()`), as a share of what its clock of
+ * `i860_cpu_device::kMegahertz` runs in that time.
  *
  * @param now The time, in seconds; the shares are of the time since the
  *        last report, and left out where that is `0`.
@@ -352,7 +367,16 @@ void ReportSpeed(double now) {
   unsigned celsius = 0;
   prvsly_cpu_status(&megahertz, &celsius);
   prvsly::TextLine line;
-  line << "speed " << prvsly_next_speed_percent() << "%, ARM " << megahertz << " MHz " << celsius << " C;";
+  line << "speed " << prvsly_next_speed_percent() << '%';
+  const std::optional<std::uint64_t> i860_cycles = i860_cpu_device::ActiveCyclesRun();
+  if (i860_cycles && span > 0.0) {
+    const std::uint64_t ran = prvsly::CyclesSince(*i860_cycles, s_Front.i860_cycles);
+    const double clock = i860_cpu_device::kMegahertz;
+    const auto microseconds = static_cast<std::uint64_t>(span * kMicrosecondsPerSecond);
+    line << ", i860 " << prvsly::Percent(prvsly::SpeedFactor(ran, clock, microseconds)) << '%';
+  }
+  s_Front.i860_cycles = i860_cycles.value_or(0);
+  line << ", ARM " << megahertz << " MHz " << celsius << " C;";
   for (int kind = PRVSLY_PROFILE_FRAMES; kind < PRVSLY_PROFILE_KINDS; ++kind) {
     const auto profile = static_cast<enum prvsly_profile_kind>(kind);
     const double seconds = prvsly_profile_take(profile);

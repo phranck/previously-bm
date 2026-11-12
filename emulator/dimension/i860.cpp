@@ -131,7 +131,7 @@ void NdI860::InvalidateInstructionCache() {
   m_InstructionCacheAddress.fill(0xffffffffU);
 }
 
-std::uint32_t NdI860::TranslationKind(bool store) const {
+inline std::uint32_t NdI860::TranslationKind(bool store) const {
   /// PSR.U's bit in the PSR: `6`, set in user mode.
   constexpr unsigned kPsrUser = 6;
   /// EPSR.WP's bit in the EPSR: `14`, set where read-only pages are read-only for the supervisor too.

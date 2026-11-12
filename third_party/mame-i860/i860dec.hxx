@@ -327,39 +327,49 @@ void NdI860::i860_gen_interrupt()
 }
 
 
-/* Fetch an aligned instruction pair through the virtual-address-tagged cache.  */
-uint64_t NdI860::ifetch64 (uint32_t pc)
+/* Fetch an aligned instruction pair the cache does not hold, and keep it
+   there unless its page traps.  */
+uint64_t NdI860::fetch_pair (uint32_t pc)
+{
+	const uint32_t vaddr = pc & ~7U;
+	const std::size_t index = (vaddr >> 3) & 0x1ffU;
+	uint32_t paddr = vaddr;
+	if (GET_DIRBASE_ATE ())
+	{
+		paddr = get_address_translation (pc, 0, 0) & ~7U;
+		m_exiting_ifetch = 0;
+		if (m_pending_trap && (GET_PSR_DAT () || GET_PSR_IAT ()))
+		{
+			m_exiting_ifetch = 1;
+			return 0xffeeffeeffeeffeeULL;
+		}
+	}
+
+	uint64_t pair = 0;
+	if (GET_DIRBASE_CS8 ())
+	{
+		for (unsigned i = 0; i < 8; ++i)
+			pair |= static_cast<uint64_t>(m_pBus->ReadCs8 (paddr + i)) << (i * 8);
+	}
+	else
+	{
+		const auto words = m_pBus->Read64 (paddr, true);
+		pair = static_cast<uint64_t>(words[0]) | (static_cast<uint64_t>(words[1]) << 32);
+	}
+	m_InstructionCacheAddress[index] = vaddr;
+	m_InstructionCache[index] = pair;
+	return pair;
+}
+
+/* Fetch an aligned instruction pair through the virtual-address-tagged
+   cache.  Every cycle comes through here, so only the cache's answer is
+   inline.  */
+inline uint64_t NdI860::ifetch64 (uint32_t pc)
 {
 	const uint32_t vaddr = pc & ~7U;
 	const std::size_t index = (vaddr >> 3) & 0x1ffU;
 	if (m_InstructionCacheAddress[index] != vaddr)
-	{
-		uint32_t paddr = vaddr;
-		if (GET_DIRBASE_ATE ())
-		{
-			paddr = get_address_translation (pc, 0, 0) & ~7U;
-			m_exiting_ifetch = 0;
-			if (m_pending_trap && (GET_PSR_DAT () || GET_PSR_IAT ()))
-			{
-				m_exiting_ifetch = 1;
-				return 0xffeeffeeffeeffeeULL;
-			}
-		}
-
-		uint64_t pair = 0;
-		if (GET_DIRBASE_CS8 ())
-		{
-			for (unsigned i = 0; i < 8; ++i)
-				pair |= static_cast<uint64_t>(m_pBus->ReadCs8 (paddr + i)) << (i * 8);
-		}
-		else
-		{
-			const auto words = m_pBus->Read64 (paddr, true);
-			pair = static_cast<uint64_t>(words[0]) | (static_cast<uint64_t>(words[1]) << 32);
-		}
-		m_InstructionCacheAddress[index] = vaddr;
-		m_InstructionCache[index] = pair;
-	}
+		return fetch_pair (pc);
 	return m_InstructionCache[index];
 }
 
@@ -527,19 +537,15 @@ uint32_t NdI860::walk_page_tables (uint32_t vaddr, int is_dataref, int is_write,
 }
 
 
-/* Translate a virtual address through the cache of walked pages (see
-   NdI860::Translation for what it holds and what it relies on).  The
+/* Walk the page tables for an access the cache of walked pages does not
+   answer, and keep in the cache what the walk allows.  The first three
    arguments are walk_page_tables()'s, and so are the address returned
-   and the traps taken.  */
-uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref, int is_write)
+   and the traps taken.
+     kind: TranslationKind() of the access.  */
+uint32_t NdI860::translate_by_walk (uint32_t vaddr, int is_dataref, int is_write, uint32_t kind)
 {
-	const uint32_t kind = TranslationKind (is_dataref && is_write);
 	const uint32_t page = vaddr & ~kPageOffsetMask;
 	Translation &entry = m_TranslationCache[(vaddr >> kPageShift) & (kTranslationEntries - 1)];
-
-	if (entry.page == page && ((entry.kinds >> kind) & 1))
-		return entry.frame | (vaddr & kPageOffsetMask);
-
 	bool translated = false;
 	const uint32_t paddr = walk_page_tables (vaddr, is_dataref, is_write, translated);
 	if (!translated)
@@ -556,6 +562,22 @@ uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref, int is
 		entry = Translation{page, frame, 0};
 	entry.kinds |= 1U << kind;
 	return paddr;
+}
+
+
+/* Translate a virtual address through the cache of walked pages (see
+   NdI860::Translation for what it holds and what it relies on).  The
+   arguments are walk_page_tables()'s, and so are the address returned
+   and the traps taken.  Every load and store comes through here, so only
+   the cache's answer is inline.  */
+inline uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref, int is_write)
+{
+	const uint32_t kind = TranslationKind (is_dataref && is_write);
+	const Translation &entry = m_TranslationCache[(vaddr >> kPageShift) & (kTranslationEntries - 1)];
+
+	if (entry.page == (vaddr & ~kPageOffsetMask) && ((entry.kinds >> kind) & 1))
+		return entry.frame | (vaddr & kPageOffsetMask);
+	return translate_by_walk (vaddr, is_dataref, is_write, kind);
 }
 
 
@@ -4402,33 +4424,16 @@ const NdI860::decode_tbl_t NdI860::fp_decode_tbl[128] = {
 
 
 /*
- * Main decoder driver.
+ * Decode what the first-level table does not execute by itself: the FP
+ * and the core escape formats, and what no table knows.
  *  insn = instruction at the current PC to execute.
- *  non_shadow = This insn is not in the shadow of a delayed branch).
  */
-void NdI860::decode_exec (uint32_t insn, uint32_t non_shadow)
+void NdI860::decode_escape (uint32_t insn)
 {
 	int upper_6bits = (insn >> 26) & 0x3f;
-	char flags = 0;
 	int unrecognized = 1;
 
-	if (m_exiting_ifetch)
-		return;
-
-	if ((upper_6bits == 0x12 || upper_6bits == 0x2c) && insn & 0x0200)
-		NdLog("D-bit seen.\n");
-	if (GET_EPSR_BE ())
-		NdLog("BE-bit high.\n");
-	if (GET_DIRBASE_CS8 ())
-		NdLog("CS8-bit high.\n");
-
-	flags = decode_tbl[upper_6bits].flags;
-	if (flags & DEC_DECODED)
-	{
-		(this->*decode_tbl[upper_6bits].insn_exec)(insn);
-		unrecognized = 0;
-	}
-	else if (flags & DEC_MORE)
+	if (decode_tbl[upper_6bits].flags & DEC_MORE)
 	{
 		if (upper_6bits == 0x12)
 		{
@@ -4454,6 +4459,25 @@ void NdI860::decode_exec (uint32_t insn, uint32_t non_shadow)
 
 	if (unrecognized)
 		unrecog_opcode (m_pc, insn);
+}
+
+
+/*
+ * Main decoder driver.  Every instruction comes through here, so only
+ * the first-level table's own instructions are decoded inline.
+ *  insn = instruction at the current PC to execute.
+ *  non_shadow = This insn is not in the shadow of a delayed branch).
+ */
+inline void NdI860::decode_exec (uint32_t insn, uint32_t non_shadow)
+{
+	if (m_exiting_ifetch)
+		return;
+
+	const decode_tbl_t &entry = decode_tbl[(insn >> 26) & 0x3f];
+	if (entry.flags & DEC_DECODED)
+		(this->*entry.insn_exec)(insn);
+	else
+		decode_escape (insn);
 
 	/* For now, just treat every instruction as taking the same number of
 	   clocks-- a major oversimplification.  */
@@ -4532,8 +4556,13 @@ void NdI860::reset_i860 ()
 
 
 /* Advance the execution-side DIM state at a 64-bit boundary.  */
-void NdI860::DimSwitch ()
+inline void NdI860::DimSwitch ()
 {
+	/* Outside dual-instruction mode, and with no instruction asking for
+	   it, there is nothing to advance.  Every cycle comes through here.  */
+	if (m_Dim == DualMode::None && !m_DimOp)
+		return;
+
 	switch (m_Dim)
 	{
 	case DualMode::None:

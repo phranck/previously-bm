@@ -34,7 +34,7 @@ run on a Raspberry Pi, and its speed there is not known.
 - The F12 menu, in NeXTSTEP's look, for the disks (blank ones too), the machine, its ROM and memory, what it starts from, the keyboard and the mouse, the display and the boot screen, sound and network, with messages when the NeXT stops and notifications over its picture
 - Optional Ethernet or Wi-Fi with the admin, a web UI on port 80 (8080 where 80 cannot be listened on) behind a password: the settings, the disks, the machine, pictures of the screen, a new kernel and a restart, from a browser. The F12 menu's Network panel switches it on and off.
 
-Not emulated (yet): sound input, and the NeXTdimension board (the NeXTcube's 32-bit colour graphics board, with its own Intel i860; planned for later). For colour now, choose a NeXTstation Color or NeXTstation Turbo Color in the F12 menu's Machine panel: 4096 colours on the same 1120x832 display.
+Not emulated (yet): sound input. The NeXTdimension, the NeXTcube's 32-bit color graphics board with its own Intel i860, is emulated on a NeXT Computer or NeXTcube: switch it on in the F12 menu's Machine panel. On the Pi its i860 runs on a core of its own, beside the 68040's. The i860 is emulated more slowly than the real processor runs, so NeXTSTEP draws slowly with the board. For color at full speed, choose a NeXTstation Color or NeXTstation Turbo Color: 4096 colors on the same 1120x832 display.
 
 ## ROMs and NeXTSTEP
 
@@ -91,7 +91,8 @@ boards/raspberry-pi/       The Pi's side of host/: picture, sound, input, displa
 core/                      Code that knows no hardware, tested on the host
 interface/admin-*          The admin, the Pi's web UI: its HTTP server and routes
 host/                      What the machine offers the emulator
-emulator/previous/         Previous's host functions, its main loop on one thread and its front end, the NeXTbus without the NeXTdimension, the NeXT's display, keyboard, mouse, sound and network
+emulator/previous/         Previous's host functions, its main loop and its front end, the NeXTbus slot's address mapping, the NeXTdimension's i860 on the spare core, the NeXT's display, keyboard, mouse, sound and network
+emulator/dimension/        The NeXTdimension's i860 core and the loop that runs it on a core of its own
 interface/f12/             The F12 menu, its messages and notifications
 interface/nextstep/        Drawing in NeXTSTEP's look, out of the admin's kit
 interface/boot/            The boot screen while the NeXT starts
@@ -104,7 +105,8 @@ tests/desktop/             The desktop simulator's tests
 ```
 
 Previous is used unmodified, minus the files Previously must not ship (NeXT's
-ROMs) or doesn't use yet (the NeXTdimension's i860 emulator): everything
+ROMs, and the NeXTdimension's i860 emulator, whose license does not fit
+Previously's, so `emulator/dimension/` has its own): everything
 specific to Previously is in its modules (`core/`, `host/`, `emulator/`, `boards/`, `interface/`).
 Previous's CPU core is generated when it is built, as in Previous's own
 build.

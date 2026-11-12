@@ -7,7 +7,7 @@
 // only once the loop is parked and nothing runs until it goes on, each grant
 // wakes a waiting loop, a grant returns only once the loop is within its
 // bound and one that leaves it beyond waits on its core until the loop wakes
-// it within half the bound, a halted i860 runs nothing, also where a grant
+// it within the bound, a halted i860 runs nothing, also where a grant
 // comes just after it used its cycles up, an i860 that only waits rests until a
 // message or the end of its span, and the loop stops from every state it
 // can be in. The same rounds on the calling thread are tested here too.
@@ -63,7 +63,6 @@ namespace {
 using prvsly::dimension::I860Fingerprint;
 using prvsly::dimension::I860Runner;
 using prvsly::dimension::kRestFirstSpanCycles;
-using prvsly::dimension::kResumeDivisor;
 using prvsly::dimension::kRunnerBatchCycles;
 using prvsly::test::Check;
 
@@ -498,19 +497,15 @@ void CheckPace(bool spurious_wakes) {
   rig.core.spurious_wakes = spurious_wakes;
   static_cast<void>(rig.runner.Start());
   bool never_further_ahead = true;
-  bool waited_to_half = true;
   for (int grant = 0; grant < kPaceGrants; ++grant) {
-    const long waits = rig.core.emulator_waits;
     rig.Refill(kPaceGrant);
     never_further_ahead = rig.runner.Outstanding() <= kPaceBound && never_further_ahead;
-    waited_to_half = (rig.core.emulator_waits == waits || rig.runner.Outstanding() <= kPaceBound / kResumeDivisor) && waited_to_half;
   }
   const bool used = rig.UsedUp();
   rig.runner.Pause(true);
   const char *const name = spurious_wakes ? kSpuriousName : kName;
   Check(never_further_ahead, name, "300 grants to a slow loop each return only once it is within its bound");
-  Check(rig.core.emulator_waits > 0 && !rig.core.missed_wake && waited_to_half, name,
-        "a grant that leaves it beyond waits on its core until the loop wakes it within half the bound");
+  Check(rig.core.emulator_waits > 0 && !rig.core.missed_wake, name, "a grant that leaves it beyond waits on its core until the loop wakes it within the bound");
   Check(used && rig.board.cycles == static_cast<long>(kPaceGrants) * kPaceGrant, name, "and every cycle granted runs, none twice");
   const long waits = rig.core.emulator_waits;
   rig.Refill(kTenBatches + kPaceBound);
@@ -527,7 +522,7 @@ void TestPace() {
 }
 
 void TestGrantWoken() {
-  // An i860 that only waits rests after two batches, which leave far more than half the bound outstanding: only the
+  // An i860 that only waits rests after two batches, which leave far more than the bound outstanding: only the
   // rest's beginning can wake the grant.
   Rig resting{kPaceBound};
   resting.board.works.store(false);

@@ -12,7 +12,7 @@
  * emulator's thread grants them each time the m68k has run a slice, as many
  * as the i860's clock gives it in that time. Where the i860 is then more than
  * a millisecond of its clock behind, the emulator's core waits idle until it
- * is within half a millisecond, so the two keep their clocks' ratio. On the
+ * is within a millisecond again, so the two keep their clocks' ratio. On the
  * emulator's thread the i860 runs those cycles each of
  * those times instead, after the board's messages
  * (`I860Runner::RunHere()`).

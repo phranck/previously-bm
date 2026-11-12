@@ -123,13 +123,23 @@ def read_module_file(root, path, modules):
         module = modules.setdefault(name, Module(name))
         module.sources.update(declared.get(name + ".sources", []))
         module.tests.update(test + SOURCE_SUFFIX for test in declared.get(name + ".tests", []))
-        module.tests.update(test + SOURCE_SUFFIX for test in declared.get("CUSTOM_TESTS", [])
-                            if os.path.dirname(test) == name)
+        for test in declared.get("CUSTOM_TESTS", []):
+            if os.path.dirname(test) == name:
+                module.tests.update(custom_test_files(declared, test))
         module.depends.update(declared.get(name + ".depends", []))
         module.test_depends.update(declared.get(name + ".test_depends", []))
         module.interface.update(declared.get(name + ".interface", []))
         module.boards.update(declared.get(name + ".raspi", []))
         module.summary = summaries.get(name, module.summary)
+
+
+def custom_test_files(declared, test):
+    """The test files the custom test TEST builds from, which its module's
+    folder has to hold: the ones its "<test>.sources" names, as for a test
+    built twice from one file with other flags, or else TEST's own name
+    with SOURCE_SUFFIX. DECLARED is what the module.mk assigns, by key."""
+    named = [path for path in declared.get(test + ".sources", []) if path.endswith(TEST_SUFFIX)]
+    return named or [test + SOURCE_SUFFIX]
 
 
 @functools.cache

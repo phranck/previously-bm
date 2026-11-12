@@ -2,7 +2,9 @@
 """Tests of testloop.py's requests and shutdown on a slow emulator, of the
 address it reaches a Pi at when the Pi's name also resolves to an old one, of
 the session the admin asks for, of the kernel sent in pieces, of a kernel
-built from uncommitted changes, which is never deployed, of its power
+built from uncommitted changes or named for another Pi, which is never
+deployed, of the line a deploy without a shutdown prints only where NeXTSTEP
+is not shut down cleanly, of a native Previous action, of its power
 key, which is never pressed on a NeXT that is off or starting, of an open F12
 menu closed before the power key, of a NeXT that switches itself off while the
 Pi's log file starts anew, of a restart that comes without a reply to the
@@ -125,6 +127,31 @@ LOG_BEFORE_ROTATION = "x" * (LOG_BEFORE_ROTATION_CHARACTERS - 1) + "\n"
 # The log file the Pi starts anew once the one before it is full (LogRotation
 # in core/log/log_rotation.hpp), holding only the line of the switch-off.
 ROTATED_LOG = "Nov 11 07:32:08.87 prvsly: %s\n" % testloop.SWITCHED_OFF
+# What deploy() prints without a shutdown where NeXTSTEP is not shut down
+# cleanly.
+NOT_SHUT_DOWN_LINE = "NeXTSTEP is not shut down: its next start checks the disk."
+# A kernel's file named for no Pi, as a scratch series named one.
+UNLOADED_KERNEL = "div2.img"
+# The reason the admin gives a native action while an earlier request waits
+# (kReasonPreviousBusy in interface/admin-utcp/system_routes.cpp).
+REASON_PREVIOUS_BUSY = "previous_busy"
+# A native action the tests ask for.
+ACTION_ROUTE = "/api/test/restart-next"
+
+
+def previous_state(running, dialog):
+    """A structured state whose Previous runs the NeXT where RUNNING and waits
+    in DIALOG, as the admin writes it."""
+    return {testloop.PREVIOUS_MEMBER: {testloop.RUNNING_MEMBER: running, testloop.DIALOG_MEMBER: dialog}}
+
+
+# The state of a NeXTSTEP that is up, and of a NeXT that is switched off.
+NEXTSTEP_UP = previous_state(True, testloop.NO_DIALOG)
+NEXT_OFF = previous_state(False, testloop.SWITCHED_OFF_DIALOG)
+# A log in which NeXTSTEP switched the NeXT off, and one in which the admin
+# switched it off at once after that.
+CLEAN_OFF_LOG = "prvsly: speed 100%%\nprvsly: %s\n" % testloop.SWITCHED_OFF
+AT_ONCE_LOG = CLEAN_OFF_LOG + "prvsly: %s\n" % testloop.SWITCHED_OFF_AT_ONCE
 
 
 def write_kernel(folder, banner, name="previously-pi5.img"):
@@ -608,19 +635,24 @@ class PutTest(Quick):
 
 
 class DeployTest(Quick):
-    def stand_ins(self, reboot_error):
+    def stand_ins(self, reboot_error, state=None, log=""):
         """A Pi 5 that restarts on the reboot request, whose reply is
-        REBOOT_ERROR raised, or a reply for None. Returns the paths
+        REBOOT_ERROR raised, or a reply for None, whose structured state is
+        STATE ({} for None) and whose log is LOG. Returns the paths
         requested."""
         requested = []
         restarted = []
 
         def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
             requested.append(path)
+            if path == testloop.SYSTEM_STATE_ROUTE:
+                return json.dumps(state or {}).encode("utf-8")
             restarted.append(True)
             if reboot_error is not None:
                 raise reboot_error
             return b"{}"
+
+        testloop.read_log = lambda host: log
 
         def status(host):
             boot = BOOT_AFTER if restarted else BOOT_BEFORE
@@ -652,6 +684,62 @@ class DeployTest(Quick):
         self.stand_ins(testloop.TestLoopError("POST /api/reboot: 403 missing header"))
         with self.assertRaises(testloop.TestLoopError):
             testloop.deploy("next5", self.kernel, expected_git="abc")
+
+    def without_shutdown(self, state, log=""):
+        """What deploy() without a shutdown prints on a Pi whose structured
+        state is STATE and whose log is LOG."""
+        self.stand_ins(None, state, log)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            testloop.deploy("next5", self.kernel, without_shutdown=True)
+        return printed.getvalue()
+
+    def test_without_a_shutdown_a_line_says_where_nextstep_is_up(self):
+        self.assertIn(NOT_SHUT_DOWN_LINE, self.without_shutdown(NEXTSTEP_UP))
+
+    def test_without_a_shutdown_no_line_after_nextstep_switched_the_next_off(self):
+        self.assertNotIn(NOT_SHUT_DOWN_LINE, self.without_shutdown(NEXT_OFF, CLEAN_OFF_LOG))
+
+    def test_without_a_shutdown_a_line_after_the_admin_switched_the_next_off_at_once(self):
+        # The state says switched off either way, and only the log tells that
+        # NeXTSTEP did not shut down.
+        self.assertIn(NOT_SHUT_DOWN_LINE, self.without_shutdown(NEXT_OFF, AT_ONCE_LOG))
+
+    def test_a_kernel_the_firmware_does_not_load_is_refused_before_anything_but_its_status(self):
+        requested = self.stand_ins(None)
+        reached = []
+        testloop.put = lambda host, path: reached.append("put")
+        testloop.shutdown = lambda host: reached.append("shutdown")
+        with tempfile.TemporaryDirectory() as folder:
+            kernel = write_kernel(folder, CLEAN_BANNER, UNLOADED_KERNEL)
+            with self.assertRaises(testloop.TestLoopError) as raised:
+                testloop.deploy("next5", kernel)
+        self.assertIn("previously-pi5.img", str(raised.exception))
+        self.assertEqual((requested, reached), ([], []))
+
+
+class NativeActionTest(Quick):
+    """A native Previous action is posted once and says whether Previous took it."""
+
+    def answered(self, answer):
+        """What native_action() returns where the admin answers ANSWER, and the
+        requests it sent, as (path, data, method, repeatable)."""
+        sent = []
+
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            sent.append((path, data, method, repeatable))
+            return json.dumps(answer).encode("utf-8")
+
+        testloop.request = request
+        return testloop.native_action("next5", ACTION_ROUTE), sent
+
+    def test_a_taken_request_is_accepted_and_sent_once_without_repeats(self):
+        returned, sent = self.answered({testloop.ACCEPTED_MEMBER: True})
+        self.assertEqual(returned, (True, None))
+        self.assertEqual(sent, [(ACTION_ROUTE, b"", "POST", None)])
+
+    def test_a_refused_request_gives_its_reason(self):
+        returned, _ = self.answered({testloop.ACCEPTED_MEMBER: False, testloop.REASON_MEMBER: REASON_PREVIOUS_BUSY})
+        self.assertEqual(returned, (False, REASON_PREVIOUS_BUSY))
 
 
 class DirtyKernelTest(Quick):

@@ -33,7 +33,6 @@ standard library is needed (docs/adr/0008).
 
 import argparse
 import datetime
-import json
 import sys
 import threading
 import time
@@ -151,28 +150,28 @@ def answer_switched_off(host):
 NO_START_DISK = "no_start_disk"
 # The three values Previous's dialog tracker reports for a missing start disk.
 NO_START_DISK_VARIANTS = ("no_start_disk_scsi", "no_start_disk_optical", "no_start_disk_floppy")
-# The native structured-state and recovery routes.
-SYSTEM_STATE_ROUTE = "/api/test/system-state"
+# The native recovery route.
 START_FROM_DISK_ROUTE = "/api/test/start-from-disk"
 
 
 def no_start_disk_dialog(host):
     """Returns NO_START_DISK if HOST's structured state names a missing start
-    disk, and None for every other dialog. Reads only the native JSON state,
-    without requesting a screenshot.
+    disk, and None for every other dialog. Reads only the native JSON state
+    (testloop.system_state()), without requesting a screenshot.
     """
-    state = json.loads(testloop.request(host, SYSTEM_STATE_ROUTE))
+    state = testloop.system_state(host)
     dialog = state.get("previous", {}).get("dialog")
     return NO_START_DISK if dialog in NO_START_DISK_VARIANTS else None
 
 
 def answer_no_start_disk(host):
-    """Queues the existing recovery image in the first SCSI target on HOST.
-    Returns True only when the native route accepts the request, never as a
-    claim that NeXTSTEP reached the Workspace.
+    """Queues the existing recovery image in the first SCSI target on HOST
+    (testloop.native_action()). Returns True only when the native route
+    accepts the request, never as a claim that NeXTSTEP reached the
+    Workspace.
     """
-    answer = json.loads(testloop.request(host, START_FROM_DISK_ROUTE, b"", "POST"))
-    return answer.get("accepted") is True
+    accepted, _ = testloop.native_action(host, START_FROM_DISK_ROUTE)
+    return accepted
 
 
 # Each dialog that is answered, by its structured or visual name, to the

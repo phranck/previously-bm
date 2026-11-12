@@ -56,9 +56,36 @@ public:
   void Write64(std::uint32_t address, const std::array<std::uint32_t, 2> &value, bool big_endian) override;
   void Write128(std::uint32_t address, const std::array<std::uint32_t, 4> &value, bool big_endian) override;
   std::uint32_t ReadCs8(std::uint32_t address) override;
+  std::uint8_t *PlainPage(std::uint32_t address) override;
+
+  /**
+   * @brief Decides whether the board's RAM is offered to the core as plain pages.
+   *
+   * In the first page of each RAM bank it writes sixteen bytes through the page's host memory and reads them through
+   * `Read128()`, writes sixteen others through `Write128()` and reads the host memory, and puts the bank's own bytes
+   * back. Where both agree with what `Bus::PlainPage()` promises for every bank, `PlainPage()` offers the RAM's
+   * pages. Where one does not, or the board has no RAM, it offers none, every access stays a call, and Previous's log
+   * names the bank. The board calls it once its memory exists and before its i860 runs.
+   */
+  void CheckPlainRam();
 
 private:
-  NextDimension *m_Nd;  ///< The board whose callbacks serve the bus.
+  /**
+   * @brief Finds the host memory of a RAM page the way Previous's RAM banks reach their bytes.
+   * @param address A physical address.
+   * @return The first byte of the address's 4 KiB page, or `nullptr` where the address is in no RAM bank.
+   */
+  [[nodiscard]] std::uint8_t *RamPage(std::uint32_t address) const;
+
+  /**
+   * @brief Tests one RAM page's host memory against the bus's own 128-bit calls, as `CheckPlainRam()` describes.
+   * @param address The page's physical address, in a RAM bank.
+   * @return Whether the read and the write both met the bytes `Bus::PlainPage()` promises.
+   */
+  [[nodiscard]] bool LiesPlain(std::uint32_t address);
+
+  NextDimension *m_Nd;      ///< The board whose callbacks serve the bus.
+  bool m_PlainRam = false;  ///< Whether `PlainPage()` offers the RAM's pages: `false` until `CheckPlainRam()` has found every RAM bank to lie as the core expects, and where one does not.
 };
 
 /** @brief The `i860_cpu_device` Previous's NeXTdimension expects. */
@@ -73,7 +100,7 @@ public:
   /** @brief Stops the i860, on the spare core too, and detaches its run function. */
   ~i860_cpu_device();
 
-  /** @brief Resets the core after the board's memory exists; before the i860 is started anywhere. */
+  /** @brief Decides whether the core reads and writes the board's RAM in place (`BoardBus::CheckPlainRam()`), and resets the core, after the board's memory exists and before the i860 is started anywhere. */
   void init();
   /**
    * @brief Stops the i860: ends its loop on the spare core and waits for it,

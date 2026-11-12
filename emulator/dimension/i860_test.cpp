@@ -1714,6 +1714,8 @@ public:
   void Wait() override {}
   void Wake() override {}
   void Join() override {}
+  void EmulatorWait() override {}
+  void EmulatorWake() override {}
 };
 
 /**

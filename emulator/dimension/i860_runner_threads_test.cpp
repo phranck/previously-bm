@@ -6,9 +6,10 @@
 // core: the loop runs the cycles it is granted and no more, a pause returns
 // only once the loop is parked and nothing runs until it goes on, each grant
 // wakes a waiting loop, a grant returns only once the loop is within its
-// bound, a halted i860 runs nothing, also where a grant comes just after it
-// used its cycles up, an i860 that only waits rests until a message or the
-// end of its span, and the loop stops from every state it
+// bound and one that leaves it beyond waits on its core until the loop wakes
+// it within half the bound, a halted i860 runs nothing, also where a grant
+// comes just after it used its cycles up, an i860 that only waits rests until a
+// message or the end of its span, and the loop stops from every state it
 // can be in. The same rounds on the calling thread are tested here too.
 //
 // The board counts its cycles in plain variables that only the loop writes.
@@ -35,7 +36,9 @@
 // nothing and one that has an effect, as a reset has or an interrupt's trap
 // (TestRestMessages), and a halt (TestRestHalted). Grants that race with the
 // beginning of rests are in TestRestRaces, and grants that race with a halt's
-// using the cycles up in TestHaltedGrants.
+// using the cycles up in TestHaltedGrants. A grant that waits for the loop is
+// woken after a batch (TestPace, also with waits that end without a wake), as
+// a rest begins and as a halt uses the cycles up (TestGrantWoken).
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -60,10 +63,13 @@ namespace {
 using prvsly::dimension::I860Fingerprint;
 using prvsly::dimension::I860Runner;
 using prvsly::dimension::kRestFirstSpanCycles;
+using prvsly::dimension::kResumeDivisor;
 using prvsly::dimension::kRunnerBatchCycles;
 using prvsly::test::Check;
 
 constexpr const char *kName = "i860 runner";
+/// The name of the checks whose emulator thread's every second wait ends without a wake (`ThreadCore::spurious_wakes`).
+constexpr const char *kSpuriousName = "i860 runner, spurious wakes";
 
 /// Ten batches: `160` cycles.
 constexpr int kTenBatches = 10 * kRunnerBatchCycles;
@@ -101,14 +107,67 @@ constexpr int kSpanGrant = 4 * kRunnerBatchCycles;
 constexpr int kLongLoopBatches = 3;
 /// The grants in the test of grants that race with rests: `20000`.
 constexpr int kRaceGrants = 20000;
+/// Every how many waits of the emulator's thread one ends without a wake where `ThreadCore::spurious_wakes` says so: `2`, every second.
+constexpr long kSpuriousWaitEvery = 2;
 /// The cycles of a call of `RunHere()` in its test: `100`, six batches and a rest of four cycles, as a slice of the m68k grants about.
 constexpr int kHereCycles = 100;
 
-/** @brief A thread as the core the loop runs on, with a wake that stays set for the next wait, as the Pi's event does. */
+/** @brief A wake that stays set for the next wait, as the Pi's event does for a core that was not waiting yet. */
+class Event {
+public:
+  /** @brief Waits until the event is set, and takes it. */
+  void Wait() {
+    std::unique_lock lock(m_Mutex);
+    m_Woken.wait(lock, [this] { return m_bSet; });
+    m_bSet = false;
+  }
+
+  /**
+   * @brief Waits until the event is set, and takes it, for a while at most.
+   * @param patience How long at most.
+   * @return `true` once it was set and taken; `false` after `patience`, with nothing taken.
+   */
+  [[nodiscard]] bool WaitFor(std::chrono::seconds patience) {
+    std::unique_lock lock(m_Mutex);
+    if (!m_Woken.wait_for(lock, patience, [this] { return m_bSet; })) {
+      return false;
+    }
+    m_bSet = false;
+    return true;
+  }
+
+  /** @brief Sets the event, which ends a wait or the next one. */
+  void Set() {
+    {
+      const std::lock_guard lock(m_Mutex);
+      m_bSet = true;
+    }
+    m_Woken.notify_one();
+  }
+
+private:
+  std::mutex m_Mutex;               ///< Guards `m_bSet`.
+  std::condition_variable m_Woken;  ///< Told of each wake.
+  bool m_bSet = false;              ///< Whether a wake is waiting to be taken; `false` at the start.
+};
+
+/**
+ * @brief A thread as the core the loop runs on, and the emulator's thread as the test's own.
+ *
+ * The loop's wait has no end but its wake. The emulator thread's wait ends after `kPatience` at the latest, which
+ * counts as a missed wake: the test then fails at its check rather than hanging, and from then on the emulator's
+ * thread no longer waits, so the test ends.
+ */
 class ThreadCore final : public I860Runner::Core {
 public:
   /// Whether the core gives itself: `true` by default; `false` makes `Start()` refuse, as a taken core does.
   bool available = true;
+  /// Whether every second wait of the emulator's thread ends without a wake, as a wait for the Pi's event may: `false` by default.
+  bool spurious_wakes = false;
+  /// The times the emulator's thread waited for the loop; only the emulator's thread, which is the test's, reads and writes it. `0` at the start.
+  long emulator_waits = 0;
+  /// Whether a wait of the emulator's thread went without its wake for `kPatience`; the test's thread alone. `false` at the start.
+  bool missed_wake = false;
 
   [[nodiscard]] bool Start(void (*run)(void *context), void *context) override {
     if (!available) {
@@ -118,30 +177,29 @@ public:
     return true;
   }
 
-  void Wait() override {
-    std::unique_lock lock(m_Mutex);
-    m_Woken.wait(lock, [this] { return m_bEvent; });
-    m_bEvent = false;
-  }
+  void Wait() override { m_Loop.Wait(); }
 
-  void Wake() override {
-    {
-      const std::lock_guard lock(m_Mutex);
-      m_bEvent = true;
-    }
-    m_Woken.notify_one();
-  }
+  void Wake() override { m_Loop.Set(); }
 
   void Join() override {
     m_Thread->join();
     m_Thread.reset();
   }
 
+  void EmulatorWait() override {
+    ++emulator_waits;
+    if (missed_wake || (spurious_wakes && emulator_waits % kSpuriousWaitEvery == 0)) {
+      return;
+    }
+    missed_wake = !m_Emulator.WaitFor(kPatience);
+  }
+
+  void EmulatorWake() override { m_Emulator.Set(); }
+
 private:
   std::optional<std::thread> m_Thread;  ///< The thread; none until `Start()` and after `Join()`.
-  std::mutex m_Mutex;                   ///< Guards `m_bEvent`.
-  std::condition_variable m_Woken;      ///< Told of each wake.
-  bool m_bEvent = false;                ///< Whether a wake is waiting to be taken; `false` at the start.
+  Event m_Loop;                         ///< The loop's wake.
+  Event m_Emulator;                     ///< The emulator thread's wake.
 };
 
 /** @brief A board that counts what the loop does with it, and whose i860 works or only waits as the test says. */
@@ -430,25 +488,68 @@ void TestNoCore() {
   Check(rig.board.cycles == 0 && rig.runner.Outstanding() == 0, kName, "and a pause, a grant and a stop return at once, with nothing granted");
 }
 
-void TestPace() {
+/**
+ * @brief Grants to a slow loop, which keep it at its bound, and checks the pace.
+ * @param spurious_wakes Whether every second wait of the emulator's thread ends without a wake (`ThreadCore::spurious_wakes`).
+ */
+void CheckPace(bool spurious_wakes) {
   Rig rig{kPaceBound};
   rig.board.slow.store(true);
+  rig.core.spurious_wakes = spurious_wakes;
   static_cast<void>(rig.runner.Start());
   bool never_further_ahead = true;
+  bool waited_to_half = true;
   for (int grant = 0; grant < kPaceGrants; ++grant) {
+    const long waits = rig.core.emulator_waits;
     rig.Refill(kPaceGrant);
     never_further_ahead = rig.runner.Outstanding() <= kPaceBound && never_further_ahead;
+    waited_to_half = (rig.core.emulator_waits == waits || rig.runner.Outstanding() <= kPaceBound / kResumeDivisor) && waited_to_half;
   }
   const bool used = rig.UsedUp();
   rig.runner.Pause(true);
-  Check(never_further_ahead, kName, "300 grants to a slow loop each return only once it is within its bound");
-  Check(used && rig.board.cycles == static_cast<long>(kPaceGrants) * kPaceGrant, kName, "and every cycle granted runs, none twice");
+  const char *const name = spurious_wakes ? kSpuriousName : kName;
+  Check(never_further_ahead, name, "300 grants to a slow loop each return only once it is within its bound");
+  Check(rig.core.emulator_waits > 0 && !rig.core.missed_wake && waited_to_half, name,
+        "a grant that leaves it beyond waits on its core until the loop wakes it within half the bound");
+  Check(used && rig.board.cycles == static_cast<long>(kPaceGrants) * kPaceGrant, name, "and every cycle granted runs, none twice");
+  const long waits = rig.core.emulator_waits;
   rig.Refill(kTenBatches + kPaceBound);
-  Check(rig.runner.Outstanding() == kTenBatches + kPaceBound, kName, "a grant to a parked loop does not wait for it");
+  Check(rig.runner.Outstanding() == kTenBatches + kPaceBound && rig.core.emulator_waits == waits, name, "a grant to a parked loop does not wait for it");
   rig.runner.Pause(false);
   const bool used_again = rig.UsedUp();
   rig.runner.Stop();
-  Check(used_again, kName, "and runs once the loop goes on");
+  Check(used_again, name, "and runs once the loop goes on");
+}
+
+void TestPace() {
+  CheckPace(false);
+  CheckPace(true);
+}
+
+void TestGrantWoken() {
+  // An i860 that only waits rests after two batches, which leave far more than half the bound outstanding: only the
+  // rest's beginning can wake the grant.
+  Rig resting{kPaceBound};
+  resting.board.works.store(false);
+  static_cast<void>(resting.runner.Start());
+  resting.Refill(kTenBatches + kPaceBound);
+  const bool rested = resting.runner.Resting();
+  resting.runner.Stop();
+  Check(rested && resting.core.emulator_waits > 0 && !resting.core.missed_wake, kName, "a grant that waits for an i860 that begins to rest is woken as the rest begins");
+
+  // Far more than the loop runs while the test looks, so only the halt that comes meanwhile can wake the grant.
+  Rig halting{kPaceBound};
+  halting.board.slow.store(true);
+  static_cast<void>(halting.runner.Start());
+  std::thread halt([&halting] {
+    std::this_thread::sleep_for(kWhilePaused);
+    halting.board.halted.store(true);
+  });
+  halting.Refill(kEndlessBudget);
+  halt.join();
+  const int left = halting.runner.Outstanding();
+  halting.runner.Stop();
+  Check(left == 0 && halting.core.emulator_waits > 0 && !halting.core.missed_wake, kName, "a grant that waits for an i860 that halts is woken as the halt uses its cycles up");
 }
 
 void TestCallsInVain() {
@@ -733,6 +834,7 @@ int main() {
   TestStartsAndStops();
   TestNoCore();
   TestPace();
+  TestGrantWoken();
   TestCallsInVain();
   TestRest();
   TestRestSpans();

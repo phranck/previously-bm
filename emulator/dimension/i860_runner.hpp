@@ -8,12 +8,20 @@
  * halted. The emulator's thread grants it cycles as the m68k runs
  * (`Grant()`), as many as the i860's clock gives it in that time.
  *
- * The two processors keep step. A grant returns only once the loop is within
- * the bound the runner was made with, so the m68k never runs further ahead
- * of the i860 than that, and NeXTSTEP sees both at their clocks' ratio
- * however fast the machine runs either. Previous's own i860 thread drops the
- * cycles the i860 did not get to within a vertical blank instead, which
- * leaves a slow i860 behind an m68k at full speed.
+ * The two processors keep step. A grant that leaves the loop further behind
+ * than the bound the runner was made with waits until the loop is within half
+ * of it, so the m68k never runs further ahead of the i860 than that, and
+ * NeXTSTEP sees both at their clocks' ratio however fast the machine runs
+ * either. Previous's own i860 thread drops the cycles the i860 did not get to
+ * within a vertical blank instead, which leaves a slow i860 behind an m68k at
+ * full speed.
+ *
+ * The grant waits on the emulator's core (`Core::EmulatorWait()`), so that
+ * core is idle while the i860 catches up, and the loop wakes it once it has.
+ * Down to half the bound rather than to the bound itself, because a grant
+ * that waited would otherwise wait again at the m68k's next slice, about a
+ * hundred of its cycles later, and every wake reaches every core that waits
+ * on the Pi (`host/spare_core.h`).
  *
  * An i860 that only waits rests (`i860_rest.hpp`). After each batch the loop
  * asks whether the i860 goes round a loop that changes nothing, and then
@@ -51,6 +59,13 @@ namespace prvsly::dimension {
 /// its cycles left: `16`, as Previous's i860 thread does. A pause is answered
 /// after this many cycles at most.
 inline constexpr int kRunnerBatchCycles = 16;
+
+/// What the bound is divided by to give the cycles outstanding at which a
+/// grant that waited goes on: `2`, so it waits until the loop is within half
+/// its bound (`I860Runner::Grant()`). The loop then still has half the bound
+/// to run while the m68k runs its next slices, and a grant waits once for
+/// each half bound the i860 runs rather than once for each slice of the m68k.
+inline constexpr int kResumeDivisor = 2;
 
 /** @brief The i860's loop on a core of its own, and the emulator thread's hold on it. */
 class I860Runner {
@@ -105,11 +120,15 @@ public:
     virtual void Wake() = 0;
     /** @brief Waits until the function has returned; the emulator's thread. */
     virtual void Join() = 0;
+    /** @brief Waits for the loop's wake; the emulator's thread, in a grant. A wake sent since the last wait ends it at once, and it may end without one. */
+    virtual void EmulatorWait() = 0;
+    /** @brief Wakes the emulator's thread from `EmulatorWait()`, or lets its next one end at once; the loop. */
+    virtual void EmulatorWake() = 0;
   };
 
   /** @brief How far the i860 and the emulator's thread may be apart, in the i860's cycles. */
   struct Limits {
-    /// How many cycles granted and not yet run a grant may leave behind, above `0`: the furthest the emulator's thread runs ahead of the i860. One batch by default, the least the loop can keep to.
+    /// How many cycles granted and not yet run a grant may leave behind, above `0`: the furthest the emulator's thread runs ahead of the i860. A grant that leaves more waits until the loop is within this divided by `kResumeDivisor`. One batch by default, the least the loop can keep to.
     int most_ahead = kRunnerBatchCycles;
     /// The longest an i860 that only waits rests before it runs again by itself, above `0` (`I860Rest::I860Rest()`). The first span by default, with which no rest is longer than another.
     int longest_rest = kRestFirstSpanCycles;
@@ -121,7 +140,8 @@ public:
    * @param core The core; it outlives the runner.
    * @param limits How far the i860 and the emulator's thread may be apart.
    */
-  I860Runner(Board &board, Core &core, Limits limits) : m_pBoard(&board), m_pCore(&core), m_MostAhead(limits.most_ahead), m_Rest(limits.longest_rest) {}
+  I860Runner(Board &board, Core &core, Limits limits)
+      : m_pBoard(&board), m_pCore(&core), m_MostAhead(limits.most_ahead), m_ResumeAt(limits.most_ahead / kResumeDivisor), m_Rest(limits.longest_rest) {}
 
   /**
    * @brief Starts the loop on the core, with no cycle to run, no rest and nothing remembered of the i860. It begins parked if `Pause(true)` came before.
@@ -147,8 +167,11 @@ public:
    *        once it is within `most_ahead` cycles of having run them all.
    *
    * The emulator's thread calls it each time the m68k has run a slice, with
-   * the cycles the i860's clock gives it in that time. A halted i860 uses
-   * its cycles up without running. Nothing is granted while the loop is not
+   * the cycles the i860's clock gives it in that time. Where the loop is
+   * then more than `most_ahead` cycles behind, the grant waits on its core
+   * (`Core::EmulatorWait()`) until the loop is within `most_ahead` divided by
+   * `kResumeDivisor`, and the loop wakes it then. A halted i860 uses its
+   * cycles up without running. Nothing is granted while the loop is not
    * started, and a grant does not wait while the loop is parked.
    *
    * While the i860 rests, the cycles count as rested and are not owed, and
@@ -212,15 +235,26 @@ private:
   [[nodiscard]] bool RestsNow();
   /** @brief The loop's rest on its core: begins it with the cycles granted and not run, and waits until a grant, a pause or a stop ends it. */
   void RestOnCore();
+  /** @brief A grant's wait on the emulator's thread, from its flag to the loop's wake: says that it waits, tests, and waits while the loop is behind (`GrantBehind()`). */
+  void WaitForLoop();
+  /**
+   * @brief Whether a grant that waits still waits; either thread.
+   * @return `true` while more than `m_ResumeAt` cycles are outstanding, the loop runs, and the i860 does not rest.
+   */
+  [[nodiscard]] bool GrantBehind() const;
+  /** @brief Wakes a grant that waits once it no longer waits for anything (`GrantBehind()`); the loop, after each change that brings it closer: a batch, a halt's using the cycles up, and a rest's beginning. */
+  void AnswerGrant();
 
   Board *m_pBoard;                           ///< The board; never null.
   Core *m_pCore;                             ///< The core; never null.
   int m_MostAhead;                           ///< The cycles a grant may leave behind, from the constructor's limits.
+  int m_ResumeAt;                            ///< The cycles outstanding at which a grant that waits goes on: `m_MostAhead` divided by `kResumeDivisor`.
   bool m_bStarted = false;                   ///< Whether the loop is started; the emulator's thread alone reads and writes it.
   std::atomic<int> m_Budget{0};              ///< The cycles granted and not yet run; `0` at each start.
   std::atomic<State> m_State{State::Run};    ///< The pause, asked and answered.
   std::atomic<bool> m_bStop{false};          ///< Whether the loop is to return; `false` from `Start()` until `Stop()`.
   std::atomic<bool> m_bWaiting{false};       ///< Whether the loop waits for cycles, which `Grant()` then wakes.
+  std::atomic<bool> m_bGrantWaits{false};    ///< Whether a grant waits for the loop, which `AnswerGrant()` then wakes, and clears as it does; `false` outside a grant.
   I860Rest m_Rest;                           ///< Whether the i860 only waits, and its rest.
 };
 

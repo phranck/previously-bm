@@ -365,3 +365,7 @@ void i860_cpu_device::SpareCore::Wait() { prvsly_spare_core_wait(); }
 void i860_cpu_device::SpareCore::Wake() { prvsly_spare_core_wake(); }
 
 void i860_cpu_device::SpareCore::Join() { prvsly_spare_core_join(); }
+
+void i860_cpu_device::SpareCore::EmulatorWait() { prvsly_emulator_core_wait(); }
+
+void i860_cpu_device::SpareCore::EmulatorWake() { prvsly_emulator_core_wake(); }

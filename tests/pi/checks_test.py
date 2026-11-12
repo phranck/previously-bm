@@ -81,11 +81,11 @@ PI_MODEL = "Raspberry Pi 4"
 # The kernel's file the Pi 4 loads, and one it does not, as a scratch series named one.
 LOADED_KERNEL = "previously-pi4.img"
 UNLOADED_KERNEL = "div2.img"
-# The banner of a committed build, and the commit it names (testloop.BANNER).
+# The banner of a committed build, and the commit it names (kernel_build.BANNER).
 KERNEL_COMMIT = "abc1234"
 KERNEL_BANNER = "Previously 0.2.0 (%s, Previous r1858)" % KERNEL_COMMIT
-# The banner of a build of uncommitted changes from the same commit (testloop.DIRTY_SUFFIX).
-DIRTY_KERNEL_BANNER = "Previously 0.2.0 (%s%s, Previous r1858)" % (KERNEL_COMMIT, testloop.DIRTY_SUFFIX)
+# The banner of a build of uncommitted changes from the same commit (version.DIRTY_SUFFIX).
+DIRTY_KERNEL_BANNER = "Previously 0.2.0 (%s-dirty, Previous r1858)" % KERNEL_COMMIT
 # The seconds a stand-in switch_on() reports until the Workspace.
 SWITCH_ON_SECONDS = 42
 

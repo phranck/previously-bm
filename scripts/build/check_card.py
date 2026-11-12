@@ -64,9 +64,6 @@ COPIED_NOTICES = {
 OS_PREFIX = re.compile(r"^#?os_prefix=([^/\s]+)/?$", re.MULTILINE)
 DEVICE_TREE_SUFFIX = ".dtb"
 
-# The banner of a kernel built from uncommitted changes.
-DIRTY = re.compile(rb"Previously [^ ]+ \([0-9a-f]+-dirty,")
-
 
 def has_content(path):
     """True if PATH is a file that isn't empty."""
@@ -128,7 +125,7 @@ def check(folder, release):
             content = image.read()
         if banner not in content:
             problems.append('%s is not "%s ...": build it again' % (kernel, banner.decode()))
-        if release and DIRTY.search(content):
+        if release and kernel_build.dirty_banner(content):
             problems.append("%s was built with uncommitted changes (-dirty)" % kernel)
         if kernel_build.is_test_build(content):
             problems.append("%s is a test build (PRVSLY_TEST_API=1): build it again without" % kernel)

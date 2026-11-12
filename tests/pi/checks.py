@@ -75,9 +75,7 @@ import pilock
 import screens
 import testloop
 
-sys.path.append(os.path.join(testloop.ROOT, "scripts", "build"))
-
-import kernel_build  # noqa: E402  (scripts/build, which tells a test build as check_card.py does)
+import kernel_build  # scripts/build, on the path testloop.py puts it on: a test build told as check_card.py tells it
 
 # The checks by their name on the command line, in the order they run.
 ALL_CHECKS = ("cores", "menu", "drag", "load", "restart")
@@ -837,10 +835,9 @@ def put_kernel(host, kernel, who):
     the NeXT on again (switched_on_again()), where the kernel does not go onto HOST once NeXTSTEP is shut down."""
     if not os.path.isfile(kernel):
         raise CheckFailed("there is no kernel at %s; nothing on %s changed" % (kernel, host))
-    with open(kernel, "rb") as kernel_file:
-        if not kernel_build.is_test_build(kernel_file.read()):
-            raise CheckFailed("%s is a release, not a test build (%s), and every check needs a test build's routes; "
-                              "nothing on %s changed" % (kernel, testloop.TEST_BUILD_COMMAND, host))
+    if not kernel_build.is_test_build(testloop.kernel_content(kernel)):
+        raise CheckFailed("%s is a release, not a test build (%s), and every check needs a test build's routes; "
+                          "nothing on %s changed" % (kernel, testloop.TEST_BUILD_COMMAND, host))
     try:
         testloop.require_deployable(host, kernel)
     except testloop.TestLoopError as refusal:

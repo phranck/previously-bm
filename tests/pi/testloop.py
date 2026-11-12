@@ -61,7 +61,6 @@ import http.client
 import itertools
 import json
 import os
-import re
 import socket
 import subprocess
 import sys
@@ -75,6 +74,9 @@ import pilock
 import screens
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.append(os.path.join(ROOT, "scripts", "build"))
+
+import kernel_build  # noqa: E402  (scripts/build: a kernel's banner and build, as check_card.py reads them)
 
 # USB HID usages of the keys this tool presses.
 USAGE_F10 = 0x43  # the NeXT's power key (docs/USER_GUIDE.md)
@@ -104,15 +106,6 @@ SWITCHED_OFF_AT_ONCE = "the NeXT is switched off at once, as asked"
 # otherwise (EmulatorRoutes::WriteStatus() in
 # interface/admin-emulator/emulator_routes.cpp).
 RUNNING_FIELD = "running"
-
-# The banner every kernel carries and logs as its first line, "Previously
-# VERSION (COMMIT, Previous rN)" (boards/raspberry-pi/kernel/pi_kernel.cpp);
-# the group is the commit.
-BANNER = re.compile(rb"Previously [^ ()]+ \(([^,()]+), Previous [^()]*\)")
-# What the commit of a build of uncommitted changes ends in (DIRTY_SUFFIX in
-# scripts/build/version.py); a run once added "+" and the time after it.
-DIRTY_SUFFIX = "-dirty"
-TIME_SEPARATOR = "+"
 
 # The longest a request waits for one read or write on its connection, in
 # seconds: `20`, unless the caller gives another (UPLOAD_TIMEOUT_SECONDS).
@@ -733,35 +726,28 @@ def put(host, kernel_path):
                 UPLOAD_TIMEOUT_SECONDS, repeatable=True)
 
 
-def is_dirty(commit):
-    """True if COMMIT names a build of uncommitted changes."""
-    return commit.partition(TIME_SEPARATOR)[0].endswith(DIRTY_SUFFIX)
-
-
-def kernel_banner(kernel_path):
-    """The banner of the kernel at KERNEL_PATH (BANNER) as a match, whose
-    group 1 is the commit it was built from; None for a file that carries
-    none."""
+def kernel_content(kernel_path):
+    """The bytes of the kernel's file at KERNEL_PATH."""
     with open(kernel_path, "rb") as kernel_file:
-        return BANNER.search(kernel_file.read())
+        return kernel_file.read()
 
 
 def kernel_commit(kernel_path):
     """The commit the kernel at KERNEL_PATH was built from, as its banner
     names it and /api/status reports it once the kernel runs; None for a
-    file that carries no banner."""
-    found = kernel_banner(kernel_path)
-    return found.group(1).decode("ascii", "replace") if found else None
+    file that carries no banner (kernel_build.banner_commit())."""
+    return kernel_build.banner_commit(kernel_content(kernel_path))
 
 
 def refuse_dirty_kernel(kernel_path):
     """Raises TestLoopError, naming the banner, if the kernel at KERNEL_PATH
-    was built from uncommitted changes: no check needs such a kernel, and
-    the commit it reports would not say what it holds."""
-    found = kernel_banner(kernel_path)
-    if found and is_dirty(found.group(1).decode("ascii", "replace")):
+    was built from uncommitted changes (kernel_build.dirty_banner()): no
+    check needs such a kernel, and the commit it reports would not say what
+    it holds."""
+    banner = kernel_build.dirty_banner(kernel_content(kernel_path))
+    if banner:
         raise TestLoopError('%s carries the banner "%s", a build of uncommitted changes: commit them and build '
-                            "again, it is not deployed" % (kernel_path, found.group(0).decode("ascii", "replace")))
+                            "again, it is not deployed" % (kernel_path, banner))
 
 
 def require_deployable(host, kernel_path):
@@ -852,7 +838,7 @@ def build_test_kernel(raspi):
     would refuse its kernel.
     """
     git = tree_commit()
-    if is_dirty(git):
+    if kernel_build.is_dirty(git):
         raise TestLoopError("this tree is %s, with uncommitted changes: commit them first, a kernel built "
                             "from them is not deployed" % git)
     board_name = "pi" + raspi

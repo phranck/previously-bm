@@ -336,7 +336,10 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 	uint32_t paddr = vaddr;
 	if (GET_DIRBASE_ATE ())
 	{
-		paddr = get_address_translation (pc, 0, 0) & ~7U;
+		/* Instructions come through the bus, which may give them in an
+		   order of its own, so the page's host memory is of no use.  */
+		uint8_t *unused = nullptr;
+		paddr = get_address_translation (pc, 0, 0, unused) & ~7U;
 		m_exiting_ifetch = 0;
 		if (m_pending_trap && (GET_PSR_DAT () || GET_PSR_IAT ()))
 		{
@@ -559,7 +562,7 @@ uint32_t NdI860::translate_by_walk (uint32_t vaddr, int is_dataref, int is_write
 
 	const uint32_t frame = paddr & ~kPageOffsetMask;
 	if (entry.page != page || entry.frame != frame)
-		entry = Translation{page, frame, 0};
+		entry = Translation{page, frame, 0, m_pBus->PlainPage (frame)};
 	entry.kinds |= 1U << kind;
 	return paddr;
 }
@@ -567,137 +570,29 @@ uint32_t NdI860::translate_by_walk (uint32_t vaddr, int is_dataref, int is_write
 
 /* Translate a virtual address through the cache of walked pages (see
    NdI860::Translation for what it holds and what it relies on).  The
-   arguments are walk_page_tables()'s, and so are the address returned
-   and the traps taken.  Every load and store comes through here, so only
-   the cache's answer is inline.  */
-inline uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref, int is_write)
+   first three arguments are walk_page_tables()'s, and so are the address
+   returned and the traps taken.  Every load and store comes through
+   here, so only the cache's answer is inline.
+     plain: set to the page's host memory where the bus offers the page
+            as plain RAM (Bus::PlainPage()), and to a null pointer where
+            it does not or the access traps.  */
+inline uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref, int is_write, uint8_t *&plain)
 {
 	const uint32_t kind = TranslationKind (is_dataref && is_write);
+	const uint32_t page = vaddr & ~kPageOffsetMask;
 	const Translation &entry = m_TranslationCache[(vaddr >> kPageShift) & (kTranslationEntries - 1)];
 
-	if (entry.page == (vaddr & ~kPageOffsetMask) && ((entry.kinds >> kind) & 1))
+	if (entry.page == page && ((entry.kinds >> kind) & 1))
+	{
+		plain = entry.host;
 		return entry.frame | (vaddr & kPageOffsetMask);
-	return translate_by_walk (vaddr, is_dataref, is_write, kind);
-}
-
-
-/* Read memory emulation.
-     addr = address to read.
-     size = size of read in bytes.  */
-uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
-{
-#ifdef TRACE_RDWR_MEM
-	fprintf (stderr, "readmemi_emu: (ATE=%d) addr = 0x%08x, size = %d\n",
-				GET_DIRBASE_ATE (), addr, size);
-#endif
-
-	/* If virtual mode, do translation.  */
-	if (GET_DIRBASE_ATE ())
-	{
-		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 0 /* is_write */);
-		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
-		{
-#ifdef TRACE_PAGE_FAULT
-			fprintf (stderr, "0x%08x: ## Page fault (readmemi_emu).\n",
-						m_pc);
-#endif
-			m_exiting_readmem = 1;
-			return 0;
-		}
-		addr = phys;
 	}
 
-	/* First check for match to db register (before read).  */
-	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BR ())
-	{
-		SET_PSR_DAT (1);
-		m_pending_trap = 1;
-		return 0;
-	}
-
-	/* Now do the actual read.  */
-	if (size == 1)
-	{
-		uint32_t ret = m_program->read_byte(addr);
-		return ret & 0xff;
-	}
-	else if (size == 2)
-	{
-		uint32_t ret = m_program->read_word(addr);
-#ifdef HOST_MSB
-		ret = swapendian_int16(ret);
-#endif
-		return ret & 0xffff;
-	}
-	else if (size == 4)
-	{
-		uint32_t ret = m_program->read_dword(addr);
-#ifdef HOST_MSB
-		ret = swapendian_int32(ret);
-#endif
-		return ret;
-	}
-	else
-		assert (0);
-
-	return 0;
-}
-
-
-/* Write memory emulation.
-     addr = address to write.
-     size = size of write in bytes.
-     data = data to write.  */
-void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
-{
-#ifdef TRACE_RDWR_MEM
-	fprintf (stderr, "writememi_emu: (ATE=%d) addr = 0x%08x, size = %d, data = 0x%08x\n",
-				GET_DIRBASE_ATE (), addr, size, data);
-#endif
-
-	/* If virtual mode, do translation.  */
-	if (GET_DIRBASE_ATE ())
-	{
-		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 1 /* is_write */);
-		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
-		{
-#ifdef TRACE_PAGE_FAULT
-			fprintf (stderr, "0x%08x: ## Page fault (writememi_emu).\n",
-						m_pc);
-#endif
-			m_exiting_readmem = 2;
-			return;
-		}
-		addr = phys;
-	}
-
-	/* First check for match to db register (before write).  */
-	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BW ())
-	{
-		SET_PSR_DAT (1);
-		m_pending_trap = 1;
-		return;
-	}
-
-	/* Now do the actual write.  */
-	if (size == 1)
-		m_program->write_byte(addr, data);
-	else if (size == 2)
-	{
-#ifdef HOST_MSB
-		data = swapendian_int16(data);
-#endif
-		m_program->write_word(addr, data);
-	}
-	else if (size == 4)
-	{
-#ifdef HOST_MSB
-		data = swapendian_int32(data);
-#endif
-		m_program->write_dword(addr, data);
-	}
-	else
-		assert (0);
+	/* A walk that translates leaves the page in this entry, and one that
+	   traps leaves the entry without it.  */
+	const uint32_t paddr = translate_by_walk (vaddr, is_dataref, is_write, kind);
+	plain = entry.page == page ? entry.host : nullptr;
+	return paddr;
 }
 
 
@@ -742,6 +637,246 @@ static inline void put_bus_word (uint8_t *bytes, uint32_t word, bool big)
 	put_word_msb_first (bytes, big ? word : reverse_word (word));
 }
 
+/* Eight bytes of the register file from the two words Read64() gives.
+   The last word of the bus is the first of the register file.  */
+static inline void put_register_words (uint8_t *bytes, const std::array<std::uint32_t, 2> &words, bool big)
+{
+	put_bus_word (bytes, words[1], big);
+	put_bus_word (bytes + 4, words[0], big);
+}
+
+/* Sixteen bytes of the register file from the four words Read128()
+   gives.  The bus orders the words of each 64-bit half by the byte order,
+   and the halves by their address in both, so the half at the address
+   belongs to the lower register pair either way.  */
+static inline void put_register_words (uint8_t *bytes, const std::array<std::uint32_t, 4> &words, bool big)
+{
+	put_bus_word (bytes, words[3], big);
+	put_bus_word (bytes + 4, words[2], big);
+	put_bus_word (bytes + 8, words[1], big);
+	put_bus_word (bytes + 12, words[0], big);
+}
+
+/* The two words Write64() takes for eight bytes of the register file,
+   the reverse of put_register_words().  */
+static inline std::array<std::uint32_t, 2> get_register_words64 (const uint8_t *bytes, bool big)
+{
+	return {get_bus_word (bytes + 4, big), get_bus_word (bytes, big)};
+}
+
+/* The four words Write128() takes for sixteen bytes of the register
+   file, the reverse of put_register_words().  */
+static inline std::array<std::uint32_t, 4> get_register_words128 (const uint8_t *bytes, bool big)
+{
+	return {get_bus_word (bytes + 12, big), get_bus_word (bytes + 8, big),
+		get_bus_word (bytes + 4, big), get_bus_word (bytes, big)};
+}
+
+
+/* What the bus's calls give and take in a page of plain RAM
+   (Bus::PlainPage()), which says how its bytes lie.  In all of them:
+     page   = the page's host memory.
+     offset = the access's offset in the page, a multiple of its size.
+     big    = whether the data is big-endian (EPSR.BE).  */
+
+/* Read8(), Read16() or Read32(), by `size' of 1, 2 or 4.  */
+static inline uint32_t plain_read (const uint8_t *page, uint32_t offset, int size, bool big)
+{
+	if (size == 1)
+		return page[big ? offset : offset ^ 7];
+	if (size == 2)
+	{
+		const uint8_t *bytes = page + (big ? offset : offset ^ 6);
+		return ((uint32_t)bytes[0] << 8) | ((uint32_t)bytes[1]);
+	}
+	return get_word_msb_first (page + (big ? offset : offset ^ 4));
+}
+
+/* Write8(), Write16() or Write32(), by `size' of 1, 2 or 4.  */
+static inline void plain_write (uint8_t *page, uint32_t offset, int size, uint32_t data, bool big)
+{
+	if (size == 1)
+		page[big ? offset : offset ^ 7] = static_cast<uint8_t>(data);
+	else if (size == 2)
+	{
+		uint8_t *bytes = page + (big ? offset : offset ^ 6);
+		bytes[0] = static_cast<uint8_t>(data >> 8);
+		bytes[1] = static_cast<uint8_t>(data);
+	}
+	else
+		put_word_msb_first (page + (big ? offset : offset ^ 4), data);
+}
+
+/* Read64().  */
+static inline std::array<std::uint32_t, 2> plain_read64 (const uint8_t *page, uint32_t offset, bool big)
+{
+	const uint32_t first = get_word_msb_first (page + offset);
+	const uint32_t second = get_word_msb_first (page + offset + 4);
+	if (big)
+		return {second, first};
+	return {first, second};
+}
+
+/* Write64().  */
+static inline void plain_write64 (uint8_t *page, uint32_t offset, const std::array<std::uint32_t, 2> &words, bool big)
+{
+	put_word_msb_first (page + offset, big ? words[1] : words[0]);
+	put_word_msb_first (page + offset + 4, big ? words[0] : words[1]);
+}
+
+/* Read128(): two halves in Read64()'s order, the one at the address
+   first.  */
+static inline std::array<std::uint32_t, 4> plain_read128 (const uint8_t *page, uint32_t offset, bool big)
+{
+	const auto low = plain_read64 (page, offset, big);
+	const auto high = plain_read64 (page, offset + 8, big);
+	return {low[0], low[1], high[0], high[1]};
+}
+
+/* Write128().  */
+static inline void plain_write128 (uint8_t *page, uint32_t offset, const std::array<std::uint32_t, 4> &words, bool big)
+{
+	plain_write64 (page, offset, {words[0], words[1]}, big);
+	plain_write64 (page, offset + 8, {words[2], words[3]}, big);
+}
+
+
+/* Read memory emulation.
+     addr = address to read.
+     size = size of read in bytes.  */
+uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
+{
+#ifdef TRACE_RDWR_MEM
+	fprintf (stderr, "readmemi_emu: (ATE=%d) addr = 0x%08x, size = %d\n",
+				GET_DIRBASE_ATE (), addr, size);
+#endif
+
+	uint8_t *plain = nullptr;
+
+	/* If virtual mode, do translation.  */
+	if (GET_DIRBASE_ATE ())
+	{
+		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 0 /* is_write */, plain);
+		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
+		{
+#ifdef TRACE_PAGE_FAULT
+			fprintf (stderr, "0x%08x: ## Page fault (readmemi_emu).\n",
+						m_pc);
+#endif
+			m_exiting_readmem = 1;
+			return 0;
+		}
+		addr = phys;
+	}
+
+	/* First check for match to db register (before read).  */
+	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BR ())
+	{
+		SET_PSR_DAT (1);
+		m_pending_trap = 1;
+		return 0;
+	}
+
+	/* Plain RAM is read in place, where the access lies in its page; the
+	   bus reads everything else.  */
+	if (plain && !(addr & (size - 1)))
+		return plain_read (plain, addr & kPageOffsetMask, size, GET_EPSR_BE ());
+
+	/* Now do the actual read.  */
+	if (size == 1)
+	{
+		uint32_t ret = m_program->read_byte(addr);
+		return ret & 0xff;
+	}
+	else if (size == 2)
+	{
+		uint32_t ret = m_program->read_word(addr);
+#ifdef HOST_MSB
+		ret = swapendian_int16(ret);
+#endif
+		return ret & 0xffff;
+	}
+	else if (size == 4)
+	{
+		uint32_t ret = m_program->read_dword(addr);
+#ifdef HOST_MSB
+		ret = swapendian_int32(ret);
+#endif
+		return ret;
+	}
+	else
+		assert (0);
+
+	return 0;
+}
+
+
+/* Write memory emulation.
+     addr = address to write.
+     size = size of write in bytes.
+     data = data to write.  */
+void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
+{
+#ifdef TRACE_RDWR_MEM
+	fprintf (stderr, "writememi_emu: (ATE=%d) addr = 0x%08x, size = %d, data = 0x%08x\n",
+				GET_DIRBASE_ATE (), addr, size, data);
+#endif
+
+	uint8_t *plain = nullptr;
+
+	/* If virtual mode, do translation.  */
+	if (GET_DIRBASE_ATE ())
+	{
+		uint32_t phys = get_address_translation (addr, 1 /* is_dataref */, 1 /* is_write */, plain);
+		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
+		{
+#ifdef TRACE_PAGE_FAULT
+			fprintf (stderr, "0x%08x: ## Page fault (writememi_emu).\n",
+						m_pc);
+#endif
+			m_exiting_readmem = 2;
+			return;
+		}
+		addr = phys;
+	}
+
+	/* First check for match to db register (before write).  */
+	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BW ())
+	{
+		SET_PSR_DAT (1);
+		m_pending_trap = 1;
+		return;
+	}
+
+	/* Plain RAM is written in place, where the access lies in its page;
+	   the bus writes everything else.  */
+	if (plain && !(addr & (size - 1)))
+	{
+		plain_write (plain, addr & kPageOffsetMask, size, data, GET_EPSR_BE ());
+		return;
+	}
+
+	/* Now do the actual write.  */
+	if (size == 1)
+		m_program->write_byte(addr, data);
+	else if (size == 2)
+	{
+#ifdef HOST_MSB
+		data = swapendian_int16(data);
+#endif
+		m_program->write_word(addr, data);
+	}
+	else if (size == 4)
+	{
+#ifdef HOST_MSB
+		data = swapendian_int32(data);
+#endif
+		m_program->write_dword(addr, data);
+	}
+	else
+		assert (0);
+}
+
 
 /* Floating-point read mem routine.
      addr = address to read.
@@ -750,9 +885,10 @@ static inline void put_bus_word (uint8_t *bytes, uint32_t word, bool big)
 void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 {
 	assert (size == 4 || size == 8 || size == 16);
+	uint8_t *plain = nullptr;
 	if (GET_DIRBASE_ATE ())
 	{
-		uint32_t phys = get_address_translation (addr, 1, 0);
+		uint32_t phys = get_address_translation (addr, 1, 0, plain);
 		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
 		{
 			m_exiting_readmem = 3;
@@ -772,26 +908,27 @@ void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 	   first.  A word of the bus goes into it whole: as it is where the data
 	   is big-endian, and with its bytes reversed where it is little-endian.
 	   The last word of the bus is the first of the register file.  */
+	/* Plain RAM is read in place, where the access lies in its page; the
+	   bus reads everything else.  */
 	const bool big = GET_EPSR_BE ();
+	if (plain && !(addr & (size - 1)))
+	{
+		const uint32_t offset = addr & kPageOffsetMask;
+		if (size == 4)
+			put_word_msb_first (dest, plain_read (plain, offset, 4, big));
+		else if (size == 8)
+			put_register_words (dest, plain_read64 (plain, offset, big), big);
+		else
+			put_register_words (dest, plain_read128 (plain, offset, big), big);
+		return;
+	}
+
 	if (size == 4)
 		put_word_msb_first (dest, m_pBus->Read32 (addr, big));
 	else if (size == 8)
-	{
-		const auto words = m_pBus->Read64 (addr, big);
-		put_bus_word (dest, words[1], big);
-		put_bus_word (dest + 4, words[0], big);
-	}
+		put_register_words (dest, m_pBus->Read64 (addr, big), big);
 	else
-	{
-		/* The bus orders the words of each 64-bit half by the byte order,
-		   and the halves by their address in both, so the half at the
-		   address belongs to the lower register pair either way.  */
-		const auto words = m_pBus->Read128 (addr, big);
-		put_bus_word (dest, words[3], big);
-		put_bus_word (dest + 4, words[2], big);
-		put_bus_word (dest + 8, words[1], big);
-		put_bus_word (dest + 12, words[0], big);
-	}
+		put_register_words (dest, m_pBus->Read128 (addr, big), big);
 }
 
 
@@ -803,9 +940,10 @@ void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t wmask)
 {
 	assert (size == 4 || size == 8 || size == 16);
+	uint8_t *plain = nullptr;
 	if (GET_DIRBASE_ATE ())
 	{
-		uint32_t phys = get_address_translation (addr, 1, 1);
+		uint32_t phys = get_address_translation (addr, 1, 1, plain);
 		if (m_pending_trap && GET_PSR_DAT ())
 		{
 			m_exiting_readmem = 4;
@@ -821,24 +959,37 @@ void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t w
 		return;
 	}
 
-	/* The words go to the bus as fp_readmem_emu() takes them from it.  */
+	/* Plain RAM is written in place, where the access lies in its page;
+	   the bus writes everything else.  pst.d writes the bytes its pixel
+	   mask chooses, the byte of the highest address from the first of
+	   the register file.  */
 	const bool big = GET_EPSR_BE ();
+	if (plain && !(addr & (size - 1)))
+	{
+		const uint32_t offset = addr & kPageOffsetMask;
+		if (size == 4)
+			plain_write (plain, offset, 4, get_word_msb_first (data), big);
+		else if (size == 8 && wmask == 0xff)
+			plain_write64 (plain, offset, get_register_words64 (data, big), big);
+		else if (size == 16)
+			plain_write128 (plain, offset, get_register_words128 (data, big), big);
+		else
+		{
+			for (uint32_t byte = 0; byte < 8; ++byte)
+			{
+				if (wmask & (0x80U >> byte))
+					plain_write (plain, offset + 7 - byte, 1, data[byte], big);
+			}
+		}
+		return;
+	}
+
 	if (size == 4)
 		m_pBus->Write32 (addr, get_word_msb_first (data), big);
 	else if (size == 8 && wmask == 0xff)
-	{
-		const std::array<std::uint32_t, 2> words{get_bus_word (data + 4, big), get_bus_word (data, big)};
-		m_pBus->Write64 (addr, words, big);
-	}
+		m_pBus->Write64 (addr, get_register_words64 (data, big), big);
 	else if (size == 16)
-	{
-		/* The bus orders the words of each 64-bit half by the byte order,
-		   and the halves by their address in both, so the half at the
-		   address belongs to the lower register pair either way.  */
-		const std::array<std::uint32_t, 4> words{get_bus_word (data + 12, big), get_bus_word (data + 8, big),
-		                                         get_bus_word (data + 4, big), get_bus_word (data, big)};
-		m_pBus->Write128 (addr, words, big);
-	}
+		m_pBus->Write128 (addr, get_register_words128 (data, big), big);
 	else
 	{
 		if (wmask & 0x80) m_program->write_byte(addr+7, data[0]);

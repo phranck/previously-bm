@@ -246,15 +246,22 @@ void ShowNextAgain() {
 /** @brief Shows the NeXT's display: what changed of it, the notifications
  *         over it, and while the NeXT starts the boot screen in its place
  *         (`prvsly_front_boot_frame()`). Where the notifications were drawn,
- *         their rows are copied again next time. */
+ *         their rows are copied again next time. The copy's time and the
+ *         time of the front end's own drawing are added to the frame's parts
+ *         (`PRVSLY_FRAME_COPY` and `PRVSLY_FRAME_OVERLAY` in
+ *         `emulator/previous/profile/profile.h`). */
 void ShowFrame() {
+  const double start = prvsly_time();
   prvsly_next_screen_copy(0);
+  const double copied = prvsly_time();
   if (prvsly_front_draw_notification(s_Front.pixels, s_Front.pitch, PRVSLY_NEXT_SCREEN_WIDTH,
                                      PRVSLY_NEXT_SCREEN_HEIGHT) != 0) {
     const prvsly_rows covered = prvsly_front_notification_rows(PRVSLY_NEXT_SCREEN_HEIGHT);
     prvsly_next_screen_redraw_rows(covered.first, covered.count);
   }
   prvsly_front_boot_frame(s_Front.mode_changed);
+  prvsly_frame_part_add(PRVSLY_FRAME_COPY, copied - start);
+  prvsly_frame_part_add(PRVSLY_FRAME_OVERLAY, prvsly_time() - copied);
   prvsly_picture_show(0);
 }
 
@@ -347,7 +354,10 @@ void ShowAdmin(double now) {
  *
  * The line is `"speed "`, the percent, `"%, ARM "`, the MHz and the degrees
  * Celsius, then each profile kind's share of the time since the last
- * report, and the shares of a frame's tasks, log and picture. The profile's
+ * report, and in brackets the share of each part of showing the frames
+ * (`prvsly_frame_part`), which together are the frames' share:
+ * `"(frames: copy 8% overlay 0% capture 0% tasks 2% log 1% picture 1%)"`.
+ * The board counts the last four (`prvsly_picture_times()`). The profile's
  * sums start again from `0`. It ends with `"; disk "`, the writes the NeXT
  * has made to its files since the run started, the KiB they came to, and the
  * syncs that pushed them out to the card.
@@ -384,13 +394,22 @@ void ReportSpeed(double now) {
       line << ' ' << prvsly_profile_name(profile) << ' ' << prvsly::Percent(seconds / span) << '%';
     }
   }
-  double tasks = 0.0;
-  double log = 0.0;
-  double picture = 0.0;
-  prvsly_picture_times(&tasks, &log, &picture);
+  prvsly_show_times shown{};
+  prvsly_picture_times(&shown);
+  prvsly_frame_part_add(PRVSLY_FRAME_CAPTURE, shown.capture);
+  prvsly_frame_part_add(PRVSLY_FRAME_TASKS, shown.tasks);
+  prvsly_frame_part_add(PRVSLY_FRAME_LOG, shown.log);
+  prvsly_frame_part_add(PRVSLY_FRAME_PICTURE, shown.picture);
+  prvsly::TextLine parts;
+  for (int part = PRVSLY_FRAME_COPY; part < PRVSLY_FRAME_PARTS; ++part) {
+    const auto frame_part = static_cast<enum prvsly_frame_part>(part);
+    const double seconds = prvsly_frame_part_take(frame_part);
+    if (span > 0.0) {
+      parts << ' ' << prvsly_frame_part_name(frame_part) << ' ' << prvsly::Percent(seconds / span) << '%';
+    }
+  }
   if (span > 0.0) {
-    line << " (frames: tasks " << prvsly::Percent(tasks / span) << "% log " << prvsly::Percent(log / span) << "% picture "
-         << prvsly::Percent(picture / span) << "%)";
+    line << " (frames:" << parts.View() << ')';
   }
   line << "; disk " << s_Front.sync.Writes() << " writes " << s_Front.sync.Bytes() / kBytesPerKib << " KiB "
        << s_Front.sync.Syncs() << " syncs";

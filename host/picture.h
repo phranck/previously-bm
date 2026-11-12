@@ -150,6 +150,24 @@ void prvsly_picture_show(int wait_vsync);
 int prvsly_picture_ready(void);
 
 /**
+ * @brief The seconds `prvsly_picture_show()` spent in its parts
+ *        (`prvsly_picture_times()`), which together are all of its time.
+ *
+ * C has no defaults: `prvsly_picture_times()` fills in every field.
+ */
+struct prvsly_show_times {
+	/** Copying a picture of the screen for the admin or a test build, and
+	    taking up a test build's change of its test card, from `0` up. */
+	double capture;
+	/** Circle's tasks, from `0` up. */
+	double tasks;
+	/** Writing the log file, from `0` up. */
+	double log;
+	/** Showing the frame, from `0` up. */
+	double picture;
+};
+
+/**
  * @brief The time `prvsly_picture_show()` spent since the last call, in its
  *        parts.
  *
@@ -158,11 +176,9 @@ int prvsly_picture_ready(void);
  * each call starts the count anew; the desktop simulator gives `0` for
  * each, as nothing else shares the emulator's thread.
  *
- * @param tasks Where the seconds of Circle's tasks go, from `0` up.
- * @param log Where the seconds of writing the log file go, from `0` up.
- * @param picture Where the seconds of showing the frame go, from `0` up.
+ * @param times Where the seconds of each part go, not `NULL`.
  */
-void prvsly_picture_times(double *tasks, double *log, double *picture);
+void prvsly_picture_times(struct prvsly_show_times *times);
 
 /**
  * @brief The display's size.

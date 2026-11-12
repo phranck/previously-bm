@@ -24,6 +24,7 @@
 #include "boards/raspberry-pi/circle/clock.hpp"
 #include "core/picture/replacement.h"
 #include "core/watch/core1_watch.hpp"
+#include "host/picture.h"
 #include "host/view.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "boards/raspberry-pi/settings/card_settings.hpp"
@@ -42,16 +43,6 @@
 struct DisplaySize {
   int width = 0;                 ///< Its columns, from `0` up; `0` by default.
   int height = 0;                ///< Its rows, from `0` up; `0` by default.
-};
-
-/**
- * @brief Seconds `HostAv::Present()` spent in its parts, which the front end
- *        logs as shares every 10 s (`prvsly_picture_times()`).
- */
-struct PresentTimes {
-  double tasks = 0.0;            ///< Circle's tasks, from `0` up; `0` by default.
-  double log = 0.0;              ///< Writing the log file, likewise.
-  double picture = 0.0;          ///< Showing the picture, likewise.
 };
 
 /**
@@ -190,9 +181,10 @@ public:
   /**
    * @brief The time `Present()` spent since the last call
    *        (`prvsly_picture_times()`), which starts the count anew.
-   * @return Its parts, in seconds.
+   * @return Its parts, in seconds, which the front end logs as shares every
+   *         10 s.
    */
-  PresentTimes TakePresentTimes();
+  prvsly_show_times TakePresentTimes();
 
   /**
    * @brief Opens the sound (`prvsly_sound_open()`).
@@ -233,6 +225,8 @@ public:
 private:
   /** @brief Clock time `Present()` spent in its parts. */
   struct PresentSpent {
+    /// The test card's change and the screen's capture; `0` at the start.
+    ClockTicks capture{};
     ClockTicks tasks{};          ///< Circle's tasks; `0` at the start.
     ClockTicks log{};            ///< Writing the log file; `0` at the start.
     ClockTicks picture{};        ///< Showing the picture; `0` at the start.

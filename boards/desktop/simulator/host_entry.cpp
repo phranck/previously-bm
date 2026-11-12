@@ -114,11 +114,9 @@ void prvsly_picture_show(int wait_vsync) { Simulator::Get().Show(wait_vsync != 0
 
 int prvsly_picture_ready(void) { return 1; }  // The simulator has no display to wait for.
 
-void prvsly_picture_times(double *tasks, double *log, double *picture) {
+void prvsly_picture_times(struct prvsly_show_times *times) {
   // Nothing else shares the emulator's thread.
-  *tasks = 0.0;
-  *log = 0.0;
-  *picture = 0.0;
+  *times = {};
 }
 
 void prvsly_display_size(int *width, int *height) {

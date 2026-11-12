@@ -232,24 +232,24 @@ private:
    * the supervisor from writing read-only pages. A load and an instruction fetch are one kind, because they differ
    * only in the trap a refused one takes, and no refused access is kept.
    *
+   * Every load and store calls it, so it is inline in the core's source.
+   *
    * @param store Whether the access stores data.
    * @return The kind, from `0` to `7`: bit 0 set for a store, bit 1 in user mode, bit 2 for a store under EPSR.WP.
    */
-  [[nodiscard]] std::uint32_t TranslationKind(bool store) const;
+  [[nodiscard]] inline std::uint32_t TranslationKind(bool store) const;
   /** @brief Empties the translation cache, so the next access to every page walks the page tables. */
   void InvalidateTranslationCache();
   /** @brief Writes `dirbase` and empties the translation cache, whose entries hold for one value of it. @param value The register's new value. */
   void SetDirbase(std::uint32_t value);
-  /** @brief Advances the execution-side DIM state at a pair boundary. */
-  void DimSwitch();
+  /** @brief Advances the execution-side DIM state at a pair boundary. Every cycle calls it, so it is inline in the core's source. */
+  inline void DimSwitch();
   /** @brief Enters the trap vector and saves the architectural state. @param savepc The PC to save in FIR unless a delay slot has its own. */
   void HandleTrap(std::uint32_t savepc);
   /** @brief Restores the execution-side DIM state when `bri` returns. */
   void ReturnFromTrap();
   /** @brief Executes the one or two instructions in a delay slot. @param original_pc The branch instruction's PC. */
   void ExecuteDelaySlot(std::uint32_t original_pc);
-  /** @brief Accepts MAME's optional trace messages without emitting them. */
-  void NdLog(const char *) {}
 
   /** @cond */
   std::uint32_t m_iregs[32];
@@ -402,15 +402,18 @@ private:
   void insn_form(std::uint32_t insn);
   void insn_faddp(std::uint32_t insn);
   void insn_faddz(std::uint32_t insn);
-  void decode_exec(std::uint32_t insn, std::uint32_t non_shadow);
+  inline void decode_exec(std::uint32_t insn, std::uint32_t non_shadow);
+  void decode_escape(std::uint32_t insn);
   float get_fregval_s(int fr);
   double get_fregval_d(int fr);
   void set_fregval_s(int fr, float s);
   void set_fregval_d(int fr, double d);
   int has_delay_slot(std::uint32_t insn);
-  std::uint64_t ifetch64(std::uint32_t pc);
+  inline std::uint64_t ifetch64(std::uint32_t pc);
+  std::uint64_t fetch_pair(std::uint32_t pc);
   std::uint32_t ifetch(std::uint32_t pc);
-  std::uint32_t get_address_translation(std::uint32_t vaddr, int is_dataref, int is_write);
+  inline std::uint32_t get_address_translation(std::uint32_t vaddr, int is_dataref, int is_write);
+  std::uint32_t translate_by_walk(std::uint32_t vaddr, int is_dataref, int is_write, std::uint32_t kind);
   std::uint32_t walk_page_tables(std::uint32_t vaddr, int is_dataref, int is_write, bool &translated);
   std::uint32_t readmemi_emu(std::uint32_t addr, int size);
   float get_fval_from_optype_s(std::uint32_t insn, int optype);

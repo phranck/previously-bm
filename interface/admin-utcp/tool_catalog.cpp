@@ -7,6 +7,9 @@
 
 #include "interface/admin-utcp/tool_catalog.hpp"
 
+#include "interface/admin-http/server_events.hpp"
+#include "interface/admin-utcp/state_stream.hpp"
+
 #include <array>
 #include <string_view>
 
@@ -16,6 +19,10 @@ namespace {
 
 /// The UTCP protocol version described by the manual.
 constexpr std::string_view kUtcpVersion = "1.0.1";
+/// The UTCP call template of an operation answered once over HTTP.
+constexpr std::string_view kHttpTemplate = "http";
+/// The UTCP call template of an operation that streams Server-Sent Events.
+constexpr std::string_view kSseTemplate = "sse";
 /// The version of this admin manual.
 constexpr std::string_view kManualVersion = "1.0.0";
 /// The client-side admin origin placeholder.
@@ -87,8 +94,8 @@ constexpr std::array<InputSpec, 2> kBlankFloppyInputs{{
     {.name = "write_protected", .description = "Whether to protect the inserted image; omitted leaves it writable.", .type = SchemaType::kBoolean},
 }};
 
-/// Every approved operation, with no raw screenshots, streams or credential-bearing files.
-constexpr std::array<ToolSpec, 26> kTools{{
+/// Every approved operation, with no raw screenshots or credential-bearing files. The one stream is the NeXT's run state; Activity Monitor's is left out.
+constexpr std::array<ToolSpec, 27> kTools{{
     {.name = "get_health", .description = "Read the admin installation and configuration health.", .path = "/api/health", .access = RouteAccess::kPublic},
     {.name = "get_status", .description = "Read the machine, build, emulator and configuration status.", .path = "/api/status"},
     {.name = "get_session", .description = "Read whether the current caller has an admin session.", .path = "/api/session", .access = RouteAccess::kPublic},
@@ -104,6 +111,7 @@ constexpr std::array<ToolSpec, 26> kTools{{
     {.name = "get_older_log", .description = "Download the previous Previously log.", .path = "/api/file/log-older"},
     {.name = "get_test_log", .description = "Download the test machine's log.", .path = "/api/test/log"},
     {.name = "get_system_state", .description = "Read structured kernel, Previous, display, speed counter, F12 menu, start-device and drive state without a screenshot.", .path = "/api/test/system-state", .native = true},
+    {.name = "watch_state", .description = "Stream the NeXT's run state as events, one at once and one whenever it changes.", .path = "/api/test/events", .native = true, .event_kind = kEventState},
     {.name = "start_from_disk", .description = "Queue a start from the recovery image in the first SCSI target.", .method = http::Method::kPost, .path = "/api/test/start-from-disk", .native = true},
     {.name = "set_drive", .description = "Queue a validated SCSI drive change.", .method = http::Method::kPost, .path = "/api/test/drive", .input_location = InputLocation::kJsonBody, .inputs = kDriveInputs, .native = true},
     {.name = "set_drive_connection", .description = "Connect or disconnect an optical or floppy drive.", .method = http::Method::kPost, .path = "/api/test/drive-connection", .input_location = InputLocation::kJsonBody, .inputs = kConnectionInputs, .native = true},
@@ -238,10 +246,16 @@ void WriteUtcpAuth(json::Writer &body) {
 
 /**
  * @brief Writes one UTCP tool.
+ *
+ * An operation that streams gets UTCP's `sse` call template, which names the
+ * kind of its events in `event_type` and has no `http_method`; every other
+ * gets the `http` one. Both carry the same URL, headers and authentication.
+ *
  * @param body The destination inside the tools array.
  * @param tool The operation.
  */
 void WriteUtcpTool(json::Writer &body, const ToolSpec &tool) {
+  const bool streams = !tool.event_kind.empty();
   body.BeginObject();
   body.Key("name");
   body.String(tool.name);
@@ -252,11 +266,16 @@ void WriteUtcpTool(json::Writer &body, const ToolSpec &tool) {
   body.Key("tool_call_template");
   body.BeginObject();
   body.Key("call_template_type");
-  body.String("http");
+  body.String(streams ? kSseTemplate : kHttpTemplate);
   body.Key("url");
   body.String(std::string(kOriginPlaceholder) + std::string(tool.path));
-  body.Key("http_method");
-  body.String(http::MethodName(tool.method));
+  if (streams) {
+    body.Key("event_type");
+    body.String(tool.event_kind);
+  } else {
+    body.Key("http_method");
+    body.String(http::MethodName(tool.method));
+  }
   if (tool.method == http::Method::kPost) {
     body.Key("headers");
     body.BeginObject();
@@ -396,6 +415,19 @@ void WriteOpenApiOperation(json::Writer &body, const ToolSpec &tool) {
   body.BeginObject();
   body.Key("description");
   body.String("The native admin response.");
+  if (!tool.event_kind.empty()) {
+    body.Key("content");
+    body.BeginObject();
+    body.Key(http::kEventStreamType);
+    body.BeginObject();
+    body.Key("schema");
+    body.BeginObject();
+    body.Key("type");
+    body.String("string");
+    body.EndObject();
+    body.EndObject();
+    body.EndObject();
+  }
   body.EndObject();
   body.EndObject();
   body.EndObject();

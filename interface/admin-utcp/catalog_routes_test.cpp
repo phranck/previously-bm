@@ -59,7 +59,9 @@ constexpr std::string_view kSessionPlaceholder = "${PRVSLY_ADMIN_SESSION}";
 /// The session cookie's name.
 constexpr std::string_view kSessionCookie = "previously_session";
 /// The number of operations in the approved catalog.
-constexpr std::size_t kToolCount = 26;
+constexpr std::size_t kToolCount = 27;
+/// The members UTCP's SSE call template defines (`SseCallTemplate` in the UTCP HTTP plugin's `sse_call_template.py`).
+constexpr std::array<std::string_view, 9> kSseTemplateMembers{"call_template_type", "url", "event_type", "reconnect", "retry_timeout", "auth", "headers", "body_field", "header_fields"};
 
 /** @brief Whether the `utcp` setting is on; `true` by default. */
 bool s_UtcpEnabled = true;
@@ -71,6 +73,7 @@ struct ExpectedTool {
   std::string_view path;                 ///< The native HTTP path.
   prvsly::admin::RouteAccess access;     ///< The existing access level.
   bool native = false;                   ///< Whether `SystemRoutes` dispatches it.
+  std::string_view event_kind{};         ///< The kind of the events it streams; empty for an operation answered once, which is the default.
 };
 
 /// Every approved read, native control and existing power operation.
@@ -90,6 +93,7 @@ constexpr std::array<ExpectedTool, kToolCount> kExpected{{
     {"get_older_log", prvsly::http::Method::kGet, "/api/file/log-older", prvsly::admin::RouteAccess::kSession},
     {"get_test_log", prvsly::http::Method::kGet, "/api/test/log", prvsly::admin::RouteAccess::kSession},
     {"get_system_state", prvsly::http::Method::kGet, "/api/test/system-state", prvsly::admin::RouteAccess::kSession, true},
+    {"watch_state", prvsly::http::Method::kGet, "/api/test/events", prvsly::admin::RouteAccess::kSession, true, "state"},
     {"start_from_disk", prvsly::http::Method::kPost, "/api/test/start-from-disk", prvsly::admin::RouteAccess::kSession, true},
     {"set_drive", prvsly::http::Method::kPost, "/api/test/drive", prvsly::admin::RouteAccess::kSession, true},
     {"set_drive_connection", prvsly::http::Method::kPost, "/api/test/drive-connection", prvsly::admin::RouteAccess::kSession, true},
@@ -301,8 +305,14 @@ void TestUtcpCatalog() {
     Check(tool.has_value(), kName, "an approved tool is discoverable");
     Check(!TextOf(Member(tool, "description")).empty(), kName, "the tool has a description");
     const std::optional<prvsly::json::Value> call = Member(tool, "tool_call_template");
-    Check(TextOf(Member(call, "call_template_type")) == "http", kName, "the tool uses native HTTP");
-    Check(TextOf(Member(call, "http_method")) == prvsly::http::MethodName(expected.method), kName, "the advertised method matches");
+    if (expected.event_kind.empty()) {
+      Check(TextOf(Member(call, "call_template_type")) == "http", kName, "the tool uses native HTTP");
+      Check(TextOf(Member(call, "http_method")) == prvsly::http::MethodName(expected.method), kName, "the advertised method matches");
+    } else {
+      Check(TextOf(Member(call, "call_template_type")) == "sse" && TextOf(Member(call, "event_type")) == expected.event_kind, kName,
+            "a streaming tool uses UTCP's SSE template and names the kind of its events");
+      Check(call && call->OnlyMembers(kSseTemplateMembers), kName, "and carries only members UTCP's SSE template defines");
+    }
     Check(TextOf(Member(call, "url")) == std::string(kOriginPlaceholder) + std::string(expected.path), kName, "the advertised URL uses the origin placeholder");
     if (expected.method == prvsly::http::Method::kPost) {
       Check(TextOf(Member(Member(call, "headers"), "Origin")) == kOriginPlaceholder, kName, "every advertised POST sends the admin Origin");
@@ -451,6 +461,9 @@ void TestOpenApiCatalog() {
             sent.reply.body.find(R"("additionalProperties":false)") != std::string::npos,
         kName, "OpenAPI carries the bounded drive schema");
   Check(CountOccurrences(sent.reply.body, R"("pattern":"^(737280|1474560|2949120)$")") == 1, kName, "OpenAPI carries the exact blank floppy sizes");
+  Check(CountOccurrences(sent.reply.body, R"("200":{"description":"The native admin response.","content":{"text/event-stream":{"schema":{"type":"string"}}}})") == 1 &&
+            sent.reply.body.find(R"("/api/test/events":{"get":{"operationId":"watch_state")") != std::string::npos,
+        kName, "OpenAPI names the one stream's answer as an event stream");
   Check(sent.reply.body.find(kSessionPlaceholder) == std::string::npos, kName, "OpenAPI names the cookie without carrying a session value");
   for (const std::string_view excluded : std::array<std::string_view, 12>{"/api/test/screen", "/api/activity/stream", "/api/file/wifi", "/api/file/settings", "/api/file/emulator-config", "/api/mcp",
                                           "structuredContent", "jsonrpc", "secret password", "wpa_supplicant", "psk", rig.session}) {

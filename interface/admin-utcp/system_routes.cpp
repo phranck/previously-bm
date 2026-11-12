@@ -15,6 +15,7 @@
 #include "emulator/previous/machine/next_settings.hpp"
 #include "host/settings.h"
 #include "interface/admin-frame/reasons.hpp"
+#include "interface/admin-frame/stream_admission.hpp"
 #include "interface/admin-http/response_head.hpp"
 #include "interface/admin-utcp/json_response.hpp"
 #include "interface/admin-utcp/system_state.hpp"
@@ -35,6 +36,8 @@ namespace {
 
 /// The structured state route.
 constexpr std::string_view kStatePath = "/api/test/system-state";
+/// The route that streams the run state as it changes.
+constexpr std::string_view kEventsPath = "/api/test/events";
 /// The recovery route.
 constexpr std::string_view kStartPath = "/api/test/start-from-disk";
 /// The drive-change route.
@@ -662,11 +665,11 @@ void SwitchOffNext(const Request &request, Answer &answer, EmulatorSource &emula
 SystemRoutes::SystemRoutes(Platform &platform, EmulatorSource &emulator) : m_pPlatform(&platform), m_pEmulator(&emulator) {}
 
 RouteAccess SystemRoutes::AccessOf(http::Method method, std::string_view path) const {
-  const bool state = method == http::Method::kGet && path == kStatePath;
+  const bool reads = method == http::Method::kGet && (path == kStatePath || path == kEventsPath);
   const bool action = method == http::Method::kPost &&
                       (path == kStartPath || path == kDrivePath || path == kConnectionPath || path == kEjectPath || path == kBlankFloppyPath || path == kDimensionPath || path == kRestartPath ||
                        path == kSwitchOffPath);
-  return state || action ? RouteAccess::kSession : RouteAccess::kNone;
+  return reads || action ? RouteAccess::kSession : RouteAccess::kNone;
 }
 
 void SystemRoutes::Handle(const Request &request, Answer &answer) {
@@ -677,6 +680,8 @@ void SystemRoutes::Handle(const Request &request, Answer &answer) {
   const std::string_view path = request.head->path;
   if (path == kStatePath) {
     GetSystemState(request, answer, *m_pPlatform, *m_pEmulator, m_Bodies);
+  } else if (path == kEventsPath) {
+    OpenEvents(request, answer);
   } else if (path == kDrivePath) {
     SetDrive(request, answer, *m_pEmulator, m_Bodies);
   } else if (path == kConnectionPath) {
@@ -692,6 +697,19 @@ void SystemRoutes::Handle(const Request &request, Answer &answer) {
   } else {
     SwitchOffNext(request, answer, *m_pEmulator, m_Bodies);
   }
+}
+
+void SystemRoutes::OpenEvents(const Request &request, Answer &answer) {
+  if (!NoInput(request)) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  StateStream *stream = AdmitStream(request, answer, m_StreamCount, m_Streams);
+  if (stream == nullptr) {
+    return;
+  }
+  stream->Open({.platform = m_pPlatform, .emulator = m_pEmulator, .count = &m_StreamCount, .source = request.source}, request.now);
+  answer.OpenStream(*stream);
 }
 
 }  // namespace prvsly::admin

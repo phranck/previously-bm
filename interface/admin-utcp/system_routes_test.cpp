@@ -835,6 +835,91 @@ void TestAReopenedStreamSendsTheStateAgain() {
   Check(rig.Next().starts_with(kStateEventStart), kStreamName, "a stream opened again sends the state at once");
 }
 
+/// The route that streams the run state.
+constexpr std::string_view kEventsPath = "/api/test/events";
+/// A page of another origin than the machine's own.
+constexpr std::string_view kForeignPage = "http://attacker.example";
+/// A source other than the rig's, for a stream asked for from another machine: `0x0a000002`.
+constexpr SourceAddress kOtherSource = 0x0a000002;
+
+/**
+ * @brief Asks for the event stream with the rig's session.
+ * @param rig The rig.
+ * @param origin The `Origin` header; none if empty, which is the default.
+ * @param source Where the request comes from; `prvsly::admin::kRigSource` by default.
+ * @return What came back, with the stream it opened.
+ */
+RigSent OpenEvents(SystemRig &rig, std::string_view origin = {}, SourceAddress source = prvsly::admin::kRigSource) {
+  RigRequest request = RigGet(kEventsPath, prvsly::admin::kRigHost, origin);
+  request.cookie = rig.session;
+  request.source = source;
+  return rig.Send(request);
+}
+
+/** @brief The stream needs a session, as every route of the test API does, and opens for one. */
+void TestTheEventStreamNeedsASession() {
+  SystemRig rig;
+  const RigSent refused = rig.Send(RigGet(kEventsPath));
+  Check(refused.stream == nullptr && refused.reply.status == 403, kStreamName, "a browser without a session is refused before a stream opens");
+  const RigSent opened = OpenEvents(rig);
+  Check(opened.stream != nullptr && opened.reply.status == 200 && opened.reply.HeadHas("Content-Type: text/event-stream") && opened.reply.closing, kStreamName,
+        "with a session the stream opens as event-stream, ending with the connection");
+  std::array<char, kEventBytesMax> out{};
+  const std::size_t size = opened.stream != nullptr ? opened.stream->Next(kRigNow, out) : 0;
+  Check(std::string_view(out.data(), size).starts_with(kStateEventStart), kStreamName, "and its first event is the run state, at once");
+}
+
+/** @brief The `utcp` setting switched off closes the stream with the other native routes. */
+void TestUtcpOffClosesTheEventStream() {
+  SystemRig rig;
+  s_UtcpEnabled = false;
+  const RigSent refused = OpenEvents(rig);
+  Check(refused.stream == nullptr && refused.reply.status == 403 && prvsly::admin::TextOf(refused.reply.body, "reason") == "utcp.unavailable", kStreamName,
+        "utcp=0 refuses the stream");
+}
+
+/** @brief A stream asked for by a page of another origin is refused; one from the machine's own page, or naming none, opens. */
+void TestAnotherOriginIsRefusedTheEventStream() {
+  SystemRig rig;
+  const RigSent foreign = OpenEvents(rig, kForeignPage);
+  Check(foreign.stream == nullptr && foreign.reply.status == 403 && prvsly::admin::TextOf(foreign.reply.body, "reason") == prvsly::admin::kReasonAnotherOrigin, kStreamName,
+        "a page of another origin is refused the stream");
+  const RigSent own = OpenEvents(rig, prvsly::admin::kRigOwnPage);
+  Check(own.stream != nullptr, kStreamName, "the machine's own page is given it");
+  Check(OpenEvents(rig).stream != nullptr, kStreamName, "and so is a request that names no page, as a client outside a browser sends it");
+}
+
+/** @brief The stream takes no query and no body. */
+void TestTheEventStreamTakesNoInput() {
+  SystemRig rig;
+  RigRequest query = RigGet(std::string(kEventsPath) + "?since=1");
+  query.cookie = rig.session;
+  const RigSent with_query = rig.Send(query);
+  Check(with_query.stream == nullptr && with_query.reply.status == 400, kStreamName, "a query is refused");
+  RigRequest body = RigGet(kEventsPath);
+  body.cookie = rig.session;
+  body.body = "{}";
+  body.declared_length = std::to_string(body.body.size());
+  const RigSent with_body = rig.Send(body);
+  Check(with_body.stream == nullptr && with_body.reply.status == 400, kStreamName, "and so is a body");
+}
+
+/** @brief Two streams are open at most, from one source or two, and a place given back is taken by the next. */
+void TestAThirdEventStreamIsRefused() {
+  SystemRig rig;
+  const RigSent first = OpenEvents(rig);
+  const RigSent second = OpenEvents(rig);
+  Check(first.stream != nullptr && second.stream != nullptr && first.stream != second.stream, kStreamName, "one source opens two streams");
+  const RigSent third = OpenEvents(rig);
+  Check(third.stream == nullptr && third.reply.status == 503 && prvsly::admin::TextOf(third.reply.body, "reason") == prvsly::admin::kReasonTooManyStreams, kStreamName,
+        "a third is refused with 503");
+  Check(OpenEvents(rig, {}, kOtherSource).stream == nullptr, kStreamName, "from another source as well, since two are all the admin keeps");
+  if (first.stream != nullptr) {
+    first.stream->Ended();
+  }
+  Check(OpenEvents(rig, {}, kOtherSource).stream != nullptr, kStreamName, "a stream that ended gives its place to the next that asks");
+}
+
 }  // namespace
 
 CNF_PARAMS ConfigureParams;
@@ -999,5 +1084,10 @@ int main() {
   TestTheLongestStateFitsOneEvent();
   TestEndingGivesThePlaceBack();
   TestAReopenedStreamSendsTheStateAgain();
+  TestTheEventStreamNeedsASession();
+  TestUtcpOffClosesTheEventStream();
+  TestAnotherOriginIsRefusedTheEventStream();
+  TestTheEventStreamTakesNoInput();
+  TestAThirdEventStreamIsRefused();
   return prvsly::test::Finish();
 }

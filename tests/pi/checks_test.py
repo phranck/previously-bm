@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Tests of checks.py's logic that needs no Pi: reading the stream, working
 out the speed from two readings of the structured state, waiting for the F12
-menu and for the NeXT to run in that state, switching the NeXT on, putting a
-kernel on the Pi with --kernel, finding the title bar, the pointer and the
-drag, and counting the pixels in which two pictures differ with ImageMagick.
+menu and for the NeXT to run in that state, shutting NeXTSTEP down from its
+Power panel, switching the NeXT on, putting a kernel on the Pi with --kernel,
+finding the title bar, the pointer and the drag, and counting the pixels in
+which two pictures differ with ImageMagick.
 
     python3 tests/pi/checks_test.py
 
@@ -89,6 +90,9 @@ KERNEL_BANNER = "Previously 0.2.0 (%s, Previous r1858)" % KERNEL_COMMIT
 DIRTY_KERNEL_BANNER = "Previously 0.2.0 (%s-dirty, Previous r1858)" % KERNEL_COMMIT
 # The seconds a stand-in switch_on() reports until the Workspace.
 SWITCH_ON_SECONDS = 42
+# The asks of the status after Return until the stand-in NeXT of PowerOffTest no longer runs: `2`, so the wait has to
+# ask again after a NeXT that still runs.
+ASKS_UNTIL_OFF = 2
 
 
 def clock(cycles):
@@ -370,6 +374,86 @@ class SwitchOnTest(QuickWaits):
         with self.assertRaises(checks.CheckFailed):
             checks.switch_on(PI)
         self.assertEqual(admin.count(checks.RESTART_NEXT_ROUTE), 0)
+
+
+class PowerOffTest(QuickWaits):
+    """NeXTSTEP is shut down from its Power panel with the power key once and Return, and the wait ends once the
+    status says the NeXT no longer runs (testloop.runs()). The screen, the keys and the status are played by
+    stand-ins, and any other request to the Pi fails the test (StandInAdmin)."""
+
+    def setUp(self):
+        super().setUp()
+        self.admin([next_state()])
+        for module, name, value in ((checks, "PANEL_WAIT_SECONDS", QUICK_SECONDS),
+                                    (checks, "OFF_WAIT_SECONDS", QUICK_SECONDS),
+                                    (checks, "extend_lease", lambda host, who: None),
+                                    (testloop, "POLL_SECONDS", QUICK_POLL_SECONDS)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def stand_ins(self, workspace=True, panel=True, off_without_panel=False, off_after_return=True):
+        """The screen, the keys and the status, and the list of the keys pressed: the screen shows the Workspace where
+        WORKSPACE and the Power panel once the power key was pressed where PANEL; the NeXT stops running once the power
+        key was pressed where OFF_WITHOUT_PANEL, and from the ASKS_UNTIL_OFF-th ask after Return where
+        OFF_AFTER_RETURN. ASKED counts the asks of the status after Return."""
+        presses = []
+        self.asked = 0
+
+        def shows(host, name):
+            if name == "workspace":
+                return workspace
+            return name == "power_panel" and panel and testloop.USAGE_F10 in presses
+
+        def runs(host):
+            if testloop.USAGE_RETURN in presses:
+                self.asked += 1
+                return not off_after_return or self.asked < ASKS_UNTIL_OFF
+            return not (off_without_panel and testloop.USAGE_F10 in presses)
+
+        for name, value in (("shows", shows), ("runs", runs), ("key", lambda host, usage: presses.append(usage))):
+            patched = unittest.mock.patch.object(testloop, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+        return presses
+
+    def test_the_panel_is_confirmed_and_the_wait_ends_once_the_next_no_longer_runs(self):
+        presses = self.stand_ins()
+        panel, off = checks.power_off(PI, SESSION)
+        self.assertEqual(presses, [testloop.USAGE_F10, testloop.USAGE_RETURN])
+        self.assertEqual(self.asked, ASKS_UNTIL_OFF)
+        self.assertGreaterEqual(panel, 0)
+        self.assertGreaterEqual(off, 0)
+
+    def test_a_next_that_switches_itself_off_without_the_panel_gets_no_return(self):
+        presses = self.stand_ins(panel=False, off_without_panel=True)
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.power_off(PI, SESSION)
+        self.assertIn("without its Power panel", str(raised.exception))
+        self.assertEqual(presses, [testloop.USAGE_F10])
+
+    def test_no_key_is_pressed_without_the_workspace(self):
+        presses = self.stand_ins(workspace=False)
+        with self.assertRaises(checks.CheckFailed):
+            checks.power_off(PI, SESSION)
+        self.assertEqual(presses, [])
+
+    def test_no_panel_fails_at_the_deadline_with_the_power_key_pressed_once(self):
+        presses = self.stand_ins(panel=False)
+        started = time.monotonic()
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.power_off(PI, SESSION)
+        self.assertLess(time.monotonic() - started, QUICK_SECONDS + LATE_SECONDS)
+        self.assertIn("no Power panel", str(raised.exception))
+        self.assertEqual(presses, [testloop.USAGE_F10])
+
+    def test_a_next_that_still_runs_after_return_fails_at_the_deadline(self):
+        self.stand_ins(off_after_return=False)
+        started = time.monotonic()
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.power_off(PI, SESSION)
+        self.assertLess(time.monotonic() - started, QUICK_SECONDS + LATE_SECONDS)
+        self.assertIn("did not switch itself off", str(raised.exception))
 
 
 class KernelTest(QuickWaits):

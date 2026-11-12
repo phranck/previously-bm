@@ -7,7 +7,8 @@
 // and name, a ROM's file name, the newer of two ROMs, a path on the card
 // that fits or doesn't, a frame due once a refresh and again from now after
 // a pause, a display's refresh rate and its measure with a refresh missed,
-// the NeXT's speed, the cycles a counter ran, and a share in percent.
+// the NeXT's speed, the cycles a counter ran, the NeXT's speed and its
+// i860's share between two readings, and a share in percent.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -17,10 +18,13 @@
 #include "core/next/next_choices.hpp"
 #include "core/testing/check.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
+#include "emulator/previous/machine/state.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -141,6 +145,60 @@ void TestSpeed() {
   Check(prvsly::Percent(0.336) == 34 && prvsly::Percent(0.334) == 33, name, "rounded to the nearest percent");
 }
 
+/// Both clocks of the readings `TestShares()` measures between: `33` MHz.
+constexpr int kMegahertz = 33;
+/// The earlier reading's time: `1000000` microseconds.
+constexpr std::uint64_t kBeforeMicroseconds = 1000000;
+/// The later's: `11000000`, ten seconds after it.
+constexpr std::uint64_t kAfterMicroseconds = 11000000;
+/// The m68k's count in the earlier reading: `4000000`.
+constexpr std::uint64_t kBeforeM68k = 4000000;
+/// In the later: `70000000`, 66 million cycles on, 20% of a 33 MHz clock in
+/// ten seconds.
+constexpr std::uint64_t kAfterM68k = 70000000;
+/// The i860's count in the earlier reading: `1000000`.
+constexpr std::uint64_t kBeforeI860 = 1000000;
+/// In the later: `166000000`, 165 million cycles on, half of its clock.
+constexpr std::uint64_t kAfterI860 = 166000000;
+/// The i860's count in a later reading whose board the earlier had not:
+/// `33000000`, a tenth of its clock in ten seconds.
+constexpr std::uint64_t kNewBoardI860 = 33000000;
+/// The m68k's count in a later reading after the NeXT started again:
+/// `3300000`, below the earlier reading's, a hundredth of its clock.
+constexpr std::uint64_t kRestartedM68k = 3300000;
+
+/**
+ * @brief `SharesBetween()` with the figures `SharesTest` in
+ *        `tests/pi/checks_test.py` gives its Python twin, `shares_between()`
+ *        in `tests/pi/checks.py`, so the two measure alike.
+ */
+void TestShares() {
+  const char *name = "shares";
+  const prvsly::machine::SpeedReading before{.uptime_microseconds = kBeforeMicroseconds,
+                                             .m68k_cycles = kBeforeM68k,
+                                             .m68k_megahertz = kMegahertz,
+                                             .i860_cycles = kBeforeI860,
+                                             .i860_megahertz = kMegahertz};
+  prvsly::machine::SpeedReading after = before;
+  after.uptime_microseconds = kAfterMicroseconds;
+  after.m68k_cycles = kAfterM68k;
+  after.i860_cycles = kAfterI860;
+  const prvsly::SpeedShares shares = prvsly::SharesBetween(before, after);
+  Check(prvsly::Percent(shares.next) == 20 && shares.i860 && prvsly::Percent(*shares.i860) == 50, name,
+        "each counter's cycles in the time between two readings, against its own clock");
+  after.i860_cycles = std::nullopt;
+  Check(!prvsly::SharesBetween(before, after).i860, name, "no i860 share where the later reading has no board");
+  prvsly::machine::SpeedReading without_board = before;
+  without_board.i860_cycles = std::nullopt;
+  after.i860_cycles = kNewBoardI860;
+  const std::optional<double> new_board = prvsly::SharesBetween(without_board, after).i860;
+  Check(new_board && prvsly::Percent(*new_board) == 10, name, "a board the earlier reading had not counts from 0");
+  after.m68k_cycles = kRestartedM68k;
+  Check(prvsly::Percent(prvsly::SharesBetween(before, after).next) == 1, name, "a counter that started again counts all it reads");
+  after.uptime_microseconds = kBeforeMicroseconds;
+  Check(prvsly::SharesBetween(before, after).next == 1.0, name, "no time between the readings is the clock's own speed");
+}
+
 }  // namespace
 
 int main() {
@@ -149,5 +207,6 @@ int main() {
   TestFrames();
   TestRefreshRate();
   TestSpeed();
+  TestShares();
   return prvsly::test::Finish();
 }

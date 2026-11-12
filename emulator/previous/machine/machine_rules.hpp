@@ -3,7 +3,8 @@
  * @brief What the NeXT's machine works out without Previous: which ROM a
  *        machine starts from and which a file is, when a frame is due, the
  *        display's refresh rate, a path on the card, how fast the NeXT runs,
- *        the cycles a counter ran, and a share in percent.
+ *        the cycles a counter ran, the NeXT's speed and its i860's share
+ *        between two readings of their counters, and a share in percent.
  *
  * Pure, so `machine_test.cpp` tests it on the host.
  *
@@ -14,6 +15,7 @@
 #define PRVSLY_EMULATOR_PREVIOUS_MACHINE_MACHINE_RULES_HPP_
 
 #include "core/next/next_choices.hpp"
+#include "emulator/previous/machine/state.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -194,26 +196,30 @@ private:
 [[nodiscard]] double RefreshRate(std::span<const double> times);
 
 /**
- * @brief How fast the NeXT ran, as a share of the real machine's speed.
+ * @brief How fast a clock's cycles ran, as a share of that clock's speed.
  *
- * The emulator measures it about every 2 s of the NeXT's time
- * (`kSpeedEvents` and `Main_EventHandler` in `previous_run.cpp`).
+ * The emulator measures the NeXT's speed with it about every 2 s of the
+ * NeXT's time (`kSpeedEvents` and `Main_EventHandler` in
+ * `previous_run.cpp`), and `SharesBetween()` both the NeXT's and its i860's
+ * between two readings of their counters.
  *
  * @param cycles The CPU's cycles in the time.
- * @param megahertz The real machine's clock, Previous's `nCpuFreq`; `0` or
- *        less gives `1`.
+ * @param megahertz The clock they are measured against: the real machine's,
+ *        Previous's `nCpuFreq`, for the m68k, and `i860_cpu_device::kMegahertz`
+ *        for the i860; `0` or less gives `1`.
  * @param microseconds The time; `0` gives `1`.
- * @return The share: `1` for the real machine's speed, below it slower,
- *         above it faster; `1` for no time.
+ * @return The share: `1` for the clock's speed, below it slower, above it
+ *         faster; `1` for no time.
  */
 [[nodiscard]] double SpeedFactor(std::uint64_t cycles, double megahertz, std::uint64_t microseconds);
 
 /**
  * @brief The cycles a counter ran from one reading to the next.
  *
- * The log's report measures the NeXTdimension's i860 with it (`ReportSpeed`
- * in `front_end.cpp`). That counter is the board's, and a new board counts
- * from `0` again, which a reading below the one before tells.
+ * `SharesBetween()` measures the NeXT's m68k and its NeXTdimension's i860
+ * with it. The m68k's counter starts again from `0` at each start of the
+ * NeXT, and the i860's with a new board, which a reading below the one
+ * before tells.
  *
  * @param now The counter's reading now.
  * @param before Its reading before; `0` before the first.
@@ -222,12 +228,51 @@ private:
  */
 [[nodiscard]] std::uint64_t CyclesSince(std::uint64_t now, std::uint64_t before);
 
+/** @brief How fast the NeXT ran, and how much of its clock a NeXTdimension's
+ *         i860 kept, between two readings of their counters. */
+struct SpeedShares {
+  /// The NeXT's speed, as a share of the real machine's (`SpeedFactor()` of
+  /// the m68k's cycles): `1` for its speed, below it slower, above it
+  /// faster; `1` by default.
+  double next = 1.0;
+  /// The share of its clock the i860 ran or rested (`SpeedFactor()` of its
+  /// cycles): `1` for all of it; none where the later reading has no active
+  /// board, the default.
+  std::optional<double> i860;
+};
+
+/**
+ * @brief How fast the NeXT ran, and how much of its clock a NeXTdimension's
+ *        i860 kept, between two readings of their counters.
+ *
+ * The log's speed line reports them every 10 s (`ReportSpeed` in
+ * `front_end.cpp`), from the reading of its last report to the reading of
+ * this one. `tests/pi/checks.py` works out the same from two readings of
+ * the admin's structured state (`shares_between()` there), in Python, as it
+ * reads them over the network; the two are kept the same by hand, and their
+ * tests use the same figures (`TestShares` in `machine_test.cpp` and
+ * `SharesTest` in `tests/pi/checks_test.py`). There, a counter or a time
+ * that went back, after the NeXT or the Pi started again, refuses the
+ * measure rather than counting all the counter reads.
+ *
+ * @param before The earlier reading.
+ * @param after The later reading.
+ * @return Each counter's cycles from @p before to @p after (`CyclesSince()`,
+ *         so a counter that started again counts all it reads), against its
+ *         clock in @p after over the microseconds between the two readings,
+ *         `0` where @p after is not later, which `SpeedFactor()` takes as
+ *         the clock's own speed. The i860's share is there where @p after has
+ *         an active board; a @p before without one counts it from `0`.
+ */
+[[nodiscard]] SpeedShares SharesBetween(const machine::SpeedReading &before, const machine::SpeedReading &after);
+
 /**
  * @brief A share in whole percent, rounded to the nearest, halves away from
  *        `0`.
  *
- * The NeXT's speed (`prvsly_next_speed_percent()`) and the profile's shares
- * in the log's report are written so.
+ * The NeXT's speed (`prvsly_next_speed_percent()`), and the NeXT's speed,
+ * the i860's share and the profile's shares in the log's report, are written
+ * so.
  *
  * @param share The share: `1` for all of it.
  * @return The percent, `100` for all of it.

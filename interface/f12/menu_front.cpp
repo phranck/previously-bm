@@ -24,6 +24,7 @@
 #include "emulator/previous/machine/card_folders.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
+#include "emulator/previous/machine/state.hpp"
 #include "emulator/previous/sound/next_sound.h"
 #include "core/settings/settings.h"
 #include "host/admin.h"
@@ -837,6 +838,7 @@ void RunMenu(std::optional<PanelId> panel) {
   UpdateLiveReadings(prvsly_time());
   Draw();
   picture.Show();
+  machine::SetMenuShown(true);
   for (;;) {
     // Before the idle round, which keeps the output half full with silence and would put it between the tone's pieces.
     static_cast<void>(prvsly_next_sound_test_tone_step());
@@ -869,6 +871,7 @@ void RunMenu(std::optional<PanelId> panel) {
     FrontPicture::Present();
   }
   FrontPicture::Hide();
+  machine::SetMenuShown(false);
   Finish();
 }
 

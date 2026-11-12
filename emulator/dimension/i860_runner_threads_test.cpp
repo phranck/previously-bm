@@ -3,10 +3,11 @@
 //
 // Tests the NeXTdimension's i860 on a core of its own
 // (emulator/dimension/i860_runner.hpp) with a thread on the host as that
-// core: the loop uses its budget up and no more, a pause returns only once
-// the loop is parked and nothing runs until it goes on, a refill told once
-// wakes a waiting loop every time, a halted i860 runs nothing, and the loop stops
-// from every state it can be in. The board counts its cycles in plain
+// core: the loop runs the cycles it is granted and no more, a pause returns
+// only once the loop is parked and nothing runs until it goes on, each grant
+// wakes a waiting loop, a grant returns only once the loop is within its
+// bound, a halted i860 runs nothing, and the loop stops from every state it
+// can be in. The board counts its cycles in plain
 // variables that only the loop writes. The test reads them after a pause or
 // a stop, and ThreadSanitizer, which it is built with, reports the read as a
 // data race if the loop could still be running.
@@ -23,7 +24,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <cstdint>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -36,12 +37,20 @@ using prvsly::test::Check;
 
 constexpr const char *kName = "i860 runner";
 
-/// A budget of ten batches: `160` cycles.
+/// Ten batches: `160` cycles.
 constexpr int kTenBatches = 10 * kRunnerBatchCycles;
-/// A budget the loop does not use up while a test looks: `1000000000` cycles.
+/// More cycles than the loop runs while a test looks: `1000000000`.
 constexpr int kEndlessBudget = 1000000000;
-/// The refills the emulator's thread sends a waiting loop, one after another: `2000`.
+/// The grants the emulator's thread sends a waiting loop, one after another: `2000`.
 constexpr int kRefills = 2000;
+/// A bound no grant in these tests reaches, so no grant waits: the largest `int`.
+constexpr int kNeverAhead = std::numeric_limits<int>::max();
+/// The bound of the test of the pace: four batches, `64` cycles.
+constexpr int kPaceBound = 4 * kRunnerBatchCycles;
+/// The cycles of each grant in the test of the pace: two batches, `32`.
+constexpr int kPaceGrant = 2 * kRunnerBatchCycles;
+/// The grants in the test of the pace: `300`.
+constexpr int kPaceGrants = 300;
 /// The times the loop is started and stopped again: `500`.
 constexpr int kStarts = 500;
 /// How long a test waits for the loop to do what it must before it gives up: `20` s.
@@ -96,65 +105,59 @@ public:
   long messages = 0;                ///< The times the messages were taken; written and read as `cycles` is.
   std::atomic<bool> halted{false};  ///< Whether the i860 is halted, which a test sets while the loop runs.
 
+  std::atomic<bool> slow{false};    ///< Whether each cycle gives its thread's turn away first, so the loop falls behind; `false` by default.
+
   void TakeMessages() override { ++messages; }
   [[nodiscard]] bool Halted() override { return halted.load(); }
-  void RunCycle() override { ++cycles; }
+  void RunCycle() override {
+    if (slow.load()) {
+      std::this_thread::yield();
+    }
+    ++cycles;
+  }
 };
 
-/** @brief Whether the emulator's thread tells the loop of its budget again while a test waits for it. */
-enum class Reminders : std::uint8_t {
-  Keep,  ///< It calls `BudgetArrived()` at each look, as the emulator's thread does every few hundred cycles of the 68040.
-  None,  ///< It called `BudgetArrived()` once, with the refill, and the loop has to run on that call alone.
-};
-
-/** @brief A board, a core and a budget with the runner over them. */
+/** @brief A board and a core with the runner over them. */
 struct Rig {
-  CountingBoard board;                       ///< The board.
-  ThreadCore core;                           ///< The core.
-  int budget = 0;                            ///< The budget, through `std::atomic_ref` while the loop is started; `0` at the start.
-  I860Runner runner{board, core, budget};    ///< The runner.
+  CountingBoard board;                             ///< The board.
+  ThreadCore core;                                 ///< The core.
+  I860Runner runner;                               ///< The runner.
 
-  /** @brief Sets the budget as the emulator's thread does at a blank, and tells the loop. @param cycles The cycles. */
-  void Refill(int cycles) {
-    std::atomic_ref<int>{budget}.store(cycles);
-    runner.BudgetArrived();
+  /** @brief A rig. @param most_ahead The runner's bound; `kNeverAhead` by default, with which no grant waits. */
+  explicit Rig(int most_ahead = kNeverAhead) : runner(board, core, most_ahead) {}
+
+  /** @brief Grants the loop cycles, as the emulator's thread does after a slice of the 68040. @param cycles The cycles. */
+  void Refill(int cycles) { runner.Grant(cycles); }
+
+  /**
+   * @brief Waits until the loop has run all it was granted.
+   * @return `true` once nothing is outstanding; `false` after `kPatience`.
+   */
+  [[nodiscard]] bool UsedUp() {
+    return WaitFor([this] { return runner.Outstanding() <= 0; });
   }
 
   /**
-   * @brief Waits until the loop has used its budget up.
-   * @param reminders Whether the test tells the loop of its budget again while
-   *        it waits; `Reminders::Keep` by default.
-   * @return `true` once the budget is `0` or less; `false` after `kPatience`.
+   * @brief Waits until the loop runs, which it shows by counting its cycles down.
+   * @param granted What was outstanding before.
+   * @return `true` once less than `granted` is outstanding; `false` after `kPatience`.
    */
-  [[nodiscard]] bool UsedUp(Reminders reminders = Reminders::Keep) {
-    return WaitFor([this] { return std::atomic_ref<int>{budget}.load() <= 0; }, reminders);
-  }
-
-  /**
-   * @brief Waits until the loop runs, which it shows by counting its budget down.
-   * @param refilled The budget `Refill()` gave it.
-   * @return `true` once the budget is below `refilled`; `false` after `kPatience`.
-   */
-  [[nodiscard]] bool Runs(int refilled) {
-    return WaitFor([this, refilled] { return std::atomic_ref<int>{budget}.load() < refilled; }, Reminders::Keep);
+  [[nodiscard]] bool Runs(int granted) {
+    return WaitFor([this, granted] { return runner.Outstanding() < granted; });
   }
 
 private:
   /**
    * @brief Waits until `done` holds, for `kPatience` at most.
-   * @param done What is waited for; it reads only the budget, through `std::atomic_ref`.
-   * @param reminders Whether `BudgetArrived()` is called at each look.
+   * @param done What is waited for; it reads only what the runner gives atomically.
    * @return `true` once `done` holds; `false` after `kPatience`.
    */
   template <typename Done>
-  [[nodiscard]] bool WaitFor(Done done, Reminders reminders) {
+  [[nodiscard]] bool WaitFor(Done done) {
     const auto give_up = std::chrono::steady_clock::now() + kPatience;
     while (!done()) {
       if (std::chrono::steady_clock::now() > give_up) {
         return false;
-      }
-      if (reminders == Reminders::Keep) {
-        runner.BudgetArrived();
       }
       std::this_thread::yield();
     }
@@ -168,12 +171,12 @@ void TestBudget() {
   rig.Refill(kTenBatches);
   const bool used = rig.UsedUp();
   rig.runner.Pause(true);
-  Check(used && rig.board.cycles == kTenBatches, kName, "a budget of ten batches runs ten batches and no cycle more");
+  Check(used && rig.board.cycles == kTenBatches, kName, "ten batches granted run ten batches and no cycle more");
   rig.runner.Pause(false);
   rig.Refill(2 * kTenBatches);
   const bool used_again = rig.UsedUp();
   rig.runner.Stop();
-  Check(used_again && rig.board.cycles == 3 * kTenBatches && !rig.runner.Started(), kName, "a refill runs on from there, and the loop stops");
+  Check(used_again && rig.board.cycles == 3 * kTenBatches && !rig.runner.Started(), kName, "a second grant runs on from there, and the loop stops");
 }
 
 void TestPause() {
@@ -189,14 +192,14 @@ void TestPause() {
         "paused while it runs, the loop runs no cycle and takes no message");
   rig.runner.Pause(true);
   Check(rig.board.cycles == cycles, kName, "a second pause changes nothing");
-  std::atomic_ref<int>{rig.budget}.store(kTenBatches);
+  const int left = rig.runner.Outstanding();
   rig.runner.Pause(false);
-  const bool used = rig.UsedUp();
+  const bool runs_on = rig.Runs(left);
   rig.runner.Pause(true);
-  Check(used && rig.board.cycles == cycles + kTenBatches && rig.board.messages > messages, kName,
-        "let go on, it takes its messages and runs what its budget gives");
+  const long cycles_later = rig.board.cycles;
+  Check(runs_on && cycles_later > cycles && rig.board.messages > messages, kName, "let go on, it takes its messages and runs on");
   rig.runner.Stop();
-  Check(rig.board.cycles == cycles + kTenBatches, kName, "stopped while parked, it ran nothing more");
+  Check(rig.board.cycles == cycles_later, kName, "stopped while parked, it ran nothing more");
 }
 
 void TestRefills() {
@@ -206,14 +209,14 @@ void TestRefills() {
   // A refill the loop missed costs `kPatience`, so the test ends at the first one.
   while (refills_used < kRefills) {
     rig.Refill(kRunnerBatchCycles);
-    if (!rig.UsedUp(Reminders::None)) {
+    if (!rig.UsedUp()) {
       break;
     }
     ++refills_used;
   }
   rig.runner.Stop();
   Check(refills_used == kRefills && rig.board.cycles == static_cast<long>(kRefills) * kRunnerBatchCycles, kName,
-        "2000 refills of one batch, each told once, wake the waiting loop every time");
+        "2000 grants of one batch each wake the waiting loop every time");
 }
 
 void TestHalted() {
@@ -223,7 +226,7 @@ void TestHalted() {
   rig.Refill(kTenBatches);
   const bool used = rig.UsedUp();
   rig.runner.Pause(true);
-  Check(used && rig.board.cycles == 0 && rig.board.messages > 0, kName, "a halted i860 takes its messages, runs nothing and uses its time up");
+  Check(used && rig.board.cycles == 0 && rig.board.messages > 0, kName, "a halted i860 takes its messages, runs nothing and uses its cycles up");
   rig.board.halted.store(false);
   rig.runner.Pause(false);
   rig.Refill(kTenBatches);
@@ -254,7 +257,6 @@ void TestStartsAndStops() {
       rig.Refill(kEndlessBudget);
       rig.runner.Stop();
       expected = rig.board.cycles;
-      std::atomic_ref<int>{rig.budget}.store(0);
     } else if (start % 3 == 1) {
       rig.Refill(kRunnerBatchCycles);
       every_start_ran = rig.UsedUp() && every_start_ran;
@@ -280,7 +282,28 @@ void TestNoCore() {
   rig.runner.Pause(false);
   rig.Refill(kTenBatches);
   rig.runner.Stop();
-  Check(rig.board.cycles == 0 && rig.budget == kTenBatches, kName, "and a pause, a refill and a stop return at once");
+  Check(rig.board.cycles == 0 && rig.runner.Outstanding() == 0, kName, "and a pause, a grant and a stop return at once, with nothing granted");
+}
+
+void TestPace() {
+  Rig rig{kPaceBound};
+  rig.board.slow.store(true);
+  static_cast<void>(rig.runner.Start());
+  bool never_further_ahead = true;
+  for (int grant = 0; grant < kPaceGrants; ++grant) {
+    rig.Refill(kPaceGrant);
+    never_further_ahead = rig.runner.Outstanding() <= kPaceBound && never_further_ahead;
+  }
+  const bool used = rig.UsedUp();
+  rig.runner.Pause(true);
+  Check(never_further_ahead, kName, "300 grants to a slow loop each return only once it is within its bound");
+  Check(used && rig.board.cycles == static_cast<long>(kPaceGrants) * kPaceGrant, kName, "and every cycle granted runs, none twice");
+  rig.Refill(kTenBatches + kPaceBound);
+  Check(rig.runner.Outstanding() == kTenBatches + kPaceBound, kName, "a grant to a parked loop does not wait for it");
+  rig.runner.Pause(false);
+  const bool used_again = rig.UsedUp();
+  rig.runner.Stop();
+  Check(used_again, kName, "and runs once the loop goes on");
 }
 
 }  // namespace
@@ -292,5 +315,6 @@ int main() {
   TestHalted();
   TestStartsAndStops();
   TestNoCore();
+  TestPace();
   return prvsly::test::Finish();
 }

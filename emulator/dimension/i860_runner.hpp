@@ -1,20 +1,25 @@
 /**
  * @file i860_runner.hpp
  * @brief The NeXTdimension's i860 on a core of its own: the loop that core
- *        runs, and how the emulator's thread starts, pauses, wakes and stops
- *        it.
+ *        runs, and how the emulator's thread paces, pauses and stops it.
  *
- * The loop is Previous's i860 thread in shape: it takes the board's messages,
- * runs `kRunnerBatchCycles` cycles while the budget lasts, and waits when the
- * budget is used up or the i860 is halted. The emulator's thread refills the
- * budget at each vertical blank, which holds the i860 to its own clock, and
- * wakes the loop with `BudgetArrived()`.
+ * The loop takes the board's messages, runs `kRunnerBatchCycles` cycles while
+ * it has cycles to run, and waits on its core when it has none or the i860 is
+ * halted. The emulator's thread grants it cycles as the 68040 runs
+ * (`Grant()`), as many as the i860's clock gives it in that time.
  *
- * Two things differ from Previous's thread. The loop waits on its core
- * (`Core::Wait()`) and never sleeps for a time, as the Pi's spare core has
- * no clock to wake it (`host/spare_core.h`). And `Pause(true)` returns only
- * once the loop has answered that it is parked, so whoever paused it, the F12
- * menu or a restart of the NeXT, reads a board that no longer changes.
+ * The two processors keep step. A grant returns only once the loop is within
+ * the bound the runner was made with, so the 68040 never runs further ahead
+ * of the i860 than that, and NeXTSTEP sees both at their clocks' ratio
+ * however fast the machine runs either. Previous's own i860 thread drops the
+ * cycles the i860 did not get to within a vertical blank instead, which
+ * leaves a slow i860 behind a 68040 at full speed.
+ *
+ * The loop waits on its core (`Core::Wait()`) and never sleeps for a time, as
+ * the Pi's spare core has no clock to wake it (`host/spare_core.h`). And
+ * `Pause(true)` returns only once the loop has answered that it is parked, so
+ * whoever paused it, the F12 menu or a restart of the NeXT, reads a board
+ * that no longer changes.
  *
  * The emulator's thread makes every call here but the loop's own. The loop
  * alone calls the `Board`.
@@ -31,7 +36,7 @@
 namespace prvsly::dimension {
 
 /// The cycles the loop runs between two looks at the messages, the pause and
-/// the budget: `16`, as Previous's i860 thread does. A pause is answered
+/// its cycles left: `16`, as Previous's i860 thread does. A pause is answered
 /// after this many cycles at most.
 inline constexpr int kRunnerBatchCycles = 16;
 
@@ -85,14 +90,14 @@ public:
    * @brief A runner that is not started.
    * @param board The board; it outlives the runner.
    * @param core The core; it outlives the runner.
-   * @param budget The cycles the i860 may still run, which the emulator's
-   *        thread sets and the loop counts down, both through
-   *        `std::atomic_ref`; it outlives the runner.
+   * @param most_ahead How many cycles granted and not yet run a grant may
+   *        leave behind, above `0`: the furthest the emulator's thread runs
+   *        ahead of the i860.
    */
-  I860Runner(Board &board, Core &core, int &budget) : m_pBoard(&board), m_pCore(&core), m_pBudget(&budget) {}
+  I860Runner(Board &board, Core &core, int most_ahead) : m_pBoard(&board), m_pCore(&core), m_MostAhead(most_ahead) {}
 
   /**
-   * @brief Starts the loop on the core. It begins parked if `Pause(true)` came before.
+   * @brief Starts the loop on the core, with no cycle to run. It begins parked if `Pause(true)` came before.
    * @return `true` once the core runs the loop; `false` where the core gave
    *         none, and then nothing was started.
    */
@@ -111,11 +116,24 @@ public:
   void Pause(bool paused);
 
   /**
-   * @brief Wakes the loop if it waits and the budget is above zero. The
-   *        emulator's thread calls it every few hundred cycles of the 68040,
-   *        so a refill of the budget reaches a waiting loop at the next call.
+   * @brief Gives the loop cycles to run, wakes it if it waits, and returns
+   *        once it is within `most_ahead` cycles of having run them all.
+   *
+   * The emulator's thread calls it each time the 68040 has run a slice, with
+   * the cycles the i860's clock gives it in that time. A halted i860 uses
+   * its cycles up without running. Nothing is granted while the loop is not
+   * started, and a grant does not wait while the loop is parked.
+   *
+   * @param cycles The cycles, `0` or more.
    */
-  void BudgetArrived();
+  void Grant(int cycles);
+
+  /**
+   * @brief The cycles granted and not yet run.
+   * @return Them; `0` or less once the loop has run all it was granted, as
+   *         it runs whole batches.
+   */
+  [[nodiscard]] int Outstanding() const { return m_Budget.load(); }
 
   /** @brief Whether the loop is started. @return `true` from a `Start()` that gave `true` until `Stop()`. */
   [[nodiscard]] bool Started() const { return m_bStarted; }
@@ -135,11 +153,12 @@ private:
 
   Board *m_pBoard;                           ///< The board; never null.
   Core *m_pCore;                             ///< The core; never null.
-  int *m_pBudget;                            ///< The cycles the i860 may still run; never null.
+  int m_MostAhead;                           ///< The cycles a grant may leave behind, from the constructor.
   bool m_bStarted = false;                   ///< Whether the loop is started; the emulator's thread alone reads and writes it.
+  std::atomic<int> m_Budget{0};              ///< The cycles granted and not yet run; `0` at each start.
   std::atomic<State> m_State{State::Run};    ///< The pause, asked and answered.
   std::atomic<bool> m_bStop{false};          ///< Whether the loop is to return; `false` from `Start()` until `Stop()`.
-  std::atomic<bool> m_bWaiting{false};       ///< Whether the loop waits for budget, which `BudgetArrived()` then wakes.
+  std::atomic<bool> m_bWaiting{false};       ///< Whether the loop waits for cycles, which `Grant()` then wakes.
 };
 
 }  // namespace prvsly::dimension

@@ -23,7 +23,6 @@ import testloop  # noqa: E402
 
 WHO = "issue134-pi-reboot"
 REBOOT_ROUTE = "/api/pi/reboot"
-SYSTEM_STATE_ROUTE = "/api/test/system-state"
 FILE_UNAVAILABLE = "file.unavailable"
 FILE_SPECS = (
     ("settings", "previously.cfg"),
@@ -129,7 +128,7 @@ def preflight(host, run_dir):
     status = testloop.status(host)
     if status.get("test_build") is not True:
         raise Failure("the Pi does not run a test build")
-    state = json.loads(testloop.request(host, SYSTEM_STATE_ROUTE))
+    state = testloop.system_state(host)
     previous = state.get("previous", {})
     if (previous.get("running") is not True or previous.get("ready") is not True
             or previous.get("dialog") != "none"):
@@ -193,7 +192,7 @@ def main(arguments):
             raise Failure("the Pi did not report another boot")
         save_bytes(run_dir, "after.ppm",
                    testloop.wait_for_screen(host, "workspace", testloop.WORKSPACE_WAIT_SECONDS))
-        state = json.loads(testloop.request(host, SYSTEM_STATE_ROUTE))
+        state = testloop.system_state(host)
         save_json(run_dir, "system-state-after.json", state)
         if not verify_original_files(host, originals, run_dir):
             raise Failure("an original file changed during the restart")

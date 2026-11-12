@@ -1,29 +1,53 @@
 #!/usr/bin/env python3
 """Checks the NeXT running on a leased test Pi and prints one line a check.
 
-    checks.py HOST [CHECK...] --who NAME
+    checks.py HOST [--kernel FILE] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag and load, in that order. restart
 runs only where it is named, as it takes several minutes.
 
-    cores    the cores' load from the admin's activity stream and the log's
-             last speed lines, with NeXTSTEP as it is
+    cores    the cores' load from the admin's activity stream, and NeXTSTEP's
+             speed and the i860's share over the same time, with NeXTSTEP as
+             it is
     menu     the cores' load with the F12 menu open, and after it closed
     drag     a File Viewer clicked to the front and dragged by its title bar,
              compared pixel for pixel with itself before the drag, and
              dragged back
     load     the File Viewer dragged to and fro for LOAD_SECONDS, with the
-             cores' load meanwhile and the speed lines logged in that time
+             cores' load meanwhile, and NeXTSTEP's speed and the i860's share
+             over exactly the drag
     restart  NeXTSTEP shut down from its Power panel and the NeXT switched on
              again, with the seconds each step took
+
+The speed and the i860's share come from two readings of the admin's
+structured state (testloop.system_state()), one before and one after, worked
+out as the log's speed line works them out over its ten seconds
+(shares_between()), and are printed as that line prints them:
+`speed 59%, i860 57%`. The menu check reads from the same state whether the
+menu shows.
+
+With --kernel, the kernel FILE goes onto the Pi first: NeXTSTEP is shut down
+from its Power panel, the kernel is put on the card and the Pi restarted
+into it (testloop.restart_into()), and the checks begin
+SETTLE_AFTER_START_SECONDS after its Workspace shows. A FILE the Pi would
+not take, one built from uncommitted changes or not named as the kernel the
+Pi's firmware loads (testloop.require_deployable()), is refused before
+anything on the Pi changes. Where the kernel does not go onto the Pi after
+the shutdown, the NeXT is switched on again and no check runs.
+
+The restart check, and --kernel after a kernel that did not go onto the Pi,
+switch the NeXT on with the admin's native restart_next once the structured
+state says it is switched off, as the power key does not switch it on from
+Previously's Switched Off panel, and wait for the state to say it runs
+before they wait for its Workspace.
 
 Each line begins with HOST, the commit of the kernel the Pi runs and the
 check's name. The drag and load checks need the Workspace with a File Viewer
 on it, the first window whose title bar is found from the top of the screen.
 Every picture is compared with ImageMagick (`magick`), which has to be on the
-PATH. The power key is pressed once a step and never again while NeXTSTEP
-takes its time (#210), and every wait allows for screenshots that take a
-minute on a slow NeXT (#205).
+PATH. The power key is pressed once to open the Power panel and never again
+while NeXTSTEP takes its time (#210), and every wait allows for screenshots
+that take a minute on a slow NeXT (#205).
 
 The command runs only for the session NAME and the lease token in
 PILOCK_TOKEN that hold the Pi's lease (tests/pi/pilock.py), and gives the
@@ -33,6 +57,7 @@ and with testloop.py's codes for a missing lease or a wrong command line.
 """
 
 import json
+import math
 import os
 import re
 import shutil
@@ -76,13 +101,39 @@ STREAM_TIMEOUT_SECONDS = 30
 # The places a load in percent is printed with: `1`, as the stream gives it.
 LOAD_PLACES = 1
 
-# A speed line of the log (ReportSpeed() in emulator/previous/machine/front_end.cpp):
-# NeXTSTEP's speed, then the i860's share of its clock while a NeXTdimension is there.
-SPEED_LINE = re.compile(r"prvsly: speed (\d+)%(?:, i860 (\d+)%)?")
-# The speed lines the cores check names: `3`, the last half minute, as a line comes every 10 s.
-SPEED_LINES_SHOWN = 3
+# The members of the admin's structured state (testloop.system_state(), WriteState() in
+# interface/admin-utcp/system_routes.cpp) the checks read. The latest reading of the counters NeXTSTEP's speed is
+# measured by, an object, or null before the emulator's first tick (WriteSpeed() there).
+SPEED_MEMBER = "speed"
+# A reading's members: the machine's time of it, in microseconds since the Pi started; the m68k's clock; and the
+# NeXTdimension's i860's, null without an active board.
+UPTIME_MEMBER = "uptime_microseconds"
+M68K_MEMBER = "m68k"
+I860_MEMBER = "i860"
+# A clock's members: the cycles its CPU ran or kept, and the clock in MHz they are measured against.
+CYCLES_MEMBER = "cycles"
+MEGAHERTZ_MEMBER = "megahertz"
+# Whether the F12 menu shows, true or false. Previous's members, which say whether the NeXT runs, how often it
+# started and the dialog it waits in, are testloop's (testloop.PREVIOUS_MEMBER), as testloop.deploy() reads them too.
+MENU_MEMBER = "menu"
+# The native operation that switches the NeXT on where it waits switched off, as it starts it again where it runs
+# (restart_next in interface/admin-utcp/tool_catalog.cpp). The power key does not switch on a NeXT whose Switched Off
+# panel shows.
+RESTART_NEXT_ROUTE = "/api/test/restart-next"
+# The cycles of a clock that had no board in the earlier reading: `0`, from which SharesBetween() counts a board
+# that came since.
+NO_CYCLES = 0
+# A share that is all of the clock's speed, which speed_factor() gives where no time or no clock is there: `1.0`.
+WHOLE_SHARE = 1.0
+# All of a share, in percent: `100`, as kPercent in emulator/previous/machine/machine_rules.cpp.
+PERCENT = 100
+# The part of a percent from which percent() rounds up: `0.5`, halves away from 0, as std::lround() rounds.
+HALF_PERCENT = 0.5
+# How often a wait for the structured state asks it again, in seconds: `1`. The state is a small answer, unlike a
+# screenshot.
+STATE_POLL_SECONDS = 1
 
-# How long the load check drags the window to and fro, in seconds: `60`, six speed lines.
+# How long the load check drags the window to and fro, in seconds: `60`.
 LOAD_SECONDS = 60
 # How far the load check drags the window each way, in the mouse's units: `120` across and `40` down.
 LOAD_SWING = (120, 40)
@@ -152,10 +203,19 @@ PIXEL_BYTES = screens.BYTES_PER_PIXEL
 PANEL_WAIT_SECONDS = 900
 OFF_WAIT_SECONDS = 300
 START_WAIT_SECONDS = 900
-# How long the restart check waits for the screen that shows the NeXT switched off, in seconds: `120`.
-OFF_SCREEN_WAIT_SECONDS = 120
+# How long switch_on() waits for the structured state to say the NeXT is switched off, in seconds: `120`.
+OFF_STATE_WAIT_SECONDS = 120
+# How long switch_on() waits for the state to say the NeXT runs once Previous took the request to switch it on, in
+# seconds: `30`. A NeXT that waits for a start disk instead does not run.
+RUN_WAIT_SECONDS = 30
 # How long the menu check waits for the F12 menu to show and to close, in seconds: `120`.
 MENU_WAIT_SECONDS = 120
+
+# The option that names a kernel to put on the Pi before the checks: `--kernel FILE`.
+KERNEL_OPTION = "--kernel"
+# How long the checks wait after the Workspace of a kernel put on the Pi with KERNEL_OPTION shows, before the first
+# check, in seconds: `60`.
+SETTLE_AFTER_START_SECONDS = 60
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -248,32 +308,116 @@ def read_cores(host, seconds=CORE_READING_SECONDS):
     return mean_loads(reader.stop())
 
 
-# The speed lines.
+# The speed, from the structured state.
 
-def speed_lines(log):
-    """The speed lines of the log text LOG, oldest first, as (speed, i860) in percent; i860 is None
-    where no NeXTdimension was there."""
-    found = []
-    for match in SPEED_LINE.finditer(log):
-        found.append((int(match.group(1)), int(match.group(2)) if match.group(2) is not None else None))
-    return found
-
-
-def span_text(values):
-    """VALUES, percents, as `59%` where they agree and `59 to 60%` where they do not."""
-    low, high = min(values), max(values)
-    return "%d%%" % low if low == high else "%d to %d%%" % (low, high)
+def speed_reading(state):
+    """The latest reading of the speed's counters in the structured STATE (SPEED_MEMBER), a dict. Raises CheckFailed
+    where STATE has none: before the emulator's first tick, and from a kernel whose state gives no speed."""
+    reading = state.get(SPEED_MEMBER)
+    if not isinstance(reading, dict):
+        raise CheckFailed("the structured state has no speed reading: %s"
+                          % ("the emulator has not run yet" if SPEED_MEMBER in state else "the kernel gives none"))
+    return reading
 
 
-def speeds_text(lines):
-    """The speed lines LINES ((speed, i860) pairs) as a check prints them: `speed 59 to 60%, i860 57%`."""
-    if not lines:
-        return "no speed line"
-    text = "speed %s" % span_text([speed for speed, _ in lines])
-    shares = [share for _, share in lines if share is not None]
-    if shares:
-        text += ", i860 %s" % span_text(shares)
-    return text + " (%d lines)" % len(lines)
+def speed_factor(cycles, megahertz, microseconds):
+    """How fast CYCLES ran in MICROSECONDS against a clock of MEGAHERTZ, as a share of that clock's speed, WHOLE_SHARE
+    for its speed; WHOLE_SHARE where MICROSECONDS or MEGAHERTZ is not above 0. SpeedFactor() in
+    emulator/previous/machine/machine_rules.cpp, operation for operation in double precision."""
+    if microseconds <= 0 or megahertz <= 0:
+        return WHOLE_SHARE
+    return float(cycles) / float(megahertz) / float(microseconds)
+
+
+def percent(share):
+    """SHARE, not below 0, in whole percent, rounded to the nearest and halves up, as Percent() in
+    emulator/previous/machine/machine_rules.cpp rounds it with std::lround(): PERCENT for all of it."""
+    scaled = share * PERCENT
+    whole = math.floor(scaled)
+    return int(whole) + (1 if scaled - whole >= HALF_PERCENT else 0)
+
+
+def cycles_since(earlier, later, clock):
+    """The cycles the counter of CLOCK (`m68k` or `i860`) ran from the count EARLIER to the count LATER. Raises
+    CheckFailed where it went back, as it starts again from 0 with a NeXT that started again or a new board."""
+    if later < earlier:
+        raise CheckFailed("the %s's cycles went back from %d to %d between the two speed readings: its counter started "
+                          "again" % (clock, earlier, later))
+    return later - earlier
+
+
+def shares_between(before, after):
+    """NeXTSTEP's speed and the i860's share of its clock between the structured states BEFORE and AFTER, as
+    (speed, i860): each a share, WHOLE_SHARE for all of it, i860 None where AFTER has no active NeXTdimension.
+
+    SharesBetween() in emulator/previous/machine/machine_rules.cpp works them out the same way for the log's speed
+    line, over its ten seconds: each counter's cycles between the two readings against its clock in AFTER and the
+    microseconds between them, a board that BEFORE had not counted from NO_CYCLES. The two are kept the same by hand,
+    and their tests use the same figures (TestShares in machine_test.cpp, SharesTest in checks_test.py). Where
+    SharesBetween() would count on, this raises CheckFailed: for readings from two starts of the NeXT
+    (testloop.STARTS_MEMBER), for a time or a counter that went back, as after the Pi or the NeXT started again,
+    and for two readings of one moment, as the emulator publishes none while it is paused."""
+    first, second = speed_reading(before), speed_reading(after)
+    starts = tuple(state.get(testloop.PREVIOUS_MEMBER, {}).get(testloop.STARTS_MEMBER) for state in (before, after))
+    if starts[0] != starts[1]:
+        raise CheckFailed("the NeXT started again between the two speed readings (its start %s, then %s)" % starts)
+    microseconds = second[UPTIME_MEMBER] - first[UPTIME_MEMBER]
+    if microseconds < 0:
+        raise CheckFailed("the speed reading went back from %d to %d microseconds: the Pi started again in between"
+                          % (first[UPTIME_MEMBER], second[UPTIME_MEMBER]))
+    if microseconds == 0:
+        raise CheckFailed("no time passed between the two speed readings: the emulator did not run in between")
+    m68k = second[M68K_MEMBER]
+    speed = speed_factor(cycles_since(first[M68K_MEMBER][CYCLES_MEMBER], m68k[CYCLES_MEMBER], M68K_MEMBER),
+                         m68k[MEGAHERTZ_MEMBER], microseconds)
+    board = second.get(I860_MEMBER)
+    if board is None:
+        return speed, None
+    earlier_board = first.get(I860_MEMBER)
+    earlier = earlier_board[CYCLES_MEMBER] if earlier_board is not None else NO_CYCLES
+    return speed, speed_factor(cycles_since(earlier, board[CYCLES_MEMBER], I860_MEMBER), board[MEGAHERTZ_MEMBER],
+                               microseconds)
+
+
+def speed_text(shares):
+    """SHARES, (speed, i860) from shares_between(), as a check prints them, in percent as the log's speed line writes
+    them: `speed 59%, i860 57%`, or `speed 100%` without a NeXTdimension."""
+    speed, i860 = shares
+    text = "speed %d%%" % percent(speed)
+    return text if i860 is None else text + ", i860 %d%%" % percent(i860)
+
+
+# The F12 menu and the NeXT, from the structured state.
+
+def wait_for_state(host, holds, seconds, failure):
+    """Waits until HOST's structured state holds, as HOLDS, a function of the state, says, asking every
+    STATE_POLL_SECONDS, and returns that state. Raises CheckFailed with FAILURE, what did not happen, and SECONDS after
+    SECONDS."""
+    deadline = time.monotonic() + seconds
+    while True:
+        state = testloop.system_state(host)
+        if holds(state):
+            return state
+        if time.monotonic() >= deadline:
+            raise CheckFailed("%s within %d s" % (failure, seconds))
+        time.sleep(STATE_POLL_SECONDS)
+
+
+def menu_shown(state):
+    """Whether the structured STATE says the F12 menu shows (MENU_MEMBER). Raises CheckFailed for a kernel whose state
+    does not say."""
+    shown = state.get(MENU_MEMBER)
+    if not isinstance(shown, bool):
+        raise CheckFailed("the structured state does not say whether the F12 menu shows: the kernel gives no %s"
+                          % MENU_MEMBER)
+    return shown
+
+
+def wait_for_menu(host, shown, seconds=MENU_WAIT_SECONDS):
+    """Waits until HOST's structured state says the F12 menu shows, where SHOWN, or no longer shows, where not
+    (wait_for_state()). Raises CheckFailed after SECONDS."""
+    wait_for_state(host, lambda state: menu_shown(state) == shown, seconds,
+                   "the F12 menu did not show" if shown else "the F12 menu did not close")
 
 
 # Pictures.
@@ -517,21 +661,30 @@ def settled_screenshot(host, folder):
 # The checks. Each returns the text of its line and raises CheckFailed where it does not hold.
 
 def check_cores(host):
-    """The cores' load and the last speed lines, with NeXTSTEP as it is."""
+    """The cores' load, and NeXTSTEP's speed and the i860's share between a reading of the structured state before
+    the load is read and one after, with NeXTSTEP as it is."""
+    before = testloop.system_state(host)
     loads = read_cores(host)
-    lines = speed_lines(testloop.read_log(host))[-SPEED_LINES_SHOWN:]
-    return "cores %s; %s" % (loads_text(loads), speeds_text(lines))
+    after = testloop.system_state(host)
+    return "cores %s; %s" % (loads_text(loads), speed_text(shares_between(before, after)))
 
 
 def check_menu(host):
-    """The cores' load with the F12 menu open and after it closed."""
-    if not testloop.shows(host, "workspace"):
-        raise CheckFailed("the Workspace is not on the screen")
+    """The cores' load with the F12 menu open and after it closed. F12 is pressed once to open the menu and once to
+    close it, and each time the structured state is asked until it says so (wait_for_menu()). The NeXT has to run
+    with no dialog of Previous's and no menu showing before."""
+    state = testloop.system_state(host)
+    if menu_shown(state):
+        raise CheckFailed("the F12 menu shows already")
+    previous = state.get(testloop.PREVIOUS_MEMBER, {})
+    if not testloop.next_running(state) or previous.get(testloop.DIALOG_MEMBER) != testloop.NO_DIALOG:
+        raise CheckFailed("the NeXT does not run in NeXTSTEP: running %s, dialog %s"
+                          % (previous.get(testloop.RUNNING_MEMBER), previous.get(testloop.DIALOG_MEMBER)))
     testloop.key(host, testloop.USAGE_F12)
-    testloop.wait_for_screen(host, "f12_menu", MENU_WAIT_SECONDS)
+    wait_for_menu(host, True)
     opened = read_cores(host)
     testloop.key(host, testloop.USAGE_F12)
-    testloop.wait_for_screen(host, "workspace", MENU_WAIT_SECONDS)
+    wait_for_menu(host, False)
     closed = read_cores(host)
     return "open: cores %s; closed: cores %s" % (loads_text(opened), loads_text(closed))
 
@@ -575,12 +728,14 @@ def check_drag(host):
 
 
 def check_load(host):
-    """The File Viewer dragged to and fro for LOAD_SECONDS: the cores' load meanwhile and the speed lines of that time."""
+    """The File Viewer dragged to and fro for LOAD_SECONDS: the cores' load meanwhile, and NeXTSTEP's speed and the
+    i860's share between a reading of the structured state just before the button goes down and one just after it
+    comes up."""
     folder = tempfile.mkdtemp(prefix="checks-load-")
     grab_title_bar(host, folder)
     shutil.rmtree(folder)
-    log_before = len(testloop.read_log(host))
     reader = CoreReader(host).start()
+    before = testloop.system_state(host)
     started = time.monotonic()
     testloop.mouse(host, 0, 0, LEFT_BUTTON)
     try:
@@ -589,11 +744,10 @@ def check_load(host):
             move(host, -LOAD_SWING[0], -LOAD_SWING[1], LEFT_BUTTON)
     finally:
         testloop.mouse(host, 0, 0, NO_BUTTON)
+    after = testloop.system_state(host)
     dragged = time.monotonic() - started
     loads = mean_loads(reader.stop())
-    # The first line after the drag began covers some time before it as well.
-    lines = speed_lines(testloop.read_log(host)[log_before:])[1:]
-    return "dragged for %d s: cores %s; %s" % (dragged, loads_text(loads), speeds_text(lines))
+    return "dragged for %d s: cores %s; %s" % (dragged, loads_text(loads), speed_text(shares_between(before, after)))
 
 
 def power_off(host, who):
@@ -626,11 +780,21 @@ def power_off(host, who):
 
 
 def switch_on(host):
-    """Switches the NeXT on HOST on with the power key once its screen shows it switched off, and
-    returns the seconds until the Workspace."""
-    testloop.wait_for_screen(host, "switched_off", OFF_SCREEN_WAIT_SECONDS)
+    """Switches the NeXT on HOST on once the structured state says it is switched off (testloop.next_switched_off()),
+    with the native operation at RESTART_NEXT_ROUTE, sent once (testloop.native_action()), and returns the seconds
+    from that request until the Workspace.
+
+    Raises CheckFailed where the state does not say switched off within OFF_STATE_WAIT_SECONDS, where Previous does
+    not take the request, where the state does not say the NeXT runs within RUN_WAIT_SECONDS of it, and where no
+    Workspace shows within START_WAIT_SECONDS."""
+    wait_for_state(host, testloop.next_switched_off, OFF_STATE_WAIT_SECONDS,
+                   "the NeXT did not show that it is switched off")
     switched_on = time.monotonic()
-    testloop.key(host, testloop.USAGE_F10)
+    accepted, reason = testloop.native_action(host, RESTART_NEXT_ROUTE)
+    if not accepted:
+        raise CheckFailed("Previous did not take the request to switch the NeXT on: %s" % reason)
+    wait_for_state(host, testloop.next_running, RUN_WAIT_SECONDS,
+                   "the NeXT did not run after the request to switch it on")
     testloop.wait_for_screen(host, "workspace", START_WAIT_SECONDS)
     return time.monotonic() - switched_on
 
@@ -640,7 +804,51 @@ def check_restart(host, who):
     panel, off = power_off(host, who)
     extend_lease(host, who)
     start = switch_on(host)
-    return "Power panel after %d s, switched off %d s after Return, Workspace %d s after the power key" % (panel, off, start)
+    return "Power panel after %d s, switched off %d s after Return, Workspace %d s after it was switched on" % (
+        panel, off, start)
+
+
+def switched_on_again(host, who):
+    """Switches the NeXT on HOST on again for WHO's lease after a kernel that did not go onto it (switch_on()), and
+    says how that went, as a clause of the failure's message."""
+    extend_lease(host, who)
+    try:
+        seconds = switch_on(host)
+    except testloop.TestLoopError as failure:
+        return "the NeXT could not be switched on again: %s" % failure
+    return "the NeXT was switched on again and showed its Workspace after %d s" % seconds
+
+
+def put_kernel(host, kernel, who):
+    """Puts the kernel at KERNEL on HOST for WHO's lease and waits for NeXTSTEP on it: NeXTSTEP shut down from its
+    Power panel (power_off()), the kernel put on the card and the Pi restarted into it (testloop.restart_into()),
+    which has to report the commit the kernel's banner names, its Workspace, and SETTLE_AFTER_START_SECONDS more.
+    Returns the status of the Pi on the new kernel.
+
+    Raises CheckFailed before anything on HOST changes where there is no file at KERNEL or the Pi would not take it
+    (testloop.require_deployable()). Raises CheckFailed, after switching the NeXT on again (switched_on_again()),
+    where the kernel does not go onto HOST once NeXTSTEP is shut down."""
+    if not os.path.isfile(kernel):
+        raise CheckFailed("there is no kernel at %s; nothing on %s changed" % (kernel, host))
+    try:
+        testloop.require_deployable(host, kernel)
+    except testloop.TestLoopError as refusal:
+        raise CheckFailed("%s; nothing on %s changed" % (refusal, host)) from refusal
+    note("NeXTSTEP on %s shuts down from its Power panel" % host)
+    power_off(host, who)
+    extend_lease(host, who)
+    note("%s goes onto %s" % (kernel, host))
+    try:
+        after = testloop.restart_into(host, kernel, testloop.kernel_commit(kernel))
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s did not go onto %s: %s; %s, and no check ran"
+                          % (kernel, host, failure, switched_on_again(host, who))) from failure
+    extend_lease(host, who)
+    testloop.wait_for_screen(host, "workspace", START_WAIT_SECONDS)
+    extend_lease(host, who)
+    note("NeXTSTEP on %s settles for %d s" % (host, SETTLE_AFTER_START_SECONDS))
+    time.sleep(SETTLE_AFTER_START_SECONDS)
+    return after
 
 
 # The command.
@@ -680,6 +888,18 @@ def chosen_checks(names):
     return [name for name in ALL_CHECKS if name in names]
 
 
+def take_kernel(arguments):
+    """ARGUMENTS without KERNEL_OPTION and the FILE after it, and that FILE, None where ARGUMENTS name no kernel; or
+    None in place of both where KERNEL_OPTION has no FILE after it or comes more than once."""
+    if KERNEL_OPTION not in arguments:
+        return list(arguments), None
+    index = arguments.index(KERNEL_OPTION)
+    rest = arguments[:index] + arguments[index + 2:]
+    if index + 1 >= len(arguments) or arguments[index + 1].startswith("-") or KERNEL_OPTION in rest:
+        return None
+    return rest, arguments[index + 1]
+
+
 def usage():
     """Prints the module's docstring and returns EXIT_USAGE."""
     print(__doc__.strip(), file=sys.stderr)
@@ -687,16 +907,22 @@ def usage():
 
 
 def main(arguments):
-    """Runs the checks ARGUMENTS name on the Pi they name (see the module's docstring) and returns the exit code."""
+    """Runs the checks ARGUMENTS name on the Pi they name (see the module's docstring), after putting the kernel they
+    name on it, and returns the exit code."""
     arguments, who = testloop.take_who(arguments)
-    if not arguments or testloop.WHO_OPTION in arguments:
+    taken = take_kernel(arguments)
+    if taken is None or not taken[0] or testloop.WHO_OPTION in taken[0]:
         return usage()
+    arguments, kernel = taken
     host, names = arguments[0], chosen_checks(arguments[1:])
     if names is None:
         return usage()
     try:
         testloop.require_lease(host, who)
         testloop.LEASES[host] = who
+        if kernel is not None:
+            extend_lease(host, who)
+            put_kernel(host, kernel, who)
         commit = testloop.status(host).get("commit")
         held = True
         for name in names:

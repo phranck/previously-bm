@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
-"""Tests of checks.py's logic that needs no Pi: reading the stream and the
-speed lines, finding the title bar, the pointer and the drag, and counting the
-pixels in which two pictures differ with ImageMagick.
+"""Tests of checks.py's logic that needs no Pi: reading the stream, working
+out the speed from two readings of the structured state, waiting for the F12
+menu and for the NeXT to run in that state, switching the NeXT on, putting a
+kernel on the Pi with --kernel, finding the title bar, the pointer and the
+drag, and counting the pixels in which two pictures differ with ImageMagick.
 
     python3 tests/pi/checks_test.py
 
-The tests of the pictures need ImageMagick's magick on the PATH and are
+The Pi is played by stand-ins for testloop's requests, as the admin answers
+them. The tests of the pictures need ImageMagick's magick on the PATH and are
 skipped where it is not. Only Python's standard library is needed besides
 (docs/adr/0008).
 """
 
+import contextlib
+import io
+import json
+import os
 import shutil
 import tempfile
+import time
 import unittest
 import unittest.mock
 
@@ -41,6 +49,119 @@ HEIGHT = 832
 BACKGROUND = bytes((0x55, 0x55, 0x77))
 # A white pixel.
 WHITE = b"\xff\xff\xff"
+
+# The readings SharesTest works out the speed between, the figures TestShares in
+# emulator/previous/machine/machine_test.cpp gives SharesBetween(): both clocks at `33` MHz, ten seconds apart, the
+# m68k's count 66 million cycles on, 20% of its clock, and the i860's 165 million on, half of its clock.
+MEGAHERTZ = 33
+BEFORE_MICROSECONDS = 1000000
+AFTER_MICROSECONDS = 11000000
+BEFORE_M68K = 4000000
+AFTER_M68K = 70000000
+BEFORE_I860 = 1000000
+AFTER_I860 = 166000000
+# The i860's count in a later reading whose board the earlier had not: a tenth of its clock in ten seconds.
+NEW_BOARD_I860 = 33000000
+# The m68k's count in a later reading after the NeXT started again, below the earlier reading's.
+RESTARTED_M68K = 3300000
+# How often the NeXT had started in the readings, and once more.
+STARTS = 1
+STARTS_AGAIN = 2
+
+# The shortened waits of the tests that wait for the state, in seconds: a deadline, the pause between two asks, and
+# how much later than its deadline a wait may end at most.
+QUICK_SECONDS = 0.2
+QUICK_POLL_SECONDS = 0.01
+LATE_SECONDS = 1.0
+# The Pi the tests act on, by the name pilock.py leases it under, the session they act for, and the model its status
+# names, whose firmware loads previously-pi4.img (testloop.BOARDS).
+PI = "next4"
+SESSION = "checks-test-session"
+PI_MODEL = "Raspberry Pi 4"
+# The kernel's file the Pi 4 loads, and one it does not, as a scratch series named one.
+LOADED_KERNEL = "previously-pi4.img"
+UNLOADED_KERNEL = "div2.img"
+# The banner of a committed build, and the commit it names (testloop.BANNER).
+KERNEL_COMMIT = "abc1234"
+KERNEL_BANNER = "Previously 0.2.0 (%s, Previous r1858)" % KERNEL_COMMIT
+# The banner of a build of uncommitted changes from the same commit (testloop.DIRTY_SUFFIX).
+DIRTY_KERNEL_BANNER = "Previously 0.2.0 (%s%s, Previous r1858)" % (KERNEL_COMMIT, testloop.DIRTY_SUFFIX)
+# The seconds a stand-in switch_on() reports until the Workspace.
+SWITCH_ON_SECONDS = 42
+
+
+def clock(cycles):
+    """A clock of a speed reading with CYCLES at MEGAHERTZ, as the admin writes it, or None for None."""
+    return None if cycles is None else {checks.CYCLES_MEMBER: cycles, checks.MEGAHERTZ_MEMBER: MEGAHERTZ}
+
+
+def speed_state(microseconds, m68k, i860=None, starts=STARTS):
+    """A structured state with a speed reading at MICROSECONDS, the m68k's count M68K and the i860's I860 (None for no
+    board), and STARTS starts of the NeXT, as the admin writes it."""
+    return {testloop.PREVIOUS_MEMBER: {testloop.RUNNING_MEMBER: True, testloop.STARTS_MEMBER: starts,
+                                       testloop.DIALOG_MEMBER: testloop.NO_DIALOG},
+            checks.SPEED_MEMBER: {checks.UPTIME_MEMBER: microseconds, checks.M68K_MEMBER: clock(m68k),
+                                  checks.I860_MEMBER: clock(i860)},
+            checks.MENU_MEMBER: False}
+
+
+def next_state(running=True, dialog=testloop.NO_DIALOG, menu=False):
+    """A structured state in which the NeXT runs where RUNNING, waits in DIALOG and shows the F12 menu where MENU."""
+    return {testloop.PREVIOUS_MEMBER: {testloop.RUNNING_MEMBER: running, testloop.STARTS_MEMBER: STARTS,
+                                       testloop.DIALOG_MEMBER: dialog},
+            checks.SPEED_MEMBER: None, checks.MENU_MEMBER: menu}
+
+
+# The state of a NeXT that is switched off.
+SWITCHED_OFF = next_state(running=False, dialog=testloop.SWITCHED_OFF_DIALOG)
+
+
+class StandInAdmin:
+    """testloop.request() as the admin answers it: each ask of the structured state gets the next of STATES, the last
+    one over and over, and the request to switch the NeXT on gets ACTION. SENT lists the paths asked, in order, and
+    REQUESTS each request's path, body and method, in the same order."""
+
+    def __init__(self, states, action=None):
+        self.states = list(states)
+        self.action = action if action is not None else {testloop.ACCEPTED_MEMBER: True}
+        self.sent = []
+        self.requests = []
+
+    def __call__(self, host, path, data=None, method="GET", timeout=None, repeatable=None):
+        """Answers one request for PATH on HOST."""
+        self.sent.append(path)
+        self.requests.append((path, data, method))
+        if path == testloop.SYSTEM_STATE_ROUTE:
+            answer = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+        elif path == checks.RESTART_NEXT_ROUTE:
+            answer = self.action
+        else:
+            raise AssertionError("an unexpected request for %s" % path)
+        return json.dumps(answer).encode("utf-8")
+
+    def count(self, path):
+        """How often PATH was asked."""
+        return self.sent.count(path)
+
+
+class QuickWaits(unittest.TestCase):
+    """Shortens checks' waits for the state for a test, and puts them back after."""
+
+    def setUp(self):
+        for name, value in (("STATE_POLL_SECONDS", QUICK_POLL_SECONDS), ("OFF_STATE_WAIT_SECONDS", QUICK_SECONDS),
+                            ("RUN_WAIT_SECONDS", QUICK_SECONDS), ("SETTLE_AFTER_START_SECONDS", 0)):
+            quick = unittest.mock.patch.object(checks, name, value)
+            quick.start()
+            self.addCleanup(quick.stop)
+
+    def admin(self, states, action=None):
+        """Has testloop.request() answered by a StandInAdmin of STATES and ACTION for the rest of the test, and returns
+        it."""
+        stand_in = StandInAdmin(states, action)
+        patched = unittest.mock.patch.object(testloop, "request", stand_in)
+        patched.start()
+        self.addCleanup(patched.stop)
+        return stand_in
 
 
 def picture(width=WIDTH, height=HEIGHT, fill=BACKGROUND):
@@ -88,21 +209,233 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(checks.loads_text([]), "none")
 
 
-class SpeedLineTest(unittest.TestCase):
-    """The speed lines are read from the log with and without a NeXTdimension, and summed up as ranges."""
+class SharesTest(unittest.TestCase):
+    """NeXTSTEP's speed and the i860's share between two readings of the state, with the figures TestShares in
+    emulator/previous/machine/machine_test.cpp gives SharesBetween(), and the readings that do not measure."""
 
-    LOG = ("Nov 12 10:34:40.19 prvsly: speed 46%, i860 45%, ARM 1500 MHz 69 C; frames 19% network 0%\n"
-           "Nov 12 10:34:45.00 prvsly: something else\n"
-           "Nov 12 10:34:50.26 prvsly: speed 47%, i860 46%, ARM 1500 MHz 69 C; frames 19% network 0%\n"
-           "Nov 12 10:40:00.00 prvsly: speed 100%, ARM 2400 MHz 50 C; frames 3%\n")
+    BEFORE = speed_state(BEFORE_MICROSECONDS, BEFORE_M68K, BEFORE_I860)
 
-    def test_every_speed_line_is_read_with_the_i860_where_there_is_one(self):
-        self.assertEqual(checks.speed_lines(self.LOG), [(46, 45), (47, 46), (100, None)])
+    def test_each_counter_is_measured_against_its_own_clock(self):
+        speed, i860 = checks.shares_between(self.BEFORE, speed_state(AFTER_MICROSECONDS, AFTER_M68K, AFTER_I860))
+        self.assertEqual((checks.percent(speed), checks.percent(i860)), (20, 50))
+        self.assertEqual(checks.speed_text((speed, i860)), "speed 20%, i860 50%")
 
-    def test_a_range_is_printed_where_the_lines_differ(self):
-        self.assertEqual(checks.speeds_text([(46, 45), (47, 45)]), "speed 46 to 47%, i860 45% (2 lines)")
-        self.assertEqual(checks.speeds_text([(100, None)]), "speed 100% (1 lines)")
-        self.assertEqual(checks.speeds_text([]), "no speed line")
+    def test_no_i860_share_without_a_board_in_the_later_reading(self):
+        shares = checks.shares_between(self.BEFORE, speed_state(AFTER_MICROSECONDS, AFTER_M68K))
+        self.assertIsNone(shares[1])
+        self.assertEqual(checks.speed_text(shares), "speed 20%")
+
+    def test_a_board_the_earlier_reading_had_not_counts_from_0(self):
+        _, i860 = checks.shares_between(speed_state(BEFORE_MICROSECONDS, BEFORE_M68K),
+                                        speed_state(AFTER_MICROSECONDS, AFTER_M68K, NEW_BOARD_I860))
+        self.assertEqual(checks.percent(i860), 10)
+
+    def test_readings_across_a_restart_are_refused(self):
+        refused = {
+            "the NeXT started again": speed_state(AFTER_MICROSECONDS, AFTER_M68K, AFTER_I860, STARTS_AGAIN),
+            "the m68k's counter started again": speed_state(AFTER_MICROSECONDS, RESTARTED_M68K, AFTER_I860),
+            "the i860's counter started again": speed_state(AFTER_MICROSECONDS, AFTER_M68K, BEFORE_I860 - 1),
+            "the Pi started again": speed_state(BEFORE_MICROSECONDS - 1, AFTER_M68K, AFTER_I860),
+            "no time passed": speed_state(BEFORE_MICROSECONDS, AFTER_M68K, AFTER_I860),
+        }
+        for case, after in refused.items():
+            with self.subTest(case=case), self.assertRaises(checks.CheckFailed):
+                checks.shares_between(self.BEFORE, after)
+
+    def test_a_state_without_a_reading_is_refused(self):
+        without = next_state()
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.shares_between(without, self.BEFORE)
+        self.assertIn("has not run yet", str(raised.exception))
+        del without[checks.SPEED_MEMBER]
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.shares_between(self.BEFORE, without)
+        self.assertIn("gives none", str(raised.exception))
+
+    def test_a_share_is_rounded_as_the_log_rounds_it(self):
+        # As Percent() in machine_test.cpp, and a half that Python's round() would take down to the even 12.
+        self.assertEqual([checks.percent(share) for share in (1.0, 0.0, 0.336, 0.334, 0.125)], [100, 0, 34, 33, 13])
+
+
+class MenuTest(QuickWaits):
+    """The menu check presses F12 once each way and asks the state whether the menu shows."""
+
+    def test_the_wait_ends_once_the_state_says_the_menu_shows(self):
+        admin = self.admin([next_state(), next_state(), next_state(menu=True)])
+        checks.wait_for_menu(PI, True, QUICK_SECONDS)
+        self.assertEqual(admin.sent, [testloop.SYSTEM_STATE_ROUTE] * 3)
+
+    def test_a_menu_that_does_not_show_fails_at_the_deadline(self):
+        self.admin([next_state()])
+        started = time.monotonic()
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.wait_for_menu(PI, True, QUICK_SECONDS)
+        self.assertLess(time.monotonic() - started, QUICK_SECONDS + LATE_SECONDS)
+        self.assertIn("did not show", str(raised.exception))
+
+    def test_a_state_that_does_not_say_fails_at_once(self):
+        without = next_state()
+        del without[checks.MENU_MEMBER]
+        admin = self.admin([without])
+        with self.assertRaises(checks.CheckFailed):
+            checks.wait_for_menu(PI, True, QUICK_SECONDS)
+        self.assertEqual(admin.sent, [testloop.SYSTEM_STATE_ROUTE])
+
+    def test_the_check_opens_and_closes_the_menu_with_one_f12_each(self):
+        self.admin([next_state(), next_state(menu=True), next_state(menu=False)])
+        with unittest.mock.patch.object(testloop, "key") as pressed, \
+                unittest.mock.patch.object(checks, "read_cores", return_value=[0.0, 100.0]):
+            text = checks.check_menu(PI)
+        self.assertEqual([call.args[1] for call in pressed.call_args_list], [testloop.USAGE_F12] * 2)
+        self.assertEqual(text, "open: cores 0.0 100.0; closed: cores 0.0 100.0")
+
+    def test_the_check_presses_nothing_where_the_next_does_not_run_in_nextstep(self):
+        for state in (next_state(menu=True), SWITCHED_OFF):
+            self.admin([state])
+            with self.subTest(state=state), unittest.mock.patch.object(testloop, "key") as pressed:
+                with self.assertRaises(checks.CheckFailed):
+                    checks.check_menu(PI)
+                pressed.assert_not_called()
+
+
+class SwitchOnTest(QuickWaits):
+    """The NeXT is switched on with restart_next once the state says it is off, and has to run before the Workspace
+    is waited for."""
+
+    def setUp(self):
+        super().setUp()
+        patched = unittest.mock.patch.object(testloop, "wait_for_screen", return_value=b"workspace")
+        self.workspace = patched.start()
+        self.addCleanup(patched.stop)
+
+    def test_the_request_is_sent_once_and_a_running_next_goes_on_to_the_workspace(self):
+        admin = self.admin([SWITCHED_OFF, SWITCHED_OFF, next_state()])
+        checks.switch_on(PI)
+        self.assertEqual(admin.count(checks.RESTART_NEXT_ROUTE), 1)
+        self.assertEqual(admin.sent.index(checks.RESTART_NEXT_ROUTE), 1)
+        self.workspace.assert_called_once_with(PI, "workspace", checks.START_WAIT_SECONDS)
+
+    def test_the_request_is_a_post_with_an_empty_body(self):
+        # The admin answers a body of `{}` with 400 request.unreadable and takes only an empty one, as measured on
+        # next4.
+        admin = self.admin([SWITCHED_OFF, next_state()])
+        checks.switch_on(PI)
+        self.assertEqual(admin.requests[1], (checks.RESTART_NEXT_ROUTE, b"", "POST"))
+
+    def test_a_next_that_stays_switched_off_fails_within_the_deadline(self):
+        admin = self.admin([SWITCHED_OFF])
+        started = time.monotonic()
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.switch_on(PI)
+        self.assertLess(time.monotonic() - started, 2 * QUICK_SECONDS + LATE_SECONDS)
+        self.assertIn("did not run", str(raised.exception))
+        self.assertEqual(admin.count(checks.RESTART_NEXT_ROUTE), 1)
+        self.workspace.assert_not_called()
+
+    def test_a_request_previous_does_not_take_fails(self):
+        admin = self.admin([SWITCHED_OFF], {testloop.ACCEPTED_MEMBER: False, testloop.REASON_MEMBER: "previous_busy"})
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.switch_on(PI)
+        self.assertIn("previous_busy", str(raised.exception))
+        self.assertEqual(admin.sent, [testloop.SYSTEM_STATE_ROUTE, checks.RESTART_NEXT_ROUTE])
+        self.workspace.assert_not_called()
+
+    def test_a_next_that_does_not_show_it_is_off_is_not_asked(self):
+        admin = self.admin([next_state()])
+        with self.assertRaises(checks.CheckFailed):
+            checks.switch_on(PI)
+        self.assertEqual(admin.count(checks.RESTART_NEXT_ROUTE), 0)
+
+
+class KernelTest(QuickWaits):
+    """--kernel refuses a kernel the Pi would not take before anything on it changes, and stops with the NeXT switched
+    on again where the kernel does not go onto the Pi after the shutdown."""
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        self.calls = []
+        for module, name, value in (
+                (testloop, "status", lambda host: {"model": PI_MODEL, "commit": KERNEL_COMMIT}),
+                (checks, "power_off", lambda host, who: self.calls.append("power_off")),
+                (checks, "extend_lease", lambda host, who: None),
+                (checks, "switch_on", lambda host: self.calls.append("switch_on") or SWITCH_ON_SECONDS),
+                (testloop, "wait_for_screen", lambda host, name, seconds: self.calls.append(name)),
+                (testloop, "put", lambda host, path: self.calls.append("put")),
+                (testloop, "key", lambda host, usage: self.calls.append(usage))):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def kernel(self, name, banner=KERNEL_BANNER):
+        """A kernel named NAME in the test's folder, with BANNER, KERNEL_BANNER by default, and its path."""
+        path = os.path.join(self.folder, name)
+        with open(path, "wb") as kernel_file:
+            kernel_file.write(b"\x00ELF " + banner.encode("ascii") + b"\x00")
+        return path
+
+    def restart(self, outcome):
+        """Has testloop.restart_into() raise OUTCOME where it is an error and return it otherwise, recording its
+        expected commit."""
+        def restart_into(host, path, expected_git=None):
+            self.calls.append(("restart_into", expected_git))
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+        patched = unittest.mock.patch.object(testloop, "restart_into", restart_into)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def test_a_kernel_the_pi_does_not_load_is_refused_before_anything_changes(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.put_kernel(PI, self.kernel(UNLOADED_KERNEL), SESSION)
+        self.assertIn(LOADED_KERNEL, str(raised.exception))
+        self.assertIn("nothing on %s changed" % PI, str(raised.exception))
+        self.assertEqual(self.calls, [])
+
+    def test_a_kernel_built_from_uncommitted_changes_is_refused_before_anything_reaches_the_pi(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        with unittest.mock.patch.object(testloop, "status") as asked, \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.put_kernel(PI, self.kernel(LOADED_KERNEL, DIRTY_KERNEL_BANNER), SESSION)
+        self.assertIn(DIRTY_KERNEL_BANNER, str(raised.exception))
+        self.assertIn("nothing on %s changed" % PI, str(raised.exception))
+        asked.assert_not_called()
+        self.assertEqual(self.calls, [])
+
+    def test_a_missing_kernel_is_refused_before_anything_changes(self):
+        with self.assertRaises(checks.CheckFailed):
+            checks.put_kernel(PI, os.path.join(self.folder, LOADED_KERNEL), SESSION)
+        self.assertEqual(self.calls, [])
+
+    def test_a_kernel_that_does_not_go_on_switches_the_next_on_again_and_runs_no_check(self):
+        self.restart(testloop.TestLoopError("%s did not come back within 120 s" % PI))
+        kernel = self.kernel(LOADED_KERNEL)
+        errors = io.StringIO()
+        with unittest.mock.patch.object(testloop, "require_lease"), \
+                unittest.mock.patch.object(checks, "run_check") as checked, contextlib.redirect_stderr(errors):
+            returned = checks.main([PI, checks.KERNEL_OPTION, kernel, "cores", testloop.WHO_OPTION, SESSION])
+        self.assertEqual(returned, checks.EXIT_FAILED)
+        checked.assert_not_called()
+        self.assertEqual(self.calls, ["power_off", ("restart_into", KERNEL_COMMIT), "switch_on"])
+        self.assertIn("switched on again", errors.getvalue())
+        self.assertIn("no check ran", errors.getvalue())
+
+    def test_a_kernel_that_goes_on_is_waited_for_before_the_checks(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        kernel = self.kernel(LOADED_KERNEL)
+        printed = io.StringIO()
+        with unittest.mock.patch.object(testloop, "require_lease"), \
+                unittest.mock.patch.object(checks, "run_check", return_value=(True, "held")) as checked, \
+                contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
+            returned = checks.main([PI, checks.KERNEL_OPTION, kernel, "cores", testloop.WHO_OPTION, SESSION])
+        self.assertEqual(returned, checks.EXIT_OK)
+        self.assertEqual(self.calls, ["power_off", ("restart_into", KERNEL_COMMIT), "workspace"])
+        checked.assert_called_once_with(PI, SESSION, "cores")
+        self.assertEqual(printed.getvalue(), "%s %s cores: held\n" % (PI, KERNEL_COMMIT))
 
 
 class TitleBarTest(unittest.TestCase):
@@ -248,6 +581,24 @@ class CommandTest(unittest.TestCase):
     def test_without_a_session_nothing_is_sent(self):
         with unittest.mock.patch.object(testloop, "exchange") as sent, unittest.mock.patch("sys.stderr"):
             self.assertEqual(checks.main(["next4", "cores"]), testloop.EXIT_NO_WHO)
+            self.assertEqual(checks.main(["next4", checks.KERNEL_OPTION, LOADED_KERNEL]), testloop.EXIT_NO_WHO)
+        sent.assert_not_called()
+
+    def test_the_kernel_option_is_taken_wherever_it_stands(self):
+        self.assertEqual(checks.take_kernel(["next4", "cores"]), (["next4", "cores"], None))
+        self.assertEqual(checks.take_kernel(["next4", checks.KERNEL_OPTION, LOADED_KERNEL, "cores", "load"]),
+                         (["next4", "cores", "load"], LOADED_KERNEL))
+        self.assertEqual(checks.take_kernel(["next4", "drag", checks.KERNEL_OPTION, LOADED_KERNEL]),
+                         (["next4", "drag"], LOADED_KERNEL))
+
+    def test_a_kernel_option_without_its_file_or_given_twice_is_refused(self):
+        for arguments in (["next4", checks.KERNEL_OPTION],
+                          ["next4", checks.KERNEL_OPTION, testloop.WHO_OPTION],
+                          ["next4", checks.KERNEL_OPTION, LOADED_KERNEL, checks.KERNEL_OPTION, LOADED_KERNEL]):
+            with self.subTest(arguments=arguments):
+                self.assertIsNone(checks.take_kernel(arguments))
+        with unittest.mock.patch.object(testloop, "exchange") as sent, unittest.mock.patch("sys.stderr"):
+            self.assertEqual(checks.main(["next4", checks.KERNEL_OPTION, testloop.WHO_OPTION, "me"]), checks.EXIT_USAGE)
         sent.assert_not_called()
 
 

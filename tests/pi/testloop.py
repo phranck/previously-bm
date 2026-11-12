@@ -93,6 +93,10 @@ BOARDS = {
 # in emulator/previous/machine/previous_run.cpp), which tests/pi/dialogwatch.py
 # looks for.
 SWITCHED_OFF = "the NeXT switched itself off"
+# What the log says when the admin switched the NeXT off at once, without
+# NeXTSTEP shutting down, which leaves its disks as a power cut does
+# (kSwitchedOffNowLine in emulator/previous/machine/previous_run.cpp).
+SWITCHED_OFF_AT_ONCE = "the NeXT is switched off at once, as asked"
 # The field of /api/status that tells whether the NeXT runs: true from its
 # start until it switches itself off, is switched off or halts, false
 # otherwise (EmulatorRoutes::WriteStatus() in
@@ -144,6 +148,26 @@ KERNEL_ROUTE = "/api/kernel"
 # Where a test build's admin answers the claim code its screen shows, without
 # a session (interface/admin-test/test_routes.hpp).
 CLAIM_CODE_ROUTE = "/api/test/claim-code"
+# The admin's structured state of the kernel, Previous and the NeXT, which
+# every build answers while its utcp setting is on
+# (interface/admin-utcp/system_routes.hpp).
+SYSTEM_STATE_ROUTE = "/api/test/system-state"
+# The member of the structured state that holds Previous's state
+# (WriteState() in interface/admin-utcp/system_routes.cpp), and in it whether
+# the NeXT runs, switched on; how often it has started; and the dialog it
+# waits in: NO_DIALOG while none waits, SWITCHED_OFF_DIALOG once it is
+# switched off (DialogName() in emulator/previous/machine/state.cpp).
+PREVIOUS_MEMBER = "previous"
+RUNNING_MEMBER = "running"
+STARTS_MEMBER = "starts"
+DIALOG_MEMBER = "dialog"
+NO_DIALOG = "none"
+SWITCHED_OFF_DIALOG = "switched_off"
+# The members of the answer to a native Previous action under /api/test/
+# (WriteAction() in interface/admin-utcp/system_routes.cpp): whether Previous
+# took the request, and the reason it did not, such as `previous_busy`.
+ACCEPTED_MEMBER = "accepted"
+REASON_MEMBER = "reason"
 # The key endpoint's pressed= for a key pressed and let go in one request
 # (interface/test-api/testapi.cpp).
 KEY_TAPPED = 2
@@ -484,6 +508,59 @@ def status(host):
     return json.loads(request(host, "/api/status"))
 
 
+def system_state(host):
+    """The admin's structured state on HOST (SYSTEM_STATE_ROUTE) as a dict:
+    the kernel, Previous and its dialog, the display, the latest reading of
+    the counters the NeXT's speed is measured by, whether the F12 menu shows,
+    the disk the NeXT starts from and the drives."""
+    return json.loads(request(host, SYSTEM_STATE_ROUTE))
+
+
+def next_switched_off(state):
+    """Whether the structured STATE says the NeXT is switched off: it does not
+    run, and Previous shows that it is switched off (SWITCHED_OFF_DIALOG),
+    whether NeXTSTEP switched it off or the admin did at once."""
+    previous = state.get(PREVIOUS_MEMBER, {})
+    return previous.get(RUNNING_MEMBER) is False and previous.get(DIALOG_MEMBER) == SWITCHED_OFF_DIALOG
+
+
+def next_running(state):
+    """Whether the structured STATE says the NeXT runs, switched on
+    (RUNNING_MEMBER)."""
+    return state.get(PREVIOUS_MEMBER, {}).get(RUNNING_MEMBER) is True
+
+
+def nextstep_shut_down(host):
+    """Whether NeXTSTEP on HOST is shut down cleanly, so that its next start
+    checks no disk: the structured state says the NeXT is switched off
+    (next_switched_off()), and the log's last switch-off is NeXTSTEP's own
+    (SWITCHED_OFF) rather than the admin's at once (SWITCHED_OFF_AT_ONCE),
+    which the state does not tell apart. False where the admin refuses the
+    state, with its utcp setting off, or the log, as a release does, since
+    NeXTSTEP may be up then."""
+    try:
+        if not next_switched_off(system_state(host)):
+            return False
+        log = read_log(host)
+    except Refused:
+        return False
+    return log.rfind(SWITCHED_OFF) > log.rfind(SWITCHED_OFF_AT_ONCE)
+
+
+def native_action(host, route):
+    """Asks HOST's admin for the native Previous action at ROUTE that takes
+    no input, such as /api/test/restart-next, once: a request that loses its
+    connection is not sent again, as the action may have been taken. The
+    request is a POST with an empty body, because the admin refuses any body
+    for such an action, `{}` included, as request.unreadable (NoInput() in
+    interface/admin-utcp/json_response.hpp). Returns
+    (accepted, reason): whether Previous took the request, a claim of no more
+    than that, and the reason the admin gives where it did not, None where it
+    did or gives none."""
+    answer = json.loads(request(host, route, b"", "POST"))
+    return answer.get(ACCEPTED_MEMBER) is True, answer.get(REASON_MEMBER)
+
+
 def require_test_build(host):
     """Raises TestLoopError unless HOST runs a test build."""
     if not status(host).get("test_build"):
@@ -659,41 +736,81 @@ def is_dirty(commit):
     return commit.partition(TIME_SEPARATOR)[0].endswith(DIRTY_SUFFIX)
 
 
+def kernel_banner(kernel_path):
+    """The banner of the kernel at KERNEL_PATH (BANNER) as a match, whose
+    group 1 is the commit it was built from; None for a file that carries
+    none."""
+    with open(kernel_path, "rb") as kernel_file:
+        return BANNER.search(kernel_file.read())
+
+
+def kernel_commit(kernel_path):
+    """The commit the kernel at KERNEL_PATH was built from, as its banner
+    names it and /api/status reports it once the kernel runs; None for a
+    file that carries no banner."""
+    found = kernel_banner(kernel_path)
+    return found.group(1).decode("ascii", "replace") if found else None
+
+
 def refuse_dirty_kernel(kernel_path):
     """Raises TestLoopError, naming the banner, if the kernel at KERNEL_PATH
     was built from uncommitted changes: no check needs such a kernel, and
     the commit it reports would not say what it holds."""
-    with open(kernel_path, "rb") as kernel_file:
-        found = BANNER.search(kernel_file.read())
+    found = kernel_banner(kernel_path)
     if found and is_dirty(found.group(1).decode("ascii", "replace")):
         raise TestLoopError('%s carries the banner "%s", a build of uncommitted changes: commit them and build '
                             "again, it is not deployed" % (kernel_path, found.group(0).decode("ascii", "replace")))
 
 
+def require_deployable(host, kernel_path):
+    """Raises TestLoopError where deploy() would refuse the kernel at
+    KERNEL_PATH for HOST: one built from uncommitted changes
+    (refuse_dirty_kernel()), which is refused before anything reaches HOST,
+    and a file not named as the kernel HOST's firmware loads (BOARDS, by the
+    model /api/status names). Nothing but that status request reaches HOST,
+    so a caller can ask before it changes anything on the Pi."""
+    refuse_dirty_kernel(kernel_path)
+    _, expected_name = board(status(host).get("model", ""))
+    if os.path.basename(kernel_path) != expected_name:
+        raise TestLoopError("%s loads %s, not %s: the kernel's file has to carry that name"
+                            % (host, expected_name, os.path.basename(kernel_path)))
+
+
 def deploy(host, kernel_path, expected_git=None, without_shutdown=False):
     """Puts the kernel at KERNEL_PATH on HOST's SD card and restarts into it.
 
-    A kernel built from uncommitted changes is refused before anything
-    reaches HOST (refuse_dirty_kernel()). The file name has to be the one
-    HOST's firmware loads. NeXTSTEP is shut
+    A kernel deploy would not take (require_deployable()) is refused before
+    anything changes on HOST. NeXTSTEP is shut
     down first, unless WITHOUT_SHUTDOWN, which the first test build on a Pi
-    still running a release needs (its next start then checks the disk).
+    still running a release needs; where NeXTSTEP is not shut down cleanly
+    then (nextstep_shut_down()), a line says that its next start checks the
+    disk.
+    restart_into() then puts the kernel on the card and restarts the Pi, and
+    returns the status of the restarted Pi, which with EXPECTED_GIT has to
+    report that version and a test build.
+    """
+    require_deployable(host, kernel_path)
+    if not without_shutdown:
+        shutdown(host)
+    elif not nextstep_shut_down(host):
+        print("NeXTSTEP is not shut down: its next start checks the disk.")
+    return restart_into(host, kernel_path, expected_git)
+
+
+def restart_into(host, kernel_path, expected_git=None):
+    """Puts the kernel at KERNEL_PATH on HOST's SD card and restarts HOST
+    into it, NeXTSTEP left as it is: deploy() shuts it down first, and so
+    does a caller that powered it off itself (tests/pi/checks.py).
+
     The Pi counts as restarted once its status names a boot other than the
     one it named just before the restart, as the admin's page tells it,
     whether or not the reboot request was answered;
     with EXPECTED_GIT it must then also report that version and a test
     build, or the firmware started another kernel.
-    Returns the status of the restarted Pi.
+    Returns the status of the restarted Pi. Raises TestLoopError where HOST
+    did not come back within RESTART_WAIT_SECONDS, or came back with another
+    kernel than EXPECTED_GIT.
     """
-    refuse_dirty_kernel(kernel_path)
-    _, expected_name = board(status(host).get("model", ""))
-    if os.path.basename(kernel_path) != expected_name:
-        raise TestLoopError("%s loads %s, not %s"
-                            % (host, expected_name, os.path.basename(kernel_path)))
-    if without_shutdown:
-        print("NeXTSTEP is not shut down: its next start checks the disk.")
-    else:
-        shutdown(host)
     put(host, kernel_path)
     boot_before = status(host).get("boot")
     try:

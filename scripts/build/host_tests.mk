@@ -78,6 +78,8 @@ test: $(PROGRAMS)
 	@python3 tests/pi/pilock_test.py
 	@python3 tests/pi/dialogwatch_test.py
 	@python3 tests/pi/reboot_response_test.py
+	@python3 tests/pi/screens_test.py
+	@python3 tests/pi/checks_test.py
 	@python3 tests/desktop/run_test.py
 	@python3 scripts/gates/depends_test.py
 	@python3 scripts/gates/circle_options_test.py

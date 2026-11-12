@@ -1,0 +1,649 @@
+#!/usr/bin/env python3
+"""Checks the NeXT running on a leased test Pi and prints one line a check.
+
+    checks.py HOST [CHECK...] --who NAME
+
+Without a CHECK it runs cores, menu, drag and load, in that order. restart
+runs only where it is named, as it takes several minutes.
+
+    cores    the cores' load from the admin's activity stream and the log's
+             last speed lines, with NeXTSTEP as it is
+    menu     the cores' load with the F12 menu open, and after it closed
+    drag     a File Viewer dragged by its title bar, compared pixel for pixel
+             with itself before the drag, and dragged back
+    load     the File Viewer dragged to and fro for LOAD_SECONDS, with the
+             cores' load meanwhile and the speed lines logged in that time
+    restart  NeXTSTEP shut down from its Power panel and the NeXT switched on
+             again, with the seconds each step took
+
+Each line begins with HOST, the commit of the kernel the Pi runs and the
+check's name. The drag and load checks need the Workspace with a File Viewer
+on it, the first window whose title bar is found from the top of the screen.
+Every picture is compared with ImageMagick (`magick`), which has to be on the
+PATH. The power key is pressed once a step and never again while NeXTSTEP
+takes its time (#210), and every wait allows for screenshots that take a
+minute on a slow NeXT (#205).
+
+The command runs only for the session NAME and the lease token in
+PILOCK_TOKEN that hold the Pi's lease (tests/pi/pilock.py), and gives the
+lease MAX_LEASE_MINUTES more before each check and each step of restart. It
+exits with EXIT_OK where every check held, EXIT_FAILED where one did not,
+and with testloop.py's codes for a missing lease or a wrong command line.
+"""
+
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+
+import pilock
+import screens
+import testloop
+
+# The checks by their name on the command line, in the order they run.
+ALL_CHECKS = ("cores", "menu", "drag", "load", "restart")
+# The checks that run where none is named: all but restart.
+DEFAULT_CHECKS = ("cores", "menu", "drag", "load")
+# The exit code where every check held: `0`.
+EXIT_OK = testloop.EXIT_OK
+# The exit code where a check did not hold or could not be done: `1`.
+EXIT_FAILED = testloop.EXIT_FAILED
+# The exit code for a wrong command line: `2`, as testloop.py's.
+EXIT_USAGE = testloop.EXIT_USAGE
+
+# The admin's stream of what the board does (kPathStream in
+# interface/admin-board/activity_routes.cpp). It sends the cores' load five
+# times a second (kCoresEverySeconds in interface/admin-board/activity_stream.hpp).
+STREAM_PATH = "/api/activity/stream"
+# What begins a line of the stream that carries an event's data, as Server-Sent Events have it.
+STREAM_DATA_PREFIX = "data: "
+# The member of an event that holds each core's load in percent (kKeyCores in
+# interface/admin-board/activity_readings.cpp).
+CORES_MEMBER = "cores"
+# How long the cores' load is read for the cores and menu checks, in seconds: `5`, about 25 readings.
+CORE_READING_SECONDS = 5
+# The longest one read of the stream may wait, in seconds: `30`, as a Pi whose
+# emulator never waits answers slowly (#205).
+STREAM_TIMEOUT_SECONDS = 30
+# The places a load in percent is printed with: `1`, as the stream gives it.
+LOAD_PLACES = 1
+
+# A speed line of the log (ReportSpeed() in emulator/previous/machine/front_end.cpp):
+# NeXTSTEP's speed, then the i860's share of its clock while a NeXTdimension is there.
+SPEED_LINE = re.compile(r"prvsly: speed (\d+)%(?:, i860 (\d+)%)?")
+# The speed lines the cores check names: `3`, the last half minute, as a line comes every 10 s.
+SPEED_LINES_SHOWN = 3
+
+# How long the load check drags the window to and fro, in seconds: `60`, six speed lines.
+LOAD_SECONDS = 60
+# How far the load check drags the window each way, in the mouse's units: `120` across and `40` down.
+LOAD_SWING = (120, 40)
+
+# The mouse's units one request moves the pointer by at most: `2`, small
+# enough that NeXTSTEP does not speed the pointer up.
+MOUSE_STEP = 2
+# The pause between two of those requests, in seconds: `0.03`.
+MOUSE_PAUSE_SECONDS = 0.03
+# The mouse's units that take the pointer into the top left corner from anywhere: `2400`, more than the screen's width.
+HOME_DISTANCE = 2400
+# The mouse's units one request moves the pointer by on its way there: `50`.
+HOME_STEP = 50
+# The mouse's buttons: none held, and the left one held (bit 0, testloop.mouse()).
+NO_BUTTON = 0
+LEFT_BUTTON = 1
+# How long the button is held before and after a drag moves, in seconds: `0.5`.
+BUTTON_SETTLE_SECONDS = 0.5
+# How far the pointer moves for the mouse's units, at first: `0.57`, as measured on next4. Each move
+# measures it again, so the pointer comes to its target in a few moves on either Pi.
+FIRST_POINTER_SCALE = 0.57
+# The moves the pointer gets to reach the title bar: `5`.
+POINTER_MOVES = 5
+# How far below the title bar's top the pointer is aimed, in pixels: `8`, the bar's middle.
+POINTER_DROP = 8
+# The share of the title bar from its left end at which the pointer is aimed: a third, left of the title's text.
+POINTER_ALONG_DIVISOR = 3
+# How far the pointer may lie off its target along the bar and across it, in pixels: `40` and `6`.
+POINTER_SLACK = (40, 6)
+# How much room the pointer takes around its tip, in pixels: from `8` left and above it to `32`
+# right and below it, which holds NeXTSTEP's arrow.
+POINTER_REACH_BEFORE = 8
+POINTER_REACH_AFTER = 32
+
+# How far the drag check drags the window, in the mouse's units: `150` across and `70` up or down,
+# towards the middle of the screen.
+DRAG_DISTANCE = (150, 70)
+# How long the drag check lets NeXTSTEP draw after the drag before it looks, in seconds: `10`.
+SETTLE_SECONDS = 10
+# How many more screenshots the drag check takes until two in a row agree: `4`.
+SETTLE_LOOKS = 4
+
+# A title bar: a row of at least this many black pixels, `300`, which a File Viewer's has and the menus' do not.
+TITLE_BAR_MIN = 300
+# The first column of NeXTSTEP's dock, whose clock changes every minute: `1040`. Nothing right of it is compared.
+DOCK_LEFT = 1040
+# A pixel of the window's black frame and title bar, as a screenshot holds it.
+BLACK = b"\x00\x00\x00"
+# The bytes of one pixel of a screenshot (screens.BYTES_PER_PIXEL).
+PIXEL_BYTES = screens.BYTES_PER_PIXEL
+
+# The waits of the restart check, in seconds. The Power panel comes about two minutes after the power
+# key with a NeXTdimension, and later still on a slow NeXT (#210): `900`. NeXTSTEP switches the NeXT off
+# within `300` once the panel is confirmed. The NeXT starts to the Workspace within `900`.
+PANEL_WAIT_SECONDS = 900
+OFF_WAIT_SECONDS = 300
+START_WAIT_SECONDS = 900
+# How long the restart check waits for the screen that shows the NeXT switched off, in seconds: `120`.
+OFF_SCREEN_WAIT_SECONDS = 120
+# How long the menu check waits for the F12 menu to show and to close, in seconds: `120`.
+MENU_WAIT_SECONDS = 120
+
+
+class CheckFailed(testloop.TestLoopError):
+    """A check whose result does not hold, with what it found."""
+
+
+def note(text):
+    """Prints TEXT as a line of progress on stderr, so stdout holds only the checks' lines."""
+    print("checks: %s %s" % (time.strftime("%H:%M:%S"), text), file=sys.stderr, flush=True)
+
+
+# The cores' load.
+
+def core_readings(lines):
+    """The cores' loads the stream lines LINES carry, as lists of percents, in their order.
+
+    A line is one line of the stream without its line end. Only a data line
+    whose object has a list under CORES_MEMBER counts; a gap, which the admin
+    sends as null before it has read the cores twice, does not."""
+    readings = []
+    for line in lines:
+        if not line.startswith(STREAM_DATA_PREFIX):
+            continue
+        try:
+            event = json.loads(line[len(STREAM_DATA_PREFIX):])
+        except ValueError:
+            continue
+        cores = event.get(CORES_MEMBER) if isinstance(event, dict) else None
+        if isinstance(cores, list) and cores:
+            readings.append([float(load) for load in cores])
+    return readings
+
+
+def mean_loads(readings):
+    """Each core's mean load over READINGS, lists of percents of equal length; [] for none."""
+    if not readings:
+        return []
+    return [statistics.fmean(core) for core in zip(*readings)]
+
+
+def loads_text(loads):
+    """LOADS, percents, as the text a check prints: `0.0 100.0 97.8 0.0`, or `none` for none."""
+    return " ".join("%.*f" % (LOAD_PLACES, load) for load in loads) if loads else "none"
+
+
+class CoreReader:
+    """Reads the cores' load from HOST's activity stream in a thread of its own until stop()."""
+
+    def __init__(self, host):
+        """A reader of HOST's stream that is not started."""
+        self.host = host
+        self.lines = []
+        self.error = None
+        self._stopped = threading.Event()
+        self._thread = threading.Thread(target=self._read, name="cores of %s" % host, daemon=True)
+
+    def _read(self):
+        """Keeps the stream's lines until stop(), and the error that ended it early, if one did."""
+        address = testloop.answering(self.host)
+        request = urllib.request.Request("http://%s%s" % (address, STREAM_PATH))
+        try:
+            with urllib.request.urlopen(request, timeout=STREAM_TIMEOUT_SECONDS) as stream:
+                while not self._stopped.is_set():
+                    line = stream.readline()
+                    if not line:
+                        break
+                    self.lines.append(line.decode("utf-8", "replace").rstrip("\r\n"))
+        except OSError as error:
+            self.error = error
+
+    def start(self):
+        """Begins to read."""
+        self._thread.start()
+        return self
+
+    def stop(self):
+        """Ends the reading at the stream's next line and returns the readings (core_readings())."""
+        self._stopped.set()
+        self._thread.join(STREAM_TIMEOUT_SECONDS)
+        readings = core_readings(list(self.lines))
+        if not readings:
+            raise CheckFailed("the activity stream gave no cores' load%s" % (": %s" % self.error if self.error else ""))
+        return readings
+
+
+def read_cores(host, seconds=CORE_READING_SECONDS):
+    """Each core's mean load on HOST over SECONDS of its activity stream."""
+    reader = CoreReader(host).start()
+    time.sleep(seconds)
+    return mean_loads(reader.stop())
+
+
+# The speed lines.
+
+def speed_lines(log):
+    """The speed lines of the log text LOG, oldest first, as (speed, i860) in percent; i860 is None
+    where no NeXTdimension was there."""
+    found = []
+    for match in SPEED_LINE.finditer(log):
+        found.append((int(match.group(1)), int(match.group(2)) if match.group(2) is not None else None))
+    return found
+
+
+def span_text(values):
+    """VALUES, percents, as `59%` where they agree and `59 to 60%` where they do not."""
+    low, high = min(values), max(values)
+    return "%d%%" % low if low == high else "%d to %d%%" % (low, high)
+
+
+def speeds_text(lines):
+    """The speed lines LINES ((speed, i860) pairs) as a check prints them: `speed 59 to 60%, i860 57%`."""
+    if not lines:
+        return "no speed line"
+    text = "speed %s" % span_text([speed for speed, _ in lines])
+    shares = [share for _, share in lines if share is not None]
+    if shares:
+        text += ", i860 %s" % span_text(shares)
+    return text + " (%d lines)" % len(lines)
+
+
+# Pictures.
+
+def title_bar(ppm, left_of=DOCK_LEFT):
+    """The first title bar from the top of the screenshot PPM, left of the column LEFT_OF, as (left,
+    top, width) in pixels, or None where there is none.
+
+    A title bar is the first row that holds a run of at least TITLE_BAR_MIN
+    black pixels; its run is taken to its end, which is the bar's right end."""
+    width, height, pixels = screens.picture(ppm)
+    run = BLACK * TITLE_BAR_MIN
+    for top in range(height):
+        row = pixels[top * width * PIXEL_BYTES:(top * width + min(width, left_of)) * PIXEL_BYTES]
+        start = row.find(run)
+        while start >= 0 and start % PIXEL_BYTES:
+            start = row.find(run, start + 1)
+        if start < 0:
+            continue
+        end = start + len(run)
+        while row[end:end + PIXEL_BYTES] == BLACK:
+            end += PIXEL_BYTES
+        return start // PIXEL_BYTES, top, (end - start) // PIXEL_BYTES
+    return None
+
+
+def window_height(ppm, left, top):
+    """The height of the window whose title bar's top left pixel is at LEFT, TOP in the screenshot
+    PPM: the rows from TOP down that are black in the column LEFT, its frame's left edge."""
+    width, height, pixels = screens.picture(ppm)
+    bottom = top
+    while bottom < height and pixels[(bottom * width + left) * PIXEL_BYTES:(bottom * width + left + 1) * PIXEL_BYTES] == BLACK:
+        bottom += 1
+    return bottom - top
+
+
+def pointer_target(bar):
+    """Where the pointer grabs the title bar BAR, (left, top, width): a third along it, in its middle."""
+    left, top, width = bar
+    return left + width // POINTER_ALONG_DIVISOR, top + POINTER_DROP
+
+
+def pointer_box(tip):
+    """The box (left, top, right, bottom) NeXTSTEP's arrow may cover with its tip at TIP, (x, y)."""
+    x, y = tip
+    return x - POINTER_REACH_BEFORE, y - POINTER_REACH_BEFORE, x + POINTER_REACH_AFTER, y + POINTER_REACH_AFTER
+
+
+def near(point, target, slack=POINTER_SLACK):
+    """True where POINT lies within SLACK, (across, up and down), of TARGET."""
+    return abs(point[0] - target[0]) <= slack[0] and abs(point[1] - target[1]) <= slack[1]
+
+
+def drag_direction(bar, screen_size, distance=DRAG_DISTANCE):
+    """The drag, in the mouse's units, that takes the window with title bar BAR towards the middle of a
+    screen of SCREEN_SIZE, (width, height), by DISTANCE, (across, up or down)."""
+    left, top, width = bar
+    across = distance[0] if left + width // 2 < screen_size[0] // 2 else -distance[0]
+    down = distance[1] if top < screen_size[1] // 2 else -distance[1]
+    return across, down
+
+
+def magick(*arguments):
+    """Runs ImageMagick's magick with ARGUMENTS and returns what it printed on stdout. Raises
+    CheckFailed where it is not installed or fails."""
+    if shutil.which("magick") is None:
+        raise CheckFailed("ImageMagick's magick is not on the PATH (brew install imagemagick)")
+    done = subprocess.run(["magick", *arguments], capture_output=True, text=True)
+    if done.returncode != 0:
+        raise CheckFailed("magick %s failed: %s" % (" ".join(arguments), done.stderr.strip()))
+    return done.stdout.strip()
+
+
+def differences(first, second, folder, masks=()):
+    """The pixels in which the pictures FIRST and SECOND, binary PPMs of one size, differ, as (count,
+    box): box is (left, top, right, bottom) around them, None where none differs.
+
+    Each box of MASKS, (left, top, right, bottom), is painted black in both
+    before they are compared. The pictures and the difference are files in
+    FOLDER. A pixel differs where any of its channels does, by any amount:
+    the difference of the two is taken channel by channel, the largest of a
+    pixel's channels kept, and every pixel above 0 counted. ImageMagick's
+    own `compare -metric AE` gives no count of pixels in version 7.1.2,
+    where one pixel whose red differs by 1 comes out as 85.67."""
+    paths = []
+    for name, ppm in (("first", first), ("second", second)):
+        path = os.path.join(folder, "%s.ppm" % name)
+        with open(path, "wb") as picture_file:
+            picture_file.write(ppm)
+        paths.append(path)
+    painted = []
+    for box in masks:
+        painted += ["-fill", "black", "-draw", "rectangle %d,%d %d,%d" % (box[0], box[1], box[2] - 1, box[3] - 1)]
+    difference = os.path.join(folder, "difference.png")
+    found = magick("(", paths[0], *painted, ")", "(", paths[1], *painted, ")", "-compose", "difference", "-composite",
+                   "-separate", "-evaluate-sequence", "max", "-threshold", "0", "-write", difference,
+                   "-format", "%[fx:round(mean*w*h)] %@", "info:")
+    count_text, _, geometry = found.partition(" ")
+    count = int(float(count_text))
+    if count == 0:
+        return 0, None
+    size, _, offset = geometry.partition("+")
+    box_width, _, box_height = size.partition("x")
+    box_left, _, box_top = offset.partition("+")
+    return count, (int(box_left), int(box_top), int(box_left) + int(box_width), int(box_top) + int(box_height))
+
+
+def crop(ppm, box):
+    """The part BOX, (left, top, right, bottom), of the binary PPM PPM, as a binary PPM."""
+    rows = screens.region_rows(ppm, box)
+    return b"P6\n%d %d\n255\n" % (box[2] - box[0], box[3] - box[1]) + b"".join(rows)
+
+
+def screen_only(ppm):
+    """The part of the screenshot PPM left of the dock, which the checks compare."""
+    _, height, _ = screens.picture(ppm)
+    return crop(ppm, (0, 0, DOCK_LEFT, height))
+
+
+# The pointer and the mouse.
+
+def move(host, dx, dy, buttons=NO_BUTTON, step=MOUSE_STEP):
+    """Moves HOST's pointer by DX, DY in the mouse's units, STEP at most a request, holding BUTTONS."""
+    while dx or dy:
+        part_x = max(-step, min(step, dx))
+        part_y = max(-step, min(step, dy))
+        testloop.mouse(host, part_x, part_y, buttons)
+        dx -= part_x
+        dy -= part_y
+        time.sleep(MOUSE_PAUSE_SECONDS)
+
+
+def pointer_moved(before, after, old_tip, folder):
+    """Where the pointer's tip is in the screenshot AFTER, having been at OLD_TIP in BEFORE: the top
+    left of the pixels that changed, leaving out the pointer's old box. None where nothing changed."""
+    _, box = differences(screen_only(before), screen_only(after), folder, [pointer_box(old_tip)])
+    return None if box is None else (box[0], box[1])
+
+
+def grab_title_bar(host, folder):
+    """Takes HOST's pointer to the File Viewer's title bar. Returns the screenshot with the pointer
+    there, the bar (left, top, width) and the pointer's tip. Raises CheckFailed where there is no
+    title bar or the pointer does not get there."""
+    move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
+    picture = testloop.screenshot(host)
+    bar = title_bar(picture)
+    if bar is None:
+        raise CheckFailed("no title bar on the screen: a File Viewer has to be open on the Workspace")
+    target = pointer_target(bar)
+    tip = (0, 0)
+    scale = [FIRST_POINTER_SCALE, FIRST_POINTER_SCALE]
+    for _ in range(POINTER_MOVES):
+        asked = [round((target[axis] - tip[axis]) / scale[axis]) for axis in (0, 1)]
+        move(host, asked[0], asked[1])
+        after = testloop.screenshot(host)
+        found = pointer_moved(picture, after, tip, folder)
+        if found is None:
+            raise CheckFailed("the pointer did not move")
+        for axis in (0, 1):
+            if asked[axis] and found[axis] != tip[axis]:
+                scale[axis] = (found[axis] - tip[axis]) / asked[axis]
+        tip, picture = found, after
+        if near(tip, target):
+            return picture, bar, tip
+    raise CheckFailed("the pointer came to %s, not to the title bar at %s" % (tip, target))
+
+
+def drag(host, dx, dy):
+    """Drags with HOST's left button held: down, a move by DX, DY in the mouse's units, and up."""
+    testloop.mouse(host, 0, 0, LEFT_BUTTON)
+    try:
+        time.sleep(BUTTON_SETTLE_SECONDS)
+        move(host, dx, dy, LEFT_BUTTON)
+        time.sleep(BUTTON_SETTLE_SECONDS)
+    finally:
+        testloop.mouse(host, 0, 0, NO_BUTTON)
+
+
+def settled_screenshot(host, folder):
+    """HOST's screen once NeXTSTEP has drawn: after SETTLE_SECONDS, the first of two screenshots in a
+    row that agree left of the dock. Raises CheckFailed where none agree in SETTLE_LOOKS more."""
+    time.sleep(SETTLE_SECONDS)
+    picture = testloop.screenshot(host)
+    for _ in range(SETTLE_LOOKS):
+        again = testloop.screenshot(host)
+        if differences(screen_only(picture), screen_only(again), folder)[0] == 0:
+            return picture
+        picture = again
+    raise CheckFailed("the screen kept changing after the drag")
+
+
+# The checks. Each returns the text of its line and raises CheckFailed where it does not hold.
+
+def check_cores(host):
+    """The cores' load and the last speed lines, with NeXTSTEP as it is."""
+    loads = read_cores(host)
+    lines = speed_lines(testloop.read_log(host))[-SPEED_LINES_SHOWN:]
+    return "cores %s; %s" % (loads_text(loads), speeds_text(lines))
+
+
+def check_menu(host):
+    """The cores' load with the F12 menu open and after it closed."""
+    if not testloop.shows(host, "workspace"):
+        raise CheckFailed("the Workspace is not on the screen")
+    testloop.key(host, testloop.USAGE_F12)
+    testloop.wait_for_screen(host, "f12_menu", MENU_WAIT_SECONDS)
+    opened = read_cores(host)
+    testloop.key(host, testloop.USAGE_F12)
+    testloop.wait_for_screen(host, "workspace", MENU_WAIT_SECONDS)
+    closed = read_cores(host)
+    return "open: cores %s; closed: cores %s" % (loads_text(opened), loads_text(closed))
+
+
+def check_drag(host):
+    """A File Viewer dragged by its title bar is the same window pixel for pixel, and is dragged back."""
+    folder = tempfile.mkdtemp(prefix="checks-drag-")
+    picture, bar, tip = grab_title_bar(host, folder)
+    width, height, _ = screens.picture(picture)
+    window = (bar[0], bar[1], bar[0] + bar[2], bar[1] + window_height(picture, bar[0], bar[1]))
+    dx, dy = drag_direction(bar, (width, height))
+    drag(host, dx, dy)
+    moved = settled_screenshot(host, folder)
+    new_bar = title_bar(moved)
+    if new_bar is None or new_bar[2] != bar[2]:
+        raise CheckFailed("the title bar is gone after the drag; pictures in %s" % folder)
+    shift = (new_bar[0] - bar[0], new_bar[1] - bar[1])
+    if shift == (0, 0):
+        raise CheckFailed("the window did not move; pictures in %s" % folder)
+    new_window = (window[0] + shift[0], window[1] + shift[1], window[2] + shift[0], window[3] + shift[1])
+    if new_window[0] < 0 or new_window[1] < 0 or new_window[2] > DOCK_LEFT or new_window[3] > height:
+        raise CheckFailed("the window went off the screen to %s; pictures in %s" % (new_window, folder))
+    relative_tip = (tip[0] - window[0], tip[1] - window[1])
+    count, box = differences(crop(picture, window), crop(moved, new_window), folder, [pointer_box(relative_tip)])
+    drag(host, -dx, -dy)
+    compared = (window[2] - window[0]) * (window[3] - window[1])
+    text = "window %dx%d at %d,%d moved by %d,%d: %d of %d pixels differ" % (
+        window[2] - window[0], window[3] - window[1], window[0], window[1], shift[0], shift[1], count, compared)
+    if count:
+        raise CheckFailed("%s, within %s of the window; pictures in %s" % (text, box, folder))
+    shutil.rmtree(folder)
+    return text
+
+
+def check_load(host):
+    """The File Viewer dragged to and fro for LOAD_SECONDS: the cores' load meanwhile and the speed lines of that time."""
+    folder = tempfile.mkdtemp(prefix="checks-load-")
+    grab_title_bar(host, folder)
+    shutil.rmtree(folder)
+    log_before = len(testloop.read_log(host))
+    reader = CoreReader(host).start()
+    started = time.monotonic()
+    testloop.mouse(host, 0, 0, LEFT_BUTTON)
+    try:
+        while time.monotonic() - started < LOAD_SECONDS:
+            move(host, LOAD_SWING[0], LOAD_SWING[1], LEFT_BUTTON)
+            move(host, -LOAD_SWING[0], -LOAD_SWING[1], LEFT_BUTTON)
+    finally:
+        testloop.mouse(host, 0, 0, NO_BUTTON)
+    dragged = time.monotonic() - started
+    loads = mean_loads(reader.stop())
+    # The first line after the drag began covers some time before it as well.
+    lines = speed_lines(testloop.read_log(host)[log_before:])[1:]
+    return "dragged for %d s: cores %s; %s" % (dragged, loads_text(loads), speeds_text(lines))
+
+
+def power_off(host, who):
+    """Shuts NeXTSTEP down on HOST from its Power panel: the power key once, a wait of up to
+    PANEL_WAIT_SECONDS for the panel without pressing it again, and Return. Returns once the kernel logs
+    that the NeXT switched itself off, with the seconds until the panel and from Return until then.
+    Raises CheckFailed where the Workspace is not on the screen, the panel does not come, or the NeXT
+    switches itself off without it."""
+    if not testloop.shows(host, "workspace"):
+        raise CheckFailed("the Workspace is not on the screen")
+    log_before = len(testloop.read_log(host))
+    started = time.monotonic()
+    testloop.key(host, testloop.USAGE_F10)
+    deadline = started + PANEL_WAIT_SECONDS
+    while not testloop.shows(host, "power_panel"):
+        if testloop.switched_off_since(host, log_before):
+            raise CheckFailed("the NeXT switched itself off without its Power panel after %d s" % (time.monotonic() - started))
+        if time.monotonic() > deadline:
+            raise CheckFailed("no Power panel within %d s of the power key" % PANEL_WAIT_SECONDS)
+        time.sleep(testloop.POLL_SECONDS)
+    panel = time.monotonic() - started
+    extend_lease(host, who)
+    confirmed = time.monotonic()
+    testloop.key(host, testloop.USAGE_RETURN)
+    while not testloop.switched_off_since(host, log_before):
+        if time.monotonic() - confirmed > OFF_WAIT_SECONDS:
+            raise CheckFailed("the NeXT did not switch itself off within %d s of Return" % OFF_WAIT_SECONDS)
+        time.sleep(testloop.POLL_SECONDS)
+    return panel, time.monotonic() - confirmed
+
+
+def switch_on(host):
+    """Switches the NeXT on HOST on with the power key once its screen shows it switched off, and
+    returns the seconds until the Workspace."""
+    testloop.wait_for_screen(host, "switched_off", OFF_SCREEN_WAIT_SECONDS)
+    switched_on = time.monotonic()
+    testloop.key(host, testloop.USAGE_F10)
+    testloop.wait_for_screen(host, "workspace", START_WAIT_SECONDS)
+    return time.monotonic() - switched_on
+
+
+def check_restart(host, who):
+    """NeXTSTEP shut down from its Power panel and the NeXT switched on again, timed step by step."""
+    panel, off = power_off(host, who)
+    extend_lease(host, who)
+    start = switch_on(host)
+    return "Power panel after %d s, switched off %d s after Return, Workspace %d s after the power key" % (panel, off, start)
+
+
+# The command.
+
+def extend_lease(host, who):
+    """Gives WHO's lease of HOST MAX_LEASE_MINUTES more from now. Raises testloop.NoLease where WHO and
+    PILOCK_TOKEN no longer hold it."""
+    name = pilock.pi_name(testloop.split_port(host)[0])
+    token = os.environ.get(pilock.TOKEN_VARIABLE)
+    if name is None or not pilock.extend(pilock.LOCK_ROOT, name, who, token, pilock.MAX_LEASE_MINUTES):
+        testloop.require_lease(host, who)
+        raise testloop.NoLease(testloop.EXIT_NO_LEASE, "the lease of %s could not be extended for %s" % (host, who))
+
+
+def run_check(host, who, name):
+    """Runs the check NAME on HOST for WHO. Returns whether it held and the text of its line."""
+    extend_lease(host, who)
+    try:
+        if name == "restart":
+            return True, check_restart(host, who)
+        return True, CHECKS[name](host)
+    except testloop.TestLoopError as error:
+        return False, "FAILED: %s" % error
+
+
+# The checks but restart, which needs the session as well, by their name on the command line.
+CHECKS = {"cores": check_cores, "menu": check_menu, "drag": check_drag, "load": check_load}
+
+
+def chosen_checks(names):
+    """The checks NAMES asks for in the order of ALL_CHECKS, DEFAULT_CHECKS for none, or None where
+    one of NAMES is not a check."""
+    if not names:
+        return list(DEFAULT_CHECKS)
+    if any(name not in ALL_CHECKS for name in names):
+        return None
+    return [name for name in ALL_CHECKS if name in names]
+
+
+def usage():
+    """Prints the module's docstring and returns EXIT_USAGE."""
+    print(__doc__.strip(), file=sys.stderr)
+    return EXIT_USAGE
+
+
+def main(arguments):
+    """Runs the checks ARGUMENTS name on the Pi they name (see the module's docstring) and returns the exit code."""
+    arguments, who = testloop.take_who(arguments)
+    if not arguments or testloop.WHO_OPTION in arguments:
+        return usage()
+    host, names = arguments[0], chosen_checks(arguments[1:])
+    if names is None:
+        return usage()
+    try:
+        testloop.require_lease(host, who)
+        testloop.LEASES[host] = who
+        commit = testloop.status(host).get("commit")
+        held = True
+        for name in names:
+            note("%s on %s" % (name, host))
+            passed, text = run_check(host, who, name)
+            held = held and passed
+            print("%s %s %s: %s" % (host, commit, name, text), flush=True)
+    except testloop.NoLease as refusal:
+        print("checks: %s" % refusal, file=sys.stderr)
+        return refusal.exit_code
+    except testloop.TestLoopError as error:
+        print("checks: %s" % error, file=sys.stderr)
+        return EXIT_FAILED
+    finally:
+        testloop.LEASES.pop(host, None)
+    return EXIT_OK if held else EXIT_FAILED
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

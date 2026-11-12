@@ -1,0 +1,11 @@
+--- a/src/dimension/dimension.cpp
++++ b/src/dimension/dimension.cpp
+@@ -191,6 +191,8 @@
+             default: break;
+         }
+     } while (!host_atomic_cas(&m_port, old_value, new_value));
++    /* The message is in the port now, which the i860's adapter notes for whoever lets a waiting i860 rest */
++    i860.message_sent();
+ }
+ 
+ /* NeXTdimension board memory access (i860) */

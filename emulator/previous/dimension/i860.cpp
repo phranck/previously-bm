@@ -25,11 +25,21 @@ namespace {
 
 /// The cycles a clock of 1 MHz runs in a millisecond: `1000`.
 constexpr int kCyclesPerMillisecondPerMhz = 1000;
+/// The cycles the i860's clock runs in a millisecond: `33000`.
+constexpr int kMillisecondCycles = i860_cpu_device::kMegahertz * kCyclesPerMillisecondPerMhz;
 /// How far the m68k may run ahead of the i860 on the spare core, in the
 /// i860's cycles: `33000`, a millisecond of its clock. A slice of the m68k
 /// is about a hundred of its cycles, so the two are compared far more often
 /// than that.
-constexpr int kMostAheadCycles = i860_cpu_device::kMegahertz * kCyclesPerMillisecondPerMhz;
+constexpr int kMostAheadCycles = kMillisecondCycles;
+/// The longest an i860 that only waits rests before it runs again by itself,
+/// in its cycles: `33000`, a millisecond of its clock
+/// (`prvsly::dimension::I860Rest`). A word the m68k writes into the board's
+/// memory without a message reaches a waiting i860 that much late at most,
+/// and a waiting i860 runs once in each millisecond of its clock at least. A
+/// longer rest wakes the i860's core less often and lets such a word wait
+/// longer.
+constexpr int kLongestRestCycles = kMillisecondCycles;
 /// The second byte's shift in a little-endian instruction word.
 constexpr unsigned kSecondByteShift = 8U;
 /// The third byte's shift.
@@ -245,7 +255,7 @@ bool BoardBus::LiesPlain(std::uint32_t address) {
 
 std::uint8_t *BoardBus::PlainPage(std::uint32_t address) { return m_PlainRam ? RamPage(address) : nullptr; }
 
-i860_cpu_device::i860_cpu_device(NextDimension *nd) : m_Nd(nd), m_Bus(nd), m_Core(m_Bus), m_Runner(m_RunnerBoard, m_SpareCore, kMostAheadCycles) {}
+i860_cpu_device::i860_cpu_device(NextDimension *nd) : m_Nd(nd), m_Bus(nd), m_Core(m_Bus), m_Runner(m_RunnerBoard, m_SpareCore, {.most_ahead = kMostAheadCycles, .longest_rest = kLongestRestCycles}) {}
 
 i860_cpu_device::~i860_cpu_device() { uninit(); }
 
@@ -307,19 +317,14 @@ std::optional<std::uint64_t> i860_cpu_device::ActiveCyclesRun() {
   if (s_Active == nullptr) {
     return std::nullopt;
   }
-  return s_Active->m_Core.CyclesRun();
+  return s_Active->m_Core.CyclesRun() + s_Active->m_Runner.Rested();
 }
 
 void i860_cpu_device::Run(int cycles) {
   if (s_Active == nullptr) {
     return;
   }
-  NextDimension *nd = s_Active->m_Nd;
-  static_cast<void>(nd->handle_msgs());
-  const int count = I860Cycles(cycles);
-  for (int cycle = 0; cycle < count; ++cycle) {
-    s_Active->m_Core.RunCycle();
-  }
+  s_Active->m_Runner.RunHere(I860Cycles(cycles));
   nd_nbic_interrupt();
 }
 
@@ -331,11 +336,27 @@ void i860_cpu_device::TellSpareCore(int cycles) {
   nd_nbic_interrupt();
 }
 
-void i860_cpu_device::RunnerBoard::TakeMessages() { static_cast<void>(m_pDevice->m_Nd->handle_msgs()); }
+void i860_cpu_device::RunnerBoard::TakeMessages() {
+  // Cleared before the messages are taken: a message that comes in between sets it again, so it never says that
+  // none waits while one does.
+  m_pDevice->m_bMessageWaits.store(false);
+  static_cast<void>(m_pDevice->m_Nd->handle_msgs());
+}
+
+bool i860_cpu_device::RunnerBoard::MessageWaits() { return m_pDevice->m_bMessageWaits.load(); }
 
 bool i860_cpu_device::RunnerBoard::Halted() { return m_pDevice->m_Core.IsHalted(); }
 
-void i860_cpu_device::RunnerBoard::RunCycle() { m_pDevice->m_Core.RunCycle(); }
+void i860_cpu_device::RunnerBoard::RunCycles(int cycles) {
+  prvsly::dimension::NdI860 &core = m_pDevice->m_Core;
+  for (int cycle = 0; cycle < cycles; ++cycle) {
+    core.RunCycle();
+  }
+}
+
+std::uint64_t i860_cpu_device::RunnerBoard::Effects() { return m_pDevice->m_Core.Effects(); }
+
+prvsly::dimension::I860Fingerprint i860_cpu_device::RunnerBoard::Fingerprint() { return m_pDevice->m_Core.Fingerprint(); }
 
 bool i860_cpu_device::SpareCore::Start(void (*run)(void *context), void *context) { return prvsly_spare_core_start(run, context) != 0; }
 

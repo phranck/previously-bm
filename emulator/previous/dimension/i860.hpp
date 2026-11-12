@@ -13,7 +13,15 @@
  * as the i860's clock gives it in that time, and waits there while the i860
  * is more than a millisecond of its clock behind, so the two keep their
  * clocks' ratio. On the emulator's thread the i860 runs those cycles each of
- * those times instead, after the board's messages.
+ * those times instead, after the board's messages
+ * (`I860Runner::RunHere()`).
+ *
+ * On either, an i860 that only waits rests
+ * (`emulator/dimension/i860_rest.hpp`): it runs no cycle until the board has
+ * a message for it or the rest's span has passed, a millisecond of its clock
+ * at most, and the cycles that pass meanwhile count as run. The board tells
+ * the adapter of each message it sends (`message_sent()`), so a rest ends
+ * for a message that nobody has taken yet.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -27,6 +35,7 @@
 
 #include <host.h>
 
+#include <atomic>
 #include <cstdint>
 #include <optional>
 
@@ -134,6 +143,16 @@ public:
    * @return `true`: the i860 goes on.
    */
   bool handle_msgs(int msg);
+  /**
+   * @brief Notes that the board has a message for the i860; any thread.
+   *
+   * `NextDimension::send_msg()` calls it once the message is in the board's
+   * port (`patches/previous/nd_message_hook.diff`), which nothing outside the
+   * board can read. Whoever lets a waiting i860 rest asks for the note
+   * (`I860Runner::Board::MessageWaits()`), and it goes as the messages are
+   * taken.
+   */
+  void message_sent() { m_bMessageWaits.store(true); }
   /** @brief Supplies the optional performance report. @param realTime The real elapsed cycles, unused. @param hostTime The host elapsed cycles, unused. @return An empty report for now. */
   const char *reports(std::uint64_t realTime, std::uint64_t hostTime);
 
@@ -141,11 +160,11 @@ public:
   static constexpr int kMegahertz = 33;
 
   /**
-   * @brief How many instruction pairs the active board's i860 has executed.
+   * @brief How many cycles of its clock the active board's i860 has kept: the instruction pairs it executed and the cycles it rested.
    *
-   * The count is the core's (`NdI860::CyclesRun()`), so it starts again from `0` with a new board.
+   * The pairs are the core's count (`NdI860::CyclesRun()`) and the cycles rested the runner's (`I860Runner::Rested()`), so the sum starts again from `0` with a new board. An i860 that only waits keeps its clock by resting, and one that is halted keeps none of it.
    *
-   * @return The count since the active board's core was constructed, or `std::nullopt` while no board is active.
+   * @return The count since the active board's adapter was constructed, or `std::nullopt` while no board is active.
    */
   [[nodiscard]] static std::optional<std::uint64_t> ActiveCyclesRun();
 
@@ -163,8 +182,11 @@ private:
     explicit RunnerBoard(i860_cpu_device &device) : m_pDevice(&device) {}
 
     void TakeMessages() override;
+    [[nodiscard]] bool MessageWaits() override;
     [[nodiscard]] bool Halted() override;
-    void RunCycle() override;
+    void RunCycles(int cycles) override;
+    [[nodiscard]] std::uint64_t Effects() override;
+    [[nodiscard]] prvsly::dimension::I860Fingerprint Fingerprint() override;
 
   private:
     i860_cpu_device *m_pDevice;  ///< The adapter; never null.
@@ -179,7 +201,12 @@ private:
     void Join() override;
   };
 
-  /** @brief Runs the active board here for one scaled m68k slice, after its messages. @param cycles The m68k cycles. */
+  /**
+   * @brief Runs the active board here for one scaled m68k slice, after its
+   *        messages (`I860Runner::RunHere()`), and raises the board's
+   *        interrupt toward the m68k where the i860 asks for it.
+   * @param cycles The m68k cycles.
+   */
   static void Run(int cycles);
   /**
    * @brief Grants the active board's loop on the spare core the cycles of an
@@ -196,8 +223,10 @@ private:
   prvsly::dimension::NdI860 m_Core;     ///< The i860 core.
   RunnerBoard m_RunnerBoard{*this};     ///< The board as the loop runs it.
   SpareCore m_SpareCore;                ///< The core the loop runs on.
-  /// The loop on the spare core; not started until `set_run_func()` wants it.
+  /// The loop on the spare core; not started until `set_run_func()` wants it. Where it is not started, `Run()` runs its rounds on the emulator's thread.
   prvsly::dimension::I860Runner m_Runner;
+  /// Whether the board has sent a message since the messages were last taken: `false` at the start, `true` from `message_sent()` until `RunnerBoard::TakeMessages()` clears it before it takes them. So it is `true` whenever a message waits, and once more where a message came between the clearing and the taking.
+  std::atomic<bool> m_bMessageWaits{false};
 };
 
 #endif  // PRVSLY_EMULATOR_PREVIOUS_DIMENSION_I860_HPP_

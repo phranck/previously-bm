@@ -334,6 +334,11 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 	const uint32_t vaddr = pc & ~7U;
 	const std::size_t index = (vaddr >> 3) & 0x1ffU;
 	uint32_t paddr = vaddr;
+
+	/* A pair from the bus changes what the cache holds, which is an
+	   effect (Effects()).  */
+	CountEffect ();
+
 	if (GET_DIRBASE_ATE ())
 	{
 		/* Instructions come through the bus, which may give them in an
@@ -550,6 +555,11 @@ uint32_t NdI860::translate_by_walk (uint32_t vaddr, int is_dataref, int is_write
 	const uint32_t page = vaddr & ~kPageOffsetMask;
 	Translation &entry = m_TranslationCache[(vaddr >> kPageShift) & (kTranslationEntries - 1)];
 	bool translated = false;
+
+	/* A walk changes what the cache holds and sets the accessed bits of
+	   the tables, which is an effect (Effects()).  */
+	CountEffect ();
+
 	const uint32_t paddr = walk_page_tables (vaddr, is_dataref, is_write, translated);
 	if (!translated)
 	{
@@ -782,6 +792,11 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
 	if (plain && !(addr & (size - 1)))
 		return plain_read (plain, addr & kPageOffsetMask, size, GET_EPSR_BE ());
 
+	/* What the bus reads is an effect (Effects()), unless the bus says
+	   it is plain RAM all the same, as it is with translation off.  */
+	if (!m_pBus->PlainPage (addr))
+		CountEffect ();
+
 	/* Now do the actual read.  */
 	if (size == 1)
 	{
@@ -823,6 +838,9 @@ void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
 #endif
 
 	uint8_t *plain = nullptr;
+
+	/* A store is an effect, wherever it goes (Effects()).  */
+	CountEffect ();
 
 	/* If virtual mode, do translation.  */
 	if (GET_DIRBASE_ATE ())
@@ -941,6 +959,10 @@ void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t w
 {
 	assert (size == 4 || size == 8 || size == 16);
 	uint8_t *plain = nullptr;
+
+	/* A store is an effect, wherever it goes (Effects()).  */
+	CountEffect ();
+
 	if (GET_DIRBASE_ATE ())
 	{
 		uint32_t phys = get_address_translation (addr, 1, 1, plain);
@@ -1172,6 +1194,9 @@ void NdI860::insn_st_ctrl (uint32_t insn)
 {
 	uint32_t csrc2 = get_creg (insn);
 	uint32_t isrc1 = get_isrc1 (insn);
+
+	/* A write of a control register is an effect (Effects()).  */
+	CountEffect ();
 
 #ifdef TRACE_UNDEFINED_I860
 	if (csrc2 > 5)
@@ -1428,6 +1453,10 @@ void NdI860::insn_fldy (uint32_t insn)
 	int auto_inc = (insn & 1);
 	int piped = (insn & 0x40000000);
 
+	/* A load into a floating-point register or the load pipeline is an
+	   effect (Effects()).  */
+	CountEffect ();
+
 	/* Bits 2 and 1 determine the operand size.  */
 	size = sizes[((insn >> 1) & 3)];
 
@@ -1661,6 +1690,9 @@ void NdI860::insn_ixfr (uint32_t insn)
 	uint32_t isrc1 = get_isrc1 (insn);
 	uint32_t fdest = get_fdest (insn);
 	uint32_t iv = 0;
+
+	/* A write of a floating-point register is an effect (Effects()).  */
+	CountEffect ();
 
 	/* This is a bit-pattern transfer, not a conversion.  */
 	iv = get_iregval (isrc1);
@@ -4592,6 +4624,9 @@ void NdI860::decode_escape (uint32_t insn)
 			char fp_flags = fp_decode_tbl[insn & 0x7f].flags;
 			if (fp_flags & DEC_DECODED)
 			{
+				/* A floating-point or graphics instruction is an
+				   effect (Effects()).  */
+				CountEffect ();
 				(this->*fp_decode_tbl[insn & 0x7f].insn_exec)(insn);
 				unrecognized = 0;
 			}
@@ -4734,6 +4769,9 @@ inline void NdI860::DimSwitch ()
 /* Enter the trap vector and save the architectural trap state.  */
 void NdI860::HandleTrap (uint32_t savepc)
 {
+	/* A trap taken is an effect (Effects()).  */
+	CountEffect ();
+
 	m_cregs[CR_FIR] = (m_pending_trap & TRAP_IN_DELAY_SLOT) ? m_DelaySlotPc : savepc;
 	m_fir_gets_trap_addr = 1;
 	SET_PSR_PU (GET_PSR_U ());

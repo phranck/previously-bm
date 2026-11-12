@@ -147,9 +147,9 @@ struct Front {
   unsigned speed_seconds = 0;
   /// When the last report was, in seconds; the start of the run at first.
   double speed_since = 0.0;
-  /// The instruction pairs the NeXTdimension's i860 had executed at the last
-  /// report (`i860_cpu_device::ActiveCyclesRun()`); `0` at the start and
-  /// after a report without an active board.
+  /// The cycles of its clock the NeXTdimension's i860 had kept at the last
+  /// report, run or rested (`i860_cpu_device::ActiveCyclesRun()`); `0` at the
+  /// start and after a report without an active board.
   std::uint64_t i860_cycles = 0;
   /// Whether the admin's address notification was shown, which happens once a
   /// run (`ShowNetworkAddress()` and `ShowAdmin()`); `false` at the start.
@@ -354,9 +354,9 @@ void ShowAdmin(double now) {
  *
  * While a NeXTdimension is active, `", i860 "` and a percent stand between
  * the NeXT's percent and `", ARM "`, as in `"speed 100%, i860 21%, ARM"`:
- * the instruction pairs its i860 executed since the last report
- * (`i860_cpu_device::ActiveCyclesRun()`), as a share of what its clock of
- * `i860_cpu_device::kMegahertz` runs in that time.
+ * the cycles its i860 ran or, while it only waited, rested since the last
+ * report (`i860_cpu_device::ActiveCyclesRun()`), as a share of what its
+ * clock of `i860_cpu_device::kMegahertz` runs in that time.
  *
  * @param now The time, in seconds; the shares are of the time since the
  *        last report, and left out where that is `0`.

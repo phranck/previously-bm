@@ -7,11 +7,14 @@
 
 #include "emulator/dimension/i860_runner.hpp"
 
+#include <algorithm>
+
 namespace prvsly::dimension {
 
 bool I860Runner::Start() {
   m_bStop.store(false);
   m_Budget.store(0);
+  m_Rest.Forget();
   if (!m_pCore->Start(&RunOnCore, this)) {
     return false;
   }
@@ -55,14 +58,51 @@ void I860Runner::Grant(int cycles) {
   if (!m_bStarted) {
     return;
   }
+  if (m_Rest.Resting()) {
+    // The cycles count as rested. The loop's core is woken only for a message or at the end of the rest's span, so
+    // a grant to a resting loop is a few loads and stores on this thread.
+    const bool span_passed = m_Rest.Pass(cycles);
+    if (span_passed || m_pBoard->MessageWaits()) {
+      m_Rest.End();
+      m_pCore->Wake();
+    }
+    return;
+  }
   m_Budget.fetch_add(cycles);
   if (m_bWaiting.load() && m_Budget.load() > 0) {
     m_pCore->Wake();
   }
   // The emulator's thread keeps step here. The loop counts the cycles down
-  // while it runs, and sets them to zero for a halted i860, so this ends
-  // unless the loop is parked, which the same thread asked for.
-  while (m_Budget.load() > m_MostAhead && m_State.load() == State::Run) {
+  // while it runs, sets them to zero for a halted i860, and takes them over
+  // where it begins to rest, so this ends unless the loop is parked, which
+  // the same thread asked for.
+  while (m_Budget.load() > m_MostAhead && m_State.load() == State::Run && !m_Rest.Resting()) {
+  }
+}
+
+void I860Runner::RunHere(int cycles) {
+  // Asked before the messages are taken, which leaves none waiting.
+  const bool message_waited = m_pBoard->MessageWaits();
+  m_pBoard->TakeMessages();
+  if (m_Rest.Resting()) {
+    const bool span_passed = m_Rest.Pass(cycles);
+    if (span_passed || message_waited) {
+      m_Rest.End();
+    }
+    return;
+  }
+  if (m_pBoard->Halted()) {
+    return;
+  }
+  int left = cycles;
+  while (left > 0) {
+    const int batch = std::min(left, kRunnerBatchCycles);
+    m_pBoard->RunCycles(batch);
+    left -= batch;
+    if (RestsNow()) {
+      m_Rest.Begin(left);
+      return;
+    }
   }
 }
 
@@ -96,11 +136,34 @@ void I860Runner::Run() {
       m_bWaiting.store(false);
       continue;
     }
-    for (int cycle = 0; cycle < kRunnerBatchCycles; ++cycle) {
-      m_pBoard->RunCycle();
-    }
+    m_pBoard->RunCycles(kRunnerBatchCycles);
     m_Budget.fetch_sub(kRunnerBatchCycles);
+    if (RestsNow()) {
+      RestOnCore();
+    }
   }
+}
+
+bool I860Runner::RestsNow() {
+  return m_Rest.OnlyWaits(m_pBoard->Effects(), [this] { return m_pBoard->Fingerprint(); }) && !m_pBoard->MessageWaits();
+}
+
+void I860Runner::RestOnCore() {
+  // The rest takes what was granted and not run, as a resting i860 owes nothing. Cycles the loop ran beyond its
+  // grants, which a whole batch may, stay owed.
+  const int owed = m_Budget.exchange(0);
+  if (owed < 0) {
+    m_Budget.fetch_add(owed);
+  }
+  m_Rest.Begin(std::max(owed, 0));
+  // Tested with the rest begun, each time before the wait. Whoever ends the rest, a grant, a pause or a stop,
+  // changes what is tested first and wakes the core after, so the wake either finds the loop waiting or stays for
+  // its next wait (`Core::Wait()`), and none is lost.
+  while (m_Rest.Resting() && !m_bStop.load() && m_State.load() == State::Run) {
+    m_pCore->Wait();
+  }
+  // A grant has ended the rest already; a pause or a stop ends it here.
+  m_Rest.End();
 }
 
 }  // namespace prvsly::dimension

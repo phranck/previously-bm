@@ -8,12 +8,14 @@
 #include "emulator/dimension/i860.hpp"
 
 #include "core/testing/check.hpp"
+#include "emulator/dimension/i860_runner.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <span>
 #include <string>
 #include <vector>
@@ -21,6 +23,8 @@
 namespace {
 
 using prvsly::dimension::Control;
+using prvsly::dimension::I860Fingerprint;
+using prvsly::dimension::I860Runner;
 using prvsly::dimension::NdI860;
 using prvsly::test::Check;
 
@@ -118,6 +122,84 @@ constexpr std::uint32_t StorePixels(std::uint32_t source2, std::uint32_t destina
 
 /** @brief Encodes `br lbroff`. */
 constexpr std::uint32_t Branch(std::int32_t offset) { return 0x68000000U | (static_cast<std::uint32_t>(offset) & 0x03ffffffU); }
+
+/** @brief Splits a 16-bit offset or displacement into the two fields a store and a short branch keep it in. @param offset The offset. @return Its high five bits at bit 16 and its low eleven at bit 0. */
+constexpr std::uint32_t SplitOffset(std::int32_t offset) {
+  const std::uint32_t bits = static_cast<std::uint32_t>(offset) & 0xffffU;
+  return ((bits >> 11) << 16) | (bits & 0x7ffU);
+}
+
+/** @brief Encodes `orh #immediate,isrc2,idest`. */
+constexpr std::uint32_t OrHigh(std::uint16_t immediate, std::uint32_t source2, std::uint32_t destination) {
+  return 0xec000000U | (source2 << 21) | (destination << 16) | immediate;
+}
+
+/** @brief Encodes `or #immediate,isrc2,idest`. */
+constexpr std::uint32_t OrImmediate(std::uint16_t immediate, std::uint32_t source2, std::uint32_t destination) {
+  return 0xe4000000U | (source2 << 21) | (destination << 16) | immediate;
+}
+
+/** @brief Encodes `or isrc1,isrc2,idest`. */
+constexpr std::uint32_t Or(std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return 0xe0000000U | (source2 << 21) | (destination << 16) | (source1 << 11);
+}
+
+/** @brief Encodes `andnot #immediate,isrc2,idest`. */
+constexpr std::uint32_t AndNotImmediate(std::uint16_t immediate, std::uint32_t source2, std::uint32_t destination) {
+  return 0xd4000000U | (source2 << 21) | (destination << 16) | immediate;
+}
+
+/** @brief Encodes `ld.l #displacement(isrc2),idest`, the displacement a multiple of four. */
+constexpr std::uint32_t LoadLongAt(std::uint16_t displacement, std::uint32_t source2, std::uint32_t destination) {
+  return 0x14000001U | (source2 << 21) | (destination << 16) | displacement;
+}
+
+/** @brief Encodes `st.l isrc1,#displacement(isrc2)`, the displacement a multiple of four. */
+constexpr std::uint32_t StoreLongAt(std::uint32_t source1, std::int32_t displacement, std::uint32_t source2) {
+  return 0x1c000001U | (source2 << 21) | (source1 << 11) | SplitOffset(displacement);
+}
+
+/** @brief Encodes `bte isrc1,isrc2,sbroff`, the offset in instructions from the one after the branch. */
+constexpr std::uint32_t BranchIfEqual(std::uint32_t source1, std::uint32_t source2, std::int32_t offset) {
+  return 0x58000000U | (source2 << 21) | (source1 << 11) | SplitOffset(offset);
+}
+
+/** @brief Encodes `btne isrc1,isrc2,sbroff`, the offset in instructions from the one after the branch. */
+constexpr std::uint32_t BranchIfNotEqual(std::uint32_t source1, std::uint32_t source2, std::int32_t offset) {
+  return 0x50000000U | (source2 << 21) | (source1 << 11) | SplitOffset(offset);
+}
+
+/** @brief Encodes `ld.c csrc2,idest`. */
+constexpr std::uint32_t LoadControl(Control control, std::uint32_t destination) {
+  return 0x30000000U | (static_cast<std::uint32_t>(control) << 21) | (destination << 16);
+}
+
+/** @brief Encodes `ixfr isrc1,fdest`. */
+constexpr std::uint32_t IntegerToFloat(std::uint32_t source1, std::uint32_t destination) { return 0x08000000U | (destination << 16) | (source1 << 11); }
+
+/** @brief Encodes `pfld.d isrc1(isrc2),fdest`, the load through the load pipeline. */
+constexpr std::uint32_t PipedLoadDouble(std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return 0x60000000U | (source2 << 21) | (destination << 16) | (source1 << 11);
+}
+
+/** @brief Encodes `faddp fsrc1,fsrc2,fdest`, a graphics instruction that adds pixels and shifts MERGE. */
+constexpr std::uint32_t AddPixels(std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return 0x480001d0U | (source1 << 11) | (source2 << 21) | (destination << 16);
+}
+
+/** @brief An FP add without the D bit: `fadd.ss f0,f0,f0`, which `DualFloatingAdd()` is with it. */
+constexpr std::uint32_t kFloatingAdd = 0x48000030U;
+/** @brief `trap r0,r0,r0`, which always takes the instruction trap. */
+constexpr std::uint32_t kTrap = 0x44000000U;
+/** @brief `lock`, which this decoder does not know, so it takes the instruction trap. */
+constexpr std::uint32_t kLock = 0x4c000001U;
+/** @brief `unlock`, which this decoder does not know either. */
+constexpr std::uint32_t kUnlock = 0x4c000007U;
+
+// The words of the loop the NeXTdimension's kernel waits in, as its profile on the Pi logged them (issue #207).
+static_assert(OrHigh(0xf80c, 0, 31) == 0xec1ff80cU, "orh 0xF80C,r0,r31");
+static_assert(LoadLongAt(0x3ef0, 31, 16) == 0x17f03ef1U, "ld.l 0x3EF0(r31),r16");
+static_assert(BranchIfEqual(16, 0, -3) == 0x581f87fdU, "bte r16,r0,-3");
 
 /** @brief An FP escape with its D bit set and an invalid extended opcode. */
 constexpr std::uint32_t kIllegalDualFloating = 0x4800027fU;
@@ -1212,6 +1294,494 @@ void TestInterruptAndIllegalInstruction() {
         kName, "an unrecognized opcode takes an instruction trap");
 }
 
+/** @brief PSR.IM: external interrupts are taken. */
+constexpr std::uint32_t kPsrInterruptMode = 1U << 4;
+/** @brief PSR.PIM: what PSR.IM was before the trap, which `bri` puts back. */
+constexpr std::uint16_t kPsrPreviousInterruptMode = 1U << 5;
+/** @brief A virtual page mapped to no RAM, as a device's is: the page after the paging tests' eight data pages. */
+constexpr std::uint32_t kDevicePage = kDataPage + (8 * kPageBytes);
+/** @brief The physical page `kDevicePage` is mapped to: `0x00100000`, beyond the memory's RAM, so the bus offers it as no plain page. */
+constexpr std::uint32_t kDeviceFrame = 0x00100000;
+
+/**
+ * @brief Whether a step counts an effect once nothing but its instruction can.
+ *
+ * The step runs twice first, so that its pair, the pair that leads to it and the pages it reaches are in the core's
+ * caches, whose filling counts.
+ *
+ * @param core The core, at a `bri r1`.
+ * @param step The step's number.
+ * @return Whether `NdI860::Effects()` moved while the step ran a third time.
+ */
+bool StepCounts(NdI860 &core, std::uint32_t step) {
+  RunStep(core, step);
+  RunStep(core, step);
+  const std::uint64_t before = core.Effects();
+  RunStep(core, step);
+  return core.Effects() != before;
+}
+
+/**
+ * @brief Prepares a core for the tests of its effects: the paging tests' setup with plain RAM, two data pages, a page
+ *        that is no RAM, and the registers the tests' instructions reach them through.
+ * @param memory The core's memory.
+ * @param core The core: `r2` gets the first data page's address, `r5` a value to store, `r6` the address of the page
+ *        that is no RAM and `r7` the second data page's.
+ */
+void StartEffects(Memory &memory, NdI860 &core) {
+  memory.plain = true;
+  StartPaging(memory, core);
+  memory.SetEntry(DataEntry(kDataPage), kFirstFrame | kEntryOpen);
+  memory.SetEntry(DataEntry(kDataPage + kPageBytes), (kFirstFrame + kPageBytes) | kEntryOpen);
+  memory.SetEntry(DataEntry(kDevicePage), kDeviceFrame | kEntryOpen);
+  core.WriteInteger(2, kDataPage);
+  core.WriteInteger(5, 0x01020304);
+  core.WriteInteger(6, kDevicePage);
+  core.WriteInteger(7, kDataPage + kPageBytes);
+}
+
+/** @brief Checks each kind of effect the core counts, and what it does not count. */
+void TestEffects() {
+  struct Case {
+    std::uint32_t instruction;  ///< The step's instruction.
+    bool counts;                ///< Whether it is an effect.
+    const char *what;           ///< What the check expects, in words.
+  };
+  const std::array cases{
+      Case{AddImmediate(1, 3, 3), false, "integer arithmetic is no effect"},
+      Case{LoadLong(0, 2, 3), false, "a 32-bit load from plain RAM is no effect"},
+      Case{LoadShort(2, 3), false, "a 16-bit load from plain RAM is no effect"},
+      Case{LoadByte(2, 3), false, "an 8-bit load from plain RAM is no effect"},
+      Case{LoadControl(Control::Psr, 4), false, "a load of a control register is no effect"},
+      Case{BranchIfEqual(0, 0, 0), false, "a branch is no effect"},
+      Case{StoreLong(5, 2), true, "a 32-bit store is an effect"},
+      Case{StoreShort(5, 2), true, "a 16-bit store is an effect"},
+      Case{StoreByte(5, 2), true, "an 8-bit store is an effect"},
+      Case{StoreSingle(0, 2, 8), true, "a 32-bit floating-point store is an effect"},
+      Case{StoreDouble(0, 2, 8), true, "a 64-bit floating-point store is an effect"},
+      Case{StoreQuad(0, 2, 8), true, "a 128-bit floating-point store is an effect"},
+      Case{StorePixels(2, 8), true, "a pixel store is an effect"},
+      Case{LoadLong(0, 6, 3), true, "a load from a page that is no plain RAM is an effect"},
+      Case{StoreControl(0, static_cast<std::uint32_t>(Control::Db)), true, "a write of a control register is an effect"},
+      Case{Fix(2, 4, false, true, false), true, "a floating-point instruction is an effect"},
+      Case{AddPixels(8, 10, 12), true, "a graphics instruction is an effect"},
+      Case{LoadSingle(0, 2, 8), true, "a 32-bit floating-point load is an effect"},
+      Case{LoadDouble(0, 2, 8), true, "a 64-bit floating-point load is an effect"},
+      Case{PipedLoadDouble(0, 2, 8), true, "a load through the load pipeline is an effect"},
+      Case{IntegerToFloat(5, 8), true, "a transfer into a floating-point register is an effect"},
+      Case{kTrap, true, "a trap instruction is an effect"},
+      Case{kIllegalInstruction, true, "an instruction the decoder does not know is an effect"},
+      Case{kLock, true, "lock is an effect"},
+      Case{kUnlock, true, "unlock is an effect"},
+  };
+  // Each case has a core of its own, as a step's pair stays in the core's cache once it has run.
+  for (const Case &one : cases) {
+    Memory memory;
+    NdI860 core{memory};
+    StartEffects(memory, core);
+    PutStep(memory, 0, one.instruction);
+    Check(StepCounts(core, 0) == one.counts, kName, one.what);
+  }
+
+  Memory memory;
+  NdI860 core{memory};
+  Check(core.Effects() == 1, kName, "a new core has counted its reset as its one effect");
+  StartEffects(memory, core);
+  PutStep(memory, 0, LoadLong(0, 7, 3));
+  PutStep(memory, 1, AddImmediate(1, 3, 3));
+  core.WriteInteger(7, kDataPage);
+  // Twice, so that the first step, the pair that leads away from it and its page are in the core's caches.
+  RunStep(core, 0);
+  RunStep(core, 0);
+  const std::uint64_t before_fetch = core.Effects();
+  RunStep(core, 1);
+  Check(core.Effects() != before_fetch, kName, "a pair fetched through the bus is an effect, whatever its instructions are");
+  RunStep(core, 1);
+  const std::uint64_t after_fetch = core.Effects();
+  RunStep(core, 1);
+  Check(core.Effects() == after_fetch, kName, "and the same pair from the core's cache is none");
+  const std::uint64_t before_walk = core.Effects();
+  core.WriteInteger(7, kDataPage + kPageBytes);
+  RunStep(core, 0);
+  Check(core.Effects() != before_walk, kName, "a first load from a page is an effect, as it walks the page tables");
+  const std::uint64_t after_walk = core.Effects();
+  RunStep(core, 0);
+  Check(core.Effects() == after_walk, kName, "and a second load from it is none");
+
+  const std::uint64_t before_calls = core.Effects();
+  core.WriteInteger(9, 1);
+  core.SetExternalInterrupt(true);
+  core.SetExternalInterrupt(false);
+  core.Pause(true);
+  core.Pause(false);
+  Check(core.Effects() == before_calls, kName, "a write of an integer register, the interrupt line and a pause are no effects");
+  core.WriteControl(Control::Db, 0);
+  const std::uint64_t after_control = core.Effects();
+  core.WriteFloat32Bits(8, 1);
+  const std::uint64_t after_single = core.Effects();
+  core.WriteFloat64Bits(8, 1);
+  const std::uint64_t after_double = core.Effects();
+  core.Reset();
+  Check(after_control > before_calls && after_single > after_control && after_double > after_single && core.Effects() > after_double, kName,
+        "a write of a control or a floating-point register from outside and a reset are effects");
+}
+
+/** @brief Checks the effects of loads without address translation, and of an external interrupt. */
+void TestEffectsWithoutTranslation() {
+  constexpr std::uint32_t kBeyondRam = 0x00100000;
+  for (const bool plain : {true, false}) {
+    Memory memory;
+    memory.plain = plain;
+    memory.Instruction(kResetPc, LoadLong(0, 2, 3));
+    memory.Instruction(kResetPc + 4, BranchIfEqual(0, 0, -2));
+    NdI860 core{memory};
+    core.WriteInteger(2, 0);
+    core.RunCycle();
+    const std::uint64_t before = core.Effects();
+    core.RunCycle();
+    Check((core.Effects() != before) == !plain, kName,
+          plain ? "without translation, a load from RAM the bus offers as plain is no effect" : "without translation, a load from RAM the bus offers as no plain page is an effect");
+    core.WriteInteger(2, kBeyondRam);
+    const std::uint64_t before_beyond = core.Effects();
+    core.RunCycle();
+    Check(core.Effects() != before_beyond, kName, "without translation, a load from beyond the RAM is an effect");
+  }
+  Memory memory;
+  memory.Instruction(kResetPc, kNoOperation);
+  memory.Instruction(kResetPc + 4, BranchIfEqual(0, 0, -2));
+  NdI860 core{memory};
+  core.WriteControl(Control::Psr, kPsrInterruptMode);
+  core.RunCycle();
+  const std::uint64_t before = core.Effects();
+  core.RunCycle();
+  const bool loop_counts = core.Effects() != before;
+  core.SetExternalInterrupt(true);
+  core.RunCycle();
+  Check(!loop_counts && core.Effects() != before && (core.ReadControl(Control::Psr) & kPsrInterruptMode) == 0, kName, "an external interrupt taken is an effect");
+}
+
+/** @brief Checks the fingerprint of the kernel's waiting loop, of a loop that counts, and of each value it covers. */
+void TestFingerprint() {
+  {
+    // The loop the NeXTdimension's kernel waits in, at the same place in its pairs and with the word 0x3EF0 above the address in r31.
+    constexpr std::uint32_t kLoop = kResetPc - 0x40;
+    constexpr std::uint16_t kWordOffset = 0x3ef0;
+    constexpr std::uint32_t kWordPage = kDataPage + (3 * kPageBytes);
+    constexpr std::uint32_t kWordFrame = kFirstFrame + (3 * kPageBytes);
+    constexpr std::uint32_t kWord = kWordFrame + (kWordOffset & (kPageBytes - 1));
+    Memory memory;
+    memory.plain = true;
+    NdI860 core{memory};
+    StartPaging(memory, core);
+    memory.SetEntry(DataEntry(kWordPage), kWordFrame | kEntryOpen);
+    PutPagedInstruction(memory, kLoop, kNoOperation);
+    PutPagedInstruction(memory, kLoop + 4, OrHigh(kDataPage >> 16, 0, 31));
+    PutPagedInstruction(memory, kLoop + 8, LoadLongAt(kWordOffset, 31, 16));
+    PutPagedInstruction(memory, kLoop + 12, BranchIfEqual(16, 0, -3));
+    PutPagedInstruction(memory, kLoop + 16, Branch(-1));
+    PutPagedInstruction(memory, kLoop + 20, kNoOperation);
+    core.WriteInteger(1, kLoop + 4);
+    // The way in, and two rounds that fill the core's caches.
+    for (int cycle = 0; cycle < 5; ++cycle) {
+      core.RunCycle();
+    }
+    const std::uint64_t effects = core.Effects();
+    const I860Fingerprint at_orh = core.Fingerprint();
+    const bool starts_at_orh = core.Pc() == kLoop + 4;
+    core.RunCycle();
+    const I860Fingerprint at_load = core.Fingerprint();
+    bool comes_round = starts_at_orh && core.Pc() == kLoop + 8 && !(at_orh == at_load);
+    for (int round = 0; round < 8; ++round) {
+      core.RunCycle();
+      comes_round = comes_round && core.Fingerprint() == at_orh && core.Pc() == kLoop + 4;
+      core.RunCycle();
+      comes_round = comes_round && core.Fingerprint() == at_load && core.Pc() == kLoop + 8;
+    }
+    Check(comes_round && core.Effects() == effects && core.ReadInteger(31) == kDataPage, kName,
+          "the kernel's waiting loop has no effect, and its fingerprint comes round every second cycle");
+    memory.SetWord(kWord, 1);
+    core.RunCycle();
+    Check(core.Pc() == kLoop + 16 && !(core.Fingerprint() == at_orh) && !(core.Fingerprint() == at_load) && core.Effects() == effects, kName,
+          "once its word is nonzero the loop is left, with another fingerprint and still no effect");
+  }
+  {
+    Memory memory;
+    memory.Instruction(kResetPc, AddImmediate(1, 5, 5));
+    memory.Instruction(kResetPc + 4, BranchIfEqual(0, 0, -2));
+    NdI860 core{memory};
+    core.RunCycle();
+    const std::uint64_t effects = core.Effects();
+    std::vector<I860Fingerprint> seen{core.Fingerprint()};
+    bool every_one_new = true;
+    for (int cycle = 0; cycle < 64; ++cycle) {
+      core.RunCycle();
+      const I860Fingerprint now = core.Fingerprint();
+      every_one_new = every_one_new && std::ranges::find(seen, now) == seen.end();
+      seen.push_back(now);
+    }
+    Check(every_one_new && core.Effects() == effects && core.Pc() == kResetPc, kName,
+          "a loop that counts in one register has no effect and comes back to its place, and its fingerprint is another each time");
+  }
+  {
+    Memory memory;
+    NdI860 core{memory};
+    const I860Fingerprint untouched = core.Fingerprint();
+    std::vector<I860Fingerprint> seen{untouched};
+    bool every_one_new = true;
+    bool every_one_back = true;
+    const auto note = [&](const I860Fingerprint &changed) {
+      every_one_new = every_one_new && std::ranges::find(seen, changed) == seen.end();
+      seen.push_back(changed);
+      every_one_back = every_one_back && core.Fingerprint() == untouched;
+    };
+    for (std::size_t index = 1; index < 32; ++index) {
+      const std::uint32_t value = core.ReadInteger(index);
+      core.WriteInteger(index, value ^ 1U);
+      const I860Fingerprint changed = core.Fingerprint();
+      core.WriteInteger(index, value);
+      note(changed);
+    }
+    Check(every_one_new && every_one_back, kName, "each integer register changes the fingerprint in its own way, and the fingerprint comes back with its value");
+    every_one_new = true;
+    every_one_back = true;
+    for (const Control control : {Control::Fir, Control::Psr, Control::Dirbase, Control::Epsr}) {
+      const std::uint32_t value = core.ReadControl(control);
+      // Bit 12 is DTB's lowest in `dirbase`, a pixel-size-free bit of `psr` and no bit of `epsr` the core reads.
+      core.WriteControl(control, value ^ (1U << 12));
+      const I860Fingerprint changed = core.Fingerprint();
+      core.WriteControl(control, value);
+      note(changed);
+    }
+    Check(every_one_new && every_one_back, kName, "fir, psr, dirbase and epsr each change it in their own way");
+    core.SetExternalInterrupt(true);
+    const I860Fingerprint raised = core.Fingerprint();
+    core.SetExternalInterrupt(false);
+    Check(std::ranges::find(seen, raised) == seen.end() && core.Fingerprint() == untouched, kName, "the interrupt line changes it");
+    core.WriteInteger(0, 1);
+    core.WriteFloat64Bits(8, 0x4000000000000000ULL);
+    core.WriteControl(Control::Db, 0x1000);
+    core.WriteControl(Control::Fsr, 1);
+    core.Pause(true);
+    Check(core.Fingerprint() == untouched, kName, "r0, a floating-point register, db, fsr and a pause leave it as it is");
+  }
+  {
+    // Two cores alike in every register, one of which has been asked for the dual-instruction mode.
+    Memory dual_memory;
+    dual_memory.Instruction(kResetPc, DualFloatingAdd());
+    dual_memory.Instruction(kResetPc + 4, kNoOperation);
+    Memory single_memory;
+    single_memory.Instruction(kResetPc, kFloatingAdd);
+    single_memory.Instruction(kResetPc + 4, kNoOperation);
+    NdI860 dual{dual_memory};
+    NdI860 single{single_memory};
+    dual.RunCycle();
+    single.RunCycle();
+    Check(SameRegisters(dual, single) && !(dual.Fingerprint() == single.Fingerprint()), kName, "the dual-instruction mode changes it where every register is alike");
+  }
+  {
+    // A trap, then a loop of `ld.c fir,r0`: the first gives the trap's address and leaves fir, the second writes its own address into it, and from the third on nothing changes.
+    Memory memory;
+    memory.Instruction(kResetPc, LoadControl(Control::Fir, 0));
+    memory.Instruction(kResetPc + 4, BranchIfEqual(1, 0, -2));
+    memory.Instruction(kResetPc + 8, kIllegalInstruction);
+    NdI860 core{memory};
+    core.WriteInteger(1, 1);
+    core.RunCycle();
+    core.RunCycle();
+    core.WriteInteger(1, 0);
+    const std::uint64_t effects = core.Effects();
+    const I860Fingerprint trapped = core.Fingerprint();
+    const std::uint32_t trap_fir = core.ReadControl(Control::Fir);
+    core.RunCycle();
+    const I860Fingerprint first_load = core.Fingerprint();
+    const bool fir_kept = core.ReadControl(Control::Fir) == trap_fir && core.Pc() == kResetPc;
+    core.RunCycle();
+    const I860Fingerprint second_load = core.Fingerprint();
+    core.RunCycle();
+    Check(trap_fir == kResetPc + 8 && fir_kept && !(trapped == first_load), kName, "whether the next load of fir gives a trap's address changes it where every register is alike");
+    Check(!(first_load == second_load) && core.Fingerprint() == second_load && core.ReadControl(Control::Fir) == kResetPc && core.Effects() == effects, kName,
+          "a loop that loads fir has no effect, and its fingerprint comes round once fir holds the load's own address");
+  }
+}
+
+/** @brief Where the end-to-end tests' program starts: `0x100` below the trap vector, in the page of the ROM the paging tests map. */
+constexpr std::uint32_t kWaiterMain = kResetPc - 0x100;
+/** @brief The program's last loop, a branch to itself. */
+constexpr std::uint32_t kWaiterEnd = kWaiterMain + 40;
+/** @brief The address of the word the program waits for, in RAM. */
+constexpr std::uint32_t kWaiterWord = kFirstFrame;
+/** @brief The address the program copies the word to once it is nonzero. */
+constexpr std::uint32_t kWaiterCopy = kWaiterWord + 8;
+/** @brief The high half of what the trap handler, or the test in the m68k's place, writes into the word. */
+constexpr std::uint16_t kWaiterValueHigh = 0x1234;
+/** @brief The low half of it. */
+constexpr std::uint16_t kWaiterValueLow = 0x5678;
+/** @brief The whole of it: `0x12345678`. */
+constexpr std::uint32_t kWaiterValue = (std::uint32_t{kWaiterValueHigh} << 16) | kWaiterValueLow;
+/** @brief The cycles of each grant: `100`, about what a slice of the m68k grants, and no multiple of a batch. */
+constexpr int kWaiterGrantCycles = 100;
+/** @brief The grants of a run: `600`. */
+constexpr int kWaiterGrants = 600;
+/** @brief The grant before which the word's cause comes: the `300`th, in the middle of a rest. */
+constexpr int kWaiterCauseGrant = 300;
+
+/**
+ * @brief An i860 with a program that waits for a word of its RAM to become nonzero, as the NeXTdimension's kernel does.
+ *
+ * The program sets `r31` to the word's page and goes round a loop of three cycles that loads the word and branches
+ * back while it is zero. Once it is nonzero, the program writes its own address into `fir`, copies the word to
+ * `kWaiterCopy`, and branches to itself for good at `kWaiterEnd`. The trap handler writes `kWaiterValue` into the
+ * word, keeps interrupts masked after its return by clearing PSR.PIM, and returns with `bri`. What depends on where
+ * in its loop the interrupt found the program is gone at the end: the handler clears the register it returns
+ * through, and the program's own load of `fir` replaces the trap's address.
+ */
+struct Waiter {
+  Memory memory;         ///< The memory, its RAM offered as plain pages.
+  NdI860 core{memory};   ///< The core.
+
+  /** @brief Builds the page tables, the program and the handler, and lets the core take external interrupts. */
+  Waiter() {
+    memory.plain = true;
+    StartPaging(memory, core);
+    memory.SetEntry(DataEntry(kDataPage), kWaiterWord | kEntryOpen);
+    const std::array program{
+        OrHigh(kDataPage >> 16, 0, 31), kNoOperation,                 // r31 = the word's page
+        LoadLong(0, 31, 16),            kNoOperation,                 // the loop: the word
+        kNoOperation,                   kNoOperation,                 // a cycle that makes the loop three long
+        BranchIfEqual(16, 0, -5),       kNoOperation,                 // back while it is zero
+        LoadControl(Control::Fir, 0),   StoreLongAt(16, 8, 31),       // fir = here, and the copy
+        Branch(-1),                     kNoOperation,                 // the end
+    };
+    const std::array handler{
+        BranchIfNotEqual(1, 0, 9),                         LoadControl(Control::Fir, 5),                          // at the start r1 leads to the program
+        OrHigh(kWaiterValueHigh, 0, 6),                    OrImmediate(kWaiterValueLow, 6, 6),                    // the value
+        StoreLongAt(6, 0, 31),                             LoadControl(Control::Psr, 7),                          // into the word
+        AndNotImmediate(kPsrPreviousInterruptMode, 7, 7),  StoreControl(7, static_cast<std::uint32_t>(Control::Psr)),  // interrupts stay masked
+        BranchIndirect(5),                                 Or(0, 0, 5),                                           // back, and r5 cleared
+        BranchIndirect(1),                                 Or(0, 0, 1),                                           // the start: to the program, r1 cleared
+    };
+    for (std::size_t index = 0; index < program.size(); ++index) {
+      PutPagedInstruction(memory, kWaiterMain + static_cast<std::uint32_t>(index * 4), program.at(index));
+    }
+    for (std::size_t index = 0; index < handler.size(); ++index) {
+      PutPagedInstruction(memory, kResetPc + static_cast<std::uint32_t>(index * 4), handler.at(index));
+    }
+    core.WriteControl(Control::Psr, kPsrInterruptMode);
+    core.WriteInteger(1, kWaiterMain);
+  }
+
+  /** @brief Whether the program has ended. @return `true` once the word is copied and the program is at its last loop. */
+  [[nodiscard]] bool Ended() const { return memory.Word(kWaiterCopy) == kWaiterValue && core.Pc() == kWaiterEnd; }
+};
+
+/** @brief A core as a runner's board, with one message: the interrupt line raised. */
+class WaiterBoard final : public I860Runner::Board {
+public:
+  /** @brief The board of a core. @param core The core, which outlives this. */
+  explicit WaiterBoard(NdI860 &core) : m_pCore(&core) {}
+
+  /// Whether the message that raises the interrupt line waits; `false` by default, and taking the messages clears it.
+  bool interrupt_waits = false;
+
+  void TakeMessages() override {
+    if (interrupt_waits) {
+      interrupt_waits = false;
+      m_pCore->SetExternalInterrupt(true);
+    }
+  }
+  [[nodiscard]] bool MessageWaits() override { return interrupt_waits; }
+  [[nodiscard]] bool Halted() override { return m_pCore->IsHalted(); }
+  void RunCycles(int cycles) override {
+    for (int cycle = 0; cycle < cycles; ++cycle) {
+      m_pCore->RunCycle();
+    }
+  }
+  [[nodiscard]] std::uint64_t Effects() override { return m_pCore->Effects(); }
+  [[nodiscard]] I860Fingerprint Fingerprint() override { return m_pCore->Fingerprint(); }
+
+private:
+  NdI860 *m_pCore;  ///< The core; never null.
+};
+
+/** @brief No core for a loop: the runner of these tests runs its rounds on the test's thread. */
+class NoCore final : public I860Runner::Core {
+public:
+  [[nodiscard]] bool Start(void (*run)(void *context), void *context) override {
+    static_cast<void>(run);
+    static_cast<void>(context);
+    return false;
+  }
+  void Wait() override {}
+  void Wake() override {}
+  void Join() override {}
+};
+
+/**
+ * @brief Runs the waiting program twice, once with an i860 that rests while it only waits and once with one that
+ *        runs every cycle, and checks that both end alike.
+ *
+ * Both get the same grants. Before the grant `kWaiterCauseGrant` the word's cause comes to both: the interrupt line
+ * raised by a message, for the trap handler to write the word, or the word written into the RAM with no message, as
+ * the m68k writes into the board's memory.
+ *
+ * @param by_interrupt Whether the cause is the interrupt; otherwise the word is written.
+ * @param longest_rest The longest rest of the i860 that rests, in cycles.
+ * @param grants_to_notice Within how many grants after the cause the resting i860 has to have ended its program.
+ * @param ends_alike What the check that both end alike expects, in words.
+ * @param notices What the check of `grants_to_notice` expects, in words.
+ */
+void CompareRestedAndRun(bool by_interrupt, int longest_rest, int grants_to_notice, const char *ends_alike, const char *notices) {
+  Waiter rested;
+  Waiter ran;
+  WaiterBoard rested_board{rested.core};
+  WaiterBoard ran_board{ran.core};
+  NoCore no_core;
+  I860Runner runner{rested_board, no_core, {.most_ahead = std::numeric_limits<int>::max(), .longest_rest = longest_rest}};
+  bool ended_before_cause = false;
+  bool noticed = false;
+  for (int grant = 0; grant < kWaiterGrants; ++grant) {
+    if (grant == kWaiterCauseGrant) {
+      ended_before_cause = rested.Ended() || ran.Ended();
+      if (by_interrupt) {
+        rested_board.interrupt_waits = true;
+        ran_board.interrupt_waits = true;
+      } else {
+        rested.memory.SetWord(kWaiterWord, kWaiterValue);
+        ran.memory.SetWord(kWaiterWord, kWaiterValue);
+      }
+    }
+    runner.RunHere(kWaiterGrantCycles);
+    ran_board.TakeMessages();
+    for (int cycle = 0; cycle < kWaiterGrantCycles; ++cycle) {
+      ran.core.RunCycle();
+    }
+    if (grant == kWaiterCauseGrant + grants_to_notice) {
+      noticed = rested.Ended();
+    }
+  }
+  Check(!ended_before_cause && ran.Ended() && rested.Ended(), kName, "the program waits until its word is nonzero and then ends, rested or not");
+  Check(SameRegisters(rested.core, ran.core) && rested.memory.ram == ran.memory.ram, kName, ends_alike);
+  Check(noticed, kName, notices);
+  Check(rested.core.CyclesRun() + runner.Rested() == ran.core.CyclesRun() && rested.core.CyclesRun() < ran.core.CyclesRun() / 8, kName,
+        "the i860 that rests runs less than an eighth of the cycles, and its cycles run and rested are the other's cycles run");
+}
+
+/** @brief Checks, with the real core, that an i860 that rests while it only waits ends where one that runs every cycle ends. */
+void TestRestEndToEnd() {
+  /// A longest rest the runs never reach, so that only the message can end the rest the interrupt comes into: `2^20` cycles.
+  constexpr int kNeverReached = 1 << 20;
+  /// The grants after the interrupt's message within which the program has to have ended: `2`, the one that ends the rest and the one that runs the handler.
+  constexpr int kGrantsToTakeInterrupt = 2;
+  /// The longest rest of the run whose word is written with no message: `2048` cycles.
+  constexpr int kShortRest = 2048;
+  /// The grants after the write within which that program has to have ended: the grants of one longest rest, and two more to run.
+  constexpr int kGrantsToSeeWord = (kShortRest / kWaiterGrantCycles) + 3;
+  CompareRestedAndRun(true, kNeverReached, kGrantsToTakeInterrupt, "waiting for a word its trap handler writes on an interrupt, both end with the same registers and memory",
+                      "a message ends the rest at once: the handler has run and the program ended two grants after it");
+  CompareRestedAndRun(false, kShortRest, kGrantsToSeeWord, "waiting for a word that is written into its RAM with no message, both end with the same registers and memory",
+                      "the rest's span ends it: the program has seen the word and ended within one longest rest");
+}
+
 }  // namespace
 
 int main() {
@@ -1231,5 +1801,9 @@ int main() {
   TestConditionCodeAndKnf();
   TestFixRounding();
   TestInterruptAndIllegalInstruction();
+  TestEffects();
+  TestEffectsWithoutTranslation();
+  TestFingerprint();
+  TestRestEndToEnd();
   return prvsly::test::Finish();
 }

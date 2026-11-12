@@ -15,20 +15,32 @@
  * cycles the i860 did not get to within a vertical blank instead, which
  * leaves a slow i860 behind an m68k at full speed.
  *
+ * An i860 that only waits rests (`i860_rest.hpp`). After each batch the loop
+ * asks whether the i860 goes round a loop that changes nothing, and then
+ * waits on its core with no cycle to run. The cycles granted meanwhile count
+ * as run, no grant waits, and a grant wakes the loop only where the board
+ * has a message for the i860 or the rest's span has passed.
+ *
  * The loop waits on its core (`Core::Wait()`) and never sleeps for a time, as
  * the Pi's spare core has no clock to wake it (`host/spare_core.h`). And
  * `Pause(true)` returns only once the loop has answered that it is parked, so
  * whoever paused it, the F12 menu or a restart of the NeXT, reads a board
  * that no longer changes.
  *
+ * Where the machine has no core for the loop, the emulator's thread runs the
+ * same rounds itself, one at each grant (`RunHere()`).
+ *
  * The emulator's thread makes every call here but the loop's own. The loop
- * alone calls the `Board`.
+ * alone calls the `Board`, but for `Board::MessageWaits()`, which the
+ * emulator's thread asks in a grant while the loop rests.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
 #ifndef PRVSLY_EMULATOR_DIMENSION_I860_RUNNER_HPP_
 #define PRVSLY_EMULATOR_DIMENSION_I860_RUNNER_HPP_
+
+#include "emulator/dimension/i860_rest.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -43,7 +55,7 @@ inline constexpr int kRunnerBatchCycles = 16;
 /** @brief The i860's loop on a core of its own, and the emulator thread's hold on it. */
 class I860Runner {
 public:
-  /** @brief The board as the loop runs it; the loop calls these on the i860's core, and nobody else does while it runs. */
+  /** @brief The board as the loop runs it; the loop calls these on the i860's core, and nobody else does while it runs, but for `MessageWaits()`. */
   class Board {
   public:
     Board() = default;
@@ -55,10 +67,19 @@ public:
 
     /** @brief Takes what the emulator's thread sent the i860 since the last call: a reset, its interrupt line, the blanks. */
     virtual void TakeMessages() = 0;
+    /**
+     * @brief Whether a message waits for `TakeMessages()`; either thread, and it takes nothing.
+     * @return `true` where one waits. It may say so once more after the last was taken, and never says `false` while one waits.
+     */
+    [[nodiscard]] virtual bool MessageWaits() = 0;
     /** @brief Whether the i860 is halted. @return `true` while it executes nothing, and the loop then runs no cycle. */
     [[nodiscard]] virtual bool Halted() = 0;
-    /** @brief Runs one cycle of the i860. */
-    virtual void RunCycle() = 0;
+    /** @brief Runs cycles of the i860, one batch at a call, so that the board runs them without a call of the runner for each. @param cycles The cycles, above `0`. */
+    virtual void RunCycles(int cycles) = 0;
+    /** @brief How often the i860 has done something its fingerprint does not show (`NdI860::Effects()`). @return The count, which only grows. */
+    [[nodiscard]] virtual std::uint64_t Effects() = 0;
+    /** @brief The i860's fingerprint between two cycles (`NdI860::Fingerprint()`). @return It; equal to an earlier one where the i860 is as it was while `Effects()` stood still. */
+    [[nodiscard]] virtual I860Fingerprint Fingerprint() = 0;
   };
 
   /** @brief The core the loop runs on: `host/spare_core.h` on the machine, a thread in the test. */
@@ -86,32 +107,38 @@ public:
     virtual void Join() = 0;
   };
 
+  /** @brief How far the i860 and the emulator's thread may be apart, in the i860's cycles. */
+  struct Limits {
+    /// How many cycles granted and not yet run a grant may leave behind, above `0`: the furthest the emulator's thread runs ahead of the i860. One batch by default, the least the loop can keep to.
+    int most_ahead = kRunnerBatchCycles;
+    /// The longest an i860 that only waits rests before it runs again by itself, above `0` (`I860Rest::I860Rest()`). The first span by default, with which no rest is longer than another.
+    int longest_rest = kRestFirstSpanCycles;
+  };
+
   /**
    * @brief A runner that is not started.
    * @param board The board; it outlives the runner.
    * @param core The core; it outlives the runner.
-   * @param most_ahead How many cycles granted and not yet run a grant may
-   *        leave behind, above `0`: the furthest the emulator's thread runs
-   *        ahead of the i860.
+   * @param limits How far the i860 and the emulator's thread may be apart.
    */
-  I860Runner(Board &board, Core &core, int most_ahead) : m_pBoard(&board), m_pCore(&core), m_MostAhead(most_ahead) {}
+  I860Runner(Board &board, Core &core, Limits limits) : m_pBoard(&board), m_pCore(&core), m_MostAhead(limits.most_ahead), m_Rest(limits.longest_rest) {}
 
   /**
-   * @brief Starts the loop on the core, with no cycle to run. It begins parked if `Pause(true)` came before.
+   * @brief Starts the loop on the core, with no cycle to run, no rest and nothing remembered of the i860. It begins parked if `Pause(true)` came before.
    * @return `true` once the core runs the loop; `false` where the core gave
    *         none, and then nothing was started.
    */
   [[nodiscard]] bool Start();
 
-  /** @brief Ends the loop and waits for it to return. Does nothing while it is not started. */
+  /** @brief Ends the loop and waits for it to return, from a rest as from every other state. Does nothing while it is not started. */
   void Stop();
 
   /**
    * @brief Pauses the loop, or lets it go on.
    * @param paused `true` returns once the loop is parked, after at most
    *        `kRunnerBatchCycles` more cycles, and it then runs no cycle and
-   *        takes no message until `false`. While the loop is not started,
-   *        `true` only makes it begin parked.
+   *        takes no message until `false`. A rest ends with it. While the
+   *        loop is not started, `true` only makes it begin parked.
    */
   void Pause(bool paused);
 
@@ -124,16 +151,44 @@ public:
    * its cycles up without running. Nothing is granted while the loop is not
    * started, and a grant does not wait while the loop is parked.
    *
+   * While the i860 rests, the cycles count as rested and are not owed, and
+   * the grant returns at once. It ends the rest and wakes the loop where the
+   * board has a message for the i860 (`Board::MessageWaits()`) or the rest's
+   * span has passed, and wakes nothing otherwise.
+   *
    * @param cycles The cycles, `0` or more.
    */
   void Grant(int cycles);
 
   /**
+   * @brief One round of the loop on the calling thread, where the loop is
+   *        not started: the board's messages, then the cycles, in batches.
+   *
+   * The emulator's thread calls it in place of `Grant()` where the machine
+   * gave no core. A halted i860 runs nothing. An i860 that only waits rests
+   * as on its core: the cycles of a call count as rested while it does, and a
+   * call ends the rest where a message waited or the rest's span has passed,
+   * so the i860 runs again at the call after.
+   *
+   * @param cycles The cycles, `0` or more.
+   */
+  void RunHere(int cycles);
+
+  /**
    * @brief The cycles granted and not yet run.
    * @return Them; `0` or less once the loop has run all it was granted, as
-   *         it runs whole batches.
+   *         it runs whole batches, or a rest has taken over what was left.
    */
   [[nodiscard]] int Outstanding() const { return m_Budget.load(); }
+
+  /**
+   * @brief The cycles of its clock the i860 has rested; any thread.
+   * @return Them since the runner was made, from `0` up (`I860Rest::Rested()`). With the cycles the i860 has run they are the cycles of its clock it has kept.
+   */
+  [[nodiscard]] std::uint64_t Rested() const { return m_Rest.Rested(); }
+
+  /** @brief Whether the i860 rests; any thread. @return `true` from the batch that found it only waiting until a grant, a pause or a stop ends the rest. */
+  [[nodiscard]] bool Resting() const { return m_Rest.Resting(); }
 
   /** @brief Whether the loop is started. @return `true` from a `Start()` that gave `true` until `Stop()`. */
   [[nodiscard]] bool Started() const { return m_bStarted; }
@@ -150,15 +205,23 @@ private:
   static void RunOnCore(void *context);
   /** @brief The loop, until `Stop()`. */
   void Run();
+  /**
+   * @brief After a batch: whether the i860 is to rest now; the thread that runs it.
+   * @return `true` where the i860 only waits (`I860Rest::OnlyWaits()`) and no message waits for it, which would end the rest at once.
+   */
+  [[nodiscard]] bool RestsNow();
+  /** @brief The loop's rest on its core: begins it with the cycles granted and not run, and waits until a grant, a pause or a stop ends it. */
+  void RestOnCore();
 
   Board *m_pBoard;                           ///< The board; never null.
   Core *m_pCore;                             ///< The core; never null.
-  int m_MostAhead;                           ///< The cycles a grant may leave behind, from the constructor.
+  int m_MostAhead;                           ///< The cycles a grant may leave behind, from the constructor's limits.
   bool m_bStarted = false;                   ///< Whether the loop is started; the emulator's thread alone reads and writes it.
   std::atomic<int> m_Budget{0};              ///< The cycles granted and not yet run; `0` at each start.
   std::atomic<State> m_State{State::Run};    ///< The pause, asked and answered.
   std::atomic<bool> m_bStop{false};          ///< Whether the loop is to return; `false` from `Start()` until `Stop()`.
   std::atomic<bool> m_bWaiting{false};       ///< Whether the loop waits for cycles, which `Grant()` then wakes.
+  I860Rest m_Rest;                           ///< Whether the i860 only waits, and its rest.
 };
 
 }  // namespace prvsly::dimension

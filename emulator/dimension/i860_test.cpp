@@ -846,8 +846,41 @@ void TestDataEndiannessAndWidths() {
         kName, "a big-endian integer store writes the most significant byte first");
 }
 
-/** @brief Checks exact 64- and 128-bit values through the board's callback order. */
+/** @brief Checks exact 32-, 64- and 128-bit floating-point values through the board's callback order. */
 void TestWideFloatingPointLayout() {
+  {
+    Memory memory;
+    constexpr std::array<std::uint8_t, 8> bytes{0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF};
+    constexpr std::uint32_t kCopy = 8;
+    std::ranges::copy(bytes, memory.ram.begin());
+    memory.Instruction(kResetPc, LoadSingle(0, 2, 6));
+    memory.Instruction(kResetPc + 4, StoreSingle(0, 3, 6));
+    NdI860 core{memory};
+    core.WriteInteger(2, 0);
+    core.WriteInteger(3, kCopy);
+    core.RunCycle();
+    const std::span<const std::uint8_t> ram{memory.ram};
+    Check(core.ReadFloat32Bits(6) == 0x89ABCDEFU, kName, "a little-endian 32-bit floating-point load takes the word of its byte lanes, as an integer load does");
+    Check(std::ranges::equal(std::span{bytes}.subspan(4, 4), ram.subspan(kCopy + 4, 4)) && memory.Word(kCopy) == 0, kName,
+          "a little-endian 32-bit floating-point store preserves physical bytes");
+  }
+  {
+    Memory memory;
+    constexpr std::array<std::uint8_t, 8> bytes{0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF};
+    constexpr std::uint32_t kCopy = 8;
+    std::ranges::copy(bytes, memory.ram.begin());
+    memory.Instruction(kResetPc, LoadSingle(0, 2, 6));
+    memory.Instruction(kResetPc + 4, StoreSingle(0, 3, 6));
+    NdI860 core{memory};
+    core.WriteInteger(2, 0);
+    core.WriteInteger(3, kCopy);
+    core.WriteControl(Control::Epsr, core.ReadControl(Control::Epsr) | kEpsrBigEndian);
+    core.RunCycle();
+    const std::span<const std::uint8_t> ram{memory.ram};
+    Check(core.ReadFloat32Bits(6) == 0x01234567U, kName, "a big-endian 32-bit floating-point load preserves every bit");
+    Check(std::ranges::equal(std::span{bytes}.first(4), ram.subspan(kCopy, 4)) && memory.Word(kCopy + 4) == 0, kName,
+          "a big-endian 32-bit floating-point store preserves physical bytes");
+  }
   {
     Memory memory;
     constexpr std::array<std::uint8_t, 8> bytes{0xEF, 0xCD, 0xAB, 0x89, 0x67, 0x45, 0x23, 0x01};

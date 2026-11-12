@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <numeric>
 #include <span>
 #include <string>
 #include <vector>
@@ -34,8 +35,14 @@ constexpr std::uint32_t kRomBase = 0xfffe0000;
 constexpr std::size_t kRomBytes = std::size_t{128} * 1024;
 /** @brief The physical RAM's size: `65536` bytes from address `0`, sixteen pages for page tables and data. */
 constexpr std::size_t kRamBytes = std::size_t{64} * 1024;
-/** @brief The size of a page the memory offers as plain RAM: `4096` bytes. */
+/** @brief The size of a page the memory offers in place, as plain RAM or as video memory: `4096` bytes. */
 constexpr std::uint32_t kPlainPageBytes = 4096;
+/** @brief The physical address of the video memory: `0x00200000`, above the RAM and above the frame no memory answers for in the tests of effects. */
+constexpr std::uint32_t kVideoBase = 0x00200000;
+/** @brief The video memory's size: `16384` bytes, four pages. */
+constexpr std::size_t kVideoBytes = std::size_t{16} * 1024;
+/** @brief The bit of an even offset in the video memory that the place of its byte flips: bit 1, so the bytes at a word's offsets 0 and 2 swap, as `ND_VRAM` in Previous's `nd_mem.cpp` keeps them. */
+constexpr std::uint32_t kVideoSwappedBit = 1U << 1;
 
 /** @brief Encodes `addu #immediate,isrc2,idest`. */
 constexpr std::uint32_t AddImmediate(std::uint16_t immediate, std::uint32_t source2, std::uint32_t destination) {
@@ -245,30 +252,63 @@ constexpr std::uint32_t kDataPage = 0x00010000;
 /** @brief `dirbase` with the directory, translation on and CS8 off. */
 constexpr std::uint32_t kPaging = kDirectory | 1U;
 
-/** @brief Physical ROM and RAM, including the board's callback word order. */
+/** @brief Physical ROM, RAM and video memory, including the board's callback word order and the video memory's byte order. */
 class Memory final : public NdI860::Bus {
 public:
   std::vector<std::uint8_t> rom = std::vector<std::uint8_t>(kRomBytes);  ///< CS8 bytes, `kRomBytes` of them, all `0` at the start. On the heap, as is the RAM, so that the many memories of the tests do not fill the stack.
   std::vector<std::uint8_t> ram = std::vector<std::uint8_t>(kRamBytes);  ///< Physical data bytes, `kRamBytes` of them, all `0` at the start.
+  std::vector<std::uint8_t> video = std::vector<std::uint8_t>(kVideoBytes);  ///< The video memory's bytes from `kVideoBase` on, `kVideoBytes` of them, each where `VideoIndex()` keeps it; all `0` at the start.
   std::vector<std::string> calls;                  ///< The core's accesses, in callback order: `R32`, `W32`, `R64`, `W64`, `R128`, `W128` or `CS8`, a colon and the address in decimal.
   bool plain = false;                              ///< Whether the RAM's pages are offered as plain RAM (`PlainPage()`): `false` at the start, so every access is a call.
+  bool video_in_place = false;                     ///< Whether the video memory's pages are offered in place (`VideoPage()`): `false` at the start, so every access is a call.
+  /// The physical addresses of the bytes of video memory marked as stored into since a test last cleared it, as a big-endian access of one byte reaches each: every byte a call stored there, as the board's video bank marks what its put functions store, and every byte of a store the core made in place and named (`VideoStored()`). Empty at the start; an address may be in it more than once.
+  std::vector<std::uint32_t> video_marks;
 
-  /** @brief Reads a big-endian word from the RAM. @param physical Its first byte's index. @return The word, with `0` for every byte beyond the RAM. */
+  /** @brief Whether a physical address is in the video memory. @param physical The address. @return `true` from `kVideoBase` for `kVideoBytes`. */
+  static bool InVideo(std::uint32_t physical) { return physical >= kVideoBase && physical - kVideoBase < kVideoBytes; }
+
+  /**
+   * @brief Where the video memory keeps the byte a big-endian access of one byte reaches: at the byte's own offset
+   *        where that is odd, and at the offset with `kVideoSwappedBit` flipped where it is even.
+   * @param physical The byte's physical address, in the video memory.
+   * @return Its index in `video`.
+   */
+  static std::size_t VideoIndex(std::uint32_t physical) {
+    const std::uint32_t offset = physical - kVideoBase;
+    return (offset & 1U) != 0 ? offset : offset ^ kVideoSwappedBit;
+  }
+
+  /** @brief Reads the byte a big-endian access of one byte reaches. @param physical Its physical address. @return The byte of the RAM or of the video memory, or `0` where neither is. */
+  std::uint8_t Byte(std::uint32_t physical) const {
+    if (physical < ram.size()) {
+      return ram.at(physical);
+    }
+    return InVideo(physical) ? video.at(VideoIndex(physical)) : 0;
+  }
+
+  /** @brief Writes the byte a big-endian access of one byte reaches, and notes a byte of video memory in `video_marks`. @param physical Its physical address; a byte in neither the RAM nor the video memory is dropped. @param value The byte. */
+  void SetByte(std::uint32_t physical, std::uint8_t value) {
+    if (physical < ram.size()) {
+      ram.at(physical) = value;
+    } else if (InVideo(physical)) {
+      video.at(VideoIndex(physical)) = value;
+      video_marks.push_back(physical);
+    }
+  }
+
+  /** @brief Reads a big-endian word. @param physical Its first byte's physical address. @return The word, with `0` for every byte in neither the RAM nor the video memory. */
   std::uint32_t Word(std::uint32_t physical) const {
     std::uint32_t value = 0;
-    for (std::size_t index = 0; index < 4; ++index) {
-      const std::uint8_t byte = physical + index < ram.size() ? ram.at(physical + static_cast<std::uint32_t>(index)) : 0;
-      value |= static_cast<std::uint32_t>(byte) << (24 - index * 8);
+    for (std::uint32_t index = 0; index < 4; ++index) {
+      value |= static_cast<std::uint32_t>(Byte(physical + index)) << (24 - index * 8);
     }
     return value;
   }
 
-  /** @brief Writes a big-endian word into the RAM. @param physical Its first byte's index; bytes beyond the RAM are dropped. @param value The word. */
+  /** @brief Writes a big-endian word. @param physical Its first byte's physical address; bytes in neither the RAM nor the video memory are dropped. @param value The word. */
   void SetWord(std::uint32_t physical, std::uint32_t value) {
-    for (std::size_t index = 0; index < 4; ++index) {
-      if (physical + index < ram.size()) {
-        ram.at(physical + static_cast<std::uint32_t>(index)) = static_cast<std::uint8_t>(value >> (24 - index * 8));
-      }
+    for (std::uint32_t index = 0; index < 4; ++index) {
+      SetByte(physical + index, static_cast<std::uint8_t>(value >> (24 - index * 8)));
     }
   }
 
@@ -293,16 +333,11 @@ public:
            (static_cast<std::uint32_t>(rom.at(offset + 2)) << 16) | (static_cast<std::uint32_t>(rom.at(offset + 3)) << 24);
   }
 
-  std::uint8_t Read8(std::uint32_t address, bool big_endian) override {
-    const std::uint32_t physical = big_endian ? address : address ^ 7;
-    return physical < ram.size() ? ram.at(physical) : 0;
-  }
+  std::uint8_t Read8(std::uint32_t address, bool big_endian) override { return Byte(big_endian ? address : address ^ 7); }
 
   std::uint16_t Read16(std::uint32_t address, bool big_endian) override {
     const std::uint32_t physical = big_endian ? address : address ^ 6;
-    const std::uint16_t first = physical < ram.size() ? ram.at(physical) : 0;
-    const std::uint16_t second = physical + 1 < ram.size() ? ram.at(physical + 1) : 0;
-    return static_cast<std::uint16_t>((first << 8) | second);
+    return static_cast<std::uint16_t>((Byte(physical) << 8) | Byte(physical + 1));
   }
 
   std::uint32_t Read32(std::uint32_t address, bool big_endian) override {
@@ -338,21 +373,12 @@ public:
     return {Word(address), Word(address + 4), Word(address + 8), Word(address + 12)};
   }
 
-  void Write8(std::uint32_t address, std::uint8_t value, bool big_endian) override {
-    const std::uint32_t physical = big_endian ? address : address ^ 7;
-    if (physical < ram.size()) {
-      ram.at(physical) = value;
-    }
-  }
+  void Write8(std::uint32_t address, std::uint8_t value, bool big_endian) override { SetByte(big_endian ? address : address ^ 7, value); }
 
   void Write16(std::uint32_t address, std::uint16_t value, bool big_endian) override {
     const std::uint32_t physical = big_endian ? address : address ^ 6;
-    if (physical < ram.size()) {
-      ram.at(physical) = static_cast<std::uint8_t>(value >> 8);
-    }
-    if (physical + 1 < ram.size()) {
-      ram.at(physical + 1) = static_cast<std::uint8_t>(value);
-    }
+    SetByte(physical, static_cast<std::uint8_t>(value >> 8));
+    SetByte(physical + 1, static_cast<std::uint8_t>(value));
   }
 
   void Write32(std::uint32_t address, std::uint32_t value, bool big_endian) override {
@@ -392,6 +418,21 @@ public:
       return NdI860::Bus::PlainPage(address);
     }
     return std::span{ram}.subspan(page, kPlainPageBytes).data();
+  }
+
+  std::uint8_t *VideoPage(std::uint32_t address) override {
+    const std::uint32_t page = address & ~(kPlainPageBytes - 1);
+    if (!video_in_place || !InVideo(page)) {
+      // What a bus without video memory in place answers, which is the bus's own default.
+      return NdI860::Bus::VideoPage(address);
+    }
+    return std::span{video}.subspan(page - kVideoBase, kPlainPageBytes).data();
+  }
+
+  void VideoStored(std::uint32_t address, std::uint32_t bytes) override {
+    for (std::uint32_t index = 0; index < bytes; ++index) {
+      video_marks.push_back(address + index);
+    }
   }
 
   std::uint32_t ReadCs8(std::uint32_t address) override {
@@ -745,29 +786,39 @@ bool SameRegisters(const NdI860 &first, const NdI860 &second) {
   return same;
 }
 
+/** @brief How `CompareRandomAccesses()` runs its two cores, and what its checks expect, in words. */
+struct Comparison {
+  bool first_plain = false;   ///< Whether the first core's memory offers its RAM as plain pages, which the core then reads and writes in place; `false` by default. The second core's never does.
+  bool first_video = false;   ///< Whether the first core's memory offers its video memory in place; `false` by default. The second core's never does.
+  bool second_walks = false;  ///< Whether the second core's `dirbase` is written before every cycle, so that its translation cache is empty and each of its accesses walks the page tables; `false` by default.
+  const char *alike = "";     ///< What the check that both end every cycle with the same registers and the same memory expects.
+  const char *marked = "";    ///< What the check that the first core's memory has marked every byte of video memory the second core stored expects.
+  const char *less = "";      ///< What the check that the first core reaches the bus less often expects.
+};
+
 /**
  * @brief Runs random loads and stores of every width on two cores that reach their memory in different ways, and
- *        checks that both end every cycle with the same registers and the same memory.
+ *        checks that both end every cycle with the same registers and the same memory, and that every byte of video
+ *        memory the second core stored is marked in the first core's memory too.
  *
  * Both run one loop of a load and a store of each width through registers the test sets before every cycle: where to
  * load, where to store and what, in user or supervisor mode, with and without EPSR.WP, big-endian and little-endian.
- * The trap vector is the loop's start, so a trap starts the loop over. Every `kTableSteps` cycles the data pages'
- * entries get new physical pages and new bits, and `dirbase` is written, which the translation cache relies on.
+ * Each address is aligned to the size of the pair that runs next, at any offset that size allows. The trap vector is
+ * the loop's start, so a trap starts the loop over. Every `kTableSteps` cycles the data pages' entries get new
+ * physical pages of the RAM or the video memory and new bits, and `dirbase` is written, which the translation cache
+ * relies on.
  *
- * @param first_plain Whether the first core's memory offers its RAM as plain pages, which the core then reads and
- *        writes in place; the second core's never does.
- * @param second_walks Whether the second core's `dirbase` is written before every cycle, so that its translation
- *        cache is empty and each of its accesses walks the page tables.
- * @param alike What the check that both end every cycle alike expects, in words.
- * @param less What the check that the first core reaches the bus less often expects, in words.
+ * @param comparison How the cores run, and what the checks expect.
  */
-void CompareRandomAccesses(bool first_plain, bool second_walks, const char *alike, const char *less) {
+void CompareRandomAccesses(const Comparison &comparison) {
   constexpr std::uint32_t kSteps = 20000;
   constexpr std::uint32_t kTableSteps = 64;
   constexpr std::uint32_t kMappedPages = 6;
   constexpr std::uint32_t kUnmappedOneIn = 16;
   constexpr std::uint32_t kFrames = 8;
-  constexpr std::uint32_t kAlignedOffsets = 0xff0;
+  constexpr auto kVideoFrames = static_cast<std::uint32_t>(kVideoBytes / kPageBytes);
+  constexpr std::uint32_t kPageOffsets = kPageBytes - 1;
+  constexpr std::uint32_t kPairBytes = 8;
   constexpr std::uint32_t kPixelSizes = 3;
   constexpr unsigned kPsrPixelSizeShift = 22;
   constexpr std::uint32_t kPsrPixelMask = 0xff000000U;
@@ -777,16 +828,27 @@ void CompareRandomAccesses(bool first_plain, bool second_walks, const char *alik
       LoadQuad(0, 2, 12),   StoreQuad(0, 4, 12),    LoadDouble(0, 2, 16),  StorePixels(4, 16),     Branch(-15),
       kNoOperation,
   };
+  // The bytes each pair of the loop loads and stores, by its place: `1` for the branch, which reaches no memory.
+  constexpr std::array<std::uint32_t, kLoop.size() / 2> kAccessBytes{1, 2, 4, 4, 8, 16, 8, 1};
   Sequence random;
   std::array<Memory, 2> memories;
-  memories.at(0).plain = first_plain;
+  memories.at(0).plain = comparison.first_plain;
+  memories.at(0).video_in_place = comparison.first_video;
   for (std::uint32_t offset = 0; offset < kFrames * kPageBytes; offset += 4) {
     const std::uint32_t word = random.Next();
     for (Memory &memory : memories) {
       memory.SetWord(kFirstFrame + offset, word);
     }
   }
+  for (std::uint32_t offset = 0; offset < kVideoBytes; offset += 4) {
+    const std::uint32_t word = random.Next();
+    for (Memory &memory : memories) {
+      memory.SetWord(kVideoBase + offset, word);
+    }
+  }
   for (Memory &memory : memories) {
+    // The test's own words are no store of a core.
+    memory.video_marks.clear();
     BuildPageTables(memory);
     for (std::size_t index = 0; index < kLoop.size(); ++index) {
       PutPagedInstruction(memory, kResetPc + static_cast<std::uint32_t>(index * 4), kLoop.at(index));
@@ -795,20 +857,32 @@ void CompareRandomAccesses(bool first_plain, bool second_walks, const char *alik
   NdI860 cached{memories.at(0)};
   NdI860 walked{memories.at(1)};
   const std::uint32_t reset_epsr = cached.ReadControl(Control::Epsr);
-  // An address in a mapped data page, or once in `kUnmappedOneIn` in the page after them, which no entry maps.
-  const auto address = [&random]() {
+  // An address in a mapped data page, or once in `kUnmappedOneIn` in the page after them, which no entry maps, at any offset aligned to `alignment` bytes.
+  const auto address = [&random](std::uint32_t alignment) {
     const std::uint32_t page = random.OneIn(kUnmappedOneIn) ? kMappedPages : random.Below(kMappedPages);
-    return kDataPage + (page * kPageBytes) + (random.Next() & kAlignedOffsets);
+    return kDataPage + (page * kPageBytes) + (random.Next() & kPageOffsets & ~(alignment - 1));
+  };
+  // One of the `kFrames` pages of the RAM from `kFirstFrame`, or one of the video memory's.
+  const auto frame = [&random]() {
+    const std::uint32_t index = random.Below(kFrames + kVideoFrames);
+    return index < kFrames ? kFirstFrame + (index * kPageBytes) : kVideoBase + ((index - kFrames) * kPageBytes);
+  };
+  // Every byte in `stored` is in `marks` too. Both are sorted on the way.
+  const auto covers = [](std::vector<std::uint32_t> &marks, std::vector<std::uint32_t> &stored) {
+    std::ranges::sort(marks);
+    std::ranges::sort(stored);
+    return std::ranges::includes(marks, stored);
   };
 
   bool same = true;
+  bool marked = true;
   std::uint32_t trapped = 0;
   std::array<std::size_t, 2> calls{};
-  for (std::uint32_t step = 0; step < kSteps && same; ++step) {
+  for (std::uint32_t step = 0; step < kSteps && same && marked; ++step) {
     if (step % kTableSteps == 0) {
       for (std::uint32_t page = 0; page < kMappedPages; ++page) {
         const std::uint32_t bits = random.OneIn(4) ? random.Next() & (kEntryOpen | kEntryAccessed) : kEntryOpen;
-        const std::uint32_t entry = (kFirstFrame + (random.Below(kFrames) * kPageBytes)) | bits;
+        const std::uint32_t entry = frame() | bits;
         for (Memory &memory : memories) {
           memory.SetEntry(DataEntry(kDataPage + (page * kPageBytes)), entry);
         }
@@ -824,8 +898,10 @@ void CompareRandomAccesses(bool first_plain, bool second_walks, const char *alik
     // User or supervisor mode, with a pixel size of 8, 16 or 32 bits and any pixel mask for the pixel store.
     const std::uint32_t psr = (random.OneIn(4) ? kPsrUser : 0) | (random.Below(kPixelSizes) << kPsrPixelSizeShift) | (random.Next() & kPsrPixelMask);
     const std::uint32_t epsr = reset_epsr | (random.OneIn(2) ? kEpsrBigEndian : 0) | (random.OneIn(4) ? kEpsrWriteProtect : 0);
-    const std::uint32_t load = address();
-    const std::uint32_t store = address();
+    // Both cores are at the same pair, as the last step ended with the same program counter.
+    const std::uint32_t access_bytes = kAccessBytes.at(((cached.Pc() - kResetPc) / kPairBytes) % kAccessBytes.size());
+    const std::uint32_t load = address(access_bytes);
+    const std::uint32_t store = address(access_bytes);
     const std::uint32_t value = random.Next();
     for (NdI860 *core : {&cached, &walked}) {
       core->WriteControl(Control::Psr, psr);
@@ -834,36 +910,60 @@ void CompareRandomAccesses(bool first_plain, bool second_walks, const char *alik
       core->WriteInteger(4, store);
       core->WriteInteger(5, value);
     }
-    if (second_walks) {
+    if (comparison.second_walks) {
       walked.WriteControl(Control::Dirbase, kPaging);
     }
     cached.RunCycle();
     walked.RunCycle();
-    same = SameRegisters(cached, walked) && memories.at(0).ram == memories.at(1).ram;
-    if (!same) {
+    same = SameRegisters(cached, walked) && memories.at(0).ram == memories.at(1).ram && memories.at(0).video == memories.at(1).video;
+    marked = covers(memories.at(0).video_marks, memories.at(1).video_marks);
+    if (!same || !marked) {
       std::printf("the cores differ after step %u\n", step);
     }
     trapped += (cached.ReadControl(Control::Psr) & kPsrDataTrap) != 0 ? 1U : 0U;
     for (std::size_t index = 0; index < memories.size(); ++index) {
       calls.at(index) += memories.at(index).calls.size();
       memories.at(index).calls.clear();
+      memories.at(index).video_marks.clear();
     }
   }
-  Check(same, kName, alike);
+  Check(same, kName, comparison.alike);
+  Check(marked, kName, comparison.marked);
   Check(trapped > kSteps / 10 && trapped < kSteps - (kSteps / 10), kName, "the random accesses both trap and go through, each in a tenth of the cycles or more");
-  Check(calls.at(0) < calls.at(1), kName, less);
+  Check(calls.at(0) < calls.at(1), kName, comparison.less);
 }
 
 /** @brief Checks the translation cache against a core that walks the page tables for every access. */
 void TestTranslationAgainstWalks() {
-  CompareRandomAccesses(false, true, "random loads and stores end every cycle alike with the cache and with a walk for every access",
-                        "the core with the cache reaches the bus less often than the one that walks");
+  CompareRandomAccesses({.second_walks = true,
+                         .alike = "random loads and stores end every cycle alike with the cache and with a walk for every access",
+                         .marked = "with the cache, every byte of video memory is marked that a walk for every access stores",
+                         .less = "the core with the cache reaches the bus less often than the one that walks"});
 }
 
 /** @brief Checks loads and stores in place in plain RAM against a core whose every access is a call of the bus. */
 void TestPlainPagesAgainstCalls() {
-  CompareRandomAccesses(true, false, "random loads and stores end every cycle alike in plain RAM and through the calls of the bus",
-                        "the core with plain RAM reaches the bus less often than the one without");
+  CompareRandomAccesses({.first_plain = true,
+                         .alike = "random loads and stores end every cycle alike in plain RAM and through the calls of the bus",
+                         .marked = "with plain RAM, every byte of video memory is marked that the calls of the bus store",
+                         .less = "the core with plain RAM reaches the bus less often than the one without"});
+}
+
+/** @brief Checks loads and stores in place in video memory against a core whose every access is a call of the bus. */
+void TestVideoPagesAgainstCalls() {
+  CompareRandomAccesses({.first_video = true,
+                         .alike = "random loads and stores end every cycle alike in video memory in place and through the calls of the bus",
+                         .marked = "every byte of video memory the calls of the bus store is marked by a store in place",
+                         .less = "the core with video memory in place reaches the bus less often than the one without"});
+}
+
+/** @brief Checks loads and stores in place in plain RAM and video memory at once, whose pages trade places, against a core whose every access is a call of the bus. */
+void TestInPlaceAgainstCalls() {
+  CompareRandomAccesses({.first_plain = true,
+                         .first_video = true,
+                         .alike = "random loads and stores end every cycle alike in plain RAM and video memory in place and through the calls of the bus",
+                         .marked = "with plain RAM and video memory in place, every byte of video memory the calls store is marked",
+                         .less = "the core with both in place reaches the bus less often than the one without"});
 }
 
 /** @brief Checks that loads and stores of a page the bus offers as plain RAM make no call for their data, and that an access across its size still does. */
@@ -894,6 +994,73 @@ void TestPlainPages() {
   RunStep(core, 2);
   Check(memory.Word(kFirstFrame + kAcrossOffset) == kStored && std::ranges::count(memory.calls, "W32:" + std::to_string(kFirstFrame + kAcrossOffset)) == 1,
         kName, "a store that lies across its size goes through the bus");
+}
+
+/**
+ * @brief The physical addresses of a run of bytes.
+ * @param first The first byte's address.
+ * @param bytes How many there are.
+ * @return The addresses from `first` on, in order.
+ */
+std::vector<std::uint32_t> Bytes(std::uint32_t first, std::uint32_t bytes) {
+  std::vector<std::uint32_t> addresses(bytes);
+  std::iota(addresses.begin(), addresses.end(), first);
+  return addresses;
+}
+
+/**
+ * @brief Checks that loads and stores of a page the bus offers as video memory make no call for their data, find and
+ *        put each byte where video memory keeps it, and name exactly the bytes a store wrote, and that a store across its
+ *        size still goes through the bus.
+ */
+void TestVideoPages() {
+  constexpr std::uint32_t kValue = 0x11223344;
+  constexpr std::uint32_t kStored = 0xa1b2c3d4;
+  constexpr std::uint32_t kStoreOffset = 8;
+  constexpr std::uint32_t kAcrossOffset = 26;
+  constexpr std::uint32_t kLittleOffset = 16;
+  constexpr std::uint32_t kWordBytes = 4;
+  // The bit a little-endian 32-bit access flips in its address: bit 2.
+  constexpr std::uint32_t kLittleEndianWordFlip = 1U << 2;
+  // `kValue` and `kStored` as video memory keeps them: the bytes at a word's offsets 0 and 2 swapped.
+  constexpr std::array<std::uint8_t, kWordBytes> kValueKept{0x33, 0x22, 0x11, 0x44};
+  constexpr std::array<std::uint8_t, kWordBytes> kStoredKept{0xc3, 0xb2, 0xa1, 0xd4};
+  Memory memory;
+  memory.video_in_place = true;
+  NdI860 core{memory};
+  StartPaging(memory, core);
+  memory.SetEntry(DataEntry(kDataPage), kVideoBase | kEntryOpen);
+  std::ranges::copy(kValueKept, memory.video.begin());
+  PutStep(memory, 0, LoadLong(0, 2, 3));
+  PutStep(memory, 1, StoreLong(5, 6));
+  PutStep(memory, 2, StoreLong(5, 7));
+  PutStep(memory, 3, StoreLong(5, 8));
+  core.WriteInteger(2, kDataPage);
+  core.WriteInteger(5, kStored);
+  core.WriteInteger(6, kDataPage + kStoreOffset);
+  core.WriteInteger(7, kDataPage + kAcrossOffset);
+  core.WriteInteger(8, kDataPage + kLittleOffset);
+  const std::span<const std::uint8_t> video{memory.video};
+
+  RunStep(core, 0);
+  Check(core.ReadInteger(3) == kValue && std::ranges::count(memory.calls, "R32:" + std::to_string(kVideoBase)) == 0, kName,
+        "a load from a page of video memory reads its bytes where video memory keeps them, without a call");
+  memory.video_marks.clear();
+  RunStep(core, 1);
+  Check(std::ranges::equal(kStoredKept, video.subspan(kStoreOffset, kWordBytes)) &&
+            std::ranges::count(memory.calls, "W32:" + std::to_string(kVideoBase + kStoreOffset)) == 0,
+        kName, "a store to a page of video memory puts its bytes where video memory keeps them, without a call");
+  Check(memory.video_marks == Bytes(kVideoBase + kStoreOffset, kWordBytes), kName, "a big-endian store to video memory names the four bytes at its address");
+  RunStep(core, 2);
+  Check(memory.Word(kVideoBase + kAcrossOffset) == kStored && std::ranges::count(memory.calls, "W32:" + std::to_string(kVideoBase + kAcrossOffset)) == 1, kName,
+        "a store to video memory that lies across its size goes through the bus");
+  core.WriteControl(Control::Epsr, core.ReadControl(Control::Epsr) & ~kEpsrBigEndian);
+  memory.video_marks.clear();
+  RunStep(core, 3);
+  Check(memory.Word(kVideoBase + (kLittleOffset ^ kLittleEndianWordFlip)) == kStored &&
+            memory.video_marks == Bytes(kVideoBase + (kLittleOffset ^ kLittleEndianWordFlip), kWordBytes) &&
+            std::ranges::count(memory.calls, "W32:" + std::to_string(kVideoBase + kLittleOffset)) == 0,
+        kName, "a little-endian store to video memory writes and names the four bytes the bus's call would, at its address with bit 2 flipped");
 }
 
 /** @brief Checks reset and one aligned pair of ordinary instructions. */
@@ -1300,8 +1467,10 @@ constexpr std::uint32_t kPsrInterruptMode = 1U << 4;
 constexpr std::uint16_t kPsrPreviousInterruptMode = 1U << 5;
 /** @brief A virtual page mapped to no RAM, as a device's is: the page after the paging tests' eight data pages. */
 constexpr std::uint32_t kDevicePage = kDataPage + (8 * kPageBytes);
-/** @brief The physical page `kDevicePage` is mapped to: `0x00100000`, beyond the memory's RAM, so the bus offers it as no plain page. */
+/** @brief The physical page `kDevicePage` is mapped to: `0x00100000`, beyond the memory's RAM and below its video memory, so the bus offers it in place as neither. */
 constexpr std::uint32_t kDeviceFrame = 0x00100000;
+/** @brief A virtual page mapped to the video memory's first page: the third of the paging tests' data pages. */
+constexpr std::uint32_t kVideoDataPage = kDataPage + (2 * kPageBytes);
 
 /**
  * @brief Whether a step counts an effect once nothing but its instruction can.
@@ -1322,22 +1491,26 @@ bool StepCounts(NdI860 &core, std::uint32_t step) {
 }
 
 /**
- * @brief Prepares a core for the tests of its effects: the paging tests' setup with plain RAM, two data pages, a page
- *        that is no RAM, and the registers the tests' instructions reach them through.
+ * @brief Prepares a core for the tests of its effects: the paging tests' setup with plain RAM and video memory in
+ *        place, two data pages, a page of video memory, a page that is no memory, and the registers the tests'
+ *        instructions reach them through.
  * @param memory The core's memory.
  * @param core The core: `r2` gets the first data page's address, `r5` a value to store, `r6` the address of the page
- *        that is no RAM and `r7` the second data page's.
+ *        that is no memory, `r7` the second data page's and `r10` the page of video memory's.
  */
 void StartEffects(Memory &memory, NdI860 &core) {
   memory.plain = true;
+  memory.video_in_place = true;
   StartPaging(memory, core);
   memory.SetEntry(DataEntry(kDataPage), kFirstFrame | kEntryOpen);
   memory.SetEntry(DataEntry(kDataPage + kPageBytes), (kFirstFrame + kPageBytes) | kEntryOpen);
+  memory.SetEntry(DataEntry(kVideoDataPage), kVideoBase | kEntryOpen);
   memory.SetEntry(DataEntry(kDevicePage), kDeviceFrame | kEntryOpen);
   core.WriteInteger(2, kDataPage);
   core.WriteInteger(5, 0x01020304);
   core.WriteInteger(6, kDevicePage);
   core.WriteInteger(7, kDataPage + kPageBytes);
+  core.WriteInteger(10, kVideoDataPage);
 }
 
 /** @brief Checks each kind of effect the core counts, and what it does not count. */
@@ -1352,6 +1525,11 @@ void TestEffects() {
       Case{LoadLong(0, 2, 3), false, "a 32-bit load from plain RAM is no effect"},
       Case{LoadShort(2, 3), false, "a 16-bit load from plain RAM is no effect"},
       Case{LoadByte(2, 3), false, "an 8-bit load from plain RAM is no effect"},
+      Case{LoadLong(0, 10, 3), false, "a 32-bit load from video memory in place is no effect"},
+      Case{LoadShort(10, 3), false, "a 16-bit load from video memory in place is no effect"},
+      Case{LoadByte(10, 3), false, "an 8-bit load from video memory in place is no effect"},
+      Case{StoreLong(5, 10), true, "a 32-bit store to video memory in place is an effect"},
+      Case{StoreDouble(0, 10, 8), true, "a 64-bit floating-point store to video memory in place is an effect"},
       Case{LoadControl(Control::Psr, 4), false, "a load of a control register is no effect"},
       Case{BranchIfEqual(0, 0, 0), false, "a branch is no effect"},
       Case{StoreLong(5, 2), true, "a 32-bit store is an effect"},
@@ -1429,9 +1607,10 @@ void TestEffects() {
 /** @brief Checks the effects of loads without address translation, and of an external interrupt. */
 void TestEffectsWithoutTranslation() {
   constexpr std::uint32_t kBeyondRam = 0x00100000;
-  for (const bool plain : {true, false}) {
+  for (const bool in_place : {true, false}) {
     Memory memory;
-    memory.plain = plain;
+    memory.plain = in_place;
+    memory.video_in_place = in_place;
     memory.Instruction(kResetPc, LoadLong(0, 2, 3));
     memory.Instruction(kResetPc + 4, BranchIfEqual(0, 0, -2));
     NdI860 core{memory};
@@ -1439,8 +1618,14 @@ void TestEffectsWithoutTranslation() {
     core.RunCycle();
     const std::uint64_t before = core.Effects();
     core.RunCycle();
-    Check((core.Effects() != before) == !plain, kName,
-          plain ? "without translation, a load from RAM the bus offers as plain is no effect" : "without translation, a load from RAM the bus offers as no plain page is an effect");
+    Check((core.Effects() != before) == !in_place, kName,
+          in_place ? "without translation, a load from RAM the bus offers as plain is no effect" : "without translation, a load from RAM the bus offers as no plain page is an effect");
+    core.WriteInteger(2, kVideoBase);
+    const std::uint64_t before_video = core.Effects();
+    core.RunCycle();
+    Check((core.Effects() != before_video) == !in_place, kName,
+          in_place ? "without translation, a load from video memory the bus offers in place is no effect"
+                   : "without translation, a load from video memory the bus offers as no page is an effect");
     core.WriteInteger(2, kBeyondRam);
     const std::uint64_t before_beyond = core.Effects();
     core.RunCycle();
@@ -1793,7 +1978,10 @@ int main() {
   TestTranslationTraps();
   TestTranslationAgainstWalks();
   TestPlainPagesAgainstCalls();
+  TestVideoPagesAgainstCalls();
+  TestInPlaceAgainstCalls();
   TestPlainPages();
+  TestVideoPages();
   TestResetAndArithmetic();
   TestCycleCount();
   TestDualAndDelayedCall();

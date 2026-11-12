@@ -118,7 +118,7 @@ The NeXT Computer and NeXTcube also have a *NeXTdimension* switch. It opens the 
 
 Previous normally keeps the NeXT's time by its CPU: a busy NeXT on a Pi that can't keep up runs slow, clock and all. *Variable Speed* runs the NeXT's clock in real time instead while programs run, as Previous's own option does, so it keeps time whatever the Pi manages. A change of it restarts the NeXT. The panel says under the switch what it does as it stands: off, the NeXT keeps its exact clock; on, it runs as fast as the Pi can.
 
-Not emulated: sound input and the laser printer. With the NeXTdimension switched on, NeXTSTEP shows its 32-bit color picture in place of the cube's own. On the Pi the board's i860 runs on a core of its own, beside the 68040's. The i860 is emulated more slowly than the real processor runs, so NeXTSTEP draws slowly with the board. For color at full speed, choose the NeXTstation in Color or Turbo Color: 4096 colors on the same display, which NeXTSTEP shows in color as it is.
+Not emulated: sound input and the laser printer. With the NeXTdimension switched on, NeXTSTEP shows its 32-bit color picture in place of the cube's own. On the Pi the board's i860 runs on a core of its own, beside the 68040's. The i860 is emulated more slowly than the real processor runs, and the 68040 keeps step with it, so NeXTSTEP runs slowly with the board. For color at full speed, choose the NeXTstation in Color or Turbo Color: 4096 colors on the same display, which NeXTSTEP shows in color as it is.
 
 ## Display
 

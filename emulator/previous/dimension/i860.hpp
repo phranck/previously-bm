@@ -8,12 +8,12 @@
  * emulator's thread otherwise.
  *
  * On the spare core it runs in the loop of `prvsly::dimension::I860Runner`,
- * which takes the board's messages and runs while its budget lasts. The
- * emulator's thread sets the budget at each of the board's blanks
- * (`ND_VBL_Handler()` in `dimension.cpp`), which holds the i860 to its clock,
- * and wakes the loop each time the 68040 has run some cycles. On the
- * emulator's thread the i860 runs a few cycles each of those times instead,
- * after the board's messages.
+ * which takes the board's messages and runs the cycles it is granted. The
+ * emulator's thread grants them each time the 68040 has run a slice, as many
+ * as the i860's clock gives it in that time, and waits there while the i860
+ * is more than a millisecond of its clock behind, so the two keep their
+ * clocks' ratio. On the emulator's thread the i860 runs those cycles each of
+ * those times instead, after the board's messages.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -107,10 +107,10 @@ public:
   /** @brief Supplies the optional performance report. @param realTime The real elapsed cycles, unused. @param hostTime The host elapsed cycles, unused. @return An empty report for now. */
   const char *reports(std::uint64_t realTime, std::uint64_t hostTime);
 
-  /// The cycles the i860 may still run on the spare core: Previous sets it at
-  /// each of the board's blanks (`ND_VBL_Handler()` in `dimension.cpp`), and
-  /// the loop counts its `value` down; `0` at the start. On the emulator's
-  /// thread nothing reads it.
+  /// What Previous's own i860 thread may still run: Previous sets it at each
+  /// of the board's blanks (`ND_VBL_Handler()` in `dimension.cpp`); `0` at
+  /// the start. Nothing here reads it, as the 68040's slices grant the i860
+  /// its cycles.
   atomic_int i860cycles{};  // NOLINT(cppcoreguidelines-non-private-member-variables-in-classes): Previous's VBL writer sets it
 
 private:
@@ -140,10 +140,11 @@ private:
   /** @brief Runs the active board here for one scaled m68k slice, after its messages. @param cycles The m68k cycles. */
   static void Run(int cycles);
   /**
-   * @brief Raises the board's interrupt toward the 68040 where the i860 asks
-   *        for it, and wakes the loop on the spare core where a blank gave it
-   *        a budget; the active board's, each m68k slice.
-   * @param cycles The m68k cycles, unused: the blanks give the budget.
+   * @brief Grants the active board's loop on the spare core the cycles of an
+   *        m68k slice, waits while the i860 is too far behind
+   *        (`I860Runner::Grant()`), and raises the board's interrupt toward
+   *        the 68040 where the i860 asks for it.
+   * @param cycles The m68k cycles.
    */
   static void TellSpareCore(int cycles);
 
@@ -154,7 +155,7 @@ private:
   RunnerBoard m_RunnerBoard{*this};     ///< The board as the loop runs it.
   SpareCore m_SpareCore;                ///< The core the loop runs on.
   /// The loop on the spare core; not started until `set_run_func()` wants it.
-  prvsly::dimension::I860Runner m_Runner{m_RunnerBoard, m_SpareCore, i860cycles.value};
+  prvsly::dimension::I860Runner m_Runner;
 };
 
 #endif  // PRVSLY_EMULATOR_PREVIOUS_DIMENSION_I860_HPP_

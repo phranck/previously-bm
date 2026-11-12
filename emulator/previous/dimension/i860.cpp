@@ -19,6 +19,13 @@ namespace {
 
 /// The i860's clock in megahertz: `33`.
 constexpr int kI860Mhz = 33;
+/// The cycles a clock of 1 MHz runs in a millisecond: `1000`.
+constexpr int kCyclesPerMillisecondPerMhz = 1000;
+/// How far the 68040 may run ahead of the i860 on the spare core, in the
+/// i860's cycles: `33000`, a millisecond of its clock. A slice of the 68040
+/// is about a hundred of its cycles, so the two are compared far more often
+/// than that.
+constexpr int kMostAheadCycles = kI860Mhz * kCyclesPerMillisecondPerMhz;
 /// The second byte's shift in a little-endian instruction word.
 constexpr unsigned kSecondByteShift = 8U;
 /// The third byte's shift.
@@ -29,6 +36,16 @@ constexpr unsigned kFourthByteShift = 24U;
 /** @brief Ignores the m68k cycle budget while no NeXTdimension is active. @param cycles The m68k cycles, ignored. */
 extern "C" void NoI860(int cycles) {
   static_cast<void>(cycles);
+}
+
+/**
+ * @brief The cycles the i860's clock runs while the 68040 runs a slice.
+ * @param m68k_cycles The 68040's cycles.
+ * @return Them by `kI860Mhz` over the 68040's clock, `ConfigureParams.System.nCpuFreq`; `0` where that is not above `0`.
+ */
+int I860Cycles(int m68k_cycles) {
+  const int host_mhz = ConfigureParams.System.nCpuFreq;
+  return host_mhz > 0 ? m68k_cycles * kI860Mhz / host_mhz : 0;
 }
 
 }  // namespace
@@ -139,7 +156,7 @@ std::uint32_t BoardBus::ReadCs8(std::uint32_t address) {
   return first | (second << kSecondByteShift) | (third << kThirdByteShift) | (fourth << kFourthByteShift);
 }
 
-i860_cpu_device::i860_cpu_device(NextDimension *nd) : m_Nd(nd), m_Bus(nd), m_Core(m_Bus) {}
+i860_cpu_device::i860_cpu_device(NextDimension *nd) : m_Nd(nd), m_Bus(nd), m_Core(m_Bus), m_Runner(m_RunnerBoard, m_SpareCore, kMostAheadCycles) {}
 
 i860_cpu_device::~i860_cpu_device() { uninit(); }
 
@@ -200,8 +217,7 @@ void i860_cpu_device::Run(int cycles) {
   }
   NextDimension *nd = s_Active->m_Nd;
   static_cast<void>(nd->handle_msgs());
-  const int host_mhz = ConfigureParams.System.nCpuFreq;
-  const int count = host_mhz > 0 ? cycles * kI860Mhz / host_mhz : 0;
+  const int count = I860Cycles(cycles);
   for (int cycle = 0; cycle < count; ++cycle) {
     s_Active->m_Core.RunCycle();
   }
@@ -209,12 +225,11 @@ void i860_cpu_device::Run(int cycles) {
 }
 
 void i860_cpu_device::TellSpareCore(int cycles) {
-  static_cast<void>(cycles);
   if (s_Active == nullptr) {
     return;
   }
+  s_Active->m_Runner.Grant(I860Cycles(cycles));
   nd_nbic_interrupt();
-  s_Active->m_Runner.BudgetArrived();
 }
 
 void i860_cpu_device::RunnerBoard::TakeMessages() { static_cast<void>(m_pDevice->m_Nd->handle_msgs()); }

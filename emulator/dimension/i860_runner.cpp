@@ -11,6 +11,7 @@ namespace prvsly::dimension {
 
 bool I860Runner::Start() {
   m_bStop.store(false);
+  m_Budget.store(0);
   if (!m_pCore->Start(&RunOnCore, this)) {
     return false;
   }
@@ -50,16 +51,24 @@ void I860Runner::Pause(bool paused) {
   }
 }
 
-void I860Runner::BudgetArrived() {
-  if (m_bWaiting.load() && std::atomic_ref<int>{*m_pBudget}.load() > 0) {
+void I860Runner::Grant(int cycles) {
+  if (!m_bStarted) {
+    return;
+  }
+  m_Budget.fetch_add(cycles);
+  if (m_bWaiting.load() && m_Budget.load() > 0) {
     m_pCore->Wake();
+  }
+  // The emulator's thread keeps step here. The loop counts the cycles down
+  // while it runs, and sets them to zero for a halted i860, so this ends
+  // unless the loop is parked, which the same thread asked for.
+  while (m_Budget.load() > m_MostAhead && m_State.load() == State::Run) {
   }
 }
 
 void I860Runner::RunOnCore(void *context) { static_cast<I860Runner *>(context)->Run(); }
 
 void I860Runner::Run() {
-  const std::atomic_ref<int> budget{*m_pBudget};
   while (!m_bStop.load()) {
     State state = m_State.load();
     if (state == State::PauseWanted) {
@@ -73,13 +82,13 @@ void I860Runner::Run() {
     }
     m_pBoard->TakeMessages();
     if (m_pBoard->Halted()) {
-      // A halted i860 uses its time up without running, and looks at its messages again at the next refill.
-      budget.store(0);
+      // A halted i860 uses its cycles up without running, and looks at its messages again at the next grant.
+      m_Budget.store(0);
     }
-    if (budget.load() <= 0) {
+    if (m_Budget.load() <= 0) {
       m_bWaiting.store(true);
-      // Tested again now that the flag is set: a refill that came before the flag sent no wake.
-      if (budget.load() <= 0 && !m_bStop.load() && m_State.load() == State::Run) {
+      // Tested again now that the flag is set: a grant that came before the flag sent no wake.
+      if (m_Budget.load() <= 0 && !m_bStop.load() && m_State.load() == State::Run) {
         m_pCore->Wait();
       }
       m_bWaiting.store(false);
@@ -88,7 +97,7 @@ void I860Runner::Run() {
     for (int cycle = 0; cycle < kRunnerBatchCycles; ++cycle) {
       m_pBoard->RunCycle();
     }
-    budget.fetch_sub(kRunnerBatchCycles);
+    m_Budget.fetch_sub(kRunnerBatchCycles);
   }
 }
 

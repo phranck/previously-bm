@@ -23,10 +23,7 @@
  *        atomically: `host.h`'s `atomic_int`.
  *
  * Previous's timing keeps a count of vertical blanks for each display in
- * one (`vblCounter` in `timing.c`), and the NeXTdimension the cycles its
- * i860 may still run (`i860cycles` in
- * `emulator/previous/dimension/i860.hpp`), which the i860's loop counts
- * down through `std::atomic_ref` on `value`.
+ * one (`vblCounter` in `timing.c`).
  */
 typedef struct SDL_AtomicInt {
 	/** The number, any `int`. A static one starts at `0`; a blank count

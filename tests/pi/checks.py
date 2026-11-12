@@ -805,18 +805,18 @@ def check_load(host):
 
 def power_off(host, who):
     """Shuts NeXTSTEP down on HOST from its Power panel: the power key once, a wait of up to
-    PANEL_WAIT_SECONDS for the panel without pressing it again, and Return. Returns once the kernel logs
-    that the NeXT switched itself off, with the seconds until the panel and from Return until then.
-    Raises CheckFailed where the Workspace is not on the screen, the panel does not come, or the NeXT
-    switches itself off without it."""
+    PANEL_WAIT_SECONDS for the panel without pressing it again, and Return. Returns once the status
+    says the NeXT no longer runs (testloop.runs(), as testloop.shutdown() asks it), with the seconds
+    until the panel and from Return until then. Raises CheckFailed where the Workspace is not on the
+    screen, the panel does not come, the NeXT switches itself off without it, or it still runs
+    OFF_WAIT_SECONDS after Return."""
     if not testloop.shows(host, "workspace"):
         raise CheckFailed("the Workspace is not on the screen")
-    log_before = len(testloop.read_log(host))
     started = time.monotonic()
     testloop.key(host, testloop.USAGE_F10)
     deadline = started + PANEL_WAIT_SECONDS
     while not testloop.shows(host, "power_panel"):
-        if testloop.switched_off_since(host, log_before):
+        if not testloop.runs(host):
             raise CheckFailed("the NeXT switched itself off without its Power panel after %d s" % (time.monotonic() - started))
         if time.monotonic() > deadline:
             raise CheckFailed("no Power panel within %d s of the power key" % PANEL_WAIT_SECONDS)
@@ -825,7 +825,7 @@ def power_off(host, who):
     extend_lease(host, who)
     confirmed = time.monotonic()
     testloop.key(host, testloop.USAGE_RETURN)
-    while not testloop.switched_off_since(host, log_before):
+    while testloop.runs(host):
         if time.monotonic() - confirmed > OFF_WAIT_SECONDS:
             raise CheckFailed("the NeXT did not switch itself off within %d s of Return" % OFF_WAIT_SECONDS)
         time.sleep(testloop.POLL_SECONDS)

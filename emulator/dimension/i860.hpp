@@ -74,6 +74,25 @@ public:
 
     /** @brief Reads one instruction word through CS8. @param address Physical address. @return The word in instruction order. */
     virtual std::uint32_t ReadCs8(std::uint32_t address) = 0;
+
+    /**
+     * @brief Gives the host memory of one 4 KiB page of plain RAM, which the core then reads and writes without a call.
+     *
+     * A bus offers a page only where an access does nothing but move bytes, and where those bytes lie as the board's
+     * RAM does: big-endian, so `Read8()`, `Read16()` and `Read32()` with `big_endian` set give the bytes at the
+     * address, most significant first, and without it the bytes at the address with its low three bits flipped for a
+     * byte, its bits 1 and 2 for a 16-bit word and its bit 2 for a 32-bit word. `Read64()` and `Read128()` give 32-bit
+     * words in the order their own comments name, and the writes mirror the reads. A bus that offers no page answers
+     * every access through its calls, which is the default.
+     *
+     * @param address A physical address in the page.
+     * @return The page's first byte, valid as long as the bus, or `nullptr` where every access has to be a call: a
+     *         device, a ROM, memory in another byte order, or nothing at all.
+     */
+    virtual std::uint8_t *PlainPage(std::uint32_t address) {
+      static_cast<void>(address);
+      return nullptr;
+    }
   };
 
   /**
@@ -223,6 +242,7 @@ private:
     std::uint32_t page = kNoTranslation;  ///< The virtual page's address, its low twelve bits clear, or `kNoTranslation` while the entry holds none.
     std::uint32_t frame = 0;              ///< The physical page's address, its low twelve bits clear; `0` while the entry holds none.
     std::uint32_t kinds = 0;              ///< The kinds of access a walk has allowed for the page, bit `n` for kind `n` of `TranslationKind()`; `0` while the entry holds none.
+    std::uint8_t *host = nullptr;         ///< The physical page's host memory where the bus offers it as plain RAM (`Bus::PlainPage()`), which loads and stores of the page then use; `nullptr` where it offers none and while the entry holds none.
   };
 
   /**
@@ -412,7 +432,7 @@ private:
   inline std::uint64_t ifetch64(std::uint32_t pc);
   std::uint64_t fetch_pair(std::uint32_t pc);
   std::uint32_t ifetch(std::uint32_t pc);
-  inline std::uint32_t get_address_translation(std::uint32_t vaddr, int is_dataref, int is_write);
+  inline std::uint32_t get_address_translation(std::uint32_t vaddr, int is_dataref, int is_write, std::uint8_t *&plain);
   std::uint32_t translate_by_walk(std::uint32_t vaddr, int is_dataref, int is_write, std::uint32_t kind);
   std::uint32_t walk_page_tables(std::uint32_t vaddr, int is_dataref, int is_write, bool &translated);
   std::uint32_t readmemi_emu(std::uint32_t addr, int size);

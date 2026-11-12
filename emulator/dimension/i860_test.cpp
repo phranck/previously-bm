@@ -30,6 +30,8 @@ constexpr std::uint32_t kRomBase = 0xfffe0000;
 constexpr std::size_t kRomBytes = std::size_t{128} * 1024;
 /** @brief The physical RAM's size: `65536` bytes from address `0`, sixteen pages for page tables and data. */
 constexpr std::size_t kRamBytes = std::size_t{64} * 1024;
+/** @brief The size of a page the memory offers as plain RAM: `4096` bytes. */
+constexpr std::uint32_t kPlainPageBytes = 4096;
 
 /** @brief Encodes `addu #immediate,isrc2,idest`. */
 constexpr std::uint32_t AddImmediate(std::uint16_t immediate, std::uint32_t source2, std::uint32_t destination) {
@@ -111,6 +113,9 @@ constexpr std::uint32_t StoreSingle(std::uint32_t source1, std::uint32_t source2
   return 0x28000002U | (source2 << 21) | (destination << 16) | (source1 << 11);
 }
 
+/** @brief Encodes `pst.d fdest,0(isrc2)`, which stores the bytes of the pixels PSR.PM chooses. */
+constexpr std::uint32_t StorePixels(std::uint32_t source2, std::uint32_t destination) { return 0x3c000000U | (source2 << 21) | (destination << 16); }
+
 /** @brief Encodes `br lbroff`. */
 constexpr std::uint32_t Branch(std::int32_t offset) { return 0x68000000U | (static_cast<std::uint32_t>(offset) & 0x03ffffffU); }
 
@@ -161,9 +166,10 @@ constexpr std::uint32_t kPaging = kDirectory | 1U;
 /** @brief Physical ROM and RAM, including the board's callback word order. */
 class Memory final : public NdI860::Bus {
 public:
-  std::array<std::uint8_t, kRomBytes> rom{};       ///< CS8 bytes.
-  std::array<std::uint8_t, kRamBytes> ram{};       ///< Physical data bytes.
+  std::vector<std::uint8_t> rom = std::vector<std::uint8_t>(kRomBytes);  ///< CS8 bytes, `kRomBytes` of them, all `0` at the start. On the heap, as is the RAM, so that the many memories of the tests do not fill the stack.
+  std::vector<std::uint8_t> ram = std::vector<std::uint8_t>(kRamBytes);  ///< Physical data bytes, `kRamBytes` of them, all `0` at the start.
   std::vector<std::string> calls;                  ///< The core's accesses, in callback order: `R32`, `W32`, `R64`, `W64`, `R128`, `W128` or `CS8`, a colon and the address in decimal.
+  bool plain = false;                              ///< Whether the RAM's pages are offered as plain RAM (`PlainPage()`): `false` at the start, so every access is a call.
 
   /** @brief Reads a big-endian word from the RAM. @param physical Its first byte's index. @return The word, with `0` for every byte beyond the RAM. */
   std::uint32_t Word(std::uint32_t physical) const {
@@ -295,6 +301,14 @@ public:
         SetWord(address + static_cast<std::uint32_t>(index * 4), value.at(index));
       }
     }
+  }
+
+  std::uint8_t *PlainPage(std::uint32_t address) override {
+    const std::uint32_t page = address & ~(kPlainPageBytes - 1);
+    if (!plain || page > ram.size() - kPlainPageBytes) {
+      return nullptr;
+    }
+    return std::span{ram}.subspan(page, kPlainPageBytes).data();
   }
 
   std::uint32_t ReadCs8(std::uint32_t address) override {
@@ -590,9 +604,10 @@ void TestTranslationTraps() {
     Check(store_trapped && (core.ReadControl(Control::Psr) & kPsrDataTrap) != 0 && core.ReadInteger(3) == kUntouched, kName,
           "a walk that traps ends what the cache held for the page");
   }
-  {
+  for (const bool plain : {false, true}) {
     constexpr std::uint32_t kSecondFrame = kFirstFrame + kPageBytes;
     Memory memory;
+    memory.plain = plain;
     NdI860 core{memory};
     StartPaging(memory, core);
     memory.SetEntry(DataEntry(kDataPage), kFirstFrame | kEntryOpen);
@@ -606,7 +621,8 @@ void TestTranslationTraps() {
     RunStep(core, 1);
     RunStep(core, 0);
     Check(memory.Word(kFirstFrame) == kValue && memory.Word(kSecondFrame) == kOther && core.ReadInteger(3) == kOther, kName,
-          "a walk that finds the page elsewhere replaces what the cache held for it");
+          plain ? "a walk that finds the page elsewhere replaces the plain RAM the cache held for it"
+                : "a walk that finds the page elsewhere replaces what the cache held for it");
   }
 }
 
@@ -647,29 +663,40 @@ bool SameRegisters(const NdI860 &first, const NdI860 &second) {
 }
 
 /**
- * @brief Runs random loads and stores of every width on two cores, one of which walks the page tables for every
- *        access, and checks that both end every cycle with the same registers and the same memory.
+ * @brief Runs random loads and stores of every width on two cores that reach their memory in different ways, and
+ *        checks that both end every cycle with the same registers and the same memory.
  *
  * Both run one loop of a load and a store of each width through registers the test sets before every cycle: where to
  * load, where to store and what, in user or supervisor mode, with and without EPSR.WP, big-endian and little-endian.
  * The trap vector is the loop's start, so a trap starts the loop over. Every `kTableSteps` cycles the data pages'
- * entries get new physical pages and new bits, and `dirbase` is written, which the cache relies on. The second core's
- * `dirbase` is written before every cycle, so its cache is empty and each of its accesses is a walk.
+ * entries get new physical pages and new bits, and `dirbase` is written, which the translation cache relies on.
+ *
+ * @param first_plain Whether the first core's memory offers its RAM as plain pages, which the core then reads and
+ *        writes in place; the second core's never does.
+ * @param second_walks Whether the second core's `dirbase` is written before every cycle, so that its translation
+ *        cache is empty and each of its accesses walks the page tables.
+ * @param alike What the check that both end every cycle alike expects, in words.
+ * @param less What the check that the first core reaches the bus less often expects, in words.
  */
-void TestTranslationAgainstWalks() {
+void CompareRandomAccesses(bool first_plain, bool second_walks, const char *alike, const char *less) {
   constexpr std::uint32_t kSteps = 20000;
   constexpr std::uint32_t kTableSteps = 64;
   constexpr std::uint32_t kMappedPages = 6;
   constexpr std::uint32_t kUnmappedOneIn = 16;
   constexpr std::uint32_t kFrames = 8;
   constexpr std::uint32_t kAlignedOffsets = 0xff0;
-  constexpr std::array<std::uint32_t, 14> kLoop{
+  constexpr std::uint32_t kPixelSizes = 3;
+  constexpr unsigned kPsrPixelSizeShift = 22;
+  constexpr std::uint32_t kPsrPixelMask = 0xff000000U;
+  constexpr std::array<std::uint32_t, 16> kLoop{
       LoadByte(2, 3),       StoreByte(5, 4),        LoadShort(2, 6),       StoreShort(5, 4),       LoadLong(0, 2, 7),
       StoreLong(5, 4),      LoadSingle(0, 2, 8),    StoreSingle(0, 4, 8),  LoadDouble(0, 2, 10),   StoreDouble(0, 4, 10),
-      LoadQuad(0, 2, 12),   StoreQuad(0, 4, 12),    Branch(-13),           kNoOperation,
+      LoadQuad(0, 2, 12),   StoreQuad(0, 4, 12),    LoadDouble(0, 2, 16),  StorePixels(4, 16),     Branch(-15),
+      kNoOperation,
   };
   Sequence random;
   std::array<Memory, 2> memories;
+  memories.at(0).plain = first_plain;
   for (std::uint32_t offset = 0; offset < kFrames * kPageBytes; offset += 4) {
     const std::uint32_t word = random.Next();
     for (Memory &memory : memories) {
@@ -709,8 +736,10 @@ void TestTranslationAgainstWalks() {
         memory.SetEntry(DirectoryEntry(kDataPage), directory);
       }
       cached.WriteControl(Control::Dirbase, kPaging);
+      walked.WriteControl(Control::Dirbase, kPaging);
     }
-    const std::uint32_t psr = random.OneIn(4) ? kPsrUser : 0;
+    // User or supervisor mode, with a pixel size of 8, 16 or 32 bits and any pixel mask for the pixel store.
+    const std::uint32_t psr = (random.OneIn(4) ? kPsrUser : 0) | (random.Below(kPixelSizes) << kPsrPixelSizeShift) | (random.Next() & kPsrPixelMask);
     const std::uint32_t epsr = reset_epsr | (random.OneIn(2) ? kEpsrBigEndian : 0) | (random.OneIn(4) ? kEpsrWriteProtect : 0);
     const std::uint32_t load = address();
     const std::uint32_t store = address();
@@ -722,7 +751,9 @@ void TestTranslationAgainstWalks() {
       core->WriteInteger(4, store);
       core->WriteInteger(5, value);
     }
-    walked.WriteControl(Control::Dirbase, kPaging);
+    if (second_walks) {
+      walked.WriteControl(Control::Dirbase, kPaging);
+    }
     cached.RunCycle();
     walked.RunCycle();
     same = SameRegisters(cached, walked) && memories.at(0).ram == memories.at(1).ram;
@@ -735,9 +766,51 @@ void TestTranslationAgainstWalks() {
       memories.at(index).calls.clear();
     }
   }
-  Check(same, kName, "random loads and stores end every cycle alike with the cache and with a walk for every access");
+  Check(same, kName, alike);
   Check(trapped > kSteps / 10 && trapped < kSteps - (kSteps / 10), kName, "the random accesses both trap and go through, each in a tenth of the cycles or more");
-  Check(calls.at(0) < calls.at(1), kName, "the core with the cache reaches the bus less often than the one that walks");
+  Check(calls.at(0) < calls.at(1), kName, less);
+}
+
+/** @brief Checks the translation cache against a core that walks the page tables for every access. */
+void TestTranslationAgainstWalks() {
+  CompareRandomAccesses(false, true, "random loads and stores end every cycle alike with the cache and with a walk for every access",
+                        "the core with the cache reaches the bus less often than the one that walks");
+}
+
+/** @brief Checks loads and stores in place in plain RAM against a core whose every access is a call of the bus. */
+void TestPlainPagesAgainstCalls() {
+  CompareRandomAccesses(true, false, "random loads and stores end every cycle alike in plain RAM and through the calls of the bus",
+                        "the core with plain RAM reaches the bus less often than the one without");
+}
+
+/** @brief Checks that loads and stores of a page the bus offers as plain RAM make no call for their data, and that an access across its size still does. */
+void TestPlainPages() {
+  constexpr std::uint32_t kValue = 0x11223344;
+  constexpr std::uint32_t kStored = 0xa1b2c3d4;
+  constexpr std::uint32_t kStoreOffset = 8;
+  constexpr std::uint32_t kAcrossOffset = 18;
+  Memory memory;
+  memory.plain = true;
+  NdI860 core{memory};
+  StartPaging(memory, core);
+  memory.SetEntry(DataEntry(kDataPage), kFirstFrame | kEntryOpen);
+  memory.SetWord(kFirstFrame, kValue);
+  PutStep(memory, 0, LoadLong(0, 2, 3));
+  PutStep(memory, 1, StoreLong(5, 6));
+  PutStep(memory, 2, StoreLong(5, 7));
+  core.WriteInteger(2, kDataPage);
+  core.WriteInteger(5, kStored);
+  core.WriteInteger(6, kDataPage + kStoreOffset);
+  core.WriteInteger(7, kDataPage + kAcrossOffset);
+  RunStep(core, 0);
+  Check(core.ReadInteger(3) == kValue && std::ranges::count(memory.calls, "R32:" + std::to_string(kFirstFrame)) == 0, kName,
+        "a load from a page of plain RAM reads it without a call");
+  RunStep(core, 1);
+  Check(memory.Word(kFirstFrame + kStoreOffset) == kStored && std::ranges::count(memory.calls, "W32:" + std::to_string(kFirstFrame + kStoreOffset)) == 0,
+        kName, "a store to a page of plain RAM writes it without a call");
+  RunStep(core, 2);
+  Check(memory.Word(kFirstFrame + kAcrossOffset) == kStored && std::ranges::count(memory.calls, "W32:" + std::to_string(kFirstFrame + kAcrossOffset)) == 1,
+        kName, "a store that lies across its size goes through the bus");
 }
 
 /** @brief Checks reset and one aligned pair of ordinary instructions. */
@@ -1146,6 +1219,8 @@ int main() {
   TestTranslationOfStores();
   TestTranslationTraps();
   TestTranslationAgainstWalks();
+  TestPlainPagesAgainstCalls();
+  TestPlainPages();
   TestResetAndArithmetic();
   TestCycleCount();
   TestDualAndDelayedCall();

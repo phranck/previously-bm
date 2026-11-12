@@ -306,7 +306,8 @@ public:
   std::uint8_t *PlainPage(std::uint32_t address) override {
     const std::uint32_t page = address & ~(kPlainPageBytes - 1);
     if (!plain || page > ram.size() - kPlainPageBytes) {
-      return nullptr;
+      // What a bus without plain RAM answers, which is the bus's own default.
+      return NdI860::Bus::PlainPage(address);
     }
     return std::span{ram}.subspan(page, kPlainPageBytes).data();
   }

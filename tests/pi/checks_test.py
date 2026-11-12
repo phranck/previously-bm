@@ -369,11 +369,13 @@ class KernelTest(QuickWaits):
             patched.start()
             self.addCleanup(patched.stop)
 
-    def kernel(self, name, banner=KERNEL_BANNER):
-        """A kernel named NAME in the test's folder, with BANNER, KERNEL_BANNER by default, and its path."""
+    def kernel(self, name, banner=KERNEL_BANNER, test_build=True):
+        """A kernel named NAME in the test's folder, with BANNER, KERNEL_BANNER by default, and its path: a test
+        build, which holds kernel_build.TEST_ENDPOINT, where TEST_BUILD, the default, and a release otherwise."""
         path = os.path.join(self.folder, name)
         with open(path, "wb") as kernel_file:
-            kernel_file.write(b"\x00ELF " + banner.encode("ascii") + b"\x00")
+            kernel_file.write(b"\x00ELF " + banner.encode("ascii") + b"\x00"
+                              + (checks.kernel_build.TEST_ENDPOINT if test_build else b""))
         return path
 
     def restart(self, outcome):
@@ -402,6 +404,17 @@ class KernelTest(QuickWaits):
                 self.assertRaises(checks.CheckFailed) as raised:
             checks.put_kernel(PI, self.kernel(LOADED_KERNEL, DIRTY_KERNEL_BANNER), SESSION)
         self.assertIn(DIRTY_KERNEL_BANNER, str(raised.exception))
+        self.assertIn("nothing on %s changed" % PI, str(raised.exception))
+        asked.assert_not_called()
+        self.assertEqual(self.calls, [])
+
+    def test_a_release_kernel_is_refused_before_anything_reaches_the_pi(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        with unittest.mock.patch.object(testloop, "status") as asked, \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.put_kernel(PI, self.kernel(LOADED_KERNEL, test_build=False), SESSION)
+        self.assertIn("not a test build", str(raised.exception))
+        self.assertIn(testloop.TEST_BUILD_COMMAND, str(raised.exception))
         self.assertIn("nothing on %s changed" % PI, str(raised.exception))
         asked.assert_not_called()
         self.assertEqual(self.calls, [])

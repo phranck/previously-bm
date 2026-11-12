@@ -1,6 +1,6 @@
 /**
  * @file system_routes_test.cpp
- * @brief Tests the authenticated native system and Previous routes through the frame.
+ * @brief Tests the authenticated native system and Previous routes through the frame, and the stream of the NeXT's run state (`state_stream.hpp`).
  *
  *   make -f scripts/build/host_tests.mk test
  *
@@ -19,10 +19,16 @@
 #include "interface/admin-emulator/fixed_emulator.hpp"
 #include "interface/admin-frame/fixed_platform.hpp"
 #include "interface/admin-frame/frame_rig.hpp"
+#include "interface/admin-http/server_events.hpp"
 #include "interface/admin-utcp/json_response.hpp"
+#include "interface/admin-utcp/state_stream.hpp"
 #include "interface/admin-utcp/system_routes.hpp"
+#include "interface/admin-utcp/system_state.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -33,12 +39,20 @@ namespace {
 using prvsly::admin::CookieOf;
 using prvsly::admin::FixedEmulator;
 using prvsly::admin::FixedPlatform;
+using prvsly::admin::kEventBytesMax;
+using prvsly::admin::kRigNow;
+using prvsly::admin::kStateCheckEverySeconds;
+using prvsly::admin::kStreamsPerSource;
 using prvsly::admin::Rig;
 using prvsly::admin::RigGet;
 using prvsly::admin::RigPost;
 using prvsly::admin::RigRequest;
 using prvsly::admin::RigSent;
+using prvsly::admin::RunState;
 using prvsly::admin::SendThrough;
+using prvsly::admin::SourceAddress;
+using prvsly::admin::StateStream;
+using prvsly::admin::StreamCount;
 using prvsly::admin::SystemRoutes;
 using prvsly::test::Check;
 
@@ -663,6 +677,249 @@ void TestAvailability() {
         "a release keeps blank floppy creation");
 }
 
+/// The suite's name in every check of the state stream.
+constexpr const char *kStreamName = "state stream";
+/// Where the browser of a test stream comes from: `0x0a000009`.
+constexpr SourceAddress kStreamSource = 0x0a000009;
+/// What every state event starts with: its kind, and the data's object up to the kernel's commit.
+constexpr std::string_view kStateEventStart = "event: state\ndata: {\"kernel\":{\"commit\":\"abc1234\"";
+/// The member both clocks are written as, which no event carries.
+constexpr std::string_view kClockMember = "\"uptime_seconds\"";
+/// How long before a look is due a test asks, in seconds: `0.05`, half the interval between two looks.
+constexpr double kBeforeTheLook = kStateCheckEverySeconds / 2;
+/// The longest commit a build reports: a whole hash of 40 digits and `-dirty` (`scripts/build/version.py`).
+constexpr std::string_view kLongestCommit = "0123456789abcdef0123456789abcdef01234567-dirty";
+/// A start's name other than `FixedPlatform::kBoot`, as a restart of the Pi makes one.
+constexpr std::string_view kNextBoot = "ffeeddccbbaa99887766554433221100";
+/// The NeXT's running seconds a test sets, so a clock moves between two looks: `7200`.
+constexpr std::uint32_t kLaterUptime = 7200;
+
+/** @brief A state stream over a test kernel and NeXT, its place counted as a route counts it. */
+struct StreamRig {
+  FixedPlatform platform;   ///< The kernel.
+  FixedEmulator emulator;   ///< The NeXT.
+  StreamCount count;        ///< The places of the streams; Activity Monitor's limits, as `StreamCount` has them by default.
+  StateStream stream;       ///< The stream under test.
+  double now = kRigNow;     ///< The server's clock, in seconds; `kRigNow` at the start.
+
+  /** @brief Puts the requests and the dialog as most tests have them. */
+  StreamRig() { ResetRequests(); }
+
+  /** @brief Opens the stream the way the route does, its place counted first, at `now`. */
+  void Open() {
+    static_cast<void>(count.Take(kStreamSource));
+    stream.Open({.platform = &platform, .emulator = &emulator, .count = &count, .source = kStreamSource}, now);
+  }
+
+  /** @brief Asks the stream for an event at `now`. @return The event's bytes; empty if none came. */
+  std::string Next() {
+    std::array<char, kEventBytesMax> out{};
+    const std::size_t size = stream.Next(now, out);
+    return {out.data(), size};
+  }
+
+  /** @brief Moves the clock on to the next look and asks the stream for an event. @return The event's bytes; empty if none came. */
+  std::string NextLook() {
+    now += kStateCheckEverySeconds;
+    return Next();
+  }
+};
+
+/**
+ * @brief Writes the run state as an event carries it.
+ * @param run The run state.
+ * @return The JSON object; empty if it did not fit one event's room.
+ */
+std::string RunStateText(const RunState &run) {
+  std::array<char, kEventBytesMax> room{};
+  prvsly::json::Writer body(room);
+  prvsly::admin::WriteRunStateWithoutClocks(body, run);
+  return body.Failed() ? std::string{} : std::string(body.Written());
+}
+
+/** @brief A stream nobody opened sends nothing. */
+void TestAStateStreamNotOpenSendsNothing() {
+  StreamRig rig;
+  Check(!rig.stream.InUse() && rig.Next().empty(), kStreamName, "a stream nobody watches has no event");
+}
+
+/** @brief The first look sends the state at once: the kernel's build and start and what Previous is doing, without the clocks. */
+void TestTheFirstStateIsSentAtOnce() {
+  StreamRig rig;
+  rig.Open();
+  const std::string first = rig.Next();
+  Check(first.starts_with(kStateEventStart) && first.ends_with("}}\n\n"), kStreamName, "the first event is the state, sent at once");
+  Check(first.find(R"("test_build":true,"boot":"00112233445566778899aabbccddeeff")") != std::string::npos, kStreamName, "it names the kernel's build and its start");
+  Check(first.find(R"("previous":{"running":true,"ready":true,"starts":1,"pending_requests":false,"dialog":"none"})") != std::string::npos, kStreamName,
+        "it says what Previous is doing");
+  Check(first.find(kClockMember) == std::string::npos, kStreamName, "and it carries neither clock");
+}
+
+/** @brief A state that does not change sends nothing, look after look. */
+void TestNothingIsSentWithoutAChange() {
+  StreamRig rig;
+  rig.Open();
+  static_cast<void>(rig.Next());
+  Check(rig.NextLook().empty() && rig.NextLook().empty(), kStreamName, "while nothing changes, no look sends an event");
+}
+
+/** @brief Each change sends one event at the next look, and only one. */
+void TestEachChangeSendsOneEvent() {
+  StreamRig rig;
+  rig.Open();
+  static_cast<void>(rig.Next());
+  rig.emulator.SetRunning(false);
+  rig.now = kRigNow + kBeforeTheLook;
+  Check(rig.Next().empty(), kStreamName, "a change before the next look waits for it");
+  rig.now = kRigNow + kStateCheckEverySeconds;
+  const std::string stopped = rig.Next();
+  Check(stopped.starts_with(kStateEventStart) && stopped.find(R"("running":false)") != std::string::npos, kStreamName, "the look sends the change");
+  Check(rig.NextLook().empty(), kStreamName, "and the look after it sends nothing more");
+  prvsly::machine::SetDialog(prvsly::machine::Dialog::SwitchedOff);
+  Check(rig.NextLook().find(R"("dialog":"switched_off")") != std::string::npos && rig.NextLook().empty(), kStreamName, "a new dialog is one event");
+  s_Requests.pending = true;
+  Check(rig.NextLook().find(R"("pending_requests":true)") != std::string::npos && rig.NextLook().empty(), kStreamName, "a pending request is one event");
+  rig.platform.SetBoot(kNextBoot);
+  Check(rig.NextLook().find(kNextBoot) != std::string::npos && rig.NextLook().empty(), kStreamName, "a new start of the kernel is one event");
+}
+
+/** @brief The clocks change every second and send nothing. */
+void TestTheClocksAreLeftOut() {
+  StreamRig rig;
+  rig.Open();
+  static_cast<void>(rig.Next());
+  rig.emulator.SetUptime(kLaterUptime);
+  Check(rig.NextLook().empty(), kStreamName, "the NeXT's running seconds moving on send no event");
+  const RunState earlier = prvsly::admin::ReadRunState(rig.platform, rig.emulator);
+  RunState later = earlier;
+  later.facts.uptime_seconds += kLaterUptime;
+  later.uptime = kLaterUptime + kLaterUptime;
+  Check(RunStateText(earlier) == RunStateText(later) && RunStateText(later).find(kClockMember) == std::string::npos, kStreamName,
+        "two states that differ in the clocks alone are written alike, the kernel's clock as well");
+}
+
+/** @brief The state with the longest values there are fits one event. */
+void TestTheLongestStateFitsOneEvent() {
+  RunState longest;
+  longest.facts.commit = kLongestCommit;
+  longest.facts.boot = FixedPlatform::kBoot;
+  longest.starts = std::numeric_limits<std::uint32_t>::max();
+  longest.dialog = prvsly::machine::Dialog::NoStartDiskOptical;
+  const std::string text = RunStateText(longest);
+  std::array<char, kEventBytesMax> out{};
+  Check(!text.empty() && prvsly::http::WriteEvent(prvsly::admin::kEventState, text, out) != 0, kStreamName,
+        "the longest commit, a start's name, the most starts and the longest dialog fit one event, every flag written as `false`");
+}
+
+/** @brief A stream that ended is free, sends nothing and gave its place back once. */
+void TestEndingGivesThePlaceBack() {
+  StreamRig rig;
+  rig.Open();
+  rig.stream.Ended();
+  Check(!rig.stream.InUse() && rig.NextLook().empty(), kStreamName, "a stream that ended is free and sends nothing");
+  rig.stream.Ended();
+  std::size_t taken = 0;
+  while (rig.count.Take(kStreamSource)) {
+    ++taken;
+  }
+  Check(taken == kStreamsPerSource, kStreamName, "its place went back, once, so the source may open all it is allowed to");
+}
+
+/** @brief The next browser is sent the state at once, though it did not change since the one before saw it. */
+void TestAReopenedStreamSendsTheStateAgain() {
+  StreamRig rig;
+  rig.Open();
+  static_cast<void>(rig.Next());
+  rig.stream.Ended();
+  rig.Open();
+  Check(rig.Next().starts_with(kStateEventStart), kStreamName, "a stream opened again sends the state at once");
+}
+
+/// The route that streams the run state.
+constexpr std::string_view kEventsPath = "/api/test/events";
+/// A page of another origin than the machine's own.
+constexpr std::string_view kForeignPage = "http://attacker.example";
+/// A source other than the rig's, for a stream asked for from another machine: `0x0a000002`.
+constexpr SourceAddress kOtherSource = 0x0a000002;
+
+/**
+ * @brief Asks for the event stream with the rig's session.
+ * @param rig The rig.
+ * @param origin The `Origin` header; none if empty, which is the default.
+ * @param source Where the request comes from; `prvsly::admin::kRigSource` by default.
+ * @return What came back, with the stream it opened.
+ */
+RigSent OpenEvents(SystemRig &rig, std::string_view origin = {}, SourceAddress source = prvsly::admin::kRigSource) {
+  RigRequest request = RigGet(kEventsPath, prvsly::admin::kRigHost, origin);
+  request.cookie = rig.session;
+  request.source = source;
+  return rig.Send(request);
+}
+
+/** @brief The stream needs a session, as every route of the test API does, and opens for one. */
+void TestTheEventStreamNeedsASession() {
+  SystemRig rig;
+  const RigSent refused = rig.Send(RigGet(kEventsPath));
+  Check(refused.stream == nullptr && refused.reply.status == 403, kStreamName, "a browser without a session is refused before a stream opens");
+  const RigSent opened = OpenEvents(rig);
+  Check(opened.stream != nullptr && opened.reply.status == 200 && opened.reply.HeadHas("Content-Type: text/event-stream") && opened.reply.closing, kStreamName,
+        "with a session the stream opens as event-stream, ending with the connection");
+  std::array<char, kEventBytesMax> out{};
+  const std::size_t size = opened.stream != nullptr ? opened.stream->Next(kRigNow, out) : 0;
+  Check(std::string_view(out.data(), size).starts_with(kStateEventStart), kStreamName, "and its first event is the run state, at once");
+}
+
+/** @brief The `utcp` setting switched off closes the stream with the other native routes. */
+void TestUtcpOffClosesTheEventStream() {
+  SystemRig rig;
+  s_UtcpEnabled = false;
+  const RigSent refused = OpenEvents(rig);
+  Check(refused.stream == nullptr && refused.reply.status == 403 && prvsly::admin::TextOf(refused.reply.body, "reason") == "utcp.unavailable", kStreamName,
+        "utcp=0 refuses the stream");
+}
+
+/** @brief A stream asked for by a page of another origin is refused; one from the machine's own page, or naming none, opens. */
+void TestAnotherOriginIsRefusedTheEventStream() {
+  SystemRig rig;
+  const RigSent foreign = OpenEvents(rig, kForeignPage);
+  Check(foreign.stream == nullptr && foreign.reply.status == 403 && prvsly::admin::TextOf(foreign.reply.body, "reason") == prvsly::admin::kReasonAnotherOrigin, kStreamName,
+        "a page of another origin is refused the stream");
+  const RigSent own = OpenEvents(rig, prvsly::admin::kRigOwnPage);
+  Check(own.stream != nullptr, kStreamName, "the machine's own page is given it");
+  Check(OpenEvents(rig).stream != nullptr, kStreamName, "and so is a request that names no page, as a client outside a browser sends it");
+}
+
+/** @brief The stream takes no query and no body. */
+void TestTheEventStreamTakesNoInput() {
+  SystemRig rig;
+  RigRequest query = RigGet(std::string(kEventsPath) + "?since=1");
+  query.cookie = rig.session;
+  const RigSent with_query = rig.Send(query);
+  Check(with_query.stream == nullptr && with_query.reply.status == 400, kStreamName, "a query is refused");
+  RigRequest body = RigGet(kEventsPath);
+  body.cookie = rig.session;
+  body.body = "{}";
+  body.declared_length = std::to_string(body.body.size());
+  const RigSent with_body = rig.Send(body);
+  Check(with_body.stream == nullptr && with_body.reply.status == 400, kStreamName, "and so is a body");
+}
+
+/** @brief Two streams are open at most, from one source or two, and a place given back is taken by the next. */
+void TestAThirdEventStreamIsRefused() {
+  SystemRig rig;
+  const RigSent first = OpenEvents(rig);
+  const RigSent second = OpenEvents(rig);
+  Check(first.stream != nullptr && second.stream != nullptr && first.stream != second.stream, kStreamName, "one source opens two streams");
+  const RigSent third = OpenEvents(rig);
+  Check(third.stream == nullptr && third.reply.status == 503 && prvsly::admin::TextOf(third.reply.body, "reason") == prvsly::admin::kReasonTooManyStreams, kStreamName,
+        "a third is refused with 503");
+  Check(OpenEvents(rig, {}, kOtherSource).stream == nullptr, kStreamName, "from another source as well, since two are all the admin keeps");
+  if (first.stream != nullptr) {
+    first.stream->Ended();
+  }
+  Check(OpenEvents(rig, {}, kOtherSource).stream != nullptr, kStreamName, "a stream that ended gives its place to the next that asks");
+}
+
 }  // namespace
 
 CNF_PARAMS ConfigureParams;
@@ -819,5 +1076,18 @@ int main() {
   TestDimension();
   TestAvailability();
   TestJsonResponse();
+  TestAStateStreamNotOpenSendsNothing();
+  TestTheFirstStateIsSentAtOnce();
+  TestNothingIsSentWithoutAChange();
+  TestEachChangeSendsOneEvent();
+  TestTheClocksAreLeftOut();
+  TestTheLongestStateFitsOneEvent();
+  TestEndingGivesThePlaceBack();
+  TestAReopenedStreamSendsTheStateAgain();
+  TestTheEventStreamNeedsASession();
+  TestUtcpOffClosesTheEventStream();
+  TestAnotherOriginIsRefusedTheEventStream();
+  TestTheEventStreamTakesNoInput();
+  TestAThirdEventStreamIsRefused();
   return prvsly::test::Finish();
 }

@@ -16,11 +16,22 @@ using prvsly::admin::kStreamsInAll;
 using prvsly::admin::kStreamsPerSource;
 using prvsly::admin::SourceAddress;
 using prvsly::admin::StreamCount;
+using prvsly::admin::StreamLimits;
 using prvsly::test::Check;
 
 constexpr const char *kName = "stream count";
 constexpr SourceAddress kFirstSource = 100;
 constexpr SourceAddress kSecondSource = 200;
+/// A third source, for a count that holds one stream per source: `300`.
+constexpr SourceAddress kThirdSource = 300;
+/// The limit in all of a count whose owner keeps fewer streams than Activity Monitor: `2`.
+constexpr std::size_t kFewerInAll = 2;
+/// The limit per source of a count that lets each source hold one stream: `1`.
+constexpr std::size_t kOnePerSource = 1;
+/// The limits of a count whose owner keeps fewer streams than Activity Monitor, all of them for one source if it asks.
+using FewerInAll = StreamLimits<kFewerInAll, kFewerInAll>;
+/// The limits of a count that lets each source hold one stream.
+using OneEach = StreamLimits<kOnePerSource, kFewerInAll>;
 
 /** @brief Takes streams for a source until it is refused. @return How many were counted. */
 std::size_t TakeAll(StreamCount &streams, SourceAddress source) {
@@ -72,6 +83,22 @@ void TestGivingBackMakesRoomInAll() {
   Check(streams.Take(kSecondSource) && !streams.Take(kSecondSource + 1), kName, "a stream given back makes room for one from any source");
 }
 
+/** @brief A count keeps the limits its owner gives it, below the table's size, and gives places back as the default count does. */
+void TestLimitsFromTheOwner() {
+  StreamCount streams{FewerInAll{}};
+  Check(TakeAll(streams, kFirstSource) == kFewerInAll, kName, "one source holds as many as its owner allows");
+  Check(!streams.Take(kSecondSource), kName, "and the owner's limit in all holds another source back, though the table has room");
+  streams.GiveBack(kFirstSource);
+  Check(streams.Take(kSecondSource) && !streams.Take(kThirdSource), kName, "a place given back is taken by one more, and no other");
+}
+
+/** @brief A limit per source below the limit in all lets several sources in, one stream each. */
+void TestOneStreamPerSource() {
+  StreamCount streams{OneEach{}};
+  Check(streams.Take(kFirstSource) && !streams.Take(kFirstSource), kName, "a source holds one stream");
+  Check(streams.Take(kSecondSource) && !streams.Take(kThirdSource), kName, "another holds its own, and then all are taken");
+}
+
 }  // namespace
 
 int main() {
@@ -79,5 +106,7 @@ int main() {
   TestInAll();
   TestGivingBack();
   TestGivingBackMakesRoomInAll();
+  TestLimitsFromTheOwner();
+  TestOneStreamPerSource();
   return prvsly::test::Finish();
 }

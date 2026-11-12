@@ -10,16 +10,14 @@
 #include "core/next/next_blanks.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_images.hpp"
-#include "core/settings/settings.h"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
-#include "emulator/previous/machine/state.hpp"
-#include "host/settings.h"
 #include "interface/admin-frame/reasons.hpp"
+#include "interface/admin-frame/stream_admission.hpp"
 #include "interface/admin-http/response_head.hpp"
 #include "interface/admin-utcp/json_response.hpp"
+#include "interface/admin-utcp/system_state.hpp"
 #include "interface/admin-json/json_reader.hpp"
-#include "third_party/previous/src/dimension/dimension.hpp"
 
 #include <algorithm>
 #include <array>
@@ -36,6 +34,8 @@ namespace {
 
 /// The structured state route.
 constexpr std::string_view kStatePath = "/api/test/system-state";
+/// The route that streams the run state as it changes.
+constexpr std::string_view kEventsPath = "/api/test/events";
 /// The recovery route.
 constexpr std::string_view kStartPath = "/api/test/start-from-disk";
 /// The drive-change route.
@@ -52,8 +52,6 @@ constexpr std::string_view kEjectPath = "/api/test/drive-eject";
 constexpr std::string_view kBlankFloppyPath = "/api/test/blank-floppy";
 /// The NeXTdimension settings route.
 constexpr std::string_view kDimensionPath = "/api/test/dimension";
-/// The failure reason with `utcp=0`.
-constexpr std::string_view kReasonUtcpUnavailable = "utcp.unavailable";
 /// The recovery image used by `start_from_disk`.
 constexpr auto kRecoveryImage = std::to_array("/disks/nextstep-3.3.img");
 /// The only folder from which a drive change accepts an image.
@@ -395,250 +393,6 @@ std::optional<BlankFloppyRequest> ParseBlankFloppy(const json::Value &arguments)
 }
 
 /**
- * @brief One consistent snapshot for a state response.
- */
-struct SystemState {
-  std::string_view hostname{};               ///< The current network name; empty when the kernel has none.
-  std::string_view version{};                ///< The admin version; empty when unknown.
-  MachineFacts facts{};                      ///< The kernel build and uptime; empty and `0` by default.
-  bool running = false;                      ///< Whether the emulated NeXT runs.
-  bool ready = false;                        ///< Whether Previous can switch the NeXT on.
-  std::uint32_t starts = 0;                  ///< The cold-reset count.
-  std::optional<std::uint32_t> uptime;       ///< The NeXT's running seconds, or none while off.
-  bool pending = false;                      ///< Whether a Previous request is pending.
-  machine::Dialog dialog = machine::Dialog::Stopped;  ///< The current emulator dialog.
-  machine::NextSettings settings;            ///< The next start's settings.
-  int mode = 0;                              ///< Previous's screen mode.
-  int single_mode_slot = 0;                  ///< The monitor the host displays.
-  int console_slot = 0;                      ///< The monitor NeXTSTEP uses as console.
-  bool dimension_configured = false;         ///< Whether a NeXTdimension is configured.
-  bool dimension_present = false;            ///< Whether that board's VRAM exists.
-  bool dimension_video_enabled = false;      ///< Whether that VRAM may be displayed.
-  /// The latest reading of the counters the NeXT's speed is measured by
-  /// (`machine::LatestSpeed()`); none, the default, before the emulator's
-  /// first tick.
-  std::optional<machine::SpeedReading> speed;
-  /// Whether the F12 menu shows (`machine::MenuShown()`); `false` by default.
-  bool menu = false;
-};
-
-/**
- * @brief Captures the current machine and emulator state.
- *
- * @param platform The kernel.
- *
- * @param emulator Previous.
- * @return The snapshot.
- */
-SystemState ReadState(Platform &platform, EmulatorSource &emulator) {
-  SystemState state;
-  state.hostname = platform.Hostname();
-  state.version = platform.Version();
-  state.facts = platform.Facts();
-  state.running = emulator.Running();
-  state.ready = emulator.Ready();
-  state.starts = emulator.Starts();
-  state.uptime = emulator.UptimeSeconds();
-  state.pending = prvsly_next_pending_requests() != 0;
-  state.dialog = machine::CurrentDialog();
-  state.settings = machine::ReadNextSettings();
-  state.mode = ConfigureParams.Screen.nMode;
-  state.single_mode_slot = ConfigureParams.Screen.nSingleModeSlot;
-  state.console_slot = ConfigureParams.Dimension.nConsoleSlot;
-  state.dimension_configured = state.settings.dimension;
-  state.dimension_present = state.console_slot > 0 && nd_vram_for_slot(state.console_slot) != nullptr;
-  state.dimension_video_enabled = state.dimension_present && nd_video_enabled(state.console_slot);
-  state.speed = machine::LatestSpeed();
-  state.menu = machine::MenuShown();
-  return state;
-}
-
-/**
- * @brief Writes a string or `null` when empty.
- *
- * @param body The writer after a key.
- *
- * @param text The value.
- */
-void TextOrNull(json::Writer &body, std::string_view text) {
-  if (text.empty()) {
-    body.Null();
-  } else {
-    body.String(text);
-  }
-}
-
-/**
- * @brief The stable name of a SCSI device.
- *
- * @param device The device.
- * @return Its schema name.
- */
-std::string_view DriveName(next::ScsiDevice device) {
-  switch (device) {
-    case next::ScsiDevice::None:
-      return "none";
-    case next::ScsiDevice::HardDisk:
-      return "hard_disk";
-    case next::ScsiDevice::CdRom:
-      return "cd_rom";
-    case next::ScsiDevice::Floppy:
-      return "floppy";
-  }
-  return "unknown";
-}
-
-/**
- * @brief Writes one clock's counter as `{"cycles":N,"megahertz":M}`.
- *
- * @param body The writer after a key.
- *
- * @param cycles The cycles the clock's CPU has run or kept, which fit JSON's
- *        and the writer's 64-bit signed integers for centuries of a 33 MHz
- *        clock.
- *
- * @param megahertz The clock they are measured against, in MHz.
- */
-void WriteClock(json::Writer &body, std::uint64_t cycles, int megahertz) {
-  body.BeginObject();
-  body.Key("cycles");
-  body.Integer(static_cast<std::int64_t>(cycles));
-  body.Key("megahertz");
-  body.Integer(megahertz);
-  body.EndObject();
-}
-
-/**
- * @brief Writes a reading of the speed's counters, or `null` without one.
- *
- * The object is `{"uptime_microseconds":T,"m68k":{"cycles":N,"megahertz":M},
- * "i860":{"cycles":N,"megahertz":M}}`, with `"i860":null` while no
- * NeXTdimension is active. Between two of them a client works out the NeXT's
- * speed and the i860's share as the log's speed line does
- * (`SharesBetween()` in `emulator/previous/machine/machine_rules.hpp`).
- *
- * @param body The writer after a key.
- *
- * @param speed The reading; none before the emulator's first tick.
- */
-void WriteSpeed(json::Writer &body, const std::optional<machine::SpeedReading> &speed) {
-  if (!speed) {
-    body.Null();
-    return;
-  }
-  body.BeginObject();
-  body.Key("uptime_microseconds");
-  body.Integer(static_cast<std::int64_t>(speed->uptime_microseconds));
-  body.Key("m68k");
-  WriteClock(body, speed->m68k_cycles, speed->m68k_megahertz);
-  body.Key("i860");
-  if (speed->i860_cycles) {
-    WriteClock(body, *speed->i860_cycles, speed->i860_megahertz);
-  } else {
-    body.Null();
-  }
-  body.EndObject();
-}
-
-/**
- * @brief Writes the captured state as one direct JSON object.
- *
- * @param body The destination.
- *
- * @param state The snapshot.
- */
-void WriteState(json::Writer &body, const SystemState &state) {
-  body.BeginObject();
-  body.Key("kernel");
-  body.BeginObject();
-  body.Key("hostname");
-  body.String(state.hostname);
-  body.Key("version");
-  body.String(state.version);
-  body.Key("model");
-  body.String(state.facts.model);
-  body.Key("commit");
-  body.String(state.facts.commit);
-  body.Key("uptime_seconds");
-  body.Integer(state.facts.uptime_seconds);
-  body.Key("test_build");
-  body.Bool(state.facts.test_build);
-  body.Key("boot");
-  TextOrNull(body, state.facts.boot);
-  body.EndObject();
-  body.Key("previous");
-  body.BeginObject();
-  body.Key("running");
-  body.Bool(state.running);
-  body.Key("ready");
-  body.Bool(state.ready);
-  body.Key("starts");
-  body.Integer(state.starts);
-  body.Key("uptime_seconds");
-  if (state.uptime) {
-    body.Integer(*state.uptime);
-  } else {
-    body.Null();
-  }
-  body.Key("pending_requests");
-  body.Bool(state.pending);
-  body.Key("dialog");
-  body.String(machine::DialogName(state.dialog));
-  body.EndObject();
-  body.Key("display");
-  body.BeginObject();
-  body.Key("mode");
-  body.Integer(state.mode);
-  body.Key("single_mode_slot");
-  body.Integer(state.single_mode_slot);
-  body.Key("console_slot");
-  body.Integer(state.console_slot);
-  body.Key("dimension_configured");
-  body.Bool(state.dimension_configured);
-  body.Key("dimension_present");
-  body.Bool(state.dimension_present);
-  body.Key("dimension_video_enabled");
-  body.Bool(state.dimension_video_enabled);
-  body.EndObject();
-  body.Key("speed");
-  WriteSpeed(body, state.speed);
-  body.Key("menu");
-  body.Bool(state.menu);
-  body.Key("start_from");
-  body.BeginObject();
-  body.Key("index");
-  body.Integer(static_cast<std::int64_t>(state.settings.start_from));
-  body.Key("device");
-  if (state.settings.start_from < next::kStartDevices.size()) {
-    body.String(next::kStartDevices.at(state.settings.start_from).name);
-  } else {
-    body.String("unknown");
-  }
-  body.EndObject();
-  body.Key("drives");
-  body.BeginArray();
-  for (std::size_t index = 0; index < state.settings.drives.size(); ++index) {
-    const machine::DriveSettings &drive = state.settings.drives.at(index);
-    body.BeginObject();
-    body.Key("slot");
-    body.Integer(static_cast<std::int64_t>(index));
-    body.Key("device");
-    body.String(DriveName(drive.device));
-    body.Key("connected");
-    body.Bool(drive.connected);
-    body.Key("inserted");
-    body.Bool(drive.inserted);
-    body.Key("path");
-    body.String(drive.image.View());
-    body.Key("write_protected");
-    body.Bool(drive.write_protected);
-    body.EndObject();
-  }
-  body.EndArray();
-  body.EndObject();
-}
-
-/**
  * @brief Handles the structured state.
  *
  * @param request The request.
@@ -656,8 +410,8 @@ void GetSystemState(const Request &request, Answer &answer, Platform &platform, 
     answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
     return;
   }
-  const SystemState state = ReadState(platform, emulator);
-  SendJson(answer, bodies, [&state](json::Writer &body) { WriteState(body, state); });
+  const SystemState state = ReadSystemState(platform, emulator);
+  SendJson(answer, bodies, [&state](json::Writer &body) { WriteSystemState(body, state); });
 }
 
 /**
@@ -907,21 +661,22 @@ void SwitchOffNext(const Request &request, Answer &answer, EmulatorSource &emula
 SystemRoutes::SystemRoutes(Platform &platform, EmulatorSource &emulator) : m_pPlatform(&platform), m_pEmulator(&emulator) {}
 
 RouteAccess SystemRoutes::AccessOf(http::Method method, std::string_view path) const {
-  const bool state = method == http::Method::kGet && path == kStatePath;
+  const bool reads = method == http::Method::kGet && (path == kStatePath || path == kEventsPath);
   const bool action = method == http::Method::kPost &&
                       (path == kStartPath || path == kDrivePath || path == kConnectionPath || path == kEjectPath || path == kBlankFloppyPath || path == kDimensionPath || path == kRestartPath ||
                        path == kSwitchOffPath);
-  return state || action ? RouteAccess::kSession : RouteAccess::kNone;
+  return reads || action ? RouteAccess::kSession : RouteAccess::kNone;
 }
 
 void SystemRoutes::Handle(const Request &request, Answer &answer) {
-  if (!prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_UTCP, nullptr), PRVSLY_SETTING_UTCP_DEFAULT)) {
-    answer.Refuse(http::kStatusForbidden, kReasonUtcpUnavailable);
+  if (!UtcpAdmits(answer)) {
     return;
   }
   const std::string_view path = request.head->path;
   if (path == kStatePath) {
     GetSystemState(request, answer, *m_pPlatform, *m_pEmulator, m_Bodies);
+  } else if (path == kEventsPath) {
+    OpenEvents(request, answer);
   } else if (path == kDrivePath) {
     SetDrive(request, answer, *m_pEmulator, m_Bodies);
   } else if (path == kConnectionPath) {
@@ -937,6 +692,19 @@ void SystemRoutes::Handle(const Request &request, Answer &answer) {
   } else {
     SwitchOffNext(request, answer, *m_pEmulator, m_Bodies);
   }
+}
+
+void SystemRoutes::OpenEvents(const Request &request, Answer &answer) {
+  if (!NoInput(request)) {
+    answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
+    return;
+  }
+  StateStream *stream = AdmitStream(request, answer, m_StreamCount, m_Streams);
+  if (stream == nullptr) {
+    return;
+  }
+  stream->Open({.platform = m_pPlatform, .emulator = m_pEmulator, .count = &m_StreamCount, .source = request.source}, request.now);
+  answer.OpenStream(*stream);
 }
 
 }  // namespace prvsly::admin

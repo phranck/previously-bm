@@ -103,7 +103,7 @@ constexpr std::array<ToolSpec, 26> kTools{{
     {.name = "get_log", .description = "Download the current Previously log.", .path = "/api/file/log"},
     {.name = "get_older_log", .description = "Download the previous Previously log.", .path = "/api/file/log-older"},
     {.name = "get_test_log", .description = "Download the test machine's log.", .path = "/api/test/log"},
-    {.name = "get_system_state", .description = "Read structured kernel, Previous, start-device and drive state without a screenshot.", .path = "/api/test/system-state", .native = true},
+    {.name = "get_system_state", .description = "Read structured kernel, Previous, display, speed counter, F12 menu, start-device and drive state without a screenshot.", .path = "/api/test/system-state", .native = true},
     {.name = "start_from_disk", .description = "Queue a start from the recovery image in the first SCSI target.", .method = http::Method::kPost, .path = "/api/test/start-from-disk", .native = true},
     {.name = "set_drive", .description = "Queue a validated SCSI drive change.", .method = http::Method::kPost, .path = "/api/test/drive", .input_location = InputLocation::kJsonBody, .inputs = kDriveInputs, .native = true},
     {.name = "set_drive_connection", .description = "Connect or disconnect an optical or floppy drive.", .method = http::Method::kPost, .path = "/api/test/drive-connection", .input_location = InputLocation::kJsonBody, .inputs = kConnectionInputs, .native = true},

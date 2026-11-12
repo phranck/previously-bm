@@ -18,6 +18,7 @@
 
 #include "emulator/previous/machine/front_calls.h"
 #include "emulator/previous/machine/machine_rules.hpp"
+#include "emulator/previous/machine/state.hpp"
 
 #include <string_view>
 
@@ -248,6 +249,23 @@ void SwitchOffNow();
  */
 bool PowerRequested();
 
+/**
+ * @brief Reads the counters the NeXT's speed and a NeXTdimension's i860's
+ *        share are measured by, now (`previous_run.cpp`).
+ *
+ * The front end publishes one each tick and the log's report measures from
+ * one to the next (`Tick()`). Only the emulator's thread may read them,
+ * since the active board, whose i860's count it reads, is that thread's
+ * (`i860_cpu_device::ActiveCyclesRun()`).
+ *
+ * @return The machine's microseconds (`host_get_counter()`), the m68k's
+ *         cycles since the NeXT's last start (`nCyclesMainCounter`) and the
+ *         real NeXT's clock (`nCpuFreq`), and the active board's i860
+ *         cycles, none without one, and its clock
+ *         (`i860_cpu_device::kMegahertz`).
+ */
+SpeedReading ReadSpeed();
+
 /** @brief Pushes everything written to the NeXT's files out to the card,
  *         which may lose its power at any time: every C stream is flushed,
  *         and descriptors `3` to `29` are synced (`kFirstFile` and
@@ -305,8 +323,10 @@ void AskForStartDisk();
 bool PowerPanelShown();
 
 /** @brief The front end's part of the emulator's 200 ticks a second: the
- *         network, the display, the menu, the files and the requests, and
- *         after a start they caused, the disk to start from looked for
+ *         speed's counters read and published for the admin
+ *         (`ReadSpeed()`, `PublishSpeed()`), the network, the display, the
+ *         menu, the files, the log's report every 10 s, and the requests,
+ *         and after a start they caused, the disk to start from looked for
  *         (`AskForStartDisk()`).
  *         `GuiEvent_EventHandler` calls it after the keyboard and the mouse
  *         (`front_end.cpp`). */

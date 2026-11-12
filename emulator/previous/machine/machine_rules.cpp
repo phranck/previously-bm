@@ -153,6 +153,17 @@ std::uint64_t CyclesSince(std::uint64_t now, std::uint64_t before) {
   return now >= before ? now - before : now;
 }
 
+SpeedShares SharesBetween(const machine::SpeedReading &before, const machine::SpeedReading &after) {
+  const std::uint64_t microseconds =
+      after.uptime_microseconds > before.uptime_microseconds ? after.uptime_microseconds - before.uptime_microseconds : 0;
+  SpeedShares shares;
+  shares.next = SpeedFactor(CyclesSince(after.m68k_cycles, before.m68k_cycles), after.m68k_megahertz, microseconds);
+  if (after.i860_cycles) {
+    shares.i860 = SpeedFactor(CyclesSince(*after.i860_cycles, before.i860_cycles.value_or(0)), after.i860_megahertz, microseconds);
+  }
+  return shares;
+}
+
 int Percent(double share) {
   return static_cast<int>(std::lround(share * kPercent));
 }

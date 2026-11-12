@@ -352,7 +352,10 @@ unsigned prvsly_next_ram_megabytes(void);
 /**
  * @brief How fast the NeXT runs.
  *
- * The log's report every 10 s and the menu show it.
+ * The F12 menu's Info panel shows it. The log's report every 10 s measures
+ * the time since its last report instead, from the counters the admin's
+ * structured state gives as well (`SharesBetween()` in
+ * `emulator/previous/machine/machine_rules.hpp`).
  *
  * @return In percent of the real machine's speed, over the last two
  *         seconds, rounded to the nearest; `100` before the first measure.

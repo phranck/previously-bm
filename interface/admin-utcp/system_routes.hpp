@@ -3,8 +3,10 @@
  * @brief Native HTTP endpoints for structured machine state and Previous control.
  *
  * Exposes the current platform, emulator and Next settings directly as JSON,
- * never screenshot bytes or a second protocol envelope. Every build offers
- * these routes while the `utcp` setting is enabled.
+ * with the counters the NeXT's speed is measured by and whether the F12 menu
+ * shows (`emulator/previous/machine/state.hpp`), never screenshot bytes or a
+ * second protocol envelope. Every build offers these routes while the `utcp`
+ * setting is enabled.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

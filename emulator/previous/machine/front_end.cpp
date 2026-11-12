@@ -18,7 +18,9 @@
  * write that waits while it keeps writing (`core/next/file_sync.hpp`).
  * Every 10 s the log hears how fast the NeXT
  * and a NeXTdimension's i860 run, where the time went
- * (`emulator/previous/profile/`) and what the NeXT has written.
+ * (`emulator/previous/profile/`) and what the NeXT has written. Each tick
+ * the counters that speed is measured by are published for the admin
+ * (`state.hpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -30,7 +32,6 @@
 #include "core/picture/find_part.hpp"
 #include "core/settings/settings.h"
 #include "core/text/text_line.hpp"
-#include "emulator/previous/dimension/i860.hpp"
 #include "emulator/previous/host/prefix.h"
 #include "emulator/previous/input/next_input.h"
 #include "emulator/previous/machine/front_calls.h"
@@ -87,9 +88,6 @@ constexpr double kSecond = 1.0;
 constexpr std::uint64_t kBytesPerKib = 1024;
 /// How often the log hears the speed: every `10` of those seconds.
 constexpr unsigned kReportSeconds = 10;
-/// Microseconds in a second: `1000000.0`, which turns a report's seconds into
-/// the microseconds `prvsly::SpeedFactor()` measures a clock over.
-constexpr double kMicrosecondsPerSecond = 1000000.0;
 /// The first descriptor that can be a file, after the standard three: `3`.
 constexpr int kFirstFile = 3;
 /// The descriptors written out end before it: `30`, so `3` to `29` are
@@ -146,11 +144,13 @@ struct Front {
   /// one; `0` at the start.
   unsigned speed_seconds = 0;
   /// When the last report was, in seconds; the start of the run at first.
+  /// The profile's shares are of the time since.
   double speed_since = 0.0;
-  /// The cycles of its clock the NeXTdimension's i860 had kept at the last
-  /// report, run or rested (`i860_cpu_device::ActiveCyclesRun()`); `0` at the
-  /// start and after a report without an active board.
-  std::uint64_t i860_cycles = 0;
+  /// The speed's counters at the last report (`prvsly::machine::ReadSpeed()`),
+  /// from which the next report measures the NeXT's speed and the i860's
+  /// share; those at the start of the run at first, all `0` and without a
+  /// board before it.
+  prvsly::machine::SpeedReading reported{};
   /// Whether the admin's address notification was shown, which happens once a
   /// run (`ShowNetworkAddress()` and `ShowAdmin()`); `false` at the start.
   bool address_shown = false;
@@ -348,7 +348,7 @@ void ShowAdmin(double now) {
 }
 
 /**
- * @brief Logs how fast the NeXT runs, how much of its clock a
+ * @brief Logs how fast the NeXT ran, how much of its clock a
  *        NeXTdimension's i860 ran, the ARM's clock and temperature, and the
  *        time that went to other things than the NeXT's CPU.
  *
@@ -362,30 +362,32 @@ void ShowAdmin(double now) {
  * has made to its files since the run started, the KiB they came to, and the
  * syncs that pushed them out to the card.
  *
- * While a NeXTdimension is active, `", i860 "` and a percent stand between
- * the NeXT's percent and `", ARM "`, as in `"speed 100%, i860 21%, ARM"`:
- * the cycles its i860 ran or, while it only waited, rested since the last
- * report (`i860_cpu_device::ActiveCyclesRun()`), as a share of what its
- * clock of `i860_cpu_device::kMegahertz` runs in that time.
+ * The speed is how fast the NeXT ran from the last report's reading of the
+ * speed's counters to @p reading, in percent of the real machine's speed
+ * (`prvsly::SharesBetween()`), the same as a client of the admin's
+ * structured state works out over any span. While a NeXTdimension is
+ * active, `", i860 "` and a percent stand between the NeXT's percent and
+ * `", ARM "`, as in `"speed 100%, i860 21%, ARM"`: the cycles its i860 ran
+ * or, while it only waited, rested in that time, as a share of what its
+ * clock of `i860_cpu_device::kMegahertz` runs in it.
  *
- * @param now The time, in seconds; the shares are of the time since the
- *        last report, and left out where that is `0`.
+ * @param now The time, in seconds; the profile's shares are of the time
+ *        since the last report, and left out where that is `0`.
+ * @param reading The speed's counters now (`prvsly::machine::ReadSpeed()`),
+ *        which the next report measures from.
  */
-void ReportSpeed(double now) {
+void ReportSpeed(double now, const prvsly::machine::SpeedReading &reading) {
   const double span = now - s_Front.speed_since;
   unsigned megahertz = 0;
   unsigned celsius = 0;
   prvsly_cpu_status(&megahertz, &celsius);
+  const prvsly::SpeedShares shares = prvsly::SharesBetween(s_Front.reported, reading);
+  s_Front.reported = reading;
   prvsly::TextLine line;
-  line << "speed " << prvsly_next_speed_percent() << '%';
-  const std::optional<std::uint64_t> i860_cycles = i860_cpu_device::ActiveCyclesRun();
-  if (i860_cycles && span > 0.0) {
-    const std::uint64_t ran = prvsly::CyclesSince(*i860_cycles, s_Front.i860_cycles);
-    const double clock = i860_cpu_device::kMegahertz;
-    const auto microseconds = static_cast<std::uint64_t>(span * kMicrosecondsPerSecond);
-    line << ", i860 " << prvsly::Percent(prvsly::SpeedFactor(ran, clock, microseconds)) << '%';
+  line << "speed " << prvsly::Percent(shares.next) << '%';
+  if (shares.i860) {
+    line << ", i860 " << prvsly::Percent(*shares.i860) << '%';
   }
-  s_Front.i860_cycles = i860_cycles.value_or(0);
   line << ", ARM " << megahertz << " MHz " << celsius << " C;";
   for (int kind = PRVSLY_PROFILE_FRAMES; kind < PRVSLY_PROFILE_KINDS; ++kind) {
     const auto profile = static_cast<enum prvsly_profile_kind>(kind);
@@ -525,6 +527,8 @@ void AskForStartDisk() {
 
 void Tick() {
   const double now = prvsly_time();
+  const SpeedReading speed = ReadSpeed();
+  PublishSpeed(speed);
   prvsly_next_network_poll();
   prvsly_profile_add(PRVSLY_PROFILE_NETWORK, prvsly_time() - now);
   // A frame due while the display still shows the last one stays due for a
@@ -556,7 +560,7 @@ void Tick() {
     ShowAdmin(now);
     if (++s_Front.speed_seconds >= kReportSeconds) {
       s_Front.speed_seconds = 0;
-      ReportSpeed(now);
+      ReportSpeed(now, speed);
     }
   }
   HandleRequests();
@@ -649,6 +653,7 @@ void prvsly_next_main() {
   s_Front.frames.Start(now);
   s_Front.last_second = now;
   s_Front.speed_since = now;
+  s_Front.reported = prvsly::machine::ReadSpeed();
   Stopped(prvsly::machine::RunPrevious(s_Front.config.data()));
 }
 

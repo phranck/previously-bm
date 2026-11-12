@@ -64,6 +64,14 @@ constexpr std::string_view kEjectPath = "/api/test/drive-eject";
 constexpr std::string_view kBlankFloppyPath = "/api/test/blank-floppy";
 /// The NeXTdimension settings route.
 constexpr std::string_view kDimensionPath = "/api/test/dimension";
+/// The machine's time of the published speed reading: `2000000` microseconds.
+constexpr std::uint64_t kReadingMicroseconds = 2000000;
+/// The m68k's cycles in it: `66000000`.
+constexpr std::uint64_t kM68kCycles = 66000000;
+/// The i860's cycles in it where a board is active: `21000000`.
+constexpr std::uint64_t kI860Cycles = 21000000;
+/// Both clocks in it: `33` MHz.
+constexpr int kMegahertz = 33;
 
 /**
  * @brief A platform whose test-build flag can be changed.
@@ -224,6 +232,7 @@ void ResetRequests() {
   s_DimensionVideoEnabled = true;
   ConfigureParams = CNF_PARAMS{};
   prvsly::machine::SetDialog(prvsly::machine::Dialog::None);
+  prvsly::machine::SetMenuShown(false);
 }
 
 /**
@@ -349,6 +358,45 @@ void TestDisplayState() {
   s_DimensionVideoEnabled = false;
   state = rig.Get(kStatePath);
   Check(state.reply.body.find(R"("dimension_video_enabled":false)") != std::string::npos, kName, "a disabled dimension video is structured without a screenshot");
+}
+
+/**
+ * @brief The text a clock's counter is written as.
+ *
+ * @param cycles The cycles.
+ * @return `{"cycles":N,"megahertz":M}` with @p cycles and `kMegahertz`.
+ */
+std::string ClockText(std::uint64_t cycles) {
+  return R"({"cycles":)" + std::to_string(cycles) + R"(,"megahertz":)" + std::to_string(kMegahertz) + "}";
+}
+
+/**
+ * @brief The state gives the latest speed reading, `null` for the i860 without a board, and whether the F12 menu shows.
+ */
+void TestSpeedAndMenu() {
+  SystemRig rig;
+  Check(rig.Get(kStatePath).reply.body.find(R"("speed":null,"menu":false)") != std::string::npos, kName,
+        "before the emulator's first tick the state has no speed reading, and no menu shows");
+  const std::string time = R"("speed":{"uptime_microseconds":)" + std::to_string(kReadingMicroseconds);
+  prvsly::machine::PublishSpeed({.uptime_microseconds = kReadingMicroseconds,
+                                 .m68k_cycles = kM68kCycles,
+                                 .m68k_megahertz = kMegahertz,
+                                 .i860_cycles = std::nullopt,
+                                 .i860_megahertz = kMegahertz});
+  Check(rig.Get(kStatePath).reply.body.find(time + R"(,"m68k":)" + ClockText(kM68kCycles) + R"(,"i860":null})") != std::string::npos, kName,
+        "a reading without a NeXTdimension gives the m68k's counter and null for the i860");
+  prvsly::machine::PublishSpeed({.uptime_microseconds = kReadingMicroseconds,
+                                 .m68k_cycles = kM68kCycles,
+                                 .m68k_megahertz = kMegahertz,
+                                 .i860_cycles = kI860Cycles,
+                                 .i860_megahertz = kMegahertz});
+  Check(rig.Get(kStatePath).reply.body.find(time + R"(,"m68k":)" + ClockText(kM68kCycles) + R"(,"i860":)" + ClockText(kI860Cycles) + "}") !=
+            std::string::npos,
+        kName, "a reading with one gives the i860's counter and clock as well");
+  prvsly::machine::SetMenuShown(true);
+  Check(rig.Get(kStatePath).reply.body.find(R"("menu":true)") != std::string::npos, kName, "the F12 menu that shows is structured");
+  prvsly::machine::SetMenuShown(false);
+  Check(rig.Get(kStatePath).reply.body.find(R"("menu":false)") != std::string::npos, kName, "and so is the menu once it closed");
 }
 
 /**
@@ -760,6 +808,7 @@ int main() {
   TestASessionIsRequired();
   TestSystemState();
   TestDisplayState();
+  TestSpeedAndMenu();
   TestStartFromDisk();
   TestSetDrive();
   TestSetDriveRefusals();

@@ -1,6 +1,7 @@
 /**
  * @file state_test.cpp
- * @brief Tests the structured dialog state (`state.hpp`).
+ * @brief Tests the structured dialog state, the F12 menu's and the latest
+ *        speed reading (`state.hpp`).
  *
  *   make -f scripts/build/host_tests.mk test
  *
@@ -11,6 +12,8 @@
 
 #include "core/testing/check.hpp"
 
+#include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace {
@@ -19,9 +22,61 @@ using prvsly::machine::CurrentDialog;
 using prvsly::machine::Dialog;
 using prvsly::machine::DialogName;
 using prvsly::machine::DialogOf;
+using prvsly::machine::LatestSpeed;
+using prvsly::machine::MenuShown;
 using prvsly::machine::NoteStartDiskCheck;
+using prvsly::machine::PublishSpeed;
 using prvsly::machine::SetDialog;
+using prvsly::machine::SetMenuShown;
+using prvsly::machine::SpeedReading;
 using prvsly::test::Check;
+
+/// The first published reading's time: `1000000` microseconds.
+constexpr std::uint64_t kFirstMicroseconds = 1000000;
+/// The second's: `2000000`.
+constexpr std::uint64_t kSecondMicroseconds = 2000000;
+/// The m68k's count in the first: `25000000`.
+constexpr std::uint64_t kFirstM68k = 25000000;
+/// In the second: `50000000`.
+constexpr std::uint64_t kSecondM68k = 50000000;
+/// The m68k's clock in both: `25` MHz.
+constexpr int kM68kMegahertz = 25;
+/// The i860's count in the second, which has a board: `33000000`.
+constexpr std::uint64_t kSecondI860 = 33000000;
+/// The i860's clock in both: `33` MHz.
+constexpr int kI860Megahertz = 33;
+
+/** @brief No reading before the first publication, and then the latest, whole, with its board or without. */
+void TestSpeedPublication() {
+  Check(!LatestSpeed(), "state", "no speed reading before the first publication");
+  PublishSpeed({.uptime_microseconds = kFirstMicroseconds,
+                .m68k_cycles = kFirstM68k,
+                .m68k_megahertz = kM68kMegahertz,
+                .i860_cycles = std::nullopt,
+                .i860_megahertz = kI860Megahertz});
+  const std::optional<SpeedReading> first = LatestSpeed();
+  Check(first && first->uptime_microseconds == kFirstMicroseconds && first->m68k_cycles == kFirstM68k &&
+            first->m68k_megahertz == kM68kMegahertz && !first->i860_cycles && first->i860_megahertz == kI860Megahertz,
+        "state", "a published reading without a board is read back as it was");
+  PublishSpeed({.uptime_microseconds = kSecondMicroseconds,
+                .m68k_cycles = kSecondM68k,
+                .m68k_megahertz = kM68kMegahertz,
+                .i860_cycles = kSecondI860,
+                .i860_megahertz = kI860Megahertz});
+  const std::optional<SpeedReading> second = LatestSpeed();
+  Check(second && second->uptime_microseconds == kSecondMicroseconds && second->m68k_cycles == kSecondM68k &&
+            second->i860_cycles == kSecondI860,
+        "state", "the next replaces it, its board's count with it");
+}
+
+/** @brief The F12 menu shows only between the two notes of its turn. */
+void TestMenuShown() {
+  Check(!MenuShown(), "state", "no menu shows at the start");
+  SetMenuShown(true);
+  Check(MenuShown(), "state", "a menu whose picture shows is reported");
+  SetMenuShown(false);
+  Check(!MenuShown(), "state", "and no longer once it closed");
+}
 
 /** @brief A cold reset starts in the structured starting state. */
 void TestColdResetPrecedesTheMainRun() {
@@ -75,5 +130,7 @@ int main() {
   TestStartCheckPrecedesTheMainRun();
   TestEveryStartDiskMapsToItsOwnDialog();
   TestDialogChangesAndNames();
+  TestSpeedPublication();
+  TestMenuShown();
   return prvsly::test::Finish();
 }

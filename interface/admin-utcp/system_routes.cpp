@@ -414,6 +414,12 @@ struct SystemState {
   bool dimension_configured = false;         ///< Whether a NeXTdimension is configured.
   bool dimension_present = false;            ///< Whether that board's VRAM exists.
   bool dimension_video_enabled = false;      ///< Whether that VRAM may be displayed.
+  /// The latest reading of the counters the NeXT's speed is measured by
+  /// (`machine::LatestSpeed()`); none, the default, before the emulator's
+  /// first tick.
+  std::optional<machine::SpeedReading> speed;
+  /// Whether the F12 menu shows (`machine::MenuShown()`); `false` by default.
+  bool menu = false;
 };
 
 /**
@@ -442,6 +448,8 @@ SystemState ReadState(Platform &platform, EmulatorSource &emulator) {
   state.dimension_configured = state.settings.dimension;
   state.dimension_present = state.console_slot > 0 && nd_vram_for_slot(state.console_slot) != nullptr;
   state.dimension_video_enabled = state.dimension_present && nd_video_enabled(state.console_slot);
+  state.speed = machine::LatestSpeed();
+  state.menu = machine::MenuShown();
   return state;
 }
 
@@ -478,6 +486,58 @@ std::string_view DriveName(next::ScsiDevice device) {
       return "floppy";
   }
   return "unknown";
+}
+
+/**
+ * @brief Writes one clock's counter as `{"cycles":N,"megahertz":M}`.
+ *
+ * @param body The writer after a key.
+ *
+ * @param cycles The cycles the clock's CPU has run or kept, which fit JSON's
+ *        and the writer's 64-bit signed integers for centuries of a 33 MHz
+ *        clock.
+ *
+ * @param megahertz The clock they are measured against, in MHz.
+ */
+void WriteClock(json::Writer &body, std::uint64_t cycles, int megahertz) {
+  body.BeginObject();
+  body.Key("cycles");
+  body.Integer(static_cast<std::int64_t>(cycles));
+  body.Key("megahertz");
+  body.Integer(megahertz);
+  body.EndObject();
+}
+
+/**
+ * @brief Writes a reading of the speed's counters, or `null` without one.
+ *
+ * The object is `{"uptime_microseconds":T,"m68k":{"cycles":N,"megahertz":M},
+ * "i860":{"cycles":N,"megahertz":M}}`, with `"i860":null` while no
+ * NeXTdimension is active. Between two of them a client works out the NeXT's
+ * speed and the i860's share as the log's speed line does
+ * (`SharesBetween()` in `emulator/previous/machine/machine_rules.hpp`).
+ *
+ * @param body The writer after a key.
+ *
+ * @param speed The reading; none before the emulator's first tick.
+ */
+void WriteSpeed(json::Writer &body, const std::optional<machine::SpeedReading> &speed) {
+  if (!speed) {
+    body.Null();
+    return;
+  }
+  body.BeginObject();
+  body.Key("uptime_microseconds");
+  body.Integer(static_cast<std::int64_t>(speed->uptime_microseconds));
+  body.Key("m68k");
+  WriteClock(body, speed->m68k_cycles, speed->m68k_megahertz);
+  body.Key("i860");
+  if (speed->i860_cycles) {
+    WriteClock(body, *speed->i860_cycles, speed->i860_megahertz);
+  } else {
+    body.Null();
+  }
+  body.EndObject();
 }
 
 /**
@@ -540,6 +600,10 @@ void WriteState(json::Writer &body, const SystemState &state) {
   body.Key("dimension_video_enabled");
   body.Bool(state.dimension_video_enabled);
   body.EndObject();
+  body.Key("speed");
+  WriteSpeed(body, state.speed);
+  body.Key("menu");
+  body.Bool(state.menu);
   body.Key("start_from");
   body.BeginObject();
   body.Key("index");

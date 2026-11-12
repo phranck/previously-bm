@@ -16,13 +16,16 @@
  * the NeXT again. Before
  * the CPU runs after a start, a message says where no drive holds the disk
  * the NeXT is set to start from (`AskForStartDisk()`). Only the calls
- * something that is built makes are here.
+ * something that is built makes are here, with the reading of the counters
+ * the NeXT's speed is measured by (`ReadSpeed()`), whose m68k counter and
+ * clock are Previous's.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
+#include "emulator/previous/dimension/i860.hpp"
 #include "emulator/previous/input/next_input.h"
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
@@ -38,6 +41,7 @@
 #include <span>
 
 #include <configuration.h>
+#include <host.h>
 // Previous's headers here declare C functions without saying so.
 extern "C" {
 #include <cycInt.h>
@@ -171,6 +175,14 @@ void MeasureSpeed(std::uint64_t now) {
 namespace prvsly::machine {
 
 bool NextRuns() { return s_Run.running && !bQuitProgram; }
+
+SpeedReading ReadSpeed() {
+  return {.uptime_microseconds = host_get_counter(),
+          .m68k_cycles = nCyclesMainCounter,
+          .m68k_megahertz = ConfigureParams.System.nCpuFreq,
+          .i860_cycles = i860_cpu_device::ActiveCyclesRun(),
+          .i860_megahertz = i860_cpu_device::kMegahertz};
+}
 
 void SwitchOffNow() {
   SetDialog(Dialog::SwitchedOff);

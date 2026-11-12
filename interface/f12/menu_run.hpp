@@ -52,6 +52,9 @@ namespace prvsly::f12 {
  * closes for F12, for Escape in the menu, for Hide, after Restart NeXT,
  * Restart Previously or Power Off, and while a request waits
  * (`prvsly_next_pending_requests()`), and the NeXT's picture shows again.
+ * From the moment its picture shows until the moment it goes, the admin's
+ * structured state says the menu shows (`machine::SetMenuShown()` in
+ * `emulator/previous/machine/state.hpp`).
  * The keys are read with the US keyboard's layout
  * (`core/input/us_layout.hpp`). Without the memory for its picture the menu
  * logs so and doesn't open.

@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Watches the NeXT's run state on a Raspberry Pi the moment it changes.
+
+The admin streams it at GET /api/test/events (interface/admin-utcp/state_stream.hpp)
+as Server-Sent Events: one event of kind state at once, and one more whenever
+the state changes. A state names the kernel's commit, test_build and boot,
+and Previous's running, ready, starts, pending_requests and dialog, without
+the clocks.
+
+    events.py HOST
+
+prints one line per event and flushes it at once, so a watcher of the output,
+such as Claude Code's Monitor, learns of each change as it happens:
+
+    14:02:07 next5 state running=true dialog=none starts=3 commit=abc1234 boot=0011...
+
+When the stream ends, or cannot be opened, it prints one line that says so
+and why, and exits with 1, so a watcher always learns of the end too.
+
+As a library, events(HOST) yields every event as (kind, data), and
+wait_for_state(HOST, CONDITION, SECONDS) returns the first state for which
+CONDITION is true.
+
+HOST is a name or an address with an optional :PORT, as tests/pi/testloop.py
+takes it, and the stream is opened with the admin session testloop.py keeps
+(PRVSLY_ADMIN_PASSWORD or PRVSLY_ADMIN_PASSWORD_FILE). The stream only reads,
+so it needs no lease of the Pi.
+
+Only Python's standard library is needed (docs/adr/0008).
+"""
+
+import contextlib
+import http.client
+import json
+import socket
+import sys
+import time
+
+import testloop
+
+# The admin's route that streams the run state (kEventsPath in
+# interface/admin-utcp/system_routes.cpp).
+EVENTS_ROUTE = "/api/test/events"
+# The content type of a stream, which the request asks for.
+STREAM_TYPE = "text/event-stream"
+# The status of an answer that opens the stream.
+HTTP_OK = 200
+# The kind of the events that carry the run state (kEventState in
+# interface/admin-utcp/state_stream.hpp).
+STATE_EVENT = "state"
+# The kind of an event that names none, as the HTML standard's parser
+# dispatches it.
+DEFAULT_EVENT = "message"
+# The names of the fields of an event this reader takes; every other field,
+# retry and id among them, is left out.
+FIELD_EVENT = "event"
+FIELD_DATA = "data"
+# What separates a field's name from its value, and starts a line that is a
+# comment.
+FIELD_SEPARATOR = ":"
+# The one space after the separator that is not part of the value.
+VALUE_SPACE = " "
+# What joins the values of several data lines of one event.
+DATA_JOINER = "\n"
+# The characters a line of the stream ends in: a line feed, or a carriage
+# return and a line feed.
+LINE_END = "\r\n"
+# How long a stream may be silent before the system asks whether the Pi is
+# still there, in seconds: `10`. The stream sends nothing while nothing
+# changes, so a Pi that went away without closing the connection (switched
+# off, or restarted before it could) would otherwise never end it.
+KEEPALIVE_IDLE_SECONDS = 10
+# How long the system waits between two such questions, in seconds: `5`.
+KEEPALIVE_INTERVAL_SECONDS = 5
+# How many unanswered questions end the connection: `3`, so a Pi that went
+# away ends the stream within KEEPALIVE_IDLE_SECONDS +
+# KEEPALIVE_INTERVAL_SECONDS * KEEPALIVE_PROBES, 25 s.
+KEEPALIVE_PROBES = 3
+# The socket options that set the three, by their names in Python's socket
+# module: the idle time is TCP_KEEPIDLE on Linux and TCP_KEEPALIVE on macOS.
+KEEPALIVE_OPTIONS = ((("TCP_KEEPIDLE", "TCP_KEEPALIVE"), KEEPALIVE_IDLE_SECONDS),
+                     (("TCP_KEEPINTVL",), KEEPALIVE_INTERVAL_SECONDS),
+                     (("TCP_KEEPCNT",), KEEPALIVE_PROBES))
+# How a line printed for an event starts: the local time.
+TIME_FORMAT = "%H:%M:%S"
+# The members of a state a printed line names, each as (object, member, name
+# on the line).
+LINE_MEMBERS = (("previous", "running", "running"), ("previous", "dialog", "dialog"),
+                ("previous", "starts", "starts"), ("kernel", "commit", "commit"), ("kernel", "boot", "boot"))
+# Why the command's stream ended where its connection ended without an error.
+ENDED_BY_THE_PI = "the stream's connection ended"
+
+
+class EventsTimedOut(testloop.TestLoopError):
+    """The deadline events() was given passed before the next event came."""
+
+
+def parse_events(lines):
+    """Yields each event in LINES, the lines of a stream as bytes, each with
+    or without its line end, as (kind, data), DATA a string.
+
+    It reads the stream as the HTML standard's parser does: a blank line ends
+    an event, a line that starts with FIELD_SEPARATOR is a comment, a field's
+    name ends at the first FIELD_SEPARATOR and one VALUE_SPACE after it is
+    not part of its value, FIELD_EVENT names the kind and every FIELD_DATA
+    adds a line to the data. An event without data is not yielded, a kind
+    that is empty or missing is DEFAULT_EVENT, and every other field, retry
+    and id among them, is left out, as is an event the lines end before its
+    blank line."""
+    kind, data = "", []
+    for raw in lines:
+        line = raw.decode("utf-8", "replace").rstrip(LINE_END)
+        if not line:
+            if data:
+                yield kind or DEFAULT_EVENT, DATA_JOINER.join(data)
+            kind, data = "", []
+            continue
+        if line.startswith(FIELD_SEPARATOR):
+            continue
+        name, _, value = line.partition(FIELD_SEPARATOR)
+        if value.startswith(VALUE_SPACE):
+            value = value[len(VALUE_SPACE):]
+        if name == FIELD_EVENT:
+            kind = value
+        elif name == FIELD_DATA:
+            data.append(value)
+
+
+def keep_alive(sock):
+    """Has the system ask SOCK's peer whether it is still there after
+    KEEPALIVE_IDLE_SECONDS of silence, every KEEPALIVE_INTERVAL_SECONDS, and
+    end the connection after KEEPALIVE_PROBES questions without an answer.
+    An option the system does not have is left at its default."""
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    for names, value in KEEPALIVE_OPTIONS:
+        option = next((getattr(socket, name) for name in names if hasattr(socket, name)), None)
+        if option is not None:
+            sock.setsockopt(socket.IPPROTO_TCP, option, value)
+
+
+def request_stream(host, cookie):
+    """Asks HOST, at the address of it that answers (testloop.answering()),
+    for its event stream with the session COOKIE, a Cookie header, and
+    returns the connection's socket and the answer, whose head is read.
+    Raises testloop.NoAnswer where HOST cannot be reached, and forgets the
+    address then, as testloop.exchange() does."""
+    connection = None
+    try:
+        connection = http.client.HTTPConnection(testloop.answering(host), timeout=testloop.HTTP_TIMEOUT_SECONDS)
+        connection.connect()
+        sock = connection.sock
+        keep_alive(sock)
+        connection.request("GET", EVENTS_ROUTE, headers={"Cookie": cookie, "Accept": STREAM_TYPE})
+        return sock, connection.getresponse()
+    except (OSError, http.client.HTTPException) as error:
+        if connection is not None:
+            connection.close()
+        testloop.ANSWERING.pop(host, None)
+        raise testloop.NoAnswer("GET %s: %s" % (EVENTS_ROUTE, error)) from None
+
+
+def open_stream(host):
+    """Opens HOST's event stream with the admin session testloop.session()
+    keeps, and returns the stream's socket and its answer, whose head is
+    read. The answer holds the connection from then on (http.client hands it
+    over for an answer that ends with its connection), and closing the
+    answer closes it.
+
+    A Pi that restarted has forgotten the session, which its answer says
+    (testloop.REASON_PASSWORD_REQUIRED); the stream is asked for once more
+    with a new session then, as testloop.request() does. Raises
+    testloop.Refused where the admin refuses the stream, and
+    testloop.NoAnswer where HOST cannot be reached."""
+    for signed_in_before in (True, False):
+        sock, response = request_stream(host, testloop.session(host))
+        if response.status == HTTP_OK:
+            return sock, response
+        with response:
+            body = response.read().decode("utf-8", "replace").strip()
+        sock.close()
+        refused = testloop.Refused("GET", EVENTS_ROUTE, response.status, body)
+        if refused.reason != testloop.REASON_PASSWORD_REQUIRED or not signed_in_before:
+            raise refused
+        testloop.SESSIONS.pop(host, None)
+
+
+def read_lines(sock, response, deadline):
+    """Yields the lines of RESPONSE, the answer read from SOCK, as they come.
+
+    Returns once the connection ends: the Pi closed it, reset it, or did not
+    answer the questions keep_alive() has the system ask, which fails a read
+    with ETIMEDOUT. Raises EventsTimedOut once DEADLINE, a time.monotonic()
+    time, passes before the next line is in, which the socket's own timeout
+    tells, a TimeoutError without an errno; None waits for as long as the
+    connection lasts."""
+    while True:
+        if deadline is None:
+            sock.settimeout(None)
+        else:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise EventsTimedOut("no event came before the deadline")
+            sock.settimeout(remaining)
+        try:
+            line = response.readline()
+        except TimeoutError as error:
+            if error.errno is None:
+                raise EventsTimedOut("no event came before the deadline") from None
+            return
+        except (OSError, http.client.HTTPException):
+            return
+        if not line:
+            return
+        yield line
+
+
+def events(host, deadline=None):
+    """Yields each event of HOST's stream as (kind, data), DATA the event's
+    JSON read into Python's values, and returns once the stream's connection
+    ends.
+
+    The first event is the state at the moment the stream opens. Raises what
+    open_stream() raises, EventsTimedOut once DEADLINE, a time.monotonic()
+    time, passes before the next event (None waits for as long as the
+    connection lasts), and testloop.TestLoopError for data that is no JSON.
+    The connection is closed when the caller stops reading."""
+    sock, response = open_stream(host)
+    with response:
+        for kind, data in parse_events(read_lines(sock, response, deadline)):
+            try:
+                decoded = json.loads(data)
+            except ValueError:
+                raise testloop.TestLoopError("%s sent a %s event whose data is no JSON: %r" % (host, kind, data)) from None
+            yield kind, decoded
+
+
+def wait_for_state(host, condition, seconds, source=events):
+    """The first state HOST's stream sends for which CONDITION(state) is
+    true, the state as a dict.
+
+    The stream sends the state as it is when it opens, so a state that holds
+    already is returned at once. Raises testloop.TestLoopError when none
+    comes within SECONDS or the stream ends before one does, and what
+    events() raises. SOURCE yields the events for a host and a deadline, as
+    events() does, which is the default; a test gives another."""
+    deadline = time.monotonic() + seconds
+    try:
+        with contextlib.closing(source(host, deadline)) as stream:
+            for kind, data in stream:
+                if kind == STATE_EVENT and condition(data):
+                    return data
+    except EventsTimedOut:
+        raise testloop.TestLoopError("%s reached no such state within %s s" % (host, seconds)) from None
+    raise testloop.TestLoopError("the event stream of %s ended before it reached such a state" % host)
+
+
+def word(value):
+    """VALUE as a line names it: a string as it is, anything else as JSON
+    writes it, such as true or null."""
+    return value if isinstance(value, str) else json.dumps(value)
+
+
+def describe(kind, data):
+    """What the line for an event of KIND with DATA says after the time and
+    the host: a state's LINE_MEMBERS as name=value, and any other event's
+    data as JSON."""
+    if kind != STATE_EVENT or not isinstance(data, dict):
+        return "%s %s" % (kind, json.dumps(data, separators=(",", ":")))
+    members = ("%s=%s" % (name, word((data.get(part) or {}).get(member))) for part, member, name in LINE_MEMBERS)
+    return "%s %s" % (kind, " ".join(members))
+
+
+def say(host, words):
+    """Prints one line about HOST: the time, HOST and WORDS, flushed at once."""
+    print("%s %s %s" % (time.strftime(TIME_FORMAT), host, words), flush=True)
+
+
+def main(arguments):
+    """Prints a line for every event of the stream of the host ARGUMENTS
+    name, and one when the stream ends, and returns testloop.EXIT_FAILED
+    then; testloop.EXIT_USAGE, with the usage printed, for any other
+    arguments."""
+    if len(arguments) != 1:
+        print(__doc__.strip())
+        return testloop.EXIT_USAGE
+    host = arguments[0]
+    try:
+        for kind, data in events(host):
+            say(host, describe(kind, data))
+        reason = ENDED_BY_THE_PI
+    except testloop.TestLoopError as error:
+        reason = str(error)
+    say(host, "ended: %s" % reason)
+    return testloop.EXIT_FAILED
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

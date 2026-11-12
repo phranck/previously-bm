@@ -77,6 +77,7 @@ test: $(PROGRAMS)
 	@python3 tests/pi/testloop_test.py
 	@python3 tests/pi/pilock_test.py
 	@python3 tests/pi/dialogwatch_test.py
+	@python3 tests/pi/events_test.py
 	@python3 tests/pi/reboot_response_test.py
 	@python3 tests/pi/screens_test.py
 	@python3 tests/pi/checks_test.py

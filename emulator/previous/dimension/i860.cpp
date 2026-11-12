@@ -15,6 +15,12 @@
 #include "third_party/previous/src/dimension/dimension.hpp"
 #include "third_party/previous/src/dimension/nd_nbic.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <numeric>
+#include <span>
+
 namespace {
 
 /// The cycles a clock of 1 MHz runs in a millisecond: `1000`.
@@ -30,6 +36,35 @@ constexpr unsigned kSecondByteShift = 8U;
 constexpr unsigned kThirdByteShift = 16U;
 /// The fourth byte's shift.
 constexpr unsigned kFourthByteShift = 24U;
+/// A page the core reads and writes in place: `4096` bytes.
+constexpr std::uint32_t kPageBytes = 4096;
+/// The RAM banks a board has: `4`, the size of `NextDimension::ram_bank`.
+constexpr std::size_t kRamBanks = 4;
+/// The bytes of a 32-bit word: `4`.
+constexpr std::size_t kWordBytes = 4;
+/// The bytes `BoardBus::LiesPlain()` tests in a page: `16`, one 128-bit access.
+constexpr std::size_t kProbeBytes = 4 * kWordBytes;
+/// The first byte it writes through the host memory: `0x01`, each next one higher by one.
+constexpr std::uint8_t kProbeThroughHost = 0x01;
+/// The first byte it writes through the bus: `0x81`, each next one higher by one, so that none is what the host memory held.
+constexpr std::uint8_t kProbeThroughBus = 0x81;
+/// The last address of the board's space, whose bank is the last in `NextDimension::mem_banks`: `0xffffffff`.
+constexpr std::uint32_t kLastAddress = 0xffffffffU;
+/// The bits of an address below its bank's number in `NextDimension::mem_banks`: `16`, a bank being 64 KiB.
+constexpr unsigned kBankShift = 16U;
+
+/**
+ * @brief The words `NdI860::Bus::PlainPage()` promises of a big-endian 128-bit access to sixteen bytes of plain RAM.
+ * @param bytes The sixteen bytes as they lie in the host memory.
+ * @return The big-endian words at the offsets 4, 0, 12 and 8, in that order.
+ */
+std::array<std::uint32_t, 4> PlainWords(const std::array<std::uint8_t, kProbeBytes> &bytes) {
+  const auto word = [&bytes](std::size_t offset) {
+    return (static_cast<std::uint32_t>(bytes.at(offset)) << kFourthByteShift) | (static_cast<std::uint32_t>(bytes.at(offset + 1)) << kThirdByteShift) |
+           (static_cast<std::uint32_t>(bytes.at(offset + 2)) << kSecondByteShift) | static_cast<std::uint32_t>(bytes.at(offset + 3));
+  };
+  return {word(kWordBytes), word(0), word(kWordBytes * 3), word(kWordBytes * 2)};
+}
 
 /** @brief Ignores the m68k cycle budget while no NeXTdimension is active. @param cycles The m68k cycles, ignored. */
 extern "C" void NoI860(int cycles) {
@@ -154,11 +189,70 @@ std::uint32_t BoardBus::ReadCs8(std::uint32_t address) {
   return first | (second << kSecondByteShift) | (third << kThirdByteShift) | (fourth << kFourthByteShift);
 }
 
+// Previous keeps the board's banks, their masks and its RAM in C arrays and plain pointers.
+// NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index)
+std::uint8_t *BoardBus::RamPage(std::uint32_t address) const {
+  const ND_Addrbank *bank = m_Nd->mem_banks[(address | ND_BOARD_BITS) >> kBankShift];
+  for (std::size_t index = 0; index < kRamBanks; ++index) {
+    // A RAM bank's byte for an address is at the address under the bank's mask in the board's RAM (`ND_RAM` in Previous's `nd_mem.cpp`); an empty bank has no mask.
+    if (bank == m_Nd->ram_bank[index] && m_Nd->bankmask[index] != 0) {
+      return m_Nd->ram + (address & m_Nd->bankmask[index] & ~(kPageBytes - 1));
+    }
+  }
+  return nullptr;
+}
+
+void BoardBus::CheckPlainRam() {
+  m_PlainRam = false;
+  std::array<bool, kRamBanks> tested{};
+  bool found = false;
+  bool plain = true;
+  // Every bank of the board's space in Previous's own table, so that no RAM bank's address is repeated here.
+  for (std::uint32_t slot = ND_BOARD_BITS >> kBankShift; slot <= kLastAddress >> kBankShift; ++slot) {
+    for (std::size_t index = 0; index < kRamBanks; ++index) {
+      if (tested.at(index) || m_Nd->bankmask[index] == 0 || m_Nd->mem_banks[slot] != m_Nd->ram_bank[index]) {
+        continue;
+      }
+      tested.at(index) = true;
+      found = true;
+      if (!LiesPlain(slot << kBankShift)) {
+        plain = false;
+        Log_Printf(LOG_WARN, "[ND] Slot %i: RAM bank %i does not lie as the i860 core reads plain RAM, so every access to the board's RAM stays a call\n", m_Nd->slot,  // NOLINT(cppcoreguidelines-pro-type-vararg): Previous's log is a C variadic function
+                   static_cast<int>(index));
+      }
+    }
+  }
+  m_PlainRam = found && plain;
+}
+// NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index)
+
+bool BoardBus::LiesPlain(std::uint32_t address) {
+  const std::span<std::uint8_t> host{RamPage(address), kProbeBytes};
+  std::array<std::uint8_t, kProbeBytes> kept{};
+  std::ranges::copy(host, kept.begin());
+  std::array<std::uint8_t, kProbeBytes> through_host{};
+  std::iota(through_host.begin(), through_host.end(), kProbeThroughHost);
+  std::array<std::uint8_t, kProbeBytes> through_bus{};
+  std::iota(through_bus.begin(), through_bus.end(), kProbeThroughBus);
+
+  std::ranges::copy(through_host, host.begin());
+  const bool reads = Read128(address, true) == PlainWords(through_host);
+  Write128(address, PlainWords(through_bus), true);
+  const bool writes = std::ranges::equal(host, through_bus);
+  std::ranges::copy(kept, host.begin());
+  return reads && writes;
+}
+
+std::uint8_t *BoardBus::PlainPage(std::uint32_t address) { return m_PlainRam ? RamPage(address) : nullptr; }
+
 i860_cpu_device::i860_cpu_device(NextDimension *nd) : m_Nd(nd), m_Bus(nd), m_Core(m_Bus), m_Runner(m_RunnerBoard, m_SpareCore, kMostAheadCycles) {}
 
 i860_cpu_device::~i860_cpu_device() { uninit(); }
 
-void i860_cpu_device::init() { m_Core.Reset(); }
+void i860_cpu_device::init() {
+  m_Bus.CheckPlainRam();
+  m_Core.Reset();
+}
 
 void i860_cpu_device::uninit() {
   m_Runner.Stop();

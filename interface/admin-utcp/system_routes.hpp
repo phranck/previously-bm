@@ -69,7 +69,7 @@ private:
   Platform *m_pPlatform = nullptr;        ///< The kernel facts and version; never null after construction.
   EmulatorSource *m_pEmulator = nullptr;  ///< The running NeXT; never null after construction.
   JsonBodies m_Bodies;                    ///< The JSON responses still going out; none held at the start.
-  StreamCount m_StreamCount{StreamLimits{.per_source = kTestStreamsPerSource, .in_all = kTestStreamsInAll}};  ///< The streams of the run state that are open; none at the start.
+  StreamCount m_StreamCount{StreamLimits{kTestStreamsPerSource, kTestStreamsInAll}};  ///< The streams of the run state that are open; none at the start.
   std::array<StateStream, kTestStreamsInAll> m_Streams;  ///< One stream for each there can be, which `m_StreamCount` counts out; all free at the start.
 };
 

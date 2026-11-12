@@ -24,10 +24,10 @@ constexpr SourceAddress kFirstSource = 100;
 constexpr SourceAddress kSecondSource = 200;
 /// A third source, for a count that holds one stream per source: `300`.
 constexpr SourceAddress kThirdSource = 300;
-/// The limits of a count whose owner keeps fewer streams than Activity Monitor: two in all, two for one source.
-constexpr StreamLimits kTwoInAll{.per_source = 2, .in_all = 2};
+/// The limits of a count whose owner keeps fewer streams than Activity Monitor: two for one source, two in all.
+constexpr StreamLimits kTwoInAll{2, 2};
 /// The limits of a count that lets each source hold one stream, of two in all.
-constexpr StreamLimits kOnePerSource{.per_source = 1, .in_all = 2};
+constexpr StreamLimits kOnePerSource{1, 2};
 
 /** @brief Takes streams for a source until it is refused. @return How many were counted. */
 std::size_t TakeAll(StreamCount &streams, SourceAddress source) {

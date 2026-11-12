@@ -42,8 +42,8 @@ public:
   }
 
 private:
-  double m_Every;       ///< The seconds between two times it is due.
-  double m_Due = 0.0;   ///< The time it is due next; `0.0` by default.
+  double m_Every = 0.0;  ///< The seconds between two times it is due; the constructor sets it, `0.0` before.
+  double m_Due = 0.0;    ///< The time it is due next; `0.0` by default.
 };
 
 }  // namespace prvsly::admin

@@ -9,8 +9,9 @@ runs only where it is named, as it takes several minutes.
     cores    the cores' load from the admin's activity stream and the log's
              last speed lines, with NeXTSTEP as it is
     menu     the cores' load with the F12 menu open, and after it closed
-    drag     a File Viewer dragged by its title bar, compared pixel for pixel
-             with itself before the drag, and dragged back
+    drag     a File Viewer clicked to the front and dragged by its title bar,
+             compared pixel for pixel with itself before the drag, and
+             dragged back
     load     the File Viewer dragged to and fro for LOAD_SECONDS, with the
              cores' load meanwhile and the speed lines logged in that time
     restart  NeXTSTEP shut down from its Power panel and the NeXT switched on
@@ -115,6 +116,18 @@ POINTER_SLACK = (40, 6)
 # right and below it, which holds NeXTSTEP's arrow.
 POINTER_REACH_BEFORE = 8
 POINTER_REACH_AFTER = 32
+# How far a changed part of the screen may lie from the pointer's largest one and still be part of the pointer,
+# in pixels: `40`, the room the arrow takes. An arrow half over a black title bar changes in parts that do not touch.
+POINTER_SPAN = POINTER_REACH_BEFORE + POINTER_REACH_AFTER
+
+# One object of ImageMagick's `-connected-components` with `connected-components:verbose=true`: its id, its box as
+# WIDTHxHEIGHT+LEFT+TOP, its centroid, its area in pixels and its mean color, such as
+# `  1: 11x16+431+27 434.6,34.6 94 gray(255)`.
+COMPONENT_LINE = re.compile(r"^\s*\d+: (\d+)x(\d+)\+(\d+)\+(\d+) \S+ (\d+) (\S+)\s*$")
+# The neighbors a pixel of a changed part touches: `8`, its corners as well, as the arrow's outline runs diagonally.
+COMPONENT_NEIGHBORS = "8"
+# The file in differences()'s folder that holds the last difference, white where a pixel differs and black elsewhere.
+DIFFERENCE_FILE = "difference.png"
 
 # How far the drag check drags the window, in the mouse's units: `150` across and `70` up or down,
 # towards the middle of the screen.
@@ -354,7 +367,7 @@ def differences(first, second, folder, masks=()):
     painted = []
     for box in masks:
         painted += ["-fill", "black", "-draw", "rectangle %d,%d %d,%d" % (box[0], box[1], box[2] - 1, box[3] - 1)]
-    difference = os.path.join(folder, "difference.png")
+    difference = os.path.join(folder, DIFFERENCE_FILE)
     found = magick("(", paths[0], *painted, ")", "(", paths[1], *painted, ")", "-compose", "difference", "-composite",
                    "-separate", "-evaluate-sequence", "max", "-threshold", "0", "-write", difference,
                    "-format", "%[fx:round(mean*w*h)] %@", "info:")
@@ -366,6 +379,42 @@ def differences(first, second, folder, masks=()):
     box_width, _, box_height = size.partition("x")
     box_left, _, box_top = offset.partition("+")
     return count, (int(box_left), int(box_top), int(box_left) + int(box_width), int(box_top) + int(box_height))
+
+
+def is_background(color):
+    """True where COLOR, a mean color as ImageMagick names it (`gray(0)`, `srgb(0,0,0)`, `black`), is black: the
+    part of a difference in which nothing changed."""
+    numbers = re.findall(r"\d+(?:\.\d+)?", color)
+    return color == "black" or (bool(numbers) and not any(float(number) for number in numbers))
+
+
+def changed_parts(objects):
+    """The changed parts that ImageMagick's verbose `-connected-components` text OBJECTS lists for a difference, as
+    (left, top, right, bottom, area): each box with its right and bottom excluded, and its pixels. The black parts,
+    in which nothing changed, are left out."""
+    parts = []
+    for line in objects.splitlines():
+        match = COMPONENT_LINE.match(line)
+        if match is None or is_background(match.group(6)):
+            continue
+        width, height, left, top, area = (int(match.group(index)) for index in range(1, 6))
+        parts.append((left, top, left + width, top + height, area))
+    return parts
+
+
+def pointer_tip(parts, span=POINTER_SPAN):
+    """Where the pointer's tip is among the changed PARTS (changed_parts()): the top left of the largest part together
+    with every part that lies within SPAN of it, or None where there is no part.
+
+    The pointer is the largest thing that changes when it moves. A part
+    further off, such as a text field's blinking cursor, is something else."""
+    if not parts:
+        return None
+    largest = max(parts, key=lambda part: part[4])
+    near_parts = [part for part in parts
+                  if part[0] >= largest[0] - span and part[1] >= largest[1] - span
+                  and part[2] <= largest[2] + span and part[3] <= largest[3] + span]
+    return min(part[0] for part in near_parts), min(part[1] for part in near_parts)
 
 
 def crop(ppm, box):
@@ -394,10 +443,14 @@ def move(host, dx, dy, buttons=NO_BUTTON, step=MOUSE_STEP):
 
 
 def pointer_moved(before, after, old_tip, folder):
-    """Where the pointer's tip is in the screenshot AFTER, having been at OLD_TIP in BEFORE: the top
-    left of the pixels that changed, leaving out the pointer's old box. None where nothing changed."""
-    _, box = differences(screen_only(before), screen_only(after), folder, [pointer_box(old_tip)])
-    return None if box is None else (box[0], box[1])
+    """Where the pointer's tip is in the screenshot AFTER, having been at OLD_TIP in BEFORE: pointer_tip() of the
+    parts that changed, leaving out the pointer's old box. None where nothing changed."""
+    count, _ = differences(screen_only(before), screen_only(after), folder, [pointer_box(old_tip)])
+    if count == 0:
+        return None
+    objects = magick(os.path.join(folder, DIFFERENCE_FILE), "-define", "connected-components:verbose=true",
+                     "-connected-components", COMPONENT_NEIGHBORS, "null:")
+    return pointer_tip(changed_parts(objects))
 
 
 def grab_title_bar(host, folder):
@@ -426,6 +479,15 @@ def grab_title_bar(host, folder):
         if near(tip, target):
             return picture, bar, tip
     raise CheckFailed("the pointer came to %s, not to the title bar at %s" % (tip, target))
+
+
+def click(host):
+    """Clicks HOST's left button where the pointer is: down, BUTTON_SETTLE_SECONDS, and up."""
+    testloop.mouse(host, 0, 0, LEFT_BUTTON)
+    try:
+        time.sleep(BUTTON_SETTLE_SECONDS)
+    finally:
+        testloop.mouse(host, 0, 0, NO_BUTTON)
 
 
 def drag(host, dx, dy):
@@ -475,9 +537,17 @@ def check_menu(host):
 
 
 def check_drag(host):
-    """A File Viewer dragged by its title bar is the same window pixel for pixel, and is dragged back."""
+    """A File Viewer dragged by its title bar is the same window pixel for pixel, and is dragged back.
+
+    It is clicked first, so that it is the key window in front of the others
+    before it is compared: a window that becomes the key window draws its
+    title bar black, and one in front shows what another covered."""
     folder = tempfile.mkdtemp(prefix="checks-drag-")
-    picture, bar, tip = grab_title_bar(host, folder)
+    _, bar, tip = grab_title_bar(host, folder)
+    click(host)
+    picture = settled_screenshot(host, folder)
+    if title_bar(picture) != bar:
+        raise CheckFailed("the title bar at %s moved when it was clicked; pictures in %s" % (bar, folder))
     width, height, _ = screens.picture(picture)
     window = (bar[0], bar[1], bar[0] + bar[2], bar[1] + window_height(picture, bar[0], bar[1]))
     dx, dy = drag_direction(bar, (width, height))

@@ -154,6 +154,30 @@ class PointerTest(unittest.TestCase):
         self.assertEqual(checks.drag_direction((500, 10, 600), size), (-across, down))
         self.assertEqual(checks.drag_direction((10, 600, 600), size), (across, -down))
 
+    # What ImageMagick 7.1.2 lists for a difference on next5 in which the pointer moved and the Finder's text
+    # field's cursor blinked.
+    OBJECTS = ("Objects (id: bounding-box centroid area mean-color):\n"
+               "  0: 1040x832+0+0 519.5,415.5 865171 gray(0)\n"
+               "  1: 11x16+431+27 434.6,34.6 94 gray(255)\n"
+               "  2: 1x15+238+303 238.0,310.0 15 gray(255)\n")
+
+    def test_the_changed_parts_are_read_and_the_black_one_left_out(self):
+        self.assertEqual(checks.changed_parts(self.OBJECTS), [(431, 27, 442, 43, 94), (238, 303, 239, 318, 15)])
+
+    def test_black_in_any_notation_is_the_background(self):
+        for color in ("gray(0)", "srgb(0,0,0)", "black", "#000000"):
+            self.assertTrue(checks.is_background(color), color)
+        for color in ("gray(255)", "srgb(255,255,255)", "white", "gray(0.5)"):
+            self.assertFalse(checks.is_background(color), color)
+
+    def test_the_pointer_is_the_largest_part_with_its_neighbors_and_not_a_cursor_further_off(self):
+        cursor = (238, 303, 239, 318, 15)
+        arrow_tip = (431, 27, 436, 33, 20)
+        arrow_rest = (433, 30, 442, 43, 50)
+        self.assertEqual(checks.pointer_tip([cursor, arrow_rest, arrow_tip]), (431, 27))
+        self.assertEqual(checks.pointer_tip(checks.changed_parts(self.OBJECTS)), (431, 27))
+        self.assertIsNone(checks.pointer_tip([]))
+
     def test_a_crop_keeps_its_pixels(self):
         ppm = paint(picture(), 3, 4, 5, 6, WHITE)
         cropped = checks.crop(bytes(ppm), (3, 4, 6, 7))
@@ -192,6 +216,11 @@ class DifferencesTest(unittest.TestCase):
         after = paint(picture(), 300, 200, 312, 218, WHITE)
         self.assertEqual(checks.pointer_moved(bytes(before), bytes(after), (0, 0), self.folder), (300, 200))
         self.assertIsNone(checks.pointer_moved(bytes(before), bytes(before), (0, 0), self.folder))
+
+    def test_a_cursor_blinking_elsewhere_does_not_move_the_pointer(self):
+        before = paint(picture(), 0, 0, 12, 18, WHITE)
+        after = paint(paint(picture(), 300, 200, 312, 218, WHITE), 100, 600, 101, 615, WHITE)
+        self.assertEqual(checks.pointer_moved(bytes(before), bytes(after), (0, 0), self.folder), (300, 200))
 
     def test_the_dock_is_left_out(self):
         before = picture()

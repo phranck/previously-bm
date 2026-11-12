@@ -679,6 +679,48 @@ void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
 }
 
 
+/* The four bytes at `bytes' as one word, the first of them its most
+   significant.  */
+static inline uint32_t get_word_msb_first (const uint8_t *bytes)
+{
+	return ((uint32_t)bytes[0] << 24) | ((uint32_t)bytes[1] << 16) |
+		((uint32_t)bytes[2] << 8) | ((uint32_t)bytes[3]);
+}
+
+/* A word as four bytes at `bytes', its most significant the first.  */
+static inline void put_word_msb_first (uint8_t *bytes, uint32_t word)
+{
+	bytes[0] = static_cast<uint8_t>(word >> 24);
+	bytes[1] = static_cast<uint8_t>(word >> 16);
+	bytes[2] = static_cast<uint8_t>(word >> 8);
+	bytes[3] = static_cast<uint8_t>(word);
+}
+
+/* A word with its four bytes in the opposite order.  */
+static inline uint32_t reverse_word (uint32_t word)
+{
+	return (word >> 24) | ((word >> 8) & 0x0000ff00) |
+		((word << 8) & 0x00ff0000) | (word << 24);
+}
+
+/* The word the bus takes for four bytes of the register file:
+     bytes = the bytes, the most significant of their value first.
+     big   = whether the data is big-endian (EPSR.BE), which leaves the
+             word as it is; little-endian data reverses its bytes.  */
+static inline uint32_t get_bus_word (const uint8_t *bytes, bool big)
+{
+	const uint32_t word = get_word_msb_first (bytes);
+	return big ? word : reverse_word (word);
+}
+
+/* Four bytes of the register file from a word of the bus, the reverse of
+   get_bus_word().  */
+static inline void put_bus_word (uint8_t *bytes, uint32_t word, bool big)
+{
+	put_word_msb_first (bytes, big ? word : reverse_word (word));
+}
+
+
 /* Floating-point read mem routine.
      addr = address to read.
      size = size of read in bytes.
@@ -704,35 +746,29 @@ void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 		return;
 	}
 
+	/* The register file keeps each value with its most significant byte
+	   first.  A word of the bus goes into it whole: as it is where the data
+	   is big-endian, and with its bytes reversed where it is little-endian.
+	   The last word of the bus is the first of the register file.  */
 	const bool big = GET_EPSR_BE ();
 	if (size == 4)
-	{
-		const uint32_t value = m_pBus->Read32 (addr, big);
-		for (int i = 0; i < 4; ++i)
-			dest[i] = static_cast<uint8_t>(value >> (24 - 8 * i));
-	}
+		put_word_msb_first (dest, m_pBus->Read32 (addr, big));
 	else if (size == 8)
 	{
 		const auto words = m_pBus->Read64 (addr, big);
-		for (int i = 0; i < 8; ++i)
-		{
-			const int word = 1 - i / 4;
-			const int shift = big ? 8 * (3 - i % 4) : 8 * (i % 4);
-			dest[i] = static_cast<uint8_t>(words[word] >> shift);
-		}
+		put_bus_word (dest, words[1], big);
+		put_bus_word (dest + 4, words[0], big);
 	}
 	else
 	{
+		/* The bus orders the words of each 64-bit half by the byte order,
+		   and the halves by their address in both, so the half at the
+		   address belongs to the lower register pair either way.  */
 		const auto words = m_pBus->Read128 (addr, big);
-		for (int i = 0; i < 16; ++i)
-		{
-			/* The bus orders the words of each 64-bit half by the byte order,
-			   and the halves by their address in both, so the half at the
-			   address belongs to the lower register pair either way.  */
-			const int word = 3 - i / 4;
-			const int shift = big ? 8 * (3 - i % 4) : 8 * (i % 4);
-			dest[i] = static_cast<uint8_t>(words[word] >> shift);
-		}
+		put_bus_word (dest, words[3], big);
+		put_bus_word (dest + 4, words[2], big);
+		put_bus_word (dest + 8, words[1], big);
+		put_bus_word (dest + 12, words[0], big);
 	}
 }
 
@@ -763,37 +799,22 @@ void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t w
 		return;
 	}
 
+	/* The words go to the bus as fp_readmem_emu() takes them from it.  */
 	const bool big = GET_EPSR_BE ();
 	if (size == 4)
-	{
-		uint32_t value = 0;
-		for (int i = 0; i < 4; ++i)
-			value |= static_cast<uint32_t>(data[i]) << (24 - 8 * i);
-		m_pBus->Write32 (addr, value, big);
-	}
+		m_pBus->Write32 (addr, get_word_msb_first (data), big);
 	else if (size == 8 && wmask == 0xff)
 	{
-		std::array<std::uint32_t, 2> words{};
-		for (int i = 0; i < 8; ++i)
-		{
-			const int word = 1 - i / 4;
-			const int shift = big ? 8 * (3 - i % 4) : 8 * (i % 4);
-			words[word] |= static_cast<std::uint32_t>(data[i]) << shift;
-		}
+		const std::array<std::uint32_t, 2> words{get_bus_word (data + 4, big), get_bus_word (data, big)};
 		m_pBus->Write64 (addr, words, big);
 	}
 	else if (size == 16)
 	{
-		std::array<std::uint32_t, 4> words{};
-		for (int i = 0; i < 16; ++i)
-		{
-			/* The bus orders the words of each 64-bit half by the byte order,
-			   and the halves by their address in both, so the half at the
-			   address belongs to the lower register pair either way.  */
-			const int word = 3 - i / 4;
-			const int shift = big ? 8 * (3 - i % 4) : 8 * (i % 4);
-			words[word] |= static_cast<std::uint32_t>(data[i]) << shift;
-		}
+		/* The bus orders the words of each 64-bit half by the byte order,
+		   and the halves by their address in both, so the half at the
+		   address belongs to the lower register pair either way.  */
+		const std::array<std::uint32_t, 4> words{get_bus_word (data + 12, big), get_bus_word (data + 8, big),
+		                                         get_bus_word (data + 4, big), get_bus_word (data, big)};
 		m_pBus->Write128 (addr, words, big);
 	}
 	else

@@ -416,9 +416,39 @@ void TestWideFloatingPointLayout() {
     core.WriteInteger(2, 0);
     core.WriteControl(Control::Epsr, core.ReadControl(Control::Epsr) | (1U << 23));
     core.RunCycle();
-    Check(core.ReadFloat64Bits(10) == 0x0011223344556677ULL && core.ReadFloat64Bits(8) == 0x8899AABBCCDDEEFFULL,
-          kName, "a big-endian 128-bit load preserves both doubles and their register order");
+    Check(core.ReadFloat64Bits(8) == 0x0011223344556677ULL && core.ReadFloat64Bits(10) == 0x8899AABBCCDDEEFFULL,
+          kName, "a big-endian 128-bit load puts the double at the address into the lower register pair, as two 64-bit loads do");
     Check(std::ranges::equal(bytes, std::span<const std::uint8_t>{memory.ram}.first<16>()), kName, "a big-endian 128-bit store preserves physical bytes");
+  }
+  {
+    // What a copy does that reads sixteen bytes at once and writes them eight at a time, as the NeXTdimension's window server moves a window.
+    Memory memory;
+    constexpr std::array<std::uint8_t, 16> bytes{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF};
+    constexpr std::uint32_t kFirstCopy = 16;
+    constexpr std::uint32_t kSecondCopy = 24;
+    constexpr std::uint32_t kThirdCopy = 32;
+    std::ranges::copy(bytes, memory.ram.begin());
+    memory.Instruction(kResetPc, LoadQuad(0, 2, 8));
+    memory.Instruction(kResetPc + 4, StoreDouble(3, 2, 8));
+    memory.Instruction(kResetPc + 8, StoreDouble(4, 2, 10));
+    memory.Instruction(kResetPc + 12, LoadDouble(0, 2, 12));
+    memory.Instruction(kResetPc + 16, LoadDouble(6, 2, 14));
+    memory.Instruction(kResetPc + 20, StoreQuad(5, 2, 12));
+    NdI860 core{memory};
+    core.WriteInteger(2, 0);
+    core.WriteInteger(3, kFirstCopy);
+    core.WriteInteger(4, kSecondCopy);
+    core.WriteInteger(5, kThirdCopy);
+    core.WriteInteger(6, 8);
+    core.WriteControl(Control::Epsr, core.ReadControl(Control::Epsr) | (1U << 23));
+    core.RunCycle();
+    core.RunCycle();
+    core.RunCycle();
+    const std::span<const std::uint8_t> ram{memory.ram};
+    Check(std::ranges::equal(bytes, ram.subspan(kFirstCopy, bytes.size())), kName,
+          "big-endian, sixteen bytes loaded as a quad and stored as two doubles arrive in their order");
+    Check(std::ranges::equal(bytes, ram.subspan(kThirdCopy, bytes.size())), kName,
+          "big-endian, sixteen bytes loaded as two doubles and stored as a quad arrive in their order");
   }
 }
 

@@ -24,6 +24,13 @@
  * the adapter of each message it sends (`message_sent()`), so a rest ends
  * for a message that nobody has taken yet.
  *
+ * The core reads and writes the board's RAM and its video memory in place,
+ * without a call into Previous, once `BoardBus` has checked at the board's
+ * start that their bytes lie as the core expects (`BoardBus::CheckPlainRam()`,
+ * `BoardBus::CheckVideoMemory()`). After each store in place to the video
+ * memory it marks the rows of the picture the store reached
+ * (`BoardBus::VideoStored()`), as Previous's own stores into it do.
+ *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
@@ -49,6 +56,16 @@ typedef void (*i860_run_func)(int);
 extern i860_run_func i860_Run;
 }
 
+/**
+ * @brief The mask of a byte's offset in the NeXTdimension's 4 MiB of video memory: Previous's `ND_VRAM_MASK`.
+ *
+ * Previous defines `ND_VRAM_MASK` inside its `src/dimension/nd_mem.cpp` alone, and
+ * `patches/previous/nd_vram_mask.diff` defines this there from it, so the mask has that one definition. `BoardBus`
+ * finds a page of the video memory and marks the rows a store in place reached with it, as `ND_VRAM`'s get and put
+ * functions reach their bytes and mark theirs with `ND_VRAM_MASK`.
+ */
+extern const std::uint32_t kDimensionVideoMask;
+
 /** @brief The NeXTdimension callbacks as an `NdI860` bus. */
 class BoardBus final : public prvsly::dimension::NdI860::Bus {
 public:
@@ -67,6 +84,15 @@ public:
   void Write128(std::uint32_t address, const std::array<std::uint32_t, 4> &value, bool big_endian) override;
   std::uint32_t ReadCs8(std::uint32_t address) override;
   std::uint8_t *PlainPage(std::uint32_t address) override;
+  std::uint8_t *VideoPage(std::uint32_t address) override;
+
+  /**
+   * @brief Marks the rows of the board's picture a store the core made in place to the video memory reached, with
+   *        `prvsly::MarkDimensionStore()`, as `ND_VRAM`'s put functions mark theirs.
+   * @param address The physical address of the store's first byte, as `Bus::VideoStored()` names it.
+   * @param bytes How many bytes from there the store wrote.
+   */
+  void VideoStored(std::uint32_t address, std::uint32_t bytes) override;
 
   /**
    * @brief Decides whether the board's RAM is offered to the core as plain pages.
@@ -79,6 +105,17 @@ public:
    */
   void CheckPlainRam();
 
+  /**
+   * @brief Decides whether the board's video memory is offered to the core in place.
+   *
+   * In the video memory's first page it writes sixteen bytes through the page's host memory and reads them through
+   * `Read128()`, writes sixteen others through `Write128()` and reads the host memory, and puts the page's own bytes
+   * back. Where both agree with what `Bus::VideoPage()` promises, `VideoPage()` offers the video memory's pages. Where
+   * one does not, or Previous maps no video memory, it offers none and every access stays a call; Previous's log says
+   * so where the bytes disagree. The board calls it once its memory exists and before its i860 runs.
+   */
+  void CheckVideoMemory();
+
 private:
   /**
    * @brief Finds the host memory of a RAM page the way Previous's RAM banks reach their bytes.
@@ -88,14 +125,26 @@ private:
   [[nodiscard]] std::uint8_t *RamPage(std::uint32_t address) const;
 
   /**
-   * @brief Tests one RAM page's host memory against the bus's own 128-bit calls, as `CheckPlainRam()` describes.
-   * @param address The page's physical address, in a RAM bank.
-   * @return Whether the read and the write both met the bytes `Bus::PlainPage()` promises.
+   * @brief Finds the host memory of a page of video memory the way Previous's video bank reaches its bytes.
+   * @param address A physical address.
+   * @return The first byte of the address's 4 KiB page, or `nullptr` where Previous maps no video memory there.
    */
-  [[nodiscard]] bool LiesPlain(std::uint32_t address);
+  [[nodiscard]] std::uint8_t *VideoMemoryPage(std::uint32_t address) const;
 
-  NextDimension *m_Nd;      ///< The board whose callbacks serve the bus.
-  bool m_PlainRam = false;  ///< Whether `PlainPage()` offers the RAM's pages: `false` until `CheckPlainRam()` has found every RAM bank to lie as the core expects, and where one does not.
+  /**
+   * @brief Tests one page's host memory against the bus's own 128-bit calls, as `CheckPlainRam()` and
+   *        `CheckVideoMemory()` describe.
+   * @param page The page's host memory.
+   * @param address The page's physical address.
+   * @param layout How the bus promises the page's bytes lie: `PageLayout::Plain` for RAM (`Bus::PlainPage()`),
+   *        `PageLayout::Video` for video memory (`Bus::VideoPage()`).
+   * @return Whether the read and the write both met the bytes the layout promises.
+   */
+  [[nodiscard]] bool LiesAsPromised(std::uint8_t *page, std::uint32_t address, prvsly::dimension::PageLayout layout);
+
+  NextDimension *m_Nd;        ///< The board whose callbacks serve the bus.
+  bool m_PlainRam = false;    ///< Whether `PlainPage()` offers the RAM's pages: `false` until `CheckPlainRam()` has found every RAM bank to lie as the core expects, and where one does not.
+  bool m_VideoPages = false;  ///< Whether `VideoPage()` offers the video memory's pages: `false` until `CheckVideoMemory()` has found the video memory to lie as the core expects, and where it does not.
 };
 
 /** @brief The `i860_cpu_device` Previous's NeXTdimension expects. */
@@ -110,7 +159,7 @@ public:
   /** @brief Stops the i860, on the spare core too, and detaches its run function. */
   ~i860_cpu_device();
 
-  /** @brief Decides whether the core reads and writes the board's RAM in place (`BoardBus::CheckPlainRam()`), and resets the core, after the board's memory exists and before the i860 is started anywhere. */
+  /** @brief Decides whether the core reads and writes the board's RAM and its video memory in place (`BoardBus::CheckPlainRam()`, `BoardBus::CheckVideoMemory()`), and resets the core, after the board's memory exists and before the i860 is started anywhere. */
   void init();
   /**
    * @brief Stops the i860: ends its loop on the spare core and waits for it,

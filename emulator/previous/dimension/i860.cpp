@@ -8,6 +8,7 @@
 #include "emulator/previous/dimension/i860.hpp"
 
 #include "emulator/previous/dimension/i860cfg.h"
+#include "emulator/previous/screen/dimension_rows.hpp"
 #include "host/spare_core.h"
 
 #include <configuration.h>
@@ -52,7 +53,7 @@ constexpr std::uint32_t kPageBytes = 4096;
 constexpr std::size_t kRamBanks = 4;
 /// The bytes of a 32-bit word: `4`.
 constexpr std::size_t kWordBytes = 4;
-/// The bytes `BoardBus::LiesPlain()` tests in a page: `16`, one 128-bit access.
+/// The bytes `BoardBus::LiesAsPromised()` tests in a page: `16`, one 128-bit access.
 constexpr std::size_t kProbeBytes = 4 * kWordBytes;
 /// The first byte it writes through the host memory: `0x01`, each next one higher by one.
 constexpr std::uint8_t kProbeThroughHost = 0x01;
@@ -63,15 +64,27 @@ constexpr std::uint32_t kLastAddress = 0xffffffffU;
 /// The bits of an address below its bank's number in `NextDimension::mem_banks`: `16`, a bank being 64 KiB.
 constexpr unsigned kBankShift = 16U;
 
+/// Where the bytes of an aligned 32-bit word lie in the host memory of a page the core reaches in place: for each of
+/// the word's bytes, the most significant first, its offset in the word.
+using WordOrder = std::array<std::size_t, kWordBytes>;
+/// How RAM keeps a word (`NdI860::Bus::PlainPage()`): `0, 1, 2, 3`, each byte at its own offset.
+constexpr WordOrder kPlainWordOrder{0, 1, 2, 3};
+/// How video memory keeps a word (`NdI860::Bus::VideoPage()`): `2, 1, 0, 3`, the bytes at the offsets 0 and 2
+/// swapped, as `ND_VRAM` in Previous's `src/dimension/nd_mem.cpp` keeps them.
+constexpr WordOrder kVideoWordOrder{2, 1, 0, 3};
+
 /**
- * @brief The words `NdI860::Bus::PlainPage()` promises of a big-endian 128-bit access to sixteen bytes of plain RAM.
+ * @brief The words `NdI860::Bus::PlainPage()` or `NdI860::Bus::VideoPage()` promises of a big-endian 128-bit access to
+ *        sixteen bytes of a page the core reaches in place.
  * @param bytes The sixteen bytes as they lie in the host memory.
+ * @param order Where each word's bytes lie: `kPlainWordOrder` for RAM, `kVideoWordOrder` for video memory.
  * @return The big-endian words at the offsets 4, 0, 12 and 8, in that order.
  */
-std::array<std::uint32_t, 4> PlainWords(const std::array<std::uint8_t, kProbeBytes> &bytes) {
-  const auto word = [&bytes](std::size_t offset) {
-    return (static_cast<std::uint32_t>(bytes.at(offset)) << kFourthByteShift) | (static_cast<std::uint32_t>(bytes.at(offset + 1)) << kThirdByteShift) |
-           (static_cast<std::uint32_t>(bytes.at(offset + 2)) << kSecondByteShift) | static_cast<std::uint32_t>(bytes.at(offset + 3));
+std::array<std::uint32_t, 4> PromisedWords(const std::array<std::uint8_t, kProbeBytes> &bytes, const WordOrder &order) {
+  const auto word = [&bytes, &order](std::size_t offset) {
+    return (static_cast<std::uint32_t>(bytes.at(offset + order.at(0))) << kFourthByteShift) |
+           (static_cast<std::uint32_t>(bytes.at(offset + order.at(1))) << kThirdByteShift) |
+           (static_cast<std::uint32_t>(bytes.at(offset + order.at(2))) << kSecondByteShift) | static_cast<std::uint32_t>(bytes.at(offset + order.at(3)));
   };
   return {word(kWordBytes), word(0), word(kWordBytes * 3), word(kWordBytes * 2)};
 }
@@ -225,7 +238,7 @@ void BoardBus::CheckPlainRam() {
       }
       tested.at(index) = true;
       found = true;
-      if (!LiesPlain(slot << kBankShift)) {
+      if (!LiesAsPromised(RamPage(slot << kBankShift), slot << kBankShift, prvsly::dimension::PageLayout::Plain)) {
         plain = false;
         Log_Printf(LOG_WARN, "[ND] Slot %i: RAM bank %i does not lie as the i860 core reads plain RAM, so every access to the board's RAM stays a call\n", m_Nd->slot,  // NOLINT(cppcoreguidelines-pro-type-vararg): Previous's log is a C variadic function
                    static_cast<int>(index));
@@ -234,10 +247,35 @@ void BoardBus::CheckPlainRam() {
   }
   m_PlainRam = found && plain;
 }
+
+std::uint8_t *BoardBus::VideoMemoryPage(std::uint32_t address) const {
+  if (m_Nd->mem_banks[(address | ND_BOARD_BITS) >> kBankShift] != m_Nd->vram_bank) {
+    return nullptr;
+  }
+  // The video bank's byte for an address is at the address under the video memory's mask in the board's video memory (`ND_VRAM` in Previous's `nd_mem.cpp`).
+  return m_Nd->vram + (address & kDimensionVideoMask & ~(kPageBytes - 1));
+}
+
+void BoardBus::CheckVideoMemory() {
+  m_VideoPages = false;
+  // The first bank of the board's space that Previous's own table maps to the video memory, so that no address of it is repeated here.
+  for (std::uint32_t slot = ND_BOARD_BITS >> kBankShift; slot <= kLastAddress >> kBankShift; ++slot) {
+    if (m_Nd->mem_banks[slot] != m_Nd->vram_bank) {
+      continue;
+    }
+    const std::uint32_t address = slot << kBankShift;
+    m_VideoPages = LiesAsPromised(VideoMemoryPage(address), address, prvsly::dimension::PageLayout::Video);
+    if (!m_VideoPages) {
+      Log_Printf(LOG_WARN, "[ND] Slot %i: the video memory does not lie as the i860 core reads video memory, so every access to it stays a call\n", m_Nd->slot);  // NOLINT(cppcoreguidelines-pro-type-vararg): Previous's log is a C variadic function
+    }
+    return;
+  }
+}
 // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index)
 
-bool BoardBus::LiesPlain(std::uint32_t address) {
-  const std::span<std::uint8_t> host{RamPage(address), kProbeBytes};
+bool BoardBus::LiesAsPromised(std::uint8_t *page, std::uint32_t address, prvsly::dimension::PageLayout layout) {
+  const WordOrder &order = layout == prvsly::dimension::PageLayout::Video ? kVideoWordOrder : kPlainWordOrder;
+  const std::span<std::uint8_t> host{page, kProbeBytes};
   std::array<std::uint8_t, kProbeBytes> kept{};
   std::ranges::copy(host, kept.begin());
   std::array<std::uint8_t, kProbeBytes> through_host{};
@@ -246,8 +284,8 @@ bool BoardBus::LiesPlain(std::uint32_t address) {
   std::iota(through_bus.begin(), through_bus.end(), kProbeThroughBus);
 
   std::ranges::copy(through_host, host.begin());
-  const bool reads = Read128(address, true) == PlainWords(through_host);
-  Write128(address, PlainWords(through_bus), true);
+  const bool reads = Read128(address, true) == PromisedWords(through_host, order);
+  Write128(address, PromisedWords(through_bus, order), true);
   const bool writes = std::ranges::equal(host, through_bus);
   std::ranges::copy(kept, host.begin());
   return reads && writes;
@@ -255,12 +293,17 @@ bool BoardBus::LiesPlain(std::uint32_t address) {
 
 std::uint8_t *BoardBus::PlainPage(std::uint32_t address) { return m_PlainRam ? RamPage(address) : nullptr; }
 
+std::uint8_t *BoardBus::VideoPage(std::uint32_t address) { return m_VideoPages ? VideoMemoryPage(address) : nullptr; }
+
+void BoardBus::VideoStored(std::uint32_t address, std::uint32_t bytes) { prvsly::MarkDimensionStore(address & kDimensionVideoMask, bytes); }
+
 i860_cpu_device::i860_cpu_device(NextDimension *nd) : m_Nd(nd), m_Bus(nd), m_Core(m_Bus), m_Runner(m_RunnerBoard, m_SpareCore, {.most_ahead = kMostAheadCycles, .longest_rest = kLongestRestCycles}) {}
 
 i860_cpu_device::~i860_cpu_device() { uninit(); }
 
 void i860_cpu_device::init() {
   m_Bus.CheckPlainRam();
+  m_Bus.CheckVideoMemory();
   m_Core.Reset();
 }
 

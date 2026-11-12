@@ -1,0 +1,12 @@
+--- a/src/dimension/nd_mem.cpp
++++ b/src/dimension/nd_mem.cpp
+@@ -27,6 +27,9 @@
+ #define ND_VRAM_SIZE    0x00400000
+ #define ND_VRAM_MASK    0x003FFFFF
+ 
++/* For the i860's adapter, which reaches the video memory in place (kDimensionVideoMask in emulator/previous/dimension/i860.hpp), so the mask has this one definition */
++const uint32_t kDimensionVideoMask = ND_VRAM_MASK;
++
+ #define ND_EEPROM_START 0xFFF00000
+ #define ND_EEPROM_SIZE  0x00020000
+ #define ND_EEPROM_MASK  0x0001FFFF

@@ -3,12 +3,15 @@
  * @brief The rows of the NeXTdimension's picture stored into since the copy
  *        last read them.
  *
- * Every store into the board's video memory, by the i860 or by the m68k,
- * goes through Previous's `ND_VRAM::lput`, `wput` or `bput`
- * (`src/dimension/nd_mem.cpp`), because the i860 reaches only the board's
- * RAM in place. `patches/previous/nd_vram_marks.diff` has each of them call
- * `MarkDimensionStore()` after its store, and the board's start call it for
- * the whole video memory once it has cleared it. The copy of the picture
+ * Every store into the board's video memory marks the rows it reached with
+ * `MarkDimensionStore()` after its store. A store of the m68k, and one of the
+ * i860 through a call, goes through Previous's `ND_VRAM::lput`, `wput` or
+ * `bput` (`src/dimension/nd_mem.cpp`), which
+ * `patches/previous/nd_vram_marks.diff` has call it, and the board's start
+ * calls it for the whole video memory once it has cleared it. A store the
+ * i860 makes in place, without a call, is marked by its adapter
+ * (`BoardBus::VideoStored()` in `emulator/previous/dimension/i860.hpp`).
+ * The copy of the picture
  * (`screen_calls.cpp`) takes the marks and converts only the marked rows
  * (`ScreenCopy::Copy`), so a picture nobody stores into costs nothing to
  * copy. `core/picture/row_marks.hpp` says why no store is lost.
@@ -49,10 +52,12 @@ ScreenRowMarks &DimensionRows();
  * reaches the next row, and both are marked.
  *
  * @param offset The store's offset in the video memory, as `ND_VRAM`'s put
- *        functions have it after their mask: from `0`. Rows from
+ *        functions and the i860's adapter have it after their mask
+ *        (`ND_VRAM_MASK`, `kDimensionVideoMask`): from `0`. Rows from
  *        `kNextScreenHeight` up are not shown and are not marked.
- * @param size The bytes stored: `4`, `2` or `1` for a store, and the video
- *        memory's size for the board's start; `0` marks nothing.
+ * @param size The bytes stored: `4`, `2` or `1` for a store, `8` or `16` for
+ *        a wide store the i860 makes in place, and the video memory's size
+ *        for the board's start; `0` marks nothing.
  */
 void MarkDimensionStore(std::uint32_t offset, std::uint32_t size);
 

@@ -7,11 +7,35 @@
 // only once the loop is parked and nothing runs until it goes on, each grant
 // wakes a waiting loop, a grant returns only once the loop is within its
 // bound, a halted i860 runs nothing, also where a grant comes just after it
-// used its cycles up, and the loop stops from every state it
-// can be in. The board counts its cycles in plain
-// variables that only the loop writes. The test reads them after a pause or
-// a stop, and ThreadSanitizer, which it is built with, reports the read as a
-// data race if the loop could still be running.
+// used its cycles up, an i860 that only waits rests until a message or the
+// end of its span, and the loop stops from every state it
+// can be in. The same rounds on the calling thread are tested here too.
+//
+// The board counts its cycles in plain variables that only the loop writes.
+// The test reads them after a pause or a stop, and ThreadSanitizer, which it
+// is built with, reports the read as a data race if the loop could still be
+// running. The board is scripted: it says whether its i860 works, in which
+// case every cycle counts an effect, or only waits, in which case none does
+// and its fingerprint comes round.
+//
+// Every state the loop can be in with every call of the emulator's thread,
+// and the test of the pair:
+//
+//                Grant               Pause(true)         Pause(false)        Stop
+//   runs         TestPace            TestPause           TestCallsInVain     TestStartsAndStops
+//   waits        TestRefills         TestBudget          TestCallsInVain     TestStartsAndStops
+//   parked       TestPace            TestPause           TestPause           TestPause
+//   rests        TestRest,           TestRestPaused      TestCallsInVain     TestRestStopped
+//                TestRestSpans,
+//                TestRestMessages
+//   halted       TestHalted          TestHalted          TestHalted          TestCallsInVain
+//   not started  TestNoCore          TestStartsAndStops  TestNoCore          TestStartsAndStops
+//
+// And what reaches a resting i860 from the board: a message that changes
+// nothing and one that has an effect, as a reset has or an interrupt's trap
+// (TestRestMessages), and a halt (TestRestHalted). Grants that race with the
+// beginning of rests are in TestRestRaces, and grants that race with a halt's
+// using the cycles up in TestHaltedGrants.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -25,6 +49,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -32,7 +57,9 @@
 
 namespace {
 
+using prvsly::dimension::I860Fingerprint;
 using prvsly::dimension::I860Runner;
+using prvsly::dimension::kRestFirstSpanCycles;
 using prvsly::dimension::kRunnerBatchCycles;
 using prvsly::test::Check;
 
@@ -60,6 +87,22 @@ constexpr int kStarts = 500;
 constexpr std::chrono::seconds kPatience{20};
 /// How long a test lets a paused loop be, to see that nothing runs: `20` ms.
 constexpr std::chrono::milliseconds kWhilePaused{20};
+/// The longest rest in these tests: four times the first span, `4096` cycles, so a span doubles twice before it stays.
+constexpr int kLongestRest = 4 * kRestFirstSpanCycles;
+/// The batches an i860 that only waits runs before it is found waiting, with nothing remembered: `2`, one that is remembered and one that ends alike.
+constexpr int kBatchesToRest = 2;
+/// The same after an effect: `3`, as the batch with the effect is not remembered.
+constexpr int kBatchesToRestAfterEffect = 3;
+/// By how many cycles a grant falls short of two batches in the test of a rest that begins in debt: `4`.
+constexpr int kCyclesShort = 4;
+/// The cycles of each grant that measures a rest's span: four batches, `64`, which divides every span of these tests.
+constexpr int kSpanGrant = 4 * kRunnerBatchCycles;
+/// The batches after which the fingerprint of the board's waiting i860 comes round in the test of a longer loop: `3`.
+constexpr int kLongLoopBatches = 3;
+/// The grants in the test of grants that race with rests: `20000`.
+constexpr int kRaceGrants = 20000;
+/// The cycles of a call of `RunHere()` in its test: `100`, six batches and a rest of four cycles, as a slice of the m68k grants about.
+constexpr int kHereCycles = 100;
 
 /** @brief A thread as the core the loop runs on, with a wake that stays set for the next wait, as the Pi's event does. */
 class ThreadCore final : public I860Runner::Core {
@@ -101,33 +144,78 @@ private:
   bool m_bEvent = false;                ///< Whether a wake is waiting to be taken; `false` at the start.
 };
 
-/** @brief A board that counts what the loop does with it. */
-class CountingBoard final : public I860Runner::Board {
+/** @brief A board that counts what the loop does with it, and whose i860 works or only waits as the test says. */
+class ScriptedBoard final : public I860Runner::Board {
 public:
   long cycles = 0;                  ///< The cycles run; only the loop writes it, and a test reads it while the loop is parked or stopped.
   long messages = 0;                ///< The times the messages were taken; written and read as `cycles` is.
+  std::atomic<long> taken{0};       ///< The messages that waited and were taken; `0` at the start.
   std::atomic<bool> halted{false};  ///< Whether the i860 is halted, which a test sets while the loop runs.
-
   std::atomic<bool> slow{false};    ///< Whether each cycle gives its thread's turn away first, so the loop falls behind; `false` by default.
 
-  void TakeMessages() override { ++messages; }
-  [[nodiscard]] bool Halted() override { return halted.load(); }
-  void RunCycle() override {
-    if (slow.load()) {
-      std::this_thread::yield();
+  /// Whether the i860 works: `true` by default, and every cycle then counts an effect, so it never rests. `false` is an i860 that only waits: no cycle counts an effect, and its fingerprint comes round every `loop_batches` batches.
+  std::atomic<bool> works{true};
+  /// The batches after which the waiting i860's fingerprint comes round: `1` by default, the same fingerprint at every batch's end.
+  std::atomic<long> loop_batches{1};
+  /// Whether the next cycle counts one effect though the i860 only waits; `false` by default, and the cycle that counts it clears it.
+  std::atomic<bool> one_effect{false};
+  /// Whether a message waits for the i860; `false` by default, and taking the messages clears it.
+  std::atomic<bool> message{false};
+  /// Whether a message taken counts an effect, as a reset does or the trap of an interrupt; `false` by default.
+  std::atomic<bool> message_has_effect{false};
+  /// Whether a message taken halts the i860, as a debugger break does; `false` by default.
+  std::atomic<bool> message_halts{false};
+
+  void TakeMessages() override {
+    ++messages;
+    if (!message.exchange(false)) {
+      return;
     }
-    ++cycles;
+    if (message_has_effect.load()) {
+      ++m_Effects;
+    }
+    if (message_halts.load()) {
+      halted.store(true);
+    }
+    taken.fetch_add(1);
   }
+  [[nodiscard]] bool MessageWaits() override { return message.load(); }
+  [[nodiscard]] bool Halted() override { return halted.load(); }
+  void RunCycles(int count) override {
+    for (int cycle = 0; cycle < count; ++cycle) {
+      if (slow.load()) {
+        std::this_thread::yield();
+      }
+      ++cycles;
+      if (works.load() || one_effect.exchange(false)) {
+        ++m_Effects;
+      }
+    }
+  }
+  [[nodiscard]] std::uint64_t Effects() override { return m_Effects; }
+  [[nodiscard]] I860Fingerprint Fingerprint() override {
+    // Where the waiting i860 is in its loop, as its program counter.
+    I860Fingerprint now;
+    now.words.at(I860Fingerprint::kPc) = static_cast<std::uint32_t>((cycles / kRunnerBatchCycles) % loop_batches.load());
+    return now;
+  }
+
+private:
+  std::uint64_t m_Effects = 0;  ///< The effects counted; only the thread that runs the i860 reads and writes it. `0` at the start.
 };
 
 /** @brief A board and a core with the runner over them. */
 struct Rig {
-  CountingBoard board;                             ///< The board.
+  ScriptedBoard board;                             ///< The board.
   ThreadCore core;                                 ///< The core.
   I860Runner runner;                               ///< The runner.
 
-  /** @brief A rig. @param most_ahead The runner's bound; `kNeverAhead` by default, with which no grant waits. */
-  explicit Rig(int most_ahead = kNeverAhead) : runner(board, core, most_ahead) {}
+  /**
+   * @brief A rig.
+   * @param most_ahead The runner's bound; `kNeverAhead` by default, with which no grant waits.
+   * @param longest_rest The longest rest; `kLongestRest` by default.
+   */
+  explicit Rig(int most_ahead = kNeverAhead, int longest_rest = kLongestRest) : runner(board, core, {.most_ahead = most_ahead, .longest_rest = longest_rest}) {}
 
   /** @brief Grants the loop cycles, as the emulator's thread does after a slice of the m68k. @param cycles The cycles. */
   void Refill(int cycles) { runner.Grant(cycles); }
@@ -149,10 +237,50 @@ struct Rig {
     return WaitFor([this, granted] { return runner.Outstanding() < granted; });
   }
 
+  /**
+   * @brief Waits until the i860 rests.
+   * @return `true` once it rests; `false` after `kPatience`.
+   */
+  [[nodiscard]] bool Rests() {
+    return WaitFor([this] { return runner.Resting(); });
+  }
+
+  /**
+   * @brief Grants the loop some batches and waits until its i860 rests.
+   * @param batches The batches granted, as many as the i860 runs before it is found waiting or more.
+   * @return `true` once it rests; `false` after `kPatience`.
+   */
+  [[nodiscard]] bool RestsAfter(int batches) {
+    Refill(batches * kRunnerBatchCycles);
+    return Rests();
+  }
+
+  /**
+   * @brief Measures the span of the rest the i860 is in, by grants of `kSpanGrant` cycles until one ends the rest.
+   * @return The cycles granted, the last grant's among them; with spans that `kSpanGrant` divides, the span.
+   */
+  [[nodiscard]] int SpanOfRest() {
+    int granted = 0;
+    while (runner.Resting()) {
+      Refill(kSpanGrant);
+      granted += kSpanGrant;
+    }
+    return granted;
+  }
+
+  /**
+   * @brief Waits until the loop has taken a number of messages.
+   * @param count The messages.
+   * @return `true` once the board counts that many taken; `false` after `kPatience`.
+   */
+  [[nodiscard]] bool Took(long count) {
+    return WaitFor([this, count] { return board.taken.load() >= count; });
+  }
+
 private:
   /**
    * @brief Waits until `done` holds, for `kPatience` at most.
-   * @param done What is waited for; it reads only what the runner gives atomically.
+   * @param done What is waited for; it reads only what the runner and the board give atomically.
    * @return `true` once `done` holds; `false` after `kPatience`.
    */
   template <typename Done>
@@ -180,6 +308,7 @@ void TestBudget() {
   const bool used_again = rig.UsedUp();
   rig.runner.Stop();
   Check(used_again && rig.board.cycles == 3 * kTenBatches && !rig.runner.Started(), kName, "a second grant runs on from there, and the loop stops");
+  Check(rig.runner.Rested() == 0 && !rig.runner.Resting(), kName, "an i860 that works never rests");
 }
 
 void TestPause() {
@@ -230,6 +359,7 @@ void TestHalted() {
   const bool used = rig.UsedUp();
   rig.runner.Pause(true);
   Check(used && rig.board.cycles == 0 && rig.board.messages > 0, kName, "a halted i860 takes its messages, runs nothing and uses its cycles up");
+  Check(rig.runner.Rested() == 0, kName, "and the cycles it uses up are not rested");
   rig.board.halted.store(false);
   rig.runner.Pause(false);
   rig.Refill(kTenBatches);
@@ -321,6 +451,277 @@ void TestPace() {
   Check(used_again, kName, "and runs once the loop goes on");
 }
 
+void TestCallsInVain() {
+  {
+    Rig rig;
+    static_cast<void>(rig.runner.Start());
+    rig.Refill(kEndlessBudget);
+    const bool runs = rig.Runs(kEndlessBudget);
+    rig.runner.Pause(false);
+    const int left = rig.runner.Outstanding();
+    const bool runs_on = rig.Runs(left);
+    rig.runner.Stop();
+    Check(runs && runs_on, kName, "let go on while it runs, the loop runs on");
+  }
+  {
+    Rig rig;
+    static_cast<void>(rig.runner.Start());
+    rig.Refill(kTenBatches);
+    const bool used = rig.UsedUp();
+    rig.runner.Pause(false);
+    rig.Refill(kTenBatches);
+    const bool used_again = rig.UsedUp();
+    rig.runner.Stop();
+    Check(used && used_again && rig.board.cycles == 2 * kTenBatches, kName, "let go on while it waits for cycles, the loop waits on and runs the next grant");
+  }
+  {
+    Rig rig;
+    rig.board.works.store(false);
+    static_cast<void>(rig.runner.Start());
+    const bool rests = rig.RestsAfter(kBatchesToRest);
+    rig.runner.Pause(false);
+    std::this_thread::sleep_for(kWhilePaused);
+    const bool rests_on = rig.runner.Resting();
+    rig.runner.Stop();
+    Check(rests && rests_on && rig.board.cycles == static_cast<long>(kBatchesToRest) * kRunnerBatchCycles, kName,
+          "let go on while it rests, the loop rests on and runs nothing");
+  }
+  {
+    Rig rig;
+    rig.board.halted.store(true);
+    static_cast<void>(rig.runner.Start());
+    rig.Refill(kTenBatches);
+    const bool used = rig.UsedUp();
+    rig.runner.Stop();
+    Check(used && rig.board.cycles == 0 && !rig.runner.Started(), kName, "a loop whose i860 is halted stops");
+  }
+}
+
+void TestRest() {
+  // A bound of one batch: a grant of more to a loop that does not run would wait for ever.
+  Rig rig{kRunnerBatchCycles};
+  rig.board.works.store(false);
+  static_cast<void>(rig.runner.Start());
+  rig.Refill(kTenBatches);
+  Check(rig.Rests(), kName, "an i860 whose fingerprint comes round with no effect rests");
+  Check(rig.runner.Outstanding() == 0 && rig.runner.Rested() == static_cast<std::uint64_t>(kTenBatches - (kBatchesToRest * kRunnerBatchCycles)), kName,
+        "and its rest takes over the cycles it was granted and has not run");
+  rig.Refill(kSpanGrant);
+  Check(rig.runner.Resting() && rig.runner.Outstanding() == 0 && rig.runner.Rested() == static_cast<std::uint64_t>(kTenBatches - (kBatchesToRest * kRunnerBatchCycles) + kSpanGrant),
+        kName, "a grant while it rests returns at once though it is beyond the bound, counts as rested and is not owed");
+  rig.runner.Stop();
+  Check(rig.board.cycles == static_cast<long>(kBatchesToRest) * kRunnerBatchCycles, kName, "it ran the two batches that found it waiting, and none since");
+
+  Rig short_grant;
+  short_grant.board.works.store(false);
+  static_cast<void>(short_grant.runner.Start());
+  short_grant.Refill((kBatchesToRest * kRunnerBatchCycles) - kCyclesShort);
+  const bool rests = short_grant.Rests();
+  Check(rests && short_grant.runner.Outstanding() == -kCyclesShort && short_grant.runner.Rested() == 0, kName,
+        "cycles the loop ran beyond its grant stay owed when its i860 begins to rest");
+  short_grant.runner.Stop();
+}
+
+void TestRestSpans() {
+  Rig rig;
+  rig.board.works.store(false);
+  static_cast<void>(rig.runner.Start());
+  bool rested_each_time = rig.RestsAfter(kBatchesToRest);
+  const int first = rig.SpanOfRest();
+  Check(rested_each_time && first == kRestFirstSpanCycles, kName, "a rest with no message ends once its first span has been granted, and not before");
+  Check(rig.runner.Outstanding() == 0, kName, "the grant that ends a rest is rested too, so the loop runs again with the next one");
+  rested_each_time = rig.RestsAfter(kBatchesToRest) && rested_each_time;
+  const int second = rig.SpanOfRest();
+  rested_each_time = rig.RestsAfter(kBatchesToRest) && rested_each_time;
+  const int third = rig.SpanOfRest();
+  rested_each_time = rig.RestsAfter(kBatchesToRest) && rested_each_time;
+  const int fourth = rig.SpanOfRest();
+  Check(rested_each_time && second == 2 * kRestFirstSpanCycles && third == kLongestRest && fourth == kLongestRest, kName,
+        "found waiting again with no effect, its rest's span doubles each time up to the longest");
+  rig.board.one_effect.store(true);
+  rested_each_time = rig.RestsAfter(kBatchesToRestAfterEffect) && rested_each_time;
+  const int after_effect = rig.SpanOfRest();
+  Check(rested_each_time && after_effect == kRestFirstSpanCycles, kName, "after an effect the span is the first again");
+  const std::uint64_t rested = rig.runner.Rested();
+  rig.runner.Stop();
+  const long batches = (4 * kBatchesToRest) + kBatchesToRestAfterEffect;
+  Check(rig.board.cycles == batches * kRunnerBatchCycles, kName, "between its rests the i860 ran only the batches that found it waiting");
+  Check(rested == static_cast<std::uint64_t>(first + second + third + fourth + after_effect), kName, "and every cycle granted while it rested counts as rested");
+
+  Rig longer;
+  longer.board.works.store(false);
+  longer.board.loop_batches.store(kLongLoopBatches);
+  static_cast<void>(longer.runner.Start());
+  const bool rests = longer.RestsAfter(kLongLoopBatches + 1);
+  longer.runner.Stop();
+  Check(rests && longer.board.cycles == static_cast<long>(kLongLoopBatches + 1) * kRunnerBatchCycles, kName,
+        "a loop that comes round every third batch is found waiting at the fourth");
+}
+
+void TestRestMessages() {
+  Rig rig;
+  rig.board.works.store(false);
+  static_cast<void>(rig.runner.Start());
+  bool rested_each_time = rig.RestsAfter(kBatchesToRest);
+  rig.board.message.store(true);
+  rig.Refill(kSpanGrant);
+  Check(rested_each_time && !rig.runner.Resting(), kName, "a message for the i860 ends its rest at the next grant, long before its span");
+  Check(rig.Took(1), kName, "and the loop takes the message");
+  rested_each_time = rig.RestsAfter(kBatchesToRest) && rested_each_time;
+  Check(rested_each_time && rig.SpanOfRest() == 2 * kRestFirstSpanCycles, kName, "a message that has no effect lets the spans go on doubling");
+
+  rested_each_time = rig.RestsAfter(kBatchesToRest) && rested_each_time;
+  rig.board.message_has_effect.store(true);
+  rig.board.message.store(true);
+  rig.Refill(kSpanGrant);
+  const bool took = rig.Took(2);
+  rested_each_time = rig.RestsAfter(kBatchesToRestAfterEffect) && rested_each_time;
+  Check(took && rested_each_time && rig.SpanOfRest() == kRestFirstSpanCycles, kName, "a message with an effect, as a reset is, starts them short again");
+  rig.runner.Stop();
+  const long batches = (3 * kBatchesToRest) + kBatchesToRestAfterEffect;
+  Check(rig.board.cycles == batches * kRunnerBatchCycles, kName, "and the i860 ran only the batches that found it waiting each time");
+}
+
+void TestRestPaused() {
+  Rig rig{kPaceBound};
+  rig.board.works.store(false);
+  static_cast<void>(rig.runner.Start());
+  const bool rests = rig.RestsAfter(kBatchesToRest);
+  const std::uint64_t rested = rig.runner.Rested();
+  rig.runner.Pause(true);
+  const long cycles = rig.board.cycles;
+  const long messages = rig.board.messages;
+  Check(rests && !rig.runner.Resting() && cycles == static_cast<long>(kBatchesToRest) * kRunnerBatchCycles, kName, "paused while it rests, the loop is parked and its rest is over");
+  rig.Refill(kTenBatches + kPaceBound);
+  std::this_thread::sleep_for(kWhilePaused);
+  Check(rig.board.cycles == cycles && rig.board.messages == messages && rig.runner.Outstanding() == kTenBatches + kPaceBound && rig.runner.Rested() == rested, kName,
+        "a grant to a loop parked from its rest is owed and not rested, and nothing runs");
+  rig.runner.Pause(false);
+  const bool rests_again = rig.Rests();
+  rig.runner.Stop();
+  Check(rests_again && rig.board.cycles == cycles + (static_cast<long>(kBatchesToRest) * kRunnerBatchCycles), kName, "let go on, it runs until it is found waiting and rests again");
+}
+
+void TestRestStopped() {
+  Rig rig;
+  rig.board.works.store(false);
+  static_cast<void>(rig.runner.Start());
+  const bool rests = rig.RestsAfter(kBatchesToRest);
+  rig.runner.Stop();
+  Check(rests && !rig.runner.Started() && !rig.runner.Resting() && rig.board.cycles == static_cast<long>(kBatchesToRest) * kRunnerBatchCycles, kName,
+        "stopped while it rests, the loop returns and its rest is over");
+  // A span doubled before the stop, to see that the next start forgets it.
+  static_cast<void>(rig.runner.Start());
+  bool rested_each_time = rig.RestsAfter(kBatchesToRest);
+  static_cast<void>(rig.SpanOfRest());
+  rested_each_time = rig.RestsAfter(kBatchesToRest) && rested_each_time;
+  rig.runner.Stop();
+  static_cast<void>(rig.runner.Start());
+  rested_each_time = rig.RestsAfter(kBatchesToRest) && rested_each_time;
+  const int span = rig.SpanOfRest();
+  rig.runner.Stop();
+  Check(rested_each_time && span == kRestFirstSpanCycles, kName, "a start after a stop remembers nothing, and its first rest's span is the first");
+
+  bool every_stop_returned = true;
+  for (int start = 0; start < kStarts; ++start) {
+    const long cycles = rig.board.cycles;
+    const std::uint64_t rested = rig.runner.Rested();
+    every_stop_returned = rig.runner.Start() && every_stop_returned;
+    rig.Refill(kTenBatches);
+    // Each second start is stopped once it rests, the others wherever the stop finds them.
+    if (start % 2 == 0) {
+      every_stop_returned = rig.Rests() && every_stop_returned;
+    }
+    rig.runner.Stop();
+    const long ran = rig.board.cycles - cycles;
+    const auto rested_now = static_cast<long>(rig.runner.Rested() - rested);
+    every_stop_returned = every_stop_returned && !rig.runner.Resting() && ran + rested_now + rig.runner.Outstanding() == kTenBatches;
+  }
+  Check(every_stop_returned, kName, "500 starts stopped at or about the beginning of a rest, and each cycle granted is run, rested or outstanding");
+}
+
+void TestRestHalted() {
+  Rig rig;
+  rig.board.works.store(false);
+  static_cast<void>(rig.runner.Start());
+  const bool rests = rig.RestsAfter(kBatchesToRest);
+  const std::uint64_t rested = rig.runner.Rested();
+  rig.board.message_halts.store(true);
+  rig.board.message.store(true);
+  rig.Refill(kSpanGrant);
+  const bool took = rig.Took(1);
+  rig.Refill(kTenBatches);
+  const bool used = rig.UsedUp();
+  rig.runner.Pause(true);
+  Check(rests && took && used && !rig.runner.Resting() && rig.board.cycles == static_cast<long>(kBatchesToRest) * kRunnerBatchCycles, kName,
+        "halted by a message while it rests, the i860 runs nothing and uses its cycles up");
+  Check(rig.runner.Rested() == rested + kSpanGrant, kName, "and none of them is rested but the grant that ended the rest");
+  rig.board.halted.store(false);
+  rig.runner.Pause(false);
+  const bool rests_again = rig.RestsAfter(kBatchesToRest);
+  rig.runner.Stop();
+  Check(rests_again, kName, "and rests again once it runs and is found waiting");
+}
+
+void TestRestRaces() {
+  // The first span is a few grants long, so rests begin and end all the time while the grants go on.
+  Rig rig{kPaceBound};
+  rig.board.works.store(false);
+  static_cast<void>(rig.runner.Start());
+  long granted = 0;
+  for (int grant = 0; grant < kRaceGrants; ++grant) {
+    // Now and then a message or an effect, so rests end both ways and begin after both.
+    if (grant % 7 == 0) {
+      rig.board.message.store(true);
+    }
+    if (grant % 11 == 0) {
+      rig.board.one_effect.store(true);
+    }
+    rig.Refill(kPaceGrant);
+    granted += kPaceGrant;
+  }
+  rig.runner.Stop();
+  const auto rested = static_cast<long>(rig.runner.Rested());
+  Check(rig.board.cycles + rested + rig.runner.Outstanding() == granted, kName, "20000 grants that race with the beginning of rests: each cycle is run, rested or outstanding, none twice");
+  Check(rested > 0 && rig.board.cycles > 0, kName, "and the i860 both ran and rested meanwhile");
+}
+
+void TestHere() {
+  Rig rig;
+  rig.runner.RunHere(kHereCycles);
+  Check(rig.board.cycles == kHereCycles && rig.board.messages == 1, kName, "on the calling thread a round takes the messages and runs its cycles");
+  rig.board.halted.store(true);
+  rig.runner.RunHere(kHereCycles);
+  Check(rig.board.cycles == kHereCycles && rig.board.messages == 2 && rig.runner.Rested() == 0, kName, "a halted i860 takes its messages there and runs nothing");
+  rig.board.halted.store(false);
+
+  rig.board.works.store(false);
+  rig.runner.RunHere(kHereCycles);
+  const long ran = kHereCycles + (static_cast<long>(kBatchesToRest) * kRunnerBatchCycles);
+  const std::uint64_t taken_over = static_cast<std::uint64_t>(kHereCycles) - (static_cast<std::uint64_t>(kBatchesToRest) * kRunnerBatchCycles);
+  Check(rig.runner.Resting() && rig.board.cycles == ran && rig.runner.Rested() == taken_over, kName,
+        "an i860 that only waits rests there too, and its rest takes over the cycles of the call it has not run");
+  int calls = 0;
+  while (rig.runner.Resting()) {
+    rig.runner.RunHere(kHereCycles);
+    ++calls;
+  }
+  const int calls_of_span = (kRestFirstSpanCycles + kHereCycles - 1) / kHereCycles;
+  Check(calls == calls_of_span && rig.board.cycles == ran && rig.runner.Rested() == taken_over + (static_cast<std::uint64_t>(calls) * kHereCycles), kName,
+        "its rest ends with the call that passes the span, and no call until then runs a cycle");
+  rig.runner.RunHere(kHereCycles);
+  Check(rig.runner.Resting() && rig.board.cycles == ran + (static_cast<long>(kBatchesToRest) * kRunnerBatchCycles), kName, "the call after it runs until the i860 is found waiting again");
+  rig.board.message.store(true);
+  rig.runner.RunHere(kHereCycles);
+  Check(!rig.runner.Resting() && rig.board.taken.load() == 1 && rig.board.cycles == ran + (static_cast<long>(kBatchesToRest) * kRunnerBatchCycles), kName,
+        "a message ends the rest with the call that takes it, which runs no cycle");
+  rig.board.message.store(true);
+  rig.board.works.store(true);
+  rig.runner.RunHere(kHereCycles);
+  Check(rig.board.taken.load() == 2 && rig.board.cycles == ran + (static_cast<long>(kBatchesToRest) * kRunnerBatchCycles) + kHereCycles, kName,
+        "and the call after it runs its cycles");
+}
+
 }  // namespace
 
 int main() {
@@ -332,5 +733,14 @@ int main() {
   TestStartsAndStops();
   TestNoCore();
   TestPace();
+  TestCallsInVain();
+  TestRest();
+  TestRestSpans();
+  TestRestMessages();
+  TestRestPaused();
+  TestRestStopped();
+  TestRestHalted();
+  TestRestRaces();
+  TestHere();
   return prvsly::test::Finish();
 }

@@ -7,6 +7,7 @@
 
 #include "emulator/dimension/i860.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -14,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 // The i860's register numbers, byte shifts, delay lengths and reversed floating-point register file follow its hardware layout.
 // NOLINTBEGIN(bugprone-signed-bitwise,cppcoreguidelines-avoid-magic-numbers,cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-bounds-pointer-arithmetic)
@@ -58,6 +60,8 @@ NdI860::NdI860(Bus &bus)
 }
 
 void NdI860::Reset() {
+  // A reset leaves nothing as it was, the registers `Fingerprint()` does not cover among it.
+  CountEffect();
   m_pin_bus_hold = 0;
   m_pin_reset = 0;
   m_exiting_readmem = 0;
@@ -199,6 +203,31 @@ void NdI860::Program::write_dword(std::uint32_t address, std::uint32_t value) {
 
 #include "third_party/mame-i860/i860dec.hxx"
 
+namespace {
+
+/// Where the mode word of `NdI860::Fingerprint()` keeps whether an instruction has asked to enter or leave the dual-instruction mode: bit `2`, above the two bits of the mode itself (`DualMode`).
+constexpr unsigned kModeDualAsked = 2;
+/// Where it keeps whether the next `ld.c` of `fir` gives the address a trap saved: bit `3`.
+constexpr unsigned kModeFirHoldsTrap = 3;
+/// Where it keeps the level of the interrupt line: bit `4`.
+constexpr unsigned kModeInterruptLine = 4;
+
+}  // namespace
+
+I860Fingerprint NdI860::Fingerprint() const {
+  I860Fingerprint now;
+  std::get<I860Fingerprint::kPc>(now.words) = m_pc;
+  std::get<I860Fingerprint::kPsr>(now.words) = m_cregs[CR_PSR];
+  std::get<I860Fingerprint::kEpsr>(now.words) = m_cregs[CR_EPSR];
+  std::get<I860Fingerprint::kDirbase>(now.words) = m_cregs[CR_DIRBASE];
+  std::get<I860Fingerprint::kFir>(now.words) = m_cregs[CR_FIR];
+  std::get<I860Fingerprint::kMode>(now.words) = static_cast<std::uint32_t>(m_Dim) | (m_DimOp ? 1U << kModeDualAsked : 0U) | (m_fir_gets_trap_addr != 0 ? 1U << kModeFirHoldsTrap : 0U) |
+                                                (m_ExternalInterrupt ? 1U << kModeInterruptLine : 0U);
+  static_assert(sizeof(m_iregs) == I860Fingerprint::kRegisters * sizeof(std::uint32_t), "the fingerprint has a word for each integer register");
+  std::copy(std::begin(m_iregs), std::end(m_iregs), now.words.begin() + I860Fingerprint::kFirstRegister);
+  return now;
+}
+
 std::uint32_t NdI860::ReadFloat32Bits(std::size_t index) const {
   const std::uint8_t *bytes = &m_frg[(31 - index) * 4];
   return (static_cast<std::uint32_t>(bytes[0]) << 24) | (static_cast<std::uint32_t>(bytes[1]) << 16) |
@@ -214,6 +243,7 @@ std::uint64_t NdI860::ReadFloat64Bits(std::size_t index) const {
 }
 
 void NdI860::WriteFloat32Bits(std::size_t index, std::uint32_t value) {  // NOLINT(bugprone-easily-swappable-parameters): the register index precedes its bits throughout the core API
+  CountEffect();
   float converted{};
   static_assert(sizeof(converted) == sizeof(value));
   std::memcpy(&converted, &value, sizeof(converted));
@@ -221,6 +251,7 @@ void NdI860::WriteFloat32Bits(std::size_t index, std::uint32_t value) {  // NOLI
 }
 
 void NdI860::WriteFloat64Bits(std::size_t index, std::uint64_t value) {  // NOLINT(bugprone-easily-swappable-parameters): the register index precedes its bits throughout the core API
+  CountEffect();
   double converted{};
   static_assert(sizeof(converted) == sizeof(value));
   std::memcpy(&converted, &value, sizeof(converted));

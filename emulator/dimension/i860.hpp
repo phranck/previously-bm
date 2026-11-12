@@ -12,6 +12,8 @@
 #ifndef PRVSLY_EMULATOR_DIMENSION_I860_HPP_
 #define PRVSLY_EMULATOR_DIMENSION_I860_HPP_
 
+#include "emulator/dimension/i860_fingerprint.hpp"
+
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -129,13 +131,71 @@ public:
    */
   [[nodiscard]] std::uint64_t CyclesRun() const { return m_CyclesRun.load(std::memory_order_relaxed); }
 
+  /**
+   * @brief How often the core has done something whose result `Fingerprint()` does not show.
+   *
+   * While the count stands still, the core has changed nothing but what `Fingerprint()` covers. It counts:
+   * - every store to memory;
+   * - every load through the bus from anything but plain RAM (`Bus::PlainPage()`), as a device may change with the
+   *   read and answer differently the next time;
+   * - every instruction pair fetched through the bus and every walk of the page tables, which fill the core's
+   *   caches, and a walk also sets the accessed bits of the tables;
+   * - every `st.c`, the instruction that writes a control register;
+   * - every floating-point and graphics instruction, every floating-point load and every `ixfr`, which change the
+   *   floating-point registers, the pipelines or `fsr`;
+   * - every trap taken, an external interrupt's among them. `lock`, `unlock` and every other instruction the decoder
+   *   does not know take the instruction trap, so they count here;
+   * - every `Reset()`, and every write from outside that reaches more than the integer registers (`WriteControl()`,
+   *   `WriteFloat32Bits()` and `WriteFloat64Bits()`).
+   *
+   * Only the thread that runs the core reads it.
+   *
+   * @return The count, which only grows. It is `1` once the core is constructed, as constructing it resets it.
+   */
+  [[nodiscard]] std::uint64_t Effects() const { return m_Effects; }
+
+  /**
+   * @brief The fingerprint of the core: everything in it that changes while `Effects()` stands still.
+   *
+   * Two fingerprints that are equal, taken with the same `Effects()` and nothing written from outside in between, say
+   * that the i860 is where it was with everything as it was: it goes round a loop that changes nothing, and leaves it
+   * only once something outside the core changes what it reads. The fingerprint holds the values themselves, so two
+   * are equal exactly where each of these values is.
+   *
+   * It covers what an instruction changes without counting an effect, and the one line from outside:
+   * - the program counter;
+   * - the integer registers;
+   * - `psr`, of which integer instructions change the condition code, the loop condition code and the shift count,
+   *   `bri` the trap bits, U and IM, and a floating-point instruction that KNF skips KNF itself;
+   * - `epsr`, whose overflow flag integer instructions change and whose INT bit follows the interrupt line;
+   * - `dirbase`, which says what every address means, though only a counted write changes it;
+   * - `fir`, and whether the next `ld.c` of it gives the address a trap saved or its own, as `ld.c` changes both;
+   * - the dual-instruction mode, and whether an instruction has asked to enter or leave it;
+   * - the level of the interrupt line.
+   *
+   * It leaves out what nothing changes while `Effects()` stands still: the floating-point registers, the pipelines
+   * with `KR`, `KI`, `T` and `MERGE`, `fsr` and `db`, memory as the i860 writes it, and the instruction and the
+   * translation cache. It leaves out what no cycle reads from the cycle before: the pending trap and its delay slot's
+   * address, the marks of a fetch or an access that left its instruction, of a branch that set the program counter
+   * and of a floating-point instruction KNF skipped, and the condition code a dual-instruction pair saved, each of
+   * which a cycle writes before it reads it. It leaves out the pins and the cycle budget of MAME's device, which
+   * nothing reads. And it leaves out what is nothing of the i860's: the counts of cycles and effects, and whether the
+   * core is paused, which whoever runs the core asks by `IsHalted()`.
+   *
+   * Only the thread that runs the core calls it, between two cycles.
+   *
+   * @return The fingerprint, each value at its place (`I860Fingerprint`).
+   */
+  [[nodiscard]] I860Fingerprint Fingerprint() const;
+
   // MAME's decoder addresses these register files, pipelines, bit positions and decode tables directly.
   // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-magic-numbers,cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-type-union-access,cppcoreguidelines-use-default-member-init,cppcoreguidelines-use-enum-class,cert-int09-c)
   /** @brief Reads a control register. @param control The register. @return Its value. */
   [[nodiscard]] std::uint32_t ReadControl(Control control) const { return m_cregs[static_cast<std::size_t>(control)]; }
 
-  /** @brief Writes a control register for setup and tests. Writing `dirbase` empties the translation cache, as a store to it by the i860 does. @param control The register. @param value Its new value. */
+  /** @brief Writes a control register for setup and tests, which counts as an effect (`Effects()`). Writing `dirbase` empties the translation cache, as a store to it by the i860 does. @param control The register. @param value Its new value. */
   void WriteControl(Control control, std::uint32_t value) {
+    CountEffect();
     if (control == Control::Dirbase) {
       SetDirbase(value);
     } else {
@@ -155,10 +215,10 @@ public:
   /** @brief Reads a double-precision register's bits. @param index Its even number, from 0 to 30. @return The bits. */
   [[nodiscard]] std::uint64_t ReadFloat64Bits(std::size_t index) const;
 
-  /** @brief Writes a single-precision register's bits for setup and tests. @param index Its number, from 0 to 31. @param value The bits. */
+  /** @brief Writes a single-precision register's bits for setup and tests, which counts as an effect (`Effects()`). @param index Its number, from 0 to 31. @param value The bits. */
   void WriteFloat32Bits(std::size_t index, std::uint32_t value);
 
-  /** @brief Writes a double-precision register's bits for setup and tests. @param index Its even number, from 0 to 30. @param value The bits. */
+  /** @brief Writes a double-precision register's bits for setup and tests, which counts as an effect (`Effects()`). @param index Its even number, from 0 to 30. @param value The bits. */
   void WriteFloat64Bits(std::size_t index, std::uint64_t value);
 
 private:
@@ -270,6 +330,8 @@ private:
   void ReturnFromTrap();
   /** @brief Executes the one or two instructions in a delay slot. @param original_pc The branch instruction's PC. */
   void ExecuteDelaySlot(std::uint32_t original_pc);
+  /** @brief Counts one effect (`Effects()`). Whatever changes more than `Fingerprint()` covers calls it. */
+  void CountEffect() { ++m_Effects; }
 
   /** @cond */
   std::uint32_t m_iregs[32];
@@ -347,6 +409,8 @@ private:
   bool m_ExternalInterrupt;
   /// The instruction pairs executed since construction, from `0` up. Only the thread that runs the core writes it, so it adds with a plain load and store; another thread reads it for the log's speed line.
   std::atomic<std::uint64_t> m_CyclesRun{0};
+  /// The effects counted since construction (`Effects()`), from `0` up. Only the thread that runs the core reads and writes it.
+  std::uint64_t m_Effects = 0;
 
   void reset_i860();
   void i860_set_pin(int pin, int val);

@@ -92,7 +92,7 @@ void I860Runner::WaitForLoop() {
   m_bGrantWaits.store(false);
 }
 
-bool I860Runner::GrantBehind() const { return m_Budget.load() > m_ResumeAt && m_State.load() == State::Run && !m_Rest.Resting(); }
+bool I860Runner::GrantBehind() const { return m_Budget.load() > m_MostAhead && m_State.load() == State::Run && !m_Rest.Resting(); }
 
 void I860Runner::AnswerGrant() {
   // Looked at before it is cleared, so a batch while no grant waits writes nothing that both threads share.

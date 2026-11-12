@@ -90,6 +90,7 @@ test: $(PROGRAMS)
 	@python3 scripts/build/docs_test.py
 	@python3 scripts/build/docs_html_test.py
 	@python3 scripts/build/previous_sources_test.py
+	@python3 scripts/build/previous_patches_test.py
 	@python3 scripts/build/kit_tokens_test.py
 	@python3 scripts/build/power_panel_test.py
 	@python3 scripts/build/kit_edges_test.py

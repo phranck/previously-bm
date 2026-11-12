@@ -41,20 +41,29 @@ PREVIOUS_FLAGS_STAMP := $(B)/previous_flags
 HOSTCC ?= cc
 
 # patches/previous/*.diff change files of third_party/previous/src itself,
-# of its CPU core's folder or of its slirp folder: the diffs' paths are
-# relative to third_party/previous (a/src/dma.c, a/src/cpu/memory.c,
-# a/src/slirp/ntp.c). The build applies them to a copy of those files, and
-# the working tree stays as the export was made. A copy of a CPU core's file
-# finds the headers beside the original through the CPU core's folder on the
-# include path (PREVIOUS_INCLUDE_DIRS), where no folder before it there has a
-# header of the same name, and is built with the flags the original would
-# have been, as the other files of src/ are.
+# of its CPU core's folder, of its slirp folder, or the NeXTdimension's C++
+# sources directly in its dimension folder: the diffs' paths are relative to
+# third_party/previous (a/src/dma.c, a/src/cpu/memory.c, a/src/slirp/ntp.c,
+# a/src/dimension/nd_devs.cpp). The build applies them to a copy of those
+# files, and the working tree stays as the export was made. A copy of a CPU
+# core's or of a NeXTdimension file finds the headers beside the original
+# through that folder on the include path (PREVIOUS_INCLUDE_DIRS), where no
+# folder before it there has a header of the same name, and is built with
+# the flags the original would have been, as the other files of src/ are.
+# The NeXTdimension's are C++, every other one is C, and a header is never
+# patched, since the files beside the original would go on reading the
+# original.
 PREVIOUS_PATCHES := $(sort $(wildcard patches/previous/*.diff))
 PREVIOUS_PATCHED := $(if $(PREVIOUS_PATCHES),$(sort $(patsubst src/%,%,$(shell sed -n 's|^+++ b/||p' $(PREVIOUS_PATCHES)))))
 PREVIOUS_PATCHED_SLIRP := $(filter slirp/%,$(PREVIOUS_PATCHED))
 PREVIOUS_PATCHED_CPU := $(filter cpu/%,$(PREVIOUS_PATCHED))
-ifneq ($(findstring /,$(filter-out $(PREVIOUS_PATCHED_SLIRP) $(PREVIOUS_PATCHED_CPU),$(PREVIOUS_PATCHED)) $(patsubst cpu/%,%,$(PREVIOUS_PATCHED_CPU))),)
-$(error patches/previous may change only files directly in third_party/previous/src, its cpu folder or its slirp folder: $(PREVIOUS_PATCHED))
+PREVIOUS_PATCHED_DIMENSION := $(filter dimension/%,$(PREVIOUS_PATCHED))
+ifneq ($(findstring /,$(filter-out $(PREVIOUS_PATCHED_SLIRP) $(PREVIOUS_PATCHED_CPU) $(PREVIOUS_PATCHED_DIMENSION),$(PREVIOUS_PATCHED)) \
+                      $(patsubst cpu/%,%,$(PREVIOUS_PATCHED_CPU)) $(patsubst dimension/%,%,$(PREVIOUS_PATCHED_DIMENSION))),)
+$(error patches/previous may change only files directly in third_party/previous/src, its cpu folder, its slirp folder or its dimension folder: $(PREVIOUS_PATCHED))
+endif
+ifneq ($(strip $(filter-out %.c,$(filter-out $(PREVIOUS_PATCHED_DIMENSION),$(PREVIOUS_PATCHED))) $(filter-out %.cpp,$(PREVIOUS_PATCHED_DIMENSION))),)
+$(error patches/previous may change only C sources, and C++ sources in the dimension folder: $(PREVIOUS_PATCHED))
 endif
 PREVIOUS_PATCHED_DIR := $(B)/previous-patched
 PREVIOUS_PATCHED_STAMP := $(PREVIOUS_PATCHED_DIR)/.patched
@@ -112,8 +121,9 @@ $(call prvsly_write_if_changed,$(PREVIOUS_FLAGS_STAMP),$(PREVIOUS_FLAGS) $(PREVI
 # The rules below need the lists, which the first reading hasn't yet.
 ifneq ($(PREVIOUS_CPUGEN_SRCS),)
 
-PREVIOUS_PATCHED_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(filter-out $(PREVIOUS_PATCHED_SLIRP),$(PREVIOUS_PATCHED))))
+PREVIOUS_PATCHED_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(filter-out $(PREVIOUS_PATCHED_SLIRP) $(PREVIOUS_PATCHED_DIMENSION),$(PREVIOUS_PATCHED))))
 PREVIOUS_PATCHED_SLIRP_OBJS := $(addprefix $(B)/previous/,$(PREVIOUS_PATCHED_SLIRP:.c=.o))
+PREVIOUS_PATCHED_DIMENSION_OBJS := $(addprefix $(B)/previous/,$(PREVIOUS_PATCHED_DIMENSION:.cpp=.o))
 PREVIOUS_GEN_OBJS := $(addprefix $(PREVIOUS_GEN)/,$(PREVIOUS_CPUGEN_SRCS:.c=.o) $(PREVIOUS_CPUDEFS_SRC:.c=.o))
 PREVIOUS_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_CORE_SRCS)))) \
                  $(addprefix $(B)/previous/cpu/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_CPU_SRCS)))) \
@@ -165,9 +175,9 @@ $(B)/previous/slirp/%.o: $(PREVIOUS)/slirp/%.c $(SOCKET_REDIRECT) $(PREVIOUS_FLA
 	@$(call prvsly_compile,$(PREVIOUS_CC)) $(SLIRP_FLAGS) -c -o $@ $<
 
 # The files of src/ that patches/previous/ changes are built from a copy of
-# their own, SLiRP's with its flags. Static pattern rules come before the
-# general ones below.
-ifneq ($(PREVIOUS_PATCHED_OBJS)$(PREVIOUS_PATCHED_SLIRP_OBJS),)
+# their own, SLiRP's and the NeXTdimension's with their flags. Static pattern
+# rules come before the general ones below.
+ifneq ($(PREVIOUS_PATCHED_OBJS)$(PREVIOUS_PATCHED_SLIRP_OBJS)$(PREVIOUS_PATCHED_DIMENSION_OBJS),)
 ifneq ($(PREVIOUS_PATCHED_OBJS),)
 $(PREVIOUS_PATCHED_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP) $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
@@ -180,6 +190,14 @@ $(PREVIOUS_PATCHED_SLIRP_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP) $(S
 	@mkdir -p $(dir $@)
 	@echo "  CC    $(PREVIOUS_PATCHED_DIR)/src/$*.c"
 	@$(call prvsly_compile,$(PREVIOUS_CC)) $(SLIRP_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.c
+endif
+
+ifneq ($(PREVIOUS_PATCHED_DIMENSION_OBJS),)
+$(PREVIOUS_PATCHED_DIMENSION_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP) $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP) \
+                                   $(PREVIOUS_LOCAL_HEADERS)
+	@mkdir -p $(dir $@)
+	@echo "  CPP   $(PREVIOUS_PATCHED_DIR)/src/$*.cpp"
+	@$(call prvsly_compile,$(PREVIOUS_CXX)) $(PREVIOUS_CXX_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.cpp
 endif
 
 $(PREVIOUS_PATCHED_STAMP): $(PREVIOUS_PATCHES) $(addprefix $(PREVIOUS)/,$(PREVIOUS_PATCHED))

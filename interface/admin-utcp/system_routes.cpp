@@ -10,10 +10,8 @@
 #include "core/next/next_blanks.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_images.hpp"
-#include "core/settings/settings.h"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
-#include "host/settings.h"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-frame/stream_admission.hpp"
 #include "interface/admin-http/response_head.hpp"
@@ -54,8 +52,6 @@ constexpr std::string_view kEjectPath = "/api/test/drive-eject";
 constexpr std::string_view kBlankFloppyPath = "/api/test/blank-floppy";
 /// The NeXTdimension settings route.
 constexpr std::string_view kDimensionPath = "/api/test/dimension";
-/// The failure reason with `utcp=0`.
-constexpr std::string_view kReasonUtcpUnavailable = "utcp.unavailable";
 /// The recovery image used by `start_from_disk`.
 constexpr auto kRecoveryImage = std::to_array("/disks/nextstep-3.3.img");
 /// The only folder from which a drive change accepts an image.
@@ -673,8 +669,7 @@ RouteAccess SystemRoutes::AccessOf(http::Method method, std::string_view path) c
 }
 
 void SystemRoutes::Handle(const Request &request, Answer &answer) {
-  if (!prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_UTCP, nullptr), PRVSLY_SETTING_UTCP_DEFAULT)) {
-    answer.Refuse(http::kStatusForbidden, kReasonUtcpUnavailable);
+  if (!UtcpAdmits(answer)) {
     return;
   }
   const std::string_view path = request.head->path;

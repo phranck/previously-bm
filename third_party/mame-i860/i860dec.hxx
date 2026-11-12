@@ -680,7 +680,7 @@ void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 		const auto words = m_pBus->Read64 (addr, big);
 		for (int i = 0; i < 8; ++i)
 		{
-			const int word = big ? ((i / 4) ^ 1) : (1 - i / 4);
+			const int word = 1 - i / 4;
 			const int shift = big ? 8 * (3 - i % 4) : 8 * (i % 4);
 			dest[i] = static_cast<uint8_t>(words[word] >> shift);
 		}
@@ -690,7 +690,10 @@ void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 		const auto words = m_pBus->Read128 (addr, big);
 		for (int i = 0; i < 16; ++i)
 		{
-			const int word = big ? ((i / 4) ^ 1) : (3 - i / 4);
+			/* The bus orders the words of each 64-bit half by the byte order,
+			   and the halves by their address in both, so the half at the
+			   address belongs to the lower register pair either way.  */
+			const int word = 3 - i / 4;
 			const int shift = big ? 8 * (3 - i % 4) : 8 * (i % 4);
 			dest[i] = static_cast<uint8_t>(words[word] >> shift);
 		}
@@ -737,7 +740,7 @@ void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t w
 		std::array<std::uint32_t, 2> words{};
 		for (int i = 0; i < 8; ++i)
 		{
-			const int word = big ? ((i / 4) ^ 1) : (1 - i / 4);
+			const int word = 1 - i / 4;
 			const int shift = big ? 8 * (3 - i % 4) : 8 * (i % 4);
 			words[word] |= static_cast<std::uint32_t>(data[i]) << shift;
 		}
@@ -748,7 +751,10 @@ void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t w
 		std::array<std::uint32_t, 4> words{};
 		for (int i = 0; i < 16; ++i)
 		{
-			const int word = big ? ((i / 4) ^ 1) : (3 - i / 4);
+			/* The bus orders the words of each 64-bit half by the byte order,
+			   and the halves by their address in both, so the half at the
+			   address belongs to the lower register pair either way.  */
+			const int word = 3 - i / 4;
 			const int shift = big ? 8 * (3 - i % 4) : 8 * (i % 4);
 			words[word] |= static_cast<std::uint32_t>(data[i]) << shift;
 		}

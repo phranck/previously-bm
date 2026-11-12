@@ -84,9 +84,11 @@ PREVIOUS_INCLUDES = -I $(PRVSLY_PREVIOUS_INCLUDE) $(addprefix -I $(PREVIOUS)/,$(
                     -I $(PREVIOUS) -I $(PREVIOUS_GEN) -I $(ZLIB) -isystem emulator/previous/dimension
 PREVIOUS_PREFIX = -include $(PRVSLY_PREVIOUS_PREFIX) $(PREVIOUS_BOARD_PREFIX)
 
-# The C++ board objects embed the local i860 adapter and the standalone core.
-# Their sizes and member offsets must follow every local header change.
-PREVIOUS_LOCAL_HEADERS := emulator/previous/dimension/i860.hpp emulator/previous/dimension/i860cfg.h emulator/dimension/i860.hpp
+# The C++ board objects embed the local i860 adapter and the standalone core,
+# and the patched ones call the atomic access to the shared registers. Their
+# sizes, member offsets and calls must follow every local header change.
+PREVIOUS_LOCAL_HEADERS := emulator/previous/dimension/i860.hpp emulator/previous/dimension/i860cfg.h emulator/dimension/i860.hpp \
+                          emulator/previous/dimension/shared_register.hpp
 
 # The flags Previous's build gives its sources: the CPU core is WinUAE's
 # and kept in step with it, so its warnings are left alone (-w); -fwrapv as

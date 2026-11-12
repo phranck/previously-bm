@@ -1,0 +1,130 @@
+--- a/src/dimension/nd_devs.cpp
++++ b/src/dimension/nd_devs.cpp
+@@ -21,6 +21,13 @@
+ #include "timing.h"
+ #include "log.h"
+ 
++#include "emulator/previous/dimension/shared_register.hpp"
++
++using prvsly::dimension::ClearRegisterBits;
++using prvsly::dimension::LoadRegister;
++using prvsly::dimension::SetRegisterBits;
++using prvsly::dimension::StoreRegister;
++
+ /* --------- NEXTDIMENSION DEVICES ---------- */
+ 
+ /* Device registers */
+@@ -207,7 +214,8 @@
+ }
+ 
+ void MC::check_interrupt(void) {
+-    if (csr0 & (csr0<<1) & CSR0_ALL_INT)
++    uint32_t csr = LoadRegister(csr0);
++    if (csr & (csr<<1) & CSR0_ALL_INT)
+         nd->send_msg(MSG_RAISE_INTR);
+     else
+         nd->send_msg(MSG_LOWER_INTR);
+@@ -216,8 +224,8 @@
+ uint32_t MC::read(uint32_t addr) {
+     switch (addr&0x3FFF) {
+         case 0x0000:
+-            Log_Printf(ND_LOG_IO_RD, "[ND] Memory controller %s read (%s) at %08X", "csr0", decodeBits(ND_CSR0_BITS, csr0), addr);
+-            return csr0;
++            Log_Printf(ND_LOG_IO_RD, "[ND] Memory controller %s read (%s) at %08X", "csr0", decodeBits(ND_CSR0_BITS, LoadRegister(csr0)), addr);
++            return LoadRegister(csr0);
+         case 0x0010:
+             Log_Printf(ND_LOG_IO_RD, "[ND] Memory controller %s read (%s) at %08X", "csr1", decodeBits(ND_CSR1_BITS, csr1), addr);
+             return csr1;
+@@ -292,10 +300,10 @@
+     switch (addr&0x3FFF) {
+         case 0x0000:
+             Log_Printf(ND_LOG_IO_WR, "[ND] Memory controller %s write (%s) at %08X", "csr0", decodeBits(ND_CSR0_BITS, val), addr);
+-            csr0 = val;
+-            if(csr0 & CSR0_i860PIN_RESET) {
++            /* One store, so neither core sees the reset bit set */
++            StoreRegister(csr0, val & ~CSR0_i860PIN_RESET);
++            if(val & CSR0_i860PIN_RESET) {
+                 nd->send_msg(MSG_I860_RESET);
+-                csr0 &= ~CSR0_i860PIN_RESET;
+             }
+             check_interrupt();
+             break;
+@@ -506,16 +514,16 @@
+     switch (src) {
+         case ND_DISPLAY:
+             if(state) {
+-                mc.csr0 |= CSR0_VBL_INT | CSR0_VBLANK;
++                SetRegisterBits(mc.csr0, CSR0_VBL_INT | CSR0_VBLANK);
+             } else {
+-                mc.csr0 &= ~CSR0_VBLANK;
++                ClearRegisterBits(mc.csr0, CSR0_VBLANK);
+             }
+             break;
+         case ND_VIDEO:
+             if(state) {
+-                mc.csr0 |= CSR0_VIOVBL_INT | CSR0_VIOBLANK;
++                SetRegisterBits(mc.csr0, CSR0_VIOVBL_INT | CSR0_VIOBLANK);
+             } else {
+-                mc.csr0 &= ~CSR0_VIOBLANK;
++                ClearRegisterBits(mc.csr0, CSR0_VIOBLANK);
+             }
+             break;
+     }
+@@ -553,7 +561,7 @@
+             return true;
+         }
+         case 'n': {
+-            fprintf(stderr, "csr0        (%s)\n", decodeBits(ND_CSR0_BITS,    mc.csr0));
++            fprintf(stderr, "csr0        (%s)\n", decodeBits(ND_CSR0_BITS,    LoadRegister(mc.csr0)));
+             fprintf(stderr, "csr1        (%s)\n", decodeBits(ND_CSR1_BITS,    mc.csr1));
+             fprintf(stderr, "csr2        (%s)\n", decodeBits(ND_CSR2_BITS,    mc.csr2));
+             fprintf(stderr, "sid         (%s)\n", decodeBits(0,               mc.sid));
+--- a/src/dimension/nd_nbic.cpp
++++ b/src/dimension/nd_nbic.cpp
+@@ -13,6 +13,12 @@
+ #include "dimension.hpp"
+ #include "log.h"
+ 
++#include "emulator/previous/dimension/shared_register.hpp"
++
++using prvsly::dimension::ClearRegisterBits;
++using prvsly::dimension::LoadRegister;
++using prvsly::dimension::SetRegisterBits;
++
+ /* NeXTdimention NBIC */
+ #define ND_NBIC_INTR    0x80
+ 
+@@ -34,7 +40,7 @@
+ 
+         case 0x08:
+             Log_Printf(ND_LOG_IO_RD, "[ND] Slot %i: NBIC Interrupt status read at %08X", slot,addr);
+-            return intstatus;
++            return LoadRegister(intstatus);
+         case 0x0C:
+             Log_Printf(ND_LOG_IO_RD, "[ND] Slot %i: NBIC Interrupt mask read at %08X", slot,addr);
+             return intmask;
+@@ -138,11 +144,11 @@
+ 
+ void NBIC::set_intstatus(bool set) {
+     if (set) {
+-        intstatus |= ND_NBIC_INTR;
+-        remInter  |= 1 << slot;
++        SetRegisterBits(intstatus, ND_NBIC_INTR);
++        SetRegisterBits(remInter, 1 << slot);
+     } else {
+-        intstatus &= ~ND_NBIC_INTR;
+-        remInter  &= ~(1 << slot);
++        ClearRegisterBits(intstatus, ND_NBIC_INTR);
++        ClearRegisterBits(remInter, 1 << slot);
+     }
+ }
+ 
+@@ -163,7 +169,7 @@
+ 
+ /* Interrupt function, called from m68k thread */
+ void nd_nbic_interrupt(void) {
+-    if (NBIC::remInter&NBIC::remInterMask) {
++    if (LoadRegister(NBIC::remInter)&NBIC::remInterMask) {
+         set_interrupt(INT_REMOTE, SET_INT);
+     } else {
+         set_interrupt(INT_REMOTE, RELEASE_INT);

@@ -88,6 +88,8 @@ BOARDS = {
     "Raspberry Pi 5": ("5", "previously-pi5.img"),
     "Raspberry Pi 4": ("4", "previously-pi4.img"),
 }
+# How a test build is made, as a refusal of a kernel that is not one names it.
+TEST_BUILD_COMMAND = "make pi4|pi5 PRVSLY_TEST_API=1"
 
 # The line the kernel logs once the NeXT switched itself off (kSwitchedOffLine
 # in emulator/previous/machine/previous_run.cpp), which tests/pi/dialogwatch.py
@@ -564,7 +566,7 @@ def native_action(host, route):
 def require_test_build(host):
     """Raises TestLoopError unless HOST runs a test build."""
     if not status(host).get("test_build"):
-        raise TestLoopError("%s does not run a test build (make pi4|pi5 PRVSLY_TEST_API=1)" % host)
+        raise TestLoopError("%s does not run a test build (%s)" % (host, TEST_BUILD_COMMAND))
 
 
 def screenshot(host):

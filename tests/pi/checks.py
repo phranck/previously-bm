@@ -29,10 +29,12 @@ menu shows.
 With --kernel, the kernel FILE goes onto the Pi first: NeXTSTEP is shut down
 from its Power panel, the kernel is put on the card and the Pi restarted
 into it (testloop.restart_into()), and the checks begin
-SETTLE_AFTER_START_SECONDS after its Workspace shows. A FILE the Pi would
-not take, one built from uncommitted changes or not named as the kernel the
-Pi's firmware loads (testloop.require_deployable()), is refused before
-anything on the Pi changes. Where the kernel does not go onto the Pi after
+SETTLE_AFTER_START_SECONDS after its Workspace shows. A FILE that is a
+release rather than a test build (kernel_build.is_test_build()), as every
+check needs a test build's routes, and a FILE the Pi would not take, one
+built from uncommitted changes or not named as the kernel the Pi's firmware
+loads (testloop.require_deployable()), are refused before anything on the
+Pi changes. Where the kernel does not go onto the Pi after
 the shutdown, the NeXT is switched on again and no check runs.
 
 The restart check, and --kernel after a kernel that did not go onto the Pi,
@@ -72,6 +74,10 @@ import urllib.request
 import pilock
 import screens
 import testloop
+
+sys.path.append(os.path.join(testloop.ROOT, "scripts", "build"))
+
+import kernel_build  # noqa: E402  (scripts/build, which tells a test build as check_card.py does)
 
 # The checks by their name on the command line, in the order they run.
 ALL_CHECKS = ("cores", "menu", "drag", "load", "restart")
@@ -825,11 +831,16 @@ def put_kernel(host, kernel, who):
     which has to report the commit the kernel's banner names, its Workspace, and SETTLE_AFTER_START_SECONDS more.
     Returns the status of the Pi on the new kernel.
 
-    Raises CheckFailed before anything on HOST changes where there is no file at KERNEL or the Pi would not take it
-    (testloop.require_deployable()). Raises CheckFailed, after switching the NeXT on again (switched_on_again()),
-    where the kernel does not go onto HOST once NeXTSTEP is shut down."""
+    Raises CheckFailed before anything on HOST changes where there is no file at KERNEL, where it is a release rather
+    than a test build (kernel_build.is_test_build()), whose routes every check needs, while testloop.deploy() takes a
+    release, or where the Pi would not take it (testloop.require_deployable()). Raises CheckFailed, after switching
+    the NeXT on again (switched_on_again()), where the kernel does not go onto HOST once NeXTSTEP is shut down."""
     if not os.path.isfile(kernel):
         raise CheckFailed("there is no kernel at %s; nothing on %s changed" % (kernel, host))
+    with open(kernel, "rb") as kernel_file:
+        if not kernel_build.is_test_build(kernel_file.read()):
+            raise CheckFailed("%s is a release, not a test build (%s), and every check needs a test build's routes; "
+                              "nothing on %s changed" % (kernel, testloop.TEST_BUILD_COMMAND, host))
     try:
         testloop.require_deployable(host, kernel)
     except testloop.TestLoopError as refusal:

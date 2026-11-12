@@ -18,6 +18,7 @@ import os
 import re
 import sys
 
+import kernel_build
 import version
 from fetch_firmware import read_manifest
 from pinned import sha256_of
@@ -63,9 +64,6 @@ COPIED_NOTICES = {
 OS_PREFIX = re.compile(r"^#?os_prefix=([^/\s]+)/?$", re.MULTILINE)
 DEVICE_TREE_SUFFIX = ".dtb"
 
-# What only a test build's kernel holds: its screenshot and input routes let
-# anyone on the network operate NeXTSTEP (interface/test-api/testapi.hpp).
-TEST_ENDPOINT = b"/api/test/screen"
 # The banner of a kernel built from uncommitted changes.
 DIRTY = re.compile(rb"Previously [^ ]+ \([0-9a-f]+-dirty,")
 
@@ -132,7 +130,7 @@ def check(folder, release):
             problems.append('%s is not "%s ...": build it again' % (kernel, banner.decode()))
         if release and DIRTY.search(content):
             problems.append("%s was built with uncommitted changes (-dirty)" % kernel)
-        if TEST_ENDPOINT in content:
+        if kernel_build.is_test_build(content):
             problems.append("%s is a test build (PRVSLY_TEST_API=1): build it again without" % kernel)
         for name in boot_files(firmware, board):
             if not has_content(os.path.join(folder, name)):

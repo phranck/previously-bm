@@ -46,10 +46,12 @@ endif
 # deprecates. That existing code is outside this patch.
 CIRCLE_CLOCK_WARNINGS := $(CIRCLE_WARNINGS) -Wno-deprecated-volatile
 
-# What Circle's assert() calls on the host, which the Circle tests link.
+# What Circle's assert() calls on the host: a stand-in for the function
+# Circle's kernel defines (stubs/assertion_failed.cpp), which the Circle tests
+# link.
 CIRCLE_ASSERT_OBJECT := $(OUT)/tests/circle/assertion_failed.o
 
-$(CIRCLE_ASSERT_OBJECT): tests/circle/assertion_failed.cpp
+$(CIRCLE_ASSERT_OBJECT): tests/circle/stubs/assertion_failed.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
 

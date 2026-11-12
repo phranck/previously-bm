@@ -8,8 +8,9 @@ is not shut down cleanly, of a native Previous action, of its power
 key, which is never pressed on a NeXT that is off or starting, of an open F12
 menu closed before the power key, of a NeXT that switches itself off while the
 Pi's log file starts anew, of a restart that comes without a reply to the
-reboot request, and of the lease of tests/pi/pilock.py that every command
-reaching a Pi, status aside, needs before it sends anything.
+reboot request, of the lease of tests/pi/pilock.py that every command
+reaching a Pi, status aside, needs before it sends anything, and of the names
+the other scripts take from testloop, which have to be defined in it.
 
     python3 tests/pi/testloop_test.py
 
@@ -18,6 +19,7 @@ server; the Power panel by stand-ins for the key presses, the screen and the
 status. The waits are shortened so the tests take a second or two.
 """
 
+import ast
 import contextlib
 import http.server
 import io
@@ -137,6 +139,12 @@ UNLOADED_KERNEL = "div2.img"
 REASON_PREVIOUS_BUSY = "previous_busy"
 # A native action the tests ask for.
 ACTION_ROUTE = "/api/test/restart-next"
+# The folders whose scripts take names from testloop: tests/pi, and tests/desktop, whose run.py imports its keys.
+IMPORTER_FOLDERS = (os.path.join(testloop.ROOT, "tests", "pi"), os.path.join(testloop.ROOT, "tests", "desktop"))
+# The module those scripts import, by the name `import` gives it.
+TESTLOOP_MODULE = "testloop"
+# The ending of a Python script's file.
+SCRIPT_SUFFIX = ".py"
 
 
 def previous_state(running, dialog):
@@ -1047,6 +1055,46 @@ class RotatedLogTest(Quick):
         testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.shutdown("next4")
         self.assertEqual(presses, [testloop.USAGE_RETURN])
+
+
+def testloop_names(path):
+    """The names the Python script at PATH takes from testloop, as (line, name) in the order they stand: each NAME of
+    `testloop.NAME`, under whatever name `import testloop as` gives the module, and each name of `from testloop import`.
+    A script that does not import testloop gives none."""
+    with open(path, encoding="utf-8") as script:
+        tree = ast.parse(script.read(), path)
+    aliases = {alias.asname or alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
+               for alias in node.names if alias.name == TESTLOOP_MODULE}
+    names = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in aliases:
+            names.append((node.lineno, node.attr))
+        elif isinstance(node, ast.ImportFrom) and node.module == TESTLOOP_MODULE:
+            names.extend((node.lineno, alias.name) for alias in node.names)
+    return sorted(names)
+
+
+class ImporterTest(unittest.TestCase):
+    """Every name a script in IMPORTER_FOLDERS takes from testloop is defined in it. The parts of a script that act on
+    a Pi run only against a test Pi, so a name testloop.py no longer has would otherwise first fail there, half way
+    through a shutdown."""
+
+    def test_every_name_taken_from_testloop_is_defined_in_it(self):
+        missing = []
+        for folder in IMPORTER_FOLDERS:
+            for entry in sorted(os.listdir(folder)):
+                path = os.path.join(folder, entry)
+                if not entry.endswith(SCRIPT_SUFFIX) or os.path.samefile(path, testloop.__file__):
+                    continue
+                missing.extend("%s:%d %s" % (os.path.relpath(path, testloop.ROOT), line, name)
+                               for line, name in testloop_names(path) if not hasattr(testloop, name))
+        self.assertEqual(missing, [])
+
+    def test_the_names_are_found_however_the_script_takes_them(self):
+        with tempfile.NamedTemporaryFile("w", suffix=SCRIPT_SUFFIX) as script:
+            script.write("import testloop as loop\nfrom testloop import USAGE_F10\nloop.key(1)\nother.key(2)\n")
+            script.flush()
+            self.assertEqual(testloop_names(script.name), [(2, "USAGE_F10"), (3, "key")])
 
 
 if __name__ == "__main__":

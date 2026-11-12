@@ -15,6 +15,7 @@
 #include <optional>
 
 void HostAv::Present(bool wait_vsync) {
+  const ClockTicks start = ClockNow();
 #if PRVSLY_TEST_API
   // The test card or the NeXT's picture, as the web UI asked for it.
   if (const std::optional<prvsly_replacement> change = prvsly::TestApiCardChange()) {
@@ -25,7 +26,7 @@ void HostAv::Present(bool wait_vsync) {
   prvsly::TheScreenCapture().Present();
   // Circle's tasks (the network and the web UI) run once a frame.
   m_pBeat->Beat(Core1Stage::RunningTasks);
-  const ClockTicks start = ClockNow();
+  const ClockTicks captured = ClockNow();
   CScheduler::Get()->Yield();
   m_pBeat->Beat(Core1Stage::WritingLog);
   const ClockTicks tasks_done = ClockNow();
@@ -34,14 +35,17 @@ void HostAv::Present(bool wait_vsync) {
   const ClockTicks log_done = ClockNow();
   ShowFrame(wait_vsync);
   m_pBeat->Beat(Core1Stage::Emulating);
-  m_Spent.tasks += tasks_done - start;
+  m_Spent.capture += captured - start;
+  m_Spent.tasks += tasks_done - captured;
   m_Spent.log += log_done - tasks_done;
   m_Spent.picture += ClockNow() - log_done;
 }
 
-PresentTimes HostAv::TakePresentTimes() {
-  const PresentTimes times = {
-      .tasks = Seconds(m_Spent.tasks), .log = Seconds(m_Spent.log), .picture = Seconds(m_Spent.picture)};
+prvsly_show_times HostAv::TakePresentTimes() {
+  const prvsly_show_times times = {.capture = Seconds(m_Spent.capture),
+                                   .tasks = Seconds(m_Spent.tasks),
+                                   .log = Seconds(m_Spent.log),
+                                   .picture = Seconds(m_Spent.picture)};
   m_Spent = {};
   return times;
 }

@@ -209,12 +209,7 @@ void prvsly_picture_show(int wait_vsync) { RunningKernel().GetAv().Present(wait_
 
 int prvsly_picture_ready(void) { return RunningKernel().GetAv().FrameReady() ? 1 : 0; }
 
-void prvsly_picture_times(double *tasks, double *log, double *picture) {
-  const PresentTimes times = RunningKernel().GetAv().TakePresentTimes();
-  *tasks = times.tasks;
-  *log = times.log;
-  *picture = times.picture;
-}
+void prvsly_picture_times(struct prvsly_show_times *times) { *times = RunningKernel().GetAv().TakePresentTimes(); }
 
 void prvsly_display_size(int *width, int *height) {
   const DisplaySize size = RunningKernel().GetAv().Display();

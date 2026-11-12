@@ -28,29 +28,13 @@ inline constexpr std::size_t kStreamsPerSource = 4;
 inline constexpr std::size_t kStreamsInAll = 8;
 
 /**
- * @brief Does nothing, and is no `constexpr` function, so `StreamLimits` with a limit above the table does not compile: its constructor calls this then.
+ * @brief The limits an owner of streams gives its `StreamCount`, fixed when the program is compiled.
+ * @tparam kMostPerSource The most streams one source holds open, from `1` up.
+ * @tparam kMostInAll The most streams open at once from all sources, from `1` to `kStreamsInAll`, the size of every count's table; a larger one fails the compile.
  */
-inline void StreamLimitAboveTheTable() {}
-
-/** @brief How many streams a `StreamCount` lets in, fixed when the program is compiled. */
+template <std::size_t kMostPerSource, std::size_t kMostInAll>
 struct StreamLimits {
-  /** @brief Activity Monitor's limits: `kStreamsPerSource` per source and `kStreamsInAll` in all. */
-  consteval StreamLimits() = default;
-
-  /**
-   * @brief Limits an owner of streams gives its count.
-   * @param most_per_source The most one source holds open, from `1` up.
-   * @param most_in_all The most open at once from all sources, from `1` to `kStreamsInAll`, the size of every count's table; a larger one fails the compile.
-   */
-  consteval StreamLimits(std::size_t most_per_source, std::size_t most_in_all)  // NOLINT(bugprone-easily-swappable-parameters): a limit per source and one in all, named at every call
-      : per_source(most_per_source), in_all(most_in_all) {
-    if (in_all > kStreamsInAll) {
-      StreamLimitAboveTheTable();
-    }
-  }
-
-  std::size_t per_source = kStreamsPerSource;  ///< The most one source holds open; `kStreamsPerSource` by default.
-  std::size_t in_all = kStreamsInAll;          ///< The most open at once from all sources, at most `kStreamsInAll`, the table's size; `kStreamsInAll` by default.
+  static_assert(kMostInAll <= kStreamsInAll, "a stream count's table holds kStreamsInAll streams");
 };
 
 /** @brief The streams that are open. */
@@ -58,16 +42,19 @@ class StreamCount {
 public:
   /**
    * @brief A count with no stream open.
-   * @param limits How many streams it lets in; Activity Monitor's by default.
+   * @tparam kMostPerSource The most streams one source holds open; `kStreamsPerSource`, Activity Monitor's, by default.
+   * @tparam kMostInAll The most streams open at once from all sources; `kStreamsInAll`, Activity Monitor's, by default.
+   * @param limits The limits, which name both as `StreamLimits`; none for Activity Monitor's.
    */
-  constexpr explicit StreamCount(StreamLimits limits = StreamLimits{}) : m_Limits(limits) {}
+  template <std::size_t kMostPerSource = kStreamsPerSource, std::size_t kMostInAll = kStreamsInAll>
+  constexpr explicit StreamCount([[maybe_unused]] StreamLimits<kMostPerSource, kMostInAll> limits = {}) : m_nPerSource(kMostPerSource), m_nInAll(kMostInAll) {}
 
   /**
    * @brief Counts one more stream for a source, where that is allowed.
    * @param source Where the stream was asked for from.
    * @return `true` if it was counted, and then it must be given back with
-   *         `GiveBack()`; `false` if the source holds `StreamLimits::per_source`
-   *         already or `StreamLimits::in_all` are open.
+   *         `GiveBack()`; `false` if the source holds its limit per source
+   *         already or the limit in all are open.
    */
   [[nodiscard]] bool Take(SourceAddress source);
 
@@ -84,8 +71,9 @@ private:
     SourceAddress source = 0;  ///< Whom it belongs to; `0` by default.
   };
 
-  StreamLimits m_Limits{};                    ///< How many streams it lets in; the constructor sets it, Activity Monitor's before.
-  std::array<Slot, kStreamsInAll> m_Slots{};  ///< One slot for each stream there can be; all unused at the start.
+  std::size_t m_nPerSource = kStreamsPerSource;  ///< The most streams one source holds open; the constructor sets it, `kStreamsPerSource` before.
+  std::size_t m_nInAll = kStreamsInAll;          ///< The most streams open at once, at most `kStreamsInAll`; the constructor sets it, `kStreamsInAll` before.
+  std::array<Slot, kStreamsInAll> m_Slots{};     ///< One slot for each stream there can be; all unused at the start.
 };
 
 }  // namespace prvsly::admin

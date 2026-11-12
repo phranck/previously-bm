@@ -131,6 +131,27 @@ void NdI860::InvalidateInstructionCache() {
   m_InstructionCacheAddress.fill(0xffffffffU);
 }
 
+std::uint32_t NdI860::TranslationKind(bool store) const {
+  /// PSR.U's bit in the PSR: `6`, set in user mode.
+  constexpr unsigned kPsrUser = 6;
+  /// EPSR.WP's bit in the EPSR: `14`, set where read-only pages are read-only for the supervisor too.
+  constexpr unsigned kEpsrWriteProtect = 14;
+  /// The kind's bit for user mode: `1`.
+  constexpr unsigned kUserBit = 1;
+  /// The kind's bit for a store under EPSR.WP: `2`.
+  constexpr unsigned kWriteProtectBit = 2;
+  const std::uint32_t user = (m_cregs[CR_PSR] >> kPsrUser) & 1U;
+  const std::uint32_t write_protect = store ? (m_cregs[CR_EPSR] >> kEpsrWriteProtect) & 1U : 0U;
+  return (store ? 1U : 0U) | (user << kUserBit) | (write_protect << kWriteProtectBit);
+}
+
+void NdI860::InvalidateTranslationCache() { m_TranslationCache.fill(Translation{}); }
+
+void NdI860::SetDirbase(std::uint32_t value) {
+  m_cregs[CR_DIRBASE] = value;
+  InvalidateTranslationCache();
+}
+
 void NdI860::ExecuteDelaySlot(std::uint32_t original_pc) {
   m_DimCcValid = false;
   DimSwitch();

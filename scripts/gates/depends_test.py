@@ -156,6 +156,15 @@ class GateTest(unittest.TestCase):
         self.write("tests/circle/heap_test.cpp", '#include "core/testing/check.hpp"\n')
         self.assertEqual(self.problems(), [])
 
+    def test_custom_test_from_another_tests_source(self):
+        self.write("tests/circle/module.mk", (
+            "MODULES += tests/circle\ntests/circle.sources :=\ntests/circle.depends :=\n"
+            "tests/circle.test_depends := core/testing\ntests/circle.tests :=\n"
+            "ifdef HOST_TESTS\nCUSTOM_TESTS += tests/circle/read_test tests/circle/read_off_test\n"
+            "tests/circle/read_off_test.sources := tests/circle/read_test.cpp\nendif\n"))
+        self.write("tests/circle/read_test.cpp", '#include "core/testing/check.hpp"\n')
+        self.assertEqual(self.problems(), [])
+
     def test_include_not_rooted(self):
         self.append("boards/pi/kernel/kernel.cpp", '#include "view.hpp"\n')
         self.assertOnly("boards/pi/kernel/kernel.cpp: #include \"view.hpp\" doesn't name the file from the tree's root")

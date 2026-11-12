@@ -81,11 +81,13 @@ void I860Runner::Run() {
       continue;
     }
     m_pBoard->TakeMessages();
-    if (m_pBoard->Halted()) {
-      // A halted i860 uses its cycles up without running, and looks at its messages again at the next grant.
+    // A halted i860 uses its cycles up without running, and looks at its messages again at the next grant. The
+    // round ends here even where a grant came after the cycles were used up: the next round uses that one up too.
+    const bool halted = m_pBoard->Halted();
+    if (halted) {
       m_Budget.store(0);
     }
-    if (m_Budget.load() <= 0) {
+    if (halted || m_Budget.load() <= 0) {
       m_bWaiting.store(true);
       // Tested again now that the flag is set: a grant that came before the flag sent no wake.
       if (m_Budget.load() <= 0 && !m_bStop.load() && m_State.load() == State::Run) {

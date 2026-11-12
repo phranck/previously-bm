@@ -115,8 +115,14 @@ public:
   /** @brief Reads a control register. @param control The register. @return Its value. */
   [[nodiscard]] std::uint32_t ReadControl(Control control) const { return m_cregs[static_cast<std::size_t>(control)]; }
 
-  /** @brief Writes a control register for setup and tests. @param control The register. @param value Its new value. */
-  void WriteControl(Control control, std::uint32_t value) { m_cregs[static_cast<std::size_t>(control)] = value; }
+  /** @brief Writes a control register for setup and tests. Writing `dirbase` empties the translation cache, as a store to it by the i860 does. @param control The register. @param value Its new value. */
+  void WriteControl(Control control, std::uint32_t value) {
+    if (control == Control::Dirbase) {
+      SetDirbase(value);
+    } else {
+      m_cregs[static_cast<std::size_t>(control)] = value;
+    }
+  }
 
   /** @brief Reads an integer register. @param index Its number, from 0 to 31. @return Its value. */
   [[nodiscard]] std::uint32_t ReadInteger(std::size_t index) const { return m_iregs[index]; }
@@ -185,6 +191,55 @@ private:
   void SetConditionCode(std::uint32_t value);
   /** @brief Invalidates every tagged instruction pair. */
   void InvalidateInstructionCache();
+
+  /// The bits of an address that lie inside its page: `12`, for the i860's 4 KiB pages.
+  static constexpr unsigned kPageShift = 12;
+  /// The mask of an address's offset inside its page: `0xfff`.
+  static constexpr std::uint32_t kPageOffsetMask = (1U << kPageShift) - 1U;
+  /// How many pages the translation cache holds: `1024`, direct mapped by the low ten bits of the virtual page number, so 4 MiB of adjoining pages, as much as the board's VRAM, never share an entry.
+  static constexpr std::size_t kTranslationEntries = 1024;
+  /// An entry's page while it holds no translation: `0xffffffff`, which is no page's address, as a page's low twelve bits are clear.
+  static constexpr std::uint32_t kNoTranslation = 0xffffffffU;
+
+  /**
+   * @brief One virtual page's translation, as a walk of the page tables gave it.
+   *
+   * `get_address_translation()` answers from an entry only what a walk has already answered for the same page and the
+   * same kind of access (`TranslationKind()`) since the cache was last emptied. Such an answer is the walk's: the same
+   * physical address, no trap, and the accessed bits the walk has already written into the directory and the table.
+   * Everything else walks the page tables: a page the cache does not hold, a kind of access no walk has allowed for
+   * the page yet, such as the first store to a page that was only read, and every access that traps. A walk that
+   * traps also drops the page's entry, and one that finds another physical page forgets what was allowed before.
+   *
+   * The cache relies on one thing. A directory or table entry that a walk has read keeps its value until `dirbase`
+   * is written. The i860 gives its software ITI for this: a value stored to `dirbase` with ITI set empties the
+   * processor's own translation cache, for software to do once it has changed its page tables. Every store to
+   * `dirbase` empties this cache, with ITI or without, and so does a reset (`SetDirbase()`). A guest that changes a
+   * present entry, or clears its accessed or dirty bit, and does not write `dirbase` afterwards keeps the old
+   * translation for the kinds of access already allowed, where a walk on every access would follow the change at
+   * once.
+   */
+  struct Translation {
+    std::uint32_t page = kNoTranslation;  ///< The virtual page's address, its low twelve bits clear, or `kNoTranslation` while the entry holds none.
+    std::uint32_t frame = 0;              ///< The physical page's address, its low twelve bits clear; `0` while the entry holds none.
+    std::uint32_t kinds = 0;              ///< The kinds of access a walk has allowed for the page, bit `n` for kind `n` of `TranslationKind()`; `0` while the entry holds none.
+  };
+
+  /**
+   * @brief Names the kind of an access, for everything a walk of the page tables decides by.
+   *
+   * A walk allows or refuses an access by whether it stores data, by PSR.U, and for a store by EPSR.WP, which keeps
+   * the supervisor from writing read-only pages. A load and an instruction fetch are one kind, because they differ
+   * only in the trap a refused one takes, and no refused access is kept.
+   *
+   * @param store Whether the access stores data.
+   * @return The kind, from `0` to `7`: bit 0 set for a store, bit 1 in user mode, bit 2 for a store under EPSR.WP.
+   */
+  [[nodiscard]] std::uint32_t TranslationKind(bool store) const;
+  /** @brief Empties the translation cache, so the next access to every page walks the page tables. */
+  void InvalidateTranslationCache();
+  /** @brief Writes `dirbase` and empties the translation cache, whose entries hold for one value of it. @param value The register's new value. */
+  void SetDirbase(std::uint32_t value);
   /** @brief Advances the execution-side DIM state at a pair boundary. */
   void DimSwitch();
   /** @brief Enters the trap vector and saves the architectural state. @param savepc The PC to save in FIR unless a delay slot has its own. */
@@ -263,6 +318,7 @@ private:
   bool m_DimCcValid;
   std::array<std::uint64_t, 512> m_InstructionCache;         ///< Aligned instruction pairs tagged by virtual address.
   std::array<std::uint32_t, 512> m_InstructionCacheAddress;  ///< Each pair's virtual address, or `0xffffffff` when invalid.
+  std::array<Translation, kTranslationEntries> m_TranslationCache{};  ///< The walked pages, each at the index its virtual page number's low ten bits give; every entry empty at the start.
   Bus *m_pBus;
   Program m_Program;
   Program *m_program;
@@ -355,6 +411,7 @@ private:
   std::uint64_t ifetch64(std::uint32_t pc);
   std::uint32_t ifetch(std::uint32_t pc);
   std::uint32_t get_address_translation(std::uint32_t vaddr, int is_dataref, int is_write);
+  std::uint32_t walk_page_tables(std::uint32_t vaddr, int is_dataref, int is_write, bool &translated);
   std::uint32_t readmemi_emu(std::uint32_t addr, int size);
   float get_fval_from_optype_s(std::uint32_t insn, int optype);
   double get_fval_from_optype_d(std::uint32_t insn, int optype);

@@ -375,12 +375,14 @@ uint32_t NdI860::ifetch (uint32_t pc)
      vaddr:      virtual address
      is_dataref: 1 = load/store, 0 = instruction fetch.
      is_write:   1 = writing to vaddr, 0 = reading from vaddr
-   The last two arguments are only used to determine what types
+     translated: set where the walk gives an address, cleared where
+                 it traps.
+   The second and third arguments are only used to determine what types
    of traps should be taken.
 
    Page tables must always be in memory (not cached).  So the routine
    here only accesses memory.  */
-uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref, int is_write)
+uint32_t NdI860::walk_page_tables (uint32_t vaddr, int is_dataref, int is_write, bool &translated)
 {
 	uint32_t vdir = (vaddr >> 22) & 0x3ff;
 	uint32_t vpage = (vaddr >> 12) & 0x3ff;
@@ -396,6 +398,7 @@ uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref, int is
 	uint32_t ttpde = 0;
 	uint32_t ttpte = 0;
 
+	translated = false;
 	assert (GET_DIRBASE_ATE ());
 
 	/* Get page directory entry at DTB:DIR:00.  */
@@ -519,7 +522,40 @@ uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref, int is
 				vaddr, ret);
 #endif
 
+	translated = true;
 	return ret;
+}
+
+
+/* Translate a virtual address through the cache of walked pages (see
+   NdI860::Translation for what it holds and what it relies on).  The
+   arguments are walk_page_tables()'s, and so are the address returned
+   and the traps taken.  */
+uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref, int is_write)
+{
+	const uint32_t kind = TranslationKind (is_dataref && is_write);
+	const uint32_t page = vaddr & ~kPageOffsetMask;
+	Translation &entry = m_TranslationCache[(vaddr >> kPageShift) & (kTranslationEntries - 1)];
+
+	if (entry.page == page && ((entry.kinds >> kind) & 1))
+		return entry.frame | (vaddr & kPageOffsetMask);
+
+	bool translated = false;
+	const uint32_t paddr = walk_page_tables (vaddr, is_dataref, is_write, translated);
+	if (!translated)
+	{
+		/* A trap is never answered from the cache, and it ends what the
+		   cache held for its page.  */
+		if (entry.page == page)
+			entry = Translation{};
+		return paddr;
+	}
+
+	const uint32_t frame = paddr & ~kPageOffsetMask;
+	if (entry.page != page || entry.frame != frame)
+		entry = Translation{page, frame, 0};
+	entry.kinds |= 1U << kind;
+	return paddr;
 }
 
 
@@ -999,6 +1035,12 @@ void NdI860::insn_st_ctrl (uint32_t insn)
 		uint32_t enew = get_iregval (isrc1) & 0x003e01ef;
 		uint32_t tmp = m_cregs[CR_FSR] & ~0x003e01ef;
 		m_cregs[CR_FSR] = enew | tmp;
+	}
+	else if (csrc2 == CR_DIRBASE)
+	{
+		/* Every store empties the translation cache, as ITI empties
+		   the i860's own.  */
+		SetDirbase (get_iregval (isrc1));
 	}
 	else if (csrc2 != CR_FIR)
 		m_cregs[csrc2] = get_iregval (isrc1);
@@ -4449,8 +4491,9 @@ void NdI860::reset_i860 ()
 	   Steppings (XP): 0, 2, 3, 4 = (A0, B0, B1, B2) (any others?).  */
 	m_cregs[CR_EPSR] = 0x00040601;
 
-	/* NeXTdimension reset starts through CS8.  */
-	m_cregs[CR_DIRBASE] = 0x00000080;
+	/* NeXTdimension reset starts through CS8, with an empty translation
+	   cache.  */
+	SetDirbase (0x00000080);
 
 	/* Set fir, fsr, KR, KI, MERGE, T to undefined.  */
 	m_cregs[CR_FIR] = 0xaa55aa55;

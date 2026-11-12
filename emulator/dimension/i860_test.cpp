@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <span>
 #include <string>
 #include <vector>
@@ -27,6 +28,8 @@ constexpr const char *kName = "dimension i860";
 constexpr std::uint32_t kResetPc = 0xffffff00;
 constexpr std::uint32_t kRomBase = 0xfffe0000;
 constexpr std::size_t kRomBytes = std::size_t{128} * 1024;
+/** @brief The physical RAM's size: `65536` bytes from address `0`, sixteen pages for page tables and data. */
+constexpr std::size_t kRamBytes = std::size_t{64} * 1024;
 
 /** @brief Encodes `addu #immediate,isrc2,idest`. */
 constexpr std::uint32_t AddImmediate(std::uint16_t immediate, std::uint32_t source2, std::uint32_t destination) {
@@ -86,17 +89,106 @@ constexpr std::uint32_t CompareGreater(std::uint32_t source1, std::uint32_t sour
   return 0x48000034U | (source1 << 11) | (source2 << 21) | (destination << 16);
 }
 
+/** @brief Encodes `ld.b r0(isrc2),idest`. */
+constexpr std::uint32_t LoadByte(std::uint32_t source2, std::uint32_t destination) { return (source2 << 21) | (destination << 16); }
+
+/** @brief Encodes `ld.s r0(isrc2),idest`. */
+constexpr std::uint32_t LoadShort(std::uint32_t source2, std::uint32_t destination) { return 0x10000000U | (source2 << 21) | (destination << 16); }
+
+/** @brief Encodes `st.b isrc1,0(isrc2)`. */
+constexpr std::uint32_t StoreByte(std::uint32_t source1, std::uint32_t source2) { return 0x0c000000U | (source2 << 21) | (source1 << 11); }
+
+/** @brief Encodes `st.s isrc1,0(isrc2)`. */
+constexpr std::uint32_t StoreShort(std::uint32_t source1, std::uint32_t source2) { return 0x1c000000U | (source2 << 21) | (source1 << 11); }
+
+/** @brief Encodes `fld.l isrc1(isrc2),fdest`. */
+constexpr std::uint32_t LoadSingle(std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return 0x20000002U | (source2 << 21) | (destination << 16) | (source1 << 11);
+}
+
+/** @brief Encodes `fst.l fdest,isrc1(isrc2)`. */
+constexpr std::uint32_t StoreSingle(std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return 0x28000002U | (source2 << 21) | (destination << 16) | (source1 << 11);
+}
+
+/** @brief Encodes `br lbroff`. */
+constexpr std::uint32_t Branch(std::int32_t offset) { return 0x68000000U | (static_cast<std::uint32_t>(offset) & 0x03ffffffU); }
+
 /** @brief An FP escape with its D bit set and an invalid extended opcode. */
 constexpr std::uint32_t kIllegalDualFloating = 0x4800027fU;
 /** @brief A reserved primary opcode that always takes an instruction trap. */
 constexpr std::uint32_t kIllegalInstruction = 0x18000000U;
+/** @brief An instruction that changes no register a test reads: `addu 0,r0,r0`. */
+constexpr std::uint32_t kNoOperation = AddImmediate(0, 0, 0);
+
+/** @brief A page's size: `4096` bytes. */
+constexpr std::uint32_t kPageBytes = 4096;
+/** @brief A directory or table entry's P bit: the page is present. */
+constexpr std::uint32_t kEntryPresent = 1U << 0;
+/** @brief Its W bit: the page may be written in user mode, and by the supervisor under EPSR.WP. */
+constexpr std::uint32_t kEntryWritable = 1U << 1;
+/** @brief Its U bit: the page may be reached in user mode. */
+constexpr std::uint32_t kEntryUser = 1U << 2;
+/** @brief Its A bit, which a walk sets. */
+constexpr std::uint32_t kEntryAccessed = 1U << 5;
+/** @brief A table entry's D bit, without which a store traps. */
+constexpr std::uint32_t kEntryDirty = 1U << 6;
+/** @brief A page every access is allowed on: present, writable, for user mode, and dirty. */
+constexpr std::uint32_t kEntryOpen = kEntryPresent | kEntryWritable | kEntryUser | kEntryDirty;
+/** @brief PSR.U: user mode. */
+constexpr std::uint32_t kPsrUser = 1U << 6;
+/** @brief PSR.DAT: a data access trapped. */
+constexpr std::uint32_t kPsrDataTrap = 1U << 11;
+/** @brief EPSR.WP: the supervisor cannot write read-only pages either. */
+constexpr std::uint32_t kEpsrWriteProtect = 1U << 14;
+/** @brief EPSR.BE: data is big-endian. */
+constexpr std::uint32_t kEpsrBigEndian = 1U << 23;
+/** @brief `dirbase`'s ITI bit, which also empties the instruction cache. */
+constexpr std::uint32_t kDirbaseInvalidate = 1U << 5;
+/** @brief The page directory's physical address in the paging tests. */
+constexpr std::uint32_t kDirectory = 0x1000;
+/** @brief The physical address of the page table for the low 4 MiB, where the data pages are. */
+constexpr std::uint32_t kLowTable = 0x2000;
+/** @brief The physical address of the page table for the top 4 MiB, where the ROM's code is. */
+constexpr std::uint32_t kHighTable = 0x3000;
+/** @brief The first physical page for data; the pages after it are data too. */
+constexpr std::uint32_t kFirstFrame = 0x4000;
+/** @brief The first virtual data page; the pages after it are data too. */
+constexpr std::uint32_t kDataPage = 0x00010000;
+/** @brief `dirbase` with the directory, translation on and CS8 off. */
+constexpr std::uint32_t kPaging = kDirectory | 1U;
 
 /** @brief Physical ROM and RAM, including the board's callback word order. */
 class Memory final : public NdI860::Bus {
 public:
   std::array<std::uint8_t, kRomBytes> rom{};       ///< CS8 bytes.
-  std::array<std::uint8_t, 64> ram{};              ///< Physical data bytes.
-  std::vector<std::string> calls;                  ///< Accesses, in callback order.
+  std::array<std::uint8_t, kRamBytes> ram{};       ///< Physical data bytes.
+  std::vector<std::string> calls;                  ///< The core's accesses, in callback order: `R32`, `W32`, `R64`, `W64`, `R128`, `W128` or `CS8`, a colon and the address in decimal.
+
+  /** @brief Reads a big-endian word from the RAM. @param physical Its first byte's index. @return The word, with `0` for every byte beyond the RAM. */
+  std::uint32_t Word(std::uint32_t physical) const {
+    std::uint32_t value = 0;
+    for (std::size_t index = 0; index < 4; ++index) {
+      const std::uint8_t byte = physical + index < ram.size() ? ram.at(physical + static_cast<std::uint32_t>(index)) : 0;
+      value |= static_cast<std::uint32_t>(byte) << (24 - index * 8);
+    }
+    return value;
+  }
+
+  /** @brief Writes a big-endian word into the RAM. @param physical Its first byte's index; bytes beyond the RAM are dropped. @param value The word. */
+  void SetWord(std::uint32_t physical, std::uint32_t value) {
+    for (std::size_t index = 0; index < 4; ++index) {
+      if (physical + index < ram.size()) {
+        ram.at(physical + static_cast<std::uint32_t>(index)) = static_cast<std::uint8_t>(value >> (24 - index * 8));
+      }
+    }
+  }
+
+  /** @brief Reads a page table entry as the core reads it, in little-endian mode, without recording a call. @param address The entry's address. @return The entry. */
+  std::uint32_t Entry(std::uint32_t address) const { return Word(address ^ 4); }
+
+  /** @brief Writes a page table entry as the core writes it, in little-endian mode, without recording a call. @param address The entry's address. @param value The entry. */
+  void SetEntry(std::uint32_t address, std::uint32_t value) { SetWord(address ^ 4, value); }
 
   /** @brief Writes an instruction into the ROM. @param address Its physical address. @param value The instruction. */
   void Instruction(std::uint32_t address, std::uint32_t value) {
@@ -126,13 +218,8 @@ public:
   }
 
   std::uint32_t Read32(std::uint32_t address, bool big_endian) override {
-    const std::uint32_t physical = big_endian ? address : address ^ 4;
-    uint32_t value = 0;
-    for (std::size_t index = 0; index < 4; ++index) {
-      const std::uint8_t byte = physical + index < ram.size() ? ram.at(physical + static_cast<std::uint32_t>(index)) : 0;
-      value |= static_cast<std::uint32_t>(byte) << (24 - index * 8);
-    }
-    return value;
+    calls.push_back("R32:" + std::to_string(address));
+    return Word(big_endian ? address : address ^ 4);
   }
 
   std::array<std::uint32_t, 2> Read64(std::uint32_t address, bool big_endian) override {
@@ -144,9 +231,9 @@ public:
       return {InstructionWord(address), InstructionWord(address + 4)};
     }
     if (big_endian) {
-      return {Read32(address + 4, true), Read32(address, true)};
+      return {Word(address + 4), Word(address)};
     }
-    return {Read32(address, true), Read32(address + 4, true)};
+    return {Word(address), Word(address + 4)};
   }
 
   std::array<std::uint32_t, 4> Read128(std::uint32_t address, bool big_endian) override {
@@ -158,9 +245,9 @@ public:
       return {InstructionWord(address), InstructionWord(address + 4), InstructionWord(address + 8), InstructionWord(address + 12)};
     }
     if (big_endian) {
-      return {Read32(address + 4, true), Read32(address, true), Read32(address + 12, true), Read32(address + 8, true)};
+      return {Word(address + 4), Word(address), Word(address + 12), Word(address + 8)};
     }
-    return {Read32(address, true), Read32(address + 4, true), Read32(address + 8, true), Read32(address + 12, true)};
+    return {Word(address), Word(address + 4), Word(address + 8), Word(address + 12)};
   }
 
   void Write8(std::uint32_t address, std::uint8_t value, bool big_endian) override {
@@ -181,35 +268,31 @@ public:
   }
 
   void Write32(std::uint32_t address, std::uint32_t value, bool big_endian) override {
-    const std::uint32_t physical = big_endian ? address : address ^ 4;
-    for (std::size_t index = 0; index < 4; ++index) {
-      if (physical + index < ram.size()) {
-        ram.at(physical + static_cast<std::uint32_t>(index)) = static_cast<std::uint8_t>(value >> (24 - index * 8));
-      }
-    }
+    calls.push_back("W32:" + std::to_string(address));
+    SetWord(big_endian ? address : address ^ 4, value);
   }
 
   void Write64(std::uint32_t address, const std::array<std::uint32_t, 2> &value, bool big_endian) override {
     calls.push_back("W64:" + std::to_string(address));
     if (big_endian) {
-      Write32(address + 4, value.at(0), true);
-      Write32(address, value.at(1), true);
+      SetWord(address + 4, value.at(0));
+      SetWord(address, value.at(1));
     } else {
-      Write32(address, value.at(0), true);
-      Write32(address + 4, value.at(1), true);
+      SetWord(address, value.at(0));
+      SetWord(address + 4, value.at(1));
     }
   }
 
   void Write128(std::uint32_t address, const std::array<std::uint32_t, 4> &value, bool big_endian) override {
     calls.push_back("W128:" + std::to_string(address));
     if (big_endian) {
-      Write32(address + 4, value.at(0), true);
-      Write32(address, value.at(1), true);
-      Write32(address + 12, value.at(2), true);
-      Write32(address + 8, value.at(3), true);
+      SetWord(address + 4, value.at(0));
+      SetWord(address, value.at(1));
+      SetWord(address + 12, value.at(2));
+      SetWord(address + 8, value.at(3));
     } else {
       for (std::size_t index = 0; index < 4; ++index) {
-        Write32(address + static_cast<std::uint32_t>(index * 4), value.at(index), true);
+        SetWord(address + static_cast<std::uint32_t>(index * 4), value.at(index));
       }
     }
   }
@@ -221,6 +304,84 @@ public:
            (static_cast<std::uint32_t>(rom.at(offset + 2)) << 16) | (static_cast<std::uint32_t>(rom.at(offset + 3)) << 24);
   }
 };
+
+/** @brief The address of the directory's entry for a virtual address. @param address The virtual address. @return The entry's physical address. */
+constexpr std::uint32_t DirectoryEntry(std::uint32_t address) { return kDirectory + ((address >> 22) << 2); }
+
+/** @brief The address of a page table's entry for a virtual address. @param table The table's physical address. @param address The virtual address. @return The entry's physical address. */
+constexpr std::uint32_t TableEntry(std::uint32_t table, std::uint32_t address) { return table + (((address >> 12) & 0x3ffU) << 2); }
+
+/** @brief The address of a data page's entry in the low table. @param page The virtual page. @return The entry's physical address. */
+constexpr std::uint32_t DataEntry(std::uint32_t page) { return TableEntry(kLowTable, page); }
+
+/**
+ * @brief Builds the directory with both tables, and maps the ROM's page of the reset PC onto itself for every mode.
+ * @param memory The memory, whose RAM gets the entries.
+ */
+void BuildPageTables(Memory &memory) {
+  memory.SetEntry(DirectoryEntry(kDataPage), kLowTable | kEntryPresent | kEntryWritable | kEntryUser);
+  memory.SetEntry(DirectoryEntry(kResetPc), kHighTable | kEntryPresent | kEntryWritable | kEntryUser);
+  memory.SetEntry(TableEntry(kHighTable, kResetPc), (kResetPc & ~(kPageBytes - 1)) | kEntryPresent | kEntryUser);
+}
+
+/** @brief How often the core read one page table entry. @param memory The memory. @param entry The entry's physical address. @return The count of its reads. */
+std::ptrdiff_t Reads(const Memory &memory, std::uint32_t entry) { return std::ranges::count(memory.calls, "R32:" + std::to_string(entry)); }
+
+/**
+ * @brief The address of a step's pair.
+ *
+ * The paging tests run steps: one instruction and a no-operation, then `bri r1` and its delay slot, which lead to the
+ * next step. The trap vector holds `bri r1` too, so a step that traps leads on the same way.
+ *
+ * @param step The step's number, from `0`.
+ * @return Its first instruction's virtual and physical address in the ROM.
+ */
+constexpr std::uint32_t StepAddress(std::uint32_t step) { return kResetPc + 8 + (step * 16); }
+
+/**
+ * @brief Writes an instruction the core fetches without CS8.
+ *
+ * The bus gives such a pair as a big-endian 64-bit word, whose first instruction is the word at the higher address.
+ * So the instruction for an address is the ROM's word at that address with bit 2 flipped.
+ *
+ * @param memory The memory.
+ * @param address The instruction's virtual and physical address.
+ * @param instruction The instruction.
+ */
+void PutPagedInstruction(Memory &memory, std::uint32_t address, std::uint32_t instruction) { memory.Instruction(address ^ 4U, instruction); }
+
+/** @brief Writes `bri r1` and its delay slot. @param memory The memory. @param address The pair's address. */
+void PutDispatch(Memory &memory, std::uint32_t address) {
+  PutPagedInstruction(memory, address, BranchIndirect(1));
+  PutPagedInstruction(memory, address + 4, kNoOperation);
+}
+
+/** @brief Writes a step. @param memory The memory. @param step The step's number. @param instruction Its instruction. */
+void PutStep(Memory &memory, std::uint32_t step, std::uint32_t instruction) {
+  PutPagedInstruction(memory, StepAddress(step), instruction);
+  PutPagedInstruction(memory, StepAddress(step) + 4, kNoOperation);
+  PutDispatch(memory, StepAddress(step) + 8);
+}
+
+/** @brief Runs a step from the `bri r1` the PC stands at. @param core The core. @param step The step's number. */
+void RunStep(NdI860 &core, std::uint32_t step) {
+  core.WriteInteger(1, StepAddress(step));
+  core.RunCycle();
+  core.RunCycle();
+}
+
+/**
+ * @brief Prepares a core for the paging tests: big-endian data, the page tables of `BuildPageTables()` and the trap
+ *        vector's `bri r1`.
+ * @param memory The core's memory.
+ * @param core The core.
+ */
+void StartPaging(Memory &memory, NdI860 &core) {
+  BuildPageTables(memory);
+  PutDispatch(memory, kResetPc);
+  core.WriteControl(Control::Epsr, core.ReadControl(Control::Epsr) | kEpsrBigEndian);
+  core.WriteControl(Control::Dirbase, kPaging);
+}
 
 /** @brief Checks aligned instruction fetches, cache hits and ITI invalidation. */
 void TestInstructionCache() {
@@ -280,6 +441,303 @@ void TestInstructionCache() {
               std::ranges::count(memory.calls, "R64:" + std::to_string(code + 8)) == 1,
           kName, "ITI invalidates the tagged instruction pair");
   }
+}
+
+/** @brief Checks that a walked page is answered without the page tables, and every way the cache is emptied. */
+void TestTranslationCache() {
+  constexpr std::uint32_t kSecondPage = kDataPage + kPageBytes;
+  constexpr std::uint32_t kSecondFrame = kFirstFrame + kPageBytes;
+  Memory memory;
+  NdI860 core{memory};
+  StartPaging(memory, core);
+  memory.SetEntry(DataEntry(kDataPage), kFirstFrame | kEntryOpen);
+  memory.SetEntry(DataEntry(kSecondPage), kSecondFrame | kEntryOpen);
+  memory.SetWord(kFirstFrame, 0x11223344);
+  memory.SetWord(kFirstFrame + 8, 0x55667788);
+  memory.SetWord(kSecondFrame, 0x99aabbcc);
+  PutStep(memory, 0, LoadLong(0, 2, 3));
+  PutStep(memory, 1, LoadLong(0, 6, 4));
+  PutStep(memory, 2, LoadLong(0, 7, 5));
+  PutStep(memory, 3, StoreControl(16, 2));
+  PutStep(memory, 4, StoreControl(17, 2));
+  core.WriteInteger(2, kDataPage);
+  core.WriteInteger(6, kDataPage + 8);
+  core.WriteInteger(7, kSecondPage);
+  core.WriteInteger(16, kPaging);
+  core.WriteInteger(17, kPaging | kDirbaseInvalidate);
+
+  RunStep(core, 0);
+  Check(core.ReadInteger(3) == 0x11223344 && Reads(memory, DataEntry(kDataPage)) == 1, kName, "the first load from a page walks the page tables");
+  Check((memory.Entry(DirectoryEntry(kDataPage)) & kEntryAccessed) != 0 && (memory.Entry(DataEntry(kDataPage)) & kEntryAccessed) != 0, kName,
+        "the walk sets the accessed bit of the directory's and of the table's entry");
+  RunStep(core, 1);
+  Check(core.ReadInteger(4) == 0x55667788 && Reads(memory, DataEntry(kDataPage)) == 1, kName,
+        "a second load from a walked page reads no page table entry");
+  RunStep(core, 2);
+  Check(core.ReadInteger(5) == 0x99aabbcc && Reads(memory, DataEntry(kSecondPage)) == 1 && Reads(memory, DataEntry(kDataPage)) == 1, kName,
+        "another page is walked on its own");
+  RunStep(core, 3);
+  RunStep(core, 0);
+  Check(Reads(memory, DataEntry(kDataPage)) == 2, kName, "a store to dirbase without ITI empties the translation cache");
+  core.WriteControl(Control::Dirbase, kPaging);
+  RunStep(core, 0);
+  Check(Reads(memory, DataEntry(kDataPage)) == 3, kName, "a write to dirbase from outside empties the translation cache");
+  RunStep(core, 4);
+  RunStep(core, 0);
+  Check(Reads(memory, DataEntry(kDataPage)) == 4 && core.ReadControl(Control::Dirbase) == kPaging, kName,
+        "a store to dirbase with ITI empties the translation cache and leaves ITI clear");
+}
+
+/** @brief Checks that a store to a page that was only read walks, takes the dirty-bit trap, and is answered from the cache once it went through. */
+void TestTranslationOfStores() {
+  constexpr std::uint32_t kBefore = 0x01020304;
+  constexpr std::uint32_t kStored = 0xa1b2c3d4;
+  Memory memory;
+  NdI860 core{memory};
+  StartPaging(memory, core);
+  memory.SetEntry(DataEntry(kDataPage), kFirstFrame | kEntryPresent | kEntryWritable | kEntryUser);
+  memory.SetWord(kFirstFrame, kBefore);
+  PutStep(memory, 0, LoadLong(0, 2, 3));
+  PutStep(memory, 1, StoreLong(5, 2));
+  core.WriteInteger(2, kDataPage);
+  core.WriteInteger(5, kStored);
+
+  RunStep(core, 0);
+  RunStep(core, 1);
+  Check(core.ReadInteger(3) == kBefore && (core.ReadControl(Control::Psr) & kPsrDataTrap) != 0 && core.Pc() == kResetPc &&
+            core.ReadControl(Control::Fir) == StepAddress(1) && memory.Word(kFirstFrame) == kBefore,
+        kName, "the first store to a page that was only read takes the trap for its clear dirty bit");
+  memory.SetEntry(DataEntry(kDataPage), memory.Entry(DataEntry(kDataPage)) | kEntryDirty);
+  RunStep(core, 1);
+  Check((core.ReadControl(Control::Psr) & kPsrDataTrap) == 0 && memory.Word(kFirstFrame) == kStored, kName,
+        "the store goes through once the dirty bit is set, without a write to dirbase");
+  const std::ptrdiff_t walks = Reads(memory, DataEntry(kDataPage));
+  core.WriteInteger(5, kBefore);
+  RunStep(core, 1);
+  Check(memory.Word(kFirstFrame) == kBefore && Reads(memory, DataEntry(kDataPage)) == walks, kName,
+        "a second store to the page reads no page table entry");
+}
+
+/** @brief Checks the traps the cache must not hide: another mode, another protection, and a page that came, went or moved. */
+void TestTranslationTraps() {
+  constexpr std::uint32_t kValue = 0x11223344;
+  constexpr std::uint32_t kOther = 0x55667788;
+  constexpr std::uint32_t kUntouched = 0x5a5a5a5a;
+  {
+    Memory memory;
+    NdI860 core{memory};
+    StartPaging(memory, core);
+    memory.SetEntry(DataEntry(kDataPage), kFirstFrame | kEntryPresent | kEntryWritable | kEntryDirty);
+    memory.SetWord(kFirstFrame, kValue);
+    PutStep(memory, 0, LoadLong(0, 2, 3));
+    core.WriteInteger(2, kDataPage);
+    RunStep(core, 0);
+    const bool loaded = core.ReadInteger(3) == kValue;
+    core.WriteInteger(3, kUntouched);
+    core.WriteControl(Control::Psr, kPsrUser);
+    RunStep(core, 0);
+    Check(loaded && (core.ReadControl(Control::Psr) & kPsrDataTrap) != 0 && core.ReadInteger(3) == kUntouched, kName,
+          "a supervisor page the supervisor has read still traps in user mode");
+  }
+  {
+    Memory memory;
+    NdI860 core{memory};
+    StartPaging(memory, core);
+    memory.SetEntry(DataEntry(kDataPage), kFirstFrame | kEntryPresent | kEntryUser | kEntryDirty);
+    PutStep(memory, 0, StoreLong(5, 2));
+    core.WriteInteger(2, kDataPage);
+    core.WriteInteger(5, kValue);
+    RunStep(core, 0);
+    const bool stored = memory.Word(kFirstFrame) == kValue;
+    core.WriteControl(Control::Epsr, core.ReadControl(Control::Epsr) | kEpsrWriteProtect);
+    core.WriteInteger(5, kOther);
+    RunStep(core, 0);
+    Check(stored && (core.ReadControl(Control::Psr) & kPsrDataTrap) != 0 && memory.Word(kFirstFrame) == kValue, kName,
+          "a read-only page the supervisor has written still traps under EPSR.WP");
+  }
+  {
+    Memory memory;
+    NdI860 core{memory};
+    StartPaging(memory, core);
+    memory.SetEntry(DataEntry(kDataPage), kFirstFrame | (kEntryOpen & ~kEntryPresent));
+    memory.SetWord(kFirstFrame, kValue);
+    PutStep(memory, 0, LoadLong(0, 2, 3));
+    core.WriteInteger(2, kDataPage);
+    core.WriteInteger(3, kUntouched);
+    RunStep(core, 0);
+    const bool trapped = (core.ReadControl(Control::Psr) & kPsrDataTrap) != 0 && core.ReadInteger(3) == kUntouched;
+    memory.SetEntry(DataEntry(kDataPage), kFirstFrame | kEntryOpen);
+    RunStep(core, 0);
+    Check(trapped && (core.ReadControl(Control::Psr) & kPsrDataTrap) == 0 && core.ReadInteger(3) == kValue, kName,
+          "a page that was missing is walked again once it is present, without a write to dirbase");
+  }
+  {
+    Memory memory;
+    NdI860 core{memory};
+    StartPaging(memory, core);
+    memory.SetEntry(DataEntry(kDataPage), kFirstFrame | kEntryOpen);
+    memory.SetWord(kFirstFrame, kValue);
+    PutStep(memory, 0, LoadLong(0, 2, 3));
+    PutStep(memory, 1, StoreLong(5, 2));
+    core.WriteInteger(2, kDataPage);
+    core.WriteInteger(5, kOther);
+    RunStep(core, 0);
+    memory.SetEntry(DataEntry(kDataPage), 0);
+    RunStep(core, 1);
+    const bool store_trapped = (core.ReadControl(Control::Psr) & kPsrDataTrap) != 0 && memory.Word(kFirstFrame) == kValue;
+    core.WriteInteger(3, kUntouched);
+    RunStep(core, 0);
+    Check(store_trapped && (core.ReadControl(Control::Psr) & kPsrDataTrap) != 0 && core.ReadInteger(3) == kUntouched, kName,
+          "a walk that traps ends what the cache held for the page");
+  }
+  {
+    constexpr std::uint32_t kSecondFrame = kFirstFrame + kPageBytes;
+    Memory memory;
+    NdI860 core{memory};
+    StartPaging(memory, core);
+    memory.SetEntry(DataEntry(kDataPage), kFirstFrame | kEntryOpen);
+    memory.SetWord(kFirstFrame, kValue);
+    PutStep(memory, 0, LoadLong(0, 2, 3));
+    PutStep(memory, 1, StoreLong(5, 2));
+    core.WriteInteger(2, kDataPage);
+    core.WriteInteger(5, kOther);
+    RunStep(core, 0);
+    memory.SetEntry(DataEntry(kDataPage), kSecondFrame | kEntryOpen);
+    RunStep(core, 1);
+    RunStep(core, 0);
+    Check(memory.Word(kFirstFrame) == kValue && memory.Word(kSecondFrame) == kOther && core.ReadInteger(3) == kOther, kName,
+          "a walk that finds the page elsewhere replaces what the cache held for it");
+  }
+}
+
+/** @brief A fixed sequence of numbers, for the comparison of two cores. */
+class Sequence {
+public:
+  /** @brief Gives the next number. @return Its 32 bits, never all clear. */
+  std::uint32_t Next() {
+    m_State ^= m_State << 13;
+    m_State ^= m_State >> 17;
+    m_State ^= m_State << 5;
+    return m_State;
+  }
+
+  /** @brief Gives a number below a bound. @param bound The bound, above `0`. @return A number from `0` to the bound less one. */
+  std::uint32_t Below(std::uint32_t bound) { return Next() % bound; }
+
+  /** @brief Decides with a chance. @param in One in how many, above `0`. @return `true` once in that many, on average. */
+  bool OneIn(std::uint32_t in) { return Below(in) == 0; }
+
+private:
+  std::uint32_t m_State = 0x2545f491U;  ///< The xorshift state, never `0`; `0x2545f491` at the start.
+};
+
+/** @brief Whether two cores hold the same registers. @param first One core. @param second The other. @return `true` where the PC and every integer, floating-point and control register agree. */
+bool SameRegisters(const NdI860 &first, const NdI860 &second) {
+  bool same = first.Pc() == second.Pc();
+  for (std::size_t index = 0; index < 32; ++index) {
+    same = same && first.ReadInteger(index) == second.ReadInteger(index);
+  }
+  for (std::size_t index = 0; index < 32; index += 2) {
+    same = same && first.ReadFloat64Bits(index) == second.ReadFloat64Bits(index);
+  }
+  for (const Control control : {Control::Fir, Control::Psr, Control::Dirbase, Control::Db, Control::Fsr, Control::Epsr}) {
+    same = same && first.ReadControl(control) == second.ReadControl(control);
+  }
+  return same;
+}
+
+/**
+ * @brief Runs random loads and stores of every width on two cores, one of which walks the page tables for every
+ *        access, and checks that both end every cycle with the same registers and the same memory.
+ *
+ * Both run one loop of a load and a store of each width through registers the test sets before every cycle: where to
+ * load, where to store and what, in user or supervisor mode, with and without EPSR.WP, big-endian and little-endian.
+ * The trap vector is the loop's start, so a trap starts the loop over. Every `kTableSteps` cycles the data pages'
+ * entries get new physical pages and new bits, and `dirbase` is written, which the cache relies on. The second core's
+ * `dirbase` is written before every cycle, so its cache is empty and each of its accesses is a walk.
+ */
+void TestTranslationAgainstWalks() {
+  constexpr std::uint32_t kSteps = 20000;
+  constexpr std::uint32_t kTableSteps = 64;
+  constexpr std::uint32_t kMappedPages = 6;
+  constexpr std::uint32_t kUnmappedOneIn = 16;
+  constexpr std::uint32_t kFrames = 8;
+  constexpr std::uint32_t kAlignedOffsets = 0xff0;
+  constexpr std::array<std::uint32_t, 14> kLoop{
+      LoadByte(2, 3),       StoreByte(5, 4),        LoadShort(2, 6),       StoreShort(5, 4),       LoadLong(0, 2, 7),
+      StoreLong(5, 4),      LoadSingle(0, 2, 8),    StoreSingle(0, 4, 8),  LoadDouble(0, 2, 10),   StoreDouble(0, 4, 10),
+      LoadQuad(0, 2, 12),   StoreQuad(0, 4, 12),    Branch(-13),           kNoOperation,
+  };
+  Sequence random;
+  std::array<Memory, 2> memories;
+  for (std::uint32_t offset = 0; offset < kFrames * kPageBytes; offset += 4) {
+    const std::uint32_t word = random.Next();
+    for (Memory &memory : memories) {
+      memory.SetWord(kFirstFrame + offset, word);
+    }
+  }
+  for (Memory &memory : memories) {
+    BuildPageTables(memory);
+    for (std::size_t index = 0; index < kLoop.size(); ++index) {
+      PutPagedInstruction(memory, kResetPc + static_cast<std::uint32_t>(index * 4), kLoop.at(index));
+    }
+  }
+  NdI860 cached{memories.at(0)};
+  NdI860 walked{memories.at(1)};
+  const std::uint32_t reset_epsr = cached.ReadControl(Control::Epsr);
+  // An address in a mapped data page, or once in `kUnmappedOneIn` in the page after them, which no entry maps.
+  const auto address = [&random]() {
+    const std::uint32_t page = random.OneIn(kUnmappedOneIn) ? kMappedPages : random.Below(kMappedPages);
+    return kDataPage + (page * kPageBytes) + (random.Next() & kAlignedOffsets);
+  };
+
+  bool same = true;
+  std::uint32_t trapped = 0;
+  std::array<std::size_t, 2> calls{};
+  for (std::uint32_t step = 0; step < kSteps && same; ++step) {
+    if (step % kTableSteps == 0) {
+      for (std::uint32_t page = 0; page < kMappedPages; ++page) {
+        const std::uint32_t bits = random.OneIn(4) ? random.Next() & (kEntryOpen | kEntryAccessed) : kEntryOpen;
+        const std::uint32_t entry = (kFirstFrame + (random.Below(kFrames) * kPageBytes)) | bits;
+        for (Memory &memory : memories) {
+          memory.SetEntry(DataEntry(kDataPage + (page * kPageBytes)), entry);
+        }
+      }
+      const std::uint32_t table_bits = kEntryPresent | kEntryWritable | kEntryUser;
+      const std::uint32_t directory = kLowTable | (random.OneIn(8) ? random.Next() & (table_bits | kEntryAccessed) : table_bits);
+      for (Memory &memory : memories) {
+        memory.SetEntry(DirectoryEntry(kDataPage), directory);
+      }
+      cached.WriteControl(Control::Dirbase, kPaging);
+    }
+    const std::uint32_t psr = random.OneIn(4) ? kPsrUser : 0;
+    const std::uint32_t epsr = reset_epsr | (random.OneIn(2) ? kEpsrBigEndian : 0) | (random.OneIn(4) ? kEpsrWriteProtect : 0);
+    const std::uint32_t load = address();
+    const std::uint32_t store = address();
+    const std::uint32_t value = random.Next();
+    for (NdI860 *core : {&cached, &walked}) {
+      core->WriteControl(Control::Psr, psr);
+      core->WriteControl(Control::Epsr, epsr);
+      core->WriteInteger(2, load);
+      core->WriteInteger(4, store);
+      core->WriteInteger(5, value);
+    }
+    walked.WriteControl(Control::Dirbase, kPaging);
+    cached.RunCycle();
+    walked.RunCycle();
+    same = SameRegisters(cached, walked) && memories.at(0).ram == memories.at(1).ram;
+    if (!same) {
+      std::printf("the cores differ after step %u\n", step);
+    }
+    trapped += (cached.ReadControl(Control::Psr) & kPsrDataTrap) != 0 ? 1U : 0U;
+    for (std::size_t index = 0; index < memories.size(); ++index) {
+      calls.at(index) += memories.at(index).calls.size();
+      memories.at(index).calls.clear();
+    }
+  }
+  Check(same, kName, "random loads and stores end every cycle alike with the cache and with a walk for every access");
+  Check(trapped > kSteps / 10 && trapped < kSteps - (kSteps / 10), kName, "the random accesses both trap and go through, each in a tenth of the cycles or more");
+  Check(calls.at(0) < calls.at(1), kName, "the core with the cache reaches the bus less often than the one that walks");
 }
 
 /** @brief Checks reset and one aligned pair of ordinary instructions. */
@@ -651,6 +1109,10 @@ void TestInterruptAndIllegalInstruction() {
 
 int main() {
   TestInstructionCache();
+  TestTranslationCache();
+  TestTranslationOfStores();
+  TestTranslationTraps();
+  TestTranslationAgainstWalks();
   TestResetAndArithmetic();
   TestCycleCount();
   TestDualAndDelayedCall();

@@ -5,15 +5,15 @@
  *
  * The loop takes the board's messages, runs `kRunnerBatchCycles` cycles while
  * it has cycles to run, and waits on its core when it has none or the i860 is
- * halted. The emulator's thread grants it cycles as the 68040 runs
+ * halted. The emulator's thread grants it cycles as the m68k runs
  * (`Grant()`), as many as the i860's clock gives it in that time.
  *
  * The two processors keep step. A grant returns only once the loop is within
- * the bound the runner was made with, so the 68040 never runs further ahead
+ * the bound the runner was made with, so the m68k never runs further ahead
  * of the i860 than that, and NeXTSTEP sees both at their clocks' ratio
  * however fast the machine runs either. Previous's own i860 thread drops the
  * cycles the i860 did not get to within a vertical blank instead, which
- * leaves a slow i860 behind a 68040 at full speed.
+ * leaves a slow i860 behind an m68k at full speed.
  *
  * The loop waits on its core (`Core::Wait()`) and never sleeps for a time, as
  * the Pi's spare core has no clock to wake it (`host/spare_core.h`). And
@@ -119,7 +119,7 @@ public:
    * @brief Gives the loop cycles to run, wakes it if it waits, and returns
    *        once it is within `most_ahead` cycles of having run them all.
    *
-   * The emulator's thread calls it each time the 68040 has run a slice, with
+   * The emulator's thread calls it each time the m68k has run a slice, with
    * the cycles the i860's clock gives it in that time. A halted i860 uses
    * its cycles up without running. Nothing is granted while the loop is not
    * started, and a grant does not wait while the loop is parked.

@@ -25,8 +25,8 @@ namespace {
 
 /// The cycles a clock of 1 MHz runs in a millisecond: `1000`.
 constexpr int kCyclesPerMillisecondPerMhz = 1000;
-/// How far the 68040 may run ahead of the i860 on the spare core, in the
-/// i860's cycles: `33000`, a millisecond of its clock. A slice of the 68040
+/// How far the m68k may run ahead of the i860 on the spare core, in the
+/// i860's cycles: `33000`, a millisecond of its clock. A slice of the m68k
 /// is about a hundred of its cycles, so the two are compared far more often
 /// than that.
 constexpr int kMostAheadCycles = i860_cpu_device::kMegahertz * kCyclesPerMillisecondPerMhz;
@@ -72,9 +72,9 @@ extern "C" void NoI860(int cycles) {
 }
 
 /**
- * @brief The cycles the i860's clock runs while the 68040 runs a slice.
- * @param m68k_cycles The 68040's cycles.
- * @return Them by `i860_cpu_device::kMegahertz` over the 68040's clock, `ConfigureParams.System.nCpuFreq`; `0` where that is not above `0`.
+ * @brief The cycles the i860's clock runs while the m68k runs a slice.
+ * @param m68k_cycles The m68k's cycles.
+ * @return Them by `i860_cpu_device::kMegahertz` over the m68k's clock, `ConfigureParams.System.nCpuFreq`; `0` where that is not above `0`.
  */
 int I860Cycles(int m68k_cycles) {
   const int host_mhz = ConfigureParams.System.nCpuFreq;

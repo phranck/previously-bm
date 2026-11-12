@@ -3,9 +3,9 @@
 //
 // Tests the atomic access to the NeXTdimension's shared registers
 // (emulator/previous/dimension/shared_register.hpp) with two threads on the
-// host as the 68040's core and the i860's. On one thread each call gives
+// host as the m68k's core and the i860's. On one thread each call gives
 // what the plain operation it replaces gives. With two, one thread writes a
-// register whole while the other sets and clears a bit, as the 68040 writes
+// register whole while the other sets and clears a bit, as the m68k writes
 // the memory controller's csr0 while the i860 marks its blanks there, and
 // two threads set and clear a bit each, as both cores do with the NBIC's
 // intstatus and remInter. No store and no bit is lost, and ThreadSanitizer,
@@ -38,7 +38,7 @@ using prvsly::test::Check;
 
 /// The rounds each thread runs: `100000`, each a few atomic steps.
 constexpr int kRounds = 100000;
-/// The threads that start together: `2`, the 68040's core and the i860's.
+/// The threads that start together: `2`, the m68k's core and the i860's.
 constexpr std::ptrdiff_t kThreads = 2;
 /// A register's value before a test changes it: `0xA5`, alternate bits set.
 constexpr unsigned kInitial = 0xA5U;
@@ -46,7 +46,7 @@ constexpr unsigned kInitial = 0xA5U;
 constexpr unsigned kSomeBits = 0x3CU;
 /// What a test stores whole on one thread: `0x5A`, every bit of `kInitial` changed.
 constexpr unsigned kWhole = 0x5AU;
-/// The bit only the storing thread changes, as the 68040 its reset bit: `0x1`, bit 0.
+/// The bit only the storing thread changes, as the m68k its reset bit: `0x1`, bit 0.
 constexpr unsigned kOwnBit = 0x1U;
 /// The bit only the other thread sets and clears, as the i860 a blank bit: `0x2`, bit 1.
 constexpr unsigned kBlankBit = 0x2U;

@@ -1,9 +1,9 @@
 /**
  * @file shared_register.hpp
- * @brief Atomic access to the NeXTdimension's registers that the 68040's core
+ * @brief Atomic access to the NeXTdimension's registers that the m68k's core
  *        and the i860's core both change.
  *
- * Where the i860 runs on the machine's spare core (`i860.hpp`), the 68040 on
+ * Where the i860 runs on the machine's spare core (`i860.hpp`), the m68k on
  * the emulator's core and the i860 on its own reach the board's registers at
  * the same time. A register that both change by reading it, changing bits and
  * writing it back loses whatever the other core wrote in between, so each such

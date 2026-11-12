@@ -34,7 +34,7 @@ run on a Raspberry Pi, and its speed there is not known.
 - The F12 menu, in NeXTSTEP's look, for the disks (blank ones too), the machine, its ROM and memory, what it starts from, the keyboard and the mouse, the display and the boot screen, sound and network, with messages when the NeXT stops and notifications over its picture
 - Optional Ethernet or Wi-Fi with the admin, a web UI on port 80 (8080 where 80 cannot be listened on) behind a password: the settings, the disks, the machine, pictures of the screen, a new kernel and a restart, from a browser. The F12 menu's Network panel switches it on and off.
 
-Not emulated (yet): sound input. The NeXTdimension, the NeXTcube's 32-bit color graphics board with its own Intel i860, is emulated on a NeXT Computer or NeXTcube: switch it on in the F12 menu's Machine panel. On the Pi its i860 runs on a core of its own, beside the 68040's. The i860 is emulated more slowly than the real processor runs, and the 68040 keeps step with it, so NeXTSTEP runs slowly with the board. For color at full speed, choose a NeXTstation Color or NeXTstation Turbo Color: 4096 colors on the same 1120x832 display.
+Not emulated (yet): sound input. The NeXTdimension, the NeXTcube's 32-bit color graphics board with its own Intel i860, is emulated on a NeXT Computer or NeXTcube: switch it on in the F12 menu's Machine panel. On the Pi its i860 runs on a core of its own, beside the one the NeXT's CPU runs on. The i860 is emulated more slowly than the real processor runs, and the NeXT's CPU keeps step with it, so NeXTSTEP runs slowly with the board. For color at full speed, choose a NeXTstation Color or NeXTstation Turbo Color: 4096 colors on the same 1120x832 display.
 
 ## ROMs and NeXTSTEP
 

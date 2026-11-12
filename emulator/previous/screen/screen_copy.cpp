@@ -8,6 +8,8 @@
 #include "emulator/previous/screen/screen_copy.hpp"
 
 #include "core/memory/span_at.hpp"
+#include "core/picture/pixel_lines.hpp"
+#include "core/picture/rgb565.hpp"
 
 #include <algorithm>
 #include <array>
@@ -45,27 +47,17 @@ constexpr unsigned kChannelMask = 0xFU;
 /// A 4-bit channel's step on 8 bits: `0x11`, so `0x0` is `0x00` and `0xF` is
 /// `0xFF`.
 constexpr unsigned kChannelStep = 0x11U;
-/// The 5 of red's 8 bits RGB565 keeps, its top ones: `0xF8`.
-constexpr unsigned kRed565Mask = 0xF8U;
-/// Where they go: up `8`, to bits 11 to 15.
-constexpr unsigned kRed565Shift = 8;
-/// The 6 of green's 8 bits RGB565 keeps, its top ones: `0xFC`.
-constexpr unsigned kGreen565Mask = 0xFCU;
-/// Where they go: up `3`, to bits 5 to 10.
-constexpr unsigned kGreen565Shift = 3;
-/// Blue's 8 bits shifted down to their top 5: `3`, to bits 0 to 4.
-constexpr unsigned kBlue565Shift = 3;
 
 /**
- * @brief A colour as RGB565.
+ * @brief A colour as RGB565, as `av::Rgb565FromRgb()` makes it.
  * @param red Red, `0` to `255`; its top 5 bits are kept.
  * @param green Green, `0` to `255`; its top 6 bits are kept.
  * @param blue Blue, `0` to `255`; its top 5 bits are kept.
  * @return The pixel: red in bits 15 to 11, green in 10 to 5, blue in 4 to 0.
  */
 constexpr std::uint16_t Rgb565(unsigned red, unsigned green, unsigned blue) {
-  return static_cast<std::uint16_t>(((red & kRed565Mask) << kRed565Shift) | ((green & kGreen565Mask) << kGreen565Shift) |
-                                    (blue >> kBlue565Shift));
+  return av::Rgb565FromRgb(static_cast<std::uint8_t>(red), static_cast<std::uint8_t>(green),
+                           static_cast<std::uint8_t>(blue));
 }
 
 /// The four monochrome pixels of a byte of video memory, as RGB565.
@@ -208,12 +200,7 @@ bool ScreenCopy::Changed(std::size_t row, std::span<const std::uint8_t> line, Sc
 
 void ScreenCopy::Convert(std::span<const std::uint8_t> line, const VideoFormat &format, std::span<std::uint16_t> out) {
   if (format.dimension) {
-    for (std::size_t pixel = 0; pixel < kNextScreenWidth; ++pixel) {
-      const unsigned blue = At(line, pixel * kDimensionBytesPerPixel);
-      const unsigned green = At(line, (pixel * kDimensionBytesPerPixel) + 1);
-      const unsigned red = At(line, (pixel * kDimensionBytesPerPixel) + 2);
-      At(out, pixel) = Rgb565(red, green, blue);
-    }
+    av::BgraToRgb565(line, out.first(kNextScreenWidth));
     return;
   }
   if (format.color) {

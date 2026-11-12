@@ -41,8 +41,12 @@ fi
 bar_files || exit 2
 
 # A Pi's code is checked for its AArch64 target, the desktop's for the host.
+# The build's GCC brings headers of its own, among them an arm_neon.h made
+# of GCC's builtins, which clang does not have; clang's own headers, from
+# the llvm that has the clang-tidy, are searched first.
 TARGET=""
-[ "$BOARD" != desktop ] && TARGET=--target=aarch64-none-elf
+CLANG_HEADERS="$("${CLANG_TIDY%/*}/clang" -print-resource-dir)/include"
+[ "$BOARD" != desktop ] && TARGET="--target=aarch64-none-elf -isystem $CLANG_HEADERS"
 
 # Only the bar's headers are reported, wherever they are included from.
 CXX_FILTER=$(header_filter ${bar_headers[@]+"${bar_headers[@]}"})

@@ -1,0 +1,271 @@
+/**
+ * @file system_state.cpp
+ * @brief One snapshot of the machine and Previous: see `system_state.hpp`.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "interface/admin-utcp/system_state.hpp"
+
+#include "core/next/next_choices.hpp"
+#include "emulator/previous/machine/next_machine.h"
+#include "third_party/previous/src/dimension/dimension.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
+namespace prvsly::admin {
+
+namespace {
+
+/** @brief Whether a writer writes the clocks, which change every second. */
+enum class Clocks : std::uint8_t {
+  kWritten,  ///< `kernel.uptime_seconds` and `previous.uptime_seconds` are written, as `GET /api/test/system-state` answers them.
+  kLeftOut,  ///< Neither is written, so an event's state changes only when the NeXT's does.
+};
+
+/**
+ * @brief Writes a string or `null` when empty.
+ *
+ * @param body The writer after a key.
+ *
+ * @param text The value.
+ */
+void TextOrNull(json::Writer &body, std::string_view text) {
+  if (text.empty()) {
+    body.Null();
+  } else {
+    body.String(text);
+  }
+}
+
+/**
+ * @brief The stable name of a SCSI device.
+ *
+ * @param device The device.
+ * @return Its schema name.
+ */
+std::string_view DriveName(next::ScsiDevice device) {
+  switch (device) {
+    case next::ScsiDevice::None:
+      return "none";
+    case next::ScsiDevice::HardDisk:
+      return "hard_disk";
+    case next::ScsiDevice::CdRom:
+      return "cd_rom";
+    case next::ScsiDevice::Floppy:
+      return "floppy";
+  }
+  return "unknown";
+}
+
+/**
+ * @brief Writes one clock's counter as `{"cycles":N,"megahertz":M}`.
+ *
+ * @param body The writer after a key.
+ *
+ * @param cycles The cycles the clock's CPU has run or kept, which fit JSON's
+ *        and the writer's 64-bit signed integers for centuries of a 33 MHz
+ *        clock.
+ *
+ * @param megahertz The clock they are measured against, in MHz.
+ */
+void WriteClock(json::Writer &body, std::uint64_t cycles, int megahertz) {
+  body.BeginObject();
+  body.Key("cycles");
+  body.Integer(static_cast<std::int64_t>(cycles));
+  body.Key("megahertz");
+  body.Integer(megahertz);
+  body.EndObject();
+}
+
+/**
+ * @brief Writes a reading of the speed's counters, or `null` without one.
+ *
+ * The object is `{"uptime_microseconds":T,"m68k":{"cycles":N,"megahertz":M},
+ * "i860":{"cycles":N,"megahertz":M}}`, with `"i860":null` while no
+ * NeXTdimension is active. Between two of them a client works out the NeXT's
+ * speed and the i860's share as the log's speed line does
+ * (`SharesBetween()` in `emulator/previous/machine/machine_rules.hpp`).
+ *
+ * @param body The writer after a key.
+ *
+ * @param speed The reading; none before the emulator's first tick.
+ */
+void WriteSpeed(json::Writer &body, const std::optional<machine::SpeedReading> &speed) {
+  if (!speed) {
+    body.Null();
+    return;
+  }
+  body.BeginObject();
+  body.Key("uptime_microseconds");
+  body.Integer(static_cast<std::int64_t>(speed->uptime_microseconds));
+  body.Key("m68k");
+  WriteClock(body, speed->m68k_cycles, speed->m68k_megahertz);
+  body.Key("i860");
+  if (speed->i860_cycles) {
+    WriteClock(body, *speed->i860_cycles, speed->i860_megahertz);
+  } else {
+    body.Null();
+  }
+  body.EndObject();
+}
+
+/**
+ * @brief Writes the members of the `kernel` object that tell the kernel's build and start: `commit`, `uptime_seconds` where the clocks are written, `test_build` and `boot`.
+ * @param body The destination, inside the `kernel` object.
+ * @param facts The kernel's facts.
+ * @param clocks Whether `uptime_seconds` is written.
+ */
+void WriteKernelMembers(json::Writer &body, const MachineFacts &facts, Clocks clocks) {
+  body.Key("commit");
+  body.String(facts.commit);
+  if (clocks == Clocks::kWritten) {
+    body.Key("uptime_seconds");
+    body.Integer(facts.uptime_seconds);
+  }
+  body.Key("test_build");
+  body.Bool(facts.test_build);
+  body.Key("boot");
+  TextOrNull(body, facts.boot);
+}
+
+/**
+ * @brief Writes the `previous` member: what Previous is doing.
+ * @param body The destination, inside the top-level object.
+ * @param run The run state.
+ * @param clocks Whether the NeXT's `uptime_seconds` is written.
+ */
+void WritePreviousMember(json::Writer &body, const RunState &run, Clocks clocks) {
+  body.Key("previous");
+  body.BeginObject();
+  body.Key("running");
+  body.Bool(run.running);
+  body.Key("ready");
+  body.Bool(run.ready);
+  body.Key("starts");
+  body.Integer(run.starts);
+  if (clocks == Clocks::kWritten) {
+    body.Key("uptime_seconds");
+    if (run.uptime) {
+      body.Integer(*run.uptime);
+    } else {
+      body.Null();
+    }
+  }
+  body.Key("pending_requests");
+  body.Bool(run.pending);
+  body.Key("dialog");
+  body.String(machine::DialogName(run.dialog));
+  body.EndObject();
+}
+
+}  // namespace
+
+RunState ReadRunState(const Platform &platform, const EmulatorSource &emulator) {
+  RunState run;
+  run.facts = platform.Facts();
+  run.running = emulator.Running();
+  run.ready = emulator.Ready();
+  run.starts = emulator.Starts();
+  run.uptime = emulator.UptimeSeconds();
+  run.pending = prvsly_next_pending_requests() != 0;
+  run.dialog = machine::CurrentDialog();
+  return run;
+}
+
+SystemState ReadSystemState(const Platform &platform, const EmulatorSource &emulator) {
+  SystemState state;
+  state.hostname = platform.Hostname();
+  state.version = platform.Version();
+  state.run = ReadRunState(platform, emulator);
+  state.settings = machine::ReadNextSettings();
+  state.mode = ConfigureParams.Screen.nMode;
+  state.single_mode_slot = ConfigureParams.Screen.nSingleModeSlot;
+  state.console_slot = ConfigureParams.Dimension.nConsoleSlot;
+  state.dimension_configured = state.settings.dimension;
+  state.dimension_present = state.console_slot > 0 && nd_vram_for_slot(state.console_slot) != nullptr;
+  state.dimension_video_enabled = state.dimension_present && nd_video_enabled(state.console_slot);
+  state.speed = machine::LatestSpeed();
+  state.menu = machine::MenuShown();
+  return state;
+}
+
+void WriteSystemState(json::Writer &body, const SystemState &state) {
+  body.BeginObject();
+  body.Key("kernel");
+  body.BeginObject();
+  body.Key("hostname");
+  body.String(state.hostname);
+  body.Key("version");
+  body.String(state.version);
+  body.Key("model");
+  body.String(state.run.facts.model);
+  WriteKernelMembers(body, state.run.facts, Clocks::kWritten);
+  body.EndObject();
+  WritePreviousMember(body, state.run, Clocks::kWritten);
+  body.Key("display");
+  body.BeginObject();
+  body.Key("mode");
+  body.Integer(state.mode);
+  body.Key("single_mode_slot");
+  body.Integer(state.single_mode_slot);
+  body.Key("console_slot");
+  body.Integer(state.console_slot);
+  body.Key("dimension_configured");
+  body.Bool(state.dimension_configured);
+  body.Key("dimension_present");
+  body.Bool(state.dimension_present);
+  body.Key("dimension_video_enabled");
+  body.Bool(state.dimension_video_enabled);
+  body.EndObject();
+  body.Key("speed");
+  WriteSpeed(body, state.speed);
+  body.Key("menu");
+  body.Bool(state.menu);
+  body.Key("start_from");
+  body.BeginObject();
+  body.Key("index");
+  body.Integer(static_cast<std::int64_t>(state.settings.start_from));
+  body.Key("device");
+  if (state.settings.start_from < next::kStartDevices.size()) {
+    body.String(next::kStartDevices.at(state.settings.start_from).name);
+  } else {
+    body.String("unknown");
+  }
+  body.EndObject();
+  body.Key("drives");
+  body.BeginArray();
+  for (std::size_t index = 0; index < state.settings.drives.size(); ++index) {
+    const machine::DriveSettings &drive = state.settings.drives.at(index);
+    body.BeginObject();
+    body.Key("slot");
+    body.Integer(static_cast<std::int64_t>(index));
+    body.Key("device");
+    body.String(DriveName(drive.device));
+    body.Key("connected");
+    body.Bool(drive.connected);
+    body.Key("inserted");
+    body.Bool(drive.inserted);
+    body.Key("path");
+    body.String(drive.image.View());
+    body.Key("write_protected");
+    body.Bool(drive.write_protected);
+    body.EndObject();
+  }
+  body.EndArray();
+  body.EndObject();
+}
+
+void WriteRunStateWithoutClocks(json::Writer &body, const RunState &run) {
+  body.BeginObject();
+  body.Key("kernel");
+  body.BeginObject();
+  WriteKernelMembers(body, run.facts, Clocks::kLeftOut);
+  body.EndObject();
+  WritePreviousMember(body, run, Clocks::kLeftOut);
+  body.EndObject();
+}
+
+}  // namespace prvsly::admin

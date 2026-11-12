@@ -149,6 +149,10 @@ double SpeedFactor(std::uint64_t cycles, double megahertz, std::uint64_t microse
   return static_cast<double>(cycles) / megahertz / static_cast<double>(microseconds);
 }
 
+std::uint64_t CyclesSince(std::uint64_t now, std::uint64_t before) {
+  return now >= before ? now - before : now;
+}
+
 int Percent(double share) {
   return static_cast<int>(std::lround(share * kPercent));
 }

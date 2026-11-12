@@ -3,7 +3,7 @@
  * @brief What the NeXT's machine works out without Previous: which ROM a
  *        machine starts from and which a file is, when a frame is due, the
  *        display's refresh rate, a path on the card, how fast the NeXT runs,
- *        and a share in percent.
+ *        the cycles a counter ran, and a share in percent.
  *
  * Pure, so `machine_test.cpp` tests it on the host.
  *
@@ -207,6 +207,20 @@ private:
  *         above it faster; `1` for no time.
  */
 [[nodiscard]] double SpeedFactor(std::uint64_t cycles, double megahertz, std::uint64_t microseconds);
+
+/**
+ * @brief The cycles a counter ran from one reading to the next.
+ *
+ * The log's report measures the NeXTdimension's i860 with it (`ReportSpeed`
+ * in `front_end.cpp`). That counter is the board's, and a new board counts
+ * from `0` again, which a reading below the one before tells.
+ *
+ * @param now The counter's reading now.
+ * @param before Its reading before; `0` before the first.
+ * @return @p now less @p before, and all of @p now where it is below
+ *         @p before.
+ */
+[[nodiscard]] std::uint64_t CyclesSince(std::uint64_t now, std::uint64_t before);
 
 /**
  * @brief A share in whole percent, rounded to the nearest, halves away from

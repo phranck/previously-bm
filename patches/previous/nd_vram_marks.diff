@@ -1,0 +1,46 @@
+--- a/src/dimension/nd_mem.cpp
++++ b/src/dimension/nd_mem.cpp
+@@ -12,6 +12,10 @@
+ #include "nd_mem.hpp"
+ #include "log.h"
+ 
++#include "emulator/previous/screen/dimension_rows.hpp"
++
++using prvsly::MarkDimensionStore;
++
+ /* --------- NEXTDIMENSION MEMORY ---------- */
+ 
+ /* NeXTdimension board memory */
+@@ -189,6 +193,7 @@
+             case 2: base[addr-2] = l >> 24; base[addr+1] = l >> 16; base[addr+4] = l >> 8; base[addr+3] = l; break;
+             case 3: base[addr+0] = l >> 24; base[addr+3] = l >> 16; base[addr+2] = l >> 8; base[addr+1] = l; break;
+         }
++        MarkDimensionStore(addr, sizeof(uint32_t));
+     }
+ 
+     uint32_t wget(uint32_t addr) const {
+@@ -210,6 +215,7 @@
+             case 2: base[addr-2] = w >> 8; base[addr+1] = w; break;
+             case 3: base[addr+0] = w >> 8; base[addr+3] = w; break;
+         }
++        MarkDimensionStore(addr, sizeof(uint16_t));
+     }
+ 
+     uint32_t bget(uint32_t addr) const {
+@@ -231,6 +237,7 @@
+             case 2: base[addr-2] = b; break;
+             case 3: base[addr+0] = b; break;
+         }
++        MarkDimensionStore(addr, sizeof(uint8_t));
+     }
+ };
+ 
+@@ -469,6 +476,8 @@
+     /* Clear at least first 4k of main memory for m68k ROM polling code */
+     memset(ram, 0, 64*1024*1024);
+     memset(vram, 0, 4*1024*1024);
++    /* The cleared picture is shown whole */
++    MarkDimensionStore(0, ND_VRAM_SIZE);
+     memset(rom, 0, 128*1024);
+     memset(dmem, 0, 512);
+ 

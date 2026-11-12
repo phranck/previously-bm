@@ -13,6 +13,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "emulator/previous/screen/dimension_rows.hpp"
 #include "emulator/previous/screen/next_screen.h"
 #include "emulator/previous/screen/screen_copy.hpp"
 #include "third_party/previous/src/dimension/dimension.hpp"
@@ -155,7 +156,10 @@ int prvsly_next_screen_copy(int force) {
     format.color = color;
     format.turbo = ConfigureParams.System.bTurbo;
   }
-  const bool copied = s_Copy.Copy(video, format, force != 0 || changed_slot);
+  // A NeXTdimension's rows are converted where they were stored into; the
+  // NeXT's own display is compared line by line.
+  const bool copied =
+      s_Copy.Copy(video, format, force != 0 || changed_slot, format.dimension ? &prvsly::DimensionRows() : nullptr);
   s_LastSlot = slot;
   return copied ? 1 : 0;
 }

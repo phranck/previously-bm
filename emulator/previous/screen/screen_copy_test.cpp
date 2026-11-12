@@ -4,8 +4,9 @@
 // Tests the NeXT's display copied to a frame buffer
 // (emulator/previous/screen/screen_copy.hpp): the four greys and the
 // colours as RGB565, the lines of a machine that isn't a Turbo and of one
-// that is, only the lines that changed copied, everything when forced or
-// when the format changes, the rows something drew over when asked, a display that
+// that is, only the lines that changed copied, or only the lines marked as
+// stored into without comparing any, everything when forced, after a reset
+// or when the format changes, the rows something drew over when asked, a display that
 // shows nothing blanked once, and video memory too short or a frame buffer
 // too small left alone.
 //
@@ -68,6 +69,26 @@ struct Machine {
    * @param y Its line.
    */
   void Mark(std::size_t x, std::size_t y) { frame.at((y * kPitch) + x) = kMarker; }
+
+  /** @brief Writes the marker over the first pixel of every line. */
+  void MarkLines() {
+    for (std::size_t y = 0; y < kNextScreenHeight; ++y) {
+      Mark(0, y);
+    }
+  }
+
+  /**
+   * @brief The lines converted since `MarkLines()`: those whose first pixel
+   *        is no longer the marker.
+   * @return How many, from `0` to `kNextScreenHeight`.
+   */
+  [[nodiscard]] std::size_t Converted() const {
+    std::size_t converted = 0;
+    for (std::size_t y = 0; y < kNextScreenHeight; ++y) {
+      converted += Pixel(0, y) != kMarker ? 1 : 0;
+    }
+    return converted;
+  }
 };
 
 void TestGreys() {
@@ -135,6 +156,51 @@ void TestDimension() {
   const std::vector<std::uint8_t> short_video(kDimensionLine * (kNextScreenHeight - 1));
   machine.Mark(0, 0);
   Check(!machine.copy.Copy(short_video, kDimension, true) && machine.Pixel(0, 0) == kMarker, name, "a short dimension source is refused");
+}
+
+void TestStoredRows() {
+  const char *name = "stored rows";
+  constexpr std::size_t kFirstStored = 10;   // a line the test stores into
+  constexpr std::size_t kSecondStored = 20;  // another one
+  constexpr std::size_t kPending = 7;        // a line marked while every line is converted anyway
+  constexpr std::size_t kStoredLines = 2;    // the lines stored into: kFirstStored and kSecondStored
+  constexpr std::uint8_t kFullBlue = 0xFF;   // a pixel's blue byte at its brightest
+  constexpr std::uint16_t kBlue = 0x001F;    // that pixel, RGB565
+  Machine machine;
+  prvsly::ScreenRowMarks stored;
+  machine.MarkLines();
+  Check(machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == kNextScreenHeight, name,
+        "the first copy converts every line, marked or not");
+  machine.MarkLines();
+  Check(!machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == 0, name,
+        "an unchanged picture converts no line");
+  machine.video.at(kFirstStored * kDimensionLine) = kFullBlue;
+  machine.video.at(kSecondStored * kDimensionLine) = kFullBlue;
+  Check(!machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == 0, name,
+        "a line without a mark is not compared");
+  stored.Set(kFirstStored);
+  stored.Set(kSecondStored);
+  Check(machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == kStoredLines &&
+            machine.Pixel(0, kFirstStored) == kBlue && machine.Pixel(0, kSecondStored) == kBlue,
+        name, "the marked lines convert, exactly those");
+  machine.MarkLines();
+  Check(!machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == 0, name,
+        "and once, their marks taken");
+  stored.Set(kPending);
+  machine.copy.Invalidate();
+  Check(machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == kNextScreenHeight, name,
+        "after a reset every line converts");
+  machine.MarkLines();
+  Check(!machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == 0, name,
+        "and takes the marks it found, so the next copy converts none");
+  Check(machine.copy.Copy(machine.video, kDimension, true, &stored) && machine.Converted() == kNextScreenHeight, name,
+        "forced, every line converts");
+  machine.MarkLines();
+  Check(machine.copy.Copy(machine.video, kDimension, false) && machine.Converted() == kNextScreenHeight, name,
+        "and so does the first copy that compares after one with marks");
+  machine.MarkLines();
+  Check(machine.copy.Copy(machine.video, kDimension, false, &stored) && machine.Converted() == kNextScreenHeight, name,
+        "and the first with marks after one that compares");
 }
 
 void TestChanges() {
@@ -219,6 +285,7 @@ int main() {
   TestColors();
   TestLines();
   TestDimension();
+  TestStoredRows();
   TestChanges();
   TestRedrawn();
   TestBlank();

@@ -21,6 +21,7 @@
 #include "interface/admin-board/load_average.hpp"
 #include "interface/admin-frame/event_stream.hpp"
 #include "interface/admin-frame/platform.hpp"
+#include "interface/admin-frame/rhythm.hpp"
 #include "interface/admin-frame/stream_count.hpp"
 
 #include <cstddef>
@@ -78,37 +79,6 @@ public:
   void Ended() override;
 
 private:
-  /** @brief When a kind of event is due: every so often, at the pace it keeps. */
-  class Rhythm {
-  public:
-    /** @brief A rhythm. @param every The seconds between two events of the kind. */
-    explicit Rhythm(double every) : m_Every(every) {}
-
-    /** @brief Makes the next event due at once. @param now The time in seconds on the server's clock. */
-    void Restart(double now) { m_Due = now; }
-
-    /** @brief Whether an event is due. @param now The time in seconds on the server's clock. @return `true` from the due time on. */
-    [[nodiscard]] bool IsDue(double now) const { return now >= m_Due; }
-
-    /**
-     * @brief Notes that an event was sent.
-     * @param now The time in seconds on the server's clock.
-     *
-     * The next one is due one interval after the one that was due, so a
-     * steady stream keeps its pace and does not drift by the step the server
-     * moves in. One that fell behind is due one interval from now, so it does
-     * not send a burst to catch up.
-     */
-    void Sent(double now) {
-      const double next = m_Due + m_Every;
-      m_Due = next > now ? next : now + m_Every;
-    }
-
-  private:
-    double m_Every;       ///< The seconds between two events.
-    double m_Due = 0.0;   ///< The time the next event is due; `0.0` by default.
-  };
-
   StreamSources m_Sources;                    ///< What the stream reads from; empty until `Open()`.
   ActivitySampler m_Sampler;                  ///< The stream's own sampler, so its figures are about the time since it last sent.
   Rhythm m_Rest{kRestEverySeconds};           ///< When `rest` is due.

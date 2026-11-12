@@ -32,11 +32,11 @@ std::size_t ActivityStream::Next(double now, std::span<char> out) {
   body.BeginObject();
   std::string_view kind;
   if (m_Rest.IsDue(now)) {
-    m_Rest.Sent(now);
+    m_Rest.Done(now);
     kind = kEventRest;
     WriteRestMembers(body, ReadRest(*m_Sources.platform, *m_Sources.board, *m_Sources.load, m_Sampler, now));
   } else if (m_Cores.IsDue(now)) {
-    m_Cores.Sent(now);
+    m_Cores.Done(now);
     kind = kEventCores;
     WriteCoresMember(body, m_Sampler.Cores(*m_Sources.board, now));
   } else {

@@ -8,10 +8,7 @@
 #include "interface/admin-board/activity_routes.hpp"
 
 #include "interface/admin-board/activity_readings.hpp"
-#include "interface/admin-frame/origin.hpp"
-#include "interface/admin-frame/reasons.hpp"
-
-#include <algorithm>
+#include "interface/admin-frame/stream_admission.hpp"
 
 namespace prvsly::admin {
 
@@ -44,19 +41,12 @@ void ActivityRoutes::Handle(const Request &request, Answer &answer) {
 void ActivityRoutes::Tick(double now) { m_Load.Update(now, *m_pBoard); }
 
 void ActivityRoutes::OpenStream(const Request &request, Answer &answer) {
-  const std::string_view origin = request.head->Header(kHeaderOrigin).value_or(std::string_view{});
-  if (!origin.empty() && !FromThisPage(origin, request.head->host)) {
-    answer.Refuse(http::kStatusForbidden, kReasonAnotherOrigin);
+  ActivityStream *stream = AdmitStream(request, answer, m_Streams, m_Pool);
+  if (stream == nullptr) {
     return;
   }
-  if (!m_Streams.Take(request.source)) {
-    answer.Refuse(http::kStatusUnavailable, kReasonTooManyStreams);
-    return;
-  }
-  // The count lets in as many streams as the pool holds and a stream gives its place back as it is freed, so one is free.
-  const auto free_stream = std::ranges::find_if(m_Pool, [](const ActivityStream &stream) { return !stream.InUse(); });
-  free_stream->Open({.platform = m_pPlatform, .board = m_pBoard, .load = &m_Load, .count = &m_Streams, .source = request.source}, request.now);
-  answer.OpenStream(*free_stream);
+  stream->Open({.platform = m_pPlatform, .board = m_pBoard, .load = &m_Load, .count = &m_Streams, .source = request.source}, request.now);
+  answer.OpenStream(*stream);
 }
 
 }  // namespace prvsly::admin

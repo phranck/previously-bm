@@ -55,6 +55,7 @@ struct ToolSpec {
   InputLocation input_location = InputLocation::kNone;  ///< Where arguments go.
   std::span<const InputSpec> inputs{};                  ///< The bounded input properties.
   bool native = false;                                  ///< Whether `SystemRoutes` dispatches the operation.
+  std::string_view event_kind{};                        ///< The kind of the events an operation that streams sends, such as `state`, which makes its UTCP call template `sse` and its OpenAPI answer `text/event-stream`; empty for an operation answered once over HTTP, which is the default.
 };
 
 /**

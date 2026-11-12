@@ -6,7 +6,8 @@
 // core: the loop runs the cycles it is granted and no more, a pause returns
 // only once the loop is parked and nothing runs until it goes on, each grant
 // wakes a waiting loop, a grant returns only once the loop is within its
-// bound, a halted i860 runs nothing, and the loop stops from every state it
+// bound, a halted i860 runs nothing, also where a grant comes just after it
+// used its cycles up, and the loop stops from every state it
 // can be in. The board counts its cycles in plain
 // variables that only the loop writes. The test reads them after a pause or
 // a stop, and ThreadSanitizer, which it is built with, reports the read as a
@@ -43,6 +44,8 @@ constexpr int kTenBatches = 10 * kRunnerBatchCycles;
 constexpr int kEndlessBudget = 1000000000;
 /// The grants the emulator's thread sends a waiting loop, one after another: `2000`.
 constexpr int kRefills = 2000;
+/// The grants the emulator's thread sends a halted i860 without waiting between them, so that some come just after the loop used the cycles up: `20000`.
+constexpr int kHaltedGrants = 20000;
 /// A bound no grant in these tests reaches, so no grant waits: the largest `int`.
 constexpr int kNeverAhead = std::numeric_limits<int>::max();
 /// The bound of the test of the pace: four batches, `64` cycles.
@@ -235,6 +238,18 @@ void TestHalted() {
   Check(used_again && rig.board.cycles == kTenBatches, kName, "and runs once it is no longer halted");
 }
 
+void TestHaltedGrants() {
+  Rig rig;
+  rig.board.halted.store(true);
+  static_cast<void>(rig.runner.Start());
+  for (int grant = 0; grant < kHaltedGrants; ++grant) {
+    rig.Refill(kRunnerBatchCycles);
+  }
+  const bool used = rig.UsedUp();
+  rig.runner.Stop();
+  Check(used && rig.board.cycles == 0, kName, "20000 grants to a halted i860, some just after it used its cycles up, run no cycle");
+}
+
 void TestStartsAndStops() {
   Rig rig;
   rig.runner.Pause(true);
@@ -313,6 +328,7 @@ int main() {
   TestPause();
   TestRefills();
   TestHalted();
+  TestHaltedGrants();
   TestStartsAndStops();
   TestNoCore();
   TestPace();

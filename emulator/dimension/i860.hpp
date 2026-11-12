@@ -133,7 +133,8 @@ public:
     /**
      * @brief Hears of a store the core made in place to a page `VideoPage()` gave, after the store.
      *
-     * A bus whose video memory is shown marks what changed here, as its own store calls do. The default does nothing.
+     * A bus whose video memory is shown marks what changed here, as its own store calls do. The core calls it only for a
+     * page `VideoPage()` gave, so a bus that offers no such page is never called.
      *
      * @param address The physical address of the first byte the store wrote, as `Read8()` with `big_endian` set reaches
      *        it: the store's own address where the data is big-endian or the store has 8 or 16 bytes, and otherwise the
@@ -141,10 +142,7 @@ public:
      * @param bytes How many bytes from there the store wrote: `1`, `2`, `4`, `8` or `16`. A pixel store (`pst.d`) names
      *        its eight bytes, whichever of them its pixel mask lets through.
      */
-    virtual void VideoStored(std::uint32_t address, std::uint32_t bytes) {
-      static_cast<void>(address);
-      static_cast<void>(bytes);
-    }
+    virtual void VideoStored(std::uint32_t address, std::uint32_t bytes) = 0;
   };
 
   /**

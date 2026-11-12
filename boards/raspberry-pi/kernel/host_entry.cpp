@@ -141,6 +141,17 @@ enum prvsly_sound_plays PlaysOf(std::optional<prvsly::SoundPort> port) {
   return PRVSLY_PLAYS_NOTHING;
 }
 
+/**
+ * @brief The calling core waits for the cores' event (`WaitForEvent()`), and
+ *        the wait is its idle time in the admin's figures.
+ * @param core The calling core: `prvsly::kSpareCore` in the spare core's
+ *        function, `prvsly::kEmulatorCore` on core 1.
+ */
+void WaitForEventIdle(std::size_t core) {
+  const prvsly::IdleWait wait(RunningKernel().GetMeters(), core);
+  WaitForEvent();
+}
+
 }  // namespace
 
 // host/ fixes these functions' signatures, which are C.
@@ -390,12 +401,13 @@ int prvsly_spare_core_start(void (*run)(void *context), void *context) {
   return 1;
 }
 
-void prvsly_spare_core_wait(void) {
-  const prvsly::IdleWait wait(RunningKernel().GetMeters(), prvsly::kSpareCore);
-  WaitForEvent();
-}
+void prvsly_spare_core_wait(void) { WaitForEventIdle(prvsly::kSpareCore); }
 
 void prvsly_spare_core_wake(void) { prvsly::WakeWaitingCores(); }
+
+void prvsly_emulator_core_wait(void) { WaitForEventIdle(prvsly::kEmulatorCore); }
+
+void prvsly_emulator_core_wake(void) { prvsly::WakeWaitingCores(); }
 
 void prvsly_spare_core_join(void) {
   // The function returns within a few of its rounds once it is told to and woken, so core 1 looks until it has.

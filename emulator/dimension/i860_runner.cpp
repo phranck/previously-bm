@@ -72,11 +72,32 @@ void I860Runner::Grant(int cycles) {
   if (m_bWaiting.load() && m_Budget.load() > 0) {
     m_pCore->Wake();
   }
-  // The emulator's thread keeps step here. The loop counts the cycles down
-  // while it runs, sets them to zero for a halted i860, and takes them over
-  // where it begins to rest, so this ends unless the loop is parked, which
-  // the same thread asked for.
-  while (m_Budget.load() > m_MostAhead && m_State.load() == State::Run && !m_Rest.Resting()) {
+  if (m_Budget.load() > m_MostAhead) {
+    WaitForLoop();
+  }
+}
+
+void I860Runner::WaitForLoop() {
+  // The emulator's thread keeps step here. The loop counts the cycles down while it runs, sets them to zero for a
+  // halted i860, and takes them over where it begins to rest, and each time looks at the flag, so this ends unless the
+  // loop is parked, which the same thread asked for. The flag comes before the test: a change of the loop's after the
+  // flag finds it and wakes this thread, and one before it shows in the test, so no wake is lost.
+  for (;;) {
+    m_bGrantWaits.store(true);
+    if (!GrantBehind()) {
+      break;
+    }
+    m_pCore->EmulatorWait();
+  }
+  m_bGrantWaits.store(false);
+}
+
+bool I860Runner::GrantBehind() const { return m_Budget.load() > m_ResumeAt && m_State.load() == State::Run && !m_Rest.Resting(); }
+
+void I860Runner::AnswerGrant() {
+  // Looked at before it is cleared, so a batch while no grant waits writes nothing that both threads share.
+  if (m_bGrantWaits.load() && !GrantBehind() && m_bGrantWaits.exchange(false)) {
+    m_pCore->EmulatorWake();
   }
 }
 
@@ -126,6 +147,7 @@ void I860Runner::Run() {
     const bool halted = m_pBoard->Halted();
     if (halted) {
       m_Budget.store(0);
+      AnswerGrant();
     }
     if (halted || m_Budget.load() <= 0) {
       m_bWaiting.store(true);
@@ -138,6 +160,7 @@ void I860Runner::Run() {
     }
     m_pBoard->RunCycles(kRunnerBatchCycles);
     m_Budget.fetch_sub(kRunnerBatchCycles);
+    AnswerGrant();
     if (RestsNow()) {
       RestOnCore();
     }
@@ -156,6 +179,7 @@ void I860Runner::RestOnCore() {
     m_Budget.fetch_add(owed);
   }
   m_Rest.Begin(std::max(owed, 0));
+  AnswerGrant();
   // Tested with the rest begun, each time before the wait. Whoever ends the rest, a grant, a pause or a stop,
   // changes what is tested first and wakes the core after, so the wake either finds the loop waiting or stays for
   // its next wait (`Core::Wait()`), and none is lost.

@@ -292,6 +292,10 @@ void prvsly_spare_core_wait(void) {}
 
 void prvsly_spare_core_wake(void) {}
 
+void prvsly_emulator_core_wait(void) {}
+
+void prvsly_emulator_core_wake(void) {}
+
 void prvsly_spare_core_join(void) {}
 
 int prvsly_spare_core_current(void) { return 0; }

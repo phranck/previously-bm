@@ -175,6 +175,30 @@ def header_length(ppm):
     return len(b"\n".join(bytes(ppm).split(b"\n", 3)[:3])) + 1
 
 
+# The black bar the pointer tests draw, wide and tall enough to hold an arrow anywhere near its target, in pixels: its
+# left and top, its width and its rows.
+BAR_LEFT = 100
+BAR_TOP = 40
+BAR_WIDTH = 400
+BAR_ROWS = 100
+# The arrow the pointer tests draw, a white outline of this size, in pixels, and how far above and left of the target
+# the first move lands it: `10` across and `7` down, more than the slack allows down (checks.POINTER_SLACK), and the
+# arrow stays inside the box left out around its old tip (checks.POINTER_REACH_AFTER) when it is moved to the target.
+ARROW_WIDTH = 8
+ARROW_HEIGHT = 12
+ARROW_OFF_ACROSS = 10
+ARROW_OFF_DOWN = 7
+
+
+def arrow(ppm, tip):
+    """A copy of PPM, made by picture(), with an outline of white of ARROW_WIDTH by ARROW_HEIGHT pixels, black inside,
+    whose top left is TIP, (left, top)."""
+    left, top = tip
+    outlined = bytearray(ppm)
+    paint(outlined, left, top, left + ARROW_WIDTH, top + ARROW_HEIGHT, WHITE)
+    return paint(outlined, left + 1, top + 1, left + ARROW_WIDTH - 1, top + ARROW_HEIGHT - 1, checks.BLACK)
+
+
 def paint(ppm, left, top, right, bottom, colour):
     """Paints the box LEFT, TOP to RIGHT, BOTTOM (both excluded) of PPM, made by picture(), in COLOUR."""
     width, _, _ = screens.picture(bytes(ppm))
@@ -637,6 +661,23 @@ class DifferencesTest(unittest.TestCase):
         before = picture()
         after = paint(picture(), checks.DOCK_LEFT + 20, 100, checks.DOCK_LEFT + 30, 110, WHITE)
         self.assertIsNone(checks.pointer_moved(bytes(before), bytes(after), (0, 0), self.folder))
+
+    def test_a_pointer_that_moves_by_little_over_a_black_bar_is_found_by_comparing_with_the_screen_at_home(self):
+        # The bar's title bar is (BAR_LEFT, BAR_TOP, BAR_WIDTH), so the pointer is aimed at (233, 48). The first move
+        # lands the arrow up and to the left of that by ARROW_OFF_ACROSS, ARROW_OFF_DOWN, and the correction moves it
+        # to the target, which is wholly inside the box left out around its old tip: only its white outline differs
+        # from the black bar, and from the first move's screenshot nothing differs outside that box.
+        bar = paint(picture(), BAR_LEFT, BAR_TOP, BAR_LEFT + BAR_WIDTH, BAR_TOP + BAR_ROWS, checks.BLACK)
+        target = checks.pointer_target((BAR_LEFT, BAR_TOP, BAR_WIDTH))
+        landed = (target[0] - ARROW_OFF_ACROSS, target[1] - ARROW_OFF_DOWN)
+        first = arrow(bar, landed)
+        second = arrow(bar, target)
+        self.assertEqual(checks.differences(checks.screen_only(bytes(first)), checks.screen_only(bytes(second)),
+                                            self.folder, [checks.pointer_box(landed)])[0], 0)
+        with unittest.mock.patch.object(testloop, "screenshot", side_effect=[bytes(bar), bytes(first), bytes(second)]), \
+                unittest.mock.patch.object(checks, "move"):
+            returned, found_bar, tip = checks.grab_title_bar(PI, self.folder)
+        self.assertEqual((returned, found_bar, tip), (bytes(second), (BAR_LEFT, BAR_TOP, BAR_WIDTH), target))
 
 
 class CommandTest(unittest.TestCase):

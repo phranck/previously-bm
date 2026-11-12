@@ -623,28 +623,32 @@ def pointer_moved(before, after, old_tip, folder):
 def grab_title_bar(host, folder):
     """Takes HOST's pointer to the File Viewer's title bar. Returns the screenshot with the pointer
     there, the bar (left, top, width) and the pointer's tip. Raises CheckFailed where there is no
-    title bar or the pointer does not get there."""
+    title bar or the pointer does not get there.
+
+    Each move's screenshot is compared with the one taken at home, the pointer in the top left corner, never with the
+    one before the move: the box of the pointer's old tip is left out of a comparison, and a pointer that moved by
+    little lies wholly inside it, so only its outline over a black title bar would show, and nothing outside the box."""
     move(host, -HOME_DISTANCE, -HOME_DISTANCE, step=HOME_STEP)
-    picture = testloop.screenshot(host)
-    bar = title_bar(picture)
+    home = testloop.screenshot(host)
+    bar = title_bar(home)
     if bar is None:
         raise CheckFailed("no title bar on the screen: a File Viewer has to be open on the Workspace")
     target = pointer_target(bar)
-    tip = (0, 0)
+    home_tip = tip = (0, 0)
     scale = [FIRST_POINTER_SCALE, FIRST_POINTER_SCALE]
     for _ in range(POINTER_MOVES):
         asked = [round((target[axis] - tip[axis]) / scale[axis]) for axis in (0, 1)]
         move(host, asked[0], asked[1])
         after = testloop.screenshot(host)
-        found = pointer_moved(picture, after, tip, folder)
+        found = pointer_moved(home, after, home_tip, folder)
         if found is None:
             raise CheckFailed("the pointer did not move")
         for axis in (0, 1):
             if asked[axis] and found[axis] != tip[axis]:
                 scale[axis] = (found[axis] - tip[axis]) / asked[axis]
-        tip, picture = found, after
+        tip = found
         if near(tip, target):
-            return picture, bar, tip
+            return after, bar, tip
     raise CheckFailed("the pointer came to %s, not to the title bar at %s" % (tip, target))
 
 

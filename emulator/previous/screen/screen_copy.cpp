@@ -16,17 +16,11 @@ namespace prvsly {
 
 namespace {
 
-/// The pixels more on each line of a machine that isn't a Turbo: `32`, so
-/// its lines are 1152 pixels apart in video memory (`LineBytes()`), 288
-/// bytes in monochrome and 2304 in colour.
-constexpr std::size_t kUnshownPixels = 32;
 /// Monochrome pixels a byte of video memory holds: `4`, so a shown line is
 /// 280 bytes.
 constexpr std::size_t kGreyPixelsPerByte = 4;
 /// Bytes a colour pixel takes: `2`, so a shown line is 2240 bytes.
 constexpr std::size_t kColorBytesPerPixel = 2;
-/// Bytes a NeXTdimension pixel takes: blue, green, red and unused alpha, `4`.
-constexpr std::size_t kDimensionBytesPerPixel = 4;
 /// The values a byte has: `256`, the rows of `kGreyBytes`.
 constexpr std::size_t kByteValues = 256;
 /// The bits a byte has: `8`.
@@ -120,13 +114,13 @@ constexpr std::size_t ShownBytes(const VideoFormat &format) {
 /**
  * @brief The bytes from one line of video memory to the next.
  * @param format The display's format.
- * @return The bytes: on a Turbo the shown bytes, `ShownBytes()`; on the
- *         others `2304` in colour and `288` in monochrome, with
- *         `kUnshownPixels` more.
+ * @return The bytes: on a NeXTdimension `kDimensionLineBytes`; on a Turbo
+ *         the shown bytes, `ShownBytes()`; on the others `2304` in colour
+ *         and `288` in monochrome, with `kUnshownPixels` more.
  */
 constexpr std::size_t LineBytes(VideoFormat format) {
   if (format.dimension) {
-    return (kNextScreenWidth + kUnshownPixels) * kDimensionBytesPerPixel;
+    return kDimensionLineBytes;
   }
   if (format.turbo) {
     return ShownBytes(format);
@@ -143,7 +137,7 @@ void ScreenCopy::Attach(std::span<std::uint16_t> pixels, std::size_t pitch) {
   m_bValid = false;
 }
 
-bool ScreenCopy::Copy(std::span<const std::uint8_t> video, VideoFormat format, bool force) {
+bool ScreenCopy::Copy(std::span<const std::uint8_t> video, VideoFormat format, bool force, ScreenRowMarks *stored) {
   if (m_nPitch < kNextScreenWidth || m_Pixels.size() < m_nPitch * kNextScreenHeight) {
     return false;
   }
@@ -160,11 +154,14 @@ bool ScreenCopy::Copy(std::span<const std::uint8_t> video, VideoFormat format, b
   if (video.size() < (stride * (kNextScreenHeight - 1)) + shown) {
     return false;
   }
-  if (m_Seen.Empty() && !m_Seen.Allocate(ShownBytes(VideoFormat{.dimension = true}) * kNextScreenHeight)) {
+  const bool marked = stored != nullptr;
+  if (!marked && m_Seen.Empty() && !m_Seen.Allocate(ShownBytes(VideoFormat{.dimension = true}) * kNextScreenHeight)) {
     return false;
   }
-  if (format.color != m_Format.color || format.turbo != m_Format.turbo || format.dimension != m_Format.dimension || force) {
+  if (format.color != m_Format.color || format.turbo != m_Format.turbo || format.dimension != m_Format.dimension ||
+      marked != m_bMarked || force) {
     m_Format = format;
+    m_bMarked = marked;
     m_bValid = false;
   }
   const std::size_t redraw_from = std::min(m_nRedrawFirst, kNextScreenHeight);
@@ -174,12 +171,13 @@ bool ScreenCopy::Copy(std::span<const std::uint8_t> video, VideoFormat format, b
   bool copied = false;
   for (std::size_t y = 0; y < kNextScreenHeight; ++y) {
     const std::span<const std::uint8_t> line = video.subspan(y * stride, shown);
-    const std::span<std::uint8_t> seen = m_Seen.Span().subspan(y * shown, shown);
     const bool redrawn = y >= redraw_from && y < redraw_to;
-    if (m_bValid && !redrawn && std::ranges::equal(line, seen)) {
+    // Asked first for every line, so a line converted for another reason
+    // has its mark taken as well, before it is read.
+    const bool changed = Changed(y, line, stored);
+    if (m_bValid && !redrawn && !changed) {
       continue;
     }
-    std::ranges::copy(line, seen.begin());
     Convert(line, format, m_Pixels.subspan(y * m_nPitch, kNextScreenWidth));
     copied = true;
   }
@@ -194,6 +192,18 @@ void ScreenCopy::Invalidate() {
 void ScreenCopy::RedrawRows(std::size_t first, std::size_t count) {
   m_nRedrawFirst = first;
   m_nRedrawCount = count;
+}
+
+bool ScreenCopy::Changed(std::size_t row, std::span<const std::uint8_t> line, ScreenRowMarks *stored) {
+  if (stored != nullptr) {
+    return stored->Take(row);
+  }
+  const std::span<std::uint8_t> seen = m_Seen.Span().subspan(row * line.size(), line.size());
+  if (std::ranges::equal(line, seen)) {
+    return false;
+  }
+  std::ranges::copy(line, seen.begin());
+  return true;
 }
 
 void ScreenCopy::Convert(std::span<const std::uint8_t> line, const VideoFormat &format, std::span<std::uint16_t> out) {

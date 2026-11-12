@@ -12,7 +12,7 @@ runs only where it is named, as it takes several minutes.
     menu     the cores' load with the F12 menu open, and after it closed
     drag     a File Viewer clicked to the front and dragged by its title bar,
              compared pixel for pixel with itself before the drag, and
-             dragged back
+             dragged back to where it was, with where it came back to
     load     the File Viewer dragged to and fro for LOAD_SECONDS, with the
              cores' load meanwhile, and NeXTSTEP's speed and the i860's share
              over exactly the drag
@@ -191,6 +191,9 @@ DRAG_DISTANCE = (150, 70)
 SETTLE_SECONDS = 10
 # How many more screenshots the drag check takes until two in a row agree: `4`.
 SETTLE_LOOKS = 4
+# How often the drag check drags the window on after the way back, by the pixels it is still off, until its title bar
+# is where it was: `3`. The mouse's units do not map to whole pixels, so the way back is not the way there.
+BRING_BACK_TRIES = 3
 
 # A title bar: a row of at least this many black pixels, `300`, which a File Viewer's has and the menus' do not.
 TITLE_BAR_MIN = 300
@@ -484,6 +487,22 @@ def drag_direction(bar, screen_size, distance=DRAG_DISTANCE):
     return across, down
 
 
+def pixels_per_unit(shift, asked):
+    """How many pixels the window moved for each mouse unit a drag asked, per axis, as (across, down): SHIFT, the
+    pixels it moved by, over ASKED, the mouse's units the drag asked. FIRST_POINTER_SCALE for an axis on which the
+    window did not move in the direction asked or on which nothing was asked, as no ratio is measured there."""
+    return tuple(moved / units if units and moved / units > 0 else FIRST_POINTER_SCALE
+                 for moved, units in zip(shift, asked))
+
+
+def return_units(remaining, ratios):
+    """The drag, in the mouse's units as (across, down), that moves a window by REMAINING pixels, (across, down), at
+    RATIOS pixels a unit, (across, down) and each above 0: the pixels over the ratio, rounded away from 0, so that an
+    axis on which a pixel is left to go is never given 0 units, and 0 on an axis with nothing left."""
+    return tuple(0 if pixels == 0 else int(math.copysign(math.ceil(abs(pixels) / ratio), pixels))
+                 for pixels, ratio in zip(remaining, ratios))
+
+
 def magick(*arguments):
     """Runs ImageMagick's magick with ARGUMENTS and returns what it printed on stdout. Raises
     CheckFailed where it is not installed or fails."""
@@ -662,6 +681,22 @@ def settled_screenshot(host, folder):
     raise CheckFailed("the screen kept changing after the drag")
 
 
+def bring_back(host, folder, bar, ratios):
+    """Drags HOST's File Viewer on, after the way back, until its title bar is at BAR, (left, top, width), where it was
+    before the drag, or BRING_BACK_TRIES drags have been made. Each drag is by the pixels the bar is still off,
+    converted with RATIOS, the pixels a mouse unit moved the window in the first drag (pixels_per_unit()), and is
+    followed by a settled screenshot (settled_screenshot()) in FOLDER. Returns the bar's last position as (left, top),
+    which is not BAR's where the tries ran out. Raises CheckFailed where the title bar is gone."""
+    for attempt in range(BRING_BACK_TRIES + 1):
+        back = title_bar(settled_screenshot(host, folder))
+        if back is None:
+            raise CheckFailed("the title bar is gone after the way back; pictures in %s" % folder)
+        remaining = (bar[0] - back[0], bar[1] - back[1])
+        if remaining == (0, 0) or attempt == BRING_BACK_TRIES:
+            return back[0], back[1]
+        drag(host, *return_units(remaining, ratios))
+
+
 # The checks. Each returns the text of its line and raises CheckFailed where it does not hold.
 
 def check_cores(host):
@@ -694,7 +729,12 @@ def check_menu(host):
 
 
 def check_drag(host):
-    """A File Viewer dragged by its title bar is the same window pixel for pixel, and is dragged back.
+    """A File Viewer dragged by its title bar is the same window pixel for pixel, and is dragged back to where it was.
+
+    The way back is by the mouse's units of the way there, which does not bring the window back to the pixel, so it is
+    dragged on by the pixels it is still off (bring_back()). The line ends with where its title bar came back to, `back
+    at 137,87`, or by how many pixels it is still off after BRING_BACK_TRIES, `back 1,0 off`, which does not fail the
+    check. A title bar that is gone after the way back does.
 
     It is clicked first, so that it is the key window in front of the others
     before it is compared: a window that becomes the key window draws its
@@ -722,9 +762,14 @@ def check_drag(host):
     relative_tip = (tip[0] - window[0], tip[1] - window[1])
     count, box = differences(crop(picture, window), crop(moved, new_window), folder, [pointer_box(relative_tip)])
     drag(host, -dx, -dy)
+    back = bring_back(host, folder, bar, pixels_per_unit(shift, (dx, dy)))
     compared = (window[2] - window[0]) * (window[3] - window[1])
-    text = "window %dx%d at %d,%d moved by %d,%d: %d of %d pixels differ" % (
+    text = "window %dx%d at %d,%d moved by %d,%d: %d of %d pixels differ, " % (
         window[2] - window[0], window[3] - window[1], window[0], window[1], shift[0], shift[1], count, compared)
+    if back == (bar[0], bar[1]):
+        text += "back at %d,%d" % back
+    else:
+        text += "back %d,%d off" % (back[0] - bar[0], back[1] - bar[1])
     if count:
         raise CheckFailed("%s, within %s of the window; pictures in %s" % (text, box, folder))
     shutil.rmtree(folder)

@@ -16,6 +16,7 @@ skipped where it is not. Only Python's standard library is needed besides
 import contextlib
 import io
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -500,6 +501,33 @@ class PointerTest(unittest.TestCase):
         self.assertEqual(checks.drag_direction((500, 10, 600), size), (-across, down))
         self.assertEqual(checks.drag_direction((10, 600, 600), size), (across, -down))
 
+    def test_the_ratio_is_the_pixels_a_unit_moved_the_window_and_falls_back_where_none_is_measured(self):
+        self.assertEqual(checks.pixels_per_unit((86, 37), (150, 70)), (86 / 150, 37 / 70))
+        fallback = checks.FIRST_POINTER_SCALE
+        self.assertEqual(checks.pixels_per_unit((0, 37), (150, 70)), (fallback, 37 / 70))
+        self.assertEqual(checks.pixels_per_unit((86, -3), (150, 70)), (86 / 150, fallback))
+        self.assertEqual(checks.pixels_per_unit((86, 37), (150, 0)), (86 / 150, fallback))
+
+    def test_the_way_back_is_the_remaining_pixels_over_the_ratio_rounded_away_from_zero(self):
+        cases = (
+            ((0, 0), (0.57, 0.57), (0, 0)),
+            ((0, 3), (0.57, 0.57), (0, 6)),
+            ((0, -3), (0.57, 0.57), (0, -6)),
+            ((5, 0), (0.83, 0.57), (7, 0)),
+            ((-5, 0), (0.83, 0.57), (-7, 0)),
+            ((4, -4), (0.5, 0.5), (8, -8)),
+        )
+        for remaining, ratios, expected in cases:
+            with self.subTest(remaining=remaining, ratios=ratios):
+                self.assertEqual(checks.return_units(remaining, ratios), expected)
+
+    def test_a_pixel_still_to_go_is_never_given_zero_units(self):
+        for ratio in (0.57, 0.83, 1.0, 2.5):
+            with self.subTest(ratio=ratio):
+                self.assertEqual(checks.return_units((1, -1), (ratio, ratio)), (math.ceil(1 / ratio), -math.ceil(1 / ratio)))
+                self.assertNotEqual(checks.return_units((1, 0), (ratio, ratio))[0], 0)
+                self.assertNotEqual(checks.return_units((0, -1), (ratio, ratio))[1], 0)
+
     # What ImageMagick 7.1.2 lists for a difference on next5 in which the pointer moved and the Finder's text
     # field's cursor blinked.
     OBJECTS = ("Objects (id: bounding-box centroid area mean-color):\n"
@@ -528,6 +556,43 @@ class PointerTest(unittest.TestCase):
         ppm = paint(picture(), 3, 4, 5, 6, WHITE)
         cropped = checks.crop(bytes(ppm), (3, 4, 6, 7))
         self.assertEqual(screens.picture(cropped), (3, 3, WHITE * 2 + BACKGROUND + WHITE * 2 + BACKGROUND + BACKGROUND * 3))
+
+
+class BringBackTest(unittest.TestCase):
+    """The File Viewer is dragged on after the way back until its title bar is where it was, at most BRING_BACK_TRIES
+    times, with the screen and the mouse played by stand-ins."""
+
+    ORIGINAL = (137, 87, 604)
+    RATIOS = (0.57, 0.57)
+
+    def bring(self, bars):
+        """What bring_back() returns, and the drags it made, where each settled screenshot shows the next of BARS."""
+        drags = []
+        with unittest.mock.patch.object(checks, "settled_screenshot", return_value=b"screen"), \
+                unittest.mock.patch.object(checks, "title_bar", side_effect=list(bars)), \
+                unittest.mock.patch.object(checks, "drag", lambda host, dx, dy: drags.append((dx, dy))):
+            return checks.bring_back(PI, "folder", self.ORIGINAL, self.RATIOS), drags
+
+    def test_a_window_that_came_back_exactly_is_not_dragged_on(self):
+        self.assertEqual(self.bring([self.ORIGINAL]), ((137, 87), []))
+
+    def test_a_window_that_is_off_is_dragged_by_the_pixels_it_is_off_until_it_is_back(self):
+        low = (137, 90, 604)
+        self.assertEqual(self.bring([low, (137, 88, 604), self.ORIGINAL]),
+                         ((137, 87), [checks.return_units((0, -3), self.RATIOS), checks.return_units((0, -1), self.RATIOS)]))
+
+    def test_a_window_that_stays_off_is_dragged_on_only_so_often_as_allowed_and_reports_where_it_is(self):
+        off = (138, 87, 604)
+        position, drags = self.bring([off] * (checks.BRING_BACK_TRIES + 1))
+        self.assertEqual(position, (138, 87))
+        self.assertEqual(drags, [checks.return_units((-1, 0), self.RATIOS)] * checks.BRING_BACK_TRIES)
+
+    def test_a_title_bar_that_is_gone_after_the_way_back_fails(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.bring([None])
+        self.assertIn("gone after the way back", str(raised.exception))
+        with self.assertRaises(checks.CheckFailed):
+            self.bring([(137, 90, 604), None])
 
 
 @unittest.skipUnless(shutil.which("magick"), "ImageMagick's magick is not on the PATH")

@@ -129,7 +129,7 @@ struct Rig {
   /** @brief A rig. @param most_ahead The runner's bound; `kNeverAhead` by default, with which no grant waits. */
   explicit Rig(int most_ahead = kNeverAhead) : runner(board, core, most_ahead) {}
 
-  /** @brief Grants the loop cycles, as the emulator's thread does after a slice of the 68040. @param cycles The cycles. */
+  /** @brief Grants the loop cycles, as the emulator's thread does after a slice of the m68k. @param cycles The cycles. */
   void Refill(int cycles) { runner.Grant(cycles); }
 
   /**

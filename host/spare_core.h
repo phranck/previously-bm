@@ -4,7 +4,7 @@
  *        it likes, beside the core the emulator itself runs on.
  *
  * The NeXTdimension's i860 runs on it
- * (`emulator/previous/dimension/i860.hpp`), so the 68040 keeps its core to
+ * (`emulator/previous/dimension/i860.hpp`), so the m68k keeps its core to
  * itself. On the Pi it is core 2 (`kSpareCore` in
  * `boards/raspberry-pi/circle/pi_cores.hpp`), which takes jobs from the
  * work queue while it has no function. The desktop simulator has none: it

@@ -9,7 +9,7 @@
  *
  * On the spare core it runs in the loop of `prvsly::dimension::I860Runner`,
  * which takes the board's messages and runs the cycles it is granted. The
- * emulator's thread grants them each time the 68040 has run a slice, as many
+ * emulator's thread grants them each time the m68k has run a slice, as many
  * as the i860's clock gives it in that time, and waits there while the i860
  * is more than a millisecond of its clock behind, so the two keep their
  * clocks' ratio. On the emulator's thread the i860 runs those cycles each of
@@ -110,7 +110,7 @@ public:
    */
   void uninit();
   /**
-   * @brief Makes this board the one the 68040's slices reach, at each reset
+   * @brief Makes this board the one the m68k's slices reach, at each reset
    *        of the NeXT. The first time Previous wants the i860's thread
    *        (`ConfigureParams.Dimension.bI860Thread`) it starts the loop on the
    *        spare core, which keeps it until `uninit()`; where the core gave
@@ -151,7 +151,7 @@ public:
 
   /// What Previous's own i860 thread may still run: Previous sets it at each
   /// of the board's blanks (`ND_VBL_Handler()` in `dimension.cpp`); `0` at
-  /// the start. Nothing here reads it, as the 68040's slices grant the i860
+  /// the start. Nothing here reads it, as the m68k's slices grant the i860
   /// its cycles.
   atomic_int i860cycles{};  // NOLINT(cppcoreguidelines-non-private-member-variables-in-classes): Previous's VBL writer sets it
 
@@ -185,7 +185,7 @@ private:
    * @brief Grants the active board's loop on the spare core the cycles of an
    *        m68k slice, waits while the i860 is too far behind
    *        (`I860Runner::Grant()`), and raises the board's interrupt toward
-   *        the 68040 where the i860 asks for it.
+   *        the m68k where the i860 asks for it.
    * @param cycles The m68k cycles.
    */
   static void TellSpareCore(int cycles);

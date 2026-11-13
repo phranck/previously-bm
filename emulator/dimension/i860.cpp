@@ -137,7 +137,12 @@ void NdI860::SnapshotFault(I860Fault fault) {
   m_Snapshot.psr = m_cregs[CR_PSR];
   m_Snapshot.epsr = m_cregs[CR_EPSR];
   m_Snapshot.dirbase = m_cregs[CR_DIRBASE];
+  m_Snapshot.cycle = m_CyclesRun.load(std::memory_order_relaxed);
   std::copy(std::begin(m_iregs), std::end(m_iregs), m_Snapshot.registers.begin());
+  for (std::size_t index = 0; index < kI860FloatRegisters; ++index) {
+    m_Snapshot.float_registers.at(index) = ReadFloat32Bits(index);
+  }
+  m_Snapshot.float_writes = m_FloatWrites;
   for (std::size_t index = 0; index < kI860PairHistory; ++index) {
     m_Snapshot.pairs.at(index) = m_PairHistory.at((m_PairsRecorded + index) & (kI860PairHistory - 1));
   }

@@ -115,6 +115,8 @@ void NdI860::set_fregval_s (int fr, float s)
 	}
 	else
 	{
+		/* Kept for the snapshot of a later fault (TakeSnapshot()).  */
+		NoteFloatWrite (static_cast<uint32_t>(fr), 1);
 #ifndef HOST_MSB
 		tp[0] = f[3]; tp[1] = f[2]; tp[2] = f[1]; tp[3] = f[0];
 #else
@@ -140,6 +142,8 @@ void NdI860::set_fregval_d (int fr, double d)
 	}
 	else
 	{
+		/* Kept for the snapshot of a later fault (TakeSnapshot()).  */
+		NoteFloatWrite (static_cast<uint32_t>(fr), 2);
 #ifndef HOST_MSB
 		tp[0] = f[7]; tp[1] = f[6]; tp[2] = f[5]; tp[3] = f[4];
 		tp[4] = f[3]; tp[5] = f[2]; tp[6] = f[1]; tp[7] = f[0];
@@ -1649,6 +1653,8 @@ void NdI860::insn_fldy (uint32_t insn)
 		   thrown away).  */
 		if (fdest > 1)
 		{
+			/* Kept for the snapshot of a later fault (TakeSnapshot()).  */
+			NoteFloatWrite (fdest, static_cast<uint32_t>(size) / 4);
 			if (size == 4)
 				fp_readmem_emu (eff, size, (uint8_t *)&(m_frg[4 * (31 - fdest)]));
 			else if (size == 8)

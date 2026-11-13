@@ -8,7 +8,8 @@
  * admin's run state names them, so a client of `GET /api/test/events` learns
  * the moment the i860 takes one. For an instruction access fault and an
  * unknown instruction the core also keeps a snapshot of how it got there
- * (`I860Snapshot`), which the board's adapter writes to the log. Pure, so the
+ * (`I860Snapshot`): the last cycles, the registers, and what last wrote each
+ * floating-point register. The board's adapter writes it to the log. Pure, so the
  * core's tests and the admin's use it alike.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -73,6 +74,22 @@ static_assert(std::has_single_bit(kI860PairHistory), "the ring of pairs wraps wi
 /// The i860's integer registers: `32`, `r0` to `r31`.
 inline constexpr std::size_t kI860Registers = 32;
 
+/// The i860's floating-point registers: `32`, `f0` to `f31`, of which `f0` and `f1` always read `0`.
+inline constexpr std::size_t kI860FloatRegisters = 32;
+
+/**
+ * @brief Which instruction last wrote a floating-point register, and when.
+ */
+struct I860FloatWrite {
+  /// The address of the instruction that wrote it, a delay slot's own where it was one, and for a write between two
+  /// pairs, such as `NdI860::Reset()`'s, the PC then; `0` by default.
+  std::uint32_t address = 0;
+  /// The core's count of executed pairs during the write (`NdI860::CyclesRun()`), from `1` for the first pair; `0` by
+  /// default and for a write before the first pair, such as that of the reset that constructing the core does, which
+  /// clears `f2` to `f31`.
+  std::uint64_t cycle = 0;
+};
+
 /**
  * @brief How the core began one cycle: where, and the aligned instruction pair it fetched there.
  */
@@ -90,8 +107,9 @@ struct I860Pair {
 /**
  * @brief The i860 as a trap for an instruction access fault or an unknown instruction found it, for the log.
  *
- * The cycles before the trap say which instruction led there, and the registers what it worked with. The core takes
- * one for such a trap while none waits to be read (`NdI860::TakeSnapshot()`).
+ * The cycles before the trap say which instruction led there, and the registers what it worked with. What last wrote
+ * each floating-point register says where a value kept there came from, however long before. The core takes one for
+ * such a trap while none waits to be read (`NdI860::TakeSnapshot()`).
  */
 struct I860Snapshot {
   I860Fault fault = I860Fault::kNone;  ///< The kind of the fault: `I860Fault::kInstructionAccess` or `I860Fault::kUnknownInstruction`; `kNone` by default.
@@ -99,7 +117,12 @@ struct I860Snapshot {
   std::uint32_t psr = 0;               ///< `psr` before the trap changed its modes, its trap bits set; `0` by default.
   std::uint32_t epsr = 0;              ///< `epsr`; `0` by default.
   std::uint32_t dirbase = 0;           ///< `dirbase`; `0` by default.
+  /// The core's count of executed pairs at the trap (`NdI860::CyclesRun()`), the trap's own pair counted, against which
+  /// `float_writes` says how long before a write was; `0` by default.
+  std::uint64_t cycle = 0;
   std::array<std::uint32_t, kI860Registers> registers{};  ///< `r0` to `r31`, each at its number; all `0` by default.
+  std::array<std::uint32_t, kI860FloatRegisters> float_registers{};  ///< The bits of `f0` to `f31`, each at its number; all `0` by default.
+  std::array<I860FloatWrite, kI860FloatRegisters> float_writes{};    ///< What last wrote each of `f0` to `f31`, at its number; all empty by default, and always for `f0` and `f1`.
   /// The last `kI860PairHistory` cycles, the oldest first and the trap's own last; all empty by default, and empty
   /// where the core had run fewer cycles.
   std::array<I860Pair, kI860PairHistory> pairs{};

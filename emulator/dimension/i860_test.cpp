@@ -205,6 +205,11 @@ constexpr std::uint32_t AddPixels(std::uint32_t source1, std::uint32_t source2, 
   return 0x480001d0U | (source1 << 11) | (source2 << 21) | (destination << 16);
 }
 
+/** @brief Encodes `fadd.sd fsrc1,fsrc2,fdest`, which adds two singles and writes the sum as a double. */
+constexpr std::uint32_t AddToDouble(std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return 0x480000b0U | (source1 << 11) | (source2 << 21) | (destination << 16);
+}
+
 /** @brief An FP add without the D bit: `fadd.ss f0,f0,f0`, which `DualFloatingAdd()` is with it. */
 constexpr std::uint32_t kFloatingAdd = 0x48000030U;
 /** @brief `trap r0,r0,r0`, which always takes the instruction trap. */
@@ -1883,6 +1888,52 @@ void TestSnapshot() {
   }
 }
 
+/**
+ * @brief Checks that a snapshot names each floating-point register's bits and what last wrote it: `ixfr` in either half
+ *        of a pair, a double result, and the scalar loads of a double and a quad, with the cycles since.
+ */
+void TestFloatWriters() {
+  // The bits of `1.0f`.
+  constexpr std::uint32_t kOne = 0x3f800000U;
+  constexpr std::uint32_t kOther = 0x40000000U;
+  constexpr std::uint32_t kDoubleData = 0x8000U;
+  constexpr std::uint32_t kQuadData = 0x8010U;
+  constexpr std::uint64_t kCyclesToTrap = 4;
+  Memory memory;
+  memory.Instruction(kResetPc, IntegerToFloat(5, 2));
+  memory.Instruction(kResetPc + 4, IntegerToFloat(6, 3));
+  memory.Instruction(kResetPc + 8, LoadDouble(0, 7, 10));
+  memory.Instruction(kResetPc + 12, LoadQuad(0, 8, 12));
+  memory.Instruction(kResetPc + 16, AddToDouble(2, 0, 8));
+  memory.Instruction(kResetPc + 20, kNoOperation);
+  memory.Instruction(kResetPc + 24, kIllegalInstruction);
+  NdI860 core{memory};
+  core.WriteInteger(5, kOne);
+  core.WriteInteger(6, kOther);
+  core.WriteInteger(7, kDoubleData);
+  core.WriteInteger(8, kQuadData);
+  for (std::uint64_t cycle = 0; cycle < kCyclesToTrap; ++cycle) {
+    core.RunCycle();
+  }
+  const std::optional<I860Snapshot> snapshot = core.TakeSnapshot();
+  const auto written = [&snapshot](std::size_t first, std::size_t count, std::uint32_t address, std::uint64_t cycle) {
+    return std::ranges::all_of(std::span{snapshot->float_writes}.subspan(first, count),
+                               [address, cycle](const auto &write) { return write.address == address && write.cycle == cycle; });
+  };
+  // `Reset()` clears `f2` to `f31` before the first pair, so a register no pair wrote names that cycle, `0`.
+  const auto before_first_pair = [&snapshot](std::size_t first, std::size_t count) {
+    return std::ranges::all_of(std::span{snapshot->float_writes}.subspan(first, count), [](const auto &write) { return write.cycle == 0; });
+  };
+  Check(snapshot && snapshot->cycle == kCyclesToTrap && snapshot->float_registers.at(2) == kOne && snapshot->float_registers.at(3) == kOther, kName,
+        "a snapshot names the trap's cycle and the floating-point registers' bits");
+  Check(snapshot && written(2, 1, kResetPc, 1) && written(3, 1, kResetPc + 4, 1), kName,
+        "it names the ixfr that wrote a register, in the low and in the high half of a pair, and its cycle");
+  Check(snapshot && written(10, 2, kResetPc + 8, 2) && written(12, 4, kResetPc + 12, 2) && written(8, 2, kResetPc + 16, 3), kName,
+        "a scalar load of a double and of a quad and a double result name every register they wrote");
+  Check(snapshot && written(0, 2, 0, 0) && before_first_pair(4, 4) && before_first_pair(16, 16), kName,
+        "f0 and f1 name no writer, and a register no pair wrote names none after the reset");
+}
+
 /** @brief Checks the fingerprint of the kernel's waiting loop, of a loop that counts, and of each value it covers. */
 void TestFingerprint() {
   {
@@ -2235,6 +2286,7 @@ int main() {
   TestFaultNames();
   TestFaults();
   TestSnapshot();
+  TestFloatWriters();
   TestFingerprint();
   TestRestEndToEnd();
   return prvsly::test::Finish();

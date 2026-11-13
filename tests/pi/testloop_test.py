@@ -117,6 +117,9 @@ REQUEST_BYTES = 64 * 1024
 # for resolving a name.
 QUICK_ANSWER_DEADLINE_SECONDS = 0.3
 QUICK_RESOLVE_SECONDS = 0.3
+# The seconds a request in the timeout tests gives its answer of its own:
+# `0.9`, three times QUICK_ANSWER_DEADLINE_SECONDS and below HUNG_SECONDS.
+OWN_ANSWER_SECONDS = 0.9
 # How long a timeout test waits for a call that should have ended, in
 # seconds, before it counts the call as hung: `5`.
 HUNG_SECONDS = 5.0
@@ -488,6 +491,21 @@ class TimeoutTest(Quick):
         with TricklingServer() as server:
             raised = ends(self, testloop.exchange, server.host, "/api/test/screen")
         self.assertIsInstance(raised, testloop.NoAnswer)
+
+    def test_an_answer_given_its_own_seconds_ends_at_them(self):
+        """A request given seconds of its own for its answer waits that long
+        rather than ANSWER_DEADLINE_SECONDS, and names them when it ends."""
+        with TricklingServer() as server:
+            def download():
+                """The request with OWN_ANSWER_SECONDS."""
+                testloop.exchange(server.host, "/api/test/profile", answer_seconds=OWN_ANSWER_SECONDS)
+
+            started = time.monotonic()
+            raised = ends(self, download)
+            waited = time.monotonic() - started
+        self.assertIsInstance(raised, testloop.NoAnswer)
+        self.assertGreaterEqual(waited, OWN_ANSWER_SECONDS)
+        self.assertIn("within %s s" % OWN_ANSWER_SECONDS, str(raised))
 
     def test_a_name_that_never_resolves_is_no_answer(self):
         released = threading.Event()

@@ -1,6 +1,13 @@
 /**
  * @file requests_test.cpp
- * @brief Tests shutdown requests against a controlled screen and clock.
+ * @brief Tests the requests to the emulator against a controlled screen and
+ *        clock, and posted on one thread while another takes them up.
+ *
+ * The module builds it twice: as `requests_test` with AddressSanitizer and
+ * UndefinedBehaviorSanitizer, and as `requests_threads_test` with
+ * ThreadSanitizer, which reports any data race between the two threads.
+ *
+ *   make -f scripts/build/host_tests.mk test
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -19,8 +26,10 @@
 #include "host/system.h"
 
 #include <cstdint>
-#include <vector>
+#include <string>
 #include <string_view>
+#include <thread>
+#include <vector>
 
 namespace {
 
@@ -41,6 +50,21 @@ unsigned s_BlankCalls = 0;
 std::uint64_t s_BlankBytes = 0;
 prvsly::machine::BlankOutcome s_BlankOutcome = prvsly::machine::BlankOutcome::Made;
 std::vector<int> s_Keys;
+/// The SCSI drives set (`NoteSettingsChanged()`, which only a drive request
+/// calls); `0` at the start.
+unsigned s_DrivesSet = 0;
+
+/// The drive requests the admin's thread posts while the emulator's thread
+/// takes them up: `2000`.
+constexpr unsigned kDrivesAcrossThreads = 2000;
+/// How often a number repeats in its drive request's image path: `40`, so
+/// the path is long enough for a torn copy to show.
+constexpr unsigned kPathRepeats = 40;
+/// Every how many drive requests one is write protected: every `2`nd.
+constexpr unsigned kProtectedEvery = 2;
+/// Every how many drive requests the admin's thread also asks the NeXT to
+/// start again: every `100`th.
+constexpr unsigned kRestartEvery = 100;
 
 void TestSettingsWaitForTheirPanelAndShutdown() {
   prvsly::machine::RequestSettingsStart();
@@ -273,6 +297,64 @@ void TestKioskAnswersOnlyThePanelPresentAtTheTick() {
   prvsly::test::Check(s_Keys.size() == 1, kName, "a stopped NeXT receives no queued kiosk confirmation");
 }
 
+/**
+ * @brief The image path of a drive request across threads.
+ * @param number The request's number, from `0` to `kDrivesAcrossThreads` less one.
+ * @return The number and a slash, `kPathRepeats` times.
+ */
+std::string PathOf(unsigned number) {
+  std::string path;
+  for (unsigned repeat = 0; repeat < kPathRepeats; ++repeat) {
+    path += std::to_string(number);
+    path += '/';
+  }
+  return path;
+}
+
+/**
+ * @brief Posts drive and restart requests on one thread, as the admin, while
+ *        another thread, as the emulator, takes them up.
+ *
+ * Every drive request has to arrive whole and in order, every restart has to
+ * be taken up, and nothing may stay pending. The ThreadSanitizer build of
+ * this test (`requests_threads_test`) reports any data race between the two.
+ */
+void TestRequestsAcrossThreads() {
+  s_Running = false;
+  s_DrivesSet = 0;
+  const unsigned starts = s_Starts;
+  bool every_drive_whole = true;
+  std::thread emulator([&every_drive_whole] {
+    unsigned taken = 0;
+    while (taken < kDrivesAcrossThreads) {
+      prvsly::machine::HandleRequests();
+      if (s_DrivesSet == taken) {
+        continue;
+      }
+      const SCSIDISK &disk = ConfigureParams.SCSI.target[0];
+      every_drive_whole = every_drive_whole && s_DrivesSet == taken + 1 && PathOf(taken) == disk.szImageName &&
+                          disk.bWriteProtected == (taken % kProtectedEvery != 0);
+      taken = s_DrivesSet;
+    }
+  });
+  for (unsigned number = 0; number < kDrivesAcrossThreads; ++number) {
+    if (number % kRestartEvery == 0) {
+      prvsly_next_request_restart();
+    }
+    const std::string path = PathOf(number);
+    while (prvsly_next_request_drive(0, PRVSLY_DRIVE_HARD_DISK, path.c_str(), static_cast<int>(number % kProtectedEvery)) == 0) {
+      // The admin reads what is pending while it waits, as its run state does.
+      static_cast<void>(prvsly_next_pending_requests());
+    }
+  }
+  emulator.join();
+  const unsigned restarts = s_Starts - starts;
+  prvsly::test::Check(every_drive_whole && s_DrivesSet == kDrivesAcrossThreads, kName,
+                      "drive requests posted on another thread arrive whole and in order");
+  prvsly::test::Check(restarts > 0 && restarts <= kDrivesAcrossThreads / kRestartEvery && prvsly_next_pending_requests() == 0, kName,
+                      "restarts asked on another thread are taken up, and nothing stays pending");
+}
+
 }  // namespace
 
 CNF_PARAMS ConfigureParams{};
@@ -297,7 +379,7 @@ BlankOutcome MakeBlankDisk(const next::BlankDisk &blank, std::span<char> path, B
   prvsly::CopyText("/disks/blank1440.fd", path);
   return s_BlankOutcome;
 }
-void NoteSettingsChanged() {}
+void NoteSettingsChanged() { ++s_DrivesSet; }
 void SaveSettingsIfChanged() {}
 void WriteFilesOut() {}
 void StartNext() { ++s_Starts; }
@@ -328,5 +410,6 @@ int main() {
   TestPowerWithoutARunningNext();
   TestLapsedPowerRequests();
   TestKioskAnswersOnlyThePanelPresentAtTheTick();
+  TestRequestsAcrossThreads();
   return prvsly::test::Finish();
 }

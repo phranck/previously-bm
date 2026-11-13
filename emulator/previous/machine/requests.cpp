@@ -6,11 +6,14 @@
  *        once it has switched itself off,
  *        and to restart or switch off the Pi.
  *
- * The Pi's power button asks on core 0, the menu and the admin on
- * core 1, where the emulator takes the request up at its next tick, so the
- * power request is atomic (SEI CERT CON02-C). The admin is one of the
- * tasks of Circle's on core 1, which only run while the emulator waits: their
- * other requests are never touched by two at once, and need no atomics.
+ * The Pi's power button asks on core 0, and the F12 menu and the admin on
+ * core 1, where the emulator takes each request up at its next tick. Every
+ * request is atomic, so none relies on the admin taking turns with the
+ * emulator (SEI CERT CON02-C): the Pi's power is one value, a request without
+ * a payload a flag the asker raises with release and the emulator takes with
+ * an acquire-release exchange, and a request with a payload a `Mailbox`
+ * (`core/concurrency/mailbox.hpp`), whose letter is written before the box is
+ * marked full.
  *
  * While the NeXT runs, the Pi doesn't switch off or restart at once: the
  * NeXT's power key is pressed, the NeXT asks itself and shuts down, and the
@@ -20,6 +23,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/concurrency/mailbox.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_shutdown.hpp"
 #include "core/text/copy_text.hpp"
@@ -38,7 +42,6 @@
 #include <cstddef>
 #include <optional>
 #include <span>
-#include <utility>
 
 #include <configuration.h>
 
@@ -68,6 +71,8 @@ constexpr const char *kRestartAtOnceLine = "the Pi restarts at once, without the
 /// the Pi's newlib and on the desktop), which holds every path on the card
 /// (`640` bytes, `card::kPathBytes`).
 constexpr std::size_t kPathBytes = sizeof(SCSIDISK::szImageName);
+/// A disk image's path, up to `kPathBytes` less one characters and its NUL.
+using ImagePath = std::array<char, kPathBytes>;
 
 /// The Pi's restart or switching off asked for, from any core: `kNoPower`,
 /// `PRVSLY_POWER_RESTART`, `PRVSLY_POWER_OFF`, `kRestartAtOnce` or
@@ -112,16 +117,13 @@ static_assert(PRVSLY_DRIVE_NONE == SD_NONE && PRVSLY_DRIVE_HARD_DISK == SD_HARDD
 
 /** @brief One SCSI drive to be set (`prvsly_next_request_drive()`). */
 struct DriveRequest {
-  /// Whether one waits; `false` at the start and once taken up. While
-  /// `true`, another drive request is refused.
-  bool waiting = false;
   /// The drive, from `0` to `kScsiDrives` less one; `0` at the start.
   unsigned slot = 0;
   /// What it is to be, Previous's `SCSI_DEVTYPE`; none at the start.
   SCSI_DEVTYPE device = SD_NONE;
   /// Its image, up to `kPathBytes` less one characters; empty, no disk, at
   /// the start.
-  std::array<char, kPathBytes> path{};
+  ImagePath path{};
   /// `PRVSLY_DRIVE_KEEP_PROTECTION`, `0` or `1`; the protection kept at the
   /// start.
   int write_protected = PRVSLY_DRIVE_KEEP_PROTECTION;
@@ -129,8 +131,6 @@ struct DriveRequest {
 
 /** @brief One optical or floppy connection change. */
 struct ConnectionRequest {
-  /// Whether one waits; `false` at the start and once taken up. While `true`, another connection change is refused.
-  bool waiting = false;
   /// The drive, from `7` to `9`; `7` at the start.
   unsigned slot = prvsly::next::kFirstOpticalDrive;
   /// Whether the drive is connected; `0` for disconnected.
@@ -139,57 +139,84 @@ struct ConnectionRequest {
 
 /** @brief One drive eject. */
 struct EjectRequest {
-  /// Whether one waits; `false` at the start and once taken up. While `true`, another eject is refused.
-  bool waiting = false;
   /// The drive, from `0` to `9`; `0` at the start.
   unsigned slot = 0;
 };
 
 /** @brief One blank floppy to create and insert. */
 struct BlankFloppyRequest {
-  /// Whether one waits; `false` at the start and once taken up. While `true`, another blank floppy is refused.
-  bool waiting = false;
   /// The image size in bytes, one of `next::kFloppyBlanks`; `0` at the start.
   unsigned bytes = 0;
   /// Whether the inserted image is write protected; `0` for writable.
   int write_protected = 0;
 };
 
-/** @brief The requests from core 1 alone; only the emulator and the admin, taking turns, touch them. */
+/**
+ * @brief The requests besides the Pi's power, from the F12 menu, the admin
+ *        and the desktop's script.
+ *
+ * A request without a payload is a flag the asker raises (`Raise()`) and the
+ * emulator takes down (`TakeRaised()`), so a second ask before the take is
+ * the same request. A request with a payload is a `Mailbox`, which refuses a
+ * second one until the emulator has taken the first.
+ */
 struct Requests {
-  /// The NeXT to start again; `false` at the start and once taken up.
-  bool restart = false;
-  /// The NeXT to start from `path`; `false` at the start and once taken
-  /// up. While `true`, another start-from request is dropped.
-  bool start_from = false;
-  /// The disk image, up to `kPathBytes` less one characters; empty at the
-  /// start.
-  std::array<char, kPathBytes> path{};
-  /// The NeXT to be switched off at once (`SwitchOffNow()`); `false` at the
+  /// The NeXT to start again; lowered at the start and once taken up. The
+  /// emulator raises it too, for the F12 menu's Restart NeXT.
+  std::atomic<bool> restart{false};
+  /// The disk image the NeXT is to start from (`StartFrom()`); none waits at
+  /// the start, and another is dropped while one waits.
+  prvsly::Mailbox<ImagePath> start_from{};
+  /// The NeXT to be switched off at once (`SwitchOffNow()`); lowered at the
   /// start and once taken up, also where the NeXT did not run by then. It
   /// waits only while the NeXT runs, so it never ends a wait to switch the
   /// NeXT on again (`prvsly_next_pending_requests()`).
-  bool switch_off = false;
+  std::atomic<bool> switch_off{false};
   /// The NeXT to be asked to switch itself off and then started again with
   /// the settings held for its next start
-  /// (`prvsly::machine::RequestSettingsStart()`); `false` at the start and
+  /// (`prvsly::machine::RequestSettingsStart()`); lowered at the start and
   /// once taken up. It waits only while the NeXT runs, as `switch_off`.
-  bool settings_start = false;
-  /// The admin asks to answer a Power panel; checked at the next tick,
-  /// never sent as an unchecked Return to the NeXT. `false` at the start.
-  bool panel_answer = false;
-  /// The SCSI drive to be set; none waits at the start.
-  DriveRequest drive{};
-  /// The optical or floppy connection to be set; none waits at the start.
-  ConnectionRequest connection{};
-  /// The drive to be ejected; none waits at the start.
-  EjectRequest eject{};
-  /// The blank floppy to create and insert; none waits at the start.
-  BlankFloppyRequest blank_floppy{};
+  std::atomic<bool> settings_start{false};
+  /// The admin asks to answer a Power panel; checked at the next tick, never
+  /// sent as an unchecked Return to the NeXT. Lowered at the start.
+  std::atomic<bool> panel_answer{false};
+  /// The SCSI drive to be set; none waits at the start, and another is
+  /// refused while one waits.
+  prvsly::Mailbox<DriveRequest> drive{};
+  /// The optical or floppy connection to be set; none waits at the start,
+  /// and another is refused while one waits.
+  prvsly::Mailbox<ConnectionRequest> connection{};
+  /// The drive to be ejected; none waits at the start, and another is
+  /// refused while one waits.
+  prvsly::Mailbox<EjectRequest> eject{};
+  /// The blank floppy to create and insert; none waits at the start, and
+  /// another is refused while one waits.
+  prvsly::Mailbox<BlankFloppyRequest> blank_floppy{};
 };
 
-/// The requests from core 1.
+/// The requests besides the Pi's power.
 Requests s_Requests;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one set, see above
+
+/**
+ * @brief Raises a request's flag: any core.
+ * @param flag The request, which the emulator takes up at its next tick.
+ */
+void Raise(std::atomic<bool> &flag) { flag.store(true, std::memory_order_release); }
+
+/**
+ * @brief Takes a request's flag down: the emulator only.
+ * @param flag The request.
+ * @return `true` where it was raised, which it is no longer; `false` where it
+ *         was not.
+ */
+bool TakeRaised(std::atomic<bool> &flag) { return flag.exchange(false, std::memory_order_acq_rel); }
+
+/**
+ * @brief Whether a request's flag is raised: any core.
+ * @param flag The request.
+ * @return `true` while it waits for the emulator; `false` otherwise.
+ */
+bool Raised(const std::atomic<bool> &flag) { return flag.load(std::memory_order_acquire); }
 
 /**
  * @brief Starts the NeXT again from a disk image, as its first SCSI hard disk.
@@ -397,7 +424,7 @@ const char *LapsedLine(prvsly::next::PiPower lapsed) {
  * @param now The time, in seconds.
  */
 void AnswerPowerPanel(double now) {
-  const bool kiosk = std::exchange(s_Requests.panel_answer, false);
+  const bool kiosk = TakeRaised(s_Requests.panel_answer);
   if (!prvsly::machine::NextRuns() || (!kiosk && !s_Shutdown.PanelLookDue(now)) || !prvsly::machine::PowerPanelShown()) {
     return;
   }
@@ -415,44 +442,33 @@ bool PowerRequested() {
 }
 
 void HandleRequests() {
-  if (s_Requests.start_from) {
-    StartFrom(s_Requests.path.data());
-    s_Requests.start_from = false;
+  if (const std::optional<ImagePath> path = s_Requests.start_from.Take()) {
+    StartFrom(path->data());
   }
-  if (s_Requests.drive.waiting) {
-    SetDrive(s_Requests.drive);
-    s_Requests.drive.waiting = false;
+  if (const std::optional<DriveRequest> drive = s_Requests.drive.Take()) {
+    SetDrive(*drive);
   }
-  if (s_Requests.connection.waiting) {
-    SetDriveConnection(s_Requests.connection);
-    s_Requests.connection.waiting = false;
+  if (const std::optional<ConnectionRequest> connection = s_Requests.connection.Take()) {
+    SetDriveConnection(*connection);
   }
-  if (s_Requests.eject.waiting) {
-    EjectDrive(s_Requests.eject);
-    s_Requests.eject.waiting = false;
+  if (const std::optional<EjectRequest> eject = s_Requests.eject.Take()) {
+    EjectDrive(*eject);
   }
-  if (s_Requests.blank_floppy.waiting) {
-    MakeBlankFloppy(s_Requests.blank_floppy);
-    s_Requests.blank_floppy.waiting = false;
+  if (const std::optional<BlankFloppyRequest> blank_floppy = s_Requests.blank_floppy.Take()) {
+    MakeBlankFloppy(*blank_floppy);
   }
-  if (s_Requests.restart) {
-    s_Requests.restart = false;
+  if (TakeRaised(s_Requests.restart)) {
     prvsly_log("the NeXT starts again, as asked");
     // A NeXT that waits to be started is started here as well, and the run then leaves its own start after the wait
     // out (`RunPrevious()` in `previous_run.cpp`). Settings the F12 menu held for this start come with its one reset.
     StartNext();
   }
-  if (s_Requests.switch_off) {
-    s_Requests.switch_off = false;
-    if (NextRuns()) {
-      SwitchOffNow();
-    }
+  // Each flag is taken down first, so one asked while the NeXT was off does not wait for its next run.
+  if (TakeRaised(s_Requests.switch_off) && NextRuns()) {
+    SwitchOffNow();
   }
-  if (s_Requests.settings_start) {
-    s_Requests.settings_start = false;
-    if (NextRuns()) {
-      AskNextToSwitchOff(prvsly::next::PiPower::StaysOn, prvsly::next::PanelAnswer::Requests, kSettingsAskedLine);
-    }
+  if (TakeRaised(s_Requests.settings_start) && NextRuns()) {
+    AskNextToSwitchOff(prvsly::next::PiPower::StaysOn, prvsly::next::PanelAnswer::Requests, kSettingsAskedLine);
   }
   if (const std::optional<prvsly::next::PiPower> lapsed = s_Shutdown.LapsedAt(prvsly_time())) {
     prvsly_log(LapsedLine(*lapsed));
@@ -490,7 +506,7 @@ bool FinishShutdown() {
   return false;
 }
 
-void RequestSettingsStart() { s_Requests.settings_start = true; }
+void RequestSettingsStart() { Raise(s_Requests.settings_start); }
 
 }  // namespace prvsly::machine
 
@@ -504,76 +520,61 @@ void prvsly_next_press_power() {
   s_Power.store(kOffAtPi, std::memory_order_release);
 }
 
-void prvsly_next_request_panel_answer() { s_Requests.panel_answer = true; }
+void prvsly_next_request_panel_answer() { Raise(s_Requests.panel_answer); }
 
 void prvsly_next_request_restart_at_once() {
   s_Power.store(kRestartAtOnce, std::memory_order_release);
 }
 
-void prvsly_next_request_restart() {
-  s_Requests.restart = true;
-}
+void prvsly_next_request_restart() { Raise(s_Requests.restart); }
 
-void prvsly_next_request_switch_off() {
-  s_Requests.switch_off = true;
-}
+void prvsly_next_request_switch_off() { Raise(s_Requests.switch_off); }
 
 void prvsly_next_request_start_from(const char *path) {
-  if (s_Requests.start_from || path == nullptr) {
-    return;  // one at a time
+  if (path == nullptr) {
+    return;
   }
-  prvsly::CopyText(path, s_Requests.path);
-  s_Requests.start_from = true;
+  ImagePath image{};
+  prvsly::CopyText(path, image);
+  static_cast<void>(s_Requests.start_from.Post(image));  // one at a time: dropped while another waits
 }
 
 int prvsly_next_request_drive(unsigned slot, int device, const char *path, int write_protected) {  // NOLINT(bugprone-easily-swappable-parameters): the C API's drive, then its kind
   const bool known = device == PRVSLY_DRIVE_NONE || device == PRVSLY_DRIVE_HARD_DISK || device == PRVSLY_DRIVE_CD_ROM;
-  if (s_Requests.drive.waiting || slot >= kScsiDrives || !known) {
+  if (slot >= kScsiDrives || !known) {
     return 0;
   }
-  s_Requests.drive.slot = slot;
-  s_Requests.drive.device = static_cast<SCSI_DEVTYPE>(device);
-  prvsly::CopyText(path == nullptr ? "" : path, s_Requests.drive.path);
-  s_Requests.drive.write_protected = write_protected;
-  s_Requests.drive.waiting = true;
-  return 1;
+  DriveRequest request{.slot = slot, .device = static_cast<SCSI_DEVTYPE>(device), .write_protected = write_protected};
+  prvsly::CopyText(path == nullptr ? "" : path, request.path);
+  return s_Requests.drive.Post(request) ? 1 : 0;
 }
 
 int prvsly_next_request_drive_connection(unsigned slot, int connected) {
-  if (s_Requests.connection.waiting || slot < prvsly::next::kFirstOpticalDrive || slot >= prvsly::next::kDrives || (connected != 0 && connected != 1)) {
+  if (slot < prvsly::next::kFirstOpticalDrive || slot >= prvsly::next::kDrives || (connected != 0 && connected != 1)) {
     return 0;
   }
-  s_Requests.connection.slot = slot;
-  s_Requests.connection.connected = connected;
-  s_Requests.connection.waiting = true;
-  return 1;
+  return s_Requests.connection.Post({.slot = slot, .connected = connected}) ? 1 : 0;
 }
 
 int prvsly_next_request_eject(unsigned slot) {
-  if (s_Requests.eject.waiting || slot >= prvsly::next::kDrives) {
+  if (slot >= prvsly::next::kDrives) {
     return 0;
   }
-  s_Requests.eject.slot = slot;
-  s_Requests.eject.waiting = true;
-  return 1;
+  return s_Requests.eject.Post({.slot = slot}) ? 1 : 0;
 }
 
 int prvsly_next_request_blank_floppy(unsigned bytes, int write_protected) {
-  if (s_Requests.blank_floppy.waiting || BlankFloppyOf(bytes) == nullptr || (write_protected != 0 && write_protected != 1)) {
+  if (BlankFloppyOf(bytes) == nullptr || (write_protected != 0 && write_protected != 1)) {
     return 0;
   }
-  s_Requests.blank_floppy.bytes = bytes;
-  s_Requests.blank_floppy.write_protected = write_protected;
-  s_Requests.blank_floppy.waiting = true;
-  return 1;
+  return s_Requests.blank_floppy.Post({.bytes = bytes, .write_protected = write_protected}) ? 1 : 0;
 }
 
 int prvsly_next_pending_requests() {
   const bool runs = prvsly::machine::NextRuns();
-  return prvsly::machine::PowerRequested() || s_Requests.restart || s_Requests.start_from || s_Requests.drive.waiting || s_Requests.connection.waiting ||
-                  s_Requests.eject.waiting || s_Requests.blank_floppy.waiting || ((s_Requests.switch_off || s_Requests.settings_start) && runs)
-              ? 1
-              : 0;
+  const bool waits = prvsly::machine::PowerRequested() || Raised(s_Requests.restart) || s_Requests.start_from.Holds() || s_Requests.drive.Holds() ||
+                     s_Requests.connection.Holds() || s_Requests.eject.Holds() || s_Requests.blank_floppy.Holds();
+  return waits || ((Raised(s_Requests.switch_off) || Raised(s_Requests.settings_start)) && runs) ? 1 : 0;
 }
 
 }  // extern "C"

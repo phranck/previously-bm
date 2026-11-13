@@ -3,12 +3,12 @@
  * @brief The emulator under the Pi's admin: the NeXT that Previous runs in the kernel, its keys, its screen, and a wait as a Circle task.
  *
  * The admin is a Circle task on core 1 and runs only while the emulator waits
- * for its next frame, so it reads the NeXT's state and
- * leaves its requests through the emulator's own calls
- * (`emulator/previous/machine/next_machine.h`, `next_input.h`) without
- * atomics. A key joins the NeXT's queue and goes in at the emulator's next
- * tick; switching off and on are requests the next tick or the NeXT's wait to
- * be switched on takes up. A picture of the screen is the display's capture
+ * for its next frame, so it reads the NeXT's state through the emulator's own
+ * calls (`emulator/previous/machine/next_machine.h`) without atomics. Its
+ * requests are atomic (`emulator/previous/machine/requests.cpp`): switching
+ * off and on are requests the next tick or the NeXT's wait to be switched on
+ * takes up. A key joins the NeXT's queue (`next_input.h`) and goes in at the
+ * emulator's next tick. A picture of the screen is the display's capture
  * (`core/screenshot/screen_capture.hpp`), copied at the next frame.
  *
  * This file is part of Previously. See LICENSE for licensing details.

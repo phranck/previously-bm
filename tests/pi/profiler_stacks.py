@@ -18,7 +18,9 @@ another yet.
 
 A return address points after the call, which may be past the end of the
 calling function where the call is its last instruction, so it is named by
-the instruction before it. An address of 0 ends a chain and names nothing.
+the instruction before it. The chain holds only addresses in the kernel's
+code, because the walk keeps no other, while a link register of 0 names
+nothing.
 
 Only Python's standard library is needed (docs/adr/0008).
 """
@@ -26,8 +28,8 @@ Only Python's standard library is needed (docs/adr/0008).
 # The bytes from a return address back to the call it returns from: `4`, one
 # AArch64 instruction.
 CALL_BYTES = 4
-# A return address that names no caller: `0`, which a chain's last record and
-# a link register that holds nothing yet carry.
+# A link register that names no caller: `0`, which it holds before anything
+# was called.
 NO_ADDRESS = 0
 
 
@@ -41,14 +43,14 @@ def return_addresses(sample, symbols):
     """The return addresses of SAMPLE, a profiler_recording.Sample, that name
     its callers, the innermost first: the link register where it names a
     caller the chain does not (see the module's docstring), then the
-    chain's, each without NO_ADDRESS. SYMBOLS is the
-    profiler_symbols.SymbolTable the functions are found in."""
+    chain's. SYMBOLS is the profiler_symbols.SymbolTable the functions are
+    found in."""
     addresses = []
     first = sample.frames[0] if sample.frames else NO_ADDRESS
     if (sample.lr != NO_ADDRESS and sample.lr != first
             and symbols.function_at(caller_address(sample.lr)) != symbols.function_at(sample.pc)):
         addresses.append(sample.lr)
-    addresses.extend(address for address in sample.frames if address != NO_ADDRESS)
+    addresses.extend(sample.frames)
     return addresses
 
 

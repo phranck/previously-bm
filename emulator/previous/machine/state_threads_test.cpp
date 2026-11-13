@@ -4,11 +4,9 @@
  *        are read whole while another thread publishes them (`state.hpp`),
  *        with a thread on the host as the emulator's and one as the admin's.
  *
- * For each, the emulator's thread publishes numbered values in a row, without
- * a pause between them, while the admin's thread reads the latest over and
- * over. Every part of a value is worked out from its number, so one put
- * together from two publications shows. Built with ThreadSanitizer, which
- * reports any data race between the two.
+ * For each, the emulator's thread publishes numbered values while the admin's
+ * reads the latest (`AcrossThreads()` in `core/testing/across_threads.hpp`).
+ * Built with ThreadSanitizer, which reports any data race between the two.
  *
  *   make -f scripts/build/host_tests.mk test
  *
@@ -17,18 +15,20 @@
 
 #include "emulator/previous/machine/state.hpp"
 
+#include "core/testing/across_threads.hpp"
 #include "core/testing/check.hpp"
 #include "emulator/dimension/i860_faults.hpp"
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <thread>
 
 namespace {
 
+using prvsly::test::AcrossThreads;
+using prvsly::test::Found;
+using prvsly::test::Look;
 using prvsly::machine::LatestRun;
 using prvsly::machine::LatestSettings;
 using prvsly::machine::LatestSpeed;
@@ -66,69 +66,6 @@ constexpr double kSecondsPerNumber = 0.25;
 constexpr std::uint64_t kSettings = 2000;
 /// The slots a console may be in, which the number's remainder by it gives: `7`.
 constexpr std::uint64_t kSlots = 7;
-
-/** @brief What the admin's thread found while the emulator's published. */
-struct Found {
-  /// Whether every value it read was one publication's; `true` until one was not.
-  bool every_one_whole = true;
-  /// Whether no value it read came before the one it read last; `true` until one did.
-  bool never_back = true;
-  /// The values it read; `0` at the start.
-  std::uint64_t reads = 0;
-};
-
-/** @brief What the admin's thread finds in one look at the latest value. */
-struct Look {
-  /// The value's number; `0` by default, before the first publication.
-  std::uint64_t number = 0;
-  /// Whether every part of it is that number's; `true` by default.
-  bool whole = true;
-};
-
-/**
- * @brief Publishes values numbered from `1` to @p count on this thread, as the
- *        emulator's, while another thread, as the admin's, looks at the latest
- *        over and over.
- * @tparam Publish A callable taking a number, which publishes that number's value.
- * @tparam LookAtLatest A callable returning a `Look` at the latest value; none
- *         before the first publication.
- * @param count The values to publish.
- * @param publish Publishes one.
- * @param look Reads the latest.
- * @return What the admin's thread found.
- */
-template <typename Publish, typename LookAtLatest>
-Found AcrossThreads(std::uint64_t count, Publish publish, LookAtLatest look) {
-  std::atomic<bool> reading{false};
-  std::atomic<bool> done{false};
-  Found found;
-  std::thread admin([&reading, &done, &found, &look] {
-    std::uint64_t last = 0;
-    reading.store(true, std::memory_order_release);
-    // Once more after the last publication, so even a thread that started late reads one.
-    bool published = false;
-    do {
-      published = done.load(std::memory_order_acquire);
-      const std::optional<Look> latest = look();
-      if (!latest) {
-        continue;
-      }
-      found.every_one_whole = found.every_one_whole && latest->whole;
-      found.never_back = found.never_back && latest->number >= last;
-      last = latest->number;
-      ++found.reads;
-    } while (!published);
-  });
-  // The publications begin once the admin's thread reads, so the two overlap.
-  while (!reading.load(std::memory_order_acquire)) {
-  }
-  for (std::uint64_t number = 1; number <= count; ++number) {
-    publish(number);
-  }
-  done.store(true, std::memory_order_release);
-  admin.join();
-  return found;
-}
 
 /**
  * @brief The i860's faults of a number, every count and the last fault worked out from that number.

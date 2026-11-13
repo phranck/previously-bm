@@ -47,7 +47,7 @@
 
 #include <atomic>
 
-// The emulator runs on core 1 (prvsly_circle_options in scripts/build/libraries.mk).
+// The emulator runs on core 1 (PRVSLY_CIRCLE_OPTIONS in scripts/build/circle_options.mk).
 #ifndef ARM_ALLOW_MULTI_CORE
 #error "Circle must be built with ARM_ALLOW_MULTI_CORE, which scripts/build/libraries.mk gives configure: run make pi4 or make pi5"
 #endif

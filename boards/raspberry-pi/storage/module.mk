@@ -3,8 +3,8 @@
 MODULES += boards/raspberry-pi/storage
 boards/raspberry-pi/storage.interface := boards/raspberry-pi/storage/card.hpp boards/raspberry-pi/storage/card_file_body.hpp boards/raspberry-pi/storage/replaced_file.hpp
 boards/raspberry-pi/storage.sources := boards/raspberry-pi/storage/card.cpp boards/raspberry-pi/storage/card_file_body.cpp boards/raspberry-pi/storage/replaced_file.cpp
-boards/raspberry-pi/storage.depends := core/storage core/text interface/admin-frame
+boards/raspberry-pi/storage.depends := core/concurrency core/storage core/text interface/admin-frame
 boards/raspberry-pi/storage.test_depends := core/testing boards/raspberry-pi/admin
 boards/raspberry-pi/storage.tests := boards/raspberry-pi/storage/replaced_file_test
-boards/raspberry-pi/storage/replaced_file_test.sources := boards/raspberry-pi/storage/replaced_file_test.cpp boards/raspberry-pi/storage/replaced_file.cpp boards/raspberry-pi/storage/card_file_body.cpp boards/raspberry-pi/admin/card_listed_file_store.cpp core/text/text_line.cpp
+boards/raspberry-pi/storage/replaced_file_test.sources := boards/raspberry-pi/storage/replaced_file_test.cpp boards/raspberry-pi/storage/replaced_file.cpp boards/raspberry-pi/storage/card_file_body.cpp boards/raspberry-pi/admin/card_listed_file_store.cpp core/storage/shared_files.cpp core/text/text_line.cpp
 boards/raspberry-pi/storage/replaced_file_test.flags := -isystem third_party/circle-stdlib/libs/circle/addon -isystem third_party/circle-stdlib/libs/circle/include

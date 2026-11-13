@@ -436,6 +436,43 @@ void WriteFile(json::Writer &body, MachineStore &store) {
   body.EndObject();
 }
 
+/// How often a machine chosen is written into `previous.cfg` before the admin gives up, each time from a new read where the emulator saved the file between the read and the write: `3`. The emulator saves it once for each change of its settings, so a second change within one write is already rare.
+constexpr std::size_t kMachineWriteAttempts = 3;
+
+/** @brief What writing a machine chosen into `previous.cfg` did. */
+struct MachineWrite {
+  bool readable = false;    ///< Whether the file read whole; `false` by default.
+  bool written = false;     ///< Whether the file holds the machine now, written or held already; `false` by default.
+  std::size_t changed = 0;  ///< How many of its lines the write replaced or added; `0` by default, and where it held the machine already.
+};
+
+/**
+ * @brief Writes a machine into `previous.cfg`, which the emulator saves too.
+ *
+ * Each attempt reads the file, works the machine into its text (`ApplySettled()`) and replaces it only where it still holds what was read (`MachineStore::ReplaceIfUnchanged()`). Where the emulator saved the file in between, the next attempt starts from the emulator's text, so its save is kept; after `kMachineWriteAttempts` such attempts the write gives up.
+ *
+ * @param store The store.
+ * @param chosen The machine.
+ * @return What the write did; neither readable nor written where the file does not read whole, and readable but not written where it could not be written or kept changing.
+ */
+MachineWrite WriteMachine(MachineStore &store, const SettledMachine &chosen) {
+  for (std::size_t attempt = 0; attempt < kMachineWriteAttempts; ++attempt) {
+    std::string text;
+    if (store.Read(StoredFile::kEmulatorConfig, text) != ReadOutcome::kFound) {
+      return {};
+    }
+    const AppliedConfig applied = ApplySettled(text, chosen);
+    if (applied.changed == 0) {
+      return {.readable = true, .written = true, .changed = 0};
+    }
+    const Replacement replaced = store.ReplaceIfUnchanged(StoredFile::kEmulatorConfig, text, applied.text);
+    if (replaced != Replacement::kChanged) {
+      return {.readable = true, .written = replaced == Replacement::kReplaced, .changed = applied.changed};
+    }
+  }
+  return {.readable = true, .written = false, .changed = 0};
+}
+
 /**
  * @brief Writes `ready`, whether the machine has been set up, as `ConfigurationRoutes::WriteStatus()` describes it.
  * @param body The status object, open.
@@ -621,20 +658,17 @@ void ConfigurationRoutes::AnswerMachine(const json::Value &body, Answer &answer)
     out.EndObject();
     return;
   }
-  std::string text;
-  const bool readable = m_pStore->Read(StoredFile::kEmulatorConfig, text) == ReadOutcome::kFound;
-  const AppliedConfig applied = readable ? ApplySettled(text, *chosen) : AppliedConfig{};
-  const bool written = readable && (applied.changed == 0 || m_pStore->Replace(StoredFile::kEmulatorConfig, applied.text));
-  json::Writer &out = OpenOutcome(answer, written, !written ? kReasonFileNotReadable : applied.changed == 0 ? kReasonMachineWasAlreadySet : kReasonMachineSetForNextStart);
-  if (!written) {
+  const MachineWrite write = WriteMachine(*m_pStore, *chosen);
+  json::Writer &out = OpenOutcome(answer, write.written, !write.written ? kReasonFileNotReadable : write.changed == 0 ? kReasonMachineWasAlreadySet : kReasonMachineSetForNextStart);
+  if (!write.written) {
     out.Key(kKeyDetail);
-    out.String(readable ? kDetailCannotWrite : kDetailCannotRead);
+    out.String(write.readable ? kDetailCannotWrite : kDetailCannotRead);
   } else {
     out.Key(kKeyMachine);
     out.String(name);
-    if (applied.changed != 0) {
+    if (write.changed != 0) {
       out.Key(kKeyLines);
-      out.Integer(static_cast<std::int64_t>(applied.changed));
+      out.Integer(static_cast<std::int64_t>(write.changed));
     }
   }
   WriteConfiguration(out, *m_pStore);

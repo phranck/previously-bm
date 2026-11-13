@@ -68,6 +68,34 @@ public:
   }
 
   /**
+   * @brief Replaces one file with new text only where it still holds what was read.
+   *
+   * A text `ChangeBeforeNextReplace()` gave is put in the file first, as another writer would put it between the caller's read and this call.
+   *
+   * @param file Which file.
+   * @param was The file's text as the caller read it.
+   * @param text The new text.
+   * @return `Replacement::kChanged` where the file holds anything other than @p was, or none; otherwise what `Replace()` answers, `kReplaced` for `true` and `kFailed` for `false`.
+   */
+  [[nodiscard]] Replacement ReplaceIfUnchanged(StoredFile file, std::string_view was, std::string_view text) override {
+    if (m_ChangeBeforeReplace) {
+      Put(file, *m_ChangeBeforeReplace);
+      m_ChangeBeforeReplace.reset();
+    }
+    const std::optional<std::string> &now = KeptOf(file).text;
+    if (!now || *now != was) {
+      return Replacement::kChanged;
+    }
+    return Replace(file, text) ? Replacement::kReplaced : Replacement::kFailed;
+  }
+
+  /**
+   * @brief Makes another writer change a file before the next `ReplaceIfUnchanged()` compares it.
+   * @param text What the other writer puts in the file.
+   */
+  void ChangeBeforeNextReplace(std::string_view text) { m_ChangeBeforeReplace = std::string(text); }
+
+  /**
    * @brief When one file was last written.
    * @param file Which file.
    * @return What `SetChangedAt()` set; none by default, as memory keeps no time.
@@ -131,6 +159,7 @@ private:
 
   std::array<Kept, kStoredFiles> m_Files{};  ///< The two files, in the order of `StoredFile`; both absent at the start.
   bool m_bFailNextReplace = false;           ///< Whether the next `Replace()` fails; `false` at the start.
+  std::optional<std::string> m_ChangeBeforeReplace{};  ///< What another writer puts in the file before the next `ReplaceIfUnchanged()` compares it; none at the start.
   unsigned m_nReplaces = 0;                  ///< The calls of `Replace()`; `0` at the start.
 };
 

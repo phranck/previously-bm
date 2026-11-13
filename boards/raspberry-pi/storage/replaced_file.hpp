@@ -8,12 +8,18 @@
  * a remaining backup precedence, then the destination, then the new file. The
  * settings file, the admin's password file and its start count use this rule.
  *
+ * Every public read, write or conditional replacement holds the turn at the
+ * files both the admin and the emulator write (`SharedFilesTurn()` in
+ * `core/storage/shared_files.hpp`) for its whole sequence. A caller that holds
+ * the turn itself calls none of them, since the turn is not taken twice.
+ *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_STORAGE_REPLACED_FILE_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_STORAGE_REPLACED_FILE_HPP_
 
+#include "core/storage/shared_files.hpp"
 #include "core/text/text_line.hpp"
 
 #include <cstddef>
@@ -85,6 +91,18 @@ struct ReplacedRead {
  * @return `true` once the new content is in place and the backup is gone; `false` if a path is too long, or the card refused a step. A new file that cannot be written whole is removed and the old file stays.
  */
 [[nodiscard]] bool WriteReplaced(std::string_view path, std::span<const char> bytes);
+
+/**
+ * @brief Replaces a file with new content only where it still holds what the caller read from it, holding the turn across the comparison and the write.
+ *
+ * A caller that read a file, worked out new content from it and writes that back would otherwise write over whatever the other side wrote in between.
+ *
+ * @param path The file's path on the card, from its root, as `WriteReplaced()` takes it.
+ * @param was The file's content as the caller read it through `ReadReplaced()`.
+ * @param bytes The new content.
+ * @return `Replacement::kReplaced` once the new content is in place; `kChanged` where the file now holds anything other than @p was, or is gone, and is left as it is; `kFailed` where it cannot be read or the new content cannot be written, as `WriteReplaced()` fails.
+ */
+[[nodiscard]] Replacement ReplaceIfUnchanged(std::string_view path, std::string_view was, std::span<const char> bytes);
 
 }  // namespace prvsly::card
 

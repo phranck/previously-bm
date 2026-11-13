@@ -58,6 +58,13 @@ bool CardMachineStore::Replace(admin::StoredFile file, std::string_view text) {
   return card::WriteReplaced(PathOf(file), text);
 }
 
+Replacement CardMachineStore::ReplaceIfUnchanged(admin::StoredFile file, std::string_view was, std::string_view text) {
+  if (text.size() > admin::kStoredBytesMax) {
+    return Replacement::kFailed;
+  }
+  return card::ReplaceIfUnchanged(PathOf(file), was, text);
+}
+
 std::optional<std::int64_t> CardMachineStore::ChangedAt(admin::StoredFile file) {
   card::Entry entry;
   if (card::Stat(PathOf(file), &entry) != card::Result::Ok || entry.modified.year == 0) {

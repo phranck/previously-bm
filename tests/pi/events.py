@@ -4,15 +4,21 @@
 The admin streams it at GET /api/test/events (interface/admin-utcp/state_stream.hpp)
 as Server-Sent Events: one event of kind state at once, and one more whenever
 the state changes. A state names the kernel's commit, test_build and boot,
-and Previous's running, ready, starts, pending_requests and dialog, without
-the clocks.
+Previous's running, ready, starts, pending_requests and dialog, without the
+clocks, and the NeXTdimension's i860: whether it is halted, how many traps it
+has taken for each kind of fault, and where the last one happened, or null
+while no board is active.
 
     events.py HOST
 
 prints one line per event and flushes it at once, so a watcher of the output,
 such as Claude Code's Monitor, learns of each change as it happens:
 
-    14:02:07 next5 state running=true dialog=none starts=3 commit=abc1234 boot=0011...
+    14:02:07 next5 state running=true dialog=none starts=3 commit=abc1234 boot=0011... i860_halted=false i860_faults=data_access:2 i860_last=data_access@0xf8001000
+
+The i860's faults are the kinds with a count above 0, or none, and its last
+fault is none before the first. Without a board the line ends in
+dimension=null.
 
 When the stream ends, or cannot be opened, it prints one line that says so
 and why, and exits with 1, so a watcher always learns of the end too.
@@ -87,6 +93,30 @@ TIME_FORMAT = "%H:%M:%S"
 # on the line).
 LINE_MEMBERS = (("previous", "running", "running"), ("previous", "dialog", "dialog"),
                 ("previous", "starts", "starts"), ("kernel", "commit", "commit"), ("kernel", "boot", "boot"))
+# The member of a state that names the NeXTdimension's i860, null while no
+# board is active, and its members (WriteRunStateWithoutClocks() in
+# interface/admin-utcp/system_state.hpp).
+DIMENSION_MEMBER = "dimension"
+HALTED_MEMBER = "halted"
+FAULTS_MEMBER = "faults"
+LAST_FAULT_MEMBER = "last_fault"
+KIND_MEMBER = "kind"
+ADDRESS_MEMBER = "address"
+# What a line names the i860 with while no board is active, or in a state of
+# a kernel that does not name it.
+NO_BOARD_WORD = "dimension=null"
+# The names on a line for the i860's halt, the faults it has taken and its
+# last fault.
+HALTED_NAME = "i860_halted"
+FAULTS_NAME = "i860_faults"
+LAST_FAULT_NAME = "i860_last"
+# What a line says for no fault taken, and for no last fault.
+NO_FAULT = "none"
+# How a line writes one kind's count, joins the counts of several kinds, and
+# writes the last fault's kind and address.
+COUNT_FORMAT = "%s:%d"
+COUNT_JOINER = ","
+LAST_FAULT_FORMAT = "%s@0x%08x"
 # Why the command's stream ended where its connection ended without an error.
 ENDED_BY_THE_PI = "the stream's connection ended"
 
@@ -260,14 +290,30 @@ def word(value):
     return value if isinstance(value, str) else json.dumps(value)
 
 
+def dimension_words(board):
+    """The words a line names the i860 with, BOARD a state's DIMENSION_MEMBER:
+    NO_BOARD_WORD where it is null or missing, and otherwise whether the i860
+    is halted, each kind of fault it has taken with its count, in the order
+    the state names them (NO_FAULT for none), and its last fault's kind and
+    address (NO_FAULT before the first)."""
+    if not isinstance(board, dict):
+        return [NO_BOARD_WORD]
+    counts = board.get(FAULTS_MEMBER) or {}
+    taken = COUNT_JOINER.join(COUNT_FORMAT % (fault, count) for fault, count in counts.items() if count)
+    last = board.get(LAST_FAULT_MEMBER)
+    last_word = LAST_FAULT_FORMAT % (last[KIND_MEMBER], last[ADDRESS_MEMBER]) if isinstance(last, dict) else NO_FAULT
+    return ["%s=%s" % (HALTED_NAME, word(board.get(HALTED_MEMBER))), "%s=%s" % (FAULTS_NAME, taken or NO_FAULT),
+            "%s=%s" % (LAST_FAULT_NAME, last_word)]
+
+
 def describe(kind, data):
     """What the line for an event of KIND with DATA says after the time and
-    the host: a state's LINE_MEMBERS as name=value, and any other event's
-    data as JSON."""
+    the host: a state's LINE_MEMBERS as name=value and its i860 as
+    dimension_words() names it, and any other event's data as JSON."""
     if kind != STATE_EVENT or not isinstance(data, dict):
         return "%s %s" % (kind, json.dumps(data, separators=(",", ":")))
-    members = ("%s=%s" % (name, word((data.get(part) or {}).get(member))) for part, member, name in LINE_MEMBERS)
-    return "%s %s" % (kind, " ".join(members))
+    members = ["%s=%s" % (name, word((data.get(part) or {}).get(member))) for part, member, name in LINE_MEMBERS]
+    return "%s %s" % (kind, " ".join(members + dimension_words(data.get(DIMENSION_MEMBER))))
 
 
 def say(host, words):

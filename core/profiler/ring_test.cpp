@@ -98,7 +98,7 @@ void TestRecords() {
   for (std::size_t frame = 0; frame < kFrames; ++frame) {
     words.at(kSampleFixedWords + frame) = kFirstFrame + static_cast<std::uint32_t>(frame);
   }
-  const std::span<const std::uint32_t> sample = prvsly::profiler::SealSample(words, kFrames, kTicks, kPc, kLr, kGuestPc);
+  const std::span<const std::uint32_t> sample = prvsly::profiler::SealSample(words, kFrames, {.ticks = kTicks, .pc = kPc, .lr = kLr, .guest_pc = kGuestPc});
   Check(sample.size() == kSampleFixedWords + kFrames && RecordWords(sample.front()) == sample.size() &&
             prvsly::profiler::KindOf(sample.front()) == RecordKind::Sample && prvsly::profiler::MarkOf(sample.front()) == 0 &&
             prvsly::profiler::LaneOf(sample.front()) == 0,
@@ -108,7 +108,7 @@ void TestRecords() {
             sample[kSampleFixedWords] == kFirstFrame && sample.back() == kFirstFrame + kFrames - 1,
         kRecords, "a sample holds its time, the three program counters and the return addresses in their order");
 
-  const std::span<const std::uint32_t> deepest = prvsly::profiler::SealSample(words, kFramesMax + 1, kTicks, kPc, kLr, 0);
+  const std::span<const std::uint32_t> deepest = prvsly::profiler::SealSample(words, kFramesMax + 1, {.ticks = kTicks, .pc = kPc, .lr = kLr});
   Check(deepest.size() == prvsly::profiler::kSampleWordsMax && RecordWords(deepest.front()) == deepest.size(), kRecords,
         "more return addresses than a sample holds count as the most it holds");
 
@@ -157,7 +157,7 @@ void TestWrap() {
   // A sample of ten words, where one word is free, needs the room of three more marks.
   SampleWords words{};
   constexpr std::size_t kFrames = 4;
-  const std::span<const std::uint32_t> sample = prvsly::profiler::SealSample(words, kFrames, kTicks, kPc, kLr, kGuestPc);
+  const std::span<const std::uint32_t> sample = prvsly::profiler::SealSample(words, kFrames, {.ticks = kTicks, .pc = kPc, .lr = kLr, .guest_pc = kGuestPc});
   constexpr std::uint64_t kMarksGivenUp = 3;
   Check(ring.Write(sample) && ring.RecordsOverwritten() == 1 + kMarksGivenUp, kRing,
         "a longer record gives up as many of the oldest as it needs");

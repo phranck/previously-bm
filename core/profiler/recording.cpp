@@ -31,10 +31,11 @@ public:
    */
   template <typename Number>
   void Put(Number number) {
-    for (std::size_t index = 0; index < sizeof(Number); ++index) {
-      m_Out[m_At] = static_cast<std::byte>(number >> (index * kByteBits));
-      ++m_At;
+    for (std::byte &byte : m_Out.subspan(m_At, sizeof(Number))) {
+      byte = static_cast<std::byte>(number);
+      number = static_cast<Number>(number >> kByteBits);
     }
+    m_At += sizeof(Number);
   }
 
   /**
@@ -42,11 +43,10 @@ public:
    * @param text The text; one longer than the field is cut to it, and a shorter one is followed by `NUL`s.
    */
   void PutText(std::string_view text) {
-    const std::size_t length = std::min(text.size(), kTextBytes);
-    for (std::size_t index = 0; index < kTextBytes; ++index) {
-      m_Out[m_At] = index < length ? static_cast<std::byte>(text[index]) : std::byte{0};
-      ++m_At;
-    }
+    const std::span<std::byte> field = m_Out.subspan(m_At, kTextBytes);
+    std::ranges::fill(field, std::byte{0});
+    std::ranges::transform(text.substr(0, kTextBytes), field.begin(), [](char character) { return static_cast<std::byte>(character); });
+    m_At += kTextBytes;
   }
 
   /**

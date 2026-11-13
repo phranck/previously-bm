@@ -47,17 +47,24 @@ constexpr std::uint64_t kTimerOn = 1;
 /// `CNTV_CTL_EL0` for a timer that is off.
 constexpr std::uint64_t kTimerOff = 0;
 
-/// The 64-bit words `IRQStub` (Circle, `lib/exceptionstub64.S`) pushes first: `4`. A core's exception stack is
-/// empty when an interrupt comes, and the stub pushes the interrupted code's `x29` and `x30` and then `elr_el1`
-/// and `spsr_el1`, so these four words lie right under the stack's top. `tests/circle/irq_stub_test.py` fails once
-/// the stub pushes anything else first.
-constexpr std::size_t kSavedWords = 4;
-/// Which of them is `elr_el1`, the program counter of the interrupted code: the lowest.
-constexpr std::size_t kSavedPc = 0;
-/// Which of them is `x29`, the frame pointer of the interrupted code.
-constexpr std::size_t kSavedFramePointer = 2;
-/// Which of them is `x30`, the link register of the interrupted code.
-constexpr std::size_t kSavedLinkRegister = 3;
+/**
+ * @brief What `IRQStub` (Circle, `lib/exceptionstub64.S`) pushes first, as it lies right under the top of a core's
+ *        exception stack, the lowest address first.
+ *
+ * A core's exception stack is empty when an interrupt comes, and the stub pushes the interrupted code's `x29` and
+ * `x30` and then `elr_el1` and `spsr_el1`. `tests/circle/irq_stub_test.py` fails once the stub pushes anything else
+ * first.
+ */
+struct Interrupted {
+  /// `elr_el1`, the program counter of the interrupted code; `0` by default.
+  std::uint64_t pc = 0;
+  /// `spsr_el1`, its processor state; `0` by default.
+  std::uint64_t status = 0;
+  /// `x29`, its frame pointer; `0` by default.
+  std::uint64_t frame_pointer = 0;
+  /// `x30`, its link register; `0` by default.
+  std::uint64_t link_register = 0;
+};
 
 // A record holds a code address in 32 bits, and the kernel's text ends below Circle's `MEM_KERNEL_END`.
 static_assert(MEM_KERNEL_END <= std::numeric_limits<std::uint32_t>::max(), "the kernel's code addresses take 32 bits");
@@ -117,7 +124,9 @@ struct Request {
   std::atomic<std::uint32_t> number{0};
 };
 
+/// What the latest start or stop asks of the cores.
 Request s_Request;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one profiler's, which the interrupts reach without a pointer
+/// Each core's state, by the core's number.
 std::array<Core, kPiCores> s_Cores;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): as s_Request
 
 /**
@@ -176,18 +185,17 @@ void RestoreInterrupts(std::uint64_t masks) { asm volatile("msr daif, %0" : : "r
  * @brief The calling core's state.
  * @return Its entry of `s_Cores`.
  */
-Core &OwnCore() { return std::span<Core, kPiCores>(s_Cores)[CMultiCoreSupport::ThisCore()]; }
+Core &OwnCore() { return s_Cores.at(CMultiCoreSupport::ThisCore()); }
 
 /**
  * @brief What `IRQStub` saved of the code the calling core's interrupt found; in an interrupt.
  * @param core The calling core's number.
- * @return The `kSavedWords` words under the top of the core's exception stack.
+ * @return What lies under the top of the core's exception stack.
  */
-std::span<const std::uint64_t, kSavedWords> Saved(std::size_t core) {
+const Interrupted &Saved(std::size_t core) {
   const std::uintptr_t top = MEM_EXCEPTION_STACK + core * EXCEPTION_STACK_SIZE;
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr): Circle's memory map names the stack by its address
-  return std::span<const std::uint64_t, kSavedWords>(
-      reinterpret_cast<const std::uint64_t *>(top - kSavedWords * sizeof(std::uint64_t)), kSavedWords);
+  return *reinterpret_cast<const Interrupted *>(top - sizeof(Interrupted));
 }
 
 /**
@@ -199,7 +207,7 @@ std::span<const std::uint64_t, kSavedWords> Saved(std::size_t core) {
 void OnTimer(void * /*parameter*/) {
   const std::uint64_t now = Counter();
   const std::size_t number = CMultiCoreSupport::ThisCore();
-  Core &core = std::span<Core, kPiCores>(s_Cores)[number];
+  Core &core = s_Cores.at(number);
   if (!core.recording) {
     SetTimerControl(kTimerOff);
     return;
@@ -207,13 +215,15 @@ void OnTimer(void * /*parameter*/) {
   const std::uint64_t due = TimerCompare() + core.period_ticks;
   SetTimerCompare(due > now ? due : now + core.period_ticks);
 
-  const std::span<const std::uint64_t, kSavedWords> saved = Saved(number);
+  const Interrupted &interrupted = Saved(number);
   SampleWords words{};
-  const std::size_t frames = WalkFrames(static_cast<std::uintptr_t>(saved[kSavedFramePointer]), core.bounds,
+  const std::size_t frames = WalkFrames(static_cast<std::uintptr_t>(interrupted.frame_pointer), core.bounds,
                                         std::span<std::uint32_t>(words).subspan(kSampleFixedWords));
-  const std::uint32_t guest_pc = core.guest_pc != nullptr ? core.guest_pc(core.guest_context) : 0;
-  core.ring.Write(SealSample(words, frames, now, static_cast<std::uint32_t>(saved[kSavedPc]),
-                             static_cast<std::uint32_t>(saved[kSavedLinkRegister]), guest_pc));
+  core.ring.Write(SealSample(words, frames,
+                             {.ticks = now,
+                              .pc = static_cast<std::uint32_t>(interrupted.pc),
+                              .lr = static_cast<std::uint32_t>(interrupted.link_register),
+                              .guest_pc = core.guest_pc != nullptr ? core.guest_pc(core.guest_context) : 0}));
 }
 
 /**

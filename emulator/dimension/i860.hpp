@@ -520,7 +520,6 @@ private:
   int m_pc_updated;
   int m_pending_trap;
   int m_fir_gets_trap_addr;
-  int m_single_stepping;
   DualMode m_Dim;
   bool m_DimOp;
   bool m_FpOpSkipped;

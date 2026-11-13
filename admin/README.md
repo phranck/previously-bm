@@ -56,6 +56,6 @@ State-changing requests require a matching origin and host. Downloads and upload
 
 ## Files from the Linux-based sibling project
 
-`admin/previously/`, `admin/packaging/`, `admin/display/`, `image/`, the top-level `install.sh`, and the Linux package and image workflows belong to the separate Linux-based Previously project. They are not part of the bare-metal product and must not be used as installation instructions for this repository.
+`admin/previously/`, `admin/packaging/`, `admin/display/`, `image/`, and the top-level `install.sh` belong to the separate Linux-based Previously project. They are not part of the bare-metal product and must not be used as installation instructions for this repository.
 
 The authoritative build and usage documentation for this repository is in `docs/BUILDING.md`, `docs/INSTALLATION.md`, and `docs/USER_GUIDE.md`.

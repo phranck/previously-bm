@@ -1078,24 +1078,16 @@ def test_the_package_is_called_what_the_update_looks_for(build):
     assert build.NAME == release.PACKAGE
 
 
-def test_the_asset_a_release_carries_is_the_one_the_update_fetches(build):
-    """The workflows rename the versioned package the build writes to one fixed
-    name, so that a single address is always the newest one. Four places name
-    it, and a fifth would be one too many: the workflow that attaches it, the
-    one that puts it into the image, the script that installs onto a fresh
-    machine, and the module the tool's own update fetches it with. The name
-    does not follow the package's architecture, because every installed
-    version fetches exactly this name."""
+def test_the_asset_a_release_carries_is_the_one_the_update_fetches():
+    """A release carries the package under one fixed name, so that a single
+    address is always the newest one. Two places name it: the script that
+    installs onto a fresh machine, and the module the tool's own update fetches
+    it with. The name does not follow the package's architecture, because every
+    installed version fetches exactly this name."""
     from previously import release
 
-    workflows = PACKAGING.parent.parent / ".github" / "workflows"
     script = (PACKAGING.parent.parent / "install.sh").read_text(encoding="utf-8")
-    built = "%s_*_%s.deb" % (build.NAME, build.ARCHITECTURE)
 
-    for name in ("release.yml", "image.yml"):
-        workflow = (workflows / name).read_text(encoding="utf-8")
-        assert built in workflow, name
-        assert release.ASSET in workflow, name
     assert release.ASSET in script
 
 

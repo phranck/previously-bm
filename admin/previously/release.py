@@ -47,9 +47,9 @@ NEWEST = "https://api.github.com/repos/%s/%s/releases/latest" % (OWNER, REPOSITO
 #: https://docs.github.com/en/rest/releases/releases#list-releases
 EVERY = "https://api.github.com/repos/%s/%s/releases?per_page=100" % (OWNER, REPOSITORY)
 
-#: What the package is called on a release. `.github/workflows/release.yml`
-#: attaches it under this name with no version in it, which is what makes one
-#: address always the newest one.
+#: What the package is called on a release. A release carries it under this
+#: name with no version in it, which is what makes one address always the
+#: newest one.
 ASSET = "previously_all.deb"
 
 #: Which hosts asking and fetching may reach. The API is the first, the download

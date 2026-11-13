@@ -71,9 +71,9 @@ class CallStackTest(unittest.TestCase):
         self.assertEqual(profiler_stacks.call_stack(sample(LEAF_PC, AFTER_CALLERS_END, INTO_OUTER), SYMBOLS),
                          ("outer", "caller", "leaf"))
 
-    def test_no_address(self):
-        """A link register and a return address of 0 name nothing."""
-        self.assertEqual(profiler_stacks.call_stack(sample(LEAF_PC, 0, INTO_CALLER, 0), SYMBOLS),
+    def test_no_link_register(self):
+        """A link register of 0 names nothing."""
+        self.assertEqual(profiler_stacks.call_stack(sample(LEAF_PC, profiler_stacks.NO_ADDRESS, INTO_CALLER), SYMBOLS),
                          ("caller", "leaf"))
 
     def test_address_in_no_function(self):

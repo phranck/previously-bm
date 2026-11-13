@@ -116,8 +116,41 @@ void NdI860::CountFaults(bool by_instruction) {
       m_LastFault.store(FaultAt(index), std::memory_order_relaxed);
     }
     m_LastFaultAddress.store(m_cregs[CR_FIR], std::memory_order_relaxed);
+    // The kinds a snapshot is taken for: a fetch the page tables refused and an instruction the core does not know,
+    // both of which say where the program counter went. A data access fault takes none.
+    for (const I860Fault fault : {I860Fault::kInstructionAccess, I860Fault::kUnknownInstruction}) {
+      if ((m_RaisedFaults & (1U << FaultIndex(fault))) != 0) {
+        SnapshotFault(fault);
+        break;
+      }
+    }
   }
   m_RaisedFaults = 0;
+}
+
+void NdI860::SnapshotFault(I860Fault fault) {
+  if (m_SnapshotWaits.load(std::memory_order_acquire)) {
+    return;
+  }
+  m_Snapshot.fault = fault;
+  m_Snapshot.fir = m_cregs[CR_FIR];
+  m_Snapshot.psr = m_cregs[CR_PSR];
+  m_Snapshot.epsr = m_cregs[CR_EPSR];
+  m_Snapshot.dirbase = m_cregs[CR_DIRBASE];
+  std::copy(std::begin(m_iregs), std::end(m_iregs), m_Snapshot.registers.begin());
+  for (std::size_t index = 0; index < kI860PairHistory; ++index) {
+    m_Snapshot.pairs.at(index) = m_PairHistory.at((m_PairsRecorded + index) & (kI860PairHistory - 1));
+  }
+  m_SnapshotWaits.store(true, std::memory_order_release);
+}
+
+std::optional<I860Snapshot> NdI860::TakeSnapshot() {
+  if (!m_SnapshotWaits.load(std::memory_order_acquire)) {
+    return std::nullopt;
+  }
+  I860Snapshot snapshot = m_Snapshot;
+  m_SnapshotWaits.store(false, std::memory_order_release);
+  return snapshot;
 }
 
 I860Faults NdI860::Faults() const {

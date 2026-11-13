@@ -4956,6 +4956,8 @@ void NdI860::RunCycle()
 	uint32_t savepc = m_pc;
 	const bool starts_high = (m_pc & 4) != 0;
 	const uint64_t pair = ifetch64 (m_pc);
+	/* Kept for the snapshot of a fault this or a later cycle takes (TakeSnapshot()).  */
+	RecordPair (savepc, pair);
 	const uint32_t first_insn = starts_high ? static_cast<uint32_t>(pair >> 32) : static_cast<uint32_t>(pair);
 	m_icount = 9;
 

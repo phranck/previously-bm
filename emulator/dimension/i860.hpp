@@ -22,6 +22,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 namespace prvsly::dimension {
@@ -179,6 +180,17 @@ public:
    */
   [[nodiscard]] I860Faults Faults() const;
 
+  /**
+   * @brief Takes the snapshot of the last trap for an instruction access fault or an unknown instruction, if one waits.
+   *
+   * The core takes a snapshot for such a trap while none waits, and keeps the one that waits until it is taken, so
+   * the first of several such traps in a row is the one read. Another thread may take it while one runs the core:
+   * the core writes a snapshot only while none waits, and publishes it whole before it says that one does.
+   *
+   * @return The snapshot, which then no longer waits, or none where none waits.
+   */
+  [[nodiscard]] std::optional<I860Snapshot> TakeSnapshot();
+
   /** @brief The current program counter. @return The PC. */
   [[nodiscard]] std::uint32_t Pc() const { return m_pc; }
 
@@ -240,8 +252,9 @@ public:
    * address, the marks of a fetch or an access that left its instruction, of a branch that set the program counter
    * and of a floating-point instruction KNF skipped, and the condition code a dual-instruction pair saved, each of
    * which a cycle writes before it reads it. It leaves out the pins and the cycle budget of MAME's device, which
-   * nothing reads. And it leaves out what is nothing of the i860's: the counts of cycles and effects, and whether the
-   * core is paused, which whoever runs the core asks by `IsHalted()`.
+   * nothing reads. And it leaves out what is nothing of the i860's: the counts of cycles, effects and faults, the
+   * record of the last cycles and a fault's snapshot (`TakeSnapshot()`), and whether the core is paused, which whoever
+   * runs the core asks by `IsHalted()`.
    *
    * Only the thread that runs the core calls it, between two cycles.
    *
@@ -419,6 +432,22 @@ private:
    *        which counts nothing.
    */
   void CountFaults(bool by_instruction);
+  /**
+   * @brief Notes how a cycle begins, for a fault's snapshot (`SnapshotFault()`). Every cycle calls it.
+   * @param address The PC the cycle begins at.
+   * @param pair The aligned pair it fetched there, the instruction at the even address in the low 32 bits.
+   */
+  void RecordPair(std::uint32_t address, std::uint64_t pair) {
+    constexpr unsigned kHighShift = 32;
+    m_PairHistory.at(m_PairsRecorded & (kI860PairHistory - 1)) = {
+        .address = address, .low = static_cast<std::uint32_t>(pair), .high = static_cast<std::uint32_t>(pair >> kHighShift)};
+    ++m_PairsRecorded;
+  }
+  /**
+   * @brief Takes the snapshot of the trap being taken (`TakeSnapshot()`) unless one still waits to be read.
+   * @param fault The kind it is taken for: `I860Fault::kInstructionAccess` or `I860Fault::kUnknownInstruction`.
+   */
+  void SnapshotFault(I860Fault fault);
 
   /** @cond */
   std::uint32_t m_iregs[32];
@@ -506,6 +535,20 @@ private:
   std::atomic<I860Fault> m_LastFault{I860Fault::kNone};
   /// The address the last fault's trap saved in `fir`: `0` until the first.
   std::atomic<std::uint32_t> m_LastFaultAddress{0};
+  /// How the last `kI860PairHistory` cycles began, a ring `RecordPair()` writes at `m_PairsRecorded` modulo its size:
+  /// all empty from construction. Only the thread that runs the core reads and writes it.
+  std::array<I860Pair, kI860PairHistory> m_PairHistory{};
+  /// How many cycles `RecordPair()` has noted, from `0` at construction up. Modulo `kI860PairHistory` it is the place
+  /// in `m_PairHistory` the next cycle writes, which holds the oldest cycle; it wraps at its type's limit, a multiple of
+  /// the ring's size, so that place stays right.
+  std::size_t m_PairsRecorded = 0;
+  /// The snapshot that waits to be taken (`TakeSnapshot()`) while `m_SnapshotWaits` is `true`: empty from
+  /// construction. The thread that runs the core writes it only while none waits, and `TakeSnapshot()` reads it only
+  /// while one does.
+  I860Snapshot m_Snapshot{};
+  /// Whether `m_Snapshot` waits to be taken: `false` from construction. The core stores `true` with release once the
+  /// snapshot is whole, and `TakeSnapshot()` stores `false` with release once it has copied it.
+  std::atomic<bool> m_SnapshotWaits{false};
   /// The instruction pairs executed since construction, from `0` up. Only the thread that runs the core writes it, so it adds with a plain load and store; another thread reads it for the log's speed line.
   std::atomic<std::uint64_t> m_CyclesRun{0};
   /// The effects counted since construction (`Effects()`), from `0` up. Only the thread that runs the core reads and writes it.

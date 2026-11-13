@@ -8,6 +8,7 @@
 #include "core/screenshot/screen_capture.hpp"
 
 #include <cstddef>
+#include <optional>
 
 namespace prvsly {
 
@@ -23,6 +24,7 @@ void ScreenCapture::SetFrameBuffer(const CaptureFrameBuffer &frame) {
   m_Screen.pixels = frame.pixels;
   m_Screen.pitch = frame.pitch_bytes / static_cast<int>(sizeof(std::uint16_t));
   m_Screen.rows = frame.rows;
+  m_bFrameBuffer.store(frame.pixels != nullptr, std::memory_order_release);
 }
 
 void ScreenCapture::SetView(const CaptureArea &area) {
@@ -35,47 +37,71 @@ void ScreenCapture::SetView(const CaptureArea &area) {
 void ScreenCapture::SetReplacement(const prvsly_replacement &replacement) { m_Replacement = replacement; }
 
 void ScreenCapture::Present() {
-  if (!m_bRequested || m_bReady || m_Screen.pixels == nullptr) {
+  if (m_Screen.pixels == nullptr) {
     return;
   }
-  const prvsly_screen shown = prvsly_screen_shown(&m_Screen, &m_Replacement);
-  m_nShotLength = prvsly_screenshot_ppm(&shown, m_Shot.data(), static_cast<unsigned>(m_Shot.size()));
-  m_nShotWidth = shown.width;
-  m_nShotHeight = shown.height;
-  m_bReady = true;
-}
-
-Capture ScreenCapture::Take(CaptureWait wait) {
-  if (m_Screen.pixels == nullptr) {
-    return {.result = CaptureResult::kNoFrameBuffer};
+  const std::optional<Shot *> asked = m_Asked.Pop();
+  if (!asked) {
+    return;
   }
+  Shot &shot = **asked;
   const prvsly_screen shown = prvsly_screen_shown(&m_Screen, &m_Replacement);
   const unsigned size = prvsly_screenshot_ppm_size(shown.width, shown.height);
   if (size == 0) {
-    return {.result = CaptureResult::kNoSize};
+    shot.result = CaptureResult::kNoSize;
+    shot.length = 0;
+  } else {
+    if (shot.ppm.size() < size) {
+      shot.ppm.resize(size);
+    }
+    shot.length = prvsly_screenshot_ppm(&shown, shot.ppm.data(), static_cast<unsigned>(shot.ppm.size()));
+    shot.width = shown.width;
+    shot.height = shown.height;
+    shot.result = shot.length != 0 ? CaptureResult::kTaken : CaptureResult::kNoFrame;
   }
-  if (m_Shot.size() < size) {
-    m_Shot.resize(size);
+  static_cast<void>(m_Filled.Push(&shot));  // the one buffer there is always finds its place
+}
+
+bool ScreenCapture::Collected() {
+  if (!m_bReady && m_bOut && m_Filled.Pop()) {
+    m_bOut = false;
+    m_bReady = true;
   }
-  // A call from another task that comes while one waits shares its copy: resetting the copy here would leave the first waiting for a frame nobody asks for any more.
+  return m_bReady;
+}
+
+Capture ScreenCapture::Take(CaptureWait wait) {
+  if (!m_bFrameBuffer.load(std::memory_order_acquire)) {
+    return {.result = CaptureResult::kNoFrameBuffer};
+  }
+  // A call from another task that comes while one waits shares its copy: asking anew here would leave the first waiting for a frame nobody fills any more.
   if (m_nReaders == 0) {
     m_bReady = false;
+    // A copy filled for a call that gave up waiting is older than this call, so it goes back to the emulator.
+    if (m_bOut && m_Filled.Pop()) {
+      m_bOut = false;
+    }
+    if (!m_bOut) {
+      m_bOut = m_Asked.Push(&m_Shot);
+    }
   }
   ++m_nReaders;
-  m_bRequested = true;
-  for (unsigned waited = 0; !m_bReady && waited < kCaptureWaitMs; waited += kCapturePollMs) {
+  for (unsigned waited = 0; !Collected() && waited < kCaptureWaitMs; waited += kCapturePollMs) {
     wait(kCapturePollMs);
   }
   --m_nReaders;
-  const bool copied = m_bReady && m_nShotLength != 0;
+  const bool ready = Collected();
   if (m_nReaders == 0) {
-    m_bRequested = false;
     m_bReady = false;
   }
-  if (!copied) {
+  // Once collected, the buffer stays the readers' until the next call hands it over again.
+  if (!ready) {
     return {.result = CaptureResult::kNoFrame};
   }
-  return {.result = CaptureResult::kTaken, .ppm = std::span<const unsigned char>(m_Shot.data(), m_nShotLength), .width = m_nShotWidth, .height = m_nShotHeight};
+  if (m_Shot.result != CaptureResult::kTaken) {
+    return {.result = m_Shot.result};
+  }
+  return {.result = CaptureResult::kTaken, .ppm = std::span<const unsigned char>(m_Shot.ppm.data(), m_Shot.length), .width = m_Shot.width, .height = m_Shot.height};
 }
 
 ScreenCapture &TheScreenCapture() {

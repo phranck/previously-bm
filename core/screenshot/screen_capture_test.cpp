@@ -5,7 +5,8 @@
 // a picture is copied only at the frame after it was asked for, a capture
 // without a frame buffer, a size or a frame says which, a picture in place of
 // the emulator's is what is copied, the pixels are the PPM without its
-// header, and two readers that wait at once share one copy.
+// header, two readers that wait at once share one copy, and a copy made
+// after its reader gave up is no later reader's picture.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -85,6 +86,16 @@ void TestNothingIsCopiedUnasked() {
   Check(g_nWaits == prvsly::kCaptureWaitMs / prvsly::kCapturePollMs, kName, "and the wait for one ends after its time");
 }
 
+void TestACopyMadeAfterItsReaderGaveUpIsNoPicture() {
+  ScreenCapture capture;
+  Show(capture, {.left = 0, .top = 0, .width = 2, .height = 1});
+  Check(capture.Take(WaitForNothing).result == CaptureResult::kNoFrame, kName, "a reader whose frame does not come gives up");
+  capture.Present();
+  Check(capture.Take(WaitForNothing).result == CaptureResult::kNoFrame, kName,
+        "the frame copied after it gave up, which is older than the next reader, is not that reader's picture");
+  Check(capture.Take(WaitForAFrame).result == CaptureResult::kTaken, kName, "a reader whose frame comes gets it");
+}
+
 void TestWhatCannotBeCopiedSaysWhy() {
   ScreenCapture capture;
   g_pCapture = &capture;
@@ -139,6 +150,7 @@ void TestTheMachineHasOneCapture() { Check(&prvsly::TheScreenCapture() == &prvsl
 int main() {
   TestAPictureIsCopiedAtTheNextFrame();
   TestNothingIsCopiedUnasked();
+  TestACopyMadeAfterItsReaderGaveUpIsNoPicture();
   TestWhatCannotBeCopiedSaysWhy();
   TestAPictureInPlaceOfTheEmulatorsIsCopied();
   TestTwoReadersAtOnceShareTheCopy();

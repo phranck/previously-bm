@@ -4,9 +4,9 @@
  *
  * Circle presents all USB mice as one device and calls its status handler
  * from the USB interrupt on core 0, which adds up how far it moved; the
- * emulator on core 1 takes the sums. The sums, the buttons and whether a
- * mouse is there are atomic. The mouse comes and goes at task level on
- * core 0.
+ * emulator on core 1 takes the sums (`core/input/mouse_sums.hpp`, which the
+ * test route's mouse shares). The sums, the buttons and whether a mouse is
+ * there are atomic. The mouse comes and goes at task level on core 0.
  *
  * Source: Circle, `include/circle/input/mouse.h` (`TMouseStatusHandlerEx`).
  *
@@ -17,6 +17,7 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_INPUT_MOUSE_HPP_
 
 #include "core/input/mouse_motion.hpp"
+#include "core/input/mouse_sums.hpp"
 
 #include <circle/devicenameservice.h>
 #include <circle/input/mouse.h>
@@ -100,14 +101,10 @@ private:
   CMouseDevice *m_pDevice = nullptr;
   /// Whether there is one; `false` at the start.
   std::atomic<bool> m_bConnected{false};
-  /// Rightwards since the last `Take()`, in the mouse's counts, any `int`;
-  /// `0` at the start.
-  std::atomic<int> m_nDx{0};
-  /// Downwards since then, likewise; `0` at the start.
-  std::atomic<int> m_nDy{0};
-  /// The buttons held, within `kMouseButtons`; `0`, none, at the start and
-  /// once the mouse is gone.
-  std::atomic<unsigned> m_nButtons{0};
+  /// The movement since the last `Take()` and the buttons held, within
+  /// `kMouseButtons`; none at the start, and no buttons once the mouse is
+  /// gone.
+  MouseSums m_Sums;
 };
 
 }  // namespace input

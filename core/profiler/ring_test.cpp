@@ -2,7 +2,7 @@
 // ring_test.cpp
 //
 // Tests of core/profiler/ring.hpp and of the records in core/profiler/records.hpp: a record's head states its
-// length, kind and mark; a sample and a mark have their words where the layout says; a ring holds its records in
+// length, kind, mark and lane; a sample and a mark have their words where the layout says; a ring holds its records in
 // order, gives the oldest up for a new one once it is full and counts them, hands its records out as two runs
 // across the room's end, and refuses a record that cannot be stepped over later.
 //
@@ -43,8 +43,9 @@ constexpr std::uint32_t kLr = 0x0012'4668;
 constexpr std::uint32_t kGuestPc = 0x0400'1234;
 // The first of a sample's return addresses; the next ones follow it one by one.
 constexpr std::uint32_t kFirstFrame = 0x0013'F960;
-// A mark's identifier that needs more than eight bits.
-constexpr std::uint16_t kMark = 0x0102;
+// A mark's identifier and its lane, which differ in every bit.
+constexpr std::uint8_t kMark = 0xA5;
+constexpr std::uint8_t kLane = 0x5A;
 // A room of sixteen words.
 constexpr std::size_t kRoom = 16;
 // A room that is no power of two, and the power of two below it, which a ring uses of it.
@@ -56,7 +57,7 @@ constexpr std::size_t kOddRoomUsed = 8;
  * @param ticks The time.
  * @return The mark's words.
  */
-prvsly::profiler::MarkWords Mark(std::uint64_t ticks) { return MarkRecord(RecordKind::MarkInstant, kMark, ticks); }
+prvsly::profiler::MarkWords Mark(std::uint64_t ticks) { return MarkRecord(RecordKind::MarkInstant, kMark, kLane, ticks); }
 
 /**
  * @brief What a ring holds, as one run.
@@ -85,12 +86,12 @@ std::vector<std::uint64_t> Times(const Ring &ring) {
   return times;
 }
 
-/** @brief A head states the length, the kind and the mark, and a sample and a mark have their words in place. */
+/** @brief A head states the length, the kind, the mark and the lane, and a sample and a mark have their words in place. */
 void TestRecords() {
-  const std::uint32_t head = RecordHead(RecordKind::MarkEnd, kMarkWords, kMark);
+  const std::uint32_t head = RecordHead(RecordKind::MarkEnd, kMarkWords, kMark, kLane);
   Check(RecordWords(head) == kMarkWords && prvsly::profiler::KindOf(head) == RecordKind::MarkEnd &&
-            prvsly::profiler::MarkOf(head) == kMark,
-        kRecords, "a head gives back its length, its kind and its mark");
+            prvsly::profiler::MarkOf(head) == kMark && prvsly::profiler::LaneOf(head) == kLane,
+        kRecords, "a head gives back its length, its kind, its mark and its lane");
 
   SampleWords words{};
   constexpr std::size_t kFrames = 3;
@@ -99,7 +100,8 @@ void TestRecords() {
   }
   const std::span<const std::uint32_t> sample = prvsly::profiler::SealSample(words, kFrames, kTicks, kPc, kLr, kGuestPc);
   Check(sample.size() == kSampleFixedWords + kFrames && RecordWords(sample.front()) == sample.size() &&
-            prvsly::profiler::KindOf(sample.front()) == RecordKind::Sample && prvsly::profiler::MarkOf(sample.front()) == 0,
+            prvsly::profiler::KindOf(sample.front()) == RecordKind::Sample && prvsly::profiler::MarkOf(sample.front()) == 0 &&
+            prvsly::profiler::LaneOf(sample.front()) == 0,
         kRecords, "a sample is its fixed words and its return addresses, and its head says so");
   Check(prvsly::profiler::TicksOf(sample) == kTicks && sample[prvsly::profiler::kPcWord] == kPc &&
             sample[prvsly::profiler::kLrWord] == kLr && sample[prvsly::profiler::kGuestPcWord] == kGuestPc &&
@@ -110,10 +112,11 @@ void TestRecords() {
   Check(deepest.size() == prvsly::profiler::kSampleWordsMax && RecordWords(deepest.front()) == deepest.size(), kRecords,
         "more return addresses than a sample holds count as the most it holds");
 
-  const prvsly::profiler::MarkWords mark = MarkRecord(RecordKind::MarkBegin, kMark, kTicks);
+  const prvsly::profiler::MarkWords mark = MarkRecord(RecordKind::MarkBegin, kMark, kLane, kTicks);
   Check(RecordWords(mark.front()) == kMarkWords && prvsly::profiler::KindOf(mark.front()) == RecordKind::MarkBegin &&
-            prvsly::profiler::MarkOf(mark.front()) == kMark && prvsly::profiler::TicksOf(mark) == kTicks,
-        kRecords, "a mark is its head and its time");
+            prvsly::profiler::MarkOf(mark.front()) == kMark && prvsly::profiler::LaneOf(mark.front()) == kLane &&
+            prvsly::profiler::TicksOf(mark) == kTicks,
+        kRecords, "a mark is its head, with its step and its lane, and its time");
 }
 
 /** @brief A ring holds its records in order, counts what it wrote, and starts again once cleared. */
@@ -165,7 +168,7 @@ void TestWrap() {
 
   // A record as long as the room takes all of it.
   std::array<std::uint32_t, kRoom> whole{};
-  whole.front() = RecordHead(RecordKind::Sample, kRoom, 0);
+  whole.front() = RecordHead(RecordKind::Sample, kRoom, 0, 0);
   Check(ring.Write(whole) && ring.WordsHeld() == kRoom && Words(ring).front() == whole.front(), kRing,
         "a record as long as the room replaces everything");
 }
@@ -176,10 +179,10 @@ void TestRefusals() {
   Ring ring(room);
   static_cast<void>(ring.Write(Mark(1)));
   std::array<std::uint32_t, kRoom + 1> larger{};
-  larger.front() = RecordHead(RecordKind::Sample, larger.size(), 0);
+  larger.front() = RecordHead(RecordKind::Sample, larger.size(), 0, 0);
   Check(!ring.Write(larger), kRing, "a record larger than the room is refused");
   prvsly::profiler::MarkWords wrong = Mark(2);
-  wrong.front() = RecordHead(RecordKind::MarkInstant, kMarkWords + 1, kMark);
+  wrong.front() = RecordHead(RecordKind::MarkInstant, kMarkWords + 1, kMark, kLane);
   Check(!ring.Write(wrong), kRing, "a record whose head states another length is refused");
   Check(!ring.Write({}), kRing, "an empty record is refused");
   Check(Times(ring) == std::vector<std::uint64_t>{1} && ring.WordsWritten() == kMarkWords, kRing,
@@ -191,9 +194,9 @@ void TestRefusals() {
   std::array<std::uint32_t, kOddRoom> odd{};
   Ring rounded(odd);
   std::array<std::uint32_t, kOddRoomUsed> fills{};
-  fills.front() = RecordHead(RecordKind::Sample, kOddRoomUsed, 0);
+  fills.front() = RecordHead(RecordKind::Sample, kOddRoomUsed, 0, 0);
   std::array<std::uint32_t, kOddRoomUsed + 1> exceeds{};
-  exceeds.front() = RecordHead(RecordKind::Sample, kOddRoomUsed + 1, 0);
+  exceeds.front() = RecordHead(RecordKind::Sample, kOddRoomUsed + 1, 0, 0);
   Check(rounded.Write(fills) && !rounded.Write(exceeds), kRing, "a room that is no power of two is used up to the one below it");
 }
 

@@ -23,6 +23,10 @@
 #include <memory>
 #include <new>
 
+/// The address after the kernel's last instruction, which Circle's linker script sets (`circle.ld`). Only its
+/// address is read.
+extern "C" const unsigned char _etext;  // NOLINT(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp): the linker script names it
+
 namespace prvsly::profiler {
 
 namespace {
@@ -66,7 +70,8 @@ struct Interrupted {
   std::uint64_t link_register = 0;
 };
 
-// A record holds a code address in 32 bits, and the kernel's text ends below Circle's `MEM_KERNEL_END`.
+// A record holds a code address in 32 bits. The kernel's text ends below Circle's `MEM_KERNEL_END`, and a walk keeps
+// only return addresses in the text (`Connect()`).
 static_assert(MEM_KERNEL_END <= std::numeric_limits<std::uint32_t>::max(), "the kernel's code addresses take 32 bits");
 
 /**
@@ -82,9 +87,6 @@ struct alignas(kCacheLineBytes) Core {
   Ring ring;
   /// The counter's counts between two of the core's samples; `0` before its first recording.
   std::uint64_t period_ticks = 0;
-  /// The memory the core's walks may read frame records in, its own copy of the request's; none before its first
-  /// recording.
-  WalkBounds bounds;
   /// The function that reads the program counter of the CPU the core emulates; `nullptr`, none, by default.
   GuestPc guest_pc = nullptr;
   /// What `guest_pc` is given; `nullptr` by default.
@@ -113,9 +115,6 @@ struct Request {
   std::uint64_t period_ticks = 0;
   /// The same time in microseconds, as the start was given it; `0` before the first start.
   std::uint32_t period_us = 0;
-  /// The memory a walk may read frame records in: from the first kernel stack to the end of the low memory, which
-  /// holds every core's stack and the heap the tasks' stacks come from. `Connect()` sets it.
-  WalkBounds bounds;
   /// What the cores are asked: `true` to record, `false` to stop; `false` by default.
   bool record = false;
   /// Whether a recording runs, as the admin's task knows it; `false` by default.
@@ -128,6 +127,23 @@ struct Request {
 Request s_Request;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one profiler's, which the interrupts reach without a pointer
 /// Each core's state, by the core's number.
 std::array<Core, kPiCores> s_Cores;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): as s_Request
+
+/**
+ * @brief What every core's walks may read and keep.
+ *
+ * `Connect()` sets it while the kernel starts, before the other cores run, and nothing writes it after, so every
+ * core reads it without a lock. It fills a cache line of its own, so no write to another variable takes the line
+ * from the cores that read it.
+ */
+struct alignas(kCacheLineBytes) Walks {
+  /// The memory a walk may read frame records in, from the first kernel stack to the end of the low memory, which
+  /// holds every core's stack and the heap the tasks' stacks come from, and the kernel's text, from
+  /// `MEM_KERNEL_START` up to `_etext`, which the return addresses it keeps lie in. Both are empty until `Connect()`.
+  WalkBounds bounds;
+};
+
+/// The walks' bounds.
+Walks s_Walks;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): set once by Connect(), which needs the low memory's size
 
 /**
  * @brief The virtual counter.
@@ -217,7 +233,7 @@ void OnTimer(void * /*parameter*/) {
 
   const Interrupted &interrupted = Saved(number);
   SampleWords words{};
-  const std::size_t frames = WalkFrames(static_cast<std::uintptr_t>(interrupted.frame_pointer), core.bounds,
+  const std::size_t frames = WalkFrames(static_cast<std::uintptr_t>(interrupted.frame_pointer), s_Walks.bounds,
                                         std::span<std::uint32_t>(words).subspan(kSampleFixedWords));
   core.ring.Write(SealSample(words, frames,
                              {.ticks = now,
@@ -229,9 +245,8 @@ void OnTimer(void * /*parameter*/) {
 /**
  * @brief Does on the calling core what the latest request asks, and answers it; with the core's IRQs masked.
  *
- * To record, the core empties its ring, takes the period and the walks' bounds, and arms its timer one period
- * from now. To stop, it switches its timer off. From its answer on, a core that was asked to stop writes its ring
- * no more.
+ * To record, the core empties its ring, takes the period, and arms its timer one period from now. To stop, it
+ * switches its timer off. From its answer on, a core that was asked to stop writes its ring no more.
  *
  * @param core The calling core's state.
  */
@@ -240,7 +255,6 @@ void Obey(Core &core) {
   if (s_Request.record) {
     core.ring.Clear();
     core.period_ticks = s_Request.period_ticks;
-    core.bounds = s_Request.bounds;
     core.recording = true;
     SetTimerCompare(Counter() + core.period_ticks);
     SetTimerControl(kTimerOn);
@@ -302,7 +316,8 @@ bool TakeRooms() {
 }  // namespace
 
 void Connect(CInterruptSystem &interrupts) {
-  s_Request.bounds = {.lowest = MEM_KERNEL_END, .end = CMemorySystem::GetLowMemSize()};
+  s_Walks.bounds = {.records = {.lowest = MEM_KERNEL_END, .end = CMemorySystem::GetLowMemSize()},
+                    .code = {.lowest = MEM_KERNEL_START, .end = reinterpret_cast<std::uintptr_t>(&_etext)}};  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): a walk takes addresses as numbers
   SetTimerControl(kTimerOff);
   interrupts.ConnectIRQ(kTimerIrq, OnTimer, nullptr);
 }

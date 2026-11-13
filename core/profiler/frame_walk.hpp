@@ -11,6 +11,10 @@
  * is, that lies outside the bounds, or that is not above the one before it. A frame pointer may hold anything,
  * because a function need not keep a record and may use the register for something else.
  *
+ * The walk also ends at a record whose return address is not an instruction of the kernel's code, and keeps no
+ * such address. The outermost record holds one where its function was entered by a jump rather than a call, as
+ * the first function on a core's stack is. Its link register then still holds what the code before it left there.
+ *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
@@ -33,44 +37,77 @@ struct FrameRecord {
 
 /// The bytes of a frame record: `16`. A stack is aligned to them, and so is every record on it.
 inline constexpr std::uintptr_t kFrameRecordBytes = sizeof(FrameRecord);
+/// The bytes of an instruction: `4`. Every instruction is aligned to them, and so is every return address.
+inline constexpr std::uintptr_t kInstructionBytes = 4;
 
-/** @brief The memory a walk may read frame records in. */
-struct WalkBounds {
-  /// The lowest address a frame record may have; `0` by default.
+/** @brief A run of addresses, from its lowest up to the one after its last. */
+struct AddressRange {
+  /// The lowest address in the range; `0` by default.
   std::uintptr_t lowest = 0;
-  /// The address after the last byte a frame record may reach; `0` by default, which lets a walk read nothing.
+  /// The address after the range's last; `0` by default, which leaves the range empty.
   std::uintptr_t end = 0;
+};
+
+/**
+ * @brief Whether an address lies in a range.
+ * @param range The range.
+ * @param address The address; any value.
+ * @return `true` if it is at least `range.lowest` and below `range.end`.
+ */
+constexpr bool Contains(AddressRange range, std::uintptr_t address) {
+  return address >= range.lowest && address < range.end;
+}
+
+/** @brief What a walk may read, and what a return address it keeps has to be. */
+struct WalkBounds {
+  /// The memory a walk may read frame records in; empty by default, which lets a walk read nothing.
+  AddressRange records;
+  /// The kernel's code, which every return address a walk keeps lies in; empty by default, which lets a walk keep
+  /// nothing. A sample keeps an address in 32 bits, so its `end` is at most 2^32.
+  AddressRange code;
 };
 
 /**
  * @brief Whether a walk may read a frame record at an address.
  * @param record The address.
- * @param bounds The memory the walk may read.
- * @return `true` if the address is a multiple of `kFrameRecordBytes` and the record's bytes lie within the bounds.
+ * @param memory The memory the walk may read records in.
+ * @return `true` if the address is a multiple of `kFrameRecordBytes` and the record's bytes lie within `memory`.
  */
-constexpr bool IsFrameRecord(std::uintptr_t record, WalkBounds bounds) {
-  return record % kFrameRecordBytes == 0 && record >= bounds.lowest && record < bounds.end &&
-         bounds.end - record >= kFrameRecordBytes;
+constexpr bool IsFrameRecord(std::uintptr_t record, AddressRange memory) {
+  return record % kFrameRecordBytes == 0 && Contains(memory, record) && memory.end - record >= kFrameRecordBytes;
+}
+
+/**
+ * @brief Whether an address can be one a function returns to.
+ * @param address The address; any value.
+ * @param code The kernel's code.
+ * @return `true` if it is a multiple of `kInstructionBytes` within `code`.
+ */
+constexpr bool IsReturnAddress(std::uint64_t address, AddressRange code) {
+  return address % kInstructionBytes == 0 && Contains(code, static_cast<std::uintptr_t>(address));
 }
 
 /**
  * @brief Reads the return addresses along a chain of frame records.
  * @param record The innermost frame record's address, as the interrupted function's frame pointer gave it; any
  *        value.
- * @param bounds The memory the walk may read. Every address within it has to be readable.
+ * @param bounds The memory the walk may read, every address of which has to be readable, and the kernel's code.
  * @param addresses Where the return addresses go, the innermost first; its size is the most the walk reads.
- * @return How many it wrote. The walk ends once `addresses` is full, or at a record `IsFrameRecord()` refuses.
- *         A record whose caller's frame pointer is not above it is the last one read, so a chain that leads
- *         back into itself ends.
+ * @return How many it wrote. The walk ends once `addresses` is full, at a record `IsFrameRecord()` refuses, and
+ *         before a return address `IsReturnAddress()` refuses. A record whose caller's frame pointer is not above
+ *         it is the last one read, so a chain that leads back into itself ends.
  */
 inline std::size_t WalkFrames(std::uintptr_t record, WalkBounds bounds, std::span<std::uint32_t> addresses) {
   std::size_t found = 0;
   for (std::uint32_t &address : addresses) {
-    if (!IsFrameRecord(record, bounds)) {
+    if (!IsFrameRecord(record, bounds.records)) {
       break;
     }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr): a frame pointer is an address, and IsFrameRecord() found its record readable
     const FrameRecord &frame = *reinterpret_cast<const FrameRecord *>(record);
+    if (!IsReturnAddress(frame.return_address, bounds.code)) {
+      break;
+    }
     address = static_cast<std::uint32_t>(frame.return_address);
     ++found;
     if (frame.caller <= record) {

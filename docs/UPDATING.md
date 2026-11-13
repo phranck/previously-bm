@@ -51,7 +51,7 @@ version in `docs/THIRD_PARTY.md` and
 
 ## circle-stdlib (Circle and newlib)
 
-circle-stdlib is a submodule in `third_party/circle-stdlib`, fetched from `https://git.layered.work/phranck/circle-stdlib.git`, whose branch `issue/179-circle-fork` carries the commit it is pinned to. Its `libs/circle` submodule points to `https://git.layered.work/phranck/circle.git`, whose integration branch `issue/179-integration` contains the changes prepared for upstream review. The exact commits are recorded in the submodules. Only circle-newlib still uses patch files, listed in [patches/README.md](../patches/README.md).
+circle-stdlib is a submodule in `third_party/circle-stdlib`, fetched from `https://github.com/phranck/circle-stdlib.git`, whose branch `issue/179-circle-fork` carries the commit it is pinned to. Its `libs/circle` submodule points to `https://github.com/phranck/circle.git`, whose integration branch `issue/179-integration` contains the changes prepared for upstream review. Both forks live on GitHub beside their upstreams, because the pull requests for upstream start from them. The exact commits are recorded in the submodules. Only circle-newlib still uses patch files, listed in [patches/README.md](../patches/README.md).
 
 To update, move the Circle integration branch to a new revision, update the `libs/circle` gitlink in circle-stdlib, then run `git submodule sync --recursive`, `git submodule update --init --recursive` and `make card`. Rebase the pending review branches onto the new upstream `develop` and verify that every fix is still needed before updating the integration.
 

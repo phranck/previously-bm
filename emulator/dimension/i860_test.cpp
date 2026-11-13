@@ -34,7 +34,9 @@ using prvsly::dimension::I860Fault;
 using prvsly::dimension::I860Faults;
 using prvsly::dimension::I860Fingerprint;
 using prvsly::dimension::I860Runner;
+using prvsly::dimension::I860Snapshot;
 using prvsly::dimension::kI860FaultKinds;
+using prvsly::dimension::kI860PairHistory;
 using prvsly::dimension::NdI860;
 using prvsly::test::Check;
 
@@ -1824,6 +1826,63 @@ void TestFaults() {
   }
 }
 
+/**
+ * @brief Checks the snapshot of a trap for an instruction access fault and an unknown instruction: the cycles that led
+ *        there with their words, the registers, one snapshot until it is taken, and none for a data access fault.
+ */
+void TestSnapshot() {
+  constexpr std::uint32_t kMissingPage = kDataPage + kPageBytes;
+  constexpr std::uint32_t kOtherMissingPage = kDataPage + (2 * kPageBytes);
+  constexpr std::uint32_t kMarker = 0x5a5a1234U;
+  // The word the core reads in place of a pair whose fetch traps.
+  constexpr std::uint32_t kRefusedFetch = 0xffeeffeeU;
+  constexpr std::size_t kTrapCycle = kI860PairHistory - 1;
+  constexpr std::size_t kBranchCycle = kI860PairHistory - 2;
+  {
+    Memory memory;
+    NdI860 core{memory};
+    StartPaging(memory, core);
+    PutStep(memory, 0, LoadLong(0, 2, 3));
+    core.WriteInteger(2, kDataPage);
+    RunStep(core, 0);
+    const bool none_for_data = !core.TakeSnapshot() && (core.ReadControl(Control::Psr) & kPsrDataTrap) != 0;
+    // The trap vector's `bri r1` leads to a page no entry maps.
+    core.WriteInteger(1, kMissingPage);
+    core.WriteInteger(7, kMarker);
+    core.RunCycle();
+    core.RunCycle();
+    const std::optional<I860Snapshot> snapshot = core.TakeSnapshot();
+    Check(none_for_data, kName, "a data access fault takes no snapshot");
+    Check(snapshot && snapshot->fault == I860Fault::kInstructionAccess && snapshot->fir == kMissingPage && snapshot->registers.at(1) == kMissingPage &&
+              snapshot->registers.at(7) == kMarker && snapshot->dirbase == kPaging,
+          kName, "a fetch from a missing page takes a snapshot of the fault, its address, the registers and dirbase");
+    Check(snapshot && snapshot->pairs.at(kTrapCycle).address == kMissingPage && snapshot->pairs.at(kTrapCycle).low == kRefusedFetch &&
+              snapshot->pairs.at(kBranchCycle).address == kResetPc && snapshot->pairs.at(kBranchCycle).low == BranchIndirect(1) &&
+              snapshot->pairs.at(kBranchCycle).high == kNoOperation,
+          kName, "its last cycle is the trap's, after the cycle whose bri led there, with both of that pair's words");
+    Check(!core.TakeSnapshot(), kName, "a snapshot is taken once");
+    core.WriteInteger(1, kOtherMissingPage);
+    core.RunCycle();
+    core.RunCycle();
+    core.WriteInteger(1, kMissingPage);
+    core.RunCycle();
+    core.RunCycle();
+    const std::optional<I860Snapshot> first = core.TakeSnapshot();
+    Check(first && first->fir == kOtherMissingPage && core.Faults().last_address == kMissingPage, kName,
+          "while a snapshot waits, the next fault counts but keeps the snapshot that waits");
+  }
+  {
+    Memory memory;
+    memory.Instruction(kResetPc, kIllegalInstruction);
+    NdI860 core{memory};
+    core.RunCycle();
+    const std::optional<I860Snapshot> snapshot = core.TakeSnapshot();
+    Check(snapshot && snapshot->fault == I860Fault::kUnknownInstruction && snapshot->fir == kResetPc && snapshot->pairs.at(kTrapCycle).address == kResetPc &&
+              snapshot->pairs.at(kTrapCycle).low == kIllegalInstruction && snapshot->pairs.at(0).address == 0,
+          kName, "an unknown instruction takes a snapshot whose last cycle holds it, and whose cycles before the first are empty");
+  }
+}
+
 /** @brief Checks the fingerprint of the kernel's waiting loop, of a loop that counts, and of each value it covers. */
 void TestFingerprint() {
   {
@@ -2175,6 +2234,7 @@ int main() {
   TestEffectsWithoutTranslation();
   TestFaultNames();
   TestFaults();
+  TestSnapshot();
   TestFingerprint();
   TestRestEndToEnd();
   return prvsly::test::Finish();

@@ -29,6 +29,7 @@
 #include "core/concurrency/core_task.hpp"
 #include "core/watch/core1_watch.hpp"
 #include "core/watch/power_button.hpp"
+#include "prvsly_test_api.h"
 
 #include <SDCard/emmc.h>
 #include <circle/actled.h>
@@ -88,6 +89,19 @@ public:
    * Everything core 0 set up before is then seen by core 1.
    */
   void Launch();
+
+#if PRVSLY_TEST_API
+  /**
+   * @brief Takes an inter-processor interrupt on the core it was sent to; any core, in that interrupt.
+   *
+   * A test build's profiler starts and stops each core's recording with one (`profiler::HandleIpi()`). Every
+   * other one is Circle's, which halts the cores with it.
+   *
+   * @param nCore The core that takes it.
+   * @param nIPI Its number.
+   */
+  void IPIHandler(unsigned nCore, unsigned nIPI) override;
+#endif
 
 private:
   Core1Beat *m_pBeat;                  ///< Core 1's beat, from the constructor.

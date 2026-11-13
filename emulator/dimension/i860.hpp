@@ -253,8 +253,8 @@ public:
    * and of a floating-point instruction KNF skipped, and the condition code a dual-instruction pair saved, each of
    * which a cycle writes before it reads it. It leaves out the pins and the cycle budget of MAME's device, which
    * nothing reads. And it leaves out what is nothing of the i860's: the counts of cycles, effects and faults, the
-   * record of the last cycles and a fault's snapshot (`TakeSnapshot()`), and whether the core is paused, which whoever
-   * runs the core asks by `IsHalted()`.
+   * record of the last cycles and of what last wrote each floating-point register, a fault's snapshot
+   * (`TakeSnapshot()`), and whether the core is paused, which whoever runs the core asks by `IsHalted()`.
    *
    * Only the thread that runs the core calls it, between two cycles.
    *
@@ -444,6 +444,19 @@ private:
     ++m_PairsRecorded;
   }
   /**
+   * @brief Notes that the instruction executing writes floating-point registers, for a fault's snapshot
+   *        (`SnapshotFault()`). Every write of `f2` to `f31` calls it; `f0` and `f1`, which always read `0`, take none.
+   * @param first The first register's number, from `2` to `31`.
+   * @param count How many registers from there it writes: `1`, `2` for a double, `4` for a quad load; any past `f31`
+   *        are left out.
+   */
+  void NoteFloatWrite(std::uint32_t first, std::uint32_t count) {
+    const I860FloatWrite write{.address = m_pc, .cycle = m_CyclesRun.load(std::memory_order_relaxed)};
+    for (std::uint32_t index = first; index < first + count && index < kI860FloatRegisters; ++index) {
+      m_FloatWrites.at(index) = write;
+    }
+  }
+  /**
    * @brief Takes the snapshot of the trap being taken (`TakeSnapshot()`) unless one still waits to be read.
    * @param fault The kind it is taken for: `I860Fault::kInstructionAccess` or `I860Fault::kUnknownInstruction`.
    */
@@ -542,6 +555,9 @@ private:
   /// in `m_PairHistory` the next cycle writes, which holds the oldest cycle; it wraps at its type's limit, a multiple of
   /// the ring's size, so that place stays right.
   std::size_t m_PairsRecorded = 0;
+  /// What last wrote each floating-point register, at its number (`NoteFloatWrite()`): all empty from construction.
+  /// `Reset()` keeps them. Only the thread that runs the core reads and writes them.
+  std::array<I860FloatWrite, kI860FloatRegisters> m_FloatWrites{};
   /// The snapshot that waits to be taken (`TakeSnapshot()`) while `m_SnapshotWaits` is `true`: empty from
   /// construction. The thread that runs the core writes it only while none waits, and `TakeSnapshot()` reads it only
   /// while one does.

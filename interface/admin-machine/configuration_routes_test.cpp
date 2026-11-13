@@ -364,6 +364,23 @@ void TestChoosingAMachine() {
         kName, "a saved configuration is set by its name, and the status names it");
 }
 
+/// `previous.cfg` as the admin reads it before it writes a machine into it: a NeXT Computer with its sound on.
+constexpr std::string_view kSoundOnConfig = "[System]\nnMachineType = 0\n\n[Sound]\nbEnableSound = TRUE\n";
+/// The same file as the emulator saves it between the admin's read and its write: the sound switched off in the F12 menu.
+constexpr std::string_view kSoundOffConfig = "[System]\nnMachineType = 0\n\n[Sound]\nbEnableSound = FALSE\n";
+
+/** @brief A save of the emulator between the admin's read and its write stays: the machine is written into the emulator's text. */
+void TestChoosingAMachineWhileTheEmulatorSaves() {
+  Rig rig;
+  rig.store.Put(StoredFile::kEmulatorConfig, kSoundOnConfig);
+  rig.store.ChangeBeforeNextReplace(kSoundOffConfig);
+  Served chosen;
+  Post(rig, "/api/machine", R"({"machine":"nextcube-turbo"})", chosen);
+  const prvsly::AppliedConfig expected = prvsly::admin::ApplySettled(kSoundOffConfig, prvsly::admin::Settle(prvsly::admin::FindMachine("nextcube-turbo")->machine));
+  Check(chosen.answer.Status() == 200 && rig.store.Text(StoredFile::kEmulatorConfig) == expected.text, kName,
+        "a save of the emulator between the admin's read and its write stays, with the machine written into it");
+}
+
 void TestChoosingAMachineThatCannotBe() {
   Rig rig;
   Served nobody;
@@ -491,6 +508,7 @@ int main() {
   TestRenamingAndRemoving();
   TestUnreadableBodies();
   TestChoosingAMachine();
+  TestChoosingAMachineWhileTheEmulatorSaves();
   TestChoosingAMachineThatCannotBe();
   TestTheStatus();
   TestTheStatusSaysWhatTheFileIsAndWhetherTheMachineIsSetUp();

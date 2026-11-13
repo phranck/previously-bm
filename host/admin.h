@@ -11,7 +11,9 @@
  * answers both with the admin's own reading of the file and its one reset,
  * `admin::ResetAdminStarts()` (`boards/raspberry-pi/admin/starts_file.hpp`),
  * which replaces the file whole, so a power cut leaves the old count or the
- * new one. It waits for nothing but the card, on either core. The desktop
+ * new one. It waits for the card and for the turn at the files the admin and
+ * the emulator both write (`core/storage/shared_files.hpp`), on either core,
+ * so its caller holds no such turn. The desktop
  * simulator's admin keeps no count (`boards/desktop/admin/` neither reads nor
  * writes one), so there the count is always `admin::kStartsAfterProof` and a
  * reset is kept nowhere.

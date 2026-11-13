@@ -23,7 +23,9 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/concurrency/turn.hpp"
 #include "core/next/next_dialog.hpp"
+#include "core/storage/shared_files.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/dimension/i860.hpp"
@@ -236,12 +238,15 @@ const char *RunPrevious(const char *config_file) {
   Paths_Init(kPathsName);
   Configuration_SetDefault();
   CopyText(config_file, sConfigFileName);
-  const bool new_card = !File_Exists(config_file);
+  bool new_card = false;
+  {
+    // The admin may be replacing the file just now, which it does holding the same turn.
+    const Turn turn = Turn::Take(SharedFilesTurn());
+    new_card = !File_Exists(config_file);
+    Configuration_Load(nullptr);
+  }
   if (new_card) {
     NoteSettingsChanged();  // a card without previous.cfg gets one
-  }
-  Configuration_Load(nullptr);
-  if (new_card) {
     // NeXTSTEP's clock is right only with its Ethernet plugged in, where
     // Previous's time server is (`StartupSettings()`); Previous has it
     // unplugged until the menu's Machine panel plugs it in.

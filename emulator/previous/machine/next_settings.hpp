@@ -245,6 +245,11 @@ std::string_view DimensionRomName();
  * @brief `previous.cfg`'s text as it stands on the card now, which another
  *        writer, such as the admin's `POST /api/machine`, may have changed
  *        since Previous read it.
+ *
+ * It reads holding the turn at the files both the admin and the emulator
+ * write (`core/storage/shared_files.hpp`), so the caller holds no turn of its
+ * own.
+ *
  * @return Its bytes; empty where it is not there or cannot be read.
  */
 std::string SettingsFileText();

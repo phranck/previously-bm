@@ -7,7 +7,10 @@
  * card's root whatever the `root` setting says, which is the file the Pi
  * joins its network from (`kWpaConfig` in
  * `boards/raspberry-pi/network/link.cpp`). The text itself is
- * `core/network/wifi_config.hpp`'s. Only the emulator's thread calls it.
+ * `core/network/wifi_config.hpp`'s. Only the emulator's thread calls it. The
+ * admin replaces the file too (`POST /api/file/wifi`), so both
+ * calls hold the turn at the files both write
+ * (`core/storage/shared_files.hpp`) while they have it open.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

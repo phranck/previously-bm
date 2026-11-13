@@ -13,8 +13,10 @@
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "boards/raspberry-pi/profiler/sampler.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
+#include "core/concurrency/turn.hpp"
 #include "core/profiler/recording.hpp"
 #include "core/settings/settings.h"
+#include "core/storage/shared_files.hpp"
 #include "core/text/text_line.hpp"
 #include "host/profiler.hpp"
 #include "host/system.h"
@@ -66,7 +68,12 @@ TestApiReply PiTestMachine::Mouse(std::string_view query) { return TestApiMouse(
 TestApiReply PiTestMachine::Card(std::string_view query) { return TestApiCard(query); }
 
 TestApiReply PiTestMachine::RemoveWifi() {
-  const card::Result removed = card::Remove(PRVSLY_WIFI_CONFIG_PATH);
+  card::Result removed = card::Result::Ok;
+  {
+    // The F12 menu writes the file in place, holding the turn the whole time.
+    const Turn turn = Turn::Take(SharedFilesTurn());
+    removed = card::Remove(PRVSLY_WIFI_CONFIG_PATH);
+  }
   if (removed == card::Result::Ok || removed == card::Result::NotFound) {
     return {};
   }

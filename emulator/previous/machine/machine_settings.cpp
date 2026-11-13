@@ -8,14 +8,19 @@
  * Previously's are in `previously.cfg` (`core/settings/settings.h`). The
  * admin writes a machine into `previous.cfg` while the NeXT runs
  * (`POST /api/machine`), which Previous reads only at its next start, so each
- * save keeps what another writer changed meanwhile (`KeepOtherWrites()`). The
- * NeXT's ROMs on the card are `rom_settings.cpp`'s.
+ * save keeps what another writer changed meanwhile (`KeepOtherWrites()`).
+ * Every read and save here holds the turn at the files both write
+ * (`core/storage/shared_files.hpp`), so the admin's write comes before or
+ * after a save and never inside it. The NeXT's ROMs on the card are
+ * `rom_settings.cpp`'s.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/concurrency/turn.hpp"
 #include "core/settings/config_text.hpp"
 #include "core/settings/settings.h"
+#include "core/storage/shared_files.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/machine/machine_internal.hpp"
@@ -242,6 +247,8 @@ std::string ForgetFileRoms() {
  * keeps them again.
  */
 void SaveRunningSettings() {
+  // The admin writes the file too; it waits until the whole sequence below, about a second with `RenderedText()`, is done.
+  const prvsly::Turn turn = prvsly::Turn::Take(prvsly::SharedFilesTurn());
   const std::string current = FileText(static_cast<const char *>(sConfigFileName));
   const bool written_by_another = current != s_Settings.read;
   if (written_by_another && s_Settings.written.empty()) {
@@ -285,7 +292,7 @@ namespace prvsly::machine {
 void StartupSettings() {
   // As read, before the choices below, which are Previous's own changes.
   s_Settings.loaded = ConfigureParams;
-  s_Settings.read = FileText(static_cast<const char *>(sConfigFileName));
+  s_Settings.read = SettingsFileText();
   prvsly_next_find_roms();
   // The menu is Previous's settings dialog, and the display the NeXT's alone.
   Assign(ConfigureParams.ConfigDialog.bShowConfigDialogAtStartup, false);
@@ -302,7 +309,10 @@ void StartupSettings() {
 
 void NoteSettingsChanged() { s_Settings.changed = true; }
 
-std::string SettingsFileText() { return FileText(static_cast<const char *>(sConfigFileName)); }
+std::string SettingsFileText() {
+  const Turn turn = Turn::Take(SharedFilesTurn());
+  return FileText(static_cast<const char *>(sConfigFileName));
+}
 
 void SaveSettingsIfChanged() {
   if (s_Settings.changed) {

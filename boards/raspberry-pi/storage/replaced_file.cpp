@@ -8,7 +8,10 @@
 #include "boards/raspberry-pi/storage/replaced_file.hpp"
 
 #include "boards/raspberry-pi/storage/card.hpp"
+#include "core/concurrency/turn.hpp"
 #include "core/text/text_line.hpp"
+
+#include <vector>
 
 namespace prvsly::card {
 
@@ -104,7 +107,10 @@ bool PutNewInPlace(std::string_view path) {
   return false;
 }
 
-ReplacedRead ReadReplaced(std::string_view path, std::span<char> buffer) {
+namespace {
+
+/** @brief Reads every recoverable form of a file while the caller holds the shared-files turn. */
+ReplacedRead ReadHeld(std::string_view path, std::span<char> buffer) {
   const TextLine backup_path = BackupFilePath(path);
   if (!backup_path.View().empty()) {
     const ReplacedRead backup = ReadFile(backup_path.View(), buffer);
@@ -124,7 +130,8 @@ ReplacedRead ReadReplaced(std::string_view path, std::span<char> buffer) {
   return read;
 }
 
-bool WriteReplaced(std::string_view path, std::span<const char> bytes) {
+/** @brief Writes and places a whole file while the caller holds the shared-files turn. */
+bool WriteHeld(std::string_view path, std::span<const char> bytes) {
   const TextLine new_path = NewFilePath(path);
   File file;
   if (new_path.View().empty() || file.Open(new_path.View(), Mode::Write) != Result::Ok) {
@@ -136,6 +143,32 @@ bool WriteReplaced(std::string_view path, std::span<const char> bytes) {
     return false;
   }
   return PutNewInPlace(path);
+}
+
+}  // namespace
+
+ReplacedRead ReadReplaced(std::string_view path, std::span<char> buffer) {
+  const Turn turn = Turn::Take(SharedFilesTurn());
+  return ReadHeld(path, buffer);
+}
+
+bool WriteReplaced(std::string_view path, std::span<const char> bytes) {
+  const Turn turn = Turn::Take(SharedFilesTurn());
+  return WriteHeld(path, bytes);
+}
+
+Replacement ReplaceIfUnchanged(std::string_view path, std::string_view was, std::span<const char> bytes) {
+  const Turn turn = Turn::Take(SharedFilesTurn());
+  // One byte more than the earlier read, so a file that grew since reads as longer.
+  std::vector<char> buffer(was.size() + 1);
+  const ReplacedRead read = ReadHeld(path, buffer);
+  if (!read.opened) {
+    return read.absent ? Replacement::kChanged : Replacement::kFailed;
+  }
+  if (std::string_view{buffer.data(), read.length} != was) {
+    return Replacement::kChanged;
+  }
+  return WriteHeld(path, bytes) ? Replacement::kReplaced : Replacement::kFailed;
 }
 
 }  // namespace prvsly::card

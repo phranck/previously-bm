@@ -1,4 +1,4 @@
-# tests/circle: Host tests for Circle's integrated changes.
+# tests/circle: Host tests for Circle's integrated changes, and for the first pushes of its interrupt stub, which a test build's profiler reads.
 
 MODULES += tests/circle
 tests/circle.interface :=

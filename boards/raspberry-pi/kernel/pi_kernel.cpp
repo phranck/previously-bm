@@ -29,6 +29,10 @@
 #include "boards/raspberry-pi/kernel/pi5_power_button.hpp"
 #endif
 
+#if PRVSLY_TEST_API
+#include "boards/raspberry-pi/profiler/sampler.hpp"
+#endif
+
 #include <array>
 #include <cstddef>
 #include <span>
@@ -102,7 +106,19 @@ void EmulatorCores::Launch() {
   WakeWaitingCores();
 }
 
+#if PRVSLY_TEST_API
+void EmulatorCores::IPIHandler(unsigned nCore, unsigned nIPI) {
+  if (!profiler::HandleIpi(nIPI)) {
+    CMultiCoreSupport::IPIHandler(nCore, nIPI);
+  }
+}
+#endif
+
 void EmulatorCores::Run(unsigned nCore) {
+#if PRVSLY_TEST_API
+  // The profiler's interrupt is private to a core, which enables it for itself; core 0 did in Kernel::Start().
+  profiler::EnableOnThisCore();
+#endif
   if (nCore == kEmulatorCore) {
     {
       const IdleWait wait(*m_pMeters, nCore);
@@ -178,6 +194,10 @@ bool Kernel::Start() {
     return StartFailed("the display");
   }
   f12::SetLiveBoardSource(m_BoardSource);
+#if PRVSLY_TEST_API
+  // The profiler's handler is connected before the other cores start and enable its interrupt.
+  profiler::Connect(m_Interrupt);
+#endif
   const bool cores = m_Cores.Initialize();
   m_Log.Flush();
   return cores || StartFailed("the cores");

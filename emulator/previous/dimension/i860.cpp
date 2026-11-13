@@ -71,6 +71,10 @@ constexpr unsigned kSnapshotsLogged = 4;
 /// The integer registers one line of a snapshot in the log names: `8`, so the 32 take four lines.
 constexpr std::size_t kRegistersPerLine = 8;
 static_assert(prvsly::dimension::kI860Registers % kRegistersPerLine == 0, "every line of registers is full");
+/// The floating-point registers one line of a snapshot in the log names, each with what last wrote it: `4`, so the 32
+/// take eight lines, each within a log line's `prvsly::TextLine::kLengthMax` characters.
+constexpr std::size_t kFloatRegistersPerLine = 4;
+static_assert(prvsly::dimension::kI860FloatRegisters % kFloatRegistersPerLine == 0, "every line of floating-point registers is full");
 /// The hexadecimal digits a 32-bit word takes in the log: `8`.
 constexpr unsigned kWordDigits = 8;
 
@@ -147,6 +151,19 @@ void LogSnapshot(int slot, const prvsly::dimension::I860Snapshot &snapshot) {
     line << 'r' << first << " to r" << (first + kRegistersPerLine - 1) << ':';
     for (std::size_t index = first; index < first + kRegistersPerLine; ++index) {
       line << ' ' << Word(snapshot.registers.at(index));
+    }
+    prvsly_log(line.CString());
+  }
+  for (std::size_t first = 0; first < snapshot.float_registers.size(); first += kFloatRegistersPerLine) {
+    prvsly::TextLine line = BoardLine(slot);
+    for (std::size_t index = first; index < first + kFloatRegistersPerLine; ++index) {
+      const prvsly::dimension::I860FloatWrite &write = snapshot.float_writes.at(index);
+      line << (index == first ? "" : "; ") << 'f' << index << ' ' << Word(snapshot.float_registers.at(index));
+      if (write.cycle == 0) {
+        line << " before the first cycle";
+      } else {
+        line << " by 0x" << Word(write.address) << ' ' << (snapshot.cycle - write.cycle) << " cycles before";
+      }
     }
     prvsly_log(line.CString());
   }

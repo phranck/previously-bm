@@ -241,8 +241,10 @@ public:
    *
    * A board writes its first `kSnapshotsLogged` snapshots (`i860.cpp`) and leaves the next waiting in the core, so an
    * i860 that takes the same fault again and again fills the log with no more than those. Each snapshot is a line
-   * naming the fault and the control registers, the integer registers `kRegistersPerLine` to a line, and a line for
-   * each cycle it names, the oldest first. Does nothing while no board is active.
+   * naming the fault and the control registers, the integer registers `kRegistersPerLine` to a line, the
+   * floating-point registers `kFloatRegistersPerLine` to a line, each with the address of the instruction that last
+   * wrote it and how many cycles before the trap, and a line for each cycle it names, the oldest first. Does nothing
+   * while no board is active.
    */
   static void LogActiveSnapshot();
 

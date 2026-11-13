@@ -21,19 +21,30 @@ import events
 import testloop
 
 # A stream as the admin sends it (http::WriteEventRetry() and
-# http::WriteEvent()): the wait before a reconnect, then two state events.
+# http::WriteEvent()): the wait before a reconnect, then two state events,
+# the first without a NeXTdimension and the second with a halted i860 that
+# has taken faults.
 RECORDED_STREAM = (
     b"retry: 2000\n\n"
     b'event: state\ndata: {"kernel":{"commit":"abc1234","test_build":true,"boot":"00112233445566778899aabbccddeeff"},'
-    b'"previous":{"running":true,"ready":true,"starts":3,"pending_requests":false,"dialog":"none"}}\n\n'
+    b'"previous":{"running":true,"ready":true,"starts":3,"pending_requests":false,"dialog":"none"},"dimension":null}\n\n'
     b'event: state\ndata: {"kernel":{"commit":"abc1234","test_build":true,"boot":"00112233445566778899aabbccddeeff"},'
-    b'"previous":{"running":false,"ready":true,"starts":3,"pending_requests":false,"dialog":"switched_off"}}\n\n'
+    b'"previous":{"running":false,"ready":true,"starts":3,"pending_requests":false,"dialog":"switched_off"},'
+    b'"dimension":{"halted":true,"faults":{"unknown_instruction":0,"trap_instruction":5,"overflow":0,"instruction_access":0,'
+    b'"data_access":2,"floating_point":0},"last_fault":{"kind":"data_access","address":4160753664}}}\n\n'
 )
 # The state of the first recorded event, read into Python's values.
 FIRST_STATE = {"kernel": {"commit": "abc1234", "test_build": True, "boot": "00112233445566778899aabbccddeeff"},
-               "previous": {"running": True, "ready": True, "starts": 3, "pending_requests": False, "dialog": "none"}}
+               "previous": {"running": True, "ready": True, "starts": 3, "pending_requests": False, "dialog": "none"},
+               "dimension": None}
 # The line events.py prints for it after the time and the host.
-FIRST_LINE = "state running=true dialog=none starts=3 commit=abc1234 boot=00112233445566778899aabbccddeeff"
+FIRST_LINE = "state running=true dialog=none starts=3 commit=abc1234 boot=00112233445566778899aabbccddeeff dimension=null"
+# What the line for the second names its i860 with.
+SECOND_DIMENSION = "i860_halted=true i860_faults=trap_instruction:5,data_access:2 i860_last=data_access@0xf8001000"
+# The dimension member of an i860 that runs and has taken no fault.
+QUIET_BOARD = {"halted": False, "last_fault": None,
+               "faults": {"unknown_instruction": 0, "trap_instruction": 0, "overflow": 0, "instruction_access": 0,
+                          "data_access": 0, "floating_point": 0}}
 # The session cookie the stand-in admin hands out, and one it has forgotten.
 FRESH_COOKIE = "previously_session=fresh"
 STALE_COOKIE = "previously_session=stale"
@@ -91,7 +102,10 @@ class DescribeTest(unittest.TestCase):
         self.assertEqual(events.describe("state", FIRST_STATE), FIRST_LINE)
 
     def test_writes_a_member_that_is_missing_as_null(self):
-        self.assertEqual(events.describe("state", {}), "state running=null dialog=null starts=null commit=null boot=null")
+        self.assertEqual(events.describe("state", {}), "state running=null dialog=null starts=null commit=null boot=null dimension=null")
+
+    def test_names_an_i860_without_a_fault(self):
+        self.assertTrue(events.describe("state", {"dimension": QUIET_BOARD}).endswith(" i860_halted=false i860_faults=none i860_last=none"))
 
     def test_writes_another_kind_as_json(self):
         self.assertEqual(events.describe("other", {"a": 1}), 'other {"a":1}')
@@ -220,6 +234,7 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(len(lines), 3)
         self.assertRegex(lines[0], "^" + TIME_PATTERN + re.escape(self.host + " " + FIRST_LINE) + "$")
         self.assertIn("running=false dialog=switched_off", lines[1])
+        self.assertTrue(lines[1].endswith(" " + SECOND_DIMENSION))
         self.assertRegex(lines[2], "^" + TIME_PATTERN + re.escape(self.host + " ended: " + events.ENDED_BY_THE_PI) + "$")
 
     def test_main_says_why_a_stream_did_not_open(self):

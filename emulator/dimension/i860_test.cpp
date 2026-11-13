@@ -1889,6 +1889,42 @@ void TestSnapshot() {
 }
 
 /**
+ * @brief Checks that a scalar quad load into `f0` writes `f2` and `f3` as one into `f4` writes `f6` and `f7`, and leaves
+ *        `f0` and `f1` at `0`. The NeXTdimension kernel's return from a trap restores `f2` and `f3` that way, after it
+ *        has used them for the pipelines (issue #239).
+ */
+void TestQuadLoadIntoZero() {
+  constexpr std::uint32_t kQuadData = 0x8010U;
+  constexpr std::array<std::uint32_t, 4> kWords{0x11223344U, 0x55667788U, 0x99aabbccU, 0xddeeff01U};
+  // `1.0f`, the working value the kernel's trap return leaves in `f2` before it restores it.
+  constexpr std::uint32_t kWorkingValue = 0x3f800000U;
+  constexpr std::size_t kQuadRegisters = 4;
+  const auto load = [&kWords](std::uint32_t destination) {
+    Memory memory;
+    for (std::uint32_t index = 0; index < kWords.size(); ++index) {
+      memory.SetWord(kQuadData + (index * 4), kWords.at(index));
+    }
+    memory.Instruction(kResetPc, LoadQuad(0, 8, destination));
+    memory.Instruction(kResetPc + 4, kNoOperation);
+    NdI860 core{memory};
+    core.WriteInteger(8, kQuadData);
+    core.WriteFloat32Bits(destination + 2, kWorkingValue);
+    core.WriteFloat32Bits(destination + 3, kWorkingValue);
+    core.RunCycle();
+    std::array<std::uint32_t, kQuadRegisters> registers{};
+    for (std::size_t index = 0; index < kQuadRegisters; ++index) {
+      registers.at(index) = core.ReadFloat32Bits(destination + index);
+    }
+    return registers;
+  };
+  const std::array<std::uint32_t, kQuadRegisters> into_zero = load(0);
+  const std::array<std::uint32_t, kQuadRegisters> into_four = load(4);
+  Check(into_zero.at(2) == into_four.at(2) && into_zero.at(3) == into_four.at(3) && into_zero.at(2) != kWorkingValue && into_zero.at(3) != kWorkingValue,
+        kName, "a quad load into f0 writes f2 and f3 as one into f4 writes f6 and f7");
+  Check(into_zero.at(0) == 0 && into_zero.at(1) == 0, kName, "a quad load into f0 leaves f0 and f1 at 0");
+}
+
+/**
  * @brief Checks that a snapshot names each floating-point register's bits and what last wrote it: `ixfr` in either half
  *        of a pair, a double result, and the scalar loads of a double and a quad, with the cycles since.
  */
@@ -2286,6 +2322,7 @@ int main() {
   TestFaultNames();
   TestFaults();
   TestSnapshot();
+  TestQuadLoadIntoZero();
   TestFloatWriters();
   TestFingerprint();
   TestRestEndToEnd();

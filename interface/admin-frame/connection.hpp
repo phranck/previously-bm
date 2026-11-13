@@ -28,6 +28,11 @@
  * like an answer, with the write deadline. It ends only when the server closes
  * it, and then tells the stream when it is destroyed.
  *
+ * A test build's profiler records each request as a step
+ * (`host/profiler.hpp`): from the request being whole to its answer being
+ * out, which for a stream is its head, and at the latest to the connection's
+ * end.
+ *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
@@ -116,8 +121,9 @@ public:
    * @param log Where its log lines go; it outlives the connection.
    * @param source The address the client connected from.
    * @param now The time in seconds, from any steady clock the caller keeps.
+   * @param lane The lane a test build's profiler records the connection's requests in (`prvsly::profiler::Mark::AdminRequest`): the connection's slot in the server, so the requests of two connections that overlap stay apart. `0` by default, for a connection on its own.
    */
-  Connection(Frame &frame, LogSink &log, SourceAddress source, double now);
+  Connection(Frame &frame, LogSink &log, SourceAddress source, double now, std::uint8_t lane = 0);
   Connection(const Connection &) = delete;
   Connection &operator=(const Connection &) = delete;
   Connection(Connection &&) = delete;
@@ -239,6 +245,12 @@ private:
   /** @brief Gives the answer's source back (`BodySource::Release()`) and holds none; does nothing while none is held. */
   void DropSource();
 
+  /** @brief A request is whole and gets its answer now, so the step a test build's profiler records begins (`prvsly::profiler::Mark::AdminRequest`, in the connection's lane). */
+  void BeginRequest();
+
+  /** @brief The answer is out, a stream's head is out, or the connection goes, so the step ends. Does nothing while no request is being answered, as after an event of a stream. */
+  void EndRequest();
+
   Frame *m_pFrame;                                 ///< Answers the requests; never null.
   LogSink *m_pLog;                                 ///< Takes the log lines; never null.
   SourceAddress m_Source = 0;                      ///< Where the connection came from.
@@ -257,6 +269,8 @@ private:
   double m_dDeadline = 0.0;                        ///< The time the state's deadline ends, in seconds.
   unsigned m_nRequests = 0;                        ///< The requests answered so far; `0` by default.
   bool m_bEnding = false;                          ///< Whether the connection ends after the answer being sent; `false` by default.
+  std::uint8_t m_nLane = 0;                        ///< The lane its requests are recorded in, from the constructor; `0` by default.
+  bool m_bAnswering = false;                       ///< Whether a request is whole and its answer is not out yet, which is the step `BeginRequest()` begins and `EndRequest()` ends; `false` by default.
   std::optional<PowerAction> m_oPower{};           ///< What the answer being sent asks of the machine; none by default.
 };
 

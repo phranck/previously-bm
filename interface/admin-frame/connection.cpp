@@ -7,21 +7,24 @@
 
 #include "interface/admin-frame/connection.hpp"
 
+#include "host/profiler.hpp"
 #include "interface/admin-frame/answer.hpp"
 #include "interface/admin-frame/request.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <utility>
 
 namespace prvsly::admin {
 
-Connection::Connection(Frame &frame, LogSink &log, SourceAddress source, double now)  // NOLINT(bugprone-easily-swappable-parameters): an address and a time
-    : m_pFrame(&frame), m_pLog(&log), m_Source(source) {
+Connection::Connection(Frame &frame, LogSink &log, SourceAddress source, double now, std::uint8_t lane)  // NOLINT(bugprone-easily-swappable-parameters): an address, a time and a lane
+    : m_pFrame(&frame), m_pLog(&log), m_Source(source), m_nLane(lane) {
   Enter(ConnectionState::kIdle, kIdleSeconds, now);
 }
 
 Connection::~Connection() {
+  EndRequest();
   if (m_pStream != nullptr) {
     m_pStream->Ended();
   }
@@ -29,6 +32,17 @@ Connection::~Connection() {
     m_pLate->Dropped();
   }
   DropSource();
+}
+
+void Connection::BeginRequest() {
+  m_bAnswering = true;
+  profiler::MarkBegin(profiler::Mark::AdminRequest, m_nLane);
+}
+
+void Connection::EndRequest() {
+  if (std::exchange(m_bAnswering, false)) {
+    profiler::MarkEnd(profiler::Mark::AdminRequest, m_nLane);
+  }
 }
 
 void Connection::DropSource() {
@@ -86,6 +100,7 @@ void Connection::Sent(std::size_t count, double now) {  // NOLINT(bugprone-easil
     m_dDeadline = now + kWriteSeconds;
     return;
   }
+  EndRequest();
   if (m_bEnding) {
     return;
   }
@@ -197,6 +212,7 @@ void Connection::Advance(double now) {
   std::array<char, kAnswerBodyBytesMax> storage{};
   Answer answer(storage);
   if (parsed.state == http::HeadState::kRefused) {
+    BeginRequest();
     RefuseHead(parsed.status, answer);
     Deliver(answer, head, false, now);
     return;
@@ -209,6 +225,7 @@ void Connection::Advance(double now) {
     }
     return;
   }
+  BeginRequest();
   if (!head.keeps_alive || m_nRequests + 1 >= kRequestsMax) {
     answer.CloseConnection();
   }

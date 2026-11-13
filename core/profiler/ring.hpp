@@ -24,6 +24,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace prvsly::profiler {
@@ -96,6 +97,22 @@ public:
    * @return The words of the records it holds, at most the room's.
    */
   [[nodiscard]] std::size_t WordsHeld() const { return static_cast<std::size_t>(m_Written - m_Oldest); }
+
+  /**
+   * @brief The time of the oldest record the ring holds; only while the writer is stopped.
+   *
+   * Every record the profiler writes has its time in the two words after its head (`records.hpp`).
+   *
+   * @return The clock's count the record was written at, read where its two words lie, also across the room's
+   *         end; none while the ring holds no record.
+   */
+  [[nodiscard]] std::optional<std::uint64_t> OldestTicks() const {
+    if (WordsHeld() == 0) {
+      return std::nullopt;
+    }
+    return At(m_Words, Place(m_Oldest + kTicksLowWord)) |
+           (std::uint64_t{At(m_Words, Place(m_Oldest + kTicksHighWord))} << kWordBits);
+  }
 
   /**
    * @brief The records the ring holds, the oldest first; only while the writer is stopped.

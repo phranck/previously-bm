@@ -84,6 +84,7 @@ test: $(PROGRAMS)
 	@python3 tests/pi/profiler_recording_test.py
 	@python3 tests/pi/profiler_symbols_test.py
 	@python3 tests/pi/profiler_stacks_test.py
+	@python3 tests/pi/perfetto_trace_test.py
 	@python3 tests/desktop/run_test.py
 	@python3 scripts/gates/depends_test.py
 	@python3 scripts/gates/circle_options_test.py

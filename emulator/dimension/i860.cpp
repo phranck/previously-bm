@@ -42,7 +42,6 @@ NdI860::NdI860(Bus &bus)
       m_pc_updated(0),
       m_pending_trap(0),
       m_fir_gets_trap_addr(0),
-      m_single_stepping(0),
       m_Dim(DualMode::None),
       m_DimOp(false),
       m_FpOpSkipped(false),
@@ -70,7 +69,6 @@ void NdI860::Reset() {
   m_pc_updated = 0;
   m_pending_trap = 0;
   m_fir_gets_trap_addr = 0;
-  m_single_stepping = 0;
   m_Dim = DualMode::None;
   m_DimOp = false;
   m_FpOpSkipped = false;

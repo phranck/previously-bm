@@ -6,7 +6,8 @@
  * display, the menu and the waits, `requests.cpp` takes the requests,
  * `machine_settings.cpp` has Previous's settings on the card,
  * `rom_settings.cpp` finds, sets and forgets the NeXT's ROMs there,
- * `guest_zone.cpp` puts the Pi's time zone into the NeXT's disks, and
+ * `guest_zone.cpp` puts the Pi's time zone into the NeXT's disks,
+ * `settings_publication.cpp` publishes the settings for the admin, and
  * `dialog_calls.cpp` answers Previous's dialogs. Only the emulator's thread
  * calls these.
  *
@@ -274,6 +275,19 @@ bool DimensionRequested();
  */
 SpeedReading ReadSpeed();
 
+/**
+ * @brief Publishes the NeXT's settings and its display for the admin
+ *        (`PublishSettings()`), where they differ from the last publication.
+ *
+ * The front end calls it each tick and each round of a wait (`Tick()`,
+ * `prvsly_next_idle()`), so a change reaches the admin within a tick, and
+ * never in the middle of a change or of a save that swaps Previous's settings
+ * for a moment (`machine_settings.cpp`). The console's NeXTdimension is
+ * Previous's (`nd_vram_for_slot()`, `nd_video_enabled()`), which only this
+ * thread reads.
+ */
+void PublishSettingsIfChanged();
+
 /** @brief Pushes everything written to the NeXT's files out to the card,
  *         which may lose its power at any time: every C stream is flushed,
  *         and descriptors `3` to `29` are synced (`kFirstFile` and
@@ -335,7 +349,8 @@ bool PowerPanelShown();
  *         (`ReadSpeed()`, `PublishSpeed()`), the network, the display, the
  *         menu, the files, the log's report every 10 s, and the requests,
  *         and after a start they caused, the disk to start from looked for
- *         (`AskForStartDisk()`).
+ *         (`AskForStartDisk()`), and last the settings published where they
+ *         changed (`PublishSettingsIfChanged()`).
  *         `GuiEvent_EventHandler` calls it after the keyboard and the mouse
  *         (`front_end.cpp`). */
 void Tick();

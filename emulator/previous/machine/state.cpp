@@ -1,8 +1,8 @@
 /**
  * @file state.cpp
- * @brief Where the NeXT's run is and the dialog it waits in, whether the F12
- *        menu shows, and the latest reading of the speed's counters: see
- *        `state.hpp`.
+ * @brief Where the NeXT's run is and the dialog it waits in, its settings and
+ *        display, whether the F12 menu shows, and the latest reading of the
+ *        speed's counters: see `state.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -23,6 +23,9 @@ NextRun s_RunNow;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 /// The NeXT's run as the emulator's thread last published it, which the
 /// admin reads.
 Seqlock<NextRun> s_PublishedRun;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one NeXT's, see above
+/// The NeXT's settings and display as the emulator's thread last published
+/// them, which the admin reads.
+Seqlock<SettingsReading> s_Settings;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one NeXT's, see above
 /// Whether the F12 menu shows; the emulator's thread writes it and the admin
 /// reads it. `false` at the start.
 std::atomic<bool> s_MenuShown{false};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one F12 menu's, see above
@@ -57,6 +60,10 @@ void NoteRunProgress(const RunProgress &progress) {
 }
 
 NextRun LatestRun() { return s_PublishedRun.Read().value_or(NextRun{}); }
+
+void PublishSettings(const SettingsReading &reading) { s_Settings.Publish(reading); }
+
+SettingsReading LatestSettings() { return s_Settings.Read().value_or(SettingsReading{}); }
 
 void SetMenuShown(bool shown) { s_MenuShown.store(shown, std::memory_order_relaxed); }
 

@@ -64,8 +64,9 @@ const char *prvsly_next_card_root(void);
 void prvsly_next_card_path(char *path, unsigned size, const char *folder, const char *name);
 
 /**
- * @brief Keeps the sound fed and the files written while a menu waits, and
- *        takes up a request to switch the Pi off.
+ * @brief Keeps the sound fed and the files written while a menu waits,
+ *        takes up a request to switch the Pi off, and publishes the settings
+ *        for the admin where they changed.
  *
  * The F12 menu, its messages (`interface/f12/`) and the front end's waits
  * call it on each of their rounds

@@ -573,6 +573,7 @@ void Tick() {
     SetDialog(next::Dialog::None);
     ShowNextAgain();
   }
+  PublishSettingsIfChanged();
 }
 
 }  // namespace prvsly::machine
@@ -604,6 +605,7 @@ void prvsly_next_idle() {
   if ((prvsly::machine::PowerRequested() || prvsly::machine::DimensionRequested()) && !prvsly::machine::NextRuns()) {
     prvsly::machine::HandleRequests();
   }
+  prvsly::machine::PublishSettingsIfChanged();
 }
 
 void host_file_written(uint32_t size) {

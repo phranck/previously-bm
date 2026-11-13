@@ -52,7 +52,7 @@ struct SystemState {
   std::string_view hostname{};               ///< The current network name; empty when the kernel has none, which is the default.
   std::string_view version{};                ///< The admin version; empty when unknown, which is the default.
   RunState run{};                            ///< The kernel's facts and what Previous is doing; as `RunState` has it by default.
-  machine::NextSettings settings{};          ///< The next start's settings: the start device and every drive; as `machine::NextSettings` has them by default.
+  machine::NextSettings settings{};          ///< The next start's settings: the start device and every drive (`machine::LatestSettings()`); as `machine::NextSettings` has them by default.
   int mode = 0;                              ///< Previous's screen mode; `0` by default.
   int single_mode_slot = 0;                  ///< The monitor the host displays; `0` by default.
   int console_slot = 0;                      ///< The monitor NeXTSTEP uses as console; `0` by default.

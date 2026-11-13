@@ -1,15 +1,17 @@
 /**
  * @file state.hpp
- * @brief Where the NeXT's run is and the dialog it waits in, whether the F12
- *        menu shows, and the counters the NeXT's speed is measured by,
- *        readable without a screenshot.
+ * @brief Where the NeXT's run is and the dialog it waits in, the settings it
+ *        starts with next and its display, whether the F12 menu shows, and the
+ *        counters the NeXT's speed is measured by, readable without a
+ *        screenshot.
  *
  * The front end owns the values and changes them only on the emulator's
  * thread. The admin reads them on its own core as structured data instead of
  * inferring them from pixels or from the log
- * (`interface/admin-utcp/system_routes.hpp`). The run and the speed are each
- * published whole through a seqlock (`core/concurrency/seqlock.hpp`), so a
- * reading names one moment.
+ * (`interface/admin-utcp/system_routes.hpp`). The run, the settings and the
+ * speed are each published whole through a seqlock
+ * (`core/concurrency/seqlock.hpp`), so a reading names one moment, and the
+ * admin never reads Previous's own settings (`ConfigureParams`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -20,6 +22,7 @@
 #include "core/next/next_dialog.hpp"
 #include "emulator/dimension/i860_faults.hpp"
 #include "emulator/previous/machine/front_calls.h"
+#include "emulator/previous/machine/next_settings.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -101,6 +104,62 @@ struct NextRun {
   /// before the CPU's main run, at the start and by default.
   next::Dialog dialog = next::Dialog::Starting;
 };
+
+/**
+ * @brief The NeXT's settings and its display as the admin's system state
+ *        shows them, as the emulator's thread last published them.
+ */
+struct SettingsReading {
+  /// The settings the NeXT starts with next (`ReadNextSettings()`); as
+  /// `NextSettings` has them by default.
+  NextSettings next{};
+  /// Previous's screen mode (`ConfigureParams.Screen.nMode`); `0` by default.
+  int mode = 0;
+  /// The monitor the host displays (`ConfigureParams.Screen.nSingleModeSlot`):
+  /// `0` for the CPU board's, `2`, `4` or `6` for a NeXTdimension's; `0` by
+  /// default.
+  int single_mode_slot = 0;
+  /// The monitor NeXTSTEP uses as console
+  /// (`ConfigureParams.Dimension.nConsoleSlot`), as `single_mode_slot`; `0`
+  /// by default.
+  int console_slot = 0;
+  /// Whether the console's NeXTdimension has its video memory
+  /// (`nd_vram_for_slot()` in Previous's `dimension.hpp`); `false` by default
+  /// and without a board in the console's slot.
+  bool dimension_present = false;
+  /// Whether that memory may be displayed (`nd_video_enabled()`); `false` by
+  /// default and without it.
+  bool dimension_video_enabled = false;
+
+  /**
+   * @brief Whether two readings are the same.
+   * @param other The other reading.
+   * @return `true` if every part is the same in both.
+   */
+  bool operator==(const SettingsReading &other) const = default;
+};
+
+/**
+ * @brief Publishes the NeXT's settings and its display, on the emulator's
+ *        thread, which alone publishes.
+ *
+ * The emulator publishes them each tick and each round of a wait where they
+ * changed (`PublishSettingsIfChanged()` in `machine_internal.hpp`), never in
+ * the middle of a change or of a save that swaps Previous's settings for a
+ * moment.
+ *
+ * @param reading The settings and the display now.
+ */
+void PublishSettings(const SettingsReading &reading);
+
+/**
+ * @brief The NeXT's settings and its display as the emulator's thread last
+ *        published them; any thread.
+ * @return Every part from one publication; the one `SettingsReading` has by
+ *         default before the first. A read waits only while a publication is
+ *         under way (`Seqlock::Read()`).
+ */
+[[nodiscard]] SettingsReading LatestSettings();
 
 /**
  * @brief Maps the disk kind used by the existing start-disk check.

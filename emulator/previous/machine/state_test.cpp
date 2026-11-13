@@ -17,26 +17,36 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 namespace {
 
 using prvsly::machine::DialogOf;
 using prvsly::machine::LatestRun;
+using prvsly::machine::LatestSettings;
 using prvsly::machine::LatestSpeed;
 using prvsly::machine::MenuShown;
 using prvsly::machine::NextRun;
 using prvsly::machine::NoteRunProgress;
 using prvsly::machine::NoteStartDiskCheck;
+using prvsly::machine::PublishSettings;
 using prvsly::machine::PublishSpeed;
 using prvsly::machine::RunProgress;
 using prvsly::machine::SetDialog;
 using prvsly::machine::SetMenuShown;
+using prvsly::machine::SettingsReading;
 using prvsly::machine::SpeedReading;
 using prvsly::next::Dialog;
 using prvsly::test::Check;
 
 /// A run that the tests publish: running and ready, started `3` times, the last at `12.5` s.
 constexpr RunProgress kStarted{.running = true, .ready = true, .starts = 3, .switched_on_at = 12.5};
+/// The screen mode the published settings name: `1`.
+constexpr int kScreenMode = 1;
+/// The slot of the NeXTdimension that holds the console in them: `2`.
+constexpr int kDimensionSlot = 2;
+/// The disk image their first drive holds: `"/disks/nextstep-3.3.img"`.
+constexpr std::string_view kDiskImage = "/disks/nextstep-3.3.img";
 
 /// The first published reading's time: `1000000` microseconds.
 constexpr std::uint64_t kFirstMicroseconds = 1000000;
@@ -101,6 +111,20 @@ void TestSpeedPublication() {
         "state", "the next replaces it, its board's count with it");
   Check(second && second->i860_halted && second->i860_faults == SecondFaults(), "state",
         "and its i860's halt and every count of its faults with the last fault and its address");
+}
+
+/** @brief No settings before the first publication but the defaults, and then the latest, whole. */
+void TestSettingsPublication() {
+  Check(LatestSettings() == SettingsReading{}, "state", "before the first publication the settings are the defaults");
+  SettingsReading shown{.mode = kScreenMode,
+                        .single_mode_slot = kDimensionSlot,
+                        .console_slot = kDimensionSlot,
+                        .dimension_present = true,
+                        .dimension_video_enabled = true};
+  shown.next.dimension = true;
+  Check(shown.next.drives.front().image.Set(kDiskImage), "state", "the test image fits a path");
+  PublishSettings(shown);
+  Check(LatestSettings() == shown, "state", "a publication is read back whole, its drives and its display with it");
 }
 
 /** @brief The F12 menu shows only between the two notes of its turn. */
@@ -188,6 +212,7 @@ int main() {
   TestEveryDialogIsPublished();
   TestProgressAndDialogArePublishedTogether();
   TestSpeedPublication();
+  TestSettingsPublication();
   TestMenuShown();
   return prvsly::test::Finish();
 }

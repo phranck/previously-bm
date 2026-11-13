@@ -13,7 +13,6 @@
 #include "core/settings/settings.h"
 #include "emulator/dimension/i860_faults.hpp"
 
-#include <configuration.h>
 #include "host/settings.h"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
@@ -214,11 +213,6 @@ struct RequestLog {
 RequestLog s_Requests;
 /// Whether the `utcp` setting is on; `true` by default.
 bool s_UtcpEnabled = true;
-/// The dimension settings used by the state mocks.
-bool s_DimensionConfigured = false;
-bool s_DimensionPresent = true;
-bool s_DimensionVideoEnabled = true;
-std::uint32_t s_DimensionVram = 0;
 
 /**
  * @brief The image path used by the test drive.
@@ -249,16 +243,21 @@ prvsly::machine::Drives DrivesWithDisk() {
 }
 
 /**
- * @brief Clears the request log and restores the settings used by most tests;
- *        the dialog is the rig's `FixedEmulator`'s, none at its start.
+ * @brief The settings most tests publish: the start from a SCSI disk, the
+ *        test disk in the first drive, no NeXTdimension, and the CPU board's
+ *        monitor.
+ * @return Them.
+ */
+prvsly::machine::SettingsReading TestSettings() { return {.next = {.start_from = 1, .drives = DrivesWithDisk()}}; }
+
+/**
+ * @brief Clears the request log and publishes the settings used by most
+ *        tests; the dialog is the rig's `FixedEmulator`'s, none at its start.
  */
 void ResetRequests() {
   s_Requests = {};
   s_UtcpEnabled = true;
-  s_DimensionConfigured = false;
-  s_DimensionPresent = true;
-  s_DimensionVideoEnabled = true;
-  ConfigureParams = CNF_PARAMS{};
+  prvsly::machine::PublishSettings(TestSettings());
   prvsly::machine::SetMenuShown(false);
 }
 
@@ -372,9 +371,13 @@ void TestSystemState() {
  */
 void TestDisplayState() {
   SystemRig rig;
-  ConfigureParams.Screen.nSingleModeSlot = 2;
-  ConfigureParams.Dimension.nConsoleSlot = 2;
-  s_DimensionConfigured = true;
+  prvsly::machine::SettingsReading shown = TestSettings();
+  shown.next.dimension = true;
+  shown.single_mode_slot = 2;
+  shown.console_slot = 2;
+  shown.dimension_present = true;
+  shown.dimension_video_enabled = true;
+  prvsly::machine::PublishSettings(shown);
   RigSent state = rig.Get(kStatePath);
   Check(state.reply.body.find(R"("mode":0)") != std::string::npos && state.reply.body.find(R"("single_mode_slot":2)") != std::string::npos &&
             state.reply.body.find(R"("console_slot":2)") != std::string::npos,
@@ -382,7 +385,8 @@ void TestDisplayState() {
   Check(state.reply.body.find(R"("dimension_configured":true)") != std::string::npos && state.reply.body.find(R"("dimension_present":true)") != std::string::npos &&
             state.reply.body.find(R"("dimension_video_enabled":true)") != std::string::npos,
         kName, "a configured board with VRAM and enabled video is structured");
-  s_DimensionVideoEnabled = false;
+  shown.dimension_video_enabled = false;
+  prvsly::machine::PublishSettings(shown);
   state = rig.Get(kStatePath);
   Check(state.reply.body.find(R"("dimension_video_enabled":false)") != std::string::npos, kName, "a disabled dimension video is structured without a screenshot");
 }
@@ -1001,17 +1005,6 @@ void TestAThirdEventStreamIsRefused() {
 
 }  // namespace
 
-CNF_PARAMS ConfigureParams;
-
-extern "C" std::uint32_t *nd_vram_for_slot(int slot) {
-  return slot > 0 && s_DimensionPresent ? &s_DimensionVram : nullptr;
-}
-
-extern "C" bool nd_video_enabled(int slot) {
-  static_cast<void>(slot);
-  return s_DimensionVideoEnabled;
-}
-
 /**
  * @brief Reads the UTCP switch and leaves every other setting at its fallback.
  *
@@ -1025,12 +1018,6 @@ extern "C" const char *prvsly_setting_text(const char *name, const char *fallbac
 }
 
 namespace prvsly::machine {
-
-/**
- * @brief Returns the test settings.
- * @return The settings.
- */
-NextSettings ReadNextSettings() { return {.dimension = s_DimensionConfigured, .start_from = 1, .drives = DrivesWithDisk()}; }
 
 /**
  * @brief Records a NeXTdimension change.

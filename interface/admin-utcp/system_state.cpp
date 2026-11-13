@@ -10,7 +10,6 @@
 #include "core/next/next_choices.hpp"
 #include "core/next/next_dialog.hpp"
 #include "emulator/previous/machine/next_machine.h"
-#include "third_party/previous/src/dimension/dimension.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -227,13 +226,14 @@ SystemState ReadSystemState(const Platform &platform, const EmulatorSource &emul
   state.version = platform.Version();
   state.speed = machine::LatestSpeed();
   state.run = ReadRun(platform, emulator, state.speed);
-  state.settings = machine::ReadNextSettings();
-  state.mode = ConfigureParams.Screen.nMode;
-  state.single_mode_slot = ConfigureParams.Screen.nSingleModeSlot;
-  state.console_slot = ConfigureParams.Dimension.nConsoleSlot;
-  state.dimension_configured = state.settings.dimension;
-  state.dimension_present = state.console_slot > 0 && nd_vram_for_slot(state.console_slot) != nullptr;
-  state.dimension_video_enabled = state.dimension_present && nd_video_enabled(state.console_slot);
+  const machine::SettingsReading shown = machine::LatestSettings();
+  state.settings = shown.next;
+  state.mode = shown.mode;
+  state.single_mode_slot = shown.single_mode_slot;
+  state.console_slot = shown.console_slot;
+  state.dimension_configured = shown.next.dimension;
+  state.dimension_present = shown.dimension_present;
+  state.dimension_video_enabled = shown.dimension_video_enabled;
   state.menu = machine::MenuShown();
   return state;
 }

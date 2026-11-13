@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -48,8 +49,22 @@ constexpr std::array<std::uint16_t, 4> kColors{0xF800, 0x07E0, 0x001F, 0xFFFF};
 /// The capture both threads share; `ScreenCapture::Take()`'s wait is a plain function, as the board's is.
 ScreenCapture s_Capture;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): see above
 
-/** @brief The admin's wait: it lets the emulator's thread run. @param milliseconds How long a wait on the Pi would take. */
-void LetTheEmulatorRun(unsigned /*milliseconds*/) { std::this_thread::yield(); }
+/// The frames the emulator's thread has shown, counted after each `ScreenCapture::Present()`; `0` at the start. The admin's wait watches it to know the emulator has run.
+std::atomic<unsigned> s_Shown{0};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the wait is a plain function, as above
+
+/**
+ * @brief The admin's wait: it lets the emulator's thread run until it has shown another frame, for at most `milliseconds`.
+ *
+ * `ScreenCapture::Take()` gives up after `kCaptureWaitMs` worth of these waits, as on the Pi, where each lets the emulator run that long. A wait that only yielded would give up after that many yields, which pass before the emulator's thread runs at all on a busy machine.
+ * @param milliseconds How long the wait lasts at most in real time, `kCapturePollMs`.
+ */
+void LetTheEmulatorRun(unsigned milliseconds) {
+  const unsigned shown = s_Shown.load(std::memory_order_acquire);
+  const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
+  while (s_Shown.load(std::memory_order_acquire) == shown && std::chrono::steady_clock::now() < until) {
+    std::this_thread::yield();
+  }
+}
 
 /**
  * @brief Whether a picture is one frame's, of a size a part shown has.
@@ -87,6 +102,7 @@ int main() {
         s_Capture.SetView({.left = 0, .top = 0, .width = kPitch, .height = (number / kViewEvery) % 2 == 0 ? kRows : kRows / 2});
       }
       s_Capture.Present();
+      s_Shown.fetch_add(1, std::memory_order_release);
     }
   });
   bool every_picture_whole = true;

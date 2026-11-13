@@ -37,6 +37,10 @@ MAKE_ENV = {key: value for key, value in os.environ.items()
 # The byte of the header that holds the version's low byte: right after the
 # four characters of the magic.
 VERSION_OFFSET = 4
+# Where the header holds the clock's frequency, and its bytes (`24` and `8`,
+# core/profiler/recording.hpp).
+CLOCK_OFFSET = 24
+CLOCK_BYTES = 8
 # A head of a record of a kind no reader knows (bits 8 to 15 hold 0x7F), three
 # words long, which a reader steps over.
 UNKNOWN_KIND_HEAD = 0x7F03
@@ -141,6 +145,14 @@ class RefusalTest(unittest.TestCase):
         """A recording of another layout version is refused."""
         data = bytearray(RecordingFixture.data)
         data[VERSION_OFFSET] += 1
+        with self.assertRaises(RecordingError):
+            profiler_recording.read(bytes(data))
+
+    def test_no_clock(self):
+        """A recording whose clock counts 0 times a second is refused, since
+        its times cannot be turned into seconds."""
+        data = bytearray(RecordingFixture.data)
+        data[CLOCK_OFFSET:CLOCK_OFFSET + CLOCK_BYTES] = bytes(CLOCK_BYTES)
         with self.assertRaises(RecordingError):
             profiler_recording.read(bytes(data))
 

@@ -9,11 +9,15 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_TEST_PI_TEST_MACHINE_HPP_
 
 #include "boards/raspberry-pi/storage/card_file_body.hpp"
+#include "interface/admin-access/claim_code.hpp"
 #include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-test/test_machine.hpp"
 #include "interface/test-api/test_reply.hpp"
 
+#include <array>
+#include <cstddef>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace prvsly {
@@ -21,12 +25,12 @@ namespace prvsly {
 /** @brief The Pi, as a test build's routes drive it. */
 class PiTestMachine final : public admin::TestMachine {
 public:
-  /// Where the machine reads the claim code the Pi shows: a call that gives it, or `std::nullopt` while the Pi shows none.
-  using ClaimCodeSource = std::optional<std::string_view> (*)();
+  /// Where the machine reads the claim code the Pi shows: a call that copies its digits into the span it is given and returns how many it copied, `0` while the Pi shows none.
+  using ClaimCodeSource = std::size_t (*)(std::span<char> out);
 
   /**
    * @brief The Pi, as the test routes drive it.
-   * @param claim_code Where the claim code the Pi shows is read; the admin passes `PublishedClaimCode()` (`boards/raspberry-pi/admin/shown_claim_code.hpp`), which this module cannot name since the admin's module holds this one.
+   * @param claim_code Where the claim code the Pi shows is read, never null; the admin passes `PublishedClaimCode()` (`boards/raspberry-pi/admin/shown_claim_code.hpp`), which this module cannot name since the admin's module holds this one.
    */
   explicit PiTestMachine(ClaimCodeSource claim_code) : m_ClaimCode(claim_code) {}
 
@@ -71,7 +75,7 @@ public:
 
   /**
    * @brief The claim code the Pi shows on its screen.
-   * @return What the source the constructor was given answers.
+   * @return The digits the source the constructor was given copies, in the machine's own copy, which the next call replaces; `std::nullopt` where it copies none.
    */
   [[nodiscard]] std::optional<std::string_view> ClaimCode() override;
 
@@ -81,6 +85,7 @@ private:
 
   Bodies m_Logs;  ///< The log's bodies lent to answers; none lent at the start.
   ClaimCodeSource m_ClaimCode;  ///< Where the claim code is read, from the constructor; never null.
+  std::array<char, admin::kClaimCodeDigits> m_ShownCode{};  ///< The claim code `ClaimCode()` read last, which its answer views; all `0` bytes at the start.
 };
 
 }  // namespace prvsly

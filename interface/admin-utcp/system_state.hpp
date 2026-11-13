@@ -3,13 +3,13 @@
  * @brief One snapshot of the machine and Previous, read and written alike for `GET /api/test/system-state` and the events of `GET /api/test/events`.
  *
  * The run state is what tells a change of the NeXT's state: the kernel's build
- * and start, and what Previous is doing. The system state adds the machine's
+ * and start, what Previous is doing, and whether a NeXTdimension's i860 is
+ * halted and which faults it has taken. The system state adds the machine's
  * names, the display, the counters the NeXT's speed is measured by, whether
  * the F12 menu shows, the start device and the drives, which the route answers
  * and an event leaves out, because ten drives do not fit one event
- * (`kEventBytesMax`) and the counters change with every tick. The `kernel` and `previous` members are written by one
- * writer each for both, so a member reads alike in the answer and in the
- * event.
+ * (`kEventBytesMax`) and the counters change with every tick. The `kernel`, `previous` and `dimension` members are
+ * written by one writer each for both, so a member reads alike in the answer and in the event.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -17,6 +17,7 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_UTCP_SYSTEM_STATE_HPP_
 #define PRVSLY_INTERFACE_ADMIN_UTCP_SYSTEM_STATE_HPP_
 
+#include "emulator/dimension/i860_faults.hpp"
 #include "emulator/previous/machine/next_settings.hpp"
 #include "emulator/previous/machine/state.hpp"
 #include "interface/admin-emulator/emulator_source.hpp"
@@ -29,6 +30,12 @@
 
 namespace prvsly::admin {
 
+/** @brief What the active NeXTdimension's i860 is doing, as far as a change of it is news: whether it is halted, and the faults it has taken. */
+struct DimensionRun {
+  bool halted = false;                    ///< Whether the i860 is halted (`machine::SpeedReading::i860_halted`); `false` by default.
+  dimension::I860Faults faults{};         ///< The traps it has taken for a fault (`machine::SpeedReading::i860_faults`); none by default.
+};
+
 /** @brief What the kernel is and what Previous is doing: the part of the state whose change an event reports. */
 struct RunState {
   MachineFacts facts{};                               ///< The kernel's model, build, uptime and start (`Platform::Facts()`); empty and `0` by default.
@@ -38,6 +45,9 @@ struct RunState {
   std::optional<std::uint32_t> uptime{};              ///< The NeXT's running seconds, or none while it is off, which is the default.
   bool pending = false;                               ///< Whether a request to Previous is still pending; `false` by default.
   machine::Dialog dialog = machine::Dialog::Stopped;  ///< The dialog the NeXT waits in; `machine::Dialog::Stopped` by default.
+  /// The active NeXTdimension's i860, from the same speed reading as the system state's counters
+  /// (`machine::LatestSpeed()`); none while no board is active, before the emulator's first tick, and by default.
+  std::optional<DimensionRun> dimension;
 };
 
 /** @brief Everything `GET /api/test/system-state` answers: the run state, the machine's names, the display, the speed's counters, whether the F12 menu shows and the next start's settings. */
@@ -60,7 +70,7 @@ struct SystemState {
 };
 
 /**
- * @brief Reads the run state: the kernel's facts and what Previous is doing, nothing more.
+ * @brief Reads the run state: the kernel's facts, what Previous is doing, and the active NeXTdimension's i860, nothing more.
  * @param platform The kernel.
  * @param emulator Previous.
  * @return The snapshot, its clocks included.
@@ -83,13 +93,17 @@ struct SystemState {
 void WriteSystemState(json::Writer &body, const SystemState &state);
 
 /**
- * @brief Writes the run state as an event carries it: the `kernel` and `previous` members without the clocks.
+ * @brief Writes the run state as an event carries it: the `kernel`, `previous` and `dimension` members without the clocks.
  *
- * The object holds `kernel` with `commit`, `test_build` and `boot`, and
+ * The object holds `kernel` with `commit`, `test_build` and `boot`,
  * `previous` with `running`, `ready`, `starts`, `pending_requests` and
- * `dialog`, each written as `WriteSystemState()` writes it. Both
- * `uptime_seconds` are left out, because they change every second, so two
- * states that differ only in them are written alike.
+ * `dialog`, and `dimension`, each written as `WriteSystemState()` writes it.
+ * Both `uptime_seconds` are left out, because they change every second, so two
+ * states that differ only in them are written alike. `dimension` is `null`
+ * while no NeXTdimension is active, and otherwise
+ * `{"halted":B,"faults":{"unknown_instruction":N,"trap_instruction":N,"overflow":N,"instruction_access":N,"data_access":N,"floating_point":N},"last_fault":F}`,
+ * where `F` is `null` before the first fault and `{"kind":K,"address":A}` after it, `K` one of the counts' names and
+ * `A` the address the trap saved in `fir` (`dimension::I860Faults`).
  *
  * @param body The destination, before its top-level value.
  * @param run The snapshot.

@@ -161,9 +161,51 @@ void WritePreviousMember(json::Writer &body, const RunState &run, Clocks clocks)
   body.EndObject();
 }
 
-}  // namespace
+/**
+ * @brief Writes the `dimension` member: whether the active NeXTdimension's i860 is halted and the faults it has taken,
+ *        or `null` without one, as `WriteRunStateWithoutClocks()` describes it.
+ * @param body The destination, inside the top-level object.
+ * @param board The i860, or none while no board is active.
+ */
+void WriteDimensionMember(json::Writer &body, const std::optional<DimensionRun> &board) {
+  body.Key("dimension");
+  if (!board) {
+    body.Null();
+    return;
+  }
+  body.BeginObject();
+  body.Key("halted");
+  body.Bool(board->halted);
+  body.Key("faults");
+  body.BeginObject();
+  for (std::size_t index = 0; index < dimension::kI860FaultKinds; ++index) {
+    body.Key(dimension::FaultName(dimension::FaultAt(index)));
+    body.Integer(static_cast<std::int64_t>(board->faults.counts.at(index)));
+  }
+  body.EndObject();
+  body.Key("last_fault");
+  if (board->faults.last == dimension::I860Fault::kNone) {
+    body.Null();
+  } else {
+    body.BeginObject();
+    body.Key("kind");
+    body.String(dimension::FaultName(board->faults.last));
+    body.Key("address");
+    body.Integer(static_cast<std::int64_t>(board->faults.last_address));
+    body.EndObject();
+  }
+  body.EndObject();
+}
 
-RunState ReadRunState(const Platform &platform, const EmulatorSource &emulator) {
+/**
+ * @brief Reads the run state with the i860's part taken from a speed reading, so a system state's run and counters
+ *        come from one reading.
+ * @param platform The kernel.
+ * @param emulator Previous.
+ * @param speed The latest speed reading (`machine::LatestSpeed()`); none before the emulator's first tick.
+ * @return The snapshot, its clocks included.
+ */
+RunState ReadRun(const Platform &platform, const EmulatorSource &emulator, const std::optional<machine::SpeedReading> &speed) {
   RunState run;
   run.facts = platform.Facts();
   run.running = emulator.Running();
@@ -172,14 +214,22 @@ RunState ReadRunState(const Platform &platform, const EmulatorSource &emulator) 
   run.uptime = emulator.UptimeSeconds();
   run.pending = prvsly_next_pending_requests() != 0;
   run.dialog = machine::CurrentDialog();
+  if (speed && speed->i860_cycles) {
+    run.dimension = DimensionRun{.halted = speed->i860_halted, .faults = speed->i860_faults};
+  }
   return run;
 }
+
+}  // namespace
+
+RunState ReadRunState(const Platform &platform, const EmulatorSource &emulator) { return ReadRun(platform, emulator, machine::LatestSpeed()); }
 
 SystemState ReadSystemState(const Platform &platform, const EmulatorSource &emulator) {
   SystemState state;
   state.hostname = platform.Hostname();
   state.version = platform.Version();
-  state.run = ReadRunState(platform, emulator);
+  state.speed = machine::LatestSpeed();
+  state.run = ReadRun(platform, emulator, state.speed);
   state.settings = machine::ReadNextSettings();
   state.mode = ConfigureParams.Screen.nMode;
   state.single_mode_slot = ConfigureParams.Screen.nSingleModeSlot;
@@ -187,7 +237,6 @@ SystemState ReadSystemState(const Platform &platform, const EmulatorSource &emul
   state.dimension_configured = state.settings.dimension;
   state.dimension_present = state.console_slot > 0 && nd_vram_for_slot(state.console_slot) != nullptr;
   state.dimension_video_enabled = state.dimension_present && nd_video_enabled(state.console_slot);
-  state.speed = machine::LatestSpeed();
   state.menu = machine::MenuShown();
   return state;
 }
@@ -205,6 +254,7 @@ void WriteSystemState(json::Writer &body, const SystemState &state) {
   WriteKernelMembers(body, state.run.facts, Clocks::kWritten);
   body.EndObject();
   WritePreviousMember(body, state.run, Clocks::kWritten);
+  WriteDimensionMember(body, state.run.dimension);
   body.Key("display");
   body.BeginObject();
   body.Key("mode");
@@ -265,6 +315,7 @@ void WriteRunStateWithoutClocks(json::Writer &body, const RunState &run) {
   WriteKernelMembers(body, run.facts, Clocks::kLeftOut);
   body.EndObject();
   WritePreviousMember(body, run, Clocks::kLeftOut);
+  WriteDimensionMember(body, run.dimension);
   body.EndObject();
 }
 

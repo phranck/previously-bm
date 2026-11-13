@@ -16,6 +16,7 @@
 #ifndef PRVSLY_CORE_PROFILER_RING_HPP_
 #define PRVSLY_CORE_PROFILER_RING_HPP_
 
+#include "core/memory/span_at.hpp"
 #include "core/profiler/records.hpp"
 
 #include <algorithm>
@@ -59,13 +60,15 @@ public:
       return false;
     }
     while (m_Written - m_Oldest + length > m_Words.size()) {
-      m_Oldest += RecordWords(m_Words[Place(m_Oldest)]);
+      m_Oldest += RecordWords(At(m_Words, Place(m_Oldest)));
       ++m_Overwritten;
     }
-    for (const std::uint32_t word : record) {
-      m_Words[Place(m_Written)] = word;
-      ++m_Written;
-    }
+    // Two runs, the one up to the room's end and the one from its start, so no word's place is masked for itself.
+    const std::size_t place = Place(m_Written);
+    const std::size_t to_end = std::min(length, m_Words.size() - place);
+    std::ranges::copy(record.first(to_end), m_Words.subspan(place).begin());
+    std::ranges::copy(record.subspan(to_end), m_Words.begin());
+    m_Written += length;
     return true;
   }
 

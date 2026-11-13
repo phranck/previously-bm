@@ -23,14 +23,16 @@
 
 namespace prvsly::profiler {
 
-/// The 64-bit words of a frame record: `2`, the caller's frame pointer and the return address.
-inline constexpr std::size_t kFrameRecordWords = 2;
+/** @brief A frame record as a function keeps it on its stack: two 64-bit words, which its frame pointer points at. */
+struct FrameRecord {
+  /// The frame pointer of the function's caller, which points at the caller's record; `0` by default.
+  std::uint64_t caller = 0;
+  /// The address the function returns to; `0` by default.
+  std::uint64_t return_address = 0;
+};
+
 /// The bytes of a frame record: `16`. A stack is aligned to them, and so is every record on it.
-inline constexpr std::uintptr_t kFrameRecordBytes = kFrameRecordWords * sizeof(std::uint64_t);
-/// The word of a frame record that holds the caller's frame pointer: `0`.
-inline constexpr std::size_t kCallerFrameWord = 0;
-/// The word of a frame record that holds the address its function returns to: `1`.
-inline constexpr std::size_t kReturnAddressWord = 1;
+inline constexpr std::uintptr_t kFrameRecordBytes = sizeof(FrameRecord);
 
 /** @brief The memory a walk may read frame records in. */
 struct WalkBounds {
@@ -63,16 +65,18 @@ constexpr bool IsFrameRecord(std::uintptr_t record, WalkBounds bounds) {
  */
 inline std::size_t WalkFrames(std::uintptr_t record, WalkBounds bounds, std::span<std::uint32_t> addresses) {
   std::size_t found = 0;
-  while (found < addresses.size() && IsFrameRecord(record, bounds)) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr): a frame pointer is an address, and IsFrameRecord() found its record readable
-    const std::span<const std::uint64_t, kFrameRecordWords> words(reinterpret_cast<const std::uint64_t *>(record),
-                                                                  kFrameRecordWords);
-    addresses[found] = static_cast<std::uint32_t>(words[kReturnAddressWord]);
-    ++found;
-    if (words[kCallerFrameWord] <= record) {
+  for (std::uint32_t &address : addresses) {
+    if (!IsFrameRecord(record, bounds)) {
       break;
     }
-    record = static_cast<std::uintptr_t>(words[kCallerFrameWord]);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr): a frame pointer is an address, and IsFrameRecord() found its record readable
+    const FrameRecord &frame = *reinterpret_cast<const FrameRecord *>(record);
+    address = static_cast<std::uint32_t>(frame.return_address);
+    ++found;
+    if (frame.caller <= record) {
+      break;
+    }
+    record = static_cast<std::uintptr_t>(frame.caller);
   }
   return found;
 }

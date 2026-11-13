@@ -3,7 +3,7 @@
 MODULES += core/profiler
 core/profiler.interface := core/profiler/frame_walk.hpp core/profiler/recording.hpp core/profiler/records.hpp core/profiler/ring.hpp
 core/profiler.sources := core/profiler/recording.cpp
-core/profiler.depends :=
+core/profiler.depends := core/memory
 core/profiler.test_api := 1
 core/profiler.test_depends := core/testing
 core/profiler.tests := core/profiler/frame_walk_test core/profiler/recording_test core/profiler/ring_test

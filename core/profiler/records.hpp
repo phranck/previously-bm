@@ -19,6 +19,8 @@
 #ifndef PRVSLY_CORE_PROFILER_RECORDS_HPP_
 #define PRVSLY_CORE_PROFILER_RECORDS_HPP_
 
+#include "core/memory/span_at.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -50,6 +52,8 @@ inline constexpr unsigned kLaneShift = 24;
 /// The bits in a word: `32`. A time's high word is the time shifted down by them.
 inline constexpr unsigned kWordBits = 32;
 
+/// The word of a record that holds its head: `0`, the first.
+inline constexpr std::size_t kHeadWord = 0;
 /// The word of a record that holds the low half of its time: `1`, after the head.
 inline constexpr std::size_t kTicksLowWord = 1;
 /// The word that holds the high half of its time: `2`.
@@ -119,34 +123,42 @@ constexpr std::uint8_t LaneOf(std::uint32_t head) { return static_cast<std::uint
 
 /**
  * @brief The time of a record.
- * @param record The record's words, at least `kTicksHighWord + 1` of them.
+ * @param record The record's words. One with fewer than `kTicksHighWord + 1` stops the program, as `At()` does.
  * @return The clock's count the record was written at.
  */
 constexpr std::uint64_t TicksOf(std::span<const std::uint32_t> record) {
-  return record[kTicksLowWord] | (std::uint64_t{record[kTicksHighWord]} << kWordBits);
+  return At(record, kTicksLowWord) | (std::uint64_t{At(record, kTicksHighWord)} << kWordBits);
 }
+
+/** @brief What a sample holds before its return addresses, apart from its head. */
+struct SampleFields {
+  /// The clock's count at the interrupt; `0` by default.
+  std::uint64_t ticks = 0;
+  /// The kernel's program counter the interrupt found; `0` by default.
+  std::uint32_t pc = 0;
+  /// The link register beside it, which names the caller where the interrupted function keeps no frame record;
+  /// `0` by default.
+  std::uint32_t lr = 0;
+  /// The emulated CPU's program counter; `0`, the default, where the core runs none.
+  std::uint32_t guest_pc = 0;
+};
 
 /**
  * @brief Completes a sample whose return addresses are in place.
  * @param words The sample's room, with the return addresses in the words from `kSampleFixedWords` on; the words
  *        before them are written here.
  * @param frames How many return addresses there are; more than `kFramesMax` counts as `kFramesMax`.
- * @param ticks The clock's count at the interrupt.
- * @param pc The kernel's program counter the interrupt found.
- * @param lr The link register beside it, which names the caller where the interrupted function keeps no frame
- *        record.
- * @param guest_pc The emulated CPU's program counter, or `0` where the core runs none.
+ * @param fields What the words before the return addresses hold.
  * @return The sample: the first `kSampleFixedWords` words and the return addresses.
  */
-constexpr std::span<const std::uint32_t> SealSample(SampleWords &words, std::size_t frames, std::uint64_t ticks,
-                                                    std::uint32_t pc, std::uint32_t lr, std::uint32_t guest_pc) {
+constexpr std::span<const std::uint32_t> SealSample(SampleWords &words, std::size_t frames, const SampleFields &fields) {
   const std::size_t length = kSampleFixedWords + std::min(frames, kFramesMax);
-  words[0] = RecordHead(RecordKind::Sample, length, 0, 0);
-  words[kTicksLowWord] = static_cast<std::uint32_t>(ticks);
-  words[kTicksHighWord] = static_cast<std::uint32_t>(ticks >> kWordBits);
-  words[kPcWord] = pc;
-  words[kLrWord] = lr;
-  words[kGuestPcWord] = guest_pc;
+  std::get<kHeadWord>(words) = RecordHead(RecordKind::Sample, length, 0, 0);
+  std::get<kTicksLowWord>(words) = static_cast<std::uint32_t>(fields.ticks);
+  std::get<kTicksHighWord>(words) = static_cast<std::uint32_t>(fields.ticks >> kWordBits);
+  std::get<kPcWord>(words) = fields.pc;
+  std::get<kLrWord>(words) = fields.lr;
+  std::get<kGuestPcWord>(words) = fields.guest_pc;
   return std::span<const std::uint32_t>(words).first(length);
 }
 

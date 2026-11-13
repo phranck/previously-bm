@@ -28,7 +28,7 @@ git clone --recursive ssh://git@git.layered.work/phranck/previously-bm.git
 cd previously-bm
 ```
 
-or, in an existing clone, `git submodule update --init --recursive`. Previous itself is in the repository (`third_party/previous`), not a submodule: it is kept in Subversion (see [UPDATING.md](UPDATING.md)).
+or, in an existing clone, `git submodule sync --recursive` and then `git submodule update --init --recursive`, so each submodule is fetched from the address `.gitmodules` names. Previous itself is in the repository (`third_party/previous`), not a submodule: it is kept in Subversion (see [UPDATING.md](UPDATING.md)).
 
 ## Building
 

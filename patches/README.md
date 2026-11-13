@@ -2,9 +2,9 @@
 
 ## Circle
 
-Circle comes from `phranck/circle` at `427d7d502876152604fc658caf8f5ca37503f15c`, through `phranck/circle-stdlib` at `a5ecfd9`. This integration contains all ten fixes prepared for upstream review. Each board's build (`scripts/build/libraries.mk`) copies the committed sources and builds them with Circle's options from `scripts/build/circle_options.mk`. The host tests live in `tests/circle/`.
+Circle comes from `phranck/circle` on git.layered.work, through `phranck/circle-stdlib` there, at the commits the submodule `third_party/circle-stdlib` and its `libs/circle` record. That integration contains the fixes prepared for upstream review. Each board's build (`scripts/build/libraries.mk`) copies the committed sources and builds them with Circle's options from `scripts/build/circle_options.mk`. The host tests live in `tests/circle/`.
 
-Review pull requests #1 through #10 in `phranck/circle` target `develop`. They remain unmerged, and no pull request has been opened against `rsta2/circle`.
+Each fix is on a branch of its own in `phranck/circle`, based on `develop` (`issue/179-*`, `issue/190-*` and up). None is merged into `develop`, and none is offered to `rsta2/circle` yet.
 
 ## circle-newlib
 

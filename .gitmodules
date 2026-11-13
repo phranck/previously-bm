@@ -1,6 +1,6 @@
 [submodule "third_party/circle-stdlib"]
 	path = third_party/circle-stdlib
-	url = https://github.com/phranck/circle-stdlib.git
+	url = https://git.layered.work/phranck/circle-stdlib.git
 [submodule "third_party/zlib"]
 	path = third_party/zlib
 	url = https://github.com/madler/zlib.git

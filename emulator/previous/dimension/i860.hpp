@@ -31,6 +31,10 @@
  * memory it marks the rows of the picture the store reached
  * (`BoardBus::VideoStored()`), as Previous's own stores into it do.
  *
+ * Where the core takes a snapshot of a trap for an instruction access fault
+ * or an unknown instruction, the emulator's thread writes it to the log at
+ * its next tick (`i860_cpu_device::LogActiveSnapshot()`).
+ *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
@@ -230,6 +234,18 @@ public:
    */
   [[nodiscard]] static prvsly::dimension::I860Faults ActiveFaults();
 
+  /**
+   * @brief Writes the snapshot the active board's i860 took of a trap (`NdI860::TakeSnapshot()`) to the log, where one
+   *        waits; the emulator's thread calls it at each of its ticks (`Main_EventHandler()` in
+   *        `emulator/previous/machine/previous_run.cpp`).
+   *
+   * A board writes its first `kSnapshotsLogged` snapshots (`i860.cpp`) and leaves the next waiting in the core, so an
+   * i860 that takes the same fault again and again fills the log with no more than those. Each snapshot is a line
+   * naming the fault and the control registers, the integer registers `kRegistersPerLine` to a line, and a line for
+   * each cycle it names, the oldest first. Does nothing while no board is active.
+   */
+  static void LogActiveSnapshot();
+
   /// What Previous's own i860 thread may still run: Previous sets it at each
   /// of the board's blanks (`ND_VBL_Handler()` in `dimension.cpp`); `0` at
   /// the start. Nothing here reads it, as the m68k's slices grant the i860
@@ -291,6 +307,9 @@ private:
   prvsly::dimension::I860Runner m_Runner;
   /// Whether the board has sent a message since the messages were last taken: `false` at the start, `true` from `message_sent()` until `RunnerBoard::TakeMessages()` clears it before it takes them. So it is `true` whenever a message waits, and once more where a message came between the clearing and the taking.
   std::atomic<bool> m_bMessageWaits{false};
+  /// How many snapshots of a trap `LogActiveSnapshot()` has written for this board: `0` at the start, up to
+  /// `kSnapshotsLogged` (`i860.cpp`).
+  unsigned m_nSnapshotsLogged = 0;
 };
 
 #endif  // PRVSLY_EMULATOR_PREVIOUS_DIMENSION_I860_HPP_

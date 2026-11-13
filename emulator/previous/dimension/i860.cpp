@@ -7,8 +7,10 @@
 
 #include "emulator/previous/dimension/i860.hpp"
 
+#include "core/text/text_line.hpp"
 #include "emulator/previous/dimension/i860cfg.h"
 #include "emulator/previous/screen/dimension_rows.hpp"
+#include "host/log.h"
 #include "host/spare_core.h"
 
 #include <configuration.h>
@@ -63,6 +65,14 @@ constexpr std::uint8_t kProbeThroughBus = 0x81;
 constexpr std::uint32_t kLastAddress = 0xffffffffU;
 /// The bits of an address below its bank's number in `NextDimension::mem_banks`: `16`, a bank being 64 KiB.
 constexpr unsigned kBankShift = 16U;
+/// How many snapshots of a trap a board writes to the log (`i860_cpu_device::LogActiveSnapshot()`): `4`. Each board's
+/// count starts from `0`.
+constexpr unsigned kSnapshotsLogged = 4;
+/// The integer registers one line of a snapshot in the log names: `8`, so the 32 take four lines.
+constexpr std::size_t kRegistersPerLine = 8;
+static_assert(prvsly::dimension::kI860Registers % kRegistersPerLine == 0, "every line of registers is full");
+/// The hexadecimal digits a 32-bit word takes in the log: `8`.
+constexpr unsigned kWordDigits = 8;
 
 /// Where the bytes of an aligned 32-bit word lie in the host memory of a page the core reaches in place: for each of
 /// the word's bytes, the most significant first, its offset in the word.
@@ -102,6 +112,50 @@ extern "C" void NoI860(int cycles) {
 int I860Cycles(int m68k_cycles) {
   const int host_mhz = ConfigureParams.System.nCpuFreq;
   return host_mhz > 0 ? m68k_cycles * i860_cpu_device::kMegahertz / host_mhz : 0;
+}
+
+/**
+ * @brief A log line of a board, begun as the board's other lines begin.
+ * @param slot The board's slot.
+ * @return The line, holding `"[ND] Slot "`, the slot and `": "`.
+ */
+prvsly::TextLine BoardLine(int slot) {
+  prvsly::TextLine line;
+  line << "[ND] Slot " << slot << ": ";
+  return line;
+}
+
+/**
+ * @brief A 32-bit word as the log writes it.
+ * @param value The word.
+ * @return It in `kWordDigits` hexadecimal digits.
+ */
+prvsly::Hex Word(std::uint32_t value) { return {.value = value, .digits = kWordDigits}; }
+
+/**
+ * @brief Writes a snapshot of a trap to the log, as `i860_cpu_device::LogActiveSnapshot()` describes.
+ * @param slot The board's slot, which every line names.
+ * @param snapshot The snapshot (`prvsly::dimension::NdI860::TakeSnapshot()`).
+ */
+void LogSnapshot(int slot, const prvsly::dimension::I860Snapshot &snapshot) {
+  prvsly::TextLine head = BoardLine(slot);
+  head << "the i860 trapped for " << prvsly::dimension::FaultName(snapshot.fault) << " at 0x" << Word(snapshot.fir) << ", psr 0x" << Word(snapshot.psr)
+       << ", epsr 0x" << Word(snapshot.epsr) << ", dirbase 0x" << Word(snapshot.dirbase);
+  prvsly_log(head.CString());
+  for (std::size_t first = 0; first < snapshot.registers.size(); first += kRegistersPerLine) {
+    prvsly::TextLine line = BoardLine(slot);
+    line << 'r' << first << " to r" << (first + kRegistersPerLine - 1) << ':';
+    for (std::size_t index = first; index < first + kRegistersPerLine; ++index) {
+      line << ' ' << Word(snapshot.registers.at(index));
+    }
+    prvsly_log(line.CString());
+  }
+  for (std::size_t index = 0; index < snapshot.pairs.size(); ++index) {
+    const prvsly::dimension::I860Pair &pair = snapshot.pairs.at(index);
+    prvsly::TextLine line = BoardLine(slot);
+    line << "cycle " << (index + 1) << " of " << snapshot.pairs.size() << " at 0x" << Word(pair.address) << ": " << Word(pair.low) << ' ' << Word(pair.high);
+    prvsly_log(line.CString());
+  }
 }
 
 }  // namespace
@@ -366,6 +420,17 @@ std::optional<std::uint64_t> i860_cpu_device::ActiveCyclesRun() {
 bool i860_cpu_device::ActiveHalted() { return s_Active != nullptr && s_Active->m_Core.IsHalted(); }
 
 prvsly::dimension::I860Faults i860_cpu_device::ActiveFaults() { return s_Active != nullptr ? s_Active->m_Core.Faults() : prvsly::dimension::I860Faults{}; }
+
+void i860_cpu_device::LogActiveSnapshot() {
+  if (s_Active == nullptr || s_Active->m_nSnapshotsLogged >= kSnapshotsLogged) {
+    return;
+  }
+  const std::optional<prvsly::dimension::I860Snapshot> snapshot = s_Active->m_Core.TakeSnapshot();
+  if (snapshot) {
+    ++s_Active->m_nSnapshotsLogged;
+    LogSnapshot(s_Active->m_Nd->slot, *snapshot);
+  }
+}
 
 void i860_cpu_device::Run(int cycles) {
   if (s_Active == nullptr) {

@@ -9,7 +9,6 @@
 
 #include "boards/raspberry-pi/circle/task_sleep.hpp"
 #include "core/screenshot/screen_capture.hpp"
-#include "emulator/previous/input/next_input.h"
 #include "emulator/previous/machine/next_machine.h"
 #include "host/clock.h"
 
@@ -42,7 +41,7 @@ bool PiEmulator::PressPower() {
   if (!Running()) {
     return false;
   }
-  prvsly_next_press_power_key();
+  prvsly_next_request_power_key();
   return true;
 }
 

@@ -5,9 +5,9 @@
  *        Previous's settings on the card.
  *
  * The board starts it (`prvsly_next_main()`); the menu, the admin and the
- * Pi's power button ask it things. The emulator's thread runs it.
- * `prvsly_next_request_power()` and `prvsly_next_press_power()` may be
- * called from another core.
+ * Pi's power button ask it things. The emulator's thread runs it. Every
+ * request, and `prvsly_next_pending_requests()`, may be called from any core
+ * (`emulator/previous/machine/requests.cpp`).
  *
  * This header is C, for the emulator's C as much as its C++.
  *
@@ -141,11 +141,23 @@ void prvsly_next_press_power(void);
 /**
  * @brief Asks the emulator to answer NeXTSTEP's Power panel if it is shown.
  *
- * The admin's kiosk asks on the emulator's core. The next tick checks the
- * same title as the menu's shutdown request before pressing Return. Another
- * window, or a NeXT that no longer runs, receives no key.
+ * The admin's kiosk asks. The next tick checks the same title as the menu's
+ * shutdown request before pressing Return. Another window, or a NeXT that no
+ * longer runs, receives no key.
  */
 void prvsly_next_request_panel_answer(void);
+
+/**
+ * @brief Asks the emulator to press the NeXT's power key, so NeXTSTEP shows
+ *        its Power panel to the person at the Pi.
+ *
+ * The admin's kiosk asks (`interface/admin-emulator/kiosk.hpp`). The next
+ * tick presses the key (`prvsly_next_press_power_key()` in
+ * `emulator/previous/input/next_input.h`), so only the emulator's thread
+ * fills the NeXT's key queue. It waits only while the NeXT runs, and a
+ * request that finds the NeXT stopped is dropped.
+ */
+void prvsly_next_request_power_key(void);
 
 /**
  * @brief Asks for the Pi to restart at once, once the NeXT's files are

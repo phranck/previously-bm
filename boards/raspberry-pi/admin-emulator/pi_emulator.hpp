@@ -5,10 +5,10 @@
  * The admin is a Circle task on core 1 and runs only while the emulator waits
  * for its next frame, so it reads the NeXT's state through the emulator's own
  * calls (`emulator/previous/machine/next_machine.h`) without atomics. Its
- * requests are atomic (`emulator/previous/machine/requests.cpp`): switching
- * off and on are requests the next tick or the NeXT's wait to be switched on
- * takes up. A key joins the NeXT's queue (`next_input.h`) and goes in at the
- * emulator's next tick. A picture of the screen is the display's capture
+ * requests are atomic (`emulator/previous/machine/requests.cpp`): the power
+ * key, switching off and on are requests the next tick or the NeXT's wait to
+ * be switched on takes up, so only the emulator's thread fills the NeXT's key
+ * queue (`next_input.h`). A picture of the screen is the display's capture
  * (`core/screenshot/screen_capture.hpp`), copied at the next frame.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -52,8 +52,10 @@ public:
   [[nodiscard]] std::optional<std::uint32_t> UptimeSeconds() const override;
 
   /**
-   * @brief Presses the NeXT's power key (`prvsly_next_press_power_key()`).
-   * @return `false` while the NeXT does not run, and then nothing is pressed.
+   * @brief Asks for the NeXT's power key to be pressed at the emulator's next
+   *        tick (`prvsly_next_request_power_key()`).
+   * @return `true` once asked; `false` while the NeXT does not run, and then
+   *         nothing is asked.
    */
   bool PressPower() override;
 

@@ -298,6 +298,27 @@ void TestKioskAnswersOnlyThePanelPresentAtTheTick() {
 }
 
 /**
+ * @brief The kiosk's power key is a request: the emulator's next tick
+ *        presses it, and one asked of a stopped NeXT is dropped.
+ */
+void TestKioskPowerKeyWaitsForTheTick() {
+  s_Running = true;
+  const unsigned pressed = s_PowerKeys;
+  prvsly_next_request_power_key();
+  prvsly::test::Check(s_PowerKeys == pressed && prvsly_next_pending_requests() != 0, kName,
+                      "the kiosk's power key waits for the emulator's tick");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_PowerKeys == pressed + 1 && prvsly_next_pending_requests() == 0, kName, "the tick presses the power key once");
+  s_Running = false;
+  prvsly_next_request_power_key();
+  prvsly::test::Check(prvsly_next_pending_requests() == 0, kName, "a power key for a stopped NeXT does not wake it");
+  prvsly::machine::HandleRequests();
+  s_Running = true;
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_PowerKeys == pressed + 1, kName, "a power key asked while the NeXT was stopped is dropped");
+}
+
+/**
  * @brief The image path of a drive request across threads.
  * @param number The request's number, from `0` to `kDrivesAcrossThreads` less one.
  * @return The number and a slash, `kPathRepeats` times.
@@ -410,6 +431,7 @@ int main() {
   TestPowerWithoutARunningNext();
   TestLapsedPowerRequests();
   TestKioskAnswersOnlyThePanelPresentAtTheTick();
+  TestKioskPowerKeyWaitsForTheTick();
   TestRequestsAcrossThreads();
   return prvsly::test::Finish();
 }

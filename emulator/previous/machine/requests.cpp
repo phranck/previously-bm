@@ -1,7 +1,8 @@
 /**
  * @file requests.cpp
  * @brief The requests to restart the NeXT, to start it from a disk image,
- *        to switch it off at once, to set or eject its drives and change
+ *        to switch it off at once, to press its power key, to set or eject
+ *        its drives and change
  *        their connections, to start it again with the F12 menu's settings
  *        once it has switched itself off,
  *        and to restart or switch off the Pi.
@@ -177,6 +178,10 @@ struct Requests {
   /// (`prvsly::machine::RequestSettingsStart()`); lowered at the start and
   /// once taken up. It waits only while the NeXT runs, as `switch_off`.
   std::atomic<bool> settings_start{false};
+  /// The NeXT's power key to be pressed, for the admin's kiosk
+  /// (`prvsly_next_request_power_key()`); lowered at the start and once taken
+  /// up. It waits only while the NeXT runs, as `switch_off`.
+  std::atomic<bool> power_key{false};
   /// The admin asks to answer a Power panel; checked at the next tick, never
   /// sent as an unchecked Return to the NeXT. Lowered at the start.
   std::atomic<bool> panel_answer{false};
@@ -470,6 +475,9 @@ void HandleRequests() {
   if (TakeRaised(s_Requests.settings_start) && NextRuns()) {
     AskNextToSwitchOff(prvsly::next::PiPower::StaysOn, prvsly::next::PanelAnswer::Requests, kSettingsAskedLine);
   }
+  if (TakeRaised(s_Requests.power_key) && NextRuns()) {
+    prvsly_next_press_power_key();
+  }
   if (const std::optional<prvsly::next::PiPower> lapsed = s_Shutdown.LapsedAt(prvsly_time())) {
     prvsly_log(LapsedLine(*lapsed));
   }
@@ -530,6 +538,8 @@ void prvsly_next_request_restart() { Raise(s_Requests.restart); }
 
 void prvsly_next_request_switch_off() { Raise(s_Requests.switch_off); }
 
+void prvsly_next_request_power_key() { Raise(s_Requests.power_key); }
+
 void prvsly_next_request_start_from(const char *path) {
   if (path == nullptr) {
     return;
@@ -574,7 +584,8 @@ int prvsly_next_pending_requests() {
   const bool runs = prvsly::machine::NextRuns();
   const bool waits = prvsly::machine::PowerRequested() || Raised(s_Requests.restart) || s_Requests.start_from.Holds() || s_Requests.drive.Holds() ||
                      s_Requests.connection.Holds() || s_Requests.eject.Holds() || s_Requests.blank_floppy.Holds();
-  return waits || ((Raised(s_Requests.switch_off) || Raised(s_Requests.settings_start)) && runs) ? 1 : 0;
+  const bool waits_for_a_run = Raised(s_Requests.switch_off) || Raised(s_Requests.settings_start) || Raised(s_Requests.power_key);
+  return waits || (waits_for_a_run && runs) ? 1 : 0;
 }
 
 }  // extern "C"

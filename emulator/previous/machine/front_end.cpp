@@ -29,6 +29,7 @@
 #include "core/network/web_address.hpp"
 #include "core/next/file_sync.hpp"
 #include "core/next/next_choices.hpp"
+#include "core/next/next_dialog.hpp"
 #include "core/picture/find_part.hpp"
 #include "core/settings/settings.h"
 #include "core/text/text_line.hpp"
@@ -456,7 +457,7 @@ void WaitForKey() {
  * @param why Why.
  */
 [[noreturn]] void Stopped(const char *why) {
-  prvsly::machine::SetDialog(prvsly::machine::Dialog::Stopped);
+  prvsly::machine::SetDialog(prvsly::next::Dialog::Stopped);
   static_cast<void>(prvsly_front_stopped(PRVSLY_STOP_PREVIOUS, why));
   for (;;) {
     prvsly_next_idle();
@@ -489,7 +490,7 @@ bool PowerPanelShown() {
 }
 
 void WaitToRestart(enum prvsly_stop stop) {
-  SetDialog(stop == PRVSLY_STOP_SWITCHED_OFF ? Dialog::SwitchedOff : stop == PRVSLY_STOP_HALTED ? Dialog::Halted : Dialog::Stopped);
+  SetDialog(stop == PRVSLY_STOP_SWITCHED_OFF ? next::Dialog::SwitchedOff : stop == PRVSLY_STOP_HALTED ? next::Dialog::Halted : next::Dialog::Stopped);
   if (prvsly_front_stopped(stop, nullptr) == 0) {
     WaitForKey();
   }
@@ -569,7 +570,7 @@ void Tick() {
   // runs again only after this tick.
   if (s_Front.starts.Unlooked(prvsly_next_starts())) {
     AskForStartDisk();
-    SetDialog(Dialog::None);
+    SetDialog(next::Dialog::None);
     ShowNextAgain();
   }
 }

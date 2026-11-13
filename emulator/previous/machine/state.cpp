@@ -1,7 +1,8 @@
 /**
  * @file state.cpp
- * @brief The dialog the NeXT is waiting in, whether the F12 menu shows, and
- *        the latest reading of the speed's counters: see `state.hpp`.
+ * @brief Where the NeXT's run is and the dialog it waits in, whether the F12
+ *        menu shows, and the latest reading of the speed's counters: see
+ *        `state.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -16,8 +17,12 @@ namespace prvsly::machine {
 
 namespace {
 
-/// The current dialog; the emulator's thread writes it and the admin reads it.
-std::atomic<Dialog> s_Dialog{Dialog::Starting};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one live dialog, see above
+/// The NeXT's run as the emulator's thread has it now, which only that
+/// thread touches; as `NextRun` has it by default at the start.
+NextRun s_RunNow;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one NeXT's, see above
+/// The NeXT's run as the emulator's thread last published it, which the
+/// admin reads.
+Seqlock<NextRun> s_PublishedRun;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one NeXT's, see above
 /// Whether the F12 menu shows; the emulator's thread writes it and the admin
 /// reads it. `false` at the start.
 std::atomic<bool> s_MenuShown{false};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one F12 menu's, see above
@@ -27,45 +32,31 @@ Seqlock<SpeedReading> s_Speed;  // NOLINT(cppcoreguidelines-avoid-non-const-glob
 
 }  // namespace
 
-Dialog DialogOf(prvsly_start_disk disk) {
+next::Dialog DialogOf(prvsly_start_disk disk) {
   switch (disk) {
     case PRVSLY_START_DISK_SCSI:
-      return Dialog::NoStartDiskScsi;
+      return next::Dialog::NoStartDiskScsi;
     case PRVSLY_START_DISK_OPTICAL:
-      return Dialog::NoStartDiskOptical;
+      return next::Dialog::NoStartDiskOptical;
     case PRVSLY_START_DISK_FLOPPY:
-      return Dialog::NoStartDiskFloppy;
+      return next::Dialog::NoStartDiskFloppy;
   }
-  return Dialog::Stopped;
+  return next::Dialog::Stopped;
 }
 
-Dialog CurrentDialog() { return s_Dialog.load(std::memory_order_relaxed); }
+void NoteStartDiskCheck() { SetDialog(next::Dialog::Starting); }
 
-void NoteStartDiskCheck() { SetDialog(Dialog::Starting); }
-
-void SetDialog(Dialog dialog) { s_Dialog.store(dialog, std::memory_order_relaxed); }
-
-std::string_view DialogName(Dialog dialog) {
-  switch (dialog) {
-    case Dialog::Starting:
-      return "starting";
-    case Dialog::None:
-      return "none";
-    case Dialog::NoStartDiskScsi:
-      return "no_start_disk_scsi";
-    case Dialog::NoStartDiskOptical:
-      return "no_start_disk_optical";
-    case Dialog::NoStartDiskFloppy:
-      return "no_start_disk_floppy";
-    case Dialog::SwitchedOff:
-      return "switched_off";
-    case Dialog::Halted:
-      return "halted";
-    case Dialog::Stopped:
-      return "stopped";
-  }
-  return {};
+void SetDialog(next::Dialog dialog) {
+  s_RunNow.dialog = dialog;
+  s_PublishedRun.Publish(s_RunNow);
 }
+
+void NoteRunProgress(const RunProgress &progress) {
+  s_RunNow.progress = progress;
+  s_PublishedRun.Publish(s_RunNow);
+}
+
+NextRun LatestRun() { return s_PublishedRun.Read().value_or(NextRun{}); }
 
 void SetMenuShown(bool shown) { s_MenuShown.store(shown, std::memory_order_relaxed); }
 

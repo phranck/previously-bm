@@ -8,6 +8,7 @@
 #include "interface/admin-utcp/system_state.hpp"
 
 #include "core/next/next_choices.hpp"
+#include "core/next/next_dialog.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "third_party/previous/src/dimension/dimension.hpp"
 
@@ -141,15 +142,15 @@ void WritePreviousMember(json::Writer &body, const RunState &run, Clocks clocks)
   body.Key("previous");
   body.BeginObject();
   body.Key("running");
-  body.Bool(run.running);
+  body.Bool(run.previous.running);
   body.Key("ready");
-  body.Bool(run.ready);
+  body.Bool(run.previous.ready);
   body.Key("starts");
-  body.Integer(run.starts);
+  body.Integer(run.previous.starts);
   if (clocks == Clocks::kWritten) {
     body.Key("uptime_seconds");
-    if (run.uptime) {
-      body.Integer(*run.uptime);
+    if (run.previous.uptime) {
+      body.Integer(*run.previous.uptime);
     } else {
       body.Null();
     }
@@ -157,7 +158,7 @@ void WritePreviousMember(json::Writer &body, const RunState &run, Clocks clocks)
   body.Key("pending_requests");
   body.Bool(run.pending);
   body.Key("dialog");
-  body.String(machine::DialogName(run.dialog));
+  body.String(next::DialogName(run.previous.dialog));
   body.EndObject();
 }
 
@@ -208,12 +209,8 @@ void WriteDimensionMember(json::Writer &body, const std::optional<DimensionRun> 
 RunState ReadRun(const Platform &platform, const EmulatorSource &emulator, const std::optional<machine::SpeedReading> &speed) {
   RunState run;
   run.facts = platform.Facts();
-  run.running = emulator.Running();
-  run.ready = emulator.Ready();
-  run.starts = emulator.Starts();
-  run.uptime = emulator.UptimeSeconds();
+  run.previous = emulator.Run();
   run.pending = prvsly_next_pending_requests() != 0;
-  run.dialog = machine::CurrentDialog();
   if (speed && speed->i860_cycles) {
     run.dimension = DimensionRun{.halted = speed->i860_halted, .faults = speed->i860_faults};
   }

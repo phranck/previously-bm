@@ -2,10 +2,11 @@
  * @file pi_emulator.hpp
  * @brief The emulator under the Pi's admin: the NeXT that Previous runs in the kernel, its keys, its screen, and a wait as a Circle task.
  *
- * The admin is a Circle task on core 1 and runs only while the emulator waits
- * for its next frame, so it reads the NeXT's state through the emulator's own
- * calls (`emulator/previous/machine/next_machine.h`) without atomics. Its
- * requests are atomic (`emulator/previous/machine/requests.cpp`): the power
+ * The admin reads the NeXT's run as the emulator last published it, every
+ * part of it from one moment (`prvsly::machine::LatestRun()` in
+ * `emulator/previous/machine/state.hpp`), so it may run on another core than
+ * the emulator. Its requests are atomic
+ * (`emulator/previous/machine/requests.cpp`): the power
  * key, switching off and on are requests the next tick or the NeXT's wait to
  * be switched on takes up, so only the emulator's thread fills the NeXT's key
  * queue (`next_input.h`). A picture of the screen is the display's capture
@@ -19,7 +20,6 @@
 
 #include "interface/admin-emulator/emulator_source.hpp"
 
-#include <cstdint>
 #include <optional>
 
 namespace prvsly {
@@ -28,28 +28,12 @@ namespace prvsly {
 class PiEmulator final : public admin::EmulatorSource {
 public:
   /**
-   * @brief Whether the NeXT runs.
-   * @return `prvsly_next_runs()`.
+   * @brief The NeXT's run as the emulator last published it.
+   * @return `prvsly::machine::LatestRun()`'s run, with its running seconds
+   *         worked out from when it last started, rounded down; none while it
+   *         does not run.
    */
-  [[nodiscard]] bool Running() const override;
-
-  /**
-   * @brief Whether Previous can switch the NeXT on.
-   * @return `prvsly_next_previous_runs()`.
-   */
-  [[nodiscard]] bool Ready() const override;
-
-  /**
-   * @brief How often the NeXT has started.
-   * @return `prvsly_next_starts()`.
-   */
-  [[nodiscard]] std::uint32_t Starts() const override;
-
-  /**
-   * @brief How long the NeXT has been running.
-   * @return The whole seconds since `prvsly_next_switched_on_at()`, rounded down; none while it does not run.
-   */
-  [[nodiscard]] std::optional<std::uint32_t> UptimeSeconds() const override;
+  [[nodiscard]] admin::EmulatorRun Run() const override;
 
   /**
    * @brief Asks for the NeXT's power key to be pressed at the emulator's next

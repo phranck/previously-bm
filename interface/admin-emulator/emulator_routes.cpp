@@ -49,17 +49,16 @@ RouteAccess EmulatorRoutes::AccessOf(http::Method method, std::string_view path)
 }
 
 void EmulatorRoutes::WriteStatus(json::Writer &body) const {
-  const bool running = m_pEmulator->Running();
+  const EmulatorRun run = m_pEmulator->Run();
   body.Key(kKeyRunning);
-  body.Bool(running);
+  body.Bool(run.running);
   body.Key(kKeyHeld);
   body.Bool(m_Kiosk.Held());
   body.Key(kKeyConsoleActive);
-  body.Bool(m_pEmulator->Ready());
+  body.Bool(run.ready);
   body.Key(kKeyUptime);
-  const std::optional<std::uint32_t> uptime = running ? m_pEmulator->UptimeSeconds() : std::nullopt;
-  if (uptime) {
-    body.Integer(*uptime);
+  if (run.uptime) {
+    body.Integer(*run.uptime);
   } else {
     body.Null();
   }

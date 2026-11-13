@@ -48,12 +48,6 @@ class Seqlock {
   static_assert(std::is_trivially_copyable_v<Record>, "a seqlock copies its record byte for byte");
 
 public:
-  /// How often `Read()` reads before it gives up: `64` times. A publication
-  /// is one store per byte of the record, so a read that overlaps one finds
-  /// the next whole; only a publisher that stopped in the middle of a
-  /// publication makes every one of them overlap it.
-  static constexpr int kReadAttempts = 64;
-
   /**
    * @brief Publishes a record as the latest: the publishing core only.
    * @param record The record, which every `Read()` from now on gives until
@@ -71,28 +65,30 @@ public:
 
   /**
    * @brief The latest record `Publish()` published: any core.
+   *
+   * A read that overlaps a publication reads again, so it waits only while
+   * one is under way, which is one store per byte of the record. A publisher
+   * that stopped in the middle of a publication holds every reader until it
+   * finishes it.
+   *
    * @return The record, every byte of it from one publication; none before
-   *         the first publication, and none where `kReadAttempts` reads in a
-   *         row each overlapped a publication, which happens only where the
-   *         publisher stopped in the middle of one.
+   *         the first publication.
    */
   [[nodiscard]] std::optional<Record> Read() const {
-    for (int attempt = 0; attempt < kReadAttempts; ++attempt) {
+    for (;;) {
       const std::uint64_t before = m_nSequence.load(std::memory_order_acquire);
+      if (before == kNeverPublished) {
+        return std::nullopt;
+      }
       Bytes bytes{};
       for (std::size_t index = 0; index < sizeof(Record); ++index) {
         bytes.at(index) = m_Bytes.at(index).load(std::memory_order_acquire);
       }
       const std::uint64_t after = m_nSequence.load(std::memory_order_relaxed);
-      if (before != after || before % kStepsPerPublication != 0) {
-        continue;
+      if (before == after && before % kStepsPerPublication == 0) {
+        return std::bit_cast<Record>(bytes);
       }
-      if (before == kNeverPublished) {
-        return std::nullopt;
-      }
-      return std::bit_cast<Record>(bytes);
     }
-    return std::nullopt;
   }
 
 private:

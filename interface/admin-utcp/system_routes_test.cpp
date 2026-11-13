@@ -8,6 +8,7 @@
  */
 
 #include "core/testing/check.hpp"
+#include "core/next/next_dialog.hpp"
 #include "core/next/next_images.hpp"
 #include "core/settings/settings.h"
 #include "emulator/dimension/i860_faults.hpp"
@@ -248,7 +249,8 @@ prvsly::machine::Drives DrivesWithDisk() {
 }
 
 /**
- * @brief Clears the request log and restores the settings used by most tests.
+ * @brief Clears the request log and restores the settings used by most tests;
+ *        the dialog is the rig's `FixedEmulator`'s, none at its start.
  */
 void ResetRequests() {
   s_Requests = {};
@@ -257,7 +259,6 @@ void ResetRequests() {
   s_DimensionPresent = true;
   s_DimensionVideoEnabled = true;
   ConfigureParams = CNF_PARAMS{};
-  prvsly::machine::SetDialog(prvsly::machine::Dialog::None);
   prvsly::machine::SetMenuShown(false);
 }
 
@@ -346,7 +347,7 @@ void TestASessionIsRequired() {
  */
 void TestSystemState() {
   SystemRig rig;
-  prvsly::machine::SetDialog(prvsly::machine::Dialog::NoStartDiskScsi);
+  rig.emulator.SetDialog(prvsly::next::Dialog::NoStartDiskScsi);
   s_Requests.pending = true;
   const RigSent state = rig.Get(kStatePath);
   Check(state.reply.status == 200, kName, "the state is served");
@@ -829,7 +830,7 @@ void TestEachChangeSendsOneEvent() {
   const std::string stopped = rig.Next();
   Check(stopped.starts_with(kStateEventStart) && stopped.find(R"("running":false)") != std::string::npos, kStreamName, "the look sends the change");
   Check(rig.NextLook().empty(), kStreamName, "and the look after it sends nothing more");
-  prvsly::machine::SetDialog(prvsly::machine::Dialog::SwitchedOff);
+  rig.emulator.SetDialog(prvsly::next::Dialog::SwitchedOff);
   Check(rig.NextLook().find(R"("dialog":"switched_off")") != std::string::npos && rig.NextLook().empty(), kStreamName, "a new dialog is one event");
   s_Requests.pending = true;
   Check(rig.NextLook().find(R"("pending_requests":true)") != std::string::npos && rig.NextLook().empty(), kStreamName, "a pending request is one event");
@@ -865,7 +866,7 @@ void TestTheClocksAreLeftOut() {
   const RunState earlier = prvsly::admin::ReadRunState(rig.platform, rig.emulator);
   RunState later = earlier;
   later.facts.uptime_seconds += kLaterUptime;
-  later.uptime = kLaterUptime + kLaterUptime;
+  later.previous.uptime = kLaterUptime + kLaterUptime;
   Check(RunStateText(earlier) == RunStateText(later) && RunStateText(later).find(kClockMember) == std::string::npos, kStreamName,
         "two states that differ in the clocks alone are written alike, the kernel's clock as well");
 }
@@ -875,8 +876,8 @@ void TestTheLongestStateFitsOneEvent() {
   RunState longest;
   longest.facts.commit = kLongestCommit;
   longest.facts.boot = FixedPlatform::kBoot;
-  longest.starts = std::numeric_limits<std::uint32_t>::max();
-  longest.dialog = prvsly::machine::Dialog::NoStartDiskOptical;
+  longest.previous.starts = std::numeric_limits<std::uint32_t>::max();
+  longest.previous.dialog = prvsly::next::Dialog::NoStartDiskOptical;
   I860Faults most;
   most.counts.fill(std::numeric_limits<std::int64_t>::max());
   most.last = I860Fault::kUnknownInstruction;

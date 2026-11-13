@@ -115,7 +115,9 @@ public:
   [[nodiscard]] std::size_t LentCount() const {
     std::size_t lent = 0;
     for (const Lease &lease : m_Leases) {
-      lent += lease.Lent() ? 1 : 0;
+      if (lease.Lent()) {
+        ++lent;
+      }
     }
     return lent;
   }

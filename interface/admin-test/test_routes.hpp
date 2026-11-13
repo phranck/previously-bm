@@ -1,6 +1,6 @@
 /**
  * @file test_routes.hpp
- * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log and removal of the Wi-Fi file.
+ * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, and a profile started, stopped and handed over.
  *
  * They let anyone signed in operate NeXTSTEP, so a release never has them
  * (`docs/adr/0007`). Every route needs a session; the
@@ -18,6 +18,32 @@
  * | `POST /api/test/remove-wifi`          | Removes the Wi-Fi file (`TestMachine::RemoveWifi()`).  |
  * | `GET /api/test/log`                   | The log as plain text (`TestMachine::OpenLog()`).      |
  * | `GET /api/test/claim-code`            | `{"code":"..."}`, the claim code the screen shows (`TestMachine::ClaimCode()`); without a session. |
+ * | `POST /api/test/profile-start?period_us` | Starts a profile, in place of a stopped one (`TestMachine::StartProfile()`). |
+ * | `POST /api/test/profile-stop`         | Stops the profile and answers its figures (`TestMachine::StopProfile()`). |
+ * | `GET /api/test/profile`               | The stopped recording as `application/octet-stream` (`TestMachine::OpenProfile()`). |
+ *
+ * `period_us` is the time between two samples of a core in microseconds: up
+ * to six decimal digits, from `profiler::kPeriodMinUs` to
+ * `profiler::kPeriodMaxUs`, and `profiler::kPeriodDefaultUs` where the query
+ * is empty. A stop answers `{"period_us":1000,"seconds_held":12.345,
+ * "bytes":1048576,"cores":[{"bytes_written":262144,"records_overwritten":0}]}`,
+ * with one object for each core. The recording is read from the machine's own
+ * records (`profiler::RecordingBytes`), so one download goes out at a time
+ * (`kTestProfilesLent`), and no profile starts while it does. Each refusal has
+ * its reason:
+ *
+ * | Status | Reason                       | When                                                        |
+ * |--------|------------------------------|-------------------------------------------------------------|
+ * | `400`  | `test.profile-body`          | A request of the three with a body.                          |
+ * | `400`  | `test.profile-query`         | A query with another key than `period_us` or more than one parameter, and any query to `profile-stop` and `profile`. |
+ * | `400`  | `test.profile-period`        | A `period_us` that is no such number, or one the machine does not sample at. |
+ * | `409`  | `test.profile-recording`     | A start, or a download, while a recording runs.              |
+ * | `409`  | `test.profile-downloading`   | A start while a download goes out.                           |
+ * | `409`  | `test.profile-not-recording` | A stop while no recording runs.                              |
+ * | `404`  | `test.no-profile`            | A download before the first recording.                       |
+ * | `503`  | `test.profile-no-memory`     | A start the machine has no memory for.                       |
+ * | `503`  | `test.profile-core-silent`   | A start or a stop that a core did not answer.                |
+ * | `503`  | `kReasonBodiesBusy`          | A download while another goes out.                           |
  *
  * Each screenshot and each log goes out in a body of its own, lent until its
  * connection is done with it (`BodyLeases`): a screenshot in one of
@@ -32,6 +58,7 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_TEST_TEST_ROUTES_HPP_
 #define PRVSLY_INTERFACE_ADMIN_TEST_TEST_ROUTES_HPP_
 
+#include "core/profiler/recording_bytes.hpp"
 #include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-frame/body_source.hpp"
 #include "interface/admin-frame/routes.hpp"
@@ -43,6 +70,9 @@ namespace prvsly::admin {
 
 /// How many screenshots go out at once: `2`. Each is a copy of the capture's PPM, megabytes for a NeXT's screen, kept for the next once it is out; a third request while two still go out is answered `503` with `kReasonBodiesBusy`.
 inline constexpr std::size_t kTestScreensLent = 2;
+
+/// How many downloads of a recording go out at once: `1`. A recording is read from the machine's own records, megabytes of them, and a second request while one still goes out is answered `503` with `kReasonBodiesBusy`.
+inline constexpr std::size_t kTestProfilesLent = 1;
 
 /** @brief The set of routes of a test build. */
 class TestRoutes final : public Routes {
@@ -64,7 +94,7 @@ public:
   /**
    * @brief Answers a route of the set.
    * @param request The request.
-   * @param answer Where the answer goes: `{"ok":true}`, the screen or the log as a body, or a refusal with the machine's reason.
+   * @param answer Where the answer goes: `{"ok":true}`, the screen, the log or a recording as a body, a stopped recording's figures, or a refusal with its reason.
    */
   void Handle(const Request &request, Answer &answer) override;
 
@@ -94,8 +124,30 @@ private:
    */
   void ShowLog(Answer &answer);
 
+  /**
+   * @brief Answers `POST /api/test/profile-start`.
+   * @param request The request, whose query may name `period_us`.
+   * @param answer Where the answer goes: `{"ok":true}` once every core records, or a refusal of the file's table.
+   */
+  void StartProfile(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/test/profile-stop`.
+   * @param request The request.
+   * @param answer Where the answer goes: the stopped recording's figures, or a refusal of the file's table.
+   */
+  void StopProfile(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `GET /api/test/profile`.
+   * @param request The request.
+   * @param answer Where the answer goes: the stopped recording as its body, or a refusal of the file's table.
+   */
+  void ShowProfile(const Request &request, Answer &answer);
+
   TestMachine *m_pMachine;               ///< What the routes drive; never null.
   BodyLeases<HeldBytesBody, kTestScreensLent> m_Screens;  ///< The screenshots still going out, each a copy of the capture's PPM; none lent at the start.
+  BodyLeases<profiler::RecordingBytes, kTestProfilesLent> m_Profiles;  ///< The recording's download while it goes out, read from the machine's own records; not lent at the start.
 };
 
 }  // namespace prvsly::admin

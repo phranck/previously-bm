@@ -3,8 +3,9 @@
  * @brief The records of a profile: a sample of where a core was, and a mark at the begin or the end of a step.
  *
  * A record is a run of 32-bit words. Its first word, the head, holds its length in words, what it is and, for a
- * mark, which step it marks, so whoever reads a core's records steps from one to the next without knowing every
- * kind. A time is the count of the clock whose frequency the recording's header names (`recording.hpp`), in two
+ * mark, which step it marks and in which lane, so whoever reads a core's records steps from one to the next
+ * without knowing every kind. Two steps of one kind that overlap, such as two requests on two connections, are
+ * marked in two lanes, so each end finds its begin. A time is the count of the clock whose frequency the recording's header names (`recording.hpp`), in two
  * words, the low one first. A code address takes one word: the kernel's text, the m68k's addresses and the i860's
  * all lie below 4 GiB.
  *
@@ -42,6 +43,10 @@ inline constexpr std::uint32_t kKindMask = 0xFF;
 inline constexpr unsigned kKindShift = 8;
 /// How far a mark's identifier is shifted in a head: `16` bits, above the kind. A sample has `0` there.
 inline constexpr unsigned kMarkShift = 16;
+/// The bits of a head that hold a mark's identifier, once shifted down by `kMarkShift`: eight.
+inline constexpr std::uint32_t kMarkMask = 0xFF;
+/// How far a mark's lane is shifted in a head: `24` bits, above the identifier. A sample has `0` there.
+inline constexpr unsigned kLaneShift = 24;
 /// The bits in a word: `32`. A time's high word is the time shifted down by them.
 inline constexpr unsigned kWordBits = 32;
 
@@ -75,11 +80,13 @@ using MarkWords = std::array<std::uint32_t, kMarkWords>;
  * @param kind What the record is.
  * @param words Its length in words, the head included, `1` to `255`.
  * @param mark For a mark, which step it marks; `0` for a sample.
- * @return The head: the length in bits 0 to 7, the kind in bits 8 to 15 and the mark in bits 16 to 31.
+ * @param lane For a mark, the lane its step runs in, `0` where steps of its kind never overlap; `0` for a sample.
+ * @return The head: the length in bits 0 to 7, the kind in bits 8 to 15, the mark in bits 16 to 23 and the lane
+ *         in bits 24 to 31.
  */
-constexpr std::uint32_t RecordHead(RecordKind kind, std::size_t words, std::uint16_t mark) {
+constexpr std::uint32_t RecordHead(RecordKind kind, std::size_t words, std::uint8_t mark, std::uint8_t lane) {
   return (static_cast<std::uint32_t>(words) & kLengthMask) | (static_cast<std::uint32_t>(kind) << kKindShift) |
-         (static_cast<std::uint32_t>(mark) << kMarkShift);
+         (static_cast<std::uint32_t>(mark) << kMarkShift) | (static_cast<std::uint32_t>(lane) << kLaneShift);
 }
 
 /**
@@ -101,7 +108,14 @@ constexpr RecordKind KindOf(std::uint32_t head) { return static_cast<RecordKind>
  * @param head The mark's head.
  * @return The mark's identifier; `0` for a sample.
  */
-constexpr std::uint16_t MarkOf(std::uint32_t head) { return static_cast<std::uint16_t>(head >> kMarkShift); }
+constexpr std::uint8_t MarkOf(std::uint32_t head) { return static_cast<std::uint8_t>((head >> kMarkShift) & kMarkMask); }
+
+/**
+ * @brief The lane a mark's step runs in.
+ * @param head The mark's head.
+ * @return The lane; `0` for a sample.
+ */
+constexpr std::uint8_t LaneOf(std::uint32_t head) { return static_cast<std::uint8_t>(head >> kLaneShift); }
 
 /**
  * @brief The time of a record.
@@ -127,7 +141,7 @@ constexpr std::uint64_t TicksOf(std::span<const std::uint32_t> record) {
 constexpr std::span<const std::uint32_t> SealSample(SampleWords &words, std::size_t frames, std::uint64_t ticks,
                                                     std::uint32_t pc, std::uint32_t lr, std::uint32_t guest_pc) {
   const std::size_t length = kSampleFixedWords + std::min(frames, kFramesMax);
-  words[0] = RecordHead(RecordKind::Sample, length, 0);
+  words[0] = RecordHead(RecordKind::Sample, length, 0, 0);
   words[kTicksLowWord] = static_cast<std::uint32_t>(ticks);
   words[kTicksHighWord] = static_cast<std::uint32_t>(ticks >> kWordBits);
   words[kPcWord] = pc;
@@ -140,11 +154,12 @@ constexpr std::span<const std::uint32_t> SealSample(SampleWords &words, std::siz
  * @brief A mark.
  * @param kind `MarkBegin`, `MarkEnd` or `MarkInstant`.
  * @param mark Which step it marks, an index into the names the recording's header lists.
+ * @param lane The lane the step runs in, `0` where steps of its kind never overlap.
  * @param ticks The clock's count at the mark.
  * @return The mark's words.
  */
-constexpr MarkWords MarkRecord(RecordKind kind, std::uint16_t mark, std::uint64_t ticks) {
-  return {RecordHead(kind, kMarkWords, mark), static_cast<std::uint32_t>(ticks),
+constexpr MarkWords MarkRecord(RecordKind kind, std::uint8_t mark, std::uint8_t lane, std::uint64_t ticks) {
+  return {RecordHead(kind, kMarkWords, mark, lane), static_cast<std::uint32_t>(ticks),
           static_cast<std::uint32_t>(ticks >> kWordBits)};
 }
 

@@ -504,10 +504,14 @@ namespace prvsly::machine {
  */
 NextSettings ReadNextSettings() { return {}; }
 
-void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, AfterSettings after) {
-  static_cast<void>(chosen);
-  static_cast<void>(shown);
-  static_cast<void>(after);
+/**
+ * @brief Accepts a NeXTdimension change without running it.
+ * @param change The board's state, memory and ROM.
+ * @return `true`, as if no earlier change waits.
+ */
+bool RequestDimension(const DimensionChange &change) {
+  static_cast<void>(change);
+  return true;
 }
 
 }  // namespace prvsly::machine

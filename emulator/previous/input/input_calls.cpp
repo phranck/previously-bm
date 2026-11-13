@@ -66,7 +66,11 @@ constexpr unsigned kRightButton = 0x2U;
 /// plus `input::kModifierCount`. `GiveKey` drops every usage from here on.
 constexpr unsigned kEndOfModifiers = input::kFirstModifierUsage + input::kModifierCount;
 
-/** @brief What the NeXT's keyboard and mouse hold; only the emulator's thread touches it. */
+/**
+ * @brief What the NeXT's keyboard and mouse hold; only the emulator's thread
+ *        touches it, as the admin's power key is a request the emulator takes
+ *        up (`prvsly_next_request_power_key()`).
+ */
 struct NextInput {
   /// Keys waiting for the NeXT, at most `prvsly::KeyQueue::kCapacity`;
   /// empty at the start.

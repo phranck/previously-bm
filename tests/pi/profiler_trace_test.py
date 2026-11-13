@@ -164,7 +164,8 @@ class TraceTest(unittest.TestCase):
         for core in range(len(recording.cores)):
             slices = self.sample_slices(recording, core)
             self.assertTrue(slices)
-            self.assertTrue(all(end - begin == SHORT_PERIOD_US * NANOSECONDS_PER_MICROSECOND for begin, end, _, _ in slices))
+            period = SHORT_PERIOD_US * NANOSECONDS_PER_MICROSECOND
+            self.assertTrue(all(end - begin == period for begin, end, _, _ in slices))
 
     def test_marks(self):
         """A mark's begin and end form a slice on its lane's track, an end
@@ -185,7 +186,8 @@ class TraceTest(unittest.TestCase):
                     open_steps.discard((mark.mark, mark.lane))
                     expected.append((time, trace.TYPE_SLICE_END, track, None, None))
                 elif mark.kind == Kind.MARK_END:
-                    expected.append((time, trace.TYPE_INSTANT, track, profiler_trace.UNBEGUN_END_NAME % name, None))
+                    unbegun = profiler_trace.UNBEGUN_END_NAME % name
+                    expected.append((time, trace.TYPE_INSTANT, track, unbegun, None))
                 else:
                     expected.append((time, trace.TYPE_INSTANT, track, name, None))
             samples = profiler_trace.core_uuid(core) + profiler_trace.SAMPLES_TRACK_OFFSET

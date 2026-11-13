@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ElementTree
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DESTINATION = os.path.join(ROOT, "scripts", "build", "docs-logo.svg")
 # Where the website keeps its hero on main.
-HERO = "https://raw.githubusercontent.com/phranck/previous.li/main/site/hero.svg"
+HERO = "https://git.layered.work/phranck/previous.li/raw/branch/main/site/hero.svg"
 
 SVG = "http://www.w3.org/2000/svg"
 XLINK = "http://www.w3.org/1999/xlink"

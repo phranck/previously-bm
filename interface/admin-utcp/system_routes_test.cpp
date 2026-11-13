@@ -10,6 +10,7 @@
 #include "core/testing/check.hpp"
 #include "core/next/next_images.hpp"
 #include "core/settings/settings.h"
+#include "emulator/dimension/i860_faults.hpp"
 
 #include <configuration.h>
 #include "host/settings.h"
@@ -37,6 +38,7 @@
 namespace {
 
 using prvsly::admin::CookieOf;
+using prvsly::admin::DimensionRun;
 using prvsly::admin::FixedEmulator;
 using prvsly::admin::FixedPlatform;
 using prvsly::admin::kEventBytesMax;
@@ -54,6 +56,9 @@ using prvsly::admin::SourceAddress;
 using prvsly::admin::StateStream;
 using prvsly::admin::StreamCount;
 using prvsly::admin::SystemRoutes;
+using prvsly::dimension::FaultIndex;
+using prvsly::dimension::I860Fault;
+using prvsly::dimension::I860Faults;
 using prvsly::test::Check;
 
 /// The suite's name in every check.
@@ -86,6 +91,14 @@ constexpr std::uint64_t kM68kCycles = 66000000;
 constexpr std::uint64_t kI860Cycles = 21000000;
 /// Both clocks in it: `33` MHz.
 constexpr int kMegahertz = 33;
+/// The data access faults the i860 of `SomeFaults()` has taken: `2`.
+constexpr std::uint64_t kDataAccessFaults = 2;
+/// Where its last one happened: `0xf8001000`.
+constexpr std::uint32_t kFaultAddress = 0xf8001000U;
+/// The `dimension` member of a halted i860 with `SomeFaults()`, its address `kFaultAddress` in decimal.
+constexpr std::string_view kHaltedWithFaults =
+    R"("dimension":{"halted":true,"faults":{"unknown_instruction":0,"trap_instruction":0,"overflow":0,"instruction_access":0,"data_access":2,)"
+    R"("floating_point":0},"last_fault":{"kind":"data_access","address":4160753664}})";
 
 /**
  * @brief A platform whose test-build flag can be changed.
@@ -382,6 +395,48 @@ void TestDisplayState() {
  */
 std::string ClockText(std::uint64_t cycles) {
   return R"({"cycles":)" + std::to_string(cycles) + R"(,"megahertz":)" + std::to_string(kMegahertz) + "}";
+}
+
+/**
+ * @brief The faults the tests give an i860.
+ * @return `kDataAccessFaults` data access faults, the last at `kFaultAddress`, and no other.
+ */
+I860Faults SomeFaults() {
+  I860Faults faults;
+  faults.counts.at(FaultIndex(I860Fault::kDataAccess)) = kDataAccessFaults;
+  faults.last = I860Fault::kDataAccess;
+  faults.last_address = kFaultAddress;
+  return faults;
+}
+
+/**
+ * @brief Publishes a speed reading with a NeXTdimension's i860 in a given state, or without a board.
+ * @param board The i860's halt and faults; none for no board.
+ * @param i860_cycles The i860's counter where a board is active.
+ */
+void PublishDimension(const std::optional<DimensionRun> &board, std::uint64_t i860_cycles = kI860Cycles) {
+  prvsly::machine::PublishSpeed({.uptime_microseconds = kReadingMicroseconds,
+                                 .m68k_cycles = kM68kCycles,
+                                 .m68k_megahertz = kMegahertz,
+                                 .i860_cycles = board ? std::optional(i860_cycles) : std::nullopt,
+                                 .i860_megahertz = kMegahertz,
+                                 .i860_halted = board && board->halted,
+                                 .i860_faults = board ? board->faults : I860Faults{}});
+}
+
+/** @brief The state names the i860's halt and faults after what Previous is doing, and `null` there without a board. */
+void TestDimensionState() {
+  SystemRig rig;
+  PublishDimension(std::nullopt);
+  Check(rig.Get(kStatePath).reply.body.find(R"("dialog":"none"},"dimension":null,"display":)") != std::string::npos, kName,
+        "without a NeXTdimension the state's dimension is null");
+  PublishDimension(DimensionRun{.halted = true, .faults = SomeFaults()});
+  Check(rig.Get(kStatePath).reply.body.find(std::string(kHaltedWithFaults) + R"(,"display":)") != std::string::npos, kName,
+        "with one it names whether its i860 is halted, every kind's count, and the last fault's kind and address");
+  PublishDimension(DimensionRun{});
+  Check(rig.Get(kStatePath).reply.body.find(R"("dimension":{"halted":false,)") != std::string::npos &&
+            rig.Get(kStatePath).reply.body.find(R"("last_fault":null)") != std::string::npos,
+        kName, "an i860 that runs and has taken no fault has no last fault");
 }
 
 /**
@@ -783,6 +838,24 @@ void TestEachChangeSendsOneEvent() {
   Check(rig.NextLook().find(kNextBoot) != std::string::npos && rig.NextLook().empty(), kStreamName, "a new start of the kernel is one event");
 }
 
+/** @brief A board coming, the i860 taking a fault and the i860 halting are one event each, and its counter moving on is none. */
+void TestTheI860SendsAnEventOnEachChange() {
+  PublishDimension(std::nullopt);
+  StreamRig rig;
+  rig.Open();
+  Check(rig.Next().ends_with(R"("dimension":null})" "\n\n"), kStreamName, "without a NeXTdimension the event's dimension is null");
+  PublishDimension(DimensionRun{});
+  Check(rig.NextLook().find(R"("dimension":{"halted":false,)") != std::string::npos && rig.NextLook().empty(), kStreamName,
+        "a board that becomes active is one event");
+  PublishDimension(DimensionRun{}, kI860Cycles + kI860Cycles);
+  Check(rig.NextLook().empty(), kStreamName, "the i860's counter moving on sends no event");
+  PublishDimension(DimensionRun{.faults = SomeFaults()});
+  Check(rig.NextLook().find(R"("data_access":2,)") != std::string::npos && rig.NextLook().empty(), kStreamName, "a fault the i860 takes is one event");
+  PublishDimension(DimensionRun{.halted = true, .faults = SomeFaults()});
+  Check(rig.NextLook().find(kHaltedWithFaults) != std::string::npos && rig.NextLook().empty(), kStreamName,
+        "the i860 halting is one event, which names its faults as the state does");
+}
+
 /** @brief The clocks change every second and send nothing. */
 void TestTheClocksAreLeftOut() {
   StreamRig rig;
@@ -805,10 +878,16 @@ void TestTheLongestStateFitsOneEvent() {
   longest.facts.boot = FixedPlatform::kBoot;
   longest.starts = std::numeric_limits<std::uint32_t>::max();
   longest.dialog = prvsly::machine::Dialog::NoStartDiskOptical;
+  I860Faults most;
+  most.counts.fill(std::numeric_limits<std::int64_t>::max());
+  most.last = I860Fault::kUnknownInstruction;
+  most.last_address = std::numeric_limits<std::uint32_t>::max();
+  longest.dimension = DimensionRun{.faults = most};
   const std::string text = RunStateText(longest);
   std::array<char, kEventBytesMax> out{};
   Check(!text.empty() && prvsly::http::WriteEvent(prvsly::admin::kEventState, text, out) != 0, kStreamName,
-        "the longest commit, a start's name, the most starts and the longest dialog fit one event, every flag written as `false`");
+        "the longest commit, a start's name, the most starts, the longest dialog and an i860 whose every count is the largest the writer's integers hold, "
+        "its last fault the longest kind at the highest address, fit one event, every flag written as `false`");
 }
 
 /** @brief A stream that ended is free, sends nothing and gave its place back once. */
@@ -1066,6 +1145,7 @@ int main() {
   TestSystemState();
   TestDisplayState();
   TestSpeedAndMenu();
+  TestDimensionState();
   TestStartFromDisk();
   TestSetDrive();
   TestSetDriveRefusals();
@@ -1080,6 +1160,7 @@ int main() {
   TestTheFirstStateIsSentAtOnce();
   TestNothingIsSentWithoutAChange();
   TestEachChangeSendsOneEvent();
+  TestTheI860SendsAnEventOnEachChange();
   TestTheClocksAreLeftOut();
   TestTheLongestStateFitsOneEvent();
   TestEndingGivesThePlaceBack();

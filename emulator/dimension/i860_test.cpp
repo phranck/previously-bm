@@ -8,6 +8,7 @@
 #include "emulator/dimension/i860.hpp"
 
 #include "core/testing/check.hpp"
+#include "emulator/dimension/i860_faults.hpp"
 #include "emulator/dimension/i860_runner.hpp"
 
 #include <algorithm>
@@ -20,13 +21,20 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
 
 using prvsly::dimension::Control;
+using prvsly::dimension::FaultAt;
+using prvsly::dimension::FaultIndex;
+using prvsly::dimension::FaultName;
+using prvsly::dimension::I860Fault;
+using prvsly::dimension::I860Faults;
 using prvsly::dimension::I860Fingerprint;
 using prvsly::dimension::I860Runner;
+using prvsly::dimension::kI860FaultKinds;
 using prvsly::dimension::NdI860;
 using prvsly::test::Check;
 
@@ -1686,6 +1694,136 @@ void TestEffectsWithoutTranslation() {
   Check(!loop_counts && core.Effects() != before && (core.ReadControl(Control::Psr) & kPsrInterruptMode) == 0, kName, "an external interrupt taken is an effect");
 }
 
+/** @brief FSR.FTE: the floating-point trap is enabled. */
+constexpr std::uint32_t kFsrTrapEnable = 1U << 5;
+/** @brief Positive infinity as a single's bits: `0x7f800000`, which `fix` cannot convert. */
+constexpr std::uint32_t kSingleInfinity = 0x7f800000U;
+
+/**
+ * @brief Whether a core has taken one fault and no other.
+ * @param core The core.
+ * @param fault The fault's kind.
+ * @param address Where it happened.
+ * @return `true` where the kind's count is `1`, every other count `0`, and the last fault that kind at that address.
+ */
+bool OnlyFault(const NdI860 &core, I860Fault fault, std::uint32_t address) {
+  I860Faults expected;
+  expected.counts.at(FaultIndex(fault)) = 1;
+  expected.last = fault;
+  expected.last_address = address;
+  return core.Faults() == expected;
+}
+
+/** @brief Checks that each kind of fault has a name of its own for the admin's run state, and that its index leads back to it. */
+void TestFaultNames() {
+  std::vector<std::string_view> names;
+  bool leads_back = true;
+  for (std::size_t index = 0; index < kI860FaultKinds; ++index) {
+    const I860Fault fault = FaultAt(index);
+    leads_back = leads_back && fault != I860Fault::kNone && FaultIndex(fault) == index;
+    names.push_back(FaultName(fault));
+  }
+  std::ranges::sort(names);
+  Check(leads_back && std::ranges::adjacent_find(names) == names.end() && std::ranges::none_of(names, &std::string_view::empty), kName,
+        "each kind of fault has a name of its own, and its index leads back to it");
+  Check(FaultName(I860Fault::kNone).empty(), kName, "no fault has no name, since the run state writes null for it");
+}
+
+/** @brief Checks that the core counts each kind of fault it traps for, where it happened, and no fault for the external interrupt. */
+void TestFaults() {
+  {
+    Memory memory;
+    const NdI860 core{memory};
+    Check(core.Faults() == I860Faults{}, kName, "a new core has taken no fault");
+  }
+  struct Case {
+    std::uint32_t instruction;  ///< The instruction at the reset PC.
+    std::uint32_t epsr;         ///< The bits set in EPSR before it runs.
+    std::uint32_t fsr;          ///< FSR before it runs.
+    I860Fault fault;            ///< The fault it takes.
+    const char *what;           ///< What the check expects, in words.
+  };
+  const std::array cases{
+      Case{kIllegalInstruction, 0, 0, I860Fault::kUnknownInstruction, "an opcode the decoder lacks counts as an unknown instruction at its address"},
+      Case{kLock, 0, 0, I860Fault::kUnknownInstruction, "lock counts as an unknown instruction"},
+      Case{kTrap, 0, 0, I860Fault::kTrapInstruction, "trap counts as a trap instruction"},
+      Case{kTrapOnOverflow, kEpsrOverflow, 0, I860Fault::kOverflow, "intovr with EPSR.OF set counts as an overflow"},
+      Case{Fix(2, 4, false, true, false), 0, kFsrTrapEnable, I860Fault::kFloatingPoint, "fix of infinity with FSR.FTE set counts as a floating-point fault"},
+  };
+  for (const Case &one : cases) {
+    Memory memory;
+    memory.Instruction(kResetPc, one.instruction);
+    NdI860 core{memory};
+    core.WriteControl(Control::Epsr, core.ReadControl(Control::Epsr) | one.epsr);
+    core.WriteControl(Control::Fsr, one.fsr);
+    core.WriteFloat32Bits(2, kSingleInfinity);
+    core.RunCycle();
+    Check(core.Pc() == kResetPc && OnlyFault(core, one.fault, kResetPc), kName, one.what);
+  }
+  {
+    Memory memory;
+    memory.Instruction(kResetPc, kTrapOnOverflow);
+    memory.Instruction(kResetPc + 4, kNoOperation);
+    NdI860 core{memory};
+    core.RunCycle();
+    Check(core.Pc() == kResetPc + 8 && core.Faults() == I860Faults{}, kName, "intovr with EPSR.OF clear takes no fault");
+  }
+  {
+    Memory memory;
+    memory.Instruction(kResetPc, Call(2));
+    memory.Instruction(kResetPc + 4, kIllegalInstruction);
+    NdI860 core{memory};
+    core.RunCycle();
+    Check(OnlyFault(core, I860Fault::kUnknownInstruction, kResetPc + 4), kName, "a fault in a delay slot counts at the delay slot's address");
+  }
+  {
+    constexpr std::uint32_t kMissingPage = kDataPage + kPageBytes;
+    Memory memory;
+    NdI860 core{memory};
+    StartPaging(memory, core);
+    PutStep(memory, 0, LoadLong(0, 2, 3));
+    core.WriteInteger(2, kDataPage);
+    RunStep(core, 0);
+    Check((core.ReadControl(Control::Psr) & kPsrDataTrap) != 0 && OnlyFault(core, I860Fault::kDataAccess, StepAddress(0)), kName,
+          "a load from a missing page counts as a data access fault at the load's address");
+    // The trap vector's `bri r1` leads to a page no entry maps, whose fetch traps.
+    core.WriteInteger(1, kMissingPage);
+    core.RunCycle();
+    core.RunCycle();
+    I860Faults expected;
+    expected.counts.at(FaultIndex(I860Fault::kDataAccess)) = 1;
+    expected.counts.at(FaultIndex(I860Fault::kInstructionAccess)) = 1;
+    expected.last = I860Fault::kInstructionAccess;
+    expected.last_address = kMissingPage;
+    Check(core.Pc() == kResetPc && core.Faults() == expected, kName,
+          "a fetch from a missing page counts as an instruction access fault at its address, and the earlier fault stays counted");
+  }
+  {
+    Memory memory;
+    memory.Instruction(kResetPc, kTrap);
+    NdI860 core{memory};
+    core.RunCycle();
+    core.RunCycle();
+    core.Reset();
+    I860Faults expected;
+    expected.counts.at(FaultIndex(I860Fault::kTrapInstruction)) = 2;
+    expected.last = I860Fault::kTrapInstruction;
+    expected.last_address = kResetPc;
+    Check(core.Faults() == expected, kName, "every trap counts once, and a reset keeps the counts");
+  }
+  {
+    Memory memory;
+    memory.Instruction(kResetPc, kNoOperation);
+    memory.Instruction(kResetPc + 4, kNoOperation);
+    NdI860 core{memory};
+    core.WriteControl(Control::Psr, kPsrInterruptMode);
+    core.SetExternalInterrupt(true);
+    core.RunCycle();
+    Check(core.Pc() == kResetPc && (core.ReadControl(Control::Psr) & kPsrInterruptMode) == 0 && core.Faults() == I860Faults{}, kName,
+          "a trap the external interrupt alone raises counts no fault");
+  }
+}
+
 /** @brief Checks the fingerprint of the kernel's waiting loop, of a loop that counts, and of each value it covers. */
 void TestFingerprint() {
   {
@@ -2035,6 +2173,8 @@ int main() {
   TestCoreEscapes();
   TestEffects();
   TestEffectsWithoutTranslation();
+  TestFaultNames();
+  TestFaults();
   TestFingerprint();
   TestRestEndToEnd();
   return prvsly::test::Finish();

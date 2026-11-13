@@ -15,6 +15,7 @@
 #ifndef PRVSLY_EMULATOR_DIMENSION_I860_HPP_
 #define PRVSLY_EMULATOR_DIMENSION_I860_HPP_
 
+#include "emulator/dimension/i860_faults.hpp"
 #include "emulator/dimension/i860_fingerprint.hpp"
 
 #include <array>
@@ -161,10 +162,22 @@ public:
   void SetExternalInterrupt(bool active);
 
   /** @brief Stops or resumes instruction execution. @param paused Whether execution is paused. */
-  void Pause(bool paused) { m_Halted = paused; }
+  void Pause(bool paused) { m_Halted.store(paused, std::memory_order_relaxed); }
 
-  /** @brief Whether execution is paused. @return `true` while paused. */
-  [[nodiscard]] bool IsHalted() const { return m_Halted; }
+  /** @brief Whether execution is paused; any thread may ask while another runs the core. @return `true` while paused. */
+  [[nodiscard]] bool IsHalted() const { return m_Halted.load(std::memory_order_relaxed); }
+
+  /**
+   * @brief The traps the core has taken for a fault since it was constructed, by their kind, and the last of them.
+   *
+   * A trap counts where an instruction raised it, under each kind it raised. One the external interrupt alone raised
+   * does not count, and neither does a floating-point exception while `fsr`'s trap enable (FTE) is clear, since it
+   * raises no trap. `Reset()` keeps the counts. Any thread may read them while another runs the core; each
+   * member is read on its own, so a reading taken meanwhile may hold a fault's count before its address.
+   *
+   * @return The counts and the last fault.
+   */
+  [[nodiscard]] I860Faults Faults() const;
 
   /** @brief The current program counter. @return The PC. */
   [[nodiscard]] std::uint32_t Pc() const { return m_pc; }
@@ -394,6 +407,18 @@ private:
   void ExecuteDelaySlot(std::uint32_t original_pc);
   /** @brief Counts one effect (`Effects()`). Whatever changes more than `Fingerprint()` covers calls it. */
   void CountEffect() { ++m_Effects; }
+  /**
+   * @brief Notes that the instruction executing raised a fault, for the trap it leads to (`CountFaults()`).
+   * @param fault The kind.
+   * @param raised Whether it was raised; `false` notes nothing, for a trap bit a setter clears. `true` by default.
+   */
+  void RaiseFault(I860Fault fault, bool raised = true) { m_RaisedFaults |= raised ? 1U << FaultIndex(fault) : 0U; }
+  /**
+   * @brief Counts the faults noted since the cycle began (`RaiseFault()`) for the trap being taken, and forgets them.
+   * @param by_instruction Whether an instruction raised the trap; `false` for one the external interrupt alone raised,
+   *        which counts nothing.
+   */
+  void CountFaults(bool by_instruction);
 
   /** @cond */
   std::uint32_t m_iregs[32];
@@ -467,8 +492,20 @@ private:
   Program m_Program;
   Program *m_program;
   int m_icount;
-  bool m_Halted;
+  /// Whether execution is paused: `false` from construction and every `Reset()`. The thread that runs the core and the
+  /// one that pauses it write it, and any thread reads it (`IsHalted()`).
+  std::atomic<bool> m_Halted;
   bool m_ExternalInterrupt;
+  /// The faults the instruction executing has raised, bit `FaultIndex()` for each kind (`RaiseFault()`): `0` from
+  /// construction, at the start of each instruction (`ClearFlow()`) and once a trap has counted them.
+  std::uint32_t m_RaisedFaults = 0;
+  /// How many traps each kind of fault took, at the index `FaultIndex()` gives (`Faults()`): all `0` from
+  /// construction. Only the thread that runs the core writes them, so each adds with a plain load and store.
+  std::array<std::atomic<std::uint64_t>, kI860FaultKinds> m_FaultCounts{};
+  /// The kind of the last fault: `I860Fault::kNone` until the first.
+  std::atomic<I860Fault> m_LastFault{I860Fault::kNone};
+  /// The address the last fault's trap saved in `fir`: `0` until the first.
+  std::atomic<std::uint32_t> m_LastFaultAddress{0};
   /// The instruction pairs executed since construction, from `0` up. Only the thread that runs the core writes it, so it adds with a plain load and store; another thread reads it for the log's speed line.
   std::atomic<std::uint64_t> m_CyclesRun{0};
   /// The effects counted since construction (`Effects()`), from `0` up. Only the thread that runs the core reads and writes it.

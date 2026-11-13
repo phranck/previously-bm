@@ -197,17 +197,17 @@ void NdI860::set_fregval_d (int fr, double d)
 #define GET_PSR_IN()  ((m_cregs[CR_PSR] >> 9) & 1)
 #define SET_PSR_IN(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 9)) | (((val) & 1) << 9))
 
-/* PSR: IAT flag (PSR[10]):  set/get.  */
+/* PSR: IAT flag (PSR[10]):  set/get.  Setting it notes the fault for the trap's count (RaiseFault()).  */
 #define GET_PSR_IAT()  ((m_cregs[CR_PSR] >> 10) & 1)
-#define SET_PSR_IAT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 10)) | (((val) & 1) << 10))
+#define SET_PSR_IAT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 10)) | (((val) & 1) << 10), RaiseFault (I860Fault::kInstructionAccess, ((val) & 1) != 0))
 
-/* PSR: DAT flag (PSR[11]):  set/get.  */
+/* PSR: DAT flag (PSR[11]):  set/get.  Setting it notes the fault for the trap's count (RaiseFault()).  */
 #define GET_PSR_DAT()  ((m_cregs[CR_PSR] >> 11) & 1)
-#define SET_PSR_DAT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 11)) | (((val) & 1) << 11))
+#define SET_PSR_DAT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 11)) | (((val) & 1) << 11), RaiseFault (I860Fault::kDataAccess, ((val) & 1) != 0))
 
-/* PSR: FT flag (PSR[12]):  set/get.  */
+/* PSR: FT flag (PSR[12]):  set/get.  Setting it notes the fault for the trap's count (RaiseFault()).  */
 #define GET_PSR_FT()  ((m_cregs[CR_PSR] >> 12) & 1)
-#define SET_PSR_FT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 12)) | (((val) & 1) << 12))
+#define SET_PSR_FT(val)  (m_cregs[CR_PSR] = (m_cregs[CR_PSR] & ~(1 << 12)) | (((val) & 1) << 12), RaiseFault (I860Fault::kFloatingPoint, ((val) & 1) != 0))
 
 /* PSR: DS flag (PSR[13]):  set/get.  */
 #define GET_PSR_DS()  ((m_cregs[CR_PSR] >> 13) & 1)
@@ -1281,6 +1281,7 @@ void NdI860::unrecog_opcode (uint32_t pc, uint32_t insn)
 	(void)pc;
 	(void)insn;
 	SET_PSR_IT (1);
+	RaiseFault (I860Fault::kUnknownInstruction);
 	m_pending_trap = 1;
 }
 
@@ -2516,6 +2517,7 @@ void NdI860::insn_xorh_imm (uint32_t insn)
 void NdI860::insn_trap (uint32_t insn)
 {
 	SET_PSR_IT (1);
+	RaiseFault (I860Fault::kTrapInstruction);
 	m_pending_trap = 1;
 }
 
@@ -2526,6 +2528,7 @@ void NdI860::insn_intovr (uint32_t insn)
 	if (GET_EPSR_OF ())
 	{
 		SET_PSR_IT (1);
+		RaiseFault (I860Fault::kOverflow);
 		m_pending_trap = 1;
 	}
 }
@@ -4906,6 +4909,8 @@ void NdI860::HandleTrap (uint32_t savepc)
 	CountEffect ();
 
 	m_cregs[CR_FIR] = (m_pending_trap & TRAP_IN_DELAY_SLOT) ? m_DelaySlotPc : savepc;
+	/* The faults this trap was taken for count (Faults()), unless the external interrupt alone raised it.  */
+	CountFaults ((m_pending_trap & TRAP_NORMAL) != 0);
 	m_fir_gets_trap_addr = 1;
 	SET_PSR_PU (GET_PSR_U ());
 	SET_PSR_PIM (GET_PSR_IM ());
@@ -4940,7 +4945,7 @@ void NdI860::ReturnFromTrap ()
 
 void NdI860::RunCycle()
 {
-	if (m_Halted)
+	if (m_Halted.load (std::memory_order_relaxed))
 		return;
 
 	/* Only this thread writes the count, so it needs no atomic add.  */

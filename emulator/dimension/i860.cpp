@@ -78,8 +78,9 @@ void NdI860::Reset() {
   m_DimCc = false;
   m_DimCcValid = false;
   m_icount = 0;
-  m_Halted = false;
+  m_Halted.store(false, std::memory_order_relaxed);
   m_ExternalInterrupt = false;
+  m_RaisedFaults = 0;
   reset_i860();
 }
 
@@ -101,6 +102,32 @@ void NdI860::ClearFlow() {
   m_exiting_ifetch = 0;
   m_pc_updated = 0;
   m_pending_trap = 0;
+  m_RaisedFaults = 0;
+}
+
+void NdI860::CountFaults(bool by_instruction) {
+  if (by_instruction && m_RaisedFaults != 0) {
+    for (std::size_t index = 0; index < kI860FaultKinds; ++index) {
+      if ((m_RaisedFaults & (1U << index)) == 0) {
+        continue;
+      }
+      std::atomic<std::uint64_t> &count = m_FaultCounts.at(index);
+      count.store(count.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+      m_LastFault.store(FaultAt(index), std::memory_order_relaxed);
+    }
+    m_LastFaultAddress.store(m_cregs[CR_FIR], std::memory_order_relaxed);
+  }
+  m_RaisedFaults = 0;
+}
+
+I860Faults NdI860::Faults() const {
+  I860Faults faults;
+  for (std::size_t index = 0; index < kI860FaultKinds; ++index) {
+    faults.counts.at(index) = m_FaultCounts.at(index).load(std::memory_order_relaxed);
+  }
+  faults.last = m_LastFault.load(std::memory_order_relaxed);
+  faults.last_address = m_LastFaultAddress.load(std::memory_order_relaxed);
+  return faults;
 }
 
 void NdI860::MarkDualInstruction(std::uint32_t insn) {

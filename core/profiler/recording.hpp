@@ -79,6 +79,12 @@ struct Header {
 inline constexpr std::array<char, 4> kMagic = {'P', 'R', 'V', 'P'};
 /// The version of the layout this file describes: `1`. A reader refuses any other.
 inline constexpr std::uint32_t kFormatVersion = 1;
+/// The time between two samples of a core where a start names none: `1000` microseconds.
+inline constexpr std::uint32_t kPeriodDefaultUs = 1000;
+/// The shortest time between two samples a start takes: `100` microseconds.
+inline constexpr std::uint32_t kPeriodMinUs = 100;
+/// The longest time between two samples a start takes: `100000` microseconds.
+inline constexpr std::uint32_t kPeriodMaxUs = 100000;
 /// The bytes of a text in the header, the commit, the board and each mark's name: `32`.
 inline constexpr std::size_t kTextBytes = 32;
 /// The bytes of the header before the cores' figures: `96`, the magic, five numbers of 32 bits, the clock's

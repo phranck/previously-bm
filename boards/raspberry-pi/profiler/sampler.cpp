@@ -119,6 +119,8 @@ struct Request {
   bool record = false;
   /// Whether a recording runs, as the admin's task knows it; `false` by default.
   bool recording = false;
+  /// The counter's count once every core had answered the latest stop; `0` before the first stop.
+  std::uint64_t stopped_ticks = 0;
   /// The latest request's number; `0`, none, by default.
   std::atomic<std::uint32_t> number{0};
 };
@@ -361,10 +363,25 @@ StopResult Stop() {
     return StopResult::CoreSilent;
   }
   s_Request.recording = false;
+  s_Request.stopped_ticks = Counter();
   return StopResult::Stopped;
 }
 
-bool Recording() { return s_Request.recording; }
+State Now() {
+  if (s_Request.recording) {
+    return State::Recording;
+  }
+  // Every start that took the rings set `recording`, so rings without it are a recording that was stopped.
+  return s_Request.room != nullptr ? State::Stopped : State::None;
+}
+
+std::uint64_t HeldTicks() {
+  std::uint64_t oldest = s_Request.stopped_ticks;
+  for (const Core &core : s_Cores) {
+    oldest = std::min(oldest, core.ring.OldestTicks().value_or(oldest));
+  }
+  return s_Request.stopped_ticks - oldest;
+}
 
 std::uint32_t PeriodUs() { return s_Request.period_us; }
 

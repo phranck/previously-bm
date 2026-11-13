@@ -173,6 +173,25 @@ void TestWrap() {
         "a record as long as the room replaces everything");
 }
 
+/** @brief A ring names the time of its oldest record, also where that record lies across the room's end. */
+void TestOldest() {
+  std::array<std::uint32_t, kRoom> room{};
+  Ring ring(room);
+  Check(!ring.OldestTicks(), kRing, "a ring that holds nothing names no oldest time");
+  static_cast<void>(ring.Write(Mark(kTicks)));
+  Check(ring.OldestTicks() == kTicks, kRing, "the first record's time is the oldest, both of its words");
+  // Ten marks in sixteen words leave the sixth as the oldest. It begins in the room's last word, so its time
+  // lies in the first two.
+  constexpr std::uint64_t kMarks = 10;
+  constexpr std::uint64_t kAcrossTheEnd = 6;
+  ring.Clear();
+  for (std::uint64_t mark = 1; mark <= kMarks; ++mark) {
+    static_cast<void>(ring.Write(Mark(kTicks + mark)));
+  }
+  Check(ring.OldestTicks() == kTicks + kAcrossTheEnd && !ring.Held().at(1).empty() && ring.Held().at(0).size() == 1, kRing,
+        "the oldest record's time is read across the room's end");
+}
+
 /** @brief A ring refuses what it could not step over later, and stays as it was. */
 void TestRefusals() {
   std::array<std::uint32_t, kRoom> room{};
@@ -206,6 +225,7 @@ int main() {
   TestRecords();
   TestOrder();
   TestWrap();
+  TestOldest();
   TestRefusals();
   Check(alignof(Ring) == prvsly::profiler::kCacheLineBytes && sizeof(Ring) == prvsly::profiler::kCacheLineBytes, kRing,
         "a ring is aligned to a cache line and fills one");

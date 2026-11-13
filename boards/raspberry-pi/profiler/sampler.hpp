@@ -36,12 +36,12 @@
 
 namespace prvsly::profiler {
 
-/// The time between two samples of a core where a start names none: `1000` microseconds.
-inline constexpr std::uint32_t kPeriodDefaultUs = 1000;
-/// The shortest time between two samples a start takes: `100` microseconds.
-inline constexpr std::uint32_t kPeriodMinUs = 100;
-/// The longest time between two samples a start takes: `100000` microseconds.
-inline constexpr std::uint32_t kPeriodMaxUs = 100000;
+/** @brief Where the profiler's recording stands. */
+enum class State : std::uint8_t {
+  None = 0,       ///< No recording was started since the Pi started.
+  Recording = 1,  ///< A recording runs.
+  Stopped = 2,    ///< A recording was stopped, and its rings can be read until the next start.
+};
 
 /** @brief What a start did. */
 enum class StartResult : std::uint8_t {
@@ -99,11 +99,17 @@ StartResult Start(std::uint32_t period_us);
 StopResult Stop();
 
 /**
- * @brief Whether a recording runs; the admin's task.
- * @return `true` from a start that was not refused until a stop that every core answered. The rings can be read
- *         while it is `false`.
+ * @brief Where the recording stands; the admin's task.
+ * @return `State::Recording` from a start that was not refused until a stop that every core answered,
+ *         `State::Stopped` from then until the next start, and `State::None` before the first start.
  */
-bool Recording();
+State Now();
+
+/**
+ * @brief How far back a stopped recording reaches; the admin's task, while no recording runs.
+ * @return The clock's counts from the oldest record any core holds to the stop; `0` where no core holds one.
+ */
+std::uint64_t HeldTicks();
 
 /**
  * @brief The period of the latest recording; the admin's task.

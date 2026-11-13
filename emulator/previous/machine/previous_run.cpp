@@ -181,7 +181,9 @@ SpeedReading ReadSpeed() {
           .m68k_cycles = nCyclesMainCounter,
           .m68k_megahertz = ConfigureParams.System.nCpuFreq,
           .i860_cycles = i860_cpu_device::ActiveCyclesRun(),
-          .i860_megahertz = i860_cpu_device::kMegahertz};
+          .i860_megahertz = i860_cpu_device::kMegahertz,
+          .i860_halted = i860_cpu_device::ActiveHalted(),
+          .i860_faults = i860_cpu_device::ActiveFaults()};
 }
 
 void SwitchOffNow() {

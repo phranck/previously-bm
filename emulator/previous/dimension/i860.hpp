@@ -218,6 +218,18 @@ public:
    */
   [[nodiscard]] static std::optional<std::uint64_t> ActiveCyclesRun();
 
+  /**
+   * @brief Whether the active board's i860 is halted (`NdI860::IsHalted()`); the emulator's thread asks.
+   * @return `true` while it is; `false` while it runs and while no board is active.
+   */
+  [[nodiscard]] static bool ActiveHalted();
+
+  /**
+   * @brief The traps the active board's i860 has taken for a fault (`NdI860::Faults()`); the emulator's thread asks.
+   * @return The counts and the last fault since the board's adapter was constructed; none while no board is active.
+   */
+  [[nodiscard]] static prvsly::dimension::I860Faults ActiveFaults();
+
   /// What Previous's own i860 thread may still run: Previous sets it at each
   /// of the board's blanks (`ND_VBL_Handler()` in `dimension.cpp`); `0` at
   /// the start. Nothing here reads it, as the m68k's slices grant the i860

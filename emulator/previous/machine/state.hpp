@@ -14,6 +14,7 @@
 #ifndef PRVSLY_EMULATOR_PREVIOUS_MACHINE_STATE_HPP_
 #define PRVSLY_EMULATOR_PREVIOUS_MACHINE_STATE_HPP_
 
+#include "emulator/dimension/i860_faults.hpp"
 #include "emulator/previous/machine/front_calls.h"
 
 #include <cstdint>
@@ -24,14 +25,16 @@ namespace prvsly::machine {
 
 /**
  * @brief One reading of the counters by which the NeXT's speed and a
- *        NeXTdimension's i860's share of its clock are measured.
+ *        NeXTdimension's i860's share of its clock are measured, with whether
+ *        that i860 is halted and the faults it has taken.
  *
  * The emulator's thread takes one each tick (`ReadSpeed()` in
  * `machine_internal.hpp`) and publishes it for the admin (`PublishSpeed()`).
  * Between two readings, `SharesBetween()` in `machine_rules.hpp` works out
  * the speed and the share, which the log's speed line reports every 10 s and
  * a client of the admin's structured state works out the same way over any
- * span (`tests/pi/checks.py`).
+ * span (`tests/pi/checks.py`). The admin's run state names the i860's halt
+ * and faults, so an event reports each change (`interface/admin-utcp/system_state.hpp`).
  */
 struct SpeedReading {
   /// The machine's time at the reading, in microseconds since it started
@@ -55,6 +58,13 @@ struct SpeedReading {
   /// (`i860_cpu_device::kMegahertz`, `33`), with a board or without one; `0`
   /// by default.
   int i860_megahertz = 0;
+  /// Whether the active board's i860 is halted (`i860_cpu_device::ActiveHalted()`): by a debugger's break
+  /// (`MSG_DBG_BREAK`) until the i860's next reset, or by the emulator's pause where the i860 runs on the emulator's
+  /// thread. `false` by default and while no board is active.
+  bool i860_halted = false;
+  /// The traps the active board's i860 has taken for a fault (`i860_cpu_device::ActiveFaults()`), which start again
+  /// from none with a new board; none by default and while no board is active.
+  dimension::I860Faults i860_faults{};
 };
 
 /** @brief What currently waits for a person or for NeXTSTEP to finish starting. */

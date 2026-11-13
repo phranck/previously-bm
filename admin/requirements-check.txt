@@ -1,6 +1,5 @@
-# What `make check` needs beyond Python itself. The README's virtual
-# environment and the check workflow both install from this file, so the
-# checks there are the checks a commit was made with.
+# What `make check` needs beyond Python itself. `make venv` installs it into
+# `.venv`.
 flake8
 pytest
 pytest-timeout

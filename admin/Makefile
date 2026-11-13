@@ -2,14 +2,16 @@
 #
 # The service itself uses the standard library and nothing else, so it starts
 # on a machine with no network and inside the package build. Checking it needs
-# what requirements-check.txt names, which is not on the Pi: README.md says how
-# to install it and point PYTHON at it.
+# what requirements-check.txt names, which is not on the Pi: `make venv`
+# installs it into `.venv`, and `PYTHON=.venv/bin/python3` points the checks
+# at it.
 
 PYTHON ?= python3
 # The Python the Pi runs, as ../.python-version names it for every machine
-# that checks this, the check workflow included.
+# that checks this.
 PYTHON_VERSION := $(shell cat ../.python-version)
-# The check workflow runs `make check` too, and names and times every test.
+# How pytest reports, `-q` by default. `PYTEST_FLAGS="-v --durations=5"` names
+# every test and times the five slowest.
 PYTEST_FLAGS ?= -q
 OXLINT ?= node_modules/.bin/oxlint
 TSC ?= node_modules/.bin/tsc

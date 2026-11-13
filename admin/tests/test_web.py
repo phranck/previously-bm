@@ -36,8 +36,7 @@ def built(build, tmp_path_factory):
     """What the sources produce now, written somewhere of its own.
 
     Skipped where esbuild or node is absent, because then there is nothing to
-    compare with rather than something that differs. The workflow installs
-    both, so the comparison is made on every run that matters.
+    compare with rather than something that differs.
     """
     for tool in ("esbuild", "node"):
         if shutil.which(tool) is None:

@@ -133,16 +133,8 @@ def test_a_picture_is_square_and_keeps_the_drawing_whole(os_list):
         re.search(r"<svg[^>]*>", drawing).group(0), "")
 
 
-def test_the_release_attaches_the_image_and_its_list_under_these_names(os_list):
-    """The release workflow names the image and the list names it too, so the
-    two have to agree, and a link to releases/latest/download needs the same
-    name in every release. The list is a file Raspberry Pi Imager opens with a
-    double click, which it does for the type .rpi-imager-manifest (rpi-imager
-    src/main.cpp), and it is the one place that name is written."""
-    workflow = (IMAGE.parent / ".github" / "workflows" / "release.yml").read_text(
-        encoding="utf-8")
-
-    assert os_list.ASSET in workflow
-    assert "os_list.py" in workflow
+def test_the_list_is_a_file_the_imager_opens_with_a_double_click(os_list):
+    """Raspberry Pi Imager opens a file of the type .rpi-imager-manifest with a
+    double click (rpi-imager src/main.cpp), and `os_list.LIST` is the one place
+    that name is written."""
     assert os_list.LIST.endswith(".rpi-imager-manifest")
-    assert "os-list.json" not in workflow

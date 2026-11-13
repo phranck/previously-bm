@@ -4,7 +4,7 @@
 # setup's install job with NeXTSTEP 3.3, through the same code. The package
 # runs the tool as the first user, pi until Raspberry Pi Imager renames them
 # at the first boot, and previously-owner.service follows that rename. The
-# workflow puts the package it built into files/ first.
+# package has to be in files/ as previously_all.deb first.
 
 install -m 644 files/previously_all.deb "${ROOTFS_DIR}/root/previously_all.deb"
 

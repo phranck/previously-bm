@@ -90,6 +90,11 @@ BOARDS = {
     "Raspberry Pi 5": ("5", "previously-pi5.img"),
     "Raspberry Pi 4": ("4", "previously-pi4.img"),
 }
+# What a board's name is made of before its RASPPI, as make names its target
+# and its folder: "pi" (PRVSLY_BOARDS in scripts/build/libraries.mk).
+BOARD_PREFIX = "pi"
+# The folder of the tree that every build writes into (/build/ in .gitignore).
+BUILD_FOLDER = "build"
 # How a test build is made, as a refusal of a kernel that is not one names it.
 TEST_BUILD_COMMAND = "make pi4|pi5 PRVSLY_TEST_API=1"
 
@@ -319,16 +324,17 @@ def addresses(host):
     return [info[4][:2] for info in resolve(name, port)]
 
 
-def read_answer(response, deadline):
+def read_answer(response, deadline, seconds):
     """The whole body of RESPONSE, an http.client.HTTPResponse, read
     READ_PIECE_BYTES at most at a time, each piece in one read of the
-    connection. Raises TimeoutError once the monotonic time DEADLINE passes
-    before the body is in, and http.client.IncompleteRead where the
-    connection ends before the Content-Length the answer gave."""
+    connection. Raises TimeoutError once the monotonic time DEADLINE, SECONDS
+    after the request began, passes before the body is in, and
+    http.client.IncompleteRead where the connection ends before the
+    Content-Length the answer gave."""
     pieces = []
     while True:
         if time.monotonic() > deadline:
-            raise TimeoutError("the answer was not in within %s s" % ANSWER_DEADLINE_SECONDS)
+            raise TimeoutError("the answer was not in within %s s" % seconds)
         piece = response.read1(READ_PIECE_BYTES)
         if not piece:
             break
@@ -377,7 +383,7 @@ def answering(host):
     return ANSWERING[host]
 
 
-def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None, headers=None):
+def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None, headers=None, answer_seconds=None):
     """Sends one request to the admin on HOST and returns the body and the
     header fields of the answer.
 
@@ -387,8 +393,9 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
     fails, for up to RETRY_SECONDS; an HTTP error is never repeated. Every
     attempt ends: its name resolves within RESOLVE_TIMEOUT_SECONDS, no read
     or write waits longer than TIMEOUT seconds (HTTP_TIMEOUT_SECONDS where
-    None), and the whole answer is in within ANSWER_DEADLINE_SECONDS, or the
-    attempt counts as a failed connection, as an answer cut short does.
+    None), and the whole answer is in within ANSWER_SECONDS
+    (ANSWER_DEADLINE_SECONDS where None), or the attempt counts as a failed
+    connection, as an answer cut short does.
     Raises Refused on an HTTP error, and NoAnswer on a failed connection once
     the request is not, or no longer, repeated. HOST is reached at the
     address of it that answers (answering()). HEADERS are sent besides.
@@ -398,12 +405,14 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
     """
     if repeatable is None:
         repeatable = method == "GET"
+    if answer_seconds is None:
+        answer_seconds = ANSWER_DEADLINE_SECONDS
     deadline = time.monotonic() + RETRY_SECONDS
     pause = RETRY_PAUSE_FIRST_SECONDS
     while True:
         if host in LEASES:
             require_lease(host, LEASES[host])
-        answer_deadline = time.monotonic() + ANSWER_DEADLINE_SECONDS
+        answer_deadline = time.monotonic() + answer_seconds
         try:
             address = answering(host)
             sent = dict(headers or {})
@@ -411,7 +420,7 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
                 sent["Origin"] = "http://" + address
             call = urllib.request.Request("http://%s%s" % (address, path), data=data, method=method, headers=sent)
             with urllib.request.urlopen(call, timeout=HTTP_TIMEOUT_SECONDS if timeout is None else timeout) as response:
-                return read_answer(response, answer_deadline), response.headers
+                return read_answer(response, answer_deadline, answer_seconds), response.headers
         except urllib.error.HTTPError as error:
             with error:
                 body = error.read().decode("utf-8", "replace").strip()
@@ -481,9 +490,10 @@ def claim(host):
     return True
 
 
-def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+def request(host, path, data=None, method="GET", timeout=None, repeatable=None, answer_seconds=None):
     """Sends one request to the admin on HOST, signed in, and returns the
-    body (exchange() says how it is sent and when it is repeated).
+    body (exchange() says how it is sent, when it is repeated and how long
+    its answer may take).
 
     A Pi that restarted has forgotten the session, which its answer says
     (REASON_PASSWORD_REQUIRED); the request signs in again and is sent once
@@ -491,7 +501,8 @@ def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
     """
     for signed_in_before in (True, False):
         try:
-            return exchange(host, path, data, method, timeout, repeatable, {"Cookie": session(host)})[0]
+            return exchange(host, path, data, method, timeout, repeatable, {"Cookie": session(host)},
+                            answer_seconds)[0]
         except Refused as refused:
             if refused.reason != REASON_PASSWORD_REQUIRED or not signed_in_before:
                 raise
@@ -830,6 +841,19 @@ def tree_commit():
                           capture_output=True, text=True).stdout.strip()
 
 
+def board_name(raspi):
+    """The name make and build/ give the board with RASPPI: pi4 or pi5
+    (PRVSLY_BOARDS in scripts/build/libraries.mk)."""
+    return BOARD_PREFIX + raspi
+
+
+def build_folder(raspi):
+    """The folder a build for RASPPI writes its kernel into: build/pi4 or
+    build/pi5 (B in scripts/build/kernel.mk), a test build's and a
+    release's alike."""
+    return os.path.join(ROOT, BUILD_FOLDER, board_name(raspi))
+
+
 def build_test_kernel(raspi):
     """Builds the kernel for RASPPI as a test build, with this tree's make.
 
@@ -841,11 +865,10 @@ def build_test_kernel(raspi):
     if kernel_build.is_dirty(git):
         raise TestLoopError("this tree is %s, with uncommitted changes: commit them first, a kernel built "
                             "from them is not deployed" % git)
-    board_name = "pi" + raspi
-    subprocess.run(["make", "-j%d" % (os.cpu_count() or 1), board_name, "PRVSLY_TEST_API=1",
+    subprocess.run(["make", "-j%d" % (os.cpu_count() or 1), board_name(raspi), "PRVSLY_TEST_API=1",
                     "PRVSLY_COMMIT=" + git], cwd=ROOT, check=True)
     name = next(kernel for number, kernel in BOARDS.values() if number == raspi)
-    return os.path.join(ROOT, "build", board_name, name), git
+    return os.path.join(build_folder(raspi), name), git
 
 
 def save(path, data):

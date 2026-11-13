@@ -24,7 +24,6 @@
 #include "interface/admin-frame/platform.hpp"
 #include "interface/admin-json/json_writer.hpp"
 
-#include <cstdint>
 #include <optional>
 #include <string_view>
 
@@ -39,12 +38,10 @@ struct DimensionRun {
 /** @brief What the kernel is and what Previous is doing: the part of the state whose change an event reports. */
 struct RunState {
   MachineFacts facts{};                               ///< The kernel's model, build, uptime and start (`Platform::Facts()`); empty and `0` by default.
-  bool running = false;                               ///< Whether the emulated NeXT runs; `false` by default.
-  bool ready = false;                                 ///< Whether Previous can switch the NeXT on; `false` by default.
-  std::uint32_t starts = 0;                           ///< How often the NeXT has started, from `0` up; `0` by default.
-  std::optional<std::uint32_t> uptime{};              ///< The NeXT's running seconds, or none while it is off, which is the default.
+  /// What Previous is doing: whether the NeXT runs, whether it can be switched on, its starts, its running seconds and
+  /// the dialog it waits in, all from one moment (`EmulatorSource::Run()`); as `EmulatorRun` has them by default.
+  EmulatorRun previous{};
   bool pending = false;                               ///< Whether a request to Previous is still pending; `false` by default.
-  machine::Dialog dialog = machine::Dialog::Stopped;  ///< The dialog the NeXT waits in; `machine::Dialog::Stopped` by default.
   /// The active NeXTdimension's i860, from the same speed reading as the system state's counters
   /// (`machine::LatestSpeed()`); none while no board is active, before the emulator's first tick, and by default.
   std::optional<DimensionRun> dimension;
@@ -55,7 +52,7 @@ struct SystemState {
   std::string_view hostname{};               ///< The current network name; empty when the kernel has none, which is the default.
   std::string_view version{};                ///< The admin version; empty when unknown, which is the default.
   RunState run{};                            ///< The kernel's facts and what Previous is doing; as `RunState` has it by default.
-  machine::NextSettings settings{};          ///< The next start's settings: the start device and every drive; as `machine::NextSettings` has them by default.
+  machine::NextSettings settings{};          ///< The next start's settings: the start device and every drive (`machine::LatestSettings()`); as `machine::NextSettings` has them by default.
   int mode = 0;                              ///< Previous's screen mode; `0` by default.
   int single_mode_slot = 0;                  ///< The monitor the host displays; `0` by default.
   int console_slot = 0;                      ///< The monitor NeXTSTEP uses as console; `0` by default.

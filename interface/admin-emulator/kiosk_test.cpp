@@ -50,13 +50,7 @@ public:
   bool switch_on_at_wait = false;  ///< Whether somebody switches the NeXT on at the next wait; `false` at the start.
 
   /** @return As the inner one. */
-  [[nodiscard]] bool Running() const override { return m_pInner->Running(); }
-  /** @return As the inner one. */
-  [[nodiscard]] bool Ready() const override { return m_pInner->Ready(); }
-  /** @return As the inner one. */
-  [[nodiscard]] std::uint32_t Starts() const override { return m_pInner->Starts(); }
-  /** @return As the inner one. */
-  [[nodiscard]] std::optional<std::uint32_t> UptimeSeconds() const override { return m_pInner->UptimeSeconds(); }
+  [[nodiscard]] prvsly::admin::EmulatorRun Run() const override { return m_pInner->Run(); }
   /** @return As the inner one, after noting the hold. */
   bool PressPower() override {
     held_at_power = kiosk != nullptr && kiosk->Held();

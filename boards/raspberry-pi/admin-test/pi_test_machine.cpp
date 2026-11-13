@@ -40,7 +40,13 @@ TestApiReply PiTestMachine::RemoveWifi() {
   return {.status = kHttpUnavailable, .text = kWifiNotRemoved};
 }
 
-std::optional<std::string_view> PiTestMachine::ClaimCode() { return m_ClaimCode(); }
+std::optional<std::string_view> PiTestMachine::ClaimCode() {
+  const std::size_t length = m_ClaimCode(m_ShownCode);
+  if (length == 0) {
+    return std::nullopt;
+  }
+  return std::string_view{m_ShownCode.data(), length};
+}
 
 admin::OpenedBody PiTestMachine::OpenLog() {
   Bodies::Lease *lease = m_Logs.Take();

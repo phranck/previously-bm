@@ -19,8 +19,6 @@
 #include "interface/admin-utcp/system_routes.hpp"
 #include "interface/admin-utcp/tool_catalog.hpp"
 
-#include <configuration.h>
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -473,18 +471,6 @@ void TestOpenApiCatalog() {
 
 }  // namespace
 
-CNF_PARAMS ConfigureParams;
-
-extern "C" std::uint32_t *nd_vram_for_slot(int slot) {
-  static_cast<void>(slot);
-  return nullptr;
-}
-
-extern "C" bool nd_video_enabled(int slot) {
-  static_cast<void>(slot);
-  return false;
-}
-
 /**
  * @brief Reads the UTCP switch and leaves every other setting at its fallback.
  *
@@ -497,12 +483,6 @@ extern "C" const char *prvsly_setting_text(const char *name, const char *fallbac
 }
 
 namespace prvsly::machine {
-
-/**
- * @brief Returns empty test settings.
- * @return The settings.
- */
-NextSettings ReadNextSettings() { return {}; }
 
 /**
  * @brief Accepts a NeXTdimension change without running it.

@@ -12,6 +12,7 @@
 #include "core/text/text_line.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
+#include "emulator/previous/machine/state.hpp"
 
 #include <algorithm>
 #include <array>
@@ -175,7 +176,7 @@ bool CardDiskStore::Remove(std::string_view path) {
 bool CardDiskStore::MakeFolder(std::string_view path) { return card::MakeFolder(path) == card::Result::Ok; }
 
 admin::Slots CardDiskStore::ReadSlots() {
-  const machine::Drives drives = machine::ReadNextSettings().drives;
+  const machine::Drives drives = machine::LatestSettings().next.drives;
   const TextLine root = SettingsRoot();
   admin::Slots slots{};
   for (std::size_t slot = 0; slot < slots.size(); ++slot) {

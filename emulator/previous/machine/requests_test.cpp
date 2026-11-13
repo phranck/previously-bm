@@ -16,6 +16,7 @@
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
+#include "emulator/previous/machine/state.hpp"
 
 #include "core/next/next_shutdown.hpp"
 #include "core/testing/check.hpp"
@@ -418,6 +419,8 @@ CNF_PARAMS ConfigureParams{};
 namespace prvsly::machine {
 
 bool NextRuns() { return s_Running; }
+/** @brief The run as published: running as `s_Running` says, every other part as at the start. @return The run. */
+NextRun LatestRun() { return {.progress = {.running = s_Running}}; }
 bool PowerPanelShown() { return s_Panel; }
 bool TakeHeldSettings() { return false; }
 NextSettings ReadNextSettings() { return s_Settings; }

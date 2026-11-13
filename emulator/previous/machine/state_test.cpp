@@ -1,7 +1,7 @@
 /**
  * @file state_test.cpp
- * @brief Tests the structured dialog state, the F12 menu's and the latest
- *        speed reading (`state.hpp`).
+ * @brief Tests the published run with its dialog, the F12 menu's state and
+ *        the latest speed reading (`state.hpp`).
  *
  *   make -f scripts/build/host_tests.mk test
  *
@@ -10,27 +10,43 @@
 
 #include "emulator/previous/machine/state.hpp"
 
+#include "core/next/next_dialog.hpp"
 #include "core/testing/check.hpp"
 #include "emulator/dimension/i860_faults.hpp"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string_view>
 
 namespace {
 
-using prvsly::machine::CurrentDialog;
-using prvsly::machine::Dialog;
-using prvsly::machine::DialogName;
 using prvsly::machine::DialogOf;
+using prvsly::machine::LatestRun;
+using prvsly::machine::LatestSettings;
 using prvsly::machine::LatestSpeed;
 using prvsly::machine::MenuShown;
+using prvsly::machine::NextRun;
+using prvsly::machine::NoteRunProgress;
 using prvsly::machine::NoteStartDiskCheck;
+using prvsly::machine::PublishSettings;
 using prvsly::machine::PublishSpeed;
+using prvsly::machine::RunProgress;
 using prvsly::machine::SetDialog;
 using prvsly::machine::SetMenuShown;
+using prvsly::machine::SettingsReading;
 using prvsly::machine::SpeedReading;
+using prvsly::next::Dialog;
 using prvsly::test::Check;
+
+/// A run that the tests publish: running and ready, started `3` times, the last at `12.5` s.
+constexpr RunProgress kStarted{.running = true, .ready = true, .starts = 3, .switched_on_at = 12.5};
+/// The screen mode the published settings name: `1`.
+constexpr int kScreenMode = 1;
+/// The slot of the NeXTdimension that holds the console in them: `2`.
+constexpr int kDimensionSlot = 2;
+/// The disk image their first drive holds: `"/disks/nextstep-3.3.img"`.
+constexpr std::string_view kDiskImage = "/disks/nextstep-3.3.img";
 
 /// The first published reading's time: `1000000` microseconds.
 constexpr std::uint64_t kFirstMicroseconds = 1000000;
@@ -97,6 +113,20 @@ void TestSpeedPublication() {
         "and its i860's halt and every count of its faults with the last fault and its address");
 }
 
+/** @brief No settings before the first publication but the defaults, and then the latest, whole. */
+void TestSettingsPublication() {
+  Check(LatestSettings() == SettingsReading{}, "state", "before the first publication the settings are the defaults");
+  SettingsReading shown{.mode = kScreenMode,
+                        .single_mode_slot = kDimensionSlot,
+                        .console_slot = kDimensionSlot,
+                        .dimension_present = true,
+                        .dimension_video_enabled = true};
+  shown.next.dimension = true;
+  Check(shown.next.drives.front().image.Set(kDiskImage), "state", "the test image fits a path");
+  PublishSettings(shown);
+  Check(LatestSettings() == shown, "state", "a publication is read back whole, its drives and its display with it");
+}
+
 /** @brief The F12 menu shows only between the two notes of its turn. */
 void TestMenuShown() {
   Check(!MenuShown(), "state", "no menu shows at the start");
@@ -106,17 +136,29 @@ void TestMenuShown() {
   Check(!MenuShown(), "state", "and no longer once it closed");
 }
 
-/** @brief A cold reset starts in the structured starting state. */
+/**
+ * @brief Whether a run's progress is the one expected.
+ * @param progress What was read.
+ * @param expected What was published.
+ * @return `true` where every part matches.
+ */
+bool SameProgress(const RunProgress &progress, const RunProgress &expected) {
+  return progress.running == expected.running && progress.ready == expected.ready && progress.starts == expected.starts &&
+         progress.switched_on_at == expected.switched_on_at;
+}
+
+/** @brief Before anything is published, the run is a cold reset before the CPU's main run, not yet started. */
 void TestColdResetPrecedesTheMainRun() {
-  Check(CurrentDialog() == Dialog::Starting, "state", "a cold reset precedes the CPU's main run");
-  Check(DialogName(CurrentDialog()) == std::string_view("starting"), "state", "and that state is named starting");
+  const NextRun run = LatestRun();
+  Check(run.dialog == Dialog::Starting && SameProgress(run.progress, RunProgress{}), "state",
+        "a cold reset precedes the CPU's main run, and the NeXT has not started");
 }
 
 /** @brief A start-disk check returns to Starting until the CPU enters its main run. */
 void TestStartCheckPrecedesTheMainRun() {
   SetDialog(Dialog::NoStartDiskScsi);
   NoteStartDiskCheck();
-  Check(CurrentDialog() == Dialog::Starting, "state", "leaving a start-disk check does not claim the Workspace or no dialog");
+  Check(LatestRun().dialog == Dialog::Starting, "state", "leaving a start-disk check does not claim the Workspace or no dialog");
 }
 
 /** @brief Every kind of missing start disk has a distinct value. */
@@ -128,37 +170,49 @@ void TestEveryStartDiskMapsToItsOwnDialog() {
         "the start devices never share a dialog value");
 }
 
-/** @brief Every dialog transition has a stable structured name. */
-void TestDialogChangesAndNames() {
-  SetDialog(Dialog::NoStartDiskScsi);
-  Check(CurrentDialog() == Dialog::NoStartDiskScsi && DialogName(CurrentDialog()) == std::string_view("no_start_disk_scsi"), "state",
-        "No Start Disk is reported without a screenshot");
-  SetDialog(Dialog::NoStartDiskOptical);
-  Check(DialogName(CurrentDialog()) == std::string_view("no_start_disk_optical"), "state", "the optical dialog is named");
-  SetDialog(Dialog::NoStartDiskFloppy);
-  Check(DialogName(CurrentDialog()) == std::string_view("no_start_disk_floppy"), "state", "the floppy dialog is named");
-  SetDialog(Dialog::SwitchedOff);
-  Check(CurrentDialog() == Dialog::SwitchedOff && DialogName(CurrentDialog()) == std::string_view("switched_off"), "state", "switched off is named");
-  SetDialog(Dialog::Halted);
-  Check(CurrentDialog() == Dialog::Halted && DialogName(CurrentDialog()) == std::string_view("halted"), "state", "a halted CPU is named");
-  SetDialog(Dialog::Stopped);
-  Check(CurrentDialog() == Dialog::Stopped && DialogName(CurrentDialog()) == std::string_view("stopped"), "state", "a general stop is named");
+/** @brief Every dialog the emulator sets is the one published, without a screenshot. */
+void TestEveryDialogIsPublished() {
+  constexpr std::array kDialogs{Dialog::NoStartDiskScsi, Dialog::NoStartDiskOptical, Dialog::NoStartDiskFloppy, Dialog::SwitchedOff,
+                                Dialog::Halted,          Dialog::Stopped,            Dialog::None};
+  bool every_one_published = true;
+  for (const Dialog dialog : kDialogs) {
+    SetDialog(dialog);
+    every_one_published = every_one_published && LatestRun().dialog == dialog;
+  }
+  Check(every_one_published, "state", "each dialog set is the one read");
+}
+
+/** @brief The run's progress and its dialog are published together, and a change of one keeps the other. */
+void TestProgressAndDialogArePublishedTogether() {
   SetDialog(Dialog::None);
-  Check(CurrentDialog() == Dialog::None && DialogName(CurrentDialog()) == std::string_view("none"), "state", "a running NeXT has no dialog");
+  NoteRunProgress(kStarted);
+  const NextRun started = LatestRun();
+  Check(SameProgress(started.progress, kStarted) && started.dialog == Dialog::None, "state",
+        "a published run is read back with the dialog it was published with");
+  SetDialog(Dialog::SwitchedOff);
+  const NextRun switched_off = LatestRun();
+  Check(SameProgress(switched_off.progress, kStarted) && switched_off.dialog == Dialog::SwitchedOff, "state",
+        "a new dialog keeps the run's progress");
+  NoteRunProgress({.running = false, .ready = true, .starts = kStarted.starts, .switched_on_at = kStarted.switched_on_at});
+  const NextRun stopped = LatestRun();
+  Check(!stopped.progress.running && stopped.progress.ready && stopped.dialog == Dialog::SwitchedOff, "state",
+        "and new progress keeps the dialog");
 }
 
 }  // namespace
 
 /**
- * @brief Runs every structured-dialog state test.
+ * @brief Runs every state test.
  * @return The check framework's result.
  */
 int main() {
   TestColdResetPrecedesTheMainRun();
   TestStartCheckPrecedesTheMainRun();
   TestEveryStartDiskMapsToItsOwnDialog();
-  TestDialogChangesAndNames();
+  TestEveryDialogIsPublished();
+  TestProgressAndDialogArePublishedTogether();
   TestSpeedPublication();
+  TestSettingsPublication();
   TestMenuShown();
   return prvsly::test::Finish();
 }

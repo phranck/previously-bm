@@ -206,8 +206,7 @@ struct RequestLog {
   unsigned switch_offs = 0;                        ///< How often the NeXT was asked to switch off.
   bool pending = false;                            ///< What `prvsly_next_pending_requests()` returns.
   bool accept_drive = true;                        ///< Whether `prvsly_next_request_drive()` accepts a request.
-  std::optional<prvsly::machine::NextSettings> dimension;  ///< The settings the dimension action last composed.
-  prvsly::machine::AfterSettings after = prvsly::machine::AfterSettings::Nothing;  ///< What that action closed with.
+  std::optional<prvsly::machine::DimensionChange> dimension;  ///< The NeXTdimension change last asked for; none at the start.
 };
 
 /// The request log shared by the C mocks.
@@ -684,20 +683,20 @@ void TestTransportRefusals() {
         "no transport refusal causes an action");
 }
 
-/** @brief The dimension action uses the same settings path as F12, including for recovery without a ROM. */
+/** @brief The dimension action is a request the emulator carries out, also for recovery without a ROM or a running Previous. */
 void TestDimension() {
   SystemRig rig;
   const RigSent enabled = rig.Post(kDimensionPath, R"({"enabled":true,"memory_mb":64,"rom":"/roms/ND_step1_v43.BIN"})");
-  Check(enabled.reply.status == 200 && s_Requests.dimension && s_Requests.dimension->dimension && s_Requests.dimension->dimension_memory == 3 &&
-            s_Requests.dimension->dimension_rom.View() == "/roms/ND_step1_v43.BIN" && s_Requests.after == prvsly::machine::AfterSettings::RestartNext,
-        kName, "enabling a NeXTdimension passes its memory and ROM through the F12 settings path");
+  Check(prvsly::admin::TrueIn(enabled.reply.body, "accepted") && s_Requests.dimension && s_Requests.dimension->enabled &&
+            s_Requests.dimension->memory == 3 && s_Requests.dimension->rom.View() == "/roms/ND_step1_v43.BIN",
+        kName, "enabling a NeXTdimension asks the emulator for it with its memory and ROM");
   s_Requests = {};
   rig.emulator.SetReady(false);
   rig.emulator.SetRunning(false);
   const RigSent disabled = rig.Post(kDimensionPath, R"({"enabled":false})");
-  Check(disabled.reply.status == 200 && s_Requests.dimension && !s_Requests.dimension->dimension &&
-            s_Requests.dimension->dimension_rom.View().empty() && s_Requests.after == prvsly::machine::AfterSettings::RestartPi,
-        kName, "disabling it for recovery needs neither a ROM nor a screenshot and restarts a stopped Pi");
+  Check(prvsly::admin::TrueIn(disabled.reply.body, "accepted") && s_Requests.dimension && !s_Requests.dimension->enabled &&
+            !s_Requests.dimension->memory && s_Requests.dimension->rom.View().empty(),
+        kName, "disabling it for recovery needs neither a ROM nor a screenshot nor a running Previous");
   Check(rig.Post(kDimensionPath, R"({"enabled":true,"memory_mb":8})").reply.status == 400, kName, "an invalid memory size is refused");
   Check(rig.Post(kDimensionPath, R"({"memory_mb":32})").reply.status == 400, kName, "the enabled flag is required");
   s_Requests.pending = true;
@@ -1032,10 +1031,15 @@ namespace prvsly::machine {
  */
 NextSettings ReadNextSettings() { return {.dimension = s_DimensionConfigured, .start_from = 1, .drives = DrivesWithDisk()}; }
 
-void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, AfterSettings after) {
-  static_cast<void>(shown);
-  s_Requests.dimension = chosen;
-  s_Requests.after = after;
+/**
+ * @brief Records a NeXTdimension change.
+ * @param change The change asked for.
+ * @return `true` for the test double.
+ */
+bool RequestDimension(const DimensionChange &change) {
+  s_Requests.dimension = change;
+  s_Requests.pending = true;
+  return true;
 }
 
 }  // namespace prvsly::machine

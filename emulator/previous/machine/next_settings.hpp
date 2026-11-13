@@ -9,9 +9,11 @@
  * Previous's own settings dialog does, but for a change that needs the NeXT
  * started again, which waits until NeXTSTEP has shut down
  * (`CloseWithSettings()`). This header names none of Previous's types, so the menu
- * and its host tests use it without Previous. The emulator and the admin call
- * these on core 1 without yielding. Circle schedules the admin only while the
- * emulator waits, so neither reads nor writes these settings concurrently.
+ * and its host tests use it without Previous. The emulator and the F12 menu
+ * call these on core 1. The admin reads them there without yielding, and
+ * Circle schedules it only while the emulator waits, so a read never meets a
+ * write. A change the admin asks for is a request the emulator carries out
+ * (`RequestDimension()`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -191,6 +193,36 @@ enum class AfterSettings : std::uint8_t {
  *        nothing more than the settings need.
  */
 void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, AfterSettings after);
+
+/** @brief A NeXTdimension change the admin asks for (`RequestDimension()`). */
+struct DimensionChange {
+  /// Whether a cube holds the board; `false`, none, by default.
+  bool enabled = false;
+  /// The board's memory, as `NextSettings::dimension_memory`; none, the
+  /// default, leaves it as it is.
+  std::optional<std::size_t> memory{};
+  /// The board's ROM, as `NextSettings::dimension_rom`; empty, the default,
+  /// for the ROM it has or the card's NeXTdimension ROM.
+  next::ImagePath rom{};
+};
+
+/**
+ * @brief Asks the emulator to switch the NeXTdimension on or off, with its
+ *        memory and ROM, through the F12 menu's settings path
+ *        (`CloseWithSettings()`); any core may ask.
+ *
+ * The admin asks (`POST /api/test/dimension`). The emulator's next tick takes
+ * it up, and the NeXT starts again with the board at once, without NeXTSTEP
+ * shutting down (`AfterSettings::RestartNext`). While the NeXT doesn't run,
+ * the next round of a wait takes it up and the Pi restarts with it
+ * (`AfterSettings::RestartPi`), so a board that keeps Previous from running
+ * can be switched off. `previous.cfg` gets the board as asked, even where
+ * Previous switched it off in memory for a missing ROM.
+ *
+ * @param change The board's state, memory and ROM.
+ * @return `true` once it is asked; `false` while an earlier one waits.
+ */
+bool RequestDimension(const DimensionChange &change);
 
 /**
  * @brief The ROM file a machine starts from: the one Previous runs on for the

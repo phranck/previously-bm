@@ -597,8 +597,10 @@ void prvsly_next_idle() {
     prvsly::machine::WriteFilesOut();
   }
   // While the NeXT runs, the request waits for the next tick, which asks the
-  // NeXT first; a menu closes for it (prvsly_next_pending_requests()).
-  if (prvsly::machine::PowerRequested() && !prvsly::machine::NextRuns()) {
+  // NeXT first; a menu closes for it (prvsly_next_pending_requests()). A
+  // NeXTdimension change is taken here too, so one reaches a Previous that
+  // stopped for good, whose board may be what stopped it.
+  if ((prvsly::machine::PowerRequested() || prvsly::machine::DimensionRequested()) && !prvsly::machine::NextRuns()) {
     prvsly::machine::HandleRequests();
   }
 }

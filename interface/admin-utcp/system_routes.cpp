@@ -305,20 +305,15 @@ std::optional<EjectRequest> ParseEject(const json::Value &arguments) {
   return number && *number >= 0 && *number < static_cast<std::int64_t>(next::kDrives) ? std::optional(EjectRequest{.slot = static_cast<unsigned>(*number)}) : std::nullopt;
 }
 
-/** @brief A validated NeXTdimension change. */
-struct DimensionRequest {
-  bool enabled = false;                                      ///< Whether a cube holds the board.
-  std::optional<std::size_t> memory;                         ///< Its memory choice, 4, 16, 32 or 64 MB.
-  next::ImagePath rom;                                       ///< Its optional ROM path.
-};
-
 /**
  * @brief Parses and validates a NeXTdimension request body.
  *
- * @param arguments The argument object.
- * @return The change, or none when invalid.
+ * @param arguments The argument object: `enabled`, and optionally `memory_mb`
+ *        of 4, 16, 32 or 64 and a `rom` path.
+ * @return The change, its memory as the F12 slider's place, or none when
+ *         invalid.
  */
-std::optional<DimensionRequest> ParseDimension(const json::Value &arguments) {
+std::optional<machine::DimensionChange> ParseDimension(const json::Value &arguments) {
   constexpr std::array<std::string_view, 3> allowed{"enabled", "memory_mb", "rom"};
   if (arguments.GetKind() != json::Kind::kObject || !arguments.OnlyMembers(allowed)) {
     return std::nullopt;
@@ -327,7 +322,7 @@ std::optional<DimensionRequest> ParseDimension(const json::Value &arguments) {
   if (!enabled || (enabled->GetKind() != json::Kind::kTrue && enabled->GetKind() != json::Kind::kFalse)) {
     return std::nullopt;
   }
-  DimensionRequest request{.enabled = enabled->GetKind() == json::Kind::kTrue, .memory = std::nullopt, .rom = {}};
+  machine::DimensionChange request{.enabled = enabled->GetKind() == json::Kind::kTrue, .memory = std::nullopt, .rom = {}};
   if (const std::optional<json::Value> memory = arguments.Member("memory_mb")) {
     const std::optional<std::int64_t> megabytes = memory->Integer();
     if (!megabytes) {
@@ -555,14 +550,17 @@ void MakeBlankFloppy(const Request &request, Answer &answer, EmulatorSource &emu
 }
 
 /**
- * @brief Handles a NeXTdimension change through the F12 settings path.
+ * @brief Handles a NeXTdimension change, which the emulator carries out
+ *        through the F12 settings path (`machine::RequestDimension()`).
+ *
+ * Only a pending request refuses it, so a board that keeps Previous from
+ * running can still be switched off.
  *
  * @param request The request and JSON body.
  * @param answer The answer.
- * @param emulator Previous.
  * @param bodies The response bodies.
  */
-void SetDimension(const Request &request, Answer &answer, EmulatorSource &emulator, JsonBodies &bodies) {
+void SetDimension(const Request &request, Answer &answer, JsonBodies &bodies) {
   if (!request.head->query.empty()) {
     answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
     return;
@@ -572,7 +570,7 @@ void SetDimension(const Request &request, Answer &answer, EmulatorSource &emulat
     answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
     return;
   }
-  const std::optional<DimensionRequest> change = ParseDimension(document.Root());
+  const std::optional<machine::DimensionChange> change = ParseDimension(document.Root());
   if (!change) {
     answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
     return;
@@ -581,20 +579,8 @@ void SetDimension(const Request &request, Answer &answer, EmulatorSource &emulat
     ActionResult(answer, bodies, false, kReasonPreviousBusy);
     return;
   }
-  const machine::NextSettings shown = machine::ReadNextSettings();
-  machine::NextSettings chosen = shown;
-  chosen.dimension = change->enabled;
-  if (change->memory) {
-    chosen.dimension_memory = change->memory;
-  }
-  chosen.dimension_rom = change->rom;
-  // DlgMissing_Rom disables the board only in memory. Write the requested state
-  // even then, because previous.cfg still enables it and the next start needs it.
-  machine::NextSettings requested = shown;
-  requested.dimension = !change->enabled;
-  machine::CloseWithSettings(chosen, requested,
-                             emulator.Running() ? machine::AfterSettings::RestartNext : machine::AfterSettings::RestartPi);
-  ActionResult(answer, bodies, true);
+  const bool accepted = machine::RequestDimension(*change);
+  ActionResult(answer, bodies, accepted, accepted ? std::string_view{} : kReasonPreviousBusy);
 }
 
 /**
@@ -686,7 +672,7 @@ void SystemRoutes::Handle(const Request &request, Answer &answer) {
   } else if (path == kBlankFloppyPath) {
     MakeBlankFloppy(request, answer, *m_pEmulator, m_Bodies);
   } else if (path == kDimensionPath) {
-    SetDimension(request, answer, *m_pEmulator, m_Bodies);
+    SetDimension(request, answer, m_Bodies);
   } else if (path == kStartPath || path == kRestartPath) {
     RestartNext(request, answer, *m_pEmulator, m_Bodies, path == kStartPath);
   } else {

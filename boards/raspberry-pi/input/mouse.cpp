@@ -42,25 +42,19 @@ void Mouse::Attach(CDeviceNameService &names) {
   prvsly::LogLine(kLogSource, LogNotice) << "Mouse connected";
 }
 
-MouseMotion Mouse::Take() {
-  return {.dx = m_nDx.exchange(0, std::memory_order_relaxed),
-          .dy = m_nDy.exchange(0, std::memory_order_relaxed),
-          .buttons = m_nButtons.load(std::memory_order_acquire)};
-}
+MouseMotion Mouse::Take() { return m_Sums.Take(); }
 
 bool Mouse::Connected() const { return m_bConnected.load(std::memory_order_acquire); }
 
 void Mouse::StatusHandler(unsigned buttons, int dx, int dy, int /*wheel*/, void *context) {  // NOLINT(bugprone-easily-swappable-parameters): Circle's TMouseStatusHandlerEx
   Mouse &mouse = *static_cast<Mouse *>(context);
-  mouse.m_nDx.fetch_add(dx, std::memory_order_relaxed);
-  mouse.m_nDy.fetch_add(dy, std::memory_order_relaxed);
-  mouse.m_nButtons.store(buttons & kMouseButtons, std::memory_order_release);
+  mouse.m_Sums.Add({.dx = dx, .dy = dy, .buttons = buttons & kMouseButtons});
 }
 
 void Mouse::RemovedHandler(CDevice * /*device*/, void *context) {
   Mouse &mouse = *static_cast<Mouse *>(context);
   mouse.m_bConnected.store(false, std::memory_order_release);
-  mouse.m_nButtons.store(0, std::memory_order_release);
+  mouse.m_Sums.ReleaseButtons();
   mouse.m_pDevice = nullptr;
 }
 

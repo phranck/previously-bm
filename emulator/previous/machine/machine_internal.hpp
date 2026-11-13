@@ -192,7 +192,8 @@ void StartNext();
 void RequestSettingsStart();
 
 /** @brief Takes up the requests that wait: first a start from a disk image,
- *         then a restart of the NeXT, which starts a NeXT that runs again and
+ *         then the drives and a NeXTdimension change, each through Previous's
+ *         settings (`RequestDimension()`), then a restart of the NeXT, which starts a NeXT that runs again and
  *         leaves the start of one that waits to be switched on to the run
  *         (`RunPrevious()`), both with the settings held for the NeXT's next
  *         start where there are any, then switching it off at once while it
@@ -248,6 +249,13 @@ void SwitchOffNow();
  * @return `true` if it is, `false` if not.
  */
 bool PowerRequested();
+
+/**
+ * @brief Whether a NeXTdimension change waits (`RequestDimension()`), which a
+ *        wait takes up while the NeXT doesn't run (`prvsly_next_idle()`).
+ * @return `true` if one does, `false` if not.
+ */
+bool DimensionRequested();
 
 /**
  * @brief Reads the counters the NeXT's speed and a NeXTdimension's i860's

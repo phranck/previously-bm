@@ -98,11 +98,10 @@ struct ReplacedRead {
  * A caller that read a file, worked out new content from it and writes that back would otherwise write over whatever the other side wrote in between.
  *
  * @param path The file's path on the card, from its root, as `WriteReplaced()` takes it.
- * @param was The file's content as the caller read it through `ReadReplaced()`.
- * @param bytes The new content.
- * @return `Replacement::kReplaced` once the new content is in place; `kChanged` where the file now holds anything other than @p was, or is gone, and is left as it is; `kFailed` where it cannot be read or the new content cannot be written, as `WriteReplaced()` fails.
+ * @param change The file's content as the caller read it through `ReadReplaced()`, and the new content.
+ * @return `Replacement::kReplaced` once the new content is in place; `kChanged` where the file now holds anything other than what the caller read, or is gone, and is left as it is; `kFailed` where it cannot be read or the new content cannot be written, as `WriteReplaced()` fails.
  */
-[[nodiscard]] Replacement ReplaceIfUnchanged(std::string_view path, std::string_view was, std::span<const char> bytes);
+[[nodiscard]] Replacement ReplaceIfUnchanged(std::string_view path, const TextChange &change);
 
 }  // namespace prvsly::card
 

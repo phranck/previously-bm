@@ -465,7 +465,7 @@ MachineWrite WriteMachine(MachineStore &store, const SettledMachine &chosen) {
     if (applied.changed == 0) {
       return {.readable = true, .written = true, .changed = 0};
     }
-    const Replacement replaced = store.ReplaceIfUnchanged(StoredFile::kEmulatorConfig, text, applied.text);
+    const Replacement replaced = store.ReplaceIfUnchanged(StoredFile::kEmulatorConfig, {.was = text, .becomes = applied.text});
     if (replaced != Replacement::kChanged) {
       return {.readable = true, .written = replaced == Replacement::kReplaced, .changed = applied.changed};
     }

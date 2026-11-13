@@ -68,11 +68,10 @@ public:
    * The emulator writes `previous.cfg` too, so a text worked out from a read and written back without this could write over the emulator's save in between.
    *
    * @param file Which file.
-   * @param was The file's text as the caller's `Read()` found it.
-   * @param text The new text, at most `kStoredBytesMax` bytes.
-   * @return `Replacement::kReplaced` once the new text is in place; `kChanged` where the file holds anything other than @p was now, and is left as it is; `kFailed` where the store could not read or write it.
+   * @param change The file's text as the caller's `Read()` found it, and the new text, at most `kStoredBytesMax` bytes.
+   * @return `Replacement::kReplaced` once the new text is in place; `kChanged` where the file holds anything other than what the caller read, and is left as it is; `kFailed` where the store could not read or write it.
    */
-  [[nodiscard]] virtual Replacement ReplaceIfUnchanged(StoredFile file, std::string_view was, std::string_view text) = 0;
+  [[nodiscard]] virtual Replacement ReplaceIfUnchanged(StoredFile file, const TextChange &change) = 0;
 
   /**
    * @brief When one file was last written, which the status answers as `file.changed_at` for `previous.cfg`.

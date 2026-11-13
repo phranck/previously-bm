@@ -71,8 +71,8 @@ void prvsly_next_card_path(char *path, unsigned size, const char *folder, const 
  * call it on each of their rounds
  * (`emulator/previous/machine/front_end.cpp`). It feeds silence to the sound
  * output, pushes the files out once a second, and with a request for the Pi
- * to restart or switch off takes up every request that waits, while the NeXT
- * doesn't run. While it runs, the request waits for the emulator's next
+ * to restart or switch off, or for the NeXTdimension, takes up every request
+ * that waits, while the NeXT doesn't run. While it runs, the request waits for the emulator's next
  * tick, which asks the NeXT to switch itself off first, and a menu closes
  * for it (`prvsly_next_pending_requests()`).
  */

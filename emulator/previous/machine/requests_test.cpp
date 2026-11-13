@@ -25,6 +25,7 @@
 #include "host/log.h"
 #include "host/system.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -65,6 +66,11 @@ constexpr unsigned kProtectedEvery = 2;
 /// Every how many drive requests the admin's thread also asks the NeXT to
 /// start again: every `100`th.
 constexpr unsigned kRestartEvery = 100;
+/// The NeXTdimension's largest memory, 64 MB: `3`, its place in the F12
+/// slider's 4, 16, 32 and 64 MB.
+constexpr std::size_t kLargestDimensionMemory = 3;
+/// The NeXTdimension ROM a change names: `"/roms/ND_step1_v43.BIN"`.
+constexpr std::string_view kDimensionRom = "/roms/ND_step1_v43.BIN";
 
 void TestSettingsWaitForTheirPanelAndShutdown() {
   prvsly::machine::RequestSettingsStart();
@@ -319,6 +325,35 @@ void TestKioskPowerKeyWaitsForTheTick() {
 }
 
 /**
+ * @brief A NeXTdimension change goes through the F12 menu's settings path at
+ *        the emulator's next tick: a running NeXT starts again with it, and
+ *        without one the Pi restarts with it.
+ */
+void TestDimensionGoesThroughTheSettingsPath() {
+  s_Closes = 0;
+  s_Running = true;
+  s_Settings = prvsly::machine::NextSettings{};
+  prvsly::next::ImagePath rom;
+  prvsly::test::Check(rom.Set(kDimensionRom), kName, "the board's ROM fits a path");
+  prvsly::test::Check(prvsly::machine::RequestDimension({.enabled = true, .memory = kLargestDimensionMemory, .rom = rom}) &&
+                          !prvsly::machine::RequestDimension({.enabled = false}),
+                      kName, "only one NeXTdimension change waits");
+  prvsly::test::Check(prvsly_next_pending_requests() != 0 && prvsly::machine::DimensionRequested() && s_Closes == 0, kName,
+                      "the change waits for the emulator, pending");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_Closes == 1 && s_Chosen.dimension && s_Chosen.dimension_memory == kLargestDimensionMemory &&
+                          s_Chosen.dimension_rom.View() == kDimensionRom && !s_Shown.dimension &&
+                          s_After == prvsly::machine::AfterSettings::RestartNext && prvsly_next_pending_requests() == 0,
+                      kName, "a running NeXT starts again with the board, its memory and its ROM, as the F12 menu sets them");
+  s_Running = false;
+  prvsly::test::Check(prvsly::machine::RequestDimension({.enabled = false}), kName, "the next change is taken");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_Closes == 2 && !s_Chosen.dimension && s_Shown.dimension && s_Chosen.dimension_rom.View().empty() &&
+                          s_After == prvsly::machine::AfterSettings::RestartPi && !prvsly::machine::DimensionRequested(),
+                      kName, "without a running NeXT the board is switched off and the Pi restarts with it");
+}
+
+/**
  * @brief The image path of a drive request across threads.
  * @param number The request's number, from `0` to `kDrivesAcrossThreads` less one.
  * @return The number and a slash, `kPathRepeats` times.
@@ -432,6 +467,7 @@ int main() {
   TestLapsedPowerRequests();
   TestKioskAnswersOnlyThePanelPresentAtTheTick();
   TestKioskPowerKeyWaitsForTheTick();
+  TestDimensionGoesThroughTheSettingsPath();
   TestRequestsAcrossThreads();
   return prvsly::test::Finish();
 }

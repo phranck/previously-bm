@@ -2,7 +2,7 @@
  * @file requests.cpp
  * @brief The requests to restart the NeXT, to start it from a disk image,
  *        to switch it off at once, to press its power key, to set or eject
- *        its drives and change
+ *        its drives, to switch its NeXTdimension on or off, and to change
  *        their connections, to start it again with the F12 menu's settings
  *        once it has switched itself off,
  *        and to restart or switch off the Pi.
@@ -109,6 +109,11 @@ constexpr const char *kSettingsAskedLine =
 /// their power key raised, with Return, its default button Turn It Off.
 constexpr const char *kPanelAnsweredLine = "NeXTSTEP's Power panel is answered with Turn It Off";
 
+/// What the log says as a NeXTdimension change switches the board on.
+constexpr const char *kDimensionOnLine = "the NeXTdimension is switched on, as asked";
+/// What the log says as one switches it off.
+constexpr const char *kDimensionOffLine = "the NeXTdimension is switched off, as asked";
+
 /// The SCSI drives a drive request may set: `ESP_MAX_DEVS`, `7`, numbered from `0`.
 constexpr unsigned kScsiDrives = ESP_MAX_DEVS;
 
@@ -197,6 +202,9 @@ struct Requests {
   /// The blank floppy to create and insert; none waits at the start, and
   /// another is refused while one waits.
   prvsly::Mailbox<BlankFloppyRequest> blank_floppy{};
+  /// The NeXTdimension change to make (`prvsly::machine::RequestDimension()`);
+  /// none waits at the start, and another is refused while one waits.
+  prvsly::Mailbox<prvsly::machine::DimensionChange> dimension{};
 };
 
 /// The requests besides the Pi's power.
@@ -362,6 +370,34 @@ void MakeBlankFloppy(const BlankFloppyRequest &request) {
 }
 
 /**
+ * @brief Switches the NeXTdimension on or off, with its memory and ROM, as the
+ *        F12 menu's settings do (`prvsly::machine::CloseWithSettings()`).
+ *
+ * A NeXT that runs starts again with it at once, without NeXTSTEP shutting
+ * down; while the NeXT doesn't run, the Pi restarts with it. The log hears
+ * `kDimensionOnLine` or `kDimensionOffLine`.
+ *
+ * @param change The board's state, memory and ROM.
+ */
+void SetDimension(const prvsly::machine::DimensionChange &change) {
+  prvsly_log(change.enabled ? kDimensionOnLine : kDimensionOffLine);
+  const prvsly::machine::NextSettings shown = prvsly::machine::ReadNextSettings();
+  prvsly::machine::NextSettings chosen = shown;
+  chosen.dimension = change.enabled;
+  if (change.memory) {
+    chosen.dimension_memory = change.memory;
+  }
+  chosen.dimension_rom = change.rom;
+  // Previous's missing ROM dialog switches the board off in memory only, while previous.cfg keeps it on, so the
+  // settings it opened with name the other state and the change is written even where memory already has it.
+  prvsly::machine::NextSettings opened = shown;
+  opened.dimension = !change.enabled;
+  prvsly::machine::CloseWithSettings(chosen, opened,
+                                     prvsly::machine::NextRuns() ? prvsly::machine::AfterSettings::RestartNext
+                                                                 : prvsly::machine::AfterSettings::RestartPi);
+}
+
+/**
  * @brief Restarts or switches off the Pi, the NeXT's files written out first.
  *
  * The log hears `"the Pi switches off"` or `"the Pi restarts"`.
@@ -462,6 +498,9 @@ void HandleRequests() {
   if (const std::optional<BlankFloppyRequest> blank_floppy = s_Requests.blank_floppy.Take()) {
     MakeBlankFloppy(*blank_floppy);
   }
+  if (const std::optional<DimensionChange> dimension = s_Requests.dimension.Take()) {
+    SetDimension(*dimension);
+  }
   if (TakeRaised(s_Requests.restart)) {
     prvsly_log("the NeXT starts again, as asked");
     // A NeXT that waits to be started is started here as well, and the run then leaves its own start after the wait
@@ -515,6 +554,10 @@ bool FinishShutdown() {
 }
 
 void RequestSettingsStart() { Raise(s_Requests.settings_start); }
+
+bool RequestDimension(const DimensionChange &change) { return s_Requests.dimension.Post(change); }
+
+bool DimensionRequested() { return s_Requests.dimension.Holds(); }
 
 }  // namespace prvsly::machine
 
@@ -583,7 +626,8 @@ int prvsly_next_request_blank_floppy(unsigned bytes, int write_protected) {
 int prvsly_next_pending_requests() {
   const bool runs = prvsly::machine::NextRuns();
   const bool waits = prvsly::machine::PowerRequested() || Raised(s_Requests.restart) || s_Requests.start_from.Holds() || s_Requests.drive.Holds() ||
-                     s_Requests.connection.Holds() || s_Requests.eject.Holds() || s_Requests.blank_floppy.Holds();
+                     s_Requests.connection.Holds() || s_Requests.eject.Holds() || s_Requests.blank_floppy.Holds() ||
+                     s_Requests.dimension.Holds();
   const bool waits_for_a_run = Raised(s_Requests.switch_off) || Raised(s_Requests.settings_start) || Raised(s_Requests.power_key);
   return waits || (waits_for_a_run && runs) ? 1 : 0;
 }

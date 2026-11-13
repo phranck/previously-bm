@@ -1,6 +1,6 @@
 /**
  * @file pi_test_machine.hpp
- * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), and the log and Wi-Fi files on the card.
+ * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log and Wi-Fi files on the card, and the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -9,6 +9,7 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_TEST_PI_TEST_MACHINE_HPP_
 
 #include "boards/raspberry-pi/storage/card_file_body.hpp"
+#include "core/profiler/recording_bytes.hpp"
 #include "interface/admin-access/claim_code.hpp"
 #include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-test/test_machine.hpp"
@@ -16,6 +17,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -78,6 +80,26 @@ public:
    * @return The digits the source the constructor was given copies, in the machine's own copy, which the next call replaces; `std::nullopt` where it copies none.
    */
   [[nodiscard]] std::optional<std::string_view> ClaimCode() override;
+
+  /**
+   * @brief Starts the profiler's recording on every core (`profiler::Start()`), and logs the start with its period.
+   * @param period_us The time between two samples of a core, in microseconds.
+   * @return What `profiler::Start()` did, in the routes' words.
+   */
+  [[nodiscard]] admin::ProfileStart StartProfile(std::uint32_t period_us) override;
+
+  /**
+   * @brief Stops the profiler's recording (`profiler::Stop()`), and logs the stop with the seconds the recording holds.
+   * @return What `profiler::Stop()` did, in the routes' words. With `kStopped`: the period, the seconds from the oldest record any core holds to the stop, the bytes `OpenProfile()` hands over, and for each of the Pi's `kPiCores` cores the bytes it wrote, four for each word, and the records it gave up.
+   */
+  [[nodiscard]] admin::ProfileStopped StopProfile() override;
+
+  /**
+   * @brief Hands the stopped recording over, read from the cores' rings where they lie.
+   * @param recording Where it goes: a header of `PRVSLY_COMMIT`, the board's name, the clock, the period, the cores' figures and the marks' names of `host/profiler.hpp`, and then each core's ring.
+   * @return `kOpened` once @p recording holds it; `kRecording` while a recording runs; `kNone` before the first start.
+   */
+  [[nodiscard]] admin::ProfileOpen OpenProfile(profiler::RecordingBytes &recording) override;
 
 private:
   /// The bodies the machine lends, one per connection the admin keeps: each holds a path of `card::kPathBytes`, `640` bytes, and a FatFs file with its sector buffer of `FF_MAX_SS`, `512` bytes.

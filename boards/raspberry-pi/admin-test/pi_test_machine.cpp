@@ -7,11 +7,20 @@
 
 #include "boards/raspberry-pi/admin-test/pi_test_machine.hpp"
 
+#include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "boards/raspberry-pi/circle/task_sleep.hpp"
+#include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
+#include "boards/raspberry-pi/profiler/sampler.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
+#include "core/profiler/recording.hpp"
 #include "core/settings/settings.h"
+#include "core/text/text_line.hpp"
+#include "host/profiler.hpp"
+#include "host/system.h"
 #include "interface/test-api/testapi.hpp"
+
+#include <span>
 
 namespace prvsly {
 
@@ -21,6 +30,30 @@ namespace {
 constexpr int kHttpUnavailable = 503;
 /// The refusal's reason when the card cannot remove the Wi-Fi file.
 constexpr std::string_view kWifiNotRemoved = "test.wifi-not-removed\n";
+
+/// The name the lines of a recording's start and stop carry in the log: `"profile"`, which Circle's logger writes before the line and `": "`.
+constexpr const char *kProfileLogSource = "profile";
+/// The digits after the point of the seconds a stop logs: `3`, down to a millisecond, as the stop's answer has them.
+constexpr unsigned kLoggedSecondsDecimals = 3;
+/// The bytes of a word of a record: `4`.
+constexpr std::uint64_t kWordBytes = sizeof(std::uint32_t);
+
+static_assert(kPiCores <= profiler::kCoresMax, "a recording names every core of the Pi");
+static_assert(profiler::kMarkNames.size() <= profiler::kMarksMax, "a recording names every mark");
+
+/**
+ * @brief What the stopped recording's header says of each core; the admin's task, while no recording runs.
+ * @return The figures of `profiler::Figures()`, core 0's first.
+ */
+std::array<profiler::CoreFigures, kPiCores> FiguresOfEveryCore() {
+  std::array<profiler::CoreFigures, kPiCores> figures{};
+  std::size_t core = 0;
+  for (profiler::CoreFigures &of_core : figures) {
+    of_core = profiler::Figures(core);
+    ++core;
+  }
+  return figures;
+}
 
 }  // namespace
 
@@ -58,6 +91,75 @@ admin::OpenedBody PiTestMachine::OpenLog() {
     return {.body = nullptr, .outcome = admin::BodyOpen::kAbsent};
   }
   return {.body = lease, .outcome = admin::BodyOpen::kOpened};
+}
+
+admin::ProfileStart PiTestMachine::StartProfile(std::uint32_t period_us) {
+  switch (profiler::Start(period_us)) {
+    case profiler::StartResult::Started:
+      LogLine(kProfileLogSource, LogNotice) << "Recording started, each core samples itself every " << period_us << " us";
+      return admin::ProfileStart::kStarted;
+    case profiler::StartResult::Recording:
+      return admin::ProfileStart::kRecording;
+    case profiler::StartResult::BadPeriod:
+      return admin::ProfileStart::kBadPeriod;
+    case profiler::StartResult::NoMemory:
+      return admin::ProfileStart::kNoMemory;
+    case profiler::StartResult::CoreSilent:
+      break;
+  }
+  return admin::ProfileStart::kCoreSilent;
+}
+
+admin::ProfileStopped PiTestMachine::StopProfile() {
+  switch (profiler::Stop()) {
+    case profiler::StopResult::Stopped:
+      break;
+    case profiler::StopResult::NotRecording:
+      return {.outcome = admin::ProfileStop::kNotRecording};
+    case profiler::StopResult::CoreSilent:
+      return {.outcome = admin::ProfileStop::kCoreSilent};
+  }
+  admin::ProfileStopped stopped{.outcome = admin::ProfileStop::kStopped,
+                                .period_us = profiler::PeriodUs(),
+                                .seconds_held = static_cast<double>(profiler::HeldTicks()) / static_cast<double>(profiler::ClockHz()),
+                                .core_count = kPiCores};
+  const std::array<profiler::CoreFigures, kPiCores> figures = FiguresOfEveryCore();
+  std::uint64_t words_held = 0;
+  auto of_core = stopped.cores.begin();
+  for (const profiler::CoreFigures &core : figures) {
+    *of_core = {.bytes_written = core.words_written * kWordBytes, .records_overwritten = core.records_overwritten};
+    ++of_core;
+    words_held += core.words_held;
+  }
+  stopped.bytes = profiler::HeaderBytes(kPiCores, profiler::kMarkNames.size()) + words_held * kWordBytes;
+  LogLine(kProfileLogSource, LogNotice) << "Recording stopped, it holds " << Fixed{stopped.seconds_held, kLoggedSecondsDecimals} << " s in " << stopped.bytes << " bytes";
+  return stopped;
+}
+
+admin::ProfileOpen PiTestMachine::OpenProfile(profiler::RecordingBytes &recording) {
+  switch (profiler::Now()) {
+    case profiler::State::Stopped:
+      break;
+    case profiler::State::Recording:
+      return admin::ProfileOpen::kRecording;
+    case profiler::State::None:
+      return admin::ProfileOpen::kNone;
+  }
+  const std::array<profiler::CoreFigures, kPiCores> figures = FiguresOfEveryCore();
+  std::array<profiler::HeldRuns, kPiCores> runs{};
+  std::size_t core = 0;
+  for (profiler::HeldRuns &of_core : runs) {
+    of_core = profiler::Held(core);
+    ++core;
+  }
+  const profiler::Header header{.commit = PRVSLY_COMMIT,
+                                .board = prvsly_board_name(),
+                                .clock_hz = profiler::ClockHz(),
+                                .period_us = profiler::PeriodUs(),
+                                .cores = figures,
+                                .marks = profiler::kMarkNames};
+  // The asserts beside `kWordBytes` and the rings themselves make this a recording a header describes, so it is taken.
+  return recording.Assign(header, runs) ? admin::ProfileOpen::kOpened : admin::ProfileOpen::kNone;
 }
 
 }  // namespace prvsly

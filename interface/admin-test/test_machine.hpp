@@ -1,6 +1,6 @@
 /**
  * @file test_machine.hpp
- * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, and remove the Wi-Fi file.
+ * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, and record a profile.
  *
  * The routes of a test build (`test_routes.hpp`) ask the machine through this
  * and know nothing of the emulator, so `test_routes_test.cpp` tests them on
@@ -12,13 +12,56 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_TEST_TEST_MACHINE_HPP_
 #define PRVSLY_INTERFACE_ADMIN_TEST_TEST_MACHINE_HPP_
 
+#include "core/profiler/recording_bytes.hpp"
 #include "interface/admin-frame/body_leases.hpp"
 #include "interface/test-api/test_reply.hpp"
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 
 namespace prvsly::admin {
+
+/** @brief What came of starting a profile. */
+enum class ProfileStart : std::uint8_t {
+  kStarted,     ///< Every core records, and a recording stopped before is gone.
+  kRecording,   ///< A recording runs already and goes on as it was.
+  kBadPeriod,   ///< The machine does not sample at that period, and nothing changed.
+  kNoMemory,    ///< The machine has no memory for the recording, and nothing changed.
+  kCoreSilent,  ///< A core did not answer the start. The recording counts as running.
+};
+
+/** @brief What came of stopping a profile. */
+enum class ProfileStop : std::uint8_t {
+  kStopped,       ///< No core records any more, and the recording can be read.
+  kNotRecording,  ///< No recording ran; the default.
+  kCoreSilent,    ///< A core did not answer the stop. The recording counts as running.
+};
+
+/** @brief What came of opening the stopped recording. */
+enum class ProfileOpen : std::uint8_t {
+  kOpened,     ///< The recording is taken, to be read until the next start.
+  kRecording,  ///< A recording runs, so there is none to read yet.
+  kNone,       ///< No recording was started since the machine started.
+};
+
+/** @brief What a stopped recording says of one core. */
+struct ProfileCore {
+  std::uint64_t bytes_written = 0;        ///< The bytes of every record the core wrote, those it gave up included; `0` by default.
+  std::uint64_t records_overwritten = 0;  ///< The records that gave way to newer ones; `0` by default.
+};
+
+/** @brief What a stop answers. */
+struct ProfileStopped {
+  ProfileStop outcome = ProfileStop::kNotRecording;       ///< What came of the stop; the figures after it hold only with `kStopped`. `kNotRecording` by default.
+  std::uint32_t period_us = 0;                            ///< The time between two samples of a core, in microseconds; `0` by default.
+  double seconds_held = 0.0;                              ///< The seconds from the oldest record any core holds to the stop; `0` by default.
+  std::uint64_t bytes = 0;                                ///< The bytes of the recording as a download hands it over; `0` by default.
+  std::array<ProfileCore, profiler::kCoresMax> cores{};   ///< Each core's figures, core 0's first; all `0` by default.
+  std::size_t core_count = 0;                             ///< How many of `cores` the machine has; `0` by default.
+};
 
 /** @brief The machine as the test loop drives it. */
 class TestMachine {
@@ -74,6 +117,26 @@ public:
    * @return The code; `std::nullopt` while it shows none.
    */
   [[nodiscard]] virtual std::optional<std::string_view> ClaimCode() = 0;
+
+  /**
+   * @brief Starts a profile: every core records where it spends its time, and a recording stopped before is gone.
+   * @param period_us The time between two samples of a core, in microseconds, from `profiler::kPeriodMinUs` to `profiler::kPeriodMaxUs`.
+   * @return What came of it.
+   */
+  [[nodiscard]] virtual ProfileStart StartProfile(std::uint32_t period_us) = 0;
+
+  /**
+   * @brief Stops the profile, so its recording can be read.
+   * @return What came of it, and with `ProfileStop::kStopped` the recording's figures.
+   */
+  [[nodiscard]] virtual ProfileStopped StopProfile() = 0;
+
+  /**
+   * @brief Hands the stopped recording over as the bytes a download sends.
+   * @param recording Where the recording goes. It reads the machine's own records, which stay as they are until the next `StartProfile()`, so the caller starts none while it still reads.
+   * @return `kOpened` once @p recording holds it; otherwise why not, and @p recording is as it was.
+   */
+  [[nodiscard]] virtual ProfileOpen OpenProfile(profiler::RecordingBytes &recording) = 0;
 };
 
 }  // namespace prvsly::admin

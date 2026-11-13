@@ -9,6 +9,8 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/profiler/recording.hpp"
+#include "core/profiler/recording_bytes.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-frame/body_source.hpp"
 #include "interface/admin-frame/frame_rig.hpp"
@@ -21,16 +23,23 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 
 using prvsly::TestApiReply;
 using prvsly::TestApiScreenshot;
 using prvsly::admin::Answer;
+using prvsly::admin::ProfileOpen;
+using prvsly::admin::ProfileStart;
+using prvsly::admin::ProfileStop;
+using prvsly::admin::ProfileStopped;
 using prvsly::admin::Request;
 using prvsly::admin::RouteAccess;
 using prvsly::admin::TestMachine;
@@ -54,6 +63,16 @@ public:
   TestApiReply wifi_reply{};                                    ///< What `RemoveWifi()` gives; `200` by default.
   bool log_readable = true;                                     ///< Whether `OpenLog()` gives the log; `true` by default.
   std::optional<std::string_view> claim_code{"12345678"};       ///< What `ClaimCode()` gives; a code by default.
+  ProfileStart start_outcome = ProfileStart::kStarted;          ///< What `StartProfile()` gives; `kStarted` by default.
+  /// What `StopProfile()` gives; by default a stopped recording of `kStoppedPeriodUs`, with two of the machine's cores.
+  ProfileStopped stopped{.outcome = ProfileStop::kStopped,
+                         .period_us = kStoppedPeriodUs,
+                         .seconds_held = 12.3456,
+                         .bytes = 4096,
+                         .cores = {{{.bytes_written = 1024, .records_overwritten = 0}, {.bytes_written = 2048, .records_overwritten = 7}}},
+                         .core_count = 2};
+  ProfileOpen open_outcome = ProfileOpen::kOpened;              ///< What `OpenProfile()` gives; `kOpened` by default.
+  std::uint32_t period_asked = 0;                               ///< The period of the last `StartProfile()`; `0` before the first.
   std::string asked;                                            ///< The last call as `name:query`; empty at the start.
 
   /**
@@ -119,8 +138,58 @@ public:
   /** @brief The claim code the machine shows. @return `claim_code`. */
   std::optional<std::string_view> ClaimCode() override { return claim_code; }
 
-  /** @brief Makes every screen and log large and unlike the one before, so each takes several pieces of a connection's wire. */
-  void SetLarge() { m_bLarge = true; }
+  /** @brief Starts a profile. @param period_us The time between two samples. @return `start_outcome`. */
+  ProfileStart StartProfile(std::uint32_t period_us) override {
+    asked = "profile-start";
+    period_asked = period_us;
+    return start_outcome;
+  }
+
+  /** @brief Stops the profile. @return `stopped`. */
+  ProfileStopped StopProfile() override {
+    asked = "profile-stop";
+    return stopped;
+  }
+
+  /**
+   * @brief The stopped recording.
+   * @param recording Where it goes if `open_outcome` is `kOpened`: one core's records, read from the machine's own words as on the Pi.
+   * @return `open_outcome`.
+   */
+  ProfileOpen OpenProfile(prvsly::profiler::RecordingBytes &recording) override {
+    asked = "profile";
+    if (open_outcome == ProfileOpen::kOpened) {
+      const std::array<prvsly::profiler::CoreFigures, 1> figures{ProfileFigures()};
+      const std::array<prvsly::profiler::HeldRuns, 1> runs{{{std::span<const std::uint32_t>(m_ProfileWords), std::span<const std::uint32_t>()}}};
+      Check(recording.Assign(ProfileHeader(figures), runs), kName, "the test's own recording is one a header describes");
+    }
+    return open_outcome;
+  }
+
+  /**
+   * @brief What the recording of `OpenProfile()` reads as.
+   * @return Its header's bytes and then its words' bytes as they lie in memory.
+   */
+  [[nodiscard]] std::string ProfileBytes() const {
+    const std::array<prvsly::profiler::CoreFigures, 1> figures{ProfileFigures()};
+    std::array<std::byte, prvsly::profiler::kHeaderBytesMax> room{};
+    const std::size_t header = prvsly::profiler::WriteHeader(ProfileHeader(figures), room);
+    std::string bytes;
+    for (const std::byte byte : std::span<const std::byte>(room).first(header)) {
+      bytes.push_back(std::to_integer<char>(byte));
+    }
+    for (const std::byte byte : std::as_bytes(std::span(m_ProfileWords))) {
+      bytes.push_back(std::to_integer<char>(byte));
+    }
+    return bytes;
+  }
+
+  /** @brief Makes every screen, log and recording large, and every screen and log unlike the one before, so each takes several pieces of a connection's wire. */
+  void SetLarge() {
+    m_bLarge = true;
+    m_ProfileWords.resize(kLargeBytes / sizeof(std::uint32_t));
+    std::iota(m_ProfileWords.begin(), m_ProfileWords.end(), kFirstLargeWord);
+  }
 
   /**
    * @brief What the screen or the log of a call after `SetLarge()` holds.
@@ -132,6 +201,26 @@ public:
 private:
   static constexpr std::size_t kLargeBytes = 4 * prvsly::admin::kWireBytesMax;  ///< The bytes of a large screen or log: more than the two pieces an answer has read when another request comes.
   static constexpr unsigned char kFirstMark = 'a';  ///< The byte a large screen or log of call `0` would be of; call `n` is of the `n`-th byte after it.
+  static constexpr std::uint32_t kStoppedPeriodUs = 250;  ///< The period of the recording `stopped` and `OpenProfile()` give, in microseconds.
+  static constexpr std::uint32_t kFirstLargeWord = 0x0102'0304;  ///< The first word of a large recording; each further one is the next number, so no two pieces of it are alike.
+  static constexpr std::array<std::string_view, 1> kProfileMarks{"NeXT frame"};  ///< The marks the recording of `OpenProfile()` names.
+
+  /**
+   * @brief The figures of the one core of `OpenProfile()`'s recording.
+   * @return A core that wrote the words it holds and gave none up.
+   */
+  [[nodiscard]] prvsly::profiler::CoreFigures ProfileFigures() const {
+    return {.words_written = m_ProfileWords.size(), .records_overwritten = 0, .words_held = static_cast<std::uint32_t>(m_ProfileWords.size())};
+  }
+
+  /**
+   * @brief The header of `OpenProfile()`'s recording.
+   * @param figures Its one core's figures, which outlive the header.
+   * @return A header over them and `kProfileMarks`.
+   */
+  [[nodiscard]] static prvsly::profiler::Header ProfileHeader(std::span<const prvsly::profiler::CoreFigures> figures) {
+    return {.commit = "abc1234", .board = "Fake", .clock_hz = 54'000'000, .period_us = kStoppedPeriodUs, .cores = figures, .marks = kProfileMarks};
+  }
 
   /// The bodies the machine lends, one per connection the admin keeps.
   using Bodies = prvsly::admin::BodyLeases<prvsly::admin::HeldBytesBody, prvsly::admin::kBodiesPerConnection>;
@@ -140,6 +229,7 @@ private:
   bool m_bLarge = false;                                      ///< Whether screens and logs are large; `false` by default.
   unsigned m_nCalls = 0;                                      ///< The calls of `Screen()` and `OpenLog()` since `SetLarge()`; `0` by default.
   std::array<unsigned char, kLargeBytes> m_Capture{};         ///< The one buffer of large screens; all `0` by default.
+  std::vector<std::uint32_t> m_ProfileWords{0x0403'0201, 0x0807'0605, 0x0C0B'0A09};  ///< The records of the recording's one core; three words whose bytes all differ by default, `kLargeBytes` of them after `SetLarge()`.
 };
 
 /** @brief An answer to a request, and what it was written as. */
@@ -178,8 +268,8 @@ void Serve(TestRoutes &routes, Method method, std::string_view target, std::stri
 
 void TestWhichRoutesExist() {
   Rig rig;
-  const std::array<std::string_view, 2> reads{"/api/test/screen", "/api/test/log"};
-  const std::array<std::string_view, 3> writes{"/api/test/key", "/api/test/mouse", "/api/test/card"};
+  const std::array<std::string_view, 3> reads{"/api/test/screen", "/api/test/log", "/api/test/profile"};
+  const std::array<std::string_view, 5> writes{"/api/test/key", "/api/test/mouse", "/api/test/card", "/api/test/profile-start", "/api/test/profile-stop"};
   for (const std::string_view path : reads) {
     Check(rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kNone, kName,
           "what is read is for a session, with GET only");
@@ -299,6 +389,120 @@ void TestEveryBodyLentIsBusy() {
         "a log asked for while every body of the machine is lent is busy");
 }
 
+/**
+ * @brief Whether a request is refused before the machine hears of it.
+ * @param rig The routes and their machine.
+ * @param method The method.
+ * @param target The request target.
+ * @param piece The body.
+ * @param status The status it is to be refused with.
+ * @param reason The reason it is to be refused with.
+ * @return `true` if the answer has both, hands over no body, and the machine was not asked.
+ */
+bool RefusedUnasked(Rig &rig, Method method, std::string_view target, std::string_view piece, int status, std::string_view reason) {
+  rig.machine.asked.clear();
+  Served served;
+  Serve(rig.routes, method, target, piece, served);
+  return served.answer.Status() == status && served.answer.Reason() == reason && served.answer.Source() == nullptr && rig.machine.asked.empty();
+}
+
+/**
+ * @brief Whether a request is refused as the machine refused it.
+ * @param rig The routes and their machine, set to refuse.
+ * @param method The method.
+ * @param target The request target.
+ * @param status The status it is to be refused with.
+ * @param reason The reason it is to be refused with.
+ * @return `true` if the answer has both and hands over no body.
+ */
+bool RefusedByMachine(Rig &rig, Method method, std::string_view target, int status, std::string_view reason) {
+  Served served;
+  Serve(rig.routes, method, target, {}, served);
+  return served.answer.Status() == status && served.answer.Reason() == reason && served.answer.Source() == nullptr;
+}
+
+void TestStartingAProfile() {
+  Rig rig;
+  const std::string start = "/api/test/profile-start";
+  Served bare;
+  Serve(rig.routes, Method::kPost, start, {}, bare);
+  Check(bare.answer.Status() == 200 && bare.Has("{\"ok\":true}") && rig.machine.asked == "profile-start" && rig.machine.period_asked == prvsly::profiler::kPeriodDefaultUs, kName,
+        "a start with no query asks the machine for the default period and is answered ok");
+  const std::array<std::pair<std::string_view, std::uint32_t>, 4> periods{
+      {{"250", 250}, {"100", prvsly::profiler::kPeriodMinUs}, {"100000", prvsly::profiler::kPeriodMaxUs}, {"000100", prvsly::profiler::kPeriodMinUs}}};
+  for (const auto &[text, period] : periods) {
+    Served started;
+    Serve(rig.routes, Method::kPost, start + "?period_us=" + std::string(text), {}, started);
+    Check(started.answer.Status() == 200 && rig.machine.period_asked == period, kName, "a period from the shortest to the longest, in up to six digits, goes to the machine");
+  }
+  const std::array<std::string_view, 12> not_periods{"period_us",        "period_us=",      "period_us=99",   "period_us=100001", "period_us=0000100", "period_us=0x3E8",
+                                                     "period_us=-250",   "period_us=+250",  "period_us=2.5",  "period_us=25o",    "period_us=250%20",  "period_us=%32%35%30"};
+  for (const std::string_view query : not_periods) {
+    Check(RefusedUnasked(rig, Method::kPost, start + "?" + std::string(query), {}, 400, "test.profile-period"), kName,
+          "a period that is not one to six decimal digits of a number in the range is refused, and nothing starts");
+  }
+  const std::array<std::string_view, 5> other_queries{"period=250", "Period_us=250", "period_us=250&period_us=300", "period_us=250&id=1", "id=1&period_us=250"};
+  for (const std::string_view query : other_queries) {
+    Check(RefusedUnasked(rig, Method::kPost, start + "?" + std::string(query), {}, 400, "test.profile-query"), kName,
+          "another key, a second parameter and a repeated period are refused, and nothing starts");
+  }
+  Check(RefusedUnasked(rig, Method::kPost, start, "{}", 400, "test.profile-body"), kName, "a start with a body is refused, and nothing starts");
+  rig.machine.start_outcome = ProfileStart::kRecording;
+  Check(RefusedByMachine(rig, Method::kPost, start, 409, "test.profile-recording"), kName, "a start while a recording runs is a conflict");
+  rig.machine.start_outcome = ProfileStart::kBadPeriod;
+  Check(RefusedByMachine(rig, Method::kPost, start, 400, "test.profile-period"), kName, "a period the machine does not sample at is refused as no period");
+  rig.machine.start_outcome = ProfileStart::kNoMemory;
+  Check(RefusedByMachine(rig, Method::kPost, start, 503, "test.profile-no-memory"), kName, "a start the machine has no memory for says so");
+  rig.machine.start_outcome = ProfileStart::kCoreSilent;
+  Check(RefusedByMachine(rig, Method::kPost, start, 503, "test.profile-core-silent"), kName, "a start a core did not answer says so");
+}
+
+void TestStoppingAProfile() {
+  Rig rig;
+  const std::string stop = "/api/test/profile-stop";
+  Served stopped;
+  Serve(rig.routes, Method::kPost, stop, {}, stopped);
+  Check(stopped.answer.Status() == 200 && rig.machine.asked == "profile-stop" &&
+            stopped.Has(R"({"period_us":250,"seconds_held":12.346,"bytes":4096,"cores":[{"bytes_written":1024,"records_overwritten":0},{"bytes_written":2048,"records_overwritten":7}]})"),
+        kName, "a stop answers the period, the seconds held to a millisecond, the recording's size, and the figures of each core the machine has");
+  Check(RefusedUnasked(rig, Method::kPost, stop + "?period_us=250", {}, 400, "test.profile-query"), kName, "a stop with a query is refused, and nothing stops");
+  Check(RefusedUnasked(rig, Method::kPost, stop, "{}", 400, "test.profile-body"), kName, "a stop with a body is refused, and nothing stops");
+  rig.machine.stopped = {};
+  Check(RefusedByMachine(rig, Method::kPost, stop, 409, "test.profile-not-recording"), kName, "a stop while no recording runs is a conflict");
+  rig.machine.stopped.outcome = ProfileStop::kCoreSilent;
+  Check(RefusedByMachine(rig, Method::kPost, stop, 503, "test.profile-core-silent"), kName, "a stop a core did not answer says so");
+}
+
+void TestDownloadingAProfile() {
+  Rig rig;
+  const std::string profile = "/api/test/profile";
+  const std::string expected = rig.machine.ProfileBytes();
+  Served shown;
+  Serve(rig.routes, Method::kGet, profile, {}, shown);
+  Check(shown.answer.Status() == 200 && shown.answer.Source() != nullptr && rig.machine.asked == "profile", kName, "the stopped recording is answered as a body");
+  Check(shown.Has("Content-Type: application/octet-stream") && shown.Has("Content-Length: " + std::to_string(expected.size())) && shown.Has("Cache-Control: no-store"), kName,
+        "of bytes, of its length, and never stored");
+  std::string read(expected.size() + 1, '\0');
+  Check(shown.answer.Source()->Read(0, read) == expected.size() && read.substr(0, expected.size()) == expected, kName, "which reads the header and then the core's records");
+  Check(RefusedUnasked(rig, Method::kGet, profile, {}, 503, prvsly::admin::kReasonBodiesBusy), kName, "a second download while one goes out is busy");
+  Check(RefusedUnasked(rig, Method::kPost, "/api/test/profile-start", {}, 409, "test.profile-downloading"), kName,
+        "no profile starts while a download reads the records it would write over");
+  shown.answer.Source()->Release();
+  Served started;
+  Serve(rig.routes, Method::kPost, "/api/test/profile-start", {}, started);
+  Check(started.answer.Status() == 200 && rig.machine.asked == "profile-start", kName, "once the download is done, a profile starts");
+  Check(RefusedUnasked(rig, Method::kGet, profile + "?core=0", {}, 400, "test.profile-query"), kName, "a download with a query is refused");
+  Check(RefusedUnasked(rig, Method::kGet, profile, "{}", 400, "test.profile-body"), kName, "a download with a body is refused");
+  rig.machine.open_outcome = ProfileOpen::kRecording;
+  Check(RefusedByMachine(rig, Method::kGet, profile, 409, "test.profile-recording"), kName, "a download while a recording runs is a conflict");
+  rig.machine.open_outcome = ProfileOpen::kNone;
+  Check(RefusedByMachine(rig, Method::kGet, profile, 404, "test.no-profile"), kName, "a download before the first recording finds none");
+  rig.machine.open_outcome = ProfileOpen::kOpened;
+  Served again;
+  Serve(rig.routes, Method::kGet, profile, {}, again);
+  Check(again.answer.Status() == 200 && again.answer.Source() != nullptr, kName, "a download the machine refused holds no body back from the next one");
+}
+
 /** @brief The test routes behind the frame and a session, so two connections can ask them at once. */
 struct FramedRig {
   prvsly::admin::Rig rig;             ///< The frame and everything behind it.
@@ -338,10 +542,25 @@ void TestTwoLogsAtOnceEachGetTheirOwn() {
   Check(replies.at(0).status == 200 && replies.at(0).body == FakeMachine::LargeOf(1), kName, "and the one sent around it is still the log as it was at its own request, whole");
 }
 
+void TestOneDownloadOfAProfileAtOnce() {
+  FramedRig rig;
+  const std::string expected = rig.machine.ProfileBytes();
+  const std::array<prvsly::admin::Reply, 2> replies = rig.TwoAtOnce("/api/test/profile");
+  Check(replies.at(1).status == 503 && replies.at(1).body.find(prvsly::admin::kReasonBodiesBusy) != std::string::npos, kName,
+        "a recording asked for while another connection still reads it is busy");
+  Check(replies.at(0).status == 200 && replies.at(0).body == expected, kName, "and the one that reads it gets it whole, through several pieces of its wire");
+  const std::array<prvsly::admin::Reply, 2> later = rig.TwoAtOnce("/api/test/profile");
+  Check(later.at(0).status == 200 && later.at(0).body == expected, kName, "a connection that has read the recording gives it back for the next download");
+}
+
 }  // namespace
 
 int main() {
   TestWhichRoutesExist();
+  TestStartingAProfile();
+  TestStoppingAProfile();
+  TestDownloadingAProfile();
+  TestOneDownloadOfAProfileAtOnce();
   TestTheScreen();
   TestKeysTheMouseAndTheCard();
   TestRemovingWifi();

@@ -66,7 +66,7 @@ static_assert(static_cast<std::size_t>(Mark::AdminRequest) + 1 == kMarkNames.siz
  * @param context What `SetGuestPc()` was given with the function.
  * @return The program counter.
  */
-using GuestPc = std::uint32_t (*)(void *context);
+using GuestPc = std::uint32_t (*)(const void *context);
 
 /**
  * @brief Writes a mark into the calling core's records if that core records; the profiler's own.
@@ -89,7 +89,7 @@ void WriteMark(RecordKind kind, Mark mark, std::uint8_t lane);
  * @param pc The function, or `nullptr` while the CPU does not run.
  * @param context What the function is given.
  */
-void RegisterGuestPc(GuestCpu cpu, GuestPc pc, void *context);
+void RegisterGuestPc(GuestCpu cpu, GuestPc pc, const void *context);
 
 /**
  * @brief A step begins on the calling core; any core, outside an interrupt.
@@ -128,7 +128,7 @@ inline void MarkEnd(Mark mark, std::uint8_t lane) {
  * @param pc The function; `nullptr` once the CPU no longer runs, and the samples hold `0` from then on.
  * @param context What the function is given; it stays valid until another call replaces it.
  */
-inline void SetGuestPc(GuestCpu cpu, GuestPc pc, void *context) {
+inline void SetGuestPc(GuestCpu cpu, GuestPc pc, const void *context) {
   if constexpr (kBuilt) {
     RegisterGuestPc(cpu, pc, context);
   }

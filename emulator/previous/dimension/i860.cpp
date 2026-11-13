@@ -11,6 +11,7 @@
 #include "emulator/previous/dimension/i860cfg.h"
 #include "emulator/previous/screen/dimension_rows.hpp"
 #include "host/log.h"
+#include "host/profiler.hpp"
 #include "host/spare_core.h"
 
 #include <configuration.h>
@@ -487,7 +488,22 @@ std::uint64_t i860_cpu_device::RunnerBoard::Effects() { return m_pDevice->m_Core
 
 prvsly::dimension::I860Fingerprint i860_cpu_device::RunnerBoard::Fingerprint() { return m_pDevice->m_Core.Fingerprint(); }
 
-bool i860_cpu_device::SpareCore::Start(void (*run)(void *context), void *context) { return prvsly_spare_core_start(run, context) != 0; }
+bool i860_cpu_device::SpareCore::Start(void (*run)(void *context), void *context) {
+  m_pRun = run;
+  m_pContext = context;
+  return prvsly_spare_core_start(&RunLoop, this) != 0;
+}
+
+void i860_cpu_device::SpareCore::RunLoop(void *context) {
+  const auto *self = static_cast<const SpareCore *>(context);
+  prvsly::profiler::SetGuestPc(prvsly::profiler::GuestCpu::I860, &ProgramCounter, self->m_pCore);
+  self->m_pRun(self->m_pContext);
+  prvsly::profiler::SetGuestPc(prvsly::profiler::GuestCpu::I860, nullptr, nullptr);
+}
+
+std::uint32_t i860_cpu_device::SpareCore::ProgramCounter(const void *context) {
+  return static_cast<const prvsly::dimension::NdI860 *>(context)->Pc();
+}
 
 void i860_cpu_device::SpareCore::Wait() { prvsly_spare_core_wait(); }
 

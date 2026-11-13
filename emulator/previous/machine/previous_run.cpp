@@ -34,6 +34,7 @@
 #include "emulator/previous/machine/state.hpp"
 #include "host/clock.h"
 #include "host/log.h"
+#include "host/profiler.hpp"
 
 #include <array>
 #include <cmath>
@@ -183,6 +184,17 @@ void MeasureSpeed(std::uint64_t now) {
   s_Run.speed_cycles = nCyclesMainCounter;
 }
 
+/**
+ * @brief The address of the instruction the m68k executes, for the samples of a test build's profiler
+ *        (`host/profiler.hpp`).
+ *
+ * It is `regs.instruction_pc`, which Previous's loops for a 68030 and a 68040 with an MMU (`m68k_run_mmu030()`,
+ * `m68k_run_mmu040()`) write before each instruction.
+ *
+ * @return The address.
+ */
+std::uint32_t M68kInstructionPc(const void * /*context*/) { return M68000_InstrPC; }
+
 }  // namespace
 
 namespace prvsly::machine {
@@ -243,6 +255,8 @@ const char *RunPrevious(const char *config_file) {
   }
   Keymap_Init();
   M68000_Init();
+  // This core runs the m68k from here on, so its samples hold the m68k's instruction.
+  prvsly::profiler::SetGuestPc(prvsly::profiler::GuestCpu::M68k, &M68kInstructionPc, nullptr);
   DSP_Init();
   IoMem_Init();
   CycInt_Reset();

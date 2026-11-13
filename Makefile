@@ -36,7 +36,7 @@ include scripts/build/admin_kit.mk
 export PATH := $(PRVSLY_TOOLCHAIN_BIN):$(PATH)
 
 .DEFAULT_GOAL := all
-.PHONY: all $(PRVSLY_BOARDS) desktop test check docs card clean distclean print-toolchain-bin
+.PHONY: all $(PRVSLY_BOARDS) desktop test check docs card clean distclean print-toolchain-bin print-toolchain-nm
 
 all: $(PRVSLY_BOARDS)
 
@@ -102,6 +102,11 @@ card: test
 # For the gates, which run outside make: where the toolchain is.
 print-toolchain-bin:
 	@echo $(PRVSLY_TOOLCHAIN_BIN)
+
+# For tests/pi/profiler_symbols.py, which reads a kernel's symbols with it:
+# the toolchain's nm.
+print-toolchain-nm:
+	@echo $(PRVSLY_TOOLCHAIN_BIN)/$(PRVSLY_TOOLCHAIN_TARGET)-nm
 
 clean:
 	@rm -rf $(foreach board,$(PRVSLY_BOARDS),build/$(board)/obj build/$(board)/previous build/$(board)/previous-patched build/$(board)/zlib build/$(board)/gen \

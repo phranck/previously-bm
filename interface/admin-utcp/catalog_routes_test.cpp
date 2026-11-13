@@ -5,6 +5,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/profiler/recording.hpp"
 #include "core/settings/settings.h"
 #include "core/testing/check.hpp"
 #include "emulator/previous/machine/next_machine.h"
@@ -57,7 +58,9 @@ constexpr std::string_view kSessionPlaceholder = "${PRVSLY_ADMIN_SESSION}";
 /// The session cookie's name.
 constexpr std::string_view kSessionCookie = "previously_session";
 /// The number of operations in the approved catalog.
-constexpr std::size_t kToolCount = 27;
+constexpr std::size_t kToolCount = 30;
+/// How many of them are a POST, each of which names the admin's Origin in OpenAPI.
+constexpr std::size_t kPostCount = 13;
 /// The members UTCP's SSE call template defines (`SseCallTemplate` in the UTCP HTTP plugin's `sse_call_template.py`).
 constexpr std::array<std::string_view, 9> kSseTemplateMembers{"call_template_type", "url", "event_type", "reconnect", "retry_timeout", "auth", "headers", "body_field", "header_fields"};
 
@@ -90,6 +93,9 @@ constexpr std::array<ExpectedTool, kToolCount> kExpected{{
     {"get_log", prvsly::http::Method::kGet, "/api/file/log", prvsly::admin::RouteAccess::kSession},
     {"get_older_log", prvsly::http::Method::kGet, "/api/file/log-older", prvsly::admin::RouteAccess::kSession},
     {"get_test_log", prvsly::http::Method::kGet, "/api/test/log", prvsly::admin::RouteAccess::kSession},
+    {"start_profile", prvsly::http::Method::kPost, "/api/test/profile-start", prvsly::admin::RouteAccess::kSession},
+    {"stop_profile", prvsly::http::Method::kPost, "/api/test/profile-stop", prvsly::admin::RouteAccess::kSession},
+    {"get_profile", prvsly::http::Method::kGet, "/api/test/profile", prvsly::admin::RouteAccess::kSession},
     {"get_system_state", prvsly::http::Method::kGet, "/api/test/system-state", prvsly::admin::RouteAccess::kSession, true},
     {"watch_state", prvsly::http::Method::kGet, "/api/test/events", prvsly::admin::RouteAccess::kSession, true, "state"},
     {"start_from_disk", prvsly::http::Method::kPost, "/api/test/start-from-disk", prvsly::admin::RouteAccess::kSession, true},
@@ -422,6 +428,16 @@ void TestInputSchemas() {
     Check((Member(schema, "maxLength") && Member(schema, "maxLength")->Integer().value_or(0) > 0) || Member(schema, "enum"), kName,
           "a settled-machine string is bounded");
   }
+  const std::optional<prvsly::json::Value> profile = tools ? FindTool(*tools, "start_profile") : std::nullopt;
+  const std::optional<prvsly::json::Value> period = Member(Member(Member(profile, "inputs"), "properties"), "period_us");
+  const std::string longest_period = std::to_string(prvsly::profiler::kPeriodMaxUs);
+  Check(TextOf(Member(period, "description")) == "The microseconds between two samples of a core, from " + std::to_string(prvsly::profiler::kPeriodMinUs) + " to " + longest_period + "; " +
+                                                     std::to_string(prvsly::profiler::kPeriodDefaultUs) + " if omitted.",
+        kName, "the sampling period's description names the range and the default the recorder has");
+  Check(TextOf(Member(period, "type")) == "string" && TextOf(Member(period, "pattern")) == "^[0-9]{1," + std::to_string(longest_period.size()) + "}$" &&
+            Member(period, "maxLength").value_or(prvsly::json::Value(document, 0)).Integer() == static_cast<std::int64_t>(longest_period.size()) &&
+            !Contains(Member(Member(profile, "inputs"), "required"), "period_us"),
+        kName, "the sampling period is an optional query argument of as many digits as the longest period has");
   const std::optional<prvsly::json::Value> restart = tools ? FindTool(*tools, "restart_next") : std::nullopt;
   const std::optional<prvsly::json::Value> restart_inputs = Member(restart, "inputs");
   Check(Member(restart_inputs, "properties") && Member(restart_inputs, "properties")->Size() == 0, kName, "a no-argument action accepts no properties");
@@ -451,7 +467,7 @@ void TestOpenApiCatalog() {
     const std::string security = expected.access == prvsly::admin::RouteAccess::kSession ? R"("security":[{"previously_session":[]}])" : R"("security":[])";
     Check(sent.reply.body.find(security) != std::string::npos, kName, "the OpenAPI operation keeps its access level");
   }
-  Check(CountOccurrences(sent.reply.body, R"("name":"Origin","in":"header","required":true,"schema":{"type":"string","enum":["${PRVSLY_ADMIN_ORIGIN}"]})") == 11,
+  Check(CountOccurrences(sent.reply.body, R"("name":"Origin","in":"header","required":true,"schema":{"type":"string","enum":["${PRVSLY_ADMIN_ORIGIN}"]})") == kPostCount,
         kName, "every OpenAPI POST requires the admin Origin header");
   Check(sent.reply.body.find(R"("requestBody":{"required":true,"content":{"application/json":{"schema":)") != std::string::npos, kName,
         "the drive operation has a JSON request body");

@@ -94,8 +94,13 @@ constexpr std::array<InputSpec, 2> kBlankFloppyInputs{{
     {.name = "write_protected", .description = "Whether to protect the inserted image; omitted leaves it writable.", .type = SchemaType::kBoolean},
 }};
 
+/// The optional sampling period in the query of a profile's start. `catalog_routes_test.cpp` holds its words and its length against the recorder's own range and default (`core/profiler/recording.hpp`), which this module, built into every kernel, cannot name.
+constexpr std::array<InputSpec, 1> kProfileInputs{{
+    {.name = "period_us", .description = "The microseconds between two samples of a core, from 100 to 100000; 1000 if omitted.", .max_length = 6, .pattern = "^[0-9]{1,6}$"},
+}};
+
 /// Every approved operation, with no raw screenshots or credential-bearing files. The one stream is the NeXT's run state; Activity Monitor's is left out.
-constexpr std::array<ToolSpec, 27> kTools{{
+constexpr std::array<ToolSpec, 30> kTools{{
     {.name = "get_health", .description = "Read the admin installation and configuration health.", .path = "/api/health", .access = RouteAccess::kPublic},
     {.name = "get_status", .description = "Read the machine, build, emulator and configuration status.", .path = "/api/status"},
     {.name = "get_session", .description = "Read whether the current caller has an admin session.", .path = "/api/session", .access = RouteAccess::kPublic},
@@ -110,6 +115,9 @@ constexpr std::array<ToolSpec, 27> kTools{{
     {.name = "get_log", .description = "Download the current Previously log.", .path = "/api/file/log"},
     {.name = "get_older_log", .description = "Download the previous Previously log.", .path = "/api/file/log-older"},
     {.name = "get_test_log", .description = "Download the test machine's log.", .path = "/api/test/log"},
+    {.name = "start_profile", .description = "Start a profile of the test machine: every core records where it spends its time, in place of a stopped recording.", .method = http::Method::kPost, .path = "/api/test/profile-start", .input_location = InputLocation::kQuery, .inputs = kProfileInputs},
+    {.name = "stop_profile", .description = "Stop the test machine's profile and read its period, the seconds it holds, its size in bytes and each core's bytes written and records overwritten.", .method = http::Method::kPost, .path = "/api/test/profile-stop"},
+    {.name = "get_profile", .description = "Download the test machine's stopped profile: a header, then each core's records.", .path = "/api/test/profile"},
     {.name = "get_system_state", .description = "Read structured kernel, Previous, NeXTdimension i860, display, speed counter, F12 menu, start-device and drive state without a screenshot.", .path = "/api/test/system-state", .native = true},
     {.name = "watch_state", .description = "Stream the NeXT's run state, with the NeXTdimension i860's halt and faults, as events, one at once and one whenever it changes.", .path = "/api/test/events", .native = true, .event_kind = kEventState},
     {.name = "start_from_disk", .description = "Queue a start from the recovery image in the first SCSI target.", .method = http::Method::kPost, .path = "/api/test/start-from-disk", .native = true},

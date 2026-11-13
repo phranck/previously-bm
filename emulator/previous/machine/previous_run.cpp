@@ -401,8 +401,9 @@ void Main_RequestQuit(bool /*confirm*/) {
 
 /** @brief The CPU core's tick, every 5 ms of the NeXT's time
  *         (`EVENT_MAIN_EVENT`, `kTickMicroseconds`): the speed every
- *         `kSpeedEvents` ticks, the front end's turn, and the sync to real
- *         time. */
+ *         `kSpeedEvents` ticks, a snapshot the NeXTdimension's i860 took of
+ *         a trap to the log (`i860_cpu_device::LogActiveSnapshot()`), the
+ *         front end's turn, and the sync to real time. */
 void Main_EventHandler() {
   if (++s_Run.events >= kSpeedEvents) {
     std::uint64_t real_time = 0;
@@ -411,6 +412,7 @@ void Main_EventHandler() {
     MeasureSpeed(real_time);
     s_Run.events = 0;
   }
+  i860_cpu_device::LogActiveSnapshot();
   GuiEvent_EventHandler();
   Timing_Sync();
   CycInt_AddTimeEvent(kTickMicroseconds, 0, EVENT_MAIN_EVENT);

@@ -218,8 +218,9 @@ def read(data):
 
     Raises RecordingError for bytes that are not a recording of
     FORMAT_VERSION: another start than MAGIC, another version, a header whose
-    length is not what its cores and marks take, or a length that is not the
-    header and the words its cores hold."""
+    length is not what its cores and marks take, a clock of 0 counts a
+    second, or a length that is not the header and the words its cores
+    hold."""
     if len(data) < FIXED_LAYOUT.size:
         raise RecordingError("%d bytes are shorter than a recording's header" % len(data))
     magic, version, length, cores, marks, period_us, clock_hz, commit, board = FIXED_LAYOUT.unpack_from(data, 0)
@@ -231,6 +232,8 @@ def read(data):
     if length != header_bytes(cores, marks) or length > len(data):
         raise RecordingError("a header of %d cores and %d marks is %d bytes long, not %d, within %d bytes"
                              % (cores, marks, header_bytes(cores, marks), length, len(data)))
+    if clock_hz == 0:
+        raise RecordingError("the recording names a clock of 0 counts a second, so its times are no times")
     figures = [CORE_LAYOUT.unpack_from(data, FIXED_LAYOUT.size + index * CORE_LAYOUT.size) for index in range(cores)]
     names_at = FIXED_LAYOUT.size + cores * CORE_LAYOUT.size
     names = tuple(text(data[names_at + index * TEXT_BYTES:names_at + (index + 1) * TEXT_BYTES]) for index in range(marks))

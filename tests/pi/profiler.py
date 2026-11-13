@@ -148,8 +148,8 @@ def convert(data, trace_path):
         os.makedirs(folder, exist_ok=True)
     with open(trace_path, "wb") as output:
         packets = profiler_trace.write_trace(recording, symbols, output)
-    print("%s holds %d packets of %d cores, written in %.2f s." % (trace_path, packets, len(recording.cores),
-                                                                    time.monotonic() - began))
+    took = time.monotonic() - began
+    print("%s holds %d packets of %d cores, written in %.2f s." % (trace_path, packets, len(recording.cores), took))
     print(profiler_summary.text(profiler_summary.summarize(recording, symbols)))
 
 

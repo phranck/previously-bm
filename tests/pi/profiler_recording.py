@@ -236,7 +236,8 @@ def read(data):
         raise RecordingError("the recording names a clock of 0 counts a second, so its times are no times")
     figures = [CORE_LAYOUT.unpack_from(data, FIXED_LAYOUT.size + index * CORE_LAYOUT.size) for index in range(cores)]
     names_at = FIXED_LAYOUT.size + cores * CORE_LAYOUT.size
-    names = tuple(text(data[names_at + index * TEXT_BYTES:names_at + (index + 1) * TEXT_BYTES]) for index in range(marks))
+    names = tuple(text(data[names_at + index * TEXT_BYTES:names_at + (index + 1) * TEXT_BYTES])
+                  for index in range(marks))
     held = sum(words_held for _, _, words_held, _ in figures) * WORD_BYTES
     if length + held != len(data):
         raise RecordingError("the header says the cores hold %d bytes after its %d, and the recording has %d"

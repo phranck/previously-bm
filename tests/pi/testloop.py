@@ -484,8 +484,8 @@ def claim(host):
         return False
     code_body, _ = exchange(host, CLAIM_CODE_ROUTE)
     code = json.loads(code_body)["code"]
-    _, fields = exchange(host, "/api/password", json.dumps({"password": admin_password(), "code": code}).encode("utf-8"),
-                         "POST", headers=JSON_HEADERS)
+    password_body = json.dumps({"password": admin_password(), "code": code}).encode("utf-8")
+    _, fields = exchange(host, "/api/password", password_body, "POST", headers=JSON_HEADERS)
     keep_session(host, fields)
     return True
 

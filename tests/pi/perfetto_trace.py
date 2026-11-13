@@ -228,7 +228,8 @@ class TraceWriter:
         packet; empty where nothing was."""
         data = b""
         for iid, name in self.event_names.take_new():
-            data += bytes_field(INTERNED_EVENT_NAMES, number_field(INTERNED_IID, iid) + text_field(EVENT_NAME_NAME, name))
+            data += bytes_field(INTERNED_EVENT_NAMES,
+                                number_field(INTERNED_IID, iid) + text_field(EVENT_NAME_NAME, name))
         for iid, name in self.function_names.take_new():
             data += bytes_field(INTERNED_FUNCTION_NAMES,
                                 number_field(INTERNED_IID, iid) + text_field(INTERNED_STRING_STR, name))

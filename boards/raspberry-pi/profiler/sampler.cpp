@@ -81,7 +81,7 @@ struct alignas(kCacheLineBytes) Core {
   /// The function that reads the program counter of the CPU the core emulates; `nullptr`, none, by default.
   GuestPc guest_pc = nullptr;
   /// What `guest_pc` is given; `nullptr` by default.
-  void *guest_context = nullptr;
+  const void *guest_context = nullptr;
   /// Whether the core records: `false` by default, `true` from a start's interrupt to a stop's.
   bool recording = false;
   /// The CPU the core emulates, for the recording's header; `GuestCpu::None` by default.
@@ -368,7 +368,7 @@ void WriteMark(RecordKind kind, Mark mark, std::uint8_t lane) {
   RestoreInterrupts(masks);
 }
 
-void RegisterGuestPc(GuestCpu cpu, GuestPc pc, void *context) {
+void RegisterGuestPc(GuestCpu cpu, GuestPc pc, const void *context) {
   const std::uint64_t masks = MaskInterrupts();
   Core &core = OwnCore();
   core.guest_pc = pc;

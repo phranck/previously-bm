@@ -275,12 +275,34 @@ private:
   /** @brief The machine's spare core (`host/spare_core.h`) as the loop's core. */
   class SpareCore final : public prvsly::dimension::I860Runner::Core {
   public:
+    /** @brief The spare core for one i860. @param core The i860, which outlives this. */
+    explicit SpareCore(const prvsly::dimension::NdI860 &core) : m_pCore(&core) {}
+
     [[nodiscard]] bool Start(void (*run)(void *context), void *context) override;
     void Wait() override;
     void Wake() override;
     void Join() override;
     void EmulatorWait() override;
     void EmulatorWake() override;
+
+  private:
+    /**
+     * @brief What the spare core runs: the loop `Start()` was given. Before it, it names the function that reads
+     *        the i860's program counter to a test build's profiler, on the core whose samples hold it
+     *        (`host/profiler.hpp`), and after it, it takes the name back.
+     * @param context This `SpareCore`.
+     */
+    static void RunLoop(void *context);
+    /**
+     * @brief The i860's program counter, for the profiler's samples of the spare core.
+     * @param context The `NdI860`.
+     * @return `NdI860::Pc()`.
+     */
+    static std::uint32_t ProgramCounter(const void *context);
+
+    const prvsly::dimension::NdI860 *m_pCore;  ///< The i860, from the constructor; never null.
+    void (*m_pRun)(void *context) = nullptr;   ///< The loop `Start()` was given; none before.
+    void *m_pContext = nullptr;                ///< What the loop is given; none before `Start()`.
   };
 
   /**
@@ -304,7 +326,7 @@ private:
   BoardBus m_Bus;                       ///< The board's bus callbacks.
   prvsly::dimension::NdI860 m_Core;     ///< The i860 core.
   RunnerBoard m_RunnerBoard{*this};     ///< The board as the loop runs it.
-  SpareCore m_SpareCore;                ///< The core the loop runs on.
+  SpareCore m_SpareCore{m_Core};        ///< The core the loop runs on.
   /// The loop on the spare core; not started until `set_run_func()` wants it. Where it is not started, `Run()` runs its rounds on the emulator's thread.
   prvsly::dimension::I860Runner m_Runner;
   /// Whether the board has sent a message since the messages were last taken: `false` at the start, `true` from `message_sent()` until `RunnerBoard::TakeMessages()` clears it before it takes them. So it is `true` whenever a message waits, and once more where a message came between the clearing and the taking.

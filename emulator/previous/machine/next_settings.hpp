@@ -10,10 +10,9 @@
  * started again, which waits until NeXTSTEP has shut down
  * (`CloseWithSettings()`). This header names none of Previous's types, so the menu
  * and its host tests use it without Previous. The emulator and the F12 menu
- * call these on core 1. The admin reads them there without yielding, and
- * Circle schedules it only while the emulator waits, so a read never meets a
- * write. A change the admin asks for is a request the emulator carries out
- * (`RequestDimension()`).
+ * call these on the emulator's thread. The admin reads the settings the
+ * emulator last published (`LatestSettings()` in `state.hpp`), and a change it
+ * asks for is a request the emulator carries out (`RequestDimension()`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

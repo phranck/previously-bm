@@ -6,8 +6,8 @@
  * two colors, and switches itself off one wait after its power key or after
  * being switched off, so the desktop admin answers like a Pi whose NeXTSTEP
  * shuts down at once. A test sets what it needs: whether the NeXT runs, how
- * old it is, after how many waits it goes, or never, which keys reach it, and
- * the pictures its screen shows in turn. It records what it was asked and
+ * old it is, the dialog it waits in, after how many waits it goes, or never,
+ * which keys reach it, and the pictures its screen shows in turn. It records what it was asked and
  * after how many waits.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -16,6 +16,7 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_EMULATOR_FIXED_EMULATOR_HPP_
 #define PRVSLY_INTERFACE_ADMIN_EMULATOR_FIXED_EMULATOR_HPP_
 
+#include "core/next/next_dialog.hpp"
 #include "interface/admin-emulator/emulator_source.hpp"
 
 #include <algorithm>
@@ -59,28 +60,22 @@ public:
   FixedEmulator() { SetScreens(kDefaultScreen); }
 
   /**
-   * @brief Whether the NeXT runs.
-   * @return What `SetRunning()` set, or what a switching on or off since made of it; `true` by default.
+   * @brief The NeXT's run as it is set.
+   * @return Whether it runs, as `SetRunning()` set it or a switching on or off
+   *         since made it, `true` by default; whether it can be switched on,
+   *         as `SetReady()` set it, `true` by default; its starts, `1` at the
+   *         start and one more for each switching on; its running seconds, as
+   *         `SetUptime()` set them, `kRunningForSeconds` by default and `0`
+   *         after a switching on, none while it does not run; and its dialog,
+   *         as `SetDialog()` set it, `next::Dialog::None` by default.
    */
-  [[nodiscard]] bool Running() const override { return m_bRunning; }
-
-  /**
-   * @brief Whether the emulator can switch the NeXT on.
-   * @return What `SetReady()` set; `true` by default.
-   */
-  [[nodiscard]] bool Ready() const override { return m_bReady; }
-
-  /**
-   * @brief How often the NeXT has started.
-   * @return `1` at the start, and one more for each switching on.
-   */
-  [[nodiscard]] std::uint32_t Starts() const override { return m_nStarts; }
-
-  /**
-   * @brief How long the NeXT has been running.
-   * @return What `SetUptime()` set, `kRunningForSeconds` by default and `0` after a switching on; none while it does not run.
-   */
-  [[nodiscard]] std::optional<std::uint32_t> UptimeSeconds() const override { return m_bRunning ? std::optional<std::uint32_t>(m_nUptime) : std::nullopt; }
+  [[nodiscard]] EmulatorRun Run() const override {
+    return {.running = m_bRunning,
+            .ready = m_bReady,
+            .starts = m_nStarts,
+            .uptime = m_bRunning ? std::optional<std::uint32_t>(m_nUptime) : std::nullopt,
+            .dialog = m_Dialog};
+  }
 
   /**
    * @brief The power key: the NeXT goes the waits `SetGoesAfterWaits()` set later.
@@ -178,6 +173,9 @@ public:
   /** @brief Sets how long the NeXT has been running. @param seconds Whole seconds. */
   void SetUptime(std::uint32_t seconds) { m_nUptime = seconds; }
 
+  /** @brief Sets the dialog the NeXT waits in. @param dialog The dialog. */
+  void SetDialog(next::Dialog dialog) { m_Dialog = dialog; }
+
   /** @brief Sets whether the power key reaches the NeXT. @param works `false` for a key that does not. */
   void SetPowerWorks(bool works) { m_bPowerWorks = works; }
 
@@ -267,6 +265,7 @@ private:
   bool m_bSwitchOffWorks = true;                           ///< Whether it can be switched off at once; `true` at the start.
   std::uint32_t m_nStarts = 1;                             ///< How often it started; `1` at the start.
   std::uint32_t m_nUptime = kRunningForSeconds;            ///< How long it has been running; `kRunningForSeconds` at the start.
+  next::Dialog m_Dialog = next::Dialog::None;              ///< The dialog it waits in; `next::Dialog::None`, none, at the start.
   std::uint32_t m_nWaits = 0;                              ///< The waits so far; `0` at the start.
   std::optional<std::uint32_t> m_oGoesAfterWaits = 1;      ///< After how many waits it goes once told to; `1` at the start.
   std::optional<std::uint32_t> m_oGoesAtWait{};            ///< At which wait it goes; none at the start.

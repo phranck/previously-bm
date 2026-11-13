@@ -1,12 +1,17 @@
 /**
  * @file state.hpp
- * @brief The dialog the NeXT is waiting in, whether the F12 menu shows, and
- *        the counters the NeXT's speed is measured by, readable without a
+ * @brief Where the NeXT's run is and the dialog it waits in, the settings it
+ *        starts with next and its display, whether the F12 menu shows, and the
+ *        counters the NeXT's speed is measured by, readable without a
  *        screenshot.
  *
  * The front end owns the values and changes them only on the emulator's
- * thread. The admin reads them as structured data instead of inferring them
- * from pixels or from the log (`interface/admin-utcp/system_routes.hpp`).
+ * thread. The admin reads them on its own core as structured data instead of
+ * inferring them from pixels or from the log
+ * (`interface/admin-utcp/system_routes.hpp`). The run, the settings and the
+ * speed are each published whole through a seqlock
+ * (`core/concurrency/seqlock.hpp`), so a reading names one moment, and the
+ * admin never reads Previous's own settings (`ConfigureParams`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -14,12 +19,13 @@
 #ifndef PRVSLY_EMULATOR_PREVIOUS_MACHINE_STATE_HPP_
 #define PRVSLY_EMULATOR_PREVIOUS_MACHINE_STATE_HPP_
 
+#include "core/next/next_dialog.hpp"
 #include "emulator/dimension/i860_faults.hpp"
 #include "emulator/previous/machine/front_calls.h"
+#include "emulator/previous/machine/next_settings.hpp"
 
 #include <cstdint>
 #include <optional>
-#include <string_view>
 
 namespace prvsly::machine {
 
@@ -67,30 +73,100 @@ struct SpeedReading {
   dimension::I860Faults i860_faults{};
 };
 
-/** @brief What currently waits for a person or for NeXTSTEP to finish starting. */
-enum class Dialog {
-  Starting,             ///< A cold reset has occurred and the CPU has not entered its main run yet.
-  None,                 ///< No dialog is waiting for a person.
-  NoStartDiskScsi,      ///< No SCSI drive holds the selected start disk.
-  NoStartDiskOptical,   ///< No optical drive holds the selected start disk.
-  NoStartDiskFloppy,    ///< No floppy drive holds the selected start disk.
-  SwitchedOff,          ///< The NeXT switched itself off.
-  Halted,               ///< The CPU halted.
-  Stopped,              ///< Previous stopped for another reason.
+/**
+ * @brief Where the NeXT's run is, apart from the dialog it waits in, as
+ *        `previous_run.cpp` keeps it.
+ */
+struct RunProgress {
+  /// Whether the NeXT runs, switched on (`NextRuns()` in
+  /// `machine_internal.hpp`): `true` from its start until it switches itself
+  /// off, halts or Previous stops, and again once it starts again; paused by
+  /// the menu, it still runs. `false` at the start and by default.
+  bool running = false;
+  /// Whether Previous runs and can switch the NeXT on: `true` once the NeXT
+  /// has started once, until Previous stops for good; `false` before and
+  /// after, and by default.
+  bool ready = false;
+  /// How often the NeXT has started, a start being every cold reset: the
+  /// first, each switching on after it switched itself off or halted, and
+  /// each restart. From `0`, the default, before the first start up.
+  unsigned starts = 0;
+  /// When the NeXT last started, in seconds on `prvsly_time()`'s clock
+  /// (`host/clock.h`); `0.0` before the first start and by default.
+  double switched_on_at = 0.0;
 };
+
+/** @brief The NeXT's run at one moment, as the emulator's thread last published it. */
+struct NextRun {
+  /// Where the run is; as `RunProgress` has it by default.
+  RunProgress progress{};
+  /// The dialog the NeXT waits in; `next::Dialog::Starting`, a cold reset
+  /// before the CPU's main run, at the start and by default.
+  next::Dialog dialog = next::Dialog::Starting;
+};
+
+/**
+ * @brief The NeXT's settings and its display as the admin's system state
+ *        shows them, as the emulator's thread last published them.
+ */
+struct SettingsReading {
+  /// The settings the NeXT starts with next (`ReadNextSettings()`); as
+  /// `NextSettings` has them by default.
+  NextSettings next{};
+  /// Previous's screen mode (`ConfigureParams.Screen.nMode`); `0` by default.
+  int mode = 0;
+  /// The monitor the host displays (`ConfigureParams.Screen.nSingleModeSlot`):
+  /// `0` for the CPU board's, `2`, `4` or `6` for a NeXTdimension's; `0` by
+  /// default.
+  int single_mode_slot = 0;
+  /// The monitor NeXTSTEP uses as console
+  /// (`ConfigureParams.Dimension.nConsoleSlot`), as `single_mode_slot`; `0`
+  /// by default.
+  int console_slot = 0;
+  /// Whether the console's NeXTdimension has its video memory
+  /// (`nd_vram_for_slot()` in Previous's `dimension.hpp`); `false` by default
+  /// and without a board in the console's slot.
+  bool dimension_present = false;
+  /// Whether that memory may be displayed (`nd_video_enabled()`); `false` by
+  /// default and without it.
+  bool dimension_video_enabled = false;
+
+  /**
+   * @brief Whether two readings are the same.
+   * @param other The other reading.
+   * @return `true` if every part is the same in both.
+   */
+  bool operator==(const SettingsReading &other) const = default;
+};
+
+/**
+ * @brief Publishes the NeXT's settings and its display, on the emulator's
+ *        thread, which alone publishes.
+ *
+ * The emulator publishes them each tick and each round of a wait where they
+ * changed (`PublishSettingsIfChanged()` in `machine_internal.hpp`), never in
+ * the middle of a change or of a save that swaps Previous's settings for a
+ * moment.
+ *
+ * @param reading The settings and the display now.
+ */
+void PublishSettings(const SettingsReading &reading);
+
+/**
+ * @brief The NeXT's settings and its display as the emulator's thread last
+ *        published them; any thread.
+ * @return Every part from one publication; the one `SettingsReading` has by
+ *         default before the first. A read waits only while a publication is
+ *         under way (`Seqlock::Read()`).
+ */
+[[nodiscard]] SettingsReading LatestSettings();
 
 /**
  * @brief Maps the disk kind used by the existing start-disk check.
  * @param disk The kind reported by `MissingStartDisk()`.
  * @return The matching dialog value.
  */
-[[nodiscard]] Dialog DialogOf(prvsly_start_disk disk);
-
-/**
- * @brief Returns the current dialog, which the emulator's thread writes and the admin reads atomically.
- * @return The dialog value; `Dialog::Starting` after a cold reset and before the CPU's main run.
- */
-[[nodiscard]] Dialog CurrentDialog();
+[[nodiscard]] next::Dialog DialogOf(prvsly_start_disk disk);
 
 /**
  * @brief Marks a start-disk check after a cold reset and before the CPU's main run.
@@ -101,17 +177,30 @@ enum class Dialog {
 void NoteStartDiskCheck();
 
 /**
- * @brief Changes the current dialog on the emulator's thread.
+ * @brief Changes the dialog the NeXT waits in and publishes the run with it,
+ *        on the emulator's thread.
  * @param dialog The new dialog value.
  */
-void SetDialog(Dialog dialog);
+void SetDialog(next::Dialog dialog);
 
 /**
- * @brief Gives the stable machine-readable name of a dialog.
- * @param dialog The dialog value.
- * @return Its name, such as `no_start_disk_scsi`; an empty view for an unknown value.
+ * @brief Publishes where the NeXT's run is, with the dialog it waits in, on
+ *        the emulator's thread, which alone publishes.
+ *
+ * `previous_run.cpp` calls it after each change of its run, so `LatestRun()`
+ * never gives a moment the run was not in.
+ *
+ * @param progress Where the run is now.
  */
-[[nodiscard]] std::string_view DialogName(Dialog dialog);
+void NoteRunProgress(const RunProgress &progress);
+
+/**
+ * @brief The NeXT's run as the emulator's thread last published it; any thread.
+ * @return The run, its progress and its dialog from one publication; the one
+ *         `NextRun` has by default before the first publication. A read waits
+ *         only while a publication is under way (`Seqlock::Read()`).
+ */
+[[nodiscard]] NextRun LatestRun();
 
 /**
  * @brief Notes whether the F12 menu shows, on the emulator's thread.
@@ -137,10 +226,10 @@ void SetMenuShown(bool shown);
  * @brief Publishes a reading of the speed's counters as the latest, on the
  *        emulator's thread, which alone publishes.
  *
- * It takes no lock. Each field goes into an atomic of its own between two
- * steps of a count of publications, so `LatestSpeed()` can tell a whole
- * reading from one it read while a publication was under way, and read
- * again. The front end publishes each tick (`Tick()` in
+ * It takes no lock and never waits: the reading goes into a seqlock
+ * (`prvsly::Seqlock` in `core/concurrency/seqlock.hpp`), so `LatestSpeed()`
+ * can tell a whole reading from one it read while a publication was under
+ * way, and read again. The front end publishes each tick (`Tick()` in
  * `machine_internal.hpp`), so the latest reading is a few milliseconds old
  * while the NeXT runs; while the NeXT is paused or waits, as for the menu,
  * it is the last one before that, and its own time says when it was taken.
@@ -152,10 +241,8 @@ void PublishSpeed(const SpeedReading &reading);
 /**
  * @brief The latest reading `PublishSpeed()` published; any thread.
  * @return The reading, every field of it from one publication; none before
- *         the first publication, and none where `kSpeedReadAttempts` reads
- *         in a row (in `state.cpp`) each overlapped a publication, which
- *         happens only where the emulator's thread stopped in the middle of
- *         one.
+ *         the first publication. A read waits only while a publication is
+ *         under way (`Seqlock::Read()`).
  */
 [[nodiscard]] std::optional<SpeedReading> LatestSpeed();
 

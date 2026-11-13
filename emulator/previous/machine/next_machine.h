@@ -64,8 +64,9 @@ const char *prvsly_next_card_root(void);
 void prvsly_next_card_path(char *path, unsigned size, const char *folder, const char *name);
 
 /**
- * @brief Keeps the sound fed and the files written while a menu waits, and
- *        takes up a request to switch the Pi off.
+ * @brief Keeps the sound fed and the files written while a menu waits,
+ *        takes up a request to switch the Pi off, and publishes the settings
+ *        for the admin where they changed.
  *
  * The F12 menu, its messages (`interface/f12/`) and the front end's waits
  * call it on each of their rounds
@@ -279,37 +280,18 @@ int prvsly_next_request_blank_floppy(unsigned bytes, int write_protected);
 void prvsly_next_request_switch_off(void);
 
 /**
- * @brief Whether the NeXT runs, switched on, as the admin tells it.
- * @return `1` from its start until it switches itself off, halts or
- *         Previous stops, and again once it starts again; paused by the
- *         menu, it still runs. `0` otherwise.
- */
-int prvsly_next_runs(void);
-
-/**
- * @brief Whether Previous runs and can switch the NeXT on, as the admin
- *        tells it.
- * @return `1` once the NeXT has started once, until Previous stops for good;
- *         `0` before and after.
- */
-int prvsly_next_previous_runs(void);
-
-/**
  * @brief How often the NeXT has started, a start being every cold reset:
  *        the first, each switching on after it switched itself off or
- *        halted, and each restart.
- * @return The count, from `0` before the first start up. The admin tells by
- *         it a NeXT that somebody switched on again after the admin switched
- *         it off.
+ *        halted, and each restart; the emulator's thread only.
+ *
+ * The front end looks for the start disk after each new start by it
+ * (`emulator/previous/machine/front_end.cpp`). The admin reads the count on
+ * its own core with the rest of the run (`prvsly::machine::LatestRun()` in
+ * `emulator/previous/machine/state.hpp`).
+ *
+ * @return The count, from `0` before the first start up.
  */
 unsigned prvsly_next_starts(void);
-
-/**
- * @brief When the NeXT last started.
- * @return Seconds on `prvsly_time()`'s clock (`host/clock.h`); `0.0` before
- *         the first start. The admin gives the NeXT's running time from it.
- */
-double prvsly_next_switched_on_at(void);
 
 /**
  * @brief Whether a request waits; menus close for one.

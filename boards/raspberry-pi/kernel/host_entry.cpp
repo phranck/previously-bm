@@ -38,6 +38,7 @@
 #include "interface/test-api/testapi.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
+#include "interface/admin-access/claim_code.hpp"
 
 #include <circle/cputhrottle.h>
 #include <circle/machineinfo.h>
@@ -313,11 +314,12 @@ int prvsly_network_address(char *address, unsigned size) {
 }
 
 int prvsly_admin_claim_code(char *code, unsigned size) {
-  const std::optional<std::string_view> shown = prvsly::PublishedClaimCode();
-  if (!shown || size == 0) {
+  std::array<char, prvsly::admin::kClaimCodeDigits> digits{};
+  const std::size_t length = prvsly::PublishedClaimCode(digits);
+  if (length == 0 || size == 0) {
     return 0;
   }
-  prvsly::CopyText(*shown, std::span<char>{code, size});
+  prvsly::CopyText(std::string_view{digits.data(), length}, std::span<char>{code, size});
   return 1;
 }
 

@@ -11,35 +11,52 @@
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
+#include <atomic>
+#include <bit>
+#include <cstdint>
 
 namespace prvsly {
 
 namespace {
 
-/** @brief The code the Pi shows. */
-struct Shown {
-  std::array<char, admin::kClaimCodeDigits> digits{};  ///< The digits; all `0` bytes at the start.
-  std::size_t length = 0;                              ///< The digits in `digits`; `0`, no code, at the start.
-};
+/// The code packed into one word, its first digit in the word's first byte; the bytes after the last digit are `0`.
+using PackedCode = std::uint64_t;
 
-/// The one code shown.
-Shown s_Shown;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one code the Pi shows, see the header
+/// The bytes of a packed code, as `std::bit_cast` gives them and takes them back.
+using CodeBytes = std::array<char, sizeof(PackedCode)>;
+
+static_assert(admin::kClaimCodeDigits <= sizeof(PackedCode), "every digit of a code has a byte of the word");
+static_assert(std::atomic<PackedCode>::is_always_lock_free, "the emulator's core reads the word without a lock");
+
+/// The word without a code: `0`, every byte the end of the digits.
+constexpr PackedCode kNoCode = 0;
+
+/// The one code shown, packed (`Packed()`); `kNoCode` at the start. The word is the whole publication and orders no other memory, so it is stored and loaded relaxed.
+std::atomic<PackedCode> s_nShown{kNoCode};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one code the Pi shows, see the header
+
+/**
+ * @brief A code packed into one word.
+ * @param code The digits; only the first `admin::kClaimCodeDigits` are packed.
+ * @return The word, its first digit in the first byte and `0` in the bytes after the last; `kNoCode` for no digits.
+ */
+PackedCode Packed(std::string_view code) {
+  CodeBytes bytes{};
+  std::copy_n(code.begin(), std::min(code.size(), admin::kClaimCodeDigits), bytes.begin());
+  return std::bit_cast<PackedCode>(bytes);
+}
 
 }  // namespace
 
 void PublishClaimCode(std::optional<std::string_view> code) {
-  s_Shown.length = code ? std::min(code->size(), s_Shown.digits.size()) : 0;
-  if (code) {
-    std::copy_n(code->begin(), s_Shown.length, s_Shown.digits.begin());
-  }
+  s_nShown.store(code ? Packed(*code) : kNoCode, std::memory_order_relaxed);
 }
 
-std::optional<std::string_view> PublishedClaimCode() {
-  if (s_Shown.length == 0) {
-    return std::nullopt;
-  }
-  return std::string_view{s_Shown.digits.data(), s_Shown.length};
+std::size_t PublishedClaimCode(std::span<char> out) {
+  const auto bytes = std::bit_cast<CodeBytes>(s_nShown.load(std::memory_order_relaxed));
+  const std::string_view packed{bytes.data(), admin::kClaimCodeDigits};
+  const std::string_view digits = packed.substr(0, std::min(packed.find('\0'), out.size()));
+  std::ranges::copy(digits, out.begin());
+  return digits.size();
 }
 
 }  // namespace prvsly

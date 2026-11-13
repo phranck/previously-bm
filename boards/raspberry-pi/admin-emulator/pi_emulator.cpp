@@ -10,9 +10,12 @@
 #include "boards/raspberry-pi/circle/task_sleep.hpp"
 #include "core/screenshot/screen_capture.hpp"
 #include "emulator/previous/machine/next_machine.h"
+#include "emulator/previous/machine/state.hpp"
 #include "host/clock.h"
 
 #include <cmath>
+#include <cstdint>
+#include <optional>
 
 namespace prvsly {
 
@@ -21,20 +24,30 @@ namespace {
 /// Milliseconds in a second: `1000`, for a wait given in seconds.
 constexpr double kMillisecondsPerSecond = 1000.0;
 
-}  // namespace
-
-bool PiEmulator::Running() const { return prvsly_next_runs() != 0; }
-
-bool PiEmulator::Ready() const { return prvsly_next_previous_runs() != 0; }
-
-std::uint32_t PiEmulator::Starts() const { return prvsly_next_starts(); }
-
-std::optional<std::uint32_t> PiEmulator::UptimeSeconds() const {
-  if (!Running()) {
+/**
+ * @brief The NeXT's running seconds.
+ * @param progress Where its run is.
+ * @return The whole seconds since `RunProgress::switched_on_at`, rounded
+ *         down, and `0` where the clock has not reached it; none while the
+ *         NeXT does not run.
+ */
+std::optional<std::uint32_t> UptimeOf(const machine::RunProgress &progress) {
+  if (!progress.running) {
     return std::nullopt;
   }
-  const double age = prvsly_time() - prvsly_next_switched_on_at();
+  const double age = prvsly_time() - progress.switched_on_at;
   return age > 0.0 ? static_cast<std::uint32_t>(std::floor(age)) : 0;
+}
+
+}  // namespace
+
+admin::EmulatorRun PiEmulator::Run() const {
+  const machine::NextRun run = machine::LatestRun();
+  return {.running = run.progress.running,
+          .ready = run.progress.ready,
+          .starts = run.progress.starts,
+          .uptime = UptimeOf(run.progress),
+          .dialog = run.dialog};
 }
 
 bool PiEmulator::PressPower() {

@@ -6,8 +6,9 @@
  * (`AdminTask::Run()`). The front end shows the web UI's address with that
  * port (`ShowNetworkAddress` in `emulator/previous/machine/front_end.cpp`,
  * through `prvsly_admin_port()`), so an admin that took its fallback port is
- * found at the address on the screen. The task and the reader run on core 1
- * as Circle's tasks or the emulator, which take turns, so nothing here locks.
+ * found at the address on the screen. The task runs on the admin's core and
+ * the front end on the emulator's, so the port is an atomic that each side
+ * reads and writes whole.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

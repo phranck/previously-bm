@@ -23,6 +23,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/next/next_dialog.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/dimension/i860.hpp"
@@ -106,7 +107,8 @@ constexpr const char *kSwitchedOffLine = "the NeXT switched itself off";
 /// (`prvsly::machine::SwitchOffNow()`): `"the NeXT is switched off at once, as asked"`.
 constexpr const char *kSwitchedOffNowLine = "the NeXT is switched off at once, as asked";
 
-/** @brief Where the run is; only the emulator's thread touches it. */
+/** @brief Where the run is; only the emulator's thread touches it, and it
+ *         publishes the run for the admin after each change (`PublishProgress()`). */
 struct Run {
   /// The NeXT switched itself off: `true` from `Main_RequestQuit()` until
   /// the run takes it up; `false` at the start.
@@ -120,10 +122,10 @@ struct Run {
   bool running = false;
   /// How often the NeXT was started, each cold reset counted
   /// (`Main_SpeedReset()`), from `0` at the start up; the admin tells a NeXT
-  /// that was switched on again by it (`prvsly_next_starts()`).
+  /// that was switched on again by it (`prvsly::machine::RunProgress::starts`).
   unsigned starts = 0;
   /// When the NeXT was last started, in `prvsly_time()`'s seconds; `0.0` at
-  /// the start (`prvsly_next_switched_on_at()`).
+  /// the start (`prvsly::machine::RunProgress::switched_on_at`).
   double switched_on_at = 0.0;
   /// Why Previous stopped, the first reason `prvsly::machine::Stop()` was
   /// given; empty at the start.
@@ -152,6 +154,17 @@ Run s_Run;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the N
  */
 const char *StopText() {
   return s_Run.stop.front() != '\0' ? s_Run.stop.data() : kStopped;
+}
+
+/** @brief Publishes where the run is for the admin, with the dialog the NeXT
+ *         waits in (`prvsly::machine::NoteRunProgress()`); after each change
+ *         of `s_Run.running`, `s_Run.starts`, `s_Run.switched_on_at` and
+ *         `bQuitProgram`. */
+void PublishProgress() {
+  prvsly::machine::NoteRunProgress({.running = prvsly::machine::NextRuns(),
+                                    .ready = s_Run.starts > 0 && !bQuitProgram,
+                                    .starts = s_Run.starts,
+                                    .switched_on_at = s_Run.switched_on_at});
 }
 
 /**
@@ -187,14 +200,14 @@ SpeedReading ReadSpeed() {
 }
 
 void SwitchOffNow() {
-  SetDialog(Dialog::SwitchedOff);
+  SetDialog(next::Dialog::SwitchedOff);
   prvsly_log(kSwitchedOffNowLine);
   s_Run.switched_off = true;
   M68000_Stop();
 }
 
 void Stop(const char *why) {
-  SetDialog(Dialog::Stopped);
+  SetDialog(next::Dialog::Stopped);
   if (s_Run.stop.front() == '\0') {
     CopyText(why, s_Run.stop);
   }
@@ -202,6 +215,7 @@ void Stop(const char *why) {
   line << "Previous stops: " << why;
   prvsly_log(line.CString());
   bQuitProgram = true;
+  PublishProgress();
   M68000_Stop();
 }
 
@@ -248,8 +262,9 @@ const char *RunPrevious(const char *config_file) {
   }
   // Its Main_Loop(), and its CPU thread's starting the CPU again.
   Main_UnPauseEmulation();
-  SetDialog(Dialog::None);
+  SetDialog(next::Dialog::None);
   s_Run.running = true;
+  PublishProgress();
   for (;;) {
     CycInt_AddTimeEvent(kFirstTickMicroseconds, 0, EVENT_MAIN_EVENT);
     M68000_Start();
@@ -258,6 +273,7 @@ const char *RunPrevious(const char *config_file) {
     }
     if (s_Run.switched_off || s_Run.halted) {
       s_Run.running = false;
+      PublishProgress();
       WriteFilesOut();  // what the NeXT wrote last, before anything waits for a person
       // The Pi may have waited for this, and then switches off or restarts now; or the NeXT is to start again at once
       // with the settings the F12 menu held for it.
@@ -287,8 +303,9 @@ const char *RunPrevious(const char *config_file) {
       if (bQuitProgram) {
         return StopText();
       }
-      SetDialog(Dialog::None);
+      SetDialog(next::Dialog::None);
       s_Run.running = true;
+      PublishProgress();
     }
   }
 }
@@ -301,18 +318,12 @@ int prvsly_next_speed_percent() {
   return prvsly::Percent(s_Run.speed);
 }
 
-int prvsly_next_runs() { return prvsly::machine::NextRuns() ? 1 : 0; }
-
-int prvsly_next_previous_runs() { return s_Run.starts > 0 && !bQuitProgram ? 1 : 0; }
-
 unsigned prvsly_next_starts() { return s_Run.starts; }
-
-double prvsly_next_switched_on_at() { return s_Run.switched_on_at; }
 
 /** @brief The NeXT starts, at each cold reset (Previous's `reset.c`): the
  *         speed is measured again from Previous's real time and the CPU's
- *         cycles now, and the start is counted and its time kept
- *         (`prvsly_next_starts()`, `prvsly_next_switched_on_at()`). */
+ *         cycles now, and the start is counted and its time kept and
+ *         published (`prvsly_next_starts()`, `PublishProgress()`). */
 void Main_SpeedReset() {
   std::uint64_t real_time = 0;
   std::uint64_t host_time = 0;
@@ -320,8 +331,9 @@ void Main_SpeedReset() {
   s_Run.speed_time = real_time;
   s_Run.speed_cycles = nCyclesMainCounter;
   s_Run.switched_on_at = prvsly_time();
-  prvsly::machine::SetDialog(prvsly::machine::Dialog::Starting);
+  prvsly::machine::SetDialog(prvsly::next::Dialog::Starting);
   ++s_Run.starts;
+  PublishProgress();
 }
 
 /**
@@ -382,7 +394,7 @@ bool Main_UnPauseEmulation() {
  * (`WaitToRestart()`).
  */
 void Main_Halt() {
-  prvsly::machine::SetDialog(prvsly::machine::Dialog::Halted);
+  prvsly::machine::SetDialog(prvsly::next::Dialog::Halted);
   prvsly_log("the NeXT's CPU halted");
   s_Run.halted = true;
   M68000_Stop();
@@ -393,7 +405,7 @@ void Main_Halt() {
  *         the run shows the Switched Off message (`WaitToRestart()`); whether
  *         Previous asks to confirm is left aside. */
 void Main_RequestQuit(bool /*confirm*/) {
-  prvsly::machine::SetDialog(prvsly::machine::Dialog::SwitchedOff);
+  prvsly::machine::SetDialog(prvsly::next::Dialog::SwitchedOff);
   prvsly_log(kSwitchedOffLine);
   s_Run.switched_off = true;
   M68000_Stop();

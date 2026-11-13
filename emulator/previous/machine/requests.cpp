@@ -34,6 +34,7 @@
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
+#include "emulator/previous/machine/state.hpp"
 #include "host/clock.h"
 #include "host/log.h"
 #include "host/system.h"
@@ -624,7 +625,8 @@ int prvsly_next_request_blank_floppy(unsigned bytes, int write_protected) {
 }
 
 int prvsly_next_pending_requests() {
-  const bool runs = prvsly::machine::NextRuns();
+  // Any core asks, so whether the NeXT runs comes from the run the emulator published.
+  const bool runs = prvsly::machine::LatestRun().progress.running;
   const bool waits = prvsly::machine::PowerRequested() || Raised(s_Requests.restart) || s_Requests.start_from.Holds() || s_Requests.drive.Holds() ||
                      s_Requests.connection.Holds() || s_Requests.eject.Holds() || s_Requests.blank_floppy.Holds() ||
                      s_Requests.dimension.Holds();

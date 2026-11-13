@@ -11,6 +11,7 @@
 #include "emulator/previous/machine/state.hpp"
 
 #include "core/testing/check.hpp"
+#include "emulator/dimension/i860_faults.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -45,6 +46,28 @@ constexpr int kM68kMegahertz = 25;
 constexpr std::uint64_t kSecondI860 = 33000000;
 /// The i860's clock in both: `33` MHz.
 constexpr int kI860Megahertz = 33;
+/// The data access faults the second's i860 has taken: `3`.
+constexpr std::uint64_t kSecondDataAccessFaults = 3;
+/// The trap instructions it has taken: `5`.
+constexpr std::uint64_t kSecondTrapInstructions = 5;
+/// Where its last fault, a data access fault, happened: `0xf8001234`.
+constexpr std::uint32_t kSecondLastFaultAddress = 0xf8001234U;
+
+/**
+ * @brief The faults of the second reading's i860.
+ * @return `kSecondDataAccessFaults` data access faults, `kSecondTrapInstructions` trap instructions, and a data access
+ *         fault at `kSecondLastFaultAddress` the last.
+ */
+prvsly::dimension::I860Faults SecondFaults() {
+  using prvsly::dimension::FaultIndex;
+  using prvsly::dimension::I860Fault;
+  prvsly::dimension::I860Faults faults;
+  faults.counts.at(FaultIndex(I860Fault::kDataAccess)) = kSecondDataAccessFaults;
+  faults.counts.at(FaultIndex(I860Fault::kTrapInstruction)) = kSecondTrapInstructions;
+  faults.last = I860Fault::kDataAccess;
+  faults.last_address = kSecondLastFaultAddress;
+  return faults;
+}
 
 /** @brief No reading before the first publication, and then the latest, whole, with its board or without. */
 void TestSpeedPublication() {
@@ -56,17 +79,22 @@ void TestSpeedPublication() {
                 .i860_megahertz = kI860Megahertz});
   const std::optional<SpeedReading> first = LatestSpeed();
   Check(first && first->uptime_microseconds == kFirstMicroseconds && first->m68k_cycles == kFirstM68k &&
-            first->m68k_megahertz == kM68kMegahertz && !first->i860_cycles && first->i860_megahertz == kI860Megahertz,
+            first->m68k_megahertz == kM68kMegahertz && !first->i860_cycles && first->i860_megahertz == kI860Megahertz &&
+            !first->i860_halted && first->i860_faults == prvsly::dimension::I860Faults{},
         "state", "a published reading without a board is read back as it was");
   PublishSpeed({.uptime_microseconds = kSecondMicroseconds,
                 .m68k_cycles = kSecondM68k,
                 .m68k_megahertz = kM68kMegahertz,
                 .i860_cycles = kSecondI860,
-                .i860_megahertz = kI860Megahertz});
+                .i860_megahertz = kI860Megahertz,
+                .i860_halted = true,
+                .i860_faults = SecondFaults()});
   const std::optional<SpeedReading> second = LatestSpeed();
   Check(second && second->uptime_microseconds == kSecondMicroseconds && second->m68k_cycles == kSecondM68k &&
             second->i860_cycles == kSecondI860,
         "state", "the next replaces it, its board's count with it");
+  Check(second && second->i860_halted && second->i860_faults == SecondFaults(), "state",
+        "and its i860's halt and every count of its faults with the last fault and its address");
 }
 
 /** @brief The F12 menu shows only between the two notes of its turn. */

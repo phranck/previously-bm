@@ -363,6 +363,10 @@ std::optional<std::uint64_t> i860_cpu_device::ActiveCyclesRun() {
   return s_Active->m_Core.CyclesRun() + s_Active->m_Runner.Rested();
 }
 
+bool i860_cpu_device::ActiveHalted() { return s_Active != nullptr && s_Active->m_Core.IsHalted(); }
+
+prvsly::dimension::I860Faults i860_cpu_device::ActiveFaults() { return s_Active != nullptr ? s_Active->m_Core.Faults() : prvsly::dimension::I860Faults{}; }
+
 void i860_cpu_device::Run(int cycles) {
   if (s_Active == nullptr) {
     return;

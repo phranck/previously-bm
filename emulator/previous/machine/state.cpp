@@ -8,7 +8,9 @@
 
 #include "emulator/previous/machine/state.hpp"
 
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 
 namespace prvsly::machine {
@@ -61,6 +63,14 @@ struct PublishedSpeed {
   std::atomic<std::uint64_t> i860_cycles{0};
   /// `SpeedReading::i860_megahertz` of the latest; `0` at the start.
   std::atomic<int> i860_megahertz{0};
+  /// `SpeedReading::i860_halted` of the latest; `false` at the start.
+  std::atomic<bool> i860_halted{false};
+  /// `SpeedReading::i860_faults`' counts of the latest, each at its index; all `0` at the start.
+  std::array<std::atomic<std::uint64_t>, dimension::kI860FaultKinds> i860_fault_counts{};
+  /// `SpeedReading::i860_faults`' last fault of the latest; `I860Fault::kNone` at the start.
+  std::atomic<dimension::I860Fault> i860_last_fault{dimension::I860Fault::kNone};
+  /// `SpeedReading::i860_faults`' last fault's address of the latest; `0` at the start.
+  std::atomic<std::uint32_t> i860_last_fault_address{0};
 };
 
 /// The current dialog; the emulator's thread writes it and the admin reads it.
@@ -127,6 +137,12 @@ void PublishSpeed(const SpeedReading &reading) {
   s_Speed.i860_active.store(reading.i860_cycles.has_value(), std::memory_order_release);
   s_Speed.i860_cycles.store(reading.i860_cycles.value_or(0), std::memory_order_release);
   s_Speed.i860_megahertz.store(reading.i860_megahertz, std::memory_order_release);
+  s_Speed.i860_halted.store(reading.i860_halted, std::memory_order_release);
+  for (std::size_t index = 0; index < dimension::kI860FaultKinds; ++index) {
+    s_Speed.i860_fault_counts.at(index).store(reading.i860_faults.counts.at(index), std::memory_order_release);
+  }
+  s_Speed.i860_last_fault.store(reading.i860_faults.last, std::memory_order_release);
+  s_Speed.i860_last_fault_address.store(reading.i860_faults.last_address, std::memory_order_release);
   s_Speed.sequence.store(writing + 1, std::memory_order_release);
 }
 
@@ -140,6 +156,12 @@ std::optional<SpeedReading> LatestSpeed() {
     const bool i860_active = s_Speed.i860_active.load(std::memory_order_acquire);
     const std::uint64_t i860_cycles = s_Speed.i860_cycles.load(std::memory_order_acquire);
     reading.i860_megahertz = s_Speed.i860_megahertz.load(std::memory_order_acquire);
+    reading.i860_halted = s_Speed.i860_halted.load(std::memory_order_acquire);
+    for (std::size_t index = 0; index < dimension::kI860FaultKinds; ++index) {
+      reading.i860_faults.counts.at(index) = s_Speed.i860_fault_counts.at(index).load(std::memory_order_acquire);
+    }
+    reading.i860_faults.last = s_Speed.i860_last_fault.load(std::memory_order_acquire);
+    reading.i860_faults.last_address = s_Speed.i860_last_fault_address.load(std::memory_order_acquire);
     const std::uint64_t after = s_Speed.sequence.load(std::memory_order_relaxed);
     if (before != after || before % kStepsPerPublication != 0) {
       continue;

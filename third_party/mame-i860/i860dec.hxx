@@ -1648,19 +1648,29 @@ void NdI860::insn_fldy (uint32_t insn)
 	/* FIXME: Copy result-status bits to fsr from last stage.  */
 	if (!piped)
 	{
-		/* Scalar version writes the current result to fdest.  */
-		/* Read data at 'eff' into freg 'fdest' (reads to f0 or f1 are
-		   thrown away).  */
-		if (fdest > 1)
+		/* Scalar version writes fdest and the registers after it that
+		   the load fills.  The data goes through a buffer, because f0
+		   and f1 always read 0 while the registers above them take their
+		   words: a quad load into f0 writes f2 and f3, which is how the
+		   NeXTdimension kernel's return from a trap restores them.  A
+		   load that traps writes no register.  */
+		const uint32_t registers = static_cast<uint32_t>(size) / 4;
+		uint8_t buffer[16] = {};
+		fp_readmem_emu (eff, size, buffer);
+		if (!m_pending_trap)
 		{
-			/* Kept for the snapshot of a later fault (TakeSnapshot()).  */
-			NoteFloatWrite (fdest, static_cast<uint32_t>(size) / 4);
-			if (size == 4)
-				fp_readmem_emu (eff, size, (uint8_t *)&(m_frg[4 * (31 - fdest)]));
-			else if (size == 8)
-				fp_readmem_emu (eff, size, (uint8_t *)&(m_frg[4 * (31 - (fdest + 1))]));
-			else if (size == 16)
-				fp_readmem_emu (eff, size, (uint8_t *)&(m_frg[4 * (31 - (fdest + 3))]));
+			/* The buffer holds the registers as the register file does,
+			   the highest-numbered first.  */
+			for (uint32_t index = 0; index < registers; ++index)
+			{
+				const uint32_t reg = fdest + registers - 1 - index;
+				if (reg > 1)
+				{
+					std::memcpy (&m_frg[4 * (31 - reg)], &buffer[4 * index], 4);
+					/* Kept for the snapshot of a later fault (TakeSnapshot()).  */
+					NoteFloatWrite (reg, 1);
+				}
+			}
 		}
 	}
 	else

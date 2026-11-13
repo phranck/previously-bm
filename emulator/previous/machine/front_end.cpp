@@ -51,6 +51,7 @@
 #include "host/log.h"
 #include "host/networking.h"
 #include "host/picture.h"
+#include "host/profiler.hpp"
 #include "host/settings.h"
 #include "host/system.h"
 
@@ -250,8 +251,10 @@ void ShowNextAgain() {
  *         their rows are copied again next time. The copy's time and the
  *         time of the front end's own drawing are added to the frame's parts
  *         (`PRVSLY_FRAME_COPY` and `PRVSLY_FRAME_OVERLAY` in
- *         `emulator/previous/profile/profile.h`). */
+ *         `emulator/previous/profile/profile.h`). A test build's profiler
+ *         records the frame as a step (`prvsly::profiler::Mark::NextFrame`). */
 void ShowFrame() {
+  const prvsly::profiler::Step frame{prvsly::profiler::Mark::NextFrame};
   const double start = prvsly_time();
   prvsly_next_screen_copy(0);
   const double copied = prvsly_time();

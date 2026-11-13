@@ -49,7 +49,8 @@ inline constexpr bool kBuilt = false;
 enum class Mark : std::uint8_t {
   /// The emulator shows one frame of the NeXT's picture. Lane `0`.
   NextFrame = 0,
-  /// The admin answers one request, from its head read to its answer sent. The lane is the connection's slot.
+  /// The admin answers one request, from the request received whole to its answer sent, which for an event stream
+  /// is its head. The lane is the connection's slot.
   AdminRequest = 1,
 };
 

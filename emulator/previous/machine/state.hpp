@@ -137,10 +137,10 @@ void SetMenuShown(bool shown);
  * @brief Publishes a reading of the speed's counters as the latest, on the
  *        emulator's thread, which alone publishes.
  *
- * It takes no lock. Each field goes into an atomic of its own between two
- * steps of a count of publications, so `LatestSpeed()` can tell a whole
- * reading from one it read while a publication was under way, and read
- * again. The front end publishes each tick (`Tick()` in
+ * It takes no lock and never waits: the reading goes into a seqlock
+ * (`prvsly::Seqlock` in `core/concurrency/seqlock.hpp`), so `LatestSpeed()`
+ * can tell a whole reading from one it read while a publication was under
+ * way, and read again. The front end publishes each tick (`Tick()` in
  * `machine_internal.hpp`), so the latest reading is a few milliseconds old
  * while the NeXT runs; while the NeXT is paused or waits, as for the menu,
  * it is the last one before that, and its own time says when it was taken.
@@ -152,10 +152,9 @@ void PublishSpeed(const SpeedReading &reading);
 /**
  * @brief The latest reading `PublishSpeed()` published; any thread.
  * @return The reading, every field of it from one publication; none before
- *         the first publication, and none where `kSpeedReadAttempts` reads
- *         in a row (in `state.cpp`) each overlapped a publication, which
- *         happens only where the emulator's thread stopped in the middle of
- *         one.
+ *         the first publication, and none where `Seqlock::kReadAttempts`
+ *         reads in a row each overlapped a publication, which happens only
+ *         where the emulator's thread stopped in the middle of one.
  */
 [[nodiscard]] std::optional<SpeedReading> LatestSpeed();
 

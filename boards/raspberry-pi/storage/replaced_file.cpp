@@ -157,18 +157,18 @@ bool WriteReplaced(std::string_view path, std::span<const char> bytes) {
   return WriteHeld(path, bytes);
 }
 
-Replacement ReplaceIfUnchanged(std::string_view path, std::string_view was, std::span<const char> bytes) {
+Replacement ReplaceIfUnchanged(std::string_view path, const TextChange &change) {
   const Turn turn = Turn::Take(SharedFilesTurn());
   // One byte more than the earlier read, so a file that grew since reads as longer.
-  std::vector<char> buffer(was.size() + 1);
+  std::vector<char> buffer(change.was.size() + 1);
   const ReplacedRead read = ReadHeld(path, buffer);
   if (!read.opened) {
     return read.absent ? Replacement::kChanged : Replacement::kFailed;
   }
-  if (std::string_view{buffer.data(), read.length} != was) {
+  if (std::string_view{buffer.data(), read.length} != change.was) {
     return Replacement::kChanged;
   }
-  return WriteHeld(path, bytes) ? Replacement::kReplaced : Replacement::kFailed;
+  return WriteHeld(path, change.becomes) ? Replacement::kReplaced : Replacement::kFailed;
 }
 
 }  // namespace prvsly::card

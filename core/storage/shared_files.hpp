@@ -33,6 +33,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <string_view>
 
 namespace prvsly {
 
@@ -41,6 +42,12 @@ enum class Replacement : std::uint8_t {
   kReplaced,  ///< The file still held what the caller read, and holds the new text now.
   kChanged,   ///< Another writer changed the file since the caller read it, so it was left as it is.
   kFailed,    ///< The file could not be read or written, and holds what it held.
+};
+
+/** @brief A file's content as a caller read it, and what the caller replaces it with only while the file still holds that. */
+struct TextChange {
+  std::string_view was{};      ///< The content as the caller read it; empty by default, an empty file.
+  std::string_view becomes{};  ///< The content the file is to hold instead; empty by default, an empty file.
 };
 
 /**

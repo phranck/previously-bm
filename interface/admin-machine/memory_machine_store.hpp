@@ -73,20 +73,19 @@ public:
    * A text `ChangeBeforeNextReplace()` gave is put in the file first, as another writer would put it between the caller's read and this call.
    *
    * @param file Which file.
-   * @param was The file's text as the caller read it.
-   * @param text The new text.
-   * @return `Replacement::kChanged` where the file holds anything other than @p was, or none; otherwise what `Replace()` answers, `kReplaced` for `true` and `kFailed` for `false`.
+   * @param change The file's text as the caller read it, and the new text.
+   * @return `Replacement::kChanged` where the file holds anything other than what the caller read, or none; otherwise what `Replace()` answers, `kReplaced` for `true` and `kFailed` for `false`.
    */
-  [[nodiscard]] Replacement ReplaceIfUnchanged(StoredFile file, std::string_view was, std::string_view text) override {
+  [[nodiscard]] Replacement ReplaceIfUnchanged(StoredFile file, const TextChange &change) override {
     if (m_ChangeBeforeReplace) {
       Put(file, *m_ChangeBeforeReplace);
       m_ChangeBeforeReplace.reset();
     }
     const std::optional<std::string> &now = KeptOf(file).text;
-    if (!now || *now != was) {
+    if (!now || *now != change.was) {
       return Replacement::kChanged;
     }
-    return Replace(file, text) ? Replacement::kReplaced : Replacement::kFailed;
+    return Replace(file, change.becomes) ? Replacement::kReplaced : Replacement::kFailed;
   }
 
   /**

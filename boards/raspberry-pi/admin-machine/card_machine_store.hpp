@@ -51,11 +51,10 @@ public:
   /**
    * @brief Replaces one file on the card only where it still holds what was read, through `card::ReplaceIfUnchanged()`.
    * @param file Which file.
-   * @param was The file's text as `Read()` found it.
-   * @param text The new bytes, at most `admin::kStoredBytesMax`.
-   * @return `Replacement::kReplaced` once the new file is in place; `kChanged` where the card's file holds anything else now; `kFailed` if the text is too long or the card refuses a step.
+   * @param change The file's text as `Read()` found it, and the new bytes, at most `admin::kStoredBytesMax`.
+   * @return `Replacement::kReplaced` once the new file is in place; `kChanged` where the card's file holds anything else now; `kFailed` if the new text is too long or the card refuses a step.
    */
-  [[nodiscard]] Replacement ReplaceIfUnchanged(admin::StoredFile file, std::string_view was, std::string_view text) override;
+  [[nodiscard]] Replacement ReplaceIfUnchanged(admin::StoredFile file, const TextChange &change) override;
 
   /**
    * @brief When one file on the card was last written.

@@ -20,11 +20,11 @@ bool RecordingBytes::Assign(const Header &header, std::span<const HeldRuns> core
   }
   std::size_t words = 0;
   auto figures = header.cores.begin();
-  auto place = m_Runs.begin();
+  std::size_t place = 0;
   for (const HeldRuns &core : cores) {
     std::size_t held = 0;
     for (const std::span<const std::uint32_t> run : core) {
-      *place = run;
+      m_Runs.at(place) = run;
       ++place;
       held += run.size();
     }

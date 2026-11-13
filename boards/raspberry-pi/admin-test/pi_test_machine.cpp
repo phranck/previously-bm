@@ -125,11 +125,11 @@ admin::ProfileStopped PiTestMachine::StopProfile() {
                                 .core_count = kPiCores};
   const std::array<profiler::CoreFigures, kPiCores> figures = FiguresOfEveryCore();
   std::uint64_t words_held = 0;
-  auto of_core = stopped.cores.begin();
-  for (const profiler::CoreFigures &core : figures) {
-    *of_core = {.bytes_written = core.words_written * kWordBytes, .records_overwritten = core.records_overwritten};
-    ++of_core;
-    words_held += core.words_held;
+  std::size_t core = 0;
+  for (const profiler::CoreFigures &of_core : figures) {
+    stopped.cores.at(core) = {.bytes_written = of_core.words_written * kWordBytes, .records_overwritten = of_core.records_overwritten};
+    ++core;
+    words_held += of_core.words_held;
   }
   stopped.bytes = profiler::HeaderBytes(kPiCores, profiler::kMarkNames.size()) + words_held * kWordBytes;
   LogLine(kProfileLogSource, LogNotice) << "Recording stopped, it holds " << Fixed{stopped.seconds_held, kLoggedSecondsDecimals} << " s in " << stopped.bytes << " bytes";

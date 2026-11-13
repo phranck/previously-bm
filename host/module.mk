@@ -4,4 +4,6 @@ MODULES += host
 host.interface := host/admin.h host/clock.h host/input.h host/log.h host/networking.h host/picture.h host/profiler.hpp host/settings.h host/sound_output.h host/spare_core.h host/system.h host/view.hpp
 host.sources :=
 host.depends := core/profiler
-host.tests :=
+host.test_depends := core/testing
+host.tests := host/profiler_test
+host/profiler_test.sources := host/profiler_test.cpp

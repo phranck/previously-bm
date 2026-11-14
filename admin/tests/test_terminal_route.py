@@ -30,6 +30,8 @@ def service(tmp_path, readable_config):
     difference: this route is the one place in the service where what decides
     is sshd rather than anything of ours.
     """
+    helper = terminal.Helper()
+    server.Handler.terminal_helper = helper
     server.Handler.settings = settings_for(tmp_path)
     server.Handler.password = Password(tmp_path / "password")
     server.Handler.sessions = Sessions()
@@ -40,6 +42,7 @@ def service(tmp_path, readable_config):
     yield httpd.server_address, server.Handler.sessions.open()
     httpd.shutdown()
     httpd.server_close()
+    helper.close()
 
 
 #: Where `ask` says a request comes from when it is not told: the service's own

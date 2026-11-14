@@ -167,6 +167,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     #: attribute because there is one server, and http.server makes a handler
     #: per request.
     terminals = threading.Lock()
+    #: The process main() forked before any server or background thread. It is
+    #: passed explicitly to every terminal session; a request never forks.
+    terminal_helper = None
     #: The streams of readings that are open, for the same reason.
     streams = StreamCount()
     server_version = "previously/" + VERSION
@@ -948,7 +951,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # A browser that connects and says nothing would otherwise hold
             # the one session there is for as long as it liked.
             self.connection.settimeout(terminal.FIRST_WORD_SECONDS)
-            session = terminal.open_for(connection)
+            session = terminal.open_for(connection, self.terminal_helper)
             if session is None:
                 return connection.close()
             self.connection.settimeout(None)
@@ -1413,18 +1416,24 @@ def names_this_machine(host):
     return name in {"localhost", own, short, short + ".local"}
 
 
-def serve(settings, password=None):
+def serve(settings, password=None, terminal_helper=None):
     """Runs the service until it is stopped.
 
     @param settings - Settings, which says where to bind and what to read.
     @param password - Password, or None. Without one, every change is refused.
+    @param terminal_helper - The terminal.Helper main() created before this
+      call. Required, so the service can never create one after threads exist.
+    @raises ValueError where no helper was passed.
 
     The sessions and the attempt count are made here rather than handed in,
     because both are this run's own: a restart signs everybody out and forgets
     who was guessing.
     """
+    if terminal_helper is None:
+        raise ValueError("a prefork terminal helper is required")
     Handler.settings = settings
     Handler.password = password
+    Handler.terminal_helper = terminal_helper
     Handler.sessions = Sessions()
     Handler.attempts = Attempts()
     address = (settings.address, settings.port)

@@ -52,10 +52,20 @@ constexpr std::string_view kTrailingBlanks = " \t\r";
 constexpr std::string_view kNoName = "it names no network";
 /// The fault of a name longer than `kSsidBytesMax` bytes.
 constexpr std::string_view kLongName = "the network's name is too long";
+/// The fault of a name containing a byte that changes the file's structure.
+constexpr std::string_view kBadNameBytes = "the network's name contains a NUL or line break";
 /// The fault of a password neither empty nor of a length WPA takes.
 constexpr std::string_view kBadPassword = "the password is too short or too long";
-/// The fault of a country code of another length than `kWifiCountryBytes`.
-constexpr std::string_view kBadCountry = "the country code has the wrong length";
+/// The fault of a password containing a byte Circle's WPA rejects.
+constexpr std::string_view kBadPasswordBytes = "the password contains a control byte";
+/// The fault of a country code other than two ASCII capital letters.
+constexpr std::string_view kBadCountry = "the country code is not two ASCII capital letters";
+/// The bytes a name cannot hold without ending or changing its line.
+constexpr std::string_view kInvalidNameBytes{"\0\n\r", 3};
+/// The first byte Circle's WPA accepts in a passphrase: space, `32`.
+constexpr unsigned char kWpaFirstPrintable = 32;
+/// Delete, the other byte Circle's WPA rejects in a passphrase: `127`.
+constexpr unsigned char kWpaDelete = 127;
 
 /**
  * @brief Text without the blanks at its end.
@@ -138,11 +148,21 @@ std::string_view WifiConfigFault(const WifiConfig &config) {
   if (config.name.size() > kSsidBytesMax) {
     return kLongName;
   }
+  if (config.name.find_first_of(kInvalidNameBytes) != std::string_view::npos) {
+    return kBadNameBytes;
+  }
   if (!config.password.empty() &&
       (config.password.size() < kWifiPasswordBytesMin || config.password.size() > kWifiPasswordBytesMax)) {
     return kBadPassword;
   }
-  if (config.country.size() != kWifiCountryBytes) {
+  if (std::ranges::any_of(config.password, [](char byte) {
+        const auto value = static_cast<unsigned char>(byte);
+        return value < kWpaFirstPrintable || value == kWpaDelete;
+      })) {
+    return kBadPasswordBytes;
+  }
+  if (config.country.size() != kWifiCountryBytes ||
+      std::ranges::any_of(config.country, [](char letter) { return letter < 'A' || letter > 'Z'; })) {
     return kBadCountry;
   }
   return {};

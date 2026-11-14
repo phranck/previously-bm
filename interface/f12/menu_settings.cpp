@@ -480,7 +480,7 @@ void OrderNetworks(std::span<prvsly_wifi_network> networks) {
 
 std::string_view NetworkName(const prvsly_wifi_network &network) {
   const std::span<const char> ssid{network.ssid};
-  return {ssid.data(), static_cast<std::size_t>(std::ranges::find(ssid, '\0') - ssid.begin())};
+  return {ssid.data(), std::min<std::size_t>(network.ssid_length, ssid.size() - 1)};
 }
 
 std::string_view NetworkNote(const prvsly_wifi_network &network) {

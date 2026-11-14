@@ -23,16 +23,16 @@
 
 namespace prvsly {
 
-/// The fewest characters a Wi-Fi password has: `8`. Circle's WPA refuses a
+/// The fewest bytes a Wi-Fi password has: `8`. Circle's WPA refuses a
 /// shorter passphrase and the file with it (`wpa_config_parse_psk` in
 /// `addon/wlan/hostap/wpa_supplicant/config.c`).
 inline constexpr std::size_t kWifiPasswordBytesMin = 8;
-/// The most characters a Wi-Fi password has: `63`, WPA's longest passphrase,
+/// The most bytes a Wi-Fi password has: `63`, WPA's longest passphrase,
 /// which Circle's WPA holds to as well.
 inline constexpr std::size_t kWifiPasswordBytesMax = 63;
-/// The letters of a country code: `2`. Circle's WPA refuses a shorter one
-/// and the file with it (`wpa_config_process_country` in `config.c`), and
-/// reads no more.
+/// The ASCII capital letters of a country code: `2`. Circle's WPA refuses a
+/// shorter one and the file with it (`wpa_config_process_country` in
+/// `config.c`), and reads no more.
 inline constexpr std::size_t kWifiCountryBytes = 2;
 /// The country without a file or without a `country` line: `"US"`, as the
 /// card's template (`sdcard/wpa_supplicant.conf.example`) has it.
@@ -45,14 +45,16 @@ inline constexpr std::size_t kWifiConfigBytesMax = 1024;
 
 /** @brief What the Wi-Fi file says: the network the Pi joins. */
 struct WifiConfig {
-  /// The network's name, UTF-8, `1` to `kSsidBytesMax` bytes
-  /// (`core/network/wifi_scan.hpp`); empty, the default, for no network.
+  /// The network's name as `1` to `kSsidBytesMax` raw bytes
+  /// (`core/network/wifi_scan.hpp`), without NUL or a line break. It need not
+  /// be valid UTF-8. Empty, the default, means no network.
   std::string_view name{};
-  /// Its password, `kWifiPasswordBytesMin` to `kWifiPasswordBytesMax`
-  /// characters for a secure network; empty, the default, for an open one.
+  /// Its password, empty for an open network or `kWifiPasswordBytesMin` to
+  /// `kWifiPasswordBytesMax` bytes without the control bytes Circle's WPA
+  /// rejects. Empty by default.
   std::string_view password{};
-  /// The country whose rules the channels follow, `kWifiCountryBytes`
-  /// letters such as `"AT"`; `kWifiCountryDefault` by default.
+  /// The country whose rules the channels follow, `kWifiCountryBytes` ASCII
+  /// capital letters such as `"AT"`; `kWifiCountryDefault` by default.
   std::string_view country = kWifiCountryDefault;
 };
 
@@ -65,7 +67,7 @@ struct WifiConfig {
  * stands. A value in quotes runs to the line's last quote, as Circle's WPA
  * reads it (`wpa_config_parse_string` in `src/utils/common.c`); one without
  * a closing quote, or without quotes, to the line's end, blanks after it
- * left out.
+ * left out. Quotes and backslashes inside a quoted value stay literal bytes.
  *
  * @param text The file's text, any; empty for no file.
  * @return What it says, its views into @p text; no name or password where it
@@ -78,10 +80,11 @@ struct WifiConfig {
  *        not join its network.
  * @param config The name, password and country.
  * @return Empty where it can be written; otherwise what is wrong, as a clause
- *         for the log: no name or one longer than `kSsidBytesMax` bytes, a
- *         password neither empty nor of `kWifiPasswordBytesMin` to
- *         `kWifiPasswordBytesMax` characters, or a country of other than
- *         `kWifiCountryBytes` letters.
+ *         for the log: no name, one longer than `kSsidBytesMax` bytes, or one
+ *         with NUL or a line break; a password neither empty nor of
+ *         `kWifiPasswordBytesMin` to `kWifiPasswordBytesMax` bytes, or one with
+ *         a control byte Circle's WPA rejects; or a country other than
+ *         `kWifiCountryBytes` ASCII capital letters.
  */
 [[nodiscard]] std::string_view WifiConfigFault(const WifiConfig &config);
 

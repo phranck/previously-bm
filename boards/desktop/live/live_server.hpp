@@ -54,6 +54,12 @@ inline constexpr std::string_view kSoundRateField = "X-Sound-Rate";
 /// `200`. A request that is not whole by then is answered `404`.
 inline constexpr int kRequestMilliseconds = 200;
 
+/// How long a send may make no progress, in milliseconds: `200`, the same
+/// deadline the live protocol gives a request's arrival. The limit restarts
+/// after bytes are sent, so an active large response is not cut off; only a
+/// connection that stops accepting bytes is closed.
+inline constexpr int kLiveSendMilliseconds = 200;
+
 /// The connections answered at most each `LiveServer::Poll()`: `16`, also
 /// the most kept waiting until then. The page has two loops and a few
 /// clicks open at a time.

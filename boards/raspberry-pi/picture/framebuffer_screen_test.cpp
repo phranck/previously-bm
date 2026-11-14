@@ -262,7 +262,7 @@ void TestSinglePage() {
   Check(framebuffer->VirtualY() == 0 && framebuffer->VerticalSyncs() == 1, kName, "but it can still wait for a vertical sync");
 }
 
-/** @brief Yields before a due vertical blank and keeps the shortest observed period. */
+/** @brief Waits without entering core 0's scheduler and keeps the shortest observed period. */
 void TestVsyncScheduling() {
   ResetDoubles();
   FramebufferScreen screen;
@@ -279,13 +279,13 @@ void TestVsyncScheduling() {
     CTimer::SetTicks(ticks);
     screen.Flip(true);
     Check(scheduler->Yields() == expected_yields && framebuffer->VerticalSyncs() == expected_syncs, kName,
-          "the wait yields only while the next vertical blank is still far enough away");
+          "the worker waits without entering Circle's scheduler");
   };
   flip_at(kFirstVsync, 0, 1);
   flip_at(kSecondVsync, 0, 2);
-  flip_at(kEarlyThirdVsync, 2, 3);
-  flip_at(kLaterVsync, 2, 4);
-  flip_at(kLastVsync, 2, 5);
+  flip_at(kEarlyThirdVsync, 0, 3);
+  flip_at(kLaterVsync, 0, 4);
+  flip_at(kLastVsync, 0, 5);
 }
 
 }  // namespace

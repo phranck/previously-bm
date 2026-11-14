@@ -222,7 +222,7 @@ bool Kernel::StartCard() {
   }
   m_Settings.Load(kSettingsFile);
   const int configured = m_Settings.Integer(PRVSLY_SETTING_SCSI_LED_GPIO, PRVSLY_SETTING_SCSI_LED_GPIO_DEFAULT);
-  if (const std::optional<unsigned> pin = ScsiLedPin(configured)) {
+  if (const std::optional<unsigned> pin = ScsiLedPin(configured, FanPin{m_KernelOptions.GetGPIOFanPin()})) {
     static_cast<void>(m_ScsiActivity.Start(*pin));
     LogLine(kKernelLogSource, LogNotice) << "SCSI activity LED on GPIO " << *pin;
   } else if (configured >= 0) {

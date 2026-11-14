@@ -49,7 +49,7 @@ The menu writes the drives back as it closes. Changing a hard disk, a SCSI targe
 
 ## SCSI activity LED
 
-An external LED can show when the emulated NeXT reads or writes its SCSI disk images. Set `scsi_led_gpio=18` in `cmdline.txt` or `previously.cfg` to use BCM GPIO18, for example. The number is the BCM GPIO number, not the physical pin number on the header. Any BCM GPIO from 0 to 27 is accepted except 14 and 15, which belong to the serial port. Without the setting, with a negative value, or with an invalid value, no pin is used. A change takes effect after Previously restarts.
+An external LED can show when the emulated NeXT reads or writes its SCSI disk images. Set `scsi_led_gpio=18` in `cmdline.txt` or `previously.cfg` to use BCM GPIO18, for example. The number is the BCM GPIO number, not the physical pin number on the header. Any BCM GPIO from 0 to 27 is accepted except 14 and 15, which belong to the serial port, and the fan's pin where `gpiofanpin` in `cmdline.txt` names one. Without the setting or with a negative value, no pin is used. A pin that is not accepted is not used either, and the log says so. A change takes effect after Previously restarts.
 
 Each sector read or write turns the LED on for 30 ms. Another access during that time extends the pulse, so sustained activity keeps the LED on. Other SCSI commands and accesses to unrelated card files do not light it.
 
@@ -220,7 +220,7 @@ saving. A disk without that file is left as it is, and the log says so.
 | `audio_out`         | `auto`, `usb`, `hdmi`, `headphones` | `auto` | Where the sound goes (`auto`: a USB sound device, else HDMI, else the headphone jack if the display takes no sound; `usb`: a USB sound device alone, and no sound without one, which the log says). With `auto` and `usb` a USB sound device plugged in while NeXTSTEP runs takes the sound over, on any socket. Once it is removed, `auto` goes back to HDMI and `usb` plays nothing until one is plugged in again. The Sound panel's *Output* sets it, and writes `analog` for the headphone jack. Its *Playing On* names the output playing now, and changes while the panel is open |
 | `audio_buffer_ms`   | 20 to 500                    | `120`    | Sound buffer; raise it if the sound breaks up. The Pi 5 keeps at least 64 ms on HDMI |
 | `enable_logging`    | `off`, `uart`, `file`        | `off`    | Where the log goes (see Logging) |
-| `scsi_led_gpio`     | BCM GPIO 0 to 27, except 14 and 15; negative disables it | `-1` | External LED that pulses on each NeXT SCSI sector read or write (see SCSI activity LED) |
+| `scsi_led_gpio`     | BCM GPIO 0 to 27, except 14, 15 and the `gpiofanpin`; negative disables it | `-1` | External LED that pulses on each NeXT SCSI sector read or write (see SCSI activity LED) |
 | `network`           | `off`, `ethernet`, `wifi`    | `off`    | Networking (see Networking and the web UI) |
 | `admin`             | `0`, `1`                     | `1`      | The admin, the web UI on port 80, when networking is on (the Network panel's *Activate Web UI*). After two starts that did not last five minutes each, the next start leaves it off; five minutes of that start bring it back at the following one, and so does switching the Network panel's *Activate Web UI* on (the count is `starts=N` in `previously-admin.starts` on the card) |
 | `admin_address`     | `0`, `1`                     | `1`      | The admin's address in its notification at each start (the Network panel's *Show Address at Start*); the claim code of an admin without a password shows either way |

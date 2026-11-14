@@ -20,12 +20,15 @@ constexpr unsigned kSerialRxGpio = 15;
 
 }  // namespace
 
-std::optional<unsigned> ScsiLedPin(int configured) {
+std::optional<unsigned> ScsiLedPin(int configured, FanPin fan) {
   if (configured < 0) {
     return std::nullopt;
   }
   const unsigned pin = static_cast<unsigned>(configured);
   if (pin > kHeaderGpioLast || pin == kSerialTxGpio || pin == kSerialRxGpio) {
+    return std::nullopt;
+  }
+  if (fan.gpio != kNoFanPin && pin == fan.gpio) {
     return std::nullopt;
   }
   return pin;

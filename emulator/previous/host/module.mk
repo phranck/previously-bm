@@ -74,7 +74,7 @@ $(FILE_WRITE_TEST_C): third_party/previous/src/file.c $(FILE_WRITE_TEST_PATCHES)
 
 $(FILE_WRITE_TEST_OBJECT): $(FILE_WRITE_TEST_C) $(PRVSLY_PREVIOUS_PREFIX)
 	@mkdir -p $(dir $@)
-	$(CC) $(SCSI_TEST_FLAGS) -ffunction-sections -fdata-sections -Dfflush=PrvslyTestFlush -c -o $@ $<
+	$(CC) $(SCSI_TEST_FLAGS) -ffunction-sections -fdata-sections -DPRVSLY_TEST_API=1 -Dfflush=PrvslyTestFlush -c -o $@ $<
 
 $(OUT)/emulator/previous/host/file_write_test: emulator/previous/host/file_write_test.cpp $(FILE_WRITE_TEST_OBJECT) \
                                                core/testing/check.hpp

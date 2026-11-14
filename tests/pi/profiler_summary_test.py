@@ -3,7 +3,7 @@
 core/profiler/recording_fixture_test writes, each core's samples, overwritten
 records, short chains and most sampled functions are counted, the emulated
 CPU's addresses are counted for the core that runs it, and the text names
-them with their shares.
+them with their shares. Completed steps have their durations summarized.
 
     python3 tests/pi/profiler_summary_test.py
 
@@ -14,6 +14,7 @@ import collections
 import unittest
 
 import profiler_recording
+import profiler_steps
 import profiler_summary
 from profiler_recording import GuestCpu, Sample
 from profiler_recording_test import RecordingFixture
@@ -66,6 +67,13 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(guest.guest_samples, len(self.samples(GUEST_CORE)))
         self.assertEqual(self.summaries[0].guest_addresses, [])
 
+    def test_step_summaries(self):
+        """Each core carries the durations of its own marks and lanes."""
+        for number, summary in enumerate(self.summaries):
+            records = profiler_recording.records(self.recording.cores[number])
+            self.assertEqual(summary.steps, profiler_steps.summarize(records, self.recording.clock_hz,
+                                                                    self.recording.marks))
+
     def test_text(self):
         """The text has a head line for each core, naming the m68k for its
         core, and a line for each function and address with its share."""
@@ -78,6 +86,19 @@ class SummaryTest(unittest.TestCase):
         self.assertIn("  %5.1f%%  %7d  %s" % (share, count, name), lines)
         self.assertIn("  m68k addresses, in %d samples taken while it ran:" % self.summaries[GUEST_CORE].guest_samples,
                       lines)
+
+    def test_step_duration_text(self):
+        """A step line gives its count and duration statistics in milliseconds."""
+        step = profiler_steps.StepSummary(2, 3, "File write", (1_000_000, 3_000_000, 2_000_000), 1, 1)
+        text = profiler_summary.text([profiler_summary.CoreSummary(0, GuestCpu.NONE, steps=[step])])
+        self.assertIn("  File write, lane 3: 3 completed, total 6.000 ms, mean 2.000 ms, median 2.000 ms, "
+                      "min 1.000 ms, max 3.000 ms; open 1, unmatched ends 1", text.splitlines())
+
+    def test_step_without_a_completed_duration(self):
+        """A mark with no whole step still reports its incomplete records."""
+        step = profiler_steps.StepSummary(2, 0, "File write", (), 1, 1)
+        text = profiler_summary.text([profiler_summary.CoreSummary(0, GuestCpu.NONE, steps=[step])])
+        self.assertIn("  File write: 0 completed; open 1, unmatched ends 1", text.splitlines())
 
     def test_no_samples(self):
         """A core without samples has a share of 0, not a division by 0."""

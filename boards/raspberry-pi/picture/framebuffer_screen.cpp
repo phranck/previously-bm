@@ -8,6 +8,7 @@
 
 #include "boards/raspberry-pi/picture/framebuffer_screen.hpp"
 
+#include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "boards/raspberry-pi/picture/device_memory.hpp"
 #include "boards/raspberry-pi/picture/log_source.hpp"
 #include "core/picture/rgb565.hpp"
@@ -18,6 +19,7 @@
 #include <array>
 #include <new>
 #include <circle/bcmpropertytags.h>
+#include <circle/multicore.h>
 #include <circle/sched/scheduler.h>
 #include <circle/timer.h>
 
@@ -220,7 +222,9 @@ void FramebufferScreen::WaitForVerticalSync() {
   if (m_nVsyncPeriod > kVsyncMarginTicks) {
     const std::uint64_t due = m_nLastVsync + m_nVsyncPeriod - kVsyncMarginTicks;
     while (CTimer::GetClockTicks64() < due) {
-      CScheduler::Get()->Yield();
+      if (CMultiCoreSupport::ThisCore() == prvsly::kEmulatorCore) {
+        CScheduler::Get()->Yield();
+      }
     }
   }
   m_FrameBuffer->WaitForVerticalSync();

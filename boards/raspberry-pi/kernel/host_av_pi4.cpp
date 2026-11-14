@@ -66,7 +66,7 @@ HostAv::HostAv(const prvsly::CardSettings &settings, prvsly::LogDevice &log, Cor
 bool HostAv::Initialize(CInterruptSystem &interrupt) {
   // Display and sound are set up here, on core 0, where Circle's sound
   // drivers have to start (boards/raspberry-pi/sound/sound_output.hpp).
-  if (!m_Video.Initialize(VideoDriver(*m_pSettings))) {
+  if (!m_Video.Initialize(VideoDriver(*m_pSettings), *m_pWorkers)) {
     return false;
   }
   m_pLog->Flush();

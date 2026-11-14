@@ -115,8 +115,8 @@ INCLUDE := $(CIRCLE_STDLIB_INCLUDES) $(INCLUDE) -I $(CIRCLEHOME)/addon/fatfs \
 # Previous is built with Circle's flags as they are here, before the
 # version's defines join them below, which only the files that show the
 # version need: Previous's objects are built again when their flags change.
-PREVIOUS_BOARD_CFLAGS := $(CFLAGS)
-PREVIOUS_BOARD_CXXFLAGS := $(CPPFLAGS)
+PREVIOUS_BOARD_CFLAGS := $(CFLAGS) -DPRVSLY_TEST_API=$(PRVSLY_TEST_API)
+PREVIOUS_BOARD_CXXFLAGS := $(CPPFLAGS) -DPRVSLY_TEST_API=$(PRVSLY_TEST_API)
 
 # The code that meets the bar for code quality (docs/BUILDING.md): the
 # modules', with the headers in a module's include/ folder, whose paths

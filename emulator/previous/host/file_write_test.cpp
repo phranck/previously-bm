@@ -1,6 +1,6 @@
 /**
  * @file file_write_test.cpp
- * @brief Runs Previous's real File_Write() and injects its fflush() result.
+ * @brief Runs Previous's real File_Write() and injects its fwrite() and fflush() results.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -26,11 +26,16 @@ std::size_t s_HostWrites = 0;
 std::uint32_t s_HostBytes = 0;
 std::size_t s_WriteBegins = 0;
 std::size_t s_WriteEnds = 0;
+bool s_WriteFails = false;
 bool s_FlushFails = false;
 
 }  // namespace
 
 extern "C" {
+
+size_t PrvslyTestWrite(const void *data, size_t size, size_t count, FILE *file) {
+  return s_WriteFails ? 0 : std::fwrite(data, size, count, file);
+}
 
 int PrvslyTestFlush(FILE *file) {
   ++s_FlushCalls;
@@ -85,6 +90,23 @@ void TestAFlushFailureIsTheWritesOwnFailure() {
   std::fclose(file);
 }
 
+void TestAWriteFailureCompletesItsStep() {
+  FILE *file = std::tmpfile();
+  Check(file != nullptr, kName, "a real temporary file is open for the write failure");
+  std::uint8_t data[] = {6, 7};
+  const std::size_t writes_before = s_HostWrites;
+  const std::size_t begins_before = s_WriteBegins;
+  const std::size_t ends_before = s_WriteEnds;
+  s_WriteFails = true;
+  Check(!File_Write(data, sizeof data, 0, file), kName, "a failed fwrite makes its own File_Write fail");
+  Check(s_HostWrites == writes_before, kName, "and no write is reported to the front end");
+  Check(s_WriteBegins == begins_before + 1 && s_WriteEnds == ends_before + 1, kName,
+        "the failed write completes its profiler step");
+  s_WriteFails = false;
+  Check(File_Write(data, sizeof data, 0, file), kName, "a later write succeeds");
+  std::fclose(file);
+}
+
 void TestEveryRefusalCompletesItsStep() {
   std::uint8_t data[] = {9};
   const std::size_t begins_before = s_WriteBegins;
@@ -104,6 +126,7 @@ void TestEveryRefusalCompletesItsStep() {
 int main() {
   TestFileWriteFlushesItsOwnCommand();
   TestAFlushFailureIsTheWritesOwnFailure();
+  TestAWriteFailureCompletesItsStep();
   TestEveryRefusalCompletesItsStep();
   return prvsly::test::Finish();
 }

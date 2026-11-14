@@ -84,11 +84,13 @@ def service(tmp_path_factory):
     started = subprocess.Popen(
         [sys.executable, "-c",
          "import pathlib, sys\n"
+         "from previously import terminal\n"
          "from previously.password import Password\n"
          "from previously.server import serve\n"
          "from previously.settings import Settings\n"
          "settings = Settings.load(pathlib.Path(sys.argv[1]))\n"
-         "serve(settings, Password(settings.password_file))\n",
+         "with terminal.Helper() as helper:\n"
+         "    serve(settings, Password(settings.password_file), helper)\n",
          str(config)],
         cwd=ADMIN, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     address = "http://127.0.0.1:%d/" % port

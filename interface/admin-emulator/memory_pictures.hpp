@@ -14,6 +14,7 @@
 
 #include "interface/admin-emulator/pictures.hpp"
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -24,6 +25,8 @@ namespace prvsly::admin {
 /** @brief Kept pictures in memory. */
 class MemoryPictures final : public PictureStore {
 public:
+  /// The files by name, with a comparator that reads a `std::string_view` key without allocating a `std::string`.
+  using FileMap = std::map<std::string, std::vector<std::uint8_t>, std::less<>>;
   /**
    * @brief Keeps a picture under `KeptName()` for the time `SetTime()` set.
    * @param png The picture's file.
@@ -44,10 +47,10 @@ public:
   /**
    * @brief A kept file as a body of its own, which holds a copy of its bytes.
    * @param name Its name.
-   * @return The body, lent until its connection gives it back; `kAbsent` for a name nothing is kept under; `kBusy` if `kBodiesPerConnection` bodies are lent.
+   * @return The body, lent until its connection gives it back; `kAbsent` for a name nothing is kept under; `kBusy` if every body is lent or its buffer cannot be allocated.
    */
   [[nodiscard]] OpenedBody Open(std::string_view name) override {
-    const auto found = m_Files.find(std::string(name));
+    const auto found = m_Files.find(name);
     if (found == m_Files.end()) {
       return {.body = nullptr, .outcome = BodyOpen::kAbsent};
     }
@@ -55,7 +58,10 @@ public:
     if (lease == nullptr) {
       return {.body = nullptr, .outcome = BodyOpen::kBusy};
     }
-    lease->Held().Assign(found->second);
+    if (!lease->Held().Assign(found->second)) {
+      lease->Release();
+      return {.body = nullptr, .outcome = BodyOpen::kBusy};
+    }
     return {.body = lease, .outcome = BodyOpen::kOpened};
   }
 
@@ -83,7 +89,7 @@ public:
    * @brief The files kept, by name.
    * @return Every name with its bytes.
    */
-  [[nodiscard]] const std::map<std::string, std::vector<std::uint8_t>> &Files() const { return m_Files; }
+  [[nodiscard]] const FileMap &Files() const { return m_Files; }
 
   /** @brief Records every picture kept from now on in `History()`, for a test; the desktop admin never calls it, so its memory does not grow with each picture. */
   void RecordHistory() { m_bRecording = true; }
@@ -98,7 +104,7 @@ private:
   /// The bodies the store lends, one per connection the admin keeps.
   using Bodies = BodyLeases<HeldBytesBody, kBodiesPerConnection>;
 
-  std::map<std::string, std::vector<std::uint8_t>> m_Files{};  ///< The files, by name; none at the start.
+  FileMap m_Files{};  ///< The files, by name; none at the start.
   std::vector<std::vector<std::uint8_t>> m_History{};          ///< Every picture `Keep()` kept since `RecordHistory()`, in order; none at the start.
   bool m_bRecording = false;                                   ///< Whether `Keep()` adds to `m_History`; `false` at the start.
   Bodies m_Bodies{};                                           ///< The bodies lent to answers; none lent at the start.

@@ -7,8 +7,8 @@ interface/admin-emulator.depends := core/memory core/next core/png core/storage 
 interface/admin-emulator.test_depends := core/testing
 interface/admin-emulator.tests := interface/admin-emulator/emulator_routes_test interface/admin-emulator/kiosk_test interface/admin-emulator/pictures_test
 interface/admin-emulator/kiosk_test.sources := interface/admin-emulator/kiosk_test.cpp interface/admin-emulator/kiosk.cpp
-interface/admin-emulator/pictures_test.sources := interface/admin-emulator/pictures_test.cpp interface/admin-emulator/pictures.cpp core/text/any_case.cpp
+interface/admin-emulator/pictures_test.sources := interface/admin-emulator/pictures_test.cpp interface/admin-emulator/pictures.cpp core/text/any_case.cpp core/testing/allocation_failure.cpp
 # The routes through the frame, with what the frame stands on; the PNG writer links the host's zlib.
 interface/admin-emulator/emulator_sources = interface/admin-emulator/emulator_routes.cpp interface/admin-emulator/kiosk.cpp interface/admin-emulator/kiosk_job.cpp interface/admin-emulator/pictures.cpp core/png/png_writer.cpp interface/admin-http/query.cpp
-interface/admin-emulator/emulator_routes_test.sources = interface/admin-emulator/emulator_routes_test.cpp $(interface/admin-emulator/emulator_sources) $(interface/admin-frame/stack_sources)
+interface/admin-emulator/emulator_routes_test.sources = interface/admin-emulator/emulator_routes_test.cpp $(interface/admin-emulator/emulator_sources) $(interface/admin-frame/stack_sources) core/testing/allocation_failure.cpp
 interface/admin-emulator/emulator_routes_test.flags := -lz

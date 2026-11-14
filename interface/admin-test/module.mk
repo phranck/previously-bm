@@ -8,4 +8,4 @@ interface/admin-test.test_api := 1
 interface/admin-test.test_depends := core/testing
 interface/admin-test.tests := interface/admin-test/test_routes_test
 # The routes alone and through the frame and its connections, with what the frame stands on.
-interface/admin-test/test_routes_test.sources = interface/admin-test/test_routes_test.cpp interface/admin-test/test_routes.cpp core/profiler/recording_bytes.cpp core/profiler/recording.cpp interface/admin-http/query_number.cpp interface/admin-http/query.cpp $(interface/admin-frame/stack_sources)
+interface/admin-test/test_routes_test.sources = interface/admin-test/test_routes_test.cpp interface/admin-test/test_routes.cpp core/profiler/recording_bytes.cpp core/profiler/recording.cpp interface/admin-http/query_number.cpp interface/admin-http/query.cpp core/testing/allocation_failure.cpp $(interface/admin-frame/stack_sources)

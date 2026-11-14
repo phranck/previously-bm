@@ -8,9 +8,9 @@
  * that changes from one answer to the next is therefore lent: a request takes
  * one that no answer holds, and the connection gives it back when it has read
  * it whole, stopped reading it, or ended (`BodySource::Release()`). Where
- * every body is lent, the request is answered `503` with `kReasonBodiesBusy`,
- * never with another request's body. Pure, so `body_leases_test.cpp` tests it
- * on the host.
+ * every body is lent or a body's buffer cannot be allocated, the request is
+ * answered `503` with `kReasonBodiesBusy`, never with another request's body.
+ * Pure, so `body_leases_test.cpp` tests it on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -35,7 +35,7 @@ inline constexpr std::size_t kBodiesPerConnection = kConnectionSlots;
 enum class BodyOpen : std::uint8_t {
   kOpened,  ///< The body is lent to the answer.
   kAbsent,  ///< There is nothing of that name, or it cannot be opened, and nothing is lent; the default.
-  kBusy,    ///< Every body of its kind is still lent to an answer being sent, and the request is answered `503` with `kReasonBodiesBusy`.
+  kBusy,    ///< Every body is lent or its buffer cannot be allocated; the request is answered `503` with `kReasonBodiesBusy`.
 };
 
 /** @brief A body opened to be lent to an answer. */

@@ -50,11 +50,12 @@ void ScreenCapture::Present() {
   if (size == 0) {
     shot.result = CaptureResult::kNoSize;
     shot.length = 0;
+  } else if (shot.ppm.Span().size() < size && !shot.ppm.Allocate(size)) {
+    shot.result = CaptureResult::kNoMemory;
+    shot.length = 0;
   } else {
-    if (shot.ppm.size() < size) {
-      shot.ppm.resize(size);
-    }
-    shot.length = prvsly_screenshot_ppm(&shown, shot.ppm.data(), static_cast<unsigned>(shot.ppm.size()));
+    const std::span<unsigned char> ppm = shot.ppm.Span();
+    shot.length = prvsly_screenshot_ppm(&shown, ppm.data(), static_cast<unsigned>(ppm.size()));
     shot.width = shown.width;
     shot.height = shown.height;
     shot.result = shot.length != 0 ? CaptureResult::kTaken : CaptureResult::kNoFrame;
@@ -101,7 +102,7 @@ Capture ScreenCapture::Take(CaptureWait wait) {
   if (m_Shot.result != CaptureResult::kTaken) {
     return {.result = m_Shot.result};
   }
-  return {.result = CaptureResult::kTaken, .ppm = std::span<const unsigned char>(m_Shot.ppm.data(), m_Shot.length), .width = m_Shot.width, .height = m_Shot.height};
+  return {.result = CaptureResult::kTaken, .ppm = std::span<const unsigned char>(m_Shot.ppm.Span().data(), m_Shot.length), .width = m_Shot.width, .height = m_Shot.height};
 }
 
 ScreenCapture &TheScreenCapture() {

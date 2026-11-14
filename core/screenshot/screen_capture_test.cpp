@@ -14,6 +14,7 @@
 //
 
 #include "core/screenshot/screen_capture.hpp"
+#include "core/testing/allocation_failure.hpp"
 #include "core/testing/check.hpp"
 
 #include <algorithm>
@@ -27,6 +28,7 @@ using prvsly::Capture;
 using prvsly::CaptureResult;
 using prvsly::ScreenCapture;
 using prvsly::test::Check;
+using prvsly::test::SetAllocationFailure;
 
 constexpr const char *kName = "screen capture";
 constexpr int kPitch = 4;                 ///< The test buffer's pixels a row.
@@ -143,6 +145,16 @@ void TestTwoReadersAtOnceShareTheCopy() {
   Check(capture.Take(WaitForNothing).result == CaptureResult::kNoFrame, kName, "once both have it, a new reader waits for a frame of its own");
 }
 
+void TestNoMemory() {
+  SetAllocationFailure(true);
+  ScreenCapture capture;
+  Show(capture, {.left = 0, .top = 0, .width = 2, .height = 1});
+  const Capture refused = capture.Take(WaitForAFrame);
+  Check(refused.result == CaptureResult::kNoMemory && refused.ppm.empty() && refused.Pixels().empty(), kName, "a capture without buffer space reports no memory and no picture");
+  SetAllocationFailure(false);
+  Check(capture.Take(WaitForAFrame).result == CaptureResult::kTaken, kName, "and the next capture works once memory is available again");
+}
+
 void TestTheMachineHasOneCapture() { Check(&prvsly::TheScreenCapture() == &prvsly::TheScreenCapture(), kName, "the board and its readers share one capture"); }
 
 }  // namespace
@@ -154,6 +166,7 @@ int main() {
   TestWhatCannotBeCopiedSaysWhy();
   TestAPictureInPlaceOfTheEmulatorsIsCopied();
   TestTwoReadersAtOnceShareTheCopy();
+  TestNoMemory();
   TestTheMachineHasOneCapture();
   return prvsly::test::Finish();
 }

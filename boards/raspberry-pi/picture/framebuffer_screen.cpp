@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <new>
 #include <circle/bcmpropertytags.h>
 #include <circle/sched/scheduler.h>
 #include <circle/timer.h>
@@ -82,7 +83,11 @@ kms::Size QueryDisplaySize() {
 
 bool FramebufferScreen::Take(const kms::Size &size, std::span<const unsigned> depths) {
   for (const unsigned depth : depths) {
-    auto framebuffer = std::make_unique<CBcmFrameBuffer>(size.width, size.height, depth, 0, 0, 0, kDoubleBuffered);
+    std::unique_ptr<CBcmFrameBuffer> framebuffer{
+        new (std::nothrow) CBcmFrameBuffer(size.width, size.height, depth, 0, 0, 0, kDoubleBuffered)};
+    if (framebuffer == nullptr) {
+      return false;
+    }
     if (!framebuffer->Initialize()) {
       continue;
     }
@@ -146,9 +151,9 @@ void FramebufferScreen::Clear() {
 
 Placement FramebufferScreen::Place(const ViewRequest &request, const ViewRect &view) {
   m_Placement = PlaceView(m_Size, request, FramebufferAlignment(m_nDepth));
-  m_SharpLine16.Allocate(m_Placement.width);
-  m_SharpLine32.Allocate(m_Placement.width);
-  if (m_Columns.Allocate(m_Placement.width)) {
+  if (!m_SharpLine16.Allocate(m_Placement.width) || !m_SharpLine32.Allocate(m_Placement.width) || !m_Columns.Allocate(m_Placement.width)) {
+    m_Placement = {};
+  } else {
     const std::span<std::uint16_t> columns = m_Columns.Span();
     for (unsigned column = 0; column < m_Placement.width; column++) {
       prvsly::At(columns, column) = static_cast<std::uint16_t>(column * view.width / m_Placement.width);

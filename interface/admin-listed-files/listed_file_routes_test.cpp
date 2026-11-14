@@ -9,6 +9,7 @@
  */
 
 #include "core/settings/settings_table.hpp"
+#include "core/testing/allocation_failure.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-frame/connection.hpp"
 #include "interface/admin-frame/frame_rig.hpp"
@@ -295,6 +296,24 @@ void TestADownloadWithEveryBodyLentIsBusy() {
         "with every body lent, a download is 503 and gets no other answer's body");
 }
 
+void TestADownloadWithNoMemory() {
+  ListedRig rig;
+  std::array<char, prvsly::admin::kBodyBytesMax> body{};
+  prvsly::admin::Answer refused{body};
+  prvsly::http::RequestHead head{.path = kSettingsRoute};
+  prvsly::test::SetAllocationFailure(true);
+  rig.routes.Handle({.head = &head}, refused);
+  prvsly::test::SetAllocationFailure(false);
+  Check(refused.Status() == 503 && refused.Reason() == prvsly::admin::kReasonBodiesBusy && refused.Source() == nullptr && rig.store.Lent() == 0, kName,
+        "a file whose body cannot be allocated is 503 and releases its lease");
+  prvsly::admin::Answer recovered{body};
+  rig.routes.Handle({.head = &head}, recovered);
+  Check(recovered.Status() == 200 && recovered.Source() != nullptr && rig.store.Lent() == 1, kName, "and a released body works once memory is available again");
+  if (recovered.Source() != nullptr) {
+    recovered.Source()->Release();
+  }
+}
+
 void TestAQueryNamesNoFile() {
   ListedRig rig;
   Check(rig.Post("/api/file/settings?name=log", kNewSettings).reply.status == 200 && rig.store.files.at(ListedFile::kLog) == kLogText, kName,
@@ -319,6 +338,7 @@ int main() {
   TestAnUploadCutOffOnTheWireLeavesTheOldFile();
   TestTwoDownloadsAtOnceEachGetTheirOwnFile();
   TestADownloadWithEveryBodyLentIsBusy();
+  TestADownloadWithNoMemory();
   TestAQueryNamesNoFile();
   return prvsly::test::Finish();
 }

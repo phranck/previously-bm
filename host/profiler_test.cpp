@@ -40,6 +40,7 @@ int main() {
   { const Step write(Mark::FileWrite); }
   { const Step sync(Mark::FileSync); }
   { const Step scsi(Mark::ScsiWrite); }
+  { const Step sound(Mark::SoundWrite); }
   prvsly::profiler::SetGuestPc(GuestCpu::M68k, NoGuestPc, nullptr);
   prvsly::profiler::SetGuestPc(GuestCpu::M68k, nullptr, nullptr);
   Check(!prvsly::profiler::kBuilt, kName,

@@ -12,6 +12,7 @@
 #include "boards/raspberry-pi/sound/hdmi_sound_device.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "core/memory/span_at.hpp"
+#include "host/profiler.hpp"
 
 #include <algorithm>
 #include <array>
@@ -362,7 +363,10 @@ void Pi4Sound::WriteOut(Playing &playing) {
     for (std::int16_t &sample : piece) {
       sample = static_cast<std::int16_t>(sample * m_nGain / kFullGain);
     }
-    playing.device->Write(piece.data(), piece.size_bytes());
+    {
+      const prvsly::profiler::Step write{prvsly::profiler::Mark::SoundWrite};
+      playing.device->Write(piece.data(), piece.size_bytes());
+    }
     playing.pending.Drop(count);
   }
 }

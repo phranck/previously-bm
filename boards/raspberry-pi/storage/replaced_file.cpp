@@ -33,30 +33,89 @@ ReplacedRead ReadFile(std::string_view path, std::span<char> buffer) {
   return {.length = read, .opened = true, .truncated = read == buffer.size() && !file.AtEnd(), .from_new_file = false, .absent = false};
 }
 
+/**
+ * @brief A path with one replacement suffix, if the result fits a TextLine.
+ * @param path The file's own path.
+ * @param suffix `kNewSuffix` or `kBackupSuffix`.
+ * @return The combined path, or an empty line when it is too long.
+ */
+TextLine SuffixedPath(std::string_view path, std::string_view suffix) {
+  TextLine line;
+  line << path << suffix;
+  return line.View().size() == path.size() + suffix.size() ? line : TextLine{};
+}
+
 }  // namespace
 
-TextLine NewFilePath(std::string_view path) {
-  TextLine line;
-  line << path << kNewSuffix;
-  return line.View().size() == path.size() + kNewSuffix.size() ? line : TextLine{};
+TextLine NewFilePath(std::string_view path) { return SuffixedPath(path, kNewSuffix); }
+
+TextLine BackupFilePath(std::string_view path) { return SuffixedPath(path, kBackupSuffix); }
+
+/**
+ * @brief Restores a backup left by an earlier replacement, if there is one.
+ * @param path The file's own path.
+ * @param backup_path Its `.old` path.
+ * @return `true` with no backup left, or `false` while recovery is incomplete.
+ */
+bool RestoreBackup(std::string_view path, const TextLine &backup_path) {
+  const Result restored = Rename(backup_path.View(), path);
+  if (restored == Result::Ok || restored == Result::NotFound) {
+    return true;
+  }
+  if (restored != Result::Exists) {
+    return false;
+  }
+  // Both names exist only after the new file reached the destination while the
+  // backup remained. Removing the destination keeps the previous file in the
+  // backup throughout the restore.
+  const Result removed = Remove(path);
+  return (removed == Result::Ok || removed == Result::NotFound) && Rename(backup_path.View(), path) == Result::Ok;
 }
 
 bool PutNewInPlace(std::string_view path) {
   const TextLine new_path = NewFilePath(path);
-  if (new_path.View().empty()) {
+  const TextLine backup_path = BackupFilePath(path);
+  if (new_path.View().empty() || backup_path.View().empty() || !RestoreBackup(path, backup_path)) {
     return false;
   }
-  // FatFs renames only onto a name that isn't taken. ReadReplaced() reads the
-  // new file if the Pi loses its power before the rename.
+
+  // FatFs cannot rename over a taken name. The old file moves aside rather than
+  // disappearing, and it is removed only after the new rename is confirmed.
+  const Result aside = Rename(path, backup_path.View());
+  if (aside != Result::Ok && aside != Result::NotFound) {
+    return false;
+  }
+  const Result placed = Rename(new_path.View(), path);
+  if (placed == Result::Ok) {
+    const Result removed = Remove(backup_path.View());
+    return removed == Result::Ok || removed == Result::NotFound;
+  }
+  if (aside == Result::NotFound) {
+    return false;
+  }
+
+  // An error can leave the new destination in place. Remove it before restoring
+  // the old file. If either step fails, the backup remains and takes precedence
+  // on the next read.
   const Result removed = Remove(path);
-  return (removed == Result::Ok || removed == Result::NotFound) && Rename(new_path.View(), path) == Result::Ok;
+  if (removed == Result::Ok || removed == Result::NotFound) {
+    static_cast<void>(Rename(backup_path.View(), path));
+  }
+  return false;
 }
 
 ReplacedRead ReadReplaced(std::string_view path, std::span<char> buffer) {
+  const TextLine backup_path = BackupFilePath(path);
+  if (!backup_path.View().empty()) {
+    const ReplacedRead backup = ReadFile(backup_path.View(), buffer);
+    if (!backup.absent) {
+      return backup;
+    }
+  }
+
   ReplacedRead read = ReadFile(path, buffer);
   const TextLine new_path = NewFilePath(path);
   if (!read.opened && !new_path.View().empty()) {
-    // WriteReplaced() was cut off between writing the new file and renaming it.
     const bool main_absent = read.absent;
     read = ReadFile(new_path.View(), buffer);
     read.from_new_file = read.opened;

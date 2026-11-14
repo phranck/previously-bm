@@ -30,7 +30,7 @@ constexpr unsigned kTagValueBytes = 4;
 constexpr double kMilliDegreesPerDegree = 1000.0;
 
 // The admin's readings hold every core of the Pi, so `Cores()` leaves none out.
-static_assert(kPiCores <= admin::kCoresMax, "the admin's readings hold every core Circle starts");
+static_assert(kPiCores == admin::kCoresMax, "the admin's readings hold exactly the cores Circle starts");
 
 /**
  * @brief Ticks of the system clock as seconds.

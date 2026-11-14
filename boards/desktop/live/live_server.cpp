@@ -79,30 +79,42 @@ static_assert(kChunkBytes % kWordBytes == 0, "a chunk holds whole words");
 /// The fields an answer that worked has at most: its type, how it is kept,
 /// and the sound's rate, `3`.
 constexpr std::size_t kFieldsMax = 3;
-/// What `poll()` takes for no time limit: `-1`. A send waits as long as the
-/// browser takes to read, as a blocking send does.
-constexpr int kWaitForever = -1;
-
 /**
- * @brief Sends every byte, waiting while the connection takes no more.
+ * @brief Sends every byte, with a bounded wait while the connection takes none.
+ *
+ * The inactivity deadline starts after the last byte sent. `EINTR` and unrelated
+ * poll wakeups recompute its remaining time instead of extending it. A partial
+ * send still advances exactly that many bytes.
+ *
  * @param connection The connection.
  * @param data The bytes, any.
- * @return `true` once all are sent; `false` if the connection broke.
+ * @return `true` once all are sent; `false` if the connection broke or made no
+ *         progress for `kLiveSendMilliseconds`.
  */
 bool SendAll(int connection, std::span<const char> data) {
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kLiveSendMilliseconds);
   while (!data.empty()) {
     const int sent = TcpSend(connection, std::as_bytes(data));
     if (sent == kBroken) {
       return false;
     }
-    if (sent == 0) {
-      pollfd waiting{.fd = connection, .events = POLLOUT, .revents = 0};
-      if (poll(&waiting, 1, kWaitForever) < 0 && errno != EINTR) {
-        return false;
-      }
+    if (sent > 0) {
+      data = data.subspan(static_cast<std::size_t>(sent));
+      deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kLiveSendMilliseconds);
       continue;
     }
-    data = data.subspan(static_cast<std::size_t>(sent));
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+    if (left <= 0) {
+      return false;
+    }
+    pollfd waiting{.fd = connection, .events = POLLOUT, .revents = 0};
+    const int ready = poll(&waiting, 1, static_cast<int>(left));
+    if (ready == 0) {
+      return false;
+    }
+    if (ready < 0 && errno != EINTR) {
+      return false;
+    }
   }
   return true;
 }

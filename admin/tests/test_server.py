@@ -756,6 +756,37 @@ def test_a_password_that_is_not_one_is_refused(tmp_path, service, value):
     assert server.Handler.password.claimed is False
 
 
+@pytest.mark.parametrize("content", ["", "not a hash"])
+def test_an_unusable_password_file_does_not_open_claiming(tmp_path, service, content):
+    server.Handler.password.path.write_text(content)
+
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        claim(service, "a replacement password")
+
+    assert refused.value.code == 503
+    assert server.Handler.password.path.read_text() == content
+
+
+def test_a_malformed_password_file_cannot_be_replaced_with_session(tmp_path, service):
+    server.Handler.password.path.write_text("not a hash")
+    session = server.Handler.sessions.open()
+
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        claim(service, "a replacement password", session=session)
+
+    assert refused.value.code == 503
+    assert server.Handler.password.path.read_text() == "not a hash"
+
+
+def test_the_session_route_does_not_call_an_empty_file_unclaimed(tmp_path, service):
+    server.Handler.password.path.write_text("")
+
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        fetch(service + "/api/session")
+
+    assert refused.value.code == 503
+
+
 # -- where a request says it came from ------------------------------------
 
 

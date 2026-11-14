@@ -25,6 +25,7 @@
 #include "core/log/log_rotation.hpp"
 
 #include "boards/raspberry-pi/circle/clock.hpp"
+#include "boards/raspberry-pi/log/paths.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "host/log.h"
 
@@ -48,17 +49,6 @@
 void FlushStartupLog();
 
 namespace prvsly {
-
-/// The log file on the SD card: `"/previously.log"`, in the card's root.
-/// The log goes there with `enable_logging=file` (`PRVSLY_LOG_FILE`), and
-/// `tests/pi/testloop.py` reads it as `LOG_PATH`. A file that can't be
-/// opened is reported on the serial port as `"Cannot open "` and this path.
-inline constexpr const char *kLogFilePath = "/previously.log";
-
-/// The log file's older file: `"/previously.log.old"`, beside it. Once the
-/// log file reaches `kLogFileLimitBytes`, what it holds moves here, in place
-/// of what this held, and the log file starts anew (`LogRotation`).
-inline constexpr const char *kOlderLogFilePath = "/previously.log.old";
 
 /// The most the log file holds: `1048576` bytes, 1 MiB, so the card holds at
 /// most twice that of log, with the older file. A start that finds the file

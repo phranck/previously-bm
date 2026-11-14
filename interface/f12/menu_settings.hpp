@@ -358,10 +358,11 @@ void OrderNetworks(std::span<prvsly_wifi_network> networks);
 /**
  * @brief A network's name, as the Network panel lists it and writes it into
  *        the Wi-Fi file.
- * @param network The network, its name ended by a NUL within its buffer, as
- *        `prvsly_wifi_scan()` gives it.
- * @return The name, up to its NUL, or the whole buffer without one; a view
- *         into @p network.
+ * @param network The network, with its name's byte length and NUL-terminated
+ *        buffer as `prvsly_wifi_scan()` gives it.
+ * @return Exactly `ssid_length` bytes, at most the name buffer's room before
+ *         its terminating NUL. An embedded NUL remains part of the name. The
+ *         view points into @p network.
  */
 [[nodiscard]] std::string_view NetworkName(const prvsly_wifi_network &network);
 

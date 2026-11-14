@@ -97,6 +97,21 @@ void TestNetworks() {
         name, "a name of 32 bytes fits; a record without a name is left out");
 }
 
+/** @brief Embedded NUL bytes neither truncate nor merge distinct network names. */
+void TestEmbeddedNul() {
+  constexpr char first_bytes[]{'A', '\0', 'B'};
+  constexpr char second_bytes[]{'A', '\0', 'C'};
+  const std::string_view first{first_bytes, sizeof first_bytes};
+  const std::string_view second{second_bytes, sizeof second_bytes};
+  std::array<AccessPoint, 4> found{};
+  const std::size_t count = prvsly::AddScanResult(Message({{first, -60, false}, {second, -50, true}}), found, 0);
+  Check(count == 2 && std::string_view{found.at(0).ssid.data(), first.size()} == first &&
+            std::string_view{found.at(1).ssid.data(), second.size()} == second,
+        "networks", "names with an embedded NUL keep every byte and remain distinct");
+  Check(prvsly::AddScanResult(Message({{second, -40, true}}), found, count) == 2 && found.at(1).signal == -40,
+        "networks", "the same full name strengthens its own signal alone");
+}
+
 void TestFull() {
   const char *name = "full";
   std::array<AccessPoint, 1> found{};
@@ -131,6 +146,7 @@ void TestBroken() {
 
 int main() {
   TestNetworks();
+  TestEmbeddedNul();
   TestFull();
   TestBroken();
   return prvsly::test::Finish();

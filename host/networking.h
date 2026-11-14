@@ -156,6 +156,9 @@ struct prvsly_wifi_network {
 	    one to `32` bytes (`prvsly::AccessPoint`). The menu lists the
 	    network by it. */
 	char ssid[PRVSLY_WIFI_SSID_BYTES];
+	/** Its name's bytes before the terminating NUL, including any embedded
+	    NUL. This keeps the name's full byte identity for the menu. */
+	unsigned ssid_length;
 	/** Its strongest signal heard, in dBm, from `-32768` to `32767` as the
 	    Pi's Wi-Fi chip reports it. The menu orders the list by it and calls
 	    it strong, good or weak (`NetworkNote()`). */

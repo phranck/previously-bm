@@ -443,7 +443,7 @@ void TestTimeZone() {
  */
 prvsly_wifi_network Network(std::string_view name, int signal, bool secure) {
   prvsly_wifi_network network{};
-  name.copy(network.ssid, sizeof network.ssid - 1);
+  network.ssid_length = static_cast<unsigned>(name.copy(network.ssid, sizeof network.ssid - 1));
   network.signal = signal;
   network.secure = secure ? 1 : 0;
   return network;
@@ -500,7 +500,7 @@ void TestNetworks() {
   Check(values.Rows(f12::Setting::WifiNetwork) == 0, kName, "and a scan that found none leaves the list empty");
   const std::string longest(prvsly::kSsidBytesMax, 'n');
   Check(f12::NetworkName(found[0]) == "Home" && f12::NetworkName(Network(longest, -50, false)) == longest, kName,
-        "a network's name is its bytes up to the NUL, 32 of them at most");
+        "a network's name is its recorded bytes, 32 of them at most");
 }
 
 void TestChooseNetwork() {
@@ -526,6 +526,47 @@ void TestChooseNetwork() {
   values.SetChoice(f12::Setting::WifiNetwork, 7);
   f12::FollowNetworkChange(f12::Setting::WifiNetwork, values, found, kNetwork.wifi);
   Check(values.Text(f12::Setting::WifiName) == "Typed", kName, "another change, and a row past the networks, leave the name");
+}
+
+/** @brief Every valid credential byte survives selection, file writing and rereading. */
+void TestNetworkByteIdentity() {
+  constexpr char name_bytes[]{'C', 'a', 'f', static_cast<char>(0xC3), static_cast<char>(0xA9), ' ', '"', '\\', '\t', static_cast<char>(0xFF)};
+  constexpr char password_bytes[]{'s', 'e', 'c', 'r', 'e', 't', ' ', '"', '\\', static_cast<char>(0xFF)};
+  const std::string_view name{name_bytes, sizeof name_bytes};
+  const std::string_view password{password_bytes, sizeof password_bytes};
+  const std::array<prvsly_wifi_network, 1> found{Network(name, -50, true)};
+  const prvsly::WifiConfig saved{.name = name, .password = password, .country = "AT"};
+  f12::MenuValues values;
+  f12::ShowNetworkSettings({.wifi = saved}, values);
+  f12::ShowNetworks(found, values);
+  f12::FollowNetworkChange(f12::Setting::WifiNetwork, values, found, saved);
+  const prvsly::WifiConfig chosen = f12::ChosenWifiConfig(values);
+  Check(chosen.name == name && chosen.password == password && prvsly::WifiConfigFault(chosen).empty(), kName,
+        "the menu keeps every permitted name and password byte");
+  std::array<char, prvsly::kWifiConfigBytesMax> text{};
+  const std::size_t written = prvsly::FormatWifiConfig(chosen, text);
+  const prvsly::WifiConfig back = prvsly::ParseWifiConfig({text.data(), written});
+  Check(written != 0 && back.name == name && back.password == password && back.country == "AT", kName,
+        "the selected credentials read back byte for byte");
+}
+
+/** @brief Names with embedded NUL bytes stay distinct and cannot be written. */
+void TestNetworkEmbeddedNul() {
+  constexpr char first_bytes[]{'T', 'w', 'i', 'n', '\0', 'A'};
+  constexpr char second_bytes[]{'T', 'w', 'i', 'n', '\0', 'B'};
+  const std::string_view first{first_bytes, sizeof first_bytes};
+  const std::string_view second{second_bytes, sizeof second_bytes};
+  const std::array<prvsly_wifi_network, 2> found{Network(first, -50, true), Network(second, -40, true)};
+  f12::MenuValues values;
+  f12::ShowNetworkSettings(kNetwork, values);
+  values.SetText(f12::Setting::WifiName, second);
+  f12::ShowNetworks(found, values);
+  Check(values.Choice(f12::Setting::WifiNetwork) == 1 && f12::NetworkName(found[0]) == first && f12::NetworkName(found[1]) == second,
+        kName, "the list compares and returns the full names past an embedded NUL");
+  f12::FollowNetworkChange(f12::Setting::WifiNetwork, values, found, kNetwork.wifi);
+  const prvsly::WifiConfig chosen = f12::ChosenWifiConfig(values);
+  Check(chosen.name == second && !prvsly::WifiConfigFault(chosen).empty() && f12::ConnectionToWrite(values, found) == nullptr, kName,
+        "selection preserves the invalid byte so validation rejects the write");
 }
 
 void TestNetworkNote() {
@@ -626,6 +667,8 @@ int main() {
   TestNetworkShown();
   TestNetworks();
   TestChooseNetwork();
+  TestNetworkByteIdentity();
+  TestNetworkEmbeddedNul();
   TestNetworkNote();
   TestConnectionWritten();
   TestAdminStarts();

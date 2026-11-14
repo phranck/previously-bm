@@ -31,6 +31,7 @@
 #include "interface/admin-board/live_readings.hpp"
 #include "interface/admin-frame/start_guard.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <span>
@@ -56,16 +57,32 @@ constexpr int kBytesPerPixel = 2;
 /// panel shows as the board.
 constexpr const char *kBoardName = "Desktop simulator";
 
+/**
+ * @brief A simulated Wi-Fi network with its name's byte identity.
+ * @param name Its name, at most `PRVSLY_WIFI_SSID_BYTES - 1` bytes.
+ * @param signal Its signal in dBm.
+ * @param secure Whether it needs a password.
+ * @return The network, including its name length and terminating NUL.
+ */
+consteval prvsly_wifi_network Network(std::string_view name, int signal, bool secure) {
+  prvsly_wifi_network network{};
+  std::copy_n(name.begin(), name.size(), std::span{network.ssid}.begin());
+  network.ssid_length = static_cast<unsigned>(name.size());
+  network.signal = signal;
+  network.secure = secure ? 1 : 0;
+  return network;
+}
+
 /// The Wi-Fi networks that seem to be around with `PRVSLY_SIM_WIFI`, as
 /// `prvsly_wifi_scan()` gives them to the menu, which lists them strongest
 /// first: `"CoffeeShop"` at `-71` dBm, open; `"StdWiFiPoint"` at `-48` dBm,
 /// secure; `"A very long network name, 32 ch."`, `32` characters, the most an SSID has, at `-80`
 /// dBm, secure; and `"AppleNet"` at `-60` dBm, open.
 constexpr std::array<prvsly_wifi_network, 4> kNetworksAround{{
-    {"CoffeeShop", -71, 0},
-    {"StdWiFiPoint", -48, 1},
-    {"A very long network name, 32 ch.", -80, 1},
-    {"AppleNet", -60, 0},
+    Network("CoffeeShop", -71, false),
+    Network("StdWiFiPoint", -48, true),
+    Network("A very long network name, 32 ch.", -80, true),
+    Network("AppleNet", -60, false),
 }};
 
 }  // namespace

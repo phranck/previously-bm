@@ -13,9 +13,10 @@
  * which FatFs doesn't allow. The desktop simulator saves the same way as
  * the Pi.
  *
- * It also declares the calls Previous's `File_Write` makes around a test
- * build's profiler step and the one to the front end after each write to a
- * file of the NeXT's (`host_file_written()`), and the one its `memory_init`
+ * It also declares the calls Previous's `File_Write` and `scsi_write_sector`
+ * make around their test-build profiler steps and the one to the front end
+ * after each write to a file of the NeXT's (`host_file_written()`), and the
+ * one its `memory_init`
  * and `memory_uninit` make with the size of the
  * NeXT's RAM (`host_ram_allocated()`).
  *
@@ -63,11 +64,19 @@ FILE *prvsly_temporary_file(void);
 void host_file_write_begin(void);
 /** @brief Ends the profiler's step around Previous's `File_Write()`, on the emulator's thread. */
 void host_file_write_end(void);
+/** @brief Begins the profiler's step around one SCSI block write, on the emulator's thread. */
+void host_scsi_write_begin(void);
+/** @brief Ends the profiler's step around one SCSI block write, on the emulator's thread. */
+void host_scsi_write_end(void);
 #else
 /** @brief Leaves `File_Write()` without a profiler step in a build that has none. */
 static inline void host_file_write_begin(void) {}
 /** @brief Leaves `File_Write()` without a profiler step in a build that has none. */
 static inline void host_file_write_end(void) {}
+/** @brief Leaves a SCSI block write without a profiler step in a build that has none. */
+static inline void host_scsi_write_begin(void) {}
+/** @brief Leaves a SCSI block write without a profiler step in a build that has none. */
+static inline void host_scsi_write_end(void) {}
 #endif
 
 /**

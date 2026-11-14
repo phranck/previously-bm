@@ -32,7 +32,7 @@ SCSI_TEST_INCLUDES := -include $(PRVSLY_PREVIOUS_PREFIX) -I $(PRVSLY_PREVIOUS_IN
                       -I third_party/previous/src/dsp -I third_party/previous/src/softfloat \
                       -I third_party/previous/src/dimension -I third_party/previous/src/cpu \
                       -I third_party/previous/src
-SCSI_TEST_FLAGS := -std=gnu11 -fwrapv -fno-common -w -Wno-incompatible-pointer-types $(SCSI_TEST_INCLUDES)
+SCSI_TEST_FLAGS := -std=gnu11 -fwrapv -fno-common -w -Wno-incompatible-pointer-types -DPRVSLY_TEST_API=1 $(SCSI_TEST_INCLUDES)
 SCSI_TEST_STUBS_FLAGS := -std=gnu11 -Wall -Werror $(SCSI_TEST_INCLUDES)
 SCSI_TEST_OBJECTS := $(OUT)/emulator/previous/host/scsi.o $(OUT)/emulator/previous/host/scsi_test_stubs.o
 CUSTOM_TESTS += emulator/previous/host/scsi_read_error_test

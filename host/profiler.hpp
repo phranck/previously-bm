@@ -56,11 +56,13 @@ enum class Mark : std::uint8_t {
   FileWrite = 2,
   /// The front end flushes and synchronizes the NeXT's files after they were written. Lane `0`.
   FileSync = 3,
+  /// Previous writes one SCSI block to its image, whether it succeeds or fails. Lane `0`.
+  ScsiWrite = 4,
 };
 
 /// The steps' names, in the order of their values, as a recording's header lists them.
-inline constexpr std::array<std::string_view, 4> kMarkNames = {"NeXT frame", "Admin request", "File write", "File sync"};
-static_assert(static_cast<std::size_t>(Mark::FileSync) + 1 == kMarkNames.size(), "every step has its name");
+inline constexpr std::array<std::string_view, 5> kMarkNames = {"NeXT frame", "Admin request", "File write", "File sync", "SCSI write"};
+static_assert(static_cast<std::size_t>(Mark::ScsiWrite) + 1 == kMarkNames.size(), "every step has its name");
 
 /**
  * @brief A function that reads an emulated CPU's program counter.

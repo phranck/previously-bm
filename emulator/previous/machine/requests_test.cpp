@@ -42,6 +42,8 @@ bool s_Panel = false;
 unsigned s_PowerKeys = 0;
 unsigned s_Reboots = 0;
 unsigned s_PowerOffs = 0;
+unsigned s_SyncCalls = 0;
+bool s_SyncSucceeds = true;
 unsigned s_Starts = 0;
 unsigned s_Closes = 0;
 prvsly::machine::NextSettings s_Settings;
@@ -354,6 +356,23 @@ void TestDimensionGoesThroughTheSettingsPath() {
                       kName, "without a running NeXT the board is switched off and the Pi restarts with it");
 }
 
+void TestPowerWaitsForTheFilesToSynchronize() {
+  s_Running = false;
+  const unsigned power_offs = s_PowerOffs;
+  const unsigned reboots = s_Reboots;
+  const unsigned sync_calls = s_SyncCalls;
+  s_SyncSucceeds = false;
+  prvsly_next_request_power(PRVSLY_POWER_OFF);
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_SyncCalls == sync_calls + 1 && s_PowerOffs == power_offs && s_Reboots == reboots, kName,
+                      "a sync failure takes a controlled path with no power transition");
+  s_SyncSucceeds = true;
+  prvsly_next_request_power(PRVSLY_POWER_RESTART);
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(s_SyncCalls == sync_calls + 2 && s_PowerOffs == power_offs && s_Reboots == reboots + 1, kName,
+                      "a successful retry allows the requested transition");
+}
+
 /**
  * @brief The image path of a drive request across threads.
  * @param number The request's number, from `0` to `kDrivesAcrossThreads` less one.
@@ -440,7 +459,10 @@ BlankOutcome MakeBlankDisk(const next::BlankDisk &blank, std::span<char> path, B
 }
 void NoteSettingsChanged() { ++s_DrivesSet; }
 void SaveSettingsIfChanged() {}
-void WriteFilesOut() {}
+bool WriteFilesOut() {
+  ++s_SyncCalls;
+  return s_SyncSucceeds;
+}
 void StartNext() { ++s_Starts; }
 void SwitchOffNow() { s_Running = false; }
 
@@ -471,6 +493,7 @@ int main() {
   TestKioskAnswersOnlyThePanelPresentAtTheTick();
   TestKioskPowerKeyWaitsForTheTick();
   TestDimensionGoesThroughTheSettingsPath();
+  TestPowerWaitsForTheFilesToSynchronize();
   TestRequestsAcrossThreads();
   return prvsly::test::Finish();
 }

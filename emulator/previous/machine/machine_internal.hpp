@@ -290,12 +290,14 @@ void PublishSettingsIfChanged();
 
 /** @brief Pushes everything written to the NeXT's files out to the card,
  *         which may lose its power at any time: every C stream is flushed,
- *         and descriptors `3` to `29` are synced (`kFirstFile` and
- *         `kFilesWrittenOut` in `front_end.cpp`), which ends the wait of the
- *         writes noted so far (`core/next/file_sync.hpp`). The front end does
- *         it when those are due, when the NeXT stops, and before the Pi
- *         restarts or switches off. */
-void WriteFilesOut();
+ *         and descriptors `3` to `29` are synced. Only complete success ends
+ *         the wait of the writes noted so far (`core/next/file_sync.hpp`).
+ *         The front end does it when those are due, when the NeXT stops, and
+ *         before the Pi restarts or switches off.
+ * @return `true` after all required flush and sync operations succeed;
+ *         `false` with pending writes kept for a retry. A power transition must
+ *         not proceed with `false`. */
+[[nodiscard]] bool WriteFilesOut();
 
 /**
  * @brief Shows why the NeXT stopped (it switched itself off, or its CPU

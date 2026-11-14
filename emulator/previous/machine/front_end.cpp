@@ -90,13 +90,6 @@ constexpr double kSecond = 1.0;
 constexpr std::uint64_t kBytesPerKib = 1024;
 /// How often the log hears the speed: every `10` of those seconds.
 constexpr unsigned kReportSeconds = 10;
-/// The first descriptor that can be a file, after the standard three: `3`.
-constexpr int kFirstFile = 3;
-/// The descriptors written out end before it: `30`, so `3` to `29` are
-/// synced. The Pi's C library has `20` (`MAX_OPEN_FILES` in circle-newlib's
-/// `libgloss/circle/filetable.h`), so all its files are; a descriptor that
-/// is no file fails, which changes nothing.
-constexpr int kFilesWrittenOut = 30;
 /// The wait, over and over, without a display: `1000000` microseconds, 1 s.
 constexpr unsigned kNoDisplaySleepUs = 1000000;
 /// The machine's address as text: `48` bytes with its NUL.
@@ -472,13 +465,7 @@ void WaitForKey() {
 
 namespace prvsly::machine {
 
-void WriteFilesOut() {
-  (void)std::fflush(nullptr);  // one that fails is tried again a second later, and nothing else can be done
-  for (int fd = kFirstFile; fd < kFilesWrittenOut; ++fd) {
-    fsync(fd);  // a descriptor that is no file fails, which is nothing to do
-  }
-  s_Front.sync.Synced();
-}
+bool WriteFilesOut() { return next::SynchronizeFiles(s_Front.sync); }
 
 bool PowerPanelShown() {
   const std::span<std::uint16_t> pixels = FrameBuffer();
@@ -554,7 +541,7 @@ void Tick() {
   }
   if (s_Front.sync.Due(now)) {
     const double start = prvsly_time();
-    WriteFilesOut();
+    static_cast<void>(WriteFilesOut());
     prvsly_profile_add(PRVSLY_PROFILE_FILES, prvsly_time() - start);
   }
   if (now - s_Front.last_second >= kSecond) {
@@ -599,7 +586,7 @@ void prvsly_next_idle() {
   const double now = prvsly_time();
   prvsly_next_sound_feed_silence();
   if (s_Front.sync.Due(now)) {
-    prvsly::machine::WriteFilesOut();
+    static_cast<void>(prvsly::machine::WriteFilesOut());
   }
   // While the NeXT runs, the request waits for the next tick, which asks the
   // NeXT first; a menu closes for it (prvsly_next_pending_requests()). A

@@ -60,11 +60,13 @@ enum class Mark : std::uint8_t {
   ScsiWrite = 4,
   /// The sound's worker writes one piece to Circle's output device. Lane `0`.
   SoundWrite = 5,
+  /// Previous reads one file operation from a disk image, whether it succeeds or fails. Lane `0`.
+  FileRead = 6,
 };
 
 /// The steps' names, in the order of their values, as a recording's header lists them.
-inline constexpr std::array<std::string_view, 6> kMarkNames = {"NeXT frame", "Admin request", "File write", "File sync", "SCSI write", "Sound write"};
-static_assert(static_cast<std::size_t>(Mark::SoundWrite) + 1 == kMarkNames.size(), "every step has its name");
+inline constexpr std::array<std::string_view, 7> kMarkNames = {"NeXT frame", "Admin request", "File write", "File sync", "SCSI write", "Sound write", "File read"};
+static_assert(static_cast<std::size_t>(Mark::FileRead) + 1 == kMarkNames.size(), "every step has its name");
 
 /**
  * @brief A function that reads an emulated CPU's program counter.

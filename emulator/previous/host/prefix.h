@@ -64,6 +64,10 @@ FILE *prvsly_temporary_file(void);
 void host_file_write_begin(void);
 /** @brief Ends the profiler's step around Previous's `File_Write()`, on the emulator's thread. */
 void host_file_write_end(void);
+/** @brief Begins the profiler's step around Previous's `File_Read()`, on the emulator's thread. */
+void host_file_read_begin(void);
+/** @brief Ends the profiler's step around Previous's `File_Read()`, on the emulator's thread. */
+void host_file_read_end(void);
 /** @brief Begins the profiler's step around one SCSI block write, on the emulator's thread. */
 void host_scsi_write_begin(void);
 /** @brief Ends the profiler's step around one SCSI block write, on the emulator's thread. */
@@ -73,6 +77,10 @@ void host_scsi_write_end(void);
 static inline void host_file_write_begin(void) {}
 /** @brief Leaves `File_Write()` without a profiler step in a build that has none. */
 static inline void host_file_write_end(void) {}
+/** @brief Leaves `File_Read()` without a profiler step in a build that has none. */
+static inline void host_file_read_begin(void) {}
+/** @brief Leaves `File_Read()` without a profiler step in a build that has none. */
+static inline void host_file_read_end(void) {}
 /** @brief Leaves a SCSI block write without a profiler step in a build that has none. */
 static inline void host_scsi_write_begin(void) {}
 /** @brief Leaves a SCSI block write without a profiler step in a build that has none. */

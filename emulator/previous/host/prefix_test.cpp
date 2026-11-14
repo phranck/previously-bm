@@ -15,5 +15,7 @@ int main() {
   host_file_write_end();
   host_scsi_write_begin();
   host_scsi_write_end();
+  host_file_read_begin();
+  host_file_read_end();
   return 0;
 }

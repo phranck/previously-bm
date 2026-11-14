@@ -25,7 +25,8 @@ constexpr double kWholeScale = 1.0;
 
 }  // namespace
 
-bool Pi4Video::Initialize(Driver driver) {
+bool Pi4Video::Initialize(Driver driver, prvsly::Workers &workers) {
+  m_pWorkers = &workers;
   m_Driver = driver;
   m_Display = av::QueryDisplaySize();
   if (!m_Framebuffer.Initialize(m_Display)) {
@@ -125,6 +126,7 @@ void Pi4Video::LayOut() {
 }
 
 void Pi4Video::SetReplacement(const prvsly_replacement &replacement) {
+  AwaitPicture();
   const bool was = Replaced();
   const av::ViewRect before = Source().view;
   m_Replacement = prvsly_replacement_present(&replacement) != 0 ? replacement : prvsly_replacement{};
@@ -137,6 +139,7 @@ void Pi4Video::SetReplacement(const prvsly_replacement &replacement) {
 }
 
 int Pi4Video::Allocate(int width, int height, uint16_t **pixels, int *pitch) {
+  AwaitPicture();
   if (!m_bHaveFramebuffer || width <= 0 || height <= 0) {
     return -1;
   }
@@ -156,6 +159,7 @@ int Pi4Video::Allocate(int width, int height, uint16_t **pixels, int *pitch) {
 }
 
 void Pi4Video::SetView(const HostView &view, double scale) {
+  AwaitPicture();
   if (!m_bHaveFramebuffer || view.left < 0 || view.top < 0 || view.width <= 0 || view.height <= 0) {
     return;
   }
@@ -196,6 +200,15 @@ void Pi4Video::Present(bool wait_vsync) {
   if (!m_bHaveFramebuffer || m_Source.Empty()) {
     return;
   }
+  AwaitPicture();
+  m_bWaitVsync = wait_vsync;
+  while (!m_pWorkers->Post(m_PictureJob)) {
+  }
+}
+
+void Pi4Video::RunPictureJob(void *context) { static_cast<Pi4Video *>(context)->PresentOnWorker(); }
+
+void Pi4Video::PresentOnWorker() {
   CopyIntoBorder();
   if (m_Kms) {
     if (m_bKmsResize && Source().view.width > 0) {
@@ -205,11 +218,11 @@ void Pi4Video::Present(bool wait_vsync) {
     }
     // SetViewKms() may have fallen back to the framebuffer.
     if (m_Kms) {
-      PresentKms(wait_vsync);
+      PresentKms(m_bWaitVsync);
       return;
     }
   }
-  PresentFramebuffer(wait_vsync);
+  PresentFramebuffer(m_bWaitVsync);
 }
 
 void Pi4Video::PresentFramebuffer(bool wait_vsync) {
@@ -227,11 +240,15 @@ void Pi4Video::PresentKms(bool wait_vsync) {
   m_Kms->PresentView(source, wait_vsync);
 }
 
-bool Pi4Video::FrameReady() const { return !m_Kms || m_Kms->CanPresent(); }
+bool Pi4Video::FrameReady() const { return m_PictureJob.Idle() && (!m_Kms || m_Kms->CanPresent()); }
 
-kms::Size Pi4Video::DisplaySize() const { return m_Kms ? m_Kms->Size() : m_Display; }
+kms::Size Pi4Video::DisplaySize() const {
+  AwaitPicture();
+  return m_Kms ? m_Kms->Size() : m_Display;
+}
 
 bool Pi4Video::MatchRate(double fps, unsigned audio_fs, unsigned lines) {
+  AwaitPicture();
   if (!m_Kms || m_Driver != Driver::Kms) {
     return false;
   }
@@ -243,9 +260,13 @@ bool Pi4Video::MatchRate(double fps, unsigned audio_fs, unsigned lines) {
   return match.changed;
 }
 
-bool Pi4Video::ResolutionChoice() const { return m_Kms && m_Driver == Driver::Kms; }
+bool Pi4Video::ResolutionChoice() const {
+  AwaitPicture();
+  return m_Kms && m_Driver == Driver::Kms;
+}
 
 void Pi4Video::Blank() {
+  AwaitPicture();
   if (m_Kms) {
     m_Kms->Blank();
     return;

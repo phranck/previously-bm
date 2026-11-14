@@ -17,6 +17,8 @@
 
 #include "boards/raspberry-pi/picture/framebuffer_screen.hpp"
 #include "boards/raspberry-pi/picture/kms_screen.hpp"
+#include "boards/raspberry-pi/circle/workers.hpp"
+#include "core/concurrency/function_job.hpp"
 #include "core/picture/replacement.h"
 #include "core/picture/source_picture.hpp"
 #include "core/picture/view_layout.hpp"
@@ -70,10 +72,11 @@ public:
    * written to the card after each step (`FlushStartupLog()`).
    *
    * @param driver The `video_driver` option.
+   * @param workers The work queue that converts and shows each frame.
    * @return `false` if the firmware gives no framebuffer, and the start then
    *         fails; `true` otherwise.
    */
-  bool Initialize(Driver driver);
+  bool Initialize(Driver driver, prvsly::Workers &workers);
 
   /**
    * @brief Gives the emulator a buffer to draw into; core 1 (see
@@ -132,9 +135,10 @@ public:
   /**
    * @brief Shows the emulator's picture as it is now; core 1.
    *
-   * Does nothing before `Allocate()`. On the HVS a frame the screen
-   * already shows is left as it is unless @p wait_vsync asks to wait, and
-   * after a mode of another size the view is laid out again first.
+   * Does nothing before `Allocate()`. The frame's conversion and display run
+   * as one job on the shared work queue. On the HVS a frame the screen already
+   * shows is left as it is unless @p wait_vsync asks to wait, and after a mode
+   * of another size the view is laid out again first.
    *
    * @param wait_vsync `true` to wait for the vertical blank, `false` to show
    *        and return.
@@ -149,9 +153,9 @@ public:
    * after the last flip, and `Present()` waits for it. The front end shows
    * its frames only once this answers `true` (`prvsly_picture_ready()`).
    *
-   * @return `false` on the HVS while the buffer drawn next is still on the
-   *         screen (`av::KmsScreen::CanPresent()`); `true` otherwise, with
-   *         the framebuffer, and before `Initialize()` took one.
+   * @return `false` while a worker still reads the current frame, or on the
+   *         HVS while the buffer drawn next is still on the screen
+   *         (`av::KmsScreen::CanPresent()`); `true` otherwise.
    */
   [[nodiscard]] bool FrameReady() const;
 
@@ -256,6 +260,15 @@ private:
    */
   void PresentFramebuffer(bool wait_vsync);
 
+  /** @brief Converts and shows the posted frame; a worker core. */
+  void PresentOnWorker();
+
+  /** @brief Runs the picture job; the work queue calls it. @param context This `Pi4Video`. */
+  static void RunPictureJob(void *context);
+
+  /** @brief Waits until no worker reads the picture or changes the display. */
+  void AwaitPicture() const { while (!m_PictureJob.Idle()) {} }
+
   /// The `video_driver` option, from `Initialize()`; `Driver::Firmware` at
   /// the start.
   Driver m_Driver = Driver::Firmware;
@@ -292,6 +305,13 @@ private:
   /// The bordered copy's size and the picture's place in it
   /// (`av::BorderPicture()`); none at the start.
   av::Bordered m_BorderedLayout;
+
+  /// The work queue, from `Initialize()`; never null once a frame can be shown.
+  prvsly::Workers *m_pWorkers = nullptr;
+  /// The frame a worker converts and shows; idle whenever core 1 may change the source again.
+  prvsly::FunctionJob m_PictureJob{RunPictureJob, this};
+  /// Whether the posted frame waits for the vertical blank on its worker.
+  bool m_bWaitVsync = false;
 };
 
 #endif  // PRVSLY_BOARDS_RASPBERRY_PI_PICTURE_VIDEO_OUTPUT_HPP_

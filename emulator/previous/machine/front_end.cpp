@@ -623,8 +623,8 @@ void prvsly_next_video_settings_changed() {
   if (s_Front.pixels == nullptr) {
     return;
   }
-  ClearFrameBuffer();
   ApplyView();
+  ClearFrameBuffer();
   prvsly_next_screen_copy(1);
 }
 

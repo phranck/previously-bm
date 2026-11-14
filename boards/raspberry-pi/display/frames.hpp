@@ -17,6 +17,7 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_FRAMES_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_FRAMES_HPP_
 
+#include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "boards/raspberry-pi/display/clock.hpp"
 #include "boards/raspberry-pi/display/dma.hpp"
 #include "boards/raspberry-pi/display/hvs_fields.hpp"
@@ -27,6 +28,8 @@
 
 #include <algorithm>
 #include <array>
+#include <circle/multicore.h>
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -279,7 +282,11 @@ private:
    * @return `false` on a time out after 100 ms; `true` once the count moved.
    */
   bool WaitForFlip(unsigned from) {
-    return WaitUntilYielding([&] { return m_pHvs->FrameCount() != from; }, kFrameTimeout);
+    const auto done = [&] { return m_pHvs->FrameCount() != from; };
+    if (CMultiCoreSupport::ThisCore() == prvsly::kEmulatorCore) {
+      return WaitUntilYielding(done, kFrameTimeout);
+    }
+    return WaitUntil(done, kFrameTimeout);
   }
 
   Hvs *m_pHvs;                           ///< The board's HVS, never null.

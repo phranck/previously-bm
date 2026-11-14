@@ -134,7 +134,7 @@ public:
   [[nodiscard]] const Placement &Where() const { return m_Placement; }
 
   /**
-   * @brief Draws the sharp picture into the page drawn next, on core 1.
+   * @brief Draws the sharp picture into the page drawn next, on the picture's worker.
    *
    * Each line of the picture's place shows the view's line it falls on:
    * at a whole multiple every emulated line as often, shrunk some of them

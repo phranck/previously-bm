@@ -5,6 +5,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/testing/allocation_failure.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-frame/connection.hpp"
@@ -14,7 +15,9 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -72,7 +75,11 @@ public:
       answer.Refuse(prvsly::http::kStatusUnavailable, prvsly::admin::kReasonBodiesBusy);
       return;
     }
-    lease->Held().Assign(std::string(kLongBytes, 'x'));
+    if (!lease->Held().Assign(std::string(kLongBytes, 'x'))) {
+      lease->Release();
+      answer.Refuse(prvsly::http::kStatusUnavailable, prvsly::admin::kReasonBodiesBusy);
+      return;
+    }
     answer.SetSource(*lease, "application/octet-stream");
   }
 };
@@ -129,11 +136,23 @@ void TestTheConnectionGivesTheBodyBackWhenItEnds() {
   Check(served.reply.status == 200 && served.source_body.size() == kLongBytes && rig.routes.leases.LentCount() == 1, kName, "which the next request is lent");
 }
 
+void TestABodyWithoutMemoryIsEmpty() {
+  constexpr std::array<std::uint8_t, 1> bytes{7};
+  prvsly::test::SetAllocationFailure(true);
+  HeldBytesBody body;
+  Check(body.Room(1024).empty() && body.Size() == 0, kName, "a body whose buffer cannot be allocated is empty");
+  Check(!body.Assign(bytes) && !body.Assign("text") && body.Size() == 0, kName, "and both assignments report the failure without holding partial content");
+  prvsly::test::SetAllocationFailure(false);
+  Check(body.Assign(bytes) && body.Size() == bytes.size(), kName, "an assignment works once memory is available again");
+  Check(body.Assign(std::span<const std::uint8_t>{}) && body.Size() == 0, kName, "and assigning no bytes succeeds without an allocation");
+}
+
 }  // namespace
 
 int main() {
   TestALentBodyIsLentToNoOther();
   TestTheConnectionGivesTheBodyBackOnceItIsSent();
   TestTheConnectionGivesTheBodyBackWhenItEnds();
+  TestABodyWithoutMemoryIsEmpty();
   return prvsly::test::Finish();
 }

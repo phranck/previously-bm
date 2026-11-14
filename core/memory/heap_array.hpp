@@ -2,11 +2,11 @@
  * @file heap_array.hpp
  * @brief An array on the heap whose size is known only at run time.
  *
- * Circle's `operator new` gives null when the heap is out of memory rather
- * than throwing, so an allocation is checked, not assumed (SEI CERT
- * MEM52-CPP). The elements are left uninitialised, as most arrays here are
- * written whole before they are read; `Fill()` sets them where they aren't.
- * The array is handed out as a `std::span`, so every access is bounded.
+ * `std::nothrow` makes an allocation failure a null result rather than an
+ * exception, so an allocation is checked, not assumed (SEI CERT MEM52-CPP).
+ * The elements are left uninitialized, as most arrays here are written whole
+ * before they are read; `Fill()` sets them where they aren't. The array is
+ * handed out as a `std::span`, so every access is bounded.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <memory>
+#include <new>
 #include <span>
 
 namespace prvsly {
@@ -40,11 +41,15 @@ public:
   /**
    * @brief Replaces the array with one of a size; the old one is freed.
    * @param count The elements, any number; `0` leaves the array empty.
-   * @return `true` once the array holds @p count elements, uninitialised;
+   * @return `true` once the array holds @p count elements, uninitialized;
    *         `false` if there isn't the memory, and the array is empty then.
    */
   bool Allocate(std::size_t count) {
-    m_Items = std::make_unique_for_overwrite<T[]>(count);  // NOLINT(cppcoreguidelines-avoid-c-arrays): the one owner of a heap array
+    if (count == 0) {
+      Reset();
+      return true;
+    }
+    m_Items = std::unique_ptr<T[]>(new (std::nothrow) T[count]);  // NOLINT(cppcoreguidelines-avoid-c-arrays): the one owner of a heap array
     m_nCount = m_Items ? count : 0;
     return m_Items != nullptr;
   }

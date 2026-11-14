@@ -5,6 +5,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/testing/allocation_failure.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-emulator/memory_pictures.hpp"
 #include "interface/admin-emulator/pictures.hpp"
@@ -75,6 +76,18 @@ void TestTheMemoryKeepsPictures() {
   Check(!pictures.Keep(kBytes) && pictures.Files().empty(), kName, "a full place keeps nothing");
 }
 
+void TestAPictureWithoutMemoryCannotOpen() {
+  MemoryPictures pictures;
+  pictures.SetTime(kMorning);
+  const auto kept = pictures.Keep(kBytes);
+  Check(kept.has_value(), kName, "the picture exists before its body buffer fails");
+  const std::string name = Text(*kept);
+  prvsly::test::SetAllocationFailure(true);
+  const prvsly::admin::OpenedBody refused = pictures.Open(name);
+  Check(refused.outcome == prvsly::admin::BodyOpen::kBusy && refused.body == nullptr, kName, "a picture whose body cannot be allocated is unavailable");
+  prvsly::test::SetAllocationFailure(false);
+}
+
 }  // namespace
 
 int main() {
@@ -82,5 +95,6 @@ int main() {
   TestANameIsReadAsAName();
   TestABrowserIsToldWhatAPictureIs();
   TestTheMemoryKeepsPictures();
+  TestAPictureWithoutMemoryCannotOpen();
   return prvsly::test::Finish();
 }

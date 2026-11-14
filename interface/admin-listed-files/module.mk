@@ -7,5 +7,5 @@ interface/admin-listed-files.depends := core/settings interface/admin-frame inte
 interface/admin-listed-files.test_depends := core/testing
 interface/admin-listed-files.tests := interface/admin-listed-files/dimension_rom_routes_test interface/admin-listed-files/listed_file_routes_test
 # The routes through the frame and a connection, with what the frame stands on.
-interface/admin-listed-files/listed_file_routes_test.sources = interface/admin-listed-files/listed_file_routes_test.cpp interface/admin-listed-files/listed_file_routes.cpp interface/admin-listed-files/listed_files.cpp $(interface/admin-frame/stack_sources)
+interface/admin-listed-files/listed_file_routes_test.sources = interface/admin-listed-files/listed_file_routes_test.cpp interface/admin-listed-files/listed_file_routes.cpp interface/admin-listed-files/listed_files.cpp core/testing/allocation_failure.cpp $(interface/admin-frame/stack_sources)
 interface/admin-listed-files/dimension_rom_routes_test.sources = interface/admin-listed-files/dimension_rom_routes_test.cpp interface/admin-listed-files/dimension_rom_routes.cpp interface/admin-listed-files/listed_file_routes.cpp interface/admin-listed-files/listed_files.cpp $(interface/admin-frame/stack_sources) interface/admin-frame/json_bodies.cpp

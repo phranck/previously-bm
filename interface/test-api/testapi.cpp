@@ -41,9 +41,9 @@ constexpr int kHttpBadRequest = 400;
 /// shown part whose side is outside `1` to `PRVSLY_PPM_SIDE_MAX`.
 constexpr int kHttpInternalError = 500;
 /// HTTP's Service Unavailable: `503`, the answer to a screenshot before the
-/// frame buffer is there or without a frame in time, to a key request the
-/// queue has no room for, and to a mouse request that would leave too much
-/// movement waiting.
+/// frame buffer is there, without a frame in time or without buffer memory,
+/// to a key request the queue has no room for, and to a mouse request that
+/// would leave too much movement waiting.
 constexpr int kHttpUnavailable = 503;
 
 /// The key queue's places: `64`. It holds `63` key changes, and a key
@@ -205,6 +205,8 @@ TestApiScreenshot TestApiTakeScreen(CaptureWait wait) {
       return {.reply = {.status = kHttpUnavailable, .text = "no picture yet\n"}, .ppm = {}};
     case CaptureResult::kNoSize:
       return {.reply = {.status = kHttpInternalError, .text = "no picture of a size to send\n"}, .ppm = {}};
+    case CaptureResult::kNoMemory:
+      return {.reply = {.status = kHttpUnavailable, .text = "no memory for a screenshot\n"}, .ppm = {}};
     case CaptureResult::kNoFrame:
       break;
   }

@@ -32,13 +32,13 @@
 #define PRVSLY_CORE_SCREENSHOT_SCREEN_CAPTURE_HPP_
 
 #include "core/concurrency/spsc_queue.hpp"
+#include "core/memory/heap_array.hpp"
 #include "core/picture/replacement.h"
 #include "core/screenshot/screenshot.h"
 
 #include <atomic>
 #include <cstdint>
 #include <span>
-#include <vector>
 
 namespace prvsly {
 
@@ -72,6 +72,7 @@ enum class CaptureResult : std::uint8_t {
   kNoFrameBuffer, ///< The board has given no frame buffer yet; the default.
   kNoSize,        ///< What is shown has a side outside `1` to `PRVSLY_PPM_SIDE_MAX`.
   kNoFrame,       ///< No frame was copied within `kCaptureWaitMs`, or what is shown has a negative edge or reaches past the frame buffer's rows.
+  kNoMemory,      ///< The buffer for the picture could not be allocated.
 };
 
 /** @brief A picture of what the display shows, or why there is none. */
@@ -133,9 +134,9 @@ public:
 private:
   /** @brief The copy's buffer and what the emulator made of it, which belongs to the readers or to the emulator in turn. */
   struct Shot {
-    /// The PPM; empty at the start. The emulator grows it to the largest picture asked for, `2795552` bytes for the NeXT's whole screen, and never shrinks it.
-    std::vector<unsigned char> ppm{};
-    /// What came of the copy: `kTaken`, `kNoSize` or `kNoFrame`; `kNoFrame` at the start.
+    /// The PPM; empty at the start. The emulator grows it to the largest picture asked for, `2795552` bytes for the NeXT's whole screen, and keeps it unless growing fails.
+    HeapArray<unsigned char> ppm{};
+    /// What came of the copy: `kTaken`, `kNoSize`, `kNoFrame` or `kNoMemory`; `kNoFrame` at the start.
     CaptureResult result = CaptureResult::kNoFrame;
     unsigned length = 0;  ///< The PPM's bytes as copied; `0` at the start, and `0` for a part the copy refused.
     int width = 0;        ///< The copied picture's columns; `0` at the start.

@@ -62,7 +62,7 @@ FILE_WRITE_TEST_PATCHES := $(sort $(shell grep -l 'src/file.c' patches/previous/
 FILE_WRITE_TEST_COPY := $(OUT)/emulator/previous/host/file-write
 FILE_WRITE_TEST_C := $(FILE_WRITE_TEST_COPY)/src/file.c
 FILE_WRITE_TEST_OBJECT := $(OUT)/emulator/previous/host/file_write.o
-CUSTOM_TESTS += emulator/previous/host/file_write_test
+CUSTOM_TESTS += emulator/previous/host/file_write_test emulator/previous/host/file_read_test
 FILE_WRITE_TEST_STRIP := -Wl,--gc-sections
 ifeq ($(shell uname),Darwin)
 FILE_WRITE_TEST_STRIP := -Wl,-dead_strip
@@ -79,6 +79,11 @@ $(FILE_WRITE_TEST_OBJECT): $(FILE_WRITE_TEST_C) $(PRVSLY_PREVIOUS_PREFIX) emulat
 
 $(OUT)/emulator/previous/host/file_write_test: emulator/previous/host/file_write_test.cpp $(FILE_WRITE_TEST_OBJECT) \
                                                core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -isystem third_party/previous/src/includes -isystem emulator/previous/host/include $(FILE_WRITE_TEST_STRIP) -o $@ $< $(FILE_WRITE_TEST_OBJECT)
+
+$(OUT)/emulator/previous/host/file_read_test: emulator/previous/host/file_read_test.cpp $(FILE_WRITE_TEST_OBJECT) \
+                                             core/testing/check.hpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -isystem third_party/previous/src/includes -isystem emulator/previous/host/include $(FILE_WRITE_TEST_STRIP) -o $@ $< $(FILE_WRITE_TEST_OBJECT)
 endif

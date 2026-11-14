@@ -5,8 +5,9 @@ emulator/previous/host.interface := emulator/previous/host/prefix.h
 emulator/previous/host.sources := emulator/previous/host/host_calls.cpp emulator/previous/host/temporary_file.cpp
 emulator/previous/host.depends := emulator/previous/profile host
 emulator/previous/host.test_depends := core/testing third_party/previous/src/includes/file.h
-emulator/previous/host.tests := emulator/previous/host/host_calls_test
+emulator/previous/host.tests := emulator/previous/host/host_calls_test emulator/previous/host/prefix_test
 emulator/previous/host/host_calls_test.sources := emulator/previous/host/host_calls_test.cpp emulator/previous/host/host_calls.cpp emulator/previous/host/temporary_file.cpp emulator/previous/profile/profile.cpp
+emulator/previous/host/prefix_test.sources := emulator/previous/host/prefix_test.cpp
 
 # Where Previous finds config.h and its host.h <SDL3/SDL.h>, and the header
 # that comes before each of Previous's files: for every build of Previous's

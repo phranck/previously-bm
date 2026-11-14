@@ -1,0 +1,33 @@
+diff --git a/src/slirp/rpc/xdr.c b/src/slirp/rpc/xdr.c
+--- a/src/slirp/rpc/xdr.c
++++ b/src/slirp/rpc/xdr.c
+@@ -29,15 +29,29 @@
+ #define MAXDATA (1024 * 1024)
+
+ struct xdr_t* xdr_init(void) {
+     struct xdr_t* xdr = (struct xdr_t*)malloc(sizeof(struct xdr_t));
++    if (xdr == NULL) {
++        return NULL;
++    }
++    xdr->data = NULL;
++    xdr->head = NULL;
++    xdr->size = 0;
++    xdr->capacity = 0;
+     xdr->data = (uint8_t*)malloc(MAXDATA);
++    if (xdr->data == NULL) {
++        free(xdr);
++        return NULL;
++    }
+     xdr->head = xdr->data;
+     xdr->size = 0;
+     xdr->capacity = MAXDATA;
+     return xdr;
+ }
+
+ void xdr_uninit(struct xdr_t* xdr) {
++    if (xdr == NULL) {
++        return;
++    }
+     free(xdr->head);
+     free(xdr);
+ }

@@ -115,7 +115,7 @@ PREVIOUS_CXX_FLAGS = $(PREVIOUS_BOARD_CXXFLAGS) $(PREVIOUS_CXXFLAGS) $(PREVIOUS_
 # (emulator/previous/sockets/socket_redirect.h, with the tree's root for
 # its quoted includes).
 SOCKET_REDIRECT := emulator/previous/sockets/socket_redirect.h
-SLIRP_FLAGS = $(PREVIOUS_FLAGS) -I $(PREVIOUS)/slirp $(PREVIOUS_SLIRP_CFLAGS) $(PREVIOUS_BOARD_SLIRP) -iquote . \
+SLIRP_FLAGS = $(PREVIOUS_FLAGS) -I $(PREVIOUS)/slirp -I $(PREVIOUS)/slirp/rpc $(PREVIOUS_SLIRP_CFLAGS) $(PREVIOUS_BOARD_SLIRP) -iquote . \
               -include $(SOCKET_REDIRECT)
 ZLIB_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(ZLIB_CFLAGS)
 

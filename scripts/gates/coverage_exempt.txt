@@ -20,7 +20,6 @@ emulator/previous/machine/machine_settings.cpp  Previous's settings and ROMs on 
 emulator/previous/machine/next_settings.cpp     Previous's settings as the F12 menu reads and writes them: on the Pi, by tests/pi/testloop.py
 emulator/previous/machine/previous_run.cpp      Previous started and run: in the simulator, by tests/desktop/run.py
 emulator/previous/machine/requests.cpp          the requests to restart the NeXT or switch the machine off: in the simulator, by tests/desktop/run.py
-emulator/previous/network/server_sockets.cpp    Previous's servers' sockets, polled: in the simulator, by tests/desktop/run.py
 emulator/previous/network/slirp_calls.cpp       SLiRP on the emulator's thread: in the simulator, by tests/desktop/run.py
 emulator/previous/screen/screen_calls.cpp       Previous's screen calls: in the simulator, by tests/desktop/run.py
 emulator/previous/screen/status_bar.cpp         Previous's status bar calls: in the simulator, by tests/desktop/run.py

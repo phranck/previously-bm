@@ -11,6 +11,7 @@
 
 #include "core/profiler/recording.hpp"
 #include "core/profiler/recording_bytes.hpp"
+#include "core/testing/allocation_failure.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-frame/body_source.hpp"
 #include "interface/admin-frame/frame_rig.hpp"
@@ -126,11 +127,16 @@ public:
     if (lease == nullptr) {
       return {.body = nullptr, .outcome = prvsly::admin::BodyOpen::kBusy};
     }
+    bool assigned = false;
     if (m_bLarge) {
       ++m_nCalls;
-      lease->Held().Assign(LargeOf(m_nCalls));
+      assigned = lease->Held().Assign(LargeOf(m_nCalls));
     } else {
-      lease->Held().Assign(kLogBytes);
+      assigned = lease->Held().Assign(kLogBytes);
+    }
+    if (!assigned) {
+      lease->Release();
+      return {.body = nullptr, .outcome = prvsly::admin::BodyOpen::kBusy};
     }
     return {.body = lease, .outcome = prvsly::admin::BodyOpen::kOpened};
   }
@@ -553,6 +559,28 @@ void TestOneDownloadOfAProfileAtOnce() {
   Check(later.at(0).status == 200 && later.at(0).body == expected, kName, "a connection that has read the recording gives it back for the next download");
 }
 
+void TestScreenAndLogWithoutMemory() {
+  Rig screen;
+  Rig log;
+  std::array<char, kBodyBytes> screen_body{};
+  std::array<char, kBodyBytes> log_body{};
+  Answer refused_screen{screen_body};
+  Answer refused_log{log_body};
+  prvsly::http::RequestHead screen_head{.path = "/api/test/screen"};
+  prvsly::http::RequestHead log_head{.path = "/api/test/log"};
+  prvsly::test::SetAllocationFailure(true);
+  screen.routes.Handle({.head = &screen_head}, refused_screen);
+  log.routes.Handle({.head = &log_head}, refused_log);
+  prvsly::test::SetAllocationFailure(false);
+  Check(refused_screen.Status() == 503 && refused_screen.Reason() == prvsly::admin::kReasonBodiesBusy && refused_screen.Source() == nullptr, kName,
+        "a screen whose body cannot be allocated is 503");
+  Check(refused_log.Status() == 503 && refused_log.Reason() == prvsly::admin::kReasonBodiesBusy && refused_log.Source() == nullptr, kName,
+        "a log whose body cannot be allocated is 503");
+  Answer recovered{screen_body};
+  screen.routes.Handle({.head = &screen_head}, recovered);
+  Check(recovered.Status() == 200 && recovered.Source() != nullptr, kName, "and a released screen body works once memory is available again");
+}
+
 }  // namespace
 
 int main() {
@@ -569,5 +597,6 @@ int main() {
   TestTheClaimCodeOnTheScreen();
   TestTwoScreensAtOnceEachGetTheirOwn();
   TestTwoLogsAtOnceEachGetTheirOwn();
+  TestScreenAndLogWithoutMemory();
   return prvsly::test::Finish();
 }

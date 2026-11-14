@@ -32,7 +32,7 @@ public:
   /**
    * @brief Opens a file, in a body of its own that holds a copy of its text.
    * @param file Which file.
-   * @return The body, lent until its connection gives it back, if `files` has the file; `kAbsent` if not; `kBusy` if `kBodiesPerConnection` bodies are lent. The name is the entry's name.
+   * @return The body, lent until its connection gives it back, if `files` has the file; `kAbsent` if not; `kBusy` if every body is lent or its buffer cannot be allocated. The name is the entry's name.
    */
   ListedFileBody Open(ListedFile file) override {
     ++opens;
@@ -45,7 +45,10 @@ public:
     if (lease == nullptr) {
       return {.opened = {.body = nullptr, .outcome = BodyOpen::kBusy}, .file_name = name};
     }
-    lease->Held().Assign(found->second);
+    if (!lease->Held().Assign(found->second)) {
+      lease->Release();
+      return {.opened = {.body = nullptr, .outcome = BodyOpen::kBusy}, .file_name = name};
+    }
     return {.opened = {.body = lease, .outcome = BodyOpen::kOpened}, .file_name = name};
   }
 

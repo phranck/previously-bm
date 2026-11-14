@@ -207,7 +207,11 @@ void TestRoutes::ShowScreen(Answer &answer) {
     return;
   }
   // The capture's buffer is the machine's one, which the next picture taken writes over, so the answer sends a copy of its own.
-  lease->Held().Assign(screenshot.ppm);
+  if (!lease->Held().Assign(screenshot.ppm)) {
+    lease->Release();
+    answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
+    return;
+  }
   answer.SetSource(*lease, kTypeScreen);
 }
 

@@ -11,13 +11,14 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_FRAME_BODY_SOURCE_HPP_
 #define PRVSLY_INTERFACE_ADMIN_FRAME_BODY_SOURCE_HPP_
 
+#include "core/memory/heap_array.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace prvsly::admin {
 
@@ -140,38 +141,51 @@ public:
   /**
    * @brief Makes room for a new body, which holds nothing until `Hold()` says how much of the room it is.
    * @param bytes The most the new body can be.
-   * @return The room, @p bytes long, valid until the next call.
+   * @return The room, @p bytes long and valid until the next call, or empty if the buffer cannot be allocated.
    */
   [[nodiscard]] std::span<std::uint8_t> Room(std::size_t bytes) {
-    if (m_Bytes.size() < bytes) {
-      m_Bytes.resize(bytes);
+    if (m_Bytes.Span().size() < bytes && !m_Bytes.Allocate(bytes)) {
+      m_nSize = 0;
+      return {};
     }
     m_nSize = 0;
-    return std::span<std::uint8_t>(m_Bytes).first(bytes);
+    return m_Bytes.Span().first(bytes);
   }
 
   /**
    * @brief Says how much of the room `Room()` gave is the body.
    * @param bytes The body's bytes from the start of the room; more than the room is taken as the room.
    */
-  void Hold(std::size_t bytes) { m_nSize = std::min(bytes, m_Bytes.size()); }
+  void Hold(std::size_t bytes) { m_nSize = std::min(bytes, m_Bytes.Span().size()); }
 
   /**
    * @brief Makes the body a copy of bytes.
    * @param bytes The bytes.
+   * @return `false` if the buffer cannot be allocated, which leaves the body empty; `true` otherwise.
    */
-  void Assign(std::span<const std::uint8_t> bytes) {
-    std::ranges::copy(bytes, Room(bytes.size()).begin());
+  [[nodiscard]] bool Assign(std::span<const std::uint8_t> bytes) {
+    const std::span<std::uint8_t> out = Room(bytes.size());
+    if (out.size() != bytes.size()) {
+      return false;
+    }
+    std::ranges::copy(bytes, out.begin());
     Hold(bytes.size());
+    return true;
   }
 
   /**
    * @brief Makes the body a copy of a text.
    * @param text The text.
+   * @return `false` if the buffer cannot be allocated, which leaves the body empty; `true` otherwise.
    */
-  void Assign(std::string_view text) {
-    std::ranges::transform(text, Room(text.size()).begin(), [](char character) { return static_cast<std::uint8_t>(character); });
+  [[nodiscard]] bool Assign(std::string_view text) {
+    const std::span<std::uint8_t> out = Room(text.size());
+    if (out.size() != text.size()) {
+      return false;
+    }
+    std::ranges::transform(text, out.begin(), [](char character) { return static_cast<std::uint8_t>(character); });
     Hold(text.size());
+    return true;
   }
 
   /**
@@ -191,12 +205,12 @@ public:
       return 0;
     }
     const std::size_t count = std::min(out.size(), m_nSize - offset);
-    std::ranges::transform(std::span<const std::uint8_t>(m_Bytes).subspan(offset, count), out.begin(), [](std::uint8_t byte) { return static_cast<char>(byte); });
+    std::ranges::transform(m_Bytes.Span().subspan(offset, count), out.begin(), [](std::uint8_t byte) { return static_cast<char>(byte); });
     return count;
   }
 
 private:
-  std::vector<std::uint8_t> m_Bytes;  ///< The room; empty at the start.
+  HeapArray<std::uint8_t> m_Bytes{};  ///< The room; empty at the start.
   std::size_t m_nSize = 0;            ///< How much of the room is the body; `0` at the start.
 };
 

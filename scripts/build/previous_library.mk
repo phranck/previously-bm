@@ -109,7 +109,7 @@ PREVIOUS_SLIRP_CFLAGS := -DHAVE_SYS_IOCTL_H -DHAVE_UNISTD_H -DHAVE_STRERROR
 # What zlib's configure script would find (zconf.h).
 ZLIB_CFLAGS := -DHAVE_UNISTD_H -DHAVE_STDARG_H -fno-common -w
 
-PREVIOUS_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(PREVIOUS_CFLAGS) $(PREVIOUS_INCLUDES) $(PREVIOUS_PREFIX)
+PREVIOUS_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(PREVIOUS_CFLAGS) $(PREVIOUS_INCLUDES) $(PREVIOUS_PREFIX) -iquote .
 PREVIOUS_CXX_FLAGS = $(PREVIOUS_BOARD_CXXFLAGS) $(PREVIOUS_CXXFLAGS) $(PREVIOUS_INCLUDES) $(PREVIOUS_PREFIX) -iquote . -isystem emulator/previous/dimension
 # SLiRP's and Previous's servers' socket calls are the NeXT network's
 # (emulator/previous/sockets/socket_redirect.h, with the tree's root for

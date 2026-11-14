@@ -410,6 +410,20 @@
 #define PRVSLY_SETTING_BOOT_SCREEN_TIME_DEFAULT 3.5
 /** @} */
 
+/** @name The NeXT's SCSI activity LED on the Pi.
+ *
+ * The Pi reads the pin once, after the card's settings load
+ * (`Kernel::StartCard()` in `boards/raspberry-pi/kernel/pi_kernel.cpp`). A
+ * change takes effect after a reboot. */
+/** @{ */
+/** The BCM GPIO that drives the LED: `"scsi_led_gpio"`. */
+#define PRVSLY_SETTING_SCSI_LED_GPIO "scsi_led_gpio"
+/** Without the setting: `-1`, no pin and no LED. A valid pin is on the 40-pin
+ *  header and not reserved (`ScsiLedPin()` in
+ *  `boards/raspberry-pi/gpio/scsi_led.hpp`). */
+#define PRVSLY_SETTING_SCSI_LED_GPIO_DEFAULT (-1)
+/** @} */
+
 /** What the F12 menu writes for a switch that is on: `"1"`, the first of the
  *  words `prvsly_setting_on()` reads as on. */
 #define PRVSLY_SWITCH_ON "1"

@@ -5,7 +5,7 @@
  * Each passes the call on to the part of the kernel that does the work:
  * the settings (`boards/raspberry-pi/settings/`), the picture and sound
  * (`host_av.hpp`), the input devices (`boards/raspberry-pi/input/`), the
- * log and the system. A test build's web UI keyboard and mouse
+ * log, the SCSI activity LED and the system. A test build's web UI keyboard and mouse
  * (`interface/test-api/testapi.hpp`) join the USB ones here. The `host/`
  * headers say what each call gives on the Pi.
  *
@@ -15,6 +15,7 @@
 #include "host/settings.h"
 #include "host/clock.h"
 #include "host/picture.h"
+#include "host/scsi_activity.h"
 #include "host/sound_output.h"
 #include "host/input.h"
 #include "host/networking.h"
@@ -362,6 +363,8 @@ void prvsly_cpu_status(unsigned *mhz, unsigned *celsius) {
 void prvsly_live_readings_tick(void) { prvsly::f12::UpdateLiveReadings(prvsly_time()); }
 
 void prvsly_log(const char *message) { prvsly::LogText(prvsly::kKernelLogSource, LogNotice, message); }
+
+void prvsly_scsi_activity(void) { RunningKernel().GetScsiActivity().Trigger(); }
 
 int prvsly_spare_core_available(void) { return 1; }
 

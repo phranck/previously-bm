@@ -2,10 +2,10 @@
 // scsi_test_stubs.c
 //
 // The stand-ins scsi_read_error_test links Previous's scsi.c with: the
-// configuration, the image file, the statusbar and the log, which scsi.c
-// calls in Previous's file.c, statusbar and debug/log.c. The image is a
-// pattern in memory, one byte per block, and the test says when reading it
-// fails.
+// configuration, the image file, the statusbar, the activity output and the
+// log, which scsi.c calls in Previous's file.c, statusbar and debug/log.c.
+// The image is a pattern in memory, one byte per block, and the test says
+// when reading or writing it fails and counts each reported sector access.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
@@ -29,8 +29,22 @@ static off_t s_image_size = 0;
 static bool s_read_fails = false;
 /// Whether `File_Write()` reports a failed write.
 static bool s_write_fails = false;
+/// How many SCSI sector reads and writes reported activity.
+static unsigned s_scsi_activity_count = 0;
 /// The address `File_Open()` hands out: never read, only compared with `NULL`.
 static char s_image_handle = 0;
+
+void prvsly_scsi_activity(void) {
+  s_scsi_activity_count++;
+}
+
+void prvsly_test_reset_scsi_activity(void) {
+  s_scsi_activity_count = 0;
+}
+
+unsigned prvsly_test_scsi_activity_count(void) {
+  return s_scsi_activity_count;
+}
 
 void prvsly_test_fail_reads(bool fail) {
   s_read_fails = fail;

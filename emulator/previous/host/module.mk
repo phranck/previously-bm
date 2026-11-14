@@ -22,7 +22,7 @@ emulator/previous/host/host_calls_test.flags := -isystem third_party/previous/sr
 # the listed sources with the C++ compiler). The copy of scsi.c has the patches
 # that change it applied, as the build applies them, and is compiled with
 # Previous's own flags (scripts/build/previous_library.mk), with the stand-ins
-# of scsi_test_stubs.c for what it calls in file.c, the statusbar and the log.
+# of scsi_test_stubs.c for what it calls in file.c, the statusbar, the activity output and the log.
 ifdef HOST_TESTS
 SCSI_TEST_PATCHES := $(sort $(shell grep -l 'src/scsi.c' patches/previous/*.diff 2>/dev/null))
 SCSI_TEST_COPY := $(OUT)/emulator/previous/host/previous
@@ -31,7 +31,7 @@ SCSI_TEST_INCLUDES := -include $(PRVSLY_PREVIOUS_PREFIX) -I $(PRVSLY_PREVIOUS_IN
                       -I third_party/previous/src/includes -I third_party/previous/src/debug \
                       -I third_party/previous/src/dsp -I third_party/previous/src/softfloat \
                       -I third_party/previous/src/dimension -I third_party/previous/src/cpu \
-                      -I third_party/previous/src
+                      -I third_party/previous/src -iquote .
 SCSI_TEST_FLAGS := -std=gnu11 -fwrapv -fno-common -w -Wno-incompatible-pointer-types -DPRVSLY_TEST_API=1 $(SCSI_TEST_INCLUDES)
 SCSI_TEST_STUBS_FLAGS := -std=gnu11 -Wall -Werror $(SCSI_TEST_INCLUDES)
 SCSI_TEST_OBJECTS := $(OUT)/emulator/previous/host/scsi.o $(OUT)/emulator/previous/host/scsi_test_stubs.o

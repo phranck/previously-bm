@@ -16,6 +16,7 @@
 #include "host/log.h"
 #include "host/networking.h"
 #include "host/picture.h"
+#include "host/scsi_activity.h"
 #include "host/settings.h"
 #include "host/sound_output.h"
 #include "host/spare_core.h"
@@ -299,6 +300,8 @@ void prvsly_log(const char *message) {
   line << "[log] " << message;
   Simulator::Report(line.View());
 }
+
+void prvsly_scsi_activity(void) {}
 
 // The simulator takes the same course every time on its one thread, so it has no spare core.
 int prvsly_spare_core_available(void) { return 0; }

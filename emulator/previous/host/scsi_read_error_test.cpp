@@ -5,7 +5,8 @@
 // (third_party/previous/src/scsi.c, with the patches in patches/previous/
 // applied): a read that fails ends in CHECK CONDITION with a medium error,
 // the unrecovered read error code and the block in REQUEST SENSE's
-// information bytes, and a read that succeeds stays GOOD.
+// information bytes, and a read that succeeds stays GOOD. Writes also check
+// that each attempt forms one profiler step.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -73,6 +74,24 @@ constexpr std::size_t kSenseKeyByte = 2;
 constexpr std::size_t kSenseCodeByte = 12;
 /// The last of REQUEST SENSE's four information bytes: `6`.
 constexpr std::size_t kSenseInfoLastByte = 6;
+/// The write-step begins so far.
+std::size_t s_ScsiWriteBegins = 0;
+/// The write-step ends so far.
+std::size_t s_ScsiWriteEnds = 0;
+
+}  // namespace
+
+extern "C" {
+
+/** Marks the beginning of a SCSI write in this test. */
+void host_scsi_write_begin(void) { ++s_ScsiWriteBegins; }
+
+/** Marks the end of a SCSI write in this test. */
+void host_scsi_write_end(void) { ++s_ScsiWriteEnds; }
+
+}  // extern "C"
+
+namespace {
 
 /**
  * @brief Reads one block at `kFailedBlock` with READ (10), leaving the disk selected.
@@ -87,7 +106,7 @@ void ReadFailedBlockCommand() {
 /**
  * @brief Writes one block at `kFailedBlock` with WRITE (10), then sends its data.
  */
-void WriteFailedBlockCommand() {
+void WriteBlockCommand() {
   uint8_t cdb[kReadTenLength] = {kWriteTen, 0, 0, 0, 0, 0, 0, 0, 0, 0};
   cdb[kLbaLowByte] = kFailedBlock;
   cdb[kLengthLowByte] = kOneBlock;
@@ -127,18 +146,42 @@ void TestFailedWriteIsCheckCondition() {
   const char *name = "failed write";
   prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
   prvsly_test_fail_writes(true);
+  const std::size_t begins_before = s_ScsiWriteBegins;
+  const std::size_t ends_before = s_ScsiWriteEnds;
   Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
-  WriteFailedBlockCommand();
+  WriteBlockCommand();
   Check(SCSIbus.phase == PHASE_DO, name, "the command takes the block's data");
   for (int64_t sent = 0; sent < kBlockBytes; sent++) {
     SCSIdisk_Receive_Data(0);
   }
   Check(SCSIbus.phase == PHASE_ST, name, "after the block, the status phase follows");
   Check(SCSIdisk_Send_Status() == kStatusCheckCondition, name, "its status is CHECK CONDITION, not GOOD");
+  Check(s_ScsiWriteBegins == begins_before + 1 && s_ScsiWriteEnds == ends_before + 1, name,
+        "the failed write is one complete profiler step");
   RequestSenseCommand();
   Check(scsi_buffer.data[kSenseKeyByte] == kSenseMediumError, name, "REQUEST SENSE names a medium error");
   Check(scsi_buffer.data[kSenseCodeByte] == kSenseWriteError, name, "with the write error as additional sense code");
   Check(scsi_buffer.data[kSenseInfoLastByte] == kFailedBlock, name, "and the failed block in its information bytes");
+}
+
+/**
+ * @brief A block that writes fine ends in GOOD and completes its profiler step.
+ */
+void TestGoodWriteIsGood() {
+  const char *name = "good write";
+  prvsly_test_fail_writes(false);
+  const std::size_t begins_before = s_ScsiWriteBegins;
+  const std::size_t ends_before = s_ScsiWriteEnds;
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  WriteBlockCommand();
+  Check(SCSIbus.phase == PHASE_DO, name, "the command takes the block's data");
+  for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+    SCSIdisk_Receive_Data(0);
+  }
+  Check(SCSIbus.phase == PHASE_ST, name, "after the block, the status phase follows");
+  Check(SCSIdisk_Send_Status() == kStatusGood, name, "and its status is GOOD");
+  Check(s_ScsiWriteBegins == begins_before + 1 && s_ScsiWriteEnds == ends_before + 1, name,
+        "the successful write is one complete profiler step");
 }
 
 /**
@@ -162,6 +205,7 @@ void TestGoodReadIsGood() {
 int main() {
   TestFailedReadIsCheckCondition();
   TestFailedWriteIsCheckCondition();
+  TestGoodWriteIsGood();
   TestGoodReadIsGood();
   return prvsly::test::Finish();
 }

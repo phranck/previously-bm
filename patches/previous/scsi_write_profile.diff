@@ -1,0 +1,25 @@
+diff --git a/src/scsi.c b/src/scsi.c
+--- a/src/scsi.c
++++ b/src/scsi.c
+@@ -484,4 +484,5 @@
+ static void scsi_write_sector(void) {
++    host_scsi_write_begin();
+     uint8_t target = SCSIbus.target;
+     uint64_t offset = 0;
+     
+@@ -498,5 +500,6 @@
+                 SCSIdisk[target].sense.info = SCSIdisk[target].lba;
+                 SCSIdisk[target].sense.valid = true;
+                 SCSIbus.phase = PHASE_ST;
++                host_scsi_write_end();
+                 return;
+             }
+@@ -529,7 +531,8 @@
+         SCSIdisk[target].sense.info = SCSIdisk[target].lba;
+         SCSIdisk[target].sense.valid = true;
+         
+         SCSIbus.phase = PHASE_ST;
+     }
++    host_scsi_write_end();
+ }
+ static void SCSI_WriteSector(uint8_t *cdb) {

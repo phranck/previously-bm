@@ -87,6 +87,7 @@ private:
   /** @brief Where the job is, which only the queue changes. */
   enum class State : std::uint8_t {
     Idle,     ///< Neither queued nor running: a post queues it. The state at the start.
+    Posting,  ///< A post is deciding its queue insertion; another post is refused rather than acknowledged early.
     Queued,   ///< In the queue, not running: a post adds nothing.
     Running,  ///< Running on a worker: a post has it run once more afterwards.
     Again,    ///< Running, posted meanwhile: it is queued again when the run ends.
@@ -95,6 +96,13 @@ private:
   /// Where the job is; `State::Idle` at the start.
   std::atomic<State> m_State{State::Idle};
 };
+
+#ifdef PRVSLY_WORK_QUEUE_TEST_HOOK
+namespace test {
+/// A test-only suspension and failure point before a queue insertion.
+extern bool (*WorkQueuePushHook)(Job &job);
+}  // namespace test
+#endif
 
 /**
  * @brief The queue of jobs, for any number of cores that post and any number
@@ -129,13 +137,18 @@ public:
    * sees what the caller wrote before this.
    *
    * @param job The job; it outlives the queue.
-   * @return `true` once the job will run; `false` if it was idle and the queue
-   *         is full, and then it stays idle until a later post finds room.
+   * @return `true` once the job will run; `false` if another producer is still
+   *         publishing it, or if it was idle and the queue is full. A caller can
+   *         retry either refusal. There is no success before the job is queued
+   *         or guaranteed to rerun.
    */
   bool Post(Job &job) {
     Job::State state = job.m_State.load(std::memory_order_acquire);
     for (;;) {
-      const Job::State next = Posted(state);
+      if (state == Job::State::Posting) {
+        return false;
+      }
+      const Job::State next = state == Job::State::Idle ? Job::State::Posting : Posted(state);
       if (job.m_State.compare_exchange_weak(state, next, std::memory_order_acq_rel, std::memory_order_acquire)) {
         if (state != Job::State::Idle) {
           return true;
@@ -218,10 +231,17 @@ private:
    * interrupt's handler later on a core that takes interrupts. Only a queue
    * that holds `Places` jobs refuses.
    *
-   * @param job The job, whose state is `State::Queued`.
+   * @param job The job, whose state is `State::Posting` on its first post or
+   *        `State::Queued` on a requeue. Success sets `Queued` before the place
+   *        becomes visible to a worker, so no state rollback can erase a post.
    * @return `true` once it is in; `false` if all places hold jobs.
    */
   bool Push(Job &job) {
+#ifdef PRVSLY_WORK_QUEUE_TEST_HOOK
+    if (test::WorkQueuePushHook != nullptr && !test::WorkQueuePushHook(job)) {
+      return false;
+    }
+#endif
     std::size_t count = m_nEnqueued.load(std::memory_order_relaxed);
     for (;;) {
       Place &place = PlaceOf(count);
@@ -229,6 +249,7 @@ private:
       if (sequence == count) {
         if (m_nEnqueued.compare_exchange_weak(count, count + 1, std::memory_order_relaxed)) {
           place.job = &job;
+          job.m_State.store(Job::State::Queued, std::memory_order_release);
           place.sequence.store(count + 1, std::memory_order_release);
           return true;
         }

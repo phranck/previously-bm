@@ -2,9 +2,9 @@
 // gpiopin.h
 //
 // Stands in for Circle's `CGPIOPin` in the CPU throttle test,
-// `tests/circle/cputhrottle_fan_pin_test.cpp`. Each pin keeps a record of
-// what the throttle did to it, so the test can tell which pin drives the fan
-// and at which level.
+// `tests/circle/cputhrottle_fan_pin_test.cpp`, and the GPIO activity test,
+// `boards/raspberry-pi/gpio/activity_test.cpp`. Each pin records its assignment,
+// mode, level and writes, so the tests can tell which pin a component drives.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //

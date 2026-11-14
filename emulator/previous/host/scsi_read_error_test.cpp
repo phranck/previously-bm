@@ -6,7 +6,8 @@
 // applied): a read that fails ends in CHECK CONDITION with a medium error,
 // the unrecovered read error code and the block in REQUEST SENSE's
 // information bytes, and a read that succeeds stays GOOD. Writes also check
-// that each attempt forms one profiler step.
+// that each attempt forms one profiler step. Sector reads and writes each
+// report activity once, while a non-data command reports none.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -24,6 +25,8 @@ extern "C" {
 void prvsly_test_fail_reads(bool fail);
 void prvsly_test_fail_writes(bool fail);
 void prvsly_test_attach_hard_disk(uint8_t target, int64_t size);
+void prvsly_test_reset_scsi_activity(void);
+unsigned prvsly_test_scsi_activity_count(void);
 }
 
 namespace {
@@ -104,7 +107,7 @@ void ReadFailedBlockCommand() {
 }
 
 /**
- * @brief Writes one block at `kFailedBlock` with WRITE (10), then sends its data.
+ * @brief Sends WRITE (10) for one block at `kFailedBlock`; the caller sends the block's data.
  */
 void WriteBlockCommand() {
   uint8_t cdb[kReadTenLength] = {kWriteTen, 0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -164,6 +167,42 @@ void TestFailedWriteIsCheckCondition() {
   Check(scsi_buffer.data[kSenseInfoLastByte] == kFailedBlock, name, "and the failed block in its information bytes");
 }
 
+/** @brief Reading one sector reports one activity event. */
+void TestReadReportsActivity() {
+  const char *name = "read activity";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  prvsly_test_fail_reads(false);
+  prvsly_test_reset_scsi_activity();
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  ReadFailedBlockCommand();
+  Check(prvsly_test_scsi_activity_count() == 1, name, "the sector read reports activity once");
+}
+
+/** @brief Writing one sector reports one activity event once its data arrives. */
+void TestWriteReportsActivity() {
+  const char *name = "write activity";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  prvsly_test_fail_writes(false);
+  prvsly_test_reset_scsi_activity();
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  WriteBlockCommand();
+  Check(prvsly_test_scsi_activity_count() == 0, name, "the command alone reports no sector write");
+  for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+    SCSIdisk_Receive_Data(0);
+  }
+  Check(prvsly_test_scsi_activity_count() == 1, name, "the completed sector write reports activity once");
+}
+
+/** @brief A non-data command does not report disk activity. */
+void TestRequestSenseDoesNotReportActivity() {
+  const char *name = "non-data command activity";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  prvsly_test_reset_scsi_activity();
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  RequestSenseCommand();
+  Check(prvsly_test_scsi_activity_count() == 0, name, "REQUEST SENSE leaves the count at zero");
+}
+
 /**
  * @brief A block that writes fine ends in GOOD and completes its profiler step.
  */
@@ -206,6 +245,9 @@ int main() {
   TestFailedReadIsCheckCondition();
   TestFailedWriteIsCheckCondition();
   TestGoodWriteIsGood();
+  TestReadReportsActivity();
+  TestWriteReportsActivity();
+  TestRequestSenseDoesNotReportActivity();
   TestGoodReadIsGood();
   return prvsly::test::Finish();
 }

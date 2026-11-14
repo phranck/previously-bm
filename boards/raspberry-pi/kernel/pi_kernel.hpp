@@ -8,8 +8,8 @@
  * devices coming and going, for watching that core 1 keeps going and, on
  * the Pi 5, for the power button and the fan. What the emulator asks of
  * the machine (`host/`) is done by the kernel's parts: the settings, the
- * picture and sound (`host_av.hpp`), the input devices and the log
- * (`host_entry.cpp`).
+ * picture and sound (`host_av.hpp`), the input devices, the SCSI activity
+ * LED (`gpio/activity.hpp`) and the log (`host_entry.cpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -21,6 +21,7 @@
 #include "boards/raspberry-pi/circle/headers.hpp"
 #include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "boards/raspberry-pi/circle/workers.hpp"
+#include "boards/raspberry-pi/gpio/activity.hpp"
 #include "boards/raspberry-pi/input/keyboards.hpp"
 #include "boards/raspberry-pi/input/mouse.hpp"
 #include "boards/raspberry-pi/kernel/host_av.hpp"
@@ -160,8 +161,8 @@ public:
    *
    * It takes the USB keyboards and mouse plugged in, ends the start, so the
    * log is no longer written to the card from core 0, and launches core 1.
-   * Then, between interrupts, it takes new USB devices, watches core 1's
-   * beat and, on the Pi 5, the power button, whose press of 50 ms or more
+   * Then, between interrupts, it takes new USB devices, updates the SCSI
+   * activity LED, watches core 1's beat and, on the Pi 5, the power button, whose press of 50 ms or more
    * logs `"Power button: Shut Down"` and asks the emulator to switch off,
    * lets the CPU throttle switch the fan by the SoC's temperature every 4 s
    * on the Pi 5 (`CCPUThrottle::Update()`), and runs the jobs queued for the
@@ -244,6 +245,13 @@ public:
   PiCoreMeters &GetMeters() { return m_Meters; }
 
   /**
+   * @brief The external LED that shows the NeXT's SCSI disk activity.
+   * @return It; `prvsly_scsi_activity()` triggers it on core 1, while core 0
+   *         alone updates its pin. Without `scsi_led_gpio` it owns no pin.
+   */
+  GpioActivity &GetScsiActivity() { return m_ScsiActivity; }
+
+  /**
    * @brief The function the emulator gives the spare core.
    * @return It; `host/spare_core.h`'s calls give it, and core 2 runs it
    *         (`EmulatorCores::Run()`).
@@ -266,10 +274,10 @@ private:
   bool StartLog();
 
   /**
-   * @brief Mounts the SD card and reads the settings file from it,
-   *        `/previously.cfg`.
+   * @brief Mounts the SD card, reads `/previously.cfg` and starts the SCSI
+   *        activity LED where `scsi_led_gpio` names a free header pin.
    * @return `false` if the card or its file system can't be read, which is
-   *         logged.
+   *         logged. An invalid LED pin is logged and left unused.
    */
   bool StartCard();
 
@@ -315,6 +323,8 @@ private:
   /// level.
   CKernelOptions m_KernelOptions;
   CardSettings m_Settings;                  ///< The settings.
+  /// The optional external SCSI activity LED; started after the settings load, then updated on core 0.
+  GpioActivity m_ScsiActivity;
   CDeviceNameService m_DeviceNames;         ///< Circle's device names.
   CNullDevice m_NullDevice;                 ///< Circle's null device.
   CExceptionHandler m_ExceptionHandler;     ///< Circle's exception handler.

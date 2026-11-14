@@ -58,11 +58,13 @@ enum class Mark : std::uint8_t {
   FileSync = 3,
   /// Previous writes one SCSI block to its image, whether it succeeds or fails. Lane `0`.
   ScsiWrite = 4,
+  /// The sound's worker writes one piece to Circle's output device. Lane `0`.
+  SoundWrite = 5,
 };
 
 /// The steps' names, in the order of their values, as a recording's header lists them.
-inline constexpr std::array<std::string_view, 5> kMarkNames = {"NeXT frame", "Admin request", "File write", "File sync", "SCSI write"};
-static_assert(static_cast<std::size_t>(Mark::ScsiWrite) + 1 == kMarkNames.size(), "every step has its name");
+inline constexpr std::array<std::string_view, 6> kMarkNames = {"NeXT frame", "Admin request", "File write", "File sync", "SCSI write", "Sound write"};
+static_assert(static_cast<std::size_t>(Mark::SoundWrite) + 1 == kMarkNames.size(), "every step has its name");
 
 /**
  * @brief A function that reads an emulated CPU's program counter.
@@ -101,7 +103,7 @@ void RegisterGuestPc(GuestCpu cpu, GuestPc pc, const void *context);
 /**
  * @brief A step begins on the calling core; any core, outside an interrupt.
  *
- * Costs one call and one test while no recording runs. A step is a frame, a request or a file operation, never an
+ * Costs one call and one test while no recording runs. A step is a frame, a request, a file operation or a sound write, never an
  * instruction of an emulated CPU.
  *
  * @param mark The step.

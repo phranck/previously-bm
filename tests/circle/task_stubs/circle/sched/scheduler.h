@@ -1,0 +1,63 @@
+/**
+ * @file scheduler.h
+ * @brief A one-task scheduler double for checked task-creation tests.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#ifndef PRVSLY_TESTS_CIRCLE_TASK_STUBS_SCHEDULER_H_
+#define PRVSLY_TESTS_CIRCLE_TASK_STUBS_SCHEDULER_H_
+
+#include <circle/sched/task.h>
+
+/** @brief Registers one task and runs or deletes it when the test says. */
+class CScheduler {
+public:
+  /**
+   * @brief Registers a task.
+   * @param task The task, which must not replace one already registered.
+   */
+  void AddTask(CTask *task) {
+    assert(m_pTask == nullptr);
+    m_pTask = task;
+  }
+
+  /**
+   * @brief Checks registration.
+   * @param task The task to find.
+   * @return `TRUE` when it is the registered task.
+   */
+  boolean IsValidTask(CTask *task) { return m_pTask == task ? TRUE : FALSE; }
+
+  /** @brief The registered task. @return It, or `nullptr` for none. */
+  [[nodiscard]] CTask *Registered() const { return m_pTask; }
+
+  /**
+   * @brief Returns the scheduler used by the production task.
+   * @return The one host double.
+   */
+  static CScheduler *Get() {
+    static CScheduler scheduler;
+    return &scheduler;
+  }
+
+  /** @brief Does nothing, as the test drives the task explicitly. */
+  void Yield() {}
+
+  /** @brief Runs the registered task once and deletes it after termination. */
+  void RunNext() {
+    CTask *task = m_pTask;
+    if (task == nullptr) {
+      return;
+    }
+    task->Run();
+    task->SetState(TaskStateTerminated);
+    m_pTask = nullptr;
+    delete task;
+  }
+
+private:
+  CTask *m_pTask = nullptr;  ///< The one registered task, or `nullptr`.
+};
+
+#endif  // PRVSLY_TESTS_CIRCLE_TASK_STUBS_SCHEDULER_H_

@@ -37,7 +37,7 @@ inline constexpr double kClaimCodeLookSeconds = 1.0;
 class AdminTask final : public CTask {
 public:
   /**
-   * @brief A task that registers itself with the scheduler, which runs it later.
+   * @brief A task that the scheduler runs later, registered when its stack exists.
    * @param network Circle's network; it outlives the task.
    * @param meters What the cores keep of the time they wait; they outlive the task.
    * @param sound The Pi's sound, whose output playing the status tells; it outlives the task.
@@ -65,7 +65,7 @@ inline constexpr unsigned kAdminOffTaskStackBytes = 0x4000;
 /** @brief Runs at a boot whose admin the start counter left off, so the admin is never off for good. */
 class AdminOffTask final : public CTask {
 public:
-  /** @brief A task that registers itself with the scheduler, which runs it later. */
+  /** @brief A task that the scheduler runs later, registered when its stack exists. */
   AdminOffTask();
 
   /**

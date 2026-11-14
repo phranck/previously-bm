@@ -37,7 +37,7 @@ namespace prvsly::admin {
  * writes all three afresh at both moments.
  */
 struct Draft {
-  std::optional<std::string_view> kind{};        ///< The machine type, as a number; none reads as `kNextCube`.
+  std::optional<std::string_view> kind{};        ///< The machine type, as a number; none reads as `MachineType::kNextCube`.
   bool turbo = false;                            ///< Whether a turbo board is asked for; `false` by default.
   bool colour = false;                           ///< Whether the color board is; `false` by default.
   std::optional<std::string_view> dimensions{};  ///< Each NeXTdimension board's memory, comma separated, in slot order; none is no board.
@@ -69,7 +69,7 @@ struct Draft {
 
 /** @brief A machine type the editor offers, with the name its cell is labeled with. */
 struct KindOffer {
-  std::int64_t kind = kNextCube;  ///< The type; `kNextCube` by default.
+  MachineType kind = MachineType::kNextCube;  ///< The type; `MachineType::kNextCube` by default.
   std::string_view model{};       ///< `ModelName()` of it; empty by default.
 };
 

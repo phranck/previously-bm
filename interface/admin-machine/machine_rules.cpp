@@ -28,14 +28,14 @@ constexpr std::array<std::int64_t, 1> kUnreachableBank{0};
  * @brief The board `core/next/next_choices.hpp` lays a machine's memory out
  *        for.
  * @param kind The machine type; any type but the station is a cube.
- * @return `Station` for `kNextStation`, `Cube030` for `kNextComputer`, and
+ * @return `Station` for `MachineType::kNextStation`, `Cube030` for `MachineType::kNextComputer`, and
  *         `Cube040` for any other type.
  */
-next::Model ModelOf(std::int64_t kind) {
-  if (kind == kNextStation) {
+next::Model ModelOf(MachineType kind) {
+  if (kind == MachineType::kNextStation) {
     return next::Model::Station;
   }
-  return kind == kNextComputer ? next::Model::Cube030 : next::Model::Cube040;
+  return kind == MachineType::kNextComputer ? next::Model::Cube030 : next::Model::Cube040;
 }
 
 /**
@@ -59,24 +59,24 @@ std::span<const std::int64_t> SizesFor(std::span<const std::int64_t> sizes, std:
 
 }  // namespace
 
-std::string_view ModelName(std::int64_t kind) {
-  if (kind < kNextComputer || kind > kNextStation) {
+std::string_view ModelName(MachineType kind) {
+  if (kind == MachineType::kUnknown) {
     return kUnknownModel;
   }
   const std::optional<std::size_t> plain = next::MachineOf(ModelOf(kind), false, false);
   return plain ? next::kMachines.at(*plain).name : kUnknownModel;
 }
 
-std::string_view EnclosureOf(std::int64_t kind) { return kind == kNextStation ? kStationCase : kCubeCase; }
+std::string_view EnclosureOf(MachineType kind) { return kind == MachineType::kNextStation ? kStationCase : kCubeCase; }
 
-std::array<std::span<const std::int64_t>, kBanks> BankSizes(std::int64_t kind, bool turbo, bool colour) {
+std::array<std::span<const std::int64_t>, kBanks> BankSizes(MachineType kind, bool turbo, bool colour) {
   std::span<const std::int64_t> sizes = kPlainBankSizes;
   if (turbo) {
     sizes = kTurboBankSizes;
   } else if (colour) {
     sizes = kColourBankSizes;
   }
-  const std::size_t reachable = kind == kNextStation && !turbo && !colour ? kStationPlainBanks : kBanks;
+  const std::size_t reachable = kind == MachineType::kNextStation && !turbo && !colour ? kStationPlainBanks : kBanks;
   std::array<std::span<const std::int64_t>, kBanks> offered{};
   for (std::size_t bank = 0; bank < kBanks; ++bank) {
     offered.at(bank) = SizesFor(sizes, bank, reachable);
@@ -84,7 +84,7 @@ std::array<std::span<const std::int64_t>, kBanks> BankSizes(std::int64_t kind, b
   return offered;
 }
 
-MemoryTotals MemoryTotalsOf(std::int64_t kind, bool turbo, bool colour) {
+MemoryTotals MemoryTotalsOf(MachineType kind, bool turbo, bool colour) {
   const next::Machine board{.model = ModelOf(kind), .turbo = turbo, .color = colour};
   const std::span<const next::Banks> layouts = next::MemoryOf(board);
   MemoryTotals offered{};
@@ -97,7 +97,7 @@ MemoryTotals MemoryTotalsOf(std::int64_t kind, bool turbo, bool colour) {
   return offered;
 }
 
-Banks BanksFor(std::optional<std::int64_t> total, std::int64_t kind, bool turbo, bool colour) {
+Banks BanksFor(std::optional<std::int64_t> total, MachineType kind, bool turbo, bool colour) {
   const MemoryTotals offered = MemoryTotalsOf(kind, turbo, colour);
   const std::span<const MemoryTotal> totals = offered.Offered();
   const std::int64_t wanted = total.value_or(totals.front().megabytes);
@@ -116,15 +116,15 @@ std::span<const std::int64_t> ClocksFor(bool turbo) {
 
 std::int64_t DefaultClock(bool turbo) { return turbo ? kTurboMhz : kPlainMhz; }
 
-std::int64_t DefaultDspMemory(std::int64_t kind) { return kind == kNextComputer ? kDspMemoryPlain : kDspMemoryExpanded; }
+std::int64_t DefaultDspMemory(MachineType kind) { return kind == MachineType::kNextComputer ? kDspMemoryPlain : kDspMemoryExpanded; }
 
-bool TakesAFloppy(std::int64_t kind) { return kind != kNextComputer; }
+bool TakesAFloppy(MachineType kind) { return kind != MachineType::kNextComputer; }
 
-bool TakesAnOpticalDrive(std::int64_t kind, bool turbo) { return kind != kNextStation && !turbo; }
+bool TakesAnOpticalDrive(MachineType kind, bool turbo) { return kind != MachineType::kNextStation && !turbo; }
 
-bool TakesTwistedPair(std::int64_t kind) { return kind != kNextComputer; }
+bool TakesTwistedPair(MachineType kind) { return kind != MachineType::kNextComputer; }
 
-bool TakesADimension(std::int64_t kind) { return kind != kNextStation; }
+bool TakesADimension(MachineType kind) { return kind != MachineType::kNextStation; }
 
 std::int64_t ConsoleSlot(const Dimensions &dimensions) {
   for (std::size_t board = 0; board < kDimensionBoards; ++board) {

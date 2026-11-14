@@ -237,7 +237,7 @@ Machine MachineFromValues(const std::optional<json::Value> &values) {
   const std::optional<std::string> dsp = TextOf(MemberOf(values, kDspKey));
   const std::optional<std::string> socket_name = TextOf(socket);
   Machine machine{
-      .kind = WholeOf(MemberOf(values, kKindKey), kNextCube),
+      .kind = MachineTypeFrom(WholeOf(MemberOf(values, kKindKey), MachineTypeNumber(MachineType::kNextCube))),
       .turbo = Truthy(MemberOf(values, kTurboKey)),
       .mhz = WholeOf(mhz, kNothing),
       .colour = Truthy(MemberOf(values, kColourKey)),
@@ -266,7 +266,7 @@ Machine MachineFromValues(const std::optional<json::Value> &values) {
 void WriteValues(json::Writer &writer, const SettledMachine &settled) {
   const Machine &machine = settled.Get();
   writer.Key(kKindKey);
-  writer.Integer(machine.kind);
+  writer.Integer(MachineTypeNumber(machine.kind));
   writer.Key(kTurboKey);
   writer.Bool(machine.turbo);
   writer.Key(kMhzKey);
@@ -295,7 +295,7 @@ void WriteValues(json::Writer &writer, const SettledMachine &settled) {
 
 void WriteDescription(json::Writer &writer, const MachineDescription &description) {
   writer.Key(kKindKey);
-  writer.Integer(description.kind);
+  writer.Integer(MachineTypeNumber(description.kind));
   WriteFacts(writer, description);
 }
 
@@ -311,7 +311,7 @@ void WriteOffers(json::Writer &writer, const Offers &offers) {
   for (const KindOffer &kind : offers.kinds) {
     writer.BeginObject();
     writer.Key(kKindKey);
-    writer.Integer(kind.kind);
+    writer.Integer(MachineTypeNumber(kind.kind));
     writer.Key(kModelKey);
     writer.String(kind.model);
     writer.EndObject();

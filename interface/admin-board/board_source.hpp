@@ -17,6 +17,10 @@
 #include "core/sound/sound_state.hpp"
 #include "host/system.h"
 
+#if defined(RASPPI)
+#include <circle/sysconfig.h>
+#endif
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -24,8 +28,12 @@
 
 namespace prvsly::admin {
 
-/// The most cores a board reports: `4`, as many as a Pi 4 or a Pi 5 has.
+/// The most cores a board reports: Circle's `CORES` on the Pi, `4` in host tests and the desktop simulator.
+#if defined(RASPPI)
+inline constexpr std::size_t kCoresMax = CORES;
+#else
 inline constexpr std::size_t kCoresMax = 4;
+#endif
 
 /// The per cent of a whole: `100`. A share of a core or of the card is written in per cent.
 inline constexpr std::uint32_t kPercentOfAll = 100;

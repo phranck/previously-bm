@@ -43,7 +43,6 @@
 #include <circle/cputhrottle.h>
 #include <circle/machineinfo.h>
 #include <circle/sched/scheduler.h>
-#include <circle/sched/task.h>
 
 #include <algorithm>
 #include <array>
@@ -79,28 +78,6 @@ constexpr const char *kUnnamedBoard = "Raspberry Pi";
  * @return It; it exists before the emulator starts.
  */
 prvsly::Kernel &RunningKernel() { return *prvsly::Kernel::Get(); }
-
-/**
- * @brief Runs a C function once, as a Circle task; the scheduler deletes it
- *        when it ends. `prvsly_run_in_background()` makes one.
- */
-class BackgroundTask : public CTask {
-public:
-  /**
-   * @brief Registers the task with Circle's scheduler, which runs it the
-   *        next time core 1 lets the tasks run.
-   * @param function The function, not `NULL`.
-   * @param argument What it gets, any.
-   */
-  BackgroundTask(void (*function)(void *), void *argument) : m_pFunction(function), m_pArgument(argument) {}
-
-  /** @brief Runs the function, once. */
-  void Run() override { m_pFunction(m_pArgument); }
-
-private:
-  void (*m_pFunction)(void *);  ///< The function, from the constructor.
-  void *m_pArgument;            ///< What it gets, from the constructor.
-};
 
 /**
  * @brief The next key change from the USB keyboards, else from a test
@@ -353,15 +330,6 @@ int prvsly_wifi_scan(struct prvsly_wifi_network *aps, int max) {
   }
   return count;
 }
-
-// Circle's scheduler owns a task once it is constructed, and deletes it when
-// it ends, which the analyzer can't see.
-// NOLINTBEGIN(cppcoreguidelines-owning-memory,clang-analyzer-cplusplus.NewDeleteLeaks)
-int prvsly_run_in_background(void (*fn)(void *arg), void *arg) {
-  static_cast<void>(new BackgroundTask(fn, arg));
-  return 1;
-}
-// NOLINTEND(cppcoreguidelines-owning-memory,clang-analyzer-cplusplus.NewDeleteLeaks)
 
 const char *prvsly_board_name(void) {
   const char *name = CMachineInfo::Get()->GetMachineName();

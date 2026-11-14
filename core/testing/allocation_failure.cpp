@@ -9,12 +9,33 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <limits>
 #include <new>
 
 namespace {
 
-/// Whether allocation fails in the linked test program; `false` for ordinary operation.
-std::atomic<bool> s_bFail{false};
+/// A countdown value that leaves allocation enabled indefinitely.
+constexpr std::size_t kNoAllocationFailure = std::numeric_limits<std::size_t>::max();
+
+/// Allocations still allowed before failure starts; `kNoAllocationFailure` while disabled.
+std::atomic<std::size_t> s_nSuccessfulBeforeFailure{kNoAllocationFailure};
+
+/**
+ * @brief Decides whether the next allocation fails and consumes one success if armed.
+ * @return `true` once the configured number of successful allocations has passed.
+ */
+bool AllocationFails() {
+  std::size_t remaining = s_nSuccessfulBeforeFailure.load(std::memory_order_acquire);
+  while (remaining != kNoAllocationFailure) {
+    if (remaining == 0) {
+      return true;
+    }
+    if (s_nSuccessfulBeforeFailure.compare_exchange_weak(remaining, remaining - 1, std::memory_order_acq_rel)) {
+      return false;
+    }
+  }
+  return false;
+}
 
 /**
  * @brief Allocates for an ordinary throwing `operator new`.
@@ -23,7 +44,7 @@ std::atomic<bool> s_bFail{false};
  * @throws `std::bad_alloc` when failure is enabled or `std::malloc` returns `nullptr`.
  */
 void *ThrowingAllocation(std::size_t size) {
-  void *memory = s_bFail.load(std::memory_order_acquire) ? nullptr : std::malloc(size);
+  void *memory = AllocationFails() ? nullptr : std::malloc(size);
   if (memory == nullptr) {
     throw std::bad_alloc{};
   }
@@ -34,7 +55,9 @@ void *ThrowingAllocation(std::size_t size) {
 
 namespace prvsly::test {
 
-void SetAllocationFailure(bool fail) { s_bFail.store(fail, std::memory_order_release); }
+void SetAllocationFailure(bool fail) { s_nSuccessfulBeforeFailure.store(fail ? 0 : kNoAllocationFailure, std::memory_order_release); }
+
+void SetAllocationFailureAfter(std::size_t successful_allocations) { s_nSuccessfulBeforeFailure.store(successful_allocations, std::memory_order_release); }
 
 }  // namespace prvsly::test
 
@@ -58,7 +81,7 @@ void *operator new[](std::size_t size) { return ThrowingAllocation(size); }
  * @return `nullptr` when failure is enabled; otherwise the allocated bytes.
  */
 void *operator new(std::size_t size, const std::nothrow_t &) noexcept {
-  return s_bFail.load(std::memory_order_acquire) ? nullptr : std::malloc(size);
+  return AllocationFails() ? nullptr : std::malloc(size);
 }
 
 /**
@@ -67,5 +90,5 @@ void *operator new(std::size_t size, const std::nothrow_t &) noexcept {
  * @return `nullptr` when failure is enabled; otherwise the allocated bytes.
  */
 void *operator new[](std::size_t size, const std::nothrow_t &) noexcept {
-  return s_bFail.load(std::memory_order_acquire) ? nullptr : std::malloc(size);
+  return AllocationFails() ? nullptr : std::malloc(size);
 }

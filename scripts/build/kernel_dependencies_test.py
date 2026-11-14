@@ -187,6 +187,16 @@ class KernelDependenciesTest(unittest.TestCase):
         self.assertEqual(changed[1:], original[1:])
         self.assertGreater(int(stats()['cache_miss']), int(warm['cache_miss']))
 
+    def test_previous_flags_follow_test_api(self):
+        self.build()
+        flags = self.folder / 'build/pi4/previous_flags'
+        release = flags.read_text()
+        self.assertIn('-DPRVSLY_TEST_API=0', release)
+        self.build('PRVSLY_TEST_API=1')
+        test = flags.read_text()
+        self.assertIn('-DPRVSLY_TEST_API=1', test)
+        self.assertNotEqual(test, release, 'the test setting must rebuild Previous objects')
+
     def test_disabled_dependency_checking_still_compiles(self):
         compiles, scans = self.build('CHECK_DEPS=0')
         self.assertEqual(len(compiles), 3)

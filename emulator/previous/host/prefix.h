@@ -13,9 +13,10 @@
  * which FatFs doesn't allow. The desktop simulator saves the same way as
  * the Pi.
  *
- * It also declares the call Previous's `File_Write` makes to the front end
- * after each write to a file of the NeXT's (`host_file_written()`),
- * and the one its `memory_init` and `memory_uninit` make with the size of the
+ * It also declares the calls Previous's `File_Write` makes around a test
+ * build's profiler step and the one to the front end after each write to a
+ * file of the NeXT's (`host_file_written()`), and the one its `memory_init`
+ * and `memory_uninit` make with the size of the
  * NeXT's RAM (`host_ram_allocated()`).
  *
  * Every build of Previous's files includes this with `-include`
@@ -50,6 +51,24 @@ extern "C" {
  *         if there is no memory for it.
  */
 FILE *prvsly_temporary_file(void);
+
+#ifndef PRVSLY_TEST_API
+#if __has_include("prvsly_test_api.h")
+#include "prvsly_test_api.h"
+#endif
+#endif
+
+#if defined(PRVSLY_TEST_API) && PRVSLY_TEST_API
+/** @brief Begins the profiler's step around Previous's `File_Write()`, on the emulator's thread. */
+void host_file_write_begin(void);
+/** @brief Ends the profiler's step around Previous's `File_Write()`, on the emulator's thread. */
+void host_file_write_end(void);
+#else
+/** @brief Leaves `File_Write()` without a profiler step in a build that has none. */
+static inline void host_file_write_begin(void) {}
+/** @brief Leaves `File_Write()` without a profiler step in a build that has none. */
+static inline void host_file_write_end(void) {}
+#endif
 
 /**
  * @brief Notes that Previous wrote to one of the NeXT's files.

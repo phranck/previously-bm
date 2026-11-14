@@ -465,7 +465,10 @@ void WaitForKey() {
 
 namespace prvsly::machine {
 
-bool WriteFilesOut() { return next::SynchronizeFiles(s_Front.sync); }
+bool WriteFilesOut() {
+  const profiler::Step files{profiler::Mark::FileSync};
+  return next::SynchronizeFiles(s_Front.sync);
+}
 
 bool PowerPanelShown() {
   const std::span<std::uint16_t> pixels = FrameBuffer();
@@ -597,6 +600,12 @@ void prvsly_next_idle() {
   }
   prvsly::machine::PublishSettingsIfChanged();
 }
+
+#if defined(PRVSLY_TEST_API) && PRVSLY_TEST_API
+void host_file_write_begin(void) { prvsly::profiler::MarkBegin(prvsly::profiler::Mark::FileWrite, 0); }
+
+void host_file_write_end(void) { prvsly::profiler::MarkEnd(prvsly::profiler::Mark::FileWrite, 0); }
+#endif
 
 void host_file_written(uint32_t size) {
   s_Front.sync.Written(prvsly_time(), size);

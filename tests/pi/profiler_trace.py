@@ -21,19 +21,18 @@ packet as they come (perfetto_trace.py), so no trace is held whole.
 Only Python's standard library is needed (docs/adr/0008).
 """
 
-import collections
 import heapq
 import itertools
 
 import perfetto_trace
 import profiler_recording
 import profiler_stacks
+import profiler_steps
 from profiler_recording import GuestCpu, Kind, Sample
 
-# The nanoseconds in a second and in a microsecond, which turn the clock's
-# counts and the period into the trace's time.
-NANOSECONDS_PER_SECOND = 1_000_000_000
-NANOSECONDS_PER_MICROSECOND = 1_000
+# The nanoseconds in a microsecond, which turn the sampling period into the
+# trace's time.
+NANOSECONDS_PER_MICROSECOND = 1000
 # A core's track has the uuid of its number plus one, shifted up by
 # CORE_UUID_SHIFT bits, so the tracks below it fit under it: `16`.
 CORE_UUID_SHIFT = 16
@@ -49,13 +48,11 @@ LANES_PER_MARK = 256
 # mark's track lies at its uuid's offset from the core's.
 SAMPLES_RANK = 0
 # The names of the tracks: a core's, a core's that emulates a CPU, the
-# samples', a mark's in a lane other than 0, and a mark the header names
-# none for.
+# samples', and a mark's in a lane other than 0.
 CORE_NAME = "Core %d"
 GUEST_CORE_NAME = "Core %d, %s"
 SAMPLES_NAME = "Samples"
 LANE_NAME = "%s, lane %d"
-UNNAMED_MARK = "Mark %d"
 # The name of an instant for an end whose begin the ring gave up.
 UNBEGUN_END_NAME = "%s ends, begun before the recording"
 # The names of the emulated CPUs in a core's track's name.
@@ -74,7 +71,7 @@ NO_MARK = None
 
 def nanoseconds(ticks, clock_hz):
     """TICKS, counts of a clock of CLOCK_HZ, in whole nanoseconds."""
-    return ticks * NANOSECONDS_PER_SECOND // clock_hz
+    return ticks * profiler_steps.NANOSECONDS_PER_SECOND // clock_hz
 
 
 def core_uuid(core):
@@ -89,8 +86,8 @@ def mark_track_offset(mark, lane):
 
 
 def mark_name(recording, mark):
-    """The name RECORDING's header gives MARK, or UNNAMED_MARK."""
-    return recording.marks[mark] if mark < len(recording.marks) else UNNAMED_MARK % mark
+    """The name RECORDING's header gives MARK, or its number."""
+    return profiler_steps.mark_name(recording.marks, mark)
 
 
 def core_name(core, guest):
@@ -109,8 +106,7 @@ def core_events(number, core, recording, symbols):
     serial = itertools.count()
     period = recording.period_us * NANOSECONDS_PER_MICROSECOND
     sample_ends = None
-    open_steps = collections.Counter()
-    for record in profiler_recording.records(core):
+    for record, begin in profiler_steps.pair_marks(profiler_recording.records(core)):
         time = nanoseconds(record.ticks, recording.clock_hz)
         if sample_ends is not None and (sample_ends <= time or isinstance(record, Sample)):
             yield (min(sample_ends, time), ENDS_FIRST, number, next(serial), END, NO_MARK, NO_MARK, None, None)
@@ -120,13 +116,10 @@ def core_events(number, core, recording, symbols):
             yield (time, OTHERS_AFTER, number, next(serial), BEGIN, NO_MARK, NO_MARK, stack[-1], stack)
             sample_ends = time + period
             continue
-        step = (record.mark, record.lane)
         name = mark_name(recording, record.mark)
         if record.kind == Kind.MARK_BEGIN:
-            open_steps[step] += 1
             yield (time, OTHERS_AFTER, number, next(serial), BEGIN, record.mark, record.lane, name, None)
-        elif record.kind == Kind.MARK_END and open_steps[step]:
-            open_steps[step] -= 1
+        elif record.kind == Kind.MARK_END and begin is not None:
             yield (time, ENDS_FIRST, number, next(serial), END, record.mark, record.lane, None, None)
         elif record.kind == Kind.MARK_END:
             yield (time, OTHERS_AFTER, number, next(serial), INSTANT, record.mark, record.lane,

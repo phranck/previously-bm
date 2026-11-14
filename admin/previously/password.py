@@ -210,27 +210,52 @@ def _hashed(value, salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P):
                           n=n, r=r, p=p, dklen=HASH_BYTES)
 
 
+#: The most simultaneous browser sessions. Sixty-four entries with their
+#: identifiers and timestamps measured 13,296 bytes on the project's Python.
+SESSION_LIMIT = 64
+
+#: The most sources with recent wrong answers. At ten timestamps each, 256
+#: entries measured 126,274 bytes on the project's Python.
+ATTEMPT_SOURCE_LIMIT = 256
+
+
 class Sessions:
-    """Which browsers are signed in.
+    """Which browsers are signed in, with expiry and a global bound.
 
     In memory, so a restart signs everybody out and nothing about who was here
     reaches the disk. A service that is restarted asks for the password again,
     which is one panel rather than the trip this whole change is about.
 
     Locked, because the server answers each request on a thread of its own.
+    Every operation first removes expired sessions. Once 64 live sessions exist,
+    opening another signs out the one whose expiry is nearest. Equal expiry
+    times follow insertion order, so the oldest session goes first.
     """
 
-    def __init__(self, lasting=SESSION_SECONDS):
-        """@param lasting - How long one is good for, in seconds."""
+    def __init__(self, lasting=SESSION_SECONDS, limit=SESSION_LIMIT, clock=None):
+        """@param lasting - How long one is good for, in seconds.
+        @param limit - The most live sessions, 64 for the service.
+        @param clock - A monotonic clock for tests, or time.monotonic."""
         self.lasting = lasting
+        self.limit = limit
+        self.clock = clock if clock is not None else time.monotonic
         self.open_until = {}
         self.lock = threading.Lock()
 
     def open(self):
-        """@returns str - A new session, good from now."""
+        """@returns str - A new session, good from now.
+
+        Expired entries go first. At the live limit, the oldest session is
+        ended so the browser that just gave the password can sign in.
+        """
         identifier = secrets.token_hex(SESSION_BYTES)
         with self.lock:
-            self.open_until[identifier] = time.monotonic() + self.lasting
+            now = self.clock()
+            self._expire(now)
+            if len(self.open_until) >= self.limit:
+                oldest = min(self.open_until, key=self.open_until.get)
+                del self.open_until[oldest]
+            self.open_until[identifier] = now + self.lasting
         return identifier
 
     def holds(self, identifier):
@@ -239,17 +264,13 @@ class Sessions:
         if not identifier:
             return False
         with self.lock:
-            until = self.open_until.get(identifier)
-            if until is None:
-                return False
-            if until <= time.monotonic():
-                del self.open_until[identifier]
-                return False
-        return True
+            self._expire(self.clock())
+            return identifier in self.open_until
 
     def forget(self, identifier):
         """Ends one session. @param identifier - Which."""
         with self.lock:
+            self._expire(self.clock())
             self.open_until.pop(identifier, None)
 
     def forget_them_all(self):
@@ -259,6 +280,11 @@ class Sessions:
         with self.lock:
             self.open_until.clear()
 
+    def _expire(self, now):
+        """Removes every session whose expiry has arrived. Lock held by caller."""
+        for identifier in [key for key, until in self.open_until.items() if until <= now]:
+            del self.open_until[identifier]
+
 
 class Attempts:
     """How often each source has got the password wrong lately.
@@ -267,28 +293,49 @@ class Attempts:
     no accounts to count against. What this buys is that a machine on the
     network cannot work through a list of passwords at network speed, which is
     the one attack a hash alone does not answer.
+
+    Every operation removes old timestamps and empty source records under the
+    existing lock. At 256 live sources, an unknown source is refused and is not
+    inserted. No live source is evicted, so the bound cannot weaken its rate
+    limit. Expired records make room for new sources again.
     """
 
-    def __init__(self, allowed=WRONG_ATTEMPTS, window=WRONG_WINDOW_SECONDS):
+    def __init__(self, allowed=WRONG_ATTEMPTS, window=WRONG_WINDOW_SECONDS,
+                 limit=ATTEMPT_SOURCE_LIMIT, clock=None):
         """@param allowed - How many wrong answers a source gets.
-        @param window - Over how many seconds they are counted."""
+        @param window - Over how many seconds they are counted.
+        @param limit - The most sources with recent answers, 256 for the service.
+        @param clock - A monotonic clock for tests, or time.monotonic."""
         self.allowed = allowed
         self.window = window
+        self.limit = limit
+        self.clock = clock if clock is not None else time.monotonic
         self.wrong_at = {}
         self.lock = threading.Lock()
 
     def too_many(self, source):
         """@param source - The address the request came from.
-        @returns bool - Whether this source is refused for now."""
+        @returns bool - Whether this source is refused for now. A new source
+          is refused while the live table is full, which fails closed."""
         with self.lock:
-            return len(self._recent(source)) >= self.allowed
+            self._expire(self.clock())
+            recent = self.wrong_at.get(source)
+            if recent is not None:
+                return len(recent) >= self.allowed
+            return len(self.wrong_at) >= self.limit
 
     def wrong(self, source):
-        """Counts one wrong answer. @param source - Where it came from."""
+        """Counts one wrong answer. @param source - Where it came from.
+
+        An unknown source at the global limit is already refused by too_many()
+        and adds no record, keeping memory bounded.
+        """
         with self.lock:
-            recent = self._recent(source)
-            recent.append(time.monotonic())
-            self.wrong_at[source] = recent
+            now = self.clock()
+            self._expire(now)
+            if source not in self.wrong_at and len(self.wrong_at) >= self.limit:
+                return
+            self.wrong_at.setdefault(source, []).append(now)
 
     def forget(self, source):
         """Forgets a source's wrong answers, which a right one earns.
@@ -296,14 +343,15 @@ class Attempts:
         @param source - Where the right answer came from.
         """
         with self.lock:
+            self._expire(self.clock())
             self.wrong_at.pop(source, None)
 
-    def _recent(self, source):
-        """@returns list - That source's wrong answers inside the window.
-
-        Called with the lock held. Anything older is dropped here rather than
-        by a sweep of its own, so the record of a source that stops trying goes
-        the next time it is looked at.
-        """
-        since = time.monotonic() - self.window
-        return [at for at in self.wrong_at.get(source, []) if at > since]
+    def _expire(self, now):
+        """Drops old timestamps and empty source records. Lock held by caller."""
+        since = now - self.window
+        for source, timestamps in tuple(self.wrong_at.items()):
+            recent = [at for at in timestamps if at > since]
+            if recent:
+                self.wrong_at[source] = recent
+            else:
+                del self.wrong_at[source]

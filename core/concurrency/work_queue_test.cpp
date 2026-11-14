@@ -132,7 +132,63 @@ void TestAFullQueueRefuses() {
   Check(log.count == kPlaces + 1 && log.marks.at(kPlaces) == 2, kName, "the refused job ran once, after the others");
 }
 
+prvsly::WorkQueue<kPlaces> *s_HookQueue = nullptr;  ///< The queue whose first push is suspended.
+bool s_SecondPost = false;                         ///< What the nested second post returned.
+
+/** @brief Posts the same job again while its first push is suspended, then fails that push. */
+bool FailFirstPost(prvsly::Job &job) {
+  s_SecondPost = s_HookQueue->Post(job);
+  return false;
+}
+
+/** @brief A failed push must not let a nested producer acknowledge a lost post. */
+void TestFailedPushCannotAcknowledgeALostPost() {
+  prvsly::WorkQueue<kPlaces> queue;
+  RunLog log;
+  std::array<RecordingJob, kPlaces> held{{{log, 1}, {log, 1}, {log, 1}, {log, 1}}};
+  for (RecordingJob &job : held) {
+    Check(queue.Post(job), kName, "a job fills the queue before the interleaving");
+  }
+  RecordingJob posted(log, 2);
+  s_HookQueue = &queue;
+  prvsly::test::WorkQueuePushHook = FailFirstPost;
+  const bool first = queue.Post(posted);
+  prvsly::test::WorkQueuePushHook = nullptr;
+  Check(!first && !s_SecondPost && posted.Idle(), kName,
+        "the nested post is not acknowledged unless its job is queued or certain to rerun");
+  Check(queue.RunOne(), kName, "the queue makes room after the failed post");
+  Check(queue.Post(posted), kName, "a later post with room is accepted");
+  while (queue.RunOne()) {
+  }
+  Check(log.count > 1 && log.marks.at(log.count - 1) == 2, kName, "and that accepted retry really runs");
+  s_HookQueue = nullptr;
+}
+
+/** @brief Fails a requeue without making another post. */
+bool FailRequeue(prvsly::Job &job) {
+  static_cast<void>(job);
+  return false;
+}
+
+/** @brief A failed requeue keeps the job running at once instead of losing it. */
+void TestFailedRequeueRunsAgainAtOnce() {
+  prvsly::WorkQueue<kPlaces> queue;
+  RunLog log;
+  RecordingJob job(log, 1);
+  job.PostAgainFrom(&queue);
+  Check(queue.Post(job), kName, "the job is queued before its requeue failure");
+  prvsly::test::WorkQueuePushHook = FailRequeue;
+  Check(queue.RunOne(), kName, "the first run and its requested rerun both happen");
+  prvsly::test::WorkQueuePushHook = nullptr;
+  Check(log.count == 2 && job.Idle() && !queue.RunOne(), kName,
+        "the failed requeue runs the job again at once and leaves no queued copy");
+}
+
 }  // namespace
+
+namespace prvsly::test {
+bool (*WorkQueuePushHook)(Job &job) = nullptr;
+}  // namespace prvsly::test
 
 int main() {
   TestAPostedJobRunsOnce();
@@ -140,5 +196,7 @@ int main() {
   TestPostedWhileRunningRunsAgain();
   TestFirstPostedFirstRun();
   TestAFullQueueRefuses();
+  TestFailedPushCannotAcknowledgeALostPost();
+  TestFailedRequeueRunsAgainAtOnce();
   return prvsly::test::Finish();
 }

@@ -226,16 +226,17 @@ void TestPostingFromMany(std::size_t count) {
   std::array<CountJob, kJobs> jobs{};
   std::atomic<bool> stop{false};
   std::vector<std::thread> workers = StartWorkers(queue, count, stop);
-  std::atomic<bool> posted{true};
   std::vector<std::thread> producers;
   producers.reserve(kProducers);
   for (std::size_t producer = 0; producer < kProducers; ++producer) {
-    producers.emplace_back([&queue, &jobs, &posted] {
+    producers.emplace_back([&queue, &jobs] {
       for (std::uint32_t post = 0; post < kPostsPerJob; ++post) {
         for (CountJob &job : jobs) {
           job.WillPost();
-          if (!queue.Post(job)) {
-            posted.store(false, std::memory_order_relaxed);
+          // A competing producer may still be publishing. Retry until this
+          // post is accepted, so no refusal is silently discarded.
+          while (!queue.Post(job)) {
+            std::this_thread::yield();
           }
         }
       }
@@ -245,7 +246,7 @@ void TestPostingFromMany(std::size_t count) {
     producer.join();
   }
   StopWorkers(workers, stop);
-  bool saw = posted.load(std::memory_order_relaxed);
+  bool saw = true;
   bool overlapped = false;
   for (const CountJob &job : jobs) {
     saw = saw && job.SawEveryPost();

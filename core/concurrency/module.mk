@@ -23,5 +23,6 @@ core/concurrency/spsc_queue_threads_test.sources := core/concurrency/spsc_queue_
 core/concurrency/spsc_queue_threads_test.sanitizers := thread
 core/concurrency/turn_test.sources := core/concurrency/turn_test.cpp
 core/concurrency/work_queue_test.sources := core/concurrency/work_queue_test.cpp
+core/concurrency/work_queue_test.flags := -DPRVSLY_WORK_QUEUE_TEST_HOOK
 core/concurrency/work_queue_threads_test.sources := core/concurrency/work_queue_threads_test.cpp
 core/concurrency/work_queue_threads_test.sanitizers := thread

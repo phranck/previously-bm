@@ -324,7 +324,9 @@ int prvsly_wifi_scan(struct prvsly_wifi_network *aps, int max) {
   for (std::size_t index = 0; count > 0 && index < static_cast<std::size_t>(count); ++index) {
     const prvsly::AccessPoint &point = prvsly::At(room, index);
     prvsly_wifi_network &ap = prvsly::At(out, index);
-    prvsly::CopyText(point.ssid.data(), ap.ssid);
+    std::copy_n(point.ssid.begin(), point.ssid_length, std::span{ap.ssid}.begin());
+    prvsly::At(std::span{ap.ssid}, point.ssid_length) = '\0';
+    ap.ssid_length = static_cast<unsigned>(point.ssid_length);
     ap.signal = point.signal;
     ap.secure = point.secure ? 1 : 0;
   }

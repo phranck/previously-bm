@@ -74,6 +74,24 @@ void TestFormat() {
         "the longest name and password fit the file's buffer");
 }
 
+/** @brief Valid credential bytes survive formatting and parsing unchanged. */
+void TestByteIdentity() {
+  const std::array<prvsly::WifiConfig, 4> configs{{
+      {.name = R"(Quote " and \slash)", .password = R"(secret "\path)", .country = "AT"},
+      {.name = std::string_view{"Tab\tName", 8}, .password = "eight or more", .country = "CH"},
+      {.name = "Brandst\xC3\xA4tter", .password = "pass\xC3\xA4 word", .country = "DE"},
+      {.name = std::string_view{"Invalid\xFF", 8}, .password = std::string_view{"pass\xFF word", 10}, .country = "US"},
+  }};
+  std::array<char, prvsly::kWifiConfigBytesMax> text{};
+  bool round_trip = true;
+  for (const prvsly::WifiConfig &config : configs) {
+    const std::size_t written = prvsly::FormatWifiConfig(config, text);
+    const prvsly::WifiConfig back = prvsly::ParseWifiConfig({text.data(), written});
+    round_trip = round_trip && written != 0 && back.name == config.name && back.password == config.password && back.country == config.country;
+  }
+  Check(round_trip, kName, "quotes, backslashes, tabs, UTF-8 and non-UTF-8 bytes keep their identity through the file");
+}
+
 void TestFault() {
   const std::string longest_name(prvsly::kSsidBytesMax, 'n');
   const std::string shortest(prvsly::kWifiPasswordBytesMin, 'p');
@@ -81,17 +99,35 @@ void TestFault() {
   Check(prvsly::WifiConfigFault({.name = "Home", .password = shortest, .country = "AT"}).empty() &&
             prvsly::WifiConfigFault({.name = longest_name, .password = longest, .country = "AT"}).empty() &&
             prvsly::WifiConfigFault({.name = "Home", .password = "", .country = "AT"}).empty(),
-        kName, "a name with a password of 8 to 63 characters, or with none, can be written");
+        kName, "a name with a password of 8 to 63 bytes, or with none, can be written");
   Check(!prvsly::WifiConfigFault({.name = "", .password = shortest, .country = "AT"}).empty() &&
             !prvsly::WifiConfigFault({.name = longest_name + "n", .country = "AT"}).empty(),
         kName, "no name, or one longer than 32 bytes, cannot");
+  Check(!prvsly::WifiConfigFault({.name = std::string_view{"Home\0Net", 8}, .country = "AT"}).empty() &&
+            !prvsly::WifiConfigFault({.name = "Home\nNet", .country = "AT"}).empty() &&
+            !prvsly::WifiConfigFault({.name = "Home\rNet", .country = "AT"}).empty(),
+        kName, "a name with a NUL or line break cannot change the file's structure");
   Check(!prvsly::WifiConfigFault({.name = "Home", .password = shortest.substr(1), .country = "AT"}).empty() &&
             !prvsly::WifiConfigFault({.name = "Home", .password = longest + "p", .country = "AT"}).empty(),
-        kName, "nor a password of 7 characters or of 64, which Circle's WPA refuses");
+        kName, "nor a password of 7 bytes or of 64, which Circle's WPA refuses");
+  bool controls_rejected = true;
+  for (unsigned byte = 0; byte < 32; ++byte) {
+    std::string password{"password"};
+    password.front() = static_cast<char>(byte);
+    controls_rejected = controls_rejected && !prvsly::WifiConfigFault({.name = "Home", .password = password, .country = "AT"}).empty();
+  }
+  std::string delete_password{"password"};
+  delete_password.front() = static_cast<char>(127);
+  Check(controls_rejected && !prvsly::WifiConfigFault({.name = "Home", .password = delete_password, .country = "AT"}).empty(), kName,
+        "every WPA control byte, including NUL, tabs, line breaks and delete, rejects a password");
   Check(!prvsly::WifiConfigFault({.name = "Home", .country = "A"}).empty() &&
             !prvsly::WifiConfigFault({.name = "Home", .country = "ATX"}).empty() &&
             !prvsly::WifiConfigFault({.name = "Home", .country = ""}).empty(),
         kName, "nor a country of other than two letters");
+  Check(!prvsly::WifiConfigFault({.name = "Home", .country = "at"}).empty() &&
+            !prvsly::WifiConfigFault({.name = "Home", .country = "A1"}).empty() &&
+            !prvsly::WifiConfigFault({.name = "Home", .country = std::string_view{"\xC3\x84", 2}}).empty(),
+        kName, "the country is exactly two ASCII capital letters");
 }
 
 }  // namespace
@@ -99,6 +135,7 @@ void TestFault() {
 int main() {
   TestParse();
   TestFormat();
+  TestByteIdentity();
   TestFault();
   return prvsly::test::Finish();
 }

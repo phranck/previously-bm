@@ -92,7 +92,7 @@ std::size_t AddRecord(std::span<const std::uint8_t> record, std::span<AccessPoin
   const int signal = static_cast<std::int16_t>(Read16(record, kSignalOffset));
   const std::span<AccessPoint> known = found.first(count);
   const auto same = std::find_if(known.begin(), known.end(), [ssid](const AccessPoint &point) {
-    const std::string_view name{point.ssid.data()};
+    const std::string_view name{point.ssid.data(), point.ssid_length};
     return std::equal(name.begin(), name.end(), ssid.begin(), ssid.end(),
                       [](char one, std::uint8_t other) { return static_cast<std::uint8_t>(one) == other; });
   });
@@ -105,6 +105,7 @@ std::size_t AddRecord(std::span<const std::uint8_t> record, std::span<AccessPoin
   }
   AccessPoint &point = At(found, count);
   std::transform(ssid.begin(), ssid.end(), point.ssid.begin(), [](std::uint8_t byte) { return static_cast<char>(byte); });
+  point.ssid_length = ssid_length;
   point.ssid.at(ssid_length) = '\0';
   point.signal = signal;
   point.secure = (Read16(record, kCapabilityOffset) & kCapabilityPrivacy) != 0;

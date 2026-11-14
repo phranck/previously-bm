@@ -355,3 +355,129 @@ def test_wrong_answers_are_forgotten_once_the_window_has_passed():
     attempts.wrong("10.0.0.23")
 
     assert attempts.too_many("10.0.0.23") is False
+
+
+class Clock:
+    """A monotonic clock a test advances explicitly."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_expired_sessions_are_swept_without_being_looked_up():
+    clock = Clock()
+    sessions = Sessions(lasting=10, clock=clock)
+    expired = sessions.open()
+    clock.now = 5
+    active = sessions.open()
+
+    clock.now = 10
+    assert sessions.holds(active) is True
+
+    assert expired not in sessions.open_until
+    assert sessions.holds(expired) is False
+    assert len(sessions.open_until) == 1
+
+
+def test_expiry_happens_before_the_session_limit_evicts_anybody():
+    clock = Clock()
+    sessions = Sessions(lasting=10, clock=clock, limit=2)
+    expired = sessions.open()
+    clock.now = 5
+    active = sessions.open()
+    clock.now = 10
+
+    newest = sessions.open()
+
+    assert sessions.holds(expired) is False
+    assert sessions.holds(active) is True
+    assert sessions.holds(newest) is True
+    assert len(sessions.open_until) == 2
+
+
+def test_the_full_session_limit_signs_out_the_oldest_live_session():
+    sessions = Sessions(limit=2)
+    oldest = sessions.open()
+    active = sessions.open()
+
+    newest = sessions.open()
+
+    assert sessions.holds(oldest) is False
+    assert sessions.holds(active) is True
+    assert sessions.holds(newest) is True
+    assert len(sessions.open_until) == 2
+
+
+def test_session_tables_stay_bounded_under_concurrent_use():
+    sessions = Sessions(limit=4)
+
+    def use_them():
+        for _ in range(50):
+            identifier = sessions.open()
+            sessions.holds(identifier)
+            if len(identifier) % 2:
+                sessions.forget(identifier)
+
+    threads = [threading.Thread(target=use_them) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+        assert not thread.is_alive()
+
+    assert len(sessions.open_until) <= 4
+
+
+def test_idle_attempt_sources_are_removed_globally():
+    clock = Clock()
+    attempts = Attempts(allowed=2, window=10, clock=clock)
+    attempts.wrong("10.0.0.23")
+    clock.now = 2
+    attempts.wrong("10.0.0.24")
+
+    clock.now = 12
+    assert attempts.too_many("10.0.0.25") is False
+
+    assert attempts.wrong_at == {}
+
+
+def test_a_full_attempt_table_refuses_a_new_source_without_evicting_limits():
+    clock = Clock()
+    attempts = Attempts(allowed=2, window=10, clock=clock, limit=2)
+    attempts.wrong("10.0.0.23")
+    attempts.wrong("10.0.0.24")
+
+    assert attempts.too_many("10.0.0.25") is True
+    attempts.wrong("10.0.0.25")
+    assert set(attempts.wrong_at) == {"10.0.0.23", "10.0.0.24"}
+    assert attempts.too_many("10.0.0.23") is False
+    attempts.wrong("10.0.0.23")
+    assert attempts.too_many("10.0.0.23") is True
+
+    clock.now = 11
+    assert attempts.too_many("10.0.0.25") is False
+    assert attempts.wrong_at == {}
+    attempts.wrong("10.0.0.25")
+    assert attempts.too_many("10.0.0.25") is False
+
+
+def test_attempt_tables_stay_bounded_under_concurrent_use():
+    attempts = Attempts(limit=4)
+
+    def use_them(number):
+        for _ in range(50):
+            source = "10.0.0.%d" % (number % 8)
+            attempts.too_many(source)
+            attempts.wrong(source)
+
+    threads = [threading.Thread(target=use_them, args=(number,)) for number in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+        assert not thread.is_alive()
+
+    assert len(attempts.wrong_at) <= 4

@@ -19,7 +19,7 @@ namespace {
 
 // There is one network, so its hostname is the program's. ChooseHostname()
 // sets it as the network starts, before any task runs; afterwards Circle's
-// tasks read it, the responder's and the web UI's, which run on core 1.
+// tasks read it on core 0, and the emulator gets a snapshot through that owner.
 
 /// The hostname `ChooseHostname()` chose; `"previously"`
 /// (`PRVSLY_SETTING_HOSTNAME_DEFAULT`) until then. The responder starts

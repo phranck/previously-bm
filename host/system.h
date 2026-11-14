@@ -90,9 +90,9 @@ enum prvsly_board prvsly_which_board(void);
  * @brief Runs a function in the background, for work that waits on the
  *        network, which the emulator must not wait for.
  *
- * On the Pi the function runs as a Circle task on core 1: it runs while
- * the emulator waits or shows a frame, and whenever it waits itself the
- * emulator goes on. Circle's scheduler deletes the task when the function
+ * On the Pi the function runs as a Circle task on core 0, the scheduler's
+ * owner. Core 1 hands its creation to that owner and continues after the
+ * handoff. Circle's scheduler deletes the task when the function
  * returns. In the desktop simulator it runs on a thread of its own
  * (`RunInBackground` in `boards/desktop/network/host_network.cpp`). The
  * emulator's socket table connects the NeXT's TCP sockets this way

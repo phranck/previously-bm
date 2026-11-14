@@ -156,8 +156,8 @@ public:
   [[nodiscard]] bool ResolutionChoice() const;
 
   /**
-   * @brief Lets Circle's tasks run, writes the log and shows the frame
-   *        (`prvsly_picture_show()`), and counts the time of each part.
+   * @brief Writes the log, posts the frame's worker job and counts the time
+   *        of each part (`prvsly_picture_show()`). Circle's tasks run on core 0.
    *
    * A test build first takes up the change its test route asked for between the
    * test card and the NeXT's picture, and the display's capture then copies

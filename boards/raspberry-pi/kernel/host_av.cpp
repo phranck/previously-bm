@@ -10,8 +10,6 @@
 #include "core/screenshot/screen_capture.hpp"
 #include "interface/test-api/testapi.hpp"
 
-#include <circle/sched/scheduler.h>
-
 #include <optional>
 
 void HostAv::Present(bool wait_vsync) {
@@ -24,10 +22,8 @@ void HostAv::Present(bool wait_vsync) {
 #endif
   // The admin's and the test build's pictures of the screen, copied between two frames.
   prvsly::TheScreenCapture().Present();
-  // Circle's tasks (the network and the web UI) run once a frame.
   m_pBeat->Beat(Core1Stage::RunningTasks);
   const ClockTicks captured = ClockNow();
-  CScheduler::Get()->Yield();
   m_pBeat->Beat(Core1Stage::WritingLog);
   const ClockTicks tasks_done = ClockNow();
   m_pLog->Drain();

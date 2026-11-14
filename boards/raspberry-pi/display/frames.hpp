@@ -8,8 +8,7 @@
  * the plane's address as its HVS reads it, and whether its HVS can show a
  * plane (`display_core.hpp`).
  *
- * Source: Circle, `lib/sched/scheduler.cpp` (`CScheduler::Yield()` runs
- * Circle's tasks on the core that calls it, core 1 here).
+ * The picture's worker waits without entering Circle's scheduler, which core 0 owns.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -17,7 +16,6 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_FRAMES_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_DISPLAY_FRAMES_HPP_
 
-#include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "boards/raspberry-pi/display/clock.hpp"
 #include "boards/raspberry-pi/display/dma.hpp"
 #include "boards/raspberry-pi/display/hvs_fields.hpp"
@@ -28,8 +26,6 @@
 
 #include <algorithm>
 #include <array>
-#include <circle/multicore.h>
-
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -282,11 +278,7 @@ private:
    * @return `false` on a time out after 100 ms; `true` once the count moved.
    */
   bool WaitForFlip(unsigned from) {
-    const auto done = [&] { return m_pHvs->FrameCount() != from; };
-    if (CMultiCoreSupport::ThisCore() == prvsly::kEmulatorCore) {
-      return WaitUntilYielding(done, kFrameTimeout);
-    }
-    return WaitUntil(done, kFrameTimeout);
+    return WaitUntil([&] { return m_pHvs->FrameCount() != from; }, kFrameTimeout);
   }
 
   Hvs *m_pHvs;                           ///< The board's HVS, never null.

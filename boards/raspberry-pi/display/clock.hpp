@@ -23,7 +23,6 @@
 #include "boards/raspberry-pi/circle/clock.hpp"
 
 #include <chrono>
-#include <circle/sched/scheduler.h>
 #include <circle/timer.h>
 
 namespace kms {
@@ -62,22 +61,6 @@ bool WaitUntil(Done done, std::chrono::milliseconds timeout, Step step) {
 template <typename Done>
 bool WaitUntil(Done done, std::chrono::milliseconds timeout) {
   return WaitUntil(done, timeout, [] {});
-}
-
-/**
- * @brief Waits for a condition, running Circle's tasks between tries.
- *
- * The network, Wi-Fi and the web UI only run when the emulator's core
- * yields, so a long wait on that core yields. The double buffering waits
- * for a flip this way (`Frames::WaitForFlip`).
- *
- * @param done Says whether the wait is over.
- * @param timeout The longest wait.
- * @return `true` if @p done became true, `false` on a time out.
- */
-template <typename Done>
-bool WaitUntilYielding(Done done, std::chrono::milliseconds timeout) {
-  return WaitUntil(done, timeout, [] { CScheduler::Get()->Yield(); });
 }
 
 /**

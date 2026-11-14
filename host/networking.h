@@ -8,7 +8,8 @@
  * socket calls hold the lock on the table of open files while they wait,
  * `connect()` for seconds or minutes, so that a file opened meanwhile, a
  * ROM or a disk, would wait for ever, and the Pi with it. On the Pi
- * everything here runs on core 1 (`boards/raspberry-pi/network/`). Only
+ * core 0 owns Circle's network and runs these calls there
+ * (`boards/raspberry-pi/network/`). Only
  * `prvsly_tcp_connect()` and `prvsly_wifi_scan()` wait: the first in the
  * background (`prvsly_run_in_background()` in `host/system.h`), the second
  * in the F12 menu's Network panel. The desktop simulator uses the host's own
@@ -175,8 +176,8 @@ struct prvsly_wifi_network {
  *
  * On the Pi the scan listens for 4 s and looks at what the chip heard every
  * 100 ms (`ScanWifi` in `boards/raspberry-pi/network/link.cpp`), waiting in
- * between through `prvsly_sleep_us()`, so that Circle's tasks run and core
- * 0's watch hears from core 1. The desktop simulator answers at once, with
+ * between through `SleepAsATask()` on core 0, so Circle's other tasks run
+ * while core 1 waits for the result. The desktop simulator answers at once, with
  * four networks that seem to be around.
  *
  * @param networks Where they go, room for @p max of them.

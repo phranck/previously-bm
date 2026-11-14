@@ -6,8 +6,8 @@
  *
  * The NeXT's network (`emulator/previous/sockets/`) uses Circle's own
  * sockets, not the C library's, whose calls hold the lock on the table of
- * open files while they wait. Everything here runs on core 1, in the
- * emulator or in a background task, which take turns, so nothing locks. A
+ * open files while they wait. Core 0 owns every call and both socket tables;
+ * calls from core 1 reach them through the kernel's blocking handoff. A
  * received segment is kept until it has all been read, as
  * `CSocket::Receive()` drops what doesn't fit the buffer it is given.
  * `host/networking.h` says what each call answers and what the NeXT's
@@ -18,6 +18,7 @@
 
 #include "boards/raspberry-pi/network/link.hpp"
 
+#include "boards/raspberry-pi/circle/core0_call.hpp"
 #include "boards/raspberry-pi/circle/headers.hpp"
 #include "host/networking.h"
 
@@ -147,130 +148,148 @@ std::optional<std::uint16_t> ParsePort(std::string_view text) {
 extern "C" {
 
 int prvsly_tcp_connect(const char *host, const char *port) {
-  CNetSubSystem *network = RunningNetwork();
-  if (network == nullptr) {
-    return kCannotConnect;
-  }
-  const std::optional<std::uint16_t> number = ParsePort(port != nullptr ? port : "");
-  CIPAddress address;
-  CDNSClient dns(network);
-  if (!number || host == nullptr || !dns.Resolve(host, &address)) {
-    return kNoSuchHost;
-  }
-  const auto free = std::find_if(s_Tcp.begin(), s_Tcp.end(), [](const TcpConnection &slot) { return !slot.socket; });
-  if (free == s_Tcp.end()) {
-    return kCannotConnect;
-  }
-  // The slot is taken before Connect() waits, so that a connection made
-  // meanwhile by a background task gets another.
-  free->socket.emplace(network, IPPROTO_TCP);
-  free->position = free->length = 0;
-  if (free->socket->Connect(address, *number) < 0) {
-    free->socket.reset();
-    return kCannotConnect;
-  }
-  return static_cast<int>(free - s_Tcp.begin());
+  return prvsly::EvaluateOnCore0<int>([&] {
+    CNetSubSystem *network = RunningNetwork();
+    if (network == nullptr) {
+      return kCannotConnect;
+    }
+    const std::optional<std::uint16_t> number = ParsePort(port != nullptr ? port : "");
+    CIPAddress address;
+    CDNSClient dns(network);
+    if (!number || host == nullptr || !dns.Resolve(host, &address)) {
+      return kNoSuchHost;
+    }
+    const auto free = std::find_if(s_Tcp.begin(), s_Tcp.end(), [](const TcpConnection &slot) { return !slot.socket; });
+    if (free == s_Tcp.end()) {
+      return kCannotConnect;
+    }
+    // The slot is taken before Connect() waits, so that a connection made
+    // meanwhile by a background task gets another.
+    free->socket.emplace(network, IPPROTO_TCP);
+    free->position = free->length = 0;
+    if (free->socket->Connect(address, *number) < 0) {
+      free->socket.reset();
+      return kCannotConnect;
+    }
+    return static_cast<int>(free - s_Tcp.begin());
+  });
 }
 
 int prvsly_tcp_recv(int connection, void *buffer, unsigned size) {
-  TcpConnection *open = OpenConnection(connection);
-  if (open == nullptr || !open->socket) {
-    return kBroken;
-  }
-  if (open->position >= open->length) {
-    const int got = open->socket->Receive(open->received.data(), static_cast<unsigned>(open->received.size()), MSG_DONTWAIT);
-    if (got < 0) {
+  return prvsly::EvaluateOnCore0<int>([&] {
+    TcpConnection *open = OpenConnection(connection);
+    if (open == nullptr || !open->socket) {
       return kBroken;
     }
-    open->position = 0;
-    open->length = static_cast<std::size_t>(got);
-  }
-  const std::size_t count = std::min<std::size_t>(open->length - open->position, size);
-  const std::span<const std::uint8_t> waiting = std::span<const std::uint8_t>{open->received}.subspan(open->position, count);
-  std::copy(waiting.begin(), waiting.end(), static_cast<std::uint8_t *>(buffer));
-  open->position += count;
-  return static_cast<int>(count);
+    if (open->position >= open->length) {
+      const int got = open->socket->Receive(open->received.data(), static_cast<unsigned>(open->received.size()), MSG_DONTWAIT);
+      if (got < 0) {
+        return kBroken;
+      }
+      open->position = 0;
+      open->length = static_cast<std::size_t>(got);
+    }
+    const std::size_t count = std::min<std::size_t>(open->length - open->position, size);
+    const std::span<const std::uint8_t> waiting = std::span<const std::uint8_t>{open->received}.subspan(open->position, count);
+    std::copy(waiting.begin(), waiting.end(), static_cast<std::uint8_t *>(buffer));
+    open->position += count;
+    return static_cast<int>(count);
+  });
 }
 
 int prvsly_tcp_send(int connection, const void *buffer, unsigned size) {
-  TcpConnection *open = OpenConnection(connection);
-  if (open == nullptr || !open->socket) {
-    return kBroken;
-  }
-  if (size == 0) {
-    return 0;
-  }
-  const int sent = open->socket->Send(buffer, size, MSG_DONTWAIT);
-  return sent < 0 ? kBroken : sent;
+  return prvsly::EvaluateOnCore0<int>([&] {
+    TcpConnection *open = OpenConnection(connection);
+    if (open == nullptr || !open->socket) {
+      return kBroken;
+    }
+    if (size == 0) {
+      return 0;
+    }
+    const int sent = open->socket->Send(buffer, size, MSG_DONTWAIT);
+    return sent < 0 ? kBroken : sent;
+  });
 }
 
 void prvsly_tcp_close(int connection) {
-  TcpConnection *open = OpenConnection(connection);
-  if (open != nullptr) {
-    open->socket.reset();
-  }
+  prvsly::CallOnCore0([&] {
+    TcpConnection *open = OpenConnection(connection);
+    if (open != nullptr) {
+      open->socket.reset();
+    }
+  });
 }
 
 int prvsly_udp_open(void) {
-  CNetSubSystem *network = RunningNetwork();
-  const auto free = std::find_if(s_Udp.begin(), s_Udp.end(), [](const std::optional<CSocket> &slot) { return !slot; });
-  if (network == nullptr || free == s_Udp.end()) {
-    return kBroken;
-  }
-  free->emplace(network, IPPROTO_UDP);
-  if ((*free)->Bind(0) < 0) {
-    free->reset();
-    return kBroken;
-  }
-  return static_cast<int>(free - s_Udp.begin());
+  return prvsly::EvaluateOnCore0<int>([&] {
+    CNetSubSystem *network = RunningNetwork();
+    const auto free = std::find_if(s_Udp.begin(), s_Udp.end(), [](const std::optional<CSocket> &slot) { return !slot; });
+    if (network == nullptr || free == s_Udp.end()) {
+      return kBroken;
+    }
+    free->emplace(network, IPPROTO_UDP);
+    if ((*free)->Bind(0) < 0) {
+      free->reset();
+      return kBroken;
+    }
+    return static_cast<int>(free - s_Udp.begin());
+  });
 }
 
 int prvsly_udp_send(int handle, uint32_t ip, unsigned port, const void *data, unsigned size) {
-  CSocket *socket = OpenSocket(handle);
-  if (socket == nullptr || port > kPortMax) {
-    return kBroken;
-  }
-  if (size == 0) {
-    return 0;
-  }
-  CIPAddress address;
-  address.Set(ip);  // Network byte order, as Circle keeps it.
-  const int sent = socket->SendTo(data, size, MSG_DONTWAIT, address, static_cast<std::uint16_t>(port));
-  return sent < 0 ? kBroken : sent;
+  return prvsly::EvaluateOnCore0<int>([&] {
+    CSocket *socket = OpenSocket(handle);
+    if (socket == nullptr || port > kPortMax) {
+      return kBroken;
+    }
+    if (size == 0) {
+      return 0;
+    }
+    CIPAddress address;
+    address.Set(ip);  // Network byte order, as Circle keeps it.
+    const int sent = socket->SendTo(data, size, MSG_DONTWAIT, address, static_cast<std::uint16_t>(port));
+    return sent < 0 ? kBroken : sent;
+  });
 }
 
 int prvsly_udp_recv(int handle, void *buffer, unsigned size, uint32_t *ip, unsigned *port) {
-  CSocket *socket = OpenSocket(handle);
-  if (socket == nullptr) {
-    return kBroken;
-  }
-  CIPAddress address;
-  std::uint16_t from_port = 0;
-  const int got = socket->ReceiveFrom(buffer, size, MSG_DONTWAIT, &address, &from_port);
-  if (got <= 0) {
-    return got < 0 ? kBroken : 0;
-  }
-  *ip = static_cast<std::uint32_t>(address);
-  *port = from_port;
-  return got;
+  return prvsly::EvaluateOnCore0<int>([&] {
+    CSocket *socket = OpenSocket(handle);
+    if (socket == nullptr) {
+      return kBroken;
+    }
+    CIPAddress address;
+    std::uint16_t from_port = 0;
+    const int got = socket->ReceiveFrom(buffer, size, MSG_DONTWAIT, &address, &from_port);
+    if (got <= 0) {
+      return got < 0 ? kBroken : 0;
+    }
+    *ip = static_cast<std::uint32_t>(address);
+    *port = from_port;
+    return got;
+  });
 }
 
 void prvsly_udp_close(int handle) {
-  std::optional<CSocket> *slot =
-      handle >= 0 && static_cast<std::size_t>(handle) < s_Udp.size() ? &s_Udp.at(static_cast<std::size_t>(handle)) : nullptr;
-  if (slot != nullptr) {
-    slot->reset();
-  }
+  prvsly::CallOnCore0([&] {
+    std::optional<CSocket> *slot =
+        handle >= 0 && static_cast<std::size_t>(handle) < s_Udp.size() ? &s_Udp.at(static_cast<std::size_t>(handle)) : nullptr;
+    if (slot != nullptr) {
+      slot->reset();
+    }
+  });
 }
 
 int prvsly_dns_server(uint32_t *ip) {
-  CNetSubSystem *network = RunningNetwork();
-  const CIPAddress *dns = network != nullptr ? network->GetConfig()->GetDNSServer() : nullptr;
-  if (dns == nullptr || dns->IsNull()) {
-    return 0;
-  }
-  *ip = static_cast<std::uint32_t>(*dns);
-  return 1;
+  return prvsly::EvaluateOnCore0<int>([&] {
+    CNetSubSystem *network = RunningNetwork();
+    const CIPAddress *dns = network != nullptr ? network->GetConfig()->GetDNSServer() : nullptr;
+    if (dns == nullptr || dns->IsNull()) {
+      return 0;
+    }
+    *ip = static_cast<std::uint32_t>(*dns);
+    return 1;
+  });
 }
 
 }  // extern "C"

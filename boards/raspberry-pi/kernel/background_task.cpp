@@ -7,6 +7,7 @@
 
 #include "host/system.h"
 
+#include "boards/raspberry-pi/circle/core0_call.hpp"
 #include "boards/raspberry-pi/circle/task_creation.hpp"
 
 #include <circle/sched/task.h>
@@ -42,6 +43,8 @@ private:
 // which the analyzer can't see.
 // NOLINTBEGIN(cppcoreguidelines-owning-memory,clang-analyzer-cplusplus.NewDeleteLeaks)
 int prvsly_run_in_background(void (*fn)(void *arg), void *arg) {
-  return prvsly::CheckTaskCreation(new (std::nothrow) BackgroundTask(fn, arg)) != nullptr ? 1 : 0;
+  return prvsly::EvaluateOnCore0<int>([fn, arg] {
+    return prvsly::CheckTaskCreation(new (std::nothrow) BackgroundTask(fn, arg)) != nullptr ? 1 : 0;
+  });
 }
 // NOLINTEND(cppcoreguidelines-owning-memory,clang-analyzer-cplusplus.NewDeleteLeaks)

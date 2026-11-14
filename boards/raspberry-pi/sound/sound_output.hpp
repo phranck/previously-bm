@@ -219,11 +219,9 @@ public:
    *        for it (`PiBoardSource::Sound()`), and the F12 menu's Sound panel
    *        between the emulator's frames (`prvsly_sound_playing()`).
    *
-   * The admin answers in a Circle task, and Circle's scheduler runs a task
-   * on the core that yields (`lib/sched/scheduler.cpp`, `Yield()`), which
-   * is core 1, between the emulator's frames and in its waits
-   * (`HostAv::Present()`, `prvsly_sleep_us()`). So this call is one more use
-   * of `m_Handoff` on core 1, which copies the state of the output it finds.
+   * The admin runs on core 0 and reads the output it owns directly. The F12
+   * menu uses `m_Handoff` on core 1, so it remains the handoff's only user.
+   * Either call copies the state of the output it finds.
    * It never falls inside one of the emulator's uses, since neither yields
    * inside its use. It never waits for core 0, and core 0's switch waits
    * for it only as long as the copy takes.

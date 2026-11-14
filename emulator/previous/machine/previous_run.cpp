@@ -288,7 +288,7 @@ const char *RunPrevious(const char *config_file) {
     if (s_Run.switched_off || s_Run.halted) {
       s_Run.running = false;
       PublishProgress();
-      WriteFilesOut();  // what the NeXT wrote last, before anything waits for a person
+      static_cast<void>(WriteFilesOut());  // a failure stays pending for the next retry
       // The Pi may have waited for this, and then switches off or restarts now; or the NeXT is to start again at once
       // with the settings the F12 menu held for it.
       const bool start_at_once = !s_Run.halted && FinishShutdown();

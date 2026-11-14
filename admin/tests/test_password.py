@@ -8,6 +8,7 @@ source getting it wrong over and over is stopped.
 
 import os
 import stat
+import threading
 
 import pytest
 
@@ -105,26 +106,145 @@ def test_a_password_that_is_not_one_is_refused(secret, value):
     assert secret.claimed is False
 
 
-def test_a_file_that_says_nothing_leaves_the_machine_unclaimed(tmp_path):
-    """A truncated write leaves a file that exists and holds nothing, and an
-    empty secret must not match an empty answer."""
-    (tmp_path / "password").write_text("")
+class BrokenFile:
+    """A file whose write or flush fails after the live file was opened."""
 
+    def __init__(self, operation):
+        self.operation = operation
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *unused):
+        return False
+
+    def write(self, text):
+        if self.operation == "write":
+            raise OSError("injected write failure")
+        return len(text)
+
+    def flush(self):
+        if self.operation == "flush":
+            raise OSError("injected flush failure")
+
+    def fileno(self):
+        return 0
+
+
+@pytest.mark.parametrize("operation", ["write", "flush"])
+def test_a_failed_write_or_flush_preserves_the_previous_hash(secret, monkeypatch, operation):
+    secret.set("the first one")
+    before = secret.path.read_bytes()
+    monkeypatch.setattr(os, "fdopen", lambda *args, **kwargs: BrokenFile(operation))
+
+    with pytest.raises(OSError):
+        secret.set("the second one")
+
+    assert secret.path.read_bytes() == before
+    assert secret.matches("the first one") is True
+    assert list(secret.path.parent.iterdir()) == [secret.path]
+
+
+def test_a_failed_file_sync_preserves_the_previous_hash(secret, monkeypatch):
+    secret.set("the first one")
+    before = secret.path.read_bytes()
+    monkeypatch.setattr(
+        os, "fsync",
+        lambda descriptor: (_ for _ in ()).throw(OSError("injected sync failure")),
+    )
+
+    with pytest.raises(OSError):
+        secret.set("the second one")
+
+    assert secret.path.read_bytes() == before
+    assert secret.matches("the first one") is True
+    assert list(secret.path.parent.iterdir()) == [secret.path]
+
+
+def test_a_failed_replacement_preserves_the_previous_hash(secret, monkeypatch):
+    secret.set("the first one")
+    before = secret.path.read_bytes()
+    monkeypatch.setattr(
+        os, "replace",
+        lambda source, target: (_ for _ in ()).throw(OSError("injected rename failure")),
+    )
+
+    with pytest.raises(OSError):
+        secret.set("the second one")
+
+    assert secret.path.read_bytes() == before
+    assert secret.matches("the first one") is True
+    assert list(secret.path.parent.iterdir()) == [secret.path]
+
+
+@pytest.mark.parametrize("content", ["", "not a hash"])
+def test_an_empty_or_malformed_file_is_claimed_but_never_matches(tmp_path, content):
+    (tmp_path / "password").write_text(content)
     secret = Password(tmp_path / "password")
 
-    assert secret.claimed is False
-    assert secret.matches("") is False
+    assert secret.claimed is True
+    assert secret.matches("anything at all") is False
 
 
-def test_a_file_that_cannot_be_read_leaves_the_machine_unclaimed(tmp_path):
-    """Refusing every change is the safe direction to fail in."""
+def test_an_unreadable_file_is_claimed_but_never_matches(tmp_path):
     locked = tmp_path / "locked"
     locked.mkdir()
     os.chmod(locked, 0o000)
     try:
-        assert Password(locked / "password").claimed is False
+        secret = Password(locked / "password")
+        assert secret.claimed is True
+        assert secret.matches("anything at all") is False
     finally:
         os.chmod(locked, 0o700)
+
+
+class PausingFile:
+    """A file that pauses before writing so a reader can observe the live path."""
+
+    def __init__(self, handle, opened, resume):
+        self.handle = handle
+        self.opened = opened
+        self.resume = resume
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *unused):
+        return self.handle.__exit__(*unused)
+
+    def write(self, text):
+        self.opened.set()
+        assert self.resume.wait(5)
+        return self.handle.write(text)
+
+    def flush(self):
+        self.handle.flush()
+
+    def fileno(self):
+        return self.handle.fileno()
+
+
+def test_a_concurrent_reader_sees_the_old_or_new_complete_hash(secret, monkeypatch):
+    secret.set("the first one")
+    before = secret.path.read_bytes()
+    opened = threading.Event()
+    resume = threading.Event()
+    original = os.fdopen
+    monkeypatch.setattr(
+        os, "fdopen",
+        lambda *args, **kwargs: PausingFile(original(*args, **kwargs), opened, resume),
+    )
+    writer = threading.Thread(target=lambda: secret.set("the second one"))
+    writer.start()
+    try:
+        assert opened.wait(5)
+        assert secret.path.read_bytes() == before
+    finally:
+        resume.set()
+    writer.join(5)
+
+    assert not writer.is_alive()
+    assert secret.matches("the second one") is True
 
 
 def test_a_file_written_by_something_else_matches_nothing(tmp_path):

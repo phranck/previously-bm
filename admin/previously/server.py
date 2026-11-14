@@ -256,7 +256,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if route == "/api/session":
             # How short and how long a password may be travel with the answer,
             # so the panel that asks for one says the rule that will actually be
-            # applied rather than a copy of it.
+            # applied rather than a copy of it. A claimed machine whose hash
+            # cannot be read fails closed rather than looking unclaimed.
+            try:
+                if self.password and self.password.claimed:
+                    self.password.validate()
+            except (OSError, ValueError):
+                return self._json({"error": "password unreadable"}, status=503)
             return self._json({
                 "claimed": bool(self.password and self.password.claimed),
                 "signed_in": self._signed_in(),
@@ -1194,8 +1200,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """
         if self.password is None:
             return self._json({"error": "nowhere to keep it"}, status=503)
-        if self.password.claimed and not self._signed_in():
-            return self._json({"error": "password required"}, status=403)
+        try:
+            if self.password.claimed:
+                self.password.validate()
+                if not self._signed_in():
+                    return self._json({"error": "password required"}, status=403)
+        except (OSError, ValueError):
+            return self._json({"error": "password unreadable"}, status=503)
 
         typed = (self._sent() or {}).get("password")
         if not acceptable(typed):

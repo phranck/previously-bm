@@ -29,45 +29,51 @@ public:
   /**
    * @brief Opens a file and takes its size as the body's.
    * @param path The file's path on the card, from its root, no longer than `card::kPathBytes` with the volume.
-   * @return `true` if the file opened, and then the body is that file from its start; `false` if not, and then the body is empty. Opening again starts a new body.
+   * @return `true` if it opened, and then the body is that file from its start; `false` if not, and then the body is empty. Opening again starts a new body.
    */
   [[nodiscard]] bool Open(std::string_view path);
 
   /**
    * @brief How many bytes the body has.
-   * @return The file's size when `Open()` opened it; `0` by default and after a failed `Open()`.
+   * @return The file's size when `Open()` opened it; `0` by default, after a failed `Open()` and after `Release()`.
    */
   [[nodiscard]] std::size_t Size() const override { return m_nSize; }
 
   /**
    * @brief Reads a piece of the file.
    *
-   * The connection asks for the pieces in order, and the file is read on from
-   * where the last piece ended. A piece at another place reads the file again
-   * from its start up to that place, which the card is slow at, so it is for
-   * the one case it happens in: a request for the body again.
+   * Sequential reads keep the current descriptor and position. A changed offset
+   * uses the file's checked `Seek()` directly, without reading or reopening the
+   * bytes before it.
    *
    * @param offset Where the piece starts, from `0` to `Size()`.
    * @param out Where the piece goes.
-   * @return The bytes read, at most the size of @p out and at most what is left of `Size()` after @p offset; `0` if the file cannot be read, which ends the answer.
+   * @return The bytes read, at most the size of @p out and at most what is left of `Size()` after @p offset; `0` if the file cannot be positioned or read, which ends the answer.
    */
   [[nodiscard]] std::size_t Read(std::size_t offset, std::span<char> out) const override;
 
+  /**
+   * @brief Closes the file and resets path, size and position for the next lease.
+   *
+   * A close failure is deliberately not reported to an HTTP response that was
+   * already completed or aborted. The body is reset either way.
+   */
+  void Release() const override;
+
 private:
   /**
-   * @brief Opens the file again and moves to a place in it.
-   * @param offset Where to stand, from `0` to `m_nSize`; the file is read up to it into @p scratch.
-   * @param scratch Where the bytes before @p offset go and are dropped, any size; empty makes the move fail unless @p offset is `0`.
-   * @return `true` if the file stands at @p offset.
+   * @brief Moves directly to a place in the open file.
+   * @param offset Where to stand, from `0` to `m_nSize`.
+   * @return `true` and `m_nPosition` set to @p offset after a successful seek; `false` otherwise, leaving its previous position untouched.
    */
-  [[nodiscard]] bool MoveTo(std::size_t offset, std::span<char> scratch) const;
+  [[nodiscard]] bool MoveTo(std::size_t offset) const;
 
-  std::array<char, card::kPathBytes> m_Path{};  ///< The file's path and its NUL; all `0` until `Open()` has run.
-  std::size_t m_nSize = 0;                      ///< The body's bytes; `0` by default.
-  // Reading moves the file's position and nothing a caller can see: the same
-  // bytes come back for the same offset, so `Read()` stays `const`.
-  mutable card::File m_File;                    ///< The file, open at `m_nPosition` between two reads; closed at the start.
-  mutable std::size_t m_nPosition = 0;          ///< Where `m_File` stands; `0` by default.
+  mutable std::array<char, card::kPathBytes> m_Path{};  ///< The file's path and its NUL; all `0` until `Open()` and after `Release()`.
+  mutable std::size_t m_nSize = 0;                      ///< The body's bytes; `0` by default and after release.
+  // Reading and releasing move the file's position and lifecycle, not the bytes
+  // a caller sees, so `Read()` and `Release()` stay const.
+  mutable card::File m_File;                    ///< The file, open at `m_nPosition` between reads; closed at the start and after release.
+  mutable std::size_t m_nPosition = 0;          ///< Where `m_File` stands; `0` by default and after open or release.
 };
 
 }  // namespace prvsly

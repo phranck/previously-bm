@@ -77,8 +77,21 @@ public:
      */
     [[nodiscard]] std::size_t Read(std::size_t offset, std::span<char> out) const override { return m_Body.Read(offset, out); }
 
-    /** @brief Gives the body back, so the next request may take it: the connection calls it when it is done, and a route that took it and hands it to no answer calls it as well. */
-    void Release() const override { m_bLent = false; }
+    /**
+     * @brief Releases the held body and gives its slot back exactly once per lease.
+     *
+     * The body's hook closes resources such as a card file. Bodies without one,
+     * including duck-typed recorder bodies, need no call. Repeated Release()
+     * calls do nothing.
+     */
+    void Release() const override {
+      if (m_bLent) {
+        if constexpr (requires { m_Body.Release(); }) {
+          m_Body.Release();
+        }
+        m_bLent = false;
+      }
+    }
 
     /**
      * @brief Whether an answer holds the body.

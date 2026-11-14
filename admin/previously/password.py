@@ -22,6 +22,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import tempfile
 import threading
 import time
 
@@ -60,6 +61,19 @@ WRONG_ATTEMPTS = 10
 WRONG_WINDOW_SECONDS = 300
 
 
+def _parameters(stored):
+    """Returns the fields of a stored scrypt hash, or raises ValueError."""
+    kind, n, r, p, salt, expected = stored.split("$")
+    if kind != "scrypt":
+        raise ValueError("not a scrypt hash")
+    n, r, p = int(n), int(r), int(p)
+    if n <= 0 or r <= 0 or p <= 0:
+        raise ValueError("invalid scrypt parameters")
+    if len(bytes.fromhex(salt)) != SALT_BYTES or len(bytes.fromhex(expected)) != HASH_BYTES:
+        raise ValueError("invalid scrypt salt or hash length")
+    return kind, n, r, p, salt, expected
+
+
 class Password:
     """The one secret this machine has, as a hash on disk.
 
@@ -75,8 +89,26 @@ class Password:
 
     @property
     def claimed(self):
-        """@returns bool - Whether a password has been set on this machine."""
-        return self._stored() is not None
+        """@returns bool - Whether the file exists, even where it cannot be read."""
+        try:
+            self.path.stat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        return True
+
+    def validate(self):
+        """Checks that the current file contains a usable hash.
+
+        An absent file is not valid here, because this is called for a claimed
+        machine. Empty, malformed and unreadable files raise instead of opening
+        the unauthenticated claim path.
+        """
+        stored = self._stored()
+        if stored is None:
+            raise ValueError("no stored password hash")
+        _parameters(stored)
 
     def set(self, value):
         """Writes a new password over whatever was there.
@@ -87,7 +119,8 @@ class Password:
 
         The mode is set on the file descriptor rather than afterwards, so the
         hash is never on disk world-readable, not even for the moment between
-        being written and being chmod-ed.
+        being written and being chmod-ed. A synchronized temporary file replaces
+        the old one atomically in the same directory.
         """
         if not acceptable(value):
             return False
@@ -98,9 +131,33 @@ class Password:
             salt=salt.hex(), hash=_hashed(value, salt).hex())
 
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        descriptor = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
-        with os.fdopen(descriptor, "w") as handle:
-            handle.write(stored + "\n")
+        descriptor = None
+        temporary = None
+        replaced = False
+        try:
+            descriptor, temporary = tempfile.mkstemp(
+                prefix=self.path.name + ".", dir=self.path.parent, text=True)
+            os.fchmod(descriptor, 0o640)
+            with os.fdopen(descriptor, "w") as handle:
+                descriptor = None
+                handle.write(stored + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, self.path)
+            replaced = True
+            directory = os.open(self.path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+            if not replaced and temporary is not None:
+                try:
+                    os.unlink(temporary)
+                except FileNotFoundError:
+                    pass
         return True
 
     def matches(self, offered):
@@ -108,42 +165,33 @@ class Password:
 
         @param offered - What the request carried, or None where it carried
           nothing.
-        @returns bool - False on an unclaimed machine, because nothing is the
-          password until one is set.
+        @returns bool - False on an unclaimed or unreadable machine, because
+          nothing is the password until a valid hash can be read.
 
         Compared with compare_digest rather than ==, because a comparison that
         stops at the first wrong byte tells the caller how much of their guess
         was right, one byte at a time.
         """
-        stored = self._stored()
-        if stored is None or not offered:
-            return False
-
         try:
-            kind, n, r, p, salt, expected = stored.split("$")
-        except ValueError:
-            return False
-        if kind != "scrypt":
-            return False
-
-        try:
-            computed = _hashed(offered, bytes.fromhex(salt),
-                               n=int(n), r=int(r), p=int(p))
-        except (ValueError, TypeError):
+            stored = self._stored()
+            if stored is None or not offered:
+                return False
+            kind, n, r, p, salt, expected = _parameters(stored)
+            computed = _hashed(offered, bytes.fromhex(salt), n=n, r=r, p=p)
+        except (OSError, ValueError, TypeError):
             return False
         return hmac.compare_digest(computed.hex(), expected)
 
     def _stored(self):
-        """@returns str - The line in the file, or None where there is none.
+        """@returns str - The line in the file, or None only where it is absent.
 
-        A file that cannot be read leaves the machine unclaimed, which refuses
-        every change. That is the safe direction to fail in.
+        Other read errors propagate to `validate()` or are refused by
+        `matches()` instead of being mistaken for an unclaimed machine.
         """
         try:
-            line = self.path.read_text().strip()
-        except OSError:
+            return self.path.read_text().strip()
+        except FileNotFoundError:
             return None
-        return line or None
 
 
 def acceptable(value):

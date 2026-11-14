@@ -605,6 +605,10 @@ void prvsly_next_idle() {
 void host_file_write_begin(void) { prvsly::profiler::MarkBegin(prvsly::profiler::Mark::FileWrite, 0); }
 
 void host_file_write_end(void) { prvsly::profiler::MarkEnd(prvsly::profiler::Mark::FileWrite, 0); }
+
+void host_scsi_write_begin(void) { prvsly::profiler::MarkBegin(prvsly::profiler::Mark::ScsiWrite, 0); }
+
+void host_scsi_write_end(void) { prvsly::profiler::MarkEnd(prvsly::profiler::Mark::ScsiWrite, 0); }
 #endif
 
 void host_file_written(uint32_t size) {

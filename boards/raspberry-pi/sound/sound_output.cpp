@@ -11,6 +11,7 @@
 #include "boards/raspberry-pi/circle/device_lookup.hpp"
 #include "boards/raspberry-pi/sound/hdmi_sound_device.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
+#include "core/idle/core_meters.hpp"
 #include "core/memory/span_at.hpp"
 #include "host/profiler.hpp"
 
@@ -18,6 +19,7 @@
 #include <array>
 #include <chrono>
 #include <circle/machineinfo.h>
+#include <circle/multicore.h>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -289,6 +291,9 @@ void Pi4Sound::Attach(CDeviceNameService &names) {
 }
 
 prvsly::SoundState Pi4Sound::State() {
+  if (CMultiCoreSupport::ThisCore() == prvsly::kKernelCore) {
+    return m_Playing == nullptr ? prvsly::SoundState{} : m_Playing->state;
+  }
   const prvsly::Handoff<Playing>::Use use(m_Handoff);
   const Playing *playing = use.Get();
   return playing == nullptr ? prvsly::SoundState{} : playing->state;

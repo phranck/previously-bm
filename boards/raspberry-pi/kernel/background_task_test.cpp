@@ -6,6 +6,7 @@
  */
 
 #include "core/testing/allocation_failure.hpp"
+#include "core/concurrency/core_task.hpp"
 #include "core/testing/check.hpp"
 #include "host/system.h"
 
@@ -18,6 +19,7 @@ using prvsly::test::SetAllocationFailure;
 using prvsly::test::SetAllocationFailureAfter;
 
 constexpr const char *kName = "background task";
+unsigned s_Core0Calls = 0;
 
 /**
  * @brief Counts a callback invocation.
@@ -50,7 +52,9 @@ void TestStackAllocationFailure() {
 void TestSuccessfulTask() {
   unsigned runs = 0;
   SetAllocationFailure(false);
-  Check(prvsly_run_in_background(CountRun, &runs) == 1, kName, "a task with an object and a stack is accepted");
+  const unsigned core0_before = s_Core0Calls;
+  Check(prvsly_run_in_background(CountRun, &runs) == 1 && s_Core0Calls == core0_before + 1, kName,
+        "a task with an object and a stack is accepted through the core 0 owner");
   CScheduler *scheduler = CScheduler::Get();
   CTask *task = scheduler->Registered();
   Check(task != nullptr && scheduler->IsValidTask(task), kName, "and is owned by the scheduler before it runs");
@@ -59,6 +63,13 @@ void TestSuccessfulTask() {
 }
 
 }  // namespace
+
+namespace prvsly {
+void RunOnCore0(CoreTask::Function function, void *context) {
+  ++s_Core0Calls;
+  function(context);
+}
+}  // namespace prvsly
 
 int main() {
   TestOuterAllocationFailure();

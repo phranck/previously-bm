@@ -8,7 +8,6 @@
 
 #include "boards/raspberry-pi/picture/framebuffer_screen.hpp"
 
-#include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "boards/raspberry-pi/picture/device_memory.hpp"
 #include "boards/raspberry-pi/picture/log_source.hpp"
 #include "core/picture/rgb565.hpp"
@@ -19,8 +18,6 @@
 #include <array>
 #include <new>
 #include <circle/bcmpropertytags.h>
-#include <circle/multicore.h>
-#include <circle/sched/scheduler.h>
 #include <circle/timer.h>
 
 namespace av {
@@ -212,19 +209,14 @@ void FramebufferScreen::Flip(bool wait_vsync) {
 }
 
 void FramebufferScreen::WaitForVerticalSync() {
-  // Circle's tasks (the network, Wi-Fi, the web UI) only run when core 1
-  // yields. The firmware's wait for vsync is a mailbox call that holds core
-  // 1, which leaves them one turn a frame, far too little for the Wi-Fi
-  // driver. So they run until shortly before the vertical blank is due, and
-  // only the rest of the frame is spent in the mailbox call. The period is
+  // The picture's worker does not enter Circle's scheduler, which core 0 owns.
+  // Only the last part before the vertical blank is spent in the mailbox call.
+  // The period is
   // the shortest seen between two waits: a missed blank only makes one
   // longer, and the firmware's mode doesn't change while running.
   if (m_nVsyncPeriod > kVsyncMarginTicks) {
     const std::uint64_t due = m_nLastVsync + m_nVsyncPeriod - kVsyncMarginTicks;
     while (CTimer::GetClockTicks64() < due) {
-      if (CMultiCoreSupport::ThisCore() == prvsly::kEmulatorCore) {
-        CScheduler::Get()->Yield();
-      }
     }
   }
   m_FrameBuffer->WaitForVerticalSync();

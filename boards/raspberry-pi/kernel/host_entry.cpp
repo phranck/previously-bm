@@ -26,7 +26,9 @@
 #include "boards/raspberry-pi/admin/shown_claim_code.hpp"
 #include "boards/raspberry-pi/admin/shown_port.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
+#include "boards/raspberry-pi/circle/core0_call.hpp"
 #include "boards/raspberry-pi/circle/core_event.hpp"
+#include "boards/raspberry-pi/circle/task_sleep.hpp"
 #include "boards/raspberry-pi/kernel/idle_wait.hpp"
 #include "boards/raspberry-pi/kernel/pi_kernel.hpp"
 #include "boards/raspberry-pi/kernel/log_source.hpp"
@@ -43,8 +45,6 @@
 
 #include <circle/cputhrottle.h>
 #include <circle/machineinfo.h>
-#include <circle/sched/scheduler.h>
-
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -55,10 +55,9 @@
 
 namespace {
 
-/// How long `prvsly_sleep_us()` waits at a time before Circle's tasks run
-/// again: `1` ms. Each round beats `Sleeping`, lets the tasks run and writes
-/// the log out, so a shorter step lets the network and the web UI run more
-/// often during a long wait, and a wait never ends sooner than asked.
+/// How long `prvsly_sleep_us()` waits at a time before it writes the log out
+/// again: `1` ms. Each round also beats `Sleeping`, and a wait never ends
+/// sooner than asked. Circle's tasks run on core 0, not on this core.
 constexpr std::chrono::milliseconds kSleepStep{1};
 
 /// The connection's name in front of the address with Ethernet:
@@ -165,12 +164,11 @@ int prvsly_settings_save(void) {
 double prvsly_time(void) { return Seconds(ClockNow()); }
 
 void prvsly_sleep_us(unsigned us) {
-  // In small steps, so Circle's tasks keep running.
+  // In small steps, so the log keeps moving and the watch sees the wait.
   prvsly::Kernel &kernel = RunningKernel();
   const ClockTicks end = ClockNow() + std::chrono::microseconds{us};
   for (;;) {
     kernel.GetCore1Beat().Beat(Core1Stage::Sleeping);
-    CScheduler::Get()->Yield();
     kernel.DrainLog();
     const ClockTicks now = ClockNow();
     if (now >= end) {
@@ -285,7 +283,11 @@ void prvsly_reboot(void) { RunningKernel().Reboot(); }
 
 void prvsly_power_off(void) { RunningKernel().PowerOff(); }
 
-const char *prvsly_network_name(void) { return prvsly::NetworkName(); }
+const char *prvsly_network_name(void) {
+  static std::array<char, prvsly::TextLine::kLengthMax + 1> name{};
+  prvsly::CallOnCore0([&] { prvsly::CopyText(prvsly::NetworkName(), name); });
+  return name.data();
+}
 
 int prvsly_network_address(char *address, unsigned size) {
   return prvsly::NetworkAddress(std::span<char>{address, size}) ? 1 : 0;
@@ -320,7 +322,7 @@ int prvsly_wifi_scan(struct prvsly_wifi_network *aps, int max) {
   std::array<prvsly::AccessPoint, kScanNetworksMax> found{};
   const std::span<prvsly::AccessPoint> room =
       std::span<prvsly::AccessPoint>{found}.first(std::min<std::size_t>(found.size(), max > 0 ? static_cast<std::size_t>(max) : 0));
-  const int count = prvsly::ScanWifi(room, prvsly_sleep_us);
+  const int count = prvsly::ScanWifi(room, prvsly::SleepAsATask);
   const std::span<prvsly_wifi_network> out{aps, room.size()};
   for (std::size_t index = 0; count > 0 && index < static_cast<std::size_t>(count); ++index) {
     const prvsly::AccessPoint &point = prvsly::At(room, index);

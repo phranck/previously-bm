@@ -259,6 +259,18 @@ public:
   CoreTask &GetSpareTask() { return m_SpareTask; }
 
   /**
+   * @brief Runs one function on core 0 and waits for it on core 1.
+   *
+   * Core 0 runs it directly. Core 1 gives it to the core's own `CoreTask`,
+   * wakes core 0 with an IPI and waits for the completion event. The context
+   * stays on the caller's stack until then.
+   *
+   * @param function The function, not null.
+   * @param context What it gets, valid until the call returns.
+   */
+  void RunCore0(CoreTask::Function function, void *context);
+
+  /**
    * @brief The one kernel.
    * @return It, once constructed; `nullptr` before. The emulator's calls
    *         run only after it is.
@@ -358,6 +370,8 @@ private:
   /// The jobs every core but the emulator's runs: core 0 between its
   /// interrupts, the others between the events that wake them.
   Workers m_Workers;
+  /// One function core 1 gives to core 0's scheduler and network owner.
+  CoreTask m_Core0Task;
   CoreTask m_SpareTask;                     ///< The function core 2 runs for the emulator; none at the start.
   EmulatorCores m_Cores;                    ///< The other cores.
   HostAv m_Av;                              ///< The picture and sound.

@@ -21,9 +21,8 @@
  *  - Raspberry Pi firmware wiki, "Mailbox property interface"
  *    (https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface):
  *    the property tags those methods send.
- *  - Circle, `lib/sched/scheduler.cpp`: `CScheduler::Yield()` runs Circle's
- *    tasks on the core that calls it (core 1 here), which is how they run
- *    while `WaitForVerticalSync()` waits for a frame.
+ *  - Circle, `lib/sched/scheduler.cpp`: core 0 owns the tasks, while the
+ *    picture's worker waits for the frame without entering that scheduler.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

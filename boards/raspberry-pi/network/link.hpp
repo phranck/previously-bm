@@ -5,11 +5,9 @@
  *
  * `StartNetwork()` runs once on core 0 at start, before USB, and starts the
  * name service and the clock once the network stack is up.
- * Afterwards core 1 reads the state and the address, for the menu
- * (`prvsly_network_status()` and `prvsly_network_address()` in
- * `boards/raspberry-pi/kernel/host_entry.cpp`) and for the admin, which
- * runs as Circle's tasks there, and the Wi-Fi scan runs on core 1 for the
- * menu.
+ * Core 0 then owns the state, the address, the admin's tasks and the Wi-Fi
+ * scan. Calls from the emulator on core 1 arrive through the blocking owner
+ * handoff (`boards/raspberry-pi/kernel/host_entry.cpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -123,8 +121,8 @@ bool NetworkAddress(std::span<char> out);
 [[nodiscard]] CNetSubSystem *NetworkStack();
 
 /**
- * @brief Scans for Wi-Fi networks for 4 s (`kScanMs` in `link.cpp`); core 1,
- *        for the menu (`prvsly_wifi_scan()`).
+ * @brief Scans for Wi-Fi networks for 4 s (`kScanMs` in `link.cpp`); core 0
+ *        owns the scan for the menu (`prvsly_wifi_scan()`).
  *
  * What the chip heard before is dropped first. The chip scans again every
  * 3 s meanwhile, and the result, the count, is logged as `"Wi-Fi scan found
@@ -133,16 +131,16 @@ bool NetworkAddress(std::span<char> out);
  * @param found Where the networks go, any size: a network already found
  *        keeps its strongest signal, and one heard once the list is full is
  *        left out (`AddScanResult()`).
- * @param wait_us Waits this many microseconds between two looks at what
- *        the chip heard, letting Circle's tasks run and core 1 show it is
- *        alive; it gets `100000`, 100 ms, each time. `prvsly_wifi_scan()`
- *        passes `prvsly_sleep_us()`.
+ * @param wait_ms Waits this many milliseconds between two looks at what
+ *        the chip heard, letting Circle's tasks run; it gets `100`, 100 ms,
+ *        each time. `prvsly_wifi_scan()`
+ *        passes `SleepAsATask()`.
  * @return How many were found, from `0` to the size of @p found; `0` also
  *         when the chip doesn't start a scan, which the log hears. `-1` if
  *         Wi-Fi isn't running: it runs only when it is the network chosen,
  *         its firmware is on the card, and its chip and stack started.
  */
-int ScanWifi(std::span<AccessPoint> found, void (*wait_us)(unsigned));
+int ScanWifi(std::span<AccessPoint> found, void (*wait_ms)(unsigned));
 
 }  // namespace prvsly
 

@@ -9,6 +9,7 @@
 
 #include "boards/raspberry-pi/admin/admin_start.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
+#include "boards/raspberry-pi/circle/core0_call.hpp"
 #include "boards/raspberry-pi/circle/core_event.hpp"
 #include "boards/raspberry-pi/gpio/scsi_led.hpp"
 #include "boards/raspberry-pi/kernel/idle_wait.hpp"
@@ -51,6 +52,8 @@ namespace {
 /// The serial port's speed, in bits a second: `115200`, which a terminal on
 /// GPIO14 and GPIO15 has to be set to.
 constexpr unsigned kSerialBaud = 115200;
+/// The IPI that wakes core 0 for a call from core 1. The profiler uses `IPI_USER`.
+constexpr unsigned kCore0CallIpi = IPI_USER + 1;
 /// The serial port on GPIO14/15, as on every board: Circle's device number
 /// `0`, which the Pi 5's kernel asks for. Circle's default on the Pi 5 is
 /// the 3-pin debug connector, which the Pi 500 lacks (Circle,
@@ -281,13 +284,32 @@ void Kernel::Run() {
     // temperature reading leaves the fan as it is until the next one.
     static_cast<void>(m_CpuThrottle.Update());
 #endif
+    if (m_Core0Task.RunIfGiven()) {
+      WakeWaitingCores();
+    }
     // Core 0 is a worker too, between its interrupts, which keep their order
     // since they interrupt a job as they interrupt anything else. Core 0
     // waits for interrupts, not events, so a post wakes the other workers
     // first, and core 0 runs what is left at its next interrupt.
     m_Workers.RunAll();
+    // Core 0 is the only owner of Circle's cooperative scheduler and its tasks.
+    CScheduler::Get()->Yield();
     // The wait ends when its interrupt is taken, so the handlers' time is core 0's busy time.
     AwaitInterrupt(m_Meters, kKernelCore);
+  }
+}
+
+void Kernel::RunCore0(CoreTask::Function function, void *context) {
+  if (CMultiCoreSupport::ThisCore() == kKernelCore) {
+    function(context);
+    return;
+  }
+  while (!m_Core0Task.Give(function, context)) {
+  }
+  CMultiCoreSupport::SendIPI(kKernelCore, kCore0CallIpi);
+  while (m_Core0Task.Busy()) {
+    const IdleWait wait(m_Meters, kEmulatorCore);
+    WaitForEvent();
   }
 }
 
@@ -370,6 +392,8 @@ bool Kernel::SetLogDestination(int destination) {
   }
   return true;
 }
+
+void RunOnCore0(CoreTask::Function function, void *context) { Kernel::Get()->RunCore0(function, context); }
 
 }  // namespace prvsly
 

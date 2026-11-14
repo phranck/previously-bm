@@ -105,6 +105,25 @@ struct LentRig {
   }
 };
 
+/** @brief A body that counts its lifecycle hook calls. */
+class CountingBody final : public prvsly::admin::BodySource {
+public:
+  mutable std::size_t releases = 0;  ///< Release() calls observed by the test.
+
+  /** @brief No bytes. @return `0`. */
+  [[nodiscard]] std::size_t Size() const override { return 0; }
+
+  /** @brief No bytes. @param offset Unused. @param out Unused. @return `0`. */
+  [[nodiscard]] std::size_t Read(std::size_t offset, std::span<char> out) const override {
+    static_cast<void>(offset);
+    static_cast<void>(out);
+    return 0;
+  }
+
+  /** @brief Counts the release. */
+  void Release() const override { ++releases; }
+};
+
 void TestALentBodyIsLentToNoOther() {
   TestLeases leases;
   TestLeases::Lease *first = leases.Take();
@@ -113,6 +132,18 @@ void TestALentBodyIsLentToNoOther() {
   Check(leases.Take() == nullptr, kName, "and with every body lent there is none to lend");
   first->Release();
   Check(leases.LentCount() == 1 && leases.Take() == first, kName, "a body given back is lent again, and only that one");
+}
+
+void TestTheLeaseInvokesTheHeldBodysRelease() {
+  BodyLeases<CountingBody, 1> leases;
+  auto *lease = leases.Take();
+  lease->Release();
+  Check(lease->Held().releases == 1 && !lease->Lent(), kName, "release invokes the held body and frees its slot");
+  lease->Release();
+  Check(lease->Held().releases == 1, kName, "a repeated release does not repeat the body's lifecycle transition");
+  Check(leases.Take() == lease, kName, "the slot can be reused immediately");
+  lease->Release();
+  Check(lease->Held().releases == 2, kName, "and its next lifecycle invokes the hook again");
 }
 
 void TestTheConnectionGivesTheBodyBackOnceItIsSent() {
@@ -151,6 +182,7 @@ void TestABodyWithoutMemoryIsEmpty() {
 
 int main() {
   TestALentBodyIsLentToNoOther();
+  TestTheLeaseInvokesTheHeldBodysRelease();
   TestTheConnectionGivesTheBodyBackOnceItIsSent();
   TestTheConnectionGivesTheBodyBackWhenItEnds();
   TestABodyWithoutMemoryIsEmpty();

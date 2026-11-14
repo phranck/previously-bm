@@ -93,7 +93,11 @@ public:
 
   std::map<std::string, std::string, std::less<>> files;  ///< Files by card path.
   std::map<std::string, std::vector<int>, std::less<>> failures;  ///< Per-operation faults: 0, 1 before, 2 after.
-  int steps_left = kPowerStays;  ///< Mutations left before the card freezes.
+  std::vector<std::pair<std::size_t, std::size_t>> reads;  ///< Each read's file offset and byte count.
+  std::vector<std::size_t> seeks;  ///< Each successful direct positioning.
+  std::size_t opens = 0;            ///< Successful file opens.
+  std::size_t closes = 0;           ///< Closed open files.
+  int steps_left = kPowerStays;     ///< Mutations left before the card freezes.
 };
 
 }  // namespace
@@ -119,6 +123,7 @@ Result File::Open(std::string_view path, Mode mode) {
       return Result::NotFound;
     }
     m_bOpen = true;
+    ++s_Card->opens;
     s_Open.insert_or_assign(&m_File, OpenState{.path = std::string{path}});
     return Result::Ok;
   }
@@ -134,6 +139,7 @@ Result File::Open(std::string_view path, Mode mode) {
     return Result::Error;
   }
   m_bOpen = true;
+  ++s_Card->opens;
   s_Open.insert_or_assign(&m_File, OpenState{.path = std::string{path}, .writing = true});
   return Result::Ok;
 }
@@ -153,6 +159,7 @@ Result File::Read(std::span<char> buffer, std::size_t &read) {
   }
   const std::size_t count = std::min(buffer.size(), found->second.size() - state->second.offset);
   const std::string_view piece{found->second.data() + state->second.offset, count};
+  s_Card->reads.emplace_back(state->second.offset, count);
   std::copy_n(piece.begin(), count, buffer.begin());
   state->second.offset += count;
   read = count;
@@ -197,6 +204,20 @@ bool File::AtEnd() const {
   return found == s_Card->files.end() || state->second.offset >= found->second.size();
 }
 
+Result File::Seek(std::uint64_t offset) {
+  const auto state = s_Open.find(&m_File);
+  if (!m_bOpen || state == s_Open.end() || s_Card == nullptr) {
+    return Result::Invalid;
+  }
+  const auto found = s_Card->files.find(state->second.path);
+  if (found == s_Card->files.end() || offset > found->second.size() || s_Card->FaultFor("seek") != kNoFault) {
+    return Result::Error;
+  }
+  state->second.offset = static_cast<std::size_t>(offset);
+  s_Card->seeks.push_back(state->second.offset);
+  return Result::Ok;
+}
+
 Result File::Close() {
   const auto state = s_Open.find(&m_File);
   if (!m_bOpen || state == s_Open.end()) {
@@ -205,6 +226,9 @@ Result File::Close() {
   const bool writing = state->second.writing;
   m_bOpen = false;
   s_Open.erase(state);
+  if (s_Card != nullptr) {
+    ++s_Card->closes;
+  }
   if (!writing || s_Card == nullptr) {
     return Result::Ok;
   }
@@ -464,13 +488,49 @@ void TestCardBodyOffsetsAndRereads() {
   std::size_t read = opened.opened.body->Read(4, bytes);
   Check(std::string_view{bytes.data(), read} == "4567", kName, "a read from an offset first moves there");
   read = opened.opened.body->Read(0, bytes);
-  Check(std::string_view{bytes.data(), read} == "0123", kName, "and a reread opens the file from its start");
+  Check(std::string_view{bytes.data(), read} == "0123", kName, "and a backward read moves directly to its start");
   read = opened.opened.body->Read(2, bytes);
   Check(std::string_view{bytes.data(), read} == "2345", kName, "another offset reads the same underlying bytes");
+  const std::vector<std::pair<std::size_t, std::size_t>> expected_reads{{4, 4}, {0, 4}, {2, 4}};
+  Check(card.reads == expected_reads && card.seeks == std::vector<std::size_t>{4, 0, 2}, kName,
+        "forward and backward reads seek directly and read no byte before their targets");
   Check(opened.opened.body->Read(10, bytes) == 0 && opened.opened.body->Read(11, bytes) == 0 &&
             opened.opened.body->Read(0, std::span<char>{}) == 0,
         kName, "the end, a point past it and an empty output read no bytes");
   opened.opened.body->Release();
+}
+
+void TestSequentialReadsStayOnTheCurrentFile() {
+  FakeCard card;
+  card.files.emplace(std::string(kPath), "0123456789");
+  prvsly::CardListedFileStore store;
+  const prvsly::admin::ListedFileBody opened = store.Open(prvsly::admin::ListedFile::kSettings);
+  std::array<char, 4> bytes{};
+  Check(opened.opened.body->Read(0, bytes) == 4 && opened.opened.body->Read(4, bytes) == 4 &&
+            opened.opened.body->Read(8, bytes) == 2,
+        kName, "three sequential pieces return their byte counts");
+  const std::vector<std::pair<std::size_t, std::size_t>> expected_reads{{0, 4}, {4, 4}, {8, 2}};
+  Check(card.opens == 1 && card.seeks.empty() && card.reads == expected_reads, kName,
+        "sequential reads keep the current descriptor without a seek or reopen");
+  opened.opened.body->Release();
+}
+
+void TestReleaseClosesAndReusesTheSameBody() {
+  FakeCard card;
+  card.files.emplace(std::string(kPath), "0123456789");
+  prvsly::CardListedFileStore store;
+  prvsly::admin::ListedFileBody opened = store.Open(prvsly::admin::ListedFile::kSettings);
+  Check(s_Open.size() == 1 && card.closes == 0, kName, "an opened card body holds its file");
+  opened.opened.body->Release();
+  Check(card.closes == 1 && s_Open.empty() && opened.opened.body->Size() == 0, kName,
+        "release closes the file and resets the body immediately");
+  opened = store.Open(prvsly::admin::ListedFile::kSettings);
+  std::array<char, 4> bytes{};
+  const std::size_t read = opened.opened.body->Read(0, bytes);
+  Check(opened.opened.outcome == prvsly::admin::BodyOpen::kOpened && std::string_view{bytes.data(), read} == "0123", kName,
+        "the same slot opens and reads cleanly at once");
+  opened.opened.body->Release();
+  Check(card.closes == 2 && s_Open.empty(), kName, "and its second release closes the file again");
 }
 
 void TestCardBodyReadFailures() {
@@ -490,6 +550,16 @@ void TestCardBodyReadFailures() {
   during_move.failures["read"] = {kBefore};
   Check(move_open.opened.body->Read(4, bytes) == 0, kName, "a read failure while moving to an offset ends the answer");
   move_open.opened.body->Release();
+
+  FakeCard during_seek;
+  during_seek.files.emplace(std::string(kPath), "0123456789");
+  prvsly::CardListedFileStore seek_store;
+  const prvsly::admin::ListedFileBody seek_open = seek_store.Open(prvsly::admin::ListedFile::kSettings);
+  during_seek.failures["seek"] = {kBefore};
+  Check(seek_open.opened.body->Read(4, bytes) == 0 && during_seek.seeks.empty(), kName,
+        "a refused direct seek ends the answer without reading another byte");
+  seek_open.opened.body->Release();
+  Check(during_seek.closes == 1 && s_Open.empty(), kName, "the failed read releases its descriptor");
 
   FakeCard during_read;
   during_read.files.emplace(std::string(kPath), "0123456789");
@@ -517,6 +587,8 @@ int main() {
   TestAdminDownloadUsesTheSameRecovery();
   TestAdminDownloadStatesAndLeases();
   TestCardBodyOffsetsAndRereads();
+  TestSequentialReadsStayOnTheCurrentFile();
+  TestReleaseClosesAndReusesTheSameBody();
   TestCardBodyReadFailures();
   return prvsly::test::Finish();
 }

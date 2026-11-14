@@ -2,16 +2,38 @@ diff --git a/src/file.c b/src/file.c
 index 71db447..3fb03f3 100644
 --- a/src/file.c
 +++ b/src/file.c
-@@ -829,6 +829,12 @@ bool File_Write(uint8_t *data, uint32_t size, off_t offset, FILE *fp)
+@@ -817,17 +817,30 @@ bool File_Write(uint8_t *data, uint32_t size, off_t offset, FILE *fp)
+ {
++	host_file_write_begin();
++	bool written = false;
++
+ 	if (!fp || !data)
+ 	{
+-		return false;
++		goto done;
+ 	}
+ 	if (fseeko(fp, offset, SEEK_SET))
+ 	{
+ 		fprintf(stderr, "File seek failed:\n  %s\n", strerror(errno));
+-		return false;
++		goto done;
+ 	}
+ 	if (fwrite(data, size, 1, fp) != 1)
+ 	{
  		fprintf(stderr, "Error occured while writing file.\n");
- 		return false;
+-		return false;
++		goto done;
  	}
 +	if (fflush(fp) != 0)
 +	{
 +		fprintf(stderr, "Error occurred while flushing file.\n");
-+		return false;
++		goto done;
 +	}
+-	return true;
 +	host_file_written(size);
- 	return true;
++	written = true;
++
++done:
++	host_file_write_end();
++	return written;
  }
- 

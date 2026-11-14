@@ -37,6 +37,8 @@ int main() {
   prvsly::profiler::MarkBegin(Mark::NextFrame, 0);
   prvsly::profiler::MarkEnd(Mark::NextFrame, 0);
   { const Step request(Mark::AdminRequest, kLane); }
+  { const Step write(Mark::FileWrite); }
+  { const Step sync(Mark::FileSync); }
   prvsly::profiler::SetGuestPc(GuestCpu::M68k, NoGuestPc, nullptr);
   prvsly::profiler::SetGuestPc(GuestCpu::M68k, nullptr, nullptr);
   Check(!prvsly::profiler::kBuilt, kName,

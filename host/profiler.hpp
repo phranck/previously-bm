@@ -52,11 +52,15 @@ enum class Mark : std::uint8_t {
   /// The admin answers one request, from the request received whole to its answer sent, which for an event stream
   /// is its head. The lane is the connection's slot.
   AdminRequest = 1,
+  /// Previous writes and flushes one file operation, whether it succeeds or fails. Lane `0`.
+  FileWrite = 2,
+  /// The front end flushes and synchronizes the NeXT's files after they were written. Lane `0`.
+  FileSync = 3,
 };
 
 /// The steps' names, in the order of their values, as a recording's header lists them.
-inline constexpr std::array<std::string_view, 2> kMarkNames = {"NeXT frame", "Admin request"};
-static_assert(static_cast<std::size_t>(Mark::AdminRequest) + 1 == kMarkNames.size(), "every step has its name");
+inline constexpr std::array<std::string_view, 4> kMarkNames = {"NeXT frame", "Admin request", "File write", "File sync"};
+static_assert(static_cast<std::size_t>(Mark::FileSync) + 1 == kMarkNames.size(), "every step has its name");
 
 /**
  * @brief A function that reads an emulated CPU's program counter.
@@ -95,8 +99,8 @@ void RegisterGuestPc(GuestCpu cpu, GuestPc pc, const void *context);
 /**
  * @brief A step begins on the calling core; any core, outside an interrupt.
  *
- * Costs one call and one test while no recording runs. A step is a frame or a request, never an instruction of an
- * emulated CPU.
+ * Costs one call and one test while no recording runs. A step is a frame, a request or a file operation, never an
+ * instruction of an emulated CPU.
  *
  * @param mark The step.
  * @param lane The lane it runs in: `0` where steps of its kind never overlap, and otherwise a number that no

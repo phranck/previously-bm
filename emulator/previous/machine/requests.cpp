@@ -407,8 +407,11 @@ void SetDimension(const prvsly::machine::DimensionChange &change) {
  *        (`prvsly_reboot()`).
  */
 void Power(bool off) {
+  if (!prvsly::machine::WriteFilesOut()) {
+    prvsly_log("the Pi stays on because the NeXT's files could not be synchronized");
+    return;
+  }
   prvsly_log(off ? "the Pi switches off" : "the Pi restarts");
-  prvsly::machine::WriteFilesOut();
   if (off) {
     prvsly_power_off();
   } else {

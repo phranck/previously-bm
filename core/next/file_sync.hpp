@@ -21,6 +21,8 @@
 #define PRVSLY_CORE_NEXT_FILE_SYNC_HPP_
 
 #include <cstdint>
+#include <cstdio>
+#include <unistd.h>
 
 namespace prvsly::next {
 
@@ -81,6 +83,26 @@ private:
   std::uint64_t m_nBytes = 0;        ///< The bytes written; `0` at the start.
   std::uint64_t m_nSyncs = 0;        ///< The syncs that had a write waiting; `0` at the start.
 };
+
+/// A C-stream flush operation, `std::fflush` in production.
+using Flush = int (*)(FILE *);
+/// A descriptor sync operation, `::fsync` in production.
+using Sync = int (*)(int);
+
+/**
+ * @brief Flushes the C streams and syncs every possible NeXT file descriptor.
+ *
+ * Descriptors `3` through `29` are checked. `EBADF` means no open file and is
+ * not a card failure. Every other sync error leaves the write pending, while
+ * the remaining descriptors are still synced. `FileSync::Synced()` runs only
+ * after the flush and every required sync succeed.
+ *
+ * @param sync The pending-write state.
+ * @param flush The flush operation, or the test's probe.
+ * @param sync_call The sync operation, or the test's probe.
+ * @return `true` after complete success, `false` with the pending state kept.
+ */
+[[nodiscard]] bool SynchronizeFiles(FileSync &sync, Flush flush = std::fflush, Sync sync_call = ::fsync);
 
 }  // namespace prvsly::next
 

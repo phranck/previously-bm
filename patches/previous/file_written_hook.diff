@@ -2,10 +2,15 @@ diff --git a/src/file.c b/src/file.c
 index 71db447..3fb03f3 100644
 --- a/src/file.c
 +++ b/src/file.c
-@@ -829,6 +829,7 @@ bool File_Write(uint8_t *data, uint32_t size, off_t offset, FILE *fp)
+@@ -829,6 +829,12 @@ bool File_Write(uint8_t *data, uint32_t size, off_t offset, FILE *fp)
  		fprintf(stderr, "Error occured while writing file.\n");
  		return false;
  	}
++	if (fflush(fp) != 0)
++	{
++		fprintf(stderr, "Error occurred while flushing file.\n");
++		return false;
++	}
 +	host_file_written(size);
  	return true;
  }

@@ -4,7 +4,7 @@ MODULES += emulator/previous/host
 emulator/previous/host.interface := emulator/previous/host/prefix.h
 emulator/previous/host.sources := emulator/previous/host/host_calls.cpp emulator/previous/host/temporary_file.cpp
 emulator/previous/host.depends := emulator/previous/profile host
-emulator/previous/host.test_depends := core/testing
+emulator/previous/host.test_depends := core/testing third_party/previous/src/includes/file.h
 emulator/previous/host.tests := emulator/previous/host/host_calls_test
 emulator/previous/host/host_calls_test.sources := emulator/previous/host/host_calls_test.cpp emulator/previous/host/host_calls.cpp emulator/previous/host/temporary_file.cpp emulator/previous/profile/profile.cpp
 
@@ -53,4 +53,31 @@ $(OUT)/emulator/previous/host/scsi_read_error_test: emulator/previous/host/scsi_
                                                     core/testing/check.hpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -isystem third_party/previous/src/includes -o $@ $< $(SCSI_TEST_OBJECTS)
+
+# File_Write() itself runs here, from the same patched copy as the Pi build.
+# Only fflush() is replaced, by a probe that can fail it or call the real one.
+# Function sections and dead stripping leave unrelated file.c dependencies out.
+FILE_WRITE_TEST_PATCHES := $(sort $(shell grep -l 'src/file.c' patches/previous/*.diff 2>/dev/null))
+FILE_WRITE_TEST_COPY := $(OUT)/emulator/previous/host/file-write
+FILE_WRITE_TEST_C := $(FILE_WRITE_TEST_COPY)/src/file.c
+FILE_WRITE_TEST_OBJECT := $(OUT)/emulator/previous/host/file_write.o
+CUSTOM_TESTS += emulator/previous/host/file_write_test
+FILE_WRITE_TEST_STRIP := -Wl,--gc-sections
+ifeq ($(shell uname),Darwin)
+FILE_WRITE_TEST_STRIP := -Wl,-dead_strip
+endif
+
+$(FILE_WRITE_TEST_C): third_party/previous/src/file.c $(FILE_WRITE_TEST_PATCHES)
+	@mkdir -p $(dir $@)
+	@cp third_party/previous/src/file.c $@
+	@for patch in $(FILE_WRITE_TEST_PATCHES); do patch -s -p1 -d $(FILE_WRITE_TEST_COPY) < $$patch || exit 1; done
+
+$(FILE_WRITE_TEST_OBJECT): $(FILE_WRITE_TEST_C) $(PRVSLY_PREVIOUS_PREFIX)
+	@mkdir -p $(dir $@)
+	$(CC) $(SCSI_TEST_FLAGS) -ffunction-sections -fdata-sections -Dfflush=PrvslyTestFlush -c -o $@ $<
+
+$(OUT)/emulator/previous/host/file_write_test: emulator/previous/host/file_write_test.cpp $(FILE_WRITE_TEST_OBJECT) \
+                                               core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -isystem third_party/previous/src/includes -isystem emulator/previous/host/include $(FILE_WRITE_TEST_STRIP) -o $@ $< $(FILE_WRITE_TEST_OBJECT)
 endif

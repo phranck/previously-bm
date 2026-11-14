@@ -54,7 +54,7 @@ FILE *prvsly_temporary_file(void);
 /**
  * @brief Notes that Previous wrote to one of the NeXT's files.
  *
- * Previous's `File_Write` (`file.c`) calls it after each write that
+ * Previous's `File_Write` (`file.c`) calls it after each write and flush that
  * succeeded, so the front end pushes the NeXT's files out to the card once
  * the NeXT has stopped writing (`patches/previous/file_written_hook.diff`,
  * `core/next/file_sync.hpp`). The emulator's thread calls it.

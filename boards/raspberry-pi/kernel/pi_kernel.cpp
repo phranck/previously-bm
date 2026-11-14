@@ -10,6 +10,7 @@
 #include "boards/raspberry-pi/admin/admin_start.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/circle/core_event.hpp"
+#include "boards/raspberry-pi/gpio/scsi_led.hpp"
 #include "boards/raspberry-pi/kernel/idle_wait.hpp"
 #include "boards/raspberry-pi/kernel/log_source.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
@@ -35,6 +36,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -219,6 +221,13 @@ bool Kernel::StartCard() {
     return StartFailed("the SD card's file system");
   }
   m_Settings.Load(kSettingsFile);
+  const int configured = m_Settings.Integer(PRVSLY_SETTING_SCSI_LED_GPIO, PRVSLY_SETTING_SCSI_LED_GPIO_DEFAULT);
+  if (const std::optional<unsigned> pin = ScsiLedPin(configured)) {
+    static_cast<void>(m_ScsiActivity.Start(*pin));
+    LogLine(kKernelLogSource, LogNotice) << "SCSI activity LED on GPIO " << *pin;
+  } else if (configured >= 0) {
+    LogLine(kKernelLogSource, LogWarning) << "SCSI activity LED: GPIO " << configured << " is not available";
+  }
   return true;
 }
 
@@ -258,6 +267,8 @@ void Kernel::Run() {
       AttachUsbDevices();
     }
     const ClockTicks now = ClockNow();
+    // The activity output extends or ends the LED's pulse on this clock.
+    m_ScsiActivity.Update(now);
     ReportCore1(watch.Look(m_Core1Beat.Count(), now));
 #if RASPPI >= 5
     if (m_PowerButton.Update(Pi5PowerButtonDown(), now)) {

@@ -9,7 +9,7 @@
 
 #include "boards/raspberry-pi/admin-machine/card_machine_store.hpp"
 #include "boards/raspberry-pi/admin/card_password_file.hpp"
-#include "boards/raspberry-pi/log/log_device.hpp"
+#include "boards/raspberry-pi/log/paths.hpp"
 #include "boards/raspberry-pi/storage/replaced_file.hpp"
 #include "core/settings/settings.h"
 #include "core/text/text_line.hpp"
@@ -74,9 +74,12 @@ admin::ListedFileBody CardListedFileStore::Open(admin::ListedFile file) {
     return {.opened = {.body = nullptr, .outcome = admin::BodyOpen::kBusy}, .file_name = name};
   }
   CardFileBody &body = lease->Held();
-  // A replacement that lost its power between the removal and the rename left only the new file.
+  // A backup is the old file until the replacement has removed it. The same
+  // precedence as ReadReplaced() keeps a streamed answer from using the new file early.
+  const TextLine backup_path = card::BackupFilePath(path);
   const TextLine new_path = card::NewFilePath(path);
-  if (body.Open(path) || (!new_path.View().empty() && body.Open(new_path.View()))) {
+  if ((!backup_path.View().empty() && body.Open(backup_path.View())) || body.Open(path) ||
+      (!new_path.View().empty() && body.Open(new_path.View()))) {
     return {.opened = {.body = lease, .outcome = admin::BodyOpen::kOpened}, .file_name = name};
   }
   lease->Release();  // no answer holds it, so the next request may take it

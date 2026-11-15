@@ -13,6 +13,7 @@ Each board's build (`scripts/build/libraries.mk`) applies the patches in `patche
 | Patch | Description |
 | --- | --- |
 | `lseek_64bit.diff` | Seeks keep newlib's full `_off_t` offset and return value through `_lseek` and the glue's `LSeek`. FatFs can then read and write a disk image above 2 GiB, and `SEEK_END` reports its size. A negative position or one that `FSIZE_t` cannot hold fails with `EINVAL` and a 64-bit `-1`. `glue_test.cpp` runs the real glue and FatFs on the host with a generated FAT32 volume. |
+| `scheduler_free_close.diff` | `_close` returns without calling `CScheduler::Yield()`. Core 0 alone runs Circle's scheduler (`Kernel::Run()` in `boards/raspberry-pi/kernel/pi_kernel.cpp`), and the emulator closes its files on core 1, where a yield switches tasks on a second core while the close holds the glue's file table lock. `glue_test.cpp` counts the scheduler's entries around a close. The glue's read of the console is its one call into the scheduler that remains, and only a read of standard input reaches it. |
 
 ## Previous
 

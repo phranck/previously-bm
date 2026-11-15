@@ -1,6 +1,7 @@
 /**
  * @file glue_test.cpp
- * @brief Runs circle-newlib's real glue and FatFs on the host: seeks, reads and writes beyond 2 GiB.
+ * @brief Runs circle-newlib's real glue and FatFs on the host: seeks, reads and writes beyond 2 GiB,
+ *        and a close that stays out of Circle's scheduler.
  *
  * The FAT32 volume is generated one sector at a time. Its contiguous test file is larger than
  * 2 GiB without requiring an image of that size on the host.
@@ -23,6 +24,7 @@
 #include <unistd.h>
 
 #include "core/testing/check.hpp"
+#include "patches/circle-newlib/stubs/circle/stub.hpp"
 
 extern "C" {
 /**
@@ -330,6 +332,19 @@ void TestWrite(int fildes) {
         kName, "a write after that seek lands in the requested sector");
 }
 
+/**
+ * @brief Checks that a close succeeds and stays out of Circle's scheduler.
+ *
+ * On the Pi the emulator closes its files on core 1, and only core 0 may enter the scheduler.
+ *
+ * @param fildes The open file descriptor, which is closed afterwards.
+ */
+void TestClose(int fildes) {
+  const unsigned yieldsBefore = CScheduler::Get()->Yields();
+  Check(_close(fildes) == 0, kName, "the test file closes");
+  Check(CScheduler::Get()->Yields() == yieldsBefore, kName, "a close does not enter Circle's scheduler");
+}
+
 }  // namespace
 
 extern "C" {
@@ -423,7 +438,7 @@ int main() {
     TestRelativeSeeks(fildes);
     TestTooLarge(fildes);
     TestWrite(fildes);
-    Check(_close(fildes) == 0, kName, "the test file closes");
+    TestClose(fildes);
   }
   return prvsly::test::Finish();
 }

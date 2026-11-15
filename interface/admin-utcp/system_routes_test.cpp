@@ -92,6 +92,24 @@ constexpr std::uint64_t kM68kCycles = 66000000;
 constexpr std::uint64_t kI860Cycles = 21000000;
 /// Both clocks in it: `33` MHz.
 constexpr int kMegahertz = 33;
+/// The frames from the NeXT in the network the tests publish: `7`.
+constexpr std::uint32_t kFramesFromNext = 7;
+/// The frames to it: `5`.
+constexpr std::uint32_t kFramesToNext = 5;
+/// The frames waiting for it: `1`.
+constexpr std::uint32_t kQueuedFrames = 1;
+/// The frames for it dropped for want of room: `2`.
+constexpr std::uint32_t kDroppedFrames = 2;
+/// A Turbo's transmitter that sends: `0x80`.
+constexpr std::uint8_t kSendingMode = 0x80;
+/// A Turbo's receiver that takes broadcasts and frames for its own address: `0xA2`.
+constexpr std::uint8_t kTurboReceiverMode = 0xA2;
+/// The chip's connection in thin wire: `2`.
+constexpr std::uint8_t kThinWire = 2;
+/// A number past the chip's connections: `4`.
+constexpr std::uint8_t kNoConnection = 4;
+/// The bytes of a BOOTP answer in the receive buffer: `342`.
+constexpr std::uint32_t kAnswerBytes = 342;
 /// The data access faults the i860 of `SomeFaults()` has taken: `2`.
 constexpr std::uint64_t kDataAccessFaults = 2;
 /// Where its last one happened: `0xf8001000`.
@@ -469,8 +487,8 @@ void TestDimensionState() {
  */
 void TestSpeedAndMenu() {
   SystemRig rig;
-  Check(rig.Get(kStatePath).reply.body.find(R"("speed":null,"menu":false)") != std::string::npos, kName,
-        "before the emulator's first tick the state has no speed reading, and no menu shows");
+  Check(rig.Get(kStatePath).reply.body.find(R"("speed":null,"network":null,"menu":false)") != std::string::npos, kName,
+        "before the emulator's first tick the state has no speed reading and no network, and no menu shows");
   const std::string time = R"("speed":{"uptime_microseconds":)" + std::to_string(kReadingMicroseconds);
   prvsly::machine::PublishSpeed({.uptime_microseconds = kReadingMicroseconds,
                                  .m68k_cycles = kM68kCycles,
@@ -491,6 +509,60 @@ void TestSpeedAndMenu() {
   Check(rig.Get(kStatePath).reply.body.find(R"("menu":true)") != std::string::npos, kName, "the F12 menu that shows is structured");
   prvsly::machine::SetMenuShown(false);
   Check(rig.Get(kStatePath).reply.body.find(R"("menu":false)") != std::string::npos, kName, "and so is the menu once it closed");
+}
+
+/**
+ * @brief The network the tests publish: SLiRP started with frames each way, and a Turbo's chip in thin wire that
+ *        receives an answer.
+ * @param connection The chip's connection; `kThinWire` by default.
+ * @return It.
+ */
+prvsly::machine::NetworkReading TestNetwork(std::uint8_t connection = kThinWire) {
+  return {.slirp = {.started = true,
+                    .frames_from_next = kFramesFromNext,
+                    .frames_to_next = kFramesToNext,
+                    .queued = kQueuedFrames,
+                    .dropped = kDroppedFrames},
+          .chip = {.transmitter_mode = kSendingMode,
+                   .receiver_mode = kTurboReceiverMode,
+                   .connection = connection,
+                   .receiving = true,
+                   .receive_buffer_bytes = kAnswerBytes}};
+}
+
+/**
+ * @brief Publishes a speed reading without a NeXTdimension that holds a network.
+ * @param network The network.
+ */
+void PublishNetwork(const prvsly::machine::NetworkReading &network) {
+  prvsly::machine::PublishSpeed({.uptime_microseconds = kReadingMicroseconds,
+                                 .m68k_cycles = kM68kCycles,
+                                 .m68k_megahertz = kMegahertz,
+                                 .i860_megahertz = kMegahertz,
+                                 .network = network});
+}
+
+/**
+ * @brief The state gives the NeXT's network after the speed, from the same reading: SLiRP's frames, and the Ethernet
+ *        chip with its connection by name and its registers as numbers.
+ */
+void TestNetworkState() {
+  SystemRig rig;
+  PublishNetwork(TestNetwork());
+  const std::string slirp = R"("network":{"slirp":{"started":true,"frames_from_next":)" + std::to_string(kFramesFromNext) +
+                            R"(,"frames_to_next":)" + std::to_string(kFramesToNext) + R"(,"queued":)" + std::to_string(kQueuedFrames) +
+                            R"(,"dropped":)" + std::to_string(kDroppedFrames) + "}";
+  const std::string chip = R"(,"ethernet":{"connection":"thin_wire","receiving":true,"transmitter_status":0,"transmitter_mask":0,)"
+                           R"("transmitter_mode":)" + std::to_string(kSendingMode) + R"(,"receiver_status":0,"receiver_mask":0,)"
+                           R"("receiver_mode":)" + std::to_string(kTurboReceiverMode) + R"(,"reset":0,"receive_buffer_bytes":)" +
+                           std::to_string(kAnswerBytes) + R"(,"transmit_buffer_bytes":0}},"menu":)";
+  const std::string body = rig.Get(kStatePath).reply.body;
+  Check(body.find(R"(,"i860":null},)" + slirp + chip) != std::string::npos, kName,
+        "the network follows the speed: SLiRP's frames each way, the queue and the drops, and the chip's connection by name, "
+        "whether it receives, its registers and its buffers' bytes");
+  PublishNetwork(TestNetwork(kNoConnection));
+  Check(rig.Get(kStatePath).reply.body.find(R"("ethernet":{"connection":"unknown",)") != std::string::npos, kName,
+        "a connection past the chip's four is unknown");
 }
 
 /**
@@ -886,6 +958,16 @@ void TestTheI860SendsAnEventOnEachChange() {
         "the i860 halting is one event, which names its faults as the state does");
 }
 
+/** @brief The network's frames moving on send no event, and no event carries the network. */
+void TestTheNetworkSendsNoEvent() {
+  PublishNetwork({});
+  StreamRig rig;
+  rig.Open();
+  Check(rig.Next().find(R"("network")") == std::string::npos, kStreamName, "an event carries no network");
+  PublishNetwork(TestNetwork());
+  Check(rig.NextLook().empty(), kStreamName, "SLiRP's frames and the chip changing send no event, as they do with every frame");
+}
+
 /** @brief The clocks change every second and send nothing. */
 void TestTheClocksAreLeftOut() {
   StreamRig rig;
@@ -1211,6 +1293,7 @@ int main() {
   TestScreenState();
   TestDisplayState();
   TestSpeedAndMenu();
+  TestNetworkState();
   TestDimensionState();
   TestStartFromDisk();
   TestSetDrive();
@@ -1227,6 +1310,7 @@ int main() {
   TestNothingIsSentWithoutAChange();
   TestEachChangeSendsOneEvent();
   TestTheI860SendsAnEventOnEachChange();
+  TestTheNetworkSendsNoEvent();
   TestTheClocksAreLeftOut();
   TestSchedulerCallsFromAnotherCore();
   TestHdmiDisplays();

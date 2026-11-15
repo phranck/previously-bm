@@ -18,7 +18,8 @@
  * after each write to a file of the NeXT's (`host_file_written()`), and the
  * one its `memory_init`
  * and `memory_uninit` make with the size of the
- * NeXT's RAM (`host_ram_allocated()`).
+ * NeXT's RAM (`host_ram_allocated()`), and the call that reads the NeXT's
+ * Ethernet chip for the admin (`prvsly_ethernet_read()`).
  *
  * Every build of Previous's files includes this with `-include`
  * (`PRVSLY_PREVIOUS_PREFIX` in `emulator/previous/host/module.mk`, used by
@@ -35,6 +36,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+
+#include "emulator/previous/host/ethernet_reading.h"
 
 #ifdef __cplusplus
 extern "C" {

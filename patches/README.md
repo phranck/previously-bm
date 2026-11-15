@@ -4,7 +4,9 @@
 
 Circle comes from `phranck/circle` on GitHub, through `phranck/circle-stdlib` there, at the commits the submodule `third_party/circle-stdlib` and its `libs/circle` record. That integration contains the fixes prepared for upstream review. Each board's build (`scripts/build/libraries.mk`) copies the committed sources and builds them with Circle's options from `scripts/build/circle_options.mk`. The host tests live in `tests/circle/`.
 
-Review pull requests #1 through #10 in `phranck/circle` target `develop`. They remain unmerged, and no pull request has been opened against `rsta2/circle`.
+The fixes' review pull requests in `phranck/circle` target `develop`, and [ADR 0009](../docs/adr/0009-every-change-to-circle-meets-one-hardening-bar.md) says what each of them has to meet. No pull request has been opened against `rsta2/circle`.
+
+Circle's scheduler keeps a call from another core away from its tasks (`lib/sched/scheduler.cpp` in the fork). On a core other than 0, `Yield()` returns and the sleep methods delay that core. Each such call is counted (`CScheduler::GetSecondaryCoreCalls()`), and the first one is logged with its core and its return address. `GetCurrentTask()`, a wait for a `CSynchronizationEvent` and a new `CTask` stop the system there with a panic that names the call, and so do `CMutex::Acquire()`, `CMutex::TryAcquire()` and a `CSemaphore` that has to wait. `tests/circle/scheduler_secondary_core_test.cpp` runs Circle's scheduler on the host, with threads that stand for the cores. Not checked on another core are `CTask::Start()`, `Suspend()` and `Terminate()`, `CScheduler::SuspendNewTasks()` and `ResumeNewTasks()`, and the methods that walk the task list.
 
 ## circle-newlib
 

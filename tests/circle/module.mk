@@ -164,6 +164,40 @@ $(OUT)/tests/circle/property_tags_two_cores_test: tests/circle/property_tags_two
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_PROPERTY_FLAGS) -o $@ $< $(CIRCLE_PROPERTY_OBJECTS)
 
+# The scheduler test runs Circle's real scheduler, events, mutex and semaphore
+# from threads that each stand for a core, under ThreadSanitizer, which
+# reports a secondary core that touches a task while core 0 switches them. It
+# builds with tests/circle/sched_stubs/ alone before Circle's headers: that
+# folder holds the stand-ins the test needs and passes the shared ones on,
+# because the shared folder's stand-in for CSynchronizationEvent would take
+# the place of Circle's own, which the test runs. Every object the test links
+# is built for it, as ThreadSanitizer needs.
+CUSTOM_TESTS += tests/circle/scheduler_secondary_core_test
+CIRCLE_SCHED_FLAGS := -Itests/circle/sched_stubs -isystem $(CIRCLE_COPY)/include \
+                      -DAARCH=64 -DRASPPI=5 -DSTDLIB_SUPPORT=3 $(CIRCLE_OPTION_DEFINES)
+CIRCLE_SCHED_HEADERS := $(wildcard tests/circle/sched_stubs/circle/*.h tests/circle/stubs/circle/*.h)
+CIRCLE_SCHED_NAMES := scheduler synchronizationevent mutex semaphore
+CIRCLE_SCHED_LIB_OBJECTS := $(addprefix $(OUT)/tests/circle/sched/,$(addsuffix .o,$(CIRCLE_SCHED_NAMES)))
+CIRCLE_SCHED_OBJECTS := $(CIRCLE_SCHED_LIB_OBJECTS) $(OUT)/tests/circle/sched/string.o \
+                        $(OUT)/tests/circle/sched/assertion_failed.o
+
+$(CIRCLE_SCHED_LIB_OBJECTS): $(OUT)/tests/circle/sched/%.o: $(CIRCLE_COPY)/.copied $(CIRCLE_SCHED_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -g $(PRVSLY_CXX_STANDARD) $(THREAD_SANITIZER_FLAGS) $(CIRCLE_SCHED_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/sched/$*.cpp
+
+$(OUT)/tests/circle/sched/string.o: $(CIRCLE_COPY)/.copied $(CIRCLE_SCHED_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -g $(PRVSLY_CXX_STANDARD) $(THREAD_SANITIZER_FLAGS) $(CIRCLE_SCHED_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/string.cpp
+
+$(OUT)/tests/circle/sched/assertion_failed.o: tests/circle/stubs/assertion_failed.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(THREAD_SANITIZER_FLAGS) -c -o $@ $<
+
+$(OUT)/tests/circle/scheduler_secondary_core_test: tests/circle/scheduler_secondary_core_test.cpp $(CIRCLE_SCHED_OBJECTS) \
+                                                   $(CIRCLE_SCHED_HEADERS) core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(THREAD_SANITIZER_FLAGS) $(CIRCLE_SCHED_FLAGS) -o $@ $< $(CIRCLE_SCHED_OBJECTS)
+
 # socket.cpp defines INT_MAX for itself, because no header of Circle's own
 # build does. The host's headers define it too, to the same value, and the
 # compiler reports the second definition.

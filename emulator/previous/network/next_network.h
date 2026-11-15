@@ -19,9 +19,51 @@
 #ifndef PRVSLY_EMULATOR_PREVIOUS_NETWORK_NEXT_NETWORK_H_
 #define PRVSLY_EMULATOR_PREVIOUS_NETWORK_NEXT_NETWORK_H_
 
+#include <stdbool.h>
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/**
+ * @brief The frames between the NeXT's Ethernet chip and SLiRP since SLiRP
+ *        last started, as the admin's system state shows them
+ *        (`prvsly_next_network_read()`).
+ *
+ * A start that stops on its network shows with it which side stopped: the
+ * NeXT, when `frames_from_next` stays still, or the way back, when frames
+ * wait in the queue or `frames_to_next` stays still. Every field is `0` and
+ * `false` before SLiRP first starts.
+ */
+struct prvsly_network_reading {
+  /// Whether SLiRP runs (`enet_slirp_start()` until `enet_slirp_stop()`);
+  /// `false` by default.
+  bool started;
+  /// The frames the NeXT's Ethernet chip sent SLiRP since it last started,
+  /// counting on past `0xFFFFFFFF` from `0`; `0` by default.
+  uint32_t frames_from_next;
+  /// The frames the chip took from SLiRP's queue since then, likewise,
+  /// whether its receiver kept them or refused them; `0` by default.
+  uint32_t frames_to_next;
+  /// The frames waiting in the queue for the chip, `0` to `128`
+  /// (`kQueuedPackets` in `slirp_calls.cpp`); `0` by default.
+  uint32_t queued;
+  /// The frames for the NeXT dropped since then because the queue was full,
+  /// counting on as `frames_from_next` does; `0` by default.
+  uint32_t dropped;
+};
+
+/**
+ * @brief Reads the frames between the NeXT and SLiRP, on the emulator's
+ *        thread, which alone changes them.
+ *
+ * The emulator reads them each tick with the NeXT's Ethernet chip
+ * (`ReadSpeed()` in `emulator/previous/machine/previous_run.cpp`).
+ *
+ * @param reading The reading, written whole.
+ */
+void prvsly_next_network_read(struct prvsly_network_reading *reading);
 
 /**
  * @brief SLiRP's connections and timers, and Previous's servers' requests,

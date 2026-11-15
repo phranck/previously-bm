@@ -12,6 +12,7 @@
 #include "core/next/next_screen.hpp"
 #include "emulator/previous/machine/next_machine.h"
 
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -111,6 +112,81 @@ void WriteSpeed(json::Writer &body, const std::optional<machine::SpeedReading> &
   } else {
     body.Null();
   }
+  body.EndObject();
+}
+
+/// The names of the Ethernet chip's connections, by
+/// `prvsly_ethernet_reading::connection` from `0` to `3`; a number past them
+/// is written `"unknown"`.
+constexpr std::array<std::string_view, 4> kConnectionNames{"disconnected", "loopback", "thin_wire", "twisted_pair"};
+
+/**
+ * @brief The name of the Ethernet chip's connection.
+ * @param connection Its number, `0` to `3` (`prvsly_ethernet_reading::connection`).
+ * @return Its name from `kConnectionNames`, or `"unknown"` for any other number.
+ */
+std::string_view ConnectionName(std::uint8_t connection) {
+  return connection < kConnectionNames.size() ? kConnectionNames.at(connection) : std::string_view{"unknown"};
+}
+
+/**
+ * @brief Writes the NeXT's network from a speed reading, or `null` without one.
+ *
+ * The object is `{"slirp":{"started":B,"frames_from_next":N,"frames_to_next":N,"queued":N,"dropped":N},
+ * "ethernet":{"connection":C,"receiving":B,"transmitter_status":N,"transmitter_mask":N,"transmitter_mode":N,
+ * "receiver_status":N,"receiver_mask":N,"receiver_mode":N,"reset":N,"receive_buffer_bytes":N,
+ * "transmit_buffer_bytes":N}}`, where `C` is a name from `kConnectionNames` and the registers are their bytes as
+ * numbers (`machine::NetworkReading`).
+ *
+ * @param body The writer after a key.
+ * @param speed The reading; none before the emulator's first tick.
+ */
+void WriteNetwork(json::Writer &body, const std::optional<machine::SpeedReading> &speed) {
+  if (!speed) {
+    body.Null();
+    return;
+  }
+  const prvsly_network_reading &slirp = speed->network.slirp;
+  const prvsly_ethernet_reading &chip = speed->network.chip;
+  body.BeginObject();
+  body.Key("slirp");
+  body.BeginObject();
+  body.Key("started");
+  body.Bool(slirp.started);
+  body.Key("frames_from_next");
+  body.Integer(slirp.frames_from_next);
+  body.Key("frames_to_next");
+  body.Integer(slirp.frames_to_next);
+  body.Key("queued");
+  body.Integer(slirp.queued);
+  body.Key("dropped");
+  body.Integer(slirp.dropped);
+  body.EndObject();
+  body.Key("ethernet");
+  body.BeginObject();
+  body.Key("connection");
+  body.String(ConnectionName(chip.connection));
+  body.Key("receiving");
+  body.Bool(chip.receiving);
+  body.Key("transmitter_status");
+  body.Integer(chip.transmitter_status);
+  body.Key("transmitter_mask");
+  body.Integer(chip.transmitter_mask);
+  body.Key("transmitter_mode");
+  body.Integer(chip.transmitter_mode);
+  body.Key("receiver_status");
+  body.Integer(chip.receiver_status);
+  body.Key("receiver_mask");
+  body.Integer(chip.receiver_mask);
+  body.Key("receiver_mode");
+  body.Integer(chip.receiver_mode);
+  body.Key("reset");
+  body.Integer(chip.reset);
+  body.Key("receive_buffer_bytes");
+  body.Integer(chip.receive_buffer_bytes);
+  body.Key("transmit_buffer_bytes");
+  body.Integer(chip.transmit_buffer_bytes);
+  body.EndObject();
   body.EndObject();
 }
 
@@ -286,6 +362,8 @@ void WriteSystemState(json::Writer &body, const SystemState &state) {
   body.EndObject();
   body.Key("speed");
   WriteSpeed(body, state.speed);
+  body.Key("network");
+  WriteNetwork(body, state.speed);
   body.Key("menu");
   body.Bool(state.menu);
   body.Key("start_from");

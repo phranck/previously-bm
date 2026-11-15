@@ -7,10 +7,10 @@
  * with the dialog the NeXT waits in and whether NeXTSTEP shows its Workspace
  * or its Power panel, and whether a NeXTdimension's i860 is halted and which
  * faults it has taken. The system state adds the machine's names, the calls the scheduler took from another core, the display, the
- * counters the NeXT's speed is measured by, whether the F12 menu shows, the
+ * counters the NeXT's speed is measured by, the NeXT's network, whether the F12 menu shows, the
  * start device and the drives, which the route answers and an event leaves
  * out, because ten drives do not fit one event (`kEventBytesMax`), the
- * counters change with every tick, and a loop that yields on another core
+ * counters change with every tick, the network with every frame, and a loop that yields on another core
  * counts with every turn. The `kernel`, `previous` and `dimension` members are
  * written by one writer each for both, so a member reads alike in the answer and in the event.
  *
@@ -63,9 +63,9 @@ struct SystemState {
   bool dimension_configured = false;         ///< Whether a NeXTdimension is configured; `false` by default.
   bool dimension_present = false;            ///< Whether that board's VRAM exists; `false` by default.
   bool dimension_video_enabled = false;      ///< Whether that VRAM may be displayed; `false` by default.
-  /// The latest reading of the counters the NeXT's speed is measured by
-  /// (`machine::LatestSpeed()`); none, the default, before the emulator's
-  /// first tick.
+  /// The latest reading of the counters the NeXT's speed is measured by, with
+  /// the NeXT's network (`machine::LatestSpeed()`); none, the default, before
+  /// the emulator's first tick.
   std::optional<machine::SpeedReading> speed;
   bool menu = false;                         ///< Whether the F12 menu shows (`machine::MenuShown()`); `false` by default.
 };
@@ -91,7 +91,11 @@ struct SystemState {
  *
  * Its `kernel` object ends with `secondary_core_scheduler_calls`, the yields and sleeps the tasks' scheduler took from
  * another core since the machine started (`MachineFacts::secondary_core_scheduler_calls`). Anything but `0` there is
- * a fault in the kernel, and `tests/pi/checks.py` fails on it.
+ * a fault in the kernel, and `tests/pi/checks.py` fails on it. Its `network` member, after `speed` and from the same
+ * reading, holds `slirp`, the frames between the NeXT's Ethernet chip and SLiRP since SLiRP last started, and
+ * `ethernet`, the chip's connection, whether its receiver is copying a frame, its registers as numbers and its
+ * buffers' bytes (`machine::NetworkReading`), so a start that stops on its network shows which side stopped; `null`
+ * before the emulator's first tick.
  *
  * @param body The destination, before its top-level value.
  * @param state The snapshot.

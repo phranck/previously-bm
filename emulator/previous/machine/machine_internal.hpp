@@ -269,9 +269,12 @@ bool DimensionRequested();
  *
  * @return The machine's microseconds (`host_get_counter()`), the m68k's
  *         cycles since the NeXT's last start (`nCyclesMainCounter`) and the
- *         real NeXT's clock (`nCpuFreq`), and the active board's i860
+ *         real NeXT's clock (`nCpuFreq`), the active board's i860
  *         cycles, none without one, and its clock
- *         (`i860_cpu_device::kMegahertz`).
+ *         (`i860_cpu_device::kMegahertz`), and the NeXT's network: the frames
+ *         between its Ethernet chip and SLiRP (`prvsly_next_network_read()`)
+ *         and the chip (`prvsly_ethernet_read()`), which are that thread's
+ *         too.
  */
 SpeedReading ReadSpeed();
 

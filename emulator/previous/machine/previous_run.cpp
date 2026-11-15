@@ -29,11 +29,13 @@
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/dimension/i860.hpp"
+#include "emulator/previous/host/ethernet_reading.h"
 #include "emulator/previous/input/next_input.h"
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/state.hpp"
+#include "emulator/previous/network/next_network.h"
 #include "host/clock.h"
 #include "host/log.h"
 #include "host/profiler.hpp"
@@ -204,13 +206,16 @@ namespace prvsly::machine {
 bool NextRuns() { return s_Run.running && !bQuitProgram; }
 
 SpeedReading ReadSpeed() {
-  return {.uptime_microseconds = host_get_counter(),
-          .m68k_cycles = nCyclesMainCounter,
-          .m68k_megahertz = ConfigureParams.System.nCpuFreq,
-          .i860_cycles = i860_cpu_device::ActiveCyclesRun(),
-          .i860_megahertz = i860_cpu_device::kMegahertz,
-          .i860_halted = i860_cpu_device::ActiveHalted(),
-          .i860_faults = i860_cpu_device::ActiveFaults()};
+  SpeedReading reading{.uptime_microseconds = host_get_counter(),
+                       .m68k_cycles = nCyclesMainCounter,
+                       .m68k_megahertz = ConfigureParams.System.nCpuFreq,
+                       .i860_cycles = i860_cpu_device::ActiveCyclesRun(),
+                       .i860_megahertz = i860_cpu_device::kMegahertz,
+                       .i860_halted = i860_cpu_device::ActiveHalted(),
+                       .i860_faults = i860_cpu_device::ActiveFaults()};
+  prvsly_next_network_read(&reading.network.slirp);
+  prvsly_ethernet_read(&reading.network.chip);
+  return reading;
 }
 
 void SwitchOffNow() {

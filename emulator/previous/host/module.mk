@@ -1,7 +1,7 @@
-# emulator/previous/host: What Previous's host.h asks of the machine, the header included before each of Previous's files, and Previous's build options and <SDL3/SDL.h> for host.h (include/).
+# emulator/previous/host: What Previous's host.h asks of the machine, the header included before each of Previous's files, the reading of the NeXT's Ethernet chip it declares, and Previous's build options and <SDL3/SDL.h> for host.h (include/).
 
 MODULES += emulator/previous/host
-emulator/previous/host.interface := emulator/previous/host/prefix.h
+emulator/previous/host.interface := emulator/previous/host/prefix.h emulator/previous/host/ethernet_reading.h
 emulator/previous/host.sources := emulator/previous/host/host_calls.cpp emulator/previous/host/temporary_file.cpp
 emulator/previous/host.depends := emulator/previous/profile host
 emulator/previous/host.test_depends := core/testing third_party/previous/src/includes/file.h

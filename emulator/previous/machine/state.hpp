@@ -3,8 +3,8 @@
  * @brief Where the NeXT's run is, the dialog it waits in and which of the
  *        pictures a test waits for NeXTSTEP shows, the settings it starts
  *        with next and its display, whether the F12 menu shows, and the
- *        counters the NeXT's speed is measured by, readable without a
- *        screenshot.
+ *        counters the NeXT's speed is measured by with its network, readable
+ *        without a screenshot.
  *
  * The front end owns the values and changes them only on the emulator's
  * thread. The admin reads them on its own core as structured data instead of
@@ -23,13 +23,33 @@
 #include "core/next/next_dialog.hpp"
 #include "core/next/next_screen.hpp"
 #include "emulator/dimension/i860_faults.hpp"
+#include "emulator/previous/host/ethernet_reading.h"
 #include "emulator/previous/machine/front_calls.h"
 #include "emulator/previous/machine/next_settings.hpp"
+#include "emulator/previous/network/next_network.h"
 
 #include <cstdint>
 #include <optional>
 
 namespace prvsly::machine {
+
+/**
+ * @brief The NeXT's network at one reading: the frames between its Ethernet
+ *        chip and SLiRP, and the chip itself.
+ *
+ * The emulator's thread takes it with each speed reading (`ReadSpeed()`), so
+ * the admin's system state shows where a start that stops on its network
+ * stopped. It changes with every frame, so the run state and its events leave
+ * it out (`interface/admin-utcp/system_state.hpp`).
+ */
+struct NetworkReading {
+  /// The frames since SLiRP last started (`prvsly_next_network_read()`);
+  /// every field `0` and `false` by default.
+  prvsly_network_reading slirp{};
+  /// The chip (`prvsly_ethernet_read()`); every field `0` and `false` by
+  /// default.
+  prvsly_ethernet_reading chip{};
+};
 
 /**
  * @brief One reading of the counters by which the NeXT's speed and a
@@ -73,6 +93,9 @@ struct SpeedReading {
   /// The traps the active board's i860 has taken for a fault (`i860_cpu_device::ActiveFaults()`), which start again
   /// from none with a new board; none by default and while no board is active.
   dimension::I860Faults i860_faults{};
+  /// The NeXT's network at the reading; as `NetworkReading` has it by
+  /// default.
+  NetworkReading network{};
 };
 
 /**

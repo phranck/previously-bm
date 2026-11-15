@@ -427,6 +427,43 @@ void TestIncompleteNewFileIsRemoved() {
   }
 }
 
+/** @brief Checks every outcome of a replacement that compares the earlier content first. */
+void TestConditionalReplacement() {
+  {
+    FakeCard card;
+    card.files.emplace(std::string(kPath), std::string(kOld));
+    const prvsly::TextChange change{.was = kOld, .becomes = kNew};
+    Check(card::ReplaceIfUnchanged(kPath, change) == prvsly::Replacement::kReplaced && card.At(kPath) == kNew, kName,
+          "unchanged content is replaced and the destination holds the new text");
+  }
+  {
+    FakeCard card;
+    const std::string changed = "another writer changed it";
+    card.files.emplace(std::string(kPath), changed);
+    const prvsly::TextChange change{.was = kOld, .becomes = kNew};
+    Check(card::ReplaceIfUnchanged(kPath, change) == prvsly::Replacement::kChanged && card.At(kPath) == changed &&
+              !card.Exists(kNewPath),
+          kName, "content changed since the read stays untouched");
+  }
+  {
+    FakeCard card;
+    const prvsly::TextChange change{.was = kOld, .becomes = kNew};
+    Check(card::ReplaceIfUnchanged(kPath, change) == prvsly::Replacement::kChanged && card.files.empty(), kName,
+          "a file missing since the read counts as changed and is not recreated");
+  }
+  {
+    FakeCard card;
+    card.files.emplace(std::string(kPath), std::string(kOld));
+    card.failures["write"] = {kBefore};
+    const prvsly::TextChange change{.was = kOld, .becomes = kNew};
+    Check(card::ReplaceIfUnchanged(kPath, change) == prvsly::Replacement::kFailed && card.At(kPath) == kOld, kName,
+          "a failed replacement write leaves the old content in place");
+  }
+  const prvsly::TextChange change{.was = kOld, .becomes = kNew};
+  Check(card::ReplaceIfUnchanged(kPath, change) == prvsly::Replacement::kFailed, kName,
+        "an unavailable card reports a failed replacement");
+}
+
 void TestAdminDownloadUsesTheSameRecovery() {
   FakeCard card;
   card.files.emplace(std::string(kPath), std::string(kNew));
@@ -584,6 +621,7 @@ int main() {
   TestPowerCutAtEveryPlacementStep();
   TestPowerCutAtEveryWriteStep();
   TestIncompleteNewFileIsRemoved();
+  TestConditionalReplacement();
   TestAdminDownloadUsesTheSameRecovery();
   TestAdminDownloadStatesAndLeases();
   TestCardBodyOffsetsAndRereads();

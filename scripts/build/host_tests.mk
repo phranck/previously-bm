@@ -92,6 +92,7 @@ test: $(PROGRAMS)
 	@python3 tests/desktop/run_test.py
 	@python3 scripts/gates/depends_test.py
 	@python3 scripts/gates/circle_options_test.py
+	@python3 scripts/gates/scheduler_callers_test.py
 	@python3 tests/circle/irq_stub_test.py
 	@python3 scripts/build/pinned_test.py
 	@python3 scripts/build/fetch_firmware_test.py

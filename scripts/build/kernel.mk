@@ -203,7 +203,21 @@ PRVSLY_CIRCLE_LIBRARIES := addon/SDCard/sdcard lib/usb/usb lib/input/input addon
 LIBS := $(PREVIOUS_LIB) $(foreach library,$(PRVSLY_NEWLIB_LIBRARIES),$(CIRCLE_STDLIB_INSTALL_DIR)/lib/lib$(library).a) \
         $(foreach library,$(PRVSLY_CIRCLE_LIBRARIES),$(CIRCLEHOME)/$(dir $(library))lib$(notdir $(library)).a)
 
-.DEFAULT_GOAL := $(TARGET).img
+# The gate over who can reach Circle's scheduler reads the listing Circle's
+# rule writes with the image. Its stamp is the build's goal, so every kernel
+# build runs the gate after the link, and again when the gate or its
+# reviewed list changes. A kernel with a chain into the scheduler whose top
+# is not reviewed loses its image, so nothing copies or starts it; its
+# listing stays for the reading.
+PRVSLY_SCHEDULER_GATE := scripts/gates/scheduler_callers.py
+PRVSLY_SCHEDULER_REVIEWED := scripts/gates/scheduler_callers.txt
+PRVSLY_SCHEDULER_STAMP := $(TARGET).scheduler-checked
+$(PRVSLY_SCHEDULER_STAMP): $(TARGET).img $(PRVSLY_SCHEDULER_GATE) $(PRVSLY_SCHEDULER_REVIEWED)
+	@echo "  GATE  $(TARGET).lst"
+	@python3 $(PRVSLY_SCHEDULER_GATE) $(TARGET).lst || { rm -f $(TARGET).img; exit 1; }
+	@touch $@
+
+.DEFAULT_GOAL := $(PRVSLY_SCHEDULER_STAMP)
 .PHONY: print-bar-files
 
 -include $(wildcard $(DEPS))

@@ -1,13 +1,13 @@
 //
 // scsi_read_error_test.cpp
 //
-// Tests what the NeXT's SCSI disk reports when the image file cannot be read
-// (third_party/previous/src/scsi.c, with the patches in patches/previous/
-// applied): a read that fails ends in CHECK CONDITION with a medium error,
-// the unrecovered read error code and the block in REQUEST SENSE's
-// information bytes, and a read that succeeds stays GOOD. Writes also check
-// that each attempt forms one profiler step. Sector reads and writes each
-// report activity once, while a non-data command reports none.
+// Tests the NeXT's SCSI disk with the patches in patches/previous/ applied to
+// third_party/previous/src/scsi.c. Failed reads and writes report CHECK
+// CONDITION with their sense codes and blocks. Each block reports activity and
+// each write forms one profiler step. A 17-block transfer uses one 16-block
+// file operation and one final operation, with every byte preserved in both
+// directions. Interrupted writes flush at the next command and at eject. A
+// non-data command reports no disk activity.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -27,6 +27,8 @@ void prvsly_test_fail_writes(bool fail);
 void prvsly_test_attach_hard_disk(uint8_t target, int64_t size);
 void prvsly_test_reset_scsi_activity(void);
 unsigned prvsly_test_scsi_activity_count(void);
+unsigned prvsly_test_file_read_count(void);
+unsigned prvsly_test_file_write_count(void);
 }
 
 namespace {
@@ -55,8 +57,12 @@ constexpr std::size_t kLbaLowByte = 5;
 constexpr std::size_t kLengthLowByte = 8;
 /// The block that is read: `3`.
 constexpr uint8_t kFailedBlock = 3;
-/// The number of blocks each READ (10) asks for: `1`.
+/// The number of blocks each single-block READ (10) or WRITE (10) asks for: `1`.
 constexpr uint8_t kOneBlock = 1;
+/// The first block of a transfer that crosses the 16-block batch boundary: `5`.
+constexpr uint8_t kFirstBatchBlock = 5;
+/// The blocks in that transfer: `17`, one full batch and one final block.
+constexpr uint8_t kBatchBlocks = 17;
 /// The bytes in one block of the test disk: `512`.
 constexpr int64_t kBlockBytes = 512;
 /// The blocks on the test disk: `64`.
@@ -97,24 +103,34 @@ void host_scsi_write_end(void) { ++s_ScsiWriteEnds; }
 namespace {
 
 /**
- * @brief Reads one block at `kFailedBlock` with READ (10), leaving the disk selected.
+ * @brief Reads consecutive blocks with READ (10), leaving the disk selected.
+ * @param first The first block's number.
+ * @param blocks How many blocks to read.
  */
-void ReadFailedBlockCommand() {
+void ReadBlocksCommand(uint8_t first, uint8_t blocks) {
   uint8_t cdb[kReadTenLength] = {kReadTen, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-  cdb[kLbaLowByte] = kFailedBlock;
-  cdb[kLengthLowByte] = kOneBlock;
+  cdb[kLbaLowByte] = first;
+  cdb[kLengthLowByte] = blocks;
   SCSIdisk_Receive_Command(cdb, kIdentifyLun0);
 }
 
+/** @brief Reads one block at `kFailedBlock` with READ (10), leaving the disk selected. */
+void ReadFailedBlockCommand() { ReadBlocksCommand(kFailedBlock, kOneBlock); }
+
 /**
- * @brief Sends WRITE (10) for one block at `kFailedBlock`; the caller sends the block's data.
+ * @brief Sends WRITE (10) for consecutive blocks; the caller sends their data.
+ * @param first The first block's number.
+ * @param blocks How many blocks to write.
  */
-void WriteBlockCommand() {
+void WriteBlocksCommand(uint8_t first, uint8_t blocks) {
   uint8_t cdb[kReadTenLength] = {kWriteTen, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-  cdb[kLbaLowByte] = kFailedBlock;
-  cdb[kLengthLowByte] = kOneBlock;
+  cdb[kLbaLowByte] = first;
+  cdb[kLengthLowByte] = blocks;
   SCSIdisk_Receive_Command(cdb, kIdentifyLun0);
 }
+
+/** @brief Sends WRITE (10) for one block at `kFailedBlock`; the caller sends the block's data. */
+void WriteBlockCommand() { WriteBlocksCommand(kFailedBlock, kOneBlock); }
 
 /**
  * @brief Sends REQUEST SENSE, which fills `scsi_buffer` with the sense data.
@@ -239,6 +255,102 @@ void TestGoodReadIsGood() {
   Check(SCSIdisk_Send_Status() == kStatusGood, name, "and its status is GOOD");
 }
 
+/** @brief A 17-block read uses one 16-block file transfer and one final transfer. */
+void TestContiguousReadsUseBatches() {
+  const char *name = "batched reads";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  prvsly_test_fail_reads(false);
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  const unsigned reads_before = prvsly_test_file_read_count();
+  ReadBlocksCommand(kFirstBatchBlock, kBatchBlocks);
+  Check(SCSIbus.phase == PHASE_DI, name, "the command takes data-in phase");
+  if (SCSIbus.phase != PHASE_DI) {
+    return;
+  }
+  bool matches = true;
+  for (uint8_t block = 0; block < kBatchBlocks; block++) {
+    const uint8_t expected = static_cast<uint8_t>(kFirstBatchBlock + block);
+    for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+      matches = (SCSIdisk_Send_Data() == expected) && matches;
+    }
+  }
+  Check(matches, name, "every block keeps its own bytes across both transfers");
+  Check(SCSIbus.phase == PHASE_ST, name, "the final block ends in status phase");
+  Check(prvsly_test_file_read_count() == reads_before + 2, name, "17 blocks cost exactly two file reads");
+}
+
+/** @brief A 17-block write uses two file transfers and all its bytes read back. */
+void TestContiguousWritesUseBatches() {
+  const char *name = "batched writes";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  prvsly_test_fail_writes(false);
+  prvsly_test_fail_reads(false);
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  const unsigned writes_before = prvsly_test_file_write_count();
+  WriteBlocksCommand(kFirstBatchBlock, kBatchBlocks);
+  for (uint8_t block = 0; block < kBatchBlocks; block++) {
+    const uint8_t written = static_cast<uint8_t>(0x80U + block);
+    for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+      SCSIdisk_Receive_Data(written);
+    }
+  }
+  Check(SCSIbus.phase == PHASE_ST, name, "the final block ends in status phase");
+  Check(SCSIdisk_Send_Status() == kStatusGood, name, "and its status is GOOD");
+  Check(prvsly_test_file_write_count() == writes_before + 2, name, "17 blocks cost exactly two file writes");
+  ReadBlocksCommand(kFirstBatchBlock, kBatchBlocks);
+  Check(SCSIbus.phase == PHASE_DI, name, "the written blocks can be read back");
+  if (SCSIbus.phase != PHASE_DI) {
+    return;
+  }
+  bool matches = true;
+  for (uint8_t block = 0; block < kBatchBlocks; block++) {
+    const uint8_t expected = static_cast<uint8_t>(0x80U + block);
+    for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+      matches = (SCSIdisk_Send_Data() == expected) && matches;
+    }
+  }
+  Check(matches, name, "every readback contains the bytes written to that block");
+}
+
+/** @brief A new command flushes a block left by an interrupted multi-block write. */
+void TestInterruptedWriteFlushesAtNextCommand() {
+  const char *name = "interrupted write command";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  prvsly_test_fail_writes(false);
+  prvsly_test_fail_reads(false);
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  const unsigned writes_before = prvsly_test_file_write_count();
+  WriteBlocksCommand(kFirstBatchBlock, 2);
+  for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+    SCSIdisk_Receive_Data(0xA5);
+  }
+  Check(SCSIbus.phase == PHASE_DO, name, "the guest leaves the second block unsent");
+  RequestSenseCommand();
+  Check(prvsly_test_file_write_count() == writes_before + 1, name, "the next command flushes the received block");
+  ReadBlocksCommand(kFirstBatchBlock, kOneBlock);
+  bool matches = true;
+  for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+    matches = (SCSIdisk_Send_Data() == 0xA5) && matches;
+  }
+  Check(matches, name, "and its bytes are on the image");
+}
+
+/** @brief Ejecting a disk flushes a block left by an interrupted multi-block write. */
+void TestInterruptedWriteFlushesAtEject() {
+  const char *name = "interrupted write eject";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  prvsly_test_fail_writes(false);
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  const unsigned writes_before = prvsly_test_file_write_count();
+  WriteBlocksCommand(kFirstBatchBlock, 2);
+  for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+    SCSIdisk_Receive_Data(0x5A);
+  }
+  Check(SCSIbus.phase == PHASE_DO, name, "the guest leaves the second block unsent");
+  SCSI_Eject(kTarget);
+  Check(prvsly_test_file_write_count() == writes_before + 1, name, "ejecting the disk flushes the received block");
+}
+
 }  // namespace
 
 int main() {
@@ -249,5 +361,9 @@ int main() {
   TestWriteReportsActivity();
   TestRequestSenseDoesNotReportActivity();
   TestGoodReadIsGood();
+  TestContiguousReadsUseBatches();
+  TestContiguousWritesUseBatches();
+  TestInterruptedWriteFlushesAtNextCommand();
+  TestInterruptedWriteFlushesAtEject();
   return prvsly::test::Finish();
 }

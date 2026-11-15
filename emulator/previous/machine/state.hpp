@@ -1,7 +1,8 @@
 /**
  * @file state.hpp
- * @brief Where the NeXT's run is and the dialog it waits in, the settings it
- *        starts with next and its display, whether the F12 menu shows, and the
+ * @brief Where the NeXT's run is, the dialog it waits in and which of the
+ *        pictures a test waits for NeXTSTEP shows, the settings it starts
+ *        with next and its display, whether the F12 menu shows, and the
  *        counters the NeXT's speed is measured by, readable without a
  *        screenshot.
  *
@@ -20,6 +21,7 @@
 #define PRVSLY_EMULATOR_PREVIOUS_MACHINE_STATE_HPP_
 
 #include "core/next/next_dialog.hpp"
+#include "core/next/next_screen.hpp"
 #include "emulator/dimension/i860_faults.hpp"
 #include "emulator/previous/machine/front_calls.h"
 #include "emulator/previous/machine/next_settings.hpp"
@@ -103,6 +105,11 @@ struct NextRun {
   /// The dialog the NeXT waits in; `next::Dialog::Starting`, a cold reset
   /// before the CPU's main run, at the start and by default.
   next::Dialog dialog = next::Dialog::Starting;
+  /// Which of the pictures a test waits for NeXTSTEP shows, as the front end
+  /// last saw it in the NeXT's picture (`NoteScreen()`);
+  /// `next::Screen::Other`, neither, at the start, by default, and from each
+  /// change of `progress` or `dialog` until the front end looks again.
+  next::Screen screen = next::Screen::Other;
 };
 
 /**
@@ -179,6 +186,11 @@ void NoteStartDiskCheck();
 /**
  * @brief Changes the dialog the NeXT waits in and publishes the run with it,
  *        on the emulator's thread.
+ *
+ * The published screen is `next::Screen::Other` from then on, until the front
+ * end looks at the NeXT's picture again (`NoteScreen()`): what it saw before
+ * the change says nothing of the picture after it.
+ *
  * @param dialog The new dialog value.
  */
 void SetDialog(next::Dialog dialog);
@@ -188,15 +200,29 @@ void SetDialog(next::Dialog dialog);
  *        the emulator's thread, which alone publishes.
  *
  * `previous_run.cpp` calls it after each change of its run, so `LatestRun()`
- * never gives a moment the run was not in.
+ * never gives a moment the run was not in. The published screen is
+ * `next::Screen::Other` from then on, as after `SetDialog()`.
  *
  * @param progress Where the run is now.
  */
 void NoteRunProgress(const RunProgress &progress);
 
 /**
+ * @brief Notes which of the pictures a test waits for NeXTSTEP shows, and
+ *        publishes the run with it where it differs from the one published,
+ *        on the emulator's thread.
+ *
+ * The front end calls it once a second while the NeXT runs, with what it
+ * finds in the NeXT's picture (`LookAtScreen()` in `front_end.cpp`).
+ *
+ * @param screen What the picture shows: `next::Screen::Workspace`,
+ *        `next::Screen::PowerPanel`, or `next::Screen::Other` for neither.
+ */
+void NoteScreen(next::Screen screen);
+
+/**
  * @brief The NeXT's run as the emulator's thread last published it; any thread.
- * @return The run, its progress and its dialog from one publication; the one
+ * @return The run, its progress, its dialog and its screen from one publication; the one
  *         `NextRun` has by default before the first publication. A read waits
  *         only while a publication is under way (`Seqlock::Read()`).
  */

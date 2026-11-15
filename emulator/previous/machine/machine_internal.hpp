@@ -335,7 +335,7 @@ void AskForStartDisk();
 /**
  * @brief Whether the NeXT's screen shows NeXTSTEP's Power panel: the title
  *        `tests/pi/screens.json`'s `power_panel` names, anywhere on it
- *        (`prvsly_power_panel.hpp`, made by `scripts/build/power_panel.py`).
+ *        (`prvsly_screen_parts.hpp`, made by `scripts/build/screen_parts.py`).
  *
  * It reads the whole frame buffer, so the requests look only every
  * `next::NextShutdown::kPanelLookSeconds` while the NeXT is asked to switch

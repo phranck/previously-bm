@@ -47,7 +47,8 @@ admin::EmulatorRun PiEmulator::Run() const {
           .ready = run.progress.ready,
           .starts = run.progress.starts,
           .uptime = UptimeOf(run.progress),
-          .dialog = run.dialog};
+          .dialog = run.dialog,
+          .screen = run.screen};
 }
 
 bool PiEmulator::PressPower() {

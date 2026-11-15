@@ -2,7 +2,7 @@
 """Tests of pilock.py: the order of the queue, the lease that runs out, a lock
 left by an older tool, a ticket that nobody renews, a release by a session
 that does not hold the Pi, and the "run" command that holds a Pi only for the
-length of one command.
+length of one command, as long as the lease that command may extend lasts.
 
     python3 tests/pi/pilock_test.py
 
@@ -50,6 +50,9 @@ QUICK_GRACE_SECONDS = 0.2
 LONG_COMMAND_SECONDS = 5.0
 # How long a command takes that ends within SHORT_LEASE_MINUTES, in seconds: `0.2`.
 QUICK_COMMAND_SECONDS = 0.2
+# The lease a test's command extends its own to, in minutes: two seconds, `2 / 60`. It ends a second after
+# SHORT_LEASE_MINUTES would have and well before LONG_COMMAND_SECONDS.
+EXTENDED_LEASE_MINUTES = 2.0 / 60.0
 # How long "run" may take at most to stop a command whose lease of
 # SHORT_LEASE_MINUTES ran out, in seconds: `3`, well below LONG_COMMAND_SECONDS.
 STOP_BOUND_SECONDS = 3.0
@@ -341,6 +344,42 @@ class PiLockTest(unittest.TestCase):
         self.assertEqual(status, pilock.EXIT_LEASE_EXPIRED)
         self.assertLess(took, STOP_BOUND_SECONDS)
         self.assertIn("next4", errors)
+        self.assertIn("lease", errors)
+        self.assertIsNone(pilock.read_owner(self.root, "next4"))
+
+    def extending_command(self, after_seconds, marker):
+        """Python source that waits QUICK_COMMAND_SECONDS, gives RUNNER's lease of next4 EXTENDED_LEASE_MINUTES from
+        then with the token "run" passes in TOKEN_VARIABLE, sleeps AFTER_SECONDS and creates the file MARKER. It exits
+        with FAILING_COMMAND_STATUS where the extension is refused."""
+        return (
+            "import os, sys, time\n"
+            "sys.path.insert(0, %r)\n"
+            "import pilock\n"
+            "time.sleep(%r)\n"
+            "if not pilock.extend(%r, 'next4', %r, os.environ[pilock.TOKEN_VARIABLE], %r):\n"
+            "    raise SystemExit(%d)\n"
+            "time.sleep(%r)\n"
+            "open(%r, 'w').close()\n"
+        ) % (os.path.dirname(os.path.abspath(pilock.__file__)), QUICK_COMMAND_SECONDS, self.root, RUNNER,
+             EXTENDED_LEASE_MINUTES, FAILING_COMMAND_STATUS, after_seconds, marker)
+
+    def test_run_follows_a_lease_its_command_extends(self):
+        marker = os.path.join(self.root, "extended-command-done")
+        first_lease_seconds = SHORT_LEASE_MINUTES * pilock.SECONDS_PER_MINUTE
+        status, took, errors = self.run_under_short_lease(self.extending_command(first_lease_seconds, marker))
+        self.assertEqual(status, 0)
+        self.assertTrue(os.path.exists(marker))
+        self.assertGreater(took, first_lease_seconds)
+        self.assertEqual(errors, "")
+        self.assertIsNone(pilock.read_owner(self.root, "next4"))
+
+    def test_run_stops_a_command_at_the_end_of_the_lease_it_extended(self):
+        marker = os.path.join(self.root, "outlived-command-done")
+        status, took, errors = self.run_under_short_lease(self.extending_command(LONG_COMMAND_SECONDS, marker))
+        self.assertEqual(status, pilock.EXIT_LEASE_EXPIRED)
+        self.assertGreater(took, SHORT_LEASE_MINUTES * pilock.SECONDS_PER_MINUTE)
+        self.assertLess(took, LONG_COMMAND_SECONDS)
+        self.assertFalse(os.path.exists(marker))
         self.assertIn("lease", errors)
         self.assertIsNone(pilock.read_owner(self.root, "next4"))
 

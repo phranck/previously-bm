@@ -111,6 +111,18 @@ SWITCHED_OFF_AT_ONCE = "the NeXT is switched off at once, as asked"
 # otherwise (EmulatorRoutes::WriteStatus() in
 # interface/admin-emulator/emulator_routes.cpp).
 RUNNING_FIELD = "running"
+# What every start of the Pi writes into its log, in the line of its banner:
+# the log's source name and the banner's first word (pi_kernel.cpp), as in
+# `prvsly: Previously 0.2.0 (abc1234, Previous r1858)`.
+START_BANNER_MARK = "prvsly: Previously "
+# The admin's route that downloads the older log, the file the kernel renames
+# the log to once it is full (kEntryLogOlder in
+# interface/admin-listed-files/listed_files.hpp); it needs a session. Without
+# an older log the admin answers 404 with REASON_FILE_UNAVAILABLE
+# (kReasonListedFileUnavailable in
+# interface/admin-listed-files/listed_file_routes.hpp).
+OLDER_LOG_ROUTE = "/api/file/log-older"
+REASON_FILE_UNAVAILABLE = "file.unavailable"
 
 # The longest a request waits for one read or write on its connection, in
 # seconds: `20`, unless the caller gives another (UPLOAD_TIMEOUT_SECONDS).
@@ -628,6 +640,46 @@ def read_log(host):
     return request(host, "/api/test/log").decode("utf-8", "replace")
 
 
+def read_older_log(host):
+    """The older log on HOST's SD card, the file the kernel renames the log to
+    once it is full (kLogFileLimitBytes in
+    boards/raspberry-pi/log/log_device.hpp), through the admin's route for it
+    (OLDER_LOG_ROUTE, which needs the session). "" where the Pi has none, as
+    the admin answers it with REASON_FILE_UNAVAILABLE before the first
+    rotation; any other refusal is raised."""
+    try:
+        return request(host, OLDER_LOG_ROUTE).decode("utf-8", "replace")
+    except Refused as refused:
+        if refused.reason != REASON_FILE_UNAVAILABLE:
+            raise
+        return ""
+
+
+def text_since_start(current, older):
+    """The text of the logs CURRENT, the file the kernel writes now, and OLDER,
+    the file before it ("" for none), from the line of the last start's banner
+    (START_BANNER_MARK) on.
+
+    The kernel renames the file once it is full and begins an empty one, so
+    CURRENT may hold no banner of the start that is running. Then the text is
+    the older file from its last banner on, followed by all of CURRENT.
+    Raises TestLoopError where neither holds a banner."""
+    for text, rest in ((current, ""), (older, current)):
+        mark = text.rfind(START_BANNER_MARK)
+        if mark >= 0:
+            return text[text.rfind("\n", 0, mark) + 1:] + rest
+    raise TestLoopError('neither log holds the banner of a start ("%s")' % START_BANNER_MARK)
+
+
+def log_since_start(host):
+    """The text of HOST's log from the line of the last start's banner on
+    (text_since_start()). The older log is read only where the current one
+    holds no banner. Raises TestLoopError where neither holds one."""
+    current = read_log(host)
+    older = "" if START_BANNER_MARK in current else read_older_log(host)
+    return text_since_start(current, older)
+
+
 def runs(host):
     """True while the NeXT on HOST runs, False once it has switched itself
     off, as /api/status tells in RUNNING_FIELD. The status is asked rather
@@ -801,6 +853,17 @@ def restart_into(host, kernel_path, expected_git=None):
     into it, NeXTSTEP left as it is: deploy() shuts it down first, and so
     does a caller that powered it off itself (tests/pi/checks.py).
 
+    restart() says when the Pi counts as restarted and what EXPECTED_GIT
+    asks of it. Returns the status of the restarted Pi and raises
+    TestLoopError as restart() does.
+    """
+    put(host, kernel_path)
+    return restart(host, expected_git)
+
+
+def restart(host, expected_git=None):
+    """Restarts HOST with the kernel on its SD card, NeXTSTEP left as it is.
+
     The Pi counts as restarted once its status names a boot other than the
     one it named just before the restart, as the admin's page tells it,
     whether or not the reboot request was answered;
@@ -810,7 +873,6 @@ def restart_into(host, kernel_path, expected_git=None):
     did not come back within RESTART_WAIT_SECONDS, or came back with another
     kernel than EXPECTED_GIT.
     """
-    put(host, kernel_path)
     boot_before = status(host).get("boot")
     try:
         request(host, "/api/reboot", b"", "POST")

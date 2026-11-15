@@ -55,7 +55,7 @@
 #include "host/settings.h"
 #include "host/system.h"
 
-#include "prvsly_power_panel.hpp"
+#include "prvsly_screen_parts.hpp"
 
 #include <unistd.h>
 

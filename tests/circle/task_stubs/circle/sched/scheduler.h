@@ -16,8 +16,9 @@ public:
   /**
    * @brief Registers a task.
    * @param task The task, which must not replace one already registered.
+   * @param caller The return address of the task's constructor, which Circle's `CTask` passes (`lib/sched/task.cpp`) for the scheduler's panic on a secondary core; any, and the double reads nothing from it.
    */
-  void AddTask(CTask *task) {
+  void AddTask(CTask *task, [[maybe_unused]] const void *caller) {
     assert(m_pTask == nullptr);
     m_pTask = task;
   }

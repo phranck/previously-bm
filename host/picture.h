@@ -30,7 +30,9 @@ extern "C" {
  * The emulator asks for it once, as it starts (`prvsly_next_main` in
  * `emulator/previous/machine/front_end.cpp`), and without it logs
  * `"no display"` and waits for ever. On the Pi the whole buffer is then
- * shown, the admin's and a test build's pictures of the screen copy from it
+ * shown, or kept and shown nowhere on a Pi without a display, which runs
+ * headless (`Pi4Video` in `boards/raspberry-pi/picture/video_output.hpp`),
+ * the admin's and a test build's pictures of the screen copy from it
  * (`ScreenCapture::SetFrameBuffer` in `core/screenshot/screen_capture.hpp`),
  * and core 0's watch hears
  * `SettingUpPicture` meanwhile.
@@ -44,10 +46,10 @@ extern "C" {
  *        after another.
  * @param pitch Where its bytes a row go: @p width times `2`, as the rows
  *        have no gap between them.
- * @return `0` once the buffer is there. `-1` on the Pi and `1` in the
- *         desktop simulator if a side isn't more than `0` or the memory is
- *         missing, and on the Pi also without the firmware's framebuffer;
- *         @p pixels and @p pitch are then left as they were.
+ * @return `0` once the buffer is there, on a Pi without a display too.
+ *         `-1` on the Pi and `1` in the desktop simulator if a side isn't
+ *         more than `0` or the memory is missing; @p pixels and @p pitch are
+ *         then left as they were.
  */
 int prvsly_picture_open(int width, int height, uint16_t **pixels, int *pitch);
 
@@ -120,7 +122,9 @@ void prvsly_picture_replace(const uint16_t *pixels, int width, int height, uint1
  * @param wait_vsync `0` shows the frame and returns; with the kernel's
  *        display driver a frame the screen already shows is left as it is.
  *        Any other value returns after the display's next vertical blank,
- *        which paces the emulator to the display. In the desktop simulator
+ *        which paces the emulator to the display, and on a Pi without a
+ *        display after the next refresh of 60 Hz on the clock
+ *        (`core/picture/clock_refresh.hpp`). In the desktop simulator
  *        any other value moves the clock to the next refresh, at 60 Hz
  *        unless `PRVSLY_SIM_REFRESH` says otherwise, and `0` moves it on by
  *        0.1 ms.
@@ -188,8 +192,8 @@ void prvsly_picture_times(struct prvsly_show_times *times);
  *
  * @param width Where its pixels a row go: on the Pi the video mode's with
  *        the kernel's display driver, else the display's as the firmware
- *        reports it (`av::QueryDisplaySize()`); `1280` in the desktop
- *        simulator.
+ *        reports it (`av::QueryDisplaySize()`), and `0` without a display;
+ *        `1280` in the desktop simulator.
  * @param height Where its rows go, likewise; `720` in the desktop
  *        simulator.
  */

@@ -75,12 +75,12 @@ public:
    * `audio_out`, `auto` by default, at full volume (`kFullVolume` in
    * `host_av_pi4.cpp`). The log is written out after each.
    *
+   * Neither can stop the start: without a display the Pi runs headless
+   * (`Pi4Video::Initialize()`), and without sound the emulator still runs.
+   *
    * @param interrupt Circle's interrupt system, for the sound's DMA.
-   * @return `false` without a display, and the start then fails with
-   *         `"Cannot start the display"`; `true` otherwise, as without
-   *         sound the emulator still runs.
    */
-  bool Initialize(CInterruptSystem &interrupt);
+  void Initialize(CInterruptSystem &interrupt);
 
   /**
    * @brief Lets the sound follow the USB sound devices plugged in and
@@ -105,7 +105,8 @@ public:
    * @param height Its rows, more than `0`: `832`.
    * @param pixels Where the buffer's address goes.
    * @param pitch Where its bytes a row go.
-   * @return `0`, or `-1` without a framebuffer or the memory.
+   * @return `0`, or `-1` without the memory; a Pi without a display gives
+   *         the buffer all the same.
    */
   int VideoInit(int width, int height, std::uint16_t **pixels, int *pitch);
 
@@ -130,7 +131,8 @@ public:
   /**
    * @brief The display's size (`prvsly_display_size()`).
    * @return The video mode's with the kernel's display driver, else the
-   *         display's as the firmware reports it.
+   *         display's as the firmware reports it; `0` by `0` without a
+   *         display.
    */
   [[nodiscard]] DisplaySize Display();
 

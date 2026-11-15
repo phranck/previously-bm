@@ -9,6 +9,7 @@
 
 #include "core/next/next_choices.hpp"
 #include "core/next/next_dialog.hpp"
+#include "core/next/next_screen.hpp"
 #include "emulator/previous/machine/next_machine.h"
 
 #include <cstddef>
@@ -132,7 +133,8 @@ void WriteKernelMembers(json::Writer &body, const MachineFacts &facts, Clocks cl
 }
 
 /**
- * @brief Writes the `previous` member: what Previous is doing.
+ * @brief Writes the `previous` member: what Previous is doing, and last the dialog the NeXT waits in and which of the
+ *        pictures a test waits for NeXTSTEP shows, each by its stable name (`next::DialogName()`, `next::ScreenName()`).
  * @param body The destination, inside the top-level object.
  * @param run The run state.
  * @param clocks Whether the NeXT's `uptime_seconds` is written.
@@ -158,6 +160,8 @@ void WritePreviousMember(json::Writer &body, const RunState &run, Clocks clocks)
   body.Bool(run.pending);
   body.Key("dialog");
   body.String(next::DialogName(run.previous.dialog));
+  body.Key("screen");
+  body.String(next::ScreenName(run.previous.screen));
   body.EndObject();
 }
 

@@ -10,6 +10,7 @@
 #include "core/testing/check.hpp"
 #include "core/next/next_dialog.hpp"
 #include "core/next/next_images.hpp"
+#include "core/next/next_screen.hpp"
 #include "core/settings/settings.h"
 #include "emulator/dimension/i860_faults.hpp"
 
@@ -375,6 +376,17 @@ void TestSystemState() {
   Check(rig.Get(std::string(kStatePath) + "?unexpected=1").reply.status == 400, kName, "unexpected state input is refused");
 }
 
+/** @brief The state names which of the pictures a test waits for NeXTSTEP shows, after the dialog, last in what Previous is doing. */
+void TestScreenState() {
+  SystemRig rig;
+  Check(rig.Get(kStatePath).reply.body.find(R"("dialog":"none","screen":"other"})") != std::string::npos, kName,
+        "a NeXT that shows neither its Workspace nor its Power panel says other, after its dialog");
+  rig.emulator.SetShown(prvsly::next::Screen::Workspace);
+  Check(rig.Get(kStatePath).reply.body.find(R"("screen":"workspace"})") != std::string::npos, kName, "the Workspace is structured, without a screenshot");
+  rig.emulator.SetShown(prvsly::next::Screen::PowerPanel);
+  Check(rig.Get(kStatePath).reply.body.find(R"("screen":"power_panel"})") != std::string::npos, kName, "and so is the Power panel");
+}
+
 /**
  * @brief The display state names both slot decisions and the board's actual presence and video state.
  */
@@ -441,7 +453,7 @@ void PublishDimension(const std::optional<DimensionRun> &board, std::uint64_t i8
 void TestDimensionState() {
   SystemRig rig;
   PublishDimension(std::nullopt);
-  Check(rig.Get(kStatePath).reply.body.find(R"("dialog":"none"},"dimension":null,"display":)") != std::string::npos, kName,
+  Check(rig.Get(kStatePath).reply.body.find(R"("dialog":"none","screen":"other"},"dimension":null,"display":)") != std::string::npos, kName,
         "without a NeXTdimension the state's dimension is null");
   PublishDimension(DimensionRun{.halted = true, .faults = SomeFaults()});
   Check(rig.Get(kStatePath).reply.body.find(std::string(kHaltedWithFaults) + R"(,"display":)") != std::string::npos, kName,
@@ -818,7 +830,7 @@ void TestTheFirstStateIsSentAtOnce() {
   const std::string first = rig.Next();
   Check(first.starts_with(kStateEventStart) && first.ends_with("}}\n\n"), kStreamName, "the first event is the state, sent at once");
   Check(first.find(R"("test_build":true,"boot":"00112233445566778899aabbccddeeff")") != std::string::npos, kStreamName, "it names the kernel's build and its start");
-  Check(first.find(R"("previous":{"running":true,"ready":true,"starts":1,"pending_requests":false,"dialog":"none"})") != std::string::npos, kStreamName,
+  Check(first.find(R"("previous":{"running":true,"ready":true,"starts":1,"pending_requests":false,"dialog":"none","screen":"other"})") != std::string::npos, kStreamName,
         "it says what Previous is doing");
   Check(first.find(kClockMember) == std::string::npos, kStreamName, "and it carries neither clock");
 }
@@ -845,6 +857,11 @@ void TestEachChangeSendsOneEvent() {
   Check(rig.NextLook().empty(), kStreamName, "and the look after it sends nothing more");
   rig.emulator.SetDialog(prvsly::next::Dialog::SwitchedOff);
   Check(rig.NextLook().find(R"("dialog":"switched_off")") != std::string::npos && rig.NextLook().empty(), kStreamName, "a new dialog is one event");
+  rig.emulator.SetShown(prvsly::next::Screen::PowerPanel);
+  Check(rig.NextLook().find(R"("screen":"power_panel")") != std::string::npos && rig.NextLook().empty(), kStreamName,
+        "the Power panel NeXTSTEP shows is one event");
+  rig.emulator.SetShown(prvsly::next::Screen::Workspace);
+  Check(rig.NextLook().find(R"("screen":"workspace")") != std::string::npos && rig.NextLook().empty(), kStreamName, "and so is its Workspace");
   s_Requests.pending = true;
   Check(rig.NextLook().find(R"("pending_requests":true)") != std::string::npos && rig.NextLook().empty(), kStreamName, "a pending request is one event");
   rig.platform.SetBoot(kNextBoot);
@@ -908,6 +925,7 @@ void TestTheLongestStateFitsOneEvent() {
   longest.facts.boot = FixedPlatform::kBoot;
   longest.previous.starts = std::numeric_limits<std::uint32_t>::max();
   longest.previous.dialog = prvsly::next::Dialog::NoStartDiskOptical;
+  longest.previous.screen = prvsly::next::Screen::PowerPanel;
   I860Faults most;
   most.counts.fill(std::numeric_limits<std::int64_t>::max());
   most.last = I860Fault::kUnknownInstruction;
@@ -916,7 +934,7 @@ void TestTheLongestStateFitsOneEvent() {
   const std::string text = RunStateText(longest);
   std::array<char, kEventBytesMax> out{};
   Check(!text.empty() && prvsly::http::WriteEvent(prvsly::admin::kEventState, text, out) != 0, kStreamName,
-        "the longest commit, a start's name, the most starts, the longest dialog and an i860 whose every count is the largest the writer's integers hold, "
+        "the longest commit, a start's name, the most starts, the longest dialog and screen and an i860 whose every count is the largest the writer's integers hold, "
         "its last fault the longest kind at the highest address, fit one event, every flag written as `false`");
 }
 
@@ -1161,6 +1179,7 @@ extern "C" int prvsly_next_pending_requests() { return s_Requests.pending ? 1 : 
 int main() {
   TestASessionIsRequired();
   TestSystemState();
+  TestScreenState();
   TestDisplayState();
   TestSpeedAndMenu();
   TestDimensionState();

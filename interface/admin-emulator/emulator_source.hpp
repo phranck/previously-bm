@@ -12,7 +12,8 @@
  * does, and what is switched on and off is the NeXT inside it, which then
  * waits for a key to be switched on again. "Running" means the NeXT runs.
  * The NeXT's run comes as one moment (`Run()`), so whether it runs, how often
- * it started and the dialog it waits in never come from two different times.
+ * it started, the dialog it waits in and what NeXTSTEP shows never come from
+ * two different times.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -21,6 +22,7 @@
 #define PRVSLY_INTERFACE_ADMIN_EMULATOR_EMULATOR_SOURCE_HPP_
 
 #include "core/next/next_dialog.hpp"
+#include "core/next/next_screen.hpp"
 #include "core/png/png_writer.hpp"
 
 #include <cstdint>
@@ -46,6 +48,11 @@ struct EmulatorRun {
   std::optional<std::uint32_t> uptime{};
   /// The dialog the NeXT waits in; `next::Dialog::Starting` by default.
   next::Dialog dialog = next::Dialog::Starting;
+  /// Which of the pictures a test waits for NeXTSTEP shows: its Workspace, its
+  /// Power panel, or neither, as the emulator last saw it in the NeXT's
+  /// picture, which it looks at once a second while the NeXT runs;
+  /// `next::Screen::Other`, neither, by default.
+  next::Screen screen = next::Screen::Other;
 };
 
 /** @brief The emulator under the admin. */
@@ -61,7 +68,7 @@ public:
   /**
    * @brief The NeXT's run now, every part of it from one moment.
    * @return Whether it runs, whether it can be switched on, its starts, its
-   *         running seconds and the dialog it waits in.
+   *         running seconds, the dialog it waits in and what NeXTSTEP shows.
    */
   [[nodiscard]] virtual EmulatorRun Run() const = 0;
 

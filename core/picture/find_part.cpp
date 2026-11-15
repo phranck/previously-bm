@@ -67,8 +67,11 @@ bool StandsAt(const Rgb565Area &picture, const Rgb565Area &part, int column, int
  */
 int ChangesOf(std::span<const std::uint16_t> pixels) {
   int changes = 0;
-  for (std::size_t column = 1; column < pixels.size(); ++column) {
-    changes += pixels[column] != pixels[column - 1] ? 1 : 0;
+  // Each pixel that differs from the next is one change, and the next search
+  // starts at the pixel after it.
+  for (auto change = std::ranges::adjacent_find(pixels, std::ranges::not_equal_to{}); change != pixels.end();
+       change = std::ranges::adjacent_find(change + 1, pixels.end(), std::ranges::not_equal_to{})) {
+    ++changes;
   }
   return changes;
 }

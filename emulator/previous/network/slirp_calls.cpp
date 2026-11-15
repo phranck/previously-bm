@@ -23,6 +23,8 @@
 #include "core/network/clock_set.hpp"
 #include "core/text/text_line.hpp"
 #include "emulator/previous/host/prefix.h"
+#include "emulator/previous/network/frame_layout.hpp"
+#include "emulator/previous/network/frame_summary.hpp"
 #include "emulator/previous/network/rip_family.hpp"
 #include "emulator/previous/network/server_sockets.hpp"
 #include "emulator/previous/sockets/socket_calls.h"
@@ -75,8 +77,6 @@ constexpr std::size_t kQueuedPackets = 128;
 /// the NeXT's time, as `enet_slirp.c` has it (`SLIRP_RIP_SEC`). The NeXT's
 /// `routed` learns its default route from it.
 constexpr std::uint64_t kRipSeconds = 30;
-/// An Ethernet address's bytes: `6`.
-constexpr std::size_t kEthernetAddressBytes = 6;
 /// An IPv4 address's bytes: `4`.
 constexpr std::size_t kIpAddressBytes = 4;
 /// The digits of a byte in hexadecimal: `2`, as the log writes the NeXT's
@@ -88,6 +88,13 @@ struct Forward {
   int machine_port = 0;  ///< The machine's port, `42320` to `42380` in `kForwards`; `0` by default.
   int next_port = 0;     ///< The NeXT's, `20` to `80` in `kForwards`; `0` by default.
 };
+
+/// The frames each way the log names after each start of SLiRP: `32`. They
+/// cover a start of NeXTSTEP's network from its BOOTP request to NetInfo's
+/// first requests, so a start that stops on its network shows which side
+/// stopped sending. Later frames go unnamed, so a busy network cannot fill
+/// the log.
+constexpr unsigned kLoggedFrames = 32;
 
 /// The ports forwarded, set up once as SLiRP first starts: `42320` and
 /// `42321` to FTP data and control, `20` and `21`, `42322` to SSH, `22`,
@@ -110,11 +117,12 @@ struct NextNetwork {
   /// (`Timing_GetSaveTime`); `0` at the start and after each start, which
   /// the next poll sets to `kRipSeconds` from then.
   std::uint64_t rip_due = 0;
-  /// Whether a packet came from the NeXT, which the log hears once a run;
-  /// `false` at the start.
-  bool seen_in = false;
-  /// Whether one went to it, likewise; `false` at the start.
-  bool seen_out = false;
+  /// The frames from the NeXT the log named since SLiRP started, `0` to
+  /// `kLoggedFrames`; `0` at the start and after each start.
+  unsigned logged_from = 0;
+  /// The frames to the NeXT the log named as its Ethernet chip took them,
+  /// likewise.
+  unsigned logged_to = 0;
   /// Whether the log heard the queue was full, once a run; `false` at the
   /// start.
   bool told_full = false;
@@ -144,19 +152,21 @@ std::span<std::uint8_t> PacketRoom(std::size_t slot) {
 }
 
 /**
- * @brief Logs the first packet one way, after `"network: first packet "`,
- *        with its bytes.
- * @param seen Whether one was logged already; set.
+ * @brief Logs a frame one way while fewer than `kLoggedFrames` were logged
+ *        that way since SLiRP started, as `"network: frame 3 from the NeXT,
+ *        342 bytes, broadcast, UDP 68 to 67"` (`prvsly::Describe()`).
+ * @param logged The frames logged that way; counted up to `kLoggedFrames`.
  * @param way `"from"` or `"to"`.
- * @param bytes The packet's bytes.
+ * @param frame The frame.
  */
-void LogFirst(bool &seen, const char *way, int bytes) {
-  if (seen) {
+void LogFrame(unsigned &logged, const char *way, std::span<const std::uint8_t> frame) {
+  if (logged == kLoggedFrames) {
     return;
   }
-  seen = true;
+  ++logged;
   prvsly::TextLine line;
-  line << "network: first packet " << way << " the NeXT (" << bytes << " bytes)";
+  line << "network: frame " << logged << ' ' << way << " the NeXT, " << frame.size() << " bytes, ";
+  prvsly::Describe(line, prvsly::SummaryOf(frame));
   prvsly_log(line.CString());
 }
 
@@ -199,9 +209,8 @@ int slirp_can_output() {
 /**
  * @brief A packet for the NeXT, from SLiRP: it waits for the Ethernet chip.
  *
- * A RIP packet gets RIP's family for IP on the way (`prvsly::FixRipFamily`),
- * and the first packet of a run is logged. With `kQueuedPackets` waiting it
- * is dropped.
+ * A RIP packet gets RIP's family for IP on the way (`prvsly::FixRipFamily`).
+ * With `kQueuedPackets` waiting it is dropped.
  *
  * @param pkt The Ethernet frame; `NULL` is dropped.
  * @param pkt_len Its bytes, from `1` to `kPacketBytes`; any other length is
@@ -225,12 +234,15 @@ void slirp_output(const uint8_t *pkt, int pkt_len) {
   prvsly::FixRipFamily(packet, static_cast<unsigned>(AF_INET));
   prvsly::At(std::span{s_Network.lengths}, slot) = length;
   ++s_Network.count;
-  LogFirst(s_Network.seen_out, "to", pkt_len);
 }
 
 /** @brief The NeXT's Ethernet chip takes a packet, the oldest, if one waits
  *         and SLiRP runs. Previous's `ethernet.c` calls it as its receiver
- *         looks for the next packet (`enet_receive` takes it). */
+ *         looks for the next packet (`enet_receive` takes it). The first
+ *         `kLoggedFrames` after each start are logged before the chip's
+ *         receiver sees them, so the chip's line about a frame it refused
+ *         (`patches/previous/enet_log_modes.diff`) comes after the
+ *         frame's. */
 void enet_slirp_queue_poll() {
   if (!s_Network.started || s_Network.count == 0) {
     return;
@@ -239,20 +251,23 @@ void enet_slirp_queue_poll() {
   const std::size_t length = prvsly::At(std::span{s_Network.lengths}, slot);
   s_Network.first = (s_Network.first + 1) % kQueuedPackets;
   --s_Network.count;
-  enet_receive(PacketRoom(slot).data(), static_cast<int>(length));
+  const std::span<std::uint8_t> packet = PacketRoom(slot).first(length);
+  LogFrame(s_Network.logged_to, "to", packet);
+  enet_receive(packet.data(), static_cast<int>(length));
 }
 
 /**
  * @brief A packet from the NeXT, to SLiRP; dropped while SLiRP doesn't run.
- *        The first packet of a run is logged.
- * @param pkt The Ethernet frame.
- * @param pkt_len Its bytes, as Previous's Ethernet chip sent them.
+ *        The first `kLoggedFrames` after each start are logged.
+ * @param pkt The Ethernet frame; `NULL` is dropped.
+ * @param pkt_len Its bytes, as Previous's Ethernet chip sent them; below
+ *        `1` it is dropped.
  */
 void enet_slirp_input(uint8_t *pkt, int pkt_len) {
-  if (!s_Network.started) {
+  if (!s_Network.started || pkt == nullptr || pkt_len <= 0) {
     return;
   }
-  LogFirst(s_Network.seen_in, "from", pkt_len);
+  LogFrame(s_Network.logged_from, "from", std::span{pkt, static_cast<std::size_t>(pkt_len)});
   slirp_input(pkt, pkt_len);
 }
 
@@ -299,7 +314,7 @@ void enet_slirp_start(uint8_t *mac) {
     s_Network.initialized = true;
   }
   if (!s_Network.started && (!s_Network.packets.Empty() || s_Network.packets.Allocate(kQueuedPackets * kPacketBytes))) {
-    const std::span<const std::uint8_t> address{mac, kEthernetAddressBytes};
+    const std::span<const std::uint8_t> address{mac, prvsly::kEthernetAddressBytes};
     std::ranges::copy(address, std::span{client_ethaddr}.begin());
     prvsly::TextLine line;
     line << "network: SLiRP started for the NeXT's Ethernet address ";
@@ -310,6 +325,8 @@ void enet_slirp_start(uint8_t *mac) {
     s_Network.first = 0;
     s_Network.count = 0;
     s_Network.rip_due = 0;
+    s_Network.logged_from = 0;
+    s_Network.logged_to = 0;
     s_Network.started = true;
   }
   rpc_reset();  // Previous's servers, and the addresses SLiRP routes to them

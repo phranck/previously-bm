@@ -1,0 +1,200 @@
+--- a/src/scsi.c
++++ b/src/scsi.c
+@@ -134,6 +134,18 @@
+     uint8_t** shadow;
+ } SCSIdisk[ESP_MAX_DEVS];
+ 
++/* The single SCSI bus has one contiguous file transfer at a time. A batch
++ * never exceeds the guest command or crosses a shadowed block. */
++#define SCSI_BATCH_BLOCKS 16
++static struct {
++    uint8_t data[SCSI_BATCH_BLOCKS * SCSI_MAX_BLOCK];
++    uint32_t blocks;
++    uint32_t next;
++    uint32_t lba;
++    uint8_t target;
++    bool writing;
++} scsi_batch;
++
+ 
+ /* Inquiry response data */
+ #define DEVTYPE_DISK        0x00    /* Read/Write disks */
+@@ -482,6 +494,28 @@
+     SCSIbus.phase = PHASE_DI;
+ }
+ 
++/* Write a pending batch before another command can overwrite its buffer. */
++static bool scsi_flush_write_batch(void) {
++    if (!scsi_batch.writing || scsi_batch.blocks == 0) {
++        return true;
++    }
++    uint8_t target = scsi_batch.target;
++    uint32_t blocksize = SCSIdisk[target].blocksize;
++    uint64_t offset = ((uint64_t)scsi_batch.lba) * blocksize;
++    if (!File_Write(scsi_batch.data, scsi_batch.blocks * blocksize, offset, SCSIdisk[target].dsk)) {
++        SCSIdisk[target].status = STAT_CHECK_COND;
++        SCSIdisk[target].sense.key = SK_MEDIA;
++        SCSIdisk[target].sense.code = SC_WRITE_ERROR;
++        SCSIdisk[target].sense.info = scsi_batch.lba;
++        SCSIdisk[target].sense.valid = true;
++        SCSIbus.phase = PHASE_ST;
++        scsi_batch.blocks = 0;
++        return false;
++    }
++    scsi_batch.blocks = 0;
++    return true;
++}
++
+ static void scsi_write_sector(void) {
+     uint8_t target = SCSIbus.target;
+     uint64_t offset = 0;
+@@ -494,15 +528,18 @@
+     if (offset < SCSIdisk[target].size) {
+         prvsly_scsi_activity();
+         if (ConfigureParams.SCSI.nWriteProtection != WRITEPROT_ON) {
+-            if (!File_Write(scsi_buffer.data, SCSIdisk[target].blocksize, offset, SCSIdisk[target].dsk)) {
+-                SCSIdisk[target].status = STAT_CHECK_COND;
+-                SCSIdisk[target].sense.key = SK_MEDIA;
+-                SCSIdisk[target].sense.code = SC_WRITE_ERROR;
+-                SCSIdisk[target].sense.info = SCSIdisk[target].lba;
+-                SCSIdisk[target].sense.valid = true;
+-                SCSIbus.phase = PHASE_ST;
+-                return;
++            if (scsi_batch.blocks == 0) {
++                scsi_batch.target = target;
++                scsi_batch.lba = SCSIdisk[target].lba;
+             }
++            memcpy(scsi_batch.data + scsi_batch.blocks * SCSIdisk[target].blocksize,
++                   scsi_buffer.data, SCSIdisk[target].blocksize);
++            scsi_batch.blocks++;
++            if (scsi_batch.blocks == SCSI_BATCH_BLOCKS || SCSIdisk[target].blockcounter == 1) {
++                if (!scsi_flush_write_batch()) {
++                    return;
++                }
++            }
+         } else {
+             Log_Printf(LOG_SCSI_LEVEL, "[SCSI] WARNING: File write disabled!");
+             if(SCSIdisk[target].shadow) {
+@@ -550,6 +587,7 @@
+         SCSIbus.phase = PHASE_ST;
+         return;
+     }
++    scsi_batch.writing = true;
+     scsi_buffer.size = 0;
+     scsi_buffer.limit = SCSIdisk[target].blocksize;
+     scsi_buffer.disk = true;
+@@ -579,34 +617,66 @@
+                SCSIdisk[target].lba,SCSIdisk[target].blockcounter-1);
+     
+     offset = ((uint64_t)SCSIdisk[target].lba)*SCSIdisk[target].blocksize;
+-    
+-    if (offset < SCSIdisk[target].size) {
+-        prvsly_scsi_activity();
+-        if (SCSIdisk[target].shadow && SCSIdisk[target].shadow[SCSIdisk[target].lba]) {
+-            memcpy(scsi_buffer.data, SCSIdisk[target].shadow[SCSIdisk[target].lba], SCSIdisk[target].blocksize);
+-        } else if (!File_Read(scsi_buffer.data, SCSIdisk[target].blocksize, offset, SCSIdisk[target].dsk)) {
++    if (offset >= SCSIdisk[target].size) {
++        SCSIdisk[target].status = STAT_CHECK_COND;
++        SCSIdisk[target].sense.key = SK_ILLEGAL_REQ;
++        SCSIdisk[target].sense.code = SC_INVALID_LBA;
++        SCSIdisk[target].sense.info = SCSIdisk[target].lba;
++        SCSIdisk[target].sense.valid = true;
++        SCSIbus.phase = PHASE_ST;
++        return;
++    }
++
++    prvsly_scsi_activity();
++    if (!scsi_batch.writing && scsi_batch.blocks > 0) {
++        memcpy(scsi_buffer.data, scsi_batch.data + scsi_batch.next * SCSIdisk[target].blocksize,
++               SCSIdisk[target].blocksize);
++        scsi_batch.next++;
++        scsi_batch.blocks--;
++    } else if (SCSIdisk[target].shadow && SCSIdisk[target].shadow[SCSIdisk[target].lba]) {
++        memcpy(scsi_buffer.data, SCSIdisk[target].shadow[SCSIdisk[target].lba], SCSIdisk[target].blocksize);
++        scsi_batch.blocks = 0;
++    } else {
++        uint32_t blocks = SCSIdisk[target].blockcounter;
++        uint64_t available = (SCSIdisk[target].size - offset) / SCSIdisk[target].blocksize;
++        if (blocks > SCSI_BATCH_BLOCKS) {
++            blocks = SCSI_BATCH_BLOCKS;
++        }
++        if (available < blocks) {
++            blocks = (uint32_t)available;
++        }
++        if (blocks == 0) {
++            blocks = 1; /* Let File_Read report a partial final block. */
++        }
++        if (SCSIdisk[target].shadow) {
++            uint32_t index;
++            for (index = 0; index < blocks; index++) {
++                if (SCSIdisk[target].shadow[SCSIdisk[target].lba + index]) {
++                    blocks = index;
++                    break;
++                }
++            }
++        }
++        if (!File_Read(scsi_batch.data, blocks * SCSIdisk[target].blocksize, offset, SCSIdisk[target].dsk)) {
+             SCSIdisk[target].status = STAT_CHECK_COND;
+             SCSIdisk[target].sense.key = SK_MEDIA;
+             SCSIdisk[target].sense.code = SC_UNRECOVERED_READ;
+             SCSIdisk[target].sense.info = SCSIdisk[target].lba;
+             SCSIdisk[target].sense.valid = true;
+             scsi_buffer.size = scsi_buffer.limit = 0;
++            scsi_batch.blocks = 0;
+             SCSIbus.phase = PHASE_ST;
+             return;
+         }
+-        scsi_buffer.size = scsi_buffer.limit = SCSIdisk[target].blocksize;
+-        
+-        SCSIdisk[target].lba++;
+-        SCSIdisk[target].blockcounter--;
+-    } else {
+-        SCSIdisk[target].status = STAT_CHECK_COND;
+-        SCSIdisk[target].sense.key = SK_ILLEGAL_REQ;
+-        SCSIdisk[target].sense.code = SC_INVALID_LBA;
+-        SCSIdisk[target].sense.info = SCSIdisk[target].lba;
+-        SCSIdisk[target].sense.valid = true;
+-        
+-        SCSIbus.phase = PHASE_ST;
++        memcpy(scsi_buffer.data, scsi_batch.data, SCSIdisk[target].blocksize);
++        scsi_batch.target = target;
++        scsi_batch.next = 1;
++        scsi_batch.blocks = blocks - 1;
++        scsi_batch.writing = false;
+     }
++    scsi_buffer.size = scsi_buffer.limit = SCSIdisk[target].blocksize;
++    SCSIdisk[target].lba++;
++    SCSIdisk[target].blockcounter--;
+ }
+ static void SCSI_ReadSector(uint8_t *cdb) {
+     uint8_t target = SCSIbus.target;
+@@ -919,6 +989,14 @@
+ static void SCSI_Command(uint8_t *cdb) {
+     uint8_t opcode = cdb[0];
+     uint8_t target = SCSIbus.target;
++
++    if (!scsi_flush_write_batch()) {
++        SCSIdisk[target].message = MSG_COMPLETE;
++        return;
++    }
++    scsi_batch.blocks = 0;
++    scsi_batch.next = 0;
++    scsi_batch.writing = false;
+     
+     /* First check for LUN-independent commands */
+     switch (opcode) {
+@@ -1138,6 +1216,14 @@
+ }
+ 
+ void SCSI_Eject(uint8_t i) {    
++    if (scsi_batch.target == i) {
++        if (!scsi_flush_write_batch()) {
++            return;
++        }
++        scsi_batch.blocks = 0;
++        scsi_batch.next = 0;
++        scsi_batch.writing = false;
++    }
+     SCSIdisk[i].dsk = File_Close(SCSIdisk[i].dsk);
+     SCSIdisk[i].size = 0;
+     SCSIdisk[i].readonly = false;

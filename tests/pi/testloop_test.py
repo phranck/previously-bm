@@ -8,7 +8,9 @@ is not shut down cleanly, of a native Previous action, of its power
 key, which is never pressed on a NeXT that is off or starting, of an open F12
 menu closed before the power key, of a NeXT that switches itself off while the
 Pi's log file starts anew, of a restart that comes without a reply to the
-reboot request, of the lease of tests/pi/pilock.py that every command
+reboot request, of restart() alone, which sends no kernel, of the log's text
+from the last start on, from the current log or the older one, of the older log
+the admin serves or does not have, of the lease of tests/pi/pilock.py that every command
 reaching a Pi, status aside, needs before it sends anything, and of the names
 the other scripts take from testloop, which have to be defined in it.
 
@@ -51,8 +53,9 @@ LATE_SECONDS = 1.0
 MANY_RESETS = 6
 # An admin that never answers.
 ALWAYS_RESETS = 10 ** 6
-# An HTTP error, which is an answer.
+# An HTTP error, which is an answer, and one that says a file is not there.
 FORBIDDEN = 403
+NOT_FOUND = 404
 # The boots a restarting Pi reports in its status: before the restart, then after it.
 BOOT_BEFORE = "the boot before the restart"
 BOOT_AFTER = "the boot after the restart"
@@ -412,7 +415,7 @@ class Quick(unittest.TestCase):
              "POWER_KEY_REPEAT_SECONDS", "SHUTDOWN_WAIT_SECONDS", "key", "wait_for_screen", "shows",
              "runs", "require_test_build", "read_log", "status", "put", "shutdown",
              "request", "RESTART_GRACE_SECONDS", "POLL_SECONDS", "addresses", "UPLOAD_PIECE_BYTES",
-             "tree_commit", "RESTART_WAIT_SECONDS", "exchange")
+             "tree_commit", "RESTART_WAIT_SECONDS", "exchange", "read_older_log")
 
     def setUp(self):
         self.saved = {name: getattr(testloop, name) for name in self.NAMES if hasattr(testloop, name)}
@@ -1073,6 +1076,125 @@ class RotatedLogTest(Quick):
         testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.shutdown("next4")
         self.assertEqual(presses, [testloop.USAGE_RETURN])
+
+
+class RestartTest(Quick):
+    """restart() is the restart half of restart_into(): it sends no kernel."""
+
+    def stand_ins(self):
+        """A Pi that restarts on the reboot request and whose kernel goes onto its card in pieces; returns the list of
+        the steps taken in order."""
+        steps = []
+
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            steps.append(path)
+            return b"{}"
+
+        testloop.request = request
+        testloop.status = lambda host: {"boot": BOOT_AFTER if "/api/reboot" in steps else BOOT_BEFORE,
+                                        "commit": "abc", "test_build": True}
+        testloop.put = lambda host, path: steps.append("put")
+        testloop.RESTART_GRACE_SECONDS = 0
+        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
+        return steps
+
+    def test_restart_alone_sends_no_kernel(self):
+        steps = self.stand_ins()
+        after = testloop.restart("next5", "abc")
+        self.assertEqual(after["boot"], BOOT_AFTER)
+        self.assertEqual(steps, ["/api/reboot"])
+
+    def test_restart_into_puts_the_kernel_and_then_restarts(self):
+        steps = self.stand_ins()
+        after = testloop.restart_into("next5", "previously-pi5.img", "abc")
+        self.assertEqual(after["boot"], BOOT_AFTER)
+        self.assertEqual(steps, ["put", "/api/reboot"])
+
+    def test_restart_refuses_another_kernel_than_the_one_expected(self):
+        self.stand_ins()
+        with self.assertRaises(testloop.TestLoopError) as raised:
+            testloop.restart("next5", "another")
+        self.assertIn("another", str(raised.exception))
+
+
+# The banner a start of the Pi writes, as the log holds it with its time (boards/raspberry-pi/kernel/pi_kernel.cpp), and
+# the line of the first start's banner and of the second's in the logs the tests make.
+FIRST_START_BANNER = "Nov 11 07:00:00.00 prvsly: Previously 0.2.0 (abc, Previous r1858)"
+SECOND_START_BANNER = "Nov 11 08:00:00.00 prvsly: Previously 0.2.0 (def, Previous r1858)"
+# A line of the log that is no banner.
+BODY_LINE = "Nov 11 07:00:01.00 prvsly: the NeXT starts"
+# The route of the admin's older log (kEntryLogOlder in interface/admin-listed-files/listed_files.hpp) and the reason it
+# gives where there is none (kReasonListedFileUnavailable in interface/admin-listed-files/listed_file_routes.hpp).
+OLDER_LOG_ROUTE = "/api/file/log-older"
+REASON_FILE_UNAVAILABLE = "file.unavailable"
+
+
+def log_text(*lines):
+    """LINES as the text of a log file: each line ends with a line end."""
+    return "".join(line + "\n" for line in lines)
+
+
+class LogSinceStartTest(Quick):
+    """The log's text from the last start on, from the current file or, where that begins after the start, from the
+    older one and the current one."""
+
+    def test_the_text_begins_at_the_banner_in_the_current_log(self):
+        current = log_text(BODY_LINE, FIRST_START_BANNER, BODY_LINE)
+        self.assertEqual(testloop.text_since_start(current, ""), log_text(FIRST_START_BANNER, BODY_LINE))
+
+    def test_the_last_of_several_banners_counts(self):
+        current = log_text(FIRST_START_BANNER, BODY_LINE, SECOND_START_BANNER, BODY_LINE)
+        self.assertEqual(testloop.text_since_start(current, ""), log_text(SECOND_START_BANNER, BODY_LINE))
+
+    def test_a_current_log_without_a_banner_continues_the_last_start_of_the_older_one(self):
+        older = log_text(FIRST_START_BANNER, BODY_LINE, SECOND_START_BANNER, BODY_LINE)
+        current = log_text(BODY_LINE, "Nov 11 09:00:00.00 prvsly: later")
+        self.assertEqual(testloop.text_since_start(current, older),
+                         log_text(SECOND_START_BANNER, BODY_LINE) + current)
+
+    def test_no_banner_in_either_log_raises(self):
+        with self.assertRaises(testloop.TestLoopError) as raised:
+            testloop.text_since_start(log_text(BODY_LINE), log_text(BODY_LINE))
+        self.assertIn(testloop.START_BANNER_MARK, str(raised.exception))
+
+    def test_a_banner_alone_on_the_last_line_without_a_line_end_counts(self):
+        self.assertEqual(testloop.text_since_start(BODY_LINE + "\n" + FIRST_START_BANNER, ""), FIRST_START_BANNER)
+
+    def test_the_older_log_is_asked_only_where_the_current_one_has_no_banner(self):
+        asked = []
+        testloop.read_log = lambda host: log_text(FIRST_START_BANNER, BODY_LINE)
+        testloop.read_older_log = lambda host: asked.append(host) or ""
+        self.assertEqual(testloop.log_since_start("next5"), log_text(FIRST_START_BANNER, BODY_LINE))
+        self.assertEqual(asked, [])
+        testloop.read_log = lambda host: log_text(BODY_LINE)
+        older_log = log_text(FIRST_START_BANNER)
+        testloop.read_older_log = lambda host: asked.append(host) or older_log
+        self.assertEqual(testloop.log_since_start("next5"), older_log + log_text(BODY_LINE))
+        self.assertEqual(asked, ["next5"])
+
+
+class OlderLogTest(Quick):
+    """The older log comes through the admin's route for it, signed in, and is empty where the Pi has none."""
+
+    def test_the_older_log_is_its_text(self):
+        with StandInAdmin(bodies={OLDER_LOG_ROUTE: log_text(FIRST_START_BANNER).encode("utf-8")}) as admin:
+            self.assertEqual(testloop.read_older_log(admin.host), log_text(FIRST_START_BANNER))
+            self.assertEqual(admin.paths("GET"), [OLDER_LOG_ROUTE])
+
+    def test_a_pi_without_an_older_log_gives_an_empty_one(self):
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            raise testloop.Refused(method, path, NOT_FOUND, json.dumps({"ok": False, "reason": REASON_FILE_UNAVAILABLE}))
+
+        testloop.request = request
+        self.assertEqual(testloop.read_older_log("next5"), "")
+
+    def test_any_other_refusal_is_passed_on(self):
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            raise testloop.Refused(method, path, FORBIDDEN, json.dumps({"ok": False, "reason": "password.refused"}))
+
+        testloop.request = request
+        with self.assertRaises(testloop.Refused):
+            testloop.read_older_log("next5")
 
 
 def testloop_names(path):

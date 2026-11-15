@@ -2,8 +2,10 @@
 """Tests of checks.py's logic that needs no Pi: reading the stream, working
 out the speed from two readings of the structured state, waiting for the F12
 menu and for the NeXT to run in that state, shutting NeXTSTEP down from its
-Power panel, switching the NeXT on, putting a kernel on the Pi with --kernel,
-finding the title bar, the pointer and the drag, and counting the pixels in
+Power panel, switching the NeXT on, the start check with the lines of the name
+and the clock it waits for in the log, the scheduler check's quote of the log's
+line, putting a kernel on the Pi with --kernel, running the checks round after
+round with --times, finding the title bar, the pointer and the drag, and counting the pixels in
 which two pictures differ with ImageMagick.
 
     python3 tests/pi/checks_test.py
@@ -88,6 +90,9 @@ KERNEL_COMMIT = "abc1234"
 KERNEL_BANNER = "Previously 0.2.0 (%s, Previous r1858)" % KERNEL_COMMIT
 # The banner of a build of uncommitted changes from the same commit (version.DIRTY_SUFFIX).
 DIRTY_KERNEL_BANNER = "Previously 0.2.0 (%s-dirty, Previous r1858)" % KERNEL_COMMIT
+# The seconds a stand-in power_off() reports until the Power panel and from Return until the NeXT is off.
+PANEL_SECONDS = 12
+OFF_SECONDS = 7
 # The seconds a stand-in switch_on() reports until the Workspace.
 SWITCH_ON_SECONDS = 42
 # The asks of the status after Return until the stand-in NeXT of PowerOffTest no longer runs: `2`, so the wait has to
@@ -121,6 +126,25 @@ def next_state(running=True, dialog=testloop.NO_DIALOG, menu=False):
 SWITCHED_OFF = next_state(running=False, dialog=testloop.SWITCHED_OFF_DIALOG)
 # The yields and sleeps from another core a stand-in kernel counts in SchedulerTest: `3`.
 SCHEDULER_CALLS = 3
+# The lines of a log as the kernel writes them (log source after the time): the two first yields from another core that
+# Circle's scheduler logs, the line of the name's answer (responder.cpp) and the line of the clock (clock.cpp).
+FIRST_YIELD_LINE = ("Nov 11 08:01:00.00 circle: Yield or sleep on core 1 (return address 0x1234), tasks run on core 0 "
+                    "only")
+SECOND_YIELD_LINE = "Nov 11 08:01:05.00 circle: Yield or sleep on core 2 (return address 0x5678), tasks run on core 0 only"
+NAME_LINE = "Nov 11 08:00:10.00 network: Answers to next4.local"
+CLOCK_LINE = "Nov 11 08:00:12.00 network: Time set from NTP: 1793721706 s since 1970, UTC"
+# A line of the log that says neither, and why a log could not be read in the tests.
+OTHER_LINE = "Nov 11 08:00:01.00 prvsly: the NeXT starts"
+LOG_UNREADABLE = "the Pi did not answer"
+
+
+def log_text(*lines):
+    """LINES as the text of a log file: each line ends with a line end."""
+    return "".join(line + "\n" for line in lines)
+
+
+# A log in which Circle's scheduler took two yields from another core.
+YIELD_LOG = log_text(OTHER_LINE, FIRST_YIELD_LINE, SECOND_YIELD_LINE)
 
 
 def scheduler_state(calls):
@@ -343,11 +367,37 @@ class SchedulerTest(QuickWaits):
         self.admin([scheduler_state(0)])
         self.assertEqual(checks.check_scheduler(PI), "no yield or sleep from a core other than 0 since the Pi started")
 
-    def test_a_call_from_another_core_fails_with_the_count(self):
+    def fails(self, log=None, unreadable=False):
+        """The message check_scheduler() fails with where the state counts SCHEDULER_CALLS calls and the log since the
+        start is LOG, or cannot be read where UNREADABLE."""
         self.admin([scheduler_state(SCHEDULER_CALLS)])
-        with self.assertRaises(checks.CheckFailed) as raised:
+        reading = {"side_effect": testloop.TestLoopError(LOG_UNREADABLE)} if unreadable else {"return_value": log}
+        with unittest.mock.patch.object(testloop, "log_since_start", **reading), \
+                self.assertRaises(checks.CheckFailed) as raised:
             checks.check_scheduler(PI)
-        self.assertIn("%d yields or sleeps" % SCHEDULER_CALLS, str(raised.exception))
+        return str(raised.exception)
+
+    def test_a_call_from_another_core_fails_with_the_count(self):
+        message = self.fails(YIELD_LOG)
+        self.assertIn("%d yields or sleeps" % SCHEDULER_CALLS, message)
+
+    def test_the_failure_quotes_the_first_line_of_the_log_that_names_a_call(self):
+        message = self.fails(YIELD_LOG)
+        self.assertIn('"%s"' % FIRST_YIELD_LINE, message)
+        self.assertNotIn(SECOND_YIELD_LINE, message)
+
+    def test_a_log_without_such_a_line_or_one_that_cannot_be_read_says_so(self):
+        self.assertIn("has no line", self.fails(log_text(NAME_LINE)))
+        unreadable = self.fails(unreadable=True)
+        self.assertIn("could not be read", unreadable)
+        self.assertIn(LOG_UNREADABLE, unreadable)
+        self.assertIn("%d yields or sleeps" % SCHEDULER_CALLS, unreadable)
+
+    def test_a_kernel_that_counts_none_reads_no_log(self):
+        self.admin([scheduler_state(0)])
+        with unittest.mock.patch.object(testloop, "log_since_start") as read:
+            checks.check_scheduler(PI)
+        read.assert_not_called()
 
     def test_a_kernel_that_does_not_count_fails(self):
         for state in (next_state(), scheduler_state(None), scheduler_state(True), scheduler_state("0")):
@@ -484,6 +534,97 @@ class PowerOffTest(QuickWaits):
             checks.power_off(PI, SESSION)
         self.assertLess(time.monotonic() - started, QUICK_SECONDS + LATE_SECONDS)
         self.assertIn("did not switch itself off", str(raised.exception))
+
+
+class StartTest(QuickWaits):
+    """The start check shuts NeXTSTEP down, restarts the Pi with the kernel it runs, waits for the Workspace, and then
+    for the log since the start to hold the line of the name's answer and the line of the clock. The steps are played by
+    stand-ins, and CALLS lists them in the order they were taken."""
+
+    def setUp(self):
+        super().setUp()
+        self.calls = []
+        self.reads = 0
+        self.logs = [log_text(OTHER_LINE, NAME_LINE, CLOCK_LINE)]
+        for module, name, value in (
+                (testloop, "status", lambda host: self.calls.append("status") or {"commit": KERNEL_COMMIT}),
+                (checks, "power_off", lambda host, who: self.calls.append("power_off") or (PANEL_SECONDS, OFF_SECONDS)),
+                (checks, "extend_lease", lambda host, who: self.calls.append("extend_lease")),
+                (testloop, "restart", lambda host, expected: self.calls.append(("restart", expected))),
+                (testloop, "wait_for_screen", lambda host, name, seconds: self.calls.append((name, seconds))),
+                (testloop, "log_since_start", self.next_log),
+                (testloop, "POLL_SECONDS", QUICK_POLL_SECONDS),
+                (checks, "NETWORK_LINES_WAIT_SECONDS", QUICK_SECONDS)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def next_log(self, host):
+        """The next of LOGS, the last one over and over, as the log since the start that HOST gives."""
+        self.reads += 1
+        return self.logs.pop(0) if len(self.logs) > 1 else self.logs[0]
+
+    def failure(self):
+        """The message check_start() fails with."""
+        started = time.monotonic()
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_start(PI, SESSION)
+        self.assertLess(time.monotonic() - started, QUICK_SECONDS + LATE_SECONDS)
+        return str(raised.exception)
+
+    def test_it_holds_and_its_line_names_the_steps(self):
+        text = checks.check_start(PI, SESSION)
+        for step in ("Power panel after", "switched off", "after Return", "answered", "Workspace", "answers to its name",
+                     "clock is set"):
+            self.assertIn(step, text)
+
+    def test_the_commit_read_before_is_what_the_restart_has_to_report(self):
+        checks.check_start(PI, SESSION)
+        self.assertIn(("restart", KERNEL_COMMIT), self.calls)
+        self.assertLess(self.calls.index("status"), self.calls.index("power_off"))
+
+    def test_the_power_comes_off_before_the_restart_and_the_workspace_is_waited_for_after_it(self):
+        checks.check_start(PI, SESSION)
+        steps = [call for call in self.calls if call not in ("status", "extend_lease")]
+        self.assertEqual(steps, ["power_off", ("restart", KERNEL_COMMIT), ("workspace", checks.START_WAIT_SECONDS)])
+
+    def test_the_lease_is_extended_after_the_shutdown_and_after_the_restart(self):
+        checks.check_start(PI, SESSION)
+        self.assertEqual(self.calls[self.calls.index("power_off") + 1], "extend_lease")
+        self.assertEqual(self.calls[self.calls.index(("restart", KERNEL_COMMIT)) + 1], "extend_lease")
+
+    def test_a_log_without_the_names_line_fails_after_the_wait_and_says_so(self):
+        self.logs = [log_text(OTHER_LINE, CLOCK_LINE)]
+        message = self.failure()
+        self.assertIn("does not answer to its name", message)
+        self.assertNotIn("NTP", message)
+        self.assertGreater(self.reads, 1)
+
+    def test_a_log_without_the_clocks_line_fails_after_the_wait_and_says_so(self):
+        self.logs = [log_text(OTHER_LINE, NAME_LINE)]
+        message = self.failure()
+        self.assertIn("not set from NTP", message)
+        self.assertNotIn("its name", message)
+
+    def test_a_log_with_neither_line_says_both(self):
+        self.logs = [log_text(OTHER_LINE)]
+        message = self.failure()
+        self.assertIn("its name", message)
+        self.assertIn("NTP", message)
+
+    def test_lines_that_appear_on_a_later_reading_pass(self):
+        self.logs = [log_text(OTHER_LINE), log_text(OTHER_LINE, NAME_LINE), log_text(OTHER_LINE, NAME_LINE, CLOCK_LINE)]
+        passes = len(self.logs)
+        checks.check_start(PI, SESSION)
+        self.assertEqual(self.reads, passes)
+
+    def test_a_pi_that_comes_back_with_another_kernel_fails_the_check(self):
+        def restart(host, expected):
+            raise testloop.TestLoopError("%s restarted into another" % host)
+
+        with unittest.mock.patch.object(testloop, "restart", restart), self.assertRaises(testloop.TestLoopError):
+            checks.check_start(PI, SESSION)
+        self.assertEqual(self.reads, 0)
 
 
 class KernelTest(QuickWaits):
@@ -807,6 +948,20 @@ class CommandTest(unittest.TestCase):
         self.assertIn("scheduler", checks.DEFAULT_CHECKS)
         self.assertEqual(checks.chosen_checks(["scheduler", "restart", "cores"])[-1], "scheduler")
 
+    def test_the_start_check_runs_only_where_it_is_named_and_before_the_scheduler_check(self):
+        self.assertEqual(checks.chosen_checks(["scheduler", "start", "cores"]), ["cores", "start", "scheduler"])
+        self.assertEqual(checks.chosen_checks(["restart", "start"]), ["restart", "start"])
+        self.assertNotIn("start", checks.chosen_checks([]))
+        self.assertEqual(checks.chosen_checks([]), ["cores", "menu", "drag", "load", "scheduler"])
+
+    def test_the_checks_that_need_the_session_are_given_it(self):
+        for name in ("restart", "start"):
+            seen = []
+            with self.subTest(check=name), unittest.mock.patch.object(checks, "extend_lease"), \
+                    unittest.mock.patch.dict(checks.SESSION_CHECKS, {name: lambda host, who: seen.append((host, who)) or "ok"}):
+                self.assertEqual(checks.run_check(PI, SESSION, name), (True, "ok"))
+            self.assertEqual(seen, [(PI, SESSION)])
+
     def test_an_unknown_check_is_refused(self):
         self.assertIsNone(checks.chosen_checks(["cores", "speed"]))
 
@@ -837,6 +992,88 @@ class CommandTest(unittest.TestCase):
         with unittest.mock.patch.object(testloop, "exchange") as sent, unittest.mock.patch("sys.stderr"):
             self.assertEqual(checks.main(["next4", checks.KERNEL_OPTION, testloop.WHO_OPTION, "me"]), checks.EXIT_USAGE)
         sent.assert_not_called()
+
+    def test_the_times_option_is_taken_wherever_it_stands(self):
+        self.assertEqual(checks.take_times(["next4", "cores"]), (["next4", "cores"], 1))
+        self.assertEqual(checks.take_times(["next4", checks.TIMES_OPTION, "30", "start", "scheduler"]),
+                         (["next4", "start", "scheduler"], 30))
+        self.assertEqual(checks.take_times(["next4", "start", checks.TIMES_OPTION, "1"]), (["next4", "start"], 1))
+
+    def test_a_times_option_that_is_not_a_whole_number_of_one_or_more_is_refused(self):
+        for arguments in (["next4", checks.TIMES_OPTION],
+                          ["next4", checks.TIMES_OPTION, testloop.WHO_OPTION],
+                          ["next4", checks.TIMES_OPTION, ""],
+                          ["next4", checks.TIMES_OPTION, "0"],
+                          ["next4", checks.TIMES_OPTION, "-3"],
+                          ["next4", checks.TIMES_OPTION, "2.5"],
+                          ["next4", checks.TIMES_OPTION, "many"],
+                          ["next4", checks.TIMES_OPTION, "2", checks.TIMES_OPTION, "3"]):
+            with self.subTest(arguments=arguments):
+                self.assertIsNone(checks.take_times(arguments))
+        with unittest.mock.patch.object(testloop, "exchange") as sent, unittest.mock.patch("sys.stderr"):
+            self.assertEqual(checks.main(["next4", "cores", checks.TIMES_OPTION, "0", testloop.WHO_OPTION, "me"]),
+                             checks.EXIT_USAGE)
+        sent.assert_not_called()
+
+
+class RoundsTest(unittest.TestCase):
+    """main() runs the named checks N times, round after round, with each check played by a stand-in whose outcomes are
+    given in the order they are asked for."""
+
+    def main(self, arguments, outcomes):
+        """What main(ARGUMENTS) returns and prints on stdout, where run_check() gives the next of OUTCOMES, pairs of
+        whether a check held and its text, and the names run_check() was asked for, in order."""
+        asked = []
+        pending = list(outcomes)
+
+        def run_check(host, who, name):
+            asked.append(name)
+            return pending.pop(0)
+
+        printed = io.StringIO()
+        with unittest.mock.patch.object(testloop, "require_lease"), \
+                unittest.mock.patch.object(testloop, "status", return_value={"commit": KERNEL_COMMIT}), \
+                unittest.mock.patch.object(checks, "run_check", run_check), \
+                contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
+            returned = checks.main([PI, *arguments, testloop.WHO_OPTION, SESSION])
+        return returned, printed.getvalue(), asked
+
+    def test_without_the_option_and_with_one_round_the_lines_are_the_plain_ones(self):
+        outcomes = [(True, "cores held"), (True, "scheduler held")]
+        expected = "%s %s cores: cores held\n%s %s scheduler: scheduler held\n" % (PI, KERNEL_COMMIT, PI, KERNEL_COMMIT)
+        for arguments in (["cores", "scheduler"], ["cores", "scheduler", checks.TIMES_OPTION, "1"]):
+            with self.subTest(arguments=arguments):
+                self.assertEqual(self.main(arguments, outcomes), (checks.EXIT_OK, expected, ["cores", "scheduler"]))
+
+    def test_each_round_runs_every_check_and_its_lines_name_the_round(self):
+        returned, printed, asked = self.main(["start", "scheduler", checks.TIMES_OPTION, "3"], [(True, "held")] * 6)
+        self.assertEqual(returned, checks.EXIT_OK)
+        self.assertEqual(asked, ["start", "scheduler"] * 3)
+        self.assertEqual(printed.splitlines(),
+                         ["%s %s round %d of 3 %s: held" % (PI, KERNEL_COMMIT, number, name)
+                          for number in (1, 2, 3) for name in ("start", "scheduler")]
+                         + ["%s %s rounds: 3 of 3 held" % (PI, KERNEL_COMMIT)])
+
+    def test_a_failed_round_finishes_its_checks_and_ends_the_run(self):
+        outcomes = [(True, "held"), (True, "held"), (False, "FAILED: no clock"), (True, "held")]
+        returned, printed, asked = self.main(["start", "scheduler", checks.TIMES_OPTION, "30"], outcomes)
+        self.assertEqual(returned, checks.EXIT_FAILED)
+        self.assertEqual(asked, ["start", "scheduler"] * 2)
+        lines = printed.splitlines()
+        self.assertEqual(lines[2], "%s %s round 2 of 30 start: FAILED: no clock" % (PI, KERNEL_COMMIT))
+        self.assertEqual(lines[3], "%s %s round 2 of 30 scheduler: held" % (PI, KERNEL_COMMIT))
+        self.assertEqual(lines[-1], "%s %s rounds: 1 of 30 held, stopped after round 2" % (PI, KERNEL_COMMIT))
+        self.assertEqual(len(lines), 5)
+
+    def test_a_failure_in_the_first_round_counts_no_round_as_held(self):
+        returned, printed, _ = self.main(["cores", checks.TIMES_OPTION, "2"], [(False, "FAILED: x")])
+        self.assertEqual(returned, checks.EXIT_FAILED)
+        self.assertEqual(printed.splitlines()[-1], "%s %s rounds: 0 of 2 held, stopped after round 1" % (PI, KERNEL_COMMIT))
+
+    def test_one_round_that_fails_exits_with_one_and_prints_no_summary(self):
+        returned, printed, _ = self.main(["cores"], [(False, "FAILED: x")])
+        self.assertEqual(returned, checks.EXIT_FAILED)
+        self.assertEqual(printed, "%s %s cores: FAILED: x\n" % (PI, KERNEL_COMMIT))
 
 
 if __name__ == "__main__":

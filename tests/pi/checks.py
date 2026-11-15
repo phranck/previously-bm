@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Checks the NeXT running on a leased test Pi and prints one line a check.
 
-    checks.py HOST [--kernel FILE] [CHECK...] --who NAME
+    checks.py HOST [--kernel FILE] [--times N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load and scheduler, in that order.
-restart runs only where it is named, as it takes several minutes.
+restart and start run only where they are named, as each takes several minutes.
 
     cores      the cores' load from the admin's activity stream, and
                NeXTSTEP's speed and the i860's share over the same time, with
@@ -18,9 +18,23 @@ restart runs only where it is named, as it takes several minutes.
                share over exactly the drag
     restart    NeXTSTEP shut down from its Power panel and the NeXT switched
                on again, with the seconds each step took
+    start      NeXTSTEP shut down from its Power panel and the Pi restarted
+               with the kernel it runs, then its Workspace, and the log
+               since that start holding the line that says the Pi answers to
+               its name and the line that says its clock is set from NTP
     scheduler  the yields and sleeps Circle's scheduler took from a core
-               other than 0 since the Pi started, which have to be none; it
-               runs last, so it counts what the checks before it caused
+               other than 0 since the Pi started, which have to be none, with
+               the first of them as the Pi's log names it; it runs last, so
+               it counts what the checks before it caused
+
+--times N runs the named checks N times, round after round (a whole number of
+1 or more, 1 where it is not given). With N above 1 each line names its
+round, `HOST COMMIT round 3 of 30 NAME: TEXT`, a round in which a check did
+not hold is finished and no further round starts, and a last line says how
+many rounds held, `HOST COMMIT rounds: 30 of 30 held`, or `HOST COMMIT
+rounds: 6 of 30 held, stopped after round 7`. The exit code is 0 only where
+every round held. A kernel given with --kernel goes onto the Pi once, before
+the first round.
 
 The speed and the i860's share come from two readings of the admin's
 structured state (testloop.system_state()), one before and one after, worked
@@ -81,9 +95,9 @@ import testloop
 import kernel_build  # scripts/build, on the path testloop.py puts it on: a test build told as check_card.py tells it
 
 # The checks by their name on the command line, in the order they run. scheduler is the last, as its count holds
-# what every check before it caused.
-ALL_CHECKS = ("cores", "menu", "drag", "load", "restart", "scheduler")
-# The checks that run where none is named: all but restart.
+# what every check before it caused, the restart the start check made included.
+ALL_CHECKS = ("cores", "menu", "drag", "load", "restart", "start", "scheduler")
+# The checks that run where none is named: all but restart and start.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -227,8 +241,30 @@ RUN_WAIT_SECONDS = 30
 # How long the menu check waits for the F12 menu to show and to close, in seconds: `120`.
 MENU_WAIT_SECONDS = 120
 
+# How long the start check waits for the log since the Pi's start to hold the line of the name's answer and the line of
+# the clock, in seconds: `120`, counted from the Workspace. The network brings both up some seconds after the start.
+NETWORK_LINES_WAIT_SECONDS = 120
+# The line the network logs once the Pi answers to its name (responder.cpp), the name `next4` and its `.local`
+# following `Answers to `, and the part of the line it logs once the clock is set from NTP (clock.cpp).
+NAME_LINE_PATTERN = re.compile(r"Answers to \S+\.local")
+CLOCK_LINE_MARK = "Time set from NTP: "
+# What a missing line means, as the start check's failure names it.
+NAME_MISSING = "the Pi does not answer to its name"
+CLOCK_MISSING = "its clock is not set from NTP"
+# What the first yield or sleep Circle's scheduler takes from a core other than 0 logs begins with: `Yield or sleep on
+# core`, followed by the core and the return address.
+SCHEDULER_LOG_MARK = "Yield or sleep on core"
+
 # The option that names a kernel to put on the Pi before the checks: `--kernel FILE`.
 KERNEL_OPTION = "--kernel"
+# The option that says how often the named checks run, round after round: `--times N`.
+TIMES_OPTION = "--times"
+# The fewest rounds, and the number of them where TIMES_OPTION is not given: `1`.
+TIMES_MIN = 1
+# What the number after TIMES_OPTION is made of: digits only.
+TIMES_PATTERN = re.compile(r"[0-9]+")
+# The number of the first round: `1`.
+FIRST_ROUND = 1
 # How long the checks wait after the Workspace of a kernel put on the Pi with KERNEL_OPTION shows, before the first
 # check, in seconds: `60`.
 SETTLE_AFTER_START_SECONDS = 60
@@ -826,14 +862,30 @@ def check_load(host):
     return "dragged for %d s: cores %s; %s" % (dragged, loads_text(loads), speed_text(shares_between(before, after)))
 
 
+def first_scheduler_call(host):
+    """What HOST's log since its start says of the first yield or sleep Circle's scheduler took from a core other than
+    0, as a clause of the scheduler check's failure: the line that holds SCHEDULER_LOG_MARK, in quotes, or that the log
+    has none or could not be read."""
+    try:
+        log = testloop.log_since_start(host)
+    except testloop.TestLoopError as failure:
+        return "the Pi's log could not be read: %s" % failure
+    for line in log.splitlines():
+        if SCHEDULER_LOG_MARK in line:
+            return 'the first, as the Pi\'s log has it: "%s"' % line.strip()
+    return 'the Pi\'s log has no line with "%s"' % SCHEDULER_LOG_MARK
+
+
 def check_scheduler(host):
     """No yield and no sleep reached Circle's scheduler from a core other than 0 since HOST started
     (scheduler_calls()). The scheduler contains such a call and logs the first with its core and its return address,
-    so one that is counted has done no harm and still names a caller that has to go."""
+    so one that is counted has done no harm and still names a caller that has to go. Where the count is not 0, the
+    failure quotes that line of HOST's log since its start (first_scheduler_call()); the count is the reason the check
+    fails."""
     calls = scheduler_calls(testloop.system_state(host))
     if calls:
-        raise CheckFailed("Circle's scheduler took %d yields or sleeps from a core other than 0 since the Pi started; "
-                          "the Pi's log names the first with its return address" % calls)
+        raise CheckFailed("Circle's scheduler took %d yields or sleeps from a core other than 0 since the Pi started; %s"
+                          % (calls, first_scheduler_call(host)))
     return "no yield or sleep from a core other than 0 since the Pi started"
 
 
@@ -893,6 +945,44 @@ def check_restart(host, who):
     start = switch_on(host)
     return "Power panel after %d s, switched off %d s after Return, Workspace %d s after it was switched on" % (
         panel, off, start)
+
+
+def wait_for_network_lines(host):
+    """Waits until HOST's log since its start (testloop.log_since_start()) holds the line that says the Pi answers to
+    its name (NAME_LINE_PATTERN) and the line that says its clock is set from NTP (CLOCK_LINE_MARK), asking every
+    testloop.POLL_SECONDS. Raises CheckFailed after NETWORK_LINES_WAIT_SECONDS and says which of them is missing
+    (NAME_MISSING, CLOCK_MISSING)."""
+    deadline = time.monotonic() + NETWORK_LINES_WAIT_SECONDS
+    while True:
+        log = testloop.log_since_start(host)
+        missing = [meaning for holds, meaning in ((NAME_LINE_PATTERN.search(log), NAME_MISSING),
+                                                  (CLOCK_LINE_MARK in log, CLOCK_MISSING)) if not holds]
+        if not missing:
+            return
+        if time.monotonic() >= deadline:
+            raise CheckFailed("%s within %d s of the Workspace" % (" and ".join(missing), NETWORK_LINES_WAIT_SECONDS))
+        time.sleep(testloop.POLL_SECONDS)
+
+
+def check_start(host, who):
+    """The Pi started with the kernel it runs: NeXTSTEP shut down from its Power panel (power_off()), the Pi restarted
+    with the kernel on its card, which has to report the commit it reported before as a test build
+    (testloop.restart()), the Workspace within START_WAIT_SECONDS, and the log since the start holding the lines of the
+    name and the clock (wait_for_network_lines()). The lease is extended after the shutdown and after the restart.
+    Returns the seconds each step took."""
+    commit = testloop.status(host).get("commit")
+    panel, off = power_off(host, who)
+    extend_lease(host, who)
+    restarted = time.monotonic()
+    testloop.restart(host, commit)
+    answered = time.monotonic()
+    extend_lease(host, who)
+    testloop.wait_for_screen(host, "workspace", START_WAIT_SECONDS)
+    workspace = time.monotonic()
+    wait_for_network_lines(host)
+    return ("Power panel after %d s, switched off %d s after Return, Pi answered %d s after the restart request, "
+            "Workspace %d s after that, answers to its name and its clock is set"
+            % (panel, off, answered - restarted, workspace - answered))
 
 
 def switched_on_again(host, who):
@@ -958,16 +1048,19 @@ def run_check(host, who, name):
     """Runs the check NAME on HOST for WHO. Returns whether it held and the text of its line."""
     extend_lease(host, who)
     try:
-        if name == "restart":
-            return True, check_restart(host, who)
+        if name in SESSION_CHECKS:
+            return True, SESSION_CHECKS[name](host, who)
         return True, CHECKS[name](host)
     except testloop.TestLoopError as error:
         return False, "FAILED: %s" % error
 
 
-# The checks but restart, which needs the session as well, by their name on the command line.
+# The checks that need only the Pi, by their name on the command line.
 CHECKS = {"cores": check_cores, "menu": check_menu, "drag": check_drag, "load": check_load,
           "scheduler": check_scheduler}
+# The checks that need the session as well, as they extend its lease between their steps, by their name on the command
+# line.
+SESSION_CHECKS = {"restart": check_restart, "start": check_start}
 
 
 def chosen_checks(names):
@@ -992,20 +1085,70 @@ def take_kernel(arguments):
     return rest, arguments[index + 1]
 
 
+def take_times(arguments):
+    """ARGUMENTS without TIMES_OPTION and the number after it, and that number, TIMES_MIN where ARGUMENTS name none; or
+    None in place of both where TIMES_OPTION has no whole number of TIMES_MIN or more after it, or comes more than
+    once."""
+    if TIMES_OPTION not in arguments:
+        return list(arguments), TIMES_MIN
+    index = arguments.index(TIMES_OPTION)
+    rest = arguments[:index] + arguments[index + 2:]
+    number = arguments[index + 1] if index + 1 < len(arguments) else ""
+    if TIMES_OPTION in rest or not TIMES_PATTERN.fullmatch(number) or int(number) < TIMES_MIN:
+        return None
+    return rest, int(number)
+
+
 def usage():
     """Prints the module's docstring and returns EXIT_USAGE."""
     print(__doc__.strip(), file=sys.stderr)
     return EXIT_USAGE
 
 
+def round_label(number, times):
+    """What a line of round NUMBER of TIMES begins its check's name with: `round 3 of 30 `, and nothing where there is
+    only one round, so that a single round prints the lines it always printed."""
+    return "round %d of %d " % (number, times) if times > TIMES_MIN else ""
+
+
+def run_round(host, who, names, commit, label):
+    """Runs the checks NAMES on HOST for WHO and prints one line each, which begins with HOST, COMMIT and LABEL
+    (round_label()). Every check runs, whether or not one before it held. Returns whether all of them held."""
+    held = True
+    for name in names:
+        note("%s%s on %s" % (label, name, host))
+        passed, text = run_check(host, who, name)
+        held = held and passed
+        print("%s %s %s%s: %s" % (host, commit, label, name, text), flush=True)
+    return held
+
+
+def run_rounds(host, who, names, times, commit):
+    """Runs the checks NAMES on HOST for WHO in TIMES rounds (run_round()), and stops after the first round in which a
+    check did not hold. Where there is more than one round, a last line says how many held and where the run stopped.
+    Returns whether every round held."""
+    held_rounds = 0
+    for number in range(FIRST_ROUND, times + FIRST_ROUND):
+        if not run_round(host, who, names, commit, round_label(number, times)):
+            break
+        held_rounds += 1
+    if times > TIMES_MIN:
+        print("%s %s rounds: %d of %d held%s" % (host, commit, held_rounds, times,
+                                                 "" if held_rounds == times
+                                                 else ", stopped after round %d" % (held_rounds + FIRST_ROUND)),
+              flush=True)
+    return held_rounds == times
+
+
 def main(arguments):
     """Runs the checks ARGUMENTS name on the Pi they name (see the module's docstring), after putting the kernel they
-    name on it, and returns the exit code."""
+    name on it, as often as they say, and returns the exit code."""
     arguments, who = testloop.take_who(arguments)
-    taken = take_kernel(arguments)
+    with_kernel_taken = take_kernel(arguments)
+    taken = take_times(with_kernel_taken[0]) if with_kernel_taken is not None else None
     if taken is None or not taken[0] or testloop.WHO_OPTION in taken[0]:
         return usage()
-    arguments, kernel = taken
+    (arguments, times), kernel = taken, with_kernel_taken[1]
     host, names = arguments[0], chosen_checks(arguments[1:])
     if names is None:
         return usage()
@@ -1015,13 +1158,7 @@ def main(arguments):
         if kernel is not None:
             extend_lease(host, who)
             put_kernel(host, kernel, who)
-        commit = testloop.status(host).get("commit")
-        held = True
-        for name in names:
-            note("%s on %s" % (name, host))
-            passed, text = run_check(host, who, name)
-            held = held and passed
-            print("%s %s %s: %s" % (host, commit, name, text), flush=True)
+        held = run_rounds(host, who, names, times, testloop.status(host).get("commit"))
     except testloop.NoLease as refusal:
         print("checks: %s" % refusal, file=sys.stderr)
         return refusal.exit_code

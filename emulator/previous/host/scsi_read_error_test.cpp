@@ -6,8 +6,9 @@
 // CONDITION with their sense codes and blocks. Each block reports activity and
 // each write forms one profiler step. A 17-block transfer uses one 16-block
 // file operation and one final operation, with every byte preserved in both
-// directions. Interrupted writes flush at the next command and at eject. A
-// non-data command reports no disk activity.
+// directions. First, middle and last block failures preserve the preceding
+// blocks. Tests also cover shadow boundaries, target changes and interrupted
+// writes. A non-data command reports no disk activity.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -24,11 +25,15 @@ extern "C" {
 
 void prvsly_test_fail_reads(bool fail);
 void prvsly_test_fail_writes(bool fail);
+void prvsly_test_fail_read_block(int64_t block);
+void prvsly_test_fail_write_block(int64_t block);
+void prvsly_test_shadow_writes(bool enabled);
 void prvsly_test_attach_hard_disk(uint8_t target, int64_t size);
 void prvsly_test_reset_scsi_activity(void);
 unsigned prvsly_test_scsi_activity_count(void);
 unsigned prvsly_test_file_read_count(void);
 unsigned prvsly_test_file_write_count(void);
+unsigned prvsly_test_file_close_count(void);
 }
 
 namespace {
@@ -39,6 +44,8 @@ using prvsly::test::Check;
 constexpr uint8_t kInitiator = 7;
 /// The disk's target ID: `0`.
 constexpr uint8_t kTarget = 0;
+/// A second disk's target ID: `1`.
+constexpr uint8_t kOtherTarget = 1;
 /// The IDENTIFY message for LUN `0`, which scsi.c takes the LUN from.
 constexpr uint8_t kIdentifyLun0 = 0x80;
 /// The READ (10) command.
@@ -63,6 +70,8 @@ constexpr uint8_t kOneBlock = 1;
 constexpr uint8_t kFirstBatchBlock = 5;
 /// The blocks in that transfer: `17`, one full batch and one final block.
 constexpr uint8_t kBatchBlocks = 17;
+/// The blocks in each error-injection command: `4`.
+constexpr uint8_t kErrorBatchBlocks = 4;
 /// The bytes in one block of the test disk: `512`.
 constexpr int64_t kBlockBytes = 512;
 /// The blocks on the test disk: `64`.
@@ -261,6 +270,7 @@ void TestContiguousReadsUseBatches() {
   prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
   prvsly_test_fail_reads(false);
   Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  prvsly_test_reset_scsi_activity();
   const unsigned reads_before = prvsly_test_file_read_count();
   ReadBlocksCommand(kFirstBatchBlock, kBatchBlocks);
   Check(SCSIbus.phase == PHASE_DI, name, "the command takes data-in phase");
@@ -277,6 +287,7 @@ void TestContiguousReadsUseBatches() {
   Check(matches, name, "every block keeps its own bytes across both transfers");
   Check(SCSIbus.phase == PHASE_ST, name, "the final block ends in status phase");
   Check(prvsly_test_file_read_count() == reads_before + 2, name, "17 blocks cost exactly two file reads");
+  Check(prvsly_test_scsi_activity_count() == kBatchBlocks, name, "each block reports one activity event");
 }
 
 /** @brief A 17-block write uses two file transfers and all its bytes read back. */
@@ -286,7 +297,10 @@ void TestContiguousWritesUseBatches() {
   prvsly_test_fail_writes(false);
   prvsly_test_fail_reads(false);
   Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  prvsly_test_reset_scsi_activity();
   const unsigned writes_before = prvsly_test_file_write_count();
+  const std::size_t begins_before = s_ScsiWriteBegins;
+  const std::size_t ends_before = s_ScsiWriteEnds;
   WriteBlocksCommand(kFirstBatchBlock, kBatchBlocks);
   for (uint8_t block = 0; block < kBatchBlocks; block++) {
     const uint8_t written = static_cast<uint8_t>(0x80U + block);
@@ -297,6 +311,9 @@ void TestContiguousWritesUseBatches() {
   Check(SCSIbus.phase == PHASE_ST, name, "the final block ends in status phase");
   Check(SCSIdisk_Send_Status() == kStatusGood, name, "and its status is GOOD");
   Check(prvsly_test_file_write_count() == writes_before + 2, name, "17 blocks cost exactly two file writes");
+  Check(prvsly_test_scsi_activity_count() == kBatchBlocks, name, "each block reports one activity event");
+  Check(s_ScsiWriteBegins == begins_before + kBatchBlocks && s_ScsiWriteEnds == ends_before + kBatchBlocks, name,
+        "each block has one complete profiler step");
   ReadBlocksCommand(kFirstBatchBlock, kBatchBlocks);
   Check(SCSIbus.phase == PHASE_DI, name, "the written blocks can be read back");
   if (SCSIbus.phase != PHASE_DI) {
@@ -351,6 +368,155 @@ void TestInterruptedWriteFlushesAtEject() {
   Check(prvsly_test_file_write_count() == writes_before + 1, name, "ejecting the disk flushes the received block");
 }
 
+/**
+ * @brief Checks the current target's sense data after REQUEST SENSE.
+ * @param name The test's name.
+ * @param code The expected additional sense code.
+ * @param block The expected block in the information bytes.
+ */
+void CheckSense(const char *name, uint8_t code, uint8_t block) {
+  RequestSenseCommand();
+  Check(scsi_buffer.data[kSenseKeyByte] == kSenseMediumError, name, "REQUEST SENSE names a medium error");
+  Check(scsi_buffer.data[kSenseCodeByte] == code, name, "and the expected additional sense code");
+  Check(scsi_buffer.data[kSenseInfoLastByte] == block, name, "with the failing block in its information bytes");
+}
+
+/** @brief A failed batch read delivers every preceding block and reports the first failure. */
+void TestBatchReadFailuresPreservePrefix() {
+  const char *name = "batched read errors";
+  const uint8_t failures[] = {0, 2, 3};
+  for (const uint8_t failure : failures) {
+    prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+    prvsly_test_fail_read_block(kFirstBatchBlock + failure);
+    prvsly_test_reset_scsi_activity();
+    Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+    ReadBlocksCommand(kFirstBatchBlock, kErrorBatchBlocks);
+    uint8_t delivered = 0;
+    bool matches = true;
+    while (delivered < kErrorBatchBlocks && SCSIbus.phase == PHASE_DI) {
+      const uint8_t expected = static_cast<uint8_t>(kFirstBatchBlock + delivered);
+      for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+        matches = (SCSIdisk_Send_Data() == expected) && matches;
+      }
+      delivered++;
+    }
+    Check(delivered == failure, name, "exactly the blocks before the failure reach the guest");
+    Check(matches, name, "and each of them keeps its bytes");
+    Check(SCSIbus.phase == PHASE_ST, name, "the failing block ends in status phase");
+    Check(SCSIdisk_Send_Status() == kStatusCheckCondition, name, "with CHECK CONDITION");
+    Check(prvsly_test_scsi_activity_count() == static_cast<unsigned>(failure) + 1U, name,
+          "activity stops after the failing block");
+    CheckSense(name, kSenseUnrecoveredRead, kFirstBatchBlock + failure);
+  }
+}
+
+/** @brief A failed batch write keeps the preceding writes and reports the first failure. */
+void TestBatchWriteFailuresPreservePrefix() {
+  const char *name = "batched write errors";
+  const uint8_t failures[] = {0, 2, 3};
+  for (const uint8_t failure : failures) {
+    prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+    prvsly_test_fail_write_block(kFirstBatchBlock + failure);
+    prvsly_test_reset_scsi_activity();
+    Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+    const std::size_t begins_before = s_ScsiWriteBegins;
+    const std::size_t ends_before = s_ScsiWriteEnds;
+    WriteBlocksCommand(kFirstBatchBlock, kErrorBatchBlocks);
+    for (uint8_t block = 0; block < kErrorBatchBlocks && SCSIbus.phase == PHASE_DO; block++) {
+      const uint8_t written = static_cast<uint8_t>(0x80U + block);
+      for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+        SCSIdisk_Receive_Data(written);
+      }
+    }
+    Check(SCSIbus.phase == PHASE_ST, name, "the failing block ends in status phase");
+    Check(SCSIdisk_Send_Status() == kStatusCheckCondition, name, "with CHECK CONDITION");
+    Check(prvsly_test_scsi_activity_count() == static_cast<unsigned>(failure) + 1U, name,
+          "activity stops after the failing block");
+    Check(s_ScsiWriteBegins == begins_before + kErrorBatchBlocks && s_ScsiWriteEnds == ends_before + kErrorBatchBlocks,
+          name, "all received blocks have balanced profiler steps");
+    CheckSense(name, kSenseWriteError, kFirstBatchBlock + failure);
+    prvsly_test_fail_write_block(-1);
+    ReadBlocksCommand(kFirstBatchBlock, kErrorBatchBlocks);
+    Check(SCSIbus.phase == PHASE_DI, name, "the image can be read after the error");
+    if (SCSIbus.phase != PHASE_DI) {
+      return;
+    }
+    bool matches = true;
+    for (uint8_t block = 0; block < kErrorBatchBlocks; block++) {
+      const uint8_t expected = static_cast<uint8_t>(block < failure ? 0x80U + block : kFirstBatchBlock + block);
+      for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+        matches = (SCSIdisk_Send_Data() == expected) && matches;
+      }
+    }
+    Check(matches, name, "only the blocks before the failure changed on the image");
+  }
+}
+
+/** @brief A failed pending write never makes a newly selected target return stale status. */
+void TestInterruptedWriteFailureAcrossTargets() {
+  const char *name = "cross-target write error";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  prvsly_test_attach_hard_disk(kOtherTarget, kDiskBlocks * kBlockBytes);
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the first disk is selected");
+  WriteBlocksCommand(kFirstBatchBlock, 2);
+  for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+    SCSIdisk_Receive_Data(0xA5);
+  }
+  prvsly_test_fail_write_block(kFirstBatchBlock);
+  Check(!SCSIdisk_Select(kInitiator, kOtherTarget), name, "the second disk is selected");
+  RequestSenseCommand();
+  Check(SCSIbus.phase == PHASE_DI, name, "the second target's REQUEST SENSE runs normally");
+  Check(scsi_buffer.data[kSenseKeyByte] == 0, name, "and has no error of the first target");
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the first disk can be selected again");
+  CheckSense(name, kSenseWriteError, kFirstBatchBlock);
+}
+
+/** @brief An eject completes its close even when its pending write fails. */
+void TestFailedEjectClosesImage() {
+  const char *name = "failed eject write";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  WriteBlocksCommand(kFirstBatchBlock, 2);
+  for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+    SCSIdisk_Receive_Data(0x5A);
+  }
+  prvsly_test_fail_write_block(kFirstBatchBlock);
+  const unsigned closes_before = prvsly_test_file_close_count();
+  SCSI_Eject(kTarget);
+  Check(prvsly_test_file_close_count() == closes_before + 1, name, "the failed flush still closes the image");
+  CheckSense(name, kSenseWriteError, kFirstBatchBlock);
+}
+
+/** @brief Read batches stop at a shadowed block and resume with the following file-backed block. */
+void TestReadBatchStopsAtShadowBlock() {
+  const char *name = "shadow read boundary";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  prvsly_test_shadow_writes(true);
+  for (int copy = 0; copy < 2; copy++) {
+    WriteBlocksCommand(kFirstBatchBlock + 1, kOneBlock);
+    for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+      SCSIdisk_Receive_Data(0xCC);
+    }
+  }
+  prvsly_test_shadow_writes(false);
+  const unsigned reads_before = prvsly_test_file_read_count();
+  ReadBlocksCommand(kFirstBatchBlock, 3);
+  const uint8_t expected[] = {kFirstBatchBlock, 0xCC, static_cast<uint8_t>(kFirstBatchBlock + 2)};
+  bool matches = true;
+  for (const uint8_t value : expected) {
+    Check(SCSIbus.phase == PHASE_DI, name, "the next block is in data-in phase");
+    if (SCSIbus.phase != PHASE_DI) {
+      return;
+    }
+    for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+      matches = (SCSIdisk_Send_Data() == value) && matches;
+    }
+  }
+  Check(matches, name, "file, shadow and following file blocks keep their own bytes");
+  Check(prvsly_test_file_read_count() == reads_before + 2, name, "only the two file-backed blocks reach File_Read");
+}
+
 }  // namespace
 
 int main() {
@@ -365,5 +531,10 @@ int main() {
   TestContiguousWritesUseBatches();
   TestInterruptedWriteFlushesAtNextCommand();
   TestInterruptedWriteFlushesAtEject();
+  TestBatchReadFailuresPreservePrefix();
+  TestBatchWriteFailuresPreservePrefix();
+  TestInterruptedWriteFailureAcrossTargets();
+  TestFailedEjectClosesImage();
+  TestReadBatchStopsAtShadowBlock();
   return prvsly::test::Finish();
 }

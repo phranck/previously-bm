@@ -1,0 +1,16 @@
+diff --git a/libgloss/circle/io.cpp b/libgloss/circle/io.cpp
+index 32870bf..72d62a3 100644
+--- a/libgloss/circle/io.cpp
++++ b/libgloss/circle/io.cpp
+@@ -639,11 +639,6 @@ _close (int fildes)
+         result = 0;
+     }
+ 
+-    if (CScheduler::IsActive ())
+-    {
+-        CScheduler::Get ()->Yield ();
+-    }
+-
+     return result;
+ }
+ 

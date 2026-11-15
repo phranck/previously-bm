@@ -1,6 +1,6 @@
 /**
- * @file lseek_64bit_test.cpp
- * @brief Seeks, reads and writes beyond 2 GiB through circle-newlib's real glue and FatFs.
+ * @file glue_test.cpp
+ * @brief Runs circle-newlib's real glue and FatFs on the host: seeks, reads and writes beyond 2 GiB.
  *
  * The FAT32 volume is generated one sector at a time. Its contiguous test file is larger than
  * 2 GiB without requiring an image of that size on the host.
@@ -74,7 +74,7 @@ namespace {
 using prvsly::test::Check;
 
 /** @brief The test program's name in its check output. */
-constexpr const char *kName = "circle-newlib 64-bit seek";
+constexpr const char *kName = "circle-newlib glue";
 /** @brief The bytes in every FAT32 sector. */
 constexpr DWORD kSectorBytes = 512;
 /** @brief The sectors in every cluster, making a cluster 32 KiB. */
@@ -410,7 +410,7 @@ DWORD get_fattime() { return 0; }
 
 }  // extern "C"
 
-/** @brief Runs the 64-bit circle-newlib seek checks. */
+/** @brief Runs the checks of circle-newlib's glue. */
 int main() {
   FATFS volume{};
   const FRESULT mounted = f_mount(&volume, "SD:", 1);

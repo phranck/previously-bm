@@ -24,7 +24,7 @@ CIRCLE_NEWLIB_TEST_FLAGS = -Ipatches/circle-newlib/stubs -Itests/circle/stubs \
 CIRCLE_NEWLIB_TEST_HEADERS := $(wildcard patches/circle-newlib/stubs/*.h patches/circle-newlib/stubs/*.hpp) \
                               $(wildcard patches/circle-newlib/stubs/circle/*.h patches/circle-newlib/stubs/circle/*.hpp) \
                               $(wildcard patches/circle-newlib/stubs/circle/*/*.h patches/circle-newlib/stubs/circle/*/*.hpp)
-CUSTOM_TESTS += patches/circle-newlib/lseek_64bit_test
+CUSTOM_TESTS += patches/circle-newlib/glue_test
 
 $(CIRCLE_NEWLIB_COPY)/.patched: $(CIRCLE_NEWLIB_PATCHES)
 	@rm -rf $(CIRCLE_NEWLIB_COPY) && mkdir -p $(CIRCLE_NEWLIB_COPY)
@@ -40,7 +40,7 @@ $(CIRCLE_NEWLIB_TEST_OBJECTS): $(OUT)/patches/circle-newlib/%.o: $(CIRCLE_NEWLIB
 	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_NEWLIB_TEST_FLAGS) -Wall -c -o $@ \
 		$(CIRCLE_NEWLIB_COPY)/libgloss/circle/$*.cpp
 
-$(OUT)/patches/circle-newlib/lseek_64bit_test: patches/circle-newlib/lseek_64bit_test.cpp \
+$(OUT)/patches/circle-newlib/glue_test: patches/circle-newlib/glue_test.cpp \
     $(CIRCLE_NEWLIB_TEST_OBJECTS) $(CIRCLE_NEWLIB_FATFS_OBJECTS) core/testing/check.hpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< \

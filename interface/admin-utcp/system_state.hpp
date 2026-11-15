@@ -3,10 +3,10 @@
  * @brief One snapshot of the machine and Previous, read and written alike for `GET /api/test/system-state` and the events of `GET /api/test/events`.
  *
  * The run state is what tells a change of the NeXT's state: the kernel's build
- * and start, what Previous is doing, with the dialog the NeXT waits in and
- * whether NeXTSTEP shows its Workspace or its Power panel, and whether a
- * NeXTdimension's i860 is halted and which faults it has taken. The system state adds the machine's
- * names, the calls the scheduler took from another core, the display, the
+ * and start, the HDMI ports a display is plugged into, what Previous is doing,
+ * with the dialog the NeXT waits in and whether NeXTSTEP shows its Workspace
+ * or its Power panel, and whether a NeXTdimension's i860 is halted and which
+ * faults it has taken. The system state adds the machine's names, the calls the scheduler took from another core, the display, the
  * counters the NeXT's speed is measured by, whether the F12 menu shows, the
  * start device and the drives, which the route answers and an event leaves
  * out, because ten drives do not fit one event (`kEventBytesMax`), the
@@ -40,7 +40,7 @@ struct DimensionRun {
 
 /** @brief What the kernel is and what Previous is doing: the part of the state whose change an event reports. */
 struct RunState {
-  MachineFacts facts{};                               ///< The kernel's model, build, uptime and start (`Platform::Facts()`); empty and `0` by default.
+  MachineFacts facts{};                               ///< The kernel's model, build, uptime, start and HDMI ports with a display (`Platform::Facts()`); empty and `0` by default.
   /// What Previous is doing: whether the NeXT runs, whether it can be switched on, its starts, its running seconds,
   /// the dialog it waits in and what NeXTSTEP shows, all from one moment (`EmulatorSource::Run()`); as `EmulatorRun`
   /// has them by default.
@@ -101,10 +101,12 @@ void WriteSystemState(json::Writer &body, const SystemState &state);
 /**
  * @brief Writes the run state as an event carries it: the `kernel`, `previous` and `dimension` members without the clocks.
  *
- * The object holds `kernel` with `commit`, `test_build` and `boot`,
- * `previous` with `running`, `ready`, `starts`, `pending_requests`, `dialog`
- * and `screen`, and `dimension`, each written as `WriteSystemState()` writes
- * it. `screen` is `workspace` while NeXTSTEP shows its Workspace, `power_panel`
+ * The object holds `kernel` with `commit`, `test_build`, `boot` and
+ * `hdmi_displays`, the numbers of the HDMI ports a display is plugged into in
+ * ascending order, `[]` without one, so plugging a display in or out is an
+ * event, `previous` with `running`, `ready`, `starts`, `pending_requests`,
+ * `dialog` and `screen`, and `dimension`, each written as `WriteSystemState()`
+ * writes it. `screen` is `workspace` while NeXTSTEP shows its Workspace, `power_panel`
  * while it shows its Power panel and `other` otherwise (`next::ScreenName()`),
  * so a client waits for either on the events, without a screenshot.
  * Both `uptime_seconds` are left out, because they change every second, so two

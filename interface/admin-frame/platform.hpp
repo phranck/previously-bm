@@ -29,6 +29,11 @@ struct MachineFacts {
   /// the machine started. Each is a fault in the kernel, which the scheduler contains and counts, and the structured
   /// state answers the count (`WriteSystemState()`); `0` by default and on a machine without such a scheduler.
   std::uint32_t secondary_core_scheduler_calls = 0;
+  /// The machine's HDMI ports a display is plugged into, a bit for each port: bit `0` for HDMI0, bit `1` for HDMI1,
+  /// read anew for every state. The structured state and its events answer them as `kernel.hdmi_displays`, the list
+  /// of the ports' numbers (`WriteSystemState()`), so a display plugged in or out is an event. `0`, none, by default,
+  /// without a display, and on a machine without HDMI ports.
+  std::uint8_t hdmi_displays = 0;
 };
 
 /** @brief What the machine does once the answer that asked for it is out (`Answer::RequestPower()`). */
@@ -83,7 +88,7 @@ public:
 
   /**
    * @brief What the machine says about itself.
-   * @return Its model, its build's commit, its uptime, whether the build is a test build, the name of the start it is in and the calls its scheduler took from another core; the views stay valid as long as the platform.
+   * @return Its model, its build's commit, its uptime, whether the build is a test build, the name of the start it is in, the calls its scheduler took from another core and the HDMI ports a display is plugged into; the views stay valid as long as the platform.
    */
   [[nodiscard]] virtual MachineFacts Facts() const = 0;
 

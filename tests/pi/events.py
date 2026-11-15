@@ -3,7 +3,8 @@
 
 The admin streams it at GET /api/test/events (interface/admin-utcp/state_stream.hpp)
 as Server-Sent Events: one event of kind state at once, and one more whenever
-the state changes. A state names the kernel's commit, test_build and boot,
+the state changes. A state names the kernel's commit, test_build, boot and
+hdmi_displays, the numbers of the HDMI ports a display is plugged into,
 Previous's running, ready, starts, pending_requests, dialog and screen, what
 NeXTSTEP shows (testloop.SCREEN_MEMBER: workspace, power_panel or other),
 without the clocks, and the NeXTdimension's i860: whether it is halted, how
@@ -15,7 +16,7 @@ happened, or null while no board is active.
 prints one line per event and flushes it at once, so a watcher of the output,
 such as Claude Code's Monitor, learns of each change as it happens:
 
-    14:02:07 next5 state running=true dialog=none screen=workspace starts=3 commit=abc1234 boot=0011... i860_halted=false i860_faults=data_access:2 i860_last=data_access@0xf8001000
+    14:02:07 next5 state running=true dialog=none screen=workspace starts=3 commit=abc1234 boot=0011... hdmi_displays=[1] i860_halted=false i860_faults=data_access:2 i860_last=data_access@0xf8001000
 
 The i860's faults are the kinds with a count above 0, or none, and its last
 fault is none before the first. Without a board the line ends in
@@ -94,7 +95,11 @@ TIME_FORMAT = "%H:%M:%S"
 # on the line).
 LINE_MEMBERS = (("previous", "running", "running"), ("previous", "dialog", "dialog"),
                 ("previous", "screen", "screen"), ("previous", "starts", "starts"),
-                ("kernel", "commit", "commit"), ("kernel", "boot", "boot"))
+                ("kernel", "commit", "commit"), ("kernel", "boot", "boot"),
+                ("kernel", "hdmi_displays", "hdmi_displays"))
+# How a line writes a value that is no string, as JSON without spaces, so a
+# list such as the HDMI ports stays one word: `,` between items and `:` after a key.
+JSON_SEPARATORS = (",", ":")
 # The member of a state that names the NeXTdimension's i860, null while no
 # board is active, and its members (WriteRunStateWithoutClocks() in
 # interface/admin-utcp/system_state.hpp).
@@ -288,8 +293,8 @@ def wait_for_state(host, condition, seconds, source=events):
 
 def word(value):
     """VALUE as a line names it: a string as it is, anything else as JSON
-    writes it, such as true or null."""
-    return value if isinstance(value, str) else json.dumps(value)
+    writes it with JSON_SEPARATORS, such as true, null or [0,1]."""
+    return value if isinstance(value, str) else json.dumps(value, separators=JSON_SEPARATORS)
 
 
 def dimension_words(board):
@@ -313,7 +318,7 @@ def describe(kind, data):
     the host: a state's LINE_MEMBERS as name=value and its i860 as
     dimension_words() names it, and any other event's data as JSON."""
     if kind != STATE_EVENT or not isinstance(data, dict):
-        return "%s %s" % (kind, json.dumps(data, separators=(",", ":")))
+        return "%s %s" % (kind, json.dumps(data, separators=JSON_SEPARATORS))
     members = ["%s=%s" % (name, word((data.get(part) or {}).get(member))) for part, member, name in LINE_MEMBERS]
     return "%s %s" % (kind, " ".join(members + dimension_words(data.get(DIMENSION_MEMBER))))
 

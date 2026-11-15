@@ -22,26 +22,31 @@ import testloop
 
 # A stream as the admin sends it (http::WriteEventRetry() and
 # http::WriteEvent()): the wait before a reconnect, then two state events,
-# the first with the Workspace shown and without a NeXTdimension, and the
-# second with the NeXT switched off and a halted i860 that has taken faults.
+# the first with a display on HDMI1, the Workspace shown and without a
+# NeXTdimension, and the second without a display, with the NeXT switched off
+# and a halted i860 that has taken faults.
 RECORDED_STREAM = (
     b"retry: 2000\n\n"
-    b'event: state\ndata: {"kernel":{"commit":"abc1234","test_build":true,"boot":"00112233445566778899aabbccddeeff"},'
+    b'event: state\ndata: {"kernel":{"commit":"abc1234","test_build":true,"boot":"00112233445566778899aabbccddeeff",'
+    b'"hdmi_displays":[1]},'
     b'"previous":{"running":true,"ready":true,"starts":3,"pending_requests":false,"dialog":"none","screen":"workspace"},'
     b'"dimension":null}\n\n'
-    b'event: state\ndata: {"kernel":{"commit":"abc1234","test_build":true,"boot":"00112233445566778899aabbccddeeff"},'
+    b'event: state\ndata: {"kernel":{"commit":"abc1234","test_build":true,"boot":"00112233445566778899aabbccddeeff",'
+    b'"hdmi_displays":[]},'
     b'"previous":{"running":false,"ready":true,"starts":3,"pending_requests":false,"dialog":"switched_off",'
     b'"screen":"other"},'
     b'"dimension":{"halted":true,"faults":{"unknown_instruction":0,"trap_instruction":5,"overflow":0,"instruction_access":0,'
     b'"data_access":2,"floating_point":0},"last_fault":{"kind":"data_access","address":4160753664}}}\n\n'
 )
 # The state of the first recorded event, read into Python's values.
-FIRST_STATE = {"kernel": {"commit": "abc1234", "test_build": True, "boot": "00112233445566778899aabbccddeeff"},
+FIRST_STATE = {"kernel": {"commit": "abc1234", "test_build": True, "boot": "00112233445566778899aabbccddeeff",
+                          "hdmi_displays": [1]},
                "previous": {"running": True, "ready": True, "starts": 3, "pending_requests": False, "dialog": "none",
                             "screen": "workspace"},
                "dimension": None}
 # The line events.py prints for it after the time and the host.
-FIRST_LINE = "state running=true dialog=none screen=workspace starts=3 commit=abc1234 boot=00112233445566778899aabbccddeeff dimension=null"
+FIRST_LINE = ("state running=true dialog=none screen=workspace starts=3 commit=abc1234 boot=00112233445566778899aabbccddeeff "
+              "hdmi_displays=[1] dimension=null")
 # What the line for the second names its i860 with.
 SECOND_DIMENSION = "i860_halted=true i860_faults=trap_instruction:5,data_access:2 i860_last=data_access@0xf8001000"
 # The dimension member of an i860 that runs and has taken no fault.
@@ -105,7 +110,12 @@ class DescribeTest(unittest.TestCase):
         self.assertEqual(events.describe("state", FIRST_STATE), FIRST_LINE)
 
     def test_writes_a_member_that_is_missing_as_null(self):
-        self.assertEqual(events.describe("state", {}), "state running=null dialog=null screen=null starts=null commit=null boot=null dimension=null")
+        self.assertEqual(events.describe("state", {}),
+                         "state running=null dialog=null screen=null starts=null commit=null boot=null hdmi_displays=null dimension=null")
+
+    def test_writes_the_hdmi_ports_as_one_word(self):
+        self.assertIn(" hdmi_displays=[0,1] ", events.describe("state", {"kernel": {"hdmi_displays": [0, 1]}}))
+        self.assertIn(" hdmi_displays=[] ", events.describe("state", {"kernel": {"hdmi_displays": []}}))
 
     def test_names_an_i860_without_a_fault(self):
         self.assertTrue(events.describe("state", {"dimension": QUIET_BOARD}).endswith(" i860_halted=false i860_faults=none i860_last=none"))
@@ -237,6 +247,7 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(len(lines), 3)
         self.assertRegex(lines[0], "^" + TIME_PATTERN + re.escape(self.host + " " + FIRST_LINE) + "$")
         self.assertIn("running=false dialog=switched_off screen=other", lines[1])
+        self.assertIn(" hdmi_displays=[] ", lines[1])
         self.assertTrue(lines[1].endswith(" " + SECOND_DIMENSION))
         self.assertRegex(lines[2], "^" + TIME_PATTERN + re.escape(self.host + " ended: " + events.ENDED_BY_THE_PI) + "$")
 

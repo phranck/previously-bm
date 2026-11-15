@@ -1,0 +1,41 @@
+diff --git a/libgloss/circle/io.cpp b/libgloss/circle/io.cpp
+index 72d62a3..94b6692 100644
+--- a/libgloss/circle/io.cpp
++++ b/libgloss/circle/io.cpp
+@@ -13,8 +13,6 @@
+ #include <string.h>
+ #include <stdlib.h>
+ #include <circle/input/console.h>
+-#include <circle/sched/scheduler.h>
+-#include <circle/usb/usbhcidevice.h>
+ #include <circle/string.h>
+ #include <circle/net/socket.h>
+ #include "circle_glue.h"
+@@ -46,25 +44,12 @@ namespace _CircleStdlib
+ 
+             if (mMode == ConsoleModeRead)
+             {
+-                CScheduler * const scheduler =
+-                    CScheduler::IsActive () ? CScheduler::Get () : nullptr;
+-                CUSBController * const usbhost =
+-                    CUSBHCIDevice::IsActive () ?
+-                        CUSBHCIDevice::Get () : nullptr;
+-
++                // The wait stays on the calling core. Circle's scheduler and
++                // USB plug and play belong to core 0, and any core may read.
+                 while ((nResult = mConsole.Read (pBuffer,
+                                                  static_cast<size_t> (nCount)))
+                     == 0)
+                 {
+-                    if (scheduler)
+-                    {
+-                        scheduler->Yield ();
+-                    }
+-
+-                    if (usbhost && usbhost->UpdatePlugAndPlay ())
+-                    {
+-                        mConsole.UpdatePlugAndPlay ();
+-                    }
+                 }
+             }
+ 

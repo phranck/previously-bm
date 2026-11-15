@@ -1,7 +1,7 @@
 /**
  * @file glue_test.cpp
  * @brief Runs circle-newlib's real glue and FatFs on the host: seeks, reads and writes beyond 2 GiB,
- *        and a close that stays out of Circle's scheduler.
+ *        and a close and a read of standard input that stay out of Circle's scheduler.
  *
  * The FAT32 volume is generated one sector at a time. Its contiguous test file is larger than
  * 2 GiB without requiring an image of that size on the host.
@@ -70,6 +70,12 @@ int _write(int fildes, char *buffer, int count);
  */
 int _close(int fildes);
 }
+
+/**
+ * @brief Makes a console circle-newlib's standard input, output and error, as the kernel does at its start.
+ * @param rConsole The console, which the glue keeps; called once, before the first file is opened.
+ */
+void CGlueStdioInit(CConsole &rConsole);
 
 namespace {
 
@@ -171,6 +177,8 @@ constexpr std::size_t kDirectoryClusterHighOffset = 20;
 constexpr std::size_t kDirectoryClusterLowOffset = 26;
 /** @brief The offset of a directory entry's file size. */
 constexpr std::size_t kDirectoryFileSizeOffset = 28;
+/** @brief The reads of standard input that find no input before one does: `3`, so the read has to wait. */
+constexpr unsigned kEmptyConsoleReads = 3;
 /** @brief The test file's 8.3 directory name. */
 constexpr std::array<BYTE, 11> kDirectoryName = {'B', 'I', 'G', ' ', ' ', ' ', ' ', ' ', 'I', 'M', 'G'};
 
@@ -345,6 +353,26 @@ void TestClose(int fildes) {
   Check(CScheduler::Get()->Yields() == yieldsBefore, kName, "a close does not enter Circle's scheduler");
 }
 
+/**
+ * @brief Checks that a read of standard input waits for its byte without Circle's scheduler and without USB plug and play.
+ *
+ * On the Pi the emulator's debugger reads standard input on core 1, and both belong to core 0.
+ *
+ * @param console The console behind standard input.
+ */
+void TestConsoleRead(CConsole &console) {
+  console.SetEmptyReads(kEmptyConsoleReads);
+  const unsigned yieldsBefore = CScheduler::Get()->Yields();
+  const unsigned usbUpdatesBefore = CUSBHCIDevice::Get()->Updates();
+  const unsigned consoleUpdatesBefore = console.PlugAndPlayUpdates();
+  char input = '\0';
+  const int read = _read(STDIN_FILENO, &input, 1);
+  Check(read == 1 && input == kConsoleInput, kName, "a read of standard input waits for the console's byte");
+  Check(CScheduler::Get()->Yields() == yieldsBefore, kName, "a read of standard input does not enter Circle's scheduler");
+  Check(CUSBHCIDevice::Get()->Updates() == usbUpdatesBefore && console.PlugAndPlayUpdates() == consoleUpdatesBefore, kName,
+        "a read of standard input does not update USB plug and play");
+}
+
 }  // namespace
 
 extern "C" {
@@ -427,6 +455,10 @@ DWORD get_fattime() { return 0; }
 
 /** @brief Runs the checks of circle-newlib's glue. */
 int main() {
+  // The console first, as on the Pi: the glue takes it only while no file is open.
+  static CConsole console;
+  CGlueStdioInit(console);
+  TestConsoleRead(console);
   FATFS volume{};
   const FRESULT mounted = f_mount(&volume, "SD:", 1);
   Check(mounted == FR_OK, kName, "the generated FAT32 volume mounts");

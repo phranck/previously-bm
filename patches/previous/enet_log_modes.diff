@@ -1,0 +1,134 @@
+--- a/src/ethernet.c
++++ b/src/ethernet.c
+@@ -96,6 +96,7 @@
+ static void (*enet_uninit)(void);
+ 
+ void print_packet(uint8_t *pkt, int len, int out);
++static void enet_log_mode(const char *which, uint8_t mode); /* Previously: see below */
+ 
+ 
+ /* Interrupt functions */
+@@ -199,7 +200,11 @@
+ }
+ 
+ void EN_TX_Mode_Write(void) {
++    uint8_t old_mode = enet.tx_mode;
+     enet.tx_mode = IoMem_ReadByte(IoAccessCurrentAddress);
++    if (enet.tx_mode != old_mode) {
++        enet_log_mode("Transmitter", enet.tx_mode);
++    }
+     Log_Printf(LOG_EN_REG_LEVEL,"[EN] Transmitter mode write at $%08x val=$%02x PC=$%08x\n", IoAccessCurrentAddress, IoMem_ReadByte(IoAccessCurrentAddress), m68k_getpc());
+ }
+ 
+@@ -209,7 +214,11 @@
+ }
+ 
+ void EN_RX_Mode_Write(void) {
++    uint8_t old_mode = enet.rx_mode;
+     enet.rx_mode = IoMem_ReadByte(IoAccessCurrentAddress);
++    if (enet.rx_mode != old_mode) {
++        enet_log_mode("Receiver", enet.rx_mode);
++    }
+     Log_Printf(LOG_EN_REG_LEVEL,"[EN] Receiver mode write at $%08x val=$%02x PC=$%08x\n", IoAccessCurrentAddress, IoMem_ReadByte(IoAccessCurrentAddress), m68k_getpc());
+ }
+ 
+@@ -324,11 +333,44 @@
+ static int old_size;
+ static int en_state;
+ 
++/* Previously: what the log hears of the chip. EN_LOGGED_MODES caps the
++   lines of connection and mode changes after each reset, and
++   EN_LOGGED_REFUSALS the lines of frames from the network the receiver
++   refuses, so a driver that writes its modes per frame cannot fill the
++   log. */
++#define EN_LOGGED_MODES     32
++#define EN_LOGGED_REFUSALS  32
++static int logged_state = -1;  /* the connection the log heard last; -1 after a reset */
++static int logged_modes = 0;   /* the lines of connection and mode changes since the reset */
++static int logged_refusals = 0;/* the lines of refused frames since the reset */
++static bool enet_echo = false; /* while enet_send() hands the NeXT its own frame back */
++
+ #define EN_DISCONNECTED    0
+ #define EN_LOOPBACK        1
+ #define EN_THINWIRE        2
+ #define EN_TWISTEDPAIR     3
+ 
++/* Previously: the connections' names in the log, by their numbers above. */
++static const char *const en_state_names[] = {"disconnected", "loopback", "thin wire", "twisted pair"};
++
++/* Previously: logs a mode the NeXT's driver set, while the cap allows. */
++static void enet_log_mode(const char *which, uint8_t mode) {
++    if (logged_modes < EN_LOGGED_MODES) {
++        logged_modes++;
++        Log_Printf(LOG_WARN, "[EN] %s mode $%02x", which, mode);
++    }
++}
++
++/* Previously: logs the connection when it changed, while the cap allows. */
++static void enet_log_state(void) {
++    if (en_state != logged_state && logged_modes < EN_LOGGED_MODES) {
++        logged_state = en_state;
++        logged_modes++;
++        Log_Printf(LOG_WARN, "[EN] Ethernet %s, transmitter mode $%02x, receiver mode $%02x",
++                   en_state_names[en_state], enet.tx_mode, enet.rx_mode);
++    }
++}
++
+ static bool recv_multicast(uint8_t *packet) {
+     if (packet[0]&0x01)
+         return true;
+@@ -427,6 +469,10 @@
+         enet.tx_status |= TXSTAT_NET_BUSY;
+     } else if (en_state != EN_LOOPBACK && en_state != EN_THINWIRE) {
+         Log_Printf(LOG_WARN, "[EN] Packet is not for me."); /* Log warning if it is not a self-sent packet */
++    } else if (!enet_echo && logged_refusals < EN_LOGGED_REFUSALS) {
++        logged_refusals++;
++        Log_Printf(LOG_WARN, "[EN] Refused a frame for %02X:%02X:%02X:%02X:%02X:%02X, receiver mode $%02x",
++                   pkt[0], pkt[1], pkt[2], pkt[3], pkt[4], pkt[5], enet.rx_mode);
+     }
+ }
+ 
+@@ -435,13 +481,17 @@
+     if (en_state == EN_LOOPBACK) {
+         /* Loop back */
+         Log_Printf(LOG_WARN, "[EN] Loopback packet.");
++        enet_echo = true;
+         enet_receive(pkt, len);
++        enet_echo = false;
+     } else {
+         /* Send to real world network */
+         enet_input(pkt, len);
+         /* Simultaneously receive packet on thin ethernet */
+         if (en_state == EN_THINWIRE) {
++            enet_echo = true;
+             enet_receive(pkt, len);
++            enet_echo = false;
+         }
+     }
+ }
+@@ -480,6 +530,7 @@
+ static void enet_io(void) {
+     
+     en_state = enet_state();
++    enet_log_state();
+     
+     /* Receive packet */
+     switch (receiver_state) {
+@@ -645,6 +696,7 @@
+ static void new_enet_io(void) {
+     
+     en_state = new_enet_state();
++    enet_log_state();
+     
+     /* Receive packet */
+     switch (receiver_state) {
+@@ -768,6 +820,9 @@
+         enet_rx_buffer.limit=enet_tx_buffer.limit=EN_BUF_MAX;
+         enet.tx_status=ConfigureParams.System.bTurbo?0:TXSTAT_READY;
+         CycInt_RemovePendingEvent(EVENT_ETHERNET_IO);
++        logged_state = -1;
++        logged_modes = 0;
++        logged_refusals = 0;
+     }
+     
+     if (init_done) {

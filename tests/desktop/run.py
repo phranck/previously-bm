@@ -695,8 +695,8 @@ def test_network(simulator, results):
     netboot = simulator.run("netboot", "3000 shot a.ppm\n3001 quit\n",
                             "nMachineType = 0\n[Boot]\nnBootDevice = 2\n[Ethernet]\nbEthernetConnected = TRUE\n")
     results.check(netboot.logged(r"SLiRP started"), "netboot", "SLiRP starts")
-    results.check(netboot.logged(r"network: first packet from the NeXT"), "netboot", "the NeXT's packets reach SLiRP")
-    results.check(netboot.logged(r"network: first packet to the NeXT"), "netboot", "SLiRP's answers reach the NeXT")
+    results.check(netboot.logged(r"network: frame 1 from the NeXT"), "netboot", "the NeXT's packets reach SLiRP")
+    results.check(netboot.logged(r"network: frame 1 to the NeXT"), "netboot", "SLiRP's answers reach the NeXT")
 
 
 def test_halt(simulator, results):

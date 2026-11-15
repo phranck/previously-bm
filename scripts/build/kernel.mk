@@ -144,6 +144,9 @@ LDFLAGS += --wrap=stat
 # Previous's log lines from the NeXTdimension's spare core
 # (boards/raspberry-pi/posix/previous_log.cpp).
 LDFLAGS += --wrap=Log_PrintfInt
+# exit() ends the machine and runs no static object's destructor
+# (boards/raspberry-pi/kernel/exit.cpp).
+LDFLAGS += --wrap=exit
 
 CFLAGS += $(VERSION_DEFINES)
 CPPFLAGS += $(VERSION_DEFINES)

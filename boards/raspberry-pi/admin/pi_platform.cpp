@@ -8,6 +8,8 @@
 #include "boards/raspberry-pi/admin/pi_platform.hpp"
 
 #include "boards/raspberry-pi/circle/headers.hpp"
+#include "boards/raspberry-pi/display/board/regs.hpp"
+#include "boards/raspberry-pi/display/hdmi.hpp"
 #include "boards/raspberry-pi/network/name.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "core/network/qualified_name.hpp"
@@ -24,6 +26,31 @@
 #include <cstring>
 
 namespace prvsly {
+
+namespace {
+
+/**
+ * @brief The HDMI ports a display is plugged into, as each port's `HOTPLUG`
+ *        says (`kms::DisplayPlugged()`).
+ *
+ * A read of a status register, which changes nothing on the port. On a Pi 5
+ * that started without a display, the HDMI sound reads the same bit of both
+ * ports at its start (`Pi4HdmiSound::ConnectedPort()`), and the start goes on.
+ *
+ * @return A bit for each port of the board's port table (`kms::Ports`): bit
+ *         `0` for HDMI0, bit `1` for HDMI1; `0` without a display.
+ */
+std::uint8_t HdmiDisplays() {
+  std::uint8_t ports = 0;
+  for (unsigned port = 0; port < kms::Ports.size(); ++port) {
+    if (kms::DisplayPlugged(kms::Ports.at(port).wiring.hdmi)) {
+      ports = static_cast<std::uint8_t>(ports | (1U << port));
+    }
+  }
+  return ports;
+}
+
+}  // namespace
 
 PiPlatform::PiPlatform() {
   prvsly_next_card_path(m_ConfigPath.data(), static_cast<unsigned>(m_ConfigPath.size()), "", PRVSLY_NEXT_CONFIG_FILE);
@@ -55,7 +82,8 @@ admin::MachineFacts PiPlatform::Facts() const {
           .uptime_seconds = CTimer::Get()->GetUptime(),
           .test_build = PRVSLY_TEST_API != 0,
           .boot = m_Boot.View(),
-          .secondary_core_scheduler_calls = CScheduler::Get()->GetSecondaryCoreCalls()};
+          .secondary_core_scheduler_calls = CScheduler::Get()->GetSecondaryCoreCalls(),
+          .hdmi_displays = HdmiDisplays()};
 }
 
 void PiPlatform::Power(admin::PowerAction action) {

@@ -12,6 +12,7 @@
 #include "core/next/next_screen.hpp"
 #include "emulator/previous/machine/next_machine.h"
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -114,7 +115,9 @@ void WriteSpeed(json::Writer &body, const std::optional<machine::SpeedReading> &
 }
 
 /**
- * @brief Writes the members of the `kernel` object that tell the kernel's build and start: `commit`, `uptime_seconds` where the clocks are written, `test_build` and `boot`.
+ * @brief Writes the members of the `kernel` object that tell the kernel's build and start and the displays on the
+ *        machine: `commit`, `uptime_seconds` where the clocks are written, `test_build`, `boot` and `hdmi_displays`,
+ *        the numbers of the HDMI ports a display is plugged into, in order, `[]` without one.
  * @param body The destination, inside the `kernel` object.
  * @param facts The kernel's facts.
  * @param clocks Whether `uptime_seconds` is written.
@@ -130,6 +133,14 @@ void WriteKernelMembers(json::Writer &body, const MachineFacts &facts, Clocks cl
   body.Bool(facts.test_build);
   body.Key("boot");
   TextOrNull(body, facts.boot);
+  body.Key("hdmi_displays");
+  body.BeginArray();
+  // Each pass writes the lowest port left and clears its bit, so the ports
+  // come out in ascending order.
+  for (unsigned ports = facts.hdmi_displays; ports != 0; ports &= ports - 1U) {
+    body.Integer(std::countr_zero(ports));
+  }
+  body.EndArray();
 }
 
 /**

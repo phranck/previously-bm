@@ -918,11 +918,40 @@ void TestSchedulerCallsFromAnotherCore() {
         "an event leaves the count out, so a loop that yields on another core sends none");
 }
 
+/** @brief The state and its events name the HDMI ports a display is plugged into, and each change is one event. */
+void TestHdmiDisplays() {
+  /// HDMI1 alone, as `MachineFacts::hdmi_displays` has it: bit `1`.
+  constexpr std::uint8_t kHdmi1 = 0b10;
+  /// Both ports: bits `0` and `1`.
+  constexpr std::uint8_t kBoth = 0b11;
+  StreamRig rig;
+  Check(prvsly::admin::ReadSystemState(rig.platform, rig.emulator).run.facts.hdmi_displays == 0, kName, "a machine without a display has none");
+  rig.Open();
+  const std::string first = rig.Next();
+  Check(first.find(R"("boot":"00112233445566778899aabbccddeeff","hdmi_displays":[]})") != std::string::npos, kStreamName,
+        "without a display the kernel's ports are an empty list, after its start");
+  rig.platform.SetHdmiDisplays(kHdmi1);
+  Check(rig.NextLook().find(R"("hdmi_displays":[1]})") != std::string::npos && rig.NextLook().empty(), kStreamName,
+        "a display plugged into HDMI1 is one event that names the port");
+  rig.platform.SetHdmiDisplays(kBoth);
+  Check(rig.NextLook().find(R"("hdmi_displays":[0,1]})") != std::string::npos, kStreamName, "two displays name both ports, in order");
+  rig.platform.SetHdmiDisplays(0);
+  Check(rig.NextLook().find(R"("hdmi_displays":[]})") != std::string::npos && rig.NextLook().empty(), kStreamName,
+        "and both unplugged are one event again");
+  std::array<char, prvsly::admin::kJsonBodyBytesMax> room{};
+  prvsly::json::Writer body(room);
+  rig.platform.SetHdmiDisplays(kHdmi1);
+  prvsly::admin::WriteSystemState(body, prvsly::admin::ReadSystemState(rig.platform, rig.emulator));
+  Check(std::string_view(body.Written()).find(R"("hdmi_displays":[1],"secondary_core_scheduler_calls":)") != std::string::npos, kName,
+        "the system state names them in its kernel object");
+}
+
 /** @brief The state with the longest values there are fits one event. */
 void TestTheLongestStateFitsOneEvent() {
   RunState longest;
   longest.facts.commit = kLongestCommit;
   longest.facts.boot = FixedPlatform::kBoot;
+  longest.facts.hdmi_displays = std::numeric_limits<std::uint8_t>::max();
   longest.previous.starts = std::numeric_limits<std::uint32_t>::max();
   longest.previous.dialog = prvsly::next::Dialog::NoStartDiskOptical;
   longest.previous.screen = prvsly::next::Screen::PowerPanel;
@@ -934,7 +963,7 @@ void TestTheLongestStateFitsOneEvent() {
   const std::string text = RunStateText(longest);
   std::array<char, kEventBytesMax> out{};
   Check(!text.empty() && prvsly::http::WriteEvent(prvsly::admin::kEventState, text, out) != 0, kStreamName,
-        "the longest commit, a start's name, the most starts, the longest dialog and screen and an i860 whose every count is the largest the writer's integers hold, "
+        "the longest commit, a start's name, every HDMI port a byte can name, the most starts, the longest dialog and screen and an i860 whose every count is the largest the writer's integers hold, "
         "its last fault the longest kind at the highest address, fit one event, every flag written as `false`");
 }
 
@@ -1200,6 +1229,7 @@ int main() {
   TestTheI860SendsAnEventOnEachChange();
   TestTheClocksAreLeftOut();
   TestSchedulerCallsFromAnotherCore();
+  TestHdmiDisplays();
   TestTheLongestStateFitsOneEvent();
   TestEndingGivesThePlaceBack();
   TestAReopenedStreamSendsTheStateAgain();

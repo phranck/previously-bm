@@ -113,6 +113,13 @@ public:
   void SetTestBuild(bool test_build) { m_TestBuild = test_build; }
 
   /**
+   * @brief Sets the yields and sleeps the scheduler took from another core.
+   *
+   * @param calls The count `Facts()` gives from now on.
+   */
+  void SetSchedulerCalls(std::uint32_t calls) { m_SchedulerCalls = calls; }
+
+  /**
    * @brief Delegates the hostname.
    * @return The fixed hostname.
    */
@@ -152,18 +159,20 @@ public:
   void Power(prvsly::admin::PowerAction action) override { m_Base.Power(action); }
 
   /**
-   * @brief Returns the fixed facts with the test-build flag changed.
+   * @brief Returns the fixed facts with the test-build flag and the scheduler's calls from another core changed.
    * @return The facts.
    */
   [[nodiscard]] prvsly::admin::MachineFacts Facts() const override {
     prvsly::admin::MachineFacts facts = m_Base.Facts();
     facts.test_build = m_TestBuild;
+    facts.secondary_core_scheduler_calls = m_SchedulerCalls;
     return facts;
   }
 
 private:
-  FixedPlatform m_Base;       ///< The delegated implementation.
-  bool m_TestBuild = true;    ///< Whether this is a test build; `true` by default.
+  FixedPlatform m_Base;                 ///< The delegated implementation.
+  bool m_TestBuild = true;              ///< Whether this is a test build; `true` by default.
+  std::uint32_t m_SchedulerCalls = 0;   ///< The yields and sleeps the scheduler took from another core; `0` by default.
 };
 
 /**
@@ -875,6 +884,23 @@ void TestTheClocksAreLeftOut() {
         "two states that differ in the clocks alone are written alike, the kernel's clock as well");
 }
 
+/** @brief The state's kernel object ends with the calls the scheduler took from another core, and no event carries them. */
+void TestSchedulerCallsFromAnotherCore() {
+  /// The yields and sleeps from another core the test gives the scheduler: `3`.
+  constexpr std::uint32_t kSchedulerCalls = 3;
+  /// The member's name with the colon after it, as the state writes it before the count.
+  const std::string member = R"("secondary_core_scheduler_calls":)";
+  SystemRig rig;
+  Check(rig.Get(kStatePath).reply.body.find(member + R"(0},"previous":)") != std::string::npos, kName,
+        "a kernel whose scheduler took no call from another core says 0, at the end of its kernel object");
+  rig.platform.SetSchedulerCalls(kSchedulerCalls);
+  Check(rig.Get(kStatePath).reply.body.find(member + std::to_string(kSchedulerCalls) + R"(},"previous":)") != std::string::npos, kName,
+        "and the calls it took are counted there");
+  const std::string event = RunStateText(prvsly::admin::ReadRunState(rig.platform, rig.emulator));
+  Check(!event.empty() && event.find(member) == std::string::npos, kStreamName,
+        "an event leaves the count out, so a loop that yields on another core sends none");
+}
+
 /** @brief The state with the longest values there are fits one event. */
 void TestTheLongestStateFitsOneEvent() {
   RunState longest;
@@ -1154,6 +1180,7 @@ int main() {
   TestEachChangeSendsOneEvent();
   TestTheI860SendsAnEventOnEachChange();
   TestTheClocksAreLeftOut();
+  TestSchedulerCallsFromAnotherCore();
   TestTheLongestStateFitsOneEvent();
   TestEndingGivesThePlaceBack();
   TestAReopenedStreamSendsTheStateAgain();

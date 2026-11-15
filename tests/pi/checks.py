@@ -3,28 +3,31 @@
 
     checks.py HOST [--kernel FILE] [CHECK...] --who NAME
 
-Without a CHECK it runs cores, menu, drag and load, in that order. restart
-runs only where it is named, as it takes several minutes.
+Without a CHECK it runs cores, menu, drag, load and scheduler, in that order.
+restart runs only where it is named, as it takes several minutes.
 
-    cores    the cores' load from the admin's activity stream, and NeXTSTEP's
-             speed and the i860's share over the same time, with NeXTSTEP as
-             it is
-    menu     the cores' load with the F12 menu open, and after it closed
-    drag     a File Viewer clicked to the front and dragged by its title bar,
-             compared pixel for pixel with itself before the drag, and
-             dragged back to where it was, with where it came back to
-    load     the File Viewer dragged to and fro for LOAD_SECONDS, with the
-             cores' load meanwhile, and NeXTSTEP's speed and the i860's share
-             over exactly the drag
-    restart  NeXTSTEP shut down from its Power panel and the NeXT switched on
-             again, with the seconds each step took
+    cores      the cores' load from the admin's activity stream, and
+               NeXTSTEP's speed and the i860's share over the same time, with
+               NeXTSTEP as it is
+    menu       the cores' load with the F12 menu open, and after it closed
+    drag       a File Viewer clicked to the front and dragged by its title
+               bar, compared pixel for pixel with itself before the drag, and
+               dragged back to where it was, with where it came back to
+    load       the File Viewer dragged to and fro for LOAD_SECONDS, with the
+               cores' load meanwhile, and NeXTSTEP's speed and the i860's
+               share over exactly the drag
+    restart    NeXTSTEP shut down from its Power panel and the NeXT switched
+               on again, with the seconds each step took
+    scheduler  the yields and sleeps Circle's scheduler took from a core
+               other than 0 since the Pi started, which have to be none; it
+               runs last, so it counts what the checks before it caused
 
 The speed and the i860's share come from two readings of the admin's
 structured state (testloop.system_state()), one before and one after, worked
 out as the log's speed line works them out over its ten seconds
 (shares_between()), and are printed as that line prints them:
 `speed 59%, i860 57%`. The menu check reads from the same state whether the
-menu shows.
+menu shows, and the scheduler check reads its count there.
 
 With --kernel, the kernel FILE goes onto the Pi first: NeXTSTEP is shut down
 from its Power panel, the kernel is put on the card and the Pi restarted
@@ -77,10 +80,11 @@ import testloop
 
 import kernel_build  # scripts/build, on the path testloop.py puts it on: a test build told as check_card.py tells it
 
-# The checks by their name on the command line, in the order they run.
-ALL_CHECKS = ("cores", "menu", "drag", "load", "restart")
+# The checks by their name on the command line, in the order they run. scheduler is the last, as its count holds
+# what every check before it caused.
+ALL_CHECKS = ("cores", "menu", "drag", "load", "restart", "scheduler")
 # The checks that run where none is named: all but restart.
-DEFAULT_CHECKS = ("cores", "menu", "drag", "load")
+DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
 # The exit code where a check did not hold or could not be done: `1`.
@@ -120,6 +124,11 @@ MEGAHERTZ_MEMBER = "megahertz"
 # Whether the F12 menu shows, true or false. Previous's members, which say whether the NeXT runs, how often it
 # started and the dialog it waits in, are testloop's (testloop.PREVIOUS_MEMBER), as testloop.deploy() reads them too.
 MENU_MEMBER = "menu"
+# The kernel's object, and in it the yields and sleeps Circle's scheduler took from a core other than 0 since the Pi
+# started (WriteSystemState() in interface/admin-utcp/system_state.cpp, from CScheduler::GetSecondaryCoreCalls() in
+# the Circle fork). The scheduler switches tasks for core 0 alone, so each of them is a fault in the kernel.
+KERNEL_MEMBER = "kernel"
+SCHEDULER_CALLS_MEMBER = "secondary_core_scheduler_calls"
 # The native operation that switches the NeXT on where it waits switched off, as it starts it again where it runs
 # (restart_next in interface/admin-utcp/tool_catalog.cpp). The power key does not switch on a NeXT whose Switched Off
 # panel shows.
@@ -425,6 +434,20 @@ def wait_for_menu(host, shown, seconds=MENU_WAIT_SECONDS):
     (wait_for_state()). Raises CheckFailed after SECONDS."""
     wait_for_state(host, lambda state: menu_shown(state) == shown, seconds,
                    "the F12 menu did not show" if shown else "the F12 menu did not close")
+
+
+# Circle's scheduler, from the structured state.
+
+def scheduler_calls(state):
+    """The yields and sleeps Circle's scheduler took from a core other than 0 since the Pi started, as the structured
+    STATE counts them (SCHEDULER_CALLS_MEMBER in KERNEL_MEMBER). Raises CheckFailed for a kernel whose state does not
+    count them."""
+    kernel = state.get(KERNEL_MEMBER)
+    calls = kernel.get(SCHEDULER_CALLS_MEMBER) if isinstance(kernel, dict) else None
+    if isinstance(calls, bool) or not isinstance(calls, int):
+        raise CheckFailed("the structured state does not count the calls Circle's scheduler took from another core: "
+                          "the kernel gives no %s" % SCHEDULER_CALLS_MEMBER)
+    return calls
 
 
 # Pictures.
@@ -803,6 +826,17 @@ def check_load(host):
     return "dragged for %d s: cores %s; %s" % (dragged, loads_text(loads), speed_text(shares_between(before, after)))
 
 
+def check_scheduler(host):
+    """No yield and no sleep reached Circle's scheduler from a core other than 0 since HOST started
+    (scheduler_calls()). The scheduler contains such a call and logs the first with its core and its return address,
+    so one that is counted has done no harm and still names a caller that has to go."""
+    calls = scheduler_calls(testloop.system_state(host))
+    if calls:
+        raise CheckFailed("Circle's scheduler took %d yields or sleeps from a core other than 0 since the Pi started; "
+                          "the Pi's log names the first with its return address" % calls)
+    return "no yield or sleep from a core other than 0 since the Pi started"
+
+
 def power_off(host, who):
     """Shuts NeXTSTEP down on HOST from its Power panel: the power key once, a wait of up to
     PANEL_WAIT_SECONDS for the panel without pressing it again, and Return. Returns once the status
@@ -932,7 +966,8 @@ def run_check(host, who, name):
 
 
 # The checks but restart, which needs the session as well, by their name on the command line.
-CHECKS = {"cores": check_cores, "menu": check_menu, "drag": check_drag, "load": check_load}
+CHECKS = {"cores": check_cores, "menu": check_menu, "drag": check_drag, "load": check_load,
+          "scheduler": check_scheduler}
 
 
 def chosen_checks(names):

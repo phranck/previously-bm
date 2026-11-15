@@ -249,6 +249,8 @@ void WriteSystemState(json::Writer &body, const SystemState &state) {
   body.Key("model");
   body.String(state.run.facts.model);
   WriteKernelMembers(body, state.run.facts, Clocks::kWritten);
+  body.Key("secondary_core_scheduler_calls");
+  body.Integer(state.run.facts.secondary_core_scheduler_calls);
   body.EndObject();
   WritePreviousMember(body, state.run, Clocks::kWritten);
   WriteDimensionMember(body, state.run.dimension);

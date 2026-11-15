@@ -17,7 +17,11 @@
 
 namespace prvsly {
 
-/** @brief Runs one function on core 0 and returns only after it completed. */
+/**
+ * @brief Runs one function on core 0 and returns only after it completed.
+ * @param function The callable to run.
+ * @param context The caller-owned context passed to the callable.
+ */
 void RunOnCore0(CoreTask::Function function, void *context);
 
 /**

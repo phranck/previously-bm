@@ -78,7 +78,7 @@ struct TcpConnection {
   std::size_t length = 0;
 };
 
-// Core 1 alone, see the file's comment.
+// Core 0 alone, see the file's comment.
 /// The emulator's TCP connections, by the numbers `prvsly_tcp_connect()`
 /// gives; all closed at the start.
 std::array<TcpConnection, kTcpConnections> s_Tcp;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the emulator's connections

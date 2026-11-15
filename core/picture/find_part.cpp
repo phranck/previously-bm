@@ -60,19 +60,56 @@ bool StandsAt(const Rgb565Area &picture, const Rgb565Area &part, int column, int
   return true;
 }
 
+/**
+ * @brief How often a row's pixels change from one column to the next.
+ * @param pixels The row's pixels.
+ * @return The changes, from `0` for a row of one color.
+ */
+int ChangesOf(std::span<const std::uint16_t> pixels) {
+  int changes = 0;
+  for (std::size_t column = 1; column < pixels.size(); ++column) {
+    changes += pixels[column] != pixels[column - 1] ? 1 : 0;
+  }
+  return changes;
+}
+
 }  // namespace
+
+PartAnchor AnchorOf(const Rgb565Area &part) {
+  if (!Readable(part)) {
+    return {};
+  }
+  PartAnchor anchor{};
+  int most = 0;
+  for (int row = 0; row < part.height; ++row) {
+    const int changes = ChangesOf(RowOf(part, row, 0));
+    if (changes > most) {
+      most = changes;
+      anchor.row = row;
+    }
+  }
+  const std::span<const std::uint16_t> pixels = RowOf(part, anchor.row, 0);
+  const auto change = std::ranges::adjacent_find(pixels, std::ranges::not_equal_to{});
+  anchor.column = change == pixels.end() ? 0 : static_cast<int>(change - pixels.begin());
+  return anchor;
+}
 
 bool ContainsPart(const Rgb565Area &picture, const Rgb565Area &part) {
   if (!Readable(picture) || !Readable(part) || part.width > picture.width || part.height > picture.height) {
     return false;
   }
-  const std::span<const std::uint16_t> first = RowOf(part, 0, 0);
-  for (int row = 0; row <= picture.height - part.height; ++row) {
-    // Every place in the row where the part's first row begins, and only those within its width.
-    const std::span<const std::uint16_t> line = RowOf(picture, row, 0);
-    for (auto found = std::ranges::search(line, first); !found.empty(); found = std::ranges::search(found.begin() + 1, line.end(), first.begin(), first.end())) {
+  const PartAnchor anchor = AnchorOf(part);
+  // The anchor row from its first change on. A place found at an offset in a
+  // picture row taken from the same column is the part's left column there,
+  // and the shorter rows on both sides keep every such place within the
+  // picture's width.
+  const std::span<const std::uint16_t> wanted = RowOf(part, anchor.row, anchor.column);
+  for (int row = anchor.row; row <= picture.height - part.height + anchor.row; ++row) {
+    const std::span<const std::uint16_t> line = RowOf(picture, row, anchor.column);
+    for (auto found = std::ranges::search(line, wanted); !found.empty();
+         found = std::ranges::search(found.begin() + 1, line.end(), wanted.begin(), wanted.end())) {
       const auto column = static_cast<int>(found.begin() - line.begin());
-      if (StandsAt(picture, part, column, row)) {
+      if (StandsAt(picture, part, column, row - anchor.row)) {
         return true;
       }
     }

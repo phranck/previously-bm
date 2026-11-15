@@ -34,12 +34,39 @@ struct Rgb565Area {
   int height = 0;  ///< The rows; `0`, none, by default.
 };
 
+/** @brief Where in a part the search for it starts (`AnchorOf()`). */
+struct PartAnchor {
+  /// The part's row looked for first, from `0`; `0` by default.
+  int row = 0;
+  /// The column in that row the comparison starts at, from `0`; `0` by
+  /// default.
+  int column = 0;
+};
+
+/**
+ * @brief Where the search for a part starts: its row whose pixels change most
+ *        often from one column to the next, the first such row on a tie, and
+ *        in it the column where its first change begins.
+ *
+ * The row and the column after the anchor's differ there, so a flat area of
+ * the picture, one color however wide, fails a place after at most two
+ * comparisons. A part's flat rows, such as the light gray above and below a
+ * panel's title, would otherwise match far along every place of a flat area
+ * of that color.
+ *
+ * @param part The part.
+ * @return The row and column; row `0` and column `0` for a part of one color
+ *         and for an empty part, and column `0` in a row without a change.
+ */
+[[nodiscard]] PartAnchor AnchorOf(const Rgb565Area &part);
+
 /**
  * @brief Whether a picture shows a part, pixel for pixel, anywhere in it.
  *
- * It looks along each row for the part's first row and, where that matches,
- * compares the rest, so a picture without the part costs about one
- * comparison a pixel.
+ * It looks along each row for the part's anchor row from the anchor's
+ * column on (`AnchorOf()`) and, where that matches, compares the whole part,
+ * so a picture without the part costs about one comparison a pixel, also
+ * where it has large areas of one color.
  *
  * @param picture The picture.
  * @param part The part.

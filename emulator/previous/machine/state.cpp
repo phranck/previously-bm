@@ -1,8 +1,8 @@
 /**
  * @file state.cpp
- * @brief Where the NeXT's run is and the dialog it waits in, its settings and
- *        display, whether the F12 menu shows, and the latest reading of the
- *        speed's counters: see `state.hpp`.
+ * @brief Where the NeXT's run is, the dialog it waits in and what NeXTSTEP
+ *        shows, its settings and display, whether the F12 menu shows, and the
+ *        latest reading of the speed's counters: see `state.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -51,11 +51,21 @@ void NoteStartDiskCheck() { SetDialog(next::Dialog::Starting); }
 
 void SetDialog(next::Dialog dialog) {
   s_RunNow.dialog = dialog;
+  s_RunNow.screen = next::Screen::Other;
   s_PublishedRun.Publish(s_RunNow);
 }
 
 void NoteRunProgress(const RunProgress &progress) {
   s_RunNow.progress = progress;
+  s_RunNow.screen = next::Screen::Other;
+  s_PublishedRun.Publish(s_RunNow);
+}
+
+void NoteScreen(next::Screen screen) {
+  if (s_RunNow.screen == screen) {
+    return;
+  }
+  s_RunNow.screen = screen;
   s_PublishedRun.Publish(s_RunNow);
 }
 

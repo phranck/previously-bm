@@ -1,7 +1,7 @@
 /**
  * @file state_test.cpp
- * @brief Tests the published run with its dialog, the F12 menu's state and
- *        the latest speed reading (`state.hpp`).
+ * @brief Tests the published run with its dialog and its screen, the F12
+ *        menu's state and the latest speed reading (`state.hpp`).
  *
  *   make -f scripts/build/host_tests.mk test
  *
@@ -11,6 +11,7 @@
 #include "emulator/previous/machine/state.hpp"
 
 #include "core/next/next_dialog.hpp"
+#include "core/next/next_screen.hpp"
 #include "core/testing/check.hpp"
 #include "emulator/dimension/i860_faults.hpp"
 
@@ -28,6 +29,7 @@ using prvsly::machine::LatestSpeed;
 using prvsly::machine::MenuShown;
 using prvsly::machine::NextRun;
 using prvsly::machine::NoteRunProgress;
+using prvsly::machine::NoteScreen;
 using prvsly::machine::NoteStartDiskCheck;
 using prvsly::machine::PublishSettings;
 using prvsly::machine::PublishSpeed;
@@ -37,6 +39,7 @@ using prvsly::machine::SetMenuShown;
 using prvsly::machine::SettingsReading;
 using prvsly::machine::SpeedReading;
 using prvsly::next::Dialog;
+using prvsly::next::Screen;
 using prvsly::test::Check;
 
 /// A run that the tests publish: running and ready, started `3` times, the last at `12.5` s.
@@ -152,6 +155,7 @@ void TestColdResetPrecedesTheMainRun() {
   const NextRun run = LatestRun();
   Check(run.dialog == Dialog::Starting && SameProgress(run.progress, RunProgress{}), "state",
         "a cold reset precedes the CPU's main run, and the NeXT has not started");
+  Check(run.screen == Screen::Other, "state", "and its picture is neither the Workspace nor the Power panel");
 }
 
 /** @brief A start-disk check returns to Starting until the CPU enters its main run. */
@@ -199,6 +203,24 @@ void TestProgressAndDialogArePublishedTogether() {
         "and new progress keeps the dialog");
 }
 
+/** @brief A screen noted is published with the run, and a change of the run's dialog or progress sets it back. */
+void TestScreenIsPublishedUntilTheRunChanges() {
+  SetDialog(Dialog::None);
+  NoteRunProgress(kStarted);
+  Check(LatestRun().screen == Screen::Other, "state", "a run whose picture was not looked at shows neither");
+  NoteScreen(Screen::Workspace);
+  const NextRun workspace = LatestRun();
+  Check(workspace.screen == Screen::Workspace && SameProgress(workspace.progress, kStarted) && workspace.dialog == Dialog::None, "state",
+        "a screen noted is published with the run's progress and its dialog");
+  NoteScreen(Screen::PowerPanel);
+  Check(LatestRun().screen == Screen::PowerPanel, "state", "the next screen noted replaces it");
+  SetDialog(Dialog::SwitchedOff);
+  Check(LatestRun().screen == Screen::Other, "state", "a new dialog sets the screen back to neither");
+  NoteScreen(Screen::Workspace);
+  NoteRunProgress(kStarted);
+  Check(LatestRun().screen == Screen::Other, "state", "and so does new progress");
+}
+
 }  // namespace
 
 /**
@@ -211,6 +233,7 @@ int main() {
   TestEveryStartDiskMapsToItsOwnDialog();
   TestEveryDialogIsPublished();
   TestProgressAndDialogArePublishedTogether();
+  TestScreenIsPublishedUntilTheRunChanges();
   TestSpeedPublication();
   TestSettingsPublication();
   TestMenuShown();

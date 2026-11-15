@@ -339,7 +339,9 @@ void AskForStartDisk();
  *
  * It reads the whole frame buffer, so the requests look only every
  * `next::NextShutdown::kPanelLookSeconds` while the NeXT is asked to switch
- * itself off (`HandleRequests()`).
+ * itself off (`HandleRequests()`). The admin's state names the panel from the
+ * front end's own look once a second (`ScreenOf()` in `shown_screen.hpp`),
+ * which searches for the same title.
  *
  * @return `true` where it does; `false` where it does not, and without a
  *         display.
@@ -348,7 +350,9 @@ bool PowerPanelShown();
 
 /** @brief The front end's part of the emulator's 200 ticks a second: the
  *         speed's counters read and published for the admin
- *         (`ReadSpeed()`, `PublishSpeed()`), the network, the display, the
+ *         (`ReadSpeed()`, `PublishSpeed()`), the network, the display and
+ *         once a second what NeXTSTEP shows on it published with the run
+ *         (`NoteScreen()`), the
  *         menu, the files, the log's report every 10 s, and the requests,
  *         and after a start they caused, the disk to start from looked for
  *         (`AskForStartDisk()`), and last the settings published where they

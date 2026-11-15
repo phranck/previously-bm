@@ -62,11 +62,14 @@ enum class Mark : std::uint8_t {
   SoundWrite = 5,
   /// Previous reads one file operation from a disk image, whether it succeeds or fails. Lane `0`.
   FileRead = 6,
+  /// The front end looks at the NeXT's picture for what NeXTSTEP shows, once a second while the NeXT runs. Lane `0`.
+  ScreenLook = 7,
 };
 
 /// The steps' names, in the order of their values, as a recording's header lists them.
-inline constexpr std::array<std::string_view, 7> kMarkNames = {"NeXT frame", "Admin request", "File write", "File sync", "SCSI write", "Sound write", "File read"};
-static_assert(static_cast<std::size_t>(Mark::FileRead) + 1 == kMarkNames.size(), "every step has its name");
+inline constexpr std::array<std::string_view, 8> kMarkNames = {"NeXT frame", "Admin request", "File write", "File sync",
+                                                               "SCSI write", "Sound write",   "File read",  "Screen look"};
+static_assert(static_cast<std::size_t>(Mark::ScreenLook) + 1 == kMarkNames.size(), "every step has its name");
 
 /**
  * @brief A function that reads an emulated CPU's program counter.

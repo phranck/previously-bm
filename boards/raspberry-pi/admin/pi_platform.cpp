@@ -17,6 +17,7 @@
 #include "prvsly_test_api.h"
 
 #include <circle/machineinfo.h>
+#include <circle/sched/scheduler.h>
 #include <circle/timer.h>
 
 #include <algorithm>
@@ -49,7 +50,12 @@ bool PiPlatform::ConfigReadable() const {
 
 admin::MachineFacts PiPlatform::Facts() const {
   const char *model = CMachineInfo::Get()->GetMachineName();
-  return {.model = model != nullptr ? model : "", .commit = PRVSLY_COMMIT, .uptime_seconds = CTimer::Get()->GetUptime(), .test_build = PRVSLY_TEST_API != 0, .boot = m_Boot.View()};
+  return {.model = model != nullptr ? model : "",
+          .commit = PRVSLY_COMMIT,
+          .uptime_seconds = CTimer::Get()->GetUptime(),
+          .test_build = PRVSLY_TEST_API != 0,
+          .boot = m_Boot.View(),
+          .secondary_core_scheduler_calls = CScheduler::Get()->GetSecondaryCoreCalls()};
 }
 
 void PiPlatform::Power(admin::PowerAction action) {

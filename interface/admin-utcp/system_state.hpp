@@ -5,10 +5,12 @@
  * The run state is what tells a change of the NeXT's state: the kernel's build
  * and start, what Previous is doing, and whether a NeXTdimension's i860 is
  * halted and which faults it has taken. The system state adds the machine's
- * names, the display, the counters the NeXT's speed is measured by, whether
- * the F12 menu shows, the start device and the drives, which the route answers
- * and an event leaves out, because ten drives do not fit one event
- * (`kEventBytesMax`) and the counters change with every tick. The `kernel`, `previous` and `dimension` members are
+ * names, the calls the scheduler took from another core, the display, the
+ * counters the NeXT's speed is measured by, whether the F12 menu shows, the
+ * start device and the drives, which the route answers and an event leaves
+ * out, because ten drives do not fit one event (`kEventBytesMax`), the
+ * counters change with every tick, and a loop that yields on another core
+ * counts with every turn. The `kernel`, `previous` and `dimension` members are
  * written by one writer each for both, so a member reads alike in the answer and in the event.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -84,6 +86,11 @@ struct SystemState {
 
 /**
  * @brief Writes the whole state as the one JSON object `GET /api/test/system-state` answers, both clocks included.
+ *
+ * Its `kernel` object ends with `secondary_core_scheduler_calls`, the yields and sleeps the tasks' scheduler took from
+ * another core since the machine started (`MachineFacts::secondary_core_scheduler_calls`). Anything but `0` there is
+ * a fault in the kernel, and `tests/pi/checks.py` fails on it.
+ *
  * @param body The destination, before its top-level value.
  * @param state The snapshot.
  */

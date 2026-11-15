@@ -25,6 +25,10 @@ struct MachineFacts {
   std::uint32_t uptime_seconds = 0;  ///< The seconds since the machine started, which `GET /api/pi` answers; `0` by default.
   bool test_build = false;         ///< Whether the build answers the test endpoints; `false` by default.
   std::string_view boot{};         ///< The name of the start the machine is in, new at every start (`boot_name.hpp`); empty if it has none, which the status answers as `null`. Empty by default.
+  /// The yields and sleeps that reached the tasks' scheduler from a core other than the one its tasks run on, since
+  /// the machine started. Each is a fault in the kernel, which the scheduler contains and counts, and the structured
+  /// state answers the count (`WriteSystemState()`); `0` by default and on a machine without such a scheduler.
+  std::uint32_t secondary_core_scheduler_calls = 0;
 };
 
 /** @brief What the machine does once the answer that asked for it is out (`Answer::RequestPower()`). */
@@ -79,7 +83,7 @@ public:
 
   /**
    * @brief What the machine says about itself.
-   * @return Its model, its build's commit, its uptime, whether the build is a test build and the name of the start it is in; the views stay valid as long as the platform.
+   * @return Its model, its build's commit, its uptime, whether the build is a test build, the name of the start it is in and the calls its scheduler took from another core; the views stay valid as long as the platform.
    */
   [[nodiscard]] virtual MachineFacts Facts() const = 0;
 

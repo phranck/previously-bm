@@ -119,6 +119,15 @@ def next_state(running=True, dialog=testloop.NO_DIALOG, menu=False):
 
 # The state of a NeXT that is switched off.
 SWITCHED_OFF = next_state(running=False, dialog=testloop.SWITCHED_OFF_DIALOG)
+# The yields and sleeps from another core a stand-in kernel counts in SchedulerTest: `3`.
+SCHEDULER_CALLS = 3
+
+
+def scheduler_state(calls):
+    """A structured state whose kernel counts CALLS yields and sleeps from another core, as the admin writes it, or
+    whose kernel does not count them for None."""
+    kernel = {} if calls is None else {checks.SCHEDULER_CALLS_MEMBER: calls}
+    return dict(next_state(), **{checks.KERNEL_MEMBER: kernel})
 
 
 class StandInAdmin:
@@ -325,6 +334,27 @@ class MenuTest(QuickWaits):
                 with self.assertRaises(checks.CheckFailed):
                     checks.check_menu(PI)
                 pressed.assert_not_called()
+
+
+class SchedulerTest(QuickWaits):
+    """The scheduler check holds only where the state counts no yield and no sleep from another core."""
+
+    def test_a_kernel_that_counts_none_holds(self):
+        self.admin([scheduler_state(0)])
+        self.assertEqual(checks.check_scheduler(PI), "no yield or sleep from a core other than 0 since the Pi started")
+
+    def test_a_call_from_another_core_fails_with_the_count(self):
+        self.admin([scheduler_state(SCHEDULER_CALLS)])
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_scheduler(PI)
+        self.assertIn("%d yields or sleeps" % SCHEDULER_CALLS, str(raised.exception))
+
+    def test_a_kernel_that_does_not_count_fails(self):
+        for state in (next_state(), scheduler_state(None), scheduler_state(True), scheduler_state("0")):
+            self.admin([state])
+            with self.subTest(state=state), self.assertRaises(checks.CheckFailed) as raised:
+                checks.check_scheduler(PI)
+            self.assertIn("gives no %s" % checks.SCHEDULER_CALLS_MEMBER, str(raised.exception))
 
 
 class SwitchOnTest(QuickWaits):
@@ -772,6 +802,10 @@ class CommandTest(unittest.TestCase):
 
     def test_named_checks_run_in_their_order(self):
         self.assertEqual(checks.chosen_checks(["restart", "cores"]), ["cores", "restart"])
+
+    def test_the_scheduler_check_runs_by_default_and_after_every_other(self):
+        self.assertIn("scheduler", checks.DEFAULT_CHECKS)
+        self.assertEqual(checks.chosen_checks(["scheduler", "restart", "cores"])[-1], "scheduler")
 
     def test_an_unknown_check_is_refused(self):
         self.assertIsNone(checks.chosen_checks(["cores", "speed"]))

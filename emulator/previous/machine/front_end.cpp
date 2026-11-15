@@ -19,7 +19,8 @@
  * Every 10 s the log hears how fast the NeXT
  * and a NeXTdimension's i860 run, where the time went
  * (`emulator/previous/profile/`) and what the NeXT has written. Each tick
- * the counters that speed is measured by are published for the admin
+ * the counters that speed is measured by are published for the admin, and
+ * once a second which of the pictures a test waits for NeXTSTEP shows
  * (`state.hpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -30,6 +31,7 @@
 #include "core/next/file_sync.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_dialog.hpp"
+#include "core/next/next_screen.hpp"
 #include "core/picture/find_part.hpp"
 #include "core/settings/settings.h"
 #include "core/text/text_line.hpp"
@@ -40,6 +42,7 @@
 #include "emulator/previous/machine/machine_rules.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
+#include "emulator/previous/machine/shown_screen.hpp"
 #include "emulator/previous/machine/start_disk.hpp"
 #include "emulator/previous/machine/state.hpp"
 #include "emulator/previous/network/next_network.h"
@@ -86,6 +89,10 @@ constexpr std::size_t kMeasuredRefreshes = 20;
 /// How often the admin's address is looked for, and the speed's seconds
 /// counted: every `1.0` second.
 constexpr double kSecond = 1.0;
+/// How often the NeXT's picture is looked at for what NeXTSTEP shows
+/// (`LookAtScreen()`): every `1.0` second, so the admin's state names the
+/// Workspace or the Power panel within about a second of its showing.
+constexpr double kScreenLookSeconds = 1.0;
 /// Bytes in a KiB, for the disk writes the log hears: `1024`.
 constexpr std::uint64_t kBytesPerKib = 1024;
 /// How often the log hears the speed: every `10` of those seconds.
@@ -132,6 +139,9 @@ struct Front {
   /// When the tick last did what it does once a second, in seconds; the
   /// start of the run at first.
   double last_second = 0.0;
+  /// When the NeXT's picture was last looked at for what NeXTSTEP shows
+  /// (`LookAtScreen()`), in seconds; the start of the run at first.
+  double screen_looked = 0.0;
   /// The NeXT's writes waiting to be pushed out to the card, and the counts
   /// of what it wrote.
   prvsly::next::FileSync sync;
@@ -198,6 +208,62 @@ void ClearFrameBuffer() {
   for (std::size_t line = 0; line < PRVSLY_NEXT_SCREEN_HEIGHT && !pixels.empty(); ++line) {
     std::ranges::fill(pixels.subspan(line * pitch, PRVSLY_NEXT_SCREEN_WIDTH), std::uint16_t{0});
   }
+}
+
+/**
+ * @brief The NeXT's picture in the frame buffer, as the last frame left it.
+ * @return `PRVSLY_NEXT_SCREEN_WIDTH` by `PRVSLY_NEXT_SCREEN_HEIGHT` pixels,
+ *         the rows `pitch` apart, with the front end's notifications where a
+ *         frame drew them over it; empty without a display.
+ */
+prvsly::Rgb565Area NextPicture() {
+  return {.pixels = FrameBuffer(),
+          .pitch = static_cast<std::size_t>(s_Front.pitch),
+          .width = PRVSLY_NEXT_SCREEN_WIDTH,
+          .height = PRVSLY_NEXT_SCREEN_HEIGHT};
+}
+
+/**
+ * @brief A generated part of NeXTSTEP's screen as an area.
+ * @param pixels Its pixels, row by row from the top left.
+ * @param width Its columns.
+ * @param height Its rows.
+ * @return The area, its rows @p width pixels apart.
+ */
+constexpr prvsly::Rgb565Area PartArea(std::span<const std::uint16_t> pixels, int width, int height) {
+  return {.pixels = pixels, .pitch = static_cast<std::size_t>(width), .width = width, .height = height};
+}
+
+/// The parts of NeXTSTEP's screen the front end looks for, the pixels
+/// `tests/pi/screens.json` names (`prvsly_screen_parts.hpp`).
+constexpr prvsly::machine::ScreenParts kScreenParts{
+    .workspace_title = PartArea(prvsly::next::generated::kWorkspaceTitle, prvsly::next::generated::kWorkspaceTitleWidth,
+                                prvsly::next::generated::kWorkspaceTitleHeight),
+    .power_panel_title = PartArea(prvsly::next::generated::kPowerPanelTitle, prvsly::next::generated::kPowerPanelTitleWidth,
+                                  prvsly::next::generated::kPowerPanelTitleHeight)};
+
+/**
+ * @brief Looks at the NeXT's picture for what NeXTSTEP shows, once every
+ *        `kScreenLookSeconds`, and publishes it with the NeXT's run
+ *        (`prvsly::machine::NoteScreen()`).
+ *
+ * The tick calls it right after it has shown a frame, so the picture it
+ * reads is the NeXT's display as that frame copied it. A start sets the
+ * published screen back to `prvsly::next::Screen::Other` and has the display
+ * copied whole with the next frame (`Screen_Reset()` in
+ * `emulator/previous/screen/screen_calls.cpp`), so no look after a start
+ * reads the picture from before it. A test build's profiler records the look
+ * as a step (`prvsly::profiler::Mark::ScreenLook`).
+ *
+ * @param now The time, in seconds.
+ */
+void LookAtScreen(double now) {
+  if (now - s_Front.screen_looked < kScreenLookSeconds) {
+    return;
+  }
+  s_Front.screen_looked = now;
+  const prvsly::profiler::Step look{prvsly::profiler::Mark::ScreenLook};
+  prvsly::machine::NoteScreen(prvsly::machine::ScreenOf(NextPicture(), kScreenParts));
 }
 
 /**
@@ -470,17 +536,7 @@ bool WriteFilesOut() {
   return next::SynchronizeFiles(s_Front.sync);
 }
 
-bool PowerPanelShown() {
-  const std::span<std::uint16_t> pixels = FrameBuffer();
-  return ContainsPart({.pixels = pixels,
-                       .pitch = static_cast<std::size_t>(s_Front.pitch),
-                       .width = PRVSLY_NEXT_SCREEN_WIDTH,
-                       .height = PRVSLY_NEXT_SCREEN_HEIGHT},
-                      {.pixels = next::generated::kPowerPanelTitle,
-                       .pitch = static_cast<std::size_t>(next::generated::kPowerPanelTitleWidth),
-                       .width = next::generated::kPowerPanelTitleWidth,
-                       .height = next::generated::kPowerPanelTitleHeight});
-}
+bool PowerPanelShown() { return ContainsPart(NextPicture(), kScreenParts.power_panel_title); }
 
 void WaitToRestart(enum prvsly_stop stop) {
   SetDialog(stop == PRVSLY_STOP_SWITCHED_OFF ? next::Dialog::SwitchedOff : stop == PRVSLY_STOP_HALTED ? next::Dialog::Halted : next::Dialog::Stopped);
@@ -534,6 +590,7 @@ void Tick() {
     ShowFrame();
     prvsly_profile_add(PRVSLY_PROFILE_FRAMES, prvsly_time() - start);
     s_Front.frames.Shown(now, s_Front.refresh_rate);
+    LookAtScreen(now);
   }
   if (prvsly_next_menu_requested() != 0) {
     prvsly_next_release_keys();
@@ -664,6 +721,7 @@ void prvsly_next_main() {
   const double now = prvsly_time();
   s_Front.frames.Start(now);
   s_Front.last_second = now;
+  s_Front.screen_looked = now;
   s_Front.speed_since = now;
   s_Front.reported = prvsly::machine::ReadSpeed();
   Stopped(prvsly::machine::RunPrevious(s_Front.config.data()));

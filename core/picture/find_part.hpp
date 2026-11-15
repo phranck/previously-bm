@@ -3,10 +3,10 @@
  * @brief Whether a picture shows a part, such as a panel's title, wherever
  *        it stands.
  *
- * The emulator looks for NeXTSTEP's Power panel on the NeXT's screen so
- * (`emulator/previous/machine/front_end.cpp`), by the pixels of its title
- * that `tests/pi/screens.json` names, as `tests/pi/screens.py` finds it in a
- * screenshot.
+ * The emulator looks for NeXTSTEP's Power panel and for its Workspace menu
+ * on the NeXT's screen so (`emulator/previous/machine/shown_screen.hpp`), by
+ * the pixels that `tests/pi/screens.json` names, as `tests/pi/screens.py`
+ * finds them in a screenshot.
  *
  * Pure computation, the host tests (`scripts/build/host_tests.mk`) cover it.
  *

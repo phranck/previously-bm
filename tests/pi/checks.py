@@ -54,19 +54,28 @@ loads (testloop.require_deployable()), are refused before anything on the
 Pi changes. Where the kernel does not go onto the Pi after
 the shutdown, the NeXT is switched on again and no check runs.
 
+The restart and start checks and --kernel wait on the admin's stream of
+state events (events.wait_for_state()), whose states say whether the NeXT
+runs, the dialog Previous waits in, and what NeXTSTEP shows
+(testloop.SCREEN_MEMBER): the Power panel, the Workspace, or something
+else. A wait for the Workspace asks for a NeXT that runs with the Workspace
+as the active application. A stream that cannot be opened, as after the
+Pi's restart, is opened again until the wait's time is up. The menu check
+asks the structured state again every STATE_POLL_SECONDS, as the events do
+not name the F12 menu. The drag and load checks look at screenshots.
+
 The restart check, and --kernel after a kernel that did not go onto the Pi,
-switch the NeXT on with the admin's native restart_next once the structured
-state says it is switched off, as the power key does not switch it on from
-Previously's Switched Off panel, and wait for the state to say it runs
-before they wait for its Workspace.
+switch the NeXT on with the admin's native restart_next once a state event
+says it is switched off, as the power key does not switch it on from
+Previously's Switched Off panel, and wait for a state event that says it
+runs before they wait for its Workspace.
 
 Each line begins with HOST, the commit of the kernel the Pi runs and the
 check's name. The drag and load checks need the Workspace with a File Viewer
 on it, the first window whose title bar is found from the top of the screen.
 Every picture is compared with ImageMagick (`magick`), which has to be on the
 PATH. The power key is pressed once to open the Power panel and never again
-while NeXTSTEP takes its time (#210), and every wait allows for screenshots
-that take a minute on a slow NeXT (#205).
+while NeXTSTEP takes its time (#210).
 
 The command runs only for the session NAME and the lease token in
 PILOCK_TOKEN that hold the Pi's lease (tests/pi/pilock.py), and gives the
@@ -88,6 +97,7 @@ import threading
 import time
 import urllib.request
 
+import events
 import pilock
 import screens
 import testloop
@@ -156,9 +166,12 @@ WHOLE_SHARE = 1.0
 PERCENT = 100
 # The part of a percent from which percent() rounds up: `0.5`, halves away from 0, as std::lround() rounds.
 HALF_PERCENT = 0.5
-# How often a wait for the structured state asks it again, in seconds: `1`. The state is a small answer, unlike a
-# screenshot.
+# How often poll_structured_state() asks the structured state again, in seconds: `1`. The state is a small answer,
+# unlike a screenshot.
 STATE_POLL_SECONDS = 1
+# What a wait on the stream of state events that ends without its state says (wait_on_state_stream()): what did not
+# happen, the seconds the wait had, and the stream's own reason.
+STREAM_FAILURE_FORMAT = "%s within %d s: %s"
 
 # How long the load check drags the window to and fro, in seconds: `60`.
 LOAD_SECONDS = 60
@@ -233,10 +246,10 @@ PIXEL_BYTES = screens.BYTES_PER_PIXEL
 PANEL_WAIT_SECONDS = 900
 OFF_WAIT_SECONDS = 300
 START_WAIT_SECONDS = 900
-# How long switch_on() waits for the structured state to say the NeXT is switched off, in seconds: `120`.
+# How long switch_on() waits for a state event that says the NeXT is switched off, in seconds: `120`.
 OFF_STATE_WAIT_SECONDS = 120
-# How long switch_on() waits for the state to say the NeXT runs once Previous took the request to switch it on, in
-# seconds: `30`. A NeXT that waits for a start disk instead does not run.
+# How long switch_on() waits for a state event that says the NeXT runs once Previous took the request to switch it on,
+# in seconds: `30`. A NeXT that waits for a start disk does not run.
 RUN_WAIT_SECONDS = 30
 # How long the menu check waits for the F12 menu to show and to close, in seconds: `120`.
 MENU_WAIT_SECONDS = 120
@@ -439,12 +452,13 @@ def speed_text(shares):
     return text if i860 is None else text + ", i860 %d%%" % percent(i860)
 
 
-# The F12 menu and the NeXT, from the structured state.
+# The F12 menu, from the structured state, and the NeXT and what NeXTSTEP shows, from the stream of state events.
 
-def wait_for_state(host, holds, seconds, failure):
-    """Waits until HOST's structured state holds, as HOLDS, a function of the state, says, asking every
-    STATE_POLL_SECONDS, and returns that state. Raises CheckFailed with FAILURE, what did not happen, and SECONDS after
-    SECONDS."""
+def poll_structured_state(host, holds, seconds, failure):
+    """Waits until HOST's structured state (testloop.system_state()) holds, as HOLDS, a function of the state, says,
+    asking it again every STATE_POLL_SECONDS, and returns that state. It serves wait_for_menu(), as the F12 menu
+    (MENU_MEMBER) is in the structured state and not in the state events that wait_on_state_stream() waits on. Raises
+    CheckFailed with FAILURE, what did not happen, and SECONDS after SECONDS."""
     deadline = time.monotonic() + seconds
     while True:
         state = testloop.system_state(host)
@@ -453,6 +467,69 @@ def wait_for_state(host, holds, seconds, failure):
         if time.monotonic() >= deadline:
             raise CheckFailed("%s within %d s" % (failure, seconds))
         time.sleep(STATE_POLL_SECONDS)
+
+
+def wait_on_state_stream(host, holds, seconds, failure):
+    """Waits on HOST's stream of state events (events.wait_for_state()) for the first state for which HOLDS, a function
+    of the state, is true, and returns that state. The stream sends the state at once when it opens, so a state that
+    holds already ends the wait at once. The state events say whether the NeXT runs and what NeXTSTEP shows, but not
+    whether the F12 menu shows, which poll_structured_state() waits for.
+
+    A stream that cannot be opened (testloop.NoAnswer), as a Pi that just restarted resets some connections, is opened
+    again every testloop.POLL_SECONDS until SECONDS are up. Each opening is given the time that is left in whole
+    seconds, rounded up, so the wait ends within a second of SECONDS. Raises CheckFailed (STREAM_FAILURE_FORMAT) with FAILURE,
+    what did not happen, SECONDS and the stream's own reason where no such state comes within SECONDS, where the
+    stream ends before one does, and where it cannot be opened by then. A CheckFailed that HOLDS raises passes through,
+    and so does testloop.NoLease, which is no testloop.TestLoopError."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return events.wait_for_state(host, holds, math.ceil(deadline - time.monotonic()))
+        except CheckFailed:
+            raise
+        except testloop.NoAnswer as unanswered:
+            if time.monotonic() + testloop.POLL_SECONDS >= deadline:
+                raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, unanswered)) from None
+            time.sleep(testloop.POLL_SECONDS)
+        except testloop.TestLoopError as ended:
+            raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, ended)) from None
+
+
+def screen_shown(state):
+    """What STATE, the structured state or a state event's, says NeXTSTEP shows (testloop.SCREEN_MEMBER in
+    testloop.PREVIOUS_MEMBER): testloop.WORKSPACE_SCREEN, testloop.POWER_PANEL_SCREEN, or the kernel's name for
+    anything else. Raises CheckFailed for a kernel whose state does not say, and names testloop.py deploy, which tells
+    the screen from screenshots and so puts a kernel that does say on such a Pi."""
+    screen = state.get(testloop.PREVIOUS_MEMBER, {}).get(testloop.SCREEN_MEMBER)
+    if not isinstance(screen, str):
+        raise CheckFailed("the NeXT's state does not say what NeXTSTEP shows: the kernel gives no %s, and testloop.py "
+                          "deploy puts one that does on the Pi" % testloop.SCREEN_MEMBER)
+    return screen
+
+
+def next_not_running(state):
+    """Whether STATE says the NeXT does not run (testloop.next_running()), as once it switched itself off."""
+    return not testloop.next_running(state)
+
+
+def workspace_shown(state):
+    """Whether STATE says the NeXT runs (testloop.next_running()) with NeXTSTEP's Workspace as the active application
+    (testloop.WORKSPACE_SCREEN). Raises CheckFailed for a kernel whose state does not say what NeXTSTEP shows
+    (screen_shown())."""
+    return screen_shown(state) == testloop.WORKSPACE_SCREEN and testloop.next_running(state)
+
+
+def panel_or_not_running(state):
+    """Whether STATE says NeXTSTEP's Power panel shows (testloop.POWER_PANEL_SCREEN) or the NeXT does not run, either of
+    which ends power_off()'s wait for the panel. Raises CheckFailed for a kernel whose state does not say what NeXTSTEP
+    shows while the NeXT runs (screen_shown())."""
+    return next_not_running(state) or screen_shown(state) == testloop.POWER_PANEL_SCREEN
+
+
+def wait_for_workspace(host):
+    """Waits on HOST's stream of state events, up to START_WAIT_SECONDS, until the NeXT runs with its Workspace as the
+    active application (workspace_shown(), wait_on_state_stream())."""
+    wait_on_state_stream(host, workspace_shown, START_WAIT_SECONDS, "the NeXT did not run with its Workspace shown")
 
 
 def menu_shown(state):
@@ -467,9 +544,9 @@ def menu_shown(state):
 
 def wait_for_menu(host, shown, seconds=MENU_WAIT_SECONDS):
     """Waits until HOST's structured state says the F12 menu shows, where SHOWN, or no longer shows, where not
-    (wait_for_state()). Raises CheckFailed after SECONDS."""
-    wait_for_state(host, lambda state: menu_shown(state) == shown, seconds,
-                   "the F12 menu did not show" if shown else "the F12 menu did not close")
+    (poll_structured_state()). Raises CheckFailed after SECONDS."""
+    poll_structured_state(host, lambda state: menu_shown(state) == shown, seconds,
+                          "the F12 menu did not show" if shown else "the F12 menu did not close")
 
 
 # Circle's scheduler, from the structured state.
@@ -890,51 +967,47 @@ def check_scheduler(host):
 
 
 def power_off(host, who):
-    """Shuts NeXTSTEP down on HOST from its Power panel: the power key once, a wait of up to
-    PANEL_WAIT_SECONDS for the panel without pressing it again, and Return. Returns once the status
-    says the NeXT no longer runs (testloop.runs(), as testloop.shutdown() asks it), with the seconds
-    until the panel and from Return until then. Raises CheckFailed where the Workspace is not on the
-    screen, the panel does not come, the NeXT switches itself off without it, or it still runs
-    OFF_WAIT_SECONDS after Return."""
-    if not testloop.shows(host, "workspace"):
+    """Shuts NeXTSTEP down on HOST from its Power panel for WHO's lease: the power key once, a wait on the stream of
+    state events (wait_on_state_stream()) of up to PANEL_WAIT_SECONDS for the panel without pressing the key again,
+    the lease extended, and Return. Returns once a state event says the NeXT no longer runs, with the seconds until
+    the panel and from Return until then.
+
+    Raises CheckFailed before any key where the structured state does not say the NeXT runs with its Workspace
+    (workspace_shown()), and where the kernel's state does not say what NeXTSTEP shows. Raises CheckFailed where the
+    panel does not come, where the NeXT switches itself off without it, and where it still runs OFF_WAIT_SECONDS after
+    Return."""
+    if not workspace_shown(testloop.system_state(host)):
         raise CheckFailed("the Workspace is not on the screen")
     started = time.monotonic()
     testloop.key(host, testloop.USAGE_F10)
-    deadline = started + PANEL_WAIT_SECONDS
-    while not testloop.shows(host, "power_panel"):
-        if not testloop.runs(host):
-            raise CheckFailed("the NeXT switched itself off without its Power panel after %d s" % (time.monotonic() - started))
-        if time.monotonic() > deadline:
-            raise CheckFailed("no Power panel within %d s of the power key" % PANEL_WAIT_SECONDS)
-        time.sleep(testloop.POLL_SECONDS)
+    state = wait_on_state_stream(host, panel_or_not_running, PANEL_WAIT_SECONDS, "no Power panel after the power key")
+    if next_not_running(state):
+        raise CheckFailed("the NeXT switched itself off without its Power panel after %d s" % (time.monotonic() - started))
     panel = time.monotonic() - started
     extend_lease(host, who)
     confirmed = time.monotonic()
     testloop.key(host, testloop.USAGE_RETURN)
-    while testloop.runs(host):
-        if time.monotonic() - confirmed > OFF_WAIT_SECONDS:
-            raise CheckFailed("the NeXT did not switch itself off within %d s of Return" % OFF_WAIT_SECONDS)
-        time.sleep(testloop.POLL_SECONDS)
+    wait_on_state_stream(host, next_not_running, OFF_WAIT_SECONDS, "the NeXT did not switch itself off after Return")
     return panel, time.monotonic() - confirmed
 
 
 def switch_on(host):
-    """Switches the NeXT on HOST on once the structured state says it is switched off (testloop.next_switched_off()),
-    with the native operation at RESTART_NEXT_ROUTE, sent once (testloop.native_action()), and returns the seconds
-    from that request until the Workspace.
+    """Switches the NeXT on HOST on once a state event says it is switched off (testloop.next_switched_off()), with the
+    native operation at RESTART_NEXT_ROUTE, sent once (testloop.native_action()), and returns the seconds from that
+    request until the Workspace. Each of its waits is one on the stream of state events (wait_on_state_stream()).
 
-    Raises CheckFailed where the state does not say switched off within OFF_STATE_WAIT_SECONDS, where Previous does
-    not take the request, where the state does not say the NeXT runs within RUN_WAIT_SECONDS of it, and where no
-    Workspace shows within START_WAIT_SECONDS."""
-    wait_for_state(host, testloop.next_switched_off, OFF_STATE_WAIT_SECONDS,
-                   "the NeXT did not show that it is switched off")
+    Raises CheckFailed where no state event says switched off within OFF_STATE_WAIT_SECONDS, where Previous does not
+    take the request, where none says the NeXT runs within RUN_WAIT_SECONDS of it, and where the NeXT does not run
+    with its Workspace within START_WAIT_SECONDS (wait_for_workspace())."""
+    wait_on_state_stream(host, testloop.next_switched_off, OFF_STATE_WAIT_SECONDS,
+                         "the NeXT did not show that it is switched off")
     switched_on = time.monotonic()
     accepted, reason = testloop.native_action(host, RESTART_NEXT_ROUTE)
     if not accepted:
         raise CheckFailed("Previous did not take the request to switch the NeXT on: %s" % reason)
-    wait_for_state(host, testloop.next_running, RUN_WAIT_SECONDS,
-                   "the NeXT did not run after the request to switch it on")
-    testloop.wait_for_screen(host, "workspace", START_WAIT_SECONDS)
+    wait_on_state_stream(host, testloop.next_running, RUN_WAIT_SECONDS,
+                         "the NeXT did not run after the request to switch it on")
+    wait_for_workspace(host)
     return time.monotonic() - switched_on
 
 
@@ -967,9 +1040,9 @@ def wait_for_network_lines(host):
 def check_start(host, who):
     """The Pi started with the kernel it runs: NeXTSTEP shut down from its Power panel (power_off()), the Pi restarted
     with the kernel on its card, which has to report the commit it reported before as a test build
-    (testloop.restart()), the Workspace within START_WAIT_SECONDS, and the log since the start holding the lines of the
-    name and the clock (wait_for_network_lines()). The lease is extended after the shutdown and after the restart.
-    Returns the seconds each step took."""
+    (testloop.restart()), the NeXT running with its Workspace within START_WAIT_SECONDS (wait_for_workspace()), and the
+    log since the start holding the lines of the name and the clock (wait_for_network_lines()). The lease is extended
+    after the shutdown and after the restart. Returns the seconds each step took."""
     commit = testloop.status(host).get("commit")
     panel, off = power_off(host, who)
     extend_lease(host, who)
@@ -977,7 +1050,7 @@ def check_start(host, who):
     testloop.restart(host, commit)
     answered = time.monotonic()
     extend_lease(host, who)
-    testloop.wait_for_screen(host, "workspace", START_WAIT_SECONDS)
+    wait_for_workspace(host)
     workspace = time.monotonic()
     wait_for_network_lines(host)
     return ("Power panel after %d s, switched off %d s after Return, Pi answered %d s after the restart request, "
@@ -999,7 +1072,8 @@ def switched_on_again(host, who):
 def put_kernel(host, kernel, who):
     """Puts the kernel at KERNEL on HOST for WHO's lease and waits for NeXTSTEP on it: NeXTSTEP shut down from its
     Power panel (power_off()), the kernel put on the card and the Pi restarted into it (testloop.restart_into()),
-    which has to report the commit the kernel's banner names, its Workspace, and SETTLE_AFTER_START_SECONDS more.
+    which has to report the commit the kernel's banner names, the NeXT running with its Workspace
+    (wait_for_workspace()), and SETTLE_AFTER_START_SECONDS more.
     Returns the status of the Pi on the new kernel.
 
     Raises CheckFailed before anything on HOST changes where there is no file at KERNEL, where it is a release rather
@@ -1025,7 +1099,7 @@ def put_kernel(host, kernel, who):
         raise CheckFailed("%s did not go onto %s: %s; %s, and no check ran"
                           % (kernel, host, failure, switched_on_again(host, who))) from failure
     extend_lease(host, who)
-    testloop.wait_for_screen(host, "workspace", START_WAIT_SECONDS)
+    wait_for_workspace(host)
     extend_lease(host, who)
     note("NeXTSTEP on %s settles for %d s" % (host, SETTLE_AFTER_START_SECONDS))
     time.sleep(SETTLE_AFTER_START_SECONDS)

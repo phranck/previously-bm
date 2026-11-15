@@ -175,6 +175,17 @@ STARTS_MEMBER = "starts"
 DIALOG_MEMBER = "dialog"
 NO_DIALOG = "none"
 SWITCHED_OFF_DIALOG = "switched_off"
+# The member of Previous's state that names what NeXTSTEP shows, in the
+# structured state and in every state event of tests/pi/events.py alike
+# (ScreenName() in core/next/next_screen.cpp): WORKSPACE_SCREEN where the
+# Workspace is the active application, its menu's title bar at the top
+# left, POWER_PANEL_SCREEN where NeXTSTEP's Power panel shows, and `other`
+# for anything else, and also while the NeXT does not run or waits in a
+# dialog of Previous's. The emulator looks once a second, and every change
+# of the run or its dialog sets it back to `other`.
+SCREEN_MEMBER = "screen"
+WORKSPACE_SCREEN = "workspace"
+POWER_PANEL_SCREEN = "power_panel"
 # The members of the answer to a native Previous action under /api/test/
 # (WriteAction() in interface/admin-utcp/system_routes.cpp): whether Previous
 # took the request, and the reason it did not, such as `previous_busy`.

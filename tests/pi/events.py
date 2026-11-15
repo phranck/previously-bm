@@ -4,17 +4,18 @@
 The admin streams it at GET /api/test/events (interface/admin-utcp/state_stream.hpp)
 as Server-Sent Events: one event of kind state at once, and one more whenever
 the state changes. A state names the kernel's commit, test_build and boot,
-Previous's running, ready, starts, pending_requests and dialog, without the
-clocks, and the NeXTdimension's i860: whether it is halted, how many traps it
-has taken for each kind of fault, and where the last one happened, or null
-while no board is active.
+Previous's running, ready, starts, pending_requests, dialog and screen, what
+NeXTSTEP shows (testloop.SCREEN_MEMBER: workspace, power_panel or other),
+without the clocks, and the NeXTdimension's i860: whether it is halted, how
+many traps it has taken for each kind of fault, and where the last one
+happened, or null while no board is active.
 
     events.py HOST
 
 prints one line per event and flushes it at once, so a watcher of the output,
 such as Claude Code's Monitor, learns of each change as it happens:
 
-    14:02:07 next5 state running=true dialog=none starts=3 commit=abc1234 boot=0011... i860_halted=false i860_faults=data_access:2 i860_last=data_access@0xf8001000
+    14:02:07 next5 state running=true dialog=none screen=workspace starts=3 commit=abc1234 boot=0011... i860_halted=false i860_faults=data_access:2 i860_last=data_access@0xf8001000
 
 The i860's faults are the kinds with a count above 0, or none, and its last
 fault is none before the first. Without a board the line ends in
@@ -92,7 +93,8 @@ TIME_FORMAT = "%H:%M:%S"
 # The members of a state a printed line names, each as (object, member, name
 # on the line).
 LINE_MEMBERS = (("previous", "running", "running"), ("previous", "dialog", "dialog"),
-                ("previous", "starts", "starts"), ("kernel", "commit", "commit"), ("kernel", "boot", "boot"))
+                ("previous", "screen", "screen"), ("previous", "starts", "starts"),
+                ("kernel", "commit", "commit"), ("kernel", "boot", "boot"))
 # The member of a state that names the NeXTdimension's i860, null while no
 # board is active, and its members (WriteRunStateWithoutClocks() in
 # interface/admin-utcp/system_state.hpp).

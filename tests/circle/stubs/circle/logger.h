@@ -7,7 +7,8 @@
 // keep none (a reserve of `0` in `Setup()`), so a call there means the
 // allocator did something the test does not expect, and is printed. The
 // network code logs the faults of a connection, and its messages are
-// printed the same way.
+// printed the same way. A test that has to see the messages takes them with
+// a function of its own (`SetSink()`).
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
@@ -16,6 +17,7 @@
 #define PRVSLY_TOOLS_PATCHES_LOGGER_H_
 
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 
 /// @brief How serious a log message is, as Circle names it, in Circle's
@@ -43,7 +45,8 @@ enum TLogSeverity {
   LogTrace
 };
 
-/// @brief Circle's logger, printing to the host's standard error.
+/// @brief Circle's logger, printing to the host's standard error, or handing
+/// its messages to a test.
 class CLogger {
  public:
   /// @brief The one logger.
@@ -53,21 +56,42 @@ class CLogger {
     return &logger;
   }
 
+  /// @brief What a test takes the messages with in the place of the host's
+  /// standard error: who logs it, how serious it is, any `TLogSeverity`, and
+  /// the message with its arguments put in, cut at `kSinkMessageLength`.
+  using TSink = void (*)(const char *source, TLogSeverity severity, const char *message);
+
+  /// @brief Hands every message from now on to a test, or prints them again.
+  /// @param sink The test's function. It may throw, which stands for the halt
+  /// a `LogPanic` message ends with on the board, and the exception leaves
+  /// `Write()`. `nullptr`, as at the program's start, prints to standard
+  /// error. The scheduler test counts the warnings and panics with one
+  /// (`tests/circle/scheduler_secondary_core_test.cpp`).
+  void SetSink(TSink sink) { m_Sink = sink; }
+
   /// @brief Prints a message, as Circle's `Write()` logs one: @p source,
-  /// `": "`, the message and a line end.
+  /// `": "`, the message and a line end. With a sink set (`SetSink()`), the
+  /// sink gets the message and nothing is printed.
   /// @param source Who logs it: the heap allocator's name, `"test"` in the
   /// test.
   /// @param severity How serious it is, any `TLogSeverity`; it changes
-  /// nothing here.
+  /// nothing here, and a sink is told it.
   /// @param format The message, a `printf` format for the arguments after it.
   void Write(const char *source, TLogSeverity severity, const char *format, ...) {
-    static_cast<void>(severity);
-    std::fprintf(stderr, "%s: ", source);
+    char message[kSinkMessageLength] = {};
     std::va_list arguments;
     va_start(arguments, format);
-    std::vfprintf(stderr, format, arguments);
+    if (m_Sink == nullptr) {
+      std::fprintf(stderr, "%s: ", source);
+      std::vfprintf(stderr, format, arguments);
+      std::fputc('\n', stderr);
+    } else {
+      static_cast<void>(std::vsnprintf(message, sizeof message, format, arguments));
+    }
     va_end(arguments);
-    std::fputc('\n', stderr);
+    if (m_Sink != nullptr) {
+      m_Sink(source, severity, message);
+    }
   }
 
   /// @brief Prints a message, as Circle's `WriteNoAlloc()` logs one without
@@ -79,6 +103,14 @@ class CLogger {
   void WriteNoAlloc(const char *source, TLogSeverity severity, const char *message) {
     Write(source, severity, "%s", message);
   }
+
+ private:
+  /// The longest message a sink is given, with its end: `512` bytes. A longer
+  /// one is cut there. Printing to standard error has no such limit.
+  static constexpr std::size_t kSinkMessageLength = 512;
+  /// Who takes the messages in the place of standard error; default
+  /// `nullptr`, which prints them, set by `SetSink()`.
+  TSink m_Sink = nullptr;
 };
 
 /// @brief Names the source of the messages a file logs with the macros

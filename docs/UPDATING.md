@@ -53,6 +53,8 @@ version in `docs/THIRD_PARTY.md` and
 
 circle-stdlib is a submodule in `third_party/circle-stdlib`, fetched from `https://github.com/phranck/circle-stdlib.git`, whose branch `issue/179-circle-fork` carries the commit it is pinned to. Its `libs/circle` submodule points to `https://github.com/phranck/circle.git`, whose integration branch `issue/179-integration` contains the changes prepared for upstream review. Both forks live on GitHub beside their upstreams, because the pull requests for upstream start from them. The exact commits are recorded in the submodules. Only circle-newlib still uses patch files, listed in [patches/README.md](../patches/README.md).
 
+A fix to Circle gets its own branch from `develop` and a review pull request in `phranck/circle`, and it reaches the integration branch as a `git cherry-pick -x` of that commit. [ADR 0009](adr/0009-every-change-to-circle-meets-one-hardening-bar.md) says what a fix has to meet.
+
 To update, move the Circle integration branch to a new revision, update the `libs/circle` gitlink in circle-stdlib, then run `git submodule sync --recursive`, `git submodule update --init --recursive` and `make card`. Rebase the pending review branches onto the new upstream `develop` and verify that every fix is still needed before updating the integration.
 
 ## The NeXTdimension

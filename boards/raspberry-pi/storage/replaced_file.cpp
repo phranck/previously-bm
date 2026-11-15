@@ -109,7 +109,12 @@ bool PutNewInPlace(std::string_view path) {
 
 namespace {
 
-/** @brief Reads every recoverable form of a file while the caller holds the shared-files turn. */
+/**
+ * @brief Reads every recoverable form of a file while the caller holds the shared-files turn.
+ * @param path The file's own path.
+ * @param buffer Where the recovered bytes go, as many as fit.
+ * @return The recovered file's read result, including which name supplied it.
+ */
 ReplacedRead ReadHeld(std::string_view path, std::span<char> buffer) {
   const TextLine backup_path = BackupFilePath(path);
   if (!backup_path.View().empty()) {
@@ -130,7 +135,12 @@ ReplacedRead ReadHeld(std::string_view path, std::span<char> buffer) {
   return read;
 }
 
-/** @brief Writes and places a whole file while the caller holds the shared-files turn. */
+/**
+ * @brief Writes and places a whole file while the caller holds the shared-files turn.
+ * @param path The destination file's own path.
+ * @param bytes The file's complete new contents.
+ * @return `true` once the new file has taken the destination, `false` otherwise.
+ */
 bool WriteHeld(std::string_view path, std::span<const char> bytes) {
   const TextLine new_path = NewFilePath(path);
   File file;

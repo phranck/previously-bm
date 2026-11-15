@@ -44,7 +44,9 @@
  *        file; afterwards does nothing. Defined by the kernel
  *        (`boards/raspberry-pi/kernel/pi_kernel.cpp`), which knows when the
  *        start ends; the display's start calls it
- *        (`boards/raspberry-pi/picture/video_output.cpp`).
+ *        (`boards/raspberry-pi/picture/video_output.cpp`), and `main()`
+ *        before the cores halt after a failed start
+ *        (`boards/raspberry-pi/kernel/boot.cpp`).
  */
 void FlushStartupLog();
 
@@ -184,7 +186,7 @@ public:
    *
    * The kernel calls it between the steps of its start, its panic handler
    * calls it before the cores halt, and `FlushStartupLog()` during the
-   * display's start.
+   * display's start and after a failed start.
    */
   void Flush();
 

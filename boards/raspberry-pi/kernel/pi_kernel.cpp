@@ -403,7 +403,9 @@ void RunOnCore0(CoreTask::Function function, void *context) { Kernel::Get()->Run
  *
  * A crash during the start then leaves the log so far, with the crash
  * report, on the card before the Pi halts. The display's start calls it
- * (`boards/raspberry-pi/picture/video_output.cpp`).
+ * (`boards/raspberry-pi/picture/video_output.cpp`), and `main()` before the
+ * cores halt after a failed start, so the line that says which step failed
+ * reaches the card (`boards/raspberry-pi/kernel/boot.cpp`).
  */
 void FlushStartupLog() {
   prvsly::Kernel *kernel = prvsly::Kernel::Get();

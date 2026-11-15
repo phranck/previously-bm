@@ -91,7 +91,7 @@ constexpr unsigned kFanPin = 0;
  * @brief Logs that a step of the start failed: `"Cannot start "` and the
  *        step, as an error.
  * @param step What failed, such as `"the timer"`, `"the SD card"`,
- *        `"stdio"`, `"USB"`, `"the display"` or `"the cores"`.
+ *        `"stdio"`, `"USB"` or `"the cores"`.
  * @return `false`, for the start to return.
  */
 bool StartFailed(std::string_view step) {
@@ -195,9 +195,8 @@ bool Kernel::Start() {
     return StartFailed("USB");
   }
   m_Log.Flush();
-  if (!m_Av.Initialize(m_Interrupt)) {
-    return StartFailed("the display");
-  }
+  // Without a display the Pi runs headless, so the display stops no start.
+  m_Av.Initialize(m_Interrupt);
   f12::SetLiveBoardSource(m_BoardSource);
 #if PRVSLY_TEST_API
   // The profiler's handler is connected before the other cores start and enable its interrupt.

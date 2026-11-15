@@ -109,7 +109,7 @@ bool FramebufferScreen::Take(const kms::Size &size, std::span<const unsigned> de
 
 bool FramebufferScreen::Initialize(const kms::Size &display) {
   if (!Take(display, kSharpDepths)) {
-    prvsly::LogLine(kLogSource, LogError) << "Cannot allocate a framebuffer";
+    prvsly::LogLine(kLogSource, LogWarning) << "Cannot allocate a framebuffer";
     return false;
   }
   m_Size = {.width = m_FrameBuffer->GetWidth(), .height = m_FrameBuffer->GetHeight()};

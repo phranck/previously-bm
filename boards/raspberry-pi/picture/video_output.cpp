@@ -10,6 +10,9 @@
 #include "boards/raspberry-pi/picture/log_source.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
+#include "core/picture/clock_refresh.hpp"
+
+#include <circle/timer.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -22,16 +25,26 @@ namespace {
 /// the screen takes, until the emulator sets its own view with the `scale`
 /// setting.
 constexpr double kWholeScale = 1.0;
+/// The ticks of Circle's clock from one refresh to the next without a
+/// display: `16666`, `CLOCKHZ` over `prvsly::kClockRefreshHz`, 60 Hz to the
+/// clock's microsecond (`Pi4Video::WaitForClockRefresh()`).
+constexpr std::uint64_t kClockRefreshTicks = CLOCKHZ / prvsly::kClockRefreshHz;
 
 }  // namespace
 
-bool Pi4Video::Initialize(Driver driver, prvsly::Workers &workers) {
+void Pi4Video::Initialize(Driver driver, prvsly::Workers &workers) {
   m_pWorkers = &workers;
   m_Driver = driver;
-  m_Display = av::QueryDisplaySize();
-  if (!m_Framebuffer.Initialize(m_Display)) {
-    return false;
+  const kms::Size display = av::QueryDisplaySize();
+  if (!m_Framebuffer.Initialize(display)) {
+    // Without a display the firmware may give no framebuffer. The NeXT runs
+    // all the same, its frames in the emulator's buffer alone, which the
+    // admin's screenshots and the screen look read.
+    prvsly::LogLine(av::kLogSource, LogNotice) << "No framebuffer: the NeXT runs without a display";
+    FlushStartupLog();
+    return;
   }
+  m_Display = display;
   m_bHaveFramebuffer = true;
   FlushStartupLog();
 
@@ -46,7 +59,6 @@ bool Pi4Video::Initialize(Driver driver, prvsly::Workers &workers) {
     }
   }
   FlushStartupLog();
-  return true;
 }
 
 av::SourcePicture Pi4Video::Source() const {
@@ -113,6 +125,9 @@ av::ViewRequest Pi4Video::Request(av::PictureFit fit) const {
 }
 
 void Pi4Video::LayOut() {
+  if (!m_bHaveFramebuffer) {
+    return;
+  }
   FitBorder();
   const av::ViewRect view = Source().view;
   if (view.width == 0 || view.height == 0) {
@@ -140,7 +155,7 @@ void Pi4Video::SetReplacement(const prvsly_replacement &replacement) {
 
 int Pi4Video::Allocate(int width, int height, uint16_t **pixels, int *pitch) {
   AwaitPicture();
-  if (!m_bHaveFramebuffer || width <= 0 || height <= 0) {
+  if (width <= 0 || height <= 0) {
     return -1;
   }
   const auto columns = static_cast<unsigned>(width);
@@ -160,7 +175,7 @@ int Pi4Video::Allocate(int width, int height, uint16_t **pixels, int *pitch) {
 
 void Pi4Video::SetView(const HostView &view, double scale) {
   AwaitPicture();
-  if (!m_bHaveFramebuffer || view.left < 0 || view.top < 0 || view.width <= 0 || view.height <= 0) {
+  if (view.left < 0 || view.top < 0 || view.width <= 0 || view.height <= 0) {
     return;
   }
   m_View = {.left = static_cast<unsigned>(view.left),
@@ -197,13 +212,27 @@ void Pi4Video::SetViewKms() {
 }
 
 void Pi4Video::Present(bool wait_vsync) {
-  if (!m_bHaveFramebuffer || m_Source.Empty()) {
+  if (m_Source.Empty()) {
+    return;
+  }
+  if (!m_bHaveFramebuffer) {
+    if (wait_vsync) {
+      WaitForClockRefresh();
+    }
     return;
   }
   AwaitPicture();
   m_bWaitVsync = wait_vsync;
   while (!m_pWorkers->Post(m_PictureJob)) {
   }
+}
+
+void Pi4Video::WaitForClockRefresh() {
+  // Core 1 waits here, as it waits for a display's vertical blank.
+  const std::uint64_t due = prvsly::NextClockRefresh(m_nClockRefresh, CTimer::GetClockTicks64(), kClockRefreshTicks);
+  while (CTimer::GetClockTicks64() < due) {
+  }
+  m_nClockRefresh = due;
 }
 
 void Pi4Video::RunPictureJob(void *context) { static_cast<Pi4Video *>(context)->PresentOnWorker(); }

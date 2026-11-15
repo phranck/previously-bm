@@ -63,17 +63,14 @@ Pi4Sound::Output SoundOutput(const prvsly::CardSettings &settings) {
 HostAv::HostAv(const prvsly::CardSettings &settings, prvsly::LogDevice &log, Core1Beat &beat, prvsly::Workers &workers)
     : m_pSettings(&settings), m_pLog(&log), m_pBeat(&beat), m_pWorkers(&workers) {}
 
-bool HostAv::Initialize(CInterruptSystem &interrupt) {
+void HostAv::Initialize(CInterruptSystem &interrupt) {
   // Display and sound are set up here, on core 0, where Circle's sound
   // drivers have to start (boards/raspberry-pi/sound/sound_output.hpp).
-  if (!m_Video.Initialize(VideoDriver(*m_pSettings), *m_pWorkers)) {
-    return false;
-  }
+  // Without a display, and without sound, the emulator still runs.
+  m_Video.Initialize(VideoDriver(*m_pSettings), *m_pWorkers);
   m_pLog->Flush();
-  // Without sound the emulator still runs.
   m_Sound.Initialize(&interrupt, kFullVolume, SoundOutput(*m_pSettings), *m_pWorkers);
   m_pLog->Flush();
-  return true;
 }
 
 int HostAv::VideoInit(int width, int height, std::uint16_t **pixels, int *pitch) {

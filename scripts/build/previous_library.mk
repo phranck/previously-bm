@@ -15,8 +15,9 @@
 #   PREVIOUS_BOARD_SLIRP   what SLiRP needs of the build's C library
 #
 # and get PREVIOUS_LIB, PREVIOUS_GEN (the folder of the CPU core's
-# generated headers), PREVIOUS_INCLUDES, PREVIOUS_PREFIX and
-# PREVIOUS_SLIRP_CFLAGS for the rules of the menu and of the modules.
+# generated headers), PREVIOUS_INCLUDES and PREVIOUS_PREFIX for the rules of
+# the menu and of the modules, with PREVIOUS and PREVIOUS_SLIRP_CFLAGS from
+# scripts/build/previous_flags.mk.
 #
 # Which sources are built comes from Previous's and zlib's own CMake files
 # (scripts/build/previous_sources.py), written to $(B)/previous_sources.mk
@@ -31,8 +32,8 @@
 
 include scripts/build/stamp.mk
 include scripts/build/compiler_cache.mk
+include scripts/build/previous_flags.mk
 
-PREVIOUS := third_party/previous/src
 ZLIB := third_party/zlib
 PREVIOUS_GEN := $(B)/gen
 PREVIOUS_LIB := $(B)/libprevious.a
@@ -77,11 +78,9 @@ $(PREVIOUS_SOURCES_MK): scripts/build/previous_sources.py $(PREVIOUS)/CMakeLists
 # than the CMake files; make then reads its makefiles again.
 -include $(PREVIOUS_SOURCES_MK)
 
-# Previous's include folders, in its build's order (src/CMakeLists.txt),
-# after the one with config.h and <SDL3/SDL.h> (emulator/previous/host/).
-PREVIOUS_INCLUDE_DIRS := includes debug dsp softfloat dimension cpu
-PREVIOUS_INCLUDES = -I $(PRVSLY_PREVIOUS_INCLUDE) $(addprefix -I $(PREVIOUS)/,$(PREVIOUS_INCLUDE_DIRS)) \
-                    -I $(PREVIOUS) -I $(PREVIOUS_GEN) -I $(ZLIB) -isystem emulator/previous/dimension
+# Previous's include folders (scripts/build/previous_flags.mk), then the CPU
+# core's generated headers and zlib's.
+PREVIOUS_INCLUDES = $(PREVIOUS_SOURCE_INCLUDES) -I $(PREVIOUS_GEN) -I $(ZLIB) -isystem emulator/previous/dimension
 PREVIOUS_PREFIX = -include $(PRVSLY_PREVIOUS_PREFIX) $(PREVIOUS_BOARD_PREFIX)
 
 # The C++ board objects embed the local i860 adapter and the standalone core,
@@ -91,31 +90,15 @@ PREVIOUS_PREFIX = -include $(PRVSLY_PREVIOUS_PREFIX) $(PREVIOUS_BOARD_PREFIX)
 PREVIOUS_LOCAL_HEADERS := emulator/previous/dimension/i860.hpp emulator/previous/dimension/i860cfg.h emulator/dimension/i860.hpp \
                           emulator/previous/dimension/shared_register.hpp emulator/previous/screen/dimension_rows.hpp
 
-# The flags Previous's build gives its sources: the CPU core is WinUAE's
-# and kept in step with it, so its warnings are left alone (-w); -fwrapv as
-# Previous's build has it, as the CPU core counts on signed overflow
-# wrapping. GCC 14 and later make passing an int * for an int32_t * an
-# error; with the 32-bit Arm toolchain int32_t is a long, of the same size.
-# -fno-common puts a variable defined without a value in more than one
-# file into BSS as one, as GCC does by default and Apple's clang does not:
-# the macOS linker otherwise gathers them in a common section whose
-# alignment it has to reduce.
-PREVIOUS_CFLAGS := -std=gnu11 -fwrapv -fno-common -w -Wno-incompatible-pointer-types
-# The C++ board and bus sources use the project's C++ standard and no C-only flags.
+# The C++ board and bus sources use the project's C++ standard and no C-only
+# flags; the C sources get PREVIOUS_CFLAGS (scripts/build/previous_flags.mk).
 PREVIOUS_CXXFLAGS := $(PRVSLY_CXX_STANDARD) -fwrapv -fno-common -w
-# What SLiRP's CMake build finds (src/slirp/CMakeLists.txt) on a C library
-# with BSD sockets.
-PREVIOUS_SLIRP_CFLAGS := -DHAVE_SYS_IOCTL_H -DHAVE_UNISTD_H -DHAVE_STRERROR
 # What zlib's configure script would find (zconf.h).
 ZLIB_CFLAGS := -DHAVE_UNISTD_H -DHAVE_STDARG_H -fno-common -w
 
 PREVIOUS_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(PREVIOUS_CFLAGS) $(PREVIOUS_INCLUDES) $(PREVIOUS_PREFIX) -iquote .
 PREVIOUS_CXX_FLAGS = $(PREVIOUS_BOARD_CXXFLAGS) $(PREVIOUS_CXXFLAGS) $(PREVIOUS_INCLUDES) $(PREVIOUS_PREFIX) -iquote . -isystem emulator/previous/dimension
-# SLiRP's and Previous's servers' socket calls are the NeXT network's
-# (emulator/previous/sockets/socket_redirect.h, with the tree's root for
-# its quoted includes).
-SOCKET_REDIRECT := emulator/previous/sockets/socket_redirect.h
-SLIRP_FLAGS = $(PREVIOUS_FLAGS) -I $(PREVIOUS)/slirp -I $(PREVIOUS)/slirp/rpc $(PREVIOUS_SLIRP_CFLAGS) $(PREVIOUS_BOARD_SLIRP) -iquote . \
+SLIRP_FLAGS = $(PREVIOUS_FLAGS) $(PREVIOUS_SLIRP_INCLUDES) $(PREVIOUS_SLIRP_CFLAGS) $(PREVIOUS_BOARD_SLIRP) -iquote . \
               -include $(SOCKET_REDIRECT)
 ZLIB_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(ZLIB_CFLAGS)
 

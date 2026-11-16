@@ -39,7 +39,16 @@ ifeq ($(COVERAGE),1)
 CXXFLAGS += -fprofile-instr-generate -fcoverage-mapping -DPRVSLY_COVERAGE
 endif
 HOST_TESTS := 1
+# The linker's flag that leaves out every section nothing reaches, for a
+# test that links one of Previous's files without all that file calls.
+PRVSLY_DEAD_STRIP := -Wl,--gc-sections
+ifeq ($(shell uname),Darwin)
+PRVSLY_DEAD_STRIP := -Wl,-dead_strip
+endif
 
+# Previous's flags, for the tests that build one of its files as the build
+# does; the module.mk files read them as they are included.
+include scripts/build/previous_flags.mk
 include scripts/build/modules.mk
 # The kit's headers, which interface/nextstep/'s tests include.
 include scripts/build/kit.mk

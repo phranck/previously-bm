@@ -52,7 +52,7 @@ check needs a test build's routes, and a FILE the Pi would not take, one
 built from uncommitted changes or not named as the kernel the Pi's firmware
 loads (testloop.require_deployable()), are refused before anything on the
 Pi changes. Where the kernel does not go onto the Pi after
-the shutdown, the NeXT is switched on again and no check runs.
+the shutdown, or the NeXT does not show its Workspace on it, no check runs.
 
 The restart and start checks and --kernel wait on the admin's stream of
 state events (events.wait_for_state()), whose states say whether the NeXT
@@ -60,7 +60,10 @@ runs, the dialog Previous waits in, and what NeXTSTEP shows
 (testloop.SCREEN_MEMBER): the Power panel, the Workspace, or something
 else. A wait for the Workspace asks for a NeXT that runs with the Workspace
 as the active application. A stream that cannot be opened, as after the
-Pi's restart, is opened again until the wait's time is up. The menu check
+Pi's restart, is opened again until the wait's time is up. A wait opens the
+stream anew at least every LEASE_SLICE_SECONDS and extends the lease before
+it does, so a wait as long as the lease ends with its result before
+tests/pi/pilock.py run stops the command. The menu check
 asks the structured state again every STATE_POLL_SECONDS, as the events do
 not name the F12 menu. The drag and load checks look at screenshots.
 
@@ -77,9 +80,17 @@ Every picture is compared with ImageMagick (`magick`), which has to be on the
 PATH. The power key is pressed once to open the Power panel and never again
 while NeXTSTEP takes its time (#210).
 
+Where restart or start fails, and where the kernel given with --kernel does
+not go onto the Pi or does not start on it, the Pi's log since its start is
+kept in a file and the NeXT is brought back to its Workspace, with the
+admin's native restart_next where it does not show it. The failure names
+the file and says how the NeXT came back, so a --times run that stops there
+leaves the Pi on its Workspace.
+
 The command runs only for the session NAME and the lease token in
 PILOCK_TOKEN that hold the Pi's lease (tests/pi/pilock.py), and gives the
-lease MAX_LEASE_MINUTES more before each check and each step of restart. It
+lease MAX_LEASE_MINUTES more before each check, before each step that
+waits, and before each part of a wait on the stream of state events. It
 exits with EXIT_OK where every check held, EXIT_FAILED where one did not,
 and with testloop.py's codes for a missing lease or a wrong command line.
 """
@@ -169,9 +180,17 @@ HALF_PERCENT = 0.5
 # How often poll_structured_state() asks the structured state again, in seconds: `1`. The state is a small answer,
 # unlike a screenshot.
 STATE_POLL_SECONDS = 1
-# What a wait on the stream of state events that ends without its state says (wait_on_state_stream()): what did not
-# happen, the seconds the wait had, and the stream's own reason.
-STREAM_FAILURE_FORMAT = "%s within %d s: %s"
+# What a wait that ends without its state says: what did not happen, and the seconds the wait had
+# (poll_structured_state(), wait_on_state_stream()).
+WAIT_FAILURE_FORMAT = "%s within %d s"
+# What a wait on the stream of state events says where the stream ended or could not be opened before its state came
+# (wait_on_state_stream()): WAIT_FAILURE_FORMAT, and the stream's own reason.
+STREAM_FAILURE_FORMAT = WAIT_FAILURE_FORMAT + ": %s"
+# The longest part of a wait on the stream of state events, in seconds: `60`. Before each part the wait gives the lease
+# pilock.MAX_LEASE_MINUTES more (wait_on_state_stream(), extend_lease()), so a wait as long as the lease, or longer,
+# ends with its result before tests/pi/pilock.py run stops the command pilock.STOP_GRACE_SECONDS before the lease runs
+# out. Every other step of a check waits a few minutes at most, which the lease has left after the last part.
+LEASE_SLICE_SECONDS = 60
 
 # How long the load check drags the window to and fro, in seconds: `60`.
 LOAD_SECONDS = 60
@@ -267,9 +286,18 @@ CLOCK_MISSING = "its clock is not set from NTP"
 # What the first yield or sleep Circle's scheduler takes from a core other than 0 logs begins with: `Yield or sleep on
 # core`, followed by the core and the return address.
 SCHEDULER_LOG_MARK = "Yield or sleep on core"
+# What a failure says where the Pi's log could not be read, with the reason (first_scheduler_call(), saved_log()).
+LOG_UNREADABLE_FORMAT = "the Pi's log could not be read: %s"
+# The file in saved_log()'s folder that keeps the Pi's log since its start.
+LOG_FILE = "log.txt"
+# How the name of a folder that keeps a check's files begins, with the name of the check or step: `checks-drag-` for
+# the pictures of the drag check, `checks-start-` for the log of a start that failed.
+FOLDER_PREFIX_FORMAT = "checks-%s-"
 
 # The option that names a kernel to put on the Pi before the checks: `--kernel FILE`.
 KERNEL_OPTION = "--kernel"
+# The name of the step that puts that kernel on the Pi, as the folder of its log names it (saved_log()): `kernel`.
+KERNEL_STEP = "kernel"
 # The option that says how often the named checks run, round after round: `--times N`.
 TIMES_OPTION = "--times"
 # The fewest rounds, and the number of them where TIMES_OPTION is not given: `1`.
@@ -465,28 +493,37 @@ def poll_structured_state(host, holds, seconds, failure):
         if holds(state):
             return state
         if time.monotonic() >= deadline:
-            raise CheckFailed("%s within %d s" % (failure, seconds))
+            raise CheckFailed(WAIT_FAILURE_FORMAT % (failure, seconds))
         time.sleep(STATE_POLL_SECONDS)
 
 
-def wait_on_state_stream(host, holds, seconds, failure):
+def wait_on_state_stream(host, who, holds, seconds, failure):
     """Waits on HOST's stream of state events (events.wait_for_state()) for the first state for which HOLDS, a function
     of the state, is true, and returns that state. The stream sends the state at once when it opens, so a state that
     holds already ends the wait at once. The state events say whether the NeXT runs and what NeXTSTEP shows, but not
     whether the F12 menu shows, which poll_structured_state() waits for.
 
+    The wait keeps WHO's lease of HOST while it waits: it waits in parts of LEASE_SLICE_SECONDS at most and extends the
+    lease before each (extend_lease()), so it ends with its result before tests/pi/pilock.py run stops the command,
+    however long SECONDS is. Each part opens the stream anew, so HOLDS has to describe a state that lasts, as each of
+    the states the checks wait for does: a state that comes and goes between two parts is not seen.
+
     A stream that cannot be opened (testloop.NoAnswer), as a Pi that just restarted resets some connections, is opened
-    again every testloop.POLL_SECONDS until SECONDS are up. Each opening is given the time that is left in whole
-    seconds, rounded up, so the wait ends within a second of SECONDS. Raises CheckFailed (STREAM_FAILURE_FORMAT) with FAILURE,
-    what did not happen, SECONDS and the stream's own reason where no such state comes within SECONDS, where the
-    stream ends before one does, and where it cannot be opened by then. A CheckFailed that HOLDS raises passes through,
-    and so does testloop.NoLease, which is no testloop.TestLoopError."""
+    again every testloop.POLL_SECONDS until SECONDS are up. Raises CheckFailed with FAILURE, what did not happen, and
+    SECONDS where no such state comes within SECONDS (WAIT_FAILURE_FORMAT), and with the stream's own reason as well
+    where the stream ends before one does, or cannot be opened by then (STREAM_FAILURE_FORMAT). A CheckFailed that
+    HOLDS raises passes through, and so does testloop.NoLease, which is no testloop.TestLoopError, from the stream and
+    from extend_lease()."""
     deadline = time.monotonic() + seconds
     while True:
+        extend_lease(host, who)
         try:
-            return events.wait_for_state(host, holds, math.ceil(deadline - time.monotonic()))
+            return events.wait_for_state(host, holds, min(LEASE_SLICE_SECONDS, deadline - time.monotonic()))
         except CheckFailed:
             raise
+        except events.StateNotReached:
+            if time.monotonic() >= deadline:
+                raise CheckFailed(WAIT_FAILURE_FORMAT % (failure, seconds)) from None
         except testloop.NoAnswer as unanswered:
             if time.monotonic() + testloop.POLL_SECONDS >= deadline:
                 raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, unanswered)) from None
@@ -526,10 +563,11 @@ def panel_or_not_running(state):
     return next_not_running(state) or screen_shown(state) == testloop.POWER_PANEL_SCREEN
 
 
-def wait_for_workspace(host):
-    """Waits on HOST's stream of state events, up to START_WAIT_SECONDS, until the NeXT runs with its Workspace as the
-    active application (workspace_shown(), wait_on_state_stream())."""
-    wait_on_state_stream(host, workspace_shown, START_WAIT_SECONDS, "the NeXT did not run with its Workspace shown")
+def wait_for_workspace(host, who):
+    """Waits on HOST's stream of state events for WHO's lease, up to START_WAIT_SECONDS, until the NeXT runs with its
+    Workspace as the active application (workspace_shown(), wait_on_state_stream())."""
+    wait_on_state_stream(host, who, workspace_shown, START_WAIT_SECONDS,
+                         "the NeXT did not run with its Workspace shown")
 
 
 def menu_shown(state):
@@ -879,7 +917,7 @@ def check_drag(host):
     It is clicked first, so that it is the key window in front of the others
     before it is compared: a window that becomes the key window draws its
     title bar black, and one in front shows what another covered."""
-    folder = tempfile.mkdtemp(prefix="checks-drag-")
+    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % "drag")
     _, bar, tip = grab_title_bar(host, folder)
     click(host)
     picture = settled_screenshot(host, folder)
@@ -920,7 +958,7 @@ def check_load(host):
     """The File Viewer dragged to and fro for LOAD_SECONDS: the cores' load meanwhile, and NeXTSTEP's speed and the
     i860's share between a reading of the structured state just before the button goes down and one just after it
     comes up."""
-    folder = tempfile.mkdtemp(prefix="checks-load-")
+    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % "load")
     grab_title_bar(host, folder)
     shutil.rmtree(folder)
     reader = CoreReader(host).start()
@@ -946,7 +984,7 @@ def first_scheduler_call(host):
     try:
         log = testloop.log_since_start(host)
     except testloop.TestLoopError as failure:
-        return "the Pi's log could not be read: %s" % failure
+        return LOG_UNREADABLE_FORMAT % failure
     for line in log.splitlines():
         if SCHEDULER_LOG_MARK in line:
             return 'the first, as the Pi\'s log has it: "%s"' % line.strip()
@@ -969,8 +1007,8 @@ def check_scheduler(host):
 def power_off(host, who):
     """Shuts NeXTSTEP down on HOST from its Power panel for WHO's lease: the power key once, a wait on the stream of
     state events (wait_on_state_stream()) of up to PANEL_WAIT_SECONDS for the panel without pressing the key again,
-    the lease extended, and Return. Returns once a state event says the NeXT no longer runs, with the seconds until
-    the panel and from Return until then.
+    and Return. Returns once a state event says the NeXT no longer runs, with the seconds until the panel and from
+    Return until then. Each of its waits keeps the lease while it waits.
 
     Raises CheckFailed before any key where the structured state does not say the NeXT runs with its Workspace
     (workspace_shown()), and where the kernel's state does not say what NeXTSTEP shows. Raises CheckFailed where the
@@ -980,42 +1018,52 @@ def power_off(host, who):
         raise CheckFailed("the Workspace is not on the screen")
     started = time.monotonic()
     testloop.key(host, testloop.USAGE_F10)
-    state = wait_on_state_stream(host, panel_or_not_running, PANEL_WAIT_SECONDS, "no Power panel after the power key")
+    state = wait_on_state_stream(host, who, panel_or_not_running, PANEL_WAIT_SECONDS,
+                                 "no Power panel after the power key")
     if next_not_running(state):
         raise CheckFailed("the NeXT switched itself off without its Power panel after %d s" % (time.monotonic() - started))
     panel = time.monotonic() - started
-    extend_lease(host, who)
     confirmed = time.monotonic()
     testloop.key(host, testloop.USAGE_RETURN)
-    wait_on_state_stream(host, next_not_running, OFF_WAIT_SECONDS, "the NeXT did not switch itself off after Return")
+    wait_on_state_stream(host, who, next_not_running, OFF_WAIT_SECONDS,
+                         "the NeXT did not switch itself off after Return")
     return panel, time.monotonic() - confirmed
 
 
-def switch_on(host):
-    """Switches the NeXT on HOST on once a state event says it is switched off (testloop.next_switched_off()), with the
-    native operation at RESTART_NEXT_ROUTE, sent once (testloop.native_action()), and returns the seconds from that
-    request until the Workspace. Each of its waits is one on the stream of state events (wait_on_state_stream()).
+def switch_on(host, who):
+    """Switches the NeXT on HOST on for WHO's lease once a state event says it is switched off
+    (testloop.next_switched_off()), and returns the seconds from the request until the Workspace (start_next()).
 
-    Raises CheckFailed where no state event says switched off within OFF_STATE_WAIT_SECONDS, where Previous does not
-    take the request, where none says the NeXT runs within RUN_WAIT_SECONDS of it, and where the NeXT does not run
-    with its Workspace within START_WAIT_SECONDS (wait_for_workspace())."""
-    wait_on_state_stream(host, testloop.next_switched_off, OFF_STATE_WAIT_SECONDS,
+    Raises CheckFailed where no state event says switched off within OFF_STATE_WAIT_SECONDS, and as start_next()
+    does."""
+    wait_on_state_stream(host, who, testloop.next_switched_off, OFF_STATE_WAIT_SECONDS,
                          "the NeXT did not show that it is switched off")
-    switched_on = time.monotonic()
+    return start_next(host, who)
+
+
+def start_next(host, who):
+    """Starts the NeXT on HOST for WHO's lease with the native operation at RESTART_NEXT_ROUTE, sent once
+    (testloop.native_action()), which switches on a NeXT that is switched off and starts one that runs again at once,
+    without a shutdown. Returns the seconds from that request until the Workspace. Each of its waits is one on the
+    stream of state events (wait_on_state_stream()), which keeps the lease while it waits.
+
+    Raises CheckFailed where Previous does not take the request, where no state event says the NeXT runs within
+    RUN_WAIT_SECONDS of it, and where the NeXT does not run with its Workspace within START_WAIT_SECONDS
+    (wait_for_workspace())."""
+    started = time.monotonic()
     accepted, reason = testloop.native_action(host, RESTART_NEXT_ROUTE)
     if not accepted:
-        raise CheckFailed("Previous did not take the request to switch the NeXT on: %s" % reason)
-    wait_on_state_stream(host, testloop.next_running, RUN_WAIT_SECONDS,
-                         "the NeXT did not run after the request to switch it on")
-    wait_for_workspace(host)
-    return time.monotonic() - switched_on
+        raise CheckFailed("Previous did not take the request to start the NeXT: %s" % reason)
+    wait_on_state_stream(host, who, testloop.next_running, RUN_WAIT_SECONDS,
+                         "the NeXT did not run after the request to start it")
+    wait_for_workspace(host, who)
+    return time.monotonic() - started
 
 
 def check_restart(host, who):
     """NeXTSTEP shut down from its Power panel and the NeXT switched on again, timed step by step."""
     panel, off = power_off(host, who)
-    extend_lease(host, who)
-    start = switch_on(host)
+    start = switch_on(host, who)
     return "Power panel after %d s, switched off %d s after Return, Workspace %d s after it was switched on" % (
         panel, off, start)
 
@@ -1042,15 +1090,15 @@ def check_start(host, who):
     with the kernel on its card, which has to report the commit it reported before as a test build
     (testloop.restart()), the NeXT running with its Workspace within START_WAIT_SECONDS (wait_for_workspace()), and the
     log since the start holding the lines of the name and the clock (wait_for_network_lines()). The lease is extended
-    after the shutdown and after the restart. Returns the seconds each step took."""
+    before the restart, and each wait on the stream of state events keeps it while it waits. Returns the seconds each
+    step took."""
     commit = testloop.status(host).get("commit")
     panel, off = power_off(host, who)
     extend_lease(host, who)
     restarted = time.monotonic()
     testloop.restart(host, commit)
     answered = time.monotonic()
-    extend_lease(host, who)
-    wait_for_workspace(host)
+    wait_for_workspace(host, who)
     workspace = time.monotonic()
     wait_for_network_lines(host)
     return ("Power panel after %d s, switched off %d s after Return, Pi answered %d s after the restart request, "
@@ -1058,15 +1106,39 @@ def check_start(host, who):
             % (panel, off, answered - restarted, workspace - answered))
 
 
-def switched_on_again(host, who):
-    """Switches the NeXT on HOST on again for WHO's lease after a kernel that did not go onto it (switch_on()), and
-    says how that went, as a clause of the failure's message."""
-    extend_lease(host, who)
+def saved_log(host, name):
+    """Keeps HOST's log since its start (testloop.log_since_start()) in LOG_FILE of a new folder named after the check
+    or step NAME (FOLDER_PREFIX_FORMAT), and says where, as a clause of a failure's message. Says why where the log
+    could not be read (LOG_UNREADABLE_FORMAT), and makes no folder then."""
     try:
-        seconds = switch_on(host)
+        log = testloop.log_since_start(host)
     except testloop.TestLoopError as failure:
-        return "the NeXT could not be switched on again: %s" % failure
-    return "the NeXT was switched on again and showed its Workspace after %d s" % seconds
+        return LOG_UNREADABLE_FORMAT % failure
+    path = os.path.join(tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % name), LOG_FILE)
+    testloop.save(path, log.encode("utf-8"))
+    return "the Pi's log since its start in %s" % path
+
+
+def recovered(host, who):
+    """Brings the NeXT on HOST back to its Workspace for WHO's lease after a step that may have left it elsewhere, and
+    says how that went, as a clause of a failure's message. A NeXT whose structured state says it runs with its
+    Workspace (workspace_shown()) is left as it is. Any other, switched off, hanging in its start or showing the Power
+    panel, is started with restart_next (start_next()), which starts a NeXT that runs without a shutdown."""
+    try:
+        if workspace_shown(testloop.system_state(host)):
+            return "the NeXT shows its Workspace"
+        seconds = start_next(host, who)
+    except testloop.TestLoopError as failure:
+        return "the NeXT could not be brought back to its Workspace: %s" % failure
+    return "the NeXT was started again and showed its Workspace after %d s" % seconds
+
+
+def after_failed_start(host, who, name, failure):
+    """What the failure FAILURE, a testloop.TestLoopError, of the check or step NAME that shut NeXTSTEP down on HOST or
+    started the NeXT there says: its own message, where HOST's log since its start is kept (saved_log()), and how the
+    NeXT came back to its Workspace for WHO's lease (recovered()). The log is read first, so it holds the failed start
+    and not the NeXT's start afterwards."""
+    return "%s; %s; %s" % (failure, saved_log(host, name), recovered(host, who))
 
 
 def put_kernel(host, kernel, who):
@@ -1078,8 +1150,9 @@ def put_kernel(host, kernel, who):
 
     Raises CheckFailed before anything on HOST changes where there is no file at KERNEL, where it is a release rather
     than a test build (kernel_build.is_test_build()), whose routes every check needs, while testloop.deploy() takes a
-    release, or where the Pi would not take it (testloop.require_deployable()). Raises CheckFailed, after switching
-    the NeXT on again (switched_on_again()), where the kernel does not go onto HOST once NeXTSTEP is shut down."""
+    release, or where the Pi would not take it (testloop.require_deployable()). Raises CheckFailed where the kernel
+    does not go onto HOST once NeXTSTEP is shut down, and where the NeXT does not show its Workspace on it, each after
+    keeping the Pi's log and bringing the NeXT back to its Workspace (after_failed_start())."""
     if not os.path.isfile(kernel):
         raise CheckFailed("there is no kernel at %s; nothing on %s changed" % (kernel, host))
     if not kernel_build.is_test_build(testloop.kernel_content(kernel)):
@@ -1096,10 +1169,13 @@ def put_kernel(host, kernel, who):
     try:
         after = testloop.restart_into(host, kernel, testloop.kernel_commit(kernel))
     except testloop.TestLoopError as failure:
-        raise CheckFailed("%s did not go onto %s: %s; %s, and no check ran"
-                          % (kernel, host, failure, switched_on_again(host, who))) from failure
-    extend_lease(host, who)
-    wait_for_workspace(host)
+        raise CheckFailed("%s did not go onto %s: %s, and no check ran"
+                          % (kernel, host, after_failed_start(host, who, KERNEL_STEP, failure))) from failure
+    try:
+        wait_for_workspace(host, who)
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s did not start on %s: %s, and no check ran"
+                          % (kernel, host, after_failed_start(host, who, KERNEL_STEP, failure))) from failure
     extend_lease(host, who)
     note("NeXTSTEP on %s settles for %d s" % (host, SETTLE_AFTER_START_SECONDS))
     time.sleep(SETTLE_AFTER_START_SECONDS)
@@ -1119,21 +1195,24 @@ def extend_lease(host, who):
 
 
 def run_check(host, who, name):
-    """Runs the check NAME on HOST for WHO. Returns whether it held and the text of its line."""
+    """Runs the check NAME on HOST for WHO. Returns whether it held and the text of its line. Where a check of
+    SESSION_CHECKS fails, the text also says where HOST's log since its start is kept and how the NeXT came back to its
+    Workspace (after_failed_start()), so a --times run that ends with it leaves the Pi on its Workspace."""
     extend_lease(host, who)
     try:
         if name in SESSION_CHECKS:
             return True, SESSION_CHECKS[name](host, who)
         return True, CHECKS[name](host)
     except testloop.TestLoopError as error:
-        return False, "FAILED: %s" % error
+        return False, "FAILED: %s" % (after_failed_start(host, who, name, error) if name in SESSION_CHECKS else error)
 
 
 # The checks that need only the Pi, by their name on the command line.
 CHECKS = {"cores": check_cores, "menu": check_menu, "drag": check_drag, "load": check_load,
           "scheduler": check_scheduler}
-# The checks that need the session as well, as they extend its lease between their steps, by their name on the command
-# line.
+# The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
+# NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
+# where they fail (run_check()).
 SESSION_CHECKS = {"restart": check_restart, "start": check_start}
 
 

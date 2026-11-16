@@ -132,6 +132,13 @@ class EventsTimedOut(testloop.TestLoopError):
     """The deadline events() was given passed before the next event came."""
 
 
+class StateNotReached(testloop.TestLoopError):
+    """No state for which wait_for_state()'s condition is true came within
+    its seconds, while the stream stayed open. A caller that waits in parts,
+    as tests/pi/checks.py does to keep its lease, waits on after it, while a
+    stream that ended raises a plain testloop.TestLoopError."""
+
+
 def parse_events(lines):
     """Yields each event in LINES, the lines of a stream as bytes, each with
     or without its line end, as (kind, data), DATA a string.
@@ -276,10 +283,10 @@ def wait_for_state(host, condition, seconds, source=events):
     true, the state as a dict.
 
     The stream sends the state as it is when it opens, so a state that holds
-    already is returned at once. Raises testloop.TestLoopError when none
-    comes within SECONDS or the stream ends before one does, and what
-    events() raises. SOURCE yields the events for a host and a deadline, as
-    events() does, which is the default; a test gives another."""
+    already is returned at once. Raises StateNotReached when none comes
+    within SECONDS, testloop.TestLoopError when the stream ends before one
+    does, and what events() raises. SOURCE yields the events for a host and a
+    deadline, as events() does, which is the default; a test gives another."""
     deadline = time.monotonic() + seconds
     try:
         with contextlib.closing(source(host, deadline)) as stream:
@@ -287,7 +294,7 @@ def wait_for_state(host, condition, seconds, source=events):
                 if kind == STATE_EVENT and condition(data):
                     return data
     except EventsTimedOut:
-        raise testloop.TestLoopError("%s reached no such state within %s s" % (host, seconds)) from None
+        raise StateNotReached("%s reached no such state within %s s" % (host, seconds)) from None
     raise testloop.TestLoopError("the event stream of %s ended before it reached such a state" % host)
 
 

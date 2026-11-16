@@ -148,12 +148,13 @@ class WaitForStateTest(unittest.TestCase):
 
     def test_fails_when_the_stream_ends_first(self):
         source = self.stand_in([("state", {"n": 1})])
-        with self.assertRaisesRegex(testloop.TestLoopError, "ended before"):
+        with self.assertRaisesRegex(testloop.TestLoopError, "ended before") as raised:
             events.wait_for_state("next5", lambda state: state["n"] == 2, 30, source)
+        self.assertNotIsInstance(raised.exception, events.StateNotReached)
 
     def test_fails_when_no_state_fits_in_time(self):
         source = self.stand_in([("state", {"n": 1})], events.EventsTimedOut("no event came before the deadline"))
-        with self.assertRaisesRegex(testloop.TestLoopError, "within 30 s"):
+        with self.assertRaisesRegex(events.StateNotReached, "within 30 s"):
             events.wait_for_state("next5", lambda state: state["n"] == 2, 30, source)
 
 

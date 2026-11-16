@@ -166,7 +166,7 @@ private:
   admin::DimensionRomRoutes m_DimensionRom;    ///< The NeXTdimension ROM's provenance and installation.
   CardKernelStore m_KernelStore;               ///< This board's kernel on the card, `kBoardKernelName` in the root and in `kKernelPrefixFolder`; the frame asks it before a restart whether the next start finds a kernel.
   admin::KernelRoutes m_Kernel;                ///< The route that installs a new kernel.
-  admin::CatalogRoutes m_Catalog;              ///< The OpenAPI and UTCP discovery documents, in every build.
+  admin::CatalogRoutes m_Catalog;              ///< The OpenAPI and UTCP discovery documents, in every build, which list what `m_Frame` serves, so a release lists none of the test loop's operations.
   admin::SystemRoutes m_System;                ///< The structured UTCP state and control endpoint, in every build.
 #if PRVSLY_TEST_API
   PiTestRoutes m_Test;                         ///< The test loop's routes: the screen, the keys, the mouse, the test card and the log; only a test build has them.

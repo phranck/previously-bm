@@ -19,7 +19,9 @@
 #include "interface/admin-frame/request.hpp"
 #include "interface/admin-http/request_head.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace prvsly::admin {
@@ -66,6 +68,17 @@ public:
    */
   virtual void Tick(double now) { static_cast<void>(now); }
 };
+
+/**
+ * @brief Whether one of the sets has a route, as the frame looks for the set that answers it.
+ * @param sets The sets, as the frame is given them.
+ * @param method The request's method.
+ * @param path The request's path without its query.
+ * @return `true` if a set's `Routes::AccessOf()` is other than `kNone`; `false` for no set, and for an empty @p sets.
+ */
+[[nodiscard]] inline bool IsRegistered(std::span<Routes *const> sets, http::Method method, std::string_view path) {
+  return std::ranges::any_of(sets, [method, path](const Routes *routes) { return routes->AccessOf(method, path) != RouteAccess::kNone; });
+}
 
 }  // namespace prvsly::admin
 

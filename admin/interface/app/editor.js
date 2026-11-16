@@ -567,7 +567,8 @@ function downloadTheDimensionRom() {
  *
  * A name is asked for once, when the configuration is a new one. Editing one of
  * your own writes it back under the name it already has, which is what there is
- * to do with it.
+ * to do with it. The note then says what the service made of it: that it was
+ * kept, why it was refused, or that the service could not be reached.
  */
 async function saveTheDraft() {
   /** The answer Save was pressed on, which is what it keeps. Null where there
@@ -602,8 +603,10 @@ async function saveTheDraft() {
     configuration: shown.configuration,
     replacing,
   });
-  show("editor-note", answer === null ? t("note.no-service") : say(answer));
-  if (!wasTaken(answer)) return;
+  if (!wasTaken(answer)) {
+    show("editor-note", answer === null ? t("note.no-service") : say(answer));
+    return;
+  }
 
   /* It is a configuration of its own from now on, so saving again writes over
      it rather than asking for another name, and the window carries its name. */
@@ -612,6 +615,9 @@ async function saveTheDraft() {
   drawWhatSavingWillDo();
   drawMachines();
   refresh();
+  /* Last, because drawWhatSavingWillDo() writes the same note, and the
+     service's sentence is what somebody who pressed Save reads there. */
+  show("editor-note", say(answer));
 }
 
 /** Wires the editor's button and its menu entry. Its tile in the dock is the

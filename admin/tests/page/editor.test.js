@@ -10,7 +10,8 @@
  * Save keeps the machine the newest answer settled, and nothing else. From a
  * press until its answer there is nothing to keep, so Save is off and refuses
  * where it is reached anyway, and a press while Save asks for a name makes
- * that name's machine one the window no longer shows.
+ * that name's machine one the window no longer shows. After a save the note
+ * says what the service made of it, whether it kept the machine or refused.
  *
  * A NeXTdimension board that is in gets a group of its own for its memory,
  * built before it is on the page, and the rest of the window is drawn after it.
@@ -95,6 +96,18 @@ const NAME = "Mine";
 /** The status a service answers with where it cannot do what it was asked. */
 const SERVICE_UNAVAILABLE = 503;
 
+/** The status the service refuses a save with (`_save_configuration` in
+ *  `admin/previously/server.py`). */
+const CONFLICT = 409;
+
+/** Why the service kept a configuration, which the page says as
+ *  `told.saved.kept`. */
+const KEPT = "saved.kept";
+
+/** Why the service refuses a name another configuration has, which the page
+ *  says as `told.saved.name-taken`. */
+const NAME_TAKEN = "saved.name-taken";
+
 /** @returns {Response} What a service answers where it cannot do what it was
  *  asked: `SERVICE_UNAVAILABLE`, with a body naming no reason the page knows. */
 function unavailable() {
@@ -125,11 +138,13 @@ const system = await import("../../interface/app/system.js");
  * @param {object} [answer] - What the service settles the machine as at first.
  * @param {object | null} [rom] - What the service says about the ROM, or null
  *   where that request fails.
+ * @param {string | null} [refusal] - Why the service refuses every save, such
+ *   as `NAME_TAKEN`, or null, the default, where it keeps each one as `KEPT`.
  * @returns {Promise<HeldService>} The held questions, filled in as they are
  *   asked, and what Save sent. Every other route the page asks, such as the
  *   tree and the status a save reads again, is never answered.
  */
-async function openWithQuestionsHeld(answer = NEXTCUBE, rom = ROM_PRESENT) {
+async function openWithQuestionsHeld(answer = NEXTCUBE, rom = ROM_PRESENT, refusal = null) {
   layThePage();
   editor.wireEditor();
   system.heard({ running: false });
@@ -144,7 +159,9 @@ async function openWithQuestionsHeld(answer = NEXTCUBE, rom = ROM_PRESENT) {
     if (url.pathname === SAVE_ROUTE) {
       const body = JSON.parse(options.body);
       service.saved.push(body);
-      return Promise.resolve(json({ ok: true, reason: "saved.kept", name: body.name }));
+      return Promise.resolve(refusal === null
+        ? json({ ok: true, reason: KEPT, name: body.name })
+        : json({ ok: false, reason: refusal, name: body.name }, CONFLICT));
     }
     if (url.pathname !== SETTLE_ROUTE) return never();
     if (!answered) {
@@ -359,6 +376,19 @@ test("Save keeps the machine the window shows, under the name given", async () =
                    [{ name: NAME, configuration: NEXTCUBE.configuration, replacing: null }]);
   /* A configuration of its own from now on, so Save writes over it. */
   assert.equal(saveButton().dataset.t, "button.save");
+  /* The service's own sentence, drawn after the window took in the new name. */
+  assert.equal(note(), t("told.saved.kept", { name: NAME }));
+});
+
+test("a refused save says why and leaves Save asking for a name", async () => {
+  const service = await openWithQuestionsHeld(NEXTCUBE, ROM_PRESENT, NAME_TAKEN);
+  saveButton().click();
+  await nameIt();
+
+  assert.equal(service.saved.length, 1);
+  assert.equal(note(), t("told.saved.name-taken", { name: NAME }));
+  /* Nothing was kept, so the next Save asks for a name again. */
+  assert.equal(saveButton().dataset.t, "button.save-as");
 });
 
 test("a machine with a NeXTdimension board is drawn whole", async () => {

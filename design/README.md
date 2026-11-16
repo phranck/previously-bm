@@ -162,6 +162,8 @@ The last two bands sit in scrollers, and each says which scrollers it has. The p
 
 The rest: `nx-menu` with `nx-menu-item`, `nx-dock` with `nx-tile`, `nx-floor` for the tiles that are not in the dock, `nx-shelf` with `nx-thing`, `nx-slider` for a value on a scale, `nx-leds` for a share drawn as a row of lamps, `nx-popup` for one of several choices whose list comes up while its button is held, and `nx-portrait`, `nx-row` and `nx-field` for panels. They use the light DOM rather than a shadow root, so one stylesheet and one set of design tokens reach all of them.
 
+Menus and pop-up lists take the keyboard as well as the pointer. The main menu is one stop in the Tab order. The arrows move through the entries that can be used and come round at the ends, Home and End go to the first and the last, and Enter or Space presses the entry. A greyed or hidden entry is passed by. A context menu takes the keyboard when it comes up, and Escape, Tab or a chosen entry takes it away and gives the keyboard back to what held it before. A pop-up's button brings its list up on Enter, Space or an arrow key, in the same place as for the pointer, and the list stays up until a key or a click chooses or leaves. The entry the keyboard is on is drawn as the one under the pointer is, never with the browser's focus ring.
+
 ## How a tile behaves
 
 NeXT wrote down why, so it is written down here. A tile acts on a double click and a single click does nothing, because a tile is moved by dragging it and a click that acted would fire whenever somebody began a drag and thought better of it. The File Viewer works the same way, one click to choose and two to open.

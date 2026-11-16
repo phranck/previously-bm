@@ -667,6 +667,14 @@ nx-menu-item[last] { box-shadow: none; }
 nx-menu-item:hover { background: var(--white); }
 nx-menu-item:active { background: var(--black); color: var(--white); }
 
+/* The entry the keyboard is on takes the same white as the one under the
+   pointer, because both say where the hand is, and no ring: a ring round one
+   row of a column reads as a second kind of mark the menu does not have. In a
+   pop-up list the item the keyboard is on is lit instead, as the one under
+   the held mouse is, which popup.js does. */
+nx-menu-item:focus { outline: none; }
+nx-menu-item:focus-visible { background: var(--white); }
+
 /* An entry of a pop-up list, which popup.js builds out of these entries
    because NeXTSTEP drew its pop-up lists as menus. The mouse is already down
    there, so the entry under it is the one being pressed, and it is drawn the
@@ -679,6 +687,7 @@ nx-menu-item[lit] { background: var(--black); color: var(--white); }
    would happen. */
 nx-menu-item[disabled] { color: var(--dark); }
 nx-menu-item[disabled]:hover,
+nx-menu-item[disabled]:focus-visible,
 nx-menu-item[disabled]:active { background: none; color: var(--dark); }
 
 /* The place a picture goes, at the size NeXTSTEP put beside a line of menu
@@ -2702,10 +2711,11 @@ addEventListener("selectstart", (event) => {
 /* --- the letters beside the menu entries ---------------------------------
 
    NeXTSTEP drew those for Command key shortcuts. Command and Control both
-   belong to the browser here, so the letter acts on its own, and three
+   belong to the browser here, so the letter acts on its own, and four
    conditions keep that from being a nuisance: nothing held down, nothing being
-   typed into, and no panel up, because a panel has a keyboard of its own and
-   two answers to give with it.
+   typed into, no panel up, because a panel has a keyboard of its own and two
+   answers to give with it, and no context menu or pop-up list holding the
+   keyboard, because a key pressed there is meant for the column in front.
 
    A context menu is left out. Its entries act on whatever was right clicked,
    and a key press has nothing under the pointer.
@@ -2720,6 +2730,7 @@ addEventListener("keydown", (event) => {
   const focused = document.activeElement;
   if (focused?.matches("input, textarea, select")
       || (focused instanceof HTMLElement && focused.isContentEditable)) return;
+  if (focused?.closest("nx-menu[context], .popup-list")) return;
 
   const pressed = event.key.toLowerCase();
   const item = [...document.querySelectorAll(
@@ -3266,12 +3277,111 @@ class NxWindow extends HTMLElement {
 /* --- nx-menu ------------------------------------------------------------ */
 
 /**
+ * The keys that step through a column of entries, and how far each one goes:
+ * `ArrowDown` one entry on and `ArrowUp` one back. `Home` and `End` go to the
+ * first and the last entry, a place rather than a distance, so
+ * `keyThroughEntries()` answers them apart. A pop-up button opens its list on
+ * either of these keys as well.
+ * @type {Readonly<Record<string, number>>}
+ */
+const ENTRY_STEPS = Object.freeze({ ArrowDown: 1, ArrowUp: -1 });
+
+/**
+ * The entries of a column that the keyboard may stand on: showing, not taken
+ * away by the page, and not greyed. A greyed entry would do nothing, so the
+ * keyboard passes it by, as the pointer lights nothing on it.
+ * @param {Element} column - A menu or a pop-up list, whose entries are its own
+ *   children.
+ * @returns {HTMLElement[]} Those entries, in the order they are drawn.
+ */
+function usableEntries(column) {
+  return [...column.querySelectorAll(":scope > nx-menu-item")]
+    .filter((entry) => entry instanceof HTMLElement && !entry.hidden
+      && !entry.hasAttribute("away") && !entry.hasAttribute("disabled"))
+    .map((entry) => /** @type {HTMLElement} */ (entry));
+}
+
+/**
+ * What a column does with the keys that end a visit to it.
+ * @typedef {object} EntryAnswers
+ * @property {(entry: HTMLElement) => void} choose - Enter or Space on a usable
+ *   entry.
+ * @property {(() => void) | undefined} leave - Escape or Tab, for a column that
+ *   goes away again, such as a context menu or a pop-up list. `undefined` for
+ *   the main menu, which stays where it is, so both keys keep what the browser
+ *   does with them and Tab moves on out of it.
+ */
+
+/**
+ * Answers a key pressed on an entry of a column, the one keyboard every menu
+ * and every pop-up list in the kit shares.
+ *
+ * The arrows step through the usable entries and come round at the ends,
+ * Home and End go to the first and the last, Enter and Space choose the entry
+ * the keyboard is on, and Escape and Tab leave a column that goes away. Every
+ * other key is left alone, so the letters beside the main menu's entries keep
+ * working while it holds the keyboard.
+ * @param {Element} column - The menu or the list.
+ * @param {KeyboardEvent} event - The key, pressed on one of its entries.
+ * @param {EntryAnswers} answers - What choosing and leaving do there.
+ */
+function keyThroughEntries(column, event, answers) {
+  const entries = usableEntries(column);
+  if (entries.length === 0) return;
+  const here = entries.indexOf(/** @type {HTMLElement} */ (event.target));
+  const step = ENTRY_STEPS[event.key];
+
+  /** @type {HTMLElement | undefined} */
+  let next;
+  if (step !== undefined) {
+    /* From nowhere, down goes to the first entry and up to the last. */
+    const from = here < 0 ? (step > 0 ? -1 : 0) : here;
+    next = entries[(from + step + entries.length) % entries.length];
+  } else if (event.key === "Home") {
+    next = entries[0];
+  } else if (event.key === "End") {
+    next = entries[entries.length - 1];
+  } else if (event.key === "Enter" || event.key === " ") {
+    if (here < 0) return;
+    event.preventDefault();
+    answers.choose(entries[here]);
+    return;
+  } else if ((event.key === "Escape" || event.key === "Tab") && answers.leave) {
+    event.preventDefault();
+    answers.leave();
+    return;
+  } else {
+    return;
+  }
+  event.preventDefault();
+  next?.focus();
+}
+
+/**
  * The menu: a title that drags the whole thing, and entries beneath it.
+ *
+ * The keyboard reaches it as one stop in the Tab order, on the entry it last
+ * stood on, and moves through it as `keyThroughEntries()` says. A context menu
+ * takes the keyboard when it comes up, and gives it back to whatever held it
+ * before when Escape, Tab or a chosen entry takes the menu away. Should the
+ * keyboard go somewhere else instead, the context menu goes too and leaves it
+ * there.
+ *
+ * The entries are not native buttons. The kit draws every `button` as a
+ * panel's button, and a menu is one composite control with a keyboard of its
+ * own rather than a row of separate buttons, so it carries the roles a menu
+ * has.
+ *
  * @attr name - What it is called in storage.
  * @attr title - The text in its black bar.
  * @attr x y - Where it starts.
  */
 class NxMenu extends HTMLElement {
+  /** @type {HTMLElement | null} What held the keyboard before this context
+   *  menu came up, and gets it back when the menu goes; `null` while the menu
+   *  is down, and always for the main menu. */
+  returnTo = null;
+
   connectedCallback() {
     if (this.ready) return;
     this.ready = true;
@@ -3281,17 +3391,35 @@ class NxMenu extends HTMLElement {
     title.textContent = this.getAttribute("title") ?? "";
     this.removeAttribute("title");
     this.prepend(title);
+    this.setAttribute("role", "menu");
+    this.setAttribute("aria-label", title.textContent);
 
     /* Whether to keep a column for pictures is the menu's decision and not
        each entry's: the words line up when every entry holds the place, and a
        menu where nothing has a picture would indent all of them for nothing. */
     this.toggleAttribute("with-icons", Boolean(this.querySelector("nx-menu-item[icon]")));
 
+    this.addEventListener("keydown", (event) => keyThroughEntries(this, event, {
+      choose: (entry) => entry.click(),
+      leave: this.hasAttribute("context") ? () => this.close() : undefined,
+    }));
+    this.addEventListener("focusin", (event) => this.standOn(event.target));
+    /* The page greys and hides entries as the application in front changes,
+       and an entry the keyboard is on may be the one that goes. */
+    new MutationObserver(() => this.keepTheTabStop()).observe(this, {
+      subtree: true, attributes: true, attributeFilter: ["hidden", "disabled", "away"],
+    });
+    this.keepTheTabStop();
+
     /* A menu that answers a right click is the same menu, put where the
        pointer is and taken away again. It is not carried about and not
        remembered, so it neither drags nor saves. */
     if (this.hasAttribute("context")) {
       this.hidden = true;
+      this.addEventListener("focusout", (event) => {
+        const going = event.relatedTarget;
+        if (going instanceof Node && !this.contains(going)) this.close({ giveBack: false });
+      });
       return;
     }
 
@@ -3320,6 +3448,7 @@ class NxMenu extends HTMLElement {
   showFor(owner, title) {
     const bar = this.querySelector(":scope > .title");
     if (bar) bar.textContent = title;
+    this.setAttribute("aria-label", title);
 
     /** @type {NxMenuItem | null} */
     let last = null;
@@ -3343,7 +3472,41 @@ class NxMenu extends HTMLElement {
   }
 
   /**
-   * Puts a context menu at the pointer and takes it away on the next click.
+   * Makes the entry the keyboard has come to the menu's one stop in the Tab
+   * order, so Tab comes back to it.
+   * @param {EventTarget | null} entry - What took the keyboard inside the menu.
+   */
+  standOn(entry) {
+    if (!(entry instanceof HTMLElement) || !usableEntries(this).includes(entry)) return;
+    for (const each of this.querySelectorAll(":scope > nx-menu-item")) {
+      if (each instanceof HTMLElement) each.tabIndex = each === entry ? 0 : -1;
+    }
+  }
+
+  /**
+   * Keeps exactly one usable entry in the Tab order, the one the keyboard last
+   * stood on while it is still usable and the first usable one otherwise, and
+   * moves the keyboard off an entry that has just been greyed or hidden, so no
+   * entry that cannot be used holds it.
+   */
+  keepTheTabStop() {
+    const usable = usableEntries(this);
+    const entries = [...this.querySelectorAll(":scope > nx-menu-item")]
+      .filter((each) => each instanceof HTMLElement)
+      .map((each) => /** @type {HTMLElement} */ (each));
+    const stop = usable.find((each) => each.tabIndex === 0) ?? usable[0];
+    for (const each of entries) each.tabIndex = each === stop ? 0 : -1;
+
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && entries.includes(focused) && !usable.includes(focused)) {
+      if (stop) stop.focus();
+      else focused.blur();
+    }
+  }
+
+  /**
+   * Puts a context menu at the pointer, gives it the keyboard on its first
+   * usable entry, and takes it away on the next click elsewhere.
    * @param {number} x - Where the pointer was, as an event reports it.
    * @param {number} y
    *
@@ -3352,6 +3515,8 @@ class NxMenu extends HTMLElement {
    * drawn. Converted here, where the menu's own position is written.
    */
   openAt(x, y) {
+    const holding = document.activeElement;
+    this.returnTo = holding instanceof HTMLElement && holding !== document.body ? holding : null;
     this.hidden = false;
     /* Measured after it is shown, because a hidden element has no size, and
        kept inside the window so a menu near an edge is not half off it. */
@@ -3369,31 +3534,69 @@ class NxMenu extends HTMLElement {
       removeEventListener("pointerdown", away, true);
       removeEventListener("keydown", escape);
     };
+    /* Escape from wherever the keyboard is, for a menu that came up while
+       nothing could take the keyboard into it. */
     const escape = (/** @type {KeyboardEvent} */ event) => {
       if (event.key === "Escape") this.close();
     };
     addEventListener("pointerdown", away, true);
     addEventListener("keydown", escape);
+    usableEntries(this)[0]?.focus();
   }
 
-  /** Takes it away, and stops listening for what would have. */
-  close() {
+  /**
+   * Takes it away, stops listening for what would have, and gives the keyboard
+   * back to what held it before the menu came up.
+   * @param {{ giveBack?: boolean }} [how] - `giveBack` is `true` by default,
+   *   which hands the keyboard back while it is still in the menu or on
+   *   nothing at all, so an entry that opened a panel leaves the keyboard in
+   *   that panel. `false` where the keyboard has gone somewhere else already
+   *   and stays there.
+   */
+  close({ giveBack = true } = {}) {
+    if (this.hidden) return;
+    const focused = document.activeElement;
+    const inside = focused === null || focused === document.body || this.contains(focused);
     this.hidden = true;
     this.dismiss?.();
     this.dismiss = null;
+    const returnTo = this.returnTo;
+    this.returnTo = null;
+    if (giveBack && inside && returnTo?.isConnected) returnTo.focus();
   }
 }
 
 /**
  * One entry. With `opens` it shows that window, raising it when it is already
  * up, which is what the original did with an entry for a window on screen.
+ *
+ * It is a `menuitem` unless whatever built it named another role first, which
+ * a pop-up list does for its choices. Its menu decides which entry is in the
+ * Tab order, so each one starts out of it unless the menu has already chosen
+ * it.
  * @attr opens - The name of an nx-window.
  * @attr key - The letter shown on the right.
+ * @attr disabled - Greys it. Said to assistive technology as well, through
+ *   `aria-disabled`, which follows it whenever the page sets or clears it.
  */
 class NxMenuItem extends HTMLElement {
+  /** The attributes whose changes `attributeChangedCallback()` hears: only
+   *  `disabled`, which `aria-disabled` repeats. */
+  static observedAttributes = ["disabled"];
+
+  /** Says whether it is greyed, each time the page greys it or brings it back. */
+  attributeChangedCallback() {
+    this.setAttribute("aria-disabled", String(this.hasAttribute("disabled")));
+  }
+
   connectedCallback() {
     if (this.ready) return;
     this.ready = true;
+    if (!this.hasAttribute("role")) this.setAttribute("role", "menuitem");
+    /* A menu is connected before its entries, and may already have made this
+       one its stop in the Tab order. */
+    if (!this.hasAttribute("tabindex")) this.tabIndex = -1;
+    this.attributeChangedCallback();
 
     /* Every entry gets the place, whether it has a picture for it or not, so
        the words all begin at the same column. */
@@ -3436,12 +3639,21 @@ class NxMenuItem extends HTMLElement {
  * there only while the mouse stays down, placed so the item that matches the
  * label sits over the button, and letting go over another item chooses it and
  * changes the label. A press and a release without moving chooses what was
- * chosen, which changes nothing. The chapter gives a pop-up list no keyboard,
- * and neither does this.
+ * chosen, which changes nothing.
  *
- * Raises `nx-pick` carrying the value chosen, and only where it changed. Not
- * `nx-choose`, which the File Viewer's things raise and the page answers by
- * opening whatever was chosen.
+ * The chapter gives a pop-up list no keyboard, and the browser needs one. The
+ * button holding the keyboard brings up the same list in the same place on
+ * Enter, Space or an arrow key, and the list then stays up without a mouse
+ * held down: the keyboard starts on the chosen item and moves as it does in a
+ * menu (`keyThroughEntries()`), Enter or Space chooses, and Escape or Tab
+ * takes the list away without choosing. Either way the keyboard goes back to
+ * the button. The list is a `listbox` and its items are its `option`s, the
+ * chosen one `aria-selected`, and the item the keyboard is on is lit, as the
+ * one under the pointer is.
+ *
+ * Raises `nx-pick` carrying the value chosen, and only where it changed,
+ * whichever way it was chosen. Not `nx-choose`, which the File Viewer's things
+ * raise and the page answers by opening whatever was chosen.
  *
  * With fewer than two choices there is nothing to choose between, so the
  * button greys its label and does nothing, which is what the chapter asks of a
@@ -3457,6 +3669,8 @@ class NxPopup extends HTMLElement {
     this.button = document.createElement("button");
     this.button.type = "button";
     this.button.className = "popup-button";
+    this.button.setAttribute("aria-haspopup", "listbox");
+    this.button.setAttribute("aria-expanded", "false");
     /** @type {HTMLSpanElement} */
     this.label = document.createElement("span");
     this.label.className = "popup-label";
@@ -3466,6 +3680,17 @@ class NxPopup extends HTMLElement {
     this.append(this.button);
 
     this.button.addEventListener("pointerdown", (event) => this.held(event));
+    /* Enter and Space press a button by a click that counts no pointer press,
+       which is what tells it apart from the click a pointer's press and
+       release make over the button, the one `held()` has already answered. */
+    this.button.addEventListener("click", (event) => {
+      if (event.detail === 0) this.openForKeys();
+    });
+    this.button.addEventListener("keydown", (event) => {
+      if (ENTRY_STEPS[event.key] === undefined) return;
+      event.preventDefault();
+      this.openForKeys();
+    });
     this.drawLabel();
   }
 
@@ -3504,20 +3729,7 @@ class NxPopup extends HTMLElement {
   held(event) {
     if (event.button !== 0 || this.button.disabled) return;
     event.preventDefault();
-
-    /* The entries are menu entries, which is what NeXTSTEP drew a pop-up
-       list's items as, so they wear exactly what an entry of the menu wears. */
-    const list = document.createElement("div");
-    list.className = "popup-list";
-    for (const choice of this.choices) {
-      const item = document.createElement("nx-menu-item");
-      item.dataset.value = choice.value;
-      item.textContent = choice.label;
-      item.toggleAttribute("lit", choice.value === this.value);
-      list.append(item);
-    }
-    document.body.append(list);
-    this.place(list);
+    const list = this.raiseList();
 
     const under = (/** @type {PointerEvent} */ pointer) => document
       .elementFromPoint(pointer.clientX, pointer.clientY)
@@ -3530,17 +3742,113 @@ class NxPopup extends HTMLElement {
       removeEventListener("pointermove", follow);
       removeEventListener("pointercancel", finish);
       const item = pointer.type === "pointerup" ? under(pointer) : null;
-      list.remove();
-      if (item instanceof HTMLElement && item.dataset.value !== this.value) {
-        this.value = item.dataset.value ?? "";
-        this.drawLabel();
-        this.dispatchEvent(new CustomEvent("nx-pick", {
-          detail: { value: this.value }, bubbles: true }));
-      }
+      this.settle(list, item instanceof HTMLElement ? item : null);
     };
     addEventListener("pointermove", follow);
     addEventListener("pointerup", finish, { once: true });
     addEventListener("pointercancel", finish, { once: true });
+  }
+
+  /**
+   * Brings the list up for the keyboard, and keeps it up until a key or a
+   * click chooses or takes it away, or the keyboard goes somewhere else.
+   *
+   * Every way it ends goes through one `done()`, which runs once: taking the
+   * list away moves the keyboard off it, and the `focusout` that raises must
+   * not end it a second time.
+   */
+  openForKeys() {
+    if (this.button.disabled) return;
+    const list = this.raiseList();
+    let finished = false;
+
+    /**
+     * Takes the list away, chooses `item` where there is one, and gives the
+     * keyboard back to the button where it was still in the list.
+     * @param {HTMLElement | null} item - What was chosen, or `null` for
+     *   leaving without choosing.
+     * @param {boolean} giveBack - Whether the button takes the keyboard back;
+     *   `false` where the keyboard or the pointer has gone somewhere else.
+     */
+    const done = (item, giveBack) => {
+      if (finished) return;
+      finished = true;
+      removeEventListener("pointerdown", away, true);
+      this.settle(list, item);
+      if (giveBack) this.button.focus();
+    };
+    const away = (/** @type {PointerEvent} */ event) => {
+      if (!(event.target instanceof Node && list.contains(event.target))) done(null, false);
+    };
+
+    list.addEventListener("keydown", (event) => keyThroughEntries(list, event, {
+      choose: (item) => done(item, true),
+      leave: () => done(null, true),
+    }));
+    list.addEventListener("click", (event) => {
+      const item = event.target instanceof Element ? event.target.closest("nx-menu-item") : null;
+      if (item instanceof HTMLElement) done(item, true);
+    });
+    /* The item the keyboard is on is lit, as the one under the pointer is. */
+    list.addEventListener("focusin", (event) => {
+      for (const each of list.children) each.toggleAttribute("lit", each === event.target);
+    });
+    list.addEventListener("focusout", (event) => {
+      const going = event.relatedTarget;
+      if (going instanceof Node && !list.contains(going)) done(null, false);
+    });
+    addEventListener("pointerdown", away, true);
+
+    const chosen = usableEntries(list).find((item) => item.dataset.value === this.value);
+    (chosen ?? usableEntries(list)[0])?.focus();
+  }
+
+  /**
+   * Puts the list of choices onto the desk with the chosen one lit and
+   * selected, where the chosen one lies over the button, and says on the
+   * button that it is up.
+   * @returns {HTMLDivElement} The list.
+   *
+   * The entries are menu entries, which is what NeXTSTEP drew a pop-up list's
+   * items as, so they wear exactly what an entry of the menu wears. Each is an
+   * `option` of the list rather than a `menuitem`, because choosing one sets a
+   * value rather than doing something.
+   */
+  raiseList() {
+    const list = document.createElement("div");
+    list.className = "popup-list";
+    list.setAttribute("role", "listbox");
+    for (const choice of this.choices) {
+      const item = document.createElement("nx-menu-item");
+      item.setAttribute("role", "option");
+      item.dataset.value = choice.value;
+      item.textContent = choice.label;
+      const chosen = choice.value === this.value;
+      item.toggleAttribute("lit", chosen);
+      item.setAttribute("aria-selected", String(chosen));
+      list.append(item);
+    }
+    document.body.append(list);
+    this.place(list);
+    this.button.setAttribute("aria-expanded", "true");
+    return list;
+  }
+
+  /**
+   * Takes the list away and makes what `item` offers the choice, raising
+   * `nx-pick` where that changed it.
+   * @param {HTMLElement} list - The list that was up.
+   * @param {HTMLElement | null} item - The item chosen, or `null` where none
+   *   was, which changes nothing.
+   */
+  settle(list, item) {
+    list.remove();
+    this.button.setAttribute("aria-expanded", "false");
+    if (item === null || item.dataset.value === this.value) return;
+    this.value = item.dataset.value ?? "";
+    this.drawLabel();
+    this.dispatchEvent(new CustomEvent("nx-pick", {
+      detail: { value: this.value }, bubbles: true }));
   }
 
   /**
@@ -5592,6 +5900,7 @@ export {
   CHART_COLUMNS,
   CHART_LAMPS,
   DESK_WAS_NEW,
+  ENTRY_STEPS,
   FLIGHT_MS,
   GRIP_PX,
   LEDS_ARRIVED,
@@ -5635,6 +5944,7 @@ export {
   fly,
   gatherWindows,
   gesture,
+  keyThroughEntries,
   liftable,
   onDesk,
   pictureOf,
@@ -5645,6 +5955,7 @@ export {
   setDeskScale,
   showArt,
   stillness,
+  usableEntries,
   zoom,
 };
 /* END KIT SCRIPT */

@@ -351,10 +351,11 @@ addEventListener("selectstart", (event) => {
 /* --- the letters beside the menu entries ---------------------------------
 
    NeXTSTEP drew those for Command key shortcuts. Command and Control both
-   belong to the browser here, so the letter acts on its own, and three
+   belong to the browser here, so the letter acts on its own, and four
    conditions keep that from being a nuisance: nothing held down, nothing being
-   typed into, and no panel up, because a panel has a keyboard of its own and
-   two answers to give with it.
+   typed into, no panel up, because a panel has a keyboard of its own and two
+   answers to give with it, and no context menu or pop-up list holding the
+   keyboard, because a key pressed there is meant for the column in front.
 
    A context menu is left out. Its entries act on whatever was right clicked,
    and a key press has nothing under the pointer.
@@ -369,6 +370,7 @@ addEventListener("keydown", (event) => {
   const focused = document.activeElement;
   if (focused?.matches("input, textarea, select")
       || (focused instanceof HTMLElement && focused.isContentEditable)) return;
+  if (focused?.closest("nx-menu[context], .popup-list")) return;
 
   const pressed = event.key.toLowerCase();
   const item = [...document.querySelectorAll(

@@ -56,8 +56,8 @@ constexpr long kKeyReleased = 0;
 /// go.
 constexpr long kKeyPressed = 1;
 /// `pressed=2`: the key is pressed and let go, both queued together, so the
-/// emulator takes both in the same look and the key is never left down
-/// while a second request would be on its way.
+/// release already waits when the emulator takes the press, and the key is
+/// never left down while a second request would be on its way.
 constexpr long kKeyTapped = 2;
 
 /// The card request's `show=0`: the NeXT's picture is shown again.

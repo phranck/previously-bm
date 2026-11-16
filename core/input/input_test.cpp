@@ -2,15 +2,19 @@
 // input_test.cpp
 //
 // Tests of core/input: the union of what several USB keyboards hold and
-// its changes (key_state), against values worked out by hand.
+// its changes (key_state), against values worked out by hand, and the queue
+// that passes them on (key_change_queue) filled up with a key held.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
+#include "core/input/key_change_queue.hpp"
 #include "core/input/key_state.hpp"
 #include "core/testing/check.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace {
@@ -58,9 +62,49 @@ void TestKeys() {
         "error codes and usages past 255 are never down");
 }
 
+/// The places of the queue `TestFullQueue` fills: `8`, so it holds `7`
+/// changes, fewer than the keys typed into it.
+constexpr std::size_t kTestQueuePlaces = 8;
+/// The times the second keyboard presses and lets go of B while nothing
+/// reads: `10`, so `20` changes, more than the queue holds.
+constexpr unsigned kTypedKeys = 10;
+
+/**
+ * @brief A key held as its keyboard goes reaches the emulator let go, though
+ *        another keyboard filled the queue while nothing read it.
+ *
+ * Without the places kept for releases (`input::KeyChangeQueue::Push`), the
+ * queue fills with B and drops A's release, and the emulator holds A.
+ */
+void TestFullQueue() {
+  const char *name = "full queue";
+  input::KeyState keys;
+  input::KeyChangeQueue<kTestQueuePlaces> queue;
+  const auto push = [&queue](const input::KeyChange &change) { static_cast<void>(queue.Push(change)); };
+
+  keys.Report(0, {.keys = {kUsageA}}, push);
+  for (unsigned typed = 0; typed < kTypedKeys; ++typed) {
+    keys.Report(1, {.keys = {kUsageB}}, push);
+    keys.Report(1, {}, push);
+  }
+  keys.Remove(0, push);
+
+  input::HeldKeys emulator;
+  std::vector<input::KeyChange> taken;
+  while (const std::optional<input::KeyChange> change = queue.Pop()) {
+    emulator.Apply(*change);
+    taken.push_back(*change);
+  }
+  Check(!taken.empty() && taken.front().usage == kUsageA && taken.front().pressed, name,
+        "the first keyboard's A is passed on pressed");
+  Check(!emulator.Down(kUsageA) && !emulator.Down(kUsageB), name,
+        "its release reaches the emulator as the keyboard goes, though the second filled the queue meanwhile");
+}
+
 }  // namespace
 
 int main() {
   TestKeys();
+  TestFullQueue();
   return prvsly::test::Finish();
 }

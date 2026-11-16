@@ -29,7 +29,8 @@ extern "C" {
  * UI's after them, and core 0's watch hears `ReadingKeys` while it looks
  * (`Core1Stage` in `core/watch/core1_watch.hpp`). The desktop simulator
  * first runs what is due, its script's lines or its live page
- * (`Simulator::Tick`). The emulator takes every event once a tick
+ * (`Simulator::Tick`). The emulator takes the events once a tick, as many as
+ * its queue has a place for, and leaves the rest for the next tick
  * (`prvsly_next_input_poll` in `emulator/previous/input/input_calls.cpp`):
  * it keeps the power key and F12, the menu key, for itself, and gives every
  * other key to the NeXT, one a tick. While the NeXT is stopped the front end

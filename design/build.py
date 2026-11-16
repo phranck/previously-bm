@@ -51,6 +51,7 @@ FACE_KINDS = {".ttf": "font/ttf", ".otf": "font/otf"}
 KIT_PARTS = (
     ("base", (), "the tokens, the reset and the two edges"),
     ("desk", (), "what the desk remembers, and the gestures"),
+    ("keys", (), "the keyboard of a composite control: one stop for Tab, and arrows"),
     ("window", (("nx-window", "NxWindow"),),
      "a frame that drags, resizes, closes and remembers"),
     ("menu", (("nx-menu", "NxMenu"), ("nx-menu-item", "NxMenuItem")),

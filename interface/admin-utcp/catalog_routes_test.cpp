@@ -1,11 +1,17 @@
 /**
  * @file catalog_routes_test.cpp
- * @brief Tests the shared OpenAPI and UTCP catalog through the admin frame.
+ * @brief Tests the shared OpenAPI and UTCP catalog through the admin frame, as a release and as a test build have it.
+ *
+ * A release has no `TestRoutes`, so its documents leave out the test loop's
+ * operations; a test build has them and lists them. Each rig gives its frame
+ * the sets this test can build and a stand-in for the rest, so every
+ * operation the documents list is one its frame answers.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
 #include "core/profiler/recording.hpp"
+#include "core/profiler/recording_bytes.hpp"
 #include "core/settings/settings.h"
 #include "core/testing/check.hpp"
 #include "emulator/previous/machine/next_machine.h"
@@ -14,12 +20,18 @@
 #include "interface/admin-emulator/emulator_routes.hpp"
 #include "interface/admin-emulator/fixed_emulator.hpp"
 #include "interface/admin-emulator/memory_pictures.hpp"
+#include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-frame/frame_rig.hpp"
+#include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-json/json_reader.hpp"
+#include "interface/admin-test/test_machine.hpp"
+#include "interface/admin-test/test_routes.hpp"
 #include "interface/admin-utcp/catalog_routes.hpp"
 #include "interface/admin-utcp/system_routes.hpp"
 #include "interface/admin-utcp/tool_catalog.hpp"
+#include "interface/test-api/test_reply.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -40,9 +52,12 @@ using prvsly::admin::RigGet;
 using prvsly::admin::RigPost;
 using prvsly::admin::RigRequest;
 using prvsly::admin::RigSent;
+using prvsly::admin::Routes;
+using prvsly::admin::RouteAccess;
 using prvsly::admin::SendThrough;
 using prvsly::admin::SystemRoutes;
-using prvsly::admin::ToolSpec;
+using prvsly::admin::TestRoutes;
+using prvsly::http::Method;
 using prvsly::test::Check;
 
 /// The suite's name in every check.
@@ -57,59 +72,176 @@ constexpr std::string_view kOriginPlaceholder = "${PRVSLY_ADMIN_ORIGIN}";
 constexpr std::string_view kSessionPlaceholder = "${PRVSLY_ADMIN_SESSION}";
 /// The session cookie's name.
 constexpr std::string_view kSessionCookie = "previously_session";
-/// The number of operations in the approved catalog.
-constexpr std::size_t kToolCount = 30;
-/// How many of them are a POST, each of which names the admin's Origin in OpenAPI.
-constexpr std::size_t kPostCount = 13;
 /// The members UTCP's SSE call template defines (`SseCallTemplate` in the UTCP HTTP plugin's `sse_call_template.py`).
 constexpr std::array<std::string_view, 9> kSseTemplateMembers{"call_template_type", "url", "event_type", "reconnect", "retry_timeout", "auth", "headers", "body_field", "header_fields"};
+/// The OpenAPI parameter every POST operation names the admin's Origin with, once per POST.
+constexpr std::string_view kOpenApiOriginParameter = R"("name":"Origin","in":"header","required":true,"schema":{"type":"string","enum":["${PRVSLY_ADMIN_ORIGIN}"]})";
 
 /** @brief Whether the `utcp` setting is on; `true` by default. */
 bool s_UtcpEnabled = true;
 
+/** @brief Which build of the admin a rig stands for. */
+enum class Build : std::uint8_t {
+  kRelease,  ///< A release, whose frame has no `TestRoutes`.
+  kTest,     ///< A test build (`PRVSLY_TEST_API`), whose frame has `TestRoutes` after every other set; the default.
+};
+
+/// Both builds, the release first.
+constexpr std::array<Build, 2> kBuilds{Build::kRelease, Build::kTest};
+
+/** @brief Which set of routes has an operation's route in a rig of this test. */
+enum class Owner : std::uint8_t {
+  kFrame,      ///< The frame itself.
+  kMachine,    ///< `MachineRoutes`.
+  kEmulator,   ///< `EmulatorRoutes`.
+  kSystem,     ///< `SystemRoutes`, which dispatches the structured operations.
+  kTest,       ///< `TestRoutes`, which only a test build has.
+  kElsewhere,  ///< A set this test does not build, for which `StandInRoutes` stands in; the default.
+};
+
 /** @brief One operation the approved catalog must contain. */
 struct ExpectedTool {
   std::string_view name;                 ///< The unique operation name.
-  prvsly::http::Method method;           ///< The native HTTP method.
+  Method method;                         ///< The native HTTP method.
   std::string_view path;                 ///< The native HTTP path.
-  prvsly::admin::RouteAccess access;     ///< The existing access level.
-  bool native = false;                   ///< Whether `SystemRoutes` dispatches it.
+  RouteAccess access;                    ///< The existing access level.
+  Owner owner = Owner::kElsewhere;       ///< The set that has its route; `kElsewhere` by default.
   std::string_view event_kind{};         ///< The kind of the events it streams; empty for an operation answered once, which is the default.
 };
 
-/// Every approved read, native control and existing power operation.
-constexpr std::array<ExpectedTool, kToolCount> kExpected{{
-    {"get_health", prvsly::http::Method::kGet, "/api/health", prvsly::admin::RouteAccess::kPublic},
-    {"get_status", prvsly::http::Method::kGet, "/api/status", prvsly::admin::RouteAccess::kSession},
-    {"get_session", prvsly::http::Method::kGet, "/api/session", prvsly::admin::RouteAccess::kPublic},
-    {"get_update", prvsly::http::Method::kGet, "/api/update", prvsly::admin::RouteAccess::kSession},
-    {"get_updates", prvsly::http::Method::kGet, "/api/updates", prvsly::admin::RouteAccess::kSession},
-    {"get_pi", prvsly::http::Method::kGet, "/api/pi", prvsly::admin::RouteAccess::kPublic},
-    {"get_activity", prvsly::http::Method::kGet, "/api/activity", prvsly::admin::RouteAccess::kPublic},
-    {"get_notifications", prvsly::http::Method::kGet, "/api/notifications", prvsly::admin::RouteAccess::kPublic},
-    {"get_setup", prvsly::http::Method::kGet, "/api/setup", prvsly::admin::RouteAccess::kSession},
-    {"get_files", prvsly::http::Method::kGet, "/api/files", prvsly::admin::RouteAccess::kSession},
-    {"get_settled_machine", prvsly::http::Method::kGet, "/api/machine/settled", prvsly::admin::RouteAccess::kSession},
-    {"get_log", prvsly::http::Method::kGet, "/api/file/log", prvsly::admin::RouteAccess::kSession},
-    {"get_older_log", prvsly::http::Method::kGet, "/api/file/log-older", prvsly::admin::RouteAccess::kSession},
-    {"get_test_log", prvsly::http::Method::kGet, "/api/test/log", prvsly::admin::RouteAccess::kSession},
-    {"start_profile", prvsly::http::Method::kPost, "/api/test/profile-start", prvsly::admin::RouteAccess::kSession},
-    {"stop_profile", prvsly::http::Method::kPost, "/api/test/profile-stop", prvsly::admin::RouteAccess::kSession},
-    {"get_profile", prvsly::http::Method::kGet, "/api/test/profile", prvsly::admin::RouteAccess::kSession},
-    {"get_system_state", prvsly::http::Method::kGet, "/api/test/system-state", prvsly::admin::RouteAccess::kSession, true},
-    {"watch_state", prvsly::http::Method::kGet, "/api/test/events", prvsly::admin::RouteAccess::kSession, true, "state"},
-    {"start_from_disk", prvsly::http::Method::kPost, "/api/test/start-from-disk", prvsly::admin::RouteAccess::kSession, true},
-    {"set_drive", prvsly::http::Method::kPost, "/api/test/drive", prvsly::admin::RouteAccess::kSession, true},
-    {"set_drive_connection", prvsly::http::Method::kPost, "/api/test/drive-connection", prvsly::admin::RouteAccess::kSession, true},
-    {"eject_drive", prvsly::http::Method::kPost, "/api/test/drive-eject", prvsly::admin::RouteAccess::kSession, true},
-    {"make_blank_floppy", prvsly::http::Method::kPost, "/api/test/blank-floppy", prvsly::admin::RouteAccess::kSession, true},
-    {"set_dimension", prvsly::http::Method::kPost, "/api/test/dimension", prvsly::admin::RouteAccess::kSession, true},
-    {"restart_next", prvsly::http::Method::kPost, "/api/test/restart-next", prvsly::admin::RouteAccess::kSession, true},
-    {"switch_off_next", prvsly::http::Method::kPost, "/api/test/switch-off-next", prvsly::admin::RouteAccess::kSession, true},
-    {"restart_pi", prvsly::http::Method::kPost, "/api/reboot", prvsly::admin::RouteAccess::kSession},
-    {"restart_pi_at_once", prvsly::http::Method::kPost, "/api/pi/reboot", prvsly::admin::RouteAccess::kSession},
-    {"power_off_pi", prvsly::http::Method::kPost, "/api/pi/poweroff", prvsly::admin::RouteAccess::kSession},
+/// Every approved read, native control and existing power operation, of both builds.
+constexpr std::array<ExpectedTool, 30> kExpected{{
+    {"get_health", Method::kGet, "/api/health", RouteAccess::kPublic, Owner::kFrame},
+    {"get_status", Method::kGet, "/api/status", RouteAccess::kSession, Owner::kMachine},
+    {"get_session", Method::kGet, "/api/session", RouteAccess::kPublic, Owner::kFrame},
+    {"get_update", Method::kGet, "/api/update", RouteAccess::kSession, Owner::kMachine},
+    {"get_updates", Method::kGet, "/api/updates", RouteAccess::kSession, Owner::kMachine},
+    {"get_pi", Method::kGet, "/api/pi", RouteAccess::kPublic},
+    {"get_activity", Method::kGet, "/api/activity", RouteAccess::kPublic},
+    {"get_notifications", Method::kGet, "/api/notifications", RouteAccess::kPublic},
+    {"get_setup", Method::kGet, "/api/setup", RouteAccess::kSession},
+    {"get_files", Method::kGet, "/api/files", RouteAccess::kSession},
+    {"get_settled_machine", Method::kGet, "/api/machine/settled", RouteAccess::kSession},
+    {"get_log", Method::kGet, "/api/file/log", RouteAccess::kSession},
+    {"get_older_log", Method::kGet, "/api/file/log-older", RouteAccess::kSession},
+    {"get_test_log", Method::kGet, "/api/test/log", RouteAccess::kSession, Owner::kTest},
+    {"start_profile", Method::kPost, "/api/test/profile-start", RouteAccess::kSession, Owner::kTest},
+    {"stop_profile", Method::kPost, "/api/test/profile-stop", RouteAccess::kSession, Owner::kTest},
+    {"get_profile", Method::kGet, "/api/test/profile", RouteAccess::kSession, Owner::kTest},
+    {"get_system_state", Method::kGet, "/api/test/system-state", RouteAccess::kSession, Owner::kSystem},
+    {"watch_state", Method::kGet, "/api/test/events", RouteAccess::kSession, Owner::kSystem, "state"},
+    {"start_from_disk", Method::kPost, "/api/test/start-from-disk", RouteAccess::kSession, Owner::kSystem},
+    {"set_drive", Method::kPost, "/api/test/drive", RouteAccess::kSession, Owner::kSystem},
+    {"set_drive_connection", Method::kPost, "/api/test/drive-connection", RouteAccess::kSession, Owner::kSystem},
+    {"eject_drive", Method::kPost, "/api/test/drive-eject", RouteAccess::kSession, Owner::kSystem},
+    {"make_blank_floppy", Method::kPost, "/api/test/blank-floppy", RouteAccess::kSession, Owner::kSystem},
+    {"set_dimension", Method::kPost, "/api/test/dimension", RouteAccess::kSession, Owner::kSystem},
+    {"restart_next", Method::kPost, "/api/test/restart-next", RouteAccess::kSession, Owner::kSystem},
+    {"switch_off_next", Method::kPost, "/api/test/switch-off-next", RouteAccess::kSession, Owner::kSystem},
+    {"restart_pi", Method::kPost, "/api/reboot", RouteAccess::kSession, Owner::kMachine},
+    {"restart_pi_at_once", Method::kPost, "/api/pi/reboot", RouteAccess::kSession, Owner::kEmulator},
+    {"power_off_pi", Method::kPost, "/api/pi/poweroff", RouteAccess::kSession, Owner::kEmulator},
 }};
+
+/**
+ * @brief Whether a build has an operation's route.
+ * @param tool The operation.
+ * @param build The build.
+ * @return `true` in a test build, and in a release for every operation `TestRoutes` does not have.
+ */
+constexpr bool InBuild(const ExpectedTool &tool, Build build) { return build == Build::kTest || tool.owner != Owner::kTest; }
+
+/**
+ * @brief How many operations a build's documents list.
+ * @param build The build.
+ * @return The entries of `kExpected` the build has (`InBuild()`).
+ */
+std::size_t ToolCountIn(Build build) {
+  return static_cast<std::size_t>(std::ranges::count_if(kExpected, [build](const ExpectedTool &tool) { return InBuild(tool, build); }));
+}
+
+/**
+ * @brief How many of a build's operations are a POST, each of which names the admin's Origin in OpenAPI.
+ * @param build The build.
+ * @return The entries of `kExpected` the build has whose method is `POST`.
+ */
+std::size_t PostCountIn(Build build) {
+  return static_cast<std::size_t>(std::ranges::count_if(kExpected, [build](const ExpectedTool &tool) { return InBuild(tool, build) && tool.method == Method::kPost; }));
+}
+
+/** @brief Stands in for the sets of routes this test does not build: it has every route `kExpected` names as `Owner::kElsewhere`, and answers each with `{"ok":true}`. */
+class StandInRoutes final : public Routes {
+public:
+  /**
+   * @brief Which routes the set has.
+   * @param method The method.
+   * @param path The path.
+   * @return The access `kExpected` names for an operation of `Owner::kElsewhere` with this method and path; `kNone` for any other.
+   */
+  [[nodiscard]] RouteAccess AccessOf(Method method, std::string_view path) const override {
+    const auto found = std::ranges::find_if(kExpected, [&](const ExpectedTool &tool) { return tool.owner == Owner::kElsewhere && tool.method == method && tool.path == path; });
+    return found == kExpected.end() ? RouteAccess::kNone : found->access;
+  }
+
+  /**
+   * @brief Answers a route of the set.
+   * @param request The request, which the set does not read.
+   * @param answer Where `{"ok":true}` goes.
+   */
+  void Handle(const prvsly::admin::Request &request, prvsly::admin::Answer &answer) override {
+    static_cast<void>(request);
+    answer.Succeed();
+  }
+};
+
+/** @brief A test machine that does nothing: no picture, no log, no memory for a profile and none recorded. */
+class IdleTestMachine final : public prvsly::admin::TestMachine {
+public:
+  /** @brief Takes no picture. @return A `200` reply and no picture, the defaults of `TestApiScreenshot`. */
+  [[nodiscard]] prvsly::TestApiScreenshot Screen() override { return {}; }
+
+  /** @brief Presses no key. @param query The query, which it does not read. @return A `200` reply. */
+  [[nodiscard]] prvsly::TestApiReply Key(std::string_view query) override {
+    static_cast<void>(query);
+    return {};
+  }
+
+  /** @brief Moves no mouse. @param query The query, which it does not read. @return A `200` reply. */
+  [[nodiscard]] prvsly::TestApiReply Mouse(std::string_view query) override {
+    static_cast<void>(query);
+    return {};
+  }
+
+  /** @brief Shows no test card. @param query The query, which it does not read. @return A `200` reply. */
+  [[nodiscard]] prvsly::TestApiReply Card(std::string_view query) override {
+    static_cast<void>(query);
+    return {};
+  }
+
+  /** @brief Removes no file. @return A `200` reply. */
+  [[nodiscard]] prvsly::TestApiReply RemoveWifi() override { return {}; }
+
+  /** @brief Has no log. @return `BodyOpen::kAbsent`, the default of `OpenedBody`. */
+  [[nodiscard]] prvsly::admin::OpenedBody OpenLog() override { return {}; }
+
+  /** @brief Shows no claim code. @return `std::nullopt`. */
+  [[nodiscard]] std::optional<std::string_view> ClaimCode() override { return std::nullopt; }
+
+  /** @brief Starts no profile. @param period_us The period, which it does not read. @return `ProfileStart::kNoMemory`. */
+  [[nodiscard]] prvsly::admin::ProfileStart StartProfile(std::uint32_t period_us) override {
+    static_cast<void>(period_us);
+    return prvsly::admin::ProfileStart::kNoMemory;
+  }
+
+  /** @brief Stops no profile. @return `ProfileStop::kNotRecording`, the default of `ProfileStopped`. */
+  [[nodiscard]] prvsly::admin::ProfileStopped StopProfile() override { return {}; }
+
+  /** @brief Hands no recording over. @param recording Where it would go, which stays as it was. @return `ProfileOpen::kNone`. */
+  [[nodiscard]] prvsly::admin::ProfileOpen OpenProfile(prvsly::profiler::RecordingBytes &recording) override {
+    static_cast<void>(recording);
+    return prvsly::admin::ProfileOpen::kNone;
+  }
+};
 
 /**
  * @brief Reads a bounded JSON string.
@@ -187,22 +319,53 @@ std::size_t CountOccurrences(const std::string &body, std::string_view needle) {
   return count;
 }
 
-/** @brief A frame with discovery, native system routes and the existing power routes. */
+/** @brief A frame with discovery, the native system routes, the machine's and the existing power routes, a stand-in for the other sets, and in a test build the test loop's routes. */
 struct CatalogRig {
-  Rig rig;                                             ///< The admin frame.
-  CatalogRoutes catalog;                               ///< The discovery routes under test.
+  Rig rig;                                             ///< The admin frame, given the sets of `sets` once they are made.
+  CatalogRoutes catalog{*rig.frame};                   ///< The discovery routes under test, over the frame; it asks the frame only while it answers, after `sets` are given to it.
   FixedEmulator emulator;                              ///< The NeXT.
   SystemRoutes system{rig.platform, emulator};         ///< The native operations.
   MemoryPictures pictures;                             ///< The unused picture store behind the power routes.
   EmulatorRoutes emulator_routes{emulator, pictures, rig.machine, nullptr};  ///< The existing immediate power routes.
+  StandInRoutes elsewhere;                             ///< The routes of the sets this test does not build.
+  IdleTestMachine test_machine;                        ///< What the test loop's routes drive.
+  TestRoutes test_routes{test_machine};                ///< The test loop's routes, which only a test build gives the frame.
+  std::array<Routes *, 6> sets{&catalog, &system, &rig.machine, &emulator_routes, &elsewhere, &test_routes};  ///< Every set the frame may be given, the test loop's last, so a release takes all but the last.
   std::string session;                                 ///< A signed-in session.
 
-  /** @brief Creates the routes and a session. */
-  CatalogRig() {
+  /**
+   * @brief Gives the frame the sets of a build, and opens a session.
+   * @param build The build the rig stands for; a test build by default.
+   */
+  explicit CatalogRig(Build build = Build::kTest) {
     s_UtcpEnabled = true;
-    rig.route_sets.at(0) = &catalog;
-    rig.route_sets.at(2) = &system;
+    const std::span<Routes *const> given = build == Build::kTest ? std::span<Routes *const>(sets) : std::span<Routes *const>(sets).first(sets.size() - 1);
+    // The frame `catalog` refers to is replaced in its place, so the catalog asks the one made here.
+    rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, given);
     session = CookieOf(rig.OpenSession());
+  }
+
+  /**
+   * @brief The set this rig has an operation's route in.
+   * @param owner Which set, as `kExpected` names it.
+   * @return The set; `nullptr` for `Owner::kFrame`, whose routes no set has.
+   */
+  [[nodiscard]] const Routes *SetOf(Owner owner) const {
+    switch (owner) {
+      case Owner::kFrame:
+        return nullptr;
+      case Owner::kMachine:
+        return &rig.machine;
+      case Owner::kEmulator:
+        return &emulator_routes;
+      case Owner::kSystem:
+        return &system;
+      case Owner::kTest:
+        return &test_routes;
+      case Owner::kElsewhere:
+        return &elsewhere;
+    }
+    return nullptr;
   }
 
   /**
@@ -290,9 +453,12 @@ void TestAccessAndAvailability() {
         "utcp=0 does not change existing route access");
 }
 
-/** @brief The UTCP document advertises every approved operation with its real access and dispatch. */
-void TestUtcpCatalog() {
-  CatalogRig rig;
+/**
+ * @brief Checks the UTCP document of one build: every operation of the build with its real access and dispatch, and none other.
+ * @param build The build.
+ */
+void CheckUtcpCatalogOf(Build build) {
+  CatalogRig rig(build);
   const RigSent sent = rig.Get(kUtcpPath);
   CheckJsonHeaders(sent);
   Check(sent.reply.body.size() > prvsly::admin::kAnswerBodyBytesMax, kName, "the complete UTCP manual uses a kept body");
@@ -303,10 +469,14 @@ void TestUtcpCatalog() {
   Check(TextOf(root.Member("manual_version")) == "1.0.0", kName, "the manual has its own version");
   Check(!root.Member("info"), kName, "the official UTCP model rejects unknown top-level members");
   const std::optional<prvsly::json::Value> tools = root.Member("tools");
-  Check(tools && tools->GetKind() == prvsly::json::Kind::kArray && tools->Size() == kToolCount, kName, "every approved tool is present");
+  Check(tools && tools->GetKind() == prvsly::json::Kind::kArray && tools->Size() == ToolCountIn(build), kName, "every tool of the build is present, and no other");
   for (const ExpectedTool &expected : kExpected) {
     const std::optional<prvsly::json::Value> tool = tools ? FindTool(*tools, expected.name) : std::nullopt;
-    Check(tool.has_value(), kName, "an approved tool is discoverable");
+    if (!InBuild(expected, build)) {
+      Check(!tool.has_value(), kName, "a release lists none of the test loop's tools");
+      continue;
+    }
+    Check(tool.has_value(), kName, "an approved tool of the build is discoverable");
     Check(!TextOf(Member(tool, "description")).empty(), kName, "the tool has a description");
     const std::optional<prvsly::json::Value> call = Member(tool, "tool_call_template");
     if (expected.event_kind.empty()) {
@@ -333,15 +503,51 @@ void TestUtcpCatalog() {
     Check(TextOf(Member(inputs, "type")) == "object", kName, "every tool has an object input schema");
     Check(Member(inputs, "additionalProperties") && Member(inputs, "additionalProperties")->GetKind() == prvsly::json::Kind::kFalse, kName,
           "unknown tool arguments are refused by the schema");
-    if (expected.native) {
-      Check(rig.system.AccessOf(expected.method, expected.path) == prvsly::admin::RouteAccess::kSession, kName, "a native operation is dispatched by SystemRoutes");
-    } else if (expected.path == "/api/reboot") {
-      Check(rig.rig.machine.AccessOf(expected.method, expected.path) == expected.access, kName, "the graceful Pi restart uses MachineRoutes");
-    } else if (expected.path == "/api/pi/reboot" || expected.path == "/api/pi/poweroff") {
-      Check(rig.emulator_routes.AccessOf(expected.method, expected.path) == expected.access, kName, "an existing power action uses EmulatorRoutes");
+    if (const Routes *set = rig.SetOf(expected.owner)) {
+      Check(set->AccessOf(expected.method, expected.path) == expected.access, kName, "the set the table names has the tool's route, with the access it advertises");
     }
   }
   CheckNoExcludedContent(sent.reply.body, rig.session);
+}
+
+/** @brief The UTCP document of a release and of a test build. */
+void TestUtcpCatalog() {
+  for (const Build build : kBuilds) {
+    CheckUtcpCatalogOf(build);
+  }
+}
+
+/**
+ * @brief Whether an answer is the frame's for a route nobody has.
+ * @param sent The answer.
+ * @return `true` for `404` with `kReasonNotFound`; `false` for any other, also a `404` a set gives with a reason of its own.
+ */
+bool NobodyHas(const RigSent &sent) { return sent.reply.status == 404 && prvsly::admin::TextOf(sent.reply.body, "reason") == prvsly::admin::kReasonNotFound; }
+
+/** @brief Each build lists only operations its frame serves. The test loop's routes answer in a test build and are missing in a release. */
+void TestDiscoveryMatchesTheBuild() {
+  for (const Build build : kBuilds) {
+    CatalogRig rig(build);
+    const RigSent sent = rig.Get(kUtcpPath);
+    prvsly::json::DocumentOf<8192> document;
+    Check(document.Parse(sent.reply.body), kName, "the UTCP manual of each build is valid JSON");
+    const std::optional<prvsly::json::Value> tools = document.Root().Member("tools");
+    for (std::size_t index = 0; tools && index < tools->Size(); ++index) {
+      const std::optional<prvsly::json::Value> call = Member(tools->At(index), "tool_call_template");
+      const std::string url = TextOf(Member(call, "url"));
+      const std::string_view path = std::string_view(url).substr(std::min(url.size(), kOriginPlaceholder.size()));
+      const Method method = TextOf(Member(call, "http_method")) == prvsly::http::MethodName(Method::kPost) ? Method::kPost : Method::kGet;
+      Check(url.starts_with(kOriginPlaceholder) && rig.rig.frame->Serves(method, path), kName, "every tool a build lists is a route its frame serves");
+    }
+    for (const ExpectedTool &expected : kExpected) {
+      if (expected.owner != Owner::kTest) {
+        continue;
+      }
+      const RigSent answered = expected.method == Method::kPost ? rig.Send(RigPost(expected.path, {}, rig.session)) : rig.Get(expected.path);
+      Check(NobodyHas(answered) == !InBuild(expected, build), kName, "a test loop's route answers in a test build, and in a release it is a route nobody has");
+      Check(rig.rig.frame->Serves(expected.method, expected.path) == InBuild(expected, build), kName, "and the frame says so");
+    }
+  }
 }
 
 /** @brief The drive body and existing query inputs have bounded schemas that the official client can call. */
@@ -444,14 +650,17 @@ void TestInputSchemas() {
   Check(!Member(Member(restart, "tool_call_template"), "body_field"), kName, "a no-argument action sends no body");
 }
 
-/** @brief OpenAPI describes the same operations, request bodies and cookie boundary as UTCP. */
-void TestOpenApiCatalog() {
+/**
+ * @brief Checks the OpenAPI document of one build: the same operations, request bodies and cookie boundary as its UTCP document.
+ * @param build The build.
+ */
+void CheckOpenApiCatalogOf(Build build) {
+  CatalogRig rig(build);
   std::array<char, 131072> probe{};
   prvsly::json::Writer writer(probe);
-  prvsly::admin::WriteOpenApi(writer);
+  prvsly::admin::WriteOpenApi(writer, *rig.rig.frame);
   Check(!writer.Failed(), kName, "the OpenAPI writer succeeds with a large destination");
-  Check(writer.Written().size() <= prvsly::admin::kJsonBodyBytesMax, kName, "the OpenAPI document fits a kept body");
-  CatalogRig rig;
+  Check(writer.Written().size() <= prvsly::admin::kJsonBodyBytesMax, kName, "the OpenAPI document of each build fits a kept body");
   const RigSent sent = rig.Get(kOpenApiPath);
   CheckJsonHeaders(sent);
   Check(sent.reply.body.size() > prvsly::admin::kAnswerBodyBytesMax, kName, "the complete OpenAPI document uses a kept body");
@@ -460,15 +669,19 @@ void TestOpenApiCatalog() {
   Check(sent.reply.body.find(R"("previously_session":{"type":"apiKey","in":"cookie","name":"previously_session"})") != std::string::npos, kName,
         "the OpenAPI cookie scheme is present");
   for (const ExpectedTool &expected : kExpected) {
-    const std::string method(expected.method == prvsly::http::Method::kGet ? "get" : "post");
+    const std::string method(expected.method == Method::kGet ? "get" : "post");
     const std::string operation = "\"" + std::string(expected.path) + "\":{\"" + method + "\":{";
+    const bool named = sent.reply.body.find("\"operationId\":\"" + std::string(expected.name) + "\"") != std::string::npos;
+    if (!InBuild(expected, build)) {
+      Check(!named && sent.reply.body.find(operation) == std::string::npos, kName, "a release describes none of the test loop's operations");
+      continue;
+    }
     Check(sent.reply.body.find(operation) != std::string::npos, kName, "OpenAPI and UTCP share an operation");
-    Check(sent.reply.body.find("\"operationId\":\"" + std::string(expected.name) + "\"") != std::string::npos, kName, "the OpenAPI operation keeps the catalog name");
-    const std::string security = expected.access == prvsly::admin::RouteAccess::kSession ? R"("security":[{"previously_session":[]}])" : R"("security":[])";
+    Check(named, kName, "the OpenAPI operation keeps the catalog name");
+    const std::string security = expected.access == RouteAccess::kSession ? R"("security":[{"previously_session":[]}])" : R"("security":[])";
     Check(sent.reply.body.find(security) != std::string::npos, kName, "the OpenAPI operation keeps its access level");
   }
-  Check(CountOccurrences(sent.reply.body, R"("name":"Origin","in":"header","required":true,"schema":{"type":"string","enum":["${PRVSLY_ADMIN_ORIGIN}"]})") == kPostCount,
-        kName, "every OpenAPI POST requires the admin Origin header");
+  Check(CountOccurrences(sent.reply.body, kOpenApiOriginParameter) == PostCountIn(build), kName, "every OpenAPI POST of the build requires the admin Origin header");
   Check(sent.reply.body.find(R"("requestBody":{"required":true,"content":{"application/json":{"schema":)") != std::string::npos, kName,
         "the drive operation has a JSON request body");
   Check(sent.reply.body.find(R"("maximum":6)") != std::string::npos && sent.reply.body.find(R"("maxLength":639)") != std::string::npos &&
@@ -482,6 +695,13 @@ void TestOpenApiCatalog() {
   for (const std::string_view excluded : std::array<std::string_view, 12>{"/api/test/screen", "/api/activity/stream", "/api/file/wifi", "/api/file/settings", "/api/file/emulator-config", "/api/mcp",
                                           "structuredContent", "jsonrpc", "secret password", "wpa_supplicant", "psk", rig.session}) {
     Check(sent.reply.body.find(excluded) == std::string::npos, kName, "OpenAPI excludes secrets and non-tool resources");
+  }
+}
+
+/** @brief The OpenAPI document of a release and of a test build. */
+void TestOpenApiCatalog() {
+  for (const Build build : kBuilds) {
+    CheckOpenApiCatalogOf(build);
   }
 }
 
@@ -574,6 +794,7 @@ extern "C" int prvsly_next_pending_requests() { return 0; }
 int main() {
   TestAccessAndAvailability();
   TestUtcpCatalog();
+  TestDiscoveryMatchesTheBuild();
   TestInputSchemas();
   TestOpenApiCatalog();
   return prvsly::test::Finish();

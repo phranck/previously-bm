@@ -14,6 +14,8 @@ The interface runs in the user's browser. Its backend is C++ code in `interface/
 
 The generated files are committed. `make kit-test` rebuilds them and fails if they differ from their sources. It also runs the element and page tests in Node against happy-dom. `make kit-lint` runs Oxlint and the JavaScript type check. `make test` and `make check` include these checks alongside the native host tests and quality gates.
 
+`make -C admin browser PYTHON=.venv/bin/python3` runs the tests in `browser/` in headless WebKit, for what only a browser that lays the page out can show. `docs/BUILDING.md` says what they need.
+
 Node's required version is recorded in `.nvmrc`. Development packages are pinned in `package-lock.json` and installed with `npm ci`.
 
 The important paths are:

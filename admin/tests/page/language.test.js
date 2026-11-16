@@ -83,6 +83,11 @@ function assertThePageSpeaks(code) {
   }
   const chosen = document.querySelector("#languages [chosen]");
   assert.equal(chosen?.textContent, LANGUAGE_NAMES[code]);
+  /* The kit's close buttons carry no text the markup could hold, so the page
+     names them itself, and again whenever the language changes. */
+  for (const button of document.querySelectorAll("nx-window .titlebar .close")) {
+    assert.equal(button.getAttribute("aria-label"), catalogs[code]["button.close"]);
+  }
 }
 
 test("choosing a language fetches its catalog and writes the page in it", async () => {

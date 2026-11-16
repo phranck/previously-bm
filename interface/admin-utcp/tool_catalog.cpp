@@ -99,7 +99,7 @@ constexpr std::array<InputSpec, 1> kProfileInputs{{
     {.name = "period_us", .description = "The microseconds between two samples of a core, from 100 to 100000; 1000 if omitted.", .max_length = 6, .pattern = "^[0-9]{1,6}$"},
 }};
 
-/// Every approved operation, with no raw screenshots or credential-bearing files. The one stream is the NeXT's run state; Activity Monitor's is left out.
+/// Every approved operation of every build, with no raw screenshots or credential-bearing files; the documents list the ones the frame serves, so those of `TestRoutes` only in a test build. The one stream is the NeXT's run state; Activity Monitor's is left out.
 constexpr std::array<ToolSpec, 30> kTools{{
     {.name = "get_health", .description = "Read the admin installation and configuration health.", .path = "/api/health", .access = RouteAccess::kPublic},
     {.name = "get_status", .description = "Read the machine, build, emulator and configuration status.", .path = "/api/status"},
@@ -118,16 +118,16 @@ constexpr std::array<ToolSpec, 30> kTools{{
     {.name = "start_profile", .description = "Start a profile of the test machine: every core records where it spends its time, in place of a stopped recording.", .method = http::Method::kPost, .path = "/api/test/profile-start", .input_location = InputLocation::kQuery, .inputs = kProfileInputs},
     {.name = "stop_profile", .description = "Stop the test machine's profile and read its period, the seconds it holds, its size in bytes and each core's bytes written and records overwritten.", .method = http::Method::kPost, .path = "/api/test/profile-stop"},
     {.name = "get_profile", .description = "Download the test machine's stopped profile: a header, then each core's records.", .path = "/api/test/profile"},
-    {.name = "get_system_state", .description = "Read structured kernel, Previous, NeXTdimension i860, display, speed counter, F12 menu, start-device and drive state without a screenshot.", .path = "/api/test/system-state", .native = true},
-    {.name = "watch_state", .description = "Stream the NeXT's run state, with the NeXTdimension i860's halt and faults, as events, one at once and one whenever it changes.", .path = "/api/test/events", .native = true, .event_kind = kEventState},
-    {.name = "start_from_disk", .description = "Queue a start from the recovery image in the first SCSI target.", .method = http::Method::kPost, .path = "/api/test/start-from-disk", .native = true},
-    {.name = "set_drive", .description = "Queue a validated SCSI drive change.", .method = http::Method::kPost, .path = "/api/test/drive", .input_location = InputLocation::kJsonBody, .inputs = kDriveInputs, .native = true},
-    {.name = "set_drive_connection", .description = "Connect or disconnect an optical or floppy drive.", .method = http::Method::kPost, .path = "/api/test/drive-connection", .input_location = InputLocation::kJsonBody, .inputs = kConnectionInputs, .native = true},
-    {.name = "eject_drive", .description = "Eject the image from any drive.", .method = http::Method::kPost, .path = "/api/test/drive-eject", .input_location = InputLocation::kJsonBody, .inputs = kEjectInputs, .native = true},
-    {.name = "make_blank_floppy", .description = "Create and insert a blank floppy image.", .method = http::Method::kPost, .path = "/api/test/blank-floppy", .input_location = InputLocation::kJsonBody, .inputs = kBlankFloppyInputs, .native = true},
-    {.name = "set_dimension", .description = "Enable or disable the NeXTdimension and optionally set its memory and ROM.", .method = http::Method::kPost, .path = "/api/test/dimension", .input_location = InputLocation::kJsonBody, .inputs = kDimensionInputs, .native = true},
-    {.name = "restart_next", .description = "Queue an immediate NeXT restart.", .method = http::Method::kPost, .path = "/api/test/restart-next", .native = true},
-    {.name = "switch_off_next", .description = "Queue an immediate NeXT switch-off.", .method = http::Method::kPost, .path = "/api/test/switch-off-next", .native = true},
+    {.name = "get_system_state", .description = "Read structured kernel, Previous, NeXTdimension i860, display, speed counter, F12 menu, start-device and drive state without a screenshot.", .path = "/api/test/system-state"},
+    {.name = "watch_state", .description = "Stream the NeXT's run state, with the NeXTdimension i860's halt and faults, as events, one at once and one whenever it changes.", .path = "/api/test/events", .event_kind = kEventState},
+    {.name = "start_from_disk", .description = "Queue a start from the recovery image in the first SCSI target.", .method = http::Method::kPost, .path = "/api/test/start-from-disk"},
+    {.name = "set_drive", .description = "Queue a validated SCSI drive change.", .method = http::Method::kPost, .path = "/api/test/drive", .input_location = InputLocation::kJsonBody, .inputs = kDriveInputs},
+    {.name = "set_drive_connection", .description = "Connect or disconnect an optical or floppy drive.", .method = http::Method::kPost, .path = "/api/test/drive-connection", .input_location = InputLocation::kJsonBody, .inputs = kConnectionInputs},
+    {.name = "eject_drive", .description = "Eject the image from any drive.", .method = http::Method::kPost, .path = "/api/test/drive-eject", .input_location = InputLocation::kJsonBody, .inputs = kEjectInputs},
+    {.name = "make_blank_floppy", .description = "Create and insert a blank floppy image.", .method = http::Method::kPost, .path = "/api/test/blank-floppy", .input_location = InputLocation::kJsonBody, .inputs = kBlankFloppyInputs},
+    {.name = "set_dimension", .description = "Enable or disable the NeXTdimension and optionally set its memory and ROM.", .method = http::Method::kPost, .path = "/api/test/dimension", .input_location = InputLocation::kJsonBody, .inputs = kDimensionInputs},
+    {.name = "restart_next", .description = "Queue an immediate NeXT restart.", .method = http::Method::kPost, .path = "/api/test/restart-next"},
+    {.name = "switch_off_next", .description = "Queue an immediate NeXT switch-off.", .method = http::Method::kPost, .path = "/api/test/switch-off-next"},
     {.name = "restart_pi", .description = "Restart the Pi after NeXTSTEP shuts down.", .method = http::Method::kPost, .path = "/api/reboot"},
     {.name = "restart_pi_at_once", .description = "Restart the Pi immediately without asking NeXTSTEP to shut down.", .method = http::Method::kPost, .path = "/api/pi/reboot"},
     {.name = "power_off_pi", .description = "Shut down NeXTSTEP and then switch off the Pi.", .method = http::Method::kPost, .path = "/api/pi/poweroff"},
@@ -441,11 +441,17 @@ void WriteOpenApiOperation(json::Writer &body, const ToolSpec &tool) {
   body.EndObject();
 }
 
+/**
+ * @brief Whether the documents list an operation.
+ * @param tool The operation.
+ * @param frame The admin's frame.
+ * @return `true` if the frame serves the operation's method and path (`Frame::Serves()`).
+ */
+bool Listed(const ToolSpec &tool, const Frame &frame) { return frame.Serves(tool.method, tool.path); }
+
 }  // namespace
 
-std::span<const ToolSpec> Tools() { return kTools; }
-
-void WriteUtcp(json::Writer &body) {
+void WriteUtcp(json::Writer &body, const Frame &frame) {
   body.BeginObject();
   body.Key("utcp_version");
   body.String(kUtcpVersion);
@@ -454,13 +460,15 @@ void WriteUtcp(json::Writer &body) {
   body.Key("tools");
   body.BeginArray();
   for (const ToolSpec &tool : kTools) {
-    WriteUtcpTool(body, tool);
+    if (Listed(tool, frame)) {
+      WriteUtcpTool(body, tool);
+    }
   }
   body.EndArray();
   body.EndObject();
 }
 
-void WriteOpenApi(json::Writer &body) {
+void WriteOpenApi(json::Writer &body, const Frame &frame) {
   body.BeginObject();
   body.Key("openapi");
   body.String("3.1.0");
@@ -483,6 +491,9 @@ void WriteOpenApi(json::Writer &body) {
   body.Key("paths");
   body.BeginObject();
   for (const ToolSpec &tool : kTools) {
+    if (!Listed(tool, frame)) {
+      continue;
+    }
     body.Key(tool.path);
     body.BeginObject();
     WriteOpenApiOperation(body, tool);

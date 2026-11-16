@@ -500,6 +500,59 @@ void TestARouteThatNeedsASession() {
   Check(Send(rig, RigPost(prvsly::admin::kRigPathBig)).status == 403, kName, "and says nothing about it to a browser without a session");
 }
 
+/** @brief A route by its method and its path, which `TestServesAsHandleAnswers()` asks the frame about and sends a request for. */
+struct AskedRoute {
+  prvsly::http::Method method = prvsly::http::Method::kGet;  ///< The method; `GET` by default.
+  std::string_view path{};                                    ///< The path without a query; empty by default.
+};
+
+/** @brief `Frame::Serves()` names the frame's own routes and those of its sets, each with its method only. */
+void TestTheFrameSaysWhichRoutesItServes() {
+  using prvsly::http::Method;
+  Rig rig;
+  const prvsly::admin::Frame &frame = *rig.frame;
+  Check(frame.Serves(Method::kGet, "/api/health") && frame.Serves(Method::kGet, "/api/session"), kName, "the frame says it serves the routes it reads itself");
+  Check(frame.Serves(Method::kPost, "/api/session") && frame.Serves(Method::kPost, "/api/session/end") && frame.Serves(Method::kPost, "/api/password"), kName,
+        "and the routes about the session and the password");
+  Check(frame.Serves(Method::kGet, prvsly::admin::kRigPathBig) && frame.Serves(Method::kPost, prvsly::admin::kRigPathSecret) && frame.Serves(Method::kGet, "/api/status"), kName,
+        "and every route of the sets it holds");
+  Check(!frame.Serves(Method::kPost, "/api/health") && !frame.Serves(Method::kGet, "/api/password") && !frame.Serves(Method::kPost, prvsly::admin::kRigPathBig), kName,
+        "but none with a method its route does not take");
+  Check(!frame.Serves(Method::kGet, "/api/nowhere") && !frame.Serves(Method::kPost, "/api/nowhere"), kName, "and no route nobody has");
+}
+
+/** @brief `Frame::Serves()` and `Frame::Handle()` agree: a route the frame says it serves is never answered as one nobody has, and every other is. */
+void TestServesAsHandleAnswers() {
+  using prvsly::http::Method;
+  Rig rig;
+  rig.Claim(kThePassword);
+  const std::array<AskedRoute, 12> asked{{
+      {Method::kGet, "/api/health"},
+      {Method::kGet, "/api/session"},
+      {Method::kPost, "/api/session"},
+      {Method::kPost, "/api/password"},
+      {Method::kPost, "/api/session/end"},
+      {Method::kGet, prvsly::admin::kRigPathBig},
+      {Method::kPost, prvsly::admin::kRigPathSecret},
+      {Method::kGet, "/api/status"},
+      {Method::kPost, "/api/health"},
+      {Method::kGet, "/api/password"},
+      {Method::kGet, "/api/nowhere"},
+      {Method::kPost, "/api/nowhere"},
+  }};
+  for (const AskedRoute &route : asked) {
+    const std::string cookie = CookieOf(rig.OpenSession());
+    RigRequest request = route.method == Method::kPost ? RigPost(route.path, {}, cookie) : RigRequest{};
+    if (route.method == Method::kGet) {
+      request.target = std::string(route.path);
+      request.cookie = cookie;
+    }
+    const Reply reply = Send(rig, request);
+    const bool nobody_has = reply.status == 404 && TextOf(reply.body, "reason") == prvsly::admin::kReasonNotFound;
+    Check(rig.frame->Serves(route.method, route.path) == !nobody_has, kName, "the frame says it serves exactly the routes a signed-in browser does not find missing");
+  }
+}
+
 void TestTheStatusOfTheMachine() {
   Rig rig;
   rig.Claim(kThePassword);
@@ -650,6 +703,8 @@ int main() {
   TestARestartIsRefusedWithoutAKernelThatStarts();
   TestRoutesOfAnotherSetAreServed();
   TestARouteThatNeedsASession();
+  TestTheFrameSaysWhichRoutesItServes();
+  TestServesAsHandleAnswers();
   TestTheStatusOfTheMachine();
   TestTheStatusCarriesItsParts();
   TestTheRebootAsksForARestartAfterItsAnswer();

@@ -33,6 +33,22 @@ WINDOW = {"width": 1700, "height": 1150}
 #: How long the service may take to answer after it is started.
 START_SECONDS = 15
 
+#: How long a new desk's greeting may take to come up, in seconds. It comes up
+#: once the service has said which version it is, so after the page has loaded.
+GREETING_SECONDS = 10
+
+#: How often the greeting is looked for while it is awaited, in seconds.
+POLL_SECONDS = 0.1
+
+#: Whether a panel is up, which the greeting is.
+GREETING_UP = "return document.querySelector('nx-ask[data-open]') !== null"
+
+#: A page of the service's own, on the desk's origin, that runs none of the
+#: interface. What the desk remembers is cleared there, because a desk that is
+#: still starting writes its windows into the same store and would put back
+#: what was cleared under it.
+QUIET_PAGE = "api/health"
+
 
 def free_port():
     """@returns int, a port nothing on this machine is listening on."""
@@ -138,9 +154,19 @@ def desk(service, browser):
     """The desk on a first visit, with nothing remembered from the last test.
 
     @returns the driver, on the page.
+
+    A new desk greets its first visit with a panel, which takes the keyboard
+    and comes up only once the service has answered with its version
+    (`greetTheFirstVisit()` in `interface/app/about.js`). It is awaited and
+    closed here, so no test meets it halfway through.
     """
-    browser.get(service)
+    browser.get(service + QUIET_PAGE)
     browser.execute_script("localStorage.clear()")
     browser.get(service)
-    browser.execute_script("document.querySelector('nx-ask').close?.(true)")
+    deadline = time.monotonic() + GREETING_SECONDS
+    while not browser.execute_script(GREETING_UP):
+        if time.monotonic() > deadline:
+            pytest.fail("the greeting of a new desk did not come up within %d s" % GREETING_SECONDS)
+        time.sleep(POLL_SECONDS)
+    browser.execute_script("document.querySelector('nx-ask[data-open]').close(true)")
     return browser

@@ -3,9 +3,11 @@
 out the speed from two readings of the structured state, waiting for the F12
 menu in that state, waiting on the stream of state events for the NeXT and
 for what NeXTSTEP shows, shutting NeXTSTEP down from its Power panel,
-switching the NeXT on, the start check with the lines of the name
-and the clock it waits for in the log, the scheduler check's quote of the log's
-line, putting a kernel on the Pi with --kernel, running the checks round after
+switching the NeXT on, keeping the lease through a wait as long as the lease,
+the start check with the lines of the name and the clock it waits for in the
+log, keeping the Pi's log and bringing the NeXT back to its Workspace after a
+start that failed, the scheduler check's quote of the log's line, putting a
+kernel on the Pi with --kernel, running the checks round after
 round with --times, finding the title bar, the pointer and the drag, and counting the pixels in
 which two pictures differ with ImageMagick.
 
@@ -30,6 +32,7 @@ import unittest.mock
 
 import checks
 import events
+import pilock
 import screens
 import testloop
 from screens import recording
@@ -79,6 +82,8 @@ STARTS_AGAIN = 2
 QUICK_SECONDS = 0.2
 QUICK_POLL_SECONDS = 0.01
 LATE_SECONDS = 1.0
+# The parts a test cuts a wait of QUICK_SECONDS into, each of which extends the lease first: `4`.
+QUICK_PARTS = 4
 # The Pi the tests act on, by the name pilock.py leases it under, the session they act for, and the model its status
 # names, whose firmware loads previously-pi4.img (testloop.BOARDS).
 PI = "next4"
@@ -209,40 +214,45 @@ class StandInAdmin:
 class StandInStream:
     """events.events() as the admin's stream of state events answers it. Each opening takes the next of OPENINGS, the
     last one over and over: an exception, which the opening raises, or a pair of the states the stream sends and how
-    it goes on after them, STREAM_ENDS or STREAM_HOLDS. Each opening adds events.EVENTS_ROUTE to the SENT of ADMIN, a
-    StandInAdmin, where one is given, so that it shows in order among the requests. OPENED counts the openings."""
+    it goes on after them, STREAM_ENDS or STREAM_HOLDS. A stream that holds sends nothing more until the deadline of
+    its opening passes on CLOCK, which has the time module's monotonic() and sleep() and is the time module where none
+    is given. Each opening adds events.EVENTS_ROUTE to the SENT of ADMIN, a StandInAdmin, where one is given, so that
+    it shows in order among the requests. OPENED counts the openings."""
 
-    def __init__(self, openings, admin=None):
+    def __init__(self, openings, admin=None, clock=time):
         self.openings = list(openings)
         self.admin = admin
+        self.clock = clock
         self.opened = 0
 
     def __call__(self, host, deadline):
-        """Opens the stream of HOST, which ignores DEADLINE, as the stand-in tells a deadline that passes at once."""
+        """Opens the stream of HOST until DEADLINE, a time on CLOCK."""
         self.opened += 1
         if self.admin is not None:
             self.admin.sent.append(events.EVENTS_ROUTE)
         opening = self.openings.pop(0) if len(self.openings) > 1 else self.openings[0]
         if isinstance(opening, BaseException):
             raise opening
-        return self.send(*opening)
+        return self.send(*opening, deadline)
 
-    @staticmethod
-    def send(states, ending):
-        """Yields each of STATES as a state event, then ends where ENDING is STREAM_ENDS, and raises
-        events.EventsTimedOut where it is STREAM_HOLDS."""
+    def send(self, states, ending, deadline):
+        """Yields each of STATES as a state event, then ends where ENDING is STREAM_ENDS, and where it is STREAM_HOLDS
+        raises events.EventsTimedOut once DEADLINE has passed on CLOCK."""
         for state in states:
             yield events.STATE_EVENT, state
         if ending == STREAM_HOLDS:
+            self.clock.sleep(max(0.0, deadline - self.clock.monotonic()))
             raise events.EventsTimedOut("no event came before the deadline")
 
 
 class QuickWaits(unittest.TestCase):
-    """Shortens checks' waits for the state for a test, and puts them back after."""
+    """Shortens checks' waits for the state for a test, and puts them back after. The lease is not extended, as the
+    tests hold none; LeaseTest extends a real one."""
 
     def setUp(self):
         self.stand_in_admin = None
-        for module, name, value in ((checks, "STATE_POLL_SECONDS", QUICK_POLL_SECONDS),
+        for module, name, value in ((checks, "extend_lease", lambda host, who: None),
+                                    (checks, "STATE_POLL_SECONDS", QUICK_POLL_SECONDS),
                                     (checks, "OFF_STATE_WAIT_SECONDS", QUICK_SECONDS),
                                     (checks, "RUN_WAIT_SECONDS", QUICK_SECONDS),
                                     (checks, "PANEL_WAIT_SECONDS", QUICK_SECONDS),
@@ -487,34 +497,34 @@ class StateStreamTest(QuickWaits):
     def test_a_running_next_with_its_workspace_ends_the_wait_for_it(self):
         stream = self.stream([([next_state(running=False, screen=testloop.WORKSPACE_SCREEN), POWER_PANEL, WORKSPACE],
                                 STREAM_HOLDS)])
-        returned = checks.wait_on_state_stream(PI, checks.workspace_shown, QUICK_SECONDS, "no Workspace")
+        returned = checks.wait_on_state_stream(PI, SESSION, checks.workspace_shown, QUICK_SECONDS, "no Workspace")
         self.assertIs(returned, WORKSPACE)
         self.assertEqual(stream.opened, 1)
 
     def test_a_workspace_without_a_running_next_does_not_end_the_wait_for_it(self):
         self.stream([([next_state(running=False, screen=testloop.WORKSPACE_SCREEN)], STREAM_HOLDS)])
         with self.assertRaises(checks.CheckFailed) as raised:
-            checks.wait_for_workspace(PI)
+            checks.wait_for_workspace(PI, SESSION)
         self.assertIn("did not run with its Workspace shown within", str(raised.exception))
 
     def test_a_kernel_that_does_not_say_what_nextstep_shows_fails_at_once(self):
         stream = self.stream([([next_state(screen=None), WORKSPACE], STREAM_HOLDS)])
         with self.assertRaises(checks.CheckFailed) as raised:
-            checks.wait_for_workspace(PI)
+            checks.wait_for_workspace(PI, SESSION)
         self.assertIn("gives no %s" % testloop.SCREEN_MEMBER, str(raised.exception))
         self.assertEqual(stream.opened, 1)
 
     def test_a_stream_that_cannot_be_opened_at_first_is_opened_again(self):
         unanswered = testloop.NoAnswer(STREAM_UNANSWERED)
         stream = self.stream([unanswered, unanswered, ([WORKSPACE], STREAM_HOLDS)])
-        checks.wait_for_workspace(PI)
+        checks.wait_for_workspace(PI, SESSION)
         self.assertEqual(stream.opened, 3)
 
     def test_a_stream_that_never_opens_fails_at_the_deadline_with_its_reason(self):
         stream = self.stream([testloop.NoAnswer(STREAM_UNANSWERED)])
         started = time.monotonic()
         with self.assertRaises(checks.CheckFailed) as raised:
-            checks.wait_for_workspace(PI)
+            checks.wait_for_workspace(PI, SESSION)
         self.assertLess(time.monotonic() - started, QUICK_SECONDS + LATE_SECONDS)
         self.assertIn(STREAM_UNANSWERED, str(raised.exception))
         self.assertGreater(stream.opened, 1)
@@ -522,28 +532,49 @@ class StateStreamTest(QuickWaits):
     def test_a_stream_that_ends_fails_with_its_reason(self):
         self.stream([([next_state()], STREAM_ENDS)])
         with self.assertRaises(checks.CheckFailed) as raised:
-            checks.wait_for_workspace(PI)
+            checks.wait_for_workspace(PI, SESSION)
         self.assertIn("ended before", str(raised.exception))
 
-    def test_a_deadline_that_passes_fails_with_the_streams_reason(self):
-        self.stream([([next_state()], STREAM_HOLDS)])
+    def test_a_deadline_that_passes_fails_with_what_did_not_happen_after_the_whole_wait(self):
+        stream = self.stream([([next_state()], STREAM_HOLDS)])
+        started = time.monotonic()
         with self.assertRaises(checks.CheckFailed) as raised:
-            checks.wait_for_workspace(PI)
-        self.assertIn("did not run with its Workspace shown within", str(raised.exception))
-        self.assertIn("reached no such state", str(raised.exception))
+            checks.wait_for_workspace(PI, SESSION)
+        self.assertGreaterEqual(time.monotonic() - started, QUICK_SECONDS)
+        self.assertEqual(str(raised.exception),
+                         checks.WAIT_FAILURE_FORMAT % ("the NeXT did not run with its Workspace shown", QUICK_SECONDS))
+        self.assertEqual(stream.opened, 1)
 
     def test_a_stream_the_admin_refuses_fails_with_its_answer_and_is_not_opened_again(self):
         stream = self.stream([testloop.Refused("GET", events.EVENTS_ROUTE, STREAM_REFUSED_STATUS, STREAM_REFUSED_BODY)])
         with self.assertRaises(checks.CheckFailed) as raised:
-            checks.wait_for_workspace(PI)
+            checks.wait_for_workspace(PI, SESSION)
         self.assertIn(STREAM_REFUSED_BODY, str(raised.exception))
         self.assertEqual(stream.opened, 1)
 
     def test_a_lease_that_is_gone_passes_through(self):
         stream = self.stream([testloop.NoLease(testloop.EXIT_NO_LEASE, "the lease is gone")])
         with self.assertRaises(testloop.NoLease):
-            checks.wait_for_workspace(PI)
+            checks.wait_for_workspace(PI, SESSION)
         self.assertEqual(stream.opened, 1)
+
+    def test_a_wait_longer_than_a_part_extends_the_lease_before_each_opening_of_the_stream(self):
+        admin = self.admin([next_state()])
+        stream = self.stream([([next_state()], STREAM_HOLDS)])
+        with unittest.mock.patch.object(checks, "LEASE_SLICE_SECONDS", QUICK_SECONDS / QUICK_PARTS), \
+                unittest.mock.patch.object(checks, "extend_lease", lambda host, who: admin.sent.append(who)), \
+                self.assertRaises(checks.CheckFailed):
+            checks.wait_for_workspace(PI, SESSION)
+        self.assertGreater(stream.opened, 1)
+        self.assertEqual(admin.sent, [SESSION, events.EVENTS_ROUTE] * stream.opened)
+
+    def test_a_lease_that_cannot_be_extended_ends_the_wait_before_the_stream_opens(self):
+        stream = self.stream([([WORKSPACE], STREAM_HOLDS)])
+        refusal = testloop.NoLease(testloop.EXIT_NO_LEASE, "the lease is gone")
+        with unittest.mock.patch.object(checks, "extend_lease", side_effect=refusal), \
+                self.assertRaises(testloop.NoLease):
+            checks.wait_for_workspace(PI, SESSION)
+        self.assertEqual(stream.opened, 0)
 
 
 class SwitchOnTest(QuickWaits):
@@ -557,7 +588,7 @@ class SwitchOnTest(QuickWaits):
     def test_the_request_is_sent_once_and_a_running_next_goes_on_to_the_workspace(self):
         self.stream([([SWITCHED_OFF], STREAM_HOLDS), ([next_state()], STREAM_HOLDS),
                      ([next_state(), WORKSPACE], STREAM_HOLDS)])
-        checks.switch_on(PI)
+        checks.switch_on(PI, SESSION)
         self.assertEqual(self.stand_in_admin.sent, [events.EVENTS_ROUTE, checks.RESTART_NEXT_ROUTE, events.EVENTS_ROUTE,
                                                     events.EVENTS_ROUTE])
 
@@ -565,14 +596,14 @@ class SwitchOnTest(QuickWaits):
         # The admin answers a body of `{}` with 400 request.unreadable and takes only an empty one, as measured on
         # next4.
         self.stream([([SWITCHED_OFF], STREAM_HOLDS), ([WORKSPACE], STREAM_HOLDS)])
-        checks.switch_on(PI)
+        checks.switch_on(PI, SESSION)
         self.assertEqual(self.stand_in_admin.requests, [(checks.RESTART_NEXT_ROUTE, b"", "POST")])
 
     def test_a_next_that_stays_switched_off_fails_within_the_deadline(self):
         self.stream([([SWITCHED_OFF], STREAM_HOLDS)])
         started = time.monotonic()
         with self.assertRaises(checks.CheckFailed) as raised:
-            checks.switch_on(PI)
+            checks.switch_on(PI, SESSION)
         self.assertLess(time.monotonic() - started, 2 * QUICK_SECONDS + LATE_SECONDS)
         self.assertIn("did not run", str(raised.exception))
         self.assertEqual(self.stand_in_admin.sent, [events.EVENTS_ROUTE, checks.RESTART_NEXT_ROUTE, events.EVENTS_ROUTE])
@@ -581,14 +612,14 @@ class SwitchOnTest(QuickWaits):
         self.admin([next_state()], {testloop.ACCEPTED_MEMBER: False, testloop.REASON_MEMBER: "previous_busy"})
         self.stream([([SWITCHED_OFF], STREAM_HOLDS)])
         with self.assertRaises(checks.CheckFailed) as raised:
-            checks.switch_on(PI)
+            checks.switch_on(PI, SESSION)
         self.assertIn("previous_busy", str(raised.exception))
         self.assertEqual(self.stand_in_admin.sent, [events.EVENTS_ROUTE, checks.RESTART_NEXT_ROUTE])
 
     def test_a_next_that_does_not_show_it_is_off_is_not_asked(self):
         self.stream([([next_state()], STREAM_HOLDS)])
         with self.assertRaises(checks.CheckFailed):
-            checks.switch_on(PI)
+            checks.switch_on(PI, SESSION)
         self.assertEqual(self.stand_in_admin.count(checks.RESTART_NEXT_ROUTE), 0)
 
 
@@ -597,12 +628,6 @@ class PowerOffTest(QuickWaits):
     power key, the keys and the stream of state events after them are played by stand-ins, and any other request to
     the Pi fails the test (StandInAdmin). The admin's SENT lists the state's route, the keys' usages and the stream's
     route in the order they were asked."""
-
-    def setUp(self):
-        super().setUp()
-        patched = unittest.mock.patch.object(checks, "extend_lease", lambda host, who: None)
-        patched.start()
-        self.addCleanup(patched.stop)
 
     def stand_ins(self, before, openings):
         """Has the structured state say BEFORE, the stream of state events open as OPENINGS (StandInStream), and the
@@ -653,7 +678,6 @@ class PowerOffTest(QuickWaits):
         sent = self.stand_ins(WORKSPACE, [([WORKSPACE, next_state()], STREAM_HOLDS)])
         message = self.failure()
         self.assertIn("no Power panel after the power key within", message)
-        self.assertIn("reached no such state", message)
         self.assertEqual(sent, [testloop.SYSTEM_STATE_ROUTE, testloop.USAGE_F10, events.EVENTS_ROUTE])
 
     def test_a_stream_that_ends_before_the_panel_fails_with_the_power_key_pressed_once(self):
@@ -681,7 +705,7 @@ class StartTest(QuickWaits):
                 (checks, "power_off", lambda host, who: self.calls.append("power_off") or (PANEL_SECONDS, OFF_SECONDS)),
                 (checks, "extend_lease", lambda host, who: self.calls.append("extend_lease")),
                 (testloop, "restart", lambda host, expected: self.calls.append(("restart", expected))),
-                (checks, "wait_for_workspace", lambda host: self.calls.append("wait_for_workspace")),
+                (checks, "wait_for_workspace", lambda host, who: self.calls.append("wait_for_workspace")),
                 (testloop, "log_since_start", self.next_log),
                 (checks, "NETWORK_LINES_WAIT_SECONDS", QUICK_SECONDS)):
             patched = unittest.mock.patch.object(module, name, value)
@@ -717,10 +741,60 @@ class StartTest(QuickWaits):
         steps = [call for call in self.calls if call not in ("status", "extend_lease")]
         self.assertEqual(steps, ["power_off", ("restart", KERNEL_COMMIT), "wait_for_workspace"])
 
-    def test_the_lease_is_extended_after_the_shutdown_and_after_the_restart(self):
+    def test_the_lease_is_extended_between_the_shutdown_and_the_restart(self):
+        # The waits on the stream of state events before and after keep the lease themselves (LeaseTest).
         checks.check_start(PI, SESSION)
-        self.assertEqual(self.calls[self.calls.index("power_off") + 1], "extend_lease")
-        self.assertEqual(self.calls[self.calls.index(("restart", KERNEL_COMMIT)) + 1], "extend_lease")
+        self.assertEqual(self.calls[self.calls.index("power_off") + 1:self.calls.index(("restart", KERNEL_COMMIT))],
+                         ["extend_lease"])
+
+    def run_failing(self, hang=None, state=WORKSPACE):
+        """What run_check() gives for the start check where the wait for the Workspace raises HANG, if given, and the
+        structured state says STATE afterwards, with the log read and the NeXT started again recorded among the CALLS.
+        Returns whether it held, its text, and the file that keeps the log, None where there is none."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+
+        def wait_for_workspace(host, who):
+            self.calls.append("wait_for_workspace")
+            if hang is not None:
+                raise hang
+
+        def log_since_start(host):
+            self.calls.append("log_since_start")
+            return self.next_log(host)
+
+        def start_next(host, who):
+            self.calls.append("start_next")
+            return SWITCH_ON_SECONDS
+
+        with unittest.mock.patch.object(checks, "wait_for_workspace", wait_for_workspace), \
+                unittest.mock.patch.object(testloop, "log_since_start", log_since_start), \
+                unittest.mock.patch.object(checks, "start_next", start_next), \
+                unittest.mock.patch.object(testloop, "system_state", return_value=state), \
+                unittest.mock.patch.object(tempfile, "tempdir", folder.name):
+            held, text = checks.run_check(PI, SESSION, "start")
+        kept = [os.path.join(folder.name, name, checks.LOG_FILE) for name in os.listdir(folder.name)]
+        return held, text, kept[0] if kept else None
+
+    def test_a_start_that_never_shows_the_workspace_keeps_the_log_and_starts_the_next_again(self):
+        hang = checks.CheckFailed("the NeXT did not run with its Workspace shown within 900 s")
+        held, text, path = self.run_failing(hang, next_state())
+        self.assertFalse(held)
+        self.assertTrue(text.startswith("FAILED: %s; " % hang), text)
+        self.assertIn(path, text)
+        with open(path, encoding="utf-8") as log_file:
+            self.assertEqual(log_file.read(), self.logs[0])
+        self.assertIn("started again and showed its Workspace after %d s" % SWITCH_ON_SECONDS, text)
+        self.assertEqual(self.calls[-3:], ["wait_for_workspace", "log_since_start", "start_next"])
+
+    def test_a_start_that_fails_with_the_workspace_shown_keeps_the_log_and_leaves_the_next_as_it_is(self):
+        self.logs = [log_text(OTHER_LINE, NAME_LINE)]
+        held, text, path = self.run_failing()
+        self.assertFalse(held)
+        self.assertIn("not set from NTP", text)
+        self.assertIn(path, text)
+        self.assertIn("shows its Workspace", text)
+        self.assertNotIn("start_next", self.calls)
 
     def test_a_log_without_the_names_line_fails_after_the_wait_and_says_so(self):
         self.logs = [log_text(OTHER_LINE, CLOCK_LINE)]
@@ -757,23 +831,28 @@ class StartTest(QuickWaits):
 
 
 class KernelTest(QuickWaits):
-    """--kernel refuses a kernel the Pi would not take before anything on it changes, and stops with the NeXT switched
-    on again where the kernel does not go onto the Pi after the shutdown."""
+    """--kernel refuses a kernel the Pi would not take before anything on it changes, and stops with the Pi's log kept
+    and the NeXT started again where the kernel does not go onto the Pi after the shutdown or does not start on it.
+    The logs the stand-ins keep go into the test's folder."""
 
     def setUp(self):
         super().setUp()
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = folder.name
+        logs = tempfile.TemporaryDirectory()
+        self.addCleanup(logs.cleanup)
         self.calls = []
         for module, name, value in (
                 (testloop, "status", lambda host: {"model": PI_MODEL, "commit": KERNEL_COMMIT}),
                 (checks, "power_off", lambda host, who: self.calls.append("power_off")),
-                (checks, "extend_lease", lambda host, who: None),
-                (checks, "switch_on", lambda host: self.calls.append("switch_on") or SWITCH_ON_SECONDS),
-                (checks, "wait_for_workspace", lambda host: self.calls.append("workspace")),
+                (checks, "start_next", lambda host, who: self.calls.append("start_next") or SWITCH_ON_SECONDS),
+                (checks, "wait_for_workspace", lambda host, who: self.calls.append("workspace")),
+                (testloop, "system_state", lambda host: SWITCHED_OFF),
+                (testloop, "log_since_start", lambda host: log_text(OTHER_LINE)),
                 (testloop, "put", lambda host, path: self.calls.append("put")),
-                (testloop, "key", lambda host, usage: self.calls.append(usage))):
+                (testloop, "key", lambda host, usage: self.calls.append(usage)),
+                (tempfile, "tempdir", logs.name)):
             patched = unittest.mock.patch.object(module, name, value)
             patched.start()
             self.addCleanup(patched.stop)
@@ -833,18 +912,39 @@ class KernelTest(QuickWaits):
             checks.put_kernel(PI, os.path.join(self.folder, LOADED_KERNEL), SESSION)
         self.assertEqual(self.calls, [])
 
-    def test_a_kernel_that_does_not_go_on_switches_the_next_on_again_and_runs_no_check(self):
-        self.restart(testloop.TestLoopError("%s did not come back within 120 s" % PI))
-        kernel = self.kernel(LOADED_KERNEL)
+    def failed_main(self, kernel):
+        """What main() exits with and prints on stderr for KERNEL and the cores check, which must not run."""
         errors = io.StringIO()
         with unittest.mock.patch.object(testloop, "require_lease"), \
                 unittest.mock.patch.object(checks, "run_check") as checked, contextlib.redirect_stderr(errors):
             returned = checks.main([PI, checks.KERNEL_OPTION, kernel, "cores", testloop.WHO_OPTION, SESSION])
-        self.assertEqual(returned, checks.EXIT_FAILED)
         checked.assert_not_called()
-        self.assertEqual(self.calls, ["power_off", ("restart_into", KERNEL_COMMIT), "switch_on"])
-        self.assertIn("switched on again", errors.getvalue())
-        self.assertIn("no check ran", errors.getvalue())
+        return returned, errors.getvalue()
+
+    def test_a_kernel_that_does_not_go_on_starts_the_next_again_and_runs_no_check(self):
+        self.restart(testloop.TestLoopError("%s did not come back within 120 s" % PI))
+        returned, errors = self.failed_main(self.kernel(LOADED_KERNEL))
+        self.assertEqual(returned, checks.EXIT_FAILED)
+        self.assertEqual(self.calls, ["power_off", ("restart_into", KERNEL_COMMIT), "start_next"])
+        for clause in ("did not go onto", "did not come back", "the Pi's log since its start in", "started again",
+                       "no check ran"):
+            self.assertIn(clause, errors)
+
+    def test_a_kernel_whose_start_does_not_show_the_workspace_starts_the_next_again_and_runs_no_check(self):
+        self.restart({"commit": KERNEL_COMMIT})
+
+        def hangs(host, who):
+            self.calls.append("workspace")
+            raise checks.CheckFailed("the NeXT did not run with its Workspace shown within 900 s")
+
+        with unittest.mock.patch.object(checks, "wait_for_workspace", hangs), \
+                unittest.mock.patch.object(testloop, "system_state", return_value=next_state()):
+            returned, errors = self.failed_main(self.kernel(LOADED_KERNEL))
+        self.assertEqual(returned, checks.EXIT_FAILED)
+        self.assertEqual(self.calls, ["power_off", ("restart_into", KERNEL_COMMIT), "workspace", "start_next"])
+        for clause in ("did not start on", "did not run with its Workspace shown", "the Pi's log since its start in",
+                       "started again", "no check ran"):
+            self.assertIn(clause, errors)
 
     def test_a_kernel_that_goes_on_is_waited_for_before_the_checks(self):
         self.restart({"commit": KERNEL_COMMIT})
@@ -858,6 +958,140 @@ class KernelTest(QuickWaits):
         self.assertEqual(self.calls, ["power_off", ("restart_into", KERNEL_COMMIT), "workspace"])
         checked.assert_called_once_with(PI, SESSION, "cores")
         self.assertEqual(printed.getvalue(), "%s %s cores: held\n" % (PI, KERNEL_COMMIT))
+
+
+class RecoveryTest(QuickWaits):
+    """After a start that failed, the Pi's log since its start is kept in a file of a folder of its own, and the NeXT is
+    brought back to its Workspace, with restart_next only where it does not show it. The logs go into the test's
+    folder, and restart_next is played by a stand-in that STARTED lists the sessions of."""
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        self.started = []
+        for module, name, value in ((tempfile, "tempdir", self.folder),
+                                    (checks, "start_next",
+                                     lambda host, who: self.started.append(who) or SWITCH_ON_SECONDS)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def test_a_next_that_shows_its_workspace_is_left_as_it_is(self):
+        self.admin([WORKSPACE])
+        self.assertEqual(checks.recovered(PI, SESSION), "the NeXT shows its Workspace")
+        self.assertEqual(self.started, [])
+
+    def test_a_next_anywhere_else_is_started_again(self):
+        stopped_with_workspace = next_state(running=False, screen=testloop.WORKSPACE_SCREEN)
+        for state in (next_state(), SWITCHED_OFF, POWER_PANEL, stopped_with_workspace):
+            self.started.clear()
+            self.admin([state])
+            with self.subTest(state=state):
+                self.assertEqual(checks.recovered(PI, SESSION),
+                                 "the NeXT was started again and showed its Workspace after %d s" % SWITCH_ON_SECONDS)
+                self.assertEqual(self.started, [SESSION])
+
+    def test_a_next_that_does_not_come_back_says_why(self):
+        self.admin([next_state()])
+        failure = checks.CheckFailed("the NeXT did not run with its Workspace shown within 900 s")
+        with unittest.mock.patch.object(checks, "start_next", side_effect=failure):
+            clause = checks.recovered(PI, SESSION)
+        self.assertEqual(clause, "the NeXT could not be brought back to its Workspace: %s" % failure)
+
+    def test_the_log_is_kept_in_a_file_the_clause_names(self):
+        with unittest.mock.patch.object(testloop, "log_since_start", return_value=YIELD_LOG):
+            clause = checks.saved_log(PI, "start")
+        (kept,) = os.listdir(self.folder)
+        self.assertTrue(kept.startswith(checks.FOLDER_PREFIX_FORMAT % "start"), kept)
+        path = os.path.join(self.folder, kept, checks.LOG_FILE)
+        self.assertEqual(clause, "the Pi's log since its start in %s" % path)
+        with open(path, encoding="utf-8") as log_file:
+            self.assertEqual(log_file.read(), YIELD_LOG)
+
+    def test_a_log_that_cannot_be_read_says_why_and_leaves_no_folder(self):
+        unreadable = testloop.TestLoopError(LOG_UNREADABLE)
+        with unittest.mock.patch.object(testloop, "log_since_start", side_effect=unreadable):
+            clause = checks.saved_log(PI, "start")
+        self.assertEqual(clause, checks.LOG_UNREADABLE_FORMAT % LOG_UNREADABLE)
+        self.assertEqual(os.listdir(self.folder), [])
+
+
+class StandInClock:
+    """The time module as checks.py and events.py read it, and pilock.py's clock, all on one clock that moves only
+    where a wait asks it to: sleep() moves it on at once, so a wait keeps its full length and takes none. NOW is the
+    clock's time in seconds, `0` at the start."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self):
+        """The clock's time in seconds, which pilock.now() gives as well."""
+        return self.now
+
+    def sleep(self, seconds):
+        """Moves the clock on by SECONDS."""
+        self.now += seconds
+
+    @staticmethod
+    def strftime(form, *moment):
+        """The time module's strftime(), for checks.note()."""
+        return time.strftime(form, *moment)
+
+
+class LeaseTest(unittest.TestCase):
+    """A wait on the stream of state events keeps the lease that tests/pi/pilock.py run holds for the command, so a wait
+    as long as the lease ends with its result before pilock.py run stops the command (pilock.seconds_until_stop()). The
+    lease is a real one of pilock.py in the test's folder, and the waits keep their full length, START_WAIT_SECONDS
+    among them, on a StandInClock. STOPS lists the seconds pilock.py run would still let the command run at the end of
+    each opening of the stream."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.clock = StandInClock()
+        for module, name, value in ((pilock, "LOCK_ROOT", folder.name), (pilock, "now", self.clock.monotonic),
+                                    (checks, "time", self.clock), (events, "time", self.clock)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+        _, token = pilock.try_acquire_lease(folder.name, SESSION, PI, pilock.MAX_LEASE_MINUTES)
+        environment = unittest.mock.patch.dict(os.environ, {pilock.TOKEN_VARIABLE: token})
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.stops = []
+        stand_in = StandInStream([([next_state()], STREAM_HOLDS)], clock=self.clock)
+        wait = events.wait_for_state
+
+        def wait_and_look(host, condition, seconds):
+            """events.wait_for_state() on the stand-in stream, and what is left until the stop at its end."""
+            try:
+                return wait(host, condition, seconds, stand_in)
+            finally:
+                self.stops.append(pilock.seconds_until_stop(folder.name, PI, SESSION, token))
+
+        patched = unittest.mock.patch.object(events, "wait_for_state", wait_and_look)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def test_a_start_that_hangs_for_the_whole_wait_fails_before_pilock_stops_the_command(self):
+        # The lease begins with the wait, as the restart before it begins with one in check_start().
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.wait_for_workspace(PI, SESSION)
+        self.assertEqual(str(raised.exception), checks.WAIT_FAILURE_FORMAT % (
+            "the NeXT did not run with its Workspace shown", checks.START_WAIT_SECONDS))
+        self.assertGreaterEqual(self.clock.now, checks.START_WAIT_SECONDS)
+        self.assertGreater(min(self.stops), 0)
+
+    def test_a_shutdown_whose_power_panel_never_comes_fails_before_pilock_stops_the_command(self):
+        with unittest.mock.patch.object(testloop, "system_state", return_value=WORKSPACE), \
+                unittest.mock.patch.object(testloop, "key"), self.assertRaises(checks.CheckFailed) as raised:
+            checks.power_off(PI, SESSION)
+        self.assertIn("no Power panel after the power key within %d s" % checks.PANEL_WAIT_SECONDS,
+                      str(raised.exception))
+        self.assertGreaterEqual(self.clock.now, checks.PANEL_WAIT_SECONDS)
+        self.assertGreater(min(self.stops), 0)
 
 
 class TitleBarTest(unittest.TestCase):

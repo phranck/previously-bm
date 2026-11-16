@@ -123,6 +123,8 @@ test: $(PROGRAMS)
 	@python3 scripts/build/admin_files_test.py
 	@python3 scripts/build/dimension_rom_test.py
 	@python3 scripts/build/version_test.py
+	@python3 scripts/build/release_inputs_test.py
+	@python3 scripts/build/check_card_test.py
 
 # The test programs, for scripts/gates/coverage.py.
 print-programs:

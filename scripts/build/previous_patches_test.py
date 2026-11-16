@@ -26,6 +26,8 @@ import subprocess
 import tempfile
 import unittest
 
+import make_environment
+
 ROOT = Path(__file__).resolve().parents[2]
 LIBRARY_MAKEFILE = "scripts/build/previous_library.mk"
 PREVIOUS_SRC = ROOT / "third_party" / "previous" / "src"
@@ -40,10 +42,9 @@ COPIED_FOLDERS = ("dimension", "cpu")
 HEADER_SUFFIXES = (".h", ".hpp")
 # The words of make's error for a patch the rule refuses.
 REFUSED = "patches/previous may change only"
-# make's own variables, which a make this test runs from another make would
-# take over, with descriptors of a jobserver it can't reach.
-MAKE_ENV = {key: value for key, value in os.environ.items()
-            if key not in {"MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKELEVEL"}}
+# The environment of the makes this test runs, without a parent make's own
+# variables (make_environment.py).
+MAKE_ENV = make_environment.without_parent_make()
 # The makefile of the host tests, whose module.mk files compile single
 # patched files of Previous.
 HOST_TESTS_MAKEFILE = "scripts/build/host_tests.mk"

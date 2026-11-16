@@ -23,6 +23,7 @@ import { wireTheInstaller } from "./app/installer.js";
 import { wireMachines } from "./app/machines.js";
 import { drawTheMenu, watchTheFrontWindow } from "./app/menu.js";
 import { wireTheNotifications } from "./app/notifications.js";
+import { nameTheWindowButtons } from "./app/page.js";
 import { REFRESH_MS } from "./app/pi.js";
 import { drawLanguages, wirePreferences } from "./app/preferences.js";
 import { wirePreview } from "./app/preview.js";
@@ -42,6 +43,7 @@ import { drawMachines, watchWhatIsOffered, wireOpening } from "./app/viewer.js";
  */
 function wake() {
   translate();
+  nameTheWindowButtons();
   defineTheKit();
   defineTheTerminal();
 

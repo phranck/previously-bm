@@ -1,6 +1,7 @@
 /* Putting words into the page, and saying so when there are none. */
 
-import { NxMenuItem } from "../nextstep.js";
+import { NxMenuItem, nameTheCloseButtons } from "../nextstep.js";
+import { t } from "../strings.js";
 
 /** @typedef {import("../nextstep.js").NxMenu} NxMenu */
 /** @typedef {import("../nextstep.js").NxWindow} NxWindow */
@@ -126,8 +127,21 @@ function targetName(target) {
   return target instanceof Element ? target.getAttribute("name") : null;
 }
 
+/**
+ * Names every window's close button in the language the page speaks.
+ *
+ * The button shows NeXT's bitmap and no text, so the markup holds nothing
+ * `translate()` could write, and the kit holds no words of its own. Called
+ * before the kit builds its windows, so each one is built with the name, and
+ * again whenever the language changes.
+ */
+function nameTheWindowButtons() {
+  nameTheCloseButtons(t("button.close"));
+}
+
 export {
   byId,
+  nameTheWindowButtons,
   show,
   targetName,
   explain,

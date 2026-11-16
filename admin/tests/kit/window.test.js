@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { lay, remembered } from "./desk.js";
+import { kit, lay, remembered } from "./desk.js";
 
 const MARKUP = `<main>
   <nx-window name="files" title="File Viewer" x="10" y="10" w="300" h="200"></nx-window>
@@ -107,4 +107,111 @@ test("a window remembers that it is open, under its name", () => {
 
   assert.equal(remembered().info.open, true);
   assert.equal(remembered().desk.front, "info");
+});
+
+/* --- the keyboard ------------------------------------------------------- */
+
+/** Both windows, something that opens the second one, a field elsewhere on
+ *  the desk, and the main menu. */
+const KEYS_MARKUP = `<main>
+  <nx-menu name="main" title="Workspace" x="0" y="0">
+    <nx-menu-item>Info</nx-menu-item>
+    <nx-menu-item>Log</nx-menu-item>
+  </nx-menu>
+  <button id="opener">Open Info</button>
+  <input id="elsewhere">
+  <nx-window name="files" title="File Viewer" x="10" y="10" w="300" h="200"></nx-window>
+  <nx-window name="info" title="Info" x="40" y="40" w="300" h="200" closed></nx-window>
+</main>`;
+
+/** @returns {Promise<void>} Once what the menu observes about its entries has
+ *  been answered, which a MutationObserver does after the change. */
+function settled() {
+  return new Promise((resolve) => setTimeout(resolve));
+}
+
+test("the close button is a button, named in the words the page gives the kit", () => {
+  kit.nameTheCloseButtons("Close");
+  lay(MARKUP);
+  const button = document.querySelector('nx-window[name="files"] .titlebar .close');
+
+  assert.equal(button.tagName, "BUTTON", "the close button is no button");
+  assert.equal(button.type, "button");
+  assert.equal(button.getAttribute("aria-label"), "Close");
+
+  /* The language changed. */
+  kit.nameTheCloseButtons("Schliessen");
+  for (const each of document.querySelectorAll("nx-window .titlebar .close")) {
+    assert.equal(each.getAttribute("aria-label"), "Schliessen");
+  }
+});
+
+test("pressing the close button closes its window", () => {
+  lay(MARKUP);
+  const files = document.querySelector('nx-window[name="files"]');
+
+  files.closer.click();
+
+  assert.equal(files.hidden, true);
+  assert.equal(remembered().files.open, false);
+});
+
+test("closing gives the keyboard back to what held it when the window came up", async () => {
+  lay(KEYS_MARKUP);
+  await settled();
+  const opener = document.getElementById("opener");
+  const info = document.querySelector('nx-window[name="info"]');
+  opener.focus();
+  info.open();
+  info.closer.focus();
+
+  info.closer.click();
+
+  assert.equal(info.hidden, true);
+  assert.equal(document.activeElement, opener);
+});
+
+test("a window closed while the keyboard is elsewhere leaves it there", async () => {
+  lay(KEYS_MARKUP);
+  await settled();
+  const elsewhere = document.getElementById("elsewhere");
+  const info = document.querySelector('nx-window[name="info"]');
+  document.getElementById("opener").focus();
+  info.open();
+  elsewhere.focus();
+
+  info.close();
+
+  assert.equal(document.activeElement, elsewhere);
+});
+
+test("where what held the keyboard is gone, closing gives it to the main menu", async () => {
+  lay(KEYS_MARKUP);
+  await settled();
+  const opener = document.getElementById("opener");
+  const info = document.querySelector('nx-window[name="info"]');
+  opener.focus();
+  info.open();
+  opener.remove();
+  info.closer.focus();
+
+  info.closer.click();
+
+  const entry = document.activeElement;
+  assert.equal(entry?.tagName, "NX-MENU-ITEM");
+  assert.equal(entry.tabIndex, 0);
+});
+
+test("the keyboard coming into a window brings it to the front", async () => {
+  lay(KEYS_MARKUP);
+  await settled();
+  const files = document.querySelector('nx-window[name="files"]');
+  const info = document.querySelector('nx-window[name="info"]');
+  info.open();
+  files.raise();
+
+  info.closer.focus();
+
+  assert.equal(info.hasAttribute("inactive"), false);
+  assert.equal(files.hasAttribute("inactive"), true);
 });

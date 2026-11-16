@@ -988,6 +988,29 @@ function roveThrough(host, items, arrows) {
 
 /* --- nx-window ---------------------------------------------------------- */
 
+/** What every window's close button is called to assistive technology, in
+ *  the words the page speaks. The kit holds no words of its own, so this is
+ *  "" until the page gives it them through `nameTheCloseButtons()`, and a
+ *  close button built while it is "" carries no name. */
+let closeButtonName = "";
+
+/**
+ * Names the close button of every window on the desk, and of every window
+ * built from now on.
+ * @param {string} name - What the button is called in the language the page
+ *   speaks, such as "Close".
+ *
+ * The page calls this before the kit builds its windows, so each is built
+ * with its name, and again whenever the language changes. The button shows
+ * NeXT's bitmap and nothing else, so the name is its `aria-label`.
+ */
+function nameTheCloseButtons(name) {
+  closeButtonName = name;
+  for (const window_ of document.querySelectorAll("nx-window")) {
+    window_.closer?.setAttribute("aria-label", name);
+  }
+}
+
 /**
  * A window: title bar, close button, optional resize bar, and a memory.
  *
@@ -995,6 +1018,15 @@ function roveThrough(host, items, arrows) {
  * the desk comes back the way it was left. A window marked `fixed` has no
  * resize bar, one marked `flush` lets its content run to the frame, and one
  * marked `drop` accepts things dragged onto it.
+ *
+ * The close button is a native button, so the keyboard reaches it with Tab,
+ * in Safari with Option and Tab as every button, and presses it with Enter or
+ * Space. A window closed while the keyboard is
+ * in it gives the keyboard back to what held it when the window came up, and
+ * where that is gone or cannot take it any more, to the main menu, which is
+ * always on the desk and is where Tab from the top of the page arrives first.
+ * The keyboard coming into a window brings it to the front, as a click in it
+ * does.
  *
  * @attr name   - What it is called in storage and to the menu. Required.
  * @attr title  - The text in the bar.
@@ -1005,6 +1037,15 @@ function roveThrough(host, items, arrows) {
  *   menu belongs to whatever is in front, so this is what it follows.
  */
 class NxWindow extends HTMLElement {
+  /** @type {HTMLButtonElement | null} The close button in the title bar,
+   *  which `nameTheCloseButtons()` names; `null` until the window is built. */
+  closer = null;
+
+  /** @type {HTMLElement | null} What held the keyboard as this window came
+   *  up, which gets it back when the window closes with the keyboard in it;
+   *  `null` where nothing outside the window held it. */
+  returnTo = null;
+
   connectedCallback() {
     if (this.ready) return;
     this.ready = true;
@@ -1018,7 +1059,11 @@ class NxWindow extends HTMLElement {
     const title = this.build("div", "title");
     title.textContent = this.getAttribute("title") ?? "";
     this.removeAttribute("title");         /* or the browser shows a tooltip */
-    const close = this.build("i", "art wbtn close");
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "art wbtn close";
+    if (closeButtonName) close.setAttribute("aria-label", closeButtonName);
+    this.closer = close;
     this.bar.append(title, close);
 
     /** @type {HTMLElement} */
@@ -1190,8 +1235,18 @@ class NxWindow extends HTMLElement {
    *   It rides along as a rectangle, because an application whose icon has to
    *   travel to the foot of the screen has to know where it is traveling
    *   from, and only whoever was clicked knows that.
+   *
+   * Whatever holds the keyboard outside this window is what gets it back when
+   * the window closes. A window that comes up while nothing holds it gives it
+   * to the main menu, and one that is up already keeps what it had.
    */
   open(asker) {
+    const holding = document.activeElement;
+    if (holding instanceof HTMLElement && holding !== document.body && !this.contains(holding)) {
+      this.returnTo = holding;
+    } else if (this.hidden) {
+      this.returnTo = null;
+    }
     this.hidden = false;
     this.raise();
     this.save();
@@ -1208,8 +1263,14 @@ class NxWindow extends HTMLElement {
    * Says so as it goes, because what a window holds may be more than a
    * drawing: a session on the other side of a socket has to be told that
    * nobody is looking any more.
+   *
+   * Where the keyboard was in it, which it is after Enter or Space on its
+   * close button, the keyboard goes back as `giveTheKeyboardBack()` says.
+   * Anywhere else it stays where it is.
    */
   close() {
+    const focused = document.activeElement;
+    const holding = focused instanceof Node && this.contains(focused);
     this.hidden = true;
     /* A window that is not on the screen is not the active one, and saying so
        is what lets it come to the front again: raise does nothing for a
@@ -1219,6 +1280,27 @@ class NxWindow extends HTMLElement {
     this.setAttribute("inactive", "");
     this.save();
     this.dispatchEvent(new CustomEvent("nx-close", { bubbles: true }));
+    /* After the page has heard of it, because what the page redraws for a
+       window that closes can be what is to get the keyboard back: the tile on
+       the floor of an application that has just stopped. */
+    if (holding) this.giveTheKeyboardBack();
+  }
+
+  /**
+   * Gives the keyboard, which was in this window as it closed, to what held it
+   * when the window came up, and where that is gone or cannot take it any
+   * more, to the entry of the main menu that is its stop in the Tab order.
+   * Where there is no main menu either, the keyboard stays on nothing.
+   */
+  giveTheKeyboardBack() {
+    const returnTo = this.returnTo;
+    this.returnTo = null;
+    if (returnTo?.isConnected) {
+      returnTo.focus();
+      if (document.activeElement === returnTo) return;
+    }
+    const menu = document.querySelector('nx-menu:not([context]) > nx-menu-item[tabindex="0"]');
+    if (menu instanceof HTMLElement) menu.focus();
   }
 
   /**
@@ -1299,8 +1381,9 @@ class NxWindow extends HTMLElement {
     }
   }
 
-  /** Dragging by the bar, closing by the button, raising by a click anywhere.
-   *  @param {HTMLElement} close - The close button. */
+  /** Dragging by the bar, closing by the button, raising by a click anywhere
+   *  or by the keyboard coming in.
+   *  @param {HTMLButtonElement} close - The close button. */
   wire(close) {
     draggable(this, this.bar, {
       onGrab: () => this.raise(),
@@ -1316,6 +1399,7 @@ class NxWindow extends HTMLElement {
     close.addEventListener("pointerdown", (event) => event.stopPropagation());
 
     this.addEventListener("pointerdown", () => this.raise());
+    this.addEventListener("focusin", () => this.raise());
   }
 }
 
@@ -4123,6 +4207,7 @@ export {
   ZOOM_RECTANGLES,
   alongTheGreen,
   between,
+  closeButtonName,
   closestTo,
   deskIsNew,
   deskPoint,
@@ -4139,6 +4224,7 @@ export {
   keyThroughEntries,
   keyThroughItems,
   liftable,
+  nameTheCloseButtons,
   nearestThatWay,
   onDesk,
   overhang,

@@ -550,6 +550,29 @@ nx-window .wbtn {
 nx-window .wbtn.mini { background-image: var(--wbtn-mini); }
 nx-window .wbtn.close { background-image: var(--wbtn-close); }
 
+/* The close button is the browser's own button, so the keyboard reaches it,
+   and it wears none of what the kit draws a panel's button with: the bitmap is
+   bevel and glyph at once. Written with the title bar in it, so it outweighs
+   the pressed panel button's rule as well, which would put the sunken edge
+   around it. */
+nx-window .titlebar button.wbtn {
+  appearance: none;
+  border: 0;
+  border-image: none;
+  padding: 0;
+  background-color: transparent;
+}
+
+/* Where the keyboard is: the ring every control of this desk wears for the
+   keyboard, in white rather than black, because the bar it stands on is black
+   when the window is in front and dark gray behind, and white is what the bar
+   already writes its title in. The bar leaves exactly the ring's width and its
+   gap above and below the button. */
+nx-window .titlebar button.wbtn:focus-visible {
+  outline: var(--focus-ring) solid var(--white);
+  outline-offset: var(--focus-gap);
+}
+
 nx-window .title { flex: 1; text-align: center; font-weight: bold; }
 
 /* Most windows hold their content clear of the frame. A terminal does not: its

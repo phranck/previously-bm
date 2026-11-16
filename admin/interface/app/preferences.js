@@ -3,6 +3,7 @@
 
 import { LANGUAGE_NAMES, currentLanguage, setLanguage, t, writeWords } from "../strings.js";
 import { redrawActivity } from "./activity.js";
+import { noticeTheApplications } from "./dock.js";
 import { redrawTheEditor } from "./editor.js";
 import { drawTheInstaller, drawTheTabs, setupState } from "./installer.js";
 import { drawTheMenu } from "./menu.js";
@@ -200,8 +201,10 @@ function speak(code) {
     if (setupState) drawTheInstaller(setupState);
     else drawTheTabs();
     /* The menu's title is a name this page chooses rather than a string in
-       the markup, so translate() does not reach it. */
+       the markup, so translate() does not reach it. Neither are the names of
+       the tiles on the floor, which the floor is handed when it is drawn. */
     drawTheMenu();
+    noticeTheApplications();
     refresh();
     /* Activity Monitor names its cores itself, one row per core the board
        has, so its last reading is drawn again rather than waiting for the

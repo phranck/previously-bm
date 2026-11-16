@@ -1890,6 +1890,11 @@ class NxPopup extends HTMLElement {
  *  a pixel between the two clicks must not leave the tile a slot lower. */
 const GRIP_PX = 4;
 
+/** The keys that take the tile the keyboard is on out of the dock, as
+ *  carrying it off the column and letting go does: Backspace, which is the key
+ *  a Mac labels delete, and Delete, the key beside it on a full keyboard. */
+const UNDOCK_KEYS = Object.freeze(["Backspace", "Delete"]);
+
 /**
  * The dock: a column of slots, one tile high, that a person arranges and
  * fills.
@@ -1909,6 +1914,20 @@ const GRIP_PX = 4;
  * `fixed` instead: NeXTSTEP kept it at the head of the dock, and it is the
  * one tile there is nothing to remember about.
  *
+ * The keyboard reaches the column as one stop in the Tab order. Up and Down
+ * step from tile to tile in the order of their slots, Home and End go to the
+ * head and the foot, and Enter does what a double click does, which starts the
+ * application. A single click does nothing on a tile, and so does Space.
+ * Option with Up or Down carries the tile to the next free slot that way, and
+ * Delete or Backspace takes it out of the dock, both by the rules carrying it
+ * follows: a `fixed` tile never moves, and a tile whose application is running
+ * leaves only with Command held as well (`mayLeave`). The keyboard then goes
+ * to the tile below, or to the one above where there is none.
+ *
+ * It is a `menu` and its tiles are its `menuitem`s, as the main menu's
+ * entries are. Each starts something on Enter and does nothing on one press,
+ * which a menu's item may do and a button may not.
+ *
  * @fires nx-dock - Something standing for an application was let go over a
  *   free slot, carrying its value and that slot.
  * @fires nx-undock - A tile left the dock, carrying what it stood for.
@@ -1917,6 +1936,7 @@ class NxDock extends HTMLElement {
   connectedCallback() {
     if (this.ready) return;
     this.ready = true;
+    if (!this.hasAttribute("role")) this.setAttribute("role", "menu");
 
     /** The slot something on its way would land on.
      *  @type {HTMLElement} */
@@ -1937,6 +1957,10 @@ class NxDock extends HTMLElement {
       if (!tile.hasAttribute("fixed")) this.carry(tile);
     }
     this.receive();
+    /* Before the keyboard every composite shares, which leaves a key held
+       with Option alone and has no use for Delete. */
+    this.addEventListener("keydown", (event) => this.moveByKey(event));
+    roveThrough(this, () => this.inSlotOrder, stepDownAColumn);
 
     /* A window made shorter can leave a tile on a slot that is no longer on
        the screen. Arranging again puts it on the nearest free one, and
@@ -1948,6 +1972,58 @@ class NxDock extends HTMLElement {
   /** @returns {NxTile[]} The tiles in the column, in markup order. */
   get tiles() {
     return [...this.querySelectorAll("nx-tile")];
+  }
+
+  /** @returns {NxTile[]} The tiles in the column from its head to its foot,
+   *  which is the order the keyboard steps through them in. */
+  get inSlotOrder() {
+    return this.tiles.sort((one, other) => this.slotOf(one) - this.slotOf(other));
+  }
+
+  /**
+   * Answers the keys that carry a tile: Option with Up or Down to the next
+   * free slot that way, and Delete or Backspace out of the dock.
+   * @param {KeyboardEvent} event - A key pressed on one of the tiles.
+   *
+   * A key that cannot do what it says, such as Option and Up where every slot
+   * above is taken or Delete on a running tile without Command, is left to the
+   * browser.
+   */
+  moveByKey(event) {
+    const tile = event.target;
+    if (!(tile instanceof NxTile) || !this.tiles.includes(tile)) return;
+    if (tile.hasAttribute("fixed")) return;
+
+    const step = COLUMN_STEPS[event.key];
+    if (event.altKey && step !== undefined) {
+      const slot = this.nextFreeSlot(tile, step);
+      if (!slot) return;
+      event.preventDefault();
+      this.settle(tile, slot);
+      return;
+    }
+
+    if (UNDOCK_KEYS.includes(event.key) && this.mayLeave(tile, event.metaKey)) {
+      event.preventDefault();
+      const order = usableItems(this.inSlotOrder);
+      const here = order.indexOf(tile);
+      const beside = order[here + 1] ?? order[here - 1];
+      this.release(tile);
+      if (beside) standOnItem(beside);
+    }
+  }
+
+  /**
+   * @param {HTMLElement} tile - A tile in the column.
+   * @param {number} step - Which way to look: 1 down the column, -1 up it.
+   * @returns {number} The nearest free slot from the tile's own that way, or 0
+   *   where every slot up to the end of the column is taken.
+   */
+  nextFreeSlot(tile, step) {
+    for (let slot = this.slotOf(tile) + step; slot >= 1 && slot <= this.slots; slot += step) {
+      if (this.isFree(slot, tile)) return slot;
+    }
+    return 0;
   }
 
   /** @returns {number} How tall one slot is, which is how tall a tile is. */
@@ -2295,15 +2371,33 @@ function pictureOf(tile, from) {
  * @attr leaving - Set while it is carried off the column and letting go would
  *   take it out of the dock.
  * @attr picture - It is that picture, rather than a tile of the dock or the
- *   floor.
+ *   floor. A picture takes neither the pointer nor the keyboard.
+ * @attr disabled - Gray it: a double click and Enter start nothing, and the
+ *   keyboard passes it by. Said to assistive technology through
+ *   `aria-disabled`.
  *
  * A double click starts it and a single click does nothing, which is what the
  * OpenStep guidelines require and why: a tile is moved by dragging it, and a
  * click that acted would fire whenever somebody began a drag and thought
  * better of it. It also keeps this the same as the File Viewer, where one
- * click chooses and two open.
+ * click chooses and two open. Enter is the double click and Space the single
+ * one, as everywhere else in the kit.
+ *
+ * It is a `menuitem` unless whatever built it named another role first. Its
+ * column or its floor decides which tile is in the Tab order.
  */
 class NxTile extends HTMLElement {
+  /** The attributes whose changes `attributeChangedCallback()` hears: only
+   *  `disabled`, which `aria-disabled` repeats. */
+  static observedAttributes = ["disabled"];
+
+  /** Says whether it is grayed, each time the page grays it or brings it back. */
+  attributeChangedCallback() {
+    if (!this.hasAttribute("picture")) {
+      this.setAttribute("aria-disabled", String(this.hasAttribute("disabled")));
+    }
+  }
+
   connectedCallback() {
     if (this.ready) return;
     this.ready = true;
@@ -2312,6 +2406,11 @@ class NxTile extends HTMLElement {
     art.className = "art";
     showArt(art, this.getAttribute("icon") ?? "");
     this.append(art);
+
+    if (!this.hasAttribute("picture")) {
+      if (!this.hasAttribute("role")) this.setAttribute("role", "menuitem");
+      this.attributeChangedCallback();
+    }
 
     const target = this.getAttribute("opens");
     if (target) {
@@ -2331,6 +2430,9 @@ class NxTile extends HTMLElement {
  * @property {string} opens - The name of the window it stands for.
  * @property {string} value - What it stands for, which is what the dock is
  *   told when the tile is carried there.
+ * @property {string} label - What the application is called, in the words
+ *   the page speaks. The tile carries it as its `title`, as a tile in the dock
+ *   does, which is what names it to whoever stands on it with the keyboard.
  */
 
 /**
@@ -2344,8 +2446,26 @@ class NxTile extends HTMLElement {
  * An application that has just been started does not simply appear there. Its
  * icon travels from whatever was used to start it, and the tile is in place
  * when it lands.
+ *
+ * The keyboard reaches the floor as one stop in the Tab order, Left and Right
+ * step along it, and Enter brings the application's window up, as a double
+ * click does. It is a `menu` laid out across, for the reason the dock is one.
+ * The tiles are drawn anew whenever an application starts or stops, and the
+ * keyboard stays on the tile of the application it was on.
  */
 class NxFloor extends HTMLElement {
+  connectedCallback() {
+    if (this.ready) return;
+    this.ready = true;
+    if (!this.hasAttribute("role")) this.setAttribute("role", "menu");
+    this.setAttribute("aria-orientation", "horizontal");
+    roveThrough(this,
+      () => [...this.querySelectorAll(":scope > nx-tile")]
+        .filter((tile) => tile instanceof HTMLElement)
+        .map((tile) => /** @type {HTMLElement} */ (tile)),
+      stepAlongARow);
+  }
+
   /**
    * Puts the icons there, in the order they were started.
    * @param {FloorTile[]} running - One for each.
@@ -2385,6 +2505,7 @@ class NxFloor extends HTMLElement {
     tile.setAttribute("icon", application.icon);
     tile.setAttribute("opens", application.opens);
     tile.setAttribute("value", application.value);
+    tile.setAttribute("title", application.label);
 
     const dock = document.querySelector("nx-dock");
     if (dock) {
@@ -3995,6 +4116,7 @@ export {
   STORE,
   SVG_NS,
   TAB_KEY,
+  UNDOCK_KEYS,
   USABLE_ATTRIBUTES,
   WAYS,
   ZOOM_MS,

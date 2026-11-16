@@ -151,6 +151,23 @@ def browser():
             engine.close()
 
 
+def open_the_desk(page, address):
+    """Loads the desk on a first visit and closes the panel that greets it.
+
+    @param page - A page of a context of its own, so the storage the desk
+      remembers its windows in starts empty.
+    @param address - Where the service answers.
+
+    A new desk greets its first visit with a panel, which takes the keyboard
+    and comes up only once the service has answered with its version
+    (`greetTheFirstVisit()` in `interface/app/about.js`). It is awaited and
+    closed here, so no test meets it halfway through.
+    """
+    page.goto(address)
+    page.wait_for_selector(GREETING, state="attached", timeout=GREETING_MS)
+    page.evaluate("(greeting) => document.querySelector(greeting).close(true)", GREETING)
+
+
 @pytest.fixture
 def desk(service, browser):
     """The desk on a first visit, with nothing remembered from the last test.
@@ -160,18 +177,11 @@ def desk(service, browser):
     Every test gets a context of its own, so the storage the desk remembers its
     windows in starts empty, and every page the test opens in that context
     shares it. The context is closed after the test, with every page in it.
-
-    A new desk greets its first visit with a panel, which takes the keyboard
-    and comes up only once the service has answered with its version
-    (`greetTheFirstVisit()` in `interface/app/about.js`). It is awaited and
-    closed here, so no test meets it halfway through.
     """
     context = browser.new_context(viewport=WINDOW)
     try:
         page = context.new_page()
-        page.goto(service)
-        page.wait_for_selector(GREETING, state="attached", timeout=GREETING_MS)
-        page.evaluate("(greeting) => document.querySelector(greeting).close(true)", GREETING)
+        open_the_desk(page, service)
         yield page
     finally:
         context.close()

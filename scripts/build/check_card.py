@@ -11,7 +11,10 @@ the folder config.txt's prefix line names, on or off, must hold the root's
 device trees.
 Every file firmware.json lists must have its digest there, apart from the
 licence texts taken out of a file. --release also wants both kernels,
-built from committed files.
+built from committed files, and a tree that holds every file a release is
+built from as its last commit has it, with each submodule at the revision
+its parent pins (release_inputs.py). make card checks every card it stages
+with --release (make card-check).
 """
 
 import os
@@ -19,6 +22,7 @@ import re
 import sys
 
 import kernel_build
+import release_inputs
 import version
 from fetch_firmware import read_manifest
 from pinned import sha256_of
@@ -63,6 +67,11 @@ COPIED_NOTICES = {
 # kernel install turns the line on. The group is the folder's name.
 OS_PREFIX = re.compile(r"^#?os_prefix=([^/\s]+)/?$", re.MULTILINE)
 DEVICE_TREE_SUFFIX = ".dtb"
+# The line for a kernel whose banner names a build of uncommitted changes,
+# which a release refuses. The value is the kernel's name.
+DIRTY_KERNEL = "%s was built with uncommitted changes (-dirty)"
+# The option that checks the card as a release.
+RELEASE_OPTION = "--release"
 
 
 def has_content(path):
@@ -77,7 +86,10 @@ def boot_files(firmware, board):
 
 
 def check(folder, release):
-    """Every problem of the card in FOLDER, as lines for people."""
+    """Every problem of the card in FOLDER, as lines for people. Where
+    RELEASE is true, also a missing kernel, a kernel built from uncommitted
+    changes, and every problem release_inputs.problems() finds in the
+    tree."""
     problems = []
     firmware = read_manifest()
     shared = [entry["card"] for entry in firmware["files"] if "boards" not in entry]
@@ -126,7 +138,7 @@ def check(folder, release):
         if banner not in content:
             problems.append('%s is not "%s ...": build it again' % (kernel, banner.decode()))
         if release and kernel_build.dirty_banner(content):
-            problems.append("%s was built with uncommitted changes (-dirty)" % kernel)
+            problems.append(DIRTY_KERNEL % kernel)
         if kernel_build.is_test_build(content):
             problems.append("%s is a test build (PRVSLY_TEST_API=1): build it again without" % kernel)
         for name in boot_files(firmware, board):
@@ -134,13 +146,15 @@ def check(folder, release):
                 problems.append("Missing or empty (the %s boots with it): %s" % (kernel, name))
     if found == 0:
         problems.append("Missing: a kernel (%s)" % ", ".join(KERNELS))
+    if release:
+        problems.extend(release_inputs.problems(sorted(set(KERNELS.values()))))
     return problems
 
 
 def main(arguments):
     """Checks the card ARGUMENTS name and says what it found."""
-    release = "--release" in arguments
-    rest = [argument for argument in arguments if argument != "--release"]
+    release = RELEASE_OPTION in arguments
+    rest = [argument for argument in arguments if argument != RELEASE_OPTION]
     if len(rest) > 1:
         print(__doc__.strip(), file=sys.stderr)
         return 2

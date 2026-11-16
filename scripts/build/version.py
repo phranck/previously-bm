@@ -5,9 +5,11 @@
 
 Without an option it prints both, as "0.2.0 (1a2b3c4)". --release prints
 the number alone, --commit the commit alone, with "-dirty" when the tree's
-own files have uncommitted changes. The submodules don't count, because a
-build only reads them. The kernels, the card's check and the test loop all
-take the version from here.
+own tracked files have uncommitted changes. Untracked files and the
+submodules don't count here. A release also wants every untracked file it
+is built from committed and every submodule at its pinned revision, which
+check_card.py --release checks (release_inputs.py). The kernels, the card's
+check and the test loop all take the version from here.
 """
 
 import os

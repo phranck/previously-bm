@@ -29,6 +29,7 @@ import subprocess
 
 import testloop
 import kernel_build  # noqa: E402,I100 (scripts/build, on the path testloop.py gives it)
+import make_environment  # noqa: E402,I100 (scripts/build, as above)
 
 # The make target that prints the path of the toolchain's nm (Makefile).
 NM_TARGET = "print-toolchain-nm"
@@ -49,9 +50,8 @@ ELF_EXTENSION = ".elf"
 # other follows reaches over one instruction.
 INSTRUCTION_BYTES = 4
 # make is run without the job server of a make this may run under, whose
-# descriptors Python closes.
-MAKE_ENV = {key: value for key, value in os.environ.items()
-            if key not in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKELEVEL")}
+# descriptors Python closes (make_environment.py).
+MAKE_ENV = make_environment.without_parent_make()
 
 
 class SymbolError(Exception):

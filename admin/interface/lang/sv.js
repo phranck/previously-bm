@@ -151,6 +151,7 @@ export const sv = {
   "editor.socket.note.twisted-pair": "Partvinnad, som varje maskin utom den från 1988 har.",
   "editor.into-a-new-one": "Det här är en av maskinerna som följer med Previously, och de går inte att ändra. Spara som behåller dina ändringar som en egen konfiguration, under ett namn du väljer.",
   "editor.over-this-one": "{name} är en egen konfiguration. Spara skriver tillbaka dina ändringar i den.",
+  "editor.changed-while-naming": "Maskinen ändrades medan dess namn efterfrågades, så ingenting sparades. Spara igen för att behålla den så som fönstret visar den nu.",
   "ask.name.title": "Spara konfigurationen",
   "button.save": "Spara",
   "button.save-as": "Spara som...",

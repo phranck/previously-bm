@@ -151,6 +151,7 @@ export const it = {
   "editor.socket.note.twisted-pair": "Doppino, che ha ogni macchina tranne quella del 1988.",
   "editor.into-a-new-one": "Questa è una delle macchine che arrivano con Previously, e quelle non si possono cambiare. Salva come conserva le tue modifiche come una configurazione tua, con un nome a tua scelta.",
   "editor.over-this-one": "{name} è una configurazione tua. Salva ci scrive dentro le tue modifiche.",
+  "editor.changed-while-naming": "La macchina è cambiata mentre se ne chiedeva il nome, quindi non è stato salvato nulla. Salva di nuovo per tenerla come la mostra ora la finestra.",
   "ask.name.title": "Salva la configurazione",
   "button.save": "Salva",
   "button.save-as": "Salva come...",

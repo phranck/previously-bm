@@ -22,6 +22,12 @@ Every test runs on the build with AddressSanitizer and
 UndefinedBehaviorSanitizer (scripts/build/desktop.mk), unless
 PRVSLY_SANITIZE=0. A report from either fails the test it came from.
 
+Each test is a scenario of the coverage gate's declarations
+(scripts/gates/coverage_exempt.txt). A run ends by writing its artifact,
+build/evidence/desktop.json (scripts/gates/evidence.py): the commit the
+simulator was built from, whether every check held, the scenarios whose
+checks all held, and the content of each source declared for the simulator.
+
 Only Python's standard library is needed (docs/adr/0008).
 """
 
@@ -35,9 +41,12 @@ import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tests", "pi"))
+sys.path.insert(0, os.path.join(ROOT, "scripts", "gates"))
 
+import evidence  # noqa: E402  (scripts/gates: what a run proves for the coverage gate)
 import screens  # noqa: E402  (tests/pi, shared with the Pi's test loop)
 from testloop import USAGE_ESCAPE, USAGE_F10, USAGE_F12, USAGE_RETURN  # noqa: E402  (the keys tests/pi presses too)
+import version  # noqa: E402,I100  (scripts/build, on the path testloop.py gives it: the commit a build is made from)
 
 OUT = os.path.join(ROOT, "build", "desktop-tests")
 TEST_SECONDS = 120
@@ -847,8 +856,35 @@ def test_workspace(simulator, results, image):
                   "NeXTSTEP's clock is set to the host's date, not its disk's")
 
 
+# The scenarios a run goes through, in their order, each a test of the
+# simulator by the name the declarations of scripts/gates/coverage_exempt.txt
+# give it. The Workspace's test, WORKSPACE_SCENARIO, follows them where
+# PRVSLY_DISK names a disk.
+SCENARIOS = (("machines", test_machines), ("missing_disk", test_missing_disk),
+             ("written_meanwhile", test_written_meanwhile), ("refresh_rate", test_refresh_rate),
+             ("keyboard", test_keyboard), ("menu", test_menu), ("no_start_disk", test_no_start_disk),
+             ("f12_settings", test_f12_settings), ("network", test_network), ("halt", test_halt),
+             ("sound", test_sound), ("requests", test_requests))
+WORKSPACE_SCENARIO = "workspace"
+
+
+def run_scenarios(simulator, results, scenarios):
+    """Runs each of SCENARIOS, (name, test) pairs, with SIMULATOR and
+    RESULTS, in their order. Returns the names of those whose every check
+    held."""
+    passed = []
+    for name, test in scenarios:
+        failed_before = results.failed
+        test(simulator, results)
+        if results.failed == failed_before:
+            passed.append(name)
+    return passed
+
+
 def main():
-    """Runs every test; exits 1 if a check failed, 2 without the ROMs."""
+    """Runs every test, and writes the run's artifact for the coverage gate
+    (scripts/gates/evidence.py); exits 1 if a check failed, 2 without the
+    ROMs."""
     roms = os.environ.get("PRVSLY_ROMS", "")
     if not os.path.isdir(roms):
         print("Set PRVSLY_ROMS to a folder with your NeXT ROMs.", file=sys.stderr)
@@ -857,32 +893,27 @@ def main():
     shutil.rmtree(OUT, ignore_errors=True)
     collect_roms(roms, os.path.join(OUT, "roms"))
     simulator = Simulator(sanitize, os.path.join(OUT, "roms"))
+    # What the simulator was just built from, which the artifact names.
+    commit = version.commit(ROOT)
+    built = evidence.working_blobs(evidence.declared_for(evidence.DESKTOP, evidence.read_declarations()), ROOT)
     results = Results()
-    test_machines(simulator, results)
-    test_missing_disk(simulator, results)
-    test_written_meanwhile(simulator, results)
-    test_refresh_rate(simulator, results)
-    test_keyboard(simulator, results)
-    test_menu(simulator, results)
-    test_no_start_disk(simulator, results)
-    test_f12_settings(simulator, results)
-    test_network(simulator, results)
-    test_halt(simulator, results)
-    test_sound(simulator, results)
-    test_requests(simulator, results)
+    scenarios = list(SCENARIOS)
     image = os.environ.get("PRVSLY_DISK", "")
     if image:
-        test_workspace(simulator, results, image)
+        scenarios.append((WORKSPACE_SCENARIO, lambda simulator, results: test_workspace(simulator, results, image)))
     else:
         print("SKIP  workspace: PRVSLY_DISK is not set")
+    passed = run_scenarios(simulator, results, scenarios)
     if sanitize == "1":
         print("Sanitizer reports")
         for name in sorted(os.listdir(OUT)):
             run = Run(name)
             if os.path.isfile(run.path("log.txt")):
                 results.check(not SANITIZER_REPORT.search(run.log()), name, "no sanitizer report")
+    artifact = evidence.record(evidence.DESKTOP, commit, passed, results.failed == 0, built, ROOT)
     print()
     print("All tests passed." if results.failed == 0 else "%d test(s) failed." % results.failed)
+    print("The run's evidence for the coverage gate: %s" % os.path.relpath(artifact, ROOT))
     return 1 if results.failed else 0
 
 

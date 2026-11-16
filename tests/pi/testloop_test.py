@@ -1115,5 +1115,59 @@ class ImporterTest(unittest.TestCase):
             self.assertEqual(testloop_names(script.name), [(2, "USAGE_F10"), (3, "key")])
 
 
+class RunEvidenceTest(Quick):
+    """run writes its board's artifact for the coverage gate, with the
+    scenarios it passed, and as passed only where it got through."""
+
+    # The commit the stand-in build is made from, and the content the
+    # stand-in history has of a declared source.
+    COMMIT = "abc1234"
+    BLOBS = {"boards/raspberry-pi/storage/card.cpp": "0123abcd"}
+
+    def recorded(self, workspace_shows=True, state=None):
+        """What run records on a Pi 5 whose Workspace shows where
+        WORKSPACE_SHOWS, and whose structured state is STATE ({} for None),
+        as the arguments of each call of evidence.record()."""
+        calls = []
+
+        def wait(host, name, seconds):
+            if not workspace_shows:
+                raise testloop.TestLoopError("the Workspace did not show")
+            return b"P6"
+
+        stand_ins = {"status": lambda host: {"model": "Raspberry Pi 5"},
+                     "build_test_kernel": lambda raspi: ("previously-pi5.img", self.COMMIT),
+                     "deploy": lambda host, path, expected_git=None: {"commit": expected_git},
+                     "wait_for_screen": wait, "system_state": lambda host: state or {},
+                     "save": lambda path, data: None}
+        with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
+            for name, stand_in in stand_ins.items():
+                stack.enter_context(unittest.mock.patch.object(testloop, name, stand_in))
+            stack.enter_context(unittest.mock.patch.object(testloop.evidence, "committed_blobs",
+                                                           lambda paths, commit, root: dict(self.BLOBS)))
+            stack.enter_context(unittest.mock.patch.object(testloop.evidence, "record",
+                                                           lambda *arguments: calls.append(arguments)))
+            try:
+                testloop.run_run("next5", [])
+            except testloop.TestLoopError:
+                pass
+        return calls
+
+    def test_a_run_that_gets_through_passes_its_scenarios(self):
+        self.assertEqual(self.recorded(), [("pi5", self.COMMIT, [testloop.SCENARIO_DEPLOY, testloop.SCENARIO_WORKSPACE],
+                                            True, self.BLOBS, testloop.ROOT)])
+
+    def test_a_running_dimension_is_a_scenario_of_its_own(self):
+        state = {testloop.DIMENSION_MEMBER: {testloop.HALTED_MEMBER: False}}
+        self.assertIn(testloop.SCENARIO_DIMENSION, self.recorded(state=state)[0][2])
+        halted = {testloop.DIMENSION_MEMBER: {testloop.HALTED_MEMBER: True}}
+        self.assertNotIn(testloop.SCENARIO_DIMENSION, self.recorded(state=halted)[0][2])
+
+    def test_a_run_that_fails_records_a_failure(self):
+        """The deploy held, and the run still failed, so it proves nothing."""
+        self.assertEqual(self.recorded(workspace_shows=False),
+                         [("pi5", self.COMMIT, [testloop.SCENARIO_DEPLOY], False, self.BLOBS, testloop.ROOT)])
+
+
 if __name__ == "__main__":
     unittest.main()

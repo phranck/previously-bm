@@ -175,6 +175,8 @@ scripts/gates/coverage.py
 
 The web UI is the admin's interface: the files of `admin/web`, which `make web` builds out of `admin/interface` (needs esbuild and node). `admin/interface/nextstep.css` and `nextstep.js` are made out of `design/kit/` by `make kit`. Both sets of files are committed, and `make kit-test` fails where one has drifted from its sources; it also runs the kit's and the page's tests in Node, and `make kit-lint` runs oxlint and the type check. Node's packages come from `admin/package-lock.json` and are installed the first time a target needs them. `scripts/build/admin_files.mk` has `scripts/build/admin_files.py` write them as one C++ source into `build/generated/`, which is compiled into the kernel. The admin serves them on port 80, or on 8080 where it cannot have 80.
 
+`make -C admin browser PYTHON=.venv/bin/python3` runs the tests in `admin/browser/`, which check what only a browser that lays the page out can show, such as a scroller's knob and the keyboard in the menus. They run in Playwright's WebKit, the engine Safari uses, without a window on the screen. The Python packages they need come from `admin/requirements-check.txt`, which `make -C admin venv` installs into `admin/.venv`. The target fetches the WebKit build that Playwright drives the first time it runs.
+
 ## Layout
 
 | Path                         | What                                        |

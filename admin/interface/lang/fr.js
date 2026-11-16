@@ -151,6 +151,7 @@ export const fr = {
   "editor.socket.note.twisted-pair": "Paire torsadée, que possède toute machine sauf celle de 1988.",
   "editor.into-a-new-one": "C'est une des machines livrées avec Previously, et celles-ci ne se modifient pas. Enregistrer sous conserve vos changements comme une configuration à vous, sous un nom de votre choix.",
   "editor.over-this-one": "{name} est une configuration à vous. Enregistrer y réécrit vos changements.",
+  "editor.changed-while-naming": "La machine a changé pendant qu'on demandait son nom, rien n'a donc été enregistré. Enregistrez à nouveau pour la garder telle que la fenêtre la montre maintenant.",
   "ask.name.title": "Enregistrer la configuration",
   "button.save": "Enregistrer",
   "button.save-as": "Enregistrer sous...",

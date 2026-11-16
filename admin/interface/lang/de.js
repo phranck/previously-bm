@@ -151,6 +151,7 @@ export const de = {
   "editor.socket.note.twisted-pair": "Twisted Pair, die jede Maschine ausser der von 1988 hat.",
   "editor.into-a-new-one": "Das ist eine der Maschinen, die Previously mitbringt, und die lassen sich nicht ändern. „Sichern unter...“ legt deine Änderungen als eigene Konfiguration ab, unter einem Namen, den du wählst.",
   "editor.over-this-one": "{name} ist eine eigene Konfiguration. „Sichern“ schreibt deine Änderungen hinein zurück.",
+  "editor.changed-while-naming": "Die Maschine hat sich geändert, während nach ihrem Namen gefragt wurde, deshalb wurde nichts gesichert. Sichere noch einmal, um sie so zu behalten, wie das Fenster sie jetzt zeigt.",
   "ask.name.title": "Konfiguration sichern",
   "button.save": "Sichern",
   "button.save-as": "Sichern unter...",

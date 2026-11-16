@@ -33,12 +33,14 @@
 namespace input {
 
 /// The places of the queue of key changes for the emulator: `128`, so it
-/// holds `127` changes (`KeyChangeQueue`). The emulator takes every queued
-/// change each time it looks (`prvsly_key_event()`). While it doesn't, the
-/// queue fills, and a press finding no place beyond those kept for the
-/// releases of the keys passed on pressed is dropped, though `Down()` and
-/// `Modifiers()` still see it. Such a release always finds its place, so a
-/// key let go, or held as its keyboard goes, never stays down.
+/// holds `127` changes (`KeyChangeQueue`). Each time the emulator looks it
+/// takes as many changes as its own queue has a place for
+/// (`prvsly_key_event()`, `prvsly::KeyQueue::Fill`), and the rest wait
+/// here. While it doesn't look, or its queue is full, this queue fills, and
+/// a press finding no place beyond those kept for the releases of the keys
+/// passed on pressed is dropped, though `Down()` and `Modifiers()` still
+/// see it. Such a release always finds its place, so a key let go, or held
+/// as its keyboard goes, never stays down.
 constexpr std::size_t kKeyQueuePlaces = 128;
 
 /**

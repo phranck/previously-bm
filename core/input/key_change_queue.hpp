@@ -36,7 +36,11 @@ namespace input {
  *        drops the release of a key it passed on pressed.
  *
  * The Pi's USB keyboards keep one (`Keyboards` in
- * `boards/raspberry-pi/input/keyboards.hpp`, sized by its `kKeyQueuePlaces`).
+ * `boards/raspberry-pi/input/keyboards.hpp`, sized by its `kKeyQueuePlaces`),
+ * and the emulator takes from it only as many changes as its own queue has
+ * a place for (`prvsly::KeyQueue::Fill` in
+ * `emulator/previous/input/key_queue.hpp`), so what waits here is not lost
+ * there either.
  *
  * @tparam Places Its places, `2` or more. It holds `Places - 1` changes, as
  *         `SpscQueue` does.

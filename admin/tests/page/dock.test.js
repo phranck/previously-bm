@@ -102,6 +102,17 @@ test("a docked tile starts its application on a double click", async () => {
             "the tile still says the Terminal is not running");
 });
 
+test("a docked tile starts its application on Enter, as on a double click", async () => {
+  const dock = await loadThePage([TERMINAL.path]);
+  const terminal = document.querySelector('nx-window[name="terminal"]');
+  const tile = tileFor(dock, TERMINAL.path);
+  tile.focus();
+
+  tile.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+
+  assert.ok(!terminal.hidden, "the Terminal did not open");
+});
+
 test("an application whose tile leaves the dock while it runs stands on the floor", async () => {
   const dock = await loadThePage([EDITOR.path, TERMINAL.path]);
   document.querySelector('nx-window[name="terminal"]').open();
@@ -109,6 +120,9 @@ test("an application whose tile leaves the dock while it runs stands on the floo
   dock.release(tileFor(dock, TERMINAL.path));
 
   assert.deepEqual(JSON.parse(localStorage.getItem(DOCKED_KEY)), [EDITOR.path]);
-  assert.ok(document.querySelector(`#floor nx-tile[value="${TERMINAL.path}"]`),
-            "the Terminal has no tile on the floor");
+  const standing = document.querySelector(`#floor nx-tile[value="${TERMINAL.path}"]`);
+  assert.ok(standing, "the Terminal has no tile on the floor");
+  /* Named as its tile in the dock is, so the keyboard standing on it says
+     which application it is. */
+  assert.equal(standing.getAttribute("title"), t("app.terminal"));
 });

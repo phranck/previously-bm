@@ -120,6 +120,7 @@ function drawWhatIsRunning(arriving) {
     .sort((one, other) => started.indexOf(one.path) - started.indexOf(other.path))
     .map((application) => ({
       icon: application.icon, opens: application.opens, value: application.path,
+      label: t(application.label),
     }));
   byId("floor", NxFloor).show(standing, arriving);
 }

@@ -79,7 +79,7 @@ options in `cmdline.txt`. All the documents are listed in
 PRVSLY_ROMS=/path/to/your/roms make card
 ```
 
-runs the tests, builds the kernels for the Pi 4 and 5, and stages the SD card files in `build/card/`. `make` alone builds both kernels, and `make pi4` or `make pi5` one. It works on Linux and on macOS on Apple silicon. The desktop simulator's tests need your ROMs (`PRVSLY_ROMS`); without them they are left out. See [docs/BUILDING.md](docs/BUILDING.md).
+runs the tests, builds the kernels for the Pi 4 and 5, stages the SD card files in `build/card/`, and refuses the card where anything it is built from is not committed. `make` alone builds both kernels, and `make pi4` or `make pi5` one. It works on Linux and on macOS on Apple silicon. The desktop simulator's tests need your ROMs (`PRVSLY_ROMS`); without them they are left out. See [docs/BUILDING.md](docs/BUILDING.md).
 
 Previously can also run on the host, in a simulator, for testing and debugging, and
 live in a web page: see [docs/SIMULATOR.md](docs/SIMULATOR.md).

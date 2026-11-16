@@ -6,3 +6,7 @@ pytest-timeout
 # For measuring/, which reads the pictures of a measured boot. The service
 # never imports it.
 pillow
+# For browser/, which `make browser` runs in Safari Technology Preview through
+# its safaridriver. Without it every test there is skipped. The service never
+# imports it.
+selenium

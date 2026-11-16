@@ -82,8 +82,6 @@ STARTS_AGAIN = 2
 QUICK_SECONDS = 0.2
 QUICK_POLL_SECONDS = 0.01
 LATE_SECONDS = 1.0
-# The parts a test cuts a wait of QUICK_SECONDS into, each of which extends the lease first: `4`.
-QUICK_PARTS = 4
 # The Pi the tests act on, by the name pilock.py leases it under, the session they act for, and the model its status
 # names, whose firmware loads previously-pi4.img (testloop.BOARDS).
 PI = "next4"
@@ -214,19 +212,19 @@ class StandInAdmin:
 class StandInStream:
     """events.events() as the admin's stream of state events answers it. Each opening takes the next of OPENINGS, the
     last one over and over: an exception, which the opening raises, or a pair of the states the stream sends and how
-    it goes on after them, STREAM_ENDS or STREAM_HOLDS. A stream that holds sends nothing more until the deadline of
-    its opening passes on CLOCK, which has the time module's monotonic() and sleep() and is the time module where none
-    is given. Each opening adds events.EVENTS_ROUTE to the SENT of ADMIN, a StandInAdmin, where one is given, so that
-    it shows in order among the requests. OPENED counts the openings."""
+    it goes on after them, STREAM_ENDS or STREAM_HOLDS. A stream that holds tells at once that its deadline passed,
+    or, where UNTIL_DEADLINE, sends nothing more until it has, as the admin's stream does while nothing changes. Each
+    opening adds events.EVENTS_ROUTE to the SENT of ADMIN, a StandInAdmin, where one is given, so that it shows in
+    order among the requests. OPENED counts the openings."""
 
-    def __init__(self, openings, admin=None, clock=time):
+    def __init__(self, openings, admin=None, until_deadline=False):
         self.openings = list(openings)
         self.admin = admin
-        self.clock = clock
+        self.until_deadline = until_deadline
         self.opened = 0
 
     def __call__(self, host, deadline):
-        """Opens the stream of HOST until DEADLINE, a time on CLOCK."""
+        """Opens the stream of HOST until DEADLINE, a time.monotonic() time."""
         self.opened += 1
         if self.admin is not None:
             self.admin.sent.append(events.EVENTS_ROUTE)
@@ -237,11 +235,12 @@ class StandInStream:
 
     def send(self, states, ending, deadline):
         """Yields each of STATES as a state event, then ends where ENDING is STREAM_ENDS, and where it is STREAM_HOLDS
-        raises events.EventsTimedOut once DEADLINE has passed on CLOCK."""
+        raises events.EventsTimedOut, once DEADLINE has passed where UNTIL_DEADLINE."""
         for state in states:
             yield events.STATE_EVENT, state
         if ending == STREAM_HOLDS:
-            self.clock.sleep(max(0.0, deadline - self.clock.monotonic()))
+            if self.until_deadline:
+                time.sleep(max(0.0, deadline - time.monotonic()))
             raise events.EventsTimedOut("no event came before the deadline")
 
 
@@ -535,15 +534,12 @@ class StateStreamTest(QuickWaits):
             checks.wait_for_workspace(PI, SESSION)
         self.assertIn("ended before", str(raised.exception))
 
-    def test_a_deadline_that_passes_fails_with_what_did_not_happen_after_the_whole_wait(self):
-        stream = self.stream([([next_state()], STREAM_HOLDS)])
-        started = time.monotonic()
+    def test_a_deadline_that_passes_fails_with_the_streams_reason(self):
+        self.stream([([next_state()], STREAM_HOLDS)])
         with self.assertRaises(checks.CheckFailed) as raised:
             checks.wait_for_workspace(PI, SESSION)
-        self.assertGreaterEqual(time.monotonic() - started, QUICK_SECONDS)
-        self.assertEqual(str(raised.exception),
-                         checks.WAIT_FAILURE_FORMAT % ("the NeXT did not run with its Workspace shown", QUICK_SECONDS))
-        self.assertEqual(stream.opened, 1)
+        self.assertIn("did not run with its Workspace shown within", str(raised.exception))
+        self.assertIn("reached no such state", str(raised.exception))
 
     def test_a_stream_the_admin_refuses_fails_with_its_answer_and_is_not_opened_again(self):
         stream = self.stream([testloop.Refused("GET", events.EVENTS_ROUTE, STREAM_REFUSED_STATUS, STREAM_REFUSED_BODY)])
@@ -557,16 +553,6 @@ class StateStreamTest(QuickWaits):
         with self.assertRaises(testloop.NoLease):
             checks.wait_for_workspace(PI, SESSION)
         self.assertEqual(stream.opened, 1)
-
-    def test_a_wait_longer_than_a_part_extends_the_lease_before_each_opening_of_the_stream(self):
-        admin = self.admin([next_state()])
-        stream = self.stream([([next_state()], STREAM_HOLDS)])
-        with unittest.mock.patch.object(checks, "LEASE_SLICE_SECONDS", QUICK_SECONDS / QUICK_PARTS), \
-                unittest.mock.patch.object(checks, "extend_lease", lambda host, who: admin.sent.append(who)), \
-                self.assertRaises(checks.CheckFailed):
-            checks.wait_for_workspace(PI, SESSION)
-        self.assertGreater(stream.opened, 1)
-        self.assertEqual(admin.sent, [SESSION, events.EVENTS_ROUTE] * stream.opened)
 
     def test_a_lease_that_cannot_be_extended_ends_the_wait_before_the_stream_opens(self):
         stream = self.stream([([WORKSPACE], STREAM_HOLDS)])
@@ -678,6 +664,7 @@ class PowerOffTest(QuickWaits):
         sent = self.stand_ins(WORKSPACE, [([WORKSPACE, next_state()], STREAM_HOLDS)])
         message = self.failure()
         self.assertIn("no Power panel after the power key within", message)
+        self.assertIn("reached no such state", message)
         self.assertEqual(sent, [testloop.SYSTEM_STATE_ROUTE, testloop.USAGE_F10, events.EVENTS_ROUTE])
 
     def test_a_stream_that_ends_before_the_panel_fails_with_the_power_key_pressed_once(self):
@@ -1018,80 +1005,98 @@ class RecoveryTest(QuickWaits):
         self.assertEqual(os.listdir(self.folder), [])
 
 
-class StandInClock:
-    """The time module as checks.py and events.py read it, and pilock.py's clock, all on one clock that moves only
-    where a wait asks it to: sleep() moves it on at once, so a wait keeps its full length and takes none. NOW is the
-    clock's time in seconds, `0` at the start."""
-
-    def __init__(self):
-        self.now = 0.0
-
-    def monotonic(self):
-        """The clock's time in seconds, which pilock.now() gives as well."""
-        return self.now
-
-    def sleep(self, seconds):
-        """Moves the clock on by SECONDS."""
-        self.now += seconds
-
-    @staticmethod
-    def strftime(form, *moment):
-        """The time module's strftime(), for checks.note()."""
-        return time.strftime(form, *moment)
+# The lease LeaseTest holds, in pilock.py's minutes: `0.01`, 0.6 s. How long before its end pilock.py run would stop
+# the command, in seconds: `0.1`. How often the wait extends it, in seconds: `0.05`. How long the waits for the
+# Workspace and the Power panel last, in seconds: `1.5`, more than twice the lease.
+LEASE_TEST_MINUTES = 0.01
+LEASE_TEST_GRACE_SECONDS = 0.1
+LEASE_TEST_EVERY_SECONDS = 0.05
+LEASE_TEST_WAIT_SECONDS = 1.5
 
 
 class LeaseTest(unittest.TestCase):
     """A wait on the stream of state events keeps the lease that tests/pi/pilock.py run holds for the command, so a wait
-    as long as the lease ends with its result before pilock.py run stops the command (pilock.seconds_until_stop()). The
-    lease is a real one of pilock.py in the test's folder, and the waits keep their full length, START_WAIT_SECONDS
-    among them, on a StandInClock. STOPS lists the seconds pilock.py run would still let the command run at the end of
-    each opening of the stream."""
+    longer than the lease ends with its result before pilock.py run stops the command (pilock.seconds_until_stop()).
+    The lease is a real one of pilock.py in the test's folder, and it, the time before its end at which pilock.py run
+    stops the command, and the waits are shortened in proportion (LEASE_TEST_MINUTES). STOPS lists the seconds
+    pilock.py run would still let the command run, just before each extension and at the end of each opening of the
+    stream; as the lease only shrinks between them, the least of them is the least it ever had."""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.clock = StandInClock()
-        for module, name, value in ((pilock, "LOCK_ROOT", folder.name), (pilock, "now", self.clock.monotonic),
-                                    (checks, "time", self.clock), (events, "time", self.clock)):
-            patched = unittest.mock.patch.object(module, name, value)
-            patched.start()
-            self.addCleanup(patched.stop)
-        _, token = pilock.try_acquire_lease(folder.name, SESSION, PI, pilock.MAX_LEASE_MINUTES)
+        for module, name, value in ((pilock, "LOCK_ROOT", folder.name),
+                                    (pilock, "MAX_LEASE_MINUTES", LEASE_TEST_MINUTES),
+                                    (pilock, "STOP_GRACE_SECONDS", LEASE_TEST_GRACE_SECONDS),
+                                    (checks, "LEASE_EXTEND_EVERY_SECONDS", LEASE_TEST_EVERY_SECONDS),
+                                    (checks, "START_WAIT_SECONDS", LEASE_TEST_WAIT_SECONDS),
+                                    (checks, "PANEL_WAIT_SECONDS", LEASE_TEST_WAIT_SECONDS)):
+            self.patch(module, name, value)
+        _, token = pilock.try_acquire_lease(folder.name, SESSION, PI, LEASE_TEST_MINUTES)
         environment = unittest.mock.patch.dict(os.environ, {pilock.TOKEN_VARIABLE: token})
         environment.start()
         self.addCleanup(environment.stop)
         self.stops = []
-        stand_in = StandInStream([([next_state()], STREAM_HOLDS)], clock=self.clock)
+
+        def look():
+            """Adds to STOPS what is left until pilock.py run would stop the command."""
+            self.stops.append(pilock.seconds_until_stop(folder.name, PI, SESSION, token))
+
+        extend = checks.extend_lease
+
+        def look_and_extend(host, who):
+            """checks.extend_lease(), after a look at what is left of the lease."""
+            look()
+            extend(host, who)
+
+        self.stream = StandInStream([([next_state()], STREAM_HOLDS)], until_deadline=True)
         wait = events.wait_for_state
 
         def wait_and_look(host, condition, seconds):
-            """events.wait_for_state() on the stand-in stream, and what is left until the stop at its end."""
+            """events.wait_for_state() on the stand-in stream, and a look at what is left of the lease at its end."""
             try:
-                return wait(host, condition, seconds, stand_in)
+                return wait(host, condition, seconds, self.stream)
             finally:
-                self.stops.append(pilock.seconds_until_stop(folder.name, PI, SESSION, token))
+                look()
 
-        patched = unittest.mock.patch.object(events, "wait_for_state", wait_and_look)
+        self.patch(checks, "extend_lease", look_and_extend)
+        self.patch(events, "wait_for_state", wait_and_look)
+
+    def patch(self, module, name, value):
+        """Gives MODULE's NAME the VALUE for the rest of the test."""
+        patched = unittest.mock.patch.object(module, name, value)
         patched.start()
         self.addCleanup(patched.stop)
 
     def test_a_start_that_hangs_for_the_whole_wait_fails_before_pilock_stops_the_command(self):
-        # The lease begins with the wait, as the restart before it begins with one in check_start().
         with self.assertRaises(checks.CheckFailed) as raised:
             checks.wait_for_workspace(PI, SESSION)
-        self.assertEqual(str(raised.exception), checks.WAIT_FAILURE_FORMAT % (
-            "the NeXT did not run with its Workspace shown", checks.START_WAIT_SECONDS))
-        self.assertGreaterEqual(self.clock.now, checks.START_WAIT_SECONDS)
+        self.assertIn("did not run with its Workspace shown within", str(raised.exception))
+        self.assertEqual(self.stream.opened, 1)
         self.assertGreater(min(self.stops), 0)
+        self.assertGreater(len(self.stops), 2)
 
     def test_a_shutdown_whose_power_panel_never_comes_fails_before_pilock_stops_the_command(self):
         with unittest.mock.patch.object(testloop, "system_state", return_value=WORKSPACE), \
                 unittest.mock.patch.object(testloop, "key"), self.assertRaises(checks.CheckFailed) as raised:
             checks.power_off(PI, SESSION)
-        self.assertIn("no Power panel after the power key within %d s" % checks.PANEL_WAIT_SECONDS,
-                      str(raised.exception))
-        self.assertGreaterEqual(self.clock.now, checks.PANEL_WAIT_SECONDS)
+        self.assertIn("no Power panel after the power key within", str(raised.exception))
         self.assertGreater(min(self.stops), 0)
+        self.assertGreater(len(self.stops), 2)
+
+    def test_a_lease_lost_during_the_wait_ends_the_command_once_the_wait_ends(self):
+        lost = testloop.NoLease(testloop.EXIT_NO_LEASE, "the lease is gone")
+        extensions = iter([None])
+
+        def extend_once(host, who):
+            """Extends the lease the first time and finds it gone after."""
+            if next(extensions, lost) is lost:
+                raise lost
+
+        with unittest.mock.patch.object(checks, "extend_lease", extend_once), \
+                self.assertRaises(testloop.NoLease) as raised:
+            checks.wait_for_workspace(PI, SESSION)
+        self.assertIs(raised.exception, lost)
 
 
 class TitleBarTest(unittest.TestCase):

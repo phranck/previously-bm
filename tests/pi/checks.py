@@ -60,10 +60,10 @@ runs, the dialog Previous waits in, and what NeXTSTEP shows
 (testloop.SCREEN_MEMBER): the Power panel, the Workspace, or something
 else. A wait for the Workspace asks for a NeXT that runs with the Workspace
 as the active application. A stream that cannot be opened, as after the
-Pi's restart, is opened again until the wait's time is up. A wait opens the
-stream anew at least every LEASE_SLICE_SECONDS and extends the lease before
-it does, so a wait as long as the lease ends with its result before
-tests/pi/pilock.py run stops the command. The menu check
+Pi's restart, is opened again until the wait's time is up. While a wait
+runs, the lease is extended every LEASE_EXTEND_EVERY_SECONDS, so a wait as
+long as the lease ends with its result before tests/pi/pilock.py run stops
+the command. The menu check
 asks the structured state again every STATE_POLL_SECONDS, as the events do
 not name the F12 menu. The drag and load checks look at screenshots.
 
@@ -89,12 +89,14 @@ leaves the Pi on its Workspace.
 
 The command runs only for the session NAME and the lease token in
 PILOCK_TOKEN that hold the Pi's lease (tests/pi/pilock.py), and gives the
-lease MAX_LEASE_MINUTES more before each check, before each step that
-waits, and before each part of a wait on the stream of state events. It
+lease MAX_LEASE_MINUTES more before each check and each step that waits,
+and every LEASE_EXTEND_EVERY_SECONDS while it waits on the stream of state
+events. It
 exits with EXIT_OK where every check held, EXIT_FAILED where one did not,
 and with testloop.py's codes for a missing lease or a wrong command line.
 """
 
+import contextlib
 import json
 import math
 import os
@@ -180,17 +182,14 @@ HALF_PERCENT = 0.5
 # How often poll_structured_state() asks the structured state again, in seconds: `1`. The state is a small answer,
 # unlike a screenshot.
 STATE_POLL_SECONDS = 1
-# What a wait that ends without its state says: what did not happen, and the seconds the wait had
-# (poll_structured_state(), wait_on_state_stream()).
-WAIT_FAILURE_FORMAT = "%s within %d s"
-# What a wait on the stream of state events says where the stream ended or could not be opened before its state came
-# (wait_on_state_stream()): WAIT_FAILURE_FORMAT, and the stream's own reason.
-STREAM_FAILURE_FORMAT = WAIT_FAILURE_FORMAT + ": %s"
-# The longest part of a wait on the stream of state events, in seconds: `60`. Before each part the wait gives the lease
-# pilock.MAX_LEASE_MINUTES more (wait_on_state_stream(), extend_lease()), so a wait as long as the lease, or longer,
-# ends with its result before tests/pi/pilock.py run stops the command pilock.STOP_GRACE_SECONDS before the lease runs
-# out. Every other step of a check waits a few minutes at most, which the lease has left after the last part.
-LEASE_SLICE_SECONDS = 60
+# What a wait on the stream of state events that ends without its state says (wait_on_state_stream()): what did not
+# happen, the seconds the wait had, and the stream's own reason.
+STREAM_FAILURE_FORMAT = "%s within %d s: %s"
+# How often a wait on the stream of state events extends the lease while it waits, in seconds: `60` (lease_kept()).
+# extend_lease() gives the lease pilock.MAX_LEASE_MINUTES from then, so a wait as long as the lease, or longer, ends
+# with its result before tests/pi/pilock.py run stops the command pilock.STOP_GRACE_SECONDS before the lease runs out.
+# Every other step of a check waits a few minutes at most, which the lease has left after the last extension.
+LEASE_EXTEND_EVERY_SECONDS = 60
 
 # How long the load check drags the window to and fro, in seconds: `60`.
 LOAD_SECONDS = 60
@@ -493,7 +492,7 @@ def poll_structured_state(host, holds, seconds, failure):
         if holds(state):
             return state
         if time.monotonic() >= deadline:
-            raise CheckFailed(WAIT_FAILURE_FORMAT % (failure, seconds))
+            raise CheckFailed("%s within %d s" % (failure, seconds))
         time.sleep(STATE_POLL_SECONDS)
 
 
@@ -503,33 +502,30 @@ def wait_on_state_stream(host, who, holds, seconds, failure):
     holds already ends the wait at once. The state events say whether the NeXT runs and what NeXTSTEP shows, but not
     whether the F12 menu shows, which poll_structured_state() waits for.
 
-    The wait keeps WHO's lease of HOST while it waits: it waits in parts of LEASE_SLICE_SECONDS at most and extends the
-    lease before each (extend_lease()), so it ends with its result before tests/pi/pilock.py run stops the command,
-    however long SECONDS is. Each part opens the stream anew, so HOLDS has to describe a state that lasts, as each of
-    the states the checks wait for does: a state that comes and goes between two parts is not seen.
+    The wait keeps WHO's lease of HOST while it waits (lease_kept()), so it ends with its result before
+    tests/pi/pilock.py run stops the command, however long SECONDS is. It holds one stream for as long as it waits, as
+    the admin keeps few of them (kTestStreamsInAll in interface/admin-utcp/system_routes.hpp) and a stream given up in
+    between could go to another watcher.
 
     A stream that cannot be opened (testloop.NoAnswer), as a Pi that just restarted resets some connections, is opened
-    again every testloop.POLL_SECONDS until SECONDS are up. Raises CheckFailed with FAILURE, what did not happen, and
-    SECONDS where no such state comes within SECONDS (WAIT_FAILURE_FORMAT), and with the stream's own reason as well
-    where the stream ends before one does, or cannot be opened by then (STREAM_FAILURE_FORMAT). A CheckFailed that
-    HOLDS raises passes through, and so does testloop.NoLease, which is no testloop.TestLoopError, from the stream and
-    from extend_lease()."""
+    again every testloop.POLL_SECONDS until SECONDS are up. Each opening is given the time that is left in whole
+    seconds, rounded up, so the wait ends within a second of SECONDS. Raises CheckFailed (STREAM_FAILURE_FORMAT) with
+    FAILURE, what did not happen, SECONDS and the stream's own reason where no such state comes within SECONDS, where
+    the stream ends before one does, and where it cannot be opened by then. A CheckFailed that HOLDS raises passes
+    through, and so does testloop.NoLease, which is no testloop.TestLoopError, from the stream and from the lease."""
     deadline = time.monotonic() + seconds
-    while True:
-        extend_lease(host, who)
-        try:
-            return events.wait_for_state(host, holds, min(LEASE_SLICE_SECONDS, deadline - time.monotonic()))
-        except CheckFailed:
-            raise
-        except events.StateNotReached:
-            if time.monotonic() >= deadline:
-                raise CheckFailed(WAIT_FAILURE_FORMAT % (failure, seconds)) from None
-        except testloop.NoAnswer as unanswered:
-            if time.monotonic() + testloop.POLL_SECONDS >= deadline:
-                raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, unanswered)) from None
-            time.sleep(testloop.POLL_SECONDS)
-        except testloop.TestLoopError as ended:
-            raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, ended)) from None
+    with lease_kept(host, who):
+        while True:
+            try:
+                return events.wait_for_state(host, holds, math.ceil(deadline - time.monotonic()))
+            except CheckFailed:
+                raise
+            except testloop.NoAnswer as unanswered:
+                if time.monotonic() + testloop.POLL_SECONDS >= deadline:
+                    raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, unanswered)) from None
+                time.sleep(testloop.POLL_SECONDS)
+            except testloop.TestLoopError as ended:
+                raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, ended)) from None
 
 
 def screen_shown(state):
@@ -1192,6 +1188,39 @@ def extend_lease(host, who):
     if name is None or not pilock.extend(pilock.LOCK_ROOT, name, who, token, pilock.MAX_LEASE_MINUTES):
         testloop.require_lease(host, who)
         raise testloop.NoLease(testloop.EXIT_NO_LEASE, "the lease of %s could not be extended for %s" % (host, who))
+
+
+@contextlib.contextmanager
+def lease_kept(host, who):
+    """Keeps WHO's lease of HOST for as long as the block runs: extends it at once (extend_lease()), and again every
+    LEASE_EXTEND_EVERY_SECONDS from a thread of its own until the block ends. Only a block that ends by itself, as a
+    wait with a deadline does, belongs in it, since the Pi stays leased for as long as the block runs.
+
+    Raises testloop.NoLease before the block where the lease cannot be extended, and once the block ends where a
+    later extension failed, in place of whatever the block raised: a session that lost the Pi stops acting on it."""
+    extend_lease(host, who)
+    ended = threading.Event()
+    lost = []
+
+    def keep():
+        """Extends the lease every LEASE_EXTEND_EVERY_SECONDS until ENDED is set, and stops with the reason in LOST
+        where it cannot."""
+        while not ended.wait(LEASE_EXTEND_EVERY_SECONDS):
+            try:
+                extend_lease(host, who)
+            except (testloop.NoLease, OSError) as refusal:
+                lost.append(refusal)
+                return
+
+    keeper = threading.Thread(target=keep, name="lease of %s" % host, daemon=True)
+    keeper.start()
+    try:
+        yield
+    finally:
+        ended.set()
+        keeper.join()
+        if lost:
+            raise lost[0]
 
 
 def run_check(host, who, name):

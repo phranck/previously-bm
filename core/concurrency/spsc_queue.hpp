@@ -30,14 +30,15 @@ namespace input {
  * @brief A single producer, single consumer queue.
  *
  * Three queues of key changes use it: the Pi's USB keyboards' to the
- * emulator (`input::Keyboards` in `boards/raspberry-pi/input/keyboards.hpp`,
- * sized by its `kKeyQueuePlaces`), the test API's typed keys
- * (`interface/test-api/testapi.cpp`, sized by its own `kKeyQueuePlaces`) and
- * the desktop simulator's keys (`prvsly::desktop::SimInput` in
- * `boards/desktop/input/sim_input.hpp`, sized by `kQueuePlaces`). While the
- * reader takes nothing, the queue fills up: the keyboards then drop each new
- * key change, the simulator loses it, and the test API answers that the
- * emulator is not reading keys.
+ * emulator (`input::KeyChangeQueue` in `core/input/key_change_queue.hpp`,
+ * which `input::Keyboards` sizes by its `kKeyQueuePlaces`), the test API's
+ * typed keys (`interface/test-api/testapi.cpp`, sized by its own
+ * `kKeyQueuePlaces`) and the desktop simulator's keys
+ * (`prvsly::desktop::SimInput` in `boards/desktop/input/sim_input.hpp`,
+ * sized by `kQueuePlaces`). While the reader takes nothing, the queue fills
+ * up: the keyboards then drop a new press but keep a place for each release
+ * they owe, the simulator loses the change, and the test API answers that
+ * the emulator is not reading keys.
  *
  * @tparam T The items, copied in by `Push()` and `PushAll()` and out by
  *         `Pop()`: any copyable type with a default.

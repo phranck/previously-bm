@@ -38,8 +38,10 @@ extern "C" {
  * @brief Gives the NeXT the next key waiting, and the mouse's move and
  *        buttons since the last poll.
  *
- * It takes every key event waiting (`prvsly_key_event` in `host/input.h`).
- * A press of `PRVSLY_USAGE_POWER` or `PRVSLY_MENU_KEY` is noted for
+ * It takes the key events waiting (`prvsly_key_event` in `host/input.h`)
+ * while the queue has a place for them (`prvsly::KeyQueue::Fill`), and the
+ * rest wait where they are until the next poll. A press of
+ * `PRVSLY_USAGE_POWER` or `PRVSLY_MENU_KEY` is noted for
  * `prvsly_next_power_requested()` or `prvsly_next_menu_requested()`, and
  * their releases are dropped. Every other key below `input::kUsageCount`
  * joins the queue, and the NeXT gets the first one waiting: every tick on
@@ -87,7 +89,8 @@ void prvsly_next_release_keys(void);
  *        the ROM monitor with "really power down?".
  *
  * The press and the release join the queue behind the keys waiting, and go
- * to the NeXT as `prvsly_next_input_poll()` gives it keys. The machine
+ * to the NeXT as `prvsly_next_input_poll()` gives it keys; a queue without
+ * a place for both takes neither (`prvsly_next_tap_key()`). The machine
  * presses it before the Pi switches off or restarts, and for the admin's
  * kiosk (`HandleRequests` in `emulator/previous/machine/requests.cpp`).
  */
@@ -97,9 +100,11 @@ void prvsly_next_press_power_key(void);
  * @brief Presses a key and lets it go, as somebody typing it would.
  *
  * The press and the release join the queue behind the keys waiting, and go
- * to the NeXT as `prvsly_next_input_poll()` gives it keys. The machine
- * answers NeXTSTEP's Power panel so, with `PRVSLY_USAGE_RETURN` for its
- * default button, also for the admin's kiosk (`AnswerPowerPanel()` in
+ * to the NeXT as `prvsly_next_input_poll()` gives it keys. A queue without
+ * a place for both takes neither, so the key never stays down
+ * (`prvsly::KeyQueue::PushAll`). The machine answers NeXTSTEP's Power panel
+ * so, with `PRVSLY_USAGE_RETURN` for its default button, also for the
+ * admin's kiosk (`AnswerPowerPanel()` in
  * `emulator/previous/machine/requests.cpp`).
  *
  * @param usage The key's USB HID usage, from `0` to `input::kUsageCount`

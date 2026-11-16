@@ -76,6 +76,19 @@ public:
   [[nodiscard]] std::uint64_t Handled() const { return m_nHandled; }
 
   /**
+   * @brief Whether the frame has a route, its own or one of a set it was given (`IsRegistered()`), so a request for it is never answered as a route nobody has.
+   *
+   * The discovery documents list only the operations this answers `true`
+   * for (`CatalogRoutes`), so a build that leaves a set out, as a release
+   * leaves out the test loop's, leaves its operations out of them as well.
+   *
+   * @param method The method.
+   * @param path The path without its query.
+   * @return `true` for `GET /api/health`, `GET` and `POST /api/session`, `POST /api/session/end`, `POST /api/password`, and every route a set has with that method; `false` for any other.
+   */
+  [[nodiscard]] bool Serves(http::Method method, std::string_view path) const;
+
+  /**
    * @brief The claim code the machine shows on its screen while it has no password (`AccessRoutes::ClaimCodeShown()`).
    * @return The code; `std::nullopt` once the machine has a password, the code is spent, or none could be drawn. The view stays valid until the next request.
    */
@@ -100,18 +113,11 @@ public:
 
 private:
   /**
-   * @brief Answers a GET.
-   * @param request The request.
-   * @param answer Where the answer goes.
+   * @brief Answers a request for a route that is none of the frame's own: the set's answer, or a refusal.
+   * @param request The request, a POST among them from this machine's own page.
+   * @param answer Where the answer goes: the first set's that has the route; otherwise `404`, but `403` for a POST from a browser without a session.
    */
-  void Get(const Request &request, Answer &answer);
-
-  /**
-   * @brief Answers a POST that came from this machine's own page.
-   * @param request The request.
-   * @param answer Where the answer goes.
-   */
-  void Post(const Request &request, Answer &answer);
+  void ServeOthers(const Request &request, Answer &answer);
 
   /**
    * @brief Answers `GET /api/health`: the version and whether the configuration can be read.

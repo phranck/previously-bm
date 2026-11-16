@@ -10,6 +10,9 @@
 #include "interface/admin-frame/origin.hpp"
 #include "interface/admin-frame/reasons.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <string_view>
 
 namespace prvsly::admin {
@@ -23,6 +26,43 @@ constexpr std::string_view kPathPassword = "/api/password";      ///< `POST`: ch
 constexpr std::string_view kKeyVersion = "version";              ///< Answered by `GET /api/health`: the build's version.
 constexpr std::string_view kKeyConfigPath = "config_path";       ///< Answered by it: where the emulator's configuration is.
 constexpr std::string_view kKeyConfigReadable = "config_readable";  ///< Answered by it: whether that file can be read.
+
+/** @brief A route the frame answers itself, before it asks any set. */
+enum class OwnRoute : std::uint8_t {
+  kNone,      ///< None of the frame's own, so the sets are asked; the default.
+  kHealth,    ///< `GET /api/health`: `Frame::ReportHealth()`.
+  kSession,   ///< `GET /api/session`: `AccessRoutes::ReportSession()`.
+  kSignIn,    ///< `POST /api/session`: `AccessRoutes::SignIn()`.
+  kSignOut,   ///< `POST /api/session/end`: `AccessRoutes::SignOut()`.
+  kPassword,  ///< `POST /api/password`: `AccessRoutes::ChoosePassword()`.
+};
+
+/** @brief One of the frame's own routes: the method and the path it is asked for with. */
+struct OwnRouteEntry {
+  http::Method method = http::Method::kGet;  ///< The method; `GET` by default.
+  std::string_view path{};                   ///< The path without a query; empty by default.
+  OwnRoute route = OwnRoute::kNone;          ///< Which route it is; `kNone` by default.
+};
+
+/// The frame's own routes, which `Frame::Handle()` answers and `Frame::Serves()` names.
+constexpr std::array<OwnRouteEntry, 5> kOwnRoutes{{
+    {http::Method::kGet, kPathHealth, OwnRoute::kHealth},
+    {http::Method::kGet, kPathSession, OwnRoute::kSession},
+    {http::Method::kPost, kPathSession, OwnRoute::kSignIn},
+    {http::Method::kPost, kPathSessionEnd, OwnRoute::kSignOut},
+    {http::Method::kPost, kPathPassword, OwnRoute::kPassword},
+}};
+
+/**
+ * @brief Which of the frame's own routes a request asks for.
+ * @param method The request's method.
+ * @param path The request's path without its query.
+ * @return The entry of `kOwnRoutes` with that method and path; `OwnRoute::kNone` for any other.
+ */
+OwnRoute OwnRouteOf(http::Method method, std::string_view path) {
+  const auto found = std::ranges::find_if(kOwnRoutes, [method, path](const OwnRouteEntry &entry) { return entry.method == method && entry.path == path; });
+  return found == kOwnRoutes.end() ? OwnRoute::kNone : found->route;
+}
 
 }  // namespace
 
@@ -59,33 +99,19 @@ bool Frame::ServeRoutes(const Request &request, Answer &answer) {
   return false;
 }
 
-void Frame::Get(const Request &request, Answer &answer) {
-  if (request.head->path == kPathHealth) {
-    ReportHealth(answer);
-  } else if (request.head->path == kPathSession) {
-    m_Access.ReportSession(request, answer);
-  } else if (!ServeRoutes(request, answer)) {
+void Frame::ServeOthers(const Request &request, Answer &answer) {
+  if (ServeRoutes(request, answer)) {
+    return;
+  }
+  // A POST for a route nobody has looks the same to a browser without a session as one that needs it, so the 404 is for those signed in only.
+  if (request.head->method == http::Method::kPost && !m_Access.SignedIn(request)) {
+    answer.Refuse(http::kStatusForbidden, kReasonPasswordRequired);
+  } else {
     answer.Refuse(http::kStatusNotFound, kReasonNotFound);
   }
 }
 
-void Frame::Post(const Request &request, Answer &answer) {
-  const std::string_view path = request.head->path;
-  if (path == kPathSession) {
-    m_Access.SignIn(request, answer);
-  } else if (path == kPathSessionEnd) {
-    m_Access.SignOut(request, answer);
-  } else if (path == kPathPassword) {
-    m_Access.ChoosePassword(request, answer);
-  } else if (!ServeRoutes(request, answer)) {
-    // A route nobody has looks the same to a browser without a session as one that needs it, so the 404 is for those signed in only.
-    if (m_Access.SignedIn(request)) {
-      answer.Refuse(http::kStatusNotFound, kReasonNotFound);
-    } else {
-      answer.Refuse(http::kStatusForbidden, kReasonPasswordRequired);
-    }
-  }
-}
+bool Frame::Serves(http::Method method, std::string_view path) const { return OwnRouteOf(method, path) != OwnRoute::kNone || IsRegistered(m_Routes, method, path); }
 
 void Frame::Power(PowerAction action) {
   if (m_pStarts != nullptr) {
@@ -120,10 +146,25 @@ void Frame::Handle(const Request &request, Answer &answer) {
     answer.Refuse(http::kStatusContentTooLarge, kReasonTooLarge);
     return;
   }
-  if (posting) {
-    Post(request, answer);
-  } else {
-    Get(request, answer);
+  switch (OwnRouteOf(head.method, head.path)) {
+    case OwnRoute::kHealth:
+      ReportHealth(answer);
+      break;
+    case OwnRoute::kSession:
+      m_Access.ReportSession(request, answer);
+      break;
+    case OwnRoute::kSignIn:
+      m_Access.SignIn(request, answer);
+      break;
+    case OwnRoute::kSignOut:
+      m_Access.SignOut(request, answer);
+      break;
+    case OwnRoute::kPassword:
+      m_Access.ChoosePassword(request, answer);
+      break;
+    case OwnRoute::kNone:
+      ServeOthers(request, answer);
+      break;
   }
   if (answer.PowerRequested() && m_pStartCheck != nullptr && !m_pStartCheck->KernelStartable()) {
     answer.RefuseInstead(http::kStatusConflict, kReasonKernelNotStartable);

@@ -151,6 +151,7 @@ export const es = {
   "editor.socket.note.twisted-pair": "Par trenzado, que tiene toda máquina salvo la de 1988.",
   "editor.into-a-new-one": "Esta es una de las máquinas que vienen con Previously, y esas no se pueden cambiar. Guardar como conserva tus cambios como una configuración tuya, con el nombre que elijas.",
   "editor.over-this-one": "{name} es una configuración tuya. Guardar escribe tus cambios de vuelta en ella.",
+  "editor.changed-while-naming": "La máquina cambió mientras se preguntaba su nombre, así que no se guardó nada. Vuelve a guardar para conservarla tal como la muestra ahora la ventana.",
   "ask.name.title": "Guardar la configuración",
   "button.save": "Guardar",
   "button.save-as": "Guardar como...",

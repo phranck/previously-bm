@@ -164,6 +164,7 @@ export const en = {
   "editor.socket.note.twisted-pair": "Twisted pair, which every machine but the 1988 one has.",
   "editor.into-a-new-one": "This is one of the machines that come with Previously, and those cannot be changed. Save As keeps your changes as a configuration of your own, under a name you choose.",
   "editor.over-this-one": "{name} is a configuration of your own. Save writes your changes back into it.",
+  "editor.changed-while-naming": "The machine changed while its name was asked for, so nothing was saved. Save again to keep it as the window shows it now.",
   "ask.name.title": "Save configuration",
   "button.save": "Save",
   "button.save-as": "Save As...",

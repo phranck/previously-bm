@@ -27,7 +27,7 @@ namespace prvsly::admin {
 
 namespace {
 
-constexpr std::string_view kPathSetup = "/api/setup";              ///< `GET`: the systems and the copy under way.
+// `GET kPathSetup` (`capabilities.hpp`) reads the systems and the copy under way; the set has no `POST` of it, so `Capabilities::Setup()` is `false`.
 constexpr std::string_view kPathDisk = "/api/disk";                ///< `POST`: the disk the machine boots.
 constexpr std::string_view kPathDisc = "/api/disc";                ///< `POST`: a disc into a drive.
 constexpr std::string_view kPathDiscEject = "/api/disc/eject";     ///< `POST`: a disc out of its drive.
@@ -192,7 +192,7 @@ void DiskRoutes::ShowSetup(Answer &answer) {
   }
   json::Writer &out = body->Begin();
   out.BeginObject();
-  WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), m_Job, m_pPlatform->Version(), m_Listings.systems);
+  WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), m_Job, m_pPlatform->Version(), m_Listings.systems, *m_pCapabilities);
   out.EndObject();
   Send(*body, http::kStatusOk, {}, answer);
 }
@@ -233,7 +233,7 @@ void DiskRoutes::Respond(bool ok, const Told &told, Tail tail, Answer &answer) {
     out.String(*told.job);
   }
   if (tail == Tail::kSetup) {
-    WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), m_Job, m_pPlatform->Version(), m_Listings.systems);
+    WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), m_Job, m_pPlatform->Version(), m_Listings.systems, *m_pCapabilities);
   } else {
     m_pStatus->WriteStatus(out);
   }

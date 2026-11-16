@@ -26,6 +26,13 @@
  * serves machines, a shared directory, or anything else that is a place with
  * things in it.
  *
+ * The shelf, the path and the contents are one stop for Tab each, and each
+ * answers the keyboard as it answers the pointer: Space is one click, so on
+ * the shelf it visits, on the path it goes back to that step, and in the
+ * contents it chooses, and Enter is a double click, which opens. Drawn anew,
+ * a band keeps the keyboard where it held it, on the thing standing for the
+ * same value where that is still there.
+ *
  * @attr status - The line under the shelf, where the page has nothing more
  *   particular to say.
  * @fires nx-path - A step of the path was chosen, carrying its index in
@@ -84,9 +91,20 @@ class NxViewer extends HTMLElement {
     this.status.className = "status";
     this.status.textContent = this.getAttribute("status") ?? "";
 
+    /* One row, which never wraps and scrolls sideways instead, so Left and
+       Right step along it and Up and Down are left to its scroller. The last
+       step is where you are, and it wears `chosen`, so the keyboard reaches
+       the path there. */
     /** @type {HTMLDivElement} */
     this.path = document.createElement("div");
     this.path.className = "path";
+    this.path.setAttribute("role", "listbox");
+    this.path.setAttribute("aria-orientation", "horizontal");
+    roveThrough(this.path,
+      () => [...this.path.querySelectorAll(":scope > nx-thing")]
+        .filter((step) => step instanceof HTMLElement)
+        .map((step) => /** @type {HTMLElement} */ (step)),
+      stepAlongARow);
     this.path.addEventListener("click", (event) => {
       const thing = closestTo(event, "nx-thing");
       if (!thing || !this.path.contains(thing)) return;

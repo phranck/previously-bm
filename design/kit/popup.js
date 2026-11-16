@@ -63,7 +63,7 @@ class NxPopup extends HTMLElement {
       if (event.detail === 0) this.openForKeys();
     });
     this.button.addEventListener("keydown", (event) => {
-      if (ENTRY_STEPS[event.key] === undefined) return;
+      if (COLUMN_STEPS[event.key] === undefined) return;
       event.preventDefault();
       this.openForKeys();
     });

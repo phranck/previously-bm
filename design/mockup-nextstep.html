@@ -1187,6 +1187,17 @@ nx-thing[chosen] { --mark: var(--white); }
 /* While a thing is being carried, the one it came from dims. */
 nx-thing[lifting] { opacity: var(--lifted); }
 
+/* The thing the keyboard is on wears the ring every control of this desk
+   wears for the keyboard, around its name, and never the browser's own. Not
+   the white of the chosen mark, which is what a menu entry the keyboard is on
+   wears: a shelf has a chosen thing as well, the arrows move the keyboard
+   without choosing, and the two have to be told apart. Around the name rather
+   than around the whole tile, because the name is what the white mark sits
+   behind and a ring as wide as the tile would take in the window's gray on
+   either side of a short one. */
+nx-thing:focus { outline: none; }
+nx-thing:focus-visible .name { outline: var(--focus-ring) solid var(--black); outline-offset: var(--focus-gap); }
+
 /* --- the panel that asks before it changes anything --------------------- */
 
 /* Every selector here begins at nx-ask, and the element itself is the layer
@@ -2333,6 +2344,7 @@ nx-leds .says::after {
  *
  *   base                               the tokens, the reset and the two edges
  *   desk                               what the desk remembers, and the gestures
+ *   keys                               the keyboard of a composite control: one stop for Tab, and arrows
  *   nx-window                          a frame that drags, resizes, closes and remembers
  *   nx-menu, nx-menu-item              the menu, and the entries that open windows
  *   nx-popup                           a button that brings up a list of choices while it is held
@@ -2941,6 +2953,376 @@ function between(start, end, part) {
   return Math.round(start + (end - start) * part);
 }
 
+/* --- the keyboard every composite control shares ------------------------- */
+
+/**
+ * The arrow keys that step down and up a column, and how far each goes:
+ * `ArrowDown` one item on and `ArrowUp` one back. A menu, a pop-up list and
+ * the dock are columns, and a pop-up button opens its list on either key.
+ * @type {Readonly<Record<string, number>>}
+ */
+const COLUMN_STEPS = Object.freeze({ ArrowDown: 1, ArrowUp: -1 });
+
+/**
+ * The arrow keys that step along a row, and how far each goes: `ArrowRight`
+ * one item on and `ArrowLeft` one back. The File Viewer's path and the floor
+ * are rows.
+ * @type {Readonly<Record<string, number>>}
+ */
+const ROW_STEPS = Object.freeze({ ArrowRight: 1, ArrowLeft: -1 });
+
+/**
+ * Which way each arrow key looks across a layout that wraps, such as a shelf
+ * whose things run on into a second row. `across` is `true` for the two that
+ * look along a row and `false` for the two that look from row to row, and
+ * `forward` is `true` for right and down and `false` for left and up.
+ * @type {Readonly<Record<string, {across: boolean, forward: boolean}>>}
+ */
+const ARROW_WAYS = Object.freeze({
+  ArrowRight: { across: true, forward: true },
+  ArrowLeft: { across: true, forward: false },
+  ArrowDown: { across: false, forward: true },
+  ArrowUp: { across: false, forward: false },
+});
+
+/** The key that does what one click does, Space, as `KeyboardEvent.key`
+ *  names it. */
+const CLICK_KEY = " ";
+
+/** The key that does what a double click does: Enter. In a menu or a pop-up
+ *  list, where one click already acts, it chooses as Space does. */
+const DOUBLE_CLICK_KEY = "Enter";
+
+/** The key that goes to the first item the keyboard may stand on: Home. */
+const FIRST_KEY = "Home";
+
+/** The key that goes to the last item the keyboard may stand on: End. */
+const LAST_KEY = "End";
+
+/** The key that takes away a control that comes and goes, such as a context
+ *  menu: Escape. */
+const ESCAPE_KEY = "Escape";
+
+/** The key that moves on to the next stop of the page: Tab. */
+const TAB_KEY = "Tab";
+
+/**
+ * The attributes that decide whether an item may hold the keyboard, which is
+ * what `holdOneTabStop()` watches for: `hidden`, `disabled`, and `away`, the
+ * menu's word for an entry the page has taken out of it.
+ * @type {readonly string[]}
+ */
+const USABLE_ATTRIBUTES = Object.freeze(["hidden", "disabled", "away"]);
+
+/**
+ * How far one edge may reach past another and still count as beyond it, in
+ * the desk's pixels. One, because a desk drawn at 125 or 150 per cent rounds
+ * edges that touch to a pixel apart either way.
+ */
+const EDGE_SLACK_PX = 1;
+
+/**
+ * The items of a composite control that the keyboard may stand on: showing,
+ * not taken away by the page, and not grayed. A grayed item would do nothing,
+ * so the keyboard passes it by, as the pointer lights nothing on it.
+ * @param {Iterable<Element>} items - Every item of the control.
+ * @returns {HTMLElement[]} Those of them it may stand on, in the same order.
+ */
+function usableItems(items) {
+  return [...items]
+    .filter((item) => item instanceof HTMLElement
+      && !USABLE_ATTRIBUTES.some((attribute) => item.hasAttribute(attribute)))
+    .map((item) => /** @type {HTMLElement} */ (item));
+}
+
+/**
+ * Gives the keyboard to an item and brings it into view inside the scroller
+ * it stands in, if it stands in one.
+ * @param {HTMLElement} item - What takes the keyboard.
+ *
+ * Only that scroller moves, and only as far as it has to. The browser's own
+ * scrolling on focus would move every box around the item as well, the desk
+ * included, and the desk hides its overflow, so a desk scrolled that way stays
+ * scrolled with no bar to bring it back.
+ *
+ * The item comes into view with the room the view leaves around what it holds,
+ * its padding, so the first row comes back to where it stood before anything
+ * was scrolled rather than against the view's edge.
+ */
+function standOnItem(item) {
+  item.focus({ preventScroll: true });
+  const view = item.closest("nx-scroller")?.view;
+  if (!view || !view.contains(item)) return;
+  const shown = deskRect(view);
+  const own = deskRect(item);
+  const air = getComputedStyle(view);
+  const padTop = parseFloat(air.paddingTop) || 0;
+  const padLeft = parseFloat(air.paddingLeft) || 0;
+  view.scrollTop += overhang(own.top - padTop,
+    own.height + padTop + (parseFloat(air.paddingBottom) || 0), shown.top, view.clientHeight);
+  view.scrollLeft += overhang(own.left - padLeft,
+    own.width + padLeft + (parseFloat(air.paddingRight) || 0), shown.left, view.clientWidth);
+}
+
+/**
+ * How far a view has to scroll along one axis to show the whole of an item,
+ * or as much of it as fits, starting with its near edge.
+ * @param {number} start - Where the item begins along that axis.
+ * @param {number} length - How long it is.
+ * @param {number} viewStart - Where the view begins.
+ * @param {number} viewLength - How much of it is showing.
+ * @returns {number} How far to scroll on, negative for back and 0 where the
+ *   item is in view already. Whole pixels, rounded away from the item's
+ *   edge, because a browser keeps a scroll offset in whole pixels and drops
+ *   the fraction, which on a desk drawn at 125 per cent leaves the edge of the
+ *   item a pixel outside the view.
+ */
+function overhang(start, length, viewStart, viewLength) {
+  if (start < viewStart) return Math.floor(start - viewStart);
+  const past = (start + length) - (viewStart + viewLength);
+  return past > 0 ? Math.ceil(Math.min(past, start - viewStart)) : 0;
+}
+
+/**
+ * The item an arrow key reaches from another, by where both are drawn now.
+ * @param {HTMLElement} from - The item the keyboard is on.
+ * @param {string} key - The arrow, as `KeyboardEvent.key` names it.
+ * @param {HTMLElement[]} items - The items it may go to, `from` among them.
+ * @returns {HTMLElement | null} The nearest item that way, or `null` where
+ *   there is none, which leaves the key to the browser.
+ *
+ * For a layout that wraps, where the rows are whatever the width allows. A row
+ * is what the wrapping makes, so Left and Right stay in the row the keyboard
+ * is in and stop at its ends. Up and Down go to the nearest row that way and,
+ * in it, to the item standing nearest the keyboard's column, which may be the
+ * last one of a row that is shorter.
+ *
+ * Measured when the key is pressed, so a window made narrower is answered by
+ * its new rows.
+ */
+function nearestThatWay(from, key, items) {
+  const way = ARROW_WAYS[key];
+  if (!way) return null;
+  const here = deskRect(from);
+  /** Every item that way: how far beyond the keyboard's item it lies, and how
+   *  far its middle stands off the keyboard's row or column.
+   *  @type {{item: HTMLElement, gap: number, aside: number}[]} */
+  const beyond = [];
+  for (const item of items) {
+    if (item === from) continue;
+    const there = deskRect(item);
+    const gap = way.across
+      ? gapBetween(here.left, here.width, there.left, there.width, way.forward)
+      : gapBetween(here.top, here.height, there.top, there.height, way.forward);
+    if (gap < -EDGE_SLACK_PX) continue;
+    const sameRow = there.top < here.top + here.height && there.top + there.height > here.top;
+    if (way.across && !sameRow) continue;
+    const aside = way.across
+      ? Math.abs((there.top + there.height / 2) - (here.top + here.height / 2))
+      : Math.abs((there.left + there.width / 2) - (here.left + here.width / 2));
+    beyond.push({ item, gap, aside });
+  }
+  if (beyond.length === 0) return null;
+  const nearest = Math.min(...beyond.map((candidate) => candidate.gap));
+  return beyond
+    .filter((candidate) => candidate.gap <= nearest + EDGE_SLACK_PX)
+    .reduce((best, candidate) => (candidate.aside < best.aside ? candidate : best))
+    .item;
+}
+
+/**
+ * How far one box lies beyond another along one axis.
+ * @param {number} start - Where the box the keyboard is on begins.
+ * @param {number} length - How long it is.
+ * @param {number} otherStart - Where the other box begins.
+ * @param {number} otherLength - How long that one is.
+ * @param {boolean} forward - `true` to look right or down, `false` to look
+ *   left or up.
+ * @returns {number} The room between the two, negative where they overlap.
+ */
+function gapBetween(start, length, otherStart, otherLength, forward) {
+  return forward
+    ? otherStart - (start + length)
+    : start - (otherStart + otherLength);
+}
+
+/**
+ * The item one step along a row from another, without wrapping around at the
+ * ends.
+ * @param {HTMLElement} from - The item the keyboard is on.
+ * @param {string} key - The arrow, as `KeyboardEvent.key` names it.
+ * @param {HTMLElement[]} items - The items it may go to, in the order of the
+ *   row.
+ * @returns {HTMLElement | null} The next item that way, or `null` for an
+ *   arrow `ROW_STEPS` does not name and at either end, which leaves the key to
+ *   the browser.
+ */
+function stepAlongARow(from, key, items) {
+  return stepAlong(from, key, items, ROW_STEPS);
+}
+
+/**
+ * The item one step down or up a column from another, without wrapping around
+ * at the ends.
+ * @param {HTMLElement} from - The item the keyboard is on.
+ * @param {string} key - The arrow, as `KeyboardEvent.key` names it.
+ * @param {HTMLElement[]} items - The items it may go to, from the top.
+ * @returns {HTMLElement | null} The next item that way, or `null` for an
+ *   arrow `COLUMN_STEPS` does not name and at either end.
+ */
+function stepDownAColumn(from, key, items) {
+  return stepAlong(from, key, items, COLUMN_STEPS);
+}
+
+/**
+ * The item one step from another in a single line of them.
+ * @param {HTMLElement} from - The item the keyboard is on.
+ * @param {string} key - The arrow pressed.
+ * @param {HTMLElement[]} items - The line, in order.
+ * @param {Readonly<Record<string, number>>} steps - Which arrows step along
+ *   it and how far: `ROW_STEPS` or `COLUMN_STEPS`.
+ * @returns {HTMLElement | null} The item that far on, or `null` where the key
+ *   is not one of `steps` or the step runs off either end.
+ */
+function stepAlong(from, key, items, steps) {
+  const step = steps[key];
+  const here = items.indexOf(from);
+  if (step === undefined || here < 0) return null;
+  return items[here + step] ?? null;
+}
+
+/**
+ * Where an arrow key takes the keyboard in a composite control:
+ * `nearestThatWay`, `stepAlongARow` or `stepDownAColumn`.
+ * @typedef {(from: HTMLElement, key: string, items: HTMLElement[]) => HTMLElement | null} ArrowAnswer
+ */
+
+/**
+ * Keeps exactly one item of a composite control in the Tab order, so the
+ * control is one stop however many items it holds, and Tab comes back to the
+ * item the keyboard last stood on.
+ * @param {HTMLElement} host - The control. It hears the keyboard arrive on its
+ *   items and watches them change.
+ * @param {() => HTMLElement[]} items - Every item it holds, usable or not, in
+ *   the order the control reads them.
+ *
+ * The stop is the item the keyboard last stood on while that is still usable,
+ * otherwise an item standing for the same thing, by its `value`, then the
+ * chosen one, then the first usable one. So a shelf drawn anew keeps the stop
+ * on the thing it was on where that thing is still there.
+ *
+ * The keyboard is moved as well, in two cases: off an item that has just been
+ * grayed or hidden, and back into the control where the item that held it was
+ * taken away, which is what happens when the File Viewer shows a folder's
+ * contents in place of the folder's. Anywhere else the keyboard stays where it
+ * is.
+ */
+function holdOneTabStop(host, items) {
+  /** @type {HTMLElement | null} The item the keyboard last stood on here,
+   *  `null` until it has stood on one. */
+  let last = null;
+  /** Whether the keyboard is on one of the items, which it stays while the
+   *  item it is on is taken out of the page. `false` until it arrives. */
+  let holding = false;
+
+  host.addEventListener("focusin", (event) => {
+    const item = event.target;
+    if (!(item instanceof HTMLElement) || !usableItems(items()).includes(item)) return;
+    for (const each of items()) each.tabIndex = each === item ? 0 : -1;
+    last = item;
+    holding = true;
+  });
+  host.addEventListener("focusout", (event) => {
+    const going = event.relatedTarget;
+    if (going instanceof Node && host.contains(going)) return;
+    /* An item taken out of the page while it holds the keyboard is not the
+       keyboard going somewhere else. */
+    if (event.target instanceof Node && !event.target.isConnected) return;
+    holding = false;
+  });
+
+  const keep = () => {
+    const all = items();
+    const usable = usableItems(all);
+    const value = last?.getAttribute("value") ?? null;
+    const stop = (last && usable.includes(last) ? last : undefined)
+      ?? (value === null ? undefined : usable.find((each) => each.getAttribute("value") === value))
+      ?? usable.find((each) => each.hasAttribute("chosen"))
+      ?? usable[0];
+    for (const each of all) each.tabIndex = each === stop ? 0 : -1;
+
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && all.includes(focused) && !usable.includes(focused)) {
+      if (stop) standOnItem(stop);
+      else focused.blur();
+      return;
+    }
+    const lost = !focused || focused === document.body || !focused.isConnected;
+    if (holding && lost && last && !last.isConnected) {
+      if (stop) standOnItem(stop);
+      else holding = false;
+    }
+  };
+  new MutationObserver(keep).observe(host, {
+    subtree: true, childList: true, attributes: true, attributeFilter: [...USABLE_ATTRIBUTES],
+  });
+  keep();
+}
+
+/**
+ * Answers a key pressed on an item of a composite control whose keyboard
+ * mirrors its pointer.
+ * @param {KeyboardEvent} event - The key, pressed on one of its items.
+ * @param {HTMLElement[]} items - The usable items, in the order the control
+ *   reads them, which is the order Home and End go by.
+ * @param {ArrowAnswer} arrows - Where an arrow key goes from the item.
+ *
+ * Space does what one click on the item does and Enter what a double click
+ * does, by raising a `click` or a `dblclick` on it, so whoever listens for the
+ * pointer hears the keyboard without a second listener. Home and End go to the first
+ * and the last item. An arrow goes where `arrows` says, and where it says
+ * nowhere the key is left to the browser, which scrolls with it. So is every
+ * key held with Option, Control or Command, which a control may give a meaning
+ * of its own.
+ */
+function keyThroughItems(event, items, arrows) {
+  const here = event.target;
+  if (!(here instanceof HTMLElement) || !items.includes(here)) return;
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+
+  if (event.key === CLICK_KEY) {
+    event.preventDefault();
+    here.click();
+    return;
+  }
+  if (event.key === DOUBLE_CLICK_KEY) {
+    event.preventDefault();
+    here.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2 }));
+    return;
+  }
+
+  const next = event.key === FIRST_KEY ? items[0]
+    : event.key === LAST_KEY ? items[items.length - 1]
+      : arrows(here, event.key, items);
+  if (!next) return;
+  event.preventDefault();
+  standOnItem(next);
+}
+
+/**
+ * Gives a composite control the keyboard: one stop in the Tab order, the keys
+ * `keyThroughItems()` answers, and arrows that go where `arrows` says.
+ * @param {HTMLElement} host - The control.
+ * @param {() => HTMLElement[]} items - Every item it holds, usable or not, in
+ *   the order the control reads them.
+ * @param {ArrowAnswer} arrows - `nearestThatWay` for a layout that wraps,
+ *   `stepAlongARow` for a row and `stepDownAColumn` for a column.
+ */
+function roveThrough(host, items, arrows) {
+  holdOneTabStop(host, items);
+  host.addEventListener("keydown", (event) => keyThroughItems(event, usableItems(items()), arrows));
+}
+
 /* --- nx-window ---------------------------------------------------------- */
 
 /**
@@ -3277,28 +3659,25 @@ class NxWindow extends HTMLElement {
 /* --- nx-menu ------------------------------------------------------------ */
 
 /**
- * The keys that step through a column of entries, and how far each one goes:
- * `ArrowDown` one entry on and `ArrowUp` one back. `Home` and `End` go to the
- * first and the last entry, a place rather than a distance, so
- * `keyThroughEntries()` answers them apart. A pop-up button opens its list on
- * either of these keys as well.
- * @type {Readonly<Record<string, number>>}
- */
-const ENTRY_STEPS = Object.freeze({ ArrowDown: 1, ArrowUp: -1 });
-
-/**
- * The entries of a column that the keyboard may stand on: showing, not taken
- * away by the page, and not greyed. A greyed entry would do nothing, so the
- * keyboard passes it by, as the pointer lights nothing on it.
+ * Every entry of a column, usable or not.
  * @param {Element} column - A menu or a pop-up list, whose entries are its own
  *   children.
+ * @returns {HTMLElement[]} Its entries, in the order they are drawn.
+ */
+function entriesOf(column) {
+  return [...column.querySelectorAll(":scope > nx-menu-item")]
+    .filter((entry) => entry instanceof HTMLElement)
+    .map((entry) => /** @type {HTMLElement} */ (entry));
+}
+
+/**
+ * The entries of a column that the keyboard may stand on, as `usableItems()`
+ * says: showing, not taken away by the page, and not grayed.
+ * @param {Element} column - A menu or a pop-up list.
  * @returns {HTMLElement[]} Those entries, in the order they are drawn.
  */
 function usableEntries(column) {
-  return [...column.querySelectorAll(":scope > nx-menu-item")]
-    .filter((entry) => entry instanceof HTMLElement && !entry.hidden
-      && !entry.hasAttribute("away") && !entry.hasAttribute("disabled"))
-    .map((entry) => /** @type {HTMLElement} */ (entry));
+  return usableItems(entriesOf(column));
 }
 
 /**
@@ -3329,7 +3708,7 @@ function keyThroughEntries(column, event, answers) {
   const entries = usableEntries(column);
   if (entries.length === 0) return;
   const here = entries.indexOf(/** @type {HTMLElement} */ (event.target));
-  const step = ENTRY_STEPS[event.key];
+  const step = COLUMN_STEPS[event.key];
 
   /** @type {HTMLElement | undefined} */
   let next;
@@ -3337,16 +3716,16 @@ function keyThroughEntries(column, event, answers) {
     /* From nowhere, down goes to the first entry and up to the last. */
     const from = here < 0 ? (step > 0 ? -1 : 0) : here;
     next = entries[(from + step + entries.length) % entries.length];
-  } else if (event.key === "Home") {
+  } else if (event.key === FIRST_KEY) {
     next = entries[0];
-  } else if (event.key === "End") {
+  } else if (event.key === LAST_KEY) {
     next = entries[entries.length - 1];
-  } else if (event.key === "Enter" || event.key === " ") {
+  } else if (event.key === DOUBLE_CLICK_KEY || event.key === CLICK_KEY) {
     if (here < 0) return;
     event.preventDefault();
     answers.choose(entries[here]);
     return;
-  } else if ((event.key === "Escape" || event.key === "Tab") && answers.leave) {
+  } else if ((event.key === ESCAPE_KEY || event.key === TAB_KEY) && answers.leave) {
     event.preventDefault();
     answers.leave();
     return;
@@ -3354,7 +3733,7 @@ function keyThroughEntries(column, event, answers) {
     return;
   }
   event.preventDefault();
-  next?.focus();
+  if (next) standOnItem(next);
 }
 
 /**
@@ -3403,13 +3782,10 @@ class NxMenu extends HTMLElement {
       choose: (entry) => entry.click(),
       leave: this.hasAttribute("context") ? () => this.close() : undefined,
     }));
-    this.addEventListener("focusin", (event) => this.standOn(event.target));
-    /* The page greys and hides entries as the application in front changes,
-       and an entry the keyboard is on may be the one that goes. */
-    new MutationObserver(() => this.keepTheTabStop()).observe(this, {
-      subtree: true, attributes: true, attributeFilter: ["hidden", "disabled", "away"],
-    });
-    this.keepTheTabStop();
+    /* The page grays and hides entries as the application in front changes,
+       and an entry the keyboard is on may be the one that goes, which the one
+       stop in the Tab order answers by handing the keyboard on. */
+    holdOneTabStop(this, () => entriesOf(this));
 
     /* A menu that answers a right click is the same menu, put where the
        pointer is and taken away again. It is not carried about and not
@@ -3469,39 +3845,6 @@ class NxMenu extends HTMLElement {
     /* The foot of the menu is drawn on the last entry that is showing, which
        is not the last child once some of them are hidden. */
     last?.setAttribute("last", "");
-  }
-
-  /**
-   * Makes the entry the keyboard has come to the menu's one stop in the Tab
-   * order, so Tab comes back to it.
-   * @param {EventTarget | null} entry - What took the keyboard inside the menu.
-   */
-  standOn(entry) {
-    if (!(entry instanceof HTMLElement) || !usableEntries(this).includes(entry)) return;
-    for (const each of this.querySelectorAll(":scope > nx-menu-item")) {
-      if (each instanceof HTMLElement) each.tabIndex = each === entry ? 0 : -1;
-    }
-  }
-
-  /**
-   * Keeps exactly one usable entry in the Tab order, the one the keyboard last
-   * stood on while it is still usable and the first usable one otherwise, and
-   * moves the keyboard off an entry that has just been greyed or hidden, so no
-   * entry that cannot be used holds it.
-   */
-  keepTheTabStop() {
-    const usable = usableEntries(this);
-    const entries = [...this.querySelectorAll(":scope > nx-menu-item")]
-      .filter((each) => each instanceof HTMLElement)
-      .map((each) => /** @type {HTMLElement} */ (each));
-    const stop = usable.find((each) => each.tabIndex === 0) ?? usable[0];
-    for (const each of entries) each.tabIndex = each === stop ? 0 : -1;
-
-    const focused = document.activeElement;
-    if (focused instanceof HTMLElement && entries.includes(focused) && !usable.includes(focused)) {
-      if (stop) stop.focus();
-      else focused.blur();
-    }
   }
 
   /**
@@ -3687,7 +4030,7 @@ class NxPopup extends HTMLElement {
       if (event.detail === 0) this.openForKeys();
     });
     this.button.addEventListener("keydown", (event) => {
-      if (ENTRY_STEPS[event.key] === undefined) return;
+      if (COLUMN_STEPS[event.key] === undefined) return;
       event.preventDefault();
       this.openForKeys();
     });
@@ -4628,17 +4971,36 @@ NxScroller.ROUNDING = 1;         /* what two sizes rounded to whole pixels can d
 
 /* --- nx-shelf and nx-thing ---------------------------------------------- */
 
-/** A floor of icons, of which at most one is chosen at a time. */
+/**
+ * A floor of icons, of which at most one is chosen at a time.
+ *
+ * It is a `listbox` and each thing an `option`, the chosen one
+ * `aria-selected`. The keyboard reaches it as one stop in the Tab order and
+ * moves as `roveThrough()` says, with the arrows going by where the things are
+ * drawn, because a shelf wraps its things into as many rows as its width
+ * leaves. Space does what one click does, which chooses, and Enter what a
+ * double click does, which opens. A grayed thing is passed by.
+ */
 class NxShelf extends HTMLElement {
   connectedCallback() {
     if (this.ready) return;
     this.ready = true;
+    if (!this.hasAttribute("role")) this.setAttribute("role", "listbox");
     this.addEventListener("click", (event) => {
       const thing = closestTo(event, "nx-thing");
       if (!thing || !this.contains(thing)) return;
       if (thing.hasAttribute("disabled")) return;
       this.choose(thing);
     });
+    roveThrough(this, () => this.things, nearestThatWay);
+  }
+
+  /** @returns {HTMLElement[]} The things on this shelf, in the order they are
+   *  drawn, which is row by row. */
+  get things() {
+    return [...this.querySelectorAll(":scope > nx-thing")]
+      .filter((thing) => thing instanceof HTMLElement)
+      .map((thing) => /** @type {HTMLElement} */ (thing));
   }
 
   /** @param {HTMLElement} thing - The one to mark, clearing the others. */
@@ -4657,11 +5019,19 @@ class NxShelf extends HTMLElement {
  *   carried or opened.
  * @attr dockable - It is an application, so the dock takes it when it is
  *   carried there.
+ * @attr disabled - Gray it: it is not carried, not opened, not chosen, and the
+ *   keyboard passes it by. Said to assistive technology through
+ *   `aria-disabled`.
+ *
+ * It is an `option` unless whatever built it named another role first, and
+ * says whether it is chosen through `aria-selected`, which follows `chosen`
+ * whenever the page sets or clears it.
  */
 class NxThing extends HTMLElement {
   connectedCallback() {
     if (this.ready) return;
     this.ready = true;
+    if (!this.hasAttribute("role")) this.setAttribute("role", "option");
 
     const slot = document.createElement("span");
     slot.className = "slot art";
@@ -4678,13 +5048,19 @@ class NxThing extends HTMLElement {
     this.art = art;
 
     if (this.hasAttribute("value")) this.carry();
-    this.draggable = this.canBeUsed;
+    this.attributeChangedCallback();
   }
 
-  /** Watched so that switching a thing off takes its drag handle with it. */
-  static get observedAttributes() { return ["disabled"]; }
+  /** The attributes whose changes `attributeChangedCallback()` hears:
+   *  `disabled`, which takes the drag handle with it and which
+   *  `aria-disabled` repeats, and `chosen`, which `aria-selected` repeats. */
+  static get observedAttributes() { return ["disabled", "chosen"]; }
 
+  /** Says whether it is grayed and whether it is chosen, and lets it be lifted
+   *  only while it can be used, each time the page changes either. */
   attributeChangedCallback() {
+    this.setAttribute("aria-disabled", String(this.hasAttribute("disabled")));
+    this.setAttribute("aria-selected", String(this.hasAttribute("chosen")));
     if (this.ready) this.draggable = this.canBeUsed;
   }
 
@@ -5163,6 +5539,13 @@ class NxNotifications extends HTMLElement {
  * serves machines, a shared directory, or anything else that is a place with
  * things in it.
  *
+ * The shelf, the path and the contents are one stop for Tab each, and each
+ * answers the keyboard as it answers the pointer: Space is one click, so on
+ * the shelf it visits, on the path it goes back to that step, and in the
+ * contents it chooses, and Enter is a double click, which opens. Drawn anew,
+ * a band keeps the keyboard where it held it, on the thing standing for the
+ * same value where that is still there.
+ *
  * @attr status - The line under the shelf, where the page has nothing more
  *   particular to say.
  * @fires nx-path - A step of the path was chosen, carrying its index in
@@ -5221,9 +5604,20 @@ class NxViewer extends HTMLElement {
     this.status.className = "status";
     this.status.textContent = this.getAttribute("status") ?? "";
 
+    /* One row, which never wraps and scrolls sideways instead, so Left and
+       Right step along it and Up and Down are left to its scroller. The last
+       step is where you are, and it wears `chosen`, so the keyboard reaches
+       the path there. */
     /** @type {HTMLDivElement} */
     this.path = document.createElement("div");
     this.path.className = "path";
+    this.path.setAttribute("role", "listbox");
+    this.path.setAttribute("aria-orientation", "horizontal");
+    roveThrough(this.path,
+      () => [...this.path.querySelectorAll(":scope > nx-thing")]
+        .filter((step) => step instanceof HTMLElement)
+        .map((step) => /** @type {HTMLElement} */ (step)),
+      stepAlongARow);
     this.path.addEventListener("click", (event) => {
       const thing = closestTo(event, "nx-thing");
       if (!thing || !this.path.contains(thing)) return;
@@ -5897,12 +6291,19 @@ export function defineTheKit() {
 }
 
 export {
+  ARROW_WAYS,
   CHART_COLUMNS,
   CHART_LAMPS,
+  CLICK_KEY,
+  COLUMN_STEPS,
   DESK_WAS_NEW,
-  ENTRY_STEPS,
+  DOUBLE_CLICK_KEY,
+  EDGE_SLACK_PX,
+  ESCAPE_KEY,
+  FIRST_KEY,
   FLIGHT_MS,
   GRIP_PX,
+  LAST_KEY,
   LEDS_ARRIVED,
   LEDS_FOLLOW_MS,
   LEDS_HOT_FROM,
@@ -5926,9 +6327,12 @@ export {
   NxTile,
   NxViewer,
   NxWindow,
+  ROW_STEPS,
   SLIDE_MS,
   STORE,
   SVG_NS,
+  TAB_KEY,
+  USABLE_ATTRIBUTES,
   WAYS,
   ZOOM_MS,
   ZOOM_RECTANGLES,
@@ -5941,21 +6345,33 @@ export {
   deskRoom,
   deskScale,
   draggable,
+  entriesOf,
   fly,
+  gapBetween,
   gatherWindows,
   gesture,
+  holdOneTabStop,
   keyThroughEntries,
+  keyThroughItems,
   liftable,
+  nearestThatWay,
   onDesk,
+  overhang,
   pictureOf,
   readState,
   recall,
   remember,
   restoreFront,
+  roveThrough,
   setDeskScale,
   showArt,
+  standOnItem,
+  stepAlong,
+  stepAlongARow,
+  stepDownAColumn,
   stillness,
   usableEntries,
+  usableItems,
   zoom,
 };
 /* END KIT SCRIPT */

@@ -1,28 +1,25 @@
 /* --- nx-menu ------------------------------------------------------------ */
 
 /**
- * The keys that step through a column of entries, and how far each one goes:
- * `ArrowDown` one entry on and `ArrowUp` one back. `Home` and `End` go to the
- * first and the last entry, a place rather than a distance, so
- * `keyThroughEntries()` answers them apart. A pop-up button opens its list on
- * either of these keys as well.
- * @type {Readonly<Record<string, number>>}
- */
-const ENTRY_STEPS = Object.freeze({ ArrowDown: 1, ArrowUp: -1 });
-
-/**
- * The entries of a column that the keyboard may stand on: showing, not taken
- * away by the page, and not greyed. A greyed entry would do nothing, so the
- * keyboard passes it by, as the pointer lights nothing on it.
+ * Every entry of a column, usable or not.
  * @param {Element} column - A menu or a pop-up list, whose entries are its own
  *   children.
+ * @returns {HTMLElement[]} Its entries, in the order they are drawn.
+ */
+function entriesOf(column) {
+  return [...column.querySelectorAll(":scope > nx-menu-item")]
+    .filter((entry) => entry instanceof HTMLElement)
+    .map((entry) => /** @type {HTMLElement} */ (entry));
+}
+
+/**
+ * The entries of a column that the keyboard may stand on, as `usableItems()`
+ * says: showing, not taken away by the page, and not grayed.
+ * @param {Element} column - A menu or a pop-up list.
  * @returns {HTMLElement[]} Those entries, in the order they are drawn.
  */
 function usableEntries(column) {
-  return [...column.querySelectorAll(":scope > nx-menu-item")]
-    .filter((entry) => entry instanceof HTMLElement && !entry.hidden
-      && !entry.hasAttribute("away") && !entry.hasAttribute("disabled"))
-    .map((entry) => /** @type {HTMLElement} */ (entry));
+  return usableItems(entriesOf(column));
 }
 
 /**
@@ -53,7 +50,7 @@ function keyThroughEntries(column, event, answers) {
   const entries = usableEntries(column);
   if (entries.length === 0) return;
   const here = entries.indexOf(/** @type {HTMLElement} */ (event.target));
-  const step = ENTRY_STEPS[event.key];
+  const step = COLUMN_STEPS[event.key];
 
   /** @type {HTMLElement | undefined} */
   let next;
@@ -61,16 +58,16 @@ function keyThroughEntries(column, event, answers) {
     /* From nowhere, down goes to the first entry and up to the last. */
     const from = here < 0 ? (step > 0 ? -1 : 0) : here;
     next = entries[(from + step + entries.length) % entries.length];
-  } else if (event.key === "Home") {
+  } else if (event.key === FIRST_KEY) {
     next = entries[0];
-  } else if (event.key === "End") {
+  } else if (event.key === LAST_KEY) {
     next = entries[entries.length - 1];
-  } else if (event.key === "Enter" || event.key === " ") {
+  } else if (event.key === DOUBLE_CLICK_KEY || event.key === CLICK_KEY) {
     if (here < 0) return;
     event.preventDefault();
     answers.choose(entries[here]);
     return;
-  } else if ((event.key === "Escape" || event.key === "Tab") && answers.leave) {
+  } else if ((event.key === ESCAPE_KEY || event.key === TAB_KEY) && answers.leave) {
     event.preventDefault();
     answers.leave();
     return;
@@ -78,7 +75,7 @@ function keyThroughEntries(column, event, answers) {
     return;
   }
   event.preventDefault();
-  next?.focus();
+  if (next) standOnItem(next);
 }
 
 /**
@@ -127,13 +124,10 @@ class NxMenu extends HTMLElement {
       choose: (entry) => entry.click(),
       leave: this.hasAttribute("context") ? () => this.close() : undefined,
     }));
-    this.addEventListener("focusin", (event) => this.standOn(event.target));
-    /* The page greys and hides entries as the application in front changes,
-       and an entry the keyboard is on may be the one that goes. */
-    new MutationObserver(() => this.keepTheTabStop()).observe(this, {
-      subtree: true, attributes: true, attributeFilter: ["hidden", "disabled", "away"],
-    });
-    this.keepTheTabStop();
+    /* The page grays and hides entries as the application in front changes,
+       and an entry the keyboard is on may be the one that goes, which the one
+       stop in the Tab order answers by handing the keyboard on. */
+    holdOneTabStop(this, () => entriesOf(this));
 
     /* A menu that answers a right click is the same menu, put where the
        pointer is and taken away again. It is not carried about and not
@@ -193,39 +187,6 @@ class NxMenu extends HTMLElement {
     /* The foot of the menu is drawn on the last entry that is showing, which
        is not the last child once some of them are hidden. */
     last?.setAttribute("last", "");
-  }
-
-  /**
-   * Makes the entry the keyboard has come to the menu's one stop in the Tab
-   * order, so Tab comes back to it.
-   * @param {EventTarget | null} entry - What took the keyboard inside the menu.
-   */
-  standOn(entry) {
-    if (!(entry instanceof HTMLElement) || !usableEntries(this).includes(entry)) return;
-    for (const each of this.querySelectorAll(":scope > nx-menu-item")) {
-      if (each instanceof HTMLElement) each.tabIndex = each === entry ? 0 : -1;
-    }
-  }
-
-  /**
-   * Keeps exactly one usable entry in the Tab order, the one the keyboard last
-   * stood on while it is still usable and the first usable one otherwise, and
-   * moves the keyboard off an entry that has just been greyed or hidden, so no
-   * entry that cannot be used holds it.
-   */
-  keepTheTabStop() {
-    const usable = usableEntries(this);
-    const entries = [...this.querySelectorAll(":scope > nx-menu-item")]
-      .filter((each) => each instanceof HTMLElement)
-      .map((each) => /** @type {HTMLElement} */ (each));
-    const stop = usable.find((each) => each.tabIndex === 0) ?? usable[0];
-    for (const each of entries) each.tabIndex = each === stop ? 0 : -1;
-
-    const focused = document.activeElement;
-    if (focused instanceof HTMLElement && entries.includes(focused) && !usable.includes(focused)) {
-      if (stop) stop.focus();
-      else focused.blur();
-    }
   }
 
   /**

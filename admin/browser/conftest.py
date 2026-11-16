@@ -1,14 +1,15 @@
 """The real service and a real browser, for what only a browser can show.
 
 Layout is the browser's, so a scroller that reads the wrong size or misses a
-change can only be caught in one. These run in Safari Technology Preview
-through its own `safaridriver`, which drives a browser of its own beside any
-Safari that is open, and against the service itself, started here with a home
-and a state directory of its own under the test's temporary directory.
+change can only be caught in one. These run in Playwright's WebKit, the engine
+Safari uses, without a window. Nothing comes up on the screen, and a key
+pressed reaches the page whatever is in front there. They run against the
+service itself, started here with a home and a state directory of its own
+under the test's temporary directory.
 
 They drive a browser, so they are not part of `make check`. `make browser`
-runs them, and they skip where Safari Technology Preview or Selenium is not
-there, which is every machine but a Mac set up for it.
+installs the WebKit build and runs them, and they skip where Playwright is not
+installed.
 """
 
 import pathlib
@@ -22,32 +23,39 @@ import pytest
 
 from previously import discs, systems
 
-webdriver = pytest.importorskip("selenium.webdriver")
+sync_api = pytest.importorskip("playwright.sync_api")
 
+#: This directory's parent, `admin/`, which the service is started in.
 ADMIN = pathlib.Path(__file__).resolve().parent.parent
-SAFARI = pathlib.Path("/Applications/Safari Technology Preview.app/Contents/MacOS/safaridriver")
 
-#: Large enough that the desk lays out as on a desktop rather than a phone.
+#: The size of the page each test sees, in CSS pixels. Large enough that the
+#: desk lays out as on a desktop rather than a phone.
 WINDOW = {"width": 1700, "height": 1150}
 
-#: How long the service may take to answer after it is started.
+#: How long the service may take to answer after it is started, in seconds.
 START_SECONDS = 15
 
-#: How long a new desk's greeting may take to come up, in seconds. It comes up
-#: once the service has said which version it is, so after the page has loaded.
-GREETING_SECONDS = 10
+#: How long one look at whether the service answers may take, in seconds.
+PROBE_SECONDS = 1
 
-#: How often the greeting is looked for while it is awaited, in seconds.
-POLL_SECONDS = 0.1
+#: How long to wait between two looks at whether the service answers, in
+#: seconds.
+POLL_SECONDS = 0.2
 
-#: Whether a panel is up, which the greeting is.
-GREETING_UP = "return document.querySelector('nx-ask[data-open]') !== null"
+#: How long the service may take to stop once it is told to, in seconds.
+STOP_SECONDS = 10
 
-#: A page of the service's own, on the desk's origin, that runs none of the
-#: interface. What the desk remembers is cleared there, because a desk that is
-#: still starting writes its windows into the same store and would put back
-#: what was cleared under it.
-QUIET_PAGE = "api/health"
+#: The greeting of a new desk, a panel that is up.
+GREETING = "nx-ask[data-open]"
+
+#: How long a new desk's greeting may take to come up, in milliseconds. It
+#: comes up once the service has said which version it is, so after the page
+#: has loaded.
+GREETING_MS = 10_000
+
+#: How long a window of the desk takes to open and lay itself out, in seconds,
+#: so that every scroller in it has heard of the size it got.
+SETTLE_SECONDS = 0.6
 
 
 def free_port():
@@ -114,59 +122,65 @@ def service(tmp_path_factory):
         deadline = time.monotonic() + START_SECONDS
         while True:
             try:
-                urllib.request.urlopen(address + "api/health", timeout=1)
+                urllib.request.urlopen(address + "api/health", timeout=PROBE_SECONDS)
                 break
             except OSError:
                 if time.monotonic() > deadline or started.poll() is not None:
                     pytest.fail("the service did not start on %s" % address)
-                time.sleep(0.2)
+                time.sleep(POLL_SECONDS)
         yield address
     finally:
         started.terminate()
-        started.wait(timeout=10)
+        started.wait(timeout=STOP_SECONDS)
 
 
 @pytest.fixture(scope="session")
 def browser():
-    """Safari Technology Preview, driven by its own safaridriver.
+    """Playwright's WebKit, headless, until the session ends.
 
-    Remote automation is switched on in it already; a session that fails has
-    another cause, and `log show --last 2m --predicate 'process CONTAINS
-    "safaridriver"'` names it.
+    @returns the browser, in which each test opens a context of its own.
+
+    `make browser` installs the WebKit build the installed Playwright drives.
+    Where it is missing, the launch fails and says how to install it.
     """
-    if not SAFARI.exists():
-        pytest.skip("Safari Technology Preview is not installed")
-    options = webdriver.safari.options.Options()
-    options.use_technology_preview = True
-    driving = webdriver.safari.service.Service(executable_path=str(SAFARI))
-    driver = webdriver.Safari(options=options, service=driving)
-    driver.set_page_load_timeout(30)
-    driver.set_script_timeout(30)
-    try:
-        driver.set_window_rect(x=0, y=0, **WINDOW)
-        yield driver
-    finally:
-        driver.quit()
+    with sync_api.sync_playwright() as playwright:
+        engine = playwright.webkit.launch(headless=True)
+        try:
+            yield engine
+        finally:
+            engine.close()
 
 
 @pytest.fixture
 def desk(service, browser):
     """The desk on a first visit, with nothing remembered from the last test.
 
-    @returns the driver, on the page.
+    @returns the page, on the desk, `WINDOW` in size.
+
+    Every test gets a context of its own, so the storage the desk remembers its
+    windows in starts empty, and every page the test opens in that context
+    shares it. The context is closed after the test, with every page in it.
 
     A new desk greets its first visit with a panel, which takes the keyboard
     and comes up only once the service has answered with its version
     (`greetTheFirstVisit()` in `interface/app/about.js`). It is awaited and
     closed here, so no test meets it halfway through.
     """
-    browser.get(service + QUIET_PAGE)
-    browser.execute_script("localStorage.clear()")
-    browser.get(service)
-    deadline = time.monotonic() + GREETING_SECONDS
-    while not browser.execute_script(GREETING_UP):
-        if time.monotonic() > deadline:
-            pytest.fail("the greeting of a new desk did not come up within %d s" % GREETING_SECONDS)
-        time.sleep(POLL_SECONDS)
-    browser.execute_script("document.querySelector('nx-ask[data-open]').close(true)")
-    return browser
+    context = browser.new_context(viewport=WINDOW)
+    try:
+        page = context.new_page()
+        page.goto(service)
+        page.wait_for_selector(GREETING, state="attached", timeout=GREETING_MS)
+        page.evaluate("(greeting) => document.querySelector(greeting).close(true)", GREETING)
+        yield page
+    finally:
+        context.close()
+
+
+@pytest.fixture
+def settle():
+    """Waits for a window the test opened or changed to lay itself out.
+
+    @returns a function of no arguments that waits `SETTLE_SECONDS`.
+    """
+    return lambda: time.sleep(SETTLE_SECONDS)

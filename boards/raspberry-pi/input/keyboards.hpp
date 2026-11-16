@@ -5,9 +5,9 @@
  * Circle calls the report handler from the USB interrupt on core 0, which
  * merges the keyboards' reports (`KeyState`) and queues each change; the
  * emulator on core 1 takes the changes from the queue and asks which keys
- * are held, both atomic (`SpscQueue`, `HeldKeys`). Keyboards come and go at
- * task level on core 0; a keyboard that goes releases its keys with the
- * USB interrupt masked, so the queue keeps a single writer.
+ * are held, both atomic (`KeyChangeQueue`, `HeldKeys`). Keyboards come and
+ * go at task level on core 0; a keyboard that goes releases its keys with
+ * the USB interrupt masked, so the queue keeps a single writer.
  *
  * Source: Circle, `include/circle/usb/usbkeyboard.h` (the raw report
  * handler, its modifier byte and six keys).
@@ -18,8 +18,8 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_INPUT_KEYBOARDS_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_INPUT_KEYBOARDS_HPP_
 
+#include "core/input/key_change_queue.hpp"
 #include "core/input/key_state.hpp"
-#include "core/concurrency/spsc_queue.hpp"
 
 #include "boards/raspberry-pi/circle/headers.hpp"
 
@@ -33,10 +33,12 @@
 namespace input {
 
 /// The places of the queue of key changes for the emulator: `128`, so it
-/// holds `127` changes (`SpscQueue`). The emulator takes every queued change
-/// each time it looks (`prvsly_key_event()`); while it doesn't, the queue
-/// fills and each newer change is dropped, though `Down()` and
-/// `Modifiers()` still see it.
+/// holds `127` changes (`KeyChangeQueue`). The emulator takes every queued
+/// change each time it looks (`prvsly_key_event()`). While it doesn't, the
+/// queue fills, and a press finding no place beyond those kept for the
+/// releases of the keys passed on pressed is dropped, though `Down()` and
+/// `Modifiers()` still see it. Such a release always finds its place, so a
+/// key let go, or held as its keyboard goes, never stays down.
 constexpr std::size_t kKeyQueuePlaces = 128;
 
 /**
@@ -143,7 +145,9 @@ private:
    * @brief Queues the changes a report makes; core 0.
    *
    * A key the other keyboards still hold doesn't change, so only the
-   * keyboards' union reaches the emulator (`KeyState::Report()`).
+   * keyboards' union reaches the emulator (`KeyState::Report()`). A full
+   * queue drops a press, never the release of a key it passed on pressed
+   * (`KeyChangeQueue::Push()`).
    *
    * @param keyboard The keyboard's number, `0` to `3`.
    * @param report Its report.
@@ -155,7 +159,7 @@ private:
   /// What they hold; none at the start. Written on core 0 only.
   KeyState m_State;
   /// Their changes, from core 0 to core 1; empty at the start.
-  SpscQueue<KeyChange, kKeyQueuePlaces> m_Queue;
+  KeyChangeQueue<kKeyQueuePlaces> m_Queue;
 };
 
 }  // namespace input

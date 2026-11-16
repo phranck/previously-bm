@@ -66,8 +66,9 @@ public:
    * @param report Its report; a rollover report is ignored.
    * @param changed Called as `changed(KeyChange)` for each key of the union
    *        that went down or up, in order of usage. The Pi's keyboards queue
-   *        each change for the emulator, and drop it while the queue is full
-   *        (`Keyboards::Take`).
+   *        each change for the emulator, where a full queue drops a press but
+   *        never the release of a key it passed on pressed
+   *        (`Keyboards::Take`, `KeyChangeQueue`).
    */
   template <typename Changed>
   void Report(unsigned keyboard, const KeyReport &report, Changed changed) {

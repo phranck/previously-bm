@@ -37,10 +37,15 @@ answering((route) => (route.startsWith("/api/files")
   ? Promise.resolve(json(TREE)) : never()));
 
 layThePage();
+const { heardCapabilities } = await import("../../interface/app/capabilities.js");
 const { drawMachines } = await import("../../interface/app/viewer.js");
 const { watchTheApplications } = await import("../../interface/app/dock.js");
 const { t } = await import("../../interface/strings.js");
 watchTheApplications();
+
+/* A backend with a terminal, as the Python service is, so the Terminal is an
+   application the tree offers. */
+heardCapabilities({ capabilities: { terminal: true, setup: true } });
 
 /**
  * Lays the page and lets the tree arrive, which is when the dock is drawn.

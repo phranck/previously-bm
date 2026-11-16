@@ -2,6 +2,7 @@
 
 import { NEAR_FLIGHT_MS, NxViewer, deskRect, fly, zoom } from "../nextstep.js";
 import { t } from "../strings.js";
+import { offersWindow, whenCapabilitiesChange } from "./capabilities.js";
 import { bootFromDisk, putTheCopyBack, useTheDisc } from "./disks.js";
 import { noticeTheApplications } from "./dock.js";
 import { readPath, readPaths, writeDown } from "./kept.js";
@@ -19,10 +20,18 @@ import { EDITOR, machineArt } from "./words.js";
 /** @typedef {import("../answers.js").MachineEntry} MachineEntry */
 /** @typedef {import("../nextstep.js").ViewerEntry} ViewerEntry */
 
-/** Everything this tool holds, as the service arranged it. Until it has
- *  answered, the root alone, named and drawn the way the service draws it.
+/** Everything this tool holds, as the service arranged it, without the
+ *  applications this backend does not offer (`withWhatIsOffered()`). Until it
+ *  has answered, the root alone, named and drawn the way the service draws
+ *  it. The dock, the menu and the shelf read it too, so an application that
+ *  is not offered is in none of them.
  *  @type {FilesAnswer} */
 let root = { name: "Previously", icon: "home", path: "/", kind: "folder", writable: true, entries: [] };
+
+/** What the service last sent, whole, so `root` can be drawn from it again
+ *  when what the backend offers changes. The bare root until it has answered.
+ *  @type {FilesAnswer} */
+let served = root;
 
 /** The way to the place being shown, outermost first.
  *  @type {TreeFolder[]} */
@@ -65,7 +74,8 @@ async function drawMachines() {
     return;
   }
 
-  root = answer;
+  served = answer;
+  root = withWhatIsOffered(served);
   catalogue = allMachines(root);
   /* The applications are in the tree, so what is running can only be drawn
      once it has arrived. */
@@ -75,6 +85,42 @@ async function drawMachines() {
      written down, which after a reload is the folder the page was left on. */
   standAt(chainTo(readPath(PLACE_KEY, root.path)));
   drawPlace();
+}
+
+/**
+ * The tree as the viewer shows it.
+ * @param {TreeFolder} folder - A folder as the service sent it.
+ * @returns {TreeFolder} A copy of it and of every folder inside, holding the
+ *   same entries but the applications whose window the backend does not offer
+ *   (`offersWindow()`), such as Terminal.app where there is no terminal.
+ *
+ * Both backends list every application. Which of them work is a capability
+ * of the backend, and the status says that apart from the tree.
+ */
+function withWhatIsOffered(folder) {
+  return {
+    ...folder,
+    entries: folder.entries
+      .filter((entry) => entry.kind !== "application" || offersWindow(entry.opens))
+      .map((entry) => (entry.kind === "folder" ? withWhatIsOffered(entry) : entry)),
+  };
+}
+
+/**
+ * Draws the tree again from what the service last sent, once what the backend
+ * offers has changed, and stays where the reader was.
+ */
+function drawWhatIsOffered() {
+  root = withWhatIsOffered(served);
+  noticeTheApplications();
+  standAt(chainTo(at[at.length - 1].path));
+  drawPlace();
+}
+
+/** Has the viewer, the dock and the menu follow what the backend offers.
+ *  Wired once. */
+function watchWhatIsOffered() {
+  whenCapabilitiesChange(drawWhatIsOffered);
 }
 
 /**
@@ -388,4 +434,5 @@ export {
   keepOnShelf,
   markCurrent,
   wireOpening,
+  watchWhatIsOffered,
 };

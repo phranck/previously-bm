@@ -21,18 +21,14 @@ emulator/previous/host/host_calls_test.flags := -isystem third_party/previous/sr
 # scsi.c is C, so its test is a custom rule (scripts/build/host_tests.mk builds
 # the listed sources with the C++ compiler). The copy of scsi.c has the patches
 # that change it applied, as the build applies them, and is compiled with
-# Previous's own flags (scripts/build/previous_library.mk), with the stand-ins
+# Previous's own flags (scripts/build/previous_flags.mk), with the stand-ins
 # of scsi_test_stubs.c for what it calls in file.c, the statusbar, the activity output and the log.
 ifdef HOST_TESTS
 SCSI_TEST_PATCHES := $(sort $(shell grep -l 'src/scsi.c' patches/previous/*.diff 2>/dev/null))
 SCSI_TEST_COPY := $(OUT)/emulator/previous/host/previous
 SCSI_TEST_SCSI_C := $(SCSI_TEST_COPY)/src/scsi.c
-SCSI_TEST_INCLUDES := -include $(PRVSLY_PREVIOUS_PREFIX) -I $(PRVSLY_PREVIOUS_INCLUDE) \
-                      -I third_party/previous/src/includes -I third_party/previous/src/debug \
-                      -I third_party/previous/src/dsp -I third_party/previous/src/softfloat \
-                      -I third_party/previous/src/dimension -I third_party/previous/src/cpu \
-                      -I third_party/previous/src -iquote .
-SCSI_TEST_FLAGS := -std=gnu11 -fwrapv -fno-common -w -Wno-incompatible-pointer-types -DPRVSLY_TEST_API=1 $(SCSI_TEST_INCLUDES)
+SCSI_TEST_INCLUDES := -include $(PRVSLY_PREVIOUS_PREFIX) $(PREVIOUS_SOURCE_INCLUDES) -iquote .
+SCSI_TEST_FLAGS := $(PREVIOUS_CFLAGS) -DPRVSLY_TEST_API=1 $(SCSI_TEST_INCLUDES)
 SCSI_TEST_STUBS_FLAGS := -std=gnu11 -Wall -Werror $(SCSI_TEST_INCLUDES)
 SCSI_TEST_OBJECTS := $(OUT)/emulator/previous/host/scsi.o $(OUT)/emulator/previous/host/scsi_test_stubs.o
 CUSTOM_TESTS += emulator/previous/host/scsi_read_error_test
@@ -63,10 +59,6 @@ FILE_WRITE_TEST_COPY := $(OUT)/emulator/previous/host/file-write
 FILE_WRITE_TEST_C := $(FILE_WRITE_TEST_COPY)/src/file.c
 FILE_WRITE_TEST_OBJECT := $(OUT)/emulator/previous/host/file_write.o
 CUSTOM_TESTS += emulator/previous/host/file_write_test
-FILE_WRITE_TEST_STRIP := -Wl,--gc-sections
-ifeq ($(shell uname),Darwin)
-FILE_WRITE_TEST_STRIP := -Wl,-dead_strip
-endif
 
 $(FILE_WRITE_TEST_C): third_party/previous/src/file.c $(FILE_WRITE_TEST_PATCHES)
 	@mkdir -p $(dir $@)
@@ -80,5 +72,5 @@ $(FILE_WRITE_TEST_OBJECT): $(FILE_WRITE_TEST_C) $(PRVSLY_PREVIOUS_PREFIX) emulat
 $(OUT)/emulator/previous/host/file_write_test: emulator/previous/host/file_write_test.cpp $(FILE_WRITE_TEST_OBJECT) \
                                                core/testing/check.hpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -isystem third_party/previous/src/includes -isystem emulator/previous/host/include $(FILE_WRITE_TEST_STRIP) -o $@ $< $(FILE_WRITE_TEST_OBJECT)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -isystem third_party/previous/src/includes -isystem emulator/previous/host/include $(PRVSLY_DEAD_STRIP) -o $@ $< $(FILE_WRITE_TEST_OBJECT)
 endif

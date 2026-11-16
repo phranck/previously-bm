@@ -109,7 +109,8 @@ print-toolchain-nm:
 	@echo $(PRVSLY_TOOLCHAIN_BIN)/$(PRVSLY_TOOLCHAIN_TARGET)-nm
 
 clean:
-	@rm -rf $(foreach board,$(PRVSLY_BOARDS),build/$(board)/obj build/$(board)/previous build/$(board)/previous-patched build/$(board)/zlib build/$(board)/gen \
+	@rm -rf $(foreach board,$(PRVSLY_BOARDS),build/$(board)/obj build/$(board)/previous build/$(board)/previous-patched \
+		build/$(board)/previous-patched.patches build/$(board)/zlib build/$(board)/gen \
 		build/$(board)/libprevious.a build/$(board)/previous_sources.mk build/$(board)/previous_flags \
 		build/$(board)/previously-$(board).*)
 

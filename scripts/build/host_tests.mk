@@ -46,9 +46,11 @@ ifeq ($(shell uname),Darwin)
 PRVSLY_DEAD_STRIP := -Wl,-dead_strip
 endif
 
-# Previous's flags, for the tests that build one of its files as the build
-# does; the module.mk files read them as they are included.
+# Previous's flags and its patches, for the tests that build one of its
+# files as the build does; the module.mk files read them as they are
+# included.
 include scripts/build/previous_flags.mk
+include scripts/build/previous_patches.mk
 include scripts/build/modules.mk
 # The kit's headers, which interface/nextstep/'s tests include.
 include scripts/build/kit.mk

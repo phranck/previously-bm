@@ -2,7 +2,8 @@
 """Tests of run.py's helpers: a key's script lines, the keys of a menu's
 path, the F12 menu's keys to a panel, the size and the white pixels of a
 screenshot, the sound frames of the "audio" lines, a line of previous.cfg in
-its section, and the count of failed checks.
+its section, the count of failed checks, and the scenarios a run passes,
+which the coverage gate's declarations name.
 
     python3 tests/desktop/run_test.py
 
@@ -81,6 +82,30 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(results.failed, 1)
         self.assertIn("PASS  boot: fine", output.getvalue())
         self.assertIn("FAIL  boot: broken", output.getvalue())
+
+    def test_a_scenario_passes_only_where_each_of_its_checks_held(self):
+        """The scenarios run in their order, and only those without a failed
+        check are passed, though one before them failed."""
+        ran = []
+
+        def scenario(name, holds):
+            """A scenario NAME whose one check holds where HOLDS is true."""
+            return name, lambda simulator, results: ran.append(name) or results.check(holds, name, "a check")
+
+        results = run.Results()
+        with contextlib.redirect_stdout(io.StringIO()):
+            passed = run.run_scenarios(None, results, [scenario("first", True), scenario("second", False),
+                                                       scenario("third", True)])
+        self.assertEqual(ran, ["first", "second", "third"])
+        self.assertEqual(passed, ["first", "third"])
+
+    def test_every_scenario_is_one_the_declarations_can_name(self):
+        """Each declaration of the simulator names one of its scenarios, so
+        none is unproven for a name no run gives."""
+        names = {name for name, _ in run.SCENARIOS} | {run.WORKSPACE_SCENARIO}
+        declarations = run.evidence.read_declarations().values()
+        self.assertEqual({declaration.scenario for declaration in declarations
+                          if declaration.test == run.evidence.DESKTOP} - names, set())
 
 
 if __name__ == "__main__":

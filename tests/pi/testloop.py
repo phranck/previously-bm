@@ -51,7 +51,11 @@ restarting. deploy refuses a kernel built from uncommitted changes, whose
 banner names a commit ending in -dirty, before anything reaches the Pi.
 run builds the kernel for the Pi at HOST, deploys it, checks that the Pi
 runs exactly that build, waits for the Workspace and saves a screenshot;
-it refuses a tree with uncommitted changes before it builds.
+it refuses a tree with uncommitted changes before it builds. Done or not, it
+writes the run's artifact for the coverage gate, build/evidence/pi4.json or
+pi5.json (scripts/gates/evidence.py): the commit, whether the run passed,
+which of its scenarios did (SCENARIO_DEPLOY, SCENARIO_WORKSPACE,
+SCENARIO_DIMENSION), and the content of each source declared for the board.
 
 Only Python's standard library is needed (docs/adr/0008).
 """
@@ -75,7 +79,9 @@ import screens
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(os.path.join(ROOT, "scripts", "build"))
+sys.path.append(os.path.join(ROOT, "scripts", "gates"))
 
+import evidence  # noqa: E402  (scripts/gates: what a run proves for the coverage gate)
 import kernel_build  # noqa: E402  (scripts/build: a kernel's banner and build, as check_card.py reads them)
 
 # USB HID usages of the keys this tool presses.
@@ -168,6 +174,18 @@ SWITCHED_OFF_DIALOG = "switched_off"
 # took the request, and the reason it did not, such as `previous_busy`.
 ACCEPTED_MEMBER = "accepted"
 REASON_MEMBER = "reason"
+# The member of the structured state that names the NeXTdimension's i860,
+# null while no board is active, and in it whether the i860 is halted
+# (WriteDimensionMember() in interface/admin-utcp/system_state.cpp).
+DIMENSION_MEMBER = "dimension"
+HALTED_MEMBER = "halted"
+# The scenarios of run, as the coverage gate's declarations name them
+# (scripts/gates/coverage_exempt.txt): the test build taken by the admin and
+# the Pi restarted into it, NeXTSTEP up to its Workspace, and the
+# NeXTdimension's i860 running at the Workspace.
+SCENARIO_DEPLOY = "deploy"
+SCENARIO_WORKSPACE = "workspace"
+SCENARIO_DIMENSION = "dimension"
 # The key endpoint's pressed= for a key pressed and let go in one request
 # (interface/test-api/testapi.cpp).
 KEY_TAPPED = 2
@@ -898,16 +916,42 @@ def run_deploy(host, rest):
     print("%s runs %s (%s)" % (host, after.get("commit"), "test build" if after.get("test_build") else "release"))
 
 
+def dimension_runs(state):
+    """Whether STATE, the admin's structured state as system_state() gives
+    it, shows a NeXTdimension whose i860 runs: True where its
+    DIMENSION_MEMBER is an object whose HALTED_MEMBER is false, False
+    otherwise, a state without a board included."""
+    board_state = state.get(DIMENSION_MEMBER)
+    return isinstance(board_state, dict) and board_state.get(HALTED_MEMBER) is False
+
+
 def run_run(host, rest):
     """The run command: builds a test kernel for HOST's board, deploys it,
     waits for the Workspace and saves the screenshot into the file REST
-    names, or screen.ppm."""
+    names, or screen.ppm.
+
+    Once the kernel is built, the run writes its artifact for the coverage
+    gate whether or not it gets through (evidence.record()): the scenarios it
+    passed, and the content of the sources declared for the board in the
+    commit it built."""
     raspi, _ = board(status(host).get("model", ""))
     kernel_path, git = build_test_kernel(raspi)
-    after = deploy(host, kernel_path, expected_git=git)
-    print("%s runs %s" % (host, after.get("commit")))
-    ppm = wait_for_screen(host, "workspace", WORKSPACE_WAIT_SECONDS)
-    save(rest[0] if rest else "screen.ppm", ppm)
+    test = board_name(raspi)
+    built = evidence.committed_blobs(evidence.declared_for(test, evidence.read_declarations()), git, ROOT)
+    passed = []
+    try:
+        after = deploy(host, kernel_path, expected_git=git)
+        passed.append(SCENARIO_DEPLOY)
+        print("%s runs %s" % (host, after.get("commit")))
+        ppm = wait_for_screen(host, "workspace", WORKSPACE_WAIT_SECONDS)
+        passed.append(SCENARIO_WORKSPACE)
+        if dimension_runs(system_state(host)):
+            passed.append(SCENARIO_DIMENSION)
+        save(rest[0] if rest else "screen.ppm", ppm)
+    except BaseException:
+        evidence.record(test, git, passed, False, built, ROOT)
+        raise
+    evidence.record(test, git, passed, True, built, ROOT)
     print("The Workspace is up.")
 
 

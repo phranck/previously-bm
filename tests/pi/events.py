@@ -95,9 +95,10 @@ LINE_MEMBERS = (("previous", "running", "running"), ("previous", "dialog", "dial
                 ("previous", "starts", "starts"), ("kernel", "commit", "commit"), ("kernel", "boot", "boot"))
 # The member of a state that names the NeXTdimension's i860, null while no
 # board is active, and its members (WriteRunStateWithoutClocks() in
-# interface/admin-utcp/system_state.hpp).
-DIMENSION_MEMBER = "dimension"
-HALTED_MEMBER = "halted"
+# interface/admin-utcp/system_state.hpp). The first two are testloop.py's,
+# whose run reads them as well.
+DIMENSION_MEMBER = testloop.DIMENSION_MEMBER
+HALTED_MEMBER = testloop.HALTED_MEMBER
 FAULTS_MEMBER = "faults"
 LAST_FAULT_MEMBER = "last_fault"
 KIND_MEMBER = "kind"

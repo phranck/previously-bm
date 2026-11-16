@@ -102,6 +102,7 @@ test: $(PROGRAMS)
 	@python3 tests/pi/profiler_test.py
 	@python3 tests/desktop/run_test.py
 	@python3 scripts/gates/depends_test.py
+	@python3 scripts/gates/evidence_test.py
 	@python3 scripts/gates/circle_options_test.py
 	@python3 tests/circle/irq_stub_test.py
 	@python3 scripts/build/pinned_test.py

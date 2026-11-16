@@ -6,7 +6,8 @@ pytest-timeout
 # For measuring/, which reads the pictures of a measured boot. The service
 # never imports it.
 pillow
-# For browser/, which `make browser` runs in Safari Technology Preview through
-# its safaridriver. Without it every test there is skipped. The service never
-# imports it.
-selenium
+# For browser/, which `make browser` runs in Playwright's WebKit, headless.
+# Pinned, because each version drives a WebKit build of its own, and the
+# layout the tests measure is that build's. Without it every test there is
+# skipped. The service never imports it.
+playwright==1.65.2

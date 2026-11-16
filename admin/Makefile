@@ -22,7 +22,7 @@ help:
 	@echo 'venv     make .venv from the Python the Pi runs, with what the checks need'
 	@echo 'run      start the service in the foreground'
 	@echo 'test     run the test suite: the service, and the kit and the page against a DOM'
-	@echo 'browser  run what only a browser can show, in Safari Technology Preview'
+	@echo 'browser  run what only a browser can show, in headless WebKit'
 	@echo 'lint     check both halves: flake8 on the service, oxlint and tsc on the interface'
 	@echo 'check    lint and test, which is what a commit needs'
 	@echo 'kit      put interface/nextstep.css and interface/nextstep.js back together'
@@ -65,10 +65,14 @@ test-dom:
 	node --test tests/kit/*.test.js tests/page/*.test.js
 
 # What only a browser laying the page out can show, such as a scroller's knob
-# against what there is to scroll. Safari Technology Preview through its own
-# safaridriver, against the real service in a temporary home. Not part of
-# `check`, because it drives a browser. Run it when the kit's behavior changes.
+# against what there is to scroll, and what a key pressed reaches. Playwright's
+# WebKit, the engine Safari uses, headless, so no window comes up, against the
+# real service in a temporary home. The first line fetches the WebKit build
+# the installed Playwright drives into Playwright's cache in the home
+# directory, and does nothing where it is there already. Not part of `check`,
+# because it drives a browser. Run it when the kit's behavior changes.
 browser: python-version
+	$(PYTHON) -m playwright install webkit
 	$(PYTHON) -m pytest browser -q
 
 lint: lint-service lint-interface types

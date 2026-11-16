@@ -27,12 +27,14 @@
 # Previous's build does for a cross compile (src/cpu/CMakeLists.txt).
 # Every object is built again when the flags it was built with change
 # ($(B)/previous_flags). Patches in patches/previous/ are applied to a copy
-# of the files they change, $(B)/previous-patched.
+# of the files they change, $(B)/previous-patched
+# (scripts/build/previous_patches.mk).
 #
 
 include scripts/build/stamp.mk
 include scripts/build/compiler_cache.mk
 include scripts/build/previous_flags.mk
+include scripts/build/previous_patches.mk
 
 ZLIB := third_party/zlib
 PREVIOUS_GEN := $(B)/gen
@@ -45,16 +47,13 @@ HOSTCC ?= cc
 # of its CPU core's folder, of its slirp folder, or the NeXTdimension's C++
 # sources directly in its dimension folder: the diffs' paths are relative to
 # third_party/previous (a/src/dma.c, a/src/cpu/memory.c, a/src/slirp/ntp.c,
-# a/src/dimension/nd_devs.cpp). The build applies them to a copy of those
-# files, and the working tree stays as the export was made. A copy of a CPU
-# core's or of a NeXTdimension file finds the headers beside the original
-# through that folder on the include path (PREVIOUS_INCLUDE_DIRS), where no
-# folder before it there has a header of the same name, and is built with
-# the flags the original would have been, as the other files of src/ are.
-# The NeXTdimension's are C++, every other one is C, and a header is never
-# patched, since the files beside the original would go on reading the
-# original.
-PREVIOUS_PATCHES := $(sort $(wildcard patches/previous/*.diff))
+# a/src/dimension/nd_devs.cpp). A copy of a CPU core's or of a NeXTdimension
+# file finds the headers beside the original through that folder on the
+# include path (PREVIOUS_INCLUDE_DIRS), where no folder before it there has
+# a header of the same name, and is built with the flags the original would
+# have been, as the other files of src/ are. The NeXTdimension's are C++,
+# every other one is C, and a header is never patched, since the files
+# beside the original would go on reading the original.
 PREVIOUS_PATCHED := $(if $(PREVIOUS_PATCHES),$(sort $(patsubst src/%,%,$(shell sed -n 's|^+++ b/||p' $(PREVIOUS_PATCHES)))))
 PREVIOUS_PATCHED_SLIRP := $(filter slirp/%,$(PREVIOUS_PATCHED))
 PREVIOUS_PATCHED_CPU := $(filter cpu/%,$(PREVIOUS_PATCHED))
@@ -186,12 +185,8 @@ $(PREVIOUS_PATCHED_DIMENSION_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP)
 	@$(call prvsly_compile,$(PREVIOUS_CXX)) $(PREVIOUS_CXX_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.cpp
 endif
 
-$(PREVIOUS_PATCHED_STAMP): $(PREVIOUS_PATCHES) $(addprefix $(PREVIOUS)/,$(PREVIOUS_PATCHED))
-	@rm -rf $(PREVIOUS_PATCHED_DIR) && mkdir -p $(PREVIOUS_PATCHED_DIR)/src
-	@for file in $(PREVIOUS_PATCHED); do mkdir -p $(PREVIOUS_PATCHED_DIR)/src/$$(dirname $$file) && cp $(PREVIOUS)/$$file $(PREVIOUS_PATCHED_DIR)/src/$$file || exit 1; done
-	@for patch in $(PREVIOUS_PATCHES); do \
-		echo "  PATCH $$patch"; patch -s -p1 -d $(PREVIOUS_PATCHED_DIR) < $$patch || exit 1; \
-	done
+$(PREVIOUS_PATCHED_STAMP): $(call prvsly_patched_copy_inputs,$(PREVIOUS_PATCHED_DIR),$(PREVIOUS_PATCHED),$(PREVIOUS_PATCHES))
+	@$(call prvsly_patched_copy,$(PREVIOUS_PATCHED_DIR),$(PREVIOUS_PATCHED),$(PREVIOUS_PATCHES))
 	@touch $@
 endif
 

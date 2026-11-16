@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""Tests of the rule scripts/build/previous_library.mk keeps for the patches
-in patches/previous/: a patched C file of src/, of its cpu or slirp folder,
-and a patched C++ file of its dimension folder are built from the patched
-copy, every other file from the export, and a patch that names a header, a
-file of another folder or a C++ file outside the dimension folder stops the
-build. A copy finds the headers its original finds: no folder that comes
-before the original's on the include path has a header of the same name.
+"""Tests of the rules for the patches in patches/previous/
+(scripts/build/previous_patches.mk and scripts/build/previous_library.mk):
+a patched C file of src/, of its cpu or slirp folder, and a patched C++ file
+of its dimension folder are built from the patched copy, every other file
+from the export, and a patch that names a header, a file of another folder
+or a C++ file outside the dimension folder stops the build. A copy finds the
+headers its original finds: no folder that comes before the original's on
+the include path has a header of the same name. Every patched copy, the
+library's and each one a host test compiles, follows the patches it is
+given: a patch taken away is gone from it at the next build.
 
     python3 scripts/build/previous_patches_test.py
 
-Each case asks make what it would run (make -n) with fixture patches, in a
-build folder of its own, so no source and no build output of the tree is
-touched.
+The cases of the rule ask make what it would run (make -n) with fixture
+patches. The cases of the copies have make build them from fixture patches.
+Each case works in a folder of its own, so no source and no build output of
+the tree is touched.
 """
 
+import difflib
 import os
 from pathlib import Path
 import shlex
@@ -39,6 +44,36 @@ REFUSED = "patches/previous may change only"
 # take over, with descriptors of a jobserver it can't reach.
 MAKE_ENV = {key: value for key, value in os.environ.items()
             if key not in {"MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKELEVEL"}}
+# The makefile of the host tests, whose module.mk files compile single
+# patched files of Previous.
+HOST_TESTS_MAKEFILE = "scripts/build/host_tests.mk"
+# The file of src/ the library's copy is tested with, the folder of that
+# copy in the build's folder, and the file whose time says when the copy
+# was made (PREVIOUS_PATCHED_STAMP).
+LIBRARY_COPY_SOURCE = "dma.c"
+LIBRARY_COPY_FOLDER = "previous-patched"
+LIBRARY_COPY_MADE = LIBRARY_COPY_FOLDER + "/.patched"
+# Each file of src/ a host test compiles from a patched copy, and where that
+# copy lies in the host tests' build folder (emulator/previous/host/module.mk,
+# emulator/previous/network/module.mk).
+HOST_TEST_COPIES = {
+    "scsi.c": "emulator/previous/host/previous/src/scsi.c",
+    "file.c": "emulator/previous/host/file-write/src/file.c",
+    "slirp/slirp.c": "emulator/previous/network/previous/src/slirp/slirp.c",
+    "slirp/rpc/xdr.c": "emulator/previous/network/xdr/src/slirp/rpc/xdr.c",
+}
+# Where the two fixture patches of one file put their lines: after this many
+# lines of the original. Their hunks lie apart, so each applies after the
+# other.
+KEPT_AFTER = 0
+REMOVED_AFTER = 20
+# Previous's sources are read and the fixture patches written byte for byte:
+# latin-1 maps each byte to one character and back.
+SOURCE_ENCODING = "latin-1"
+# How far back the test moves the times of the files it owns between two
+# builds. make 3.81 compares whole seconds, so a stamp written in the second
+# the copy was made in would not count as newer than the copy.
+EARLIER_NS = 2_000_000_000
 
 
 class PatchRuleTest(unittest.TestCase):
@@ -121,6 +156,89 @@ class PatchRuleTest(unittest.TestCase):
             shadowed = [os.path.join(earlier, name) for earlier in before for name in headers
                         if (ROOT / earlier / name).is_file()]
             self.assertEqual(shadowed, [], "headers a copy of %s/ would read instead of its original's" % folder)
+
+
+class PatchedCopyTest(unittest.TestCase):
+    """Each copy the build patches follows the patches it is given. A patch
+    taken away is gone from the copy at the next build, though no file that
+    is left is newer than the copy, and an unchanged set of patches leaves
+    the copy as it is."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="previously-copies-")
+        self.addCleanup(self.temporary.cleanup)
+        self.folder = Path(self.temporary.name)
+
+    def marked(self, source, name, after):
+        """A patch NAME.diff in the test's folder that adds a line naming
+        NAME to SOURCE of third_party/previous/src after its line AFTER:
+        the patch's path and that line."""
+        original = (PREVIOUS_SRC / source).read_text(encoding=SOURCE_ENCODING).splitlines(keepends=True)
+        line = "/* %s */\n" % name
+        changed = original[:after] + [line] + original[after:]
+        diff = self.folder / (name + ".diff")
+        diff.write_text("".join(difflib.unified_diff(original, changed, "a/src/" + source, "b/src/" + source)),
+                        encoding=SOURCE_ENCODING)
+        return diff, line
+
+    def earlier(self):
+        """Moves the time of every file the test owns EARLIER_NS back,
+        keeping their order, so what the next build writes is newer than
+        all of them."""
+        for owned in self.folder.rglob("*"):
+            if owned.is_file():
+                times = owned.stat()
+                os.utime(owned, ns=(times.st_atime_ns, times.st_mtime_ns - EARLIER_NS))
+
+    def build(self, makefile, settings, patches, goals):
+        """make -f MAKEFILE of GOALS with the SETTINGS given and PATCHES as
+        PREVIOUS_PATCHES, which has to succeed."""
+        command = (["make", "-f", makefile, "PREVIOUS_PATCHES=" + " ".join(str(patch) for patch in patches)]
+                   + settings + goals)
+        result = subprocess.run(command, cwd=ROOT, env=MAKE_ENV, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def assert_copies_follow(self, makefile, settings, goals, copies):
+        """Builds GOALS three times: with two patches of each file in
+        COPIES, a dict from a file of src/ to the path of its copy, then
+        with the first patch of each alone, then with those again. Each
+        copy has both patches' lines after the first build and only the
+        first patch's after the second, and the third leaves it as it is."""
+        kept = {source: self.marked(source, "kept-" + source.replace("/", "-"), KEPT_AFTER) for source in copies}
+        removed = {source: self.marked(source, "removed-" + source.replace("/", "-"), REMOVED_AFTER)
+                   for source in copies}
+        self.build(makefile, settings, [kept[source][0] for source in copies]
+                   + [removed[source][0] for source in copies], goals)
+        for source, copy in copies.items():
+            text = copy.read_text(encoding=SOURCE_ENCODING)
+            self.assertIn(kept[source][1], text, source)
+            self.assertIn(removed[source][1], text, source)
+        self.earlier()
+        self.build(makefile, settings, [kept[source][0] for source in copies], goals)
+        for source, copy in copies.items():
+            text = copy.read_text(encoding=SOURCE_ENCODING)
+            self.assertIn(kept[source][1], text, source)
+            self.assertNotIn(removed[source][1], text, "%s keeps the change of a patch taken away" % source)
+        self.earlier()
+        made = {source: copy.stat().st_mtime_ns for source, copy in copies.items()}
+        self.build(makefile, settings, [kept[source][0] for source in copies], goals)
+        self.assertEqual({source: copy.stat().st_mtime_ns for source, copy in copies.items()}, made,
+                         "an unchanged set of patches makes no copy again")
+
+    def test_the_library_copy_follows_its_patches(self):
+        """The copy the kernels and the desktop build their patched files
+        from (scripts/build/previous_library.mk)."""
+        build = self.folder / "build"
+        self.assert_copies_follow(LIBRARY_MAKEFILE, ["B=" + str(build)] + INCLUDED_BY_BUILD,
+                                  [str(build / LIBRARY_COPY_MADE)],
+                                  {LIBRARY_COPY_SOURCE: build / LIBRARY_COPY_FOLDER / "src" / LIBRARY_COPY_SOURCE})
+
+    def test_the_host_test_copies_follow_their_patches(self):
+        """The copies the host tests compile a single patched file from."""
+        out = self.folder / "host"
+        copies = {source: out / copy for source, copy in HOST_TEST_COPIES.items()}
+        self.assert_copies_follow(HOST_TESTS_MAKEFILE, ["OUT=" + str(out)], [str(copy) for copy in copies.values()],
+                                  copies)
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@
 #include <limits>
 #include <new>
 #include <optional>
+#include <string_view>
 #include <utility>
 
 namespace prvsly::admin {
@@ -69,8 +70,10 @@ Waiting Server::WaitingFor(std::size_t slot) const {
 void Server::Linger(std::size_t slot, double now) {
   std::array<char, kLingerReadBytes> dropped{};
   const Transfer received = m_Clients.at(slot).peer->Receive(dropped);
-  if (received.broken || now >= m_Clients.at(slot).linger_until) {
-    Abandon(slot);
+  if (received.broken) {
+    Abandon(slot, kPowerAfterCloseLine);
+  } else if (now >= m_Clients.at(slot).linger_until) {
+    Abandon(slot, kPowerAfterWaitLine);
   }
 }
 
@@ -95,7 +98,7 @@ void Server::ServeSlot(std::size_t slot, double now) {
   }
   const SendResult sent = SendPending(client, now);
   if (sent == SendResult::kBroken) {
-    Abandon(slot);
+    Abandon(slot, kPowerWithoutAnswerLine);
     return;
   }
   m_bSending = m_bSending || sent == SendResult::kNextPiece;
@@ -108,14 +111,15 @@ void Server::ServeSlot(std::size_t slot, double now) {
   } else if (connection.Done()) {
     Finish(slot);
   } else if ((client.peer_gone && connection.Pending().empty()) || connection.Expired(now)) {
-    Abandon(slot);
+    Abandon(slot, kPowerWithoutAnswerLine);
   }
 }
 
-void Server::Abandon(std::size_t slot) {
+void Server::Abandon(std::size_t slot, std::string_view cause) {
   const std::optional<PowerAction> power = m_Clients.at(slot).connection->PowerRequested();
   Close(slot);
   if (power) {
+    m_pLog->Write(cause);
     m_pFrame->Power(*power);
   }
 }

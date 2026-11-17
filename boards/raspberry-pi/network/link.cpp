@@ -81,12 +81,23 @@ constexpr const char *kScanStart = "escan 3";
 /// interval of `0`.
 constexpr const char *kScanStop = "escan 0";
 
-/**
- * @brief Which network was chosen: `None` for `network` `off` or unknown,
- *        the start; `Ethernet` for `network=ethernet`; `Wifi` for
- *        `network=wifi`.
- */
-enum class Medium { None, Ethernet, Wifi };
+/** @brief Which network `StartNetwork()` chose from the card's `network` setting (`PRVSLY_SETTING_NETWORK`). */
+enum class Medium {
+  /// No network: `network` is `off` (`PRVSLY_NETWORK_OFF`, the default) or a
+  /// value that names none. `Link::medium` starts with it, and
+  /// `StartNetwork()` then starts no stack, so `CurrentNetworkState()` gives
+  /// `NetworkState::Off`.
+  None,
+  /// `network` is `ethernet` (`PRVSLY_NETWORK_ETHERNET`): `StartNetwork()`
+  /// starts Ethernet (`StartEthernet()`), and `CurrentNetworkState()` names a
+  /// stack with an address `NetworkState::EthernetConnected`.
+  Ethernet,
+  /// `network` is `wifi` (`PRVSLY_NETWORK_WIFI`): `StartNetwork()` starts
+  /// Wi-Fi (`StartWifi()`) and joins the network the card's
+  /// `wpa_supplicant.conf` names (`JoinWifi()`), and `CurrentNetworkState()`
+  /// names a stack with an address `NetworkState::WifiConnected`.
+  Wifi,
+};
 
 // The network is set up once, by StartNetwork() on core 0 before any task
 // or core 1 runs, and that is the only time Link::state is set. Afterwards

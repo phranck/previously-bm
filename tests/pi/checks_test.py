@@ -3,8 +3,9 @@
 out the speed from two readings of the structured state, waiting for the F12
 menu and for the NeXT to run in that state, shutting NeXTSTEP down from its
 Power panel, switching the NeXT on, putting a kernel on the Pi with --kernel,
-finding the title bar, the pointer and the drag, and counting the pixels in
-which two pictures differ with ImageMagick.
+finding the title bar, the pointer and the drag, counting the pixels in
+which two pictures differ with ImageMagick, and reading the TCP faults from
+the log the tcp check's load wrote.
 
     python3 tests/pi/checks_test.py
 
@@ -14,6 +15,7 @@ skipped where it is not. Only Python's standard library is needed besides
 (docs/adr/0008).
 """
 
+import collections
 import contextlib
 import io
 import json
@@ -27,6 +29,7 @@ import unittest.mock
 
 import checks
 import screens
+import tcp_load
 import testloop
 from screens import recording
 
@@ -93,6 +96,16 @@ SWITCH_ON_SECONDS = 42
 # The asks of the status after Return until the stand-in NeXT of PowerOffTest no longer runs: `2`, so the wait has to
 # ask again after a NeXT that still runs.
 ASKS_UNTIL_OFF = 2
+
+# The address the stand-in Pi of TcpTest answers at, and the name of the phase its load reports.
+PI_ADDRESS = ("192.168.178.44", 80)
+TCP_PHASE = "reset handshakes"
+# The stand-in Pi's log before the load, and the lines the load may add to it: a fault of a connection's state, as
+# UnexpectedState() in Circle's lib/net/tcpconnection.cpp writes it, and one of a handle, as GetConnection() in
+# lib/net/transportlayer.cpp writes it.
+LOG_BEFORE = "00:00:01.00 net: Link is Up\n00:00:03.00 dhcp: IP address is 192.168.178.44\n"
+TCP_FAULT_LINE = "00:01:12.40 tcp: Unexpected state 3 at line 1406\n"
+HANDLE_FAULT_LINE = "00:01:12.41 transport: Handle 7 names no connection in use (caller 0x80412c)\n"
 
 
 def clock(cycles):
@@ -762,6 +775,62 @@ class DifferencesTest(unittest.TestCase):
                 unittest.mock.patch.object(checks, "move"):
             returned, found_bar, tip = checks.grab_title_bar(PI, self.folder)
         self.assertEqual((returned, found_bar, tip), (bytes(second), (BAR_LEFT, BAR_TOP, BAR_WIDTH), target))
+
+
+def tcp_phase(outcomes, probe):
+    """A tcp_load.PhaseResult of the phase meant to come to DONE whose connections came to OUTCOMES and whose
+    requests after it came to PROBE, both dicts."""
+    return tcp_load.PhaseResult(TCP_PHASE, tcp_load.Outcome.DONE, collections.Counter(outcomes),
+                                collections.Counter(probe))
+
+
+class TcpTest(unittest.TestCase):
+    """The tcp check reads the faults from the part of the log written during the load, and fails on any of them, on
+    a phase that did not hold, and on a Workspace that is gone."""
+
+    HELD = tcp_phase({tcp_load.Outcome.DONE: 100}, {tcp_load.Outcome.ANSWERED: 20})
+    REFUSED = tcp_phase({tcp_load.Outcome.DONE: 99, tcp_load.Outcome.REFUSED: 1}, {tcp_load.Outcome.ANSWERED: 20})
+
+    def test_the_log_since_is_what_was_appended(self):
+        self.assertEqual(checks.log_since(LOG_BEFORE, LOG_BEFORE + TCP_FAULT_LINE), TCP_FAULT_LINE)
+
+    def test_a_log_started_anew_is_read_whole(self):
+        self.assertEqual(checks.log_since(LOG_BEFORE, TCP_FAULT_LINE), TCP_FAULT_LINE)
+
+    def test_only_the_lines_of_a_tcp_fault_are_faults(self):
+        log = LOG_BEFORE + TCP_FAULT_LINE + HANDLE_FAULT_LINE
+        self.assertEqual(checks.tcp_faults(log), [TCP_FAULT_LINE.strip(), HANDLE_FAULT_LINE.strip()])
+        self.assertEqual(checks.tcp_faults(LOG_BEFORE), [])
+
+    def check(self, results, appended="", workspace=True):
+        """Runs the tcp check on PI against a load that came to RESULTS, a log that grew by APPENDED meanwhile, and a
+        screen that shows the Workspace where WORKSPACE, and returns its line."""
+        with unittest.mock.patch.object(testloop, "answering_address", return_value=PI_ADDRESS), \
+                unittest.mock.patch.object(testloop, "read_log", side_effect=[LOG_BEFORE, LOG_BEFORE + appended]), \
+                unittest.mock.patch.object(testloop, "shows_workspace", return_value=workspace), \
+                unittest.mock.patch.object(tcp_load, "run", return_value=results) as run:
+            text = checks.check_tcp(PI)
+        run.assert_called_once_with(tcp_load.Target(PI_ADDRESS, PI))
+        return text
+
+    def test_a_load_that_held_without_faults_passes(self):
+        self.assertEqual(self.check([self.HELD]), "%s 100/100 done, then 20/20 answered; no TCP fault in the log"
+                         % TCP_PHASE)
+
+    def test_a_fault_in_the_log_fails_the_check(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.check([self.HELD], TCP_FAULT_LINE)
+        self.assertIn("1 TCP fault in the log, the first: %s" % TCP_FAULT_LINE.strip(), str(raised.exception))
+
+    def test_a_phase_that_did_not_hold_fails_the_check(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.check([self.HELD, self.REFUSED])
+        self.assertIn("99/100 done, 1 refused", str(raised.exception))
+
+    def test_a_workspace_gone_after_the_load_fails_the_check(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.check([self.HELD], workspace=False)
+        self.assertIn("the Workspace is not on the screen afterwards", str(raised.exception))
 
 
 class CommandTest(unittest.TestCase):

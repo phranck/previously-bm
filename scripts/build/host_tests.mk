@@ -92,6 +92,7 @@ test: $(PROGRAMS)
 	@python3 tests/pi/reboot_response_test.py
 	@python3 tests/pi/screens_test.py
 	@python3 tests/pi/checks_test.py
+	@python3 tests/pi/tcp_load_test.py
 	@python3 tests/pi/profiler_recording_test.py
 	@python3 tests/pi/profiler_symbols_test.py
 	@python3 tests/pi/profiler_stacks_test.py

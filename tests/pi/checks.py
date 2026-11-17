@@ -3,8 +3,9 @@
 
     checks.py HOST [--kernel FILE] [CHECK...] --who NAME
 
-Without a CHECK it runs cores, menu, drag and load, in that order. restart
-runs only where it is named, as it takes several minutes.
+Without a CHECK it runs cores, menu, drag and load, in that order. tcp and
+restart run only where they are named: tcp loads the admin rather than the
+NeXT, and restart takes several minutes.
 
     cores    the cores' load from the admin's activity stream, and NeXTSTEP's
              speed and the i860's share over the same time, with NeXTSTEP as
@@ -16,6 +17,11 @@ runs only where it is named, as it takes several minutes.
     load     the File Viewer dragged to and fro for LOAD_SECONDS, with the
              cores' load meanwhile, and NeXTSTEP's speed and the i860's share
              over exactly the drag
+    tcp      the admin loaded with the connections a port scan and broken
+             clients make (tests/pi/tcp_load.py), each kind followed by
+             requests that all have to be answered, then no line of a TCP
+             fault of Circle's (TCP_FAULT_MARKERS) in the log written
+             meanwhile, and the Workspace still on the screen
     restart  NeXTSTEP shut down from its Power panel and the NeXT switched on
              again, with the seconds each step took
 
@@ -73,13 +79,14 @@ import urllib.request
 
 import pilock
 import screens
+import tcp_load
 import testloop
 
 import kernel_build  # scripts/build, on the path testloop.py puts it on: a test build told as check_card.py tells it
 
 # The checks by their name on the command line, in the order they run.
-ALL_CHECKS = ("cores", "menu", "drag", "load", "restart")
-# The checks that run where none is named: all but restart.
+ALL_CHECKS = ("cores", "menu", "drag", "load", "tcp", "restart")
+# The checks that run where none is named: all but tcp and restart.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -141,6 +148,13 @@ STATE_POLL_SECONDS = 1
 LOAD_SECONDS = 60
 # How far the load check drags the window each way, in the mouse's units: `120` across and `40` down.
 LOAD_SWING = (120, 40)
+
+# What a line of the log holds where Circle's TCP broke one of its own rules: a handle that names no connection in
+# use, which every build logs and survives (GetConnection() in
+# third_party/circle-stdlib/libs/circle/lib/net/transportlayer.cpp), and a connection in a state the code does not
+# expect (UnexpectedState() in lib/net/tcpconnection.cpp there), which the Pi's kernel, built without NDEBUG, logs as a
+# panic that stops it, so the requests after the load go unanswered as well.
+TCP_FAULT_MARKERS = ("Unexpected state", "names no connection in use")
 
 # The mouse's units one request moves the pointer by at most: `2`, small
 # enough that NeXTSTEP does not speed the pointer up.
@@ -803,6 +817,44 @@ def check_load(host):
     return "dragged for %d s: cores %s; %s" % (dragged, loads_text(loads), speed_text(shares_between(before, after)))
 
 
+def log_since(before, after):
+    """What the log AFTER holds that the log BEFORE, read earlier, did not: the rest of AFTER where it begins with
+    BEFORE, and all of AFTER where the Pi started its log file anew in between, once it was full
+    (kLogFileLimitBytes in boards/raspberry-pi/log/log_device.hpp)."""
+    return after[len(before):] if after.startswith(before) else after
+
+
+def tcp_faults(log):
+    """The lines of LOG, text, that report a TCP fault of Circle's (TCP_FAULT_MARKERS), in their order."""
+    return [line for line in log.splitlines() if any(marker in line for marker in TCP_FAULT_MARKERS)]
+
+
+def faults_text(faults):
+    """FAULTS, lines of the log, as the tcp check prints them: `no TCP fault in the log`, or how many there are and
+    the first of them."""
+    if not faults:
+        return "no TCP fault in the log"
+    return "%d TCP fault%s in the log, the first: %s" % (len(faults), "" if len(faults) == 1 else "s",
+                                                         faults[0].strip())
+
+
+def check_tcp(host):
+    """The admin on HOST loaded with the connections a port scan and broken clients make, phase by phase, each phase
+    followed by whole requests that all have to be answered (tcp_load.run()), at the address HOST answers at
+    (testloop.answering_address()). Afterwards the log written meanwhile has to hold no TCP fault of Circle's
+    (tcp_faults()), and the Workspace has to be on the screen. The line gives each phase's counts and the faults."""
+    target = tcp_load.Target(testloop.answering_address(host), host)
+    before = testloop.read_log(host)
+    results = tcp_load.run(target)
+    faults = tcp_faults(log_since(before, testloop.read_log(host)))
+    text = "; ".join([tcp_load.result_text(result) for result in results] + [faults_text(faults)])
+    if faults or not all(tcp_load.held(result) for result in results):
+        raise CheckFailed(text)
+    if not testloop.shows_workspace(host):
+        raise CheckFailed("%s; the Workspace is not on the screen afterwards" % text)
+    return text
+
+
 def power_off(host, who):
     """Shuts NeXTSTEP down on HOST from its Power panel: the power key once, a wait of up to
     PANEL_WAIT_SECONDS for the panel without pressing it again, and Return. Returns once the status
@@ -932,7 +984,7 @@ def run_check(host, who, name):
 
 
 # The checks but restart, which needs the session as well, by their name on the command line.
-CHECKS = {"cores": check_cores, "menu": check_menu, "drag": check_drag, "load": check_load}
+CHECKS = {"cores": check_cores, "menu": check_menu, "drag": check_drag, "load": check_load, "tcp": check_tcp}
 
 
 def chosen_checks(names):

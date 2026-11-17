@@ -26,9 +26,11 @@
    the original shows wherever there is nothing to scroll. */
 nx-window[name="preferences"] .modules {
   /* As tall as one cell, its scroller and the sunken frame around both,
-     rather than taking the room the panel needs. */
+     rather than taking the room the panel needs. The frame is three lines of
+     --edge-border: its own at the top and the foot (base.css), and the inner
+     line every scroller keeps inside the top one (scroller.css). */
   flex: 0 0 auto;
-  height: calc(var(--module-pitch) + var(--scroller) + 2px);
+  height: calc(var(--module-pitch) + var(--scroller) + 3 * var(--edge-border));
 }
 
 nx-window[name="preferences"] .module-row {

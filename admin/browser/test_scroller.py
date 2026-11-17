@@ -27,11 +27,12 @@ PICK = """(module) => {
   document.querySelector(`nx-window[name=preferences] .module[value=${module}]`).click();
 }"""
 
-#: A Preferences window short enough that the list of six languages runs past
-#: its panel while the Monitor module's one group still fits. Measured in
-#: Safari Technology Preview: 15 over for the one, and the other fits down to
-#: 251, so neither is within a rounding of the line.
-SHORT = 260
+#: A Preferences window short enough that the Notifications module's two
+#: groups run past its panel while the list of six languages still fits.
+#: Measured in Playwright's WebKit: the panel's view is 143 tall, the two
+#: groups 192 and the six rows of the list 90, so neither is within a rounding
+#: of the line.
+SHORT = 300
 
 
 def choose(desk, settle, module):
@@ -55,13 +56,13 @@ def test_the_knob_follows_the_module_preferences_shows(desk, settle):
     desk.evaluate(OPEN_SHORT, SHORT)
     settle()
 
+    notifications = choose(desk, settle, "notifications")
+    assert notifications["over"] > 0, "the two groups should run past a window this short"
+    assert notifications["shown"]
+
     languages = choose(desk, settle, "localization")
-    assert languages["over"] > 0, "the list should run past a window this short"
-    assert languages["shown"]
+    assert languages["over"] <= 0, "the list of languages should fit a window this short"
+    assert not languages["shown"], "the knob stayed after its content went"
 
-    monitor = choose(desk, settle, "monitor")
-    assert monitor["over"] <= 0, "the Monitor module should fit a window this short"
-    assert not monitor["shown"], "the knob stayed after its content went"
-
-    again = choose(desk, settle, "localization")
+    again = choose(desk, settle, "notifications")
     assert again["shown"], "the knob did not come back with the content"

@@ -18,6 +18,10 @@ tests/circle.tests :=
 ifdef HOST_TESTS
 include scripts/build/circle_options.mk
 CIRCLE_SOURCES := third_party/circle-stdlib/libs/circle
+# The Circle commit the tests build: `HEAD`, the pinned integration, by
+# default. `tests/circle/red_run.py` sets it, and `CIRCLE_SOURCES` with it, to
+# build a test from the commit before the change it tests.
+CIRCLE_REVISION := HEAD
 CIRCLE_COPY := $(OUT)/tests/circle/circle
 # The board's options as defines, without FATFS_READ_AHEAD: only the
 # read-ahead's build of diskio.cpp and its test are given that one
@@ -26,8 +30,13 @@ CIRCLE_OPTION_DEFINES := $(addprefix -D,$(filter-out FATFS_READ_AHEAD,$(PRVSLY_C
 CIRCLE_TEST_FLAGS := -Itests/circle/stubs -isystem $(CIRCLE_COPY)/include -isystem $(CIRCLE_COPY)/addon/fatfs \
                      -DAARCH=64 -DRASPPI=5 -DSTDLIB_SUPPORT=3 $(CIRCLE_OPTION_DEFINES)
 CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
+# What a build of a Circle commit other than the pinned integration may add to
+# Circle's warnings, such as -Wno-deprecated-volatile for a review branch on
+# develop, which lacks the integration's C++20 fixes. tests/circle/red_run.py
+# passes it when asked to; the gate never sets it.
+CIRCLE_EXTRA_WARNINGS :=
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
-CIRCLE_WARNINGS := -Wall -Werror
+CIRCLE_WARNINGS := -Wall -Werror $(CIRCLE_EXTRA_WARNINGS)
 CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test tests/circle/tcp_handle_ownership_test tests/circle/tcp_time_wait_room_test tests/circle/httpd_worker_count_test tests/circle/cputhrottle_fan_pin_test tests/circle/property_tags_two_cores_test
 
 # The clock tests use Circle's real timer.h, not the monotonic timer stub
@@ -55,15 +64,15 @@ $(CIRCLE_ASSERT_OBJECT): tests/circle/stubs/assertion_failed.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
 
-# The copy depends on this file and the pinned Circle revision.
+# The copy depends on this file and the Circle revision it is made from.
 $(OUT)/tests/circle/circle-revision: FORCE
 	@mkdir -p $(dir $@)
-	@git -C $(CIRCLE_SOURCES) rev-parse HEAD > $@.new
+	@git -C $(CIRCLE_SOURCES) rev-parse $(CIRCLE_REVISION) > $@.new
 	@cmp -s $@.new $@ && rm -f $@.new || mv $@.new $@
 
 $(CIRCLE_COPY)/.copied: $(OUT)/tests/circle/circle-revision tests/circle/module.mk
 	@rm -rf $(CIRCLE_COPY) && mkdir -p $(CIRCLE_COPY)
-	@git -C $(CIRCLE_SOURCES) archive HEAD include lib addon/fatfs | tar -x -C $(CIRCLE_COPY)
+	@git -C $(CIRCLE_SOURCES) archive $(CIRCLE_REVISION) include lib addon/fatfs | tar -x -C $(CIRCLE_COPY)
 	@touch $@
 
 $(OUT)/tests/circle/heapallocator.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h)

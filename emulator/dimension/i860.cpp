@@ -196,7 +196,7 @@ void NdI860::SetConditionCode(std::uint32_t value) {
 
 void NdI860::InvalidateInstructionCache() {
   m_InstructionCache.fill(0);
-  m_InstructionCacheAddress.fill(0xffffffffU);
+  m_InstructionCacheAddress.fill(kNoInstructionPair);
 }
 
 inline std::uint32_t NdI860::TranslationKind(bool store) const {

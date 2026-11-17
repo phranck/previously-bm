@@ -336,7 +336,7 @@ void NdI860::i860_gen_interrupt()
 uint64_t NdI860::fetch_pair (uint32_t pc)
 {
 	const uint32_t vaddr = pc & ~7U;
-	const std::size_t index = (vaddr >> 3) & 0x1ffU;
+	const std::size_t index = (vaddr >> 3) & (kInstructionCacheEntries - 1);
 	uint32_t paddr = vaddr;
 
 	/* A pair from the bus changes what the cache holds, which is an
@@ -379,7 +379,7 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 inline uint64_t NdI860::ifetch64 (uint32_t pc)
 {
 	const uint32_t vaddr = pc & ~7U;
-	const std::size_t index = (vaddr >> 3) & 0x1ffU;
+	const std::size_t index = (vaddr >> 3) & (kInstructionCacheEntries - 1);
 	if (m_InstructionCacheAddress[index] != vaddr)
 		return fetch_pair (pc);
 	return m_InstructionCache[index];
@@ -904,7 +904,7 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
 			fprintf (stderr, "0x%08x: ## Page fault (readmemi_emu).\n",
 						m_pc);
 #endif
-			m_exiting_readmem = 1;
+			m_exiting_readmem = kIntegerLoadFault;
 			return 0;
 		}
 		addr = phys;
@@ -988,7 +988,7 @@ void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
 			fprintf (stderr, "0x%08x: ## Page fault (writememi_emu).\n",
 						m_pc);
 #endif
-			m_exiting_readmem = 2;
+			m_exiting_readmem = kIntegerStoreFault;
 			return;
 		}
 		addr = phys;
@@ -1054,7 +1054,7 @@ void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 		uint32_t phys = get_address_translation (addr, 1, 0, host);
 		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
 		{
-			m_exiting_readmem = 3;
+			m_exiting_readmem = kFloatLoadFault;
 			return;
 		}
 		addr = phys;
@@ -1108,7 +1108,7 @@ void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t w
 		uint32_t phys = get_address_translation (addr, 1, 1, host);
 		if (m_pending_trap && GET_PSR_DAT ())
 		{
-			m_exiting_readmem = 4;
+			m_exiting_readmem = kFloatStoreFault;
 			return;
 		}
 		addr = phys;
@@ -4735,7 +4735,7 @@ void NdI860::reset_i860 ()
 	   try to detect defective i860 software.  */
 
 	/* PC is at trap address after reset.  */
-	m_pc = 0xffffff00;
+	m_pc = kTrapVector;
 
 	/* Set grs and frs to undefined/nonsense values, except r0.  */
 	for (i = 0; i < 32; i++)
@@ -4825,7 +4825,7 @@ void NdI860::HandleTrap (uint32_t savepc)
 	SET_PSR_DS ((m_Dim == DualMode::None && m_DimOp) || (m_Dim == DualMode::Temp && !m_DimOp));
 	m_DimCc = false;
 	m_DimCcValid = false;
-	m_pc = 0xffffff00;
+	m_pc = kTrapVector;
 }
 
 /* Restore the execution-side DIM state saved by HandleTrap.  */

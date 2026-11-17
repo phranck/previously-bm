@@ -12,7 +12,72 @@ import re
 
 import pytest
 
+from previously import terminal
 from previously.settings import DEFAULTS, Settings
+
+#: The start of the DeprecationWarning Python gives where a process that has
+#: more than one thread forks, whose child can hang on a lock another thread
+#: held. A filter that makes it an error neither fails the test nor shows the
+#: warning (Python 3.13, pytest 9.2), so the run counts it instead.
+FORK_WITH_THREADS = re.compile(r"This process .*is multi-threaded")
+
+#: The node IDs of the tests during which this process forked with more than
+#: one thread, in the order they ran; empty at the start, and "(outside a
+#: test)" for a fork outside one.
+forks_with_threads = []
+
+#: The run's one terminal helper, forked while pytest imports this file,
+#: which is before any test has started a thread. The service forks its own
+#: in the same place, before its first thread (`previously/__main__.py`).
+TERMINAL_HELPER = terminal.Helper()
+
+
+def pytest_warning_recorded(warning_message, nodeid):
+    """Counts a fork from this process while it had more than one thread.
+
+    @param warning_message - The warning, as `warnings.WarningMessage`.
+    @param nodeid - The test it came from, or "" outside a test.
+    """
+    if (issubclass(warning_message.category, DeprecationWarning)
+            and FORK_WITH_THREADS.match(str(warning_message.message))):
+        forks_with_threads.append(nodeid or "(outside a test)")
+
+
+def pytest_sessionfinish(session):
+    """Fails the run where any test forked this process with threads.
+
+    @param session - pytest's session, whose exit status becomes
+      `ExitCode.TESTS_FAILED` then.
+    """
+    if forks_with_threads:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter):
+    """Names each test that forked this process with threads.
+
+    @param terminalreporter - pytest's reporter, which prints the section.
+    """
+    if forks_with_threads:
+        terminalreporter.section("forks from a process with threads")
+        for nodeid in forks_with_threads:
+            terminalreporter.write_line(nodeid)
+
+
+def pytest_unconfigure():
+    """Ends the run's terminal helper and every shell it still owns."""
+    TERMINAL_HELPER.close()
+
+
+@pytest.fixture(scope="session")
+def terminal_helper():
+    """The run's one terminal helper, TERMINAL_HELPER.
+
+    @returns terminal.Helper, which no test closes: a test that ends a helper
+      forks one of its own in a fresh interpreter.
+    """
+    return TERMINAL_HELPER
+
 
 #: Where the interface is written, which is not where it is served from. The
 #: tests read the sources, because that is what somebody edits; what ships is

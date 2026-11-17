@@ -1611,9 +1611,12 @@ void TestSignedSums() {
   }
 }
 
+/** @brief Bits 0 to 53 of `fmlow`'s result, the ones section 8.2.2 of Intel's 240875-001 defines; the 10 above are undefined. */
+constexpr std::uint64_t kMultiplyLowDefinedBits = (std::uint64_t{1} << 54U) - 1U;
+
 /**
- * @brief Checks that `fmlow` gives the low 53 bits of the product of its operands' 64-bit patterns where the product
- *        does not fit 64 bits too, with the sign of their sign bits' product.
+ * @brief Checks that `fmlow` gives bits 0 to 52 of its operands' 106-bit mantissa product in bits 0 to 52, and bit 105
+ *        in bit 53, taking the implicit 1 where an exponent field is not zero and the integer product where both are.
  */
 void TestMultiplyLow() {
   struct Case {
@@ -1623,8 +1626,13 @@ void TestMultiplyLow() {
     const char *what;       ///< What the check expects, in words.
   };
   const std::array cases{
-      Case{6, 7, 42, "fmlow of 6 and 7 gives 42"},
-      Case{0xc000000000000001ULL, 3, 0x8000000000000003ULL, "fmlow whose product does not fit 64 bits keeps its low 53 bits and the sign bits' product"},
+      Case{6, 7, 42, "fmlow of 6 and 7, whose exponent fields are zero, gives their integer product"},
+      Case{0xffffffffULL, 0x200000ULL, 0x001fffffffe00000ULL, "fmlow of two integers whose product reaches bit 52 gives the integer product's low 53 bits"},
+      Case{0x4000000000000001ULL, 0x4000000000000002ULL, 0x0010000000000002ULL,
+           "fmlow of two doubles with an even exponent field takes their implicit 1s: (2^52 + 1)(2^52 + 2) gives 2^52 + 2"},
+      Case{0xc000000000000001ULL, 0x4000000000000002ULL, 0x0010000000000002ULL, "fmlow of a negative double gives the same bits, as the sign is no part of a mantissa"},
+      Case{0x3ff8000000000000ULL, 0x3ff8000000000000ULL, 0x0020000000000000ULL, "fmlow of 1.5 and 1.5 puts the product's bit 105 into bit 53"},
+      Case{0x3fffffffffffffffULL, 0x3fffffffffffffffULL, 0x0020000000000001ULL, "fmlow of the largest mantissa with itself gives (2^53 - 1)^2's bit 105 and its low 53 bits"},
   };
   for (const Case &one : cases) {
     Memory memory;
@@ -1634,7 +1642,7 @@ void TestMultiplyLow() {
     core.WriteFloat64Bits(2, one.source1);
     core.WriteFloat64Bits(4, one.source2);
     core.RunCycle();
-    Check(core.ReadFloat64Bits(6) == one.result, kName, one.what);
+    Check((core.ReadFloat64Bits(6) & kMultiplyLowDefinedBits) == one.result, kName, one.what);
   }
 }
 

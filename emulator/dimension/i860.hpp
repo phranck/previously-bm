@@ -899,7 +899,7 @@ private:
   void insn_flush(std::uint32_t insn);
   /** @brief Executes `fmul.ss`, `fmul.sd`, `fmul.dd`, their pipelined forms and `pfmul3.dd`: the scalar form writes the product to `fdest`, and the pipelined form writes `fdest` from the multiplier pipeline's last stage and moves `m_M` on as its comment says. `.ds`, and `pfmul3` with any precision but `.dd`, take the instruction trap. @param insn The instruction word. */
   void insn_fmul(std::uint32_t insn);
-  /** @brief Executes `fmlow.dd`, which writes the low 53 bits of the unsigned 64-bit product of the two registers' bits, with the sign of their sign bits' product. Any precision but `.dd` takes the instruction trap. @param insn The instruction word. */
+  /** @brief Executes `fmlow.dd`, which multiplies the two registers' 53-bit mantissas and writes bits 0 to 52 of their 106-bit product to bits 0 to 52 of `fdest`, its bit 105 to bit 53, and the product of the signs to bit 63, one of the 10 bits section 8.2.2 of Intel's 240875-001 leaves undefined. A mantissa is `1.f` where the exponent field is not zero and `0.f` where it is, which gives the low 53 bits of the integer product for integers in the registers' low-order parts, as that section states. Any precision but `.dd` takes the instruction trap. @param insn The instruction word. */
   void insn_fmlow(std::uint32_t insn);
   /** @brief Executes `fadd` and `fsub` in `.ss`, `.sd` and `.dd`, and their pipelined forms: the scalar form writes the result to `fdest`, and the pipelined form reads the adder pipeline's last stage for a source that is `fdest`, writes `fdest` from it and moves `m_A` on as its comment says. `.ds` takes the instruction trap. @param insn The instruction word. */
   void insn_fadd_sub(std::uint32_t insn);

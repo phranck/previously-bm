@@ -4,6 +4,7 @@
  */
 
 import { t } from "../strings.js";
+import { latestOnly } from "./latest.js";
 import { askForPassword } from "./panels.js";
 import { byId, targetName } from "./page.js";
 
@@ -19,9 +20,9 @@ const OLDER_ROUTE = "/api/file/log-older";
 /** The route of the log the window shows; the current log at the start. */
 let chosen = CURRENT_ROUTE;
 
-/** How many reads have started. An answer that comes after a later read has
+/** The reads of the window. An answer that comes after a later read has
  *  started is dropped, so a slow log never writes over the one chosen after it. */
-let reads = 0;
+const reads = latestOnly();
 
 /**
  * Reads one of the logs. A refusal for want of the password asks for it, and
@@ -70,12 +71,14 @@ function olderAbsent(route, answer) {
  * @param {string} route - The file's route.
  */
 async function showLog(route) {
-  const read = ++reads;
+  const current = reads.start();
   const answer = await readLog(route);
-  if (read !== reads) return;
+  if (!current()) return;
   const shown = answer?.ok === true;
   const absent = olderAbsent(route, answer);
-  byId("log-text").textContent = shown ? await answer.text() : absent ? t("log.older-absent") : "";
+  const text = shown ? await answer.text() : absent ? t("log.older-absent") : "";
+  if (!current()) return;
+  byId("log-text").textContent = text;
   byId("log-note").textContent = shown || absent ? "" : noteFor(route, answer);
   byId("log-explain").hidden = absent;
   byId("log-absent-note").hidden = !absent;

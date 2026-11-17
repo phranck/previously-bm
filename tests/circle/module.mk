@@ -28,7 +28,7 @@ CIRCLE_TEST_FLAGS := -Itests/circle/stubs -isystem $(CIRCLE_COPY)/include -isyst
 CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
 CIRCLE_WARNINGS := -Wall -Werror
-CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test tests/circle/tcp_handle_ownership_test tests/circle/tcp_time_wait_room_test tests/circle/httpd_worker_count_test tests/circle/cputhrottle_fan_pin_test tests/circle/property_tags_two_cores_test
+CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test tests/circle/tcp_handle_ownership_test tests/circle/tcp_time_wait_room_test tests/circle/httpd_worker_count_test tests/circle/cputhrottle_fan_pin_test tests/circle/property_tags_two_cores_test
 
 # The clock tests use Circle's real timer.h, not the monotonic timer stub
 # used by the TCP tests. The other stand-ins provide only what timer.cpp
@@ -252,6 +252,15 @@ $(OUT)/tests/circle/timer_2038_ntp_era_test: tests/circle/timer_2038_ntp_era_tes
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) $(CIRCLE_CLOCK_LDFLAGS) -o $@ $< \
 		$(OUT)/tests/circle/timer.o $(OUT)/tests/circle/ntpclient.o $(OUT)/tests/circle/ptrlist.o $(CIRCLE_ASSERT_OBJECT)
+
+# The counter test runs the conversion of Circle's real timer.h that
+# GetClockTicks() and GetClockTicks64() call on a 64-bit build with the
+# physical counter. timer.h defines it, so the test links no object of
+# Circle's.
+$(OUT)/tests/circle/timer_counter_wrap_test: tests/circle/timer_counter_wrap_test.cpp $(CIRCLE_COPY)/.copied \
+    $(CIRCLE_CLOCK_TEST_HEADERS) core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) -o $@ $<
 endif
 
 .PHONY: FORCE

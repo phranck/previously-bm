@@ -20,11 +20,12 @@
 //
 // The real socket.cpp runs on Circle's real transport layer and TCP
 // connections, against a fake network layer that takes the segments the test
-// delivers and keeps the ones sent (tests/circle/tcp_network.hpp). How many
-// connections wait on a port is counted from the wire: each new client's SYN
-// is answered with a SYN/ACK by one waiting connection, and once none is left,
-// with a RST. The test calls only what the transport layer had before the
-// patch, so it also builds from the Circle commit before it
+// delivers and keeps the ones sent (tests/circle/tcp_network.hpp), with the
+// network subsystem and scheduler of tests/circle/stubs/socket_host.hpp. How
+// many connections wait on a port is counted from the wire: each new client's
+// SYN is answered with a SYN/ACK by one waiting connection, and once none is
+// left, with a RST. The test calls only what the transport layer had before
+// the patch, so it also builds from the Circle commit before it
 // (tests/circle/red_run.py).
 //
 //   make -f scripts/build/host_tests.mk test
@@ -33,11 +34,7 @@
 //
 
 #include <circle/logger.h>
-#include <circle/net/ipaddress.h>
-#include <circle/net/netsocket.h>
-#include <circle/net/netsubsystem.h>
 #include <circle/net/socket.h>
-#include <circle/sched/scheduler.h>
 #include <circle/sched/synchronizationevent.h>
 #include <circle/timer.h>
 #include <circle/types.h>
@@ -47,12 +44,16 @@
 #include <vector>
 
 #include "core/testing/check.hpp"
+#include "tests/circle/stubs/socket_host.hpp"
 #include "tests/circle/tcp_network.hpp"
 #include "tests/circle/tcp_wire.hpp"
 
 namespace {
 
 using prvsly::test::Check;
+using prvsly::test::socket_host::AcceptClient;
+using prvsly::test::socket_host::ClientConnects;
+using prvsly::test::socket_host::kClientSequence;
 using prvsly::test::tcp_network::Network;
 using prvsly::test::tcp_wire::kFlagAck;
 using prvsly::test::tcp_wire::kFlagReset;
@@ -71,77 +72,17 @@ constexpr u16 kFirstResetClientPort = 41000; ///< The port of the first of `kBac
                                              ///< their handshakes, one on each entry.
 constexpr u16 kFirstProbePort = 50000;     ///< The port of the first client that counts the waiting connections.
 constexpr unsigned kProbeLimit = 10;       ///< The most clients that count; more than any table in the test has entries.
-constexpr u32 kClientSequence = 1000;      ///< The sequence number of every client's SYN.
 /// The rounds after which the next client connects, where each round, a wait of the accepting task or a poll of the
 /// server, runs out every timer: `10`, more than the six expiries of the retransmission timer that end a handshake
 /// whose SYN/ACK is never acknowledged (`MAX_RETRANSMISSIONS` in `lib/net/tcpconnection.cpp` is `5`).
 constexpr unsigned kWaitsBeforeClient = 10;
-
-/// Raw storage for an object of a Circle class whose constructor needs the whole network stack; only its member
-/// functions the test defines are called.
-/// @tparam Type The class.
-template <typename Type>
-struct Storage {
-  alignas(Type) unsigned char bytes[sizeof(Type)];  ///< The unconstructed object.
-
-  /// @brief The object.
-  /// @return A pointer to the storage as the class.
-  Type *Get() { return reinterpret_cast<Type *>(bytes); }  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the class is only a name for the functions defined below
-};
-
-Storage<CNetSubSystem> g_subsystem;
-Storage<CScheduler> g_scheduler;
-/// The network the sockets of the running test use; set by `ListeningSocket()`, `nullptr` before.
-Network *g_network = nullptr;
-
-}  // namespace
-
-CTransportLayer *CNetSubSystem::GetTransportLayer(void) { return &g_network->Transport(); }
-
-CNetConfig *CNetSubSystem::GetConfig(void) { return g_network->Config(); }
-
-CScheduler *CScheduler::Get(void) { return g_scheduler.Get(); }
-
-void CScheduler::Yield(void) {}
-
-CNetSocket::CNetSocket(CNetSubSystem *pNetSubSystem) : m_pNetSubSystem(pNetSubSystem) {}
-
-CNetSocket::~CNetSocket(void) {}
-
-CNetSubSystem *CNetSocket::GetNetSubSystem(void) { return m_pNetSubSystem; }
-
-int CNetSocket::Connect(const char *pHost, const char *pPort) {
-  static_cast<void>(pHost);
-  static_cast<void>(pPort);
-  return -1;
-}
-
-namespace {
 
 /// @brief A socket listening on a port with a table of `kBackLog` entries.
 /// @param network The network it listens on, which the sockets of the test use from now on.
 /// @param port The port.
 /// @return The socket.
 std::unique_ptr<CSocket> ListeningSocket(Network &network, u16 port) {
-  g_network = &network;
-  auto socket = std::make_unique<CSocket>(g_subsystem.Get(), IPPROTO_TCP);
-  Check(socket->Bind(port) == 0 && socket->Listen(kBackLog) == 0, kName, "the socket listens");
-  return socket;
-}
-
-/// @brief Accepts a client, as a server does.
-/// @param socket The listening socket.
-/// @param client_port Where the accepted client's port goes; `0` there if `Accept()` could not accept one. `nullptr`,
-/// the default, for none.
-/// @return The socket for the client; null if `Accept()` could not accept one.
-std::unique_ptr<CSocket> AcceptClient(CSocket &socket, u16 *client_port = nullptr) {
-  CIPAddress address;
-  u16 port = 0;
-  std::unique_ptr<CSocket> client(socket.Accept(&address, &port));
-  if (client_port != nullptr) {
-    *client_port = port;
-  }
-  return client;
+  return prvsly::test::socket_host::ListeningSocket(network, port, kBackLog, kName);
 }
 
 /// @brief Accepts a client as `AcceptClient()` does, while the network task runs each time the accepting task waits.
@@ -158,23 +99,12 @@ std::unique_ptr<CSocket> AcceptClientWhile(CSocket &socket, const std::function<
   return client;
 }
 
-/// @brief A client sends its SYN and the ACK of the Pi's SYN/ACK, which completes its handshake.
-/// @param network The network.
-/// @param client_port The client's port.
-void ClientConnects(Network &network, u16 client_port) {
-  const std::vector<Segment> synack = network.ClientSends(client_port, kFlagSyn, kClientSequence, 0);
-  const u32 acknowledgment = synack.size() == 1 ? synack.at(0).sequence + 1 : 0;
-  network.ClientSends(client_port, kFlagAck, kClientSequence + 1, acknowledgment);
-}
-
 /// @brief A client completes its handshake with a waiting connection and then resets it before any socket accepted
 /// it, which ends that connection on its own.
 /// @param network The network.
 /// @param client_port The client's port.
 void ClientConnectsAndResets(Network &network, u16 client_port) {
-  const std::vector<Segment> synack = network.ClientSends(client_port, kFlagSyn, kClientSequence, 0);
-  const u32 acknowledgment = synack.size() == 1 ? synack.at(0).sequence + 1 : 0;
-  network.ClientSends(client_port, kFlagAck, kClientSequence + 1, acknowledgment);
+  const u32 acknowledgment = ClientConnects(network, client_port);
   network.ClientSends(client_port, kFlagReset | kFlagAck, kClientSequence + 1, acknowledgment);
 }
 
@@ -225,9 +155,7 @@ void TestAnAcceptedConnectionKeepsItsHandleUntilItsSocketIsGone() {
   const unsigned reports = CLogger::Get()->Written();
   {
     auto socket = ListeningSocket(network, kPort);
-    const std::vector<Segment> synack = network.ClientSends(kClientPort, kFlagSyn, kClientSequence, 0);
-    const u32 acknowledgment = synack.size() == 1 ? synack.at(0).sequence + 1 : 0;
-    network.ClientSends(kClientPort, kFlagAck, kClientSequence + 1, acknowledgment);
+    const u32 acknowledgment = ClientConnects(network, kClientPort);
     auto first = AcceptClient(*socket);
     Check(first != nullptr, kName, "the client that connected is accepted");
     network.ClientSends(kClientPort, kFlagReset | kFlagAck, kClientSequence + 1, acknowledgment);

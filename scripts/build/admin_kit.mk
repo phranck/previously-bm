@@ -4,7 +4,8 @@
 #   make kit        design/kit/ into admin/interface/nextstep.css, nextstep.js
 #                   and elements.d.ts (design/build.py)
 #   make web        admin/interface/ into admin/web/, what the kernel serves
-#                   (admin/build_web.py; needs esbuild and node)
+#                   (admin/build_web.py; needs node, and the esbuild
+#                   admin/package-lock.json pins, which it installs first)
 #   make kit-test   the kit's and the page's tests in Node against happy-dom,
 #                   and the tests that the generated files are what their
 #                   sources say (admin/tests/kit_built_test.py)
@@ -25,7 +26,7 @@ PRVSLY_ADMIN_MODULES := $(PRVSLY_ADMIN)/node_modules
 kit:
 	python3 design/build.py
 
-web:
+web: $(PRVSLY_ADMIN_MODULES)
 	python3 $(PRVSLY_ADMIN)/build_web.py
 
 $(PRVSLY_ADMIN_MODULES): $(PRVSLY_ADMIN)/package-lock.json

@@ -132,6 +132,49 @@ test("Escape is the safe answer, given once, and leaves the next question standi
   assert.equal(await second, false);
 });
 
+/**
+ * A panel on an empty desk beside a button that can hold the keyboard.
+ * @returns {{shown: any, held: HTMLButtonElement}} The panel and the button.
+ */
+function panelBesideAButton() {
+  lay('<main><button id="held">Held</button><nx-ask></nx-ask></main>');
+  return {
+    shown: document.querySelector("nx-ask"),
+    held: /** @type {HTMLButtonElement} */ (document.getElementById("held")),
+  };
+}
+
+test("a panel that closes gives the keyboard back to what held it", async () => {
+  const { shown, held } = panelBesideAButton();
+  held.focus();
+  const answer = shown.ask({ ...QUESTION, dangerous: true });
+  await opened();
+  assert.ok(shown.contains(document.activeElement), "the panel did not take the keyboard");
+
+  press("Escape");
+
+  assert.equal(await answer, false);
+  /* Compared rather than handed to `assert.equal`, whose message for two
+     elements that differ would print the whole of happy-dom's document. */
+  assert.ok(document.activeElement === held, "the keyboard did not go back to the button");
+});
+
+test("where nothing held the keyboard, or what held it is gone, it leaves the panel", async () => {
+  for (const before of ["nothing", "gone"]) {
+    const { shown, held } = panelBesideAButton();
+    if (before === "gone") held.focus();
+    else document.activeElement?.blur();
+    const answer = shown.ask({ ...QUESTION, dangerous: false });
+    await opened();
+    if (before === "gone") held.remove();
+
+    shown.parts.acting.click();
+
+    assert.equal(await answer, true);
+    assert.ok(!shown.contains(document.activeElement), before);
+  }
+});
+
 test("Return while an input method is still composing answers nothing", async () => {
   const shown = panel();
   const answer = shown.askFor({ ...QUESTION, dangerous: false });

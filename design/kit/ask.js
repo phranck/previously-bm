@@ -104,6 +104,10 @@ class NxAsk extends HTMLElement {
      *  one panel and the second question would otherwise draw over the first
      *  and leave whoever asked it waiting for an answer that never comes. */
     this.standing = Promise.resolve();
+    /** @type {HTMLElement | null} What held the keyboard outside the panel as
+     *  the question standing now came up, which `close()` gives it back to.
+     *  `null` where nothing did, which is how the panel starts. */
+    this.heldBefore = null;
     this.returns = true;
     for (const button of [this.parts.safe, this.parts.acting]) {
       button.addEventListener("click", () => this.close(button.dataset.answer === "yes"));
@@ -210,6 +214,10 @@ class NxAsk extends HTMLElement {
     this.returns = !dangerous;
     this.markTheReturnKey();
 
+    const holder = document.activeElement;
+    this.heldBefore = holder instanceof HTMLElement && holder !== document.body
+      && !this.contains(holder) ? holder : null;
+
     this.toggleAttribute("data-open", true);
     addEventListener("keydown", this.keys);
     addEventListener("focus", this.focusChanged);
@@ -265,8 +273,30 @@ class NxAsk extends HTMLElement {
     removeEventListener("keydown", this.keys);
     removeEventListener("focus", this.focusChanged);
     removeEventListener("blur", this.focusChanged);
+    this.giveTheKeyboardBack();
     this.settle?.(answer);
     this.settle = null;
+  }
+
+  /**
+   * Gives the keyboard back to `heldBefore` where it is in the panel, and
+   * otherwise takes it off the panel's own control.
+   *
+   * A closed panel is not drawn, so a button of it that kept the keyboard
+   * would hold it where nobody sees it, and the browser would take it away at
+   * its next redraw. WebKit then starts the next Tab inside the hidden panel,
+   * near the end of the document, and from there Tab runs off the page. Taken
+   * off here, it starts at the top of the page instead. A question queued
+   * behind this one notes the same holder again as it comes up.
+   */
+  giveTheKeyboardBack() {
+    const holder = this.heldBefore;
+    this.heldBefore = null;
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLElement) || !this.contains(focused)) return;
+    if (holder?.isConnected) holder.focus({ preventScroll: true });
+    /* What held it may be gone, or no longer able to hold it. */
+    if (this.contains(document.activeElement)) focused.blur();
   }
 }
 

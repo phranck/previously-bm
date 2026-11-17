@@ -91,7 +91,7 @@ boards/raspberry-pi/       The Pi's side of host/: picture, sound, input, displa
 core/                      Code that knows no hardware, tested on the host
 interface/admin-*          The admin, the Pi's web UI: its HTTP server and routes
 host/                      What the machine offers the emulator
-emulator/previous/         Previous's host functions, its main loop and its front end, the NeXTbus slot's address mapping, the NeXTdimension's i860 on the spare core, the NeXT's display, keyboard, mouse, sound and network
+emulator/previous/         Previous's host functions, its main loop and its front end, the NeXTdimension's i860 on the spare core, the NeXT's display, keyboard, mouse, sound and network
 emulator/dimension/        The NeXTdimension's i860 core and the loop that runs it on a core of its own
 interface/f12/             The F12 menu, its messages and notifications
 interface/nextstep/        Drawing in NeXTSTEP's look, out of the admin's kit

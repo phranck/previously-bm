@@ -19,7 +19,6 @@
 #include "core/next/next_images.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
-#include "emulator/previous/machine/blank_disks.hpp"
 #include "emulator/previous/machine/card_folders.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
@@ -37,6 +36,7 @@
 #include "interface/boot/boot_settings.hpp"
 #include "interface/f12/front/front_picture.hpp"
 #include "interface/admin-board/live_readings.hpp"
+#include "interface/f12/disks/disk_actions.hpp"
 #include "interface/f12/menu_input.hpp"
 #include "interface/f12/menu_layout.hpp"
 #include "interface/f12/menu_picture.hpp"
@@ -307,46 +307,10 @@ void Draw(std::string_view writing = {}) {
 }
 
 /**
- * @brief Tells the log that a disk could not be had.
- * @param what The disk: its path or its file name.
- * @param problem What went wrong, as a clause that follows @p what.
- */
-void LogDiskProblem(std::string_view what, std::string_view problem) {
-  TextLine line;
-  line << "F12 menu: " << what << problem;
-  prvsly_log(line.CString());
-}
-
-/**
- * @brief Puts a disk image into the drive the Disks panel shows. The log hears
- *        of one that could not be put in.
- * @param path The image's path as Previous's settings hold it.
- */
-void InsertIntoDrive(std::string_view path) {
-  if (!InsertDisk(s_Menu.values, s_Menu.drives, path)) {
-    LogDiskProblem(path, " could not be put into the drive");
-  }
-}
-
-/**
- * @brief Puts the disk image Insert Disk...'s browser has chosen into the
- *        drive the Disks panel shows.
- */
-void InsertChosenDisk() {
-  std::array<char, next::kCardPathBytes> relative{};
-  std::array<char, next::kCardPathBytes> path{};
-  if (!s_Menu.input.Browser().ImagePath(relative)) {
-    LogDiskProblem(relative.data(), " could not be put into the drive");
-    return;
-  }
-  prvsly_next_card_path(path.data(), static_cast<unsigned>(path.size()), "", relative.data());
-  InsertIntoDrive(path.data());
-}
-
-/**
- * @brief Shows how far a blank disk is written: the panel of New Blank Disk...
- *        says so under its name, and the emulator is kept going, as a big
- *        image takes a while to write to the card.
+ * @brief Shows how far a blank disk is written, as `machine::BlankProgress`:
+ *        the panel of New Blank Disk... says so under its name, and the
+ *        emulator is kept going, as a big image takes a while to write to the
+ *        card.
  * @param context Not used.
  * @param file The image's name.
  * @param percent How much is written, in percent.
@@ -358,31 +322,6 @@ void ShowWriting(void *context, std::string_view file, int percent) {
   Draw(line.CString());
   FrontPicture::Present();
   prvsly_next_idle();
-}
-
-/**
- * @brief Makes the blank disk New Blank Disk...'s list has chosen in the
- *        card's disks folder, showing how far it is, and puts it into the
- *        drive the Disks panel shows. The log hears of one that could not be
- *        made.
- */
-void CreateBlankDisk() {
-  const next::BlankDisk *blank = s_Menu.input.ChosenBlank();
-  if (blank == nullptr) {
-    return;
-  }
-  std::array<char, next::kCardPathBytes> path{};
-  switch (machine::MakeBlankDisk(*blank, path, ShowWriting)) {
-    case machine::BlankOutcome::Made:
-      InsertIntoDrive(path.data());
-      break;
-    case machine::BlankOutcome::NotWritten:
-      LogDiskProblem(blank->file, " was not written: the card may be full");
-      break;
-    case machine::BlankOutcome::NotCreated:
-      LogDiskProblem(blank->file, " could not be made on the card");
-      break;
-  }
 }
 
 /**
@@ -406,10 +345,12 @@ Next Act(Action action) {
       EjectDisk(s_Menu.values, s_Menu.drives);
       return Next::Draw;
     case Action::InsertDisk:
-      InsertChosenDisk();
+      InsertChosenDisk(s_Menu.input.Browser(), s_Menu.values, s_Menu.drives);
       return Next::Draw;
     case Action::NewBlankDisk:
-      CreateBlankDisk();
+      if (const next::BlankDisk *blank = s_Menu.input.ChosenBlank()) {
+        CreateBlankDisk(*blank, s_Menu.values, s_Menu.drives, ShowWriting);
+      }
       return Next::Draw;
     case Action::ChooseRom:
     case Action::ChooseDimensionRom:

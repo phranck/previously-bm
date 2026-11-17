@@ -31,7 +31,7 @@ bool KernelUpload::Flush() {
 void KernelUpload::Take(std::span<const char> bytes) {
   while (!bytes.empty()) {
     const std::size_t count = std::min(bytes.size(), m_Block.size() - m_nBlock);
-    std::ranges::copy(bytes.first(count), m_Block.begin() + static_cast<std::ptrdiff_t>(m_nBlock));
+    std::ranges::copy(bytes.first(count), std::span(m_Block).subspan(m_nBlock).begin());
     m_nBlock += count;
     bytes = bytes.subspan(count);
     if (m_nBlock == m_Block.size()) {

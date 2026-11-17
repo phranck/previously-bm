@@ -153,10 +153,14 @@ class FakePi:
 
     def request(self, host, path, data=None, method="GET", **_):
         """testloop.request(): ACCEPTED_BODY for the reboot request, which
-        moves the boot to BOOT_AFTER, and FILE_BYTES for anything else."""
+        moves the boot to BOOT_AFTER, the status (status()) for its route,
+        which testloop.wait_for_new_boot() asks, and FILE_BYTES for anything
+        else."""
         if path == reboot_response.REBOOT_ROUTE:
             self.boot = BOOT_AFTER
             return ACCEPTED_BODY
+        if path == testloop.STATUS_ROUTE:
+            return json.dumps(self.status(host)).encode("utf-8")
         return FILE_BYTES
 
     def read_log(self, host):

@@ -18,6 +18,7 @@ skipped where it is not. Only Python's standard library is needed besides
 import collections
 import contextlib
 import io
+import itertools
 import json
 import math
 import os
@@ -166,9 +167,11 @@ class QuickWaits(unittest.TestCase):
     """Shortens checks' waits for the state for a test, and puts them back after."""
 
     def setUp(self):
-        for name, value in (("STATE_POLL_SECONDS", QUICK_POLL_SECONDS), ("OFF_STATE_WAIT_SECONDS", QUICK_SECONDS),
-                            ("RUN_WAIT_SECONDS", QUICK_SECONDS), ("SETTLE_AFTER_START_SECONDS", 0)):
-            quick = unittest.mock.patch.object(checks, name, value)
+        for module, name, value in ((testloop, "STATUS_POLL_SECONDS", QUICK_POLL_SECONDS),
+                                    (checks, "OFF_STATE_WAIT_SECONDS", QUICK_SECONDS),
+                                    (checks, "RUN_WAIT_SECONDS", QUICK_SECONDS),
+                                    (checks, "SETTLE_AFTER_START_SECONDS", 0)):
+            quick = unittest.mock.patch.object(module, name, value)
             quick.start()
             self.addCleanup(quick.stop)
 
@@ -501,16 +504,26 @@ class KernelTest(QuickWaits):
         return path
 
     def restart(self, outcome):
-        """Has testloop.restart_into() raise OUTCOME where it is an error and return it otherwise, recording its
-        expected commit."""
-        def restart_into(host, path, expected_git=None):
-            self.calls.append(("restart_into", expected_git))
+        """Has testloop.restart() raise OUTCOME where it is an error and return it otherwise, recording its expected
+        commit."""
+        def restart(host, expected_git=None):
+            self.calls.append(("restart", expected_git))
             if isinstance(outcome, Exception):
                 raise outcome
             return outcome
-        patched = unittest.mock.patch.object(testloop, "restart_into", restart_into)
+        patched = unittest.mock.patch.object(testloop, "restart", restart)
         patched.start()
         self.addCleanup(patched.stop)
+
+    def run_main(self, *arguments):
+        """main() on PI for SESSION with ARGUMENTS, a held lease, and checks that hold. Returns its exit code, the checks
+        it ran, as (host, who, name), and what it printed on stdout and on stderr."""
+        printed, errors = io.StringIO(), io.StringIO()
+        with unittest.mock.patch.object(testloop, "require_lease"), \
+                unittest.mock.patch.object(checks, "run_check", return_value=(True, "held")) as checked, \
+                contextlib.redirect_stdout(printed), contextlib.redirect_stderr(errors):
+            returned = checks.main([PI, *arguments, testloop.WHO_OPTION, SESSION])
+        return returned, [tuple(call.args) for call in checked.call_args_list], printed.getvalue(), errors.getvalue()
 
     def test_a_kernel_the_pi_does_not_load_is_refused_before_anything_changes(self):
         self.restart({"commit": KERNEL_COMMIT})
@@ -555,22 +568,63 @@ class KernelTest(QuickWaits):
             returned = checks.main([PI, checks.KERNEL_OPTION, kernel, "cores", testloop.WHO_OPTION, SESSION])
         self.assertEqual(returned, checks.EXIT_FAILED)
         checked.assert_not_called()
-        self.assertEqual(self.calls, ["power_off", ("restart_into", KERNEL_COMMIT), "switch_on"])
+        self.assertEqual(self.calls, ["power_off", "put", ("restart", KERNEL_COMMIT), "switch_on"])
+        self.assertIn("did not go onto", errors.getvalue())
         self.assertIn("switched on again", errors.getvalue())
         self.assertIn("no check ran", errors.getvalue())
 
     def test_a_kernel_that_goes_on_is_waited_for_before_the_checks(self):
         self.restart({"commit": KERNEL_COMMIT})
-        kernel = self.kernel(LOADED_KERNEL)
-        printed = io.StringIO()
-        with unittest.mock.patch.object(testloop, "require_lease"), \
-                unittest.mock.patch.object(checks, "run_check", return_value=(True, "held")) as checked, \
-                contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
-            returned = checks.main([PI, checks.KERNEL_OPTION, kernel, "cores", testloop.WHO_OPTION, SESSION])
+        returned, checked, printed, _ = self.run_main(checks.KERNEL_OPTION, self.kernel(LOADED_KERNEL), "cores")
         self.assertEqual(returned, checks.EXIT_OK)
-        self.assertEqual(self.calls, ["power_off", ("restart_into", KERNEL_COMMIT), "workspace"])
-        checked.assert_called_once_with(PI, SESSION, "cores")
-        self.assertEqual(printed.getvalue(), "%s %s cores: held\n" % (PI, KERNEL_COMMIT))
+        self.assertEqual(self.calls, ["power_off", "put", ("restart", KERNEL_COMMIT), "workspace"])
+        self.assertEqual(checked, [(PI, SESSION, "cores")])
+        start, check = printed.splitlines()
+        self.assertTrue(start.startswith("%s %s start 1/1: %s " % (PI, KERNEL_COMMIT, checks.STEP_SHUTDOWN)), start)
+        self.assertEqual([part.split()[0] for part in start.split(": ", 1)[1].split(", ")],
+                         [checks.STEP_SHUTDOWN, checks.STEP_UPLOAD, checks.STEP_RESTART, checks.STEP_WORKSPACE,
+                          checks.STEP_SETTLE])
+        self.assertEqual(check, "%s %s cores: held" % (PI, KERNEL_COMMIT))
+
+    def test_a_series_puts_the_kernel_on_once_and_restarts_into_it_for_every_other_start(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        returned, checked, printed, _ = self.run_main(checks.KERNEL_OPTION, self.kernel(LOADED_KERNEL),
+                                                      checks.STARTS_OPTION, "3", "cores")
+        self.assertEqual(returned, checks.EXIT_OK)
+        once = ["power_off", ("restart", KERNEL_COMMIT), "workspace"]
+        self.assertEqual(self.calls, ["power_off", "put", ("restart", KERNEL_COMMIT), "workspace"] + once + once)
+        self.assertEqual(checked, [(PI, SESSION, "cores")] * 3)
+        starts = [line for line in printed.splitlines() if " start " in line]
+        self.assertEqual([line.split(":")[0] for line in starts],
+                         ["%s %s start %d/3" % (PI, KERNEL_COMMIT, number) for number in (1, 2, 3)])
+        self.assertNotIn(checks.STEP_UPLOAD, starts[1] + starts[2])
+
+    def test_a_series_without_a_kernel_restarts_into_the_commit_the_pi_runs(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        returned, checked, _, _ = self.run_main(checks.STARTS_OPTION, "2", "cores")
+        self.assertEqual(returned, checks.EXIT_OK)
+        self.assertEqual(self.calls, ["power_off", ("restart", KERNEL_COMMIT), "workspace"] * 2)
+        self.assertEqual(len(checked), 2)
+
+    def test_a_series_stops_after_the_first_start_whose_checks_did_not_all_hold(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        with unittest.mock.patch.object(testloop, "require_lease"), \
+                unittest.mock.patch.object(checks, "run_check", side_effect=[(True, "held"), (False, "FAILED: no"),
+                                                                             (True, "held")]) as checked, \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            returned = checks.main([PI, checks.STARTS_OPTION, "5", "cores", "menu", testloop.WHO_OPTION, SESSION])
+        self.assertEqual(returned, checks.EXIT_FAILED)
+        self.assertEqual(checked.call_count, 2)
+        self.assertEqual(self.calls.count("power_off"), 1)
+
+    def test_a_restart_that_does_not_come_back_switches_the_next_on_again_and_stops_the_series(self):
+        self.restart(testloop.TestLoopError("%s did not come back within 120 s" % PI))
+        returned, checked, _, errors = self.run_main(checks.STARTS_OPTION, "4", "cores")
+        self.assertEqual(returned, checks.EXIT_FAILED)
+        self.assertEqual(checked, [])
+        self.assertEqual(self.calls, ["power_off", ("restart", KERNEL_COMMIT), "switch_on"])
+        self.assertIn("did not restart into %s" % KERNEL_COMMIT, errors)
+        self.assertIn("switched on again", errors)
 
 
 class TitleBarTest(unittest.TestCase):
@@ -685,14 +739,25 @@ class BringBackTest(unittest.TestCase):
 
     ORIGINAL = (137, 87, 604)
     RATIOS = (0.57, 0.57)
+    # Where the title bar was before the way back, after the drag.
+    MOVED = (223, 124)
 
-    def bring(self, bars):
-        """What bring_back() returns, and the drags it made, where each settled screenshot shows the next of BARS."""
+    def bring(self, bars, looks=None):
+        """What bring_back() returns, and the drags it made, where each settled screenshot shows the next of BARS.
+        LOOKS, a list, gets what each settled screenshot was to wait for the bar to leave."""
         drags = []
-        with unittest.mock.patch.object(checks, "settled_screenshot", return_value=b"screen"), \
+        looks = [] if looks is None else looks
+        with unittest.mock.patch.object(checks, "settled_screenshot",
+                                        lambda host, folder, away_from=None: looks.append(away_from) or b"screen"), \
                 unittest.mock.patch.object(checks, "title_bar", side_effect=list(bars)), \
                 unittest.mock.patch.object(checks, "drag", lambda host, dx, dy: drags.append((dx, dy))):
-            return checks.bring_back(PI, "folder", self.ORIGINAL, self.RATIOS), drags
+            return checks.bring_back(PI, "folder", self.ORIGINAL, self.RATIOS, self.MOVED), drags
+
+    def test_only_the_look_after_the_way_back_waits_for_the_bar_to_leave(self):
+        # A drag on by a pixel or two may move the window by none, so the looks after it wait for no move.
+        looks = []
+        self.bring([(137, 90, 604), (137, 88, 604), self.ORIGINAL], looks)
+        self.assertEqual(looks, [self.MOVED, None, None])
 
     def test_a_window_that_came_back_exactly_is_not_dragged_on(self):
         self.assertEqual(self.bring([self.ORIGINAL]), ((137, 87), []))
@@ -714,6 +779,46 @@ class BringBackTest(unittest.TestCase):
         self.assertIn("gone after the way back", str(raised.exception))
         with self.assertRaises(checks.CheckFailed):
             self.bring([(137, 90, 604), None])
+
+
+class SettledScreenshotTest(unittest.TestCase):
+    """The screen counts as drawn at the first of two screenshots in a row that agree, taken one after the other from
+    the start, and after a drag only once the title bar has left where it was. The screenshots and their comparison
+    are played by stand-ins: each picture is its name, and two pictures agree where their names do."""
+
+    # The title bar in the pictures before and after a drag, as title_bar() finds it.
+    BARS = {b"before": (10, 20, 604), b"after": (50, 60, 604)}
+
+    def settle(self, pictures, away_from=None):
+        """What settled_screenshot() returns where the screenshots are PICTURES, an iterable, and how many it took."""
+        shots = unittest.mock.Mock(side_effect=pictures)
+        with unittest.mock.patch.object(testloop, "screenshot", shots), \
+                unittest.mock.patch.object(checks, "SETTLE_WAIT_SECONDS", QUICK_SECONDS), \
+                unittest.mock.patch.object(checks, "title_bar", self.BARS.get), \
+                unittest.mock.patch.object(checks, "screen_only", lambda ppm: ppm), \
+                unittest.mock.patch.object(checks, "differences",
+                                           lambda first, second, folder, masks=(): (0, None) if first == second
+                                           else (1, (0, 0, 1, 1))):
+            return checks.settled_screenshot(PI, "folder", away_from), shots.call_count
+
+    def test_the_first_of_two_that_agree_is_the_screen_from_the_first_screenshot_on(self):
+        started = time.monotonic()
+        self.assertEqual(self.settle([b"drawing", b"after", b"after"]), (b"after", 3))
+        self.assertLess(time.monotonic() - started, QUICK_SECONDS)
+
+    def test_after_a_drag_two_pictures_from_before_it_do_not_count(self):
+        before = self.BARS[b"before"][:2]
+        self.assertEqual(self.settle([b"before", b"before", b"after", b"after"], before), (b"after", 4))
+
+    def test_a_bar_that_does_not_leave_fails_at_the_deadline(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.settle(itertools.repeat(b"before"), self.BARS[b"before"][:2])
+        self.assertIn("did not move from 10,20", str(raised.exception))
+
+    def test_a_screen_that_keeps_changing_fails_at_the_deadline(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.settle(itertools.cycle([b"drawing", b"after"]))
+        self.assertIn("kept changing", str(raised.exception))
 
 
 @unittest.skipUnless(shutil.which("magick"), "ImageMagick's magick is not on the PATH")
@@ -871,6 +976,21 @@ class CommandTest(unittest.TestCase):
                 self.assertIsNone(checks.take_kernel(arguments))
         with unittest.mock.patch.object(testloop, "exchange") as sent, unittest.mock.patch("sys.stderr"):
             self.assertEqual(checks.main(["next4", checks.KERNEL_OPTION, testloop.WHO_OPTION, "me"]), checks.EXIT_USAGE)
+        sent.assert_not_called()
+
+
+    def test_the_starts_option_takes_a_whole_number_of_at_least_one_wherever_it_stands(self):
+        self.assertEqual(checks.take_starts(["next4", checks.STARTS_OPTION, "30", "tcp"]), (["next4", "tcp"], 30))
+        self.assertEqual(checks.take_starts(["next4", "tcp", checks.STARTS_OPTION, "2"]), (["next4", "tcp"], 2))
+        self.assertEqual(checks.take_starts(["next4", "tcp"]), (["next4", "tcp"], None))
+        for arguments in (["next4", checks.STARTS_OPTION],
+                          ["next4", checks.STARTS_OPTION, "2", checks.STARTS_OPTION, "2"],
+                          *(["next4", checks.STARTS_OPTION, count] for count in ("0", "-3", "x", "3.5", "²"))):
+            with self.subTest(arguments=arguments):
+                self.assertIsNone(checks.take_starts(arguments))
+        with unittest.mock.patch.object(testloop, "exchange") as sent, unittest.mock.patch("sys.stderr"):
+            self.assertEqual(checks.main(["next4", checks.STARTS_OPTION, "0", testloop.WHO_OPTION, "me"]),
+                             checks.EXIT_USAGE)
         sent.assert_not_called()
 
 

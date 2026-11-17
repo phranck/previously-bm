@@ -68,6 +68,12 @@ STATUS_MS = 10_000
 #: The question the page asks about the machine, as Playwright routes it.
 STATUS_ROUTE = "**/api/status"
 
+#: How a fixture removes its routes before it closes its context, as
+#: Playwright's `unroute_all()` takes it: once every handler call that is
+#: running has finished, so none of them reads a response the closing context
+#: has thrown away.
+ROUTES_FINISH = "wait"
+
 #: The main menu's stop in the Tab order, the one entry of it the keyboard
 #: reaches by Tab.
 MENU_STOP_ITEM = 'nx-menu[name=menu] > nx-menu-item[tabindex="0"]'
@@ -313,7 +319,8 @@ def policed_desk(service, browser):
     The service this suite starts is the Python one, which sends no policy, and
     the files it serves are the ones the kernel is built with. So each document
     it answers is handed on with the kernel's policy in the kernel's field,
-    which is what a browser on the Pi gets.
+    which is what a browser on the Pi gets. The route goes, once every call of
+    it that is running has finished, before the context closes.
     """
     field, policy = content_policy()
 
@@ -336,6 +343,7 @@ def policed_desk(service, browser):
         page = context.new_page()
         open_the_desk(page, service)
         yield page
+        context.unroute_all(behavior=ROUTES_FINISH)
     finally:
         context.close()
 

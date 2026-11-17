@@ -54,9 +54,26 @@ GREETING = "nx-ask[data-open]"
 #: has loaded.
 GREETING_MS = 10_000
 
+#: The lamp the Info window draws for every status the service answers. Once it
+#: is there, the desk has done what it does with its first status, which on
+#: this service, with nothing installed, is to open the Installer, so the main
+#: menu is the Installer's (`offerTheInstaller()` in `interface/app/status.js`).
+FIRST_STATUS = "#info-state .lamp"
+
+#: How long a new desk's first status may take to be drawn once the page has
+#: loaded, in milliseconds. The page asks for it as it wakes, and the service
+#: answers at once, so this only bounds a machine under load.
+STATUS_MS = 10_000
+
+#: The question the page asks about the machine, as Playwright routes it.
+STATUS_ROUTE = "**/api/status"
+
+#: The main menu's stop in the Tab order, the one entry of it the keyboard
+#: reaches by Tab.
+MENU_STOP_ITEM = 'nx-menu[name=menu] > nx-menu-item[tabindex="0"]'
+
 #: Gives the keyboard to the main menu's stop in the Tab order.
-FOCUS_MENU = """() => document.querySelector(
-  'nx-menu[name=menu] > nx-menu-item[tabindex="0"]').focus()"""
+FOCUS_MENU = "() => document.querySelector('%s').focus()" % MENU_STOP_ITEM
 
 #: How long a window of the desk takes to open and lay itself out, in seconds,
 #: so that every scroller in it has heard of the size it got.
@@ -196,21 +213,74 @@ def browser():
             engine.close()
 
 
-def open_the_desk(page, address):
-    """Loads the desk on a first visit and closes the panel that greets it.
+def hold_the_status(context):
+    """Holds every question about the machine's status a context's pages ask,
+    until it is let go.
+
+    @param context - A browser context, before its page is opened.
+    @returns a function of no arguments that lets every held question go on to
+        the service and every later one through at once.
+
+    A request Playwright holds is not answered until it is continued, so the
+    page goes on without its status for exactly as long as the test says.
+    """
+    held = []
+    let_go = []
+
+    def hold(route):
+        """Holds the question, or lets it through once the hold is over.
+
+        @param route the request the page made, held until it is continued.
+        """
+        if let_go:
+            route.continue_()
+        else:
+            held.append(route)
+
+    def release():
+        """Ends the hold and lets every held question go on."""
+        let_go.append(True)
+        for route in held:
+            route.continue_()
+
+    context.route(STATUS_ROUTE, hold)
+    return release
+
+
+def wait_for_the_first_status(page):
+    """Waits until a new desk has drawn its first status and done what it
+    does with it, which opens the Installer on this service.
+
+    @param page - The desk, loaded.
+    """
+    page.wait_for_selector(FIRST_STATUS, state="attached", timeout=STATUS_MS)
+
+
+def open_the_desk(page, address, release=None):
+    """Loads the desk on a first visit, closes the panel that greets it, and
+    waits until the desk has drawn its first status.
 
     @param page - A page of a context of its own, so the storage the desk
       remembers its windows in starts empty.
     @param address - Where the service answers.
+    @param release - What `hold_the_status()` returned where the context's
+      status is held, which is called once the greeting is closed. None where
+      nothing is held.
 
     A new desk greets its first visit with a panel, which takes the keyboard
     and comes up only once the service has answered with its version
-    (`greetTheFirstVisit()` in `interface/app/about.js`). It is awaited and
-    closed here, so no test meets it halfway through.
+    (`greetTheFirstVisit()` in `interface/app/about.js`). Its first status
+    opens the Installer, which brings the Installer's main menu up, and on a
+    machine under load that comes after the greeting, even after the greeting
+    is closed. Both are awaited here, so no test meets the desk halfway
+    through.
     """
     page.goto(address)
     page.wait_for_selector(GREETING, state="attached", timeout=GREETING_MS)
     page.evaluate("(greeting) => document.querySelector(greeting).close(true)", GREETING)
+    if release:
+        release()
+    wait_for_the_first_status(page)
 
 
 @pytest.fixture

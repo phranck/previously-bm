@@ -54,6 +54,10 @@ GREETING = "nx-ask[data-open]"
 #: has loaded.
 GREETING_MS = 10_000
 
+#: Gives the keyboard to the main menu's stop in the Tab order.
+FOCUS_MENU = """() => document.querySelector(
+  'nx-menu[name=menu] > nx-menu-item[tabindex="0"]').focus()"""
+
 #: How long a window of the desk takes to open and lay itself out, in seconds,
 #: so that every scroller in it has heard of the size it got.
 SETTLE_SECONDS = 0.6

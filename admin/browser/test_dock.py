@@ -18,7 +18,7 @@ tall enough again. The desk goes on answering throughout.
 
 import pytest
 
-from conftest import GREETING, GREETING_MS, WINDOW
+from conftest import FOCUS_MENU, GREETING, GREETING_MS, WINDOW
 
 #: How long a window may take to open, in milliseconds.
 OPEN_MS = 2_000
@@ -29,10 +29,6 @@ FLOOR_MS = 2_000
 
 #: The path of the application the dock holds before anybody has changed it.
 EDITOR = "/Apps/Config Editor.app"
-
-#: Gives the keyboard to the main menu's stop in the Tab order.
-FOCUS_MENU = """() => document.querySelector(
-  'nx-menu[name=menu] > nx-menu-item[tabindex="0"]').focus()"""
 
 #: The tile that holds the keyboard: where it stands, what it stands for, and
 #: its slot in the dock, or null where no tile holds it.

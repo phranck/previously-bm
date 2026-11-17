@@ -12,7 +12,7 @@ import urllib.parse
 
 import pytest
 
-from conftest import WINDOW, open_the_desk
+from conftest import ROUTES_FINISH, WINDOW, open_the_desk
 
 #: What the kernel's admin answers as `capabilities`: it registers neither
 #: GET /api/terminal nor POST /api/setup.
@@ -151,7 +151,11 @@ def page(service, browser, backend):
     @returns the page, `WINDOW` in size.
 
     The routes are in place before the page loads, so the very first status
-    already carries what the backend offers.
+    already carries what the backend offers. The page asks for its status
+    every five seconds, so one can be in `Backend.answer()` when the test
+    ends. The routes go, once every answer running has finished, before the
+    context closes, which would otherwise throw away the response that answer
+    is reading.
     """
     context = browser.new_context(viewport=WINDOW)
     try:
@@ -163,6 +167,7 @@ def page(service, browser, backend):
             (request.method, urllib.parse.urlparse(request.url).path)))
         open_the_desk(opened, service)
         yield opened
+        opened.unroute_all(behavior=ROUTES_FINISH)
     finally:
         context.close()
 
@@ -263,3 +268,16 @@ def test_a_terminal_that_comes_back_open_opens_no_socket_without_a_terminal(page
     settle()
     assert backend.sockets == []
     assert backend.asked("GET", TERMINAL_ROUTE) == 0
+
+
+#: Asks for the status at once, without waiting for the answer.
+ASK_FOR_THE_STATUS = "() => { fetch('/api/status'); }"
+
+
+def test_a_desk_closed_with_a_status_on_its_way_leaves_no_error_behind(page):
+    """The test ends with a status on its way to `Backend.answer()`, as the
+    page's status every five seconds can be at the end of any test. The
+    fixture lets the answer finish before it closes the desk. An answer the
+    closing desk threw away would raise at the next call into Playwright,
+    which is in the next test, so this one has to come before another."""
+    page.evaluate(ASK_FOR_THE_STATUS)

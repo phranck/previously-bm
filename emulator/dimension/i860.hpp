@@ -27,20 +27,45 @@
 
 namespace prvsly::dimension {
 
-/** @brief The i860 control registers, in their instruction encoding order. */
+/**
+ * @brief The i860 control registers, in their instruction encoding order.
+ *
+ * Each value is the register's number in the `csrc2` field of `ld.c` and `st.c` (`insn_ld_ctrl()`, `insn_st_ctrl()`)
+ * and its index in the core's control registers, which `NdI860::ReadControl()` and `NdI860::WriteControl()` reach. The
+ * decoder's `CR_` names are these values.
+ */
 enum class Control : std::uint8_t {
-  Fir = 0,
-  Psr = 1,
-  Dirbase = 2,
-  Db = 3,
-  Fsr = 4,
-  Epsr = 5,
+  Fir = 0,      ///< `fir`: the address a trap saves (`HandleTrap()`), which the first `ld.c` of it after the trap gives.
+  Psr = 1,      ///< `psr`: the condition codes, the trap bits, user and interrupt mode, the pixel size and mask, the shift count and the dual-instruction bits a trap saves.
+  Dirbase = 2,  ///< `dirbase`: the page directory's address, translation (ATE), fetching through CS8 and ITI. Every write empties the translation cache (`SetDirbase()`).
+  Db = 3,       ///< `db`: the data breakpoint, which a load under PSR.BR or a store under PSR.BW to its address traps on.
+  Fsr = 4,      ///< `fsr`: the rounding mode, the floating-point trap enable (FTE), the source exception (SE) and the result precisions the pipelines copy into it.
+  Epsr = 5,     ///< `epsr`: the processor type, stepping and data cache size, the interrupt line (INT), integer overflow (OF), big-endian data (BE) and write protection (WP).
 };
 
-/** @brief The dual-instruction mode's execution state, not its saved PSR bits. */
+/**
+ * @brief The dual-instruction mode's execution state, not its saved PSR bits.
+ *
+ * The core keeps it, and `DimSwitch()` moves it on at each pair boundary by whether an instruction since the last
+ * boundary asked for the mode: a floating-point instruction with its D bit, or the dual-mode no-op while the mode is
+ * on. Everything that asks whether the mode is on asks whether the state is other than `None`. A trap saves it in
+ * PSR.DIM and PSR.DS (`HandleTrap()`), and `bri` restores `Full` or `None` from PSR.DIM (`ReturnFromTrap()`).
+ */
 enum class DualMode : std::uint8_t {
+  /// Not in the mode: a delayed branch's delay slot holds one instruction, `DelayReturnOffset()` is `8`, and a trap in
+  /// a pair's high instruction saves that instruction's own address. The state from construction and after every
+  /// `Reset()`. `DimSwitch()` moves to `Temp` at a boundary where an instruction asked for the mode. A trap saves
+  /// PSR.DIM clear, and PSR.DS set where an instruction asked.
   None,
+  /// The pair at which the mode begins or ends: `DimSwitch()` gives it after `None` where an instruction asked for
+  /// the mode and after `Full` where none did, and moves on to `Full` where one asks again and to `None` where none
+  /// does. The core runs it as it runs `Full`. A trap saves PSR.DIM set, and PSR.DS set where no instruction asked.
   Temp,
+  /// In the mode: a delayed branch's delay slot holds two instructions (`ExecuteDelaySlot()`), `DelayReturnOffset()`
+  /// is `12`, a trap in a pair's high instruction saves the pair's address, a floating-point compare keeps PSR.CC for
+  /// the pair's branch (`insn_fcmp()`), and `bri` with a trap pending only clears the trap bits. `DimSwitch()` keeps
+  /// it while instructions ask for the mode and moves to `Temp` at a boundary where none did. A trap saves PSR.DIM
+  /// set and PSR.DS clear.
   Full,
 };
 
@@ -295,13 +320,17 @@ public:
   void WriteFloat64Bits(std::size_t index, std::uint64_t value);
 
 private:
+  /**
+   * @brief MAME's names for the control registers' indices in `m_cregs`, which its decoder and the `GET_` and `SET_`
+   *        macros of `i860dec.hxx` use. Each is the value of its `Control`, so the two numberings are one.
+   */
   enum {
-    CR_FIR = 0,
-    CR_PSR = 1,
-    CR_DIRBASE = 2,
-    CR_DB = 3,
-    CR_FSR = 4,
-    CR_EPSR = 5,
+    CR_FIR = static_cast<int>(Control::Fir),          ///< `fir`'s index, `Control::Fir`.
+    CR_PSR = static_cast<int>(Control::Psr),          ///< `psr`'s index, `Control::Psr`.
+    CR_DIRBASE = static_cast<int>(Control::Dirbase),  ///< `dirbase`'s index, `Control::Dirbase`.
+    CR_DB = static_cast<int>(Control::Db),            ///< `db`'s index, `Control::Db`.
+    CR_FSR = static_cast<int>(Control::Fsr),          ///< `fsr`'s index, `Control::Fsr`.
+    CR_EPSR = static_cast<int>(Control::Epsr),        ///< `epsr`'s index, `Control::Epsr`.
   };
 
   /** @brief MAME's little-endian address-space calls, forwarded to the board. */

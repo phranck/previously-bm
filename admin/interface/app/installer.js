@@ -23,6 +23,7 @@ import { fillWithChoices } from "./fittings.js";
 import { activateTheSystem, fetchTheSystem, forgetTheSystem, installTheEmulator, removeTheEmulator, updateTheEmulator } from "./jobs.js";
 import { wasTaken } from "./outcome.js";
 import { byId, explain, show, theWindow } from "./page.js";
+import { fillTheTrough, howFar } from "./progress.js";
 import { ask, tell } from "./service.js";
 import { isSignedOut, mayPoll } from "./session.js";
 import { Needs, helperIs, hold, holdTheControls } from "./system.js";
@@ -327,27 +328,10 @@ function drawWhatIsBeingInstalled(progress) {
 
   const step = t(`setup.step.${progress.step}`);
   if (running) {
+    /* The step's name above, and how far it has got below and in the bar. */
     show("installer-caption", step);
-    /* Which step of how many, and then what that step is doing at this moment
-       and how much of how much. One step can fetch, unpack and then move, and
-       a bar on its own says none of that. */
-    show("installer-note", [
-      t("installer.step", { done: progress.done, of: progress.of }),
-      progress.part
-        ? t(`installer.doing.${progress.part.doing}`, {
-            done: sized(progress.part.done, true),
-            of: sized(progress.part.of, true),
-          })
-        : "",
-    ].filter(Boolean).join(" "));
-    /* Two measures in one bar: which step of how many, and how far through a
-       step that knows. A download and an unpack are the only ones that know,
-       and they are the ones that take the minutes. */
-    const through = progress.part?.of
-      ? progress.part.done / progress.part.of : 0;
-    const done = (progress.done - 1 + Math.min(1, through)) / progress.of;
-    byId("installer-fill").style.width =
-      `${Math.round(done * 100)}%`;
+    show("installer-note", howFar(progress));
+    fillTheTrough(byId("installer-fill"), progress);
     return;
   }
 

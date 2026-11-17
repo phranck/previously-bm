@@ -64,23 +64,20 @@ PRESSES_UNTIL_PANEL = 3
 # The password the stand-in admin accepts, and one it does not.
 PASSWORD = "a test password"
 WRONG_PASSWORD = "not the password"
-# The bytes of a piece of the kernel in the tests, and how many pieces the
-# kernel they send has; the last is shorter.
-TEST_PIECE_BYTES = 10
-TEST_PIECES = 3
-TEST_LAST_PIECE_BYTES = 4
-# The status the stand-in admin refuses with.
+# The bytes of the kernel the tests send.
+TEST_KERNEL_BYTES = 24
+# The status the stand-in admin refuses with, and a reason the admin gives it
+# with (kReasonSavedNameTaken in interface/admin-frame/reasons.hpp).
 CONFLICT = 409
+REASON_CONFLICT = "saved.name-taken"
 # The Pi's admin listens on HTTP's own port, and on its fallback where it
 # cannot (kAdminPort and kAdminFallbackPort in
 # boards/raspberry-pi/admin/admin_start.hpp).
 ADMIN_PORT = 80
 ADMIN_FALLBACK_PORT = 8080
-# The admin's route that installs a kernel in pieces, which every build has
-# (kKernelRoute in interface/admin-kernel/kernel_routes.hpp).
+# The admin's route that installs a kernel sent as the body of one request,
+# which every build has (kKernelRoute in interface/admin-kernel/kernel_routes.hpp).
 KERNEL_ROUTE = "/api/kernel"
-# What the admin answers a piece that continues no kernel with.
-REASON_OUT_OF_ORDER = "kernel.upload-out-of-order"
 # Where a test build's admin answers the claim code its screen shows
 # (interface/admin-test/test_routes.hpp), and the code the stand-in shows.
 CLAIM_CODE_ROUTE = "/api/test/claim-code"
@@ -332,7 +329,7 @@ class StandInAdmin:
                 elif cookie not in server.sessions:
                     self.refuse(FORBIDDEN, "password.required")
                 elif self.path == "/api/conflict":
-                    self.refuse(CONFLICT, REASON_OUT_OF_ORDER)
+                    self.refuse(CONFLICT, REASON_CONFLICT)
                 else:
                     self.answer(200, server.bodies.get(self.path.partition("?")[0], b"ok"))
 
@@ -418,7 +415,7 @@ class Quick(unittest.TestCase):
     NAMES = ("RETRY_SECONDS", "RETRY_PAUSE_FIRST_SECONDS", "PANEL_WAIT_SECONDS",
              "POWER_KEY_REPEAT_SECONDS", "SHUTDOWN_WAIT_SECONDS", "key", "wait_for_screen", "shows",
              "runs", "require_test_build", "read_log", "status", "put", "shutdown",
-             "request", "POLL_SECONDS", "STATUS_POLL_SECONDS", "addresses", "UPLOAD_PIECE_BYTES",
+             "request", "POLL_SECONDS", "STATUS_POLL_SECONDS", "addresses",
              "tree_commit", "RESTART_WAIT_SECONDS", "exchange")
 
     def setUp(self):
@@ -623,7 +620,7 @@ class SessionTest(Quick):
         with StandInAdmin() as admin:
             with self.assertRaises(testloop.Refused) as raised:
                 testloop.request(admin.host, "/api/conflict", b"", "POST")
-            self.assertEqual(raised.exception.reason, REASON_OUT_OF_ORDER)
+            self.assertEqual(raised.exception.reason, REASON_CONFLICT)
             self.assertEqual(admin.paths("POST").count("/api/conflict"), 1)
 
     def test_the_password_comes_from_the_variable_or_from_a_file(self):
@@ -653,20 +650,14 @@ class SessionTest(Quick):
 
 
 class PutTest(Quick):
-    def test_the_kernel_goes_in_pieces_in_order(self):
-        testloop.UPLOAD_PIECE_BYTES = TEST_PIECE_BYTES
-        kernel = bytes(range(TEST_PIECE_BYTES * (TEST_PIECES - 1) + TEST_LAST_PIECE_BYTES))
+    def test_the_kernel_goes_whole_in_one_request(self):
+        kernel = bytes(range(TEST_KERNEL_BYTES))
         with tempfile.NamedTemporaryFile(suffix=".img") as kernel_file, StandInAdmin() as admin:
             kernel_file.write(kernel)
             kernel_file.flush()
             testloop.put(admin.host, kernel_file.name)
-            pieces = [call for call in admin.calls if call[1].startswith(KERNEL_ROUTE + "?")]
-        total = len(kernel)
-        self.assertEqual([call[1] for call in pieces],
-                         [KERNEL_ROUTE + "?offset=%d&total=%d" % (offset, total)
-                          for offset in range(0, total, TEST_PIECE_BYTES)])
-        self.assertEqual(b"".join(call[2] for call in pieces), kernel)
-        self.assertEqual(len(pieces), TEST_PIECES)
+            sent = [call for call in admin.calls if call[1].partition("?")[0] == KERNEL_ROUTE]
+        self.assertEqual([(call[0], call[1], call[2]) for call in sent], [("POST", KERNEL_ROUTE, kernel)])
 
 
 class DeployTest(Quick):

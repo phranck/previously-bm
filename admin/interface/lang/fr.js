@@ -467,7 +467,6 @@ export const fr = {
   "told.picture.no-such": "Il n'y a pas d'image de ce nom.",
   "told.emulator.busy": "L'émulateur est encore en train de s'arrêter ou de démarrer. Réessayez une fois que c'est fait.",
   "told.kernel.not-startable": "Le noyau que cette machine démarrerait ensuite manque ou n'est pas celui qui est installé, elle ne redémarre donc pas et ne s'éteint pas.",
-  "told.kernel.upload-out-of-order": "Une partie du noyau ne suivait pas la précédente. Envoyez le noyau à nouveau.",
   "told.kernel.upload-not-kept": "La carte n'a pas pu garder le noyau. Le noyau déjà en place reste.",
   "told.file.unavailable": "Ce fichier n'est pas sur la carte ou ne peut pas être ouvert.",
   "told.file.not-written": "Le fichier n'a pas pu être écrit, il est donc tel qu'il était.",

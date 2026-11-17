@@ -467,7 +467,6 @@ export const de = {
   "told.picture.no-such": "Ein Bild dieses Namens gibt es nicht.",
   "told.emulator.busy": "Der Emulator wird gerade noch angehalten oder gestartet. Versuch es noch einmal, wenn das fertig ist.",
   "told.kernel.not-startable": "Der Kernel, den diese Maschine als Nächstes starten würde, fehlt oder ist nicht der installierte, deshalb startet sie weder neu noch schaltet sie sich aus.",
-  "told.kernel.upload-out-of-order": "Ein Stück des Kernels schloss nicht an das vorige an. Sende den Kernel noch einmal.",
   "told.kernel.upload-not-kept": "Die Karte konnte den Kernel nicht aufnehmen. Der bisherige Kernel bleibt.",
   "told.file.unavailable": "Diese Datei ist nicht auf der Karte oder lässt sich nicht öffnen.",
   "told.file.not-written": "Die Datei liess sich nicht schreiben und ist so, wie sie war.",

@@ -475,7 +475,7 @@ void TestRoutesOfAnotherSetAreServed() {
   RigRequest file;
   file.target = std::string(prvsly::admin::kRigPathBig);
   const Reply served = Send(rig, file);
-  Check(served.status == 200 && served.HeadHas("Content-Length: 10000") && served.HeadHas("Content-Type: application/octet-stream"), kName,
+  Check(served.status == 200 && served.HeadHas("Content-Length: " + std::to_string(prvsly::admin::kRigBigBytes)) && served.HeadHas("Content-Type: application/octet-stream"), kName,
         "a route of another set is served without a session when it is public, with the length of its source");
   Check(served.HeadHas("Cache-Control: no-cache") && !served.HeadHas("no-store") && served.HeadHas("ETag: \"v1\""), kName, "and with the cache control and the field the route set");
   RigRequest same;

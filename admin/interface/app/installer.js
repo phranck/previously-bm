@@ -239,6 +239,9 @@ function drawTheSystems(systems) {
     ...systems.map((system) => {
       const row = document.createElement("div");
       row.className = "option system";
+      /* So the keyboard stays on its system when the list is drawn again,
+         which it is twice a second while the window is open. */
+      row.setAttribute("value", system.identifier);
       row.toggleAttribute("chosen", system.identifier === chosenSystem);
 
       /* Whether it is already here, as a mark rather than as a word: NeXT's

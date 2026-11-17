@@ -76,7 +76,8 @@ KIT_PARTS = (
     ("group", (), "a titled group, its name set into the groove round it"),
     ("list", (), "a selection list in NeXT's light gray, the chosen row white"),
     ("browser", (), "a browser's titled columns and folder arrows, as the Open panel has them"),
-    ("choices", (), "a row of raised cells, the chosen one white"),
+    ("choices", (), "a row of raised cells, the chosen one white, and how the keyboard "
+                    "and assistive technology choose among cells and rows"),
     ("slider", (("nx-slider", "NxSlider"),),
      "a knob in a trough, moving between the steps it is given"),
     ("chart", (("nx-chart", "NxChart"),),

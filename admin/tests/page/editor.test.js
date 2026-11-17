@@ -118,6 +118,7 @@ answering(() => never());
 
 const editor = await import("../../interface/app/editor.js");
 const { t } = await import("../../interface/strings.js");
+const { wireTheChoices } = await import("../../interface/nextstep.js");
 const system = await import("../../interface/app/system.js");
 
 /**
@@ -250,6 +251,34 @@ test("a bank pressed twice before the answer moves on two sizes", async () => {
   assert.equal(asked[1].get("banks"), "4,4,4,0");
   /* A bank chosen on its own lets the total go, so the service adds it up. */
   assert.equal(asked[1].get("memory"), null);
+});
+
+test("a bank is a button named by its bank and its module, and Space moves it on and keeps the keyboard there", async () => {
+  const service = await openWithQuestionsHeld();
+  /* As the page does once its markup is in place. */
+  wireTheChoices();
+  const third = /** @type {HTMLElement} */ (document.querySelectorAll("#editor-banks .bank")[2]);
+  const [name, module_] = (third.getAttribute("aria-labelledby") ?? "").split(" ")
+    .map((id) => document.getElementById(id)?.textContent);
+
+  assert.equal(third.getAttribute("role"), "button");
+  assert.deepEqual([name, module_], [t("editor.bank", { bank: 2 }), t("editor.bank-empty")]);
+  assert.equal(third.getAttribute("aria-describedby"), "editor-banks-note");
+
+  third.focus();
+  third.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+  assert.equal(service.asked[0].get("banks"), "4,4,1,0");
+
+  await settle(service, 0, {
+    ...NEXTCUBE,
+    configuration: { ...NEXTCUBE.configuration, banks: [4, 4, 1, 0] },
+    machine: { ...NEXTCUBE.machine, memory_mb: 9, banks: [4, 4, 1, 0] },
+  });
+  const drawnAgain = document.querySelectorAll("#editor-banks .bank")[2];
+  /* Compared rather than handed to `assert.equal`, whose message for two
+     elements that differ would print the whole of happy-dom's document. */
+  assert.ok(drawnAgain !== third, "the banks were not drawn again");
+  assert.ok(document.activeElement === drawnAgain, "the keyboard left the bank it pressed");
 });
 
 test("a board pressed twice before the answer is back where it was", async () => {

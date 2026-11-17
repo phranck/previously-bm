@@ -1912,9 +1912,19 @@ input.entry:focus { outline: var(--focus-ring) solid var(--black); outline-offse
   background: var(--white);
 }
 
-/* Where the keyboard is: a list takes the arrow keys while it has the focus,
-   which the F12 menu needs, having no pointer to rely on. */
+/* Where the keyboard is, in a list that takes the arrow keys itself while it
+   has the focus, as the lists of the F12 menu's mockup do, having no pointer
+   to rely on: the kit's black ring around the list. */
 .options:focus-visible { outline: var(--focus-ring) solid var(--black); outline-offset: var(--focus-gap); }
+
+/* Where the keyboard is, in a list whose rows take it one at a time, as the
+   kit's `choosing="row"` has them: the ring inside the row it is on, so the
+   white of the chosen row stays the one mark of a choice, and a row against
+   the edge of its scroller is not cut. */
+.option:focus-visible {
+  outline: var(--focus-ring) solid var(--black);
+  outline-offset: calc(-1 * (var(--focus-gap) + var(--focus-ring)));
+}
 
 /* --- a browser ----------------------------------------------------------- */
 

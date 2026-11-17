@@ -38,6 +38,20 @@ const CLICK_KEY = " ";
  *  list, where one click already acts, it chooses as Space does. */
 const DOUBLE_CLICK_KEY = "Enter";
 
+/**
+ * What Enter does on an item of a composite control, as `keyThroughItems()`
+ * takes it.
+ * @type {Readonly<{DoubleClick: "dblclick", Click: "click"}>}
+ */
+const EnterDoes = Object.freeze({
+  /** What a double click does, which opens a thing on a shelf and starts the
+   *  application of a tile. The default. */
+  DoubleClick: "dblclick",
+  /** What one click does, for an item one click already acts on, such as a
+   *  choice cell or a row of a list, where a double click means nothing. */
+  Click: "click",
+});
+
 /** The key that goes to the first item the keyboard may stand on: Home. */
 const FIRST_KEY = "Home";
 
@@ -321,21 +335,23 @@ function holdOneTabStop(host, items) {
  * @param {HTMLElement[]} items - The usable items, in the order the control
  *   reads them, which is the order Home and End go by.
  * @param {ArrowAnswer} arrows - Where an arrow key goes from the item.
+ * @param {typeof EnterDoes[keyof typeof EnterDoes]} [enter] - What Enter does, one of
+ *   `EnterDoes`. `EnterDoes.DoubleClick` where it is left out.
  *
- * Space does what one click on the item does and Enter what a double click
- * does, by raising a `click` or a `dblclick` on it, so whoever listens for the
- * pointer hears the keyboard without a second listener. Home and End go to the first
+ * Space does what one click on the item does and Enter what `enter` says, by
+ * raising a `click` or a `dblclick` on it, so whoever listens for the pointer
+ * hears the keyboard without a second listener. Home and End go to the first
  * and the last item. An arrow goes where `arrows` says, and where it says
  * nowhere the key is left to the browser, which scrolls with it. So is every
  * key held with Option, Control or Command, which a control may give a meaning
  * of its own.
  */
-function keyThroughItems(event, items, arrows) {
+function keyThroughItems(event, items, arrows, enter = EnterDoes.DoubleClick) {
   const here = event.target;
   if (!(here instanceof HTMLElement) || !items.includes(here)) return;
   if (event.altKey || event.ctrlKey || event.metaKey) return;
 
-  if (event.key === CLICK_KEY) {
+  if (event.key === CLICK_KEY || (event.key === DOUBLE_CLICK_KEY && enter === EnterDoes.Click)) {
     event.preventDefault();
     here.click();
     return;
@@ -362,8 +378,11 @@ function keyThroughItems(event, items, arrows) {
  *   the order the control reads them.
  * @param {ArrowAnswer} arrows - `nearestThatWay` for a layout that wraps,
  *   `stepAlongARow` for a row and `stepDownAColumn` for a column.
+ * @param {typeof EnterDoes[keyof typeof EnterDoes]} [enter] - What Enter does, one of
+ *   `EnterDoes`. `EnterDoes.DoubleClick` where it is left out.
  */
-function roveThrough(host, items, arrows) {
+function roveThrough(host, items, arrows, enter = EnterDoes.DoubleClick) {
   holdOneTabStop(host, items);
-  host.addEventListener("keydown", (event) => keyThroughItems(event, usableItems(items()), arrows));
+  host.addEventListener("keydown",
+    (event) => keyThroughItems(event, usableItems(items()), arrows, enter));
 }

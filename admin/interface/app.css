@@ -60,6 +60,14 @@ nx-window[name="preferences"] .module-row {
    by putting a mark in it. */
 .module[chosen] { background: var(--white); }
 
+/* Where the keyboard is: the kit's black ring inside the cell's raised edge,
+   as a tile of the dock wears it, because the cells touch and the sunken row
+   around them leaves no room outside. */
+.module:focus-visible {
+  outline: var(--focus-ring) solid var(--black);
+  outline-offset: calc(-1 * (var(--edge-border) + var(--focus-gap) + var(--focus-ring)));
+}
+
 /* Each module's own picture, at its own size: they are bitmaps and differ,
    52 by 49 for Localization and 66 by 57 for Monitor, so nothing here scales
    them to a common box. */
@@ -233,6 +241,10 @@ nx-terminal .xterm-viewport::-webkit-scrollbar {
   border-image: none;
   border-color: transparent;
 }
+
+/* Where the keyboard is, as on a button: the kit's black ring, standing off
+   the socket's sunken edge. */
+.bank:focus-visible { outline: var(--focus-ring) solid var(--black); outline-offset: var(--focus-gap); }
 
 /* Named for the bank it sits in rather than for what it is, because Preferences
    has modules of its own further up this file and one stylesheet cannot hold

@@ -236,6 +236,7 @@ export const sv = {
   "terminal.login": "login: ",
   "terminal.refused": "[ingen session: maskinen sa nej, eller en är redan öppen]",
   "terminal.ended": "[sessionen är avslutad]",
+  "terminal.unsupported": "[ingen terminal: den här maskinen erbjuder ingen session]",
 
   /* --- the buttons ------------------------------------------------------ */
   "preview.empty": "Ingenting att visa.",
@@ -490,6 +491,7 @@ export const sv = {
   "installer.emulator.what.install": "Installera sätter det aktuella Previous på den här maskinen, med allt den behöver runt omkring.",
   "installer.emulator.what.remove": "Ta bort raderar emulatorn Previous från värdsystemet, med allt som kom med den.",
   "installer.emulator.what.update": "Uppdatera laddar ned Previous {version} från arkivet den kommer från.",
+  "installer.no-requests": "Den här maskinen tar inte emot förfrågningar om installation. Ingenting kan installeras, uppdateras, laddas ned eller tas bort från det här fönstret.",
   "button.activate": "Aktivera",
   "installer.systems": "System",
   "installer.card": "Kort",

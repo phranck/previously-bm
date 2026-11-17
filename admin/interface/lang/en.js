@@ -249,6 +249,7 @@ export const en = {
   "terminal.login": "login: ",
   "terminal.refused": "[no session: the machine refused, or one is open already]",
   "terminal.ended": "[the session has ended]",
+  "terminal.unsupported": "[no terminal: this machine offers no shell session]",
 
   /* --- the buttons ------------------------------------------------------ */
   "preview.empty": "Nothing to show.",
@@ -504,6 +505,7 @@ export const en = {
   "installer.emulator.what.install": "Install puts the current Previous on this machine, with everything it needs around it.",
   "installer.emulator.what.remove": "Remove deletes the Previous emulator from the host system, along with everything it brought with it.",
   "installer.emulator.what.update": "Update downloads Previous {version} from the archive it comes from.",
+  "installer.no-requests": "This machine takes no installation requests. Nothing can be installed, updated, downloaded or removed from this window.",
   "button.activate": "Activate",
   "installer.systems": "Systems",
   "installer.card": "Card",

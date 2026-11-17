@@ -236,6 +236,7 @@ export const it = {
   "terminal.login": "login: ",
   "terminal.refused": "[nessuna sessione: la macchina ha rifiutato, o una è già aperta]",
   "terminal.ended": "[la sessione è terminata]",
+  "terminal.unsupported": "[nessun terminale: questa macchina non offre sessioni di shell]",
 
   /* --- the buttons ------------------------------------------------------ */
   "preview.empty": "Niente da mostrare.",
@@ -490,6 +491,7 @@ export const it = {
   "installer.emulator.what.install": "Installa mette il Previous attuale su questa macchina, con tutto quello che gli serve intorno.",
   "installer.emulator.what.remove": "Rimuovi elimina l'emulatore Previous dal sistema host, con tutto quello che è arrivato con lui.",
   "installer.emulator.what.update": "Aggiorna scarica Previous {version} dall'archivio da cui viene.",
+  "installer.no-requests": "Questa macchina non accetta richieste di installazione. Da questa finestra non si può installare, aggiornare, scaricare né rimuovere nulla.",
   "button.activate": "Attiva",
   "installer.systems": "Sistemi",
   "installer.card": "Scheda",

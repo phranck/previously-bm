@@ -31,7 +31,7 @@ import { wireTerminal } from "./app/shell.js";
 import { chosenSize, drawAtSize } from "./app/size.js";
 import { refresh, wireButtons } from "./app/status.js";
 import { wireTheUpdate } from "./app/update.js";
-import { drawMachines, wireOpening } from "./app/viewer.js";
+import { drawMachines, watchWhatIsOffered, wireOpening } from "./app/viewer.js";
 
 /**
  * Wakes the page, once the words of the language chosen are here.
@@ -63,6 +63,7 @@ function wake() {
   watchTheFrontWindow();
   greetTheFirstVisit();
   watchTheApplications();
+  watchWhatIsOffered();
   drawLanguages();
   /* Both before the editor is filled, because what it shows is the machine
      that is set and which of the saved configurations that is, and neither is

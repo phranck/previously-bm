@@ -130,7 +130,7 @@ button:focus-visible { outline: var(--focus-ring) solid var(--black); outline-of
 .buttons {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--buttons-gap);
   margin-top: 19px;
   flex: 0 0 auto;
 }
@@ -142,7 +142,7 @@ button:focus-visible { outline: var(--focus-ring) solid var(--black); outline-of
    */
 nx-window:not([fixed]) .buttons:last-child { padding-bottom: var(--pane-pad); }
 
-.note { margin: 8px 0 0; font-size: 11px; flex: 0 0 auto; }
+.note { margin: 8px 0 0; font-size: var(--note-size); flex: 0 0 auto; }
 /* A note with nothing in it takes no room at all. Its margin would otherwise
    hold a gap open under whatever is above it, which in the File Viewer is the
    band that has to reach the resize bar. */

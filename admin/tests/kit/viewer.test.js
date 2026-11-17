@@ -141,6 +141,22 @@ test("a path drawn anew keeps the keyboard on where you are", async () => {
   assert.ok(shown.path.contains(document.activeElement));
 });
 
+test("each band is named as its attribute says, before the viewer is built and after", () => {
+  const shown = lay('<nx-viewer shelf-label="Shelf" path-label="Path"></nx-viewer>');
+
+  assert.equal(shown.keep.getAttribute("aria-label"), "Shelf");
+  assert.equal(shown.path.getAttribute("aria-label"), "Path");
+  assert.equal(shown.contents.hasAttribute("aria-label"), false);
+
+  shown.setAttribute("contents-label", "Contents");
+  shown.setAttribute("shelf-label", "Ablage");
+  shown.removeAttribute("path-label");
+
+  assert.equal(shown.contents.getAttribute("aria-label"), "Contents");
+  assert.equal(shown.keep.getAttribute("aria-label"), "Ablage");
+  assert.equal(shown.path.hasAttribute("aria-label"), false);
+});
+
 test("contents shown anew while the keyboard is elsewhere leave it there", async () => {
   const shown = viewer();
   await settled();

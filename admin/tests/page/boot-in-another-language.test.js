@@ -53,6 +53,14 @@ test("every window's close button is named in the chosen language", () => {
   }
 });
 
+test("the File Viewer's shelf, path and contents are named in the chosen language", () => {
+  const viewer = /** @type {import("../../interface/nextstep.js").NxViewer} */ (document.getElementById("file-viewer"));
+
+  assert.equal(viewer.keep.getAttribute("aria-label"), de["viewer.shelf"]);
+  assert.equal(viewer.path.getAttribute("aria-label"), de["viewer.path"]);
+  assert.equal(viewer.contents.getAttribute("aria-label"), de["viewer.contents"]);
+});
+
 test("the chosen catalog is the one file fetched", () => {
   assert.deepEqual(files, ["lang/de.json"]);
 });

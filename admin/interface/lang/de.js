@@ -231,6 +231,9 @@ export const de = {
   "viewer.count.other": "{count} Einträge",
   "viewer.read-only": ", nur lesbar",
   "viewer.unreachable": "Nicht erreichbar",
+  "viewer.shelf": "Ablage",
+  "viewer.path": "Pfad",
+  "viewer.contents": "Inhalt",
 
   /* --- the terminal --------------------------------------------------- */
   "terminal.login": "login: ",

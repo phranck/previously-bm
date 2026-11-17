@@ -12,7 +12,7 @@ import { changeNotificationSettings, notificationSettings, redrawTheNotification
 import { tell } from "./service.js";
 import { whenSignedIn } from "./session.js";
 import { askAboutUpdates, hasAnUpdateSource } from "./update.js";
-import { byId, nameTheWindowButtons } from "./page.js";
+import { byId, nameWhatShowsNoWords } from "./page.js";
 import { showTheNotesAgain } from "./preview.js";
 import { drawSizes } from "./size.js";
 import { refresh } from "./status.js";
@@ -202,10 +202,11 @@ function speak(code) {
     else drawTheTabs();
     /* The menu's title is a name this page chooses rather than a string in
        the markup, so translate() does not reach it. Neither are the names of
-       the windows' close buttons, which carry no text, nor the names of the
-       tiles on the floor, which the floor is handed when it is drawn. */
+       the windows' close buttons and the File Viewer's bands, which carry no
+       text, nor the names of the tiles on the floor, which the floor is
+       handed when it is drawn. */
     drawTheMenu();
-    nameTheWindowButtons();
+    nameWhatShowsNoWords();
     noticeTheApplications();
     refresh();
     /* Activity Monitor names its cores itself, one row per core the board

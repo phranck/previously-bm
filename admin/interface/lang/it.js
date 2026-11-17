@@ -231,6 +231,9 @@ export const it = {
   "viewer.count.other": "{count} voci",
   "viewer.read-only": ", sola lettura",
   "viewer.unreachable": "Irraggiungibile",
+  "viewer.shelf": "Mensola",
+  "viewer.path": "Percorso",
+  "viewer.contents": "Contenuto",
 
   /* --- the terminal --------------------------------------------------- */
   "terminal.login": "login: ",

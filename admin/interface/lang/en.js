@@ -244,6 +244,9 @@ export const en = {
   "viewer.count.other": "{count} entries",
   "viewer.read-only": ", read only",
   "viewer.unreachable": "Not reachable",
+  "viewer.shelf": "Shelf",
+  "viewer.path": "Path",
+  "viewer.contents": "Contents",
 
   /* --- the terminal --------------------------------------------------- */
   "terminal.login": "login: ",

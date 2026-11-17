@@ -73,9 +73,20 @@ inline constexpr std::size_t kReceiveBytesMax = http::kHeadBytesMax + kBodyBytes
 /// The bytes of one answer's body: `2048`. A route that writes more answers `500`.
 inline constexpr std::size_t kAnswerBodyBytesMax = 2048;
 
-/// The bytes of the answer being sent: `3072`, which `Answer::Write()` always fits, the room a `BodySource` is read into piece by piece, and the room an event of a stream is written into.
-inline constexpr std::size_t kWireBytesMax = kAnswerHeadBytesMax + kAnswerBodyBytesMax;
+/**
+ * @brief The bytes of the answer being sent: `65536`.
+ *
+ * `Answer::Write()` writes an answer into it, an event of a stream is written
+ * into it, and a `BodySource` is read into it piece by piece. A step of the
+ * server hands the socket what waits here in one `Peer::Send()`, so a large
+ * body takes one step per piece. The size is what a Pi's TCP socket queues
+ * before it reports no room to send (`TCP_CONFIG_TX_THRESHOLD` in Circle's
+ * `lib/net/tcpconnection.cpp`), so one step gives the socket as much as it
+ * takes.
+ */
+inline constexpr std::size_t kWireBytesMax = std::size_t{64} * 1024;
 
+static_assert(kAnswerHeadBytesMax + kAnswerBodyBytesMax <= kWireBytesMax, "an answer Answer::Write() writes goes out through the wire whole");
 static_assert(kEventBytesMax <= kWireBytesMax, "an event of a stream goes out through the wire whole");
 
 /// The seconds a request's head may take from its first byte: `10`.

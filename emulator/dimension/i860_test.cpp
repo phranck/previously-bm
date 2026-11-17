@@ -216,9 +216,9 @@ constexpr std::uint32_t MultiplyLow(std::uint32_t source1, std::uint32_t source2
   return 0x480001a1U | (source1 << 11) | (source2 << 21) | (destination << 16);
 }
 
-/** @brief Encodes `ftrunc fsrc1,fdest`, extended opcode `0x3a`, with a double-precision result: `.dd` for a double source, `.sd` for a single one. */
-constexpr std::uint32_t Truncate(std::uint32_t source1, std::uint32_t destination, bool source_double) {
-  return 0x480000baU | (source1 << 11) | (destination << 16) | (source_double ? 0x100U : 0U);
+/** @brief Encodes `ftrunc fsrc1,fdest`, extended opcode `0x3a`, with a double-precision result: `.dd` for a double source, `.sd` for a single one, and `pftrunc` where `pipelined` is set. */
+constexpr std::uint32_t Truncate(std::uint32_t source1, std::uint32_t destination, bool source_double, bool pipelined) {
+  return 0x480000baU | (source1 << 11) | (destination << 16) | (source_double ? 0x100U : 0U) | (pipelined ? 0x400U : 0U);
 }
 
 /** @brief Encodes `ld.l #displacement(isrc2),idest`, the displacement a multiple of four. */
@@ -2023,45 +2023,75 @@ void TestFaults() {
   }
 }
 
-/** @brief FSR.SE, the source exception: bit 8, which a conversion sets for a source that does not fit 32 bits. */
+/** @brief FSR.SE, the source exception: bit 8, which a conversion sets for a source that is not finite. */
 constexpr std::uint32_t kFsrSourceException = 1U << 8;
+/** @brief FSR.AO, the adder's overflow: bit 14, which a conversion sets for a finite source whose integer does not fit 32 bits. */
+constexpr std::uint32_t kFsrAdderOverflow = 1U << 14;
+/** @brief The two FSR bits by which a conversion reports a source it cannot convert: `kFsrSourceException` and `kFsrAdderOverflow`. */
+constexpr std::uint32_t kFsrConversionExceptions = kFsrSourceException | kFsrAdderOverflow;
 
 /**
- * @brief Checks that `ftrunc` cuts off the fraction, and that a source that is not finite or does not fit 32 bits
- *        gives what `fix` gives for it: the most negative integer and FSR.SE, and with FSR.FTE set the trap.
+ * @brief Checks how `fix`, `pfix`, `ftrunc` and `pftrunc` report a source they cannot convert: a finite one whose
+ *        integer does not fit 32 bits in FSR.AO, one that is not finite in FSR.SE, both with the most negative integer,
+ *        and with FSR.FTE set the trap. A source that converts clears both bits. Every case starts with both bits set,
+ *        so a bit it expects clear is one the conversion cleared.
  */
-void TestTruncation() {
+void TestConversionExceptions() {
   struct Case {
-    std::uint32_t instruction;  ///< The `ftrunc`, from `f2` into `f4`.
+    std::uint32_t instruction;  ///< The conversion, from `f2` into `f4`, rounding to nearest where it is `fix`.
     std::uint64_t source;       ///< The bits of `f2`: a double's, or for `.sd` a single's in the low 32 bits.
     std::uint32_t result;       ///< The bits `f4` holds afterwards.
-    bool exception;             ///< Whether FSR.SE is set afterwards.
+    std::uint32_t exceptions;   ///< The bits of `kFsrConversionExceptions` that FSR holds afterwards.
     const char *what;           ///< What the check expects, in words.
   };
   const std::array cases{
-      Case{Truncate(2, 4, true), std::bit_cast<std::uint64_t>(-2.75), static_cast<std::uint32_t>(-2), false, "ftrunc.dd of -2.75 gives -2"},
-      Case{Truncate(2, 4, true), std::bit_cast<std::uint64_t>(1.0e10), kMostNegative, true, "ftrunc.dd of 1e10 gives the most negative integer and sets FSR.SE"},
-      Case{Truncate(2, 4, true), std::bit_cast<std::uint64_t>(std::numeric_limits<double>::quiet_NaN()), kMostNegative, true,
-           "ftrunc.dd of a NaN gives the most negative integer and sets FSR.SE"},
-      Case{Truncate(2, 4, false), std::bit_cast<std::uint32_t>(3.0e9F), kMostNegative, true, "ftrunc.sd of 3e9 gives the most negative integer and sets FSR.SE"},
+      Case{Truncate(2, 4, true, false), std::bit_cast<std::uint64_t>(-2.75), static_cast<std::uint32_t>(-2), 0,
+           "ftrunc.dd of -2.75 gives -2 and clears FSR.SE and FSR.AO"},
+      Case{Truncate(2, 4, true, false), std::bit_cast<std::uint64_t>(-2147483648.5), kMostNegative, 0,
+           "ftrunc.dd of -2147483648.5 gives the most negative integer, which fits"},
+      Case{Truncate(2, 4, true, false), std::bit_cast<std::uint64_t>(2147483648.0), kMostNegative, kFsrAdderOverflow,
+           "ftrunc.dd of 2147483648, one past the most positive integer, sets FSR.AO"},
+      Case{Truncate(2, 4, false, false), std::bit_cast<std::uint32_t>(3.0e9F), kMostNegative, kFsrAdderOverflow, "ftrunc.sd of 3e9 sets FSR.AO"},
+      Case{Truncate(2, 4, true, false), std::bit_cast<std::uint64_t>(std::numeric_limits<double>::quiet_NaN()), kMostNegative, kFsrSourceException,
+           "ftrunc.dd of a NaN sets FSR.SE and not FSR.AO"},
+      Case{Fix(2, 4, true, true, false), std::bit_cast<std::uint64_t>(2147483647.25), kMostPositive, 0,
+           "fix.dd of 2147483647.25 rounds to the most positive integer, which fits"},
+      Case{Fix(2, 4, true, true, false), std::bit_cast<std::uint64_t>(2147483647.5), kMostNegative, kFsrAdderOverflow,
+           "fix.dd of 2147483647.5 rounds past the most positive integer and sets FSR.AO"},
+      Case{Fix(2, 4, false, true, false), std::bit_cast<std::uint32_t>(-std::numeric_limits<float>::infinity()), kMostNegative, kFsrSourceException,
+           "fix.sd of minus infinity sets FSR.SE and not FSR.AO"},
+      Case{Fix(2, 4, true, true, true), std::bit_cast<std::uint64_t>(-1.0e10), kMostNegative, kFsrAdderOverflow, "pfix.dd of -1e10 sets FSR.AO"},
   };
   for (const Case &one : cases) {
     Memory memory;
     memory.Instruction(kResetPc, one.instruction);
     memory.Instruction(kResetPc + 4, kNoOperation);
     NdI860 core{memory};
+    core.WriteControl(Control::Fsr, kFsrConversionExceptions);
     core.WriteFloat64Bits(2, one.source);
     core.RunCycle();
-    Check(core.ReadFloat32Bits(4) == one.result && ((core.ReadControl(Control::Fsr) & kFsrSourceException) != 0) == one.exception, kName, one.what);
+    Check(core.ReadFloat32Bits(4) == one.result && (core.ReadControl(Control::Fsr) & kFsrConversionExceptions) == one.exceptions, kName, one.what);
+  }
+  {
+    // What `pftrunc` writes to `fdest` is not the pipeline's (`insn_ftrunc()`), so only FSR is checked.
+    Memory memory;
+    memory.Instruction(kResetPc, Truncate(2, 4, true, true));
+    memory.Instruction(kResetPc + 4, kNoOperation);
+    NdI860 core{memory};
+    core.WriteControl(Control::Fsr, kFsrConversionExceptions);
+    core.WriteFloat64Bits(2, std::bit_cast<std::uint64_t>(1.0e10));
+    core.RunCycle();
+    Check((core.ReadControl(Control::Fsr) & kFsrConversionExceptions) == kFsrAdderOverflow, kName, "pftrunc.dd of 1e10 sets FSR.AO");
   }
   Memory memory;
-  memory.Instruction(kResetPc, Truncate(2, 4, true));
+  memory.Instruction(kResetPc, Truncate(2, 4, true, false));
   NdI860 core{memory};
   core.WriteFloat64Bits(2, std::bit_cast<std::uint64_t>(1.0e10));
   core.WriteControl(Control::Fsr, kFsrTrapEnable);
   core.RunCycle();
-  Check(core.Pc() == kResetPc && OnlyFault(core, I860Fault::kFloatingPoint, kResetPc), kName,
-        "ftrunc of 1e10 with FSR.FTE set takes the floating-point trap, as fix does");
+  Check(core.Pc() == kResetPc && OnlyFault(core, I860Fault::kFloatingPoint, kResetPc) &&
+            (core.ReadControl(Control::Fsr) & kFsrConversionExceptions) == kFsrAdderOverflow,
+        kName, "ftrunc of 1e10 with FSR.FTE set sets FSR.AO and takes the floating-point trap");
 }
 
 /**
@@ -2557,7 +2587,7 @@ int main() {
   TestEffectsWithoutTranslation();
   TestFaultNames();
   TestFaults();
-  TestTruncation();
+  TestConversionExceptions();
   TestSnapshot();
   TestQuadLoadIntoZero();
   TestFloatWriters();

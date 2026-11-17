@@ -39,7 +39,7 @@ enum class Control : std::uint8_t {
   Psr = 1,      ///< `psr`: the condition codes, the trap bits, user and interrupt mode, the pixel size and mask, the shift count and the dual-instruction bits a trap saves.
   Dirbase = 2,  ///< `dirbase`: the page directory's address, translation (ATE), fetching through CS8 and ITI. Every write empties the translation cache (`SetDirbase()`).
   Db = 3,       ///< `db`: the data breakpoint, which a load under PSR.BR or a store under PSR.BW to its address traps on.
-  Fsr = 4,      ///< `fsr`: the rounding mode, the floating-point trap enable (FTE), the source exception (SE) and the result precisions the pipelines copy into it.
+  Fsr = 4,      ///< `fsr`: the rounding mode, the floating-point trap enable (FTE), the source exception (SE), the adder's overflow (AO) and the result precisions the pipelines copy into it.
   Epsr = 5,     ///< `epsr`: the processor type, stepping and data cache size, the interrupt line (INT), integer overflow (OF), big-endian data (BE) and write protection (WP).
 };
 
@@ -919,9 +919,12 @@ private:
    * @brief Writes the integer a conversion gives into the low 32 bits of a register, as `insn_fix()` and `insn_ftrunc()`
    *        do.
    *
-   * A source that is not finite, or whose integral part does not fit a signed 32-bit integer, gives the most negative
-   * integer and sets FSR.SE, and with FSR.FTE set also PSR.FT and the trap. The range is checked before the cast, which
-   * C++ leaves undefined for such a value.
+   * A source that is not finite gives the most negative integer and sets FSR.SE, the source exception, and clears
+   * FSR.AO. A finite source whose integral part does not fit a signed 32-bit integer gives the most negative integer and
+   * sets FSR.AO, the adder's overflow, and clears FSR.SE, as section 8.3.3 of Intel's programmer's reference (240875-001)
+   * says. A source that converts clears both. Either exception, with FSR.FTE set, also sets PSR.FT and takes the trap at
+   * the conversion itself, where a real i860 takes the overflow's trap on the next floating-point instruction (section
+   * 9.3.2). The range is checked before the cast, which C++ leaves undefined for such a value.
    *
    * @param fdest The register, which gets the integer's bits as a single-precision write (`set_fregval_s()`).
    * @param source The value converted, in double precision.

@@ -184,7 +184,7 @@ struct prvsly_wifi_network {
  *        Pi takes at most `32` (`kScanNetworksMax` in
  *        `boards/raspberry-pi/kernel/host_entry.cpp`), the desktop simulator
  *        `4`. The F12 menu passes `20` (`kNetworksMax` in
- *        `interface/f12/front/menu_front.cpp`).
+ *        `interface/f12/network/network_panel.hpp`).
  * @return How many it found, from `0` to the smaller of @p max and the
  *         board's most; `0` also when the Pi's chip doesn't start a scan.
  *         `-1` if Wi-Fi isn't running: on the Pi it starts only with the

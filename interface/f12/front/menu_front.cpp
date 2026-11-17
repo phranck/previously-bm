@@ -14,7 +14,6 @@
 #include "core/input/us_layout.hpp"
 #include "core/input/usages.h"
 #include "core/memory/span_at.hpp"
-#include "core/network/wifi_config.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/next/next_folder.hpp"
 #include "core/next/next_images.hpp"
@@ -27,7 +26,6 @@
 #include "emulator/previous/machine/state.hpp"
 #include "emulator/previous/sound/next_sound.h"
 #include "core/settings/settings.h"
-#include "host/admin.h"
 #include "host/clock.h"
 #include "host/input.h"
 #include "host/log.h"
@@ -36,7 +34,6 @@
 #include "host/settings.h"
 #include "host/sound_output.h"
 #include "host/system.h"
-#include "interface/admin-frame/start_guard.hpp"
 #include "interface/boot/boot_settings.hpp"
 #include "interface/f12/front/front_picture.hpp"
 #include "interface/admin-board/live_readings.hpp"
@@ -48,7 +45,7 @@
 #include "interface/f12/menu_structure.hpp"
 #include "interface/f12/menu_target.hpp"
 #include "interface/f12/menu_values.hpp"
-#include "interface/f12/wifi_file.hpp"
+#include "interface/f12/network/network_panel.hpp"
 #include "interface/nextstep/canvas.hpp"
 
 #include <algorithm>
@@ -90,12 +87,6 @@ constexpr unsigned kScaleDecimals = 2;
 /// rate, `0`.
 constexpr int kTheNextsWay = 1;
 constexpr int kAtTheOutput = 0;  ///< As `kTheNextsWay`.
-/// The most Wi-Fi networks a scan takes: `20`, more than the Network panel's
-/// list shows (`PanelListRowsInView()`), which lists the strongest of them.
-constexpr std::size_t kNetworksMax = 20;
-/// Why a connection set to Wi-Fi stays as it was when the card took no Wi-Fi
-/// file, as a clause for the log, as `WifiFault()` gives its own.
-constexpr std::string_view kWifiFileUnwritten = "its file could not be written";
 
 /** @brief What a round of keys asks of the menu, the strongest last. */
 enum class Next : std::uint8_t {
@@ -137,31 +128,10 @@ struct Menu {
   /// opened, which it then saves to the card as it closes; `false` at the
   /// start and after it saved them.
   bool settings_changed = false;
-  /// The Wi-Fi file's text as the menu opened (`PRVSLY_WIFI_CONFIG_PATH`),
-  /// which `saved_wifi` points into; empty at the start.
-  std::array<char, kWifiConfigBytesMax> wifi_file{};
-  /// What the Wi-Fi file said as the menu opened, whose password a network
-  /// of its name keeps when it is chosen from the list; no network at the
-  /// start.
-  WifiConfig saved_wifi{};
-  /// Whether the Network panel's Wi-Fi name, password or country changed
-  /// since the menu opened, which then writes the Wi-Fi file as it closes;
-  /// `false` at the start and after it wrote it.
-  bool wifi_changed = false;
-  /// Whether the Network panel's connection changed since the menu opened,
-  /// which then writes `network` as it closes (`ConnectionToWrite()`);
-  /// `false` at the start and after it wrote it.
-  bool connection_changed = false;
-  /// Whether the Network panel's web UI switch was on as the menu opened,
-  /// which decides whether the menu sets the HTTP admin's start counter back
-  /// as it closes (`AdminStartsToReset()`); off at the start.
-  bool web_ui_shown = false;
-  /// The networks the last scan found, the strongest first, kept from one
-  /// opening to the next; none at the start.
-  std::array<prvsly_wifi_network, kNetworksMax> networks{};
-  /// How many of `networks` the Network panel lists, from `0` to the rows its
-  /// list shows; `0` at the start and after a scan that found none.
-  std::size_t network_count = 0;
+  /// The Network panel beyond its values: the Wi-Fi file as the menu opened,
+  /// the networks the last scan found, kept from one opening to the next, and
+  /// what the panel changed; none found at the start.
+  NetworkPanel network;
   /// What the menu does once it has closed and written the settings back:
   /// Restart NeXT, Restart Previously or Power Off, answered yes; none at
   /// the start and after it is done.
@@ -176,12 +146,6 @@ struct Menu {
 
 /// The menu.
 Menu s_Menu;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one F12 menu, see above
-
-/**
- * @brief The networks the Network panel lists.
- * @return The first `Menu::network_count` of the last scan's.
- */
-std::span<const prvsly_wifi_network> ListedNetworks() { return std::span{s_Menu.networks}.first(s_Menu.network_count); }
 
 /**
  * @brief The ROM the Machine panel shows: the one Choose ROM... chose, or the
@@ -283,7 +247,7 @@ void Draw(std::string_view writing = {}) {
   }
   std::array<std::string_view, kNetworksMax> network_names{};
   std::array<std::string_view, kNetworksMax> network_notes{};
-  const std::span<const prvsly_wifi_network> listed = ListedNetworks();
+  const std::span<const prvsly_wifi_network> listed = s_Menu.network.Listed();
   for (std::size_t row = 0; row < listed.size(); ++row) {
     const prvsly_wifi_network &network = At(listed, row);
     At(std::span{network_names}, row) = NetworkName(network);
@@ -422,28 +386,6 @@ void CreateBlankDisk() {
 }
 
 /**
- * @brief Looks for the Wi-Fi networks in reach, as Scan does, and lists the
- *        strongest of them, as many as the Network panel's list shows, the
- *        list standing on the one the name's entry says. The emulator waits
- *        meanwhile, the Pi's scan for 4 s (`prvsly_wifi_scan()`); the log
- *        hears of a Wi-Fi that isn't running, which only the connection Wi-Fi
- *        starts, after Previously restarts, and the list is then empty.
- */
-void ScanNetworks() {
-  std::array<prvsly_wifi_network, kNetworksMax> found{};
-  const int count = prvsly_wifi_scan(found.data(), static_cast<int>(found.size()));
-  if (count < 0) {
-    prvsly_log("F12 menu: Wi-Fi is not running, so the scan finds no networks");
-  }
-  const auto heard_count = static_cast<std::size_t>(std::clamp(count, 0, static_cast<int>(found.size())));
-  const std::span<prvsly_wifi_network> heard = std::span{found}.first(heard_count);
-  OrderNetworks(heard);
-  s_Menu.networks = found;
-  s_Menu.network_count = std::min(heard.size(), PanelListRowsInView(PanelId::Network, Setting::WifiNetwork));
-  ShowNetworks(ListedNetworks(), s_Menu.values);
-}
-
-/**
  * @brief Takes what a button or an answered question asks.
  * @param action The action.
  * @return `Next::Close` for Restart NeXT, Restart Previously and Power Off,
@@ -487,7 +429,7 @@ Next Act(Action action) {
       prvsly_next_sound_test_tone(kAtTheOutput);
       return Next::Stay;
     case Action::ScanWifi:
-      ScanNetworks();
+      s_Menu.network.Scan(s_Menu.values);
       return Next::Draw;
     default:
       return Next::Draw;
@@ -519,7 +461,8 @@ void SetSetting(const char *name, const char *value) {
  *        start (`admin_address`), UTCP (`utcp`) and the time zone for the next
  *        start. The NeXT's settings, the connection and the Wi-Fi file wait
  *        for the menu to close (`Finish()`), as a network chosen from the
- *        list changes the name and the connection together.
+ *        list changes the name and the connection together; the Network
+ *        panel notes those (`NetworkPanel::Follow()`).
  * @param changed The value that changed.
  */
 void ApplyChange(Setting changed) {
@@ -540,18 +483,6 @@ void ApplyChange(Setting changed) {
       SetSetting(PRVSLY_SETTING_TIMEZONE, minutes.CString());
       break;
     }
-    case Setting::Connection:
-      s_Menu.connection_changed = true;
-      break;
-    case Setting::WifiNetwork:
-      s_Menu.connection_changed = true;
-      s_Menu.wifi_changed = true;
-      break;
-    case Setting::WifiName:
-    case Setting::WifiPassword:
-    case Setting::WifiCountry:
-      s_Menu.wifi_changed = true;
-      break;
     case Setting::PictureSize: {
       TextLine scale;
       scale << Fixed{.value = PictureSizeScale(values.Choice(changed)), .decimals = kScaleDecimals};
@@ -583,36 +514,12 @@ void ApplyChange(Setting changed) {
   }
 }
 
-/** @brief Fills the Network panel's values from Previously's own settings,
- *         the HTTP admin's start counter and the Wi-Fi file
- *         (`PRVSLY_WIFI_CONFIG_PATH`), as the menu opens, and its list from
- *         the last scan. */
-void ShowNetworkPanel() {
-  s_Menu.saved_wifi = ParseWifiConfig(ReadWifiFile(PRVSLY_WIFI_CONFIG_PATH, s_Menu.wifi_file));
-  s_Menu.wifi_changed = false;
-  s_Menu.connection_changed = false;
-  // The counter is read from the card only where the admin is wanted, since
-  // it keeps nothing off otherwise.
-  const bool admin_on = prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_ADMIN, nullptr), PRVSLY_SETTING_ADMIN_DEFAULT);
-  ShowNetworkSettings({.connection = prvsly_setting_text(PRVSLY_SETTING_NETWORK, PRVSLY_SETTING_NETWORK_DEFAULT),
-                       .web_ui = admin_on,
-                       .admin_held_off = admin_on && admin::HeldOffByStarts(admin_on, prvsly_admin_starts()),
-                       .admin_address = prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_ADMIN_ADDRESS, nullptr),
-                                                          PRVSLY_SETTING_ADMIN_ADDRESS_DEFAULT),
-                       .utcp = prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_UTCP, nullptr), PRVSLY_SETTING_UTCP_DEFAULT),
-                       .time_zone = prvsly_setting_int(PRVSLY_SETTING_TIMEZONE, PRVSLY_SETTING_TIMEZONE_DEFAULT),
-                       .wifi = s_Menu.saved_wifi},
-                      s_Menu.values);
-  s_Menu.web_ui_shown = s_Menu.values.On(Setting::WebUi);
-  ShowNetworks(ListedNetworks(), s_Menu.values);
-}
-
 /** @brief Fills the Display, Sound and Network panels' values from
  *         Previously's own settings, the emulator's volume and the Wi-Fi
- *         file, as the menu opens. */
+ *         file, as the menu opens (`NetworkPanel::Show()`). */
 void ShowPreviouslySettings() {
   MenuValues &values = s_Menu.values;
-  ShowNetworkPanel();
+  s_Menu.network.Show(values);
   ShowBootSettings(boot::ReadBootSettings(), values);
   values.SetChoice(Setting::PictureSize,
                    PictureSizeChoice(prvsly_setting_real(PRVSLY_SETTING_SCALE, PRVSLY_SETTING_SCALE_DEFAULT)));
@@ -644,7 +551,7 @@ Next NextOf(const Outcome &outcome) {
         ShowRomInUse();
       }
       FollowDriveChange(outcome.setting, s_Menu.values, s_Menu.drives);
-      FollowNetworkChange(outcome.setting, s_Menu.values, ListedNetworks(), s_Menu.saved_wifi);
+      s_Menu.network.Follow(outcome.setting, s_Menu.values);
       ApplyChange(outcome.setting);
       return Next::Draw;
     case Outcome::Kind::Moved:
@@ -716,50 +623,6 @@ Next TakeKeys() {
 }
 
 /**
- * @brief Writes what the Network panel changed and the next start reads,
- *        as the menu closes: the Wi-Fi file where its name, password or
- *        country changed, and `network` where the connection did. Neither is
- *        written where the Pi could not join the Wi-Fi network they name
- *        (`WifiFault()`): a connection set to Wi-Fi then stays as it was, so
- *        a Pi reached over Ethernet is still reached after it restarts. The
- *        HTTP admin's start counter is set back where the web UI was
- *        switched on (`AdminStartsToReset()`). The log hears of what was not
- *        written.
- */
-void WriteNetwork() {
-  if (AdminStartsToReset(s_Menu.web_ui_shown, s_Menu.values) && prvsly_admin_reset_starts() == 0) {
-    prvsly_log("F12 menu: " PRVSLY_ADMIN_STARTS_FILE " could not be written");
-  }
-  const std::span<const prvsly_wifi_network> listed = ListedNetworks();
-  std::string_view fault = WifiFault(s_Menu.values, listed);
-  if (s_Menu.wifi_changed) {
-    s_Menu.wifi_changed = false;
-    TextLine line;
-    if (!fault.empty()) {
-      line << "F12 menu: " << PRVSLY_WIFI_CONFIG_PATH << " is not written: " << fault;
-      prvsly_log(line.CString());
-    } else if (!WriteWifiFile(PRVSLY_WIFI_CONFIG_PATH, ChosenWifiConfig(s_Menu.values))) {
-      line << "F12 menu: " << PRVSLY_WIFI_CONFIG_PATH << " could not be written";
-      prvsly_log(line.CString());
-      // The card holds the old file, another network or none, so the
-      // connection must not turn to Wi-Fi on it.
-      fault = kWifiFileUnwritten;
-    }
-  }
-  if (s_Menu.connection_changed) {
-    s_Menu.connection_changed = false;
-    const char *connection = ConnectionToWrite(s_Menu.values, listed);
-    if (connection != nullptr && (fault.empty() || std::string_view{connection} != PRVSLY_NETWORK_WIFI)) {
-      SetSetting(PRVSLY_SETTING_NETWORK, connection);
-    } else {
-      TextLine line;
-      line << "F12 menu: the connection stays as it was, as Wi-Fi could not join: " << fault;
-      prvsly_log(line.CString());
-    }
-  }
-}
-
-/**
  * @brief What the menu closes with, in the NeXT's settings' terms.
  * @param closing Restart NeXT, Restart Previously or Power Off, answered
  *        yes; any other action, as none, closes without more.
@@ -781,10 +644,11 @@ machine::AfterSettings AfterSettingsOf(Action closing) {
 
 /**
  * @brief Puts what the menu chose into effect once it has closed: what the
- *        Network panel changed (`WriteNetwork()`), Previously's own settings
- *        saved to the card once where they changed, then the NeXT's settings
- *        and what the menu closes with, Restart NeXT, Restart Previously or
- *        Power Off where one was answered yes (`machine::CloseWithSettings()`).
+ *        Network panel changed (`NetworkPanel::Write()`), its connection as
+ *        one of Previously's own settings, those saved to the card once where
+ *        they changed, then the NeXT's settings and what the menu closes
+ *        with, Restart NeXT, Restart Previously or Power Off where one was
+ *        answered yes (`machine::CloseWithSettings()`).
  *
  * Restart NeXT is a request (`prvsly_next_request_restart()`), as the web
  * UI's is: the emulator starts the NeXT once for it, whether it runs or
@@ -792,7 +656,9 @@ machine::AfterSettings AfterSettingsOf(Action closing) {
  * it a second time.
  */
 void Finish() {
-  WriteNetwork();
+  if (const char *connection = s_Menu.network.Write(s_Menu.values)) {
+    SetSetting(PRVSLY_SETTING_NETWORK, connection);
+  }
   if (s_Menu.settings_changed) {
     s_Menu.settings_changed = false;
     if (prvsly_settings_save() == 0) {

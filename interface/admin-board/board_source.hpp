@@ -42,6 +42,22 @@ struct DiskReading {
   std::uint32_t free_mb = 0;   ///< What is free on it, in the same megabytes; `0` by default.
 };
 
+/**
+ * @brief The share of the card that is used, as `GET /api/pi`, the admin's
+ *        notifications and the F12 menu's Info panel give it.
+ * @param disk The card.
+ * @return The used share in per cent, from `0` to `kPercentOfAll`, rounded to
+ *         a whole number (half up); `0` for a card of no size and for one with
+ *         as much free as it holds, or more.
+ */
+[[nodiscard]] constexpr std::uint32_t UsedPercent(const DiskReading &disk) {
+  if (disk.total_mb == 0) {
+    return 0;
+  }
+  const std::uint64_t used = disk.free_mb >= disk.total_mb ? 0 : disk.total_mb - disk.free_mb;
+  return static_cast<std::uint32_t>((used * kPercentOfAll + disk.total_mb / 2) / disk.total_mb);
+}
+
 /// How long one core has existed and how much of that it was busy. Both only grow.
 struct CoreTime {
   double busy_seconds = 0.0;   ///< The seconds the core was not waiting for something to do, since the board started; `0` by default.

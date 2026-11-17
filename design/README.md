@@ -186,6 +186,8 @@ A tile leaves the dock when it is carried off the column and let go. While it is
 
 The keyboard carries a tile by the same rules. Enter starts the application, as a double click does, and Space does nothing, as a single click does nothing. Option with Up or Down carries the tile to the next free slot that way, and the dock remembers it there. Delete or Backspace takes the tile out of the dock, and Command has to be held as well for a tile whose application is running. The keyboard then goes to the tile below, or to the one above where there is none. The Workspace tile answers neither.
 
+The dock has as many slots as fit the height of the window. In a window too short for every tile, a tile that finds no free slot on the screen stands on the first free slot below it, and it comes back onto the screen when the window is tall enough again.
+
 ## A note on the icons and the faces
 
 The pictures in `../admin/web/parts/` are NeXT's, and NeXT's assets belong to Apple. They stay, and this repository can carry them: that was weighed and decided in #8 on 14 September 2026.

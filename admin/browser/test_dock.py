@@ -1,4 +1,5 @@
-"""The dock and the floor, driven by a real keyboard.
+"""The dock and the floor in a real browser: driven by the keyboard, and in a
+window too short for every tile the dock holds.
 
 happy-dom says what the dock does with a key event it is handed. Only a
 browser says that Tab arrives in the column from the menu above it, that
@@ -8,7 +9,16 @@ the keyboard is on is drawn against its neighbors and the edge of the screen.
 The page's own dock holds the Workspace tile and the Config Editor until
 somebody changes it, and Preferences is an application that stands on the
 floor while its window is open.
+
+The dock counts its slots in the height of the window, and every tile stands
+on a slot of its own. A window one tile high has one slot, which the Workspace
+tile holds, so every other tile stands below the screen until the window is
+tall enough again. The desk goes on answering throughout.
 """
+
+import pytest
+
+from conftest import GREETING, GREETING_MS, WINDOW
 
 #: How long a window may take to open, in milliseconds.
 OPEN_MS = 2_000
@@ -58,6 +68,32 @@ FOCUSED_LOOK = """() => {
            color: style.outlineColor, offset: style.outlineOffset };
 }"""
 
+#: A window one tile high: shorter than two of the dock's slots of 68.
+ONE_TILE_HIGH = {"width": WINDOW["width"], "height": 100}
+
+#: The slot each tile of the dock stands on, in the order of the column.
+SLOTS = "() => [...document.querySelectorAll('nx-dock nx-tile')].map((tile) => tile.style.gridRow)"
+
+#: Listens for the next `resize`. The dock's own listener was added when the
+#: page loaded, so this one runs after the dock has arranged its tiles.
+LISTEN_FOR_THE_RESIZE = """() => {
+  window.resized = false;
+  addEventListener("resize", () => { window.resized = true; }, { once: true });
+}"""
+
+#: Whether the `resize` that `LISTEN_FOR_THE_RESIZE` waits for has run.
+RESIZED = "() => window.resized"
+
+#: How long the page may take to hear of its new size, in milliseconds.
+RESIZE_MS = 5_000
+
+#: How long the test that resizes the desk may take as a whole, in seconds.
+#: Against a page whose main thread is stuck, WebKit answers neither
+#: `evaluate` nor `wait_for_function`, whatever timeout the call was given. So
+#: only a bound on the whole test makes a stuck desk fail it rather than hold
+#: up the suite.
+RESIZING_SECONDS = 30
+
 
 def press(page, *keys):
     """Presses each key in turn on whatever holds the keyboard.
@@ -67,6 +103,13 @@ def press(page, *keys):
     """
     for key in keys:
         page.keyboard.press(key)
+
+
+def every_tile_on_a_slot_of_its_own(page):
+    """@returns bool, whether the dock holds more than one tile and no two of
+    them stand on one slot."""
+    slots = page.evaluate(SLOTS)
+    return len(slots) > 1 and len(set(slots)) == len(slots)
 
 
 def test_tab_from_the_menu_reaches_the_dock_and_the_arrows_walk_it(desk):
@@ -151,3 +194,28 @@ def test_the_floor_follows_the_dock_and_enter_brings_its_window_up(desk):
     desk.wait_for_function(
         "() => !document.querySelector('nx-window[name=preferences]').hasAttribute('inactive')",
         timeout=OPEN_MS)
+
+
+def test_a_desk_opened_one_tile_high_answers(service, browser):
+    """The Workspace tile takes the one slot on the screen, and the others
+    stand below it."""
+    context = browser.new_context(viewport=ONE_TILE_HIGH)
+    try:
+        page = context.new_page()
+        page.goto(service)
+        page.wait_for_selector(GREETING, state="attached", timeout=GREETING_MS)
+
+        assert every_tile_on_a_slot_of_its_own(page)
+    finally:
+        context.close()
+
+
+@pytest.mark.timeout(RESIZING_SECONDS)
+def test_a_desk_made_one_tile_high_answers(desk):
+    """Made that short while it is open, the desk arranges the dock again and
+    goes on answering."""
+    desk.evaluate(LISTEN_FOR_THE_RESIZE)
+    desk.set_viewport_size(ONE_TILE_HIGH)
+    desk.wait_for_function(RESIZED, timeout=RESIZE_MS)
+
+    assert every_tile_on_a_slot_of_its_own(desk)

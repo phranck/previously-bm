@@ -9,8 +9,6 @@
 
 #include "boards/raspberry-pi/circle/task_sleep.hpp"
 
-#include <new>
-
 namespace prvsly {
 
 namespace {
@@ -20,7 +18,7 @@ constexpr const char *kJobTaskName = "admin-jobs";
 
 }  // namespace
 
-JobTask::JobTask() : CTask(kJobTaskStackBytes, FALSE, std::nothrow) {
+JobTask::JobTask() : CTask(kJobTaskStackBytes, FALSE, TaskCreationChecked) {
   if (IsValid()) {
     SetName(kJobTaskName);
   }

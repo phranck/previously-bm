@@ -9,7 +9,25 @@
 #include "core/testing/check.hpp"
 #include "host/system.h"
 
+#include <circle/memory.h>
 #include <circle/sched/scheduler.h>
+
+#include <new>
+
+/**
+ * @brief The heap a checked task's stack comes from: the global allocation,
+ *        which `SetAllocationFailureAfter()` makes fail.
+ * @param size The bytes to allocate.
+ * @param type The heap, which the test does not tell apart.
+ * @return The block; `nullptr` once the allocation fails.
+ */
+void *CMemorySystem::HeapAllocate(size_t size, [[maybe_unused]] int type) { return ::operator new(size, std::nothrow); }
+
+/**
+ * @brief Gives back a block from `HeapAllocate()`.
+ * @param block The block.
+ */
+void CMemorySystem::HeapFree(void *block) { ::operator delete(block); }
 
 namespace {
 

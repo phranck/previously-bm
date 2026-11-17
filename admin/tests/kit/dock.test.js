@@ -126,6 +126,22 @@ test("a tile goes back to where it was put, and a tile without a place goes roun
   assert.equal(slotOf(dock, "terminal"), 3);
 });
 
+test("a tile that finds no free slot on the screen stands on the first one below it", () => {
+  /* One slot on the screen, which the Workspace tile holds, so the other two
+     find no free slot there. */
+  const tall = { width: window.innerWidth, height: window.innerHeight };
+  window.happyDOM.setViewport({ height: 100 });
+  try {
+    const dock = lay(MARKUP);
+
+    assert.equal(dock.slots, 1);
+    assert.equal(slotOf(dock, "terminal"), 2);
+    assert.equal(slotOf(dock, "grab"), 3);
+  } finally {
+    window.happyDOM.setViewport(tall);
+  }
+});
+
 test("a tile carried onto a free slot lands there and is remembered there", () => {
   const dock = placeTheDock(lay(MARKUP));
   const terminal = dock.querySelector('nx-tile[name="terminal"]');

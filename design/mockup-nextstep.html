@@ -4500,7 +4500,8 @@ class NxDock extends HTMLElement {
    * The fixed ones take the ends of the column in markup order, the head by
    * default and the foot where they say so. Everything else goes back to
    * where it was left, and anything without a place to go back to, or whose
-   * place is taken or off the screen, takes the first slot that is free.
+   * place is taken or off the screen, takes the first slot that is free. In a
+   * window too short for every tile, that slot is below the screen.
    */
   arrange() {
     const saved = recall("dock").places ?? {};
@@ -4527,9 +4528,12 @@ class NxDock extends HTMLElement {
       if (slot !== undefined && Number.isInteger(slot) && open(slot)) put(tile, slot);
       else waiting.push(tile);
     }
+    /* The first slot no tile has taken, which is on the screen where one is
+       free there and below it where none is. Taken slots are finitely many, so
+       there always is one, however short the window. */
     for (const tile of waiting) {
       let slot = 1;
-      while (!open(slot)) slot += 1;
+      while (taken.has(slot)) slot += 1;
       put(tile, slot);
     }
   }

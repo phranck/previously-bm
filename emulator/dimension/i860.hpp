@@ -251,10 +251,9 @@ public:
    * translation cache. It leaves out what no cycle reads from the cycle before: the pending trap and its delay slot's
    * address, the marks of a fetch or an access that left its instruction, of a branch that set the program counter
    * and of a floating-point instruction KNF skipped, and the condition code a dual-instruction pair saved, each of
-   * which a cycle writes before it reads it. It leaves out the pins and the cycle budget of MAME's device, which
-   * nothing reads. And it leaves out what is nothing of the i860's: the counts of cycles, effects and faults, the
-   * record of the last cycles and of what last wrote each floating-point register, a fault's snapshot
-   * (`TakeSnapshot()`), and whether the core is paused, which whoever runs the core asks by `IsHalted()`.
+   * which a cycle writes before it reads it. And it leaves out what is nothing of the i860's: the counts of cycles,
+   * effects and faults, the record of the last cycles and of what last wrote each floating-point register, a fault's
+   * snapshot (`TakeSnapshot()`), and whether the core is paused, which whoever runs the core asks by `IsHalted()`.
    *
    * Only the thread that runs the core calls it, between two cycles.
    *
@@ -303,8 +302,6 @@ private:
     CR_DB = 3,
     CR_FSR = 4,
     CR_EPSR = 5,
-    DEC_PIN_BUS_HOLD,
-    DEC_PIN_RESET,
   };
 
   /** @brief MAME's little-endian address-space calls, forwarded to the board. */
@@ -635,10 +632,6 @@ private:
    */
   GraphicsStage m_G;
 
-  /// The level of MAME's bus hold pin as `i860_set_pin()` sets it, which nothing reads: `0` from construction and every `Reset()`.
-  int m_pin_bus_hold;
-  /// The level of MAME's reset pin as `i860_set_pin()` sets it, which nothing reads: `0` from construction and every `Reset()`.
-  int m_pin_reset;
   /**
    * @brief Which data access of the instruction executing the page tables refused, one of `AccessFault`.
    *
@@ -688,12 +681,8 @@ private:
   std::array<Translation, kTranslationEntries> m_TranslationCache{};  ///< The walked pages, each at the index its virtual page number's low ten bits give; every entry empty at the start.
   /// The board's memory, which the constructor's `bus` names and which outlives the core; never `nullptr`.
   Bus *m_pBus;
-  /// MAME's address space calls, which forward to `m_pBus` with EPSR.BE as the byte order.
+  /// MAME's address space calls, which forward to `m_pBus` with EPSR.BE as the byte order, and through which the decoder reaches every address the bus offers no page for in place.
   Program m_Program;
-  /// The address space MAME's decoder calls through: `m_Program` from construction on.
-  Program *m_program;
-  /// MAME's count of the clocks left in a cycle, which nothing reads: `RunCycle()` sets it to the clocks MAME counts for one instruction, and `decode_exec()` takes that many off for each instruction. `0` from construction and every `Reset()`.
-  int m_icount;
   /// Whether execution is paused: `false` from construction and every `Reset()`. The thread that runs the core and the
   /// one that pauses it write it, and any thread reads it (`IsHalted()`).
   std::atomic<bool> m_Halted;
@@ -734,21 +723,13 @@ private:
   /** @brief Sets the power-on state as MAME's decoder defines it, with which `Reset()` ends: `m_pc` at `kTrapVector`, the registers, the control registers and `KR`, `KI`, `T` and `MERGE` as their own comments say, translation off with CS8 on (`SetDirbase()`), and both caches empty. */
   void reset_i860();
   /**
-   * @brief Sets one of MAME's device pins. Nothing in Previously calls it, and nothing reads the pins.
-   * @param pin `DEC_PIN_BUS_HOLD` or `DEC_PIN_RESET`; any other value fails an assertion.
-   * @param val The pin's new level, stored as it is in `m_pin_bus_hold` or `m_pin_reset`.
-   */
-  void i860_set_pin(int pin, int val);
-  /** @brief MAME's external interrupt: with PSR.IM set it sets PSR.IN and EPSR.INT and makes the interrupt's trap pending (`TRAP_WAS_EXTERNAL`), and without it does nothing. Nothing in Previously calls it, as `SetExternalInterrupt()` and `RunCycle()` serve the interrupt line. */
-  void i860_gen_interrupt();
-  /**
    * @brief Stores an integer of 1, 2 or 4 bytes, as `st.b`, `st.s` and `st.l` do, which counts as an effect (`Effects()`).
    *
    * With translation on (DIRBASE.ATE) the address goes through `get_address_translation()`, and a store the page tables
    * refuse sets `m_exiting_readmem` to `kIntegerStoreFault` and writes nothing. A store whose address, rounded down to its
    * width, matches `db` while PSR.BW is set takes a data access trap instead. An aligned store to a page the bus offers in
    * place is written there, followed by `Bus::VideoStored()` for video memory, and every other store goes through
-   * `m_program`.
+   * `m_Program`.
    *
    * @param addr The virtual address, or the physical one with translation off.
    * @param size The width in bytes: `1`, `2` or `4`; any other fails an assertion.
@@ -783,10 +764,8 @@ private:
   /**
    * @brief Takes the instruction trap for an instruction the decoder does not know: sets PSR.IT, notes
    *        `I860Fault::kUnknownInstruction` (`RaiseFault()`) and makes the trap pending (`TRAP_NORMAL`).
-   * @param pc The instruction's address; unused.
-   * @param insn The instruction word; unused.
    */
-  void unrecog_opcode(std::uint32_t pc, std::uint32_t insn);
+  void unrecog_opcode();
   /** @brief Executes `ld.c csrc2,idest`, which copies a control register into an integer register. The first `ld.c` of `fir` after a trap gives the address the trap saved, and every other gives the `ld.c`'s own address and stores it in `fir` (`m_fir_gets_trap_addr`). A register number above that of `epsr` warns on standard error and does nothing. @param insn The instruction word. */
   void insn_ld_ctrl(std::uint32_t insn);
   /** @brief Executes `st.c isrc1,csrc2`, which writes an integer register into a control register and counts as an effect (`Effects()`). It leaves `fir` alone and keeps the bits of `psr`, `epsr` and `fsr` that `m_cregs` names. A write of `dirbase` empties the translation cache (`SetDirbase()`), and one with ITI set also empties the instruction cache and clears ITI in `isrc1` itself. A register number above that of `epsr` warns on standard error and does nothing. @param insn The instruction word. */
@@ -936,13 +915,11 @@ private:
   void insn_faddz(std::uint32_t insn);
   /**
    * @brief Executes one instruction through `decode_tbl`, or through `decode_escape()` for what that table leaves, unless
-   *        the fetch of its pair trapped (`m_exiting_ifetch`), and takes one instruction's clocks off `m_icount`.
-   *        Every instruction comes through it, so it is inline in the decoder.
+   *        the fetch of its pair trapped (`m_exiting_ifetch`). Every instruction comes through it, so it is inline in the
+   *        decoder.
    * @param insn The instruction word.
-   * @param non_shadow `1` for an instruction of the pair `RunCycle()` executes and `0` for one in a delay slot
-   *        (`ExecuteDelaySlot()`); unused.
    */
-  inline void decode_exec(std::uint32_t insn, std::uint32_t non_shadow);
+  inline void decode_exec(std::uint32_t insn);
   /** @brief Executes an instruction of the floating-point escape format through `fp_decode_tbl`, which counts as an effect (`Effects()`), and one of the core escape format through `core_esc_decode_tbl`. An instruction neither table knows takes the instruction trap (`unrecog_opcode()`). @param insn The instruction word. */
   void decode_escape(std::uint32_t insn);
   /** @brief Reads a single-precision register. @param fr Its number, from `0` to `31`. @return Its value; `f0` and `f1` give `0`. */
@@ -953,8 +930,6 @@ private:
   void set_fregval_s(int fr, float s);
   /** @brief Writes a double-precision register pair and notes the write for a fault's snapshot (`NoteFloatWrite()`). The pair `f0` and `f1` takes `0` and notes nothing. @param fr The pair's even number, from `0` to `30`. @param d The value. */
   void set_fregval_d(int fr, double d);
-  /** @brief Says whether an instruction has a delay slot: `bri`, `br`, `call`, `bc.t`, `bnc.t`, `bla` and `calli` do. Nothing in Previously calls it. @param insn The instruction word. @return `1` where it has one, `0` otherwise. */
-  int has_delay_slot(std::uint32_t insn);
   /** @brief Gives the aligned instruction pair `pc` lies in, from the instruction cache or, where the cache does not hold it, from `fetch_pair()`. Every cycle calls it, so the cache's answer is inline. @param pc The virtual address. @return The pair, the instruction at the lower address in the low 32 bits. */
   inline std::uint64_t ifetch64(std::uint32_t pc);
   /**
@@ -1016,7 +991,7 @@ private:
    * With translation on (DIRBASE.ATE) the address goes through `get_address_translation()`, and a load the page tables
    * refuse sets `m_exiting_readmem` to `kIntegerLoadFault`. A load whose address, rounded down to its width, matches `db`
    * while PSR.BR is set takes a data access trap. An aligned load from a page the bus offers in place is read there, and
-   * every other load goes through `m_program`, which counts as an effect (`Effects()`) where the bus offers no page there.
+   * every other load goes through `m_Program`, which counts as an effect (`Effects()`) where the bus offers no page there.
    *
    * @param addr The virtual address, or the physical one with translation off.
    * @param size The width in bytes: `1`, `2` or `4`; any other fails an assertion.

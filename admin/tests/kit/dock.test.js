@@ -142,6 +142,26 @@ test("a tile that finds no free slot on the screen stands on the first one below
   }
 });
 
+test("a tile withdrawn from the column keeps its place, and taken again goes back there", async () => {
+  const dock = lay(MARKUP, { dock: { places: { terminal: 4 } } });
+  const terminal = dock.querySelector('nx-tile[name="terminal"]');
+  const left = heard(dock, "nx-undock");
+  terminal.focus();
+
+  dock.withdraw(terminal);
+  await nextFrame();
+
+  assert.ok(!dock.querySelector('nx-tile[name="terminal"]'), "the tile is still in the column");
+  assert.deepEqual(left, [], "nobody carried it out, so nothing says it left");
+  assert.equal(remembered().dock.places.terminal, 4);
+  /* Compared rather than handed to `assert.equal`, whose message for an
+     element would print the whole of happy-dom's document. */
+  assert.ok(dock.contains(document.activeElement), "the keyboard left the column");
+
+  dock.take(terminal);
+  assert.equal(slotOf(dock, "terminal"), 4);
+});
+
 test("a tile carried onto a free slot lands there and is remembered there", () => {
   const dock = placeTheDock(lay(MARKUP));
   const terminal = dock.querySelector('nx-tile[name="terminal"]');

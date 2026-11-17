@@ -87,6 +87,24 @@ VIEWER_LACKS = "(path) => !document.querySelector(`#file-viewer nx-thing[value=\
 #: Whether any of the Installer's request buttons is there.
 ANY_BUTTON_SHOWN = "(ids) => ids.some((id) => !document.getElementById(id).hidden)"
 
+#: The slot the Terminal is let go over in the dock. The dock has more slots
+#: than that at `WINDOW`, and the Workspace and the Config Editor hold the
+#: first two.
+TERMINAL_SLOT = 4
+
+#: Lets an application go over a slot of the dock, as a drag from the File
+#: Viewer does. Takes `[path, slot]`.
+DOCK = """([path, slot]) => document.getElementById("dock").dispatchEvent(
+  new CustomEvent("nx-dock", { bubbles: true, detail: { value: path, slot } }))"""
+
+#: Whether the dock has a tile for an application on a slot. Takes
+#: `[path, slot]`.
+DOCKED_AT = """([path, slot]) => Number(
+  document.querySelector(`#dock nx-tile[value="${path}"]`)?.style.gridRow) === slot"""
+
+#: Whether the dock lacks a tile for an application, by its path.
+DOCK_LACKS = "(path) => !document.querySelector(`#dock nx-tile[value=\"${path}\"]`)"
+
 
 class Backend:
     """What the routes answer as `capabilities`, and what the page asked.
@@ -204,6 +222,25 @@ def test_a_backend_that_changes_under_the_page_is_followed(page, backend):
     page.wait_for_function(VIEWER_LACKS, arg=TERMINAL_APP, timeout=WAIT_MS)
     page.wait_for_function(INSTALLER_SAYS, arg=NO_REQUESTS, timeout=WAIT_MS)
     assert page.evaluate(BUTTONS_SHOWN, list(REQUEST_BUTTONS)) == []
+
+
+def test_a_docked_terminal_leaves_the_dock_with_the_terminal_and_comes_back_to_its_slot(
+        page, backend):
+    """Put into the dock on a backend that has a terminal, the Terminal's tile
+    goes when the backend stops offering one and comes back to the slot it
+    was let go over when the backend offers it again."""
+    backend.capabilities = dict(PYTHON)
+    page.reload()
+    open_the_apps(page)
+    page.wait_for_function(VIEWER_HOLDS, arg=TERMINAL_APP, timeout=WAIT_MS)
+    page.evaluate(DOCK, [TERMINAL_APP, TERMINAL_SLOT])
+    assert page.evaluate(DOCKED_AT, [TERMINAL_APP, TERMINAL_SLOT])
+
+    backend.capabilities = dict(NATIVE)
+    page.wait_for_function(DOCK_LACKS, arg=TERMINAL_APP, timeout=WAIT_MS)
+
+    backend.capabilities = dict(PYTHON)
+    page.wait_for_function(DOCKED_AT, arg=[TERMINAL_APP, TERMINAL_SLOT], timeout=WAIT_MS)
 
 
 def test_a_terminal_that_comes_back_open_opens_no_socket_without_a_terminal(page, backend, settle):

@@ -37,6 +37,7 @@ using prvsly::admin::kConnectionsPerSource;
 using prvsly::admin::kIdleSeconds;
 using prvsly::admin::kNoHandle;
 using prvsly::admin::kPowerPeerSeconds;
+using prvsly::admin::kReceiveBytesMax;
 using prvsly::admin::kWriteSeconds;
 using prvsly::admin::Listener;
 using prvsly::admin::LogSink;
@@ -62,6 +63,7 @@ constexpr int kFirstHandle = 40;
 constexpr std::size_t kSendAtATime = 10;
 constexpr std::size_t kReadAtATime = 100;
 constexpr std::size_t kFewBytes = 20;
+constexpr char kFiller = 'x';  // a byte a client sends that no request needs
 constexpr std::size_t kNoLimit = std::numeric_limits<std::size_t>::max();
 constexpr std::string_view kGet = "GET /api/health HTTP/1.1\r\nHost: localhost:8810\r\n\r\n";
 constexpr std::string_view kGetThenClose = "GET /api/health HTTP/1.1\r\nHost: localhost:8810\r\nConnection: close\r\n\r\n";
@@ -222,6 +224,28 @@ void TestAnAnswerGoesOutInPieces() {
 
 /** @brief The request for the rig's body of several pieces of the wire. @return Its bytes. */
 std::string GetBig() { return "GET " + std::string(prvsly::admin::kRigPathBig) + " HTTP/1.1\r\nHost: localhost:8810\r\n\r\n"; }
+
+void TestAStepReadsEverythingThatArrived() {
+  Script client{.incoming = std::string(kGet) + std::string(kGet) + std::string(kGet)};
+  Bench bench;
+  bench.stack.Connect(client);
+  bench.server.Accept(kStart);
+  bench.server.Serve(kStart);
+  Check(client.incoming.size() > kReadAtATime && client.read == client.incoming.size(), kName, "a step reads everything the socket holds, though the socket hands it over in several calls");
+  Check(bench.server.Receiving(), kName, "and says that bytes arrived, so the caller steps again at once");
+  bench.Settle(kStart);
+  bench.server.Serve(kStart);
+  Check(!bench.server.Receiving(), kName, "a step at which nothing arrives says so");
+}
+
+void TestAStepReadsAtMostOneBufferFromAClient() {
+  Script client{.incoming = std::string(kGetStream) + std::string(2 * kReceiveBytesMax, kFiller)};
+  Bench bench;
+  bench.stack.Connect(client);
+  bench.server.Accept(kStart);
+  bench.server.Serve(kStart);
+  Check(client.read == kReceiveBytesMax, kName, "a step reads at most one buffer's worth from a client, though a stream drops what arrives and so always has room");
+}
 
 void TestALargeBodyLeavesTheOtherClientsTheirTurn() {
   Script big{.incoming = GetBig()};
@@ -466,6 +490,8 @@ void TestEveryStepTellsTheRoutesTheTime() {
 int main() {
   TestAClientIsAnswered();
   TestAnAnswerGoesOutInPieces();
+  TestAStepReadsEverythingThatArrived();
+  TestAStepReadsAtMostOneBufferFromAClient();
   TestALargeBodyLeavesTheOtherClientsTheirTurn();
   TestASocketThatTakesNothingEndsAtTheWriteDeadline();
   TestAClosingAnswerFinishesTheClient();

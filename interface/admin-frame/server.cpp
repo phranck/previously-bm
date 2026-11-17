@@ -14,6 +14,7 @@
 #include <limits>
 #include <new>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -45,6 +46,7 @@ void Server::Accept(double now) {
 
 void Server::Serve(double now) {
   m_bSending = false;
+  m_bReceiving = false;
   m_pFrame->Tick(now);
   for (std::size_t slot = 0; slot < m_Clients.size(); ++slot) {
     if (m_Clients.at(slot).connection != nullptr) {
@@ -84,15 +86,7 @@ void Server::ServeSlot(std::size_t slot, double now) {
     return;
   }
   Connection &connection = *client.connection;
-  const std::span<char> room = connection.Space();
-  if (!room.empty()) {
-    const Transfer received = client.peer->Receive(room);
-    if (received.broken) {
-      client.peer_gone = true;
-    } else if (received.bytes > 0) {
-      connection.Received(received.bytes, now);
-    }
-  }
+  m_bReceiving = ReceiveArrived(client, now) || m_bReceiving;
   if (!client.peer_gone) {
     connection.Pump(now);
   }
@@ -113,6 +107,31 @@ void Server::ServeSlot(std::size_t slot, double now) {
   } else if ((client.peer_gone && connection.Pending().empty()) || connection.Expired(now)) {
     Abandon(slot, kPowerWithoutAnswerLine);
   }
+}
+
+bool Server::ReceiveArrived(Client &client, double now) {
+  bool arrived = false;
+  std::size_t taken = 0;
+  while (taken < kReceiveBytesMax) {
+    const std::span<char> space = client.connection->Space();
+    const std::span<char> room = space.first(std::min(space.size(), kReceiveBytesMax - taken));
+    if (room.empty()) {
+      break;
+    }
+    const Transfer received = client.peer->Receive(room);
+    if (received.broken) {
+      client.peer_gone = true;
+      break;
+    }
+    if (received.bytes == 0) {
+      break;
+    }
+    const std::size_t count = std::min(received.bytes, room.size());
+    taken += count;
+    arrived = true;
+    client.connection->Received(count, now);
+  }
+  return arrived;
 }
 
 void Server::Abandon(std::size_t slot, std::string_view cause) {

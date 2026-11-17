@@ -118,6 +118,12 @@ public:
   [[nodiscard]] bool Sending() const { return m_Server.Sending(); }
 
   /**
+   * @brief Whether the last step took bytes from a client (`admin::Server::Receiving()`).
+   * @return `true` if so, and the caller steps again at once; `false` otherwise, which is the default before the first step.
+   */
+  [[nodiscard]] bool Receiving() const { return m_Server.Receiving(); }
+
+  /**
    * @brief How many requests the admin has answered.
    * @return The count since it was made, any answer counted whatever its status; `0` at the start.
    */

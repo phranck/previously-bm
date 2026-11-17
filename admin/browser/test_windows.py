@@ -145,3 +145,53 @@ def test_the_close_button_wears_a_white_ring_that_fits_the_bar(desk):
     assert look["border"] == "0px"
     assert look["above"] == look["ring"] and look["under"] == look["ring"]
     assert look["name"] == "Close"
+
+
+#: Where the second window of `LAY_WINDOWS` stands and how large it is, in the
+#: desk's pixels, and the ring it wears, as the stylesheet resolves it.
+GEOMETRY = """() => {
+  const window_ = document.getElementById("keys-second");
+  const style = getComputedStyle(window_);
+  return { left: window_.offsetLeft, top: window_.offsetTop,
+           width: window_.offsetWidth, height: window_.offsetHeight,
+           ring: [style.outlineStyle, style.outlineWidth, style.outlineColor] };
+}"""
+
+#: Gives the keyboard to the field in the second window.
+FOCUS_THE_OTHER_FIELD = "() => document.getElementById('keys-other').focus()"
+
+#: The ring a window wears while the keyboard moves or resizes it: solid, a
+#: pixel wide, white.
+ARRANGING_RING = ["solid", "1px", "rgb(255, 255, 255)"]
+
+
+def test_option_f7_and_f8_move_and_resize_a_window_and_escape_puts_it_back(desk):
+    """With the keyboard in a field of the second window, Option and F7 start
+    moving it, an arrow moves it by a pixel and Shift with an arrow by ten,
+    and Return keeps it there. Option and F8 move its right and bottom edge
+    the same way, and Escape puts it back. The field keeps the keyboard and
+    hears none of the arrows."""
+    desk.evaluate(LAY_WINDOWS)
+    desk.evaluate(FOCUS_THE_OTHER_FIELD)
+    start = desk.evaluate(GEOMETRY)
+
+    press(desk, "Alt+F7", "ArrowRight", "Shift+ArrowDown")
+    moving = desk.evaluate(GEOMETRY)
+    press(desk, "Enter")
+    moved = desk.evaluate(GEOMETRY)
+
+    press(desk, "Alt+F8", "Shift+ArrowRight", "ArrowDown")
+    resizing = desk.evaluate(GEOMETRY)
+    press(desk, "Escape")
+    back = desk.evaluate(GEOMETRY)
+    holder = desk.evaluate(HOLDING)
+    typed = desk.evaluate("() => document.getElementById('keys-other').value")
+    desk.evaluate(LIFT_WINDOWS)
+
+    assert (moving["left"], moving["top"]) == (start["left"] + 1, start["top"] + 10)
+    assert moving["ring"] == ARRANGING_RING
+    assert (moved["left"], moved["top"]) == (moving["left"], moving["top"])
+    assert moved["ring"][0] == "none"
+    assert (resizing["width"], resizing["height"]) == (start["width"] + 10, start["height"] + 1)
+    assert (back["width"], back["height"]) == (start["width"], start["height"])
+    assert holder == "keys-other" and typed == ""

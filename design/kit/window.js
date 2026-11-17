@@ -23,6 +23,54 @@ function nameTheCloseButtons(name) {
   }
 }
 
+/** The key that, with Option held, starts moving the window the keyboard is
+ *  in: F7, as GNOME has it with Alt. */
+const MOVE_KEY = "F7";
+
+/** The key that, with Option held, starts resizing the window the keyboard
+ *  is in: F8, as GNOME has it with Alt. */
+const RESIZE_KEY = "F8";
+
+/** How far an arrow moves or resizes a window in either keyboard mode, in
+ *  the desk's pixels. */
+const ARRANGE_STEP_PX = 1;
+
+/** How far an arrow with Shift held goes instead, which is ten steps, as a
+ *  Mac's drawing applications move a selection. */
+const ARRANGE_FAST_PX = 10;
+
+/** The keys that are only ever held with another. A keyboard mode lets them
+ *  by, so Shift pressed for the longer step does not end it. */
+const MODIFIER_KEYS = Object.freeze(["Shift", "Alt", "Control", "Meta"]);
+
+/**
+ * What a window's keyboard mode does. Each value is also the attribute the
+ * window wears while it is in that mode, which is what draws the ring.
+ * @type {Readonly<{Move: "moving", Resize: "resizing"}>}
+ */
+const Arranging = Object.freeze({
+  /** The arrows move the window, as dragging its title bar does. */
+  Move: "moving",
+  /** The arrows move its right and bottom edge, as dragging the right end of
+   *  its resize bar does. */
+  Resize: "resizing",
+});
+
+/**
+ * A keyboard mode a window is in, and what it began from.
+ * @typedef {object} ArrangingMode
+ * @property {typeof Arranging[keyof typeof Arranging]} kind - Which mode.
+ * @property {string} left - The window's `style.left` as the mode began,
+ *   which Escape puts back, as are the three after it.
+ * @property {string} top
+ * @property {string} width
+ * @property {string} height
+ * @property {(event: KeyboardEvent) => void} keys - What hears every key
+ *   while the mode lasts.
+ * @property {() => void} press - What hears a press of the pointer, which
+ *   ends the mode.
+ */
+
 /**
  * A window: title bar, close button, optional resize bar, and a memory.
  *
@@ -39,6 +87,15 @@ function nameTheCloseButtons(name) {
  * always on the desk and is where Tab from the top of the page arrives first.
  * The keyboard coming into a window brings it to the front, as a click in it
  * does.
+ *
+ * Option with F7, pressed while the keyboard is in the window, starts moving
+ * it, and Option with F8 starts resizing it, unless it is `fixed`. Then an
+ * arrow moves the window, or its right and bottom edge, by one pixel and
+ * with Shift by ten, held to the desk as the pointer holds it. Return keeps
+ * where it went and Escape puts it back. Any other key, and a press of the
+ * pointer, ends the mode as Return does, and the key goes on to where it was
+ * going. The keyboard stays on what held it in the window throughout, and the
+ * window wears a ring while the mode lasts.
  *
  * @attr name   - What it is called in storage and to the menu. Required.
  * @attr title  - The text in the bar.
@@ -57,6 +114,10 @@ class NxWindow extends HTMLElement {
    *  up, which gets it back when the window closes with the keyboard in it;
    *  `null` where nothing outside the window held it. */
   returnTo = null;
+
+  /** @type {ArrangingMode | null} The keyboard mode the window is in, moving
+   *  or resizing; `null` outside one, which is how a window starts. */
+  arranging = null;
 
   connectedCallback() {
     if (this.ready) return;
@@ -137,14 +198,13 @@ class NxWindow extends HTMLElement {
     const wanted = { width: size("w", "w"), height: size("h", "h") };
     const held = this.sizeOnDesk(wanted.width, wanted.height);
 
-    /* With at least a corner of its title bar on the desk. A window cut down
-       to the size of the desk starts at that edge, because anywhere further
-       along its resize bar would be off the desk again. */
-    const room = deskRoom();
-    this.style.left = (held.width < wanted.width
-      ? 0 : Math.min(number("x", "x"), Math.max(0, room.width - 90))) + "px";
-    this.style.top = (held.height < wanted.height
-      ? 0 : Math.min(number("y", "y"), Math.max(0, room.height - 40))) + "px";
+    /* Where the pointer would hold it (`heldOnTheDesk()`), so a window comes
+       back where it was carried to. A window cut down to the size of the desk
+       starts at that edge, because anywhere further along its resize bar
+       would be off the desk again. */
+    const at = heldOnTheDesk(number("x", "x"), number("y", "y"));
+    this.style.left = (held.width < wanted.width ? 0 : at.left) + "px";
+    this.style.top = (held.height < wanted.height ? 0 : at.top) + "px";
 
     this.style.width = held.width + "px";
 
@@ -182,6 +242,25 @@ class NxWindow extends HTMLElement {
     return {
       width: Math.max(floor.width, Math.min(width, room.width)),
       height: Math.max(floor.height, Math.min(height, room.height)),
+    };
+  }
+
+  /**
+   * A size this window can have where it stands, with its left and top edge
+   * where they are.
+   * @param {number} width - The width wanted, in the window's own units.
+   * @param {number} height - The height wanted.
+   * @returns {DeskSize} Each side at least the floor its content needs and
+   *   no further than the desk's right and bottom edge, so the resize bar
+   *   stays where it can be taken hold of again. The floor wins where the
+   *   desk leaves less room than it.
+   */
+  sizeHeldAt(width, height) {
+    const floor = this.floor;
+    const room = deskRoom();
+    return {
+      width: Math.max(floor.width, Math.min(width, room.width - this.offsetLeft)),
+      height: Math.max(floor.height, Math.min(height, room.height - this.offsetTop)),
     };
   }
 
@@ -281,6 +360,9 @@ class NxWindow extends HTMLElement {
    * Anywhere else it stays where it is.
    */
   close() {
+    /* A window being moved or resized from the keyboard stops where it is,
+       which the save below writes down. */
+    this.endTheMode(true);
     const focused = document.activeElement;
     const holding = focused instanceof Node && this.contains(focused);
     this.hidden = true;
@@ -313,6 +395,125 @@ class NxWindow extends HTMLElement {
     }
     const menu = document.querySelector('nx-menu:not([context]) > nx-menu-item[tabindex="0"]');
     if (menu instanceof HTMLElement) menu.focus();
+  }
+
+  /**
+   * Starts a keyboard mode where Option with F7 or F8 was pressed in the
+   * window.
+   * @param {KeyboardEvent} event - A key pressed somewhere in the window.
+   *
+   * F7 moves and F8 resizes. Any other key, F8 on a `fixed` window, and
+   * either with anything but Option held are left to whatever holds the
+   * keyboard.
+   */
+  keyIntoAMode(event) {
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const kind = event.key === MOVE_KEY ? Arranging.Move
+      : event.key === RESIZE_KEY && !this.hasAttribute("fixed") ? Arranging.Resize
+        : null;
+    if (!kind) return;
+    event.preventDefault();
+    this.arrange(kind);
+  }
+
+  /**
+   * Moves or resizes the window from the keyboard until a key or the pointer
+   * ends it.
+   * @param {typeof Arranging[keyof typeof Arranging]} kind - Which.
+   *
+   * The arrows, Return and Escape are the mode's for as long as it lasts,
+   * ahead of whatever holds the keyboard in the window, so a field or a
+   * shelf there moves nothing while the window does. The mode listens on the
+   * browser's `window` in the capture phase, so it hears a key before
+   * anything in the page does, and it stops listening when it ends.
+   */
+  arrange(kind) {
+    this.endTheMode(true);
+    this.raise();
+    /** @type {(event: KeyboardEvent) => void} */
+    const keys = (event) => this.keyInMode(event);
+    const press = () => this.endTheMode(true);
+    this.arranging = {
+      kind, left: this.style.left, top: this.style.top,
+      width: this.style.width, height: this.style.height, keys, press,
+    };
+    this.setAttribute(kind, "");
+    addEventListener("keydown", keys, true);
+    addEventListener("pointerdown", press, true);
+  }
+
+  /**
+   * Answers a key while the window is in a keyboard mode.
+   * @param {KeyboardEvent} event - Any key pressed anywhere on the page.
+   *
+   * An arrow, with Shift or without, moves or resizes, and Return and Escape
+   * end the mode, keeping or undoing it. All three are taken, so nothing else
+   * on the page hears them. A key held only with another is let by, and any
+   * other key ends the mode as Return does and goes on to where it was going.
+   */
+  keyInMode(event) {
+    if (MODIFIER_KEYS.includes(event.key)) return;
+    const way = ARROW_WAYS[event.key];
+    if (way && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      const step = (event.shiftKey ? ARRANGE_FAST_PX : ARRANGE_STEP_PX) * (way.forward ? 1 : -1);
+      this.arrangeBy(way.across ? step : 0, way.across ? 0 : step);
+      return;
+    }
+    if (event.key === DOUBLE_CLICK_KEY || event.key === ESCAPE_KEY) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.endTheMode(event.key === DOUBLE_CLICK_KEY);
+      return;
+    }
+    this.endTheMode(true);
+  }
+
+  /**
+   * Moves the window, or its right and bottom edge, by a distance, as the
+   * mode it is in says.
+   * @param {number} across - How far right, in the desk's pixels, or left
+   *   where it is negative.
+   * @param {number} down - How far down, or up where it is negative.
+   *
+   * Held to the desk as the pointer is: a move by `heldOnTheDesk()`, which
+   * the title bar's drag holds it by, and a resize by `sizeHeldAt()`, which
+   * the resize bar does.
+   */
+  arrangeBy(across, down) {
+    if (this.arranging?.kind === Arranging.Move) {
+      const at = heldOnTheDesk(this.offsetLeft + across, this.offsetTop + down);
+      this.style.left = at.left + "px";
+      this.style.top = at.top + "px";
+      return;
+    }
+    const size = this.sizeHeldAt(this.offsetWidth + across, this.offsetHeight + down);
+    this.style.width = size.width + "px";
+    this.style.height = size.height + "px";
+  }
+
+  /**
+   * Ends the keyboard mode the window is in, if it is in one.
+   * @param {boolean} keep - `true` to keep where the window went and save it,
+   *   as a drag does when it is let go; `false` to put it back where the mode
+   *   began, which saves nothing, because nothing changed.
+   */
+  endTheMode(keep) {
+    const mode = this.arranging;
+    if (!mode) return;
+    this.arranging = null;
+    removeEventListener("keydown", mode.keys, true);
+    removeEventListener("pointerdown", mode.press, true);
+    this.removeAttribute(mode.kind);
+    if (keep) {
+      this.save();
+      return;
+    }
+    this.style.left = mode.left;
+    this.style.top = mode.top;
+    this.style.width = mode.width;
+    this.style.height = mode.height;
   }
 
   /**
@@ -361,17 +562,15 @@ class NxWindow extends HTMLElement {
       const corner = handle.dataset.corner;
       gesture(handle,
         (point, start) => {
-          const floor = this.floor;
-          const room = deskRoom();
-          /* No further than the desk's bottom and right edge, so the bar stays
-             where a pointer can take hold of it again. The pointer itself goes
-             further, because the gesture holds on to it outside the page. */
-          this.style.height = Math.max(floor.height,
-            Math.min(start.height + point.y, room.height - this.offsetTop)) + "px";
+          /* The pointer itself goes past the desk's edges, because the
+             gesture holds on to it outside the page, and the window stops at
+             them. */
+          const held = this.sizeHeldAt(start.width + point.x, start.height + point.y);
+          this.style.height = held.height + "px";
           if (corner === "right") {
-            this.style.width = Math.max(floor.width,
-              Math.min(start.width + point.x, room.width - this.offsetLeft)) + "px";
+            this.style.width = held.width + "px";
           } else if (corner === "left") {
+            const floor = this.floor;
             /* Dragging the left end moves that edge and holds the right one
                still, so the two have to change together. Not past the desk's
                left edge either. */
@@ -394,7 +593,8 @@ class NxWindow extends HTMLElement {
   }
 
   /** Dragging by the bar, closing by the button, raising by a click anywhere
-   *  or by the keyboard coming in.
+   *  or by the keyboard coming in, and the keys that start moving or
+   *  resizing it.
    *  @param {HTMLButtonElement} close - The close button. */
   wire(close) {
     draggable(this, this.bar, {
@@ -412,6 +612,7 @@ class NxWindow extends HTMLElement {
 
     this.addEventListener("pointerdown", () => this.raise());
     this.addEventListener("focusin", () => this.raise());
+    this.addEventListener("keydown", (event) => this.keyIntoAMode(event));
   }
 }
 

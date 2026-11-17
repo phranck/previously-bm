@@ -46,7 +46,7 @@ void prvsly_live_readings_tick(void);
 /**
  * @brief The machine's name, for people.
  *
- * The F12 menu's Info panel shows it as the board (`interface/f12/menu_front.cpp`).
+ * The F12 menu's Info panel shows it as the board (`interface/f12/front/menu_front.cpp`).
  *
  * @return On the Pi the name Circle reads from the firmware, such as
  *         `"Raspberry Pi 5 Model B"` (`CMachineInfo::GetMachineName`), or

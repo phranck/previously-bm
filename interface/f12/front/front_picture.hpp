@@ -12,8 +12,8 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
-#ifndef PRVSLY_INTERFACE_F12_FRONT_PICTURE_HPP_
-#define PRVSLY_INTERFACE_F12_FRONT_PICTURE_HPP_
+#ifndef PRVSLY_INTERFACE_F12_FRONT_FRONT_PICTURE_HPP_
+#define PRVSLY_INTERFACE_F12_FRONT_FRONT_PICTURE_HPP_
 
 #include "core/memory/heap_array.hpp"
 #include "interface/f12/menu_pointer.hpp"
@@ -100,4 +100,4 @@ FrontPicture &ThePicture();
 
 }  // namespace prvsly::f12
 
-#endif  // PRVSLY_INTERFACE_F12_FRONT_PICTURE_HPP_
+#endif  // PRVSLY_INTERFACE_F12_FRONT_FRONT_PICTURE_HPP_

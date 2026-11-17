@@ -4,7 +4,7 @@
  *        and how a value is read.
  *
  * A setting comes from `cmdline.txt` or from `PRVSLY_SETTINGS_FILE`, where
- * the F12 menu saves it (`interface/f12/menu_front.cpp`) and which wins over
+ * the F12 menu saves it (`interface/f12/front/menu_front.cpp`) and which wins over
  * `cmdline.txt` (`core/settings/settings_table.hpp` reads and writes both).
  * The kernel, the network's start, the emulator and the video layer read it.
  * A value holds at most `127` characters (`SettingsTable::kValueLengthMax`).
@@ -267,7 +267,7 @@
  *  address once the network has one (`ShowAdmin` in
  *  `emulator/previous/machine/front_end.cpp`). Any value but an on word
  *  leaves it off. The F12 menu's Network panel writes `PRVSLY_SWITCH_ON` or
- *  `PRVSLY_SWITCH_OFF` from its Activate Web UI switch (`interface/f12/menu_front.cpp`),
+ *  `PRVSLY_SWITCH_OFF` from its Activate Web UI switch (`interface/f12/front/menu_front.cpp`),
  *  and switching it on also clears the start counter, so the next start
  *  brings back an admin the counter kept off (`AdminStartsToReset()` in
  *  `interface/f12/menu_settings.hpp`). */
@@ -283,7 +283,7 @@
  *  code of an admin without a password is shown either way (`ShowAdmin`), as
  *  nobody could claim it otherwise. The F12 menu's Network panel writes
  *  `PRVSLY_SWITCH_ON` or `PRVSLY_SWITCH_OFF` from its Show Address at Start
- *  switch (`interface/f12/menu_front.cpp`). */
+ *  switch (`interface/f12/front/menu_front.cpp`). */
 #define PRVSLY_SETTING_ADMIN_ADDRESS "admin_address"
 /** Without the setting: `true`, on, so a card that names no `admin_address`
  *  shows the address at each start. */
@@ -300,7 +300,7 @@
  *  accepts authenticated discovery and native system requests; off closes
  *  `/utcp`, `/openapi.json` and the native system routes. The F12 menu's
  *  Network panel writes `PRVSLY_SWITCH_ON` or `PRVSLY_SWITCH_OFF` from its
- *  UTCP switch (`interface/f12/menu_front.cpp`). */
+ *  UTCP switch (`interface/f12/front/menu_front.cpp`). */
 #define PRVSLY_SETTING_UTCP "utcp"
 /** Without the setting: `true`, on, so every build offers UTCP until it is
  *  switched off. */

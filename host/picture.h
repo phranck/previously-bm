@@ -128,7 +128,7 @@ void prvsly_picture_replace(const uint16_t *pixels, int width, int height, uint1
  *        while it measures the refresh rate or waits
  *        (`emulator/previous/machine/front_end.cpp`), and the F12 menu and
  *        its messages pass `1` (`FrontPicture::Present()` in
- *        `interface/f12/front_picture.hpp`).
+ *        `interface/f12/front/front_picture.hpp`).
  */
 void prvsly_picture_show(int wait_vsync);
 
@@ -183,7 +183,7 @@ void prvsly_picture_times(struct prvsly_show_times *times);
 /**
  * @brief The display's size.
  *
- * The F12 menu's Info panel shows it (`interface/f12/menu_front.cpp`), and
+ * The F12 menu's Info panel shows it (`interface/f12/front/menu_front.cpp`), and
  * the boot screen is laid out for it (`interface/boot/boot_front.cpp`).
  *
  * @param width Where its pixels a row go: on the Pi the video mode's with

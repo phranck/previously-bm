@@ -62,13 +62,6 @@ struct PiReadings {
 [[nodiscard]] PiReadings ReadPi(const Platform &platform, const BoardSource &board);
 
 /**
- * @brief The share of the card that is used.
- * @param disk The card.
- * @return The used share of the card in per cent, rounded to a whole number (half up); `0` for a card of no size.
- */
-[[nodiscard]] std::uint32_t UsedPercent(const DiskReading &disk);
-
-/**
  * @brief Whether the power supply is too weak right now.
  * @param throttled The firmware's power and heat bits (`BoardSource::Throttled()`).
  * @return `true` if bit `kThrottledNowFirstBit`, under-voltage now, is set; `false` if not. A weakness that has come and gone (bit `kThrottledSinceBootFirstBit`) is `false`.

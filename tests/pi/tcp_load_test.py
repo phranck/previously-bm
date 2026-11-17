@@ -168,13 +168,32 @@ class PhaseTest(unittest.TestCase):
     """A phase holds only where every connection came to its outcome and every request after it was answered."""
 
     def test_a_server_that_keeps_up_holds_every_phase(self):
-        with Server() as server:
+        with unittest.mock.patch.object(tcp_load, "SETTLE_SECONDS", 0), Server() as server:
             results = tcp_load.run(server.target, connections=TEST_CONNECTIONS)
         self.assertEqual([phase.name for phase in results], [name for name, _, _ in tcp_load.PHASES])
         for phase in results:
             self.assertTrue(tcp_load.held(phase), tcp_load.result_text(phase))
             self.assertEqual(sum(phase.outcomes.values()), TEST_CONNECTIONS)
             self.assertEqual(phase.probe, collections.Counter({tcp_load.Outcome.ANSWERED: tcp_load.PROBE_REQUESTS}))
+
+    def test_the_requests_after_a_phase_wait_for_the_server_to_handle_it(self):
+        """The probe begins SETTLE_SECONDS after the last connection of the phase is done for its client."""
+        done = []
+        probed = []
+
+        def connect(_target):
+            done.append(time.monotonic())
+            return tcp_load.Outcome.DONE
+
+        def probe(_target):
+            probed.append(time.monotonic())
+            return collections.Counter()
+
+        with unittest.mock.patch.object(tcp_load, "SETTLE_SECONDS", QUICK_SECONDS), \
+                unittest.mock.patch.object(tcp_load, "probe", probe):
+            tcp_load.run_phase(closed_target(), "a phase", connect, tcp_load.Outcome.DONE, TEST_CONNECTIONS)
+        self.assertEqual(len(probed), 1)
+        self.assertGreaterEqual(probed[0] - max(done), QUICK_SECONDS)
 
     def test_one_refused_connection_fails_the_phase(self):
         self.assertTrue(tcp_load.held(result({tcp_load.Outcome.DONE: 3}, {tcp_load.Outcome.ANSWERED: 2})))

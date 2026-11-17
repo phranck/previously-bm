@@ -2,8 +2,8 @@
 still answers every request.
 
 A library for checks.py's tcp check, with no command line of its own. A load runs the phases of PHASES in their
-order. Each makes PHASE_CONNECTIONS connections, PARALLEL_CLIENTS at a time, and is followed by PROBE_REQUESTS whole
-requests one after the other (probe()):
+order. Each makes PHASE_CONNECTIONS connections, PARALLEL_CLIENTS at a time, and is followed, once the server has had
+SETTLE_SECONDS to handle them, by PROBE_REQUESTS whole requests one after the other (probe()):
 
     requests              whole requests, each answered and read to its end
     reset requests        a request whose header is cut off before its end, and the connection reset
@@ -47,6 +47,12 @@ PHASE_CONNECTIONS = 100
 PARALLEL_CLIENTS = 4
 # The whole requests after each phase, one after the other, every one of which has to be answered: `20`.
 PROBE_REQUESTS = 20
+# How long the server gets after a phase before the requests that ask whether it still answers, in seconds: `4`. A
+# phase ends for its client once the client is done with its last connection, which the server may not have handled
+# yet: the client of an abandoned handshake is done as soon as its SYN is on its way. A connection of the server's
+# whose SYN/ACK the client's system did not reset waits for the SYN/ACK's first repeat, 3 s later (INITIAL_RTO in
+# Circle's lib/net/retranstimeoutcalc.cpp), and the client's reset of that.
+SETTLE_SECONDS = 4
 # SO_LINGER on with a time of 0 seconds, as `struct linger`: close() then resets the connection rather than closing it.
 RESET_LINGER = struct.pack("ii", 1, 0)
 # What a non-blocking connect() gives where the connection is begun: in progress, or already made, as on 127.0.0.1.
@@ -191,9 +197,10 @@ def probe(target, requests=PROBE_REQUESTS):
 
 def run_phase(target, name, connect, meant, connections=PHASE_CONNECTIONS):
     """Runs the phase NAME on TARGET: CONNECTIONS connections made by CONNECT, PARALLEL_CLIENTS at a time, each meant
-    to come to MEANT, then probe(). Returns its PhaseResult."""
+    to come to MEANT, then, SETTLE_SECONDS later, probe(). Returns its PhaseResult."""
     with ThreadPoolExecutor(max_workers=PARALLEL_CLIENTS) as clients:
         outcomes = collections.Counter(clients.map(lambda _: connect(target), range(connections)))
+    time.sleep(SETTLE_SECONDS)
     return PhaseResult(name, meant, outcomes, probe(target))
 
 

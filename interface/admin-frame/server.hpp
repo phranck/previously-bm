@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string_view>
 
 namespace prvsly::admin {
 
@@ -36,6 +37,13 @@ inline constexpr double kPowerPeerSeconds = 2.0;
 
 /// The bytes the server reads and drops at a time from a client it waits on to close: `64`.
 inline constexpr std::size_t kLingerReadBytes = 64;
+
+/// The log's line as the machine acts on an answer that restarts it or switches it off, once the whole answer was out and its client closed its end: the client had read the answer before the machine went down. `tests/pi/reboot_response.py` reads the three lines from this file by their names, and looks for this one in the Pi's log before the kernel's `"Rebooting"`.
+inline constexpr std::string_view kPowerAfterCloseLine = "the client took the answer and closed its end, so the machine acts on it now";
+/// The log's line as the machine acts on such an answer after its client kept its end open for `kPowerPeerSeconds`: whether the client read the answer is not known.
+inline constexpr std::string_view kPowerAfterWaitLine = "the client kept its end open after the answer, so the machine acts on it now";
+/// The log's line as the machine acts on such a request though its client failed or was late before the whole answer was out.
+inline constexpr std::string_view kPowerWithoutAnswerLine = "the client failed before it took the answer, so the machine acts on it now";
 
 /** @brief What a slot's connection waits for, so a poll loop can wait for the same. */
 struct Waiting {
@@ -133,8 +141,9 @@ private:
   /**
    * @brief Closes the slot of a client that failed, is late or was waited for, and then has the machine restart or switch off if its last request asked for that (`Frame::Power()`): the request was allowed, whether or not the client read the answer.
    * @param slot The slot, which holds a client.
+   * @param cause The log's line that says why the machine acts, written before it does where the request asked for it: `kPowerAfterCloseLine`, `kPowerAfterWaitLine` or `kPowerWithoutAnswerLine`. No default.
    */
-  void Abandon(std::size_t slot);
+  void Abandon(std::size_t slot, std::string_view cause);
 
   /**
    * @brief Lets the peer read the last answer, then closes the slot.

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -198,6 +199,26 @@ constexpr std::uint32_t ShiftByRegister(std::uint32_t shift, std::uint32_t sourc
  */
 constexpr std::uint32_t ShiftByConstant(std::uint32_t shift, std::uint16_t count, std::uint32_t source2, std::uint32_t destination) {
   return shift | kShiftConstantForm | (source2 << 21) | (destination << 16) | count;
+}
+
+/** @brief Encodes `adds isrc1,isrc2,idest`, a signed add. */
+constexpr std::uint32_t AddSigned(std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return 0x90000000U | (source2 << 21) | (destination << 16) | (source1 << 11);
+}
+
+/** @brief Encodes `bla isrc1ni,isrc2,sbroff`, the offset in instructions from the one after the branch. */
+constexpr std::uint32_t BranchOnLoopAdd(std::uint32_t source1, std::uint32_t source2, std::int32_t offset) {
+  return 0xb4000000U | (source2 << 21) | (source1 << 11) | SplitOffset(offset);
+}
+
+/** @brief Encodes `fmlow.dd fsrc1,fsrc2,fdest`, extended opcode `0x21` with both precision bits set. */
+constexpr std::uint32_t MultiplyLow(std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return 0x480001a1U | (source1 << 11) | (source2 << 21) | (destination << 16);
+}
+
+/** @brief Encodes `ftrunc fsrc1,fdest`, extended opcode `0x3a`, with a double-precision result: `.dd` for a double source, `.sd` for a single one. */
+constexpr std::uint32_t Truncate(std::uint32_t source1, std::uint32_t destination, bool source_double) {
+  return 0x480000baU | (source1 << 11) | (destination << 16) | (source_double ? 0x100U : 0U);
 }
 
 /** @brief Encodes `ld.l #displacement(isrc2),idest`, the displacement a multiple of four. */
@@ -1533,6 +1554,90 @@ void TestShiftCounts() {
   }
 }
 
+/** @brief The most negative 32-bit integer's bits: `0x80000000`, whose negation does not fit 32 bits. */
+constexpr std::uint32_t kMostNegative = 0x80000000U;
+/** @brief The most positive 32-bit integer: `0x7fffffff`. */
+constexpr std::uint32_t kMostPositive = 0x7fffffffU;
+/** @brief PSR.CC, the condition code: bit 2. */
+constexpr std::uint32_t kPsrConditionCode = 1U << 2;
+/** @brief PSR.LCC, the loop condition code `bla` reads and writes: bit 3. */
+constexpr std::uint32_t kPsrLoopConditionCode = 1U << 3;
+/** @brief `shl r0,r0,r0`, which changes no register and, unlike `kNoOperation`, an `addu` that writes PSR.CC, leaves PSR.CC as it is. */
+constexpr std::uint32_t kConditionKeepingNoOperation = ShiftByRegister(kShiftLeft, 0, 0, 0);
+
+/**
+ * @brief Checks that `adds` and `bla` decide CC and LCC by the true sum of their operands, as pages 7-9 and 7-16 of
+ *        Intel's i860 Programmer's Reference Manual say, the most negative operand included.
+ */
+void TestSignedSums() {
+  struct Case {
+    std::uint32_t source1;  ///< What `r3`, the instruction's `isrc1`, holds.
+    std::uint32_t source2;  ///< What `r2`, its `isrc2`, holds.
+    bool negative;          ///< Whether their true sum is below `0`.
+    const char *what;       ///< What the check of `adds` expects, in words.
+  };
+  const std::array cases{
+      Case{kMostNegative, 0, true, "adds of the most negative integer and 0 sets CC"},
+      Case{kMostNegative, kMostPositive, true, "adds of the most negative and the most positive integer sets CC, as their sum is -1"},
+      Case{kMostPositive, 1, false, "adds whose true sum is 2^31 clears CC, though its 32-bit result is negative"},
+  };
+  for (const Case &one : cases) {
+    Memory memory;
+    memory.Instruction(kResetPc, AddSigned(3, 2, 4));
+    memory.Instruction(kResetPc + 4, kConditionKeepingNoOperation);
+    NdI860 core{memory};
+    core.WriteInteger(2, one.source2);
+    core.WriteInteger(3, one.source1);
+    // CC starts as the opposite of what the sum gives, so the check sees `adds` write it.
+    core.WriteControl(Control::Psr, one.negative ? 0 : kPsrConditionCode);
+    core.RunCycle();
+    const bool condition = (core.ReadControl(Control::Psr) & kPsrConditionCode) != 0;
+    Check(condition == one.negative && core.ReadInteger(4) == one.source1 + one.source2, kName, one.what);
+  }
+  for (const Case &one : cases) {
+    Memory memory;
+    memory.Instruction(kResetPc, BranchOnLoopAdd(3, 2, 1));
+    memory.Instruction(kResetPc + 4, kNoOperation);
+    memory.Instruction(kResetPc + 8, kNoOperation);
+    NdI860 core{memory};
+    core.WriteInteger(2, one.source2);
+    core.WriteInteger(3, one.source1);
+    core.WriteControl(Control::Psr, one.negative ? kPsrLoopConditionCode : 0);
+    core.RunCycle();
+    const bool loop_condition = (core.ReadControl(Control::Psr) & kPsrLoopConditionCode) != 0;
+    Check(loop_condition == !one.negative && core.ReadInteger(2) == one.source1 + one.source2, kName,
+          one.negative ? "bla clears LCC where the true sum of its operands is negative, the most negative operand included"
+                       : "bla sets LCC where the true sum of its operands is 0 or more, though its 32-bit result is negative");
+  }
+}
+
+/**
+ * @brief Checks that `fmlow` gives the low 53 bits of the product of its operands' 64-bit patterns where the product
+ *        does not fit 64 bits too, with the sign of their sign bits' product.
+ */
+void TestMultiplyLow() {
+  struct Case {
+    std::uint64_t source1;  ///< The bits of `f2`.
+    std::uint64_t source2;  ///< The bits of `f4`.
+    std::uint64_t result;   ///< The bits `f6` holds afterwards.
+    const char *what;       ///< What the check expects, in words.
+  };
+  const std::array cases{
+      Case{6, 7, 42, "fmlow of 6 and 7 gives 42"},
+      Case{0xc000000000000001ULL, 3, 0x8000000000000003ULL, "fmlow whose product does not fit 64 bits keeps its low 53 bits and the sign bits' product"},
+  };
+  for (const Case &one : cases) {
+    Memory memory;
+    memory.Instruction(kResetPc, MultiplyLow(2, 4, 6));
+    memory.Instruction(kResetPc + 4, kNoOperation);
+    NdI860 core{memory};
+    core.WriteFloat64Bits(2, one.source1);
+    core.WriteFloat64Bits(4, one.source2);
+    core.RunCycle();
+    Check(core.ReadFloat64Bits(6) == one.result, kName, one.what);
+  }
+}
+
 /** @brief Checks external interrupt levels, FIR after a pair, and an illegal instruction. */
 void TestInterruptAndIllegalInstruction() {
   Memory memory;
@@ -1916,6 +2021,47 @@ void TestFaults() {
     Check(core.Pc() == kResetPc && (core.ReadControl(Control::Psr) & kPsrInterruptMode) == 0 && core.Faults() == I860Faults{}, kName,
           "a trap the external interrupt alone raises counts no fault");
   }
+}
+
+/** @brief FSR.SE, the source exception: bit 8, which a conversion sets for a source that does not fit 32 bits. */
+constexpr std::uint32_t kFsrSourceException = 1U << 8;
+
+/**
+ * @brief Checks that `ftrunc` cuts off the fraction, and that a source that is not finite or does not fit 32 bits
+ *        gives what `fix` gives for it: the most negative integer and FSR.SE, and with FSR.FTE set the trap.
+ */
+void TestTruncation() {
+  struct Case {
+    std::uint32_t instruction;  ///< The `ftrunc`, from `f2` into `f4`.
+    std::uint64_t source;       ///< The bits of `f2`: a double's, or for `.sd` a single's in the low 32 bits.
+    std::uint32_t result;       ///< The bits `f4` holds afterwards.
+    bool exception;             ///< Whether FSR.SE is set afterwards.
+    const char *what;           ///< What the check expects, in words.
+  };
+  const std::array cases{
+      Case{Truncate(2, 4, true), std::bit_cast<std::uint64_t>(-2.75), static_cast<std::uint32_t>(-2), false, "ftrunc.dd of -2.75 gives -2"},
+      Case{Truncate(2, 4, true), std::bit_cast<std::uint64_t>(1.0e10), kMostNegative, true, "ftrunc.dd of 1e10 gives the most negative integer and sets FSR.SE"},
+      Case{Truncate(2, 4, true), std::bit_cast<std::uint64_t>(std::numeric_limits<double>::quiet_NaN()), kMostNegative, true,
+           "ftrunc.dd of a NaN gives the most negative integer and sets FSR.SE"},
+      Case{Truncate(2, 4, false), std::bit_cast<std::uint32_t>(3.0e9F), kMostNegative, true, "ftrunc.sd of 3e9 gives the most negative integer and sets FSR.SE"},
+  };
+  for (const Case &one : cases) {
+    Memory memory;
+    memory.Instruction(kResetPc, one.instruction);
+    memory.Instruction(kResetPc + 4, kNoOperation);
+    NdI860 core{memory};
+    core.WriteFloat64Bits(2, one.source);
+    core.RunCycle();
+    Check(core.ReadFloat32Bits(4) == one.result && ((core.ReadControl(Control::Fsr) & kFsrSourceException) != 0) == one.exception, kName, one.what);
+  }
+  Memory memory;
+  memory.Instruction(kResetPc, Truncate(2, 4, true));
+  NdI860 core{memory};
+  core.WriteFloat64Bits(2, std::bit_cast<std::uint64_t>(1.0e10));
+  core.WriteControl(Control::Fsr, kFsrTrapEnable);
+  core.RunCycle();
+  Check(core.Pc() == kResetPc && OnlyFault(core, I860Fault::kFloatingPoint, kResetPc), kName,
+        "ftrunc of 1e10 with FSR.FTE set takes the floating-point trap, as fix does");
 }
 
 /**
@@ -2403,12 +2549,15 @@ int main() {
   TestConditionCodeAndKnf();
   TestFixRounding();
   TestShiftCounts();
+  TestSignedSums();
+  TestMultiplyLow();
   TestInterruptAndIllegalInstruction();
   TestCoreEscapes();
   TestEffects();
   TestEffectsWithoutTranslation();
   TestFaultNames();
   TestFaults();
+  TestTruncation();
   TestSnapshot();
   TestQuadLoadIntoZero();
   TestFloatWriters();

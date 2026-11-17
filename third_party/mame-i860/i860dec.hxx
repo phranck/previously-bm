@@ -1168,6 +1168,19 @@ static inline int32_t sign_ext (uint32_t x, int n)
 	return t;
 }
 
+/**
+ * @brief Says whether the true sum of two signed 32-bit integers is negative, as `adds` sets PSR.CC and `bla` clears
+ *        PSR.LCC by it (Intel's i860 Programmer's Reference Manual, sections 7.7 and 7.11). The sum is taken in 64 bits,
+ *        where it always fits, so the most negative operand needs no negation.
+ * @param a One operand's bits.
+ * @param b The other operand's bits.
+ * @return `true` where the sum is below `0`.
+ */
+static inline bool signed_sum_negative (uint32_t a, uint32_t b)
+{
+	return static_cast<int64_t>(static_cast<int32_t>(a)) + static_cast<int64_t>(static_cast<int32_t>(b)) < 0;
+}
+
 
 void NdI860::unrecog_opcode (uint32_t pc, uint32_t insn)
 {
@@ -1833,8 +1846,8 @@ void NdI860::insn_adds (uint32_t insn)
 	/* Set OF and CC flags.
 	   For signed:
 	     OF = standard signed overflow.
-	     CC set   if isrc2 < -isrc1
-	     CC clear if isrc2 >= -isrc1
+	     CC set   if isrc2 + isrc1 < 0, the true sum
+	     CC clear if isrc2 + isrc1 >= 0
 	 */
 	sa = src1val & 0x80000000;
 	sb = get_iregval (isrc2) & 0x80000000;
@@ -1844,10 +1857,7 @@ void NdI860::insn_adds (uint32_t insn)
 	else
 		SET_EPSR_OF (0);
 
-	if ((int32_t)get_iregval (isrc2) < -(int32_t)(src1val))
-		SET_PSR_CC (1);
-	else
-		SET_PSR_CC (0);
+	SET_PSR_CC (signed_sum_negative (src1val, get_iregval (isrc2)) ? 1 : 0);
 
 	/* Now update the destination register.  */
 	set_iregval (idest, tmp_dest_val);
@@ -1873,8 +1883,8 @@ void NdI860::insn_adds_imm (uint32_t insn)
 	/* Set OF and CC flags.
 	   For signed:
 	     OF = standard signed overflow.
-	     CC set   if isrc2 < -isrc1
-	     CC clear if isrc2 >= -isrc1
+	     CC set   if isrc2 + isrc1 < 0, the true sum
+	     CC clear if isrc2 + isrc1 >= 0
 	 */
 	sa = src1val & 0x80000000;
 	sb = get_iregval (isrc2) & 0x80000000;
@@ -1884,10 +1894,7 @@ void NdI860::insn_adds_imm (uint32_t insn)
 	else
 		SET_EPSR_OF (0);
 
-	if ((int32_t)get_iregval (isrc2) < -(int32_t)(src1val))
-		SET_PSR_CC (1);
-	else
-		SET_PSR_CC (0);
+	SET_PSR_CC (signed_sum_negative (src1val, get_iregval (isrc2)) ? 1 : 0);
 
 	/* Now update the destination register.  */
 	set_iregval (idest, tmp_dest_val);
@@ -2856,7 +2863,7 @@ void NdI860::insn_bla (uint32_t insn)
 	target_addr = (int32_t)m_pc + 4 + (sbroff << 2);
 
 	/* Determine comparison result based on opcode.  */
-	lcc_tmp = ((int32_t)get_iregval (isrc2) >= -(int32_t)get_iregval (isrc1));
+	lcc_tmp = signed_sum_negative (get_iregval (isrc1), orig_isrc2val) ? 0 : 1;
 
 	set_iregval (isrc2, get_iregval (isrc1) + orig_isrc2val);
 
@@ -3067,10 +3074,12 @@ void NdI860::insn_fmlow (uint32_t insn)
 
 	double v1 = get_fregval_d (fsrc1);
 	double v2 = get_fregval_d (fsrc2);
-	int64_t i1, i2;
+	/* Unsigned, so the product wraps where it does not fit 64 bits; its low
+	   bits are those a signed product has wherever that one fits.  */
+	uint64_t i1, i2;
 	std::memcpy (&i1, &v1, sizeof(i1));
 	std::memcpy (&i2, &v2, sizeof(i2));
-	int64_t tmp = 0;
+	uint64_t tmp = 0;
 
 	/* Only .dd is valid for fmlow.  */
 	if ((insn & 0x180) != 0x180)
@@ -3087,7 +3096,7 @@ void NdI860::insn_fmlow (uint32_t insn)
 	/* Keep lower 53 bits of multiply.  */
 	tmp = i1 * i2;
 	tmp &= 0x001fffffffffffffULL;
-	tmp |= (i1 & 0x8000000000000000LL) ^ (i2 & 0x8000000000000000LL);
+	tmp |= (i1 & 0x8000000000000000ULL) ^ (i2 & 0x8000000000000000ULL);
 	double converted;
 	std::memcpy (&converted, &tmp, sizeof(converted));
 	set_fregval_d (fdest, converted);
@@ -3818,9 +3827,16 @@ void NdI860::insn_fix (uint32_t insn)
 	else
 		rounded = trunc (source);
 
+	WriteConvertedInteger (fdest, source, rounded);
+}
+
+/* Write a conversion's integer into the low 32 bits of fdest, checking its
+   range before the cast, which is undefined outside int32_t.  */
+void NdI860::WriteConvertedInteger (uint32_t fdest, double source, double integral)
+{
 	int32_t converted = INT32_MIN;
-	if (std::isfinite (source) && rounded >= static_cast<double>(INT32_MIN) && rounded <= static_cast<double>(INT32_MAX))
-		converted = static_cast<int32_t>(rounded);
+	if (std::isfinite (source) && integral >= static_cast<double>(INT32_MIN) && integral <= static_cast<double>(INT32_MAX))
+		converted = static_cast<int32_t>(integral);
 	else
 	{
 		SET_FSR_SE (1);
@@ -3860,27 +3876,11 @@ void NdI860::insn_ftrunc (uint32_t insn)
 
 	/* Do the operation, being careful about source and result
 	   precision.  Operation: fdest = integer part of fsrc1 in
-	   lower 32-bits.  */
-	if (src_prec)
-	{
-		double v1 = get_fregval_d (fsrc1);
-		int32_t iv = (int32_t)v1;
-		/* We always write a single, since the lower 32-bits of fdest
-		   get the result (and the even numbered reg is the lower).  */
-		float converted;
-		std::memcpy (&converted, &iv, sizeof(converted));
-		set_fregval_s (fdest, converted);
-	}
-	else
-	{
-		float v1 = get_fregval_s (fsrc1);
-		int32_t iv = (int32_t)v1;
-		/* We always write a single, since the lower 32-bits of fdest
-		   get the result (and the even numbered reg is the lower).  */
-		float converted;
-		std::memcpy (&converted, &iv, sizeof(converted));
-		set_fregval_s (fdest, converted);
-	}
+	   lower 32-bits, which a single write gives (the even numbered
+	   reg is the lower).  A source out of range takes the path fix
+	   takes.  */
+	const double source = src_prec ? get_fregval_d (fsrc1) : static_cast<double>(get_fregval_s (fsrc1));
+	WriteConvertedInteger (fdest, source, trunc (source));
 
 	/* FIXME: Handle updating of pipestages for pftrunc.  */
 	/* Includes looking at ARP (add result precision.) */

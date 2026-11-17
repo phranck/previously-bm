@@ -231,6 +231,9 @@ export const es = {
   "viewer.count.other": "{count} elementos",
   "viewer.read-only": ", solo lectura",
   "viewer.unreachable": "Inalcanzable",
+  "viewer.shelf": "Repisa",
+  "viewer.path": "Ruta",
+  "viewer.contents": "Contenido",
 
   /* --- the terminal --------------------------------------------------- */
   "terminal.login": "login: ",

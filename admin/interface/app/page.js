@@ -1,6 +1,6 @@
 /* Putting words into the page, and saying so when there are none. */
 
-import { NxMenuItem, nameTheCloseButtons } from "../nextstep.js";
+import { NxMenuItem, VIEWER_BAND_NAMES, nameTheCloseButtons } from "../nextstep.js";
 import { t } from "../strings.js";
 
 /** @typedef {import("../nextstep.js").NxMenu} NxMenu */
@@ -128,20 +128,27 @@ function targetName(target) {
 }
 
 /**
- * Names every window's close button in the language the page speaks.
+ * Names what the kit draws without words, in the language the page speaks:
+ * every window's close button, and the File Viewer's shelf, path and
+ * contents.
  *
- * The button shows NeXT's bitmap and no text, so the markup holds nothing
- * `translate()` could write, and the kit holds no words of its own. Called
- * before the kit builds its windows, so each one is built with the name, and
- * again whenever the language changes.
+ * The button shows NeXT's bitmap and no text, and each band of the viewer is
+ * a list of icons, so the markup holds nothing `translate()` could write, and
+ * the kit holds no words of its own. Called before the kit builds its
+ * elements, so each one is built with its name, and again whenever the
+ * language changes.
  */
-function nameTheWindowButtons() {
+function nameWhatShowsNoWords() {
   nameTheCloseButtons(t("button.close"));
+  const viewer = byId("file-viewer");
+  viewer.setAttribute(VIEWER_BAND_NAMES.keep, t("viewer.shelf"));
+  viewer.setAttribute(VIEWER_BAND_NAMES.path, t("viewer.path"));
+  viewer.setAttribute(VIEWER_BAND_NAMES.contents, t("viewer.contents"));
 }
 
 export {
   byId,
-  nameTheWindowButtons,
+  nameWhatShowsNoWords,
   show,
   targetName,
   explain,

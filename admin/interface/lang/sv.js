@@ -231,6 +231,9 @@ export const sv = {
   "viewer.count.other": "{count} objekt",
   "viewer.read-only": ", endast läsbar",
   "viewer.unreachable": "Onåbar",
+  "viewer.shelf": "Hylla",
+  "viewer.path": "Sökväg",
+  "viewer.contents": "Innehåll",
 
   /* --- the terminal --------------------------------------------------- */
   "terminal.login": "login: ",

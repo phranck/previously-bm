@@ -72,7 +72,7 @@ void AdminTask::Run() {
       }
     }
     if (machine->Sending() || machine->Receiving()) {
-      // A step sends one piece of a large body and reads what has arrived of one, so the next step comes as soon as the other tasks have had their turn: a pause after every step would slow the body by that pause times its steps.
+      // A step sends part of a large body and reads what has arrived of one, so the next step comes as soon as the other tasks have had their turn: a pause after every step would slow the body by that pause times its steps.
       CScheduler::Get()->Yield();
     } else {
       CScheduler::Get()->MsSleep(kAdminStepMilliseconds);

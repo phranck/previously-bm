@@ -58,6 +58,13 @@ public:
 
   /**
    * @brief Hands bytes to the socket, without waiting.
+   *
+   * With `MSG_DONTWAIT` Circle's `CSocket::Send()` queues all of @p data and
+   * then yields once, so a step that sends a whole piece of the wire
+   * (`admin::kWireBytesMax`) waits for one round of the other tasks, and not
+   * for one round after each segment (`lib/net/socket.cpp` in the pinned
+   * integration).
+   *
    * @param data What to send.
    * @return The bytes taken, which are all of @p data or none: none while the socket's transmit queue is full; `broken` if the connection failed.
    */

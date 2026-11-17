@@ -24,9 +24,7 @@ INTERFACE = pathlib.Path(__file__).resolve().parent.parent / "interface"
 LANGUAGES = ["en", "de", "fr", "it", "es", "sv"]
 
 #: One entry of a catalog: a quoted key, a colon, a quoted sentence, whose
-#: escapes, such as `\n` for a line break, are those of a JSON string. The same
-#: reader is `CATALOG_ENTRY` in kit_built_test.py, which runs on Python's
-#: standard library alone and so cannot import this one.
+#: escapes, such as `\n` for a line break, are those of a JSON string.
 ENTRY = re.compile(r'^\s*"([^"]+)":\s*("(?:[^"\\]|\\.)*"),\s*$')
 
 

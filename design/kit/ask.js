@@ -115,11 +115,20 @@ class NxAsk extends HTMLElement {
        Return presses the acting button, and only that one: "No button except
        for the default button should be operable by the Return key." Where the
        panel said its default is dangerous, Return presses nothing at all and
-       the answer has to be clicked. */
+       the answer has to be clicked. Either way the panel takes the key, so the
+       browser does not press whichever button holds the keyboard as well: in a
+       dangerous panel that would be the answer Return must not give, and after
+       Return answered, the next question standing in the same buttons would be
+       answered by it too. A Return that ends an input method's composition is
+       that method's, and answers nothing. */
     /** @type {(event: KeyboardEvent) => void} */
     this.keys = (event) => {
+      if (event.isComposing) return;
       if (event.key === "Escape") this.close(false);
-      if (event.key === "Enter" && this.returns) this.close(true);
+      if (event.key === "Enter") {
+        event.preventDefault();
+        if (this.returns) this.close(true);
+      }
     };
 
     /* The mark says Return will press the button, so it has to stop saying so
@@ -235,11 +244,15 @@ class NxAsk extends HTMLElement {
    * @param {Question} question - As ask, and the field is shown.
    * @returns {Promise<string|null>} What was typed, or null where the panel was
    *   dismissed. Empty counts as dismissed, because a blank answer is not one.
+   *   A name or a code comes back without the spaces around it, so one of
+   *   spaces only is blank as well. A `secret` comes back exactly as typed,
+   *   because a space is part of a password like any other character.
    */
   async askFor(question) {
     const answered = await this.ask({ ...question, field: true });
     if (!answered) return null;
-    const typed = this.parts.entry.value.trim();
+    const value = this.parts.entry.value;
+    const typed = question.secret ? value : value.trim();
     return typed || null;
   }
 

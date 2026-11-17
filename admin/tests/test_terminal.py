@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import select
+import signal
 import subprocess
 import sys
 import textwrap
@@ -45,11 +46,13 @@ def in_a_fresh_interpreter(program):
     @returns subprocess.CompletedProcess, with stdout and stderr as text.
 
     A test that ends a terminal helper needs a helper of its own, and forking
-    one here would fork the test process, which has threads by then.
+    one here would fork the test process, which has threads by then. The
+    program runs in a session of its own, so a signal it sends to its process
+    group reaches neither pytest nor what started it.
     """
     return subprocess.run([sys.executable, "-c", textwrap.dedent(program)],
                           cwd=ADMIN, capture_output=True, text=True, timeout=3 * PATIENCE,
-                          check=False)
+                          check=False, start_new_session=True)
 
 
 def says(session, until, patience=PATIENCE):
@@ -269,6 +272,39 @@ def test_a_closed_helper_has_no_restart():
 
     assert finished.returncode == 0, finished.stderr
     assert finished.stdout == "refused\n"
+
+
+#: Forks a child that stays in its parent's process group, as a shell from
+#: `pty.fork()` does until it has called `setsid()`, sends it a hangup through
+#: `_signal_group()`, and prints as JSON whether the parent was hung up too and
+#: which signal ended the child.
+HANG_UP_A_CHILD_IN_ITS_PARENTS_GROUP = """
+    import json, os, signal, time
+    from previously import terminal
+
+    child = os.fork()
+    if child == 0:
+        time.sleep(30)
+        os._exit(0)
+    hung_up = []
+    signal.signal(signal.SIGHUP, lambda *unused: hung_up.append(True))
+    terminal._signal_group(child, signal.SIGHUP)
+    _, status = os.waitpid(child, 0)
+    ended_by = os.WTERMSIG(status) if os.WIFSIGNALED(status) else None
+    print(json.dumps({"parent_hung_up": bool(hung_up), "child_ended_by": ended_by}))
+"""
+
+
+def test_a_hangup_for_a_shell_not_yet_on_its_own_reaches_no_other_process():
+    """A session closed right after it started finds its shell still in the
+    helper's process group, which is the service's and, in a test run, that
+    of pytest and everything that started it. Hanging up that group ended
+    the service and the run; the shell alone is what the hangup is for."""
+    finished = in_a_fresh_interpreter(HANG_UP_A_CHILD_IN_ITS_PARENTS_GROUP)
+    assert finished.returncode == 0, finished.stderr
+
+    assert json.loads(finished.stdout) == {"parent_hung_up": False,
+                                           "child_ended_by": signal.SIGHUP}
 
 
 def fake_entrypoint(monkeypatch):

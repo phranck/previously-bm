@@ -176,6 +176,8 @@ A shelf, the File Viewer's path, the dock and the floor answer the keyboard as t
 
 A window comes to the front when the keyboard comes into it. Its close button wears the ring in white, which is what the black bar writes its title in. Safari passes buttons by on Tab unless Option is held or its settings say to stop at every item, so the close button is reached with Option and Tab, as every button in a panel is. A window closed while the keyboard is in it gives the keyboard back to what held it when the window came up. Where that is gone, the keyboard goes to the main menu, which is always on the desk.
 
+Option with F7 starts moving the window the keyboard is in, and Option with F8 starts resizing it, as GNOME has it with Alt. A window that cannot be resized has no resize mode. In either mode an arrow moves the window, or its right and bottom edge, by one pixel, and Shift with an arrow by ten. Return keeps where it went, and Escape puts it back. Any other key ends the mode as Return does and then does what it does, and so does a press of the pointer. The window wears a white ring while the mode lasts, and the keyboard stays where it was in the window. The keyboard holds a window to the desk as the pointer does, and so does a page that loads, so enough of its title bar stays on the desk to take hold of again and a window comes back where it was left (`heldOnTheDesk()` in `kit/desk.js`).
+
 ## How a tile behaves
 
 NeXT wrote down why, so it is written down here. A tile acts on a double click and a single click does nothing, because a tile is moved by dragging it and a click that acted would fire whenever somebody began a drag and thought better of it. The File Viewer works the same way, one click to choose and two to open.

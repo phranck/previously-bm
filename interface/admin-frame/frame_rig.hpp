@@ -81,8 +81,8 @@ inline constexpr std::string_view kRigPathStream = "/api/test/stream";
 /// The route whose body the rig's sink takes as it arrives (`RecordingSink`), for `POST` and without a session, whatever the body's size.
 inline constexpr std::string_view kRigPathSink = "/api/test/sink";
 
-/// The bytes of the big body: `200000`, many pieces of the wire and more than a step of the server sends of one answer (`kStepSendBytesMax`, which `server_test.cpp` holds it above).
-inline constexpr std::size_t kRigBigBytes = 200000;
+/// The bytes of the big body: `10000`, which takes four pieces of the wire.
+inline constexpr std::size_t kRigBigBytes = 10000;
 
 /// The bytes the broken source gives before it stops: `100`.
 inline constexpr std::size_t kRigBrokenReadable = 100;

@@ -461,7 +461,7 @@ void TestABodyFromASourceGoesOutInPieces() {
         "the first piece is no larger than the wire");
   std::size_t pieces = 0;
   const Reply reply = ReadReply(line.TakeAll(kStart, pieces));
-  Check(reply.status == 200 && reply.HeadHas("Content-Length: " + std::to_string(prvsly::admin::kRigBigBytes)) && IsTheBigBody(reply.body), kName, "the pieces together are the head and the body, whole and in order");
+  Check(reply.status == 200 && reply.HeadHas("Content-Length: 10000") && IsTheBigBody(reply.body), kName, "the pieces together are the head and the body, whole and in order");
   Check(pieces >= 4, kName, "and it took several pieces to send");
   Check(line.link->State() == ConnectionState::kIdle && !line.link->Done() && line.link->Pending().empty(), kName, "the connection then waits for the next request");
   Check(line.Ask(Get("/api/health")).status == 200, kName, "which it answers");

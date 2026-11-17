@@ -262,7 +262,7 @@
      said where its lines would stand, and the note under it then says that
      the window writes none. -->
 <nx-window name="log" data-t-title="app.log" x="180" y="60" w="560" h="380" min-w="340" min-h="240" closed>
-  <div class="choices subjects log-choices">
+  <div class="choices subjects log-choices" choosing="page">
     <div class="choice" id="log-current" chosen><div class="choice-name" data-t="log.current"></div></div>
     <div class="choice" id="log-older"><div class="choice-name" data-t="log.older"></div></div>
   </div>
@@ -346,19 +346,19 @@
        window uses, in a row above them, which is the shape Preferences gives
        its modules. Its cells carry words rather than pictures, because there is
        no drawing of a processor or of memory to put in one. -->
-  <div class="choices subjects" id="editor-subjects"></div>
+  <div class="choices subjects" id="editor-subjects" choosing="page"></div>
   <!-- Every group says which subject it belongs to, and the row above decides
        which of them is drawn. `hidden` stays what it was, which is a group the
        machine has nothing to offer for. -->
   <div class="editor-groups">
     <fieldset class="group" subject="machine">
       <legend data-t="editor.machine"></legend>
-      <div class="choices" id="editor-kinds"></div>
+      <div class="choices" id="editor-kinds" choosing="one-of"></div>
       <p class="note" id="editor-kinds-note"></p>
     </fieldset>
     <fieldset class="group" subject="machine" id="editor-boards-group">
       <legend data-t="editor.boards"></legend>
-      <div class="choices" id="editor-boards"></div>
+      <div class="choices" id="editor-boards" choosing="each"></div>
       <p class="note" id="editor-boards-note"></p>
     </fieldset>
     <fieldset class="group" subject="processor">
@@ -368,12 +368,12 @@
     </fieldset>
     <fieldset class="group" subject="processor">
       <legend data-t="editor.dsp"></legend>
-      <div class="choices" id="editor-dsps"></div>
+      <div class="choices" id="editor-dsps" choosing="one-of"></div>
       <p class="note" id="editor-dsps-note"></p>
     </fieldset>
     <fieldset class="group" subject="processor" id="editor-dsp-memory-group">
       <legend data-t="editor.dsp-memory"></legend>
-      <div class="choices" id="editor-dsp-memory"></div>
+      <div class="choices" id="editor-dsp-memory" choosing="one-of"></div>
       <p class="note" id="editor-dsp-memory-note"></p>
     </fieldset>
     <fieldset class="group" subject="memory">
@@ -383,12 +383,12 @@
     </fieldset>
     <fieldset class="group" subject="memory">
       <legend data-t="editor.banks"></legend>
-      <div class="banks" id="editor-banks"></div>
+      <div class="banks" id="editor-banks" choosing="press"></div>
       <p class="note" id="editor-banks-note"></p>
     </fieldset>
     <fieldset class="group" subject="graphics" id="editor-dimension-group">
       <legend data-t="editor.dimension"></legend>
-      <div class="choices" id="editor-dimensions"></div>
+      <div class="choices" id="editor-dimensions" choosing="each"></div>
       <p class="note" id="editor-dimensions-note"></p>
     </fieldset>
     <!-- One group per board that is in, built by the page, because how many
@@ -412,17 +412,17 @@
     </fieldset>
     <fieldset class="group" subject="fitted">
       <legend data-t="editor.drives"></legend>
-      <div class="choices" id="editor-drives"></div>
+      <div class="choices" id="editor-drives" choosing="each"></div>
       <p class="note" id="editor-drives-note"></p>
     </fieldset>
     <fieldset class="group" subject="fitted">
       <legend data-t="editor.ports"></legend>
-      <div class="choices" id="editor-ports"></div>
+      <div class="choices" id="editor-ports" choosing="each"></div>
       <p class="note" id="editor-ports-note"></p>
     </fieldset>
     <fieldset class="group" subject="fitted" id="editor-socket-group">
       <legend data-t="editor.socket"></legend>
-      <div class="choices" id="editor-sockets"></div>
+      <div class="choices" id="editor-sockets" choosing="one-of"></div>
       <p class="note" id="editor-sockets-note"></p>
     </fieldset>
   </div>
@@ -462,7 +462,7 @@
        emulator is a package and a system is a two gigabyte disk. The row
        chooses between them and the groups below it take turns, which is what
        the Config Editor does with its five. -->
-  <div class="choices subjects" id="installer-tabs"></div>
+  <div class="choices subjects" id="installer-tabs" choosing="page"></div>
   <div class="installer-groups">
     <fieldset class="group" subject="emulator">
       <legend data-t="installer.emulator.title"></legend>
@@ -480,7 +480,7 @@
       <legend data-t="installer.systems"></legend>
       <!-- The six, drawn by the page as the kit's selection list, which is the
            shape this interface gives a set of things one of which is chosen. -->
-      <div class="systems options" id="installer-systems"></div>
+      <div class="systems options" id="installer-systems" choosing="row"></div>
       <p class="note" id="installer-systems-note"></p>
       <div class="buttons">
         <button id="installer-forget" data-t="button.remove"></button>
@@ -546,7 +546,7 @@
        the running system: a cell is 66 square on a 68 grid, parted by the
        sunken line this interface uses everywhere. -->
   <nx-scroller class="modules" bars="across">
-    <div class="module-row">
+    <div class="module-row" choosing="page">
       <div class="module" value="localization" chosen><i class="art"></i></div>
       <div class="module" value="monitor"><i class="art"></i></div>
       <div class="module" value="notifications"><i class="art"></i></div>
@@ -559,7 +559,7 @@
        panels live inside it and take turns. -->
   <nx-scroller>
    <div class="module-panel">
-    <div class="options" id="languages"></div>
+    <div class="options" id="languages" choosing="row"></div>
     <div class="module-page" id="sizes" hidden>
       <!-- A titled group holding a row of buttons that touch, which is how
            Preferences offers a choice of a few: its Keyboard module puts the
@@ -567,7 +567,7 @@
            a letter at the size it sets, so the choice shows its own answer. -->
       <fieldset class="group">
         <legend data-t="size.title"></legend>
-        <div class="choices" id="size-choices"></div>
+        <div class="choices" id="size-choices" choosing="one-of"></div>
       </fieldset>
     </div>
     <!-- How the notifications reach this browser. Two switches, then the
@@ -657,7 +657,7 @@
   </nx-scroller>
   <div class="notes" id="preview-notes" hidden>
     <nx-scroller>
-      <div class="options" id="preview-releases"></div>
+      <div class="options" id="preview-releases" choosing="row"></div>
     </nx-scroller>
     <nx-scroller>
       <div class="document" id="preview-document"></div>

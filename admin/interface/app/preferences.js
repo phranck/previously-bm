@@ -31,6 +31,9 @@ function drawLanguages() {
     const option = document.createElement("div");
     option.className = "option";
     option.textContent = name;
+    /* So the keyboard stays on the language it chose when the whole page is
+       drawn again in it. */
+    option.setAttribute("value", code);
     option.toggleAttribute("chosen", code === currentLanguage());
     option.addEventListener("click", () => speak(code));
     return option;
@@ -52,13 +55,17 @@ const MODULES = {
  *
  * A row of pictures with the chosen one's panel underneath, which is how
  * NeXTSTEP built this window. Only one panel is up at a time, and the name
- * between the row and the panel is that module's own.
+ * between the row and the panel is that module's own. A cell holds only its
+ * picture, so it is named for its module as well, which is what assistive
+ * technology reads for the tab it is.
  */
 function showModule(which) {
   const module = MODULES[which];
   if (!module) return;
 
   for (const cell of document.querySelectorAll("nx-window[name='preferences'] .module")) {
+    const its = MODULES[cell.getAttribute("value") ?? ""];
+    if (its) cell.setAttribute("aria-label", t(its.name));
     cell.toggleAttribute("chosen", cell.getAttribute("value") === which);
   }
   for (const [name, one] of Object.entries(MODULES)) {

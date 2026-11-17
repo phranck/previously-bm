@@ -9,7 +9,7 @@
  * where the page hears that and stops asking until somebody has signed in.
  */
 
-import { defineTheKit } from "./nextstep.js";
+import { defineTheKit, wireTheChoices } from "./nextstep.js";
 import { loadTheChosenLanguage, translate } from "./strings.js";
 import { defineTheTerminal } from "./terminal.js";
 import { greetTheFirstVisit } from "./app/about.js";
@@ -46,6 +46,9 @@ function wake() {
   nameWhatShowsNoWords();
   defineTheKit();
   defineTheTerminal();
+  /* Before anything draws a cell, so every group is one stop in the Tab order
+     and says what it is for from the first cell it holds. */
+  wireTheChoices();
 
   drawAtSize(chosenSize());
   wireButtons();

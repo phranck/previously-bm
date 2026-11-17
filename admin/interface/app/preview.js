@@ -198,6 +198,9 @@ function drawTheReleases(document_) {
     const row = document.createElement("div");
     row.className = "option";
     row.textContent = entry.label;
+    /* So the keyboard stays on the entry it chose when the notes it opened
+       draw the list again. */
+    row.setAttribute("value", entry.label);
     row.toggleAttribute("chosen", entry.chosen);
     row.addEventListener("click", entry.open);
     return row;

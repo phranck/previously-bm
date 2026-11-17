@@ -92,6 +92,7 @@ test: $(PROGRAMS)
 	@python3 tests/pi/reboot_response_test.py
 	@python3 tests/pi/screens_test.py
 	@python3 tests/pi/checks_test.py
+	@python3 tests/pi/tcp_load_test.py
 	@python3 tests/pi/profiler_recording_test.py
 	@python3 tests/pi/profiler_symbols_test.py
 	@python3 tests/pi/profiler_stacks_test.py
@@ -106,6 +107,7 @@ test: $(PROGRAMS)
 	@python3 scripts/gates/circle_options_test.py
 	@python3 scripts/gates/undocumented_values_test.py
 	@python3 tests/circle/irq_stub_test.py
+	@python3 tests/circle/red_run_test.py
 	@python3 scripts/build/pinned_test.py
 	@python3 scripts/build/fetch_firmware_test.py
 	@python3 scripts/build/fetch_previous_test.py

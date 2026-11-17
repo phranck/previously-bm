@@ -226,8 +226,8 @@ SESSION_COOKIE_FIELD = "Set-Cookie"
 # The reason the admin gives a request that needs a session it has not.
 REASON_PASSWORD_REQUIRED = "password.required"
 JSON_HEADERS = {"Content-Type": "application/json"}
-# Each host as the requests were given it, to the "address:port" it answers
-# at; empty at the start.
+# Each host as the requests were given it, to the (address, port) it answers
+# at (answering_address()); empty at the start.
 ANSWERING = {}
 # Each host as the requests were given it, to the Cookie header of the session
 # the admin gave this run; empty at the start. A restart ends the sessions.
@@ -383,8 +383,8 @@ def require_lease(host, who):
                       % (who, name, "held by %s" % holding if holding else "nobody holds it with time left"))
 
 
-def answering(host):
-    """HOST as the "address:port" of its first address that takes a
+def answering_address(host):
+    """HOST as the (address, port) of its first address that takes a
     connection within CONNECT_PROBE_SECONDS, looked up once and kept in
     ANSWERING. Raises OSError if none does."""
     if host not in ANSWERING:
@@ -394,11 +394,19 @@ def answering(host):
                     pass
             except OSError:
                 continue
-            ANSWERING[host] = ("[%s]:%d" if ":" in address else "%s:%d") % (address, port)
+            ANSWERING[host] = (address, port)
             break
         else:
             raise OSError("no address of %s takes a connection" % host)
     return ANSWERING[host]
+
+
+def answering(host):
+    """HOST as the "address:port" of the address it answers at
+    (answering_address()), an IPv6 address in brackets. Raises OSError if
+    none answers."""
+    address, port = answering_address(host)
+    return ("[%s]:%d" if ":" in address else "%s:%d") % (address, port)
 
 
 def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None, headers=None, answer_seconds=None):

@@ -350,6 +350,25 @@ void TestAControllerThatStoppedBeforeAFrameIsStartedAgain() {
   Check(SentInOrder(bench, 2), kName, "the next pass starts the controller again, and the second frame goes out");
 }
 
+/// @brief The pass that starts a stopped controller again comes later than the driver's timeout, as the network task's
+/// passes do, and the frame the controller is about to send still counts as handed over: every frame goes out.
+void TestAControllerStartedAgainKeepsItsFrame() {
+  Bench bench;
+  CTimer::Get()->Advance(kTxTimeoutTicks);  // the clock of a board has run since it started, and never reads 0 here
+  Check(Send(bench, 0), kName, "the first frame is taken");
+  bench.controller.TransmitAndStopLate();
+  Check(bench.device.IsSendFrameAdvisable() && Send(bench, 1), kName, "the second frame is taken while the controller is about to stop");
+  bench.controller.Settle();
+  CTimer::Get()->Advance(kTxTimeoutTicks + 1);
+  unsigned handed = 2;
+  while (handed < kPassFramesMax && bench.device.IsSendFrameAdvisable()) {
+    static_cast<void>(Send(bench, handed));
+    ++handed;
+  }
+  bench.controller.Transmit(kPassFramesMax);
+  Check(SentInOrder(bench, handed), kName, "a pass after the timeout starts the controller again, and every frame handed over goes out in order");
+}
+
 /// @brief A frame the controller never sends is given up after the driver's timeout, so the driver takes frames again.
 void TestAFrameTheControllerNeverSendsIsGivenUp() {
   Bench bench;
@@ -372,6 +391,7 @@ int main() {
   TestAPassHandsOverSeveralFrames();
   TestFramesKeepTheirBytesAroundTheRing();
   TestAControllerThatStoppedBeforeAFrameIsStartedAgain();
+  TestAControllerStartedAgainKeepsItsFrame();
   TestAFrameTheControllerNeverSendsIsGivenUp();
   return prvsly::test::Finish();
 }

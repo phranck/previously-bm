@@ -170,7 +170,8 @@ class QuickWaits(unittest.TestCase):
         for module, name, value in ((testloop, "STATUS_POLL_SECONDS", QUICK_POLL_SECONDS),
                                     (checks, "OFF_STATE_WAIT_SECONDS", QUICK_SECONDS),
                                     (checks, "RUN_WAIT_SECONDS", QUICK_SECONDS),
-                                    (checks, "SETTLE_AFTER_START_SECONDS", 0)):
+                                    (checks, "QUIET_POLL_SECONDS", QUICK_POLL_SECONDS),
+                                    (checks, "QUIET_WAIT_SECONDS", QUICK_SECONDS)):
             quick = unittest.mock.patch.object(module, name, value)
             quick.start()
             self.addCleanup(quick.stop)
@@ -392,6 +393,65 @@ class SwitchOnTest(QuickWaits):
         self.assertEqual(admin.count(checks.RESTART_NEXT_ROUTE), 0)
 
 
+class QuietTest(QuickWaits):
+    """A start waits until NeXTSTEP has run at full speed for QUIET_SECONDS, by the machine's own clock in the speed
+    readings, whatever it did before; a busy stretch inside the window, below or above full speed, keeps it waiting.
+    The window is measured by the readings' clock, so the readings follow each other without a pause."""
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("QUIET_POLL_SECONDS", 0), ("QUIET_WAIT_SECONDS", LATE_SECONDS)):
+            patched = unittest.mock.patch.object(checks, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def states(self, shares):
+        """Readings of the structured state one second apart by the machine's clock, the NeXT running each second at
+        the next of SHARES, in percent of its clock, as a list."""
+        cycles, readings = 0, [speed_state(0, 0)]
+        for second, share in enumerate(shares, 1):
+            cycles += MEGAHERTZ * checks.MICROSECONDS_PER_SECOND * share // checks.PERCENT
+            readings.append(speed_state(second * checks.MICROSECONDS_PER_SECOND, cycles))
+        return readings
+
+    def test_a_nextstep_at_full_speed_is_quiet_once_the_window_is_full(self):
+        admin = self.admin(self.states([checks.PERCENT] * (checks.QUIET_SECONDS + 5)))
+        checks.wait_for_quiet(PI)
+        self.assertEqual(admin.count(testloop.SYSTEM_STATE_ROUTE), checks.QUIET_SECONDS + 1)
+
+    def test_a_busy_stretch_in_the_window_keeps_it_waiting_until_the_window_is_past_it(self):
+        # Quiet for 10 s, as after the Workspace, busy at 60% for 10 s, and at full speed from 20 s on: the first
+        # window wholly past the busy stretch is the one from 20 s to 40 s.
+        shares = [checks.PERCENT] * 10 + [60] * 10 + [checks.PERCENT] * (checks.QUIET_SECONDS + 5)
+        admin = self.admin(self.states(shares))
+        checks.wait_for_quiet(PI)
+        self.assertEqual(admin.count(testloop.SYSTEM_STATE_ROUTE), 20 + checks.QUIET_SECONDS + 1)
+
+    def test_a_slow_stretch_and_the_catching_up_after_it_keep_it_waiting_though_they_add_up_to_full_speed(self):
+        # The emulator makes up for time it lost, so 80% for 5 s and 120% for 5 s come to full speed over any window
+        # that holds both, as next5 showed: only the seconds after the catching up are quiet.
+        shares = [checks.PERCENT] * 5 + [80] * 5 + [120] * 5 + [checks.PERCENT] * (checks.QUIET_SECONDS + 5)
+        admin = self.admin(self.states(shares))
+        checks.wait_for_quiet(PI)
+        self.assertEqual(admin.count(testloop.SYSTEM_STATE_ROUTE), 15 + checks.QUIET_SECONDS + 1)
+
+    def test_catching_up_above_full_speed_is_busy_as_well(self):
+        admin = self.admin(self.states([137] * 5 + [checks.PERCENT] * (checks.QUIET_SECONDS + 5)))
+        checks.wait_for_quiet(PI)
+        self.assertEqual(admin.count(testloop.SYSTEM_STATE_ROUTE), 5 + checks.QUIET_SECONDS + 1)
+
+    def test_a_nextstep_that_never_runs_at_full_speed_fails_at_the_deadline_with_its_speed(self):
+        self.admin(self.states([60] * 10000))
+        started = time.monotonic()
+        with unittest.mock.patch.object(checks, "QUIET_POLL_SECONDS", QUICK_POLL_SECONDS), \
+                unittest.mock.patch.object(checks, "QUIET_WAIT_SECONDS", QUICK_SECONDS), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.wait_for_quiet(PI)
+        self.assertLess(time.monotonic() - started, QUICK_SECONDS + LATE_SECONDS)
+        self.assertIn("did not run at full speed", str(raised.exception))
+        self.assertIn("its last second ran at 60%", str(raised.exception))
+
+
 class PowerOffTest(QuickWaits):
     """NeXTSTEP is shut down from its Power panel with the power key once and Return, and the wait ends once the
     status says the NeXT no longer runs (testloop.runs()). The screen, the keys and the status are played by
@@ -488,6 +548,7 @@ class KernelTest(QuickWaits):
                 (checks, "extend_lease", lambda host, who: None),
                 (checks, "switch_on", lambda host: self.calls.append("switch_on") or SWITCH_ON_SECONDS),
                 (testloop, "wait_for_screen", lambda host, name, seconds: self.calls.append(name)),
+                (checks, "wait_for_quiet", lambda host: self.calls.append("quiet") or 0),
                 (testloop, "put", lambda host, path: self.calls.append("put")),
                 (testloop, "key", lambda host, usage: self.calls.append(usage))):
             patched = unittest.mock.patch.object(module, name, value)
@@ -528,7 +589,7 @@ class KernelTest(QuickWaits):
     def test_a_kernel_the_pi_does_not_load_is_refused_before_anything_changes(self):
         self.restart({"commit": KERNEL_COMMIT})
         with self.assertRaises(checks.CheckFailed) as raised:
-            checks.put_kernel(PI, self.kernel(UNLOADED_KERNEL), SESSION)
+            checks.put_kernel(PI, self.kernel(UNLOADED_KERNEL), SESSION, True)
         self.assertIn(LOADED_KERNEL, str(raised.exception))
         self.assertIn("nothing on %s changed" % PI, str(raised.exception))
         self.assertEqual(self.calls, [])
@@ -537,7 +598,7 @@ class KernelTest(QuickWaits):
         self.restart({"commit": KERNEL_COMMIT})
         with unittest.mock.patch.object(testloop, "status") as asked, \
                 self.assertRaises(checks.CheckFailed) as raised:
-            checks.put_kernel(PI, self.kernel(LOADED_KERNEL, DIRTY_KERNEL_BANNER), SESSION)
+            checks.put_kernel(PI, self.kernel(LOADED_KERNEL, DIRTY_KERNEL_BANNER), SESSION, True)
         self.assertIn(DIRTY_KERNEL_BANNER, str(raised.exception))
         self.assertIn("nothing on %s changed" % PI, str(raised.exception))
         asked.assert_not_called()
@@ -547,7 +608,7 @@ class KernelTest(QuickWaits):
         self.restart({"commit": KERNEL_COMMIT})
         with unittest.mock.patch.object(testloop, "status") as asked, \
                 self.assertRaises(checks.CheckFailed) as raised:
-            checks.put_kernel(PI, self.kernel(LOADED_KERNEL, test_build=False), SESSION)
+            checks.put_kernel(PI, self.kernel(LOADED_KERNEL, test_build=False), SESSION, True)
         self.assertIn("not a test build", str(raised.exception))
         self.assertIn(testloop.TEST_BUILD_COMMAND, str(raised.exception))
         self.assertIn("nothing on %s changed" % PI, str(raised.exception))
@@ -556,7 +617,7 @@ class KernelTest(QuickWaits):
 
     def test_a_missing_kernel_is_refused_before_anything_changes(self):
         with self.assertRaises(checks.CheckFailed):
-            checks.put_kernel(PI, os.path.join(self.folder, LOADED_KERNEL), SESSION)
+            checks.put_kernel(PI, os.path.join(self.folder, LOADED_KERNEL), SESSION, True)
         self.assertEqual(self.calls, [])
 
     def test_a_kernel_that_does_not_go_on_switches_the_next_on_again_and_runs_no_check(self):
@@ -577,13 +638,12 @@ class KernelTest(QuickWaits):
         self.restart({"commit": KERNEL_COMMIT})
         returned, checked, printed, _ = self.run_main(checks.KERNEL_OPTION, self.kernel(LOADED_KERNEL), "cores")
         self.assertEqual(returned, checks.EXIT_OK)
-        self.assertEqual(self.calls, ["power_off", "put", ("restart", KERNEL_COMMIT), "workspace"])
+        self.assertEqual(self.calls, ["power_off", "put", ("restart", KERNEL_COMMIT), "workspace", "quiet"])
         self.assertEqual(checked, [(PI, SESSION, "cores")])
         start, check = printed.splitlines()
         self.assertTrue(start.startswith("%s %s start 1/1: %s " % (PI, KERNEL_COMMIT, checks.STEP_SHUTDOWN)), start)
-        self.assertEqual([part.split()[0] for part in start.split(": ", 1)[1].split(", ")],
-                         [checks.STEP_SHUTDOWN, checks.STEP_UPLOAD, checks.STEP_RESTART, checks.STEP_WORKSPACE,
-                          checks.STEP_SETTLE])
+        self.assertEqual(self.step_names(start), [checks.STEP_SHUTDOWN, checks.STEP_UPLOAD, checks.STEP_RESTART,
+                                                  checks.STEP_WORKSPACE, checks.STEP_QUIET])
         self.assertEqual(check, "%s %s cores: held" % (PI, KERNEL_COMMIT))
 
     def test_a_series_puts_the_kernel_on_once_and_restarts_into_it_for_every_other_start(self):
@@ -591,8 +651,8 @@ class KernelTest(QuickWaits):
         returned, checked, printed, _ = self.run_main(checks.KERNEL_OPTION, self.kernel(LOADED_KERNEL),
                                                       checks.STARTS_OPTION, "3", "cores")
         self.assertEqual(returned, checks.EXIT_OK)
-        once = ["power_off", ("restart", KERNEL_COMMIT), "workspace"]
-        self.assertEqual(self.calls, ["power_off", "put", ("restart", KERNEL_COMMIT), "workspace"] + once + once)
+        once = ["power_off", ("restart", KERNEL_COMMIT), "workspace", "quiet"]
+        self.assertEqual(self.calls, ["power_off", "put", ("restart", KERNEL_COMMIT), "workspace", "quiet"] + once + once)
         self.assertEqual(checked, [(PI, SESSION, "cores")] * 3)
         starts = [line for line in printed.splitlines() if " start " in line]
         self.assertEqual([line.split(":")[0] for line in starts],
@@ -603,8 +663,21 @@ class KernelTest(QuickWaits):
         self.restart({"commit": KERNEL_COMMIT})
         returned, checked, _, _ = self.run_main(checks.STARTS_OPTION, "2", "cores")
         self.assertEqual(returned, checks.EXIT_OK)
-        self.assertEqual(self.calls, ["power_off", ("restart", KERNEL_COMMIT), "workspace"] * 2)
+        self.assertEqual(self.calls, ["power_off", ("restart", KERNEL_COMMIT), "workspace", "quiet"] * 2)
         self.assertEqual(len(checked), 2)
+
+    def test_a_series_of_checks_that_do_not_read_nextstep_begins_at_its_workspace(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        returned, checked, printed, _ = self.run_main(checks.STARTS_OPTION, "2", "tcp", "restart")
+        self.assertEqual(returned, checks.EXIT_OK)
+        self.assertEqual(self.calls, ["power_off", ("restart", KERNEL_COMMIT), "workspace"] * 2)
+        self.assertEqual(len(checked), 4)
+        for start in (line for line in printed.splitlines() if " start " in line):
+            self.assertEqual(self.step_names(start), [checks.STEP_SHUTDOWN, checks.STEP_RESTART, checks.STEP_WORKSPACE])
+
+    def step_names(self, line):
+        """The names of the steps a start's LINE gives the seconds of, in their order."""
+        return [part.split()[0] for part in line.split(": ", 1)[1].split(", ")]
 
     def test_a_series_stops_after_the_first_start_whose_checks_did_not_all_hold(self):
         self.restart({"commit": KERNEL_COMMIT})

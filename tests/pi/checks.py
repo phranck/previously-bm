@@ -35,14 +35,15 @@ menu shows.
 
 With --kernel, the kernel FILE goes onto the Pi first: NeXTSTEP is shut down
 from its Power panel, the kernel is put on the card, the Pi is restarted into
-it (testloop.restart()), and the checks begin SETTLE_AFTER_START_SECONDS
-after its Workspace shows. A FILE that is a release rather than a test build
-(kernel_build.is_test_build()), as every check needs a test build's routes,
-and a FILE the Pi would not take, one built from uncommitted changes or not
-named as the kernel the Pi's firmware loads (testloop.require_deployable()),
-are refused before anything on the Pi changes. Where the kernel does not go
-onto the Pi after the shutdown, the NeXT is switched on again and no check
-runs.
+it (testloop.restart()). The checks begin once its Workspace shows, or, where
+one of them reads NeXTSTEP (QUIET_CHECKS), once NeXTSTEP has run at full
+speed for QUIET_SECONDS (wait_for_quiet()). A FILE that is a release rather
+than a test build (kernel_build.is_test_build()), as every check needs a test
+build's routes, and a FILE the Pi would not take, one built from uncommitted
+changes or not named as the kernel the Pi's firmware loads
+(testloop.require_deployable()), are refused before anything on the Pi
+changes. Where the kernel does not go onto the Pi after the shutdown, the
+NeXT is switched on again and no check runs.
 
 With --starts N, the Pi is started N times, and the checks run after each
 start. The first start puts FILE on the Pi where --kernel names one; every
@@ -50,9 +51,10 @@ other start shuts NeXTSTEP down and restarts the Pi into the kernel on its
 card, which has to report the same commit each time, so the kernel goes over
 the network once. The series stops after the first start whose checks did
 not all hold, and at a start that fails. Each start prints a line with the
-seconds of its steps: `next4 abc1234 start 3/30: shutdown 44 s, restart 30 s,
-Workspace 85 s, settle 60 s`, with the upload's seconds after the shutdown
-where the start puts the kernel on.
+seconds of its steps: `next4 abc1234 start 3/30: shutdown 39 s, restart 21 s,
+Workspace 87 s, quiet 41 s`, with the upload's seconds after the shutdown
+where the start puts the kernel on, and the wait for quiet only where a check
+that reads NeXTSTEP follows.
 
 The restart check, and a start whose kernel did not go onto the Pi or whose
 Pi did not come back, switch the NeXT on with the admin's native
@@ -251,16 +253,35 @@ FIRST_START = 1
 # where the checks run on the NeXT as it is.
 KERNEL_STARTS = 1
 NO_STARTS = 0
-# How long the checks wait after the Workspace of a start shows, before the first check, in seconds: `60`.
-SETTLE_AFTER_START_SECONDS = 60
+# The checks that read NeXTSTEP's speed, the cores' load or its screen, which a NeXTSTEP still busy with its start
+# would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. tcp loads
+# the admin rather than NeXTSTEP, and restart shuts NeXTSTEP down, so neither waits.
+QUIET_CHECKS = ("cores", "menu", "drag", "load")
+# How long NeXTSTEP has to have run at full speed to count as quiet, in seconds: `20`. After its Workspace showed,
+# NeXTSTEP was quiet for up to 11 s, then busy for 10 to 15 s, and quiet at full speed from then on, on next4 and next5
+# in eight starts (2026-11-17), so a window of 20 s takes in part of that busy stretch wherever it begins.
+QUIET_SECONDS = 20
+# How long a start waits for NeXTSTEP to be quiet, in seconds: `300`. The busy stretch ended within 26 s of the
+# Workspace in those eight starts, and a slow NeXT takes its time (#205).
+QUIET_WAIT_SECONDS = 300
+# How often the wait for quiet reads the structured state, in seconds: `1`. Each step from one reading to the next is
+# a second of NeXTSTEP's speed, and the wait ends within a second of the quiet.
+QUIET_POLL_SECONDS = 1
+# How far a quiet second's speed may lie from full speed, in percentage points: `2`. The quiet seconds after the busy
+# stretch ran at 99 to 101% on next4 and next5, and the busy ones at 64 to 96% and, catching up, at 112 to 137%
+# (2026-11-17).
+QUIET_TOLERANCE = 2
+# Microseconds in a second: `1000000`, as the speed readings count the machine's time in microseconds.
+MICROSECONDS_PER_SECOND = 1000000
 # The steps of a start, in the order restart_pi() takes them, as a start's line names them: NeXTSTEP's shutdown from
 # its Power panel, the kernel's upload where the start puts one on the Pi, the Pi's restart until its status names a
-# new boot, NeXTSTEP's start until its Workspace shows, and SETTLE_AFTER_START_SECONDS after that.
+# new boot, NeXTSTEP's start until its Workspace shows, and the wait until NeXTSTEP is quiet (wait_for_quiet()) where a
+# check that needs it follows (QUIET_CHECKS).
 STEP_SHUTDOWN = "shutdown"
 STEP_UPLOAD = "upload"
 STEP_RESTART = "restart"
 STEP_WORKSPACE = "Workspace"
-STEP_SETTLE = "settle"
+STEP_QUIET = "quiet"
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -463,6 +484,38 @@ def wait_for_menu(host, shown, seconds=MENU_WAIT_SECONDS):
     (wait_for_state()). Raises CheckFailed after SECONDS."""
     wait_for_state(host, lambda state: menu_shown(state) == shown, seconds,
                    "the F12 menu did not show" if shown else "the F12 menu did not close")
+
+
+def wait_for_quiet(host):
+    """Waits until NeXTSTEP on HOST has run at full speed for QUIET_SECONDS, and returns the seconds it waited.
+
+    The structured state is read every QUIET_POLL_SECONDS, and each step from one reading to the next counts as quiet
+    where its speed (shares_between(), percent()) lies within QUIET_TOLERANCE of PERCENT. NeXTSTEP counts as quiet once
+    every step over the last QUIET_SECONDS, by the machine's own clock, was. The emulator holds the NeXT at full speed
+    whenever it has time to spare, and leaves it while NeXTSTEP is busy: below it while it cannot keep up, and above it
+    while it makes up for the time it lost, so a slow stretch and the catching up after it come to full speed over any
+    window that holds both, and only each step on its own tells them from quiet.
+
+    Raises CheckFailed where NeXTSTEP has not run at full speed for QUIET_SECONDS within QUIET_WAIT_SECONDS, with the
+    speed of its last step, and where a reading has no speed or the NeXT started again (shares_between())."""
+    started = time.monotonic()
+    window = QUIET_SECONDS * MICROSECONDS_PER_SECOND
+    previous = testloop.system_state(host)
+    quiet_since = speed_reading(previous)[UPTIME_MEMBER]
+    speed = None
+    while time.monotonic() - started < QUIET_WAIT_SECONDS:
+        time.sleep(QUIET_POLL_SECONDS)
+        latest = testloop.system_state(host)
+        speed = percent(shares_between(previous, latest)[0])
+        now = speed_reading(latest)[UPTIME_MEMBER]
+        if abs(speed - PERCENT) > QUIET_TOLERANCE:
+            quiet_since = now
+        elif now - quiet_since >= window:
+            return time.monotonic() - started
+        previous = latest
+    last = "" if speed is None else "; its last second ran at %d%%" % speed
+    raise CheckFailed("NeXTSTEP on %s did not run at full speed for %d s within %d s%s"
+                      % (host, QUIET_SECONDS, QUIET_WAIT_SECONDS, last))
 
 
 # Pictures.
@@ -966,9 +1019,10 @@ def switched_on_again(host, who):
     return "the NeXT was switched on again and showed its Workspace after %d s" % seconds
 
 
-def put_kernel(host, kernel, who):
-    """Puts the kernel at KERNEL on HOST for WHO's lease and waits for NeXTSTEP on it (restart_pi()), after which the
-    Pi has to report the commit the kernel's banner names, and returns the start's steps with their times.
+def put_kernel(host, kernel, who, quiet):
+    """Puts the kernel at KERNEL on HOST for WHO's lease and waits for NeXTSTEP on it, and where QUIET until NeXTSTEP is
+    quiet (restart_pi()), after which the Pi has to report the commit the kernel's banner names, and returns the
+    start's steps with their times.
 
     Raises CheckFailed before anything on HOST changes where there is no file at KERNEL, where it is a release rather
     than a test build (kernel_build.is_test_build()), whose routes every check needs, while testloop.deploy() takes a
@@ -982,7 +1036,7 @@ def put_kernel(host, kernel, who):
         testloop.require_deployable(host, kernel)
     except testloop.TestLoopError as refusal:
         raise CheckFailed("%s; nothing on %s changed" % (refusal, host)) from refusal
-    return restart_pi(host, who, testloop.kernel_commit(kernel), kernel)
+    return restart_pi(host, who, testloop.kernel_commit(kernel), quiet, kernel)
 
 
 def took(steps, step, since):
@@ -995,20 +1049,21 @@ def took(steps, step, since):
 
 def steps_text(steps):
     """STEPS, a start's steps with their seconds (restart_pi()), as a start's line names them:
-    `shutdown 44 s, upload 33 s, restart 30 s, Workspace 85 s, settle 60 s`."""
+    `shutdown 39 s, upload 34 s, restart 21 s, Workspace 93 s, quiet 41 s`."""
     return ", ".join("%s %d s" % (step, seconds) for step, seconds in steps)
 
 
-def restart_pi(host, who, commit, kernel=None):
+def restart_pi(host, who, commit, quiet, kernel=None):
     """Starts HOST again for WHO's lease and waits for NeXTSTEP on it: NeXTSTEP shut down from its Power panel
     (power_off()), the kernel at KERNEL put on the card where one is named (testloop.put()), the Pi restarted into the
-    kernel on its card (testloop.restart()), after which it has to report COMMIT and a test build, its Workspace, and
-    SETTLE_AFTER_START_SECONDS more. Each step is noted as it begins (note()). Returns the steps with their seconds,
-    as (STEP_ name, seconds) in their order, STEP_UPLOAD only with KERNEL.
+    kernel on its card (testloop.restart()), after which it has to report COMMIT and a test build, its Workspace, and,
+    where QUIET, until NeXTSTEP is quiet (wait_for_quiet()). Each step is noted as it begins (note()). Returns the steps
+    with their seconds, as (STEP_ name, seconds) in their order, STEP_UPLOAD only with KERNEL and STEP_QUIET only where
+    QUIET.
 
     Raises CheckFailed, after switching the NeXT on again (switched_on_again()), where the kernel does not go onto the
     card, or where the Pi does not come back once NeXTSTEP is shut down or comes back with another kernel than
-    COMMIT's."""
+    COMMIT's, and raises what wait_for_quiet() raises."""
     steps = []
     since = time.monotonic()
     note("NeXTSTEP on %s shuts down from its Power panel" % host)
@@ -1034,10 +1089,11 @@ def restart_pi(host, who, commit, kernel=None):
     note("%s runs %s again; NeXTSTEP starts" % (host, commit))
     testloop.wait_for_screen(host, "workspace", START_WAIT_SECONDS)
     since = took(steps, STEP_WORKSPACE, since)
-    extend_lease(host, who)
-    note("NeXTSTEP on %s settles for %d s" % (host, SETTLE_AFTER_START_SECONDS))
-    time.sleep(SETTLE_AFTER_START_SECONDS)
-    took(steps, STEP_SETTLE, since)
+    if quiet:
+        extend_lease(host, who)
+        note("NeXTSTEP on %s comes to rest" % host)
+        wait_for_quiet(host)
+        took(steps, STEP_QUIET, since)
     return steps
 
 
@@ -1132,21 +1188,23 @@ def run_starts(host, who, kernel, starts, names):
     """Starts HOST STARTS times for WHO, each start followed by the checks NAMES (run_checks()), and prints a line for
     each start with its steps' seconds (steps_text()). The first start puts the kernel at KERNEL on the Pi where one is
     named (put_kernel()); every other start restarts the Pi into the kernel it runs (restart_pi()), which has to be the
-    same commit after every restart. With STARTS NO_STARTS the checks run once on the NeXT as it is.
+    same commit after every restart. A start waits for NeXTSTEP to be quiet only where one of NAMES is in QUIET_CHECKS.
+    With STARTS NO_STARTS the checks run once on the NeXT as it is.
 
     Returns whether every check held, and stops after the first start whose checks did not all hold. Raises
     CheckFailed where a start fails, as put_kernel() and restart_pi() raise it."""
     if starts == NO_STARTS:
         return run_checks(host, who, testloop.status(host).get("commit"), names)
+    quiet = any(name in QUIET_CHECKS for name in names)
     commit = None if kernel is not None else testloop.status(host).get("commit")
     for number in range(FIRST_START, starts + 1):
         note("start %d of %d on %s" % (number, starts, host))
         extend_lease(host, who)
         if number == FIRST_START and kernel is not None:
-            steps = put_kernel(host, kernel, who)
+            steps = put_kernel(host, kernel, who, quiet)
             commit = testloop.kernel_commit(kernel)
         else:
-            steps = restart_pi(host, who, commit)
+            steps = restart_pi(host, who, commit, quiet)
         print("%s %s start %d/%d: %s" % (host, commit, number, starts, steps_text(steps)), flush=True)
         if not run_checks(host, who, commit, names):
             return False

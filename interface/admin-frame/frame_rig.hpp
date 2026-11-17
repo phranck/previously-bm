@@ -11,6 +11,7 @@
 #include "core/numbers/whole_number.hpp"
 #include "interface/admin-access/memory_password_file.hpp"
 #include "interface/admin-access/source_address.hpp"
+#include "interface/admin-frame/body_sink.hpp"
 #include "interface/admin-frame/body_source.hpp"
 #include "interface/admin-frame/connection.hpp"
 #include "interface/admin-frame/event_stream.hpp"
@@ -77,6 +78,9 @@ inline constexpr std::string_view kRigPathSecret = "/api/test/secret";
 /// The route that opens the rig's stream of events, for `GET` and without a session.
 inline constexpr std::string_view kRigPathStream = "/api/test/stream";
 
+/// The route whose body the rig's sink takes as it arrives (`RecordingSink`), for `POST` and without a session, whatever the body's size.
+inline constexpr std::string_view kRigPathSink = "/api/test/sink";
+
 /// The bytes of the big body: `10000`, which takes four pieces of the wire.
 inline constexpr std::size_t kRigBigBytes = 10000;
 
@@ -131,6 +135,29 @@ public:
   }
 };
 
+/** @brief A sink that keeps the body it takes and counts how it was called. */
+struct RecordingSink final : public BodySink {
+  std::string taken;      ///< The bytes taken, in order; empty at the start.
+  unsigned pieces = 0;    ///< The calls to `Take()`; `0` at the start.
+  unsigned finishes = 0;  ///< The calls to `Finish()`; `0` at the start.
+  unsigned abandons = 0;  ///< The calls to `Abandon()`; `0` at the start.
+
+  /** @brief Keeps bytes of the body. @param bytes The bytes. */
+  void Take(std::span<const char> bytes) override {
+    taken.append(bytes.data(), bytes.size());
+    ++pieces;
+  }
+
+  /** @brief Answers `{"ok":true}`. @param answer Where the answer goes. */
+  void Finish(Answer &answer) override {
+    ++finishes;
+    answer.Succeed();
+  }
+
+  /** @brief Counts the end of a connection before the body was whole. */
+  void Abandon() override { ++abandons; }
+};
+
 /** @brief The routes the tests of the frame and the connection add to the frame. */
 class RigRoutes final : public Routes {
 public:
@@ -145,14 +172,31 @@ public:
    * @brief Which routes the set has.
    * @param method The method.
    * @param path The path.
-   * @return `kPublic` for the files, `kSession` for the secret route with `GET` or `POST`, `kNone` otherwise.
+   * @return `kPublic` for the files and for `POST` of the sink's route, `kSession` for the secret route with `GET` or `POST`, `kNone` otherwise.
    */
   [[nodiscard]] RouteAccess AccessOf(http::Method method, std::string_view path) const override {
     if (method == http::Method::kGet && (path == kRigPathBig || path == kRigPathEmpty || path == kRigPathSame || path == kRigPathBroken)) {
       return RouteAccess::kPublic;
     }
+    if (method == http::Method::kPost && path == kRigPathSink) {
+      return RouteAccess::kPublic;
+    }
     return path == kRigPathSecret ? RouteAccess::kSession : RouteAccess::kNone;
   }
+
+  /**
+   * @brief Whether a route takes a body that follows its head unread.
+   * @param method The method.
+   * @param path The path.
+   * @return `true` for `POST` of the sink's route; `false` otherwise.
+   */
+  [[nodiscard]] bool TakesBody(http::Method method, std::string_view path) const override { return method == http::Method::kPost && path == kRigPathSink; }
+
+  /**
+   * @brief The sink the sink's route leaves its answers to.
+   * @return It, to read what it took.
+   */
+  [[nodiscard]] RecordingSink &Sink() { return m_Sink; }
 
   /**
    * @brief Answers a route of the set.
@@ -173,6 +217,8 @@ public:
       (void)answer.AddField("ETag", kRigEtag);
     } else if (path == kRigPathBroken) {
       answer.SetSource(m_Broken, "application/octet-stream");
+    } else if (path == kRigPathSink) {
+      answer.TakeBody(m_Sink);
     } else {
       answer.Succeed();
     }
@@ -201,6 +247,7 @@ private:
   BytesBody m_BigSource;            ///< The big body, as a source.
   BytesBody m_EmptySource;          ///< A body of no bytes.
   BrokenBody m_Broken;              ///< A source that stops early.
+  RecordingSink m_Sink;             ///< The sink the sink's route leaves its answers to.
   unsigned m_nHandled = 0;          ///< The requests answered; `0` at the start.
   unsigned m_nTicks = 0;            ///< The calls to `Tick()`; `0` at the start.
 };
@@ -478,7 +525,7 @@ struct RigSent {
 };
 
 /**
- * @brief Sends a request through the rig's frame, as the connection hands one over, and gives a body read piece by piece back once it is read, as the connection does.
+ * @brief Sends a request through the rig's frame, as the connection hands one over: gives a sink the answer is left to the body and takes its answer, and gives a body read piece by piece back once it is read, as the connection does.
  * @param rig The rig.
  * @param request The request.
  * @return Whether its head was read, the answer's bytes, the body of a source, the stream it opened, and what it asks the machine to do.
@@ -489,8 +536,21 @@ inline RigSent SendThrough(Rig &rig, const RigRequest &request) {
   RigSent sent;
   sent.parsed = http::ParseRequestHead(raw, head).state == http::HeadState::kComplete;
   std::array<char, kAnswerBodyBytesMax> body_buffer{};
-  Answer answer(body_buffer);
-  rig.frame->Handle(Request{.head = &head, .body = request.body, .source = request.source, .now = request.now}, answer);
+  Answer handled(body_buffer);
+  // A body that follows its head is not handed over with it, as the connection does not wait for it.
+  const std::string_view handed = sent.parsed && BodyFollows(head) ? std::string_view{} : std::string_view(request.body);
+  rig.frame->Handle(Request{.head = &head, .body = handed, .source = request.source, .now = request.now}, handled);
+  std::array<char, kAnswerBodyBytesMax> sink_buffer{};
+  Answer from_sink(sink_buffer);
+  if (BodySink *sink = handled.Sink()) {
+    // As the connection gives the sink the body and has it write the answer once the body is whole.
+    sink->Take(std::span<const char>(request.body.data(), request.body.size()));
+    if (handled.Closing()) {
+      from_sink.CloseConnection();
+    }
+    sink->Finish(from_sink);
+  }
+  const Answer &answer = handled.Sink() != nullptr ? from_sink : handled;
   std::array<char, kWireBytesMax> out{};
   sent.reply = ReadReply({out.data(), answer.Write(out)});
   sent.reply.closing = answer.Closing();

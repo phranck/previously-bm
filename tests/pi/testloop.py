@@ -71,7 +71,6 @@ import sys
 import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
 import pilock
@@ -143,13 +142,12 @@ RETRY_PAUSE_LONGEST_SECONDS = 5
 # harmless (interface/test-api/testapi.hpp). Each run starts somewhere else, so it
 # never repeats the id a Pi last saw from the run before.
 REQUEST_ID_LIMIT = 2 ** 31
-# The bytes of the kernel one request carries: half of what the admin takes
-# in a body (kBodyBytesMax, interface/admin-frame/request.hpp).
-UPLOAD_PIECE_BYTES = 32 * 1024
-# What one piece of the kernel may take to be kept on the card.
+# The longest the request that carries a kernel waits for one read or write,
+# in seconds: `60`. Its answer comes once the card has the whole kernel and the
+# admin has read it back and put it in place.
 UPLOAD_TIMEOUT_SECONDS = 60
-# The admin's route that installs a kernel in pieces, which a release has as
-# well (interface/admin-kernel/kernel_routes.hpp).
+# The admin's route that installs a kernel sent as the body of one request,
+# which a release has as well (interface/admin-kernel/kernel_routes.hpp).
 KERNEL_ROUTE = "/api/kernel"
 # Where a test build's admin answers the claim code its screen shows, without
 # a session (interface/admin-test/test_routes.hpp).
@@ -788,15 +786,10 @@ def board(model):
 
 def put(host, kernel_path):
     """Copies the file at KERNEL_PATH to HOST's SD card in place of the
-    kernel its firmware loads, in pieces of UPLOAD_PIECE_BYTES."""
-    with open(kernel_path, "rb") as kernel_file:
-        kernel = kernel_file.read()
-    for offset in range(0, len(kernel), UPLOAD_PIECE_BYTES):
-        query = urllib.parse.urlencode({"offset": offset, "total": len(kernel)})
-        # Repeatable: the admin answers a piece it has kept already as kept
-        # (interface/admin-kernel/kernel_upload.hpp).
-        request(host, KERNEL_ROUTE + "?" + query, kernel[offset:offset + UPLOAD_PIECE_BYTES], "POST",
-                UPLOAD_TIMEOUT_SECONDS, repeatable=True)
+    kernel its firmware loads, as the body of one request."""
+    # Repeatable: a kernel sent again begins afresh, and the admin drops the
+    # one a failed connection left unfinished (interface/admin-kernel/kernel_upload.hpp).
+    request(host, KERNEL_ROUTE, kernel_content(kernel_path), "POST", UPLOAD_TIMEOUT_SECONDS, repeatable=True)
 
 
 def kernel_content(kernel_path):

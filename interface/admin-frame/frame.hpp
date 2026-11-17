@@ -5,7 +5,9 @@
  * The decisions come in one order. A request addressed to a name that is none
  * of this machine's is refused with `421`; a POST that does not say it comes
  * from this machine's own page is refused with `403`; a body larger than
- * `kBodyBytesMax` is refused with `413` and the connection ends; a POST for a
+ * `kBodyBytesMax` is refused with `413` unless the route takes it as it arrives
+ * (`Routes::TakesBody()`), and the connection ends after the answer to such a
+ * body either way; a POST for a
  * route about the password goes to it; any other POST needs a signed-in
  * session, or it is refused with `403`; and a route nobody has is `404`. The
  * routes themselves are `GET /api/health` here, the four of `AccessRoutes`, and
@@ -64,8 +66,8 @@ public:
 
   /**
    * @brief Answers a request.
-   * @param request The request, its body read if it was no larger than `kBodyBytesMax`.
-   * @param answer Where the answer goes; empty when called.
+   * @param request The request, its body read unless it follows unread (`BodyFollows()`).
+   * @param answer Where the answer goes; empty when called. A route that takes a body that follows leaves the answer to a sink (`Answer::TakeBody()`).
    */
   void Handle(const Request &request, Answer &answer);
 
@@ -132,6 +134,14 @@ private:
    * @return `false` if no set has the route, and then nothing is written to @p answer.
    */
   [[nodiscard]] bool ServeRoutes(const Request &request, Answer &answer);
+
+  /**
+   * @brief Whether the set that has a route takes a body that follows its head unread (`Routes::TakesBody()`).
+   * @param method The method.
+   * @param path The path without its query.
+   * @return The answer of the first set that has the route, as `ServeRoutes()` finds it; `false` if no set has it, which holds for the frame's own routes.
+   */
+  [[nodiscard]] bool RouteTakesBody(http::Method method, std::string_view path) const;
 
   Platform *m_pPlatform;    ///< The machine; never null.
   AccessRoutes m_Access;    ///< The routes about the password and the session.

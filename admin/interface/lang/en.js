@@ -480,7 +480,6 @@ export const en = {
   "told.picture.no-such": "There is no picture of that name.",
   "told.emulator.busy": "The emulator is still being stopped or started. Try again once that is done.",
   "told.kernel.not-startable": "The kernel this machine would start next is missing or is not the one installed, so it neither restarts nor switches off.",
-  "told.kernel.upload-out-of-order": "A piece of the kernel did not follow the one before. Send the kernel again.",
   "told.kernel.upload-not-kept": "The card could not keep the kernel. The kernel already there stays.",
   "told.file.unavailable": "That file is not on the card or cannot be opened.",
   "told.file.not-written": "The file could not be written, so it is as it was.",

@@ -18,9 +18,20 @@
  * the other connections all the while. A body that comes from a
  * `BodySource` is read into the same buffer in pieces, each when the one
  * before it is sent, and given back (`BodySource::Release()`) once it is read
- * whole, cannot be read on, or the connection ends. A connection ends after an
- * answer that says so (`Connection: close`, a refused head, an unread body),
- * after `kRequestsMax` requests, or when a deadline passes.
+ * whole, cannot be read on, or the connection ends.
+ *
+ * A request's body larger than `kBodyBytesMax` is not waited for: the request
+ * is handed over once its head is whole (`BodyFollows()`). If its route leaves
+ * the answer to a sink (`Answer::TakeBody()`), the connection gives the sink
+ * the body's bytes as they arrive, keeping only the head in the buffer, and
+ * has it write the answer once the body is whole. The body deadline then runs
+ * from the last byte that arrived, since such a body may take longer than
+ * `kBodySeconds` as a whole. A connection that ends first tells the sink
+ * (`BodySink::Abandon()`).
+ *
+ * A connection ends after an answer that says so (`Connection: close`, a
+ * refused head, a body that follows its head), after `kRequestsMax` requests,
+ * or when a deadline passes.
  *
  * An answer that opens an `EventStream` is the last one: after its head the
  * connection streams. It drops what the browser sends, has no deadline while
@@ -70,7 +81,7 @@ static_assert(kEventBytesMax <= kWireBytesMax, "an event of a stream goes out th
 /// The seconds a request's head may take from its first byte: `10`.
 inline constexpr double kHeaderSeconds = 10.0;
 
-/// The seconds a request's body may take from the end of its head: `30`.
+/// The seconds a request's body may take from the end of its head: `30`. For a body a sink takes as it arrives (`Answer::TakeBody()`), the seconds between two of its bytes.
 inline constexpr double kBodySeconds = 30.0;
 
 /// The seconds a connection may stay silent between two requests: `5`.
@@ -106,7 +117,7 @@ public:
 enum class ConnectionState : std::uint8_t {
   kIdle,       ///< No byte of a request yet, so the idle deadline runs; the state of a connection when it starts.
   kHead,       ///< Part of a head is received, so the header deadline runs.
-  kBody,       ///< A head is whole and its body is not, so the body deadline runs.
+  kBody,       ///< A head is whole and its body is not, so the body deadline runs: from the end of the head, or from the last byte for a body a sink takes as it arrives.
   kWriting,    ///< An answer or an event of a stream waits to be sent, so the write deadline runs.
   kStreaming,  ///< The head of a stream is sent and no event waits, so no deadline runs; the connection is busy, not idle, for as long as it streams.
   kAwaiting,   ///< A request's answer waits for a long job (`LateAnswer`), so no deadline runs; the connection is busy, not idle, until the job is done.
@@ -129,7 +140,7 @@ public:
   Connection(Connection &&) = delete;
   Connection &operator=(Connection &&) = delete;
 
-  /** @brief Tells the stream of the connection, if an answer opened one, that the connection has ended (`EventStream::Ended()`), once, tells a late answer it still waited for that nobody takes it (`LateAnswer::Dropped()`), once, and gives back a body it was still sending (`BodySource::Release()`). */
+  /** @brief Tells the stream of the connection, if an answer opened one, that the connection has ended (`EventStream::Ended()`), once, tells a late answer it still waited for that nobody takes it (`LateAnswer::Dropped()`), once, tells a sink whose body was not whole yet that it ends here (`BodySink::Abandon()`), once, and gives back a body it was still sending (`BodySource::Release()`). */
   ~Connection();
 
   /**
@@ -144,7 +155,8 @@ public:
    * @param now The time in seconds.
    *
    * Once an answer has opened a stream, the bytes are dropped: they are never
-   * answered, and they never fill the buffer.
+   * answered, and they never fill the buffer. While a sink takes a body, the
+   * bytes of the body go to it.
    */
   void Received(std::size_t count, double now);
 
@@ -217,6 +229,18 @@ private:
   void AnswerLate(double now);
 
   /**
+   * @brief Gives the sink the bytes of the body that have arrived behind the kept head, up to the body's end, and has it write the answer once the body is whole.
+   * @param now The time in seconds, from which the body deadline runs again when a byte arrived.
+   */
+  void FeedSink(double now);
+
+  /**
+   * @brief Writes the sink's answer into the output, as `Deliver()` writes any other, and lets go of the head it kept.
+   * @param now The time in seconds.
+   */
+  void AnswerSink(double now);
+
+  /**
    * @brief Moves to a state and starts its deadline.
    * @param state The state.
    * @param seconds The seconds its deadline allows.
@@ -265,6 +289,10 @@ private:
   LateAnswer *m_pLate = nullptr;                   ///< The late answer the kept request waits for; `nullptr` while none waits, which is the default.
   std::size_t m_nLateBytes = 0;                    ///< The bytes of the kept request, head and body, at the start of the receive buffer; `0` while none is kept, which is the default.
   bool m_bLateCloses = false;                      ///< Whether the connection ends after the late answer, as the request or the frame asked before the answer was left to the job; `false` by default.
+  BodySink *m_pSink = nullptr;                     ///< The sink that takes the body of the request being read; `nullptr` while none does, which is the default.
+  std::uint64_t m_nSinkLeft = 0;                   ///< The bytes of that body still to come; `0` while no sink takes one, which is the default.
+  std::size_t m_nSinkHead = 0;                     ///< The bytes of that request's head, kept at the start of the receive buffer for the log; `0` while no sink takes a body, which is the default.
+  bool m_bSinkCloses = false;                      ///< Whether the connection ends after the sink's answer, as the request or the frame asked before the answer was left to the sink; `false` by default.
   ConnectionState m_State = ConnectionState::kIdle;  ///< What the connection waits for; `kIdle` by default.
   double m_dDeadline = 0.0;                        ///< The time the state's deadline ends, in seconds.
   unsigned m_nRequests = 0;                        ///< The requests answered so far; `0` by default.

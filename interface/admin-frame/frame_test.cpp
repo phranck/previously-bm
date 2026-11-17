@@ -356,6 +356,11 @@ void TestABodyThatIsTooLargeIsRefused() {
   RigRequest get;
   get.declared_length = std::to_string(kBodyBytesMax + 1);
   Check(Send(rig, get).status == 413, kName, "a GET that declares a large body is refused too");
+  RigRequest taken = RigPost(prvsly::admin::kRigPathSink);
+  taken.declared_length = std::to_string(kBodyBytesMax + 1);
+  const Reply sunk = Send(rig, taken);
+  Check(sunk.status == kStatusOk && sunk.closing && rig.routes.Sink().finishes == 1, kName,
+        "a body above the limit goes to a route that takes it as it arrives, and the connection ends after its answer");
 }
 
 void TestALockedMachineRefusesSignInAndClaim() {

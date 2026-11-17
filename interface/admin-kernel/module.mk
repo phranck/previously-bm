@@ -1,4 +1,4 @@
-# interface/admin-kernel: A new kernel put on the card through the admin: its pieces, the route that takes them, and the order in which it takes the old kernel's place.
+# interface/admin-kernel: A new kernel put on the card through the admin: the route that takes it as the body of one request, the upload that hands it to the card, and the order in which it takes the old kernel's place.
 
 MODULES += interface/admin-kernel
 interface/admin-kernel.interface := interface/admin-kernel/kernel_place.hpp interface/admin-kernel/prefix_switch.hpp interface/admin-kernel/kernel_routes.hpp interface/admin-kernel/kernel_store.hpp interface/admin-kernel/kernel_upload.hpp interface/admin-kernel/memory_kernel_store.hpp
@@ -7,9 +7,9 @@ interface/admin-kernel.depends := interface/admin-crypto interface/admin-frame i
 interface/admin-kernel.test_depends := core/testing
 interface/admin-kernel.tests := interface/admin-kernel/kernel_install_test interface/admin-kernel/kernel_place_test interface/admin-kernel/kernel_routes_test interface/admin-kernel/kernel_upload_test interface/admin-kernel/prefix_switch_test
 interface/admin-kernel/kernel_place_test.sources := interface/admin-kernel/kernel_place_test.cpp interface/admin-kernel/kernel_place.cpp interface/admin-crypto/sha256.cpp
-interface/admin-kernel/kernel_upload_test.sources := interface/admin-kernel/kernel_upload_test.cpp interface/admin-kernel/kernel_upload.cpp
-# The route alone and through the frame, with what the frame stands on.
-interface/admin-kernel/kernel_routes_test.sources = interface/admin-kernel/kernel_routes_test.cpp interface/admin-kernel/kernel_routes.cpp interface/admin-kernel/kernel_upload.cpp interface/admin-http/query_number.cpp interface/admin-http/query.cpp $(interface/admin-frame/stack_sources)
+interface/admin-kernel/kernel_upload_test.sources = interface/admin-kernel/kernel_upload_test.cpp interface/admin-kernel/kernel_upload.cpp $(interface/admin-frame/stack_sources)
+# The route alone, through the frame, and through a connection, with what the frame stands on.
+interface/admin-kernel/kernel_routes_test.sources = interface/admin-kernel/kernel_routes_test.cpp interface/admin-kernel/kernel_routes.cpp interface/admin-kernel/kernel_upload.cpp $(interface/admin-frame/stack_sources)
 # Whole installs over a card as make card makes it, and POST /api/reboot through the frame on a card whose kernel/ is empty.
 interface/admin-kernel/kernel_install_test.sources = interface/admin-kernel/kernel_install_test.cpp interface/admin-kernel/kernel_place.cpp interface/admin-kernel/prefix_switch.cpp $(interface/admin-frame/stack_sources)
 interface/admin-kernel/prefix_switch_test.sources := interface/admin-kernel/prefix_switch_test.cpp interface/admin-kernel/prefix_switch.cpp interface/admin-kernel/kernel_place.cpp interface/admin-crypto/sha256.cpp

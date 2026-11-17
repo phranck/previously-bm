@@ -1,142 +1,144 @@
 /**
  * @file kernel_upload_test.cpp
- * @brief Tests how a kernel arrives in pieces (`kernel_upload.hpp`): the order of the pieces, a restart, a piece sent again, a piece out of range, and a store that fails.
+ * @brief Tests how a kernel arrives as the body of one request (`kernel_upload.hpp`): the blocks the store is handed, the answer once the body is whole, a store that fails, and an upload that is dropped.
  *
- * The store is `MemoryKernelStore`, which keeps the pieces in memory and counts each call.
+ * The store is `MemoryKernelStore`, which keeps the blocks in memory and counts each call.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
 #include "core/testing/check.hpp"
+#include "interface/admin-frame/answer.hpp"
+#include "interface/admin-frame/connection.hpp"
+#include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-kernel/kernel_upload.hpp"
 #include "interface/admin-kernel/memory_kernel_store.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace {
 
-using prvsly::admin::kKernelBytesMax;
+using prvsly::admin::Answer;
+using prvsly::admin::kAnswerBodyBytesMax;
+using prvsly::admin::kKernelBlockBytes;
 using prvsly::admin::KernelUpload;
 using prvsly::admin::MemoryKernelStore;
-using prvsly::admin::UploadResult;
 using prvsly::test::Check;
 
 constexpr const char *kName = "kernel upload";
-constexpr std::string_view kKernel = "AAAABBBBCC";
-constexpr std::size_t kPiece = 4;
+constexpr int kOk = 200;           ///< HTTP's OK.
+constexpr int kUnavailable = 503;  ///< HTTP's Service Unavailable.
+/// The bytes of a piece as a socket hands it over: `1460`, one segment of a TCP connection over Ethernet.
+constexpr std::size_t kSegmentBytes = 1460;
+/// The bytes of the test kernel beyond its whole blocks: `100`, so the last block is a short one.
+constexpr std::size_t kTailBytes = 100;
+/// The byte at a place of the test kernel: the place modulo this prime, so a block that is cut, repeated or out of order shows.
+constexpr std::size_t kPattern = 251;
+/// The whole blocks of the test kernel: `2`.
+constexpr std::size_t kWholeBlocks = 2;
+
+/** @brief The test kernel: two whole blocks and a short one. @return Its bytes. */
+std::string TestKernel() {
+  std::string kernel(kWholeBlocks * kKernelBlockBytes + kTailBytes, '\0');
+  for (std::size_t place = 0; place < kernel.size(); ++place) {
+    kernel.at(place) = static_cast<char>(place % kPattern);
+  }
+  return kernel;
+}
 
 /**
- * @brief A piece of the test kernel.
- * @param offset Where the piece begins.
- * @param length How long it is, cut short at the kernel's end.
- * @return The kernel's bytes there.
+ * @brief Gives an upload a kernel in the pieces a socket hands over.
+ * @param upload The upload, begun.
+ * @param kernel The kernel.
  */
-std::string_view PieceOf(std::size_t offset, std::size_t length = kPiece) { return kKernel.substr(offset, length); }
-
-/**
- * @brief Sends a piece of the test kernel.
- * @param upload The upload.
- * @param offset Where the piece begins.
- * @param length How long it is, cut short at the kernel's end.
- * @return What came of it.
- */
-UploadResult Send(KernelUpload &upload, std::size_t offset, std::size_t length = kPiece) {
-  const std::string_view piece = PieceOf(offset, length);
-  return upload.Receive(offset, kKernel.size(), std::span<const char>(piece.data(), piece.size()));
+void SendInSegments(KernelUpload &upload, std::string_view kernel) {
+  for (std::size_t at = 0; at < kernel.size(); at += kSegmentBytes) {
+    const std::string_view piece = kernel.substr(at, kSegmentBytes);
+    upload.Take(std::span<const char>(piece.data(), piece.size()));
+  }
 }
 
-void TestAWholeKernel() {
+/** @brief An answer and its buffer. */
+struct Answered {
+  std::array<char, kAnswerBodyBytesMax> body{};  ///< The answer's JSON buffer.
+  Answer answer{body};                           ///< The answer.
+};
+
+void TestAKernelInBlocks() {
   MemoryKernelStore store;
   KernelUpload upload(store);
-  Check(Send(upload, 0) == UploadResult::kStored && Send(upload, 4) == UploadResult::kStored, kName, "the pieces before the last are kept");
-  Check(store.placed.empty() && store.commits == 0, kName, "and nothing is put in place yet");
-  Check(Send(upload, 8) == UploadResult::kComplete, kName, "the last piece completes the kernel");
-  Check(store.placed == kKernel && store.begins == 1 && store.commits == 1 && store.discards == 0, kName, "which is put in place once, whole, in the order it was sent");
-  const std::string_view single = "XYZ";
-  KernelUpload alone(store);
-  Check(alone.Receive(0, single.size(), std::span<const char>(single.data(), single.size())) == UploadResult::kComplete && store.placed == single, kName,
-        "a kernel of one piece is put in place by it");
+  const std::string kernel = TestKernel();
+  Check(!upload.Busy() && upload.Begin() && upload.Busy(), kName, "an upload begins a kernel and is busy with it");
+  SendInSegments(upload, kernel);
+  Check(store.blocks.size() == kWholeBlocks && std::ranges::all_of(store.blocks, [](std::size_t size) { return size == kKernelBlockBytes; }) && store.commits == 0, kName,
+        "the store is handed each block once it is full, however small the pieces, and nothing is put in place yet");
+  Answered answered;
+  upload.Finish(answered.answer);
+  Check(store.blocks.size() == kWholeBlocks + 1 && store.blocks.back() == kTailBytes, kName, "the end of the body hands over the short last block");
+  Check(store.placed == kernel && store.begins == 1 && store.commits == 1 && store.discards == 0, kName, "and puts the kernel in place once, whole and in order");
+  Check(answered.answer.Status() == kOk && answered.answer.Reason().empty() && !upload.Busy(), kName, "the answer is ok, and the upload takes the next kernel");
 }
 
-void TestOutOfRange() {
+void TestAStoreThatCannotBegin() {
+  MemoryKernelStore store;
+  store.begin_fails = true;
+  KernelUpload upload(store);
+  Check(!upload.Begin() && !upload.Busy(), kName, "a store that cannot begin a kernel begins none, and the upload is not busy");
+}
+
+void TestABlockTheStoreCannotKeep() {
   MemoryKernelStore store;
   KernelUpload upload(store);
-  const std::string_view piece = PieceOf(0);
-  const std::span<const char> bytes(piece.data(), piece.size());
-  Check(upload.Receive(0, 0, bytes) == UploadResult::kBadRange && upload.Receive(0, kKernelBytesMax + 1, bytes) == UploadResult::kBadRange, kName,
-        "a kernel of no bytes, or of more than the largest, is refused");
-  Check(upload.Receive(0, kKernel.size(), {}) == UploadResult::kBadRange, kName, "an empty piece is refused");
-  Check(upload.Receive(kKernel.size(), kKernel.size(), bytes) == UploadResult::kBadRange && upload.Receive(8, kKernel.size(), bytes) == UploadResult::kBadRange, kName,
-        "a piece that begins at the end, or reaches past it, is refused");
-  Check(upload.Receive(0, kKernelBytesMax, bytes) == UploadResult::kStored, kName, "a kernel of the largest length is taken");
-  Check(store.begins == 1, kName, "and only that one began a kernel");
+  const std::string kernel = TestKernel();
+  Check(upload.Begin(), kName, "a kernel is begun");
+  store.append_fails = true;
+  SendInSegments(upload, kernel);
+  Check(store.blocks.size() == 1, kName, "after a block the store could not keep, the rest of the body is taken and dropped");
+  Answered answered;
+  upload.Finish(answered.answer);
+  Check(answered.answer.Status() == kUnavailable && answered.answer.Reason() == prvsly::admin::kReasonKernelNotKept, kName, "the answer says the card could not keep the kernel");
+  Check(store.placed.empty() && store.commits == 0 && store.discards == 1 && !upload.Busy(), kName, "nothing is put in place, the kernel begun is dropped, and the upload is free");
 }
 
-void TestOutOfOrder() {
+void TestAKernelTheStoreCannotPutInPlace() {
+  MemoryKernelStore store;
+  store.commit_fails = true;
+  KernelUpload upload(store);
+  Check(upload.Begin(), kName, "a kernel is begun");
+  SendInSegments(upload, TestKernel());
+  Answered answered;
+  upload.Finish(answered.answer);
+  Check(answered.answer.Status() == kUnavailable && answered.answer.Reason() == prvsly::admin::kReasonKernelNotKept && store.placed.empty() && store.discards == 1, kName,
+        "a kernel the store cannot put in place is answered as not kept and dropped");
+}
+
+void TestAnUploadThatIsDropped() {
   MemoryKernelStore store;
   KernelUpload upload(store);
-  Check(Send(upload, 4) == UploadResult::kOutOfOrder && store.begins == 0, kName, "a piece with no kernel begun is out of order, and begins none");
-  Check(Send(upload, 0) == UploadResult::kStored, kName, "the first piece begins one");
-  Check(Send(upload, 8) == UploadResult::kOutOfOrder, kName, "a piece that skips one is out of order");
-  const std::string_view piece = PieceOf(4);
-  Check(upload.Receive(4, kKernel.size() + 1, std::span<const char>(piece.data(), piece.size())) == UploadResult::kOutOfOrder, kName,
-        "a piece that names another length is out of order");
-  Check(Send(upload, 4) == UploadResult::kStored && Send(upload, 8) == UploadResult::kComplete && store.placed == kKernel, kName, "the pieces in order still complete it");
-}
-
-void TestARestart() {
-  MemoryKernelStore store;
-  KernelUpload upload(store);
-  Check(Send(upload, 0) == UploadResult::kStored, kName, "a kernel is begun");
-  Check(Send(upload, 0) == UploadResult::kStored && store.begins == 2 && store.discards == 1 && store.kept == PieceOf(0), kName,
-        "a piece at 0 begins it afresh and drops the pieces of the first try");
-  Check(Send(upload, 4) == UploadResult::kStored && Send(upload, 8) == UploadResult::kComplete && store.placed == kKernel, kName, "and the second try completes");
-  Check(Send(upload, 0) == UploadResult::kStored && store.begins == 3, kName, "a kernel begun after a complete one is a new kernel");
-}
-
-void TestAPieceSentAgain() {
-  MemoryKernelStore store;
-  KernelUpload upload(store);
-  Check(Send(upload, 0) == UploadResult::kStored && Send(upload, 4) == UploadResult::kStored, kName, "two pieces are kept");
-  Check(Send(upload, 4) == UploadResult::kStored && store.kept == PieceOf(0, kPiece * 2), kName, "the last piece sent again is answered as kept, and kept once");
-  Check(Send(upload, 0) == UploadResult::kStored && store.begins == 2, kName, "a first piece sent again begins afresh, which is the same as having kept it");
-  Check(Send(upload, 4) == UploadResult::kStored && Send(upload, 8) == UploadResult::kComplete, kName, "the kernel completes");
-  Check(Send(upload, 8) == UploadResult::kComplete && store.commits == 1, kName, "the final piece sent again is answered as complete, and puts nothing in place twice");
-  Check(Send(upload, 4) == UploadResult::kOutOfOrder, kName, "an earlier piece sent again after that is out of order");
-}
-
-void TestAStoreThatFails() {
-  MemoryKernelStore refuses;
-  refuses.begin_fails = true;
-  KernelUpload first(refuses);
-  Check(Send(first, 0) == UploadResult::kStoreFailed && Send(first, 4) == UploadResult::kOutOfOrder, kName, "a store that cannot begin fails the first piece, and no piece follows it");
-
-  MemoryKernelStore full;
-  KernelUpload second(full);
-  Check(Send(second, 0) == UploadResult::kStored, kName, "a piece is kept");
-  full.append_fails = true;
-  Check(Send(second, 4) == UploadResult::kStoreFailed && full.discards == 1, kName, "a store that cannot keep a piece fails it and drops the kernel");
-  full.append_fails = false;
-  Check(Send(second, 4) == UploadResult::kOutOfOrder, kName, "which then has to be sent again from 0");
-
-  MemoryKernelStore stuck;
-  KernelUpload third(stuck);
-  Check(Send(third, 0) == UploadResult::kStored && Send(third, 4) == UploadResult::kStored, kName, "pieces are kept");
-  stuck.commit_fails = true;
-  Check(Send(third, 8) == UploadResult::kStoreFailed && stuck.placed.empty() && stuck.discards == 1, kName, "a store that cannot put the kernel in place fails the last piece and drops it");
-  Check(Send(third, 8) == UploadResult::kOutOfOrder, kName, "and the last piece sent again is not taken for a complete kernel");
+  const std::string kernel = TestKernel();
+  Check(upload.Begin(), kName, "a kernel is begun");
+  upload.Take(std::span<const char>(kernel.data(), kSegmentBytes));
+  upload.Abandon();
+  Check(store.discards == 1 && store.commits == 0 && store.placed.empty() && !upload.Busy(), kName, "a connection that ends before the body is whole drops the kernel, and the upload is free");
+  Check(upload.Begin(), kName, "the next kernel is begun afresh");
+  SendInSegments(upload, kernel);
+  Answered answered;
+  upload.Finish(answered.answer);
+  Check(answered.answer.Status() == kOk && store.placed == kernel, kName, "and holds none of the bytes of the one dropped");
 }
 
 }  // namespace
 
 int main() {
-  TestAWholeKernel();
-  TestOutOfRange();
-  TestOutOfOrder();
-  TestARestart();
-  TestAPieceSentAgain();
-  TestAStoreThatFails();
+  TestAKernelInBlocks();
+  TestAStoreThatCannotBegin();
+  TestABlockTheStoreCannotKeep();
+  TestAKernelTheStoreCannotPutInPlace();
+  TestAnUploadThatIsDropped();
   return prvsly::test::Finish();
 }

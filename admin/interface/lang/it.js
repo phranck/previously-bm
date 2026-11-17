@@ -467,7 +467,6 @@ export const it = {
   "told.picture.no-such": "Non c'è nessuna immagine con quel nome.",
   "told.emulator.busy": "L'emulatore si sta ancora fermando o avviando. Riprova quando ha finito.",
   "told.kernel.not-startable": "Il kernel che questa macchina avvierebbe dopo manca o non è quello installato, quindi non si riavvia né si spegne.",
-  "told.kernel.upload-out-of-order": "Una parte del kernel non seguiva quella precedente. Invia di nuovo il kernel.",
   "told.kernel.upload-not-kept": "La scheda non ha potuto conservare il kernel. Resta il kernel già presente.",
   "told.file.unavailable": "Quel file non è sulla scheda o non si può aprire.",
   "told.file.not-written": "Non è stato possibile scrivere il file, che è rimasto com'era.",

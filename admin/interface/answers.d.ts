@@ -200,7 +200,6 @@ export interface ToldValues {
   "picture.no-such": {};
   "emulator.busy": {};
   "kernel.not-startable": {};
-  "kernel.upload-out-of-order": {};
   "kernel.upload-not-kept": {};
   "file.unavailable": {};
   "file.not-written": {};

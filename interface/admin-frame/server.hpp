@@ -4,14 +4,15 @@
  *
  * The server owns a `Connection` and a `Peer` for each slot of the
  * `ConnectionTable`. A step accepts the clients that are waiting, tells the
- * frame's sets of routes the time, then serves every slot once: it reads what
- * has arrived into the connection, takes the event that is due from a stream,
- * sends the piece of an answer that waits, and closes a connection that is
- * done, gone or late. A large body goes out one piece a step, so every other
- * slot is served between two of its pieces. The server decides nothing about a
- * request (the `Frame` behind the connections does) and waits for nothing, so
- * the caller decides how a step is paced: the desktop waits in `poll()` for the
- * sockets, the Pi sleeps between steps, and yields only while `Sending()`.
+ * frame's sets of routes the time, then serves every slot once: it reads
+ * everything that has arrived into the connection, as far as the connection has
+ * room, takes the event that is due from a stream, sends the piece of an answer
+ * that waits, and closes a connection that is done, gone or late. A large body
+ * goes out one piece a step, so every other slot is served between two of its
+ * pieces. The server decides nothing about a request (the `Frame` behind the
+ * connections does) and waits for nothing, so the caller decides how a step is
+ * paced: the desktop waits in `poll()` for the sockets, the Pi sleeps between
+ * steps, and yields only while `Sending()` or `Receiving()`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -96,6 +97,12 @@ public:
    */
   [[nodiscard]] bool Sending() const { return m_bSending; }
 
+  /**
+   * @brief Whether the last `Serve()` took bytes from a client.
+   * @return `true` if so, and the caller steps again at once, since the rest of a request's body follows on the client's heels; `false` when no client sent anything, which is the default.
+   */
+  [[nodiscard]] bool Receiving() const { return m_bReceiving; }
+
 private:
   /** @brief How sending a slot's answer ended for one step. */
   enum class SendResult : std::uint8_t {
@@ -131,6 +138,19 @@ private:
   void ServeSlot(std::size_t slot, double now);
 
   /**
+   * @brief Reads everything that has arrived from a slot's client into its connection, as long as the connection has room, and at most `kReceiveBytesMax` bytes.
+   * @param client The slot's client, which holds a peer and a connection.
+   * @param now The time in seconds.
+   * @return `true` if any byte arrived; `false` otherwise. A peer that closed its end is marked `peer_gone`.
+   *
+   * Circle's socket hands over one TCP segment a call (`CirclePeer::Receive()`),
+   * so the reading goes on until the socket has nothing more. The bound holds a
+   * client that keeps sending to a stream, whose connection drops what arrives
+   * and so never runs out of room, to one buffer's worth a step.
+   */
+  [[nodiscard]] static bool ReceiveArrived(Client &client, double now);
+
+  /**
    * @brief Sends the piece of the answer that waits, as far as the socket takes it, and stops at its end.
    * @param client The slot's client, which holds a peer and a connection.
    * @param now The time in seconds.
@@ -163,6 +183,7 @@ private:
   ConnectionTable m_Table;                              ///< Which slots are taken, and by whom.
   std::array<Client, kConnectionSlots> m_Clients{};     ///< The slots' sockets and connections.
   bool m_bSending = false;                              ///< What `Sending()` answers: set by `Serve()` for the step it ran; `false` by default.
+  bool m_bReceiving = false;                            ///< What `Receiving()` answers: set by `Serve()` for the step it ran; `false` by default.
 };
 
 }  // namespace prvsly::admin

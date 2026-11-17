@@ -4,7 +4,7 @@
 
 Circle comes from `phranck/circle` on GitHub, through `phranck/circle-stdlib` there, at the commits the submodule `third_party/circle-stdlib` and its `libs/circle` record. That integration contains the fixes prepared for upstream review. Each board's build (`scripts/build/libraries.mk`) copies the committed sources and builds them with Circle's options from `scripts/build/circle_options.mk`. The host tests live in `tests/circle/`.
 
-Review pull requests #1 through #10 in `phranck/circle` target `develop`. They remain unmerged, and no pull request has been opened against `rsta2/circle`.
+The review pull requests in `phranck/circle` target `develop`. They remain unmerged, and no pull request has been opened against `rsta2/circle`.
 
 ## circle-newlib
 

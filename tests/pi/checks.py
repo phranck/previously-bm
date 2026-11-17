@@ -264,9 +264,13 @@ QUIET_SECONDS = 20
 # How long a start waits for NeXTSTEP to be quiet, in seconds: `300`. The busy stretch ended within 26 s of the
 # Workspace in those eight starts, and a slow NeXT takes its time (#205).
 QUIET_WAIT_SECONDS = 300
-# How often the wait for quiet reads the structured state, in seconds: `1`, so the wait ends within a second of the
-# quiet, while the window it measures is QUIET_SECONDS long.
+# How often the wait for quiet reads the structured state, in seconds: `1`. Each step from one reading to the next is
+# a second of NeXTSTEP's speed, and the wait ends within a second of the quiet.
 QUIET_POLL_SECONDS = 1
+# How far a quiet second's speed may lie from full speed, in percentage points: `2`. The quiet seconds after the busy
+# stretch ran at 99 to 101% on next4 and next5, and the busy ones at 64 to 96% and, catching up, at 112 to 137%
+# (2026-11-17).
+QUIET_TOLERANCE = 2
 # Microseconds in a second: `1000000`, as the speed readings count the machine's time in microseconds.
 MICROSECONDS_PER_SECOND = 1000000
 # The steps of a start, in the order restart_pi() takes them, as a start's line names them: NeXTSTEP's shutdown from
@@ -485,29 +489,31 @@ def wait_for_menu(host, shown, seconds=MENU_WAIT_SECONDS):
 def wait_for_quiet(host):
     """Waits until NeXTSTEP on HOST has run at full speed for QUIET_SECONDS, and returns the seconds it waited.
 
-    The structured state is read every QUIET_POLL_SECONDS, and NeXTSTEP counts as quiet once the speed between the
-    latest reading and one at least QUIET_SECONDS before it, by the machine's own clock, is PERCENT in whole percent
-    (shares_between(), percent()). The emulator holds the NeXT at that speed whenever it has time to spare, and leaves
-    it while NeXTSTEP is busy: below it while it cannot keep up, above it while it catches up.
+    The structured state is read every QUIET_POLL_SECONDS, and each step from one reading to the next counts as quiet
+    where its speed (shares_between(), percent()) lies within QUIET_TOLERANCE of PERCENT. NeXTSTEP counts as quiet once
+    every step over the last QUIET_SECONDS, by the machine's own clock, was. The emulator holds the NeXT at full speed
+    whenever it has time to spare, and leaves it while NeXTSTEP is busy: below it while it cannot keep up, and above it
+    while it makes up for the time it lost, so a slow stretch and the catching up after it come to full speed over any
+    window that holds both, and only each step on its own tells them from quiet.
 
     Raises CheckFailed where NeXTSTEP has not run at full speed for QUIET_SECONDS within QUIET_WAIT_SECONDS, with the
-    speed of its last window, and where a reading has no speed or the NeXT started again (shares_between())."""
+    speed of its last step, and where a reading has no speed or the NeXT started again (shares_between())."""
     started = time.monotonic()
     window = QUIET_SECONDS * MICROSECONDS_PER_SECOND
-    readings = [testloop.system_state(host)]
+    previous = testloop.system_state(host)
+    quiet_since = speed_reading(previous)[UPTIME_MEMBER]
     speed = None
     while time.monotonic() - started < QUIET_WAIT_SECONDS:
         time.sleep(QUIET_POLL_SECONDS)
         latest = testloop.system_state(host)
-        readings.append(latest)
+        speed = percent(shares_between(previous, latest)[0])
         now = speed_reading(latest)[UPTIME_MEMBER]
-        ripe = [index for index, state in enumerate(readings) if now - speed_reading(state)[UPTIME_MEMBER] >= window]
-        if ripe:
-            readings = readings[ripe[-1]:]
-            speed = percent(shares_between(readings[0], latest)[0])
-            if speed == PERCENT:
-                return time.monotonic() - started
-    last = "" if speed is None else "; it ran at %d%% over its last %d s" % (speed, QUIET_SECONDS)
+        if abs(speed - PERCENT) > QUIET_TOLERANCE:
+            quiet_since = now
+        elif now - quiet_since >= window:
+            return time.monotonic() - started
+        previous = latest
+    last = "" if speed is None else "; its last second ran at %d%%" % speed
     raise CheckFailed("NeXTSTEP on %s did not run at full speed for %d s within %d s%s"
                       % (host, QUIET_SECONDS, QUIET_WAIT_SECONDS, last))
 

@@ -427,6 +427,14 @@ class QuietTest(QuickWaits):
         checks.wait_for_quiet(PI)
         self.assertEqual(admin.count(testloop.SYSTEM_STATE_ROUTE), 20 + checks.QUIET_SECONDS + 1)
 
+    def test_a_slow_stretch_and_the_catching_up_after_it_keep_it_waiting_though_they_add_up_to_full_speed(self):
+        # The emulator makes up for time it lost, so 80% for 5 s and 120% for 5 s come to full speed over any window
+        # that holds both, as next5 showed: only the seconds after the catching up are quiet.
+        shares = [checks.PERCENT] * 5 + [80] * 5 + [120] * 5 + [checks.PERCENT] * (checks.QUIET_SECONDS + 5)
+        admin = self.admin(self.states(shares))
+        checks.wait_for_quiet(PI)
+        self.assertEqual(admin.count(testloop.SYSTEM_STATE_ROUTE), 15 + checks.QUIET_SECONDS + 1)
+
     def test_catching_up_above_full_speed_is_busy_as_well(self):
         admin = self.admin(self.states([137] * 5 + [checks.PERCENT] * (checks.QUIET_SECONDS + 5)))
         checks.wait_for_quiet(PI)
@@ -435,13 +443,13 @@ class QuietTest(QuickWaits):
     def test_a_nextstep_that_never_runs_at_full_speed_fails_at_the_deadline_with_its_speed(self):
         self.admin(self.states([60] * 10000))
         started = time.monotonic()
-        with unittest.mock.patch.object(checks, "QUIET_SECONDS", 2), \
+        with unittest.mock.patch.object(checks, "QUIET_POLL_SECONDS", QUICK_POLL_SECONDS), \
                 unittest.mock.patch.object(checks, "QUIET_WAIT_SECONDS", QUICK_SECONDS), \
                 self.assertRaises(checks.CheckFailed) as raised:
             checks.wait_for_quiet(PI)
         self.assertLess(time.monotonic() - started, QUICK_SECONDS + LATE_SECONDS)
         self.assertIn("did not run at full speed", str(raised.exception))
-        self.assertIn("it ran at 60% over its last 2 s", str(raised.exception))
+        self.assertIn("its last second ran at 60%", str(raised.exception))
 
 
 class PowerOffTest(QuickWaits):

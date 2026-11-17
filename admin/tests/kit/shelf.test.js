@@ -35,6 +35,9 @@ const ROW_STEP = 100;
 /** Where the first thing starts, which is the shelf's padding. */
 const SHELF_PAD = 8;
 
+/** Which button a right click is, as `MouseEvent.button` numbers it. */
+const RIGHT_BUTTON = 2;
+
 /**
  * Lays the things out in rows of so many, the way the grid of a shelf that
  * wide wraps them, in the order they are in the markup.
@@ -67,10 +70,12 @@ function focused() {
 /**
  * Presses a key where the keyboard is, as the browser hands it on.
  * @param {string} key - The key, as `KeyboardEvent.key` names it.
+ * @param {KeyboardEventInit} [held] - The keys held with it, such as
+ *   `{ shiftKey: true }`. None, by default.
  * @returns {KeyboardEvent} The event, so a test can read whether it was taken.
  */
-function press(key) {
-  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+function press(key, held = {}) {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...held });
   document.activeElement.dispatchEvent(event);
   return event;
 }
@@ -254,4 +259,24 @@ test("Escape and the keys a shelf has no use for are left alone", async () => {
     assert.ok(!press(key).defaultPrevented, key);
     assert.equal(focused(), "One", key);
   }
+});
+
+test("the context menu key and Shift with F10 do what a right click on the thing's middle does", async () => {
+  const shelf = lay(MARKUP);
+  wrapInto(shelf, 3);
+  await settled();
+  const asked = [];
+  shelf.addEventListener("contextmenu", (event) => asked.push(
+    { on: event.target.getAttribute("label"), x: event.clientX, y: event.clientY, button: event.button }));
+  thing("Three").focus();
+
+  assert.ok(press("ContextMenu").defaultPrevented, "the context menu key was left to the browser");
+  assert.ok(press("F10", { shiftKey: true }).defaultPrevented, "Shift with F10 was left to the browser");
+  assert.ok(!press("F10").defaultPrevented, "F10 alone was taken");
+
+  /* Three is the third thing of the first row. */
+  const middle = { x: SHELF_PAD + 2 * TILE_WIDTH + TILE_WIDTH / 2, y: SHELF_PAD + TILE_HEIGHT / 2 };
+  const rightClick = { on: "Three", ...middle, button: RIGHT_BUTTON };
+  assert.deepEqual(asked, [rightClick, rightClick]);
+  assert.equal(focused(), "Three");
 });

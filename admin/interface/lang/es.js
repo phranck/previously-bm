@@ -34,6 +34,7 @@ export const es = {
   "menu.edit": "Editar la configuración",
   "menu.keep": "Poner en la repisa",
   "menu.unkeep": "Quitar de la repisa",
+  "menu.dock": "Poner en el Dock",
   "menu.rename": "Renombrar...",
   "menu.remove": "Quitar",
 

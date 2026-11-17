@@ -34,6 +34,7 @@ export const fr = {
   "menu.edit": "Modifier la configuration",
   "menu.keep": "Poser sur l'étagère",
   "menu.unkeep": "Retirer de l'étagère",
+  "menu.dock": "Poser dans le Dock",
   "menu.rename": "Renommer...",
   "menu.remove": "Retirer",
 

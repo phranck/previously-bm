@@ -670,6 +670,19 @@ const EnterDoes = Object.freeze({
   Click: "click",
 });
 
+/** The key that does what a right click does, on a keyboard that has one: the
+ *  context menu key, as `KeyboardEvent.key` names it. */
+const CONTEXT_MENU_KEY = "ContextMenu";
+
+/** The key that does what a right click does while Shift is held, which is
+ *  how a keyboard without a context menu key asks for one, every Mac keyboard
+ *  among them: F10. */
+const SHIFTED_CONTEXT_MENU_KEY = "F10";
+
+/** Which button a right click is, as `MouseEvent.button` numbers it: the
+ *  secondary one. */
+const RIGHT_BUTTON = 2;
+
 /** The key that goes to the first item the keyboard may stand on: Home. */
 const FIRST_KEY = "Home";
 
@@ -947,6 +960,37 @@ function holdOneTabStop(host, items) {
 }
 
 /**
+ * Whether a key asks for the context menu of whatever holds the keyboard.
+ * @param {KeyboardEvent} event - The key.
+ * @returns {boolean} `true` for the context menu key, and for F10 with Shift
+ *   held, which is how a keyboard without that key asks.
+ */
+function asksForAContextMenu(event) {
+  return event.key === CONTEXT_MENU_KEY
+    || (event.key === SHIFTED_CONTEXT_MENU_KEY && event.shiftKey);
+}
+
+/**
+ * Raises on an item what a right click in its middle raises: a `contextmenu`
+ * carrying the pointer's coordinates there.
+ * @param {HTMLElement} item - What the keyboard is on.
+ *
+ * So whoever opens a menu on a right click opens it on the keyboard as well,
+ * at the item, without a second listener. The middle is read off
+ * `getBoundingClientRect()`, whose coordinates in WebKit are the ones a
+ * pointer event over that point carries, the desk drawn larger or not.
+ * WebKit as Playwright drives it raises no `contextmenu` of its own for
+ * either key, so the menu comes up once.
+ */
+function rightClick(item) {
+  const box = item.getBoundingClientRect();
+  item.dispatchEvent(new MouseEvent("contextmenu", {
+    bubbles: true, cancelable: true, button: RIGHT_BUTTON,
+    clientX: box.left + box.width / 2, clientY: box.top + box.height / 2,
+  }));
+}
+
+/**
  * Answers a key pressed on an item of a composite control whose keyboard
  * mirrors its pointer.
  * @param {KeyboardEvent} event - The key, pressed on one of its items.
@@ -958,16 +1002,23 @@ function holdOneTabStop(host, items) {
  *
  * Space does what one click on the item does and Enter what `enter` says, by
  * raising a `click` or a `dblclick` on it, so whoever listens for the pointer
- * hears the keyboard without a second listener. Home and End go to the first
- * and the last item. An arrow goes where `arrows` says, and where it says
- * nowhere the key is left to the browser, which scrolls with it. So is every
- * key held with Option, Control or Command, which a control may give a meaning
- * of its own.
+ * hears the keyboard without a second listener. The context menu key, and
+ * Shift with F10, do what a right click does (`rightClick()`). Home and End
+ * go to the first and the last item. An arrow goes where `arrows` says, and
+ * where it says nowhere the key is left to the browser, which scrolls with
+ * it. So is every key held with Option, Control or Command, which a control
+ * may give a meaning of its own.
  */
 function keyThroughItems(event, items, arrows, enter = EnterDoes.DoubleClick) {
   const here = event.target;
   if (!(here instanceof HTMLElement) || !items.includes(here)) return;
   if (event.altKey || event.ctrlKey || event.metaKey) return;
+
+  if (asksForAContextMenu(event)) {
+    event.preventDefault();
+    rightClick(here);
+    return;
+  }
 
   if (event.key === CLICK_KEY || (event.key === DOUBLE_CLICK_KEY && enter === EnterDoes.Click)) {
     event.preventDefault();
@@ -2010,7 +2061,10 @@ const UNDOCK_KEYS = Object.freeze(["Backspace", "Delete"]);
  * An application joins the dock the same way the other way round: its icon is
  * dragged here from the File Viewer, or its tile from the floor of the screen,
  * onto a free slot. The dock says so with `nx-dock` and whoever knows what the
- * application is builds the tile and hands it to `take`.
+ * application is builds the tile and hands it to `take`. A way in from the
+ * keyboard, such as the File Viewer's menu, asks for the tile through
+ * `askFor()` on `firstFreeSlot`, which raises the same `nx-dock` a drop there
+ * does.
  *
  * Where a tile ends up is remembered under its name, so a tile that is to
  * keep its place across a reload needs one. The Workspace tile carries
@@ -2123,8 +2177,27 @@ class NxDock extends HTMLElement {
    *   where every slot up to the end of the column is taken.
    */
   nextFreeSlot(tile, step) {
-    for (let slot = this.slotOf(tile) + step; slot >= 1 && slot <= this.slots; slot += step) {
-      if (this.isFree(slot, tile)) return slot;
+    return this.freeSlotFrom(this.slotOf(tile) + step, step, tile);
+  }
+
+  /** @returns {number} The free slot on the screen nearest the head of the
+   *  column, which the keyboard's way into the dock puts a tile on, or 0
+   *  where every slot on the screen is taken. */
+  get firstFreeSlot() {
+    return this.freeSlotFrom(1, 1);
+  }
+
+  /**
+   * @param {number} slot - Where to start looking, that slot included.
+   * @param {number} step - Which way to look: 1 down the column, -1 up it.
+   * @param {HTMLElement} [carried] - The tile on its way, which does not count
+   *   as being in the way of itself.
+   * @returns {number} The first free slot from `slot` that way, or 0 where
+   *   every slot up to the end of the column is taken.
+   */
+  freeSlotFrom(slot, step, carried) {
+    for (let each = slot; each >= 1 && each <= this.slots; each += step) {
+      if (this.isFree(each, carried)) return each;
     }
     return 0;
   }
@@ -4410,6 +4483,7 @@ export {
   CHOOSING_WIRED,
   CLICK_KEY,
   COLUMN_STEPS,
+  CONTEXT_MENU_KEY,
   Choosing,
   DESK_WAS_NEW,
   DOUBLE_CLICK_KEY,
@@ -4443,7 +4517,9 @@ export {
   NxTile,
   NxViewer,
   NxWindow,
+  RIGHT_BUTTON,
   ROW_STEPS,
+  SHIFTED_CONTEXT_MENU_KEY,
   SLIDE_MS,
   STORE,
   SVG_NS,
@@ -4455,6 +4531,7 @@ export {
   ZOOM_MS,
   ZOOM_RECTANGLES,
   alongTheGreen,
+  asksForAContextMenu,
   between,
   choicesOf,
   chooseAmong,
@@ -4484,6 +4561,7 @@ export {
   recall,
   remember,
   restoreFront,
+  rightClick,
   roveThrough,
   setDeskScale,
   showArt,

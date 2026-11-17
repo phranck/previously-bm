@@ -52,6 +52,19 @@ const EnterDoes = Object.freeze({
   Click: "click",
 });
 
+/** The key that does what a right click does, on a keyboard that has one: the
+ *  context menu key, as `KeyboardEvent.key` names it. */
+const CONTEXT_MENU_KEY = "ContextMenu";
+
+/** The key that does what a right click does while Shift is held, which is
+ *  how a keyboard without a context menu key asks for one, every Mac keyboard
+ *  among them: F10. */
+const SHIFTED_CONTEXT_MENU_KEY = "F10";
+
+/** Which button a right click is, as `MouseEvent.button` numbers it: the
+ *  secondary one. */
+const RIGHT_BUTTON = 2;
+
 /** The key that goes to the first item the keyboard may stand on: Home. */
 const FIRST_KEY = "Home";
 
@@ -329,6 +342,37 @@ function holdOneTabStop(host, items) {
 }
 
 /**
+ * Whether a key asks for the context menu of whatever holds the keyboard.
+ * @param {KeyboardEvent} event - The key.
+ * @returns {boolean} `true` for the context menu key, and for F10 with Shift
+ *   held, which is how a keyboard without that key asks.
+ */
+function asksForAContextMenu(event) {
+  return event.key === CONTEXT_MENU_KEY
+    || (event.key === SHIFTED_CONTEXT_MENU_KEY && event.shiftKey);
+}
+
+/**
+ * Raises on an item what a right click in its middle raises: a `contextmenu`
+ * carrying the pointer's coordinates there.
+ * @param {HTMLElement} item - What the keyboard is on.
+ *
+ * So whoever opens a menu on a right click opens it on the keyboard as well,
+ * at the item, without a second listener. The middle is read off
+ * `getBoundingClientRect()`, whose coordinates in WebKit are the ones a
+ * pointer event over that point carries, the desk drawn larger or not.
+ * WebKit as Playwright drives it raises no `contextmenu` of its own for
+ * either key, so the menu comes up once.
+ */
+function rightClick(item) {
+  const box = item.getBoundingClientRect();
+  item.dispatchEvent(new MouseEvent("contextmenu", {
+    bubbles: true, cancelable: true, button: RIGHT_BUTTON,
+    clientX: box.left + box.width / 2, clientY: box.top + box.height / 2,
+  }));
+}
+
+/**
  * Answers a key pressed on an item of a composite control whose keyboard
  * mirrors its pointer.
  * @param {KeyboardEvent} event - The key, pressed on one of its items.
@@ -340,16 +384,23 @@ function holdOneTabStop(host, items) {
  *
  * Space does what one click on the item does and Enter what `enter` says, by
  * raising a `click` or a `dblclick` on it, so whoever listens for the pointer
- * hears the keyboard without a second listener. Home and End go to the first
- * and the last item. An arrow goes where `arrows` says, and where it says
- * nowhere the key is left to the browser, which scrolls with it. So is every
- * key held with Option, Control or Command, which a control may give a meaning
- * of its own.
+ * hears the keyboard without a second listener. The context menu key, and
+ * Shift with F10, do what a right click does (`rightClick()`). Home and End
+ * go to the first and the last item. An arrow goes where `arrows` says, and
+ * where it says nowhere the key is left to the browser, which scrolls with
+ * it. So is every key held with Option, Control or Command, which a control
+ * may give a meaning of its own.
  */
 function keyThroughItems(event, items, arrows, enter = EnterDoes.DoubleClick) {
   const here = event.target;
   if (!(here instanceof HTMLElement) || !items.includes(here)) return;
   if (event.altKey || event.ctrlKey || event.metaKey) return;
+
+  if (asksForAContextMenu(event)) {
+    event.preventDefault();
+    rightClick(here);
+    return;
+  }
 
   if (event.key === CLICK_KEY || (event.key === DOUBLE_CLICK_KEY && enter === EnterDoes.Click)) {
     event.preventDefault();

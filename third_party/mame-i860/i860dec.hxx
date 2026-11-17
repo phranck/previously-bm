@@ -56,7 +56,6 @@
 #undef  TRACE_ADDR_TRANSLATION
 #undef  TRACE_PAGE_FAULT
 #define TRACE_UNDEFINED_I860
-#undef  TRACE_EXT_INT
 #define TRACE_UNALIGNED_MEM
 
 
@@ -257,10 +256,6 @@ void NdI860::set_fregval_d (int fr, double d)
 #define GET_EPSR_WP()  ((m_cregs[CR_EPSR] >> 14) & 1)
 #define SET_EPSR_WP(val)  (m_cregs[CR_EPSR] = (m_cregs[CR_EPSR] & ~(1 << 14)) | (((val) & 1) << 14))
 
-/* EPSR: INT bit (EPSR[17]):  set/get.  */
-#define GET_EPSR_INT()  ((m_cregs[CR_EPSR] >> 17) & 1)
-#define SET_EPSR_INT(val)  (m_cregs[CR_EPSR] = (m_cregs[CR_EPSR] & ~(1 << 17)) | (((val) & 1) << 17))
-
 
 /* EPSR: OF flag (EPSR[24]):  set/get.  */
 #define GET_EPSR_OF()  ((m_cregs[CR_EPSR] >> 24) & 1)
@@ -283,52 +278,6 @@ void NdI860::set_fregval_d (int fr, double d)
 /* FSR: SE bit (FSR[8]):  set/get.  */
 #define GET_FSR_SE()  ((m_cregs[CR_FSR] >> 8) & 1)
 #define SET_FSR_SE(val)  (m_cregs[CR_FSR] = (m_cregs[CR_FSR] & ~(1 << 8)) | (((val) & 1) << 8))
-
-
-int NdI860::has_delay_slot(uint32_t insn)
-{
-	int opc = (insn >> 26) & 0x3f;
-	if (opc == 0x10 || opc == 0x1a || opc == 0x1b || opc == 0x1d ||
-		opc == 0x1f || opc == 0x2d || (opc == 0x13 && (insn & 3) == 2))
-	return 1;
-	return 0;
-}
-
-/* This is the external interface for asserting/deasserting pins on
-   the i860.  */
-void NdI860::i860_set_pin (int pin, int val)
-{
-	if (pin == DEC_PIN_BUS_HOLD)
-		m_pin_bus_hold = val;
-	else if (pin == DEC_PIN_RESET)
-		m_pin_reset = val;
-	else
-		assert (0);
-}
-
-
-/* This is the external interface for indicating an external interrupt
-   to the i860.  */
-void NdI860::i860_gen_interrupt()
-{
-	/* If interrupts are enabled, then set PSR.IN and prepare for trap.
-	   Otherwise, the external interrupt is ignored.  We also set
-	   bit EPSR.INT (which tracks the INT pin).  */
-	if (GET_PSR_IM ())
-	{
-		SET_PSR_IN (1);
-		SET_EPSR_INT (1);
-		m_pending_trap = TRAP_WAS_EXTERNAL;
-	}
-
-#ifdef TRACE_EXT_INT
-	fprintf (stderr, "i860_gen_interrupt: External interrupt received ");
-	if (GET_PSR_IM ())
-		fprintf (stderr, "[PSR.IN set, preparing to trap]\n");
-	else
-		fprintf (stderr, "[ignored (interrupts disabled)]\n");
-#endif
-}
 
 
 /* Fetch an aligned instruction pair the cache does not hold, and keep it
@@ -936,12 +885,12 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
 	/* Now do the actual read.  */
 	if (size == 1)
 	{
-		uint32_t ret = m_program->read_byte(addr);
+		uint32_t ret = m_Program.read_byte(addr);
 		return ret & 0xff;
 	}
 	else if (size == 2)
 	{
-		uint32_t ret = m_program->read_word(addr);
+		uint32_t ret = m_Program.read_word(addr);
 #ifdef HOST_MSB
 		ret = swapendian_int16(ret);
 #endif
@@ -949,7 +898,7 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
 	}
 	else if (size == 4)
 	{
-		uint32_t ret = m_program->read_dword(addr);
+		uint32_t ret = m_Program.read_dword(addr);
 #ifdef HOST_MSB
 		ret = swapendian_int32(ret);
 #endif
@@ -1021,20 +970,20 @@ void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
 
 	/* Now do the actual write.  */
 	if (size == 1)
-		m_program->write_byte(addr, data);
+		m_Program.write_byte(addr, data);
 	else if (size == 2)
 	{
 #ifdef HOST_MSB
 		data = swapendian_int16(data);
 #endif
-		m_program->write_word(addr, data);
+		m_Program.write_word(addr, data);
 	}
 	else if (size == 4)
 	{
 #ifdef HOST_MSB
 		data = swapendian_int32(data);
 #endif
-		m_program->write_dword(addr, data);
+		m_Program.write_dword(addr, data);
 	}
 	else
 		assert (0);
@@ -1148,14 +1097,14 @@ void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t w
 		m_pBus->Write128 (addr, get_register_words128 (data, big), big);
 	else
 	{
-		if (wmask & 0x80) m_program->write_byte(addr+7, data[0]);
-		if (wmask & 0x40) m_program->write_byte(addr+6, data[1]);
-		if (wmask & 0x20) m_program->write_byte(addr+5, data[2]);
-		if (wmask & 0x10) m_program->write_byte(addr+4, data[3]);
-		if (wmask & 0x08) m_program->write_byte(addr+3, data[4]);
-		if (wmask & 0x04) m_program->write_byte(addr+2, data[5]);
-		if (wmask & 0x02) m_program->write_byte(addr+1, data[6]);
-		if (wmask & 0x01) m_program->write_byte(addr+0, data[7]);
+		if (wmask & 0x80) m_Program.write_byte(addr+7, data[0]);
+		if (wmask & 0x40) m_Program.write_byte(addr+6, data[1]);
+		if (wmask & 0x20) m_Program.write_byte(addr+5, data[2]);
+		if (wmask & 0x10) m_Program.write_byte(addr+4, data[3]);
+		if (wmask & 0x08) m_Program.write_byte(addr+3, data[4]);
+		if (wmask & 0x04) m_Program.write_byte(addr+2, data[5]);
+		if (wmask & 0x02) m_Program.write_byte(addr+1, data[6]);
+		if (wmask & 0x01) m_Program.write_byte(addr+0, data[7]);
 	}
 }
 
@@ -1182,10 +1131,8 @@ static inline bool signed_sum_negative (uint32_t a, uint32_t b)
 }
 
 
-void NdI860::unrecog_opcode (uint32_t pc, uint32_t insn)
+void NdI860::unrecog_opcode ()
 {
-	(void)pc;
-	(void)insn;
 	SET_PSR_IT (1);
 	RaiseFault (I860Fault::kUnknownInstruction);
 	m_pending_trap = 1;
@@ -1503,7 +1450,7 @@ void NdI860::insn_fldy (uint32_t insn)
 	/* There is no pipelined load quad.  */
 	if (piped && size == 16)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -2948,14 +2895,14 @@ void NdI860::insn_fmul (uint32_t insn)
 	/* Only .dd is valid for pfmul.  */
 	if (is_pfmul3 && (insn & 0x180) != 0x180)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -3084,7 +3031,7 @@ void NdI860::insn_fmlow (uint32_t insn)
 	/* Only .dd is valid for fmlow.  */
 	if ((insn & 0x180) != 0x180)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -3121,7 +3068,7 @@ void NdI860::insn_fadd_sub (uint32_t insn)
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -3387,7 +3334,7 @@ void NdI860::insn_dualop (uint32_t insn)
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -3396,7 +3343,7 @@ void NdI860::insn_dualop (uint32_t insn)
 		/* Check for invalid DPC combination 16 for PFMAM.  */
 		if (dpc == 16)
 		{
-			unrecog_opcode (m_pc, insn);
+			unrecog_opcode ();
 			return;
 		}
 
@@ -3711,14 +3658,14 @@ void NdI860::insn_frsqr (uint32_t insn)
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -3870,7 +3817,7 @@ void NdI860::insn_ftrunc (uint32_t insn)
 	/* Check for invalid .ds or .ss combinations.  */
 	if ((insn & 0x080) == 0)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -3989,7 +3936,7 @@ void NdI860::insn_fiadd_sub (uint32_t insn)
 	if ((insn & 0x180) == 0x100
 		|| (insn & 0x180) == 0x080)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -4178,7 +4125,7 @@ void NdI860::insn_fzchk (uint32_t insn)
 	/* Check for S and R bits set.  */
 	if ((insn & 0x180) != 0x180)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -4268,7 +4215,7 @@ void NdI860::insn_form (uint32_t insn)
 	/* Check for S and R bits set.  */
 	if ((insn & 0x180) != 0x180)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -4685,7 +4632,7 @@ void NdI860::decode_escape (uint32_t insn)
 	}
 
 	if (unrecognized)
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 }
 
 
@@ -4693,9 +4640,8 @@ void NdI860::decode_escape (uint32_t insn)
  * Main decoder driver.  Every instruction comes through here, so only
  * the first-level table's own instructions are decoded inline.
  *  insn = instruction at the current PC to execute.
- *  non_shadow = This insn is not in the shadow of a delayed branch).
  */
-inline void NdI860::decode_exec (uint32_t insn, uint32_t non_shadow)
+inline void NdI860::decode_exec (uint32_t insn)
 {
 	if (m_exiting_ifetch)
 		return;
@@ -4705,10 +4651,6 @@ inline void NdI860::decode_exec (uint32_t insn, uint32_t non_shadow)
 		(this->*entry.insn_exec)(insn);
 	else
 		decode_escape (insn);
-
-	/* For now, just treat every instruction as taking the same number of
-	   clocks-- a major oversimplification.  */
-	m_icount -= 9;
 }
 
 
@@ -4864,13 +4806,12 @@ void NdI860::RunCycle()
 	/* Kept for the snapshot of a fault this or a later cycle takes (TakeSnapshot()).  */
 	RecordPair (savepc, pair);
 	const uint32_t first_insn = starts_high ? static_cast<uint32_t>(pair >> 32) : static_cast<uint32_t>(pair);
-	m_icount = 9;
 
 	if (!(m_pc & 4))
 	{
 		MarkDualInstruction (first_insn);
 		if (!SkipFloatingInstruction (first_insn))
-			decode_exec (first_insn, 1);
+			decode_exec (first_insn);
 
 		if (m_pending_trap)
 		{
@@ -4890,7 +4831,7 @@ void NdI860::RunCycle()
 			savepc = m_pc;
 		const uint32_t high_insn = static_cast<uint32_t>(pair >> 32);
 		if (!SkipFloatingInstruction (high_insn))
-			decode_exec (high_insn, 1);
+			decode_exec (high_insn);
 
 		if (m_pending_trap)
 		{

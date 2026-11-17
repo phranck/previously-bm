@@ -59,6 +59,12 @@ constexpr unsigned kHalfWordShift = 16;      ///< Bits in a 16 bit half of a 32 
 constexpr u16 kPeerWindow = 8192;  ///< The window the peer advertises, in bytes.
 constexpr u16 kPeerMss = 1460;     ///< The MSS option of the peer's SYNs, in bytes.
 
+/// The time of the timer stub's clock when a test opens its connections, in seconds; their initial sequence
+/// numbers come from it.
+constexpr unsigned kClockSeconds = 1000;
+/// The tick of the timer stub's clock when a test opens its connections.
+constexpr unsigned kClockTicks = 10;
+
 /// @brief A TCP header as it lies on the wire, with the 16 bits of data offset
 /// and flags in Circle's order (`TTCPHeader` in `tcpconnection.cpp`).
 struct WireHeader {

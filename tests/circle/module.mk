@@ -3,8 +3,10 @@
 MODULES += tests/circle
 tests/circle.interface :=
 tests/circle.sources :=
-tests/circle.depends :=
-tests/circle.test_depends := core/testing
+# The checks of core/testing, which the tests and the connection driver they
+# share (tcp_connection.hpp) report through.
+tests/circle.depends := core/testing
+tests/circle.test_depends :=
 tests/circle.tests :=
 
 # The tests build Circle's include/, lib/ and addon/fatfs/ from the pinned
@@ -37,7 +39,7 @@ CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 CIRCLE_EXTRA_WARNINGS :=
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
 CIRCLE_WARNINGS := -Wall -Werror $(CIRCLE_EXTRA_WARNINGS)
-CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test tests/circle/tcp_handle_ownership_test tests/circle/tcp_time_wait_room_test tests/circle/httpd_worker_count_test tests/circle/cputhrottle_fan_pin_test tests/circle/property_tags_two_cores_test
+CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test tests/circle/tcp_handle_ownership_test tests/circle/tcp_time_wait_room_test tests/circle/tcp_half_open_test tests/circle/tcp_segment_map_test tests/circle/tcp_handle_rule_test tests/circle/httpd_worker_count_test tests/circle/cputhrottle_fan_pin_test tests/circle/property_tags_two_cores_test
 
 # The clock tests use Circle's real timer.h, not the monotonic timer stub
 # used by the TCP tests. The other stand-ins provide only what timer.cpp
@@ -61,6 +63,15 @@ CIRCLE_CLOCK_WARNINGS := $(CIRCLE_WARNINGS) -Wno-deprecated-volatile
 CIRCLE_ASSERT_OBJECT := $(OUT)/tests/circle/assertion_failed.o
 
 $(CIRCLE_ASSERT_OBJECT): tests/circle/stubs/assertion_failed.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
+
+# What Circle's CNetBuffer::Dump() calls on the host: a stand-in for the
+# function Circle's lib/debug.cpp defines (stubs/debug_hex_dump.cpp), which
+# every test with Circle's TCP objects links.
+CIRCLE_DEBUG_HEX_DUMP_OBJECT := $(OUT)/tests/circle/debug_hex_dump.o
+
+$(CIRCLE_DEBUG_HEX_DUMP_OBJECT): tests/circle/stubs/debug_hex_dump.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
 
@@ -182,12 +193,6 @@ $(OUT)/tests/circle/socket.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stu
 	@mkdir -p $(dir $@)
 	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/net/socket.cpp
 
-$(OUT)/tests/circle/socket_listen_table_test: tests/circle/socket_listen_table_test.cpp $(OUT)/tests/circle/socket.o \
-                                                $(CIRCLE_ASSERT_OBJECT) core/testing/check.hpp
-	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(OUT)/tests/circle/socket.o \
-		$(CIRCLE_ASSERT_OBJECT)
-
 # The DHCP test runs Circle's DHCP client and network configuration against a
 # fake socket in the test, and builds them with the rules of the TCP objects.
 CIRCLE_DHCP_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/net/,dhcpclient.o netconfig.o ipaddress.o) \
@@ -213,32 +218,58 @@ $(OUT)/tests/circle/httpd_worker_count_test: tests/circle/httpd_worker_count_tes
 
 # The TCP tests run Circle's transport layer and TCP connections, with the
 # packets of a fake network layer (stubs/circle/net/networklayer.h), which
-# tests/circle/tcp_wire.hpp puts on the wire and reads back.
+# tests/circle/tcp_wire.hpp puts on the wire and reads back. The objects build
+# twice: as Circle builds by default, with its assert() checks, and with
+# NDEBUG, for the test that shows a broken rule is reported without them.
 CIRCLE_TCP_NET_NAMES := transportlayer tcpconnection udpconnection netconnection netbuffer netbufferqueue netqueue \
                         reassemblyqueue retranstimeoutcalc ipaddress checksumcalculator netconfig tcprejector
 CIRCLE_TCP_LIB_NAMES := ptrarray ptrlist string
-CIRCLE_TCP_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/net/,$(addsuffix .o,$(CIRCLE_TCP_NET_NAMES))) \
-                      $(addprefix $(OUT)/tests/circle/tcp/lib/,$(addsuffix .o,$(CIRCLE_TCP_LIB_NAMES))) \
-                      $(CIRCLE_ASSERT_OBJECT)
+# The TCP objects of one build, below one folder of $(OUT)/tests/circle/.
+circle_tcp_objects = $(addprefix $(OUT)/tests/circle/$(1)/net/,$(addsuffix .o,$(CIRCLE_TCP_NET_NAMES))) \
+                     $(addprefix $(OUT)/tests/circle/$(1)/lib/,$(addsuffix .o,$(CIRCLE_TCP_LIB_NAMES))) \
+                     $(CIRCLE_ASSERT_OBJECT) $(CIRCLE_DEBUG_HEX_DUMP_OBJECT)
+CIRCLE_TCP_OBJECTS := $(call circle_tcp_objects,tcp)
+CIRCLE_TCP_NDEBUG_OBJECTS := $(call circle_tcp_objects,tcp-ndebug)
+CIRCLE_STUB_HEADERS := $(wildcard tests/circle/stubs/circle/*.h) $(wildcard tests/circle/stubs/circle/*/*.h)
 
-$(OUT)/tests/circle/tcp/net/%.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h) \
-                                   $(wildcard tests/circle/stubs/circle/*/*.h)
-	@mkdir -p $(dir $@)
-	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/net/$*.cpp
+# The rules of one build of the TCP objects: $(1) the folder below
+# $(OUT)/tests/circle/, $(2) what the build adds to the compiler's flags. The
+# sources of lib/net/ and of lib/ get one rule each, as make runs a pattern
+# rule with two targets once for both.
+define circle_tcp_build
+$(OUT)/tests/circle/$(1)/net/%.o: $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $$(dir $$@)
+	$$(CXX) -O1 -g $$(PRVSLY_CXX_STANDARD) $$(PRVSLY_SANITIZER_FLAGS) $$(CIRCLE_TEST_FLAGS) $$(CIRCLE_WARNINGS) $(2) -c -o $$@ $$(CIRCLE_COPY)/lib/net/$$*.cpp
 
-$(OUT)/tests/circle/tcp/lib/%.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h) \
-                                   $(wildcard tests/circle/stubs/circle/*/*.h)
-	@mkdir -p $(dir $@)
-	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/$*.cpp
+$(OUT)/tests/circle/$(1)/lib/%.o: $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $$(dir $$@)
+	$$(CXX) -O1 -g $$(PRVSLY_CXX_STANDARD) $$(PRVSLY_SANITIZER_FLAGS) $$(CIRCLE_TEST_FLAGS) $$(CIRCLE_WARNINGS) $(2) -c -o $$@ $$(CIRCLE_COPY)/lib/$$*.cpp
+endef
+$(eval $(call circle_tcp_build,tcp,))
+$(eval $(call circle_tcp_build,tcp-ndebug,-DNDEBUG))
 
-CIRCLE_TCP_TEST_HEADERS := tests/circle/tcp_wire.hpp core/testing/check.hpp $(wildcard tests/circle/stubs/circle/*.h) \
-                           $(wildcard tests/circle/stubs/circle/*/*.h)
+CIRCLE_TCP_TEST_HEADERS := tests/circle/tcp_wire.hpp tests/circle/tcp_connection.hpp tests/circle/tcp_network.hpp \
+                           core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
 
 $(OUT)/tests/circle/tcp_repeated_syn_test $(OUT)/tests/circle/tcp_reset_timer_test \
-$(OUT)/tests/circle/tcp_handle_ownership_test $(OUT)/tests/circle/tcp_time_wait_room_test: $(OUT)/tests/circle/%: \
+$(OUT)/tests/circle/tcp_handle_ownership_test $(OUT)/tests/circle/tcp_time_wait_room_test \
+$(OUT)/tests/circle/tcp_half_open_test $(OUT)/tests/circle/tcp_segment_map_test: $(OUT)/tests/circle/%: \
     tests/circle/%.cpp $(CIRCLE_TCP_OBJECTS) $(CIRCLE_TCP_TEST_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_TCP_OBJECTS)
+
+$(OUT)/tests/circle/tcp_handle_rule_test: tests/circle/tcp_handle_rule_test.cpp $(CIRCLE_TCP_NDEBUG_OBJECTS) \
+                                            $(CIRCLE_TCP_TEST_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_TCP_NDEBUG_OBJECTS)
+
+# The listening table test runs the real socket.cpp on the transport layer and
+# TCP connections of the TCP tests.
+$(OUT)/tests/circle/socket_listen_table_test: tests/circle/socket_listen_table_test.cpp $(OUT)/tests/circle/socket.o \
+                                                $(CIRCLE_TCP_OBJECTS) $(CIRCLE_TCP_TEST_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(OUT)/tests/circle/socket.o \
+		$(CIRCLE_TCP_OBJECTS)
 
 $(OUT)/tests/circle/timer.o: $(CIRCLE_COPY)/.copied $(CIRCLE_CLOCK_TEST_HEADERS)
 	@mkdir -p $(dir $@)

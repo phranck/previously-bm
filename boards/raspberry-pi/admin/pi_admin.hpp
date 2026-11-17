@@ -112,7 +112,7 @@ public:
   void Step(double now);
 
   /**
-   * @brief Whether the last step stopped at its bound with more of an answer waiting for a socket that still takes bytes (`admin::Server::Sending()`).
+   * @brief Whether the last step left the next piece of an answer waiting for a socket that still takes bytes (`admin::Server::Sending()`).
    * @return `true` if so, and the caller steps again at once; `false` otherwise, which is the default before the first step.
    */
   [[nodiscard]] bool Sending() const { return m_Server.Sending(); }

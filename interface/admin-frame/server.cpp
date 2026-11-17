@@ -144,20 +144,22 @@ void Server::Abandon(std::size_t slot, std::string_view cause) {
 }
 
 Server::SendResult Server::SendPending(Client &client, double now) {
-  // The connection reads the next piece of a body into the wire as soon as one is out, so without the bound one step would send a screenshot of 2.8 MB whole wherever the socket takes it, and every other client would wait for that.
-  std::size_t allowed = kStepSendBytesMax;
-  while (allowed > 0 && !client.connection->Pending().empty()) {
-    const std::span<const char> pending = client.connection->Pending();
-    const std::span<const char> offered = pending.first(std::min(pending.size(), allowed));
-    const Transfer sent = client.peer->Send(offered);
+  // One piece a step, because the connection reads the next piece of a body
+  // into the wire as soon as one is out, and Circle's socket on the Pi takes
+  // every piece while its queue drains as fast as the LAN acknowledges. A loop
+  // to the end of the body sends a screenshot of 2.8 MB in one step of 7.7 s,
+  // and every other client waits that long for its answer and gives up.
+  std::size_t left = client.connection->Pending().size();
+  while (left > 0) {
+    const Transfer sent = client.peer->Send(client.connection->Pending().first(left));
     if (sent.broken) {
       return SendResult::kBroken;
     }
     if (sent.bytes == 0) {
       return SendResult::kHeld;
     }
-    const std::size_t taken = std::min(sent.bytes, offered.size());
-    allowed -= taken;
+    const std::size_t taken = std::min(sent.bytes, left);
+    left -= taken;
     client.connection->Sent(taken, now);
   }
   return client.connection->Pending().empty() ? SendResult::kHeld : SendResult::kNextPiece;

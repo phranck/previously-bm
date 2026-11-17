@@ -221,19 +221,18 @@ def restore_original_files(host, originals):
 
 
 def wait_for_new_boot(host, boot_before, run_dir):
-    deadline = time.monotonic() + testloop.RESTART_WAIT_SECONDS
-    while time.monotonic() < deadline:
-        try:
-            after = testloop.status(host)
-        except testloop.TestLoopError:
-            after = None
-        if after is not None and after.get("boot") not in (None, boot_before):
-            if after.get("test_build") is not True:
-                raise Failure("the Pi restarted into a release build")
-            save_json(run_dir, "status-after.json", after)
-            return after
-        time.sleep(testloop.POLL_SECONDS)
-    raise Failure("the Pi did not restart within the allotted time")
+    """The status of HOST once it names a boot other than BOOT_BEFORE
+    (testloop.wait_for_new_boot()), kept in RUN_DIR as status-after.json.
+    Raises Failure where it does not come back in time, or comes back into a
+    release build."""
+    try:
+        after = testloop.wait_for_new_boot(host, boot_before)
+    except testloop.TestLoopError as error:
+        raise Failure("the Pi did not restart within the allotted time") from error
+    if after.get("test_build") is not True:
+        raise Failure("the Pi restarted into a release build")
+    save_json(run_dir, "status-after.json", after)
+    return after
 
 
 def preflight(host, run_dir):

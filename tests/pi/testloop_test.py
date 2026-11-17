@@ -46,6 +46,9 @@ QUICK_KEY_REPEAT_SECONDS = 0.1
 QUICK_SHUTDOWN_WAIT_SECONDS = 0.5
 # A deadline is missed by at most this much: the longest pause plus slack.
 LATE_SECONDS = 1.0
+# How often a stand-in server looks whether it is to stop, in seconds: `0.01`. Its shutdown() waits for that look, so
+# socketserver's own interval of 0.5 s would add up to half a second to each test that starts a server.
+SERVER_POLL_SECONDS = 0.01
 # More resets than a handful of retries outlasts: only retrying until the
 # deadline gets through them.
 MANY_RESETS = 6
@@ -203,7 +206,8 @@ class ResettingServer:
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.host = "127.0.0.1:%d" % self.httpd.server_address[1]
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.httpd.serve_forever,
+                                       kwargs={"poll_interval": SERVER_POLL_SECONDS}, daemon=True)
 
     def __enter__(self):
         self.thread.start()
@@ -239,7 +243,8 @@ class TricklingServer:
         self.tcp = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
         self.tcp.daemon_threads = True
         self.host = "127.0.0.1:%d" % self.tcp.server_address[1]
-        self.thread = threading.Thread(target=self.tcp.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.tcp.serve_forever,
+                                       kwargs={"poll_interval": SERVER_POLL_SECONDS}, daemon=True)
 
     def __enter__(self):
         self.thread.start()
@@ -339,7 +344,8 @@ class StandInAdmin:
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.host = "127.0.0.1:%d" % self.httpd.server_address[1]
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.httpd.serve_forever,
+                                       kwargs={"poll_interval": SERVER_POLL_SECONDS}, daemon=True)
 
     def forget(self):
         """Forgets every session, as a restart does."""
@@ -393,7 +399,8 @@ class TruncatingServer:
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.host = "127.0.0.1:%d" % self.httpd.server_address[1]
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.httpd.serve_forever,
+                                       kwargs={"poll_interval": SERVER_POLL_SECONDS}, daemon=True)
 
     def __enter__(self):
         self.thread.start()
@@ -411,7 +418,7 @@ class Quick(unittest.TestCase):
     NAMES = ("RETRY_SECONDS", "RETRY_PAUSE_FIRST_SECONDS", "PANEL_WAIT_SECONDS",
              "POWER_KEY_REPEAT_SECONDS", "SHUTDOWN_WAIT_SECONDS", "key", "wait_for_screen", "shows",
              "runs", "require_test_build", "read_log", "status", "put", "shutdown",
-             "request", "RESTART_GRACE_SECONDS", "POLL_SECONDS", "addresses", "UPLOAD_PIECE_BYTES",
+             "request", "POLL_SECONDS", "STATUS_POLL_SECONDS", "addresses", "UPLOAD_PIECE_BYTES",
              "tree_commit", "RESTART_WAIT_SECONDS", "exchange")
 
     def setUp(self):
@@ -421,6 +428,8 @@ class Quick(unittest.TestCase):
         testloop.PANEL_WAIT_SECONDS = QUICK_PANEL_WAIT_SECONDS
         testloop.POWER_KEY_REPEAT_SECONDS = QUICK_KEY_REPEAT_SECONDS
         testloop.SHUTDOWN_WAIT_SECONDS = QUICK_SHUTDOWN_WAIT_SECONDS
+        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
+        testloop.STATUS_POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.SESSIONS.clear()
         environment = unittest.mock.patch.dict(os.environ, {testloop.PASSWORD_VARIABLE: PASSWORD})
         environment.start()
@@ -670,6 +679,9 @@ class DeployTest(Quick):
         restarted = []
 
         def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            if path == testloop.STATUS_ROUTE:
+                # The wait for the new boot asks for the status with a single attempt (testloop.status_once()).
+                return json.dumps(status(host)).encode("utf-8")
             requested.append(path)
             if path == testloop.SYSTEM_STATE_ROUTE:
                 return json.dumps(state or {}).encode("utf-8")
@@ -688,8 +700,6 @@ class DeployTest(Quick):
         testloop.status = status
         testloop.put = lambda host, path: None
         testloop.shutdown = lambda host: None
-        testloop.RESTART_GRACE_SECONDS = 0
-        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         return requested
 
     def setUp(self):
@@ -776,9 +786,7 @@ class DirtyKernelTest(Quick):
         testloop.shutdown = lambda host: reached.append("shutdown")
         testloop.put = lambda host, path: reached.append("put")
         testloop.request = lambda host, path, *arguments, **named: reached.append(path) or b"{}"
-        testloop.RESTART_GRACE_SECONDS = 0
         testloop.RESTART_WAIT_SECONDS = QUICK_GIVE_UP_SECONDS
-        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         return reached
 
     def test_a_dirty_kernel_is_refused_before_anything_reaches_the_pi(self):
@@ -1070,7 +1078,6 @@ class RotatedLogTest(Quick):
         testloop.require_test_build = lambda host: None
         testloop.read_log = lambda host: ROTATED_LOG if switched_off() else LOG_BEFORE_ROTATION
         testloop.status = lambda host: {"test_build": True, "running": not switched_off()}
-        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.shutdown("next4")
         self.assertEqual(presses, [testloop.USAGE_RETURN])
 

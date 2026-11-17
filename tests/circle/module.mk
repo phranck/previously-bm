@@ -190,6 +190,27 @@ $(OUT)/tests/circle/property_tags_two_cores_test: tests/circle/property_tags_two
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_PROPERTY_FLAGS) -o $@ $< $(CIRCLE_PROPERTY_OBJECTS)
 
+# The Pi 5 Ethernet test runs Circle's real lib/macb.cpp against a stand-in of
+# its controller in the test, which every register access reaches through
+# tests/circle/macb_stubs/. Those stand-ins come first, then the GPIO pin of
+# tests/circle/throttle_stubs/, which the driver resets its PHY with, then the
+# other stubs. The MAC address and its string build with the rules of the TCP
+# objects.
+CUSTOM_TESTS += tests/circle/macb_tx_ring_test
+CIRCLE_MACB_FLAGS := -Itests/circle/macb_stubs -Itests/circle/throttle_stubs $(CIRCLE_TEST_FLAGS)
+CIRCLE_MACB_HEADERS := $(wildcard tests/circle/macb_stubs/circle/*.h) $(CIRCLE_THROTTLE_HEADERS)
+CIRCLE_MACB_OBJECTS := $(OUT)/tests/circle/macb.o $(addprefix $(OUT)/tests/circle/tcp/lib/,macaddress.o string.o) \
+                       $(CIRCLE_ASSERT_OBJECT)
+
+$(OUT)/tests/circle/macb.o: $(CIRCLE_COPY)/.copied $(CIRCLE_MACB_HEADERS) $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_MACB_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/macb.cpp
+
+$(OUT)/tests/circle/macb_tx_ring_test: tests/circle/macb_tx_ring_test.cpp $(CIRCLE_MACB_OBJECTS) \
+                                       $(CIRCLE_MACB_HEADERS) core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_MACB_FLAGS) -o $@ $< $(CIRCLE_MACB_OBJECTS)
+
 # socket.cpp of a Circle commit whose Accept() picks the connection with the
 # lowest handle defines INT_MAX for itself, because no header of Circle's own
 # build does. The host's headers define it too, to the same value, and the

@@ -13,8 +13,10 @@
 // ready to accept, and is accepted, only once its handshake is complete, so a
 // server never gets a handshake that a port scanner or a broken client
 // abandons. Accept() waits for any entry whose handshake completes, so a
-// handshake that is never completed holds up no other client, and it replaces
-// an entry whose handshake times out while it waits.
+// handshake that is never completed holds up no other client. A connection
+// that ends before it is accepted makes the socket ready too, and Accept()
+// then replaces its entry and returns at once, so a server that accepts only
+// when GetStatus() reports the socket ready keeps its whole table.
 //
 // The real socket.cpp runs on Circle's real transport layer and TCP
 // connections, against a fake network layer that takes the segments the test
@@ -65,12 +67,14 @@ constexpr u16 kClientPort = 40000;         ///< The port of the client the socke
 constexpr u16 kResetClientPort = 40001;    ///< The port of the client that resets a waiting connection.
 constexpr u16 kHalfOpenClientPort = 40002; ///< The port of a client whose handshake stays in SYN-RECEIVED, and the
                                            ///< first of `kBackLog` such clients' ports where they fill the table.
+constexpr u16 kFirstResetClientPort = 41000; ///< The port of the first of `kBackLog` clients that reset right after
+                                             ///< their handshakes, one on each entry.
 constexpr u16 kFirstProbePort = 50000;     ///< The port of the first client that counts the waiting connections.
 constexpr unsigned kProbeLimit = 10;       ///< The most clients that count; more than any table in the test has entries.
 constexpr u32 kClientSequence = 1000;      ///< The sequence number of every client's SYN.
-/// The waits of the accepting task after which the next client connects, where each wait runs out every timer: `10`,
-/// more than the six expiries of the retransmission timer that end a handshake whose SYN/ACK is never acknowledged
-/// (`MAX_RETRANSMISSIONS` in `lib/net/tcpconnection.cpp` is `5`).
+/// The rounds after which the next client connects, where each round, a wait of the accepting task or a poll of the
+/// server, runs out every timer: `10`, more than the six expiries of the retransmission timer that end a handshake
+/// whose SYN/ACK is never acknowledged (`MAX_RETRANSMISSIONS` in `lib/net/tcpconnection.cpp` is `5`).
 constexpr unsigned kWaitsBeforeClient = 10;
 
 /// Raw storage for an object of a Circle class whose constructor needs the whole network stack; only its member
@@ -239,9 +243,10 @@ void TestAnAcceptedConnectionKeepsItsHandleUntilItsSocketIsGone() {
   Check(CLogger::Get()->Written() == reports, kName, "no call broke the rule of the handles");
 }
 
-/// @brief Handshakes that hold every entry of the table and time out while `Accept()` waits give their entries up:
-/// `Accept()` replaces them, accepts the next client, and leaves as many waiting connections as the table has entries.
-/// Runs last, because a socket that is not told of the timeouts waits for good, which ends the test program.
+/// @brief Handshakes that hold every entry of the table and time out while `Accept()` waits end the wait with no
+/// client: `Accept()` replaces their entries, so as many connections wait as the table has entries, and the next
+/// `Accept()` takes the next client. Runs last, because a socket that is not told of the timeouts waits for good, which
+/// ends the test program.
 void TestHandshakesThatTimeOutGiveTheirEntriesUp() {
   Network network(kPort);
   const unsigned reports = CLogger::Get()->Written();
@@ -250,22 +255,68 @@ void TestHandshakesThatTimeOutGiveTheirEntriesUp() {
     for (unsigned entry = 0; entry < kBackLog; ++entry) {
       network.ClientSends(static_cast<u16>(kHalfOpenClientPort + entry), kFlagSyn, kClientSequence, 0);
     }
-    unsigned waits = 0;
-    u16 port = 0;
-    auto client = AcceptClientWhile(
-        *socket,
-        [&network, &waits] {
-          CTimer::Get()->ExpireAll();
-          network.Process();
-          if (++waits == kWaitsBeforeClient) {
-            ClientConnects(network, kClientPort);
-          }
-        },
-        &port);
-    Check(client != nullptr && port == kClientPort, kName,
-          "the next client is accepted once the handshakes that held every entry timed out");
-    network.Process();
+    auto none = AcceptClientWhile(*socket, [&network] {
+      CTimer::Get()->ExpireAll();
+      network.Process();
+    });
+    Check(none == nullptr, kName, "Accept() ends with no client once the handshakes that held every entry timed out");
     Check(WaitingConnections(network, kPort) == kBackLog, kName, "and as many connections wait as the table has entries");
+    ClientConnects(network, kClientPort);
+    u16 port = 0;
+    auto client = AcceptClient(*socket, &port);
+    Check(client != nullptr && port == kClientPort, kName, "so the next Accept() takes the next client");
+    network.ClientSends(kClientPort, kFlagReset, kClientSequence + 1, 0);
+  }
+  network.Process();
+  Check(CLogger::Get()->Written() == reports, kName, "no call broke the rule of the handles");
+}
+
+/// @brief A server that polls, as one does that serves other clients meanwhile: it calls `Accept()` only when
+/// `GetStatus()` reports the socket ready, so `Accept()` must return at once then. A wait without a task to wake it
+/// ends the test program as a hang.
+/// @param socket The listening socket.
+/// @param client_port Where an accepted client's port goes; `0` there for none.
+/// @return The socket for an accepted client; null if the socket was not ready or `Accept()` accepted none.
+std::unique_ptr<CSocket> PollOnce(CSocket &socket, u16 *client_port) {
+  *client_port = 0;
+  if (socket.GetStatus().bRxReady == FALSE) {
+    return nullptr;
+  }
+  return AcceptClient(socket, client_port);
+}
+
+/// @brief A server that polls keeps its table when the connections of every entry end before it accepts them: clients
+/// that reset right after their handshake, and handshakes that time out. The next client gets its SYN/ACK and is
+/// accepted.
+void TestAPollingServerKeepsItsTable() {
+  Network network(kPort);
+  const unsigned reports = CLogger::Get()->Written();
+  {
+    auto socket = ListeningSocket(network, kPort);
+    u16 port = 0;
+    for (unsigned entry = 0; entry < kBackLog; ++entry) {
+      ClientConnectsAndResets(network, static_cast<u16>(kFirstResetClientPort + entry));
+    }
+    network.Process();
+    auto none = PollOnce(*socket, &port);
+    Check(none == nullptr, kName, "a polling server accepts no client whose connection was reset before it polled");
+    Check(WaitingConnections(network, kPort) == kBackLog, kName,
+          "and its poll replaces their entries, so as many connections wait as the table has entries");
+
+    for (unsigned entry = 0; entry < kBackLog; ++entry) {
+      network.ClientSends(static_cast<u16>(kHalfOpenClientPort + entry), kFlagSyn, kClientSequence, 0);
+    }
+    for (unsigned round = 0; round < kWaitsBeforeClient; ++round) {
+      CTimer::Get()->ExpireAll();
+      network.Process();
+      none = PollOnce(*socket, &port);
+    }
+    const std::vector<Segment> synack = network.ClientSends(kClientPort, kFlagSyn, kClientSequence, 0);
+    Check(synack.size() == 1 && synack.at(0).flags == (kFlagSyn | kFlagAck), kName,
+          "the next client gets its SYN/ACK once the handshakes that held every entry timed out");
+    network.ClientSends(kClientPort, kFlagAck, kClientSequence + 1, synack.size() == 1 ? synack.at(0).sequence + 1 : 0);
+    auto client = PollOnce(*socket, &port);
+    Check(client != nullptr && port == kClientPort, kName, "and the polling server accepts it");
     network.ClientSends(kClientPort, kFlagReset, kClientSequence + 1, 0);
   }
   network.Process();
@@ -347,6 +398,7 @@ int main() {
   TestTheSocketIsReadyOnlyForACompleteHandshake();
   TestAcceptTakesTheCompleteHandshake();
   TestAcceptIsNotHeldUpByAHandshakeNeverCompleted();
+  TestAPollingServerKeepsItsTable();
   TestHandshakesThatTimeOutGiveTheirEntriesUp();
   return prvsly::test::Finish();
 }

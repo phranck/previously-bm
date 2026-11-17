@@ -6,7 +6,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
-#include "interface/f12/front_picture.hpp"
+#include "interface/f12/front/front_picture.hpp"
 
 #include "host/input.h"
 #include "host/log.h"

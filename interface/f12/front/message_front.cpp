@@ -35,11 +35,11 @@
 
 #include "emulator/previous/machine/next_machine.h"
 #include "host/input.h"
-#include "interface/f12/front_picture.hpp"
+#include "interface/f12/front/front_picture.hpp"
 #include "interface/f12/menu_layout.hpp"
 #include "interface/f12/menu_message.hpp"
 #include "interface/f12/menu_picture.hpp"
-#include "interface/f12/menu_run.hpp"
+#include "interface/f12/front/menu_run.hpp"
 #include "interface/nextstep/canvas.hpp"
 
 #include <algorithm>

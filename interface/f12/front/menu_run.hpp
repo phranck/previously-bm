@@ -7,8 +7,8 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
-#ifndef PRVSLY_INTERFACE_F12_MENU_RUN_HPP_
-#define PRVSLY_INTERFACE_F12_MENU_RUN_HPP_
+#ifndef PRVSLY_INTERFACE_F12_FRONT_MENU_RUN_HPP_
+#define PRVSLY_INTERFACE_F12_FRONT_MENU_RUN_HPP_
 
 #include "interface/f12/menu_structure.hpp"
 
@@ -67,4 +67,4 @@ void RunMenu(std::optional<PanelId> panel);
 
 }  // namespace prvsly::f12
 
-#endif  // PRVSLY_INTERFACE_F12_MENU_RUN_HPP_
+#endif  // PRVSLY_INTERFACE_F12_FRONT_MENU_RUN_HPP_

@@ -16,7 +16,8 @@
 # every module under core/, host and emulator/, boards/desktop/'s, the
 # admin's interface/admin-* but for the test build's routes
 # (interface/admin-test), and the front end every kernel has: the F12 menu
-# with its messages and notifications (interface/f12), its drawing
+# with its messages and notifications (interface/f12 and the modules under
+# it, such as its turns on the emulator's thread in interface/f12/front), its drawing
 # (interface/nextstep) and the boot screen (interface/boot), with Previous and
 # zlib (scripts/build/previous_library.mk). The live page's server
 # (boards/desktop/live/) is one of the modules.
@@ -62,7 +63,7 @@ include scripts/build/previous_library.mk
 # A module only the Pi's test build has (kernel.mk's test_api) is no part of it:
 # interface/admin-test and interface/test-api are test endpoints, which a release never has.
 DESKTOP_MODULES := $(foreach module,$(filter core/% host emulator/% boards/desktop/% interface/admin-% interface/f12 \
-                                              interface/nextstep interface/boot,$(MODULES)),\
+                                              interface/f12/% interface/nextstep interface/boot,$(MODULES)),\
                      $(if $($(module).test_api),,$(module)))
 MODULE_SRCS := $(foreach module,$(DESKTOP_MODULES),$($(module).sources))
 
@@ -109,7 +110,7 @@ $(OBJ)/boards/desktop/simulator/simulator.o: MODULE_FLAGS += $(boards/desktop/li
 # The version the simulator shows, in the F12 menu's Info panel and the
 # admin, as a kernel shows it. The files that build it in are rebuilt when it
 # changes: make would not see a change of these defines on its own.
-PRVSLY_DESKTOP_VERSIONED := $(addprefix $(OBJ)/,interface/f12/menu_front.o boards/desktop/admin/host_platform.o)
+PRVSLY_DESKTOP_VERSIONED := $(addprefix $(OBJ)/,interface/f12/front/menu_front.o boards/desktop/admin/host_platform.o)
 PRVSLY_VERSION_STAMP := $(B)/prvsly_version
 $(call prvsly_write_if_changed,$(PRVSLY_VERSION_STAMP),$(VERSION_DEFINES))
 $(PRVSLY_DESKTOP_VERSIONED): MODULE_FLAGS += $(VERSION_DEFINES)

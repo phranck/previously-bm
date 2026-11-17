@@ -63,7 +63,7 @@ double prvsly_setting_real(const char *name, double fallback);
  * The next read of the setting gives the new value; when each reader reads
  * it, and so when a change takes effect, is in `core/settings/settings.h`.
  * The F12 menu changes settings through it and saves them once as it closes
- * (`interface/f12/menu_front.cpp`), and the emulator's volume
+ * (`interface/f12/front/menu_front.cpp`), and the emulator's volume
  * (`prvsly_next_set_volume` in `emulator/previous/sound/sound_calls.cpp`)
  * changes and saves it at once.
  *

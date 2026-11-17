@@ -807,7 +807,7 @@ private:
   void insn_addu(std::uint32_t insn);
   /** @brief Executes `addu #const,isrc2,idest`, which is `insn_addu()` with the sign-extended 16-bit constant in place of `isrc1`. @param insn The instruction word. */
   void insn_addu_imm(std::uint32_t insn);
-  /** @brief Executes `adds isrc1,isrc2,idest`, a signed add: EPSR.OF says whether it overflowed, and PSR.CC is set where `isrc2` is less than the negated `isrc1`. @param insn The instruction word. */
+  /** @brief Executes `adds isrc1,isrc2,idest`, a signed add: EPSR.OF says whether it overflowed, and PSR.CC is set where the true sum of `isrc1` and `isrc2` is negative (`signed_sum_negative()` in `i860dec.hxx`). @param insn The instruction word. */
   void insn_adds(std::uint32_t insn);
   /** @brief Executes `adds #const,isrc2,idest`, which is `insn_adds()` with the sign-extended 16-bit constant in place of `isrc1`. @param insn The instruction word. */
   void insn_adds_imm(std::uint32_t insn);
@@ -885,13 +885,13 @@ private:
   void insn_bri(std::uint32_t insn);
   /** @brief Executes `calli isrc1`: sets `r1` to the return address (`DelayReturnOffset()`), executes the delay slot and jumps to the value `isrc1` had before it. A trap in the delay slot sets `r1` to that value and is taken there. @param insn The instruction word. */
   void insn_calli(std::uint32_t insn);
-  /** @brief Executes `bla isrc1,isrc2,sbroff`: adds `isrc1` to `isrc2`, executes the delay slot, branches by the split 16-bit offset where PSR.LCC was set and skips the delay slot otherwise, and sets PSR.LCC to whether `isrc2` was at least the negated `isrc1`. With `isrc1` the same register as `isrc2` it warns on standard error and does nothing. @param insn The instruction word. */
+  /** @brief Executes `bla isrc1,isrc2,sbroff`: adds `isrc1` to `isrc2`, executes the delay slot, branches by the split 16-bit offset where PSR.LCC was set and skips the delay slot otherwise, and sets PSR.LCC to whether the true sum of `isrc1` and `isrc2` was `0` or more (`signed_sum_negative()` in `i860dec.hxx`). With `isrc1` the same register as `isrc2` it warns on standard error and does nothing. @param insn The instruction word. */
   void insn_bla(std::uint32_t insn);
   /** @brief Executes `flush #const(isrc2)`, with `isrc2` set to the 16-byte aligned address where the instruction asks for the increment. It flushes nothing, as the data cache is not emulated. @param insn The instruction word. */
   void insn_flush(std::uint32_t insn);
   /** @brief Executes `fmul.ss`, `fmul.sd`, `fmul.dd`, their pipelined forms and `pfmul3.dd`: the scalar form writes the product to `fdest`, and the pipelined form writes `fdest` from the multiplier pipeline's last stage and moves `m_M` on as its comment says. `.ds`, and `pfmul3` with any precision but `.dd`, take the instruction trap. @param insn The instruction word. */
   void insn_fmul(std::uint32_t insn);
-  /** @brief Executes `fmlow.dd`, which writes the low 53 bits of the integer product of the two registers' bits, with the sign of their sign bits' product. Any precision but `.dd` takes the instruction trap. @param insn The instruction word. */
+  /** @brief Executes `fmlow.dd`, which writes the low 53 bits of the unsigned 64-bit product of the two registers' bits, with the sign of their sign bits' product. Any precision but `.dd` takes the instruction trap. @param insn The instruction word. */
   void insn_fmlow(std::uint32_t insn);
   /** @brief Executes `fadd` and `fsub` in `.ss`, `.sd` and `.dd`, and their pipelined forms: the scalar form writes the result to `fdest`, and the pipelined form reads the adder pipeline's last stage for a source that is `fdest`, writes `fdest` from it and moves `m_A` on as its comment says. `.ds` takes the instruction trap. @param insn The instruction word. */
   void insn_fadd_sub(std::uint32_t insn);
@@ -903,10 +903,23 @@ private:
   void insn_frsqr(std::uint32_t insn);
   /** @brief Executes `fxfr fsrc1,idest`, which copies the bits of a single-precision register into an integer register. @param insn The instruction word. */
   void insn_fxfr(std::uint32_t insn);
-  /** @brief Executes `fix` and `pfix` in `.ss`, `.sd` and `.dd`, both as the scalar form: converts `fsrc1` to a 32-bit integer with the rounding mode in `fsr` (to nearest, down, up or toward zero) and writes it to `fdest`. A source that is not finite or does not fit gives the most negative integer and sets FSR.SE, and with FSR.FTE set also PSR.FT and the trap. @param insn The instruction word. */
+  /** @brief Executes `fix` and `pfix` in `.ss`, `.sd` and `.dd`, both as the scalar form: converts `fsrc1` to a 32-bit integer with the rounding mode in `fsr` (to nearest, down, up or toward zero) and writes it to `fdest` (`WriteConvertedInteger()`). @param insn The instruction word. */
   void insn_fix(std::uint32_t insn);
-  /** @brief Executes `ftrunc` and `pftrunc` in `.sd` and `.dd`: the scalar form converts `fsrc1` to a 32-bit integer, cutting off its fraction, and writes it to `fdest`; the pipelined form warns on standard error and writes `0` to `fdest`. `.ss` and `.ds` take the instruction trap. @param insn The instruction word. */
+  /** @brief Executes `ftrunc` and `pftrunc` in `.sd` and `.dd`: the scalar form converts `fsrc1` to a 32-bit integer, cutting off its fraction, and writes it to `fdest` as `insn_fix()` does (`WriteConvertedInteger()`); the pipelined form warns on standard error and writes `0` to `fdest`. `.ss` and `.ds` take the instruction trap. @param insn The instruction word. */
   void insn_ftrunc(std::uint32_t insn);
+  /**
+   * @brief Writes the integer a conversion gives into the low 32 bits of a register, as `insn_fix()` and `insn_ftrunc()`
+   *        do.
+   *
+   * A source that is not finite, or whose integral part does not fit a signed 32-bit integer, gives the most negative
+   * integer and sets FSR.SE, and with FSR.FTE set also PSR.FT and the trap. The range is checked before the cast, which
+   * C++ leaves undefined for such a value.
+   *
+   * @param fdest The register, which gets the integer's bits as a single-precision write (`set_fregval_s()`).
+   * @param source The value converted, in double precision.
+   * @param integral Its integral part, as the conversion's rounding gives it.
+   */
+  void WriteConvertedInteger(std::uint32_t fdest, double source, double integral);
   /** @brief Executes `famov` in `.ss`, `.sd`, `.ds` and `.dd`, and its pipelined form, which copies `fsrc1` in the result's precision: the scalar form to `fdest`, the pipelined one through the adder pipeline as `insn_fadd_sub()` does. @param insn The instruction word. */
   void insn_famov(std::uint32_t insn);
   /** @brief Executes `fiadd` and `fisub` in `.ss` and `.dd`, and their pipelined forms, which add or subtract the registers' bits as 32-bit or 64-bit integers: the scalar form writes `fdest`, and the pipelined form writes `fdest` from the graphics pipeline's stage and puts its result there. `.sd` and `.ds` take the instruction trap. @param insn The instruction word. */

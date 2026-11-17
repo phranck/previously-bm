@@ -80,6 +80,23 @@ BOARD_OPERATIONS = {
     "/api/pi/poweroff": "poweroff",
 }
 
+#: Where a shell session is opened: a GET whose WebSocket handshake `_terminal`
+#: turns into a connection to this machine's own SSH server.
+TERMINAL_ROUTE = "/api/terminal"
+
+#: Where the Installer reads and asks. A GET says what is on the card and
+#: what is happening, and a POST leaves a request for the privileged helper.
+SETUP_ROUTE = "/api/setup"
+
+#: What the shared interface may offer here, as the member `capabilities` of
+#: `/api/status` and `/api/setup` carries it: `terminal` for the Terminal on
+#: `TERMINAL_ROUTE`, and `setup` for the Installer's requests to the POST of
+#: `SETUP_ROUTE`. Both are True, because this service answers both routes on
+#: every machine it runs on. The kernel's admin answers the same member from
+#: the routes it registers, `interface/admin-frame/capabilities.hpp`, and
+#: `tests/test_server.py` holds this one to the routes here.
+CAPABILITIES = {"terminal": True, "setup": True}
+
 #: Copying a disk and putting a copy back, by the job the privileged helper
 #: knows them as. Two gigabytes each way, so neither is done here: the request
 #: is left and the helper does the work.
@@ -238,7 +255,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 config.slots(self.settings.previous_config)))
         if route == "/api/machine/settled":
             return self._settled_configuration()
-        if route == "/api/setup":
+        if route == SETUP_ROUTE:
             return self._json(self._setup())
         if route == "/api/update":
             # Opening the window that shows this asks GitHub again; the poll
@@ -272,7 +289,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "smallest": SMALLEST,
                 "largest": LARGEST,
             })
-        if route == "/api/terminal":
+        if route == TERMINAL_ROUTE:
             return self._terminal()
         if route == "/api/screen":
             return self._screen()
@@ -322,7 +339,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._remove_configuration()
         if route == "/api/picture/delete":
             return self._delete_picture()
-        if route == "/api/setup":
+        if route == SETUP_ROUTE:
             return self._ask_to_set_up()
         if route == "/api/update":
             return self._ask_to_update()
@@ -518,6 +535,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.settings.previous_config, age,
             state_directory=self.settings.state_directory)
         answer["ready"] = self._ready(answer["configuration"] is not None)
+        answer["capabilities"] = dict(CAPABILITIES)
         return answer
 
     def _ready(self, configured):
@@ -699,6 +717,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "needs": systems.ROOM_BYTES,
             "room": systems.room_beside(disks),
             "progress": kiosk.setting_up(self.settings.setup_directory),
+            # The same member the status carries, so the Installer knows from
+            # either answer whether it may ask for an installation.
+            "capabilities": dict(CAPABILITIES),
         }
 
     def _ask_to_set_up(self):

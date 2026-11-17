@@ -36,7 +36,8 @@ constexpr std::string_view kKeyProgress = "progress";      ///< The copy's recor
 
 }  // namespace
 
-void WriteSetupFields(json::Writer &out, DiskStore &store, const Slots &slots, const CopyJob &job, std::string_view version, next::CardFolder &scratch) {
+void WriteSetupFields(json::Writer &out, DiskStore &store, const Slots &slots, const CopyJob &job, std::string_view version, next::CardFolder &scratch,
+                      const Capabilities &capabilities) {
   const std::string_view booting = BootingImage(slots);
   out.Key(kKeySystems);
   out.BeginArray();
@@ -85,6 +86,7 @@ void WriteSetupFields(json::Writer &out, DiskStore &store, const Slots &slots, c
   } else {
     job.WriteRecord(out);
   }
+  capabilities.WriteMember(out);
 }
 
 }  // namespace prvsly::admin

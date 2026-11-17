@@ -94,13 +94,18 @@ DEFAULT_SYSTEM = "nextstep-3.3"
 SYSTEM_ROOM_BYTES = 2512774400
 # The NeXT's SCSI drives, numbered from 0, the first holding the disk the machine boots.
 SLOTS = 7
-# The members of the status the admin's page reads (`admin/interface/app/status.js`), each under the page's name.
-PAGE_STATUS_FIELDS = ("running", "held", "console_active", "uptime_seconds", "boot", "file", "ready")
+# The members of the status the admin's page reads (`admin/interface/app/status.js` and `capabilities.js`), each under the page's name.
+PAGE_STATUS_FIELDS = ("running", "held", "console_active", "uptime_seconds", "boot", "file", "ready", "capabilities")
 # What an outcome of the disk and disc routes adds of the machine's status, and what one of the copies adds of the setup.
 STATUS_FIELDS = ("model", "commit", "test_build") + PAGE_STATUS_FIELDS
 # A name the status no longer answers: the board's uptime, which `boot` took the place of for telling a restart.
 RETIRED_STATUS_FIELDS = ("uptime_secs",)
-SETUP_FIELDS = ("systems", "default", "emulator", "needs", "room", "progress")
+SETUP_FIELDS = ("systems", "default", "emulator", "needs", "room", "progress", "capabilities")
+# What the page may offer, by the member of `capabilities` the status and the setup answer, with the method and the route each
+# stands on (`interface/admin-frame/capabilities.hpp`): a capability is on exactly where the admin has its route.
+CAPABILITY_ROUTES = (("terminal", "GET", "/api/terminal"), ("setup", "POST", "/api/setup"))
+# What a case sends `POST /api/setup`, so an admin that has the route changes nothing: a job no helper knows.
+NO_SUCH_JOB = {"do": "no-such-job"}
 # The applications the tree of files holds under /Apps.
 APPLICATIONS = 7
 
@@ -617,6 +622,19 @@ def case_the_status_answers_every_field_the_page_reads(machine):
     expect_members(ready, (("emulator", boolean), ("system", boolean), ("configuration", boolean), ("set_up", boolean)), "the readiness")
     expect(ready["set_up"] == (ready["emulator"] and ready["system"] and ready["configuration"]), "set_up %r is not all three of %r" % (ready["set_up"], ready))
     expect(ready["configuration"] == (status["configuration"] is not None), "configuration %r while the status has %r" % (ready["configuration"], status["configuration"]))
+
+
+def case_the_capabilities_are_the_routes_the_admin_has(machine):
+    """The page offers the Terminal and the Installer's requests by what these say, so each says whether its route answers."""
+    status = machine.call("GET", "/api/status", session=machine.session).json()
+    setup = machine.call("GET", "/api/setup", session=machine.session).json()
+    members = tuple((name, boolean) for name, _, _ in CAPABILITY_ROUTES)
+    expect_members(status["capabilities"], members, "the status's capabilities")
+    expect(setup["capabilities"] == status["capabilities"], "the setup says %r where the status says %r" % (setup["capabilities"], status["capabilities"]))
+    for name, method, path in CAPABILITY_ROUTES:
+        answer = machine.call(method, path, session=machine.session, body=NO_SUCH_JOB if method == "POST" else None)
+        has = answer.status != 404
+        expect(status["capabilities"][name] is has, "%s is %r while %s %s answers %d" % (name, status["capabilities"][name], method, path, answer.status))
 
 
 def case_a_picture_of_the_screen_is_a_png_that_is_kept(machine):

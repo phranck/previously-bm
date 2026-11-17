@@ -56,6 +56,8 @@ An unclaimed device shows an eight-digit claim code on its screen. That code is 
 
 State-changing requests require a matching origin and host. Downloads and uploads are limited to fixed entries and never accept arbitrary paths. Test endpoints that can control the emulator are excluded from release builds.
 
+Every page the admin serves carries a `Content-Security-Policy` that the browser enforces. The page loads only its own scripts, styles, pictures, fonts, sounds and requests, runs no inline script, submits no form, and cannot be shown inside a frame of another page. It is sent with `Referrer-Policy: no-referrer`, so no request carries the page's address elsewhere.
+
 ## Files from the Linux-based sibling project
 
 `admin/previously/`, `admin/packaging/`, `admin/display/`, `image/`, and the top-level `install.sh` belong to the separate Linux-based Previously project. They are not part of the bare-metal product and must not be used as installation instructions for this repository.

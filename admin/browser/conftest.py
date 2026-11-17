@@ -13,6 +13,7 @@ installed.
 """
 
 import pathlib
+import re
 import socket
 import subprocess
 import sys
@@ -56,6 +57,46 @@ GREETING_MS = 10_000
 #: How long a window of the desk takes to open and lay itself out, in seconds,
 #: so that every scroller in it has heard of the size it got.
 SETTLE_SECONDS = 0.6
+
+#: The source of the kernel's admin that declares the policy a document may
+#: load under, as `kContentPolicy`, and the field it is sent in, as
+#: `kNameContentPolicy`.
+FILE_ROUTES = ADMIN.parent / "interface" / "admin-files" / "file_routes.cpp"
+
+#: The declaration of the field in `FILE_ROUTES`: its name, then one C++ string
+#: literal.
+FIELD_DECLARATION = re.compile(r"kNameContentPolicy\s*=\s*\"([^\"]+)\"\s*;")
+
+#: The declaration of the policy in `FILE_ROUTES`: its name, then one or more
+#: C++ string literals, which the compiler joins.
+POLICY_DECLARATION = re.compile(r"kContentPolicy\s*=\s*((?:\"[^\"]*\"\s*)+);")
+
+#: Records every refusal of the policy in `window.violations`, before the
+#: page's own scripts run: the directive, what was refused and where from.
+RECORD_VIOLATIONS = """
+window.violations = [];
+document.addEventListener("securitypolicyviolation", (event) => {
+  window.violations.push({ directive: event.violatedDirective, blocked: event.blockedURI,
+                           source: event.sourceFile, line: event.lineNumber });
+});
+"""
+
+
+def content_policy():
+    """The policy the kernel's admin sends with a document, read out of
+    `FILE_ROUTES` so it is written once.
+
+    @returns (str, str), the field it is sent in, such as
+        `Content-Security-Policy`, and the policy itself. A field that only
+        reports, `Content-Security-Policy-Report-Only`, is returned as it is,
+        and the browser then refuses nothing.
+    """
+    source = FILE_ROUTES.read_text(encoding="utf-8")
+    field = FIELD_DECLARATION.search(source)
+    declared = POLICY_DECLARATION.search(source)
+    assert field, "%s declares no kNameContentPolicy" % FILE_ROUTES
+    assert declared, "%s declares no kContentPolicy" % FILE_ROUTES
+    return field.group(1), "".join(re.findall(r"\"([^\"]*)\"", declared.group(1)))
 
 
 def free_port():
@@ -180,6 +221,44 @@ def desk(service, browser):
     """
     context = browser.new_context(viewport=WINDOW)
     try:
+        page = context.new_page()
+        open_the_desk(page, service)
+        yield page
+    finally:
+        context.close()
+
+
+@pytest.fixture
+def policed_desk(service, browser):
+    """The desk on a first visit, loaded under the policy the kernel's admin
+    sends with a document, with every refusal recorded.
+
+    @returns the page, on the desk, `WINDOW` in size, whose
+        `window.violations` lists each refusal since the page began.
+
+    The service this suite starts is the Python one, which sends no policy, and
+    the files it serves are the ones the kernel is built with. So each document
+    it answers is handed on with the kernel's policy in the kernel's field,
+    which is what a browser on the Pi gets.
+    """
+    field, policy = content_policy()
+
+    def enforce(route):
+        """Hands a document on with the policy in `field`, and anything else
+        on as it is.
+
+        @param route the request the page made, held until it is answered.
+        """
+        if route.request.resource_type != "document":
+            route.continue_()
+            return
+        answer = route.fetch()
+        route.fulfill(response=answer, headers={**answer.headers, field: policy})
+
+    context = browser.new_context(viewport=WINDOW)
+    try:
+        context.add_init_script(RECORD_VIOLATIONS)
+        context.route("**/*", enforce)
         page = context.new_page()
         open_the_desk(page, service)
         yield page

@@ -38,6 +38,7 @@ using prvsly::admin::kIdleSeconds;
 using prvsly::admin::kNoHandle;
 using prvsly::admin::kPowerPeerSeconds;
 using prvsly::admin::kReceiveBytesMax;
+using prvsly::admin::kStepSendBytesMax;
 using prvsly::admin::kWriteSeconds;
 using prvsly::admin::Listener;
 using prvsly::admin::LogSink;
@@ -64,6 +65,8 @@ constexpr std::size_t kSendAtATime = 10;
 constexpr std::size_t kReadAtATime = 100;
 constexpr std::size_t kFewBytes = 20;
 constexpr char kFiller = 'x';  // a byte a client sends that no request needs
+
+static_assert(prvsly::admin::kRigBigBytes > 2 * kStepSendBytesMax, "the rig's big body takes several steps to send, so a test sees another client answered in between");
 constexpr std::size_t kNoLimit = std::numeric_limits<std::size_t>::max();
 constexpr std::string_view kGet = "GET /api/health HTTP/1.1\r\nHost: localhost:8810\r\n\r\n";
 constexpr std::string_view kGetThenClose = "GET /api/health HTTP/1.1\r\nHost: localhost:8810\r\nConnection: close\r\n\r\n";
@@ -254,7 +257,8 @@ void TestALargeBodyLeavesTheOtherClientsTheirTurn() {
   bench.stack.Connect(big);
   bench.server.Accept(kStart);
   bench.server.Serve(kStart);
-  Check(ReadReply(big.outgoing).status == kStatusOk && !IsTheBigBody(ReadReply(big.outgoing).body), kName, "a step sends one piece of a large body, not the whole of it");
+  Check(big.outgoing.size() == kStepSendBytesMax && ReadReply(big.outgoing).status == kStatusOk, kName,
+        "a step sends as much of a large body as the step allows, piece after piece, while the socket takes it, and not the whole of it");
   Check(bench.server.Sending(), kName, "and says that the next piece waits, so the caller steps again at once");
   bench.stack.Connect(other, kOtherSource);
   bench.server.Accept(kStart);

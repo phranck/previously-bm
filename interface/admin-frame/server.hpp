@@ -6,10 +6,10 @@
  * `ConnectionTable`. A step accepts the clients that are waiting, tells the
  * frame's sets of routes the time, then serves every slot once: it reads
  * everything that has arrived into the connection, as far as the connection has
- * room, takes the event that is due from a stream, sends the piece of an answer
- * that waits, and closes a connection that is done, gone or late. A large body
- * goes out one piece a step, so every other slot is served between two of its
- * pieces. The server decides nothing about a request (the `Frame` behind the
+ * room, takes the event that is due from a stream, sends what waits of an answer
+ * as far as the socket takes it and at most `kStepSendBytesMax`, and closes a
+ * connection that is done, gone or late. A large body goes out over several
+ * steps, so every other slot is served in between. The server decides nothing about a request (the `Frame` behind the
  * connections does) and waits for nothing, so the caller decides how a step is
  * paced: the desktop waits in `poll()` for the sockets, the Pi sleeps between
  * steps, and yields only while `Sending()` or `Receiving()`.
@@ -35,6 +35,9 @@ namespace prvsly::admin {
 
 /// The seconds the server waits for the client to close its end after an answer that restarts the machine or switches it off, before the machine acts anyway: `2`.
 inline constexpr double kPowerPeerSeconds = 2.0;
+
+/// The most bytes a step sends of one client's answer: `65536`, 64 KiB. Circle's TCP on the Pi takes bytes to send while fewer than 64 KiB wait in its queue (`TCP_CONFIG_TX_THRESHOLD` in `lib/net/tcpconnection.cpp`), so a step can hand it about that much, and the bound keeps a step short for the other clients where a socket takes more, as the host's do.
+inline constexpr std::size_t kStepSendBytesMax = std::size_t{64} * 1024;
 
 /// The bytes the server reads and drops at a time from a client it waits on to close: `64`.
 inline constexpr std::size_t kLingerReadBytes = 64;
@@ -76,7 +79,7 @@ public:
   void Accept(double now);
 
   /**
-   * @brief Tells the frame's sets of routes the time (`Frame::Tick()`), so they move their work on, then serves every slot once: reads, answers, takes a stream's event, sends one piece of what waits, and closes what is done, gone or late.
+   * @brief Tells the frame's sets of routes the time (`Frame::Tick()`), so they move their work on, then serves every slot once: reads, answers, takes a stream's event, sends what waits as far as the socket and `kStepSendBytesMax` allow, and closes what is done, gone or late.
    * @param now The time in seconds.
    */
   void Serve(double now);
@@ -92,7 +95,7 @@ public:
   [[nodiscard]] Waiting WaitingFor(std::size_t slot) const;
 
   /**
-   * @brief Whether the last `Serve()` stopped a slot at the end of a piece of its answer while the socket still took bytes and the next piece already waits.
+   * @brief Whether the last `Serve()` stopped a slot at `kStepSendBytesMax` while its socket still took bytes and more of its answer waits.
    * @return `true` if so, and the caller steps again at once instead of pausing; `false` when every answer is out or every socket that has one waiting took all it could, which is the default.
    */
   [[nodiscard]] bool Sending() const { return m_bSending; }
@@ -108,7 +111,7 @@ private:
   enum class SendResult : std::uint8_t {
     kBroken,     ///< The socket failed; the caller closes the slot.
     kHeld,       ///< Nothing waits any more, or the socket takes no more for now.
-    kNextPiece,  ///< A whole piece went out and the next one waits for the next step.
+    kNextPiece,  ///< The step sent `kStepSendBytesMax`, the socket took all of it, and more waits for the next step.
   };
 
   /** @brief One slot: the client's socket and the connection over it. */
@@ -151,10 +154,10 @@ private:
   [[nodiscard]] static bool ReceiveArrived(Client &client, double now);
 
   /**
-   * @brief Sends the piece of the answer that waits, as far as the socket takes it, and stops at its end.
+   * @brief Sends what waits of the answer, piece after piece as the connection reads them (`Connection::Sent()`), as far as the socket takes it and at most `kStepSendBytesMax`.
    * @param client The slot's client, which holds a peer and a connection.
    * @param now The time in seconds.
-   * @return `SendResult::kBroken` if the socket is broken, and the caller closes the slot then; `SendResult::kNextPiece` if the piece went out whole and a body from a source has its next piece waiting; `SendResult::kHeld` otherwise.
+   * @return `SendResult::kBroken` if the socket is broken, and the caller closes the slot then; `SendResult::kNextPiece` if the step sent `kStepSendBytesMax` and more waits; `SendResult::kHeld` otherwise.
    */
   [[nodiscard]] static SendResult SendPending(Client &client, double now);
 

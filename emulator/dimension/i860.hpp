@@ -359,6 +359,8 @@ private:
   static constexpr std::uint32_t kNoInstructionPair = 0xffffffffU;
   /// The address the i860 starts at after a reset and enters at every trap: `0xffffff00`, the last 256 bytes of its address space. `reset_i860()` and `HandleTrap()` set `m_pc` to it.
   static constexpr std::uint32_t kTrapVector = 0xffffff00U;
+  /// The bits of a shift count the i860 uses: the low five, `0x1f`, as section 7.8 of Intel's i860 Programmer's Reference Manual takes shift counts modulo 32. `insn_shl()`, `insn_shr()`, `insn_shra()` and their constant forms mask their count with it, so no count of 32 or more and no negative constant reaches the C++ shift.
+  static constexpr std::uint32_t kShiftCountMask = 0x1fU;
 
   /** @brief A page's host memory, which loads and stores of the page use in place, and how its bytes lie there. */
   struct HostPage {
@@ -817,15 +819,15 @@ private:
   void insn_subs(std::uint32_t insn);
   /** @brief Executes `subs #const,isrc2,idest`, which is `insn_subs()` with the sign-extended 16-bit constant in place of `isrc1`. @param insn The instruction word. */
   void insn_subs_imm(std::uint32_t insn);
-  /** @brief Executes `shl isrc1,isrc2,idest`, which shifts `isrc2` left by the value of `isrc1`. @param insn The instruction word. */
+  /** @brief Executes `shl isrc1,isrc2,idest`, which shifts `isrc2` left by the value of `isrc1` modulo 32 (`kShiftCountMask`). @param insn The instruction word. */
   void insn_shl(std::uint32_t insn);
-  /** @brief Executes `shl #const,isrc2,idest`, which shifts `isrc2` left by the sign-extended 16-bit constant. @param insn The instruction word. */
+  /** @brief Executes `shl #const,isrc2,idest`, which is `insn_shl()` with the sign-extended 16-bit constant as the count. @param insn The instruction word. */
   void insn_shl_imm(std::uint32_t insn);
-  /** @brief Executes `shr isrc1,isrc2,idest`, which shifts `isrc2` right by the value of `isrc1`, filling with zeros, and keeps the count's low five bits in PSR.SC for `shrd`. @param insn The instruction word. */
+  /** @brief Executes `shr isrc1,isrc2,idest`, which shifts `isrc2` right by the value of `isrc1` modulo 32 (`kShiftCountMask`), filling with zeros, and keeps that count in PSR.SC for `shrd`. @param insn The instruction word. */
   void insn_shr(std::uint32_t insn);
   /** @brief Executes `shr #const,isrc2,idest`, which is `insn_shr()` with the sign-extended 16-bit constant as the count. @param insn The instruction word. */
   void insn_shr_imm(std::uint32_t insn);
-  /** @brief Executes `shra isrc1,isrc2,idest`, which shifts `isrc2` right by the value of `isrc1`, filling with its sign bit. @param insn The instruction word. */
+  /** @brief Executes `shra isrc1,isrc2,idest`, which shifts `isrc2` right by the value of `isrc1` modulo 32 (`kShiftCountMask`), filling with its sign bit. @param insn The instruction word. */
   void insn_shra(std::uint32_t insn);
   /** @brief Executes `shra #const,isrc2,idest`, which is `insn_shra()` with the sign-extended 16-bit constant as the count. @param insn The instruction word. */
   void insn_shra_imm(std::uint32_t insn);

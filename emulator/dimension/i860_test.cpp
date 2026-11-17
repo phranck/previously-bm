@@ -167,6 +167,39 @@ constexpr std::uint32_t AndNotImmediate(std::uint16_t immediate, std::uint32_t s
   return 0xd4000000U | (source2 << 21) | (destination << 16) | immediate;
 }
 
+/** @brief The word of `shl isrc1,isrc2,idest` without its registers: primary opcode `0x28`. */
+constexpr std::uint32_t kShiftLeft = 0xa0000000U;
+/** @brief The word of `shr isrc1,isrc2,idest` without its registers: primary opcode `0x2a`. */
+constexpr std::uint32_t kShiftRight = 0xa8000000U;
+/** @brief The word of `shra isrc1,isrc2,idest` without its registers: primary opcode `0x2e`. */
+constexpr std::uint32_t kShiftRightArithmetic = 0xb8000000U;
+/** @brief The bit that turns a shift's register form into its constant form, `#const,isrc2,idest`: bit 26, the lowest of the primary opcode. */
+constexpr std::uint32_t kShiftConstantForm = 1U << 26;
+
+/**
+ * @brief Encodes a shift by a register, `isrc1,isrc2,idest`.
+ * @param shift The shift: `kShiftLeft`, `kShiftRight` or `kShiftRightArithmetic`.
+ * @param source1 The register that holds the count.
+ * @param source2 The register that holds the value to shift.
+ * @param destination The register that gets the result.
+ * @return The instruction word.
+ */
+constexpr std::uint32_t ShiftByRegister(std::uint32_t shift, std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return shift | (source2 << 21) | (destination << 16) | (source1 << 11);
+}
+
+/**
+ * @brief Encodes a shift by a constant, `#const,isrc2,idest`.
+ * @param shift The shift: `kShiftLeft`, `kShiftRight` or `kShiftRightArithmetic`, whose constant form this encodes.
+ * @param count The 16-bit constant, which the decoder sign-extends.
+ * @param source2 The register that holds the value to shift.
+ * @param destination The register that gets the result.
+ * @return The instruction word.
+ */
+constexpr std::uint32_t ShiftByConstant(std::uint32_t shift, std::uint16_t count, std::uint32_t source2, std::uint32_t destination) {
+  return shift | kShiftConstantForm | (source2 << 21) | (destination << 16) | count;
+}
+
 /** @brief Encodes `ld.l #displacement(isrc2),idest`, the displacement a multiple of four. */
 constexpr std::uint32_t LoadLongAt(std::uint16_t displacement, std::uint32_t source2, std::uint32_t destination) {
   return 0x14000001U | (source2 << 21) | (destination << 16) | displacement;
@@ -1446,6 +1479,60 @@ void TestFixRounding() {
   Check(core.ReadFloat32Bits(4) == 2, kName, "fix accepts a double-precision source");
 }
 
+/** @brief The value the shift tests shift: `0x80000003`, whose sign bit tells `shra` from `shr` and whose low bits move under `shl`. */
+constexpr std::uint32_t kShiftedValue = 0x80000003U;
+/** @brief A count of `32`, the width of the operand, which the i860 takes as `0`. */
+constexpr std::uint32_t kCountOfWidth = 32;
+/** @brief A count of `33`, which the i860 takes as `1`. */
+constexpr std::uint32_t kCountPastWidth = 33;
+/** @brief The constant `0xffff`, which is `-1` once sign-extended and which the i860 takes as a count of `31`. */
+constexpr std::uint16_t kConstantMinusOne = 0xffff;
+/** @brief The lowest bit of PSR.SC, the shift count `shr` keeps for `shrd`: bit 17. */
+constexpr unsigned kPsrShiftCountShift = 17;
+/** @brief PSR.SC's five bits once shifted down by `kPsrShiftCountShift`: `0x1f`. */
+constexpr std::uint32_t kPsrShiftCountBits = 0x1fU;
+
+/**
+ * @brief Checks that `shl`, `shr` and `shra` take their count modulo 32, by a register and by a constant, as section
+ *        7.8 of Intel's i860 Programmer's Reference Manual says, and that `shr` keeps the count it used in PSR.SC.
+ *
+ * Every case shifts `r2`, which holds `kShiftedValue`, into `r4`, by `r3` in the register form.
+ */
+void TestShiftCounts() {
+  struct Case {
+    std::uint32_t instruction;                 ///< The shift.
+    std::uint32_t count;                       ///< What `r3` holds.
+    std::uint32_t result;                      ///< What `r4` holds afterwards.
+    std::optional<std::uint32_t> shift_count;  ///< What PSR.SC holds afterwards, for `shr`; none for `shl` and `shra`, which leave it.
+    const char *what;                          ///< What the check expects, in words.
+  };
+  const std::array cases{
+      Case{ShiftByRegister(kShiftLeft, 3, 2, 4), kCountOfWidth, 0x80000003U, std::nullopt, "shl by a register of 32 shifts by 0"},
+      Case{ShiftByRegister(kShiftLeft, 3, 2, 4), kCountPastWidth, 0x00000006U, std::nullopt, "shl by a register of 33 shifts by 1"},
+      Case{ShiftByConstant(kShiftLeft, kCountOfWidth, 2, 4), 0, 0x80000003U, std::nullopt, "shl by the constant 32 shifts by 0"},
+      Case{ShiftByConstant(kShiftLeft, kConstantMinusOne, 2, 4), 0, 0x80000000U, std::nullopt, "shl by the constant -1 shifts by 31"},
+      Case{ShiftByRegister(kShiftRight, 3, 2, 4), kCountOfWidth, 0x80000003U, 0, "shr by a register of 32 shifts by 0 and keeps 0 in PSR.SC"},
+      Case{ShiftByRegister(kShiftRight, 3, 2, 4), kCountPastWidth, 0x40000001U, 1, "shr by a register of 33 shifts by 1 and keeps 1 in PSR.SC"},
+      Case{ShiftByConstant(kShiftRight, kCountPastWidth, 2, 4), 0, 0x40000001U, 1, "shr by the constant 33 shifts by 1 and keeps 1 in PSR.SC"},
+      Case{ShiftByConstant(kShiftRight, kConstantMinusOne, 2, 4), 0, 0x00000001U, 31, "shr by the constant -1 shifts by 31 and keeps 31 in PSR.SC"},
+      Case{ShiftByRegister(kShiftRightArithmetic, 3, 2, 4), kCountOfWidth, 0x80000003U, std::nullopt, "shra by a register of 32 shifts by 0"},
+      Case{ShiftByRegister(kShiftRightArithmetic, 3, 2, 4), kCountPastWidth, 0xc0000001U, std::nullopt, "shra by a register of 33 shifts by 1"},
+      Case{ShiftByConstant(kShiftRightArithmetic, kCountOfWidth, 2, 4), 0, 0x80000003U, std::nullopt, "shra by the constant 32 shifts by 0"},
+      Case{ShiftByConstant(kShiftRightArithmetic, kConstantMinusOne, 2, 4), 0, 0xffffffffU, std::nullopt, "shra by the constant -1 shifts by 31"},
+  };
+  for (const Case &one : cases) {
+    Memory memory;
+    memory.Instruction(kResetPc, one.instruction);
+    memory.Instruction(kResetPc + 4, kNoOperation);
+    NdI860 core{memory};
+    core.WriteInteger(2, kShiftedValue);
+    core.WriteInteger(3, one.count);
+    core.RunCycle();
+    const std::uint32_t shift_count = (core.ReadControl(Control::Psr) >> kPsrShiftCountShift) & kPsrShiftCountBits;
+    Check(core.ReadInteger(4) == one.result && (!one.shift_count || shift_count == *one.shift_count), kName, one.what);
+  }
+}
+
 /** @brief Checks external interrupt levels, FIR after a pair, and an illegal instruction. */
 void TestInterruptAndIllegalInstruction() {
   Memory memory;
@@ -2315,6 +2402,7 @@ int main() {
   TestTrapAndDualState();
   TestConditionCodeAndKnf();
   TestFixRounding();
+  TestShiftCounts();
   TestInterruptAndIllegalInstruction();
   TestCoreEscapes();
   TestEffects();

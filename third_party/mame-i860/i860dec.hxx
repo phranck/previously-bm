@@ -2057,7 +2057,7 @@ void NdI860::insn_shl (uint32_t insn)
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = get_iregval (get_isrc1 (insn));
+	src1val = get_iregval (get_isrc1 (insn)) & kShiftCountMask;
 	set_iregval (idest, get_iregval (isrc2) << src1val);
 }
 
@@ -2069,7 +2069,7 @@ void NdI860::insn_shl_imm (uint32_t insn)
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = sign_ext (get_imm16 (insn), 16);
+	src1val = sign_ext (get_imm16 (insn), 16) & kShiftCountMask;
 	set_iregval (idest, get_iregval (isrc2) << src1val);
 }
 
@@ -2081,7 +2081,7 @@ void NdI860::insn_shr (uint32_t insn)
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = get_iregval (get_isrc1 (insn));
+	src1val = get_iregval (get_isrc1 (insn)) & kShiftCountMask;
 
 	/* The iregs array is uint32_t, so this is a logical shift.  */
 	set_iregval (idest, get_iregval (isrc2) >> src1val);
@@ -2098,7 +2098,7 @@ void NdI860::insn_shr_imm (uint32_t insn)
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = sign_ext (get_imm16 (insn), 16);
+	src1val = sign_ext (get_imm16 (insn), 16) & kShiftCountMask;
 
 	/* The iregs array is uint32_t, so this is a logical shift.  */
 	set_iregval (idest, get_iregval (isrc2) >> src1val);
@@ -2115,7 +2115,7 @@ void NdI860::insn_shra (uint32_t insn)
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = get_iregval (get_isrc1 (insn));
+	src1val = get_iregval (get_isrc1 (insn)) & kShiftCountMask;
 
 	/* The iregs array is uint32_t, so cast isrc2 to get arithmetic shift.  */
 	set_iregval (idest, (int32_t)get_iregval (isrc2) >> src1val);
@@ -2129,7 +2129,7 @@ void NdI860::insn_shra_imm (uint32_t insn)
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = sign_ext (get_imm16 (insn), 16);
+	src1val = sign_ext (get_imm16 (insn), 16) & kShiftCountMask;
 
 	/* The iregs array is uint32_t, so cast isrc2 to get arithmetic shift.  */
 	set_iregval (idest, (int32_t)get_iregval (isrc2) >> src1val);

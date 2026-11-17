@@ -251,10 +251,10 @@ class WebBuiltTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Builds the interface into a folder of its own and keeps what came out."""
-        for tool in ("esbuild", "node"):
-            if shutil.which(tool) is None:
-                raise AssertionError("%s is not on this machine" % tool)
         cls.build = load("web_build", WEB_BUILDER)
+        for tool in cls.build.TOOLS:
+            if not cls.build.available(tool):
+                raise AssertionError("%s is not on this machine" % tool)
         cls.scratch = tempfile.mkdtemp(prefix="previously-web-")
         cls.built = cls.build.build(pathlib.Path(cls.scratch))
         cls.markup = (WEB_ROOT / "index.html").read_text(encoding="utf-8")

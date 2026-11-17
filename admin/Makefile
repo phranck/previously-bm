@@ -38,8 +38,8 @@ kit:
 
 # What ships: one script, one stylesheet, a markup with no comments in it and a
 # catalog for each language the script does not carry, out of interface/.
-# Needs esbuild and node, which the Pi never does, because what this writes is
-# committed.
+# Needs node and the esbuild package-lock.json pins, which `npm ci` puts into
+# node_modules. The Pi never does, because what this writes is committed.
 web:
 	$(PYTHON) build_web.py
 

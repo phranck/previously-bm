@@ -111,6 +111,11 @@ void Frame::ServeOthers(const Request &request, Answer &answer) {
   }
 }
 
+bool Frame::RouteTakesBody(http::Method method, std::string_view path) const {
+  const auto found = std::ranges::find_if(m_Routes, [method, path](const Routes *routes) { return routes->AccessOf(method, path) != RouteAccess::kNone; });
+  return found != m_Routes.end() && (*found)->TakesBody(method, path);
+}
+
 bool Frame::Serves(http::Method method, std::string_view path) const { return OwnRouteOf(method, path) != OwnRoute::kNone || IsRegistered(m_Routes, method, path); }
 
 void Frame::Power(PowerAction action) {
@@ -129,8 +134,9 @@ void Frame::Tick(double now) {
 void Frame::Handle(const Request &request, Answer &answer) {
   ++m_nHandled;
   const http::RequestHead &head = *request.head;
-  const bool body_unread = head.content_length && *head.content_length > kBodyBytesMax;
-  if (body_unread) {
+  const bool body_follows = BodyFollows(head);
+  if (body_follows) {
+    // Only a sink reads such a body, and a refusal leaves it unread, so nothing would say where a next request begins.
     answer.CloseConnection();
   }
   if (!NamesThisMachine(head.host, m_pPlatform->Hostname())) {
@@ -142,7 +148,7 @@ void Frame::Handle(const Request &request, Answer &answer) {
     answer.Refuse(http::kStatusForbidden, kReasonAnotherOrigin);
     return;
   }
-  if (body_unread) {
+  if (body_follows && !RouteTakesBody(head.method, head.path)) {
     answer.Refuse(http::kStatusContentTooLarge, kReasonTooLarge);
     return;
   }

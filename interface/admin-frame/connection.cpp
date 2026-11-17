@@ -31,6 +31,9 @@ Connection::~Connection() {
   if (m_pLate != nullptr) {
     m_pLate->Dropped();
   }
+  if (m_pSink != nullptr) {
+    m_pSink->Abandon();
+  }
   DropSource();
 }
 
@@ -65,6 +68,10 @@ void Connection::Received(std::size_t count, double now) {  // NOLINT(bugprone-e
     return;
   }
   m_nReceived += std::min(count, Space().size());
+  if (m_pSink != nullptr) {
+    FeedSink(now);
+    return;
+  }
   Advance(now);
 }
 
@@ -194,8 +201,41 @@ void Connection::AnswerLate(double now) {
   }
 }
 
+void Connection::FeedSink(double now) {
+  const std::size_t arrived = m_nReceived - m_nSinkHead;
+  const std::size_t count = static_cast<std::size_t>(std::min<std::uint64_t>(arrived, m_nSinkLeft));
+  if (count > 0) {
+    m_pSink->Take(std::span<const char>(m_Received).subspan(m_nSinkHead, count));
+    m_nSinkLeft -= count;
+    m_dDeadline = now + kBodySeconds;
+    // The bytes after the body, the start of a next request, move up behind the kept head.
+    const std::span<char> behind_head = std::span(m_Received).subspan(m_nSinkHead, arrived);
+    std::shift_left(behind_head.begin(), behind_head.end(), static_cast<std::ptrdiff_t>(count));
+    m_nReceived -= count;
+  }
+  if (m_nSinkLeft == 0) {
+    AnswerSink(now);
+  }
+}
+
+void Connection::AnswerSink(double now) {
+  // The head stays at the start of the buffer until the body is whole, so it is read again for the log rather than kept as views into bytes that move.
+  http::RequestHead head;
+  static_cast<void>(http::ParseRequestHead({m_Received.data(), m_nSinkHead}, head));
+  std::array<char, kAnswerBodyBytesMax> storage{};
+  Answer answer(storage);
+  if (m_bSinkCloses) {
+    answer.CloseConnection();
+  }
+  std::exchange(m_pSink, nullptr)->Finish(answer);
+  Deliver(answer, head, true, now);
+  if (!m_bEnding) {
+    Consume(std::exchange(m_nSinkHead, 0));
+  }
+}
+
 void Connection::Advance(double now) {
-  if (m_bEnding || m_State == ConnectionState::kWriting || m_State == ConnectionState::kAwaiting) {
+  if (m_bEnding || m_pSink != nullptr || m_State == ConnectionState::kWriting || m_State == ConnectionState::kAwaiting) {
     return;
   }
   if (m_nReceived == 0) {
@@ -217,7 +257,7 @@ void Connection::Advance(double now) {
     Deliver(answer, head, false, now);
     return;
   }
-  const std::size_t body_bytes = head.content_length.value_or(0) <= kBodyBytesMax ? static_cast<std::size_t>(head.content_length.value_or(0)) : 0;
+  const std::size_t body_bytes = BodyFollows(head) ? 0 : static_cast<std::size_t>(head.content_length.value_or(0));
   const std::size_t request_bytes = parsed.length + body_bytes;
   if (m_nReceived < request_bytes) {
     if (m_State != ConnectionState::kBody) {
@@ -235,6 +275,15 @@ void Connection::Advance(double now) {
     m_nLateBytes = request_bytes;
     m_bLateCloses = answer.Closing();
     Enter(ConnectionState::kAwaiting, kNoDeadline, now);
+    return;
+  }
+  if (BodySink *sink = answer.Sink()) {
+    m_pSink = sink;
+    m_nSinkLeft = head.content_length.value_or(0);
+    m_nSinkHead = parsed.length;
+    m_bSinkCloses = answer.Closing();
+    Enter(ConnectionState::kBody, kBodySeconds, now);
+    FeedSink(now);
     return;
   }
   Deliver(answer, head, true, now);

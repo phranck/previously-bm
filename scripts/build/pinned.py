@@ -8,8 +8,9 @@ A file already at the target with the pinned digest is taken as it is, so
 the network is needed only the first time. Any other file there is fetched
 again from the address, through any scheme Python's urllib reads, file://
 included, and kept only if it has the digest. The firmware for the card
-(fetch_firmware.py) and the documentation's faces (docs_fonts.py) are
-fetched through it.
+(fetch_firmware.py), the documentation's faces (docs_fonts.py), its icons
+(docs_icons.py) and the hero its logo is cut from (docs_logo.py) are fetched
+through it.
 
 Only Python's standard library is needed (docs/adr/0008).
 """

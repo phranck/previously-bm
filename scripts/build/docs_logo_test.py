@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """Tests of docs_logo.py: the logo holds the board's trail and the board and
-nothing else of the hero, cut to their box, and a hero without them is
-refused.
+nothing else of the hero, cut to their box, a hero without them is refused,
+and so is a hero that is not the one pinned.
 
     python3 scripts/build/docs_logo_test.py
 """
 
+import contextlib
+import hashlib
+import io
+import os
+import pathlib
+import tempfile
 import unittest
 import xml.etree.ElementTree as ElementTree
 
@@ -59,6 +65,36 @@ class RefusedTest(unittest.TestCase):
     def test_text_that_is_not_svg_is_refused(self):
         with self.assertRaises(docs_logo.LogoError):
             docs_logo.racing_board("<html><body>Not Found")
+
+
+# The commit the test's hero stands in for.
+COMMIT = "c0ffee"
+
+
+class PinnedHeroTest(unittest.TestCase):
+    """The hero is taken from its commit, and only with its pinned digest."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        source = pathlib.Path(self.folder.name, COMMIT, "hero.svg")
+        source.parent.mkdir()
+        source.write_text(HERO, encoding="utf-8")
+        self.url = pathlib.Path(self.folder.name).as_uri() + "/{commit}/hero.svg"
+        self.cache = os.path.join(self.folder.name, "cache")
+
+    def hero(self, sha256):
+        """docs_logo.hero() of the test's hero with SHA256, its fetch line kept out of the output."""
+        with contextlib.redirect_stdout(io.StringIO()):
+            return docs_logo.hero(COMMIT, sha256, self.cache, self.url)
+
+    def test_the_hero_with_its_digest_is_taken(self):
+        self.assertEqual(self.hero(hashlib.sha256(HERO.encode("utf-8")).hexdigest()), HERO)
+
+    def test_a_hero_with_another_digest_is_refused(self):
+        with self.assertRaises(docs_logo.LogoError):
+            self.hero(hashlib.sha256(b"another hero").hexdigest())
+        self.assertEqual(os.listdir(self.cache), [])
 
 
 if __name__ == "__main__":

@@ -279,6 +279,9 @@ void NdI860::set_fregval_d (int fr, double d)
 #define GET_FSR_SE()  ((m_cregs[CR_FSR] >> 8) & 1)
 #define SET_FSR_SE(val)  (m_cregs[CR_FSR] = (m_cregs[CR_FSR] & ~(1 << 8)) | (((val) & 1) << 8))
 
+/* FSR: AO bit (FSR[14]), the adder's last-stage result overflowed:  set.  */
+#define SET_FSR_AO(val)  (m_cregs[CR_FSR] = (m_cregs[CR_FSR] & ~(1 << 14)) | (((val) & 1) << 14))
+
 
 /* Fetch an aligned instruction pair the cache does not hold, and keep it
    there unless its page traps.  */
@@ -3778,20 +3781,24 @@ void NdI860::insn_fix (uint32_t insn)
 }
 
 /* Write a conversion's integer into the low 32 bits of fdest, checking its
-   range before the cast, which is undefined outside int32_t.  */
+   range before the cast, which is undefined outside int32_t.  A source that
+   is not finite is a source exception (SE), and a finite one whose integer
+   does not fit is the adder's overflow (AO); a source that converts clears
+   both.  Either exception gives the most negative integer and, with FTE
+   set, the floating-point trap.  */
 void NdI860::WriteConvertedInteger (uint32_t fdest, double source, double integral)
 {
+	const bool valid = std::isfinite (source);
+	const bool fits = valid && integral >= static_cast<double>(INT32_MIN) && integral <= static_cast<double>(INT32_MAX);
 	int32_t converted = INT32_MIN;
-	if (std::isfinite (source) && integral >= static_cast<double>(INT32_MIN) && integral <= static_cast<double>(INT32_MAX))
+	if (fits)
 		converted = static_cast<int32_t>(integral);
-	else
+	SET_FSR_SE (valid ? 0 : 1);
+	SET_FSR_AO (valid && !fits ? 1 : 0);
+	if (!fits && GET_FSR_FTE ())
 	{
-		SET_FSR_SE (1);
-		if (GET_FSR_FTE ())
-		{
-			SET_PSR_FT (1);
-			m_pending_trap = 1;
-		}
+		SET_PSR_FT (1);
+		m_pending_trap = 1;
 	}
 	float result;
 	std::memcpy (&result, &converted, sizeof(result));

@@ -306,6 +306,20 @@ class NxDock extends HTMLElement {
   }
 
   /**
+   * Takes a tile out of the column and keeps where it stood, so the same
+   * tile taken again goes back there.
+   * @param {HTMLElement} tile
+   *
+   * For a tile whose application is no longer there to start, rather than one
+   * somebody carried out: nobody took it out of the dock, so nothing is
+   * forgotten and no `nx-undock` is raised. Where it held the keyboard, the
+   * column gives the keyboard to the tile that holds its Tab stop.
+   */
+  withdraw(tile) {
+    tile.remove();
+  }
+
+  /**
    * Asks for a tile standing for something that was let go over a free slot.
    * @param {string} value - What it stands for.
    * @param {number} slot - Where it was let go.

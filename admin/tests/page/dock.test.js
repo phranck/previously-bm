@@ -38,10 +38,11 @@ answering((route) => (route.startsWith("/api/files")
 
 layThePage();
 const { heardCapabilities } = await import("../../interface/app/capabilities.js");
-const { drawMachines } = await import("../../interface/app/viewer.js");
+const { drawMachines, watchWhatIsOffered } = await import("../../interface/app/viewer.js");
 const { watchTheApplications } = await import("../../interface/app/dock.js");
 const { t } = await import("../../interface/strings.js");
 watchTheApplications();
+watchWhatIsOffered();
 
 /* A backend with a terminal, as the Python service is, so the Terminal is an
    application the tree offers. */
@@ -125,4 +126,21 @@ test("an application whose tile leaves the dock while it runs stands on the floo
   /* Named as its tile in the dock is, so the keyboard standing on it says
      which application it is. */
   assert.equal(standing.getAttribute("title"), t("app.terminal"));
+});
+
+test("a docked application the backend stops offering leaves the dock, and comes back to its slot", async () => {
+  const dock = await loadThePage();
+  dock.dispatchEvent(new CustomEvent("nx-dock", {
+    bubbles: true, detail: { value: TERMINAL.path, slot: 4 },
+  }));
+
+  heardCapabilities({ capabilities: { terminal: false, setup: true } });
+
+  assert.ok(!tileFor(dock, TERMINAL.path), "the Terminal's tile stayed in the dock");
+  assert.deepEqual(JSON.parse(localStorage.getItem(DOCKED_KEY)), [EDITOR.path, TERMINAL.path],
+                   "the Terminal was taken out of the list as well");
+
+  heardCapabilities({ capabilities: { terminal: true, setup: true } });
+
+  assert.equal(dock.slotOf(tileFor(dock, TERMINAL.path)), 4);
 });

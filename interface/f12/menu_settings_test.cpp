@@ -11,8 +11,8 @@
 // and the time zone each way, what it shows of the settings and the Wi-Fi
 // file, the networks a scan found in order, a network chosen from them,
 // Wi-Fi written only with a network the Pi can join, and the web UI switched
-// on setting the HTTP admin's start counter back to none; and the Sound
-// panel's outputs each way and what it says plays.
+// on setting the HTTP admin's start counter back to none; the Sound panel's
+// outputs each way and what it says plays; and what the menu closes with.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -661,6 +661,17 @@ void TestUntouchedMenuChoosesTheShownSettings() {
   }
 }
 
+void TestClosing() {
+  using prvsly::machine::AfterSettings;
+  Check(f12::AfterSettingsOf(f12::Action::RestartNext) == AfterSettings::RestartNext &&
+            f12::AfterSettingsOf(f12::Action::RestartPreviously) == AfterSettings::RestartPi &&
+            f12::AfterSettingsOf(f12::Action::PowerOff) == AfterSettings::PowerOffPi,
+        kName, "Restart NeXT restarts the NeXT, Restart Previously the Pi, and Power Off switches the Pi off");
+  Check(f12::AfterSettingsOf(f12::Action::None) == AfterSettings::Nothing && f12::AfterSettingsOf(f12::Action::Hide) == AfterSettings::Nothing &&
+            f12::AfterSettingsOf(f12::Action::Eject) == AfterSettings::Nothing,
+        kName, "a menu closed without one of them, by Hide or after any other action, only closes");
+}
+
 int main() {
   TestConnection();
   TestTimeZone();
@@ -687,5 +698,6 @@ int main() {
   TestInsert();
   TestBootScreen();
   TestUntouchedMenuChoosesTheShownSettings();
+  TestClosing();
   return prvsly::test::Finish();
 }

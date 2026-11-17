@@ -564,32 +564,12 @@ Next TakeKeys() {
 }
 
 /**
- * @brief What the menu closes with, in the NeXT's settings' terms.
- * @param closing Restart NeXT, Restart Previously or Power Off, answered
- *        yes; any other action, as none, closes without more.
- * @return `RestartNext`, `RestartPi` or `PowerOffPi` for those three;
- *         `Nothing` for any other.
- */
-machine::AfterSettings AfterSettingsOf(Action closing) {
-  switch (closing) {
-    case Action::RestartNext:
-      return machine::AfterSettings::RestartNext;
-    case Action::RestartPreviously:
-      return machine::AfterSettings::RestartPi;
-    case Action::PowerOff:
-      return machine::AfterSettings::PowerOffPi;
-    default:
-      return machine::AfterSettings::Nothing;
-  }
-}
-
-/**
  * @brief Puts what the menu chose into effect once it has closed: what the
  *        Network panel changed (`NetworkPanel::Write()`), its connection as
  *        one of Previously's own settings, those saved to the card once where
  *        they changed, then the NeXT's settings and what the menu closes
  *        with, Restart NeXT, Restart Previously or Power Off where one was
- *        answered yes (`machine::CloseWithSettings()`).
+ *        answered yes (`AfterSettingsOf()`, `machine::CloseWithSettings()`).
  *
  * Restart NeXT is a request (`prvsly_next_request_restart()`), as the web
  * UI's is: the emulator starts the NeXT once for it, whether it runs or

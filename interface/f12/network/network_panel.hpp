@@ -41,7 +41,7 @@ public:
    * @brief A panel that has found no networks yet.
    * @param wifi_path The Wi-Fi file it reads and writes; `PRVSLY_WIFI_CONFIG_PATH`, the card's, by default. It outlives the panel.
    */
-  explicit NetworkPanel(const char *wifi_path = PRVSLY_WIFI_CONFIG_PATH) : m_pWifiPath(wifi_path) {}
+  explicit NetworkPanel(const char *wifi_path = PRVSLY_WIFI_CONFIG_PATH) noexcept : m_pWifiPath(wifi_path) {}
 
   /**
    * @brief Fills the panel's values as the menu opens: from Previously's own

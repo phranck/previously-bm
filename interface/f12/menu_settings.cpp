@@ -351,6 +351,19 @@ machine::NextSettings ChosenNextSettings(const MenuValues &values, const machine
   return chosen;
 }
 
+machine::AfterSettings AfterSettingsOf(Action closing) {
+  switch (closing) {
+    case Action::RestartNext:
+      return machine::AfterSettings::RestartNext;
+    case Action::RestartPreviously:
+      return machine::AfterSettings::RestartPi;
+    case Action::PowerOff:
+      return machine::AfterSettings::PowerOffPi;
+    default:
+      return machine::AfterSettings::Nothing;
+  }
+}
+
 machine::NextSettings FileMachine(const machine::NextSettings &running, std::string_view file) {
   const ConfigRead read = ParseConfig(file);
   if (!read.settings || !HoldsSection(*read.settings, kSystemSection)) {

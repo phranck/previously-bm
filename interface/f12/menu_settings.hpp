@@ -195,6 +195,16 @@ machine::NextSettings FileMachine(const machine::NextSettings &running, std::str
 machine::NextSettings ChosenNextSettings(const MenuValues &values, const machine::NextSettings &shown);
 
 /**
+ * @brief What the menu closes with, in the NeXT's settings' terms, which
+ *        `machine::CloseWithSettings()` does after the settings.
+ * @param closing Restart NeXT, Restart Previously or Power Off, answered
+ *        yes; any other action, as none, closes without more.
+ * @return `RestartNext`, `RestartPi` or `PowerOffPi` for those three;
+ *         `Nothing` for any other.
+ */
+[[nodiscard]] machine::AfterSettings AfterSettingsOf(Action closing);
+
+/**
  * @brief Keeps the Disks panel's drives and its group consistent after a
  *        value changed: the list's choice shows that drive's kind,
  *        connection and write protection, and a change of one of those is

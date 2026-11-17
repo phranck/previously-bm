@@ -5,8 +5,7 @@ Previously turns a Raspberry Pi 4 or 5 into a NeXT: the NeXT Computer (the
 It runs the Previous emulator on the bare hardware, so it starts in a couple
 of seconds and can be switched off at any time.
 
-Previously is new: it has been tested in the desktop simulator, not yet on a
-Raspberry Pi. How fast NeXTSTEP runs on a Pi is not known yet.
+Previously is new. It is tested on a Raspberry Pi 4 and a Pi 5 and in the desktop simulator, and how fast NeXTSTEP runs on each Pi is under [Speed on the Pis](#speed-on-the-pis).
 
 ## The SD card
 
@@ -37,7 +36,7 @@ Disks); then it starts from that disk.
 
 The F12 menu's *Disks* panel lists the NeXT's drives, and the group beside the list shows the drive chosen: the disk in it, and what it is.
 
-- **SCSI Disk 0 to 6**: each a hard disk, a CD-ROM or a floppy drive, or none, as its radio buttons choose, with a disk image. NeXTSTEP and OPENSTEP are installed on a hard disk image (a raw image of the whole disk), of at most 2 GB on the Pi (the C library Previously uses can't go further into a file). A hard disk put into SCSI Disk 0 of a NeXT that starts from its ROM monitor also makes it start from that disk (the Startup panel's *Start From* chooses otherwise).
+- **SCSI Disk 0 to 6**: each a hard disk, a CD-ROM or a floppy drive, or none, as its radio buttons choose, with a disk image. NeXTSTEP and OPENSTEP are installed on a hard disk image (a raw image of the whole disk). On the Pi an image can be as large as a file on the card's FAT32, which is 4 GiB less one byte. The host tests read and write an image beyond 2 GiB through the file system code the Pi runs, and on a Pi 5 such an image is attached with its whole size and NeXTSTEP starts with it in a drive. Whether the NeXT reads and writes beyond 2 GiB on a Pi is still to be checked in [#157](https://git.layered.work/phranck/previously-bm/issues/157). A hard disk put into SCSI Disk 0 of a NeXT that starts from its ROM monitor also makes it start from that disk (the Startup panel's *Start From* chooses otherwise).
 - **Optical Drive 0, 1**: the NeXT Computer's magneto-optical drives, with optical disk images, each connected or not (*Drive Connected*).
 - **Floppy Drive**: the 2.88 MB floppy drive of the 68040 machines, connected or not.
 
@@ -126,7 +125,15 @@ The NeXT Computer and NeXTcube also have a *NeXTdimension* switch. It opens the 
 
 Previous normally keeps the NeXT's time by its CPU: a busy NeXT on a Pi that can't keep up runs slow, clock and all. *Variable Speed* runs the NeXT's clock in real time instead while programs run, as Previous's own option does, so it keeps time whatever the Pi manages. A change of it restarts the NeXT. The panel says under the switch what it does as it stands: off, the NeXT keeps its exact clock; on, it runs as fast as the Pi can.
 
-Not emulated: sound input and the laser printer. With the NeXTdimension switched on, NeXTSTEP shows its 32-bit color picture in place of the cube's own. On the Pi the board's i860 runs on a core of its own, beside the one the NeXT's CPU runs on. The i860 is emulated more slowly than the real processor runs, and the NeXT's CPU keeps step with it, so NeXTSTEP slows down while the board draws: a window dragged to and fro runs at about 60 percent of full speed on a Pi 4 and at full speed on a Pi 5. While the board only waits, its i860 rests and NeXTSTEP runs at full speed on both. For color at full speed, choose the NeXTstation in Color or Turbo Color: 4096 colors on the same display, which NeXTSTEP shows in color as it is.
+Not emulated: sound input and the laser printer. With the NeXTdimension switched on, NeXTSTEP shows its 32-bit color picture in place of the cube's own. On the Pi the board's i860 runs on a core of its own, beside the one the NeXT's CPU runs on, and how fast NeXTSTEP runs with it is under Speed on the Pis, below. For color without the board, choose the NeXTstation in Color or Turbo Color: 4096 colors on the same display, which NeXTSTEP shows in color as it is.
+
+### Speed on the Pis
+
+These are the figures measured on the project's test Pis, a Raspberry Pi 4 Model B and a Raspberry Pi 5, with NeXTSTEP 3.3. Each names the issue that records it. On any Pi, the Info panel shows how fast the NeXT runs.
+
+- Without a NeXTdimension, NeXTSTEP waiting in its Workspace runs at the real machine's speed on the Pi 4, as a NeXTcube ([#209](https://git.layered.work/phranck/previously-bm/issues/209)), and on the Pi 5 ([#199](https://git.layered.work/phranck/previously-bm/issues/199)).
+- With a NeXTdimension, its i860 rests while it only waits, and NeXTSTEP then runs at the real machine's speed on both Pis. While the board draws, the NeXT's CPU keeps step with the emulated i860, so a window dragged to and fro runs at about 60 percent of the real machine's speed on the Pi 4 and at its full speed on the Pi 5 ([#207](https://git.layered.work/phranck/previously-bm/issues/207)).
+- Work that reads or writes the disk a lot, such as NeXTSTEP's file system check, runs slower than the real machine. [#20](https://git.layered.work/phranck/previously-bm/issues/20) holds the figures and the work on it.
 
 ## Display
 
@@ -162,7 +169,7 @@ test the network with one of those.
 Nothing comes in from outside: the NeXT can connect out, but other
 computers can't connect to it.
 
-Tested on a Raspberry Pi 5 with OPENSTEP 4.2.
+On the test Pis, a Raspberry Pi 4 Model B and a Raspberry Pi 5, the NeXT reaches this network as NeXTSTEP starts: packets pass both ways through SLiRP, and Previous's NetInfo and NFS servers run ([#48](https://git.layered.work/phranck/previously-bm/issues/48)).
 
 ## Networking and the web UI
 

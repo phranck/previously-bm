@@ -43,6 +43,7 @@ export const en = {
   "menu.edit": "Edit Configuration",
   "menu.keep": "Put on the Shelf",
   "menu.unkeep": "Take off the Shelf",
+  "menu.dock": "Put in the Dock",
   "menu.rename": "Rename...",
   "menu.remove": "Remove",
 

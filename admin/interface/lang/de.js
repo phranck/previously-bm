@@ -34,6 +34,7 @@ export const de = {
   "menu.edit": "Konfiguration bearbeiten",
   "menu.keep": "Auf die Ablage legen",
   "menu.unkeep": "Von der Ablage nehmen",
+  "menu.dock": "Ins Dock legen",
   "menu.rename": "Umbenennen...",
   "menu.remove": "Entfernen",
 

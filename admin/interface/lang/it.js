@@ -34,6 +34,7 @@ export const it = {
   "menu.edit": "Modifica la configurazione",
   "menu.keep": "Metti sulla mensola",
   "menu.unkeep": "Togli dalla mensola",
+  "menu.dock": "Metti nel Dock",
   "menu.rename": "Rinomina...",
   "menu.remove": "Rimuovi",
 

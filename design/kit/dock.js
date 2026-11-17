@@ -22,7 +22,10 @@ const UNDOCK_KEYS = Object.freeze(["Backspace", "Delete"]);
  * An application joins the dock the same way the other way round: its icon is
  * dragged here from the File Viewer, or its tile from the floor of the screen,
  * onto a free slot. The dock says so with `nx-dock` and whoever knows what the
- * application is builds the tile and hands it to `take`.
+ * application is builds the tile and hands it to `take`. A way in from the
+ * keyboard, such as the File Viewer's menu, asks for the tile through
+ * `askFor()` on `firstFreeSlot`, which raises the same `nx-dock` a drop there
+ * does.
  *
  * Where a tile ends up is remembered under its name, so a tile that is to
  * keep its place across a reload needs one. The Workspace tile carries
@@ -135,8 +138,27 @@ class NxDock extends HTMLElement {
    *   where every slot up to the end of the column is taken.
    */
   nextFreeSlot(tile, step) {
-    for (let slot = this.slotOf(tile) + step; slot >= 1 && slot <= this.slots; slot += step) {
-      if (this.isFree(slot, tile)) return slot;
+    return this.freeSlotFrom(this.slotOf(tile) + step, step, tile);
+  }
+
+  /** @returns {number} The free slot on the screen nearest the head of the
+   *  column, which the keyboard's way into the dock puts a tile on, or 0
+   *  where every slot on the screen is taken. */
+  get firstFreeSlot() {
+    return this.freeSlotFrom(1, 1);
+  }
+
+  /**
+   * @param {number} slot - Where to start looking, that slot included.
+   * @param {number} step - Which way to look: 1 down the column, -1 up it.
+   * @param {HTMLElement} [carried] - The tile on its way, which does not count
+   *   as being in the way of itself.
+   * @returns {number} The first free slot from `slot` that way, or 0 where
+   *   every slot up to the end of the column is taken.
+   */
+  freeSlotFrom(slot, step, carried) {
+    for (let each = slot; each >= 1 && each <= this.slots; each += step) {
+      if (this.isFree(each, carried)) return each;
     }
     return 0;
   }

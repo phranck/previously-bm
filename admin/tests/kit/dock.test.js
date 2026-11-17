@@ -8,7 +8,8 @@
  * its place is taken. A tile carried off the column leaves the dock where its
  * application is not running, or where Command is held. An application's icon
  * dragged from the File Viewer, or its tile carried from the floor, onto a
- * free slot asks for a tile there.
+ * free slot asks for a tile there. The keyboard's way in asks for one on the
+ * free slot nearest the head.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -137,6 +138,21 @@ test("a tile that finds no free slot on the screen stands on the first one below
     assert.equal(dock.slots, 1);
     assert.equal(slotOf(dock, "terminal"), 2);
     assert.equal(slotOf(dock, "grab"), 3);
+  } finally {
+    window.happyDOM.setViewport(tall);
+  }
+});
+
+test("the first free slot is the one nearest the head, and none where the screen holds no free one", () => {
+  const dock = lay(MARKUP, { dock: { places: { terminal: 2, grab: 4 } } });
+  assert.equal(dock.firstFreeSlot, 3);
+
+  const tall = { width: window.innerWidth, height: window.innerHeight };
+  window.happyDOM.setViewport({ height: 100 });
+  try {
+    const short = lay(MARKUP);
+    assert.equal(short.slots, 1);
+    assert.equal(short.firstFreeSlot, 0);
   } finally {
     window.happyDOM.setViewport(tall);
   }

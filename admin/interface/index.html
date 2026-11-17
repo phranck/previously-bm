@@ -499,8 +499,10 @@
   <p class="note" id="installer-note"></p>
 </nx-window>
 
-<!-- What a right click on a machine offers. Put where the pointer is, and
-     taken away again, so it is not carried about and not remembered. -->
+<!-- What a right click on a thing in the File Viewer offers, and the context
+     menu key on the thing the keyboard is on. Put where the pointer is, or at
+     the thing, and taken away again, so it is not carried about and not
+     remembered. -->
 <nx-menu name="machine-menu" context data-t-title="menu.machine">
   <!-- Reading before acting, and nothing between them: NeXTSTEP's own menus
        are one run of entries, with the submenu arrow and the shortcut letter
@@ -520,18 +522,25 @@
   <!-- And the one a disc carries, whose wording is whichever way round it is:
        a disc is either in the machine or it is not. -->
   <nx-menu-item name="disc" data-t="menu.insert"></nx-menu-item>
-  <!-- Last, and the only one a folder on the shelf shows. The rule that takes
-       the shadow off the foot of a menu asks for the last child, so the entry
-       that can stand alone has to be it. The page writes its wording, which is
-       one of two depending on where the thing already lies. -->
+  <!-- And the one an application carries, which is what carrying its icon
+       into the dock does. -->
+  <nx-menu-item name="dock" data-t="menu.dock"></nx-menu-item>
+  <!-- Last, and the one every thing shows, a folder or a picture on the shelf
+       alone. The rule that takes the shadow off the foot of a menu asks for
+       the last child, so the entry that can stand alone has to be it. The page
+       writes its wording, which is one of two depending on where the thing
+       already lies. -->
   <nx-menu-item name="shelf" data-t="menu.keep"></nx-menu-item>
 </nx-menu>
 
-<!-- What can be done to a picture, on a right click over one. The one entry
-     it has, because opening it is the double click and saving it needs the
-     picture in hand, which only the window showing it has. -->
+<!-- What can be done to a picture, on a right click over one or the context
+     menu key on it. Opening it is the double click and saving it needs the
+     picture in hand, which only the window showing it has, so neither is
+     here. Putting it on the shelf is, and it stands last for the reason the
+     menu above gives, with its wording written by the page. -->
 <nx-menu name="picture-menu" context data-t-title="menu.picture">
   <nx-menu-item name="delete" data-t="menu.delete"></nx-menu-item>
+  <nx-menu-item name="shelf" data-t="menu.keep"></nx-menu-item>
 </nx-menu>
 
 <!-- Preferences, as NeXTSTEP built one: a row of module pictures across the

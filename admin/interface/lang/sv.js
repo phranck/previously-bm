@@ -34,6 +34,7 @@ export const sv = {
   "menu.edit": "Redigera konfigurationen",
   "menu.keep": "Lägg på hyllan",
   "menu.unkeep": "Ta bort från hyllan",
+  "menu.dock": "Lägg i Dock",
   "menu.rename": "Byt namn...",
   "menu.remove": "Ta bort",
 

@@ -19,7 +19,7 @@ import { wasTaken } from "./outcome.js";
 import { byId, menuEntry, theMenu, theWindow } from "./page.js";
 import { askForPassword, askPanel } from "./panels.js";
 import { ask, tell } from "./service.js";
-import { drawMachines, find, root } from "./viewer.js";
+import { drawMachines, find, offerTheShelf, root } from "./viewer.js";
 import { Art, released } from "./words.js";
 
 /** @typedef {import("../answers.js").ReleaseRun} ReleaseRun */
@@ -417,7 +417,9 @@ async function deleteThePicture(name) {
 }
 
 /**
- * Offers what can be done to a picture, where one was right clicked.
+ * Offers what can be done to a picture, where one was right clicked or the
+ * context menu key asked for it: delete it, and put it on the shelf, as
+ * carrying it there does.
  * @param {Element} thing - The icon under the pointer.
  * @param {number} x @param {number} y - Where the pointer was.
  * @returns {boolean} Whether this menu was the right one for what was clicked.
@@ -438,6 +440,7 @@ function openPictureMenu(thing, x, y) {
     menu.close();
     await deleteThePicture(entry.name);
   };
+  offerTheShelf(menuEntry(menu, "shelf"), menu, thing);
   menu.openAt(x, y);
   return true;
 }

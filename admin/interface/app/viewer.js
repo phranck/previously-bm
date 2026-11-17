@@ -1,7 +1,7 @@
 /* The File Viewer: what Previously holds, and moving about in it. */
 
 import { NEAR_FLIGHT_MS, NxViewer, deskRect, fly, zoom } from "../nextstep.js";
-import { t } from "../strings.js";
+import { t, writeWords } from "../strings.js";
 import { offersWindow, whenCapabilitiesChange } from "./capabilities.js";
 import { bootFromDisk, putTheCopyBack, useTheDisc } from "./disks.js";
 import { noticeTheApplications } from "./dock.js";
@@ -19,6 +19,8 @@ import { EDITOR, machineArt } from "./words.js";
 /** @typedef {import("../answers.js").ApplicationEntry} ApplicationEntry */
 /** @typedef {import("../answers.js").MachineEntry} MachineEntry */
 /** @typedef {import("../nextstep.js").ViewerEntry} ViewerEntry */
+/** @typedef {import("../nextstep.js").NxMenu} NxMenu */
+/** @typedef {import("../nextstep.js").NxMenuItem} NxMenuItem */
 
 /** Everything this tool holds, as the service arranged it, without the
  *  applications this backend does not offer (`withWhatIsOffered()`). Until it
@@ -368,19 +370,45 @@ function folderAt(path) {
 }
 
 /**
- * Puts a machine on the viewer's shelf, or takes it off again.
- * @param {string} where - The machine's path in the tree.
- * @param {boolean} onto - True to put it there, false to take it off.
+ * Puts a thing on the viewer's shelf, or takes it off again.
+ * @param {string} where - Its path in the tree.
+ * @param {boolean} onto - True to put it there, false to take it off. Put
+ *   there again, a thing already on the shelf moves to its end.
  *
- * The shelf is for the two or three somebody actually switches between. It is
- * kept in this browser rather than on the Pi: which machines one person wants
- * to hand is not a property of the machine.
+ * The shelf is for the two or three things somebody actually goes back to. It
+ * is kept in this browser rather than on the Pi: which things one person wants
+ * to hand is not a property of the things.
  */
 function keepOnShelf(where, onto) {
   kept = kept.filter((entry) => entry !== where);
   if (onto) kept.push(where);
   writeDown(KEPT_KEY, kept);
   drawMachines();
+}
+
+/**
+ * Writes a context menu's entry for the shelf, and what choosing it does.
+ * @param {NxMenuItem} entry - The menu's `shelf` entry.
+ * @param {NxMenu} menu - The menu it stands in, which goes when the entry is
+ *   chosen.
+ * @param {Element} thing - What the menu is about: a thing on the viewer's
+ *   shelf, which the entry takes off it, or anywhere else in the viewer,
+ *   which the entry puts on it as a drop on the shelf does.
+ *
+ * One entry whichever way round it is, because it is one act, and its wording
+ * says which. The key goes with the wording, so a change of language finds
+ * what the entry is showing rather than what the markup started with.
+ */
+function offerTheShelf(entry, menu, thing) {
+  const where = thing.getAttribute("value") ?? "";
+  const onShelf = Boolean(thing.closest(".keep"));
+  const key = onShelf ? "menu.unkeep" : "menu.keep";
+  entry.dataset.t = key;
+  writeWords(entry, t(key));
+  entry.onclick = () => {
+    menu.close();
+    keepOnShelf(where, !onShelf);
+  };
 }
 
 /**
@@ -432,6 +460,7 @@ export {
   goTo,
   find,
   keepOnShelf,
+  offerTheShelf,
   markCurrent,
   wireOpening,
   watchWhatIsOffered,

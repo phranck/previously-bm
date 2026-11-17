@@ -24,7 +24,7 @@ namespace prvsly {
 /// The task's stack: `0x10000` bytes, 64 KiB. A request is answered in buffers inside the connection, so the stack holds only the calls.
 inline constexpr unsigned kAdminTaskStackBytes = 0x10000;
 
-/// How long the task sleeps between its steps while no piece of an answer waits: `5` ms. A shorter sleep answers sooner and a longer one leaves more of the core to the emulator; the emulator's frames come at 60 a second, so the scheduler gives the task a turn about every 16 ms anyway.
+/// How long the task sleeps between its steps while no piece of an answer waits and no client's bytes arrive: `5` ms. A shorter sleep answers sooner and a longer one leaves more of the core to the emulator; the emulator's frames come at 60 a second, so the scheduler gives the task a turn about every 16 ms anyway.
 inline constexpr unsigned kAdminStepMilliseconds = 5;
 
 /// How long the task sleeps while it waits for the network's address: `1` second.
@@ -45,7 +45,7 @@ public:
   AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound);
 
   /**
-   * @brief The task's work: waits until the network has its address, makes the admin, listens on the first of `kAdminPorts` that takes it, and steps the admin for ever: every `kAdminStepMilliseconds`, or after a yield to the other tasks while the next piece of an answer waits (`PiAdmin::Sending()`).
+   * @brief The task's work: waits until the network has its address, makes the admin, listens on the first of `kAdminPorts` that takes it, and steps the admin for ever: every `kAdminStepMilliseconds`, or after a yield to the other tasks while the next piece of an answer waits (`PiAdmin::Sending()`) or a client's bytes arrive (`PiAdmin::Receiving()`).
    *
    * After the admin has answered a request and run `admin::kProofSeconds`, it
    * writes the count of starts back to `admin::kStartsAfterProof`. It returns, with

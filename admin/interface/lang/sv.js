@@ -467,7 +467,6 @@ export const sv = {
   "told.picture.no-such": "Det finns ingen bild med det namnet.",
   "told.emulator.busy": "Emulatorn håller fortfarande på att stoppas eller startas. Försök igen när det är klart.",
   "told.kernel.not-startable": "Systemkärnan som den här maskinen skulle starta härnäst saknas eller är inte den installerade, så den varken startar om eller stängs av.",
-  "told.kernel.upload-out-of-order": "En del av systemkärnan följde inte på den förra. Skicka systemkärnan igen.",
   "told.kernel.upload-not-kept": "Kortet kunde inte spara systemkärnan. Den systemkärna som redan finns ligger kvar.",
   "told.file.unavailable": "Den filen finns inte på kortet eller går inte att öppna.",
   "told.file.not-written": "Filen kunde inte skrivas, så den är som den var.",

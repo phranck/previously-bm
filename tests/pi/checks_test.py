@@ -94,6 +94,8 @@ KERNEL_BANNER = "Previously 0.2.0 (%s, Previous r1858)" % KERNEL_COMMIT
 DIRTY_KERNEL_BANNER = "Previously 0.2.0 (%s-dirty, Previous r1858)" % KERNEL_COMMIT
 # The seconds a stand-in switch_on() reports until the Workspace.
 SWITCH_ON_SECONDS = 42
+# A bound for the kernel's upload below any time it can take, so even the stand-in's instant upload is too slow: `-1`.
+EVERY_UPLOAD_IS_SLOW = -1
 # The asks of the status after Return until the stand-in NeXT of PowerOffTest no longer runs: `2`, so the wait has to
 # ask again after a NeXT that still runs.
 ASKS_UNTIL_OFF = 2
@@ -674,6 +676,18 @@ class KernelTest(QuickWaits):
         self.assertEqual(len(checked), 4)
         for start in (line for line in printed.splitlines() if " start " in line):
             self.assertEqual(self.step_names(start), [checks.STEP_SHUTDOWN, checks.STEP_RESTART, checks.STEP_WORKSPACE])
+
+    def test_a_slow_upload_fails_the_series_after_the_line_of_its_start(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        with unittest.mock.patch.object(checks, "UPLOAD_SECONDS_MAX", EVERY_UPLOAD_IS_SLOW):
+            returned, checked, printed, errors = self.run_main(checks.KERNEL_OPTION, self.kernel(LOADED_KERNEL),
+                                                               checks.STARTS_OPTION, "2", "cores")
+        self.assertEqual(returned, checks.EXIT_FAILED)
+        self.assertEqual(checked, [])
+        self.assertEqual(self.calls, ["power_off", "put", ("restart", KERNEL_COMMIT), "workspace", "quiet"])
+        self.assertIn(checks.STEP_UPLOAD, printed)
+        self.assertIn("more than the %d s an upload may take" % EVERY_UPLOAD_IS_SLOW, errors)
+        self.assertIn("no check ran", errors)
 
     def step_names(self, line):
         """The names of the steps a start's LINE gives the seconds of, in their order."""

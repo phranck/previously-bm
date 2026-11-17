@@ -2,10 +2,11 @@
  * @file kernel_store.hpp
  * @brief Where an uploaded kernel is kept while it arrives, and how it takes the place of the running one.
  *
- * The owner, or the test loop, puts a new kernel on a Pi in pieces
- * (`KernelUpload`, `KernelRoutes`). The store is the Pi's side of that: a file
- * on the card that grows with each piece, and the step that puts it where the
- * firmware loads its kernel from (`PutKernelInPlace()` in `kernel_place.hpp`).
+ * The owner, or the test loop, puts a new kernel on a Pi as the body of one
+ * request (`KernelRoutes`), which the upload hands over in blocks
+ * (`KernelUpload`). The store is the Pi's side of that: a file on the card
+ * that grows with each block, and the step that puts it where the firmware
+ * loads its kernel from (`PutKernelInPlace()` in `kernel_place.hpp`).
  * The routes know nothing of the card, so `kernel_upload_test.cpp` and
  * `kernel_routes_test.cpp` test them with a store in memory.
  *
@@ -31,13 +32,13 @@ public:
 
   /**
    * @brief Starts a new kernel, dropping what an earlier start kept.
-   * @return `true` once an empty kernel is ready to take pieces; `false` if the store cannot be written.
+   * @return `true` once an empty kernel is ready to take blocks; `false` if the store cannot be written.
    */
   [[nodiscard]] virtual bool Begin() = 0;
 
   /**
-   * @brief Adds the next piece to the kernel begun.
-   * @param bytes The piece, any size.
+   * @brief Adds the next block to the kernel begun.
+   * @param bytes The block, any size.
    * @return `true` once all of it is kept; `false` if not, which leaves the kernel unusable until the next `Begin()`.
    */
   [[nodiscard]] virtual bool Append(std::span<const char> bytes) = 0;

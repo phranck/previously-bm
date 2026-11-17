@@ -2,8 +2,9 @@
  * @file routes.hpp
  * @brief A set of routes the frame asks after its own: the files of the interface, the calls a test build adds.
  *
- * The frame decides about the request first (host, origin, size) and answers
- * its own routes. A request it has no route for goes to each set it was given,
+ * The frame decides about the request first (host, origin, and a body larger
+ * than `kBodyBytesMax`, which only a route that takes it as it arrives is
+ * handed) and answers its own routes. A request it has no route for goes to each set it was given,
  * in order, and the first set that knows the route answers it. The frame, not
  * the set, makes sure a route that needs a session gets one. Every set is also
  * told the time at every step of the server, so one that keeps a history keeps
@@ -53,10 +54,22 @@ public:
 
   /**
    * @brief Answers a request for a route `AccessOf()` named, from a browser that may use it.
-   * @param request The request, its body read if it was no larger than `kBodyBytesMax`.
+   * @param request The request, its body read unless it follows unread (`BodyFollows()`), which only a route `TakesBody()` names is handed.
    * @param answer Where the answer goes; empty when called.
    */
   virtual void Handle(const Request &request, Answer &answer) = 0;
+
+  /**
+   * @brief Whether a route of the set takes a body that follows its head unread (`BodyFollows()`), as it arrives, through a sink it gives the answer (`Answer::TakeBody()`).
+   * @param method The request's method.
+   * @param path The request's path without its query.
+   * @return `false` unless the set says otherwise, and then the frame answers such a request `413` before the set sees it, so a route never acts on a body it did not get.
+   */
+  [[nodiscard]] virtual bool TakesBody(http::Method method, std::string_view path) const {
+    static_cast<void>(method);
+    static_cast<void>(path);
+    return false;
+  }
 
   /**
    * @brief Lets the set keep up with the time, whether or not anybody asks: a set that keeps a history, such as a load average, takes its sample here, and a set with work that takes minutes, such as a copy, moves it on here.

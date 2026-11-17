@@ -43,7 +43,9 @@ build's routes, and a FILE the Pi would not take, one built from uncommitted
 changes or not named as the kernel the Pi's firmware loads
 (testloop.require_deployable()), are refused before anything on the Pi
 changes. Where the kernel does not go onto the Pi after the shutdown, the
-NeXT is switched on again and no check runs.
+NeXT is switched on again and no check runs. The kernel goes onto the Pi as
+one request, and where that takes longer than UPLOAD_SECONDS_MAX, the start
+fails after its line, with the Pi running the kernel, and no check runs.
 
 With --starts N, the Pi is started N times, and the checks run after each
 start. The first start puts FILE on the Pi where --kernel names one; every
@@ -282,6 +284,10 @@ STEP_UPLOAD = "upload"
 STEP_RESTART = "restart"
 STEP_WORKSPACE = "Workspace"
 STEP_QUIET = "quiet"
+# The most seconds the kernel's upload may take before the start that put it on fails, after its line, with the Pi
+# running the kernel: `16`, about twice the slower of next4 and next5. A test kernel of 7.0 MB took 2.6 s on next4 and
+# 7.9 and 8.4 s on next5 as one request (2026-11-17), and 30 to 36 s as the 214 pieces the admin took before.
+UPLOAD_SECONDS_MAX = 16
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -1184,6 +1190,15 @@ def run_checks(host, who, commit, names):
     return held
 
 
+def require_quick_upload(host, kernel, steps):
+    """Raises CheckFailed where the upload among a start's STEPS (restart_pi()) took longer than UPLOAD_SECONDS_MAX,
+    naming KERNEL and HOST; the Pi runs the kernel then, and no check runs on it. A start without an upload passes."""
+    seconds = dict(steps).get(STEP_UPLOAD, 0)
+    if seconds > UPLOAD_SECONDS_MAX:
+        raise CheckFailed("%s took %.1f s to go onto %s, more than the %d s an upload may take; the Pi runs it, and no "
+                          "check ran" % (kernel, seconds, host, UPLOAD_SECONDS_MAX))
+
+
 def run_starts(host, who, kernel, starts, names):
     """Starts HOST STARTS times for WHO, each start followed by the checks NAMES (run_checks()), and prints a line for
     each start with its steps' seconds (steps_text()). The first start puts the kernel at KERNEL on the Pi where one is
@@ -1192,7 +1207,8 @@ def run_starts(host, who, kernel, starts, names):
     With STARTS NO_STARTS the checks run once on the NeXT as it is.
 
     Returns whether every check held, and stops after the first start whose checks did not all hold. Raises
-    CheckFailed where a start fails, as put_kernel() and restart_pi() raise it."""
+    CheckFailed where a start fails, as put_kernel() and restart_pi() raise it, and after the first start's line where
+    its upload took longer than UPLOAD_SECONDS_MAX (require_quick_upload())."""
     if starts == NO_STARTS:
         return run_checks(host, who, testloop.status(host).get("commit"), names)
     quiet = any(name in QUIET_CHECKS for name in names)
@@ -1206,6 +1222,7 @@ def run_starts(host, who, kernel, starts, names):
         else:
             steps = restart_pi(host, who, commit, quiet)
         print("%s %s start %d/%d: %s" % (host, commit, number, starts, steps_text(steps)), flush=True)
+        require_quick_upload(host, kernel, steps)
         if not run_checks(host, who, commit, names):
             return False
     return True

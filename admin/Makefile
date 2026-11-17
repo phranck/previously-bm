@@ -2,9 +2,10 @@
 #
 # The service itself uses the standard library and nothing else, so it starts
 # on a machine with no network and inside the package build. Checking it needs
-# what requirements-check.txt names, which is not on the Pi: `make venv`
-# installs it into `.venv`, and `PYTHON=.venv/bin/python3` points the checks
-# at it.
+# what requirements-check.in names, which is not on the Pi: `make lock`
+# resolves it into requirements-check.txt with the hash of every file, `make
+# venv` installs exactly that into `.venv`, and `PYTHON=.venv/bin/python3`
+# points the checks at it.
 
 PYTHON ?= python3
 # The Python the Pi runs, as ../.python-version names it for every machine
@@ -16,9 +17,10 @@ PYTEST_FLAGS ?= -q
 OXLINT ?= node_modules/.bin/oxlint
 TSC ?= node_modules/.bin/tsc
 
-.PHONY: help venv python-version run test test-dom browser lint lint-service lint-interface types check kit web clean
+.PHONY: help lock venv python-version run test test-dom browser lint lint-service lint-interface types check kit web clean
 
 help:
+	@echo 'lock     resolve requirements-check.in into requirements-check.txt, with hashes'
 	@echo 'venv     make .venv from the Python the Pi runs, with what the checks need'
 	@echo 'run      start the service in the foreground'
 	@echo 'test     run the test suite: the service, and the kit and the page against a DOM'
@@ -41,9 +43,19 @@ kit:
 web:
 	$(PYTHON) build_web.py
 
+# Every package the checks need, what each of them needs in turn, and the hash
+# of each of their files, for every platform the checks may run on and for the
+# Python the Pi runs. Needs uv (`brew install uv`), and only here: `make venv`
+# installs from what this writes with pip alone.
+lock:
+	uv pip compile --quiet --universal --generate-hashes --python-version $(PYTHON_VERSION) \
+		--custom-compile-command 'make -C admin lock' --output-file requirements-check.txt requirements-check.in
+
+# pip refuses any file whose hash requirements-check.txt does not hold, and
+# installs nothing the file does not name.
 venv:
 	python$(PYTHON_VERSION) -m venv --clear .venv
-	.venv/bin/pip install --quiet -r requirements-check.txt
+	.venv/bin/pip install --quiet --require-hashes --no-deps -r requirements-check.txt
 
 # Code that needs a newer Python than the Pi's passes every check run under
 # that newer one and fails on the Pi, so the checks refuse to start under any

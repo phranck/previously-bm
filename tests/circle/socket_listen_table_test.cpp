@@ -9,7 +9,12 @@
 // the table whose connection has ended, gives up their handles, and gives up
 // the handle of a connection it could not accept, so no handle stays held by
 // nobody, no two entries name one connection, and every entry names a
-// connection that can still be accepted.
+// connection that can still be accepted. A connection of the table counts as
+// ready to accept, and is accepted, only once its handshake is complete, so a
+// server never gets a handshake that a port scanner or a broken client
+// abandons. Accept() waits for any entry whose handshake completes, so a
+// handshake that is never completed holds up no other client, and it replaces
+// an entry whose handshake times out while it waits.
 //
 // The real socket.cpp runs on Circle's real transport layer and TCP
 // connections, against a fake network layer that takes the segments the test
@@ -31,8 +36,11 @@
 #include <circle/net/netsubsystem.h>
 #include <circle/net/socket.h>
 #include <circle/sched/scheduler.h>
+#include <circle/sched/synchronizationevent.h>
+#include <circle/timer.h>
 #include <circle/types.h>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -55,9 +63,15 @@ constexpr u16 kOtherPort = 80;             ///< The port of another socket, whic
 constexpr unsigned kBackLog = 3;           ///< Entries of the socket's listening table.
 constexpr u16 kClientPort = 40000;         ///< The port of the client the socket accepts.
 constexpr u16 kResetClientPort = 40001;    ///< The port of the client that resets a waiting connection.
+constexpr u16 kHalfOpenClientPort = 40002; ///< The port of a client whose handshake stays in SYN-RECEIVED, and the
+                                           ///< first of `kBackLog` such clients' ports where they fill the table.
 constexpr u16 kFirstProbePort = 50000;     ///< The port of the first client that counts the waiting connections.
 constexpr unsigned kProbeLimit = 10;       ///< The most clients that count; more than any table in the test has entries.
 constexpr u32 kClientSequence = 1000;      ///< The sequence number of every client's SYN.
+/// The waits of the accepting task after which the next client connects, where each wait runs out every timer: `10`,
+/// more than the six expiries of the retransmission timer that end a handshake whose SYN/ACK is never acknowledged
+/// (`MAX_RETRANSMISSIONS` in `lib/net/tcpconnection.cpp` is `5`).
+constexpr unsigned kWaitsBeforeClient = 10;
 
 /// Raw storage for an object of a Circle class whose constructor needs the whole network stack; only its member
 /// functions the test defines are called.
@@ -113,11 +127,40 @@ std::unique_ptr<CSocket> ListeningSocket(Network &network, u16 port) {
 
 /// @brief Accepts a client, as a server does.
 /// @param socket The listening socket.
+/// @param client_port Where the accepted client's port goes; `0` there if `Accept()` could not accept one. `nullptr`,
+/// the default, for none.
 /// @return The socket for the client; null if `Accept()` could not accept one.
-std::unique_ptr<CSocket> AcceptClient(CSocket &socket) {
+std::unique_ptr<CSocket> AcceptClient(CSocket &socket, u16 *client_port = nullptr) {
   CIPAddress address;
   u16 port = 0;
-  return std::unique_ptr<CSocket>(socket.Accept(&address, &port));
+  std::unique_ptr<CSocket> client(socket.Accept(&address, &port));
+  if (client_port != nullptr) {
+    *client_port = port;
+  }
+  return client;
+}
+
+/// @brief Accepts a client as `AcceptClient()` does, while the network task runs each time the accepting task waits.
+/// @param socket The listening socket.
+/// @param network_task What runs at each wait, as the network task runs on the Pi while the accepting one waits.
+/// @param client_port Where the accepted client's port goes, as `AcceptClient()` takes it; `nullptr`, the default, for
+/// none.
+/// @return The socket for the client; null if `Accept()` could not accept one.
+std::unique_ptr<CSocket> AcceptClientWhile(CSocket &socket, const std::function<void()> &network_task,
+                                           u16 *client_port = nullptr) {
+  CSynchronizationEvent::SetWaitHook(network_task);
+  auto client = AcceptClient(socket, client_port);
+  CSynchronizationEvent::SetWaitHook(nullptr);
+  return client;
+}
+
+/// @brief A client sends its SYN and the ACK of the Pi's SYN/ACK, which completes its handshake.
+/// @param network The network.
+/// @param client_port The client's port.
+void ClientConnects(Network &network, u16 client_port) {
+  const std::vector<Segment> synack = network.ClientSends(client_port, kFlagSyn, kClientSequence, 0);
+  const u32 acknowledgment = synack.size() == 1 ? synack.at(0).sequence + 1 : 0;
+  network.ClientSends(client_port, kFlagAck, kClientSequence + 1, acknowledgment);
 }
 
 /// @brief A client completes its handshake with a waiting connection and then resets it before any socket accepted
@@ -159,7 +202,7 @@ void TestAnEndedWaitingConnectionIsReplaced() {
   const unsigned reports = CLogger::Get()->Written();
   {
     auto socket = ListeningSocket(network, kPort);
-    network.ClientSends(kClientPort, kFlagSyn, kClientSequence, 0);
+    ClientConnects(network, kClientPort);
     ClientConnectsAndResets(network, kResetClientPort);
     auto first = AcceptClient(*socket);
     Check(first != nullptr, kName, "the client that connected is accepted");
@@ -179,10 +222,10 @@ void TestAnAcceptedConnectionKeepsItsHandleUntilItsSocketIsGone() {
   {
     auto socket = ListeningSocket(network, kPort);
     const std::vector<Segment> synack = network.ClientSends(kClientPort, kFlagSyn, kClientSequence, 0);
-    auto first = AcceptClient(*socket);
-    Check(first != nullptr, kName, "the client that connected is accepted");
     const u32 acknowledgment = synack.size() == 1 ? synack.at(0).sequence + 1 : 0;
     network.ClientSends(kClientPort, kFlagAck, kClientSequence + 1, acknowledgment);
+    auto first = AcceptClient(*socket);
+    Check(first != nullptr, kName, "the client that connected is accepted");
     network.ClientSends(kClientPort, kFlagReset | kFlagAck, kClientSequence + 1, acknowledgment);
     network.Process();
 
@@ -196,22 +239,102 @@ void TestAnAcceptedConnectionKeepsItsHandleUntilItsSocketIsGone() {
   Check(CLogger::Get()->Written() == reports, kName, "no call broke the rule of the handles");
 }
 
-/// @brief `Accept()` of a connection whose handshake was reset before the accepting task ran again fails, gives the
-/// handle up, and leaves as many waiting connections as the table has entries.
-void TestAnAcceptThatFailsGivesTheHandleUp() {
+/// @brief Handshakes that hold every entry of the table and time out while `Accept()` waits give their entries up:
+/// `Accept()` replaces them, accepts the next client, and leaves as many waiting connections as the table has entries.
+/// Runs last, because a socket that is not told of the timeouts waits for good, which ends the test program.
+void TestHandshakesThatTimeOutGiveTheirEntriesUp() {
   Network network(kPort);
   const unsigned reports = CLogger::Get()->Written();
   {
     auto socket = ListeningSocket(network, kPort);
-    network.ClientSends(kClientPort, kFlagSyn, kClientSequence, 0);
-    network.ClientSends(kClientPort, kFlagReset, kClientSequence + 1, 0);
-    auto none = AcceptClient(*socket);
-    Check(none == nullptr, kName, "a connection whose handshake was reset is not accepted");
+    for (unsigned entry = 0; entry < kBackLog; ++entry) {
+      network.ClientSends(static_cast<u16>(kHalfOpenClientPort + entry), kFlagSyn, kClientSequence, 0);
+    }
+    unsigned waits = 0;
+    u16 port = 0;
+    auto client = AcceptClientWhile(
+        *socket,
+        [&network, &waits] {
+          CTimer::Get()->ExpireAll();
+          network.Process();
+          if (++waits == kWaitsBeforeClient) {
+            ClientConnects(network, kClientPort);
+          }
+        },
+        &port);
+    Check(client != nullptr && port == kClientPort, kName,
+          "the next client is accepted once the handshakes that held every entry timed out");
     network.Process();
     Check(WaitingConnections(network, kPort) == kBackLog, kName, "and as many connections wait as the table has entries");
+    network.ClientSends(kClientPort, kFlagReset, kClientSequence + 1, 0);
   }
   network.Process();
   Check(CLogger::Get()->Written() == reports, kName, "no call broke the rule of the handles");
+}
+
+/// @brief The socket is ready to accept only once a handshake is complete, not while one is in SYN-RECEIVED.
+void TestTheSocketIsReadyOnlyForACompleteHandshake() {
+  Network network(kPort);
+  {
+    auto socket = ListeningSocket(network, kPort);
+    const std::vector<Segment> synack = network.ClientSends(kClientPort, kFlagSyn, kClientSequence, 0);
+    Check(socket->GetStatus().bRxReady == FALSE, kName,
+          "a handshake in SYN-RECEIVED does not make the socket ready to accept");
+    const u32 acknowledgment = synack.size() == 1 ? synack.at(0).sequence + 1 : 0;
+    network.ClientSends(kClientPort, kFlagAck, kClientSequence + 1, acknowledgment);
+    Check(socket->GetStatus().bRxReady != FALSE, kName, "the client's ACK, which completes it, does");
+    auto client = AcceptClient(*socket);
+    Check(client != nullptr, kName, "and the client is accepted");
+    network.ClientSends(kClientPort, kFlagReset, kClientSequence + 1, 0);
+  }
+  network.Process();
+}
+
+/// @brief `Accept()` takes the client whose handshake is complete, not one whose handshake waits in SYN-RECEIVED on
+/// an entry before it.
+void TestAcceptTakesTheCompleteHandshake() {
+  Network network(kPort);
+  {
+    auto socket = ListeningSocket(network, kPort);
+    network.ClientSends(kHalfOpenClientPort, kFlagSyn, kClientSequence, 0);
+    ClientConnects(network, kClientPort);
+    u16 port = 0;
+    auto client = AcceptClient(*socket, &port);
+    Check(client != nullptr && port == kClientPort, kName,
+          "Accept() takes the client whose handshake is complete, not the one in SYN-RECEIVED");
+    network.ClientSends(kHalfOpenClientPort, kFlagReset, kClientSequence + 1, 0);
+    network.ClientSends(kClientPort, kFlagReset, kClientSequence + 1, 0);
+  }
+  network.Process();
+}
+
+/// @brief `Accept()` takes a client whose handshake completes while it waits, though an entry before it holds a
+/// handshake that its client never completes.
+void TestAcceptIsNotHeldUpByAHandshakeNeverCompleted() {
+  Network network(kPort);
+  {
+    auto socket = ListeningSocket(network, kPort);
+    network.ClientSends(kHalfOpenClientPort, kFlagSyn, kClientSequence, 0);
+    bool client_connected = false;
+    u16 port = 0;
+    auto client = AcceptClientWhile(
+        *socket,
+        [&network, &client_connected] {
+          if (!client_connected) {
+            ClientConnects(network, kClientPort);
+            client_connected = true;
+            return;
+          }
+          CTimer::Get()->ExpireAll();
+          network.Process();
+        },
+        &port);
+    Check(client != nullptr && port == kClientPort, kName,
+          "Accept() takes a client whose handshake completes while it waits, not one never completed before it");
+    network.ClientSends(kHalfOpenClientPort, kFlagReset, kClientSequence + 1, 0);
+    network.ClientSends(kClientPort, kFlagReset, kClientSequence + 1, 0);
+  }
+  network.Process();
 }
 
 }  // namespace
@@ -221,6 +344,9 @@ void TestAnAcceptThatFailsGivesTheHandleUp() {
 int main() {
   TestAnEndedWaitingConnectionIsReplaced();
   TestAnAcceptedConnectionKeepsItsHandleUntilItsSocketIsGone();
-  TestAnAcceptThatFailsGivesTheHandleUp();
+  TestTheSocketIsReadyOnlyForACompleteHandshake();
+  TestAcceptTakesTheCompleteHandshake();
+  TestAcceptIsNotHeldUpByAHandshakeNeverCompleted();
+  TestHandshakesThatTimeOutGiveTheirEntriesUp();
   return prvsly::test::Finish();
 }

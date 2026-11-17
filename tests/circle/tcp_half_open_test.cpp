@@ -8,8 +8,10 @@
 // that never sends its ACK, such as a port scanner, does not hold a connection
 // for good. A peer's RST, or a SYN that opens another connection, sends a
 // connection in SYN-RECEIVED back to LISTEN only while nobody has taken it
-// over: once Accept() has handed it out or Close() was called, it ends in
-// CLOSED and tells the task that holds it, and never takes another client.
+// over: once Close() was called, it ends in CLOSED and tells the task that
+// holds it, and never takes another client. Accept() hands a connection out
+// only once its handshake is complete (tcp_accept_established_test.cpp), and
+// one it handed out never takes another client either.
 //
 // Each test drives one real CTCPConnection as the transport layer does
 // (tests/circle/tcp_connection.hpp). The timer stub (stubs/circle/timer.h)
@@ -113,11 +115,18 @@ void TestAnotherSynBeforeAcceptReturnsToListen() {
   Check(LiveTimers() == 0, kName, "with no timer");
 }
 
+/// @brief The peer completes its handshake and the Pi takes the connection over.
+/// @param connection A connection opened with `Open::kPassive`.
+void PeerConnectsAndPiAccepts(Connection &connection) {
+  const Segment synack = PeerOpens(connection);
+  connection.PeerSends(kFlagAck, kPeerSequence + 1, synack.sequence + 1);
+  Check(connection.PiAccepts() >= 0, kName, "Accept() hands the connection out once its handshake is complete");
+}
+
 /// @brief A RST after Accept() handed the connection out closes it and tells its task; it never takes another client.
 void TestAResetAfterAcceptClosesTheConnection() {
   Connection connection(kName, Open::kPassive, kOwnPort, kPeerPort);
-  PeerOpens(connection);
-  Check(connection.PiAccepts() >= 0, kName, "Accept() hands the connection out in SYN-RECEIVED");
+  PeerConnectsAndPiAccepts(connection);
 
   connection.PeerSends(kFlagReset, kPeerSequence + 1, 0);
   Check(connection.IsClosed(), kName, "a RST after Accept() closes the connection");
@@ -143,21 +152,12 @@ void TestAResetAfterCloseClosesTheConnection() {
 /// @brief A SYN that opens another connection after Accept() is answered with a RST and closes the handed-out connection.
 void TestAnotherSynAfterAcceptClosesTheConnection() {
   Connection connection(kName, Open::kPassive, kOwnPort, kPeerPort);
-  PeerOpens(connection);
-  Check(connection.PiAccepts() >= 0, kName, "Accept() hands the connection out in SYN-RECEIVED");
+  PeerConnectsAndPiAccepts(connection);
 
   const std::vector<Segment> answer = connection.PeerSends(kFlagSyn, kOtherSequence, 0);
   Check(AnyHas(answer, kFlagReset) && !AnyHas(answer, kFlagSyn), kName, "a SYN with another sequence number after Accept() is answered with a RST");
   Check(connection.IsClosed(), kName, "and closes the connection");
   Check(LiveTimers() == 0, kName, "which runs no timer");
-}
-
-/// @brief Accept() of a connection whose handshake went back to LISTEN before the accepting task ran again fails.
-void TestAnAcceptAfterTheHandshakeWasResetFails() {
-  Connection connection(kName, Open::kPassive, kOwnPort, kPeerPort);
-  PeerOpens(connection);
-  connection.PeerSends(kFlagReset, kPeerSequence + 1, 0);
-  Check(connection.PiAccepts() == -NET_ERROR_CONNECTION_RESET, kName, "Accept() of a connection that is back in LISTEN fails with a reset");
 }
 
 }  // namespace
@@ -172,6 +172,5 @@ int main() {
   TestAResetAfterAcceptClosesTheConnection();
   TestAResetAfterCloseClosesTheConnection();
   TestAnotherSynAfterAcceptClosesTheConnection();
-  TestAnAcceptAfterTheHandshakeWasResetFails();
   return prvsly::test::Finish();
 }

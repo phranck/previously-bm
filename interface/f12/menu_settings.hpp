@@ -9,7 +9,8 @@
  * Network panel the Wi-Fi file too (`core/network/wifi_config.hpp`). The menu
  * fills its values from them as it opens, keeps them consistent as they
  * change, and makes the settings they choose as it closes, which the front
- * end writes back once (`menu_front.cpp`).
+ * end writes back once (`interface/f12/front/menu_front.cpp`), the Network
+ * panel's through `interface/f12/network/network_panel.hpp`.
  *
  * Pure computation, the host tests (`scripts/build/host_tests.mk`) cover it.
  *

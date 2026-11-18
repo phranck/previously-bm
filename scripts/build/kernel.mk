@@ -77,14 +77,11 @@ STANDARD := $(PRVSLY_CXX_STANDARD)
 include $(CIRCLEHOME)/Rules.mk
 include scripts/build/compiler_cache.mk
 
-# Each compilation writes its dependency file beside its object. -MD keeps
-# vendored headers passed with -isystem, which the emulator still depends
-# on; -MP lets a removed header be replaced in the source before rebuilding.
-# The dependency file is replaced only after a successful compilation.
-# Empty dependency targets suppress Circle's separate preprocessing rules.
+# Each compilation writes its dependency file beside its object
+# (scripts/build/dependencies.mk). Empty dependency targets suppress
+# Circle's separate preprocessing rules.
+include scripts/build/dependencies.mk
 ifeq ($(strip $(CHECK_DEPS)),1)
-PRVSLY_DEPENDENCY_FLAGS = -MD -MP -MT $@ -MF $(@:.o=.d).tmp
-PRVSLY_KEEP_DEPENDENCIES = mv -f $(@:.o=.d).tmp $(@:.o=.d)
 $(OBJS): $(OBJ)/%.o: $(OBJ)/%.d
 $(DEPS): ;
 endif

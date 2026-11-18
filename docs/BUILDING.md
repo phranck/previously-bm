@@ -58,7 +58,7 @@ If `ccache` is on `PATH`, single-source compilations use it for the Arm kernels,
 | `make pi4`, `make pi5` | One kernel |
 | `make desktop` | The desktop simulator, `build/desktop/previously-sim` (below) |
 | `make test` | The host tests and the desktop simulator's (below) |
-| `make check` | The gates on both Pis and the desktop: the modules' dependencies, `clang-tidy` and Doxygen, and the host tests' coverage (below) |
+| `make check` | The gates on both Pis and the desktop: the modules' dependencies, the Python's lint, `clang-tidy` and Doxygen, and the host tests' coverage (below) |
 | `make docs` | The modules' interfaces as HTML in `build/docs/` |
 | `make card` | The SD card's boot partition in `build/card/` (below) |
 | `make card-check` | Checks `build/card/` as a release (below) |
@@ -190,7 +190,11 @@ scripts/gates/docs.sh pi5
 scripts/gates/coverage.py
 ```
 
-`make check` runs the dependency gate, `tidy.sh` and `docs.sh` for both Pis and the desktop, and the coverage gate. It builds the boards' libraries first where they aren't. `tidy.sh` and `docs.sh` also run on their own for one board.
+`make check` runs the dependency gate, the Python's lint (below), `tidy.sh` and `docs.sh` for both Pis and the desktop, and the coverage gate. It builds the boards' libraries first where they aren't. `tidy.sh` and `docs.sh` also run on their own for one board.
+
+## Python
+
+The repository's own Python, which is the scripts under `scripts/`, the tests under `tests/` and the tools under `design/`, is checked by `scripts/gates/lint.sh` with [ruff](https://docs.astral.sh/ruff/), and `make check` runs it. `ruff.toml` at the root names the rules. pyflakes' rules fail a name that is used but never defined and a function or an import defined twice, and pycodestyle's errors and warnings fail what they find. The line length is not checked. `admin/` checks its Python with flake8 (`make -C admin lint`), and `third_party/` is left out. `lint.sh` needs ruff (`brew install ruff`) and fails on any finding, which ruff prints with its file and line.
 
 ## The web UI
 
@@ -219,7 +223,7 @@ The web UI is the admin's interface: the files of `admin/web`, which `make web` 
 | `patches/`                   | Changes applied to circle-newlib and Previous ([README](../patches/README.md)); Circle itself comes from the pinned integration fork |
 | `tests/circle/`              | Host tests for Circle's integrated changes and for the interrupt stub's pushes, and the run of one against the Circle commit before its change (`red_run.py`) |
 | `scripts/build/`             | What the `Makefile` uses: the toolchain (`toolchain.mk`), each board's libraries (`libraries.mk`) and kernel (`kernel.mk`), the modules for every build (`modules.mk`), Previous and zlib (`previous_library.mk`, with their sources from their own CMake files, `previous_sources.py`), the desktop simulator (`desktop.mk`), the host tests (`host_tests.mk`), the documentation (`docs.py`, with its colors in `docs.css` and its logo in `docs-logo.svg`, written by `docs_logo.py`, `docs-layout.js`, which keeps the logo above the sidebar, `docs-search.js`, which gives the search field its keys, its icons in `docs-icons.css`, written by `docs_icons.py`, and its faces, fetched by `docs_fonts.py`), the card's firmware (`firmware.json`, `fetch_firmware.py`) and its check (`check_card.py`, with the files a release is built from in `release_inputs.py`), how a kernel's file tells a test build and a build of uncommitted changes, which `tests/pi/` reads as well (`kernel_build.py`), and the environment of a make that a script starts (`make_environment.py`) |
-| `scripts/gates/`             | The bar's flags (`bar.mk`) and files (`bar_files.sh`), the modules' dependencies (`depends.py`), `clang-tidy` (`tidy.sh`), Doxygen (`docs.sh`, `Doxyfile`, the check of its XML for undocumented enumerators in `undocumented_values.py`, and a board's Circle options for it in `circle_options.py`) and the host tests' coverage (`coverage.py`, `coverage_exempt.txt`, with what the tests on the Pi and in the simulator prove in `evidence.py`), and who can reach Circle's scheduler in a linked kernel (`scheduler_callers.py`, with the reviewed functions in `scheduler_callers.txt`) |
+| `scripts/gates/`             | The bar's flags (`bar.mk`) and files (`bar_files.sh`), the modules' dependencies (`depends.py`), the Python's lint (`lint.sh`, with its rules in `ruff.toml` at the root), `clang-tidy` (`tidy.sh`), Doxygen (`docs.sh`, `Doxyfile`, the check of its XML for undocumented enumerators in `undocumented_values.py`, and a board's Circle options for it in `circle_options.py`) and the host tests' coverage (`coverage.py`, `coverage_exempt.txt`, with what the tests on the Pi and in the simulator prove in `evidence.py`), and who can reach Circle's scheduler in a linked kernel (`scheduler_callers.py`, with the reviewed functions in `scheduler_callers.txt`) |
 | `tests/desktop/`             | The desktop simulator's tests (`run.py`) |
 | `tests/pi/`                  | Testing on the Pi (`testloop.py`), the checks of a running NeXT (`checks.py`, with the admin's TCP load in `tcp_load.py`), watching the NeXT's state as it changes (`events.py`), and telling what a screenshot shows (`screens.py`, `screens.json`) |
 

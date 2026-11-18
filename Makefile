@@ -9,8 +9,9 @@
 #   make test         the host tests (scripts/build/host_tests.mk), the
 #                     kit's and the page's tests, and the desktop simulator's
 #   make check        the gates on both Pis and the desktop: the modules'
-#                     dependencies, the interface's lint and types,
-#                     clang-tidy and Doxygen; and the host tests' coverage
+#                     dependencies, the Python's lint, the interface's lint
+#                     and types, clang-tidy and Doxygen; and the host tests'
+#                     coverage
 #   make kit, web     the generated interface files (scripts/build/admin_kit.mk)
 #   make docs         the modules' interfaces as HTML in build/docs
 #   make card         the card's boot partition in build/card, with both
@@ -71,6 +72,7 @@ test:
 check: $(foreach board,$(PRVSLY_BOARDS),$(call prvsly_libraries,$(board))) $(PRVSLY_TOOLCHAIN_GCC) $(PRVSLY_KIT_HEADERS)
 	@python3 scripts/gates/depends.py
 	@python3 scripts/build/kernel_dependencies_test.py
+	@scripts/gates/lint.sh
 	@$(MAKE) --no-print-directory kit-lint
 	@for board in $(PRVSLY_BOARDS) desktop; do \
 		scripts/gates/tidy.sh $$board || exit 1; \

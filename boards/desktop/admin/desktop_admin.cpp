@@ -13,10 +13,10 @@
 
 namespace prvsly::desktop {
 
-DesktopAdmin::DesktopAdmin(std::string config_path, admin::LogSink &log, admin::RequestDeadlines deadlines)
+DesktopAdmin::DesktopAdmin(std::string config_path, admin::LogSink &log, admin::RequestDeadlines deadlines, crypto::ScryptCost cost)
     : m_Platform(std::move(config_path)),
-      m_Workspace(crypto::ScryptWorkspaceBytes({})),
-      m_Password(m_File, m_Workspace, nullptr),
+      m_Workspace(crypto::ScryptWorkspaceBytes(cost)),
+      m_Password(m_File, m_Workspace, nullptr, cost),
       m_FolderParts{&m_Disks},
       m_Configuration(m_MachineStore, m_FolderParts, &m_Disks),
       m_StatusParts{&m_EmulatorRoutes, &m_Configuration, &m_Capabilities},

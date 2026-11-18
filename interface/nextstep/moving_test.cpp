@@ -3,9 +3,10 @@
 //
 // Tests the kit's two controls with a knob that moves (interface/nextstep/
 // slider.hpp and scroller.hpp) against how WebKit draws `nx-slider` and
-// `nx-scroller` with the kit (Playwright 1.64.1): where the trough, the
-// knob, its dimple, the ticks' lines, the arrows and the checker fall, a
-// knob scrolled to a fraction, and a scroller with nothing to scroll.
+// `nx-scroller` with the kit (Playwright 1.64.1): where the trough and its
+// edge, the knob, the scroller knob's dimple, the ticks' lines, the arrows
+// and the checker fall, a knob scrolled to a fraction, and a scroller with
+// nothing to scroll.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -79,15 +80,19 @@ void TestSlider() {
   Screen screen{kit::kLight};
   prvsly::nextstep::DrawSlider(screen.canvas, {.left = 10, .top = 10, .width = 300, .height = prvsly::nextstep::SliderHeight()},
                                {.ticks = kTicks, .at = 2, .unit = "MB"});
-  Check(prvsly::nextstep::SliderHeight() == 32, kName, "a slider is 32 tall: the ticks' line, the gap and the trough");
-  Check(screen.At(33, 30) == Color565(kit::kDark) && screen.At(309, 30) == Color565(kit::kWhite) && screen.At(32, 30) == Color565(kit::kLight),
-        kName, "the trough begins at 33, after the unit and the gap, and ends at the slider's edge");
-  Check(screen.At(161, 25) == Color565(kit::kWhite) && screen.At(160, 30) != Color565(kit::kWhite) && screen.At(182, 40) == Color565(kit::kBlack),
-        kName, "the knob stands at 161 to 182, WebKit's 160.5 put on a pixel");
-  Check(screen.Holds(kit::kDimple, {.column = 169, .row = 30}), kName, "its dimple is where WebKit draws it");
-  Check(Column(screen, 108, 22, 24, Color565(kit::kDark)) && screen.At(107, 22) == Color565(kit::kLight) &&
-            Column(screen, 172, 22, 24, Color565(kit::kDark)) && Column(screen, 235, 22, 24, Color565(kit::kDark)),
-        kName, "the ticks' lines stand at 108, 172 and 235, each middle put on a pixel");
+  Check(prvsly::nextstep::SliderHeight() == 30, kName, "a slider is 30 tall: the ticks' line, the gap and the trough");
+  Check(screen.At(33, 24) == Color565(kit::kBlack) && screen.At(309, 24) == Color565(kit::kBlack) &&
+            screen.At(33, 39) == Color565(kit::kBlack) && screen.At(309, 30) == Color565(kit::kWhite) &&
+            screen.At(100, 39) == Color565(kit::kWhite) && screen.At(32, 30) == Color565(kit::kLight),
+        kName, "the trough's slot runs from 33 to 309, black on the top and left and at both far corners, white below and right");
+  Check(screen.At(34, 25) == Color565(kit::kDark) && screen.At(35, 25) == Color565(kit::kLight) && screen.At(34, 26) == Color565(kit::kLight),
+        kName, "the checker inside the slot starts dark at its top left, as NeXTSTEP's slider does");
+  Check(screen.Holds(kit::kSliderKnob, {.column = 162, .row = 25}) && screen.At(161, 30) != Color565(kit::kWhite), kName,
+        "the knob is NeXTSTEP's picture at 162, where WebKit puts it");
+  Check(Column(screen, 43, 22, 24, Color565(kit::kDark)) && screen.At(42, 22) == Color565(kit::kLight) &&
+            Column(screen, 107, 22, 24, Color565(kit::kDark)) && Column(screen, 172, 22, 24, Color565(kit::kDark)) &&
+            Column(screen, 236, 22, 24, Color565(kit::kDark)) && Column(screen, 301, 22, 24, Color565(kit::kDark)),
+        kName, "the ticks' lines stand at 43, 107, 172, 236 and 301, each middle put on a pixel");
   const Ink chosen = screen.InkIn({.left = 160, .top = 10, .width = 24, .height = 12}, Color565(kit::kLight), Color565(kit::kBlack));
   const Ink other = screen.InkIn({.left = 36, .top = 10, .width = 16, .height = 12}, Color565(kit::kLight), Color565(kit::kDark));
   const auto has_black = [&screen](int left, int width) {
@@ -99,12 +104,12 @@ void TestSlider() {
   Check(on_baseline(chosen) && chosen.left == 166 && on_baseline(other) && has_black(160, 24) && !has_black(36, 16), kName,
         "the chosen step's figure is black and the others dark gray, standing where WebKit sets them");
 
-  // A click takes the step whose tick is nearest: the lines at 108, 172 and
-  // 235 are steps 1, 2 and 3.
+  // A click takes the step whose tick is nearest: the lines at 107, 172 and
+  // 236 are steps 1, 2 and 3.
   const Rect box{.left = 10, .top = 10, .width = 300, .height = prvsly::nextstep::SliderHeight()};
   const prvsly::nextstep::SliderView slider{.ticks = kTicks, .unit = "MB"};
   const auto step_at = [&](float column) { return prvsly::nextstep::SliderStepAt(box, slider, column); };
-  Check(step_at(108.0F) == 1 && step_at(172.0F) == 2 && step_at(235.0F) == 3 && step_at(150.0F) == 2 && step_at(130.0F) == 1,
+  Check(step_at(107.0F) == 1 && step_at(172.0F) == 2 && step_at(236.0F) == 3 && step_at(150.0F) == 2 && step_at(130.0F) == 1,
         kName, "a click takes the step whose tick stands nearest");
   Check(step_at(0.0F) == 0 && step_at(499.0F) == 4 &&
             prvsly::nextstep::SliderStepAt(box, {.ticks = std::span{kTicks}.first(1)}, 300.0F) == 0,
@@ -119,11 +124,10 @@ void TestDisabledSlider() {
   const Ink drawn = screen.InkIn(figure, Color565(kit::kLight), Color565(kit::kDark));
   Check(drawn.bottom >= figure.top && !HasColor(screen, figure, Color565(kit::kBlack)), kName,
         "a disabled slider draws its chosen figure dark gray, as the others");
-  Check(!screen.Holds(kit::kDimple, {.column = 169, .row = 30}) && screen.At(161, 25) == Color565(kit::kWhite), kName,
-        "and its knob where it stands, without the dimple to take hold of");
-  Check(!HasColor(screen, {.left = 35, .top = 26, .width = 120, .height = 12}, Color565(kit::kDark)) &&
-            screen.At(33, 30) == Color565(kit::kDark),
-        kName, "its trough light gray inside its sunken edge, as NeXTSTEP fills a disabled bar, with no checker");
+  Check(screen.Holds(kit::kSliderKnob, {.column = 162, .row = 25}), kName, "and its knob where it stands, the same picture");
+  Check(!HasColor(screen, {.left = 34, .top = 25, .width = 120, .height = 14}, Color565(kit::kDark)) &&
+            screen.At(33, 30) == Color565(kit::kBlack),
+        kName, "its trough light gray inside its slot, as NeXTSTEP fills a disabled bar, with no checker");
 }
 
 void TestScroller() {

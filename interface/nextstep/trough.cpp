@@ -33,7 +33,7 @@ void FillTrough(Canvas &canvas, const Rect &area, Point origin) {
   }
 }
 
-void DrawKnob(Canvas &canvas, const KnobLayout &knob, bool dimple) {
+void DrawKnob(Canvas &canvas, const KnobLayout &knob) {
   const auto left = static_cast<int>(std::lround(knob.left));
   const auto top = static_cast<int>(std::lround(knob.top));
   const Rect box{.left = left,
@@ -42,9 +42,6 @@ void DrawKnob(Canvas &canvas, const KnobLayout &knob, bool dimple) {
                  .height = static_cast<int>(std::lround(knob.top + knob.height)) - top};
   canvas.Fill(box, Color565(kit::kLight));
   DrawEdge(canvas, box, Edge::Raised);
-  if (!dimple) {
-    return;
-  }
   // The middle of the knob inside its border, as laid out.
   const auto middle = [](float start, float length) {
     return start + static_cast<float>(kit::kEdgeBorder) +

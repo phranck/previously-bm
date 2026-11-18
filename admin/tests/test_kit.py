@@ -10,6 +10,7 @@ import importlib.util
 import re
 
 import pytest
+from PIL import Image
 
 from conftest import INTERFACE
 
@@ -63,6 +64,29 @@ def test_every_picture_the_kit_names_is_served(build):
 
     missing = [name for name in named if not (build.PARTS / name).is_file()]
     assert missing == []
+
+
+#: A length in whole pixels, as the kit's tokens state one.
+PIXELS = re.compile(r"\s*(\d+)px\s*")
+
+#: The edges a box's height runs between: its top one and its bottom one.
+EDGES_ACROSS = 2
+
+
+def test_the_slider_knob_is_as_large_as_its_picture(build):
+    """The knob is NeXTSTEP's picture laid as its background, so the width the
+    kit gives it, and the slot inside the slider's edge that it fills, are the
+    picture's own size. A picture cut again at another size would be cropped
+    or tiled, and the travel the script works out from the width would run
+    past the end of the trough."""
+    tokens = dict(TOKEN.findall(stylesheets(build)))
+
+    def pixels(name):
+        return int(PIXELS.fullmatch(tokens[name]).group(1))
+
+    inside = pixels("--slider-height") - EDGES_ACROSS * pixels("--edge-border")
+    laid = (pixels("--slider-knob-width"), inside)
+    assert laid == Image.open(build.PARTS / "slider-knob.png").size
 
 
 #: A face a stylesheet ships, by the family its `@font-face` rule gives it.
@@ -149,9 +173,8 @@ SET_BY_A_SCRIPT = re.compile(r"setProperty\(\s*[\"'](--[\w-]+)[\"']")
 def test_every_property_a_script_names_is_declared(build):
     """The kit's scripts write `var(--name)` into the styles they set, where the
     stylesheets never see it. One that nothing declares makes the whole value
-    invalid and says nothing: the slider's knob and ticks stood at the start of
-    the trough while its script named `--knob-width` and the stylesheet had it
-    as `--slider-knob`."""
+    invalid and says nothing, so a slider's knob and ticks would all stand at
+    the start of its trough."""
     script = build.script()
     named = set(NAMED_BY_A_SCRIPT.findall(script))
     assert named, "the scripts name no property this can read"

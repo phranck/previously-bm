@@ -25,6 +25,7 @@ Pi's lease. A Pi that has no password yet takes it from claim.
     testloop.py mouse HOST DX DY [BUTTONS] --who NAME
     testloop.py card HOST on|off --who NAME
     testloop.py log HOST [FILE] --who NAME
+    testloop.py firmware-config HOST [FILE] --who NAME
     testloop.py wait HOST SCREEN [SECONDS] --who NAME
     testloop.py shutdown HOST --who NAME
     testloop.py put HOST KERNEL --who NAME
@@ -48,6 +49,10 @@ the claim code a test build answers for its screen.
 card shows the test card in place of the NeXT's picture, in the middle of
 a black display at a whole multiple of its size, as the F12 menu's picture
 is shown, or shows the NeXT's picture again.
+
+firmware-config prints the card's config.txt, or replaces it with the text
+of FILE and reads it back; the firmware reads it at the Pi's next start.
+The admin takes only a file with the prefix line a kernel install needs.
 
 build makes a test build of the kernel for a board, with make pi4 or make
 pi5, and prints its path. put copies a kernel to the card without
@@ -168,6 +173,11 @@ KERNEL_ROUTE = "/api/kernel"
 # Where a test build's admin answers the claim code its screen shows, without
 # a session (interface/admin-test/test_routes.hpp).
 CLAIM_CODE_ROUTE = "/api/test/claim-code"
+# A test build's route for the card's firmware settings, config.txt: GET
+# answers the file, POST replaces it whole with its body, which the admin
+# takes only with the prefix line a kernel install needs
+# (interface/admin-test/test_routes.hpp).
+FIRMWARE_CONFIG_ROUTE = "/api/test/firmware-config"
 # The admin's structured state of the kernel, Previous and the NeXT, which
 # every build answers while its utcp setting is on
 # (interface/admin-utcp/system_routes.hpp).
@@ -735,6 +745,23 @@ def read_older_log(host):
         return ""
 
 
+def firmware_config(host):
+    """The card's firmware settings on HOST, config.txt, as the firmware reads
+    them at its next start (FIRMWARE_CONFIG_ROUTE)."""
+    return request(host, FIRMWARE_CONFIG_ROUTE).decode("utf-8")
+
+
+def replace_firmware_config(host, text):
+    """Replaces HOST's config.txt with TEXT, which the firmware reads at the
+    Pi's next start, and reads it back. Sending TEXT again writes the same
+    file, so a request whose answer got lost is repeated. Raises Refused where
+    the admin refuses TEXT, and TestLoopError where the file read back is not
+    TEXT."""
+    request(host, FIRMWARE_CONFIG_ROUTE, text.encode("utf-8"), "POST", repeatable=True)
+    if firmware_config(host) != text:
+        raise TestLoopError("%s holds another config.txt than the one sent" % host)
+
+
 def text_since_start(current, older):
     """The text of the logs CURRENT, the file the kernel writes now, and OLDER,
     the file before it ("" for none), from the line of the last start's banner
@@ -1039,6 +1066,17 @@ def run_log(host, rest):
         sys.stdout.write(text)
 
 
+def run_firmware_config(host, rest):
+    """The firmware-config command: prints HOST's config.txt, or replaces it
+    with the text of the file REST names (replace_firmware_config())."""
+    if not rest:
+        sys.stdout.write(firmware_config(host))
+        return
+    with open(rest[0], encoding="utf-8") as config_file:
+        replace_firmware_config(host, config_file.read())
+    print("%s reads the new config.txt at its next start." % host)
+
+
 def run_deploy(host, rest):
     """The deploy command: the kernel REST names onto HOST, shut down first
     unless REST also holds --without-shutdown."""
@@ -1109,6 +1147,7 @@ COMMANDS = {
                      lambda host, rest: mouse(host, int(rest[0]), int(rest[1]), int(rest[2]) if len(rest) == 3 else 0)),
     "card": Command(lambda rest: rest in (["on"], ["off"]), lambda host, rest: card(host, rest[0] == "on")),
     "log": Command(any_arguments, run_log),
+    "firmware-config": Command(lambda rest: len(rest) in (0, 1), run_firmware_config),
     "wait": Command(lambda rest: len(rest) in (1, 2),
                     lambda host, rest: wait_for_screen(host, rest[0],
                                                        int(rest[1]) if len(rest) == 2 else WORKSPACE_WAIT_SECONDS)),

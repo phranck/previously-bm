@@ -1,6 +1,6 @@
 /**
  * @file pi_test_machine.hpp
- * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log and Wi-Fi files on the card, and the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`).
+ * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi and firmware settings files on the card, and the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -76,6 +76,19 @@ public:
   [[nodiscard]] admin::OpenedBody OpenLog() override;
 
   /**
+   * @brief The card's firmware settings as they are now, in a body of its own that no other answer is given while its connection reads it.
+   * @return A body over `admin::kConfigPath` of the size the file has now, lent until its connection gives it back; `kAbsent` if the card cannot open it; `kBusy` if `admin::kBodiesPerConnection` bodies are lent, the log's included.
+   */
+  [[nodiscard]] admin::OpenedBody OpenFirmwareConfig() override;
+
+  /**
+   * @brief Replaces `admin::kConfigPath` on the card whole, through `card::WriteReplaced()`, which holds the turn at the shared files.
+   * @param text The new file, as the route checked it.
+   * @return A `200` reply once @p text is the file; `503 test.firmware-config-not-written` if the card refused a step, and then the old file stays.
+   */
+  [[nodiscard]] TestApiReply ReplaceFirmwareConfig(std::string_view text) override;
+
+  /**
    * @brief The claim code the Pi shows on its screen.
    * @return The digits the source the constructor was given copies, in the machine's own copy, which the next call replaces; `std::nullopt` where it copies none.
    */
@@ -105,7 +118,14 @@ private:
   /// The bodies the machine lends, one per connection the admin keeps: each holds a path of `card::kPathBytes`, `640` bytes, and a FatFs file with its sector buffer of `FF_MAX_SS`, `512` bytes.
   using Bodies = admin::BodyLeases<CardFileBody, admin::kBodiesPerConnection>;
 
-  Bodies m_Logs;  ///< The log's bodies lent to answers; none lent at the start.
+  /**
+   * @brief A file on the card, in a body of its own.
+   * @param path The file's path from the card's root.
+   * @return A body over it of the size it has now, lent until its connection gives it back; `kAbsent` if the card cannot open it; `kBusy` if every body is lent.
+   */
+  [[nodiscard]] admin::OpenedBody OpenCardFile(std::string_view path);
+
+  Bodies m_Bodies;  ///< The log's and the firmware settings' bodies lent to answers; none lent at the start.
   ClaimCodeSource m_ClaimCode;  ///< Where the claim code is read, from the constructor; never null.
   std::array<char, admin::kClaimCodeDigits> m_ShownCode{};  ///< The claim code `ClaimCode()` read last, which its answer views; all `0` bytes at the start.
 };

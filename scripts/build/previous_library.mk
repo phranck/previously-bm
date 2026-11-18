@@ -26,13 +26,16 @@
 # programs built for the computer doing the build, build68k and gencpu, as
 # Previous's build does for a cross compile (src/cpu/CMakeLists.txt).
 # Every object is built again when the flags it was built with change
-# ($(B)/previous_flags). Patches in patches/previous/ are applied to a copy
-# of the files they change, $(B)/previous-patched
-# (scripts/build/previous_patches.mk).
+# ($(B)/previous_flags), and when a header it includes changes: each writes
+# its dependency file beside it as it is compiled
+# (scripts/build/dependencies.mk), and those files are read at the end of
+# this one. Patches in patches/previous/ are applied to a copy of the files
+# they change, $(B)/previous-patched (scripts/build/previous_patches.mk).
 #
 
 include scripts/build/stamp.mk
 include scripts/build/compiler_cache.mk
+include scripts/build/dependencies.mk
 include scripts/build/previous_flags.mk
 include scripts/build/previous_patches.mk
 
@@ -81,13 +84,6 @@ $(PREVIOUS_SOURCES_MK): scripts/build/previous_sources.py $(PREVIOUS)/CMakeLists
 # core's generated headers and zlib's.
 PREVIOUS_INCLUDES = $(PREVIOUS_SOURCE_INCLUDES) -I $(PREVIOUS_GEN) -I $(ZLIB) -isystem emulator/previous/dimension
 PREVIOUS_PREFIX = -include $(PRVSLY_PREVIOUS_PREFIX) $(PREVIOUS_BOARD_PREFIX)
-
-# The C++ board objects embed the local i860 adapter and the standalone core,
-# and the patched ones call the atomic access to the shared registers and
-# mark the rows of the picture stored into. Their sizes, member offsets and
-# calls must follow every local header change.
-PREVIOUS_LOCAL_HEADERS := emulator/previous/dimension/i860.hpp emulator/previous/dimension/i860cfg.h emulator/dimension/i860.hpp \
-                          emulator/previous/dimension/shared_register.hpp emulator/previous/screen/dimension_rows.hpp
 
 # The C++ board and bus sources use the project's C++ standard and no C-only
 # flags; the C sources get PREVIOUS_CFLAGS (scripts/build/previous_flags.mk).
@@ -151,13 +147,15 @@ $(addprefix $(PREVIOUS_GEN)/,$(wordlist 2,$(words $(PREVIOUS_CPUGEN_SRCS)),$(PRE
 # takes the first rule that matches).
 $(PREVIOUS_GEN_OBJS): $(PREVIOUS_GEN)/%.o: $(PREVIOUS_GEN)/%.c $(PREVIOUS_FLAGS_STAMP)
 	@echo "  CC    $<"
-	@$(call prvsly_compile,$(PREVIOUS_CC)) $(PREVIOUS_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(PREVIOUS_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 # Before the rule below: make 3.81 takes the first that matches.
 $(B)/previous/slirp/%.o: $(PREVIOUS)/slirp/%.c $(SOCKET_REDIRECT) $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $<"
-	@$(call prvsly_compile,$(PREVIOUS_CC)) $(SLIRP_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(SLIRP_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 # The files of src/ that patches/previous/ changes are built from a copy of
 # their own, SLiRP's and the NeXTdimension's with their flags. Static pattern
@@ -167,22 +165,24 @@ ifneq ($(PREVIOUS_PATCHED_OBJS),)
 $(PREVIOUS_PATCHED_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP) $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $(PREVIOUS_PATCHED_DIR)/src/$*.c"
-	@$(call prvsly_compile,$(PREVIOUS_CC)) $(PREVIOUS_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.c
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(PREVIOUS_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.c
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 endif
 
 ifneq ($(PREVIOUS_PATCHED_SLIRP_OBJS),)
 $(PREVIOUS_PATCHED_SLIRP_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP) $(SOCKET_REDIRECT) $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $(PREVIOUS_PATCHED_DIR)/src/$*.c"
-	@$(call prvsly_compile,$(PREVIOUS_CC)) $(SLIRP_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.c
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(SLIRP_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.c
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 endif
 
 ifneq ($(PREVIOUS_PATCHED_DIMENSION_OBJS),)
-$(PREVIOUS_PATCHED_DIMENSION_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP) $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP) \
-                                   $(PREVIOUS_LOCAL_HEADERS)
+$(PREVIOUS_PATCHED_DIMENSION_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP) $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CPP   $(PREVIOUS_PATCHED_DIR)/src/$*.cpp"
-	@$(call prvsly_compile,$(PREVIOUS_CXX)) $(PREVIOUS_CXX_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.cpp
+	@$(call prvsly_compile,$(PREVIOUS_CXX)) $(PREVIOUS_CXX_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.cpp
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 endif
 
 $(PREVIOUS_PATCHED_STAMP): $(call prvsly_patched_copy_inputs,$(PREVIOUS_PATCHED_DIR),$(PREVIOUS_PATCHED),$(PREVIOUS_PATCHES))
@@ -190,24 +190,40 @@ $(PREVIOUS_PATCHED_STAMP): $(call prvsly_patched_copy_inputs,$(PREVIOUS_PATCHED_
 	@touch $@
 endif
 
-$(B)/previous/%.o: $(PREVIOUS)/%.cpp $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP) $(PREVIOUS_LOCAL_HEADERS)
+$(B)/previous/%.o: $(PREVIOUS)/%.cpp $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CPP   $<"
-	@$(call prvsly_compile,$(PREVIOUS_CXX)) $(PREVIOUS_CXX_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(PREVIOUS_CXX)) $(PREVIOUS_CXX_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 $(B)/previous/%.o: $(PREVIOUS)/%.c $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $<"
-	@$(call prvsly_compile,$(PREVIOUS_CC)) $(PREVIOUS_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(PREVIOUS_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 $(B)/zlib/%.o: $(ZLIB)/%.c $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $<"
-	@$(call prvsly_compile,$(PREVIOUS_CC)) $(ZLIB_FLAGS) -c -o $@ $<
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(ZLIB_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 $(PREVIOUS_LIB): $(PREVIOUS_OBJS)
 	@echo "  AR    $@"
 	@rm -f $@
 	@$(PREVIOUS_AR) cr $@ $(PREVIOUS_OBJS)
+
+# Each object's dependency file, read where it exists. One that is missing
+# builds its object again, which writes it: an empty rule makes it, so
+# Circle's own %.d rules (its Rules.mk), which preprocess a source a second
+# time with the kernel's flags rather than Previous's, never do. Each object
+# names its own file in a rule without a pattern, which leaves the stem ($*)
+# of the patched copies' rules above as it is.
+PREVIOUS_DEPS := $(PREVIOUS_OBJS:.o=.d)
+ifeq ($(strip $(CHECK_DEPS)),1)
+$(foreach object,$(PREVIOUS_OBJS),$(eval $(object): $(object:.o=.d)))
+$(PREVIOUS_DEPS): ;
+endif
+-include $(wildcard $(PREVIOUS_DEPS))
 
 endif

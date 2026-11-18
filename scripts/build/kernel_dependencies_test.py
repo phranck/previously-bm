@@ -11,6 +11,7 @@ it changes. It never touches production source timestamps or build outputs.
 import hashlib
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 import subprocess
@@ -22,6 +23,19 @@ import make_environment
 ROOT = Path(__file__).resolve().parents[2]
 # Fixture makes own their parallel jobs, without the parent make's job server.
 MAKE_ENV = make_environment.without_parent_make()
+# Previous's host module, which says where Previous finds config.h and what
+# goes before each of its files.
+HOST_MODULE = ROOT / 'emulator/previous/host/module.mk'
+# One of its settings that Previous's build reads, name and value.
+HOST_SETTING = re.compile(r'^(PRVSLY_PREVIOUS_(?:INCLUDE|PREFIX)) := (\S+)$', re.M)
+
+
+def previous_host_variables():
+    """make's command-line settings of PRVSLY_PREVIOUS_INCLUDE and
+    PRVSLY_PREVIOUS_PREFIX, read from Previous's host module. The fixture's
+    tree links its folders, and the find in scripts/build/modules.mk does not
+    follow a link, so no module.mk of the fixture's is read."""
+    return ['%s=%s' % setting for setting in HOST_SETTING.findall(HOST_MODULE.read_text())]
 
 
 class KernelDependenciesTest(unittest.TestCase):
@@ -36,7 +50,7 @@ class KernelDependenciesTest(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix='previously-deps-')
         self.addCleanup(self.temporary.cleanup)
         self.folder = Path(self.temporary.name)
-        for name in ['scripts', 'third_party', 'emulator', 'admin']:
+        for name in ['scripts', 'third_party', 'emulator', 'admin', 'boards', 'patches']:
             (self.folder / name).symlink_to(ROOT / name, target_is_directory=True)
         self.fixtures = self.folder / 'fixtures'
         self.fixtures.mkdir()
@@ -195,6 +209,29 @@ class KernelDependenciesTest(unittest.TestCase):
         test = flags.read_text()
         self.assertIn('-DPRVSLY_TEST_API=1', test)
         self.assertNotEqual(test, release, 'the test setting must rebuild Previous objects')
+
+
+    def test_previous_objects_follow_the_headers_they_include(self):
+        """A plain object of Previous and a patched one, SLiRP's cksum.c and
+        ntp.c (patches/previous/slirp_uptime.diff), are built again when a
+        header they include changes, and only then. The header is a fixture
+        put before each of Previous's files, as the board's prefix is."""
+        self.write('previous_probe.h', '#define PREVIOUS_PROBE 1\n')
+        options = ['PREVIOUS_BOARD_PREFIX=-include boards/raspberry-pi/posix/posix.h -include fixtures/previous_probe.h']
+        options += previous_host_variables()
+        self.objects = ['build/pi4/previous/slirp/cksum.o', 'build/pi4/previous/slirp/ntp.o']
+        compiles, scans = self.build(*options)
+        self.assertEqual(len(compiles), 2)
+        self.assertEqual(scans, [], 'dependency generation must be part of compilation')
+        for obj in self.objects:
+            dependency = (self.folder / obj.replace('.o', '.d')).read_text()
+            self.assertIn('fixtures/previous_probe.h', dependency)
+            self.assertIn('emulator/previous/host/prefix.h', dependency)
+        self.assertEqual(self.build(*options), ([], []), 'an unchanged build does no compilation')
+        self.write('previous_probe.h', '#define PREVIOUS_PROBE 2\n')
+        compiles, scans = self.build(*options)
+        self.assertEqual(sorted(call[call.index('-o') + 1] for call in compiles), sorted(self.objects))
+        self.assertEqual(scans, [])
 
     def test_disabled_dependency_checking_still_compiles(self):
         compiles, scans = self.build('CHECK_DEPS=0')

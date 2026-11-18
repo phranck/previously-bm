@@ -9,15 +9,18 @@
 // path. A name of labels joined by dots is kept; NUL bytes at its end and one
 // dot after its last label are dropped; a value that is empty, too long, has
 // an empty or too long label, a label that begins or ends with a hyphen, or
-// any character but letters, digits, hyphens and dots leaves no name. A
-// renewal takes the name the server gives then, and clears it when the server
-// gives none.
+// any character but letters, digits, hyphens and dots leaves no name, and the
+// client logs each of these but an empty one. A renewal takes the name the
+// server gives then, and clears it when the server gives none.
+// `CNetConfig::SetDomainName()` takes the same names, also the one it keeps,
+// and refuses, clears and logs any other.
 //
 //   make -f scripts/build/host_tests.mk test
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
+#include <circle/logger.h>
 #include <circle/macaddress.h>
 #include <circle/net/dhcpclient.h>
 #include <circle/net/in.h>
@@ -402,6 +405,53 @@ void TestRenewal() {
   Check(g_server.requests == 2 && dropped.name.empty(), kName, "a renewal without option 15 clears the name");
 }
 
+/// The fixed part of the message with which the DHCP client ignores an option 15 that is no domain name (`lib/net/dhcpclient.cpp`).
+constexpr std::string_view kRefusedOption = "Ignoring domain name option of length";
+
+/// The fixed part of the message with which `CNetConfig::SetDomainName()` refuses a value, up to the caller's address (`lib/net/netconfig.cpp`).
+constexpr std::string_view kRefusedValue = "Domain name refused: not a valid name (caller 0x";
+
+/// @brief The messages written since the program started that contain a text, among those the client logs besides, such as its address.
+/// @param text The text.
+/// @return Their count.
+unsigned Logged(std::string_view text) { return CLogger::Get()->Containing(text); }
+
+/// @brief A refused option 15 is logged once for each reply that holds it, an OFFER and an ACK, and a valid or a missing one is not.
+void TestRefusedIsLogged() {
+  unsigned before = Logged(kRefusedOption);
+  Check(Taken("fritz box").empty() && Logged(kRefusedOption) == before + 2, kName, "a refused option 15 is logged for the OFFER and the ACK");
+  before = Logged(kRefusedOption);
+  static_cast<void>(Taken("fritz.box"));
+  static_cast<void>(RunClient(std::nullopt));
+  Check(Logged(kRefusedOption) == before, kName, "a valid option 15 and a missing one log nothing");
+  static_cast<void>(Taken(""));
+  static_cast<void>(Taken("."));
+  static_cast<void>(Taken(std::string_view("\0", 1)));
+  Check(Logged(kRefusedOption) == before, kName, "an option 15 that holds nothing but a dot or NUL bytes is no name and logs nothing");
+}
+
+/// @brief `CNetConfig::SetDomainName()` keeps a domain name, and refuses, clears and logs any other value with its caller; an empty one clears the name without a message.
+void TestSetter() {
+  CNetConfig config;
+  Check(config.SetDomainName("example.com") != FALSE && std::string(config.GetDomainName()) == "example.com", kName, "SetDomainName() keeps a domain name");
+  unsigned before = Logged(kRefusedValue);
+  Check(config.SetDomainName("bad name") == FALSE && std::string(config.GetDomainName()).empty() && Logged(kRefusedValue) == before + 1, kName,
+        "SetDomainName() refuses, clears and logs a value that is no domain name, with its caller");
+  static_cast<void>(config.SetDomainName("example.com"));
+  before = Logged(kRefusedValue);
+  Check(config.SetDomainName(Labels(4, kLabelMax).c_str()) == FALSE && std::string(config.GetDomainName()).empty() && Logged(kRefusedValue) == before + 1, kName,
+        "SetDomainName() refuses a name of more than 253 characters instead of cutting it");
+  static_cast<void>(config.SetDomainName("example.com"));
+  Check(config.SetDomainName(config.GetDomainName()) != FALSE && std::string(config.GetDomainName()) == "example.com", kName,
+        "SetDomainName() keeps the name GetDomainName() hands back to it");
+  static_cast<void>(config.SetDomainName("a.example.com"));
+  Check(config.SetDomainName(config.GetDomainName() + std::string_view("a.").size()) != FALSE && std::string(config.GetDomainName()) == "example.com", kName,
+        "SetDomainName() takes a part of the name it keeps, which overlaps where the name goes");
+  const unsigned written = CLogger::Get()->Written();
+  Check(config.SetDomainName("") != FALSE && std::string(config.GetDomainName()).empty() && CLogger::Get()->Written() == written, kName,
+        "an empty value clears the name without a message");
+}
+
 }  // namespace
 
 int main() {
@@ -411,5 +461,7 @@ int main() {
   TestLimits();
   TestRefused();
   TestRenewal();
+  TestRefusedIsLogged();
+  TestSetter();
   return prvsly::test::Finish();
 }

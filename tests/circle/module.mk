@@ -36,9 +36,11 @@ CIRCLE_TEST_FLAGS := -Itests/circle/stubs -isystem $(CIRCLE_COPY)/include -isyst
 # rebuilds every object and test that reads it.
 CIRCLE_STUB_HEADERS := $(wildcard tests/circle/stubs/circle/*.h tests/circle/stubs/circle/*/*.h)
 # The stand-in of Circle's heap (heap_stubs/circle/memory.h), for the builds
-# whose Circle code takes memory from CMemorySystem: the task test's and the
-# read-ahead tests'. It comes before Circle's headers, and each such test
-# defines the heap's functions itself.
+# whose Circle code takes memory from CMemorySystem: the task test's, the
+# read-ahead tests' and the background task test of
+# boards/raspberry-pi/kernel/module.mk, which names the folder itself. It
+# comes before Circle's headers, and each such test defines the heap's
+# functions itself.
 CIRCLE_HEAP_STUB_FLAGS := -Itests/circle/heap_stubs
 CIRCLE_HEAP_STUB_HEADERS := $(wildcard tests/circle/heap_stubs/circle/*.h)
 CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o

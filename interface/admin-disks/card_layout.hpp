@@ -60,6 +60,7 @@ inline constexpr std::string_view kIsoSignature = "CD001";
 struct Listings {
   next::CardFolder folder;   ///< A folder of copies or discs; empty at the start.
   next::CardFolder systems;  ///< A system's own folder; empty at the start.
+  next::CardFolder disks;    ///< `kDisksPath` as `AnySystemOnCard()` reads it, apart from `folder`, so a status written into an answer leaves the folder a route goes through as it was; empty at the start.
 };
 
 /**
@@ -85,6 +86,23 @@ struct Listings {
  * @return `/disks/<identifier>.dd` if that is a file; otherwise the first file of at least `kSmallestDiskBytes` in the folder its archive unpacks into, by name; none if the system is not on the card.
  */
 [[nodiscard]] std::optional<TextLine> DiskOf(DiskStore &store, const KnownSystem &system, next::CardFolder &scratch);
+
+/**
+ * @brief Whether any system's disk is on the card, as `DiskOf()` finds one, with one listing of `kDisksPath` in place of a look for each name.
+ *
+ * On the card a look for a name that is not there reads the whole folder, so
+ * looking for each system's file and folder reads `kDisksPath` twelve times on
+ * a card without a system. Here the folder is listed once, and `DiskOf()` is
+ * asked only for a system whose file or folder the listing holds, by name in
+ * any case, as the card's FAT finds names. Where the listing is not complete
+ * (`next::CardFolder::Complete()`) or the folder cannot be listed, every
+ * system is asked, so the answer is `DiskOf()`'s in every case.
+ *
+ * @param store The machine.
+ * @param listings Where `kDisksPath` is listed (`Listings::disks`) and a system's own folder (`Listings::systems`); their rows are lost.
+ * @return `true` if `DiskOf()` finds a disk for one of `kKnownSystems`.
+ */
+[[nodiscard]] bool AnySystemOnCard(DiskStore &store, Listings &listings);
 
 /** @brief What a copy's name says. */
 struct CopyName {

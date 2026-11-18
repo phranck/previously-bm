@@ -99,7 +99,7 @@ public:
   void WriteFolders(json::Writer &entries) override;
 
   /**
-   * @brief Whether any system of `kKnownSystems` has its disk on the card, as `GET /api/setup` answers `here` for each (`DiskOf()`).
+   * @brief Whether any system of `kKnownSystems` has its disk on the card, as `GET /api/setup` answers `here` for each (`DiskOf()`), from one listing of the disks folder (`AnySystemOnCard()`).
    * @return `true` at the first system whose disk is there; `false` if none is.
    */
   [[nodiscard]] bool AnySystemHere() override;

@@ -39,6 +39,8 @@ public:
   bool requests_wait = false;                             ///< Whether the drives' requests are refused, as while an earlier one waits; `false` by default.
   int boot_requests = 0;                                  ///< How often `RequestBoot()` was taken; `0` by default.
   int disc_requests = 0;                                  ///< How often `RequestDisc()` was taken; `0` by default.
+  int listings = 0;                                       ///< How often `List()` was asked, as each asks the card on the Pi; `0` by default.
+  int file_lookups = 0;                                   ///< How often `FileBytes()` was asked, as each looks for a name on the card on the Pi; `0` by default.
 
   /**
    * @brief Puts a file on the card, its folders with it.
@@ -59,6 +61,7 @@ public:
    * @return `false` for a folder there is not.
    */
   bool List(std::string_view folder, next::CardFolder &out) override {
+    ++listings;
     out.Clear();
     if (!folders.contains(folder)) {
       return false;
@@ -78,6 +81,7 @@ public:
    * @return Its bytes, or the size `declared_bytes` gives it; none for no file.
    */
   std::optional<std::uint64_t> FileBytes(std::string_view path) override {
+    ++file_lookups;
     const auto found = files.find(path);
     if (found == files.end()) {
       return std::nullopt;

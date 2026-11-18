@@ -18,7 +18,6 @@
 #include "interface/admin-http/response_head.hpp"
 #include "interface/admin-json/json_reader.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <span>
@@ -181,9 +180,7 @@ void DiskRoutes::Send(JsonBody &body, int status, std::string_view reason, Answe
 
 void DiskRoutes::WriteFolders(json::Writer &entries) { WriteFileFolders(entries, *m_pStore, m_pStore->ReadSlots(), m_Listings); }
 
-bool DiskRoutes::AnySystemHere() {
-  return std::ranges::any_of(kKnownSystems, [this](const KnownSystem &system) { return DiskOf(*m_pStore, system, m_Listings.systems).has_value(); });
-}
+bool DiskRoutes::AnySystemHere() { return AnySystemOnCard(*m_pStore, m_Listings); }
 
 void DiskRoutes::ShowSetup(Answer &answer) {
   JsonBody *body = TakeBody(answer);

@@ -75,7 +75,9 @@
  * The Pi reads it once, as it sets up the sound (`SoundOutput` in
  * `boards/raspberry-pi/kernel/host_av_pi4.cpp`), through
  * `prvsly_audio_out()`. The F12 menu's Sound panel offers `"auto"`,
- * `"hdmi"` and `"analog"`, and a change takes effect after a reboot. */
+ * `"usb"`, `"hdmi"` and `"analog"` (`kOutputValues` in
+ * `interface/f12/menu_settings.cpp`), and a change takes effect after a
+ * reboot. */
 /** @{ */
 #define PRVSLY_SETTING_AUDIO_OUT "audio_out"      /**< The key: `"audio_out"`. */
 /** The board's choice: `"auto"`, and so any value the reader doesn't know.
@@ -97,7 +99,7 @@
 #define PRVSLY_AUDIO_OUT_HEADPHONES "headphones"
 /** A USB sound device alone: `"usb"`. Without one the Pi plays no sound and
  *  logs a warning, until one is plugged in, on any socket, which then plays.
- *  The menu offers no button for it. */
+ *  The Sound panel's USB button writes it. */
 #define PRVSLY_AUDIO_OUT_USB "usb"
 /** Without the setting: `PRVSLY_AUDIO_OUT_AUTO`. */
 #define PRVSLY_SETTING_AUDIO_OUT_DEFAULT PRVSLY_AUDIO_OUT_AUTO

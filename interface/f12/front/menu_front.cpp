@@ -76,9 +76,6 @@ constexpr unsigned kRateDecimals = 2;
 /// Between a display's width and height: `" × "`, U+00D7 in UTF-8, as the
 /// mockup writes `1920 × 1080`.
 constexpr std::string_view kTimes = " \xC3\x97 ";
-/// The digits of the boot screen's time after its point: `1`, which holds
-/// its half seconds, as `"3.5"`.
-constexpr unsigned kBootTimeDecimals = 1;
 /// The digits of `scale` after its point: `2`, as `"0.85"`, which the old
 /// menu wrote too.
 constexpr unsigned kScaleDecimals = 2;
@@ -442,14 +439,8 @@ void ApplyChange(Setting changed) {
       prvsly_next_set_volume(VolumePercent(values.Choice(changed)));
       break;
     case Setting::BootScreen:
-    case Setting::BootScreenTime: {
-      const boot::BootSettings boot = ChosenBootSettings(values);
-      TextLine time;
-      time << Fixed{.value = boot.time, .decimals = kBootTimeDecimals};
-      SetSetting(PRVSLY_SETTING_BOOT_SCREEN, prvsly_boot_screen_value(boot.kind));
-      SetSetting(PRVSLY_SETTING_BOOT_SCREEN_TIME, time.CString());
+      SetSetting(PRVSLY_SETTING_BOOT_SCREEN, values.On(changed) ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF);
       break;
-    }
     default:
       break;
   }
@@ -461,7 +452,7 @@ void ApplyChange(Setting changed) {
 void ShowPreviouslySettings() {
   MenuValues &values = s_Menu.values;
   s_Menu.network.Show(values);
-  ShowBootSettings(boot::ReadBootSettings(), values);
+  values.SetOn(Setting::BootScreen, boot::BootScreenOn());
   values.SetChoice(Setting::PictureSize,
                    PictureSizeChoice(prvsly_setting_real(PRVSLY_SETTING_SCALE, PRVSLY_SETTING_SCALE_DEFAULT)));
   values.SetChoice(Setting::Resolution,

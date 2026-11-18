@@ -1,14 +1,16 @@
 /**
  * @file boot_picture.hpp
- * @brief One frame of the boot screen drawn: black, the board's speed
- *        streaks, the board and the wordmark under it.
+ * @brief The boot screen drawn: the gradient over the whole picture, and the
+ *        device and the wordmark laid over it at how much of them shows.
  *
- * The board stands a quarter of its height above the middle of the picture's
- * rows and moves across it as `core/boot/boot_motion.hpp` says; its streaks
- * are the left half of its trail (`core/boot/boot_trail.hpp`) squeezed to the
- * columns the frame gives them, ending where the board begins; the wordmark
- * stands centered under it, as phranck approved it on the mockup
- * (`docs/f12-mockup/boot.html`).
+ * Every pixel is worked out finer than RGB565 and dithered into it
+ * (`core/picture/dither.hpp`), so neither the dark gradient nor the photo
+ * shows steps. A part keeps the gradient's colors under it, worked out once
+ * (`BackdropUnder()`), and is laid over them, so a fade draws only the part's
+ * box each frame and its pixels come out as they would with the whole
+ * picture drawn at once. Where the parts stand is
+ * `core/boot/boot_layout.hpp`'s.
+ *
  * Knows nothing of a board or a screen, so `boot_picture_test.cpp` tests it
  * on the host.
  *
@@ -18,50 +20,53 @@
 #ifndef PRVSLY_INTERFACE_BOOT_BOOT_PICTURE_HPP_
 #define PRVSLY_INTERFACE_BOOT_BOOT_PICTURE_HPP_
 
-#include "core/boot/boot_motion.hpp"
+#include "core/boot/boot_layout.hpp"
+#include "core/picture/resample.hpp"
 #include "interface/nextstep/canvas.hpp"
 
-#include "prvsly_kit_pictures.hpp"
+#include <span>
 
 namespace prvsly::boot {
 
-/// The rows between the board's last row and the wordmark's first: `28`, as
-/// far as the line stood under the board in the boot picture Linux shows.
-inline constexpr int kWordmarkGap = 28;
-
-/**
- * @brief What the boot screen is drawn from. The pictures are the caller's
- *        and outlive every frame drawn from them.
- */
-struct Scene {
-  /// The board's drawing (`nextstep::BoardPicture()` at `BoardSize::Boot`);
-  /// `nullptr`, none, by default, which draws nothing.
-  const kit::Picture *board = nullptr;
-  /// Its trail (`Trail()`), `kTrailWidths` times the board's width and as
-  /// tall; `nullptr` by default, and a trail of another size, draw no
-  /// streaks.
-  const kit::Picture *trail = nullptr;
-  /// The wordmark (`kit::kWordmarkX3`); `nullptr` by default draws none.
-  const kit::Picture *wordmark = nullptr;
+/** @brief A part laid over the gradient: the device's photo or the wordmark,
+ *         as large as it is drawn. */
+struct Part {
+  /// Where it stands on the picture, as large as its pixels; empty by
+  /// default, which draws nothing.
+  Box box;
+  /// Its pixels, row after row, premultiplied, `box.width` times
+  /// `box.height` of them; none by default. Any other count draws nothing.
+  std::span<const av::FinePixel> pixels{};
+  /// The gradient's colors under it, row after row, as many as its pixels
+  /// (`BackdropUnder()`); none by default. Any other count draws nothing.
+  std::span<const av::FineColor> under{};
 };
 
 /**
- * @brief The row the board's top stands on.
- * @param canvas_height The picture's rows.
- * @param board_height The board's rows.
- * @return The row that puts the board a quarter of its height above the
- *         middle of the picture's rows, half a row rounding up.
+ * @brief Draws the gradient over the whole canvas.
+ * @param canvas Where.
+ * @param layout Where its middle is and how far it reaches.
  */
-[[nodiscard]] int BoardTop(int canvas_height, int board_height);
+void DrawBackdrop(nextstep::Canvas &canvas, const Layout &layout);
 
 /**
- * @brief Draws one frame of the boot screen over the whole canvas.
- * @param canvas Where; it is painted black first.
- * @param scene What it is drawn from.
- * @param frame The board's place, its streaks and how much of the board and
- *        of the wordmark shows (`FrameAt()`).
+ * @brief The gradient's colors in a box, which a part is laid over.
+ * @param layout Where its middle is and how far it reaches.
+ * @param box The box, any; its pixels past the picture's edges are
+ *        worked out as well, though nothing draws them.
+ * @param under Where the colors go, row after row, `box.width` times
+ *        `box.height` of them; for another count nothing is written.
  */
-void DrawFrame(nextstep::Canvas &canvas, const Scene &scene, const Frame &frame);
+void BackdropUnder(const Layout &layout, const Box &box, std::span<av::FineColor> under);
+
+/**
+ * @brief Draws a part over the gradient under it, in its box.
+ * @param canvas Where; what falls outside it is left out.
+ * @param part The part.
+ * @param shown How much of it shows, `0`, none, which draws the gradient
+ *        alone, to `1`, all; outside, the nearer end.
+ */
+void DrawPart(nextstep::Canvas &canvas, const Part &part, double shown);
 
 }  // namespace prvsly::boot
 

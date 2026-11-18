@@ -4,8 +4,10 @@ out the speed from two readings of the structured state, waiting for the F12
 menu and for the NeXT to run in that state, shutting NeXTSTEP down from its
 Power panel, switching the NeXT on, putting a kernel on the Pi with --kernel,
 finding the title bar, the pointer and the drag, counting the pixels in
-which two pictures differ with ImageMagick, and reading the TCP faults from
-the log the tcp check's load wrote.
+which two pictures differ with ImageMagick, reading the TCP faults from the
+log the tcp check's load wrote, and reading the window a connection's peer
+offers, from a listener on this Mac where its sockets give
+TCP_CONNECTION_INFO.
 
     python3 tests/pi/checks_test.py
 
@@ -23,6 +25,7 @@ import json
 import math
 import os
 import shutil
+import socket
 import tempfile
 import time
 import unittest
@@ -109,6 +112,14 @@ TCP_PHASE = "reset handshakes"
 LOG_BEFORE = "00:00:01.00 net: Link is Up\n00:00:03.00 dhcp: IP address is 192.168.178.44\n"
 TCP_FAULT_LINE = "00:01:12.40 tcp: Unexpected state 3 at line 1406\n"
 HANDLE_FAULT_LINE = "00:01:12.41 transport: Handle 7 names no connection in use (caller 0x80412c)\n"
+
+# The address WindowTest's listener takes a port on: this Mac's own, `127.0.0.1`.
+LOOPBACK = "127.0.0.1"
+# Where among the fields checks.CONNECTION_INFO_START reads `tcpi_maxseg` is, the connection's segment size in bytes,
+# which the system also gives as TCP_MAXSEG: `7`.
+MAXSEG_FIELD = 7
+# The window the stand-in admin of WindowTest offers, in bytes: `64240`, as the Pi's stack offers it.
+PI_WINDOW = 64240
 
 
 def clock(cycles):
@@ -1023,6 +1034,49 @@ class TcpTest(unittest.TestCase):
         with self.assertRaises(checks.CheckFailed) as raised:
             self.check([self.HELD], workspace=False)
         self.assertIn("the Workspace is not on the screen afterwards", str(raised.exception))
+
+
+@unittest.skipUnless(checks.CONNECTION_INFO_OPTION, "this system's sockets give no TCP_CONNECTION_INFO")
+class WindowTest(unittest.TestCase):
+    """The window check reads the window a listener on this Mac offers from a connection to it, and fails where the
+    window is smaller than the least or the listener takes no connection."""
+
+    def setUp(self):
+        self.listener = socket.socket()
+        self.addCleanup(self.listener.close)
+        self.listener.bind((LOOPBACK, 0))
+        self.listener.listen()
+        self.address = self.listener.getsockname()
+
+    def check(self, least):
+        """Runs the window check on PI, whose admin is the listener, with LEAST as the fewest bytes the window may
+        hold, and returns its line."""
+        with unittest.mock.patch.object(testloop, "answering_address", return_value=self.address), \
+                unittest.mock.patch.object(checks, "WINDOW_BYTES_MIN", least):
+            return checks.check_window(PI)
+
+    def test_the_window_is_read_where_the_header_puts_it(self):
+        # tcpi_maxseg comes from the same layout as tcpi_snd_wnd, and the system gives it as TCP_MAXSEG as well.
+        with socket.create_connection(self.address) as connection:
+            info = connection.getsockopt(socket.IPPROTO_TCP, checks.CONNECTION_INFO_OPTION,
+                                         checks.CONNECTION_INFO_START.size)
+            segment = connection.getsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG)
+        self.assertEqual(checks.CONNECTION_INFO_START.unpack_from(info)[MAXSEG_FIELD], segment)
+        self.assertGreater(checks.offered_window(info), segment)
+
+    def test_a_window_of_the_least_passes_and_one_smaller_fails(self):
+        # Two connections to one listener can be offered different windows, so the window read is given.
+        with unittest.mock.patch.object(checks, "offered_window", return_value=PI_WINDOW):
+            self.assertEqual(self.check(PI_WINDOW), "the admin offers a window of %d bytes" % PI_WINDOW)
+            with self.assertRaises(checks.CheckFailed) as raised:
+                self.check(PI_WINDOW + 1)
+        self.assertIn("fewer than the %d bytes" % (PI_WINDOW + 1), str(raised.exception))
+
+    def test_an_admin_that_takes_no_connection_fails(self):
+        self.listener.close()
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.check(1)
+        self.assertIn("took no connection", str(raised.exception))
 
 
 class CommandTest(unittest.TestCase):

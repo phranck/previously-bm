@@ -29,6 +29,7 @@ import http.server
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import socketserver
@@ -78,11 +79,16 @@ TEST_KERNEL_BYTES = 24
 # with (kReasonSavedNameTaken in interface/admin-frame/reasons.hpp).
 CONFLICT = 409
 REASON_CONFLICT = "saved.name-taken"
-# The Pi's admin listens on HTTP's own port, and on its fallback where it
-# cannot (kAdminPort and kAdminFallbackPort in
-# boards/raspberry-pi/admin/admin_start.hpp).
-ADMIN_PORT = 80
+# The Pi's admin listens on its port, and on its fallback where it cannot
+# (kAdminPort and kAdminFallbackPort in core/network/web_address.hpp, which
+# test_the_admin_ports_are_the_kernels compares them with).
+ADMIN_PORT = 8810
 ADMIN_FALLBACK_PORT = 8080
+# The header that defines the admin's ports for the kernel and the desktop
+# simulator, relative to the repository's root.
+WEB_ADDRESS_HEADER = os.path.join("core", "network", "web_address.hpp")
+# How the header defines a port: `inline constexpr std::uint16_t NAME = PORT;`.
+PORT_DEFINITION = r"inline constexpr std::uint16_t %s = (\d+);"
 # The admin's route that installs a kernel sent as the body of one request,
 # which every build has (kKernelRoute in interface/admin-kernel/kernel_routes.hpp).
 KERNEL_ROUTE = "/api/kernel"
@@ -599,6 +605,17 @@ class AddressTest(Quick):
         addresses = self.saved["addresses"]
         self.assertEqual(addresses("127.0.0.1"), [("127.0.0.1", ADMIN_PORT)])
         self.assertEqual(addresses("127.0.0.1:%d" % ADMIN_FALLBACK_PORT), [("127.0.0.1", ADMIN_FALLBACK_PORT)])
+
+    def test_the_admin_ports_are_the_kernels(self):
+        """The ports this test reaches the admin at are those the kernel's
+        admin listens on, so testloop.py follows a change of the header."""
+        with open(os.path.join(testloop.ROOT, WEB_ADDRESS_HEADER), encoding="utf-8") as header:
+            text = header.read()
+        for name, port in (("kAdminPort", ADMIN_PORT), ("kAdminFallbackPort", ADMIN_FALLBACK_PORT)):
+            found = re.search(PORT_DEFINITION % name, text)
+            self.assertIsNotNone(found, "%s is defined in %s" % (name, WEB_ADDRESS_HEADER))
+            self.assertEqual(int(found.group(1)), port, name)
+        self.assertEqual(testloop.DEFAULT_ADMIN_PORT, ADMIN_PORT)
 
 
 def port_of(server):

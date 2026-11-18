@@ -25,7 +25,7 @@ inline constexpr std::uint16_t kNoAdminPort = 0;
 
 /**
  * @brief Puts the port the admin listens on.
- * @param port The port, `kAdminPort` or `kAdminFallbackPort` in `admin_start.hpp`; `kNoAdminPort` takes it away.
+ * @param port The port, `kAdminPort` or `kAdminFallbackPort` in `core/network/web_address.hpp`; `kNoAdminPort` takes it away.
  */
 void PublishAdminPort(std::uint16_t port);
 

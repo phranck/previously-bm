@@ -92,12 +92,13 @@ int prvsly_admin_claim_code(char *code, unsigned size);
  * only once the admin listens (`ShowNetworkAddress` in
  * `emulator/previous/machine/front_end.cpp`).
  *
- * @return On the Pi `80`, or `8080` where the admin could not listen on `80`
- *         (`kAdminPorts` in `boards/raspberry-pi/admin/admin_start.hpp`); `0`
- *         before the admin listens and without an admin
- *         (`PublishedAdminPort()` in `boards/raspberry-pi/admin/shown_port.hpp`).
- *         The desktop simulator runs no admin and always answers `80`, so its
- *         notification shows as a Pi's does.
+ * @return On the Pi `8810`, or `8080` where the admin could not listen on
+ *         `8810` (`kAdminPort` and `kAdminFallbackPort` in
+ *         `core/network/web_address.hpp`); `0` before the admin listens and
+ *         without an admin (`PublishedAdminPort()` in
+ *         `boards/raspberry-pi/admin/shown_port.hpp`). The desktop simulator
+ *         runs no admin and always answers `8810`, so its notification shows
+ *         as a Pi's does.
  */
 unsigned prvsly_admin_port(void);
 

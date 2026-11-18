@@ -17,6 +17,11 @@ from playwright.sync_api import sync_playwright
 import testloop
 
 HOST = "next4.fritz.box"
+# The Pi's admin as a browser names it in Host and Origin: HOST and the
+# admin's port (testloop.DEFAULT_ADMIN_PORT).
+ADMIN_HOST = "%s:%d" % (HOST, testloop.DEFAULT_ADMIN_PORT)
+# The same Pi under a name that is not its own: HOST with a trailing dot.
+WRONG_HOST = "%s.:%d" % (HOST, testloop.DEFAULT_ADMIN_PORT)
 EXPECTED = ("This machine does not answer to the name this page was opened under. "
             "Open it under the machine's own name or address.")
 
@@ -28,12 +33,12 @@ class Proxy(BaseHTTPRequestHandler):
         wrong_host = (self.path.startswith("/api/")
                       and not self.path.startswith("/api/status")
                       and not self.path.startswith("/api/session"))
-        headers = {"Host": HOST + "." if wrong_host else HOST}
+        headers = {"Host": WRONG_HOST if wrong_host else ADMIN_HOST}
         for name in ("Cookie", "Content-Type", "Origin"):
             value = self.headers.get(name)
             if value is not None:
                 headers[name] = value
-        connection = http.client.HTTPConnection(HOST, 80, timeout=20)
+        connection = http.client.HTTPConnection(HOST, testloop.DEFAULT_ADMIN_PORT, timeout=20)
         try:
             connection.request(method, self.path, body=body, headers=headers)
             answer = connection.getresponse()
@@ -79,7 +84,7 @@ def main():
         request = urllib.request.Request(
             address + "/api/session",
             data=json.dumps({"password": password}).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Origin": "http://next4.fritz.box"},
+            headers={"Content-Type": "application/json", "Origin": "http://" + ADMIN_HOST},
             method="POST")
         with urllib.request.urlopen(request, timeout=10) as response:
             cookie = response.headers.get("Set-Cookie").split(";", 1)[0]

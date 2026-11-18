@@ -378,11 +378,13 @@
 /** @name The boot screen: the emulated NeXT and the wordmark the Pi shows on
  *  a gradient while the NeXT starts behind them.
  *
- * The emulator reads the switch once, as it starts the NeXT, through
- * `prvsly_boot_screen_on()`, and shows the boot screen for that start or not
- * (`interface/boot/`). The F12 menu's Display panel writes `PRVSLY_SWITCH_ON`
- * or `PRVSLY_SWITCH_OFF` from its Custom Boot-Screen switch, and a change
- * shows at the next start. */
+ * The emulator reads the switch and how long the boot screen stands once, as
+ * it starts the NeXT, through `prvsly_boot_screen_on()` and
+ * `prvsly_boot_screen_seconds()`, and shows the boot screen for that start or
+ * not (`interface/boot/`). The F12 menu's Startup panel writes
+ * `PRVSLY_SWITCH_ON` or `PRVSLY_SWITCH_OFF` from its Custom Boot-Screen
+ * switch and the seconds from its Duration slider, and a change shows at the
+ * next start. */
 /** @{ */
 /** The key of the switch: `"boot_screen"`. On shows the boot screen; off
  *  shows the NeXT's own picture from the start. */
@@ -396,6 +398,19 @@
 /** Without the setting: `true`, on, so a card that names no `boot_screen`
  *  shows it. */
 #define PRVSLY_SETTING_BOOT_SCREEN_DEFAULT true
+/** The key of how long the photo and the wordmark stand whole, between their
+ *  fade in and their fade out, in whole seconds: `"boot_screen_seconds"`,
+ *  `PRVSLY_BOOT_SCREEN_SECONDS_MIN` to `PRVSLY_BOOT_SCREEN_SECONDS_MAX`
+ *  (`Fade::stand` in `core/boot/boot_fade.hpp`). */
+#define PRVSLY_SETTING_BOOT_SCREEN_SECONDS "boot_screen_seconds"
+/** The shortest stand: `1` second, the Duration slider's first step. */
+#define PRVSLY_BOOT_SCREEN_SECONDS_MIN 1
+/** The longest: `10` seconds, its last step. */
+#define PRVSLY_BOOT_SCREEN_SECONDS_MAX 10
+/** Without the setting, or with one outside `PRVSLY_BOOT_SCREEN_SECONDS_MIN`
+ *  to `PRVSLY_BOOT_SCREEN_SECONDS_MAX` or not a whole number: `4` seconds,
+ *  so the boot screen stands `5.5` seconds in all (`kStandSeconds`). */
+#define PRVSLY_SETTING_BOOT_SCREEN_SECONDS_DEFAULT 4
 /** @} */
 
 /** @name The NeXT's SCSI activity LED on the Pi.
@@ -525,6 +540,22 @@ static inline bool prvsly_boot_screen_on(const char *value)
 	    (strcmp(value, PRVSLY_BOOT_SCREEN_STILL) == 0 || strcmp(value, PRVSLY_BOOT_SCREEN_ANIMATED) == 0))
 		return true;
 	return prvsly_setting_on(value, PRVSLY_SETTING_BOOT_SCREEN_DEFAULT);
+}
+
+/**
+ * @brief Reads `boot_screen_seconds`.
+ * @param value The setting as a whole number, as `prvsly_setting_int()`
+ *        reads it with `PRVSLY_SETTING_BOOT_SCREEN_SECONDS_DEFAULT` as its
+ *        fallback.
+ * @return @p value from `PRVSLY_BOOT_SCREEN_SECONDS_MIN` to
+ *         `PRVSLY_BOOT_SCREEN_SECONDS_MAX`;
+ *         `PRVSLY_SETTING_BOOT_SCREEN_SECONDS_DEFAULT` for any other.
+ */
+static inline int prvsly_boot_screen_seconds(int value)
+{
+	if (value < PRVSLY_BOOT_SCREEN_SECONDS_MIN || value > PRVSLY_BOOT_SCREEN_SECONDS_MAX)
+		return PRVSLY_SETTING_BOOT_SCREEN_SECONDS_DEFAULT;
+	return value;
 }
 
 /**

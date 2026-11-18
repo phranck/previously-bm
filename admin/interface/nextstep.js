@@ -4133,6 +4133,9 @@ function wireTheChoices(root = document) {
  *   the travel off it so it does not trail behind the hand.
  * @attr fixed - Set where there is only one step, so the control reads as a
  *   statement rather than as a choice.
+ * @attr disabled - Set while the slider can't be used, as a switch's input
+ *   is: it takes neither the pointer nor the keys nor the focus, and no tick
+ *   stands out as the one in force.
  * @fires nx-slide - `{ value }` of the step landed on, whenever that changes.
  *
  * Its steps, its unit and its value are kept from whenever they are given and
@@ -4145,6 +4148,24 @@ class NxSlider extends HTMLElement {
 
   /** @type {string} What the figures are counted in, as last given. */
   words = "";
+
+  static observedAttributes = ["disabled"];
+
+  /** Keeps the focus and what assistive technology hears in step with
+   *  `disabled`, whenever it is set or taken away. */
+  attributeChangedCallback() {
+    this.followDisabled();
+  }
+
+  /** A slider that can't be used leaves the tab order and says so; one that
+   *  can comes back into it. */
+  followDisabled() {
+    if (!this.ready) return;
+    const disabled = this.hasAttribute("disabled");
+    this.tabIndex = disabled ? -1 : 0;
+    if (disabled) this.setAttribute("aria-disabled", "true");
+    else this.removeAttribute("aria-disabled");
+  }
 
   connectedCallback() {
     if (this.ready) return;
@@ -4179,8 +4200,8 @@ class NxSlider extends HTMLElement {
 
     this.append(this.unit, scale);
 
-    this.tabIndex = 0;
     this.setAttribute("role", "slider");
+    this.followDisabled();
     this.wire();
     this.drawTheTicks();
     this.draw();
@@ -4281,7 +4302,7 @@ class NxSlider extends HTMLElement {
   /** Listens for the pointer on the trough and for the arrow keys. */
   wire() {
     this.trough.addEventListener("pointerdown", (event) => {
-      if (this.hasAttribute("fixed")) return;
+      if (this.hasAttribute("fixed") || this.hasAttribute("disabled")) return;
       this.setAttribute("dragging", "");
       this.trough.setPointerCapture(event.pointerId);
       this.reachFor(event);
@@ -4297,7 +4318,7 @@ class NxSlider extends HTMLElement {
 
     this.addEventListener("keydown", (event) => {
       const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
-      if (by === undefined || this.hasAttribute("fixed")) return;
+      if (by === undefined || this.hasAttribute("fixed") || this.hasAttribute("disabled")) return;
       event.preventDefault();
       this.land((this.at ?? 0) + by);
     });

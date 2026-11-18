@@ -78,6 +78,10 @@ nx-slider .ticks {
 nx-slider .tick {
   position: absolute;
   top: 0;
+  /* As tall as the figures' line whether or not it carries a figure, so the
+     mark under it starts at the line's foot and reaches the trough's top
+     edge on every step. */
+  height: var(--status-line);
   font-size: var(--status-size);
   line-height: var(--status-line);
   color: var(--dark);
@@ -112,6 +116,14 @@ nx-slider .tick::before {
    fills the trough and stays where it is. */
 nx-slider[fixed] .trough { cursor: auto; }
 nx-slider[fixed] .knob::after { display: none; }
+
+/* A slider that can't be used now, as a switch whose words turn gray: its
+   trough light gray rather than the checker's half gray, as NeXTSTEP's
+   SliderCell fills a disabled bar with NX_LTGRAY, no tick standing out in
+   black as the one in force, and a knob without the dimple to take hold of. */
+nx-slider[disabled] .trough { cursor: auto; background: var(--light); }
+nx-slider[disabled] .knob::after { display: none; }
+nx-slider[disabled] .tick[chosen] { color: var(--dark); }
 
 /* Focus is drawn on the trough rather than on the knob, because the trough is
    what the whole control is, and as the ring a button and a text field wear

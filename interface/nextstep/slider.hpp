@@ -41,6 +41,10 @@ struct SliderView {
   /// Whether the keyboard is at it, which draws the ring round the trough;
   /// `false` by default.
   bool focused = false;
+  /// Whether it can't be used now, as `nx-slider[disabled]`: the trough
+  /// light gray rather than checkered, every figure dark gray, the chosen one
+  /// too, and the knob without its dimple; `false`, usable, by default.
+  bool disabled = false;
 };
 
 /**

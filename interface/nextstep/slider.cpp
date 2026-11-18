@@ -91,7 +91,13 @@ void DrawSlider(Canvas &canvas, const Rect &box, const SliderView &slider) {
                     .top = box.top + kTroughTop,
                     .width = static_cast<int>(std::lround(scale_left + scale_width)) - trough_left,
                     .height = kit::kSliderHeight};
-  FillTrough(canvas, trough, {.column = trough.left + kit::kEdgeBorder, .row = trough.top + kit::kEdgeBorder});
+  // Light gray while it can't be used, as NeXTSTEP's SliderCell fills a
+  // disabled bar with NX_LTGRAY, and the checker's half gray otherwise.
+  if (slider.disabled) {
+    canvas.Fill(trough, Color565(kit::kLight));
+  } else {
+    FillTrough(canvas, trough, {.column = trough.left + kit::kEdgeBorder, .row = trough.top + kit::kEdgeBorder});
+  }
   DrawEdge(canvas, trough, Edge::Sunken);
 
   const std::size_t steps = slider.ticks.size();
@@ -106,14 +112,14 @@ void DrawSlider(Canvas &canvas, const Rect &box, const SliderView &slider) {
             .top = static_cast<float>(trough.top + kit::kEdgeBorder),
             .width = kKnob,
             .height = static_cast<float>(kit::kSliderHeight - (kSides * kit::kEdgeBorder))},
-           choosing);
+           choosing && !slider.disabled);
 
   if (choosing) {
     const int baseline = BaselineRow({.top = static_cast<float>(box.top), .height = kit::kStatusLine}, kSmallStyle);
     for (std::size_t index = 0; index < steps; ++index) {
       const float middle = TickMiddle(scale, index, last);
       const std::string_view figure = At(slider.ticks, index);
-      const TextStyle style{.size = kSmallStyle.size, .color = index == at ? kit::kBlack : kit::kDark};
+      const TextStyle style{.size = kSmallStyle.size, .color = index == at && !slider.disabled ? kit::kBlack : kit::kDark};
       DrawText(canvas, {.column = middle - (TextWidth(figure, style) / static_cast<float>(kSides)), .row = baseline}, figure, style);
       // The line stands at the middle put on a whole pixel, as the kit
       // places the tick that carries it.

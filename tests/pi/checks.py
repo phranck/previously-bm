@@ -4,9 +4,9 @@ after each start of a series where one is asked for.
 
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
-Without a CHECK it runs cores, menu, drag and load, in that order. tcp and
-restart run only where they are named: tcp loads the admin rather than the
-NeXT, and restart takes several minutes.
+Without a CHECK it runs cores, menu, drag, load and window, in that order.
+tcp and restart run only where they are named: tcp loads the admin rather
+than the NeXT, and restart takes several minutes.
 
     cores    the cores' load from the admin's activity stream, and NeXTSTEP's
              speed and the i860's share over the same time, with NeXTSTEP as
@@ -18,6 +18,9 @@ NeXT, and restart takes several minutes.
     load     the File Viewer dragged to and fro for LOAD_SECONDS, with the
              cores' load meanwhile, and NeXTSTEP's speed and the i860's share
              over exactly the drag
+    window   the window the admin offers a new TCP connection, which has to
+             hold WINDOW_BYTES_MIN bytes or more, read from the Mac's side of
+             the connection with macOS's TCP_CONNECTION_INFO
     tcp      the admin loaded with the connections a port scan and broken
              clients make (tests/pi/tcp_load.py), each kind followed by
              requests that all have to be answered, then no line of a TCP
@@ -86,7 +89,9 @@ import math
 import os
 import re
 import shutil
+import socket
 import statistics
+import struct
 import subprocess
 import sys
 import tempfile
@@ -102,9 +107,9 @@ import testloop
 import kernel_build  # scripts/build, on the path testloop.py puts it on: a test build told as check_card.py tells it
 
 # The checks by their name on the command line, in the order they run.
-ALL_CHECKS = ("cores", "menu", "drag", "load", "tcp", "restart")
+ALL_CHECKS = ("cores", "menu", "drag", "load", "window", "tcp", "restart")
 # The checks that run where none is named: all but tcp and restart.
-DEFAULT_CHECKS = ("cores", "menu", "drag", "load")
+DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
 # The exit code where a check did not hold or could not be done: `1`.
@@ -169,6 +174,22 @@ LOAD_SWING = (120, 40)
 # expect (UnexpectedState() in lib/net/tcpconnection.cpp there), which the Pi's kernel, built without NDEBUG, logs as a
 # panic that stops it, so the requests after the load go unanswered as well.
 TCP_FAULT_MARKERS = ("Unexpected state", "names no connection in use")
+
+# The fewest bytes the window the admin offers a connection may hold: `64240`, 44 segments of 1460 bytes, the most a
+# window holds without window scaling, which Circle's TCP doesn't offer, and what the Pi's stack offers
+# (kTcpReceiveWindowSegments in boards/raspberry-pi/network/link.cpp). While NeXTSTEP runs, the Pi acknowledges what
+# arrived once a frame, so an upload gets one window a frame, and a smaller window makes it slower by its share.
+WINDOW_BYTES_MIN = 64240
+# macOS's socket option that gives a TCP connection's state as `struct tcp_connection_info` (TCP_CONNECTION_INFO in
+# <netinet/tcp.h>), which Python's socket module names on macOS alone, and None elsewhere; the window check needs it.
+CONNECTION_INFO_OPTION = getattr(socket, "TCP_CONNECTION_INFO", None)
+# The start of `struct tcp_connection_info` up to the window the peer offers: four bytes of state and window scales,
+# then `tcpi_options`, `tcpi_flags`, `tcpi_rto`, `tcpi_maxseg`, `tcpi_snd_ssthresh`, `tcpi_snd_cwnd` and
+# `tcpi_snd_wnd`, 32 bits each in the Mac's own byte order. getsockopt() is asked for these bytes alone.
+CONNECTION_INFO_START = struct.Struct("=4B7I")
+# Where among those fields `tcpi_snd_wnd` is, the window the peer offers in bytes with its scale applied: `10`, the
+# last.
+SEND_WINDOW_FIELD = 10
 
 # The mouse's units one request moves the pointer by at most: `2`, small
 # enough that NeXTSTEP does not speed the pointer up.
@@ -256,8 +277,8 @@ FIRST_START = 1
 KERNEL_STARTS = 1
 NO_STARTS = 0
 # The checks that read NeXTSTEP's speed, the cores' load or its screen, which a NeXTSTEP still busy with its start
-# would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. tcp loads
-# the admin rather than NeXTSTEP, and restart shuts NeXTSTEP down, so neither waits.
+# would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. window and
+# tcp talk to the admin rather than to NeXTSTEP, and restart shuts NeXTSTEP down, so none of them waits.
 QUIET_CHECKS = ("cores", "menu", "drag", "load")
 # How long NeXTSTEP has to have run at full speed to count as quiet, in seconds: `20`. After its Workspace showed,
 # NeXTSTEP was quiet for up to 11 s, then busy for 10 to 15 s, and quiet at full speed from then on, on next4 and next5
@@ -951,6 +972,32 @@ def check_tcp(host):
     return text
 
 
+def offered_window(info):
+    """The window in bytes that the peer of a connection offers, from INFO, the bytes macOS's TCP_CONNECTION_INFO gave
+    for the connection (CONNECTION_INFO_START): its `tcpi_snd_wnd` (SEND_WINDOW_FIELD)."""
+    return CONNECTION_INFO_START.unpack_from(info)[SEND_WINDOW_FIELD]
+
+
+def check_window(host):
+    """The window the admin on HOST offers a new connection at the address HOST answers at
+    (testloop.answering_address()), read from the Mac's side of the connection (offered_window()) before anything is
+    sent on it, has to hold WINDOW_BYTES_MIN bytes or more. The line gives the window. Raises CheckFailed where the
+    admin takes no connection, and on a system whose sockets give no TCP_CONNECTION_INFO (CONNECTION_INFO_OPTION)."""
+    if CONNECTION_INFO_OPTION is None:
+        raise CheckFailed("the window check reads TCP_CONNECTION_INFO, which only macOS's sockets give")
+    address = testloop.answering_address(host)
+    try:
+        with socket.create_connection(address, timeout=testloop.CONNECT_PROBE_SECONDS) as connection:
+            info = connection.getsockopt(socket.IPPROTO_TCP, CONNECTION_INFO_OPTION, CONNECTION_INFO_START.size)
+    except OSError as error:
+        raise CheckFailed("the admin at %s:%d took no connection: %s" % (address[0], address[1], error)) from error
+    window = offered_window(info)
+    text = "the admin offers a window of %d bytes" % window
+    if window < WINDOW_BYTES_MIN:
+        raise CheckFailed("%s, fewer than the %d bytes an upload needs while NeXTSTEP runs" % (text, WINDOW_BYTES_MIN))
+    return text
+
+
 def power_off(host, who):
     """Shuts NeXTSTEP down on HOST from its Power panel: the power key once, a wait of up to
     PANEL_WAIT_SECONDS for the panel without pressing it again, and Return. Returns once the status
@@ -1127,7 +1174,8 @@ def run_check(host, who, name):
 
 
 # The checks but restart, which needs the session as well, by their name on the command line.
-CHECKS = {"cores": check_cores, "menu": check_menu, "drag": check_drag, "load": check_load, "tcp": check_tcp}
+CHECKS = {"cores": check_cores, "menu": check_menu, "drag": check_drag, "load": check_load, "window": check_window,
+          "tcp": check_tcp}
 
 
 def chosen_checks(names):

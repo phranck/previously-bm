@@ -1,6 +1,6 @@
 /**
  * @file connection_test.cpp
- * @brief Tests the connection state machine (`connection.hpp`): keep-alive, pipelining, bodies read and left unread, answers whose body comes from a source in pieces, streams of events, the deadlines, the request limit, and the log.
+ * @brief Tests the connection state machine (`connection.hpp`): keep-alive, pipelining, bodies read, left unread and given to a sink as they arrive, answers whose body comes from a source in pieces, streams of events, the deadlines, the request limit, and the log.
  *
  * Each test plays the part of the socket: it writes bytes into `Space()`,
  * reads the answer from `Pending()`, and passes the time.
@@ -35,12 +35,14 @@ using prvsly::admin::kHeaderSeconds;
 using prvsly::admin::kIdleSeconds;
 using prvsly::admin::kReceiveBytesMax;
 using prvsly::admin::kRequestsMax;
+using prvsly::admin::kRigPathSink;
 using prvsly::admin::kRigPathStream;
 using prvsly::admin::kWriteSeconds;
 using prvsly::admin::LogSink;
 using prvsly::admin::PasswordBody;
 using prvsly::admin::ReadReply;
 using prvsly::admin::Reply;
+using prvsly::admin::RequestDeadlines;
 using prvsly::admin::Rig;
 using prvsly::admin::ScriptedEvent;
 using prvsly::admin::ScriptedStream;
@@ -60,6 +62,9 @@ constexpr std::size_t kFewBytes = 7;
 constexpr double kDue = 3.0;                                          // the seconds after kStart the first scripted event is due
 constexpr double kForever = std::numeric_limits<double>::max();      // a time later than any deadline that has an end
 constexpr std::string_view kRetryLine = "retry: 2000\n\n";           // the first bytes of every stream's body
+constexpr std::size_t kSinkBodyBytes = 3 * kBodyBytesMax + 7;        // a body for the sink, larger than the buffer and ending off a block
+constexpr std::size_t kSegmentBytes = 1460;                          // the bytes a socket hands over at a time: one TCP segment over Ethernet
+constexpr std::string_view kSmallSinkBody = "a small body";          // a body for the sink that the connection reads with its head
 
 /** @brief The first event of the tests' scripts. @return It, due `kDue` after `kStart`. */
 ScriptedEvent FirstEvent() { return {.due = kStart + kDue, .kind = "load", .data = R"({"n":1})"}; }
@@ -96,8 +101,11 @@ struct Line {
   CollectedLog log;                  ///< The log.
   std::unique_ptr<Connection> link;  ///< The connection, which is large and therefore on the heap.
 
-  /** @brief A connection accepted at `kStart`. */
-  Line() : link(std::make_unique<Connection>(*rig.frame, log, kSource, kStart)) { rig.Claim(kThePassword); }
+  /** @brief A connection accepted at `kStart`, with the admin's deadlines. */
+  Line() : Line(RequestDeadlines{}) {}
+
+  /** @brief A connection accepted at `kStart`. @param deadlines Its idle and head deadlines. */
+  explicit Line(RequestDeadlines deadlines) : link(std::make_unique<Connection>(*rig.frame, log, kSource, kStart, 0, deadlines)) { rig.Claim(kThePassword); }
 
   /**
    * @brief Plays the socket's reading: puts bytes into the connection as far as there is room.
@@ -250,6 +258,75 @@ void TestABodyAtTheLimitIsRead() {
         "a body of exactly the limit is read and answered like any other");
 }
 
+/** @brief A body for the rig's sink, larger than any body the connection reads first. @return Its bytes, each its place modulo `kRigPattern`. */
+std::string SinkBody() {
+  std::string body(kSinkBodyBytes, '\0');
+  for (std::size_t place = 0; place < body.size(); ++place) {
+    body.at(place) = static_cast<char>(place % prvsly::admin::kRigPattern);
+  }
+  return body;
+}
+
+/**
+ * @brief Plays a socket that hands bytes over one segment at a time, until the connection has an answer or the bytes are through.
+ * @param line The connection.
+ * @param bytes The bytes.
+ * @param now The time in seconds.
+ * @return How many bytes the connection took.
+ */
+std::size_t FeedInSegments(Line &line, std::string_view bytes, double now) {
+  std::size_t fed = 0;
+  while (fed < bytes.size() && line.link->Pending().empty()) {
+    const std::size_t taken = line.Feed(bytes.substr(fed, kSegmentBytes), now);
+    if (taken == 0) {
+      break;
+    }
+    fed += taken;
+  }
+  return fed;
+}
+
+void TestABodyAboveTheLimitGoesToASink() {
+  Line line;
+  const std::string body = SinkBody();
+  const std::string request = Post(kRigPathSink, body);
+  Check(FeedInSegments(line, request, kStart) == request.size(), kName, "a body above the limit that a route takes goes in, though it is larger than the buffer");
+  const prvsly::admin::RecordingSink &sink = line.rig.routes.Sink();
+  Check(sink.taken == body && sink.pieces > 1 && sink.finishes == 1 && sink.abandons == 0, kName, "the sink takes it whole and in order, piece by piece as it arrives, and answers once");
+  const Reply reply = ReadReply(line.Take(kStart));
+  Check(reply.status == kStatusOk && reply.closing && line.link->Done(), kName, "the sink's answer goes out, and the connection ends after it");
+  Check(line.log.lines.size() == 1 && line.log.lines.at(0) == "10.0.0.7 POST /api/test/sink 200", kName, "the request is logged once, with its route");
+}
+
+void TestASmallBodyGoesToASinkAndTheNextRequestFollows() {
+  Line line;
+  (void)line.Feed(Post(kRigPathSink, kSmallSinkBody) + Get("/api/health"), kStart);
+  const Reply reply = ReadReply(line.Take(kStart));
+  Check(reply.status == kStatusOk && !reply.closing && line.rig.routes.Sink().taken == kSmallSinkBody, kName, "a body the connection read with its head goes to the sink as well, and the connection stays");
+  Check(ReadReply(line.Take(kStart)).status == kStatusOk && line.rig.frame->Handled() == 2, kName, "and the request after it is answered, with none of the body taken for it");
+}
+
+void TestTheBodyDeadlineOfASinkRunsFromTheLastByte() {
+  Line line;
+  const std::string request = Post(kRigPathSink, SinkBody());
+  const std::size_t head = request.find("\r\n\r\n") + 4;
+  const double later = kStart + kBodySeconds - 1.0;
+  (void)line.Feed(request.substr(0, head + kSegmentBytes), kStart);
+  (void)line.Feed(request.substr(head + kSegmentBytes, kSegmentBytes), later);
+  Check(line.link->State() == ConnectionState::kBody && !line.link->Expired(kStart + kBodySeconds + kJustAfter), kName,
+        "a body a sink takes is let come for longer than the body time while its bytes keep arriving");
+  Check(line.link->Expired(later + kBodySeconds + kJustAfter), kName, "and is ended when none has come for the body time");
+}
+
+void TestAConnectionThatEndsBeforeTheBodyTellsTheSink() {
+  Line line;
+  const std::string request = Post(kRigPathSink, SinkBody());
+  (void)line.Feed(request.substr(0, request.size() / 2), kStart);
+  line.link.reset();
+  const prvsly::admin::RecordingSink &sink = line.rig.routes.Sink();
+  Check(sink.abandons == 1 && sink.finishes == 0, kName, "a connection that ends before the body is whole tells the sink once, and the sink never answers");
+}
+
 void TestAHeadThatIsRefused() {
   Line line;
   const Reply reply = line.Ask("not a request\r\n\r\n");
@@ -315,6 +392,20 @@ void TestTheHeaderDeadline() {
   }
   Check(line.link->State() == ConnectionState::kHead && line.link->Expired(kStart + kHeaderSeconds + kJustAfter), kName,
         "one byte a second does not hold a head past its deadline");
+}
+
+/// The deadlines `TestOtherDeadlines()` gives its connections: idle `2` s and head `3` s, both shorter than the admin's.
+constexpr RequestDeadlines kOtherDeadlines{.idle = 2.0, .head = 3.0};
+
+void TestOtherDeadlines() {
+  Line silent(kOtherDeadlines);
+  Check(!silent.link->Expired(kStart + kOtherDeadlines.idle - kJustBefore) && silent.link->Expired(kStart + kOtherDeadlines.idle + kJustAfter), kName,
+        "a connection given another idle time is ended after it, before the admin's");
+  Line slow(kOtherDeadlines);
+  (void)slow.Feed(Get("/api/health").substr(0, kFewBytes), kStart);
+  Check(slow.link->State() == ConnectionState::kHead && !slow.link->Expired(kStart + kOtherDeadlines.head - kJustBefore) &&
+            slow.link->Expired(kStart + kOtherDeadlines.head + kJustAfter),
+        kName, "and one given another head time is ended after that");
 }
 
 void TestTheBodyDeadline() {
@@ -388,7 +479,7 @@ void TestABodyFromASourceGoesOutInPieces() {
         "the first piece is no larger than the wire");
   std::size_t pieces = 0;
   const Reply reply = ReadReply(line.TakeAll(kStart, pieces));
-  Check(reply.status == 200 && reply.HeadHas("Content-Length: 10000") && IsTheBigBody(reply.body), kName, "the pieces together are the head and the body, whole and in order");
+  Check(reply.status == 200 && reply.HeadHas("Content-Length: " + std::to_string(prvsly::admin::kRigBigBytes)) && IsTheBigBody(reply.body), kName, "the pieces together are the head and the body, whole and in order");
   Check(pieces >= 4, kName, "and it took several pieces to send");
   Check(line.link->State() == ConnectionState::kIdle && !line.link->Done() && line.link->Pending().empty(), kName, "the connection then waits for the next request");
   Check(line.Ask(Get("/api/health")).status == 200, kName, "which it answers");
@@ -618,12 +709,17 @@ int main() {
   TestNoBodyIsLeftBehind();
   TestABodyAboveTheLimitIsNotRead();
   TestABodyAtTheLimitIsRead();
+  TestABodyAboveTheLimitGoesToASink();
+  TestASmallBodyGoesToASinkAndTheNextRequestFollows();
+  TestTheBodyDeadlineOfASinkRunsFromTheLastByte();
+  TestAConnectionThatEndsBeforeTheBodyTellsTheSink();
   TestAHeadThatIsRefused();
   TestTheConnectionEndsWhenTheClientSaysSo();
   TestAnAnswerThatClosesStopsTheReading();
   TestTheHundredthRequestEnds();
   TestTheIdleDeadline();
   TestTheHeaderDeadline();
+  TestOtherDeadlines();
   TestTheBodyDeadline();
   TestACountAboveTheRoomIsCut();
   TestTheWriteDeadline();

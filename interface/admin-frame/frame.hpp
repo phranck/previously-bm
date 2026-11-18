@@ -5,7 +5,9 @@
  * The decisions come in one order. A request addressed to a name that is none
  * of this machine's is refused with `421`; a POST that does not say it comes
  * from this machine's own page is refused with `403`; a body larger than
- * `kBodyBytesMax` is refused with `413` and the connection ends; a POST for a
+ * `kBodyBytesMax` is refused with `413` unless the route takes it as it arrives
+ * (`Routes::TakesBody()`), and the connection ends after the answer to such a
+ * body either way; a POST for a
  * route about the password goes to it; any other POST needs a signed-in
  * session, or it is refused with `403`; and a route nobody has is `404`. The
  * routes themselves are `GET /api/health` here, the four of `AccessRoutes`, and
@@ -64,8 +66,8 @@ public:
 
   /**
    * @brief Answers a request.
-   * @param request The request, its body read if it was no larger than `kBodyBytesMax`.
-   * @param answer Where the answer goes; empty when called.
+   * @param request The request, its body read unless it follows unread (`BodyFollows()`).
+   * @param answer Where the answer goes; empty when called. A route that takes a body that follows leaves the answer to a sink (`Answer::TakeBody()`).
    */
   void Handle(const Request &request, Answer &answer);
 
@@ -74,6 +76,19 @@ public:
    * @return The count of calls to `Handle()`, every answer counted whatever its status; `0` at the start.
    */
   [[nodiscard]] std::uint64_t Handled() const { return m_nHandled; }
+
+  /**
+   * @brief Whether the frame has a route, its own or one of a set it was given (`IsRegistered()`), so a request for it is never answered as a route nobody has.
+   *
+   * The discovery documents list only the operations this answers `true`
+   * for (`CatalogRoutes`), so a build that leaves a set out, as a release
+   * leaves out the test loop's, leaves its operations out of them as well.
+   *
+   * @param method The method.
+   * @param path The path without its query.
+   * @return `true` for `GET /api/health`, `GET` and `POST /api/session`, `POST /api/session/end`, `POST /api/password`, and every route a set has with that method; `false` for any other.
+   */
+  [[nodiscard]] bool Serves(http::Method method, std::string_view path) const;
 
   /**
    * @brief The claim code the machine shows on its screen while it has no password (`AccessRoutes::ClaimCodeShown()`).
@@ -100,18 +115,11 @@ public:
 
 private:
   /**
-   * @brief Answers a GET.
-   * @param request The request.
-   * @param answer Where the answer goes.
+   * @brief Answers a request for a route that is none of the frame's own: the set's answer, or a refusal.
+   * @param request The request, a POST among them from this machine's own page.
+   * @param answer Where the answer goes: the first set's that has the route; otherwise `404`, but `403` for a POST from a browser without a session.
    */
-  void Get(const Request &request, Answer &answer);
-
-  /**
-   * @brief Answers a POST that came from this machine's own page.
-   * @param request The request.
-   * @param answer Where the answer goes.
-   */
-  void Post(const Request &request, Answer &answer);
+  void ServeOthers(const Request &request, Answer &answer);
 
   /**
    * @brief Answers `GET /api/health`: the version and whether the configuration can be read.
@@ -126,6 +134,14 @@ private:
    * @return `false` if no set has the route, and then nothing is written to @p answer.
    */
   [[nodiscard]] bool ServeRoutes(const Request &request, Answer &answer);
+
+  /**
+   * @brief Whether the set that has a route takes a body that follows its head unread (`Routes::TakesBody()`).
+   * @param method The method.
+   * @param path The path without its query.
+   * @return The answer of the first set that has the route, as `ServeRoutes()` finds it; `false` if no set has it, which holds for the frame's own routes.
+   */
+  [[nodiscard]] bool RouteTakesBody(http::Method method, std::string_view path) const;
 
   Platform *m_pPlatform;    ///< The machine; never null.
   AccessRoutes m_Access;    ///< The routes about the password and the session.

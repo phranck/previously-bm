@@ -117,6 +117,7 @@
   --slot-h: 52px;
   --pane-pad: 8px;       /* between a window's frame and what is in it */
   --reading-gap: 5px;    /* between one reading and the next, anywhere */
+  --buttons-gap: 8px;    /* between the buttons of a row at a block's foot */
   --portrait: 112px;     /* the picture beside a panel's readings */
   --portrait-gap: 14px;  /* between that picture and those readings */
   --band-gap: 6px;       /* between two framed bands of the File Viewer, which
@@ -155,6 +156,8 @@
   --line: 16px;
   /* The one thing it set smaller, whose capital is 7. */
   --status-size: 10px;
+  /* A panel's note under what it is about, a size between the two. */
+  --note-size: 11px;
   /* Its own line, because --line is measured for the interface's own type and
      reserves six pixels this one does not use. Whole and even, for the reason
      stated there. */

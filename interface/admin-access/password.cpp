@@ -54,7 +54,7 @@ Password::Reading Password::Read() {
     case FileState::kPresent:
       break;
   }
-  const std::optional<StoredHash> stored = ParseStoredHash({line.data(), read.length});
+  const std::optional<StoredHash> stored = ParseStoredHash({line.data(), read.length}, m_Cost);
   if (!stored) {
     return {.state = PasswordState::kLocked, .stored = {}};
   }
@@ -62,7 +62,7 @@ Password::Reading Password::Read() {
 }
 
 bool Password::Hash(std::string_view password, std::span<const std::uint8_t, kSaltBytes> salt, std::span<std::uint8_t, kHashBytes> hash) {
-  return crypto::Scrypt(BytesOfText(password), salt, {}, m_Workspace, hash, m_Yield);
+  return crypto::Scrypt(BytesOfText(password), salt, m_Cost, m_Workspace, hash, m_Yield);
 }
 
 PasswordState Password::State() { return Read().state; }
@@ -76,7 +76,7 @@ bool Password::Store(std::string_view typed, std::span<const std::uint8_t, kSalt
     return false;
   }
   std::array<char, kPasswordLineBytesMax> line{};
-  const std::size_t length = FormatStoredHash(stored, line);
+  const std::size_t length = FormatStoredHash(stored, line, m_Cost);
   return length != 0 && m_pFile->Replace({line.data(), length});
 }
 

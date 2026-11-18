@@ -9,7 +9,8 @@
  * Network panel the Wi-Fi file too (`core/network/wifi_config.hpp`). The menu
  * fills its values from them as it opens, keeps them consistent as they
  * change, and makes the settings they choose as it closes, which the front
- * end writes back once (`menu_front.cpp`).
+ * end writes back once (`interface/f12/front/menu_front.cpp`), the Network
+ * panel's through `interface/f12/network/network_panel.hpp`.
  *
  * Pure computation, the host tests (`scripts/build/host_tests.mk`) cover it.
  *
@@ -25,7 +26,6 @@
 #include "emulator/previous/machine/next_settings.hpp"
 #include "host/networking.h"
 #include "host/sound_output.h"
-#include "interface/boot/boot_settings.hpp"
 #include "interface/f12/menu_structure.hpp"
 #include "interface/f12/menu_values.hpp"
 
@@ -33,23 +33,6 @@
 #include <string_view>
 
 namespace prvsly::f12 {
-
-/**
- * @brief Fills the Display panel's boot screen group from the boot screen's
- *        settings.
- * @param settings The settings, as read (`boot::ReadBootSettings()`).
- * @param values Where the values go: the radio button of what the boot
- *        screen shows, and the slider's step for its time.
- */
-void ShowBootSettings(const boot::BootSettings &settings, MenuValues &values);
-
-/**
- * @brief The boot screen's settings the values choose.
- * @param values The values, as the menu leaves them.
- * @return The settings: what the boot screen shows and how long, each one
- *         `core/settings/settings.h` takes.
- */
-boot::BootSettings ChosenBootSettings(const MenuValues &values);
 
 /// The smallest picture size the Display panel offers, in percent of what
 /// the screen takes: `80`. Its slider's first step.
@@ -192,6 +175,16 @@ machine::NextSettings FileMachine(const machine::NextSettings &running, std::str
  *         keeps its own (`FollowDriveChange()`).
  */
 machine::NextSettings ChosenNextSettings(const MenuValues &values, const machine::NextSettings &shown);
+
+/**
+ * @brief What the menu closes with, in the NeXT's settings' terms, which
+ *        `machine::CloseWithSettings()` does after the settings.
+ * @param closing Restart NeXT, Restart Previously or Power Off, answered
+ *        yes; any other action, as none, closes without more.
+ * @return `RestartNext`, `RestartPi` or `PowerOffPi` for those three;
+ *         `Nothing` for any other.
+ */
+[[nodiscard]] machine::AfterSettings AfterSettingsOf(Action closing);
 
 /**
  * @brief Keeps the Disks panel's drives and its group consistent after a

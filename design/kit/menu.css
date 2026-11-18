@@ -81,6 +81,14 @@ nx-menu-item[last] { box-shadow: none; }
 nx-menu-item:hover { background: var(--white); }
 nx-menu-item:active { background: var(--black); color: var(--white); }
 
+/* The entry the keyboard is on takes the same white as the one under the
+   pointer, because both say where the hand is, and no ring: a ring round one
+   row of a column reads as a second kind of mark the menu does not have. In a
+   pop-up list the item the keyboard is on is lit instead, as the one under
+   the held mouse is, which popup.js does. */
+nx-menu-item:focus { outline: none; }
+nx-menu-item:focus-visible { background: var(--white); }
+
 /* An entry of a pop-up list, which popup.js builds out of these entries
    because NeXTSTEP drew its pop-up lists as menus. The mouse is already down
    there, so the entry under it is the one being pressed, and it is drawn the
@@ -93,6 +101,7 @@ nx-menu-item[lit] { background: var(--black); color: var(--white); }
    would happen. */
 nx-menu-item[disabled] { color: var(--dark); }
 nx-menu-item[disabled]:hover,
+nx-menu-item[disabled]:focus-visible,
 nx-menu-item[disabled]:active { background: none; color: var(--dark); }
 
 /* The place a picture goes, at the size NeXTSTEP put beside a line of menu

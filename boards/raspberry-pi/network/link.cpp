@@ -72,6 +72,20 @@ constexpr unsigned kScanMs = 4000;
 /// How often a scan takes what the chip heard: every `100` ms, so `40`
 /// looks a scan, each followed by a wait that lets Circle's tasks run.
 constexpr unsigned kScanStepMs = 100;
+/// The receive window every TCP connection of the stack offers, in segments
+/// of 1460 bytes: `44`, which is 64,240 bytes. A window can't be larger
+/// without window scaling, which Circle's TCP doesn't offer, and
+/// `CTCPConnection::SetReceiveWindow()` takes from `1` up to this many;
+/// Circle's own default is `10`, 14,600 bytes. Circle's tasks run on core 0
+/// once after each of its interrupts (`Kernel::Run()` in
+/// `boards/raspberry-pi/kernel/pi_kernel.cpp`), and a peer sends at most one
+/// window before the stack acknowledges it in the next run, so this window
+/// is what an upload to the admin gets per run. Ethernet's receive ring
+/// holds such a window between two runs, with 256 frames on the Pi 4
+/// (Circle's `lib/bcm54213.cpp`) and 64 on the Pi 5 (`lib/macb.cpp`), and
+/// the Wi-Fi chip's driver queues what it receives without a limit
+/// (`addon/wlan/bcm4343.cpp`).
+constexpr unsigned kTcpReceiveWindowSegments = 44;
 /// The chip's command to start scanning: `"escan 3"`, which has Circle's
 /// driver start a scan every `3` seconds until it is stopped
 /// (`addon/wlan/ether4330.c`).
@@ -80,12 +94,23 @@ constexpr const char *kScanStart = "escan 3";
 /// interval of `0`.
 constexpr const char *kScanStop = "escan 0";
 
-/**
- * @brief Which network was chosen: `None` for `network` `off` or unknown,
- *        the start; `Ethernet` for `network=ethernet`; `Wifi` for
- *        `network=wifi`.
- */
-enum class Medium { None, Ethernet, Wifi };
+/** @brief Which network `StartNetwork()` chose from the card's `network` setting (`PRVSLY_SETTING_NETWORK`). */
+enum class Medium {
+  /// No network: `network` is `off` (`PRVSLY_NETWORK_OFF`, the default) or a
+  /// value that names none. `Link::medium` starts with it, and
+  /// `StartNetwork()` then starts no stack, so `CurrentNetworkState()` gives
+  /// `NetworkState::Off`.
+  None,
+  /// `network` is `ethernet` (`PRVSLY_NETWORK_ETHERNET`): `StartNetwork()`
+  /// starts Ethernet (`StartEthernet()`), and `CurrentNetworkState()` names a
+  /// stack with an address `NetworkState::EthernetConnected`.
+  Ethernet,
+  /// `network` is `wifi` (`PRVSLY_NETWORK_WIFI`): `StartNetwork()` starts
+  /// Wi-Fi (`StartWifi()`) and joins the network the card's
+  /// `wpa_supplicant.conf` names (`JoinWifi()`), and `CurrentNetworkState()`
+  /// names a stack with an address `NetworkState::WifiConnected`.
+  Wifi,
+};
 
 // The network is set up once, by StartNetwork() on core 0 before any task
 // or core 1 runs, and that is the only time Link::state is set. Core 0 owns
@@ -274,6 +299,8 @@ void StartNetwork(const CardSettings &settings) {
   if (!SetTimeZone(settings.Integer(PRVSLY_SETTING_TIMEZONE, PRVSLY_SETTING_TIMEZONE_DEFAULT))) {
     LogLine(kNetworkLogSource, LogWarning) << "Cannot set the time zone";
   }
+  // Circle reads it when a connection is made, so it is set before the stack exists.
+  CTCPConnection::SetReceiveWindow(kTcpReceiveWindowSegments);
   // The Pi 4, 400, 5, 500 and 500+ all have Ethernet and Wi-Fi on board.
   if (s_Link.medium == Medium::Ethernet) {
     if (CNetSubSystem *stack = StartEthernet(hostname)) {

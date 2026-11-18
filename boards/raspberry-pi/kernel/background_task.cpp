@@ -27,7 +27,7 @@ public:
    * @param function The function, not `NULL`.
    * @param argument What it gets, any.
    */
-  BackgroundTask(void (*function)(void *), void *argument) : CTask(TASK_STACK_SIZE, FALSE, std::nothrow), m_pFunction(function), m_pArgument(argument) {}
+  BackgroundTask(void (*function)(void *), void *argument) : CTask(TASK_STACK_SIZE, FALSE, TaskCreationChecked), m_pFunction(function), m_pArgument(argument) {}
 
   /** @brief Runs the function, once. */
   void Run() override { m_pFunction(m_pArgument); }

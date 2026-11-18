@@ -19,10 +19,15 @@ namespace prvsly::next {
 void CardFolder::Clear() {
   m_nTextUsed = 0;
   m_nRows = 0;
+  m_bComplete = true;
 }
 
 bool CardFolder::Add(std::string_view name, bool folder, std::string_view note) {
-  if (name.empty() || m_nRows == kFolderRows || name.size() > m_Text.size() - m_nTextUsed) {
+  if (name.empty()) {
+    return false;
+  }
+  if (m_nRows == kFolderRows || name.size() > m_Text.size() - m_nTextUsed) {
+    m_bComplete = false;
     return false;
   }
   const std::span<char> room = std::span{m_Text}.subspan(m_nTextUsed, name.size());

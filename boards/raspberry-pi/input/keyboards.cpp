@@ -79,8 +79,9 @@ void Keyboards::RemovedHandler(CDevice * /*device*/, void *context) {
 
 void Keyboards::Take(unsigned keyboard, const KeyReport &report) {
   m_State.Report(keyboard, report, [this](const KeyChange &change) {
-    // A full queue means the emulator isn't reading: the change is dropped.
-    m_Queue.Push(change);
+    // A full queue means the emulator isn't reading: a press is dropped, a
+    // release of a key passed on pressed always fits.
+    static_cast<void>(m_Queue.Push(change));
   });
 }
 

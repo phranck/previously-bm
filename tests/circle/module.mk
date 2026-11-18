@@ -3,8 +3,10 @@
 MODULES += tests/circle
 tests/circle.interface :=
 tests/circle.sources :=
-tests/circle.depends :=
-tests/circle.test_depends := core/testing
+# The checks of core/testing, which the tests and the connection driver they
+# share (tcp_connection.hpp) report through.
+tests/circle.depends := core/testing
+tests/circle.test_depends :=
 tests/circle.tests :=
 
 # The tests build Circle's include/, lib/ and addon/fatfs/ from the pinned
@@ -18,6 +20,10 @@ tests/circle.tests :=
 ifdef HOST_TESTS
 include scripts/build/circle_options.mk
 CIRCLE_SOURCES := third_party/circle-stdlib/libs/circle
+# The Circle commit the tests build: `HEAD`, the pinned integration, by
+# default. `tests/circle/red_run.py` sets it, and `CIRCLE_SOURCES` with it, to
+# build a test from the commit before the change it tests.
+CIRCLE_REVISION := HEAD
 CIRCLE_COPY := $(OUT)/tests/circle/circle
 # The board's options as defines, without FATFS_READ_AHEAD: only the
 # read-ahead's build of diskio.cpp and its test are given that one
@@ -25,10 +31,27 @@ CIRCLE_COPY := $(OUT)/tests/circle/circle
 CIRCLE_OPTION_DEFINES := $(addprefix -D,$(filter-out FATFS_READ_AHEAD,$(PRVSLY_CIRCLE_OPTIONS)))
 CIRCLE_TEST_FLAGS := -Itests/circle/stubs -isystem $(CIRCLE_COPY)/include -isystem $(CIRCLE_COPY)/addon/fatfs \
                      -DAARCH=64 -DRASPPI=5 -DSTDLIB_SUPPORT=3 $(CIRCLE_OPTION_DEFINES)
+# The stand-ins of stubs/circle/ and its folders, which every build with
+# CIRCLE_TEST_FLAGS may read and therefore depends on, so a changed stand-in
+# rebuilds every object and test that reads it.
+CIRCLE_STUB_HEADERS := $(wildcard tests/circle/stubs/circle/*.h tests/circle/stubs/circle/*/*.h)
+# The stand-in of Circle's heap (heap_stubs/circle/memory.h), for the builds
+# whose Circle code takes memory from CMemorySystem: the task test's, the
+# read-ahead tests' and the background task test of
+# boards/raspberry-pi/kernel/module.mk, which names the folder itself. It
+# comes before Circle's headers, and each such test defines the heap's
+# functions itself.
+CIRCLE_HEAP_STUB_FLAGS := -Itests/circle/heap_stubs
+CIRCLE_HEAP_STUB_HEADERS := $(wildcard tests/circle/heap_stubs/circle/*.h)
 CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
+# What a build of a Circle commit other than the pinned integration may add to
+# Circle's warnings, such as -Wno-deprecated-volatile for a review branch on
+# develop, which lacks the integration's C++20 fixes. tests/circle/red_run.py
+# passes it when asked to; the gate never sets it.
+CIRCLE_EXTRA_WARNINGS :=
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
-CIRCLE_WARNINGS := -Wall -Werror
-CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test tests/circle/tcp_handle_ownership_test tests/circle/tcp_time_wait_room_test tests/circle/httpd_worker_count_test tests/circle/cputhrottle_fan_pin_test tests/circle/property_tags_two_cores_test
+CIRCLE_WARNINGS := -Wall -Werror $(CIRCLE_EXTRA_WARNINGS)
+CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/usb_bolt_rollover_test tests/circle/socket_listen_table_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_reset_timer_test tests/circle/tcp_handle_ownership_test tests/circle/tcp_time_wait_room_test tests/circle/tcp_half_open_test tests/circle/tcp_segment_map_test tests/circle/tcp_handle_rule_test tests/circle/tcp_listen_again_test tests/circle/tcp_handshake_ack_test tests/circle/tcp_timeout_in_task_test tests/circle/tcp_accept_established_test tests/circle/httpd_worker_count_test tests/circle/cputhrottle_fan_pin_test tests/circle/property_tags_two_cores_test
 
 # The clock tests use Circle's real timer.h, not the monotonic timer stub
 # used by the TCP tests. The other stand-ins provide only what timer.cpp
@@ -55,26 +78,49 @@ $(CIRCLE_ASSERT_OBJECT): tests/circle/stubs/assertion_failed.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
 
-# The copy depends on this file and the pinned Circle revision.
+# What Circle's CNetBuffer::Dump() and its heap allocator call on the host:
+# stand-ins for the functions Circle's lib/debug.cpp defines
+# (stubs/debug.cpp), which every test with Circle's TCP objects or its heap
+# allocator links. They take Circle's types, so they build with its headers.
+CIRCLE_DEBUG_OBJECT := $(OUT)/tests/circle/debug.o
+
+$(CIRCLE_DEBUG_OBJECT): tests/circle/stubs/debug.cpp $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -c -o $@ $<
+
+# The copy depends on this file and the Circle revision it is made from.
 $(OUT)/tests/circle/circle-revision: FORCE
 	@mkdir -p $(dir $@)
-	@git -C $(CIRCLE_SOURCES) rev-parse HEAD > $@.new
+	@git -C $(CIRCLE_SOURCES) rev-parse $(CIRCLE_REVISION) > $@.new
 	@cmp -s $@.new $@ && rm -f $@.new || mv $@.new $@
 
 $(CIRCLE_COPY)/.copied: $(OUT)/tests/circle/circle-revision tests/circle/module.mk
 	@rm -rf $(CIRCLE_COPY) && mkdir -p $(CIRCLE_COPY)
-	@git -C $(CIRCLE_SOURCES) archive HEAD include lib addon/fatfs | tar -x -C $(CIRCLE_COPY)
+	@git -C $(CIRCLE_SOURCES) archive $(CIRCLE_REVISION) include lib addon/fatfs | tar -x -C $(CIRCLE_COPY)
 	@touch $@
 
-$(OUT)/tests/circle/heapallocator.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h)
-	@mkdir -p $(dir $@)
-	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/heapallocator.cpp
+# The heap tests run Circle's real lib/heapallocator.cpp twice: as Circle
+# builds it by default, with its assert() checks, and with NDEBUG, where a
+# check the allocator makes in every build is the only one left. Both builds
+# of the test come from one file, which the dependency gate
+# (scripts/gates/depends.py) reads here as the second one's source.
+CUSTOM_TESTS += tests/circle/heap_large_blocks_ndebug_test
+tests/circle/heap_large_blocks_ndebug_test.sources := tests/circle/heap_large_blocks_test.cpp
+CIRCLE_HEAP_FLAGS :=
+$(OUT)/tests/circle/heapallocator-ndebug.o $(OUT)/tests/circle/heap_large_blocks_ndebug_test: CIRCLE_HEAP_FLAGS := -DNDEBUG
 
-$(OUT)/tests/circle/heap_large_blocks_test: tests/circle/heap_large_blocks_test.cpp \
-                                              $(OUT)/tests/circle/heapallocator.o $(CIRCLE_ASSERT_OBJECT) core/testing/check.hpp
+$(OUT)/tests/circle/heapallocator.o $(OUT)/tests/circle/heapallocator-ndebug.o: $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(OUT)/tests/circle/heapallocator.o \
-		$(CIRCLE_ASSERT_OBJECT)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) $(CIRCLE_HEAP_FLAGS) \
+		-c -o $@ $(CIRCLE_COPY)/lib/heapallocator.cpp
+
+$(OUT)/tests/circle/heap_large_blocks_test: $(OUT)/tests/circle/heapallocator.o
+$(OUT)/tests/circle/heap_large_blocks_ndebug_test: $(OUT)/tests/circle/heapallocator-ndebug.o
+$(OUT)/tests/circle/heap_large_blocks_test $(OUT)/tests/circle/heap_large_blocks_ndebug_test: \
+    $(tests/circle/heap_large_blocks_ndebug_test.sources) $(CIRCLE_ASSERT_OBJECT) $(CIRCLE_DEBUG_OBJECT) \
+    core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_HEAP_FLAGS) -o $@ $< $(filter %.o,$^)
 
 # The read-ahead tests run Circle's real addon/fatfs/diskio.cpp against a card
 # of the test's own, which they register with Circle's device name service.
@@ -91,10 +137,10 @@ $(OUT)/tests/circle/fatfs/diskio_read_ahead.o $(OUT)/tests/circle/fatfs_read_ahe
     CIRCLE_DISKIO_FLAGS := -DFATFS_READ_AHEAD
 
 $(OUT)/tests/circle/fatfs/diskio.o $(OUT)/tests/circle/fatfs/diskio_read_ahead.o: \
-    $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h)
+    $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS) $(CIRCLE_HEAP_STUB_HEADERS)
 	@mkdir -p $(dir $@)
-	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) \
-		$(CIRCLE_DISKIO_FLAGS) -c -o $@ $(CIRCLE_COPY)/addon/fatfs/diskio.cpp
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_HEAP_STUB_FLAGS) $(CIRCLE_TEST_FLAGS) \
+		$(CIRCLE_WARNINGS) $(CIRCLE_DISKIO_FLAGS) -c -o $@ $(CIRCLE_COPY)/addon/fatfs/diskio.cpp
 
 $(OUT)/tests/circle/fatfs_read_ahead_test: $(OUT)/tests/circle/fatfs/diskio_read_ahead.o
 $(OUT)/tests/circle/fatfs_read_ahead_off_test: $(OUT)/tests/circle/fatfs/diskio.o
@@ -102,17 +148,18 @@ $(OUT)/tests/circle/fatfs_read_ahead_off_test: $(OUT)/tests/circle/fatfs/diskio.
 # (scripts/gates/depends.py) reads here as the test's source.
 tests/circle/fatfs_read_ahead_off_test.sources := tests/circle/fatfs_read_ahead_test.cpp
 $(OUT)/tests/circle/fatfs_read_ahead_test $(OUT)/tests/circle/fatfs_read_ahead_off_test: \
-    $(tests/circle/fatfs_read_ahead_off_test.sources) $(CIRCLE_DISKIO_OBJECTS) core/testing/check.hpp
+    $(tests/circle/fatfs_read_ahead_off_test.sources) $(CIRCLE_DISKIO_OBJECTS) core/testing/check.hpp $(CIRCLE_STUB_HEADERS) \
+    $(CIRCLE_HEAP_STUB_HEADERS)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_DISKIO_FLAGS) -o $@ $< \
-		$(filter %.o,$^)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_HEAP_STUB_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_DISKIO_FLAGS) \
+		-o $@ $< $(filter %.o,$^)
 
-$(CIRCLE_FATFS_OBJECTS): $(OUT)/tests/circle/%.o: $(CIRCLE_COPY)/.copied
+$(CIRCLE_FATFS_OBJECTS): $(OUT)/tests/circle/%.o: $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CC) -O1 -g $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/addon/fatfs/$*.c
 
 $(OUT)/tests/circle/fatfs_cluster_map_test: tests/circle/fatfs_cluster_map_test.cpp $(CIRCLE_FATFS_OBJECTS) \
-                                              core/testing/check.hpp
+                                              core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_FATFS_OBJECTS)
 
@@ -123,12 +170,13 @@ CIRCLE_USB_OBJECTS := $(OUT)/tests/circle/usb/usbkeyboard.o $(OUT)/tests/circle/
                       $(CIRCLE_ASSERT_OBJECT)
 
 $(OUT)/tests/circle/usb/%.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/usb_stubs/circle/*.h) \
-                               $(wildcard tests/circle/usb_stubs/circle/*/*.h) $(wildcard tests/circle/stubs/circle/*.h)
+                               $(wildcard tests/circle/usb_stubs/circle/*/*.h) $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_USB_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/usb/$*.cpp
 
 $(OUT)/tests/circle/usb_bolt_rollover_test: tests/circle/usb_bolt_rollover_test.cpp $(CIRCLE_USB_OBJECTS) \
-                                            core/testing/check.hpp
+                                            core/testing/check.hpp $(wildcard tests/circle/usb_stubs/circle/*.h) \
+                                            $(wildcard tests/circle/usb_stubs/circle/*/*.h) $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_USB_FLAGS) -o $@ $< $(CIRCLE_USB_OBJECTS)
 
@@ -139,12 +187,12 @@ CIRCLE_THROTTLE_FLAGS := -Itests/circle/throttle_stubs $(CIRCLE_TEST_FLAGS)
 CIRCLE_THROTTLE_HEADERS := $(wildcard tests/circle/throttle_stubs/circle/*.h)
 CIRCLE_THROTTLE_OBJECTS := $(OUT)/tests/circle/cputhrottle.o $(CIRCLE_ASSERT_OBJECT)
 
-$(OUT)/tests/circle/cputhrottle.o: $(CIRCLE_COPY)/.copied $(CIRCLE_THROTTLE_HEADERS) $(wildcard tests/circle/stubs/circle/*.h)
+$(OUT)/tests/circle/cputhrottle.o: $(CIRCLE_COPY)/.copied $(CIRCLE_THROTTLE_HEADERS) $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_THROTTLE_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/cputhrottle.cpp
 
 $(OUT)/tests/circle/cputhrottle_fan_pin_test: tests/circle/cputhrottle_fan_pin_test.cpp $(CIRCLE_THROTTLE_OBJECTS) \
-                                              $(CIRCLE_THROTTLE_HEADERS) core/testing/check.hpp
+                                              $(CIRCLE_THROTTLE_HEADERS) core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_THROTTLE_FLAGS) -o $@ $< $(CIRCLE_THROTTLE_OBJECTS)
 
@@ -155,12 +203,12 @@ CIRCLE_PROPERTY_FLAGS := -Itests/circle/property_stubs $(CIRCLE_TEST_FLAGS)
 CIRCLE_PROPERTY_HEADERS := $(wildcard tests/circle/property_stubs/circle/*.h)
 CIRCLE_PROPERTY_OBJECTS := $(OUT)/tests/circle/bcmpropertytags.o $(CIRCLE_ASSERT_OBJECT)
 
-$(OUT)/tests/circle/bcmpropertytags.o: $(CIRCLE_COPY)/.copied $(CIRCLE_PROPERTY_HEADERS) $(wildcard tests/circle/stubs/circle/*.h)
+$(OUT)/tests/circle/bcmpropertytags.o: $(CIRCLE_COPY)/.copied $(CIRCLE_PROPERTY_HEADERS) $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_PROPERTY_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/bcmpropertytags.cpp
 
 $(OUT)/tests/circle/property_tags_two_cores_test: tests/circle/property_tags_two_cores_test.cpp $(CIRCLE_PROPERTY_OBJECTS) \
-                                                  $(CIRCLE_PROPERTY_HEADERS) core/testing/check.hpp
+                                                  $(CIRCLE_PROPERTY_HEADERS) core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_PROPERTY_FLAGS) -o $@ $< $(CIRCLE_PROPERTY_OBJECTS)
 
@@ -198,20 +246,37 @@ $(OUT)/tests/circle/scheduler_secondary_core_test: tests/circle/scheduler_second
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(THREAD_SANITIZER_FLAGS) $(CIRCLE_SCHED_FLAGS) -o $@ $< $(CIRCLE_SCHED_OBJECTS)
 
-# socket.cpp defines INT_MAX for itself, because no header of Circle's own
+# The Pi 5 Ethernet test runs Circle's real lib/macb.cpp against a stand-in of
+# its controller in the test, which every register access reaches through
+# tests/circle/macb_stubs/. Those stand-ins come first, then the GPIO pin of
+# tests/circle/throttle_stubs/, which the driver resets its PHY with, then the
+# other stubs. The MAC address and its string build with the rules of the TCP
+# objects.
+CUSTOM_TESTS += tests/circle/macb_tx_ring_test
+CIRCLE_MACB_FLAGS := -Itests/circle/macb_stubs -Itests/circle/throttle_stubs $(CIRCLE_TEST_FLAGS)
+CIRCLE_MACB_HEADERS := $(wildcard tests/circle/macb_stubs/circle/*.h) $(CIRCLE_THROTTLE_HEADERS)
+CIRCLE_MACB_OBJECTS := $(OUT)/tests/circle/macb.o $(addprefix $(OUT)/tests/circle/tcp/lib/,macaddress.o string.o) \
+                       $(CIRCLE_ASSERT_OBJECT)
+
+$(OUT)/tests/circle/macb.o: $(CIRCLE_COPY)/.copied $(CIRCLE_MACB_HEADERS) $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_MACB_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/macb.cpp
+
+$(OUT)/tests/circle/macb_tx_ring_test: tests/circle/macb_tx_ring_test.cpp $(CIRCLE_MACB_OBJECTS) \
+                                       $(CIRCLE_MACB_HEADERS) core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_MACB_FLAGS) -o $@ $< $(CIRCLE_MACB_OBJECTS)
+
+# socket.cpp of a Circle commit whose Accept() picks the connection with the
+# lowest handle defines INT_MAX for itself, because no header of Circle's own
 # build does. The host's headers define it too, to the same value, and the
-# compiler reports the second definition.
+# compiler reports the second definition. tests/circle/red_run.py builds such
+# commits.
 $(OUT)/tests/circle/socket.o: CIRCLE_WARNINGS += -Wno-macro-redefined
 
-$(OUT)/tests/circle/socket.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h)
+$(OUT)/tests/circle/socket.o: $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/net/socket.cpp
-
-$(OUT)/tests/circle/socket_listen_table_test: tests/circle/socket_listen_table_test.cpp $(OUT)/tests/circle/socket.o \
-                                                $(CIRCLE_ASSERT_OBJECT) core/testing/check.hpp
-	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(OUT)/tests/circle/socket.o \
-		$(CIRCLE_ASSERT_OBJECT)
 
 # The DHCP test runs Circle's DHCP client and network configuration against a
 # fake socket in the test, and builds them with the rules of the TCP objects.
@@ -222,7 +287,7 @@ CIRCLE_DHCP_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/net/,dhcpclient.o net
 $(OUT)/tests/circle/tcp/net/dhcpclient.o: CIRCLE_WARNINGS += -Wno-vla-cxx-extension
 
 $(OUT)/tests/circle/dhcp_domain_name_test: tests/circle/dhcp_domain_name_test.cpp $(CIRCLE_DHCP_OBJECTS) \
-                                              core/testing/check.hpp
+                                              core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_DHCP_OBJECTS)
 
@@ -232,38 +297,72 @@ CIRCLE_HTTPD_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/net/,httpdaemon.o ip
                         $(OUT)/tests/circle/tcp/lib/string.o $(CIRCLE_ASSERT_OBJECT)
 
 $(OUT)/tests/circle/httpd_worker_count_test: tests/circle/httpd_worker_count_test.cpp $(CIRCLE_HTTPD_OBJECTS) \
-                                               core/testing/check.hpp
+                                               core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_HTTPD_OBJECTS)
 
 # The TCP tests run Circle's transport layer and TCP connections, with the
 # packets of a fake network layer (stubs/circle/net/networklayer.h), which
-# tests/circle/tcp_wire.hpp puts on the wire and reads back.
+# tests/circle/tcp_wire.hpp puts on the wire and reads back. The objects build
+# twice: as Circle builds by default, with its assert() checks, and with
+# NDEBUG, for the test that shows a broken rule is reported without them.
 CIRCLE_TCP_NET_NAMES := transportlayer tcpconnection udpconnection netconnection netbuffer netbufferqueue netqueue \
                         reassemblyqueue retranstimeoutcalc ipaddress checksumcalculator netconfig tcprejector
 CIRCLE_TCP_LIB_NAMES := ptrarray ptrlist string
-CIRCLE_TCP_OBJECTS := $(addprefix $(OUT)/tests/circle/tcp/net/,$(addsuffix .o,$(CIRCLE_TCP_NET_NAMES))) \
-                      $(addprefix $(OUT)/tests/circle/tcp/lib/,$(addsuffix .o,$(CIRCLE_TCP_LIB_NAMES))) \
-                      $(CIRCLE_ASSERT_OBJECT)
+# The TCP objects of one build, below one folder of $(OUT)/tests/circle/.
+circle_tcp_objects = $(addprefix $(OUT)/tests/circle/$(1)/net/,$(addsuffix .o,$(CIRCLE_TCP_NET_NAMES))) \
+                     $(addprefix $(OUT)/tests/circle/$(1)/lib/,$(addsuffix .o,$(CIRCLE_TCP_LIB_NAMES))) \
+                     $(CIRCLE_ASSERT_OBJECT) $(CIRCLE_DEBUG_OBJECT)
+CIRCLE_TCP_OBJECTS := $(call circle_tcp_objects,tcp)
+CIRCLE_TCP_NDEBUG_OBJECTS := $(call circle_tcp_objects,tcp-ndebug)
 
-$(OUT)/tests/circle/tcp/net/%.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h) \
-                                   $(wildcard tests/circle/stubs/circle/*/*.h)
-	@mkdir -p $(dir $@)
-	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/net/$*.cpp
+# The rules of one build of the TCP objects: $(1) the folder below
+# $(OUT)/tests/circle/, $(2) what the build adds to the compiler's flags. The
+# sources of lib/net/ and of lib/ get one rule each, as make runs a pattern
+# rule with two targets once for both.
+define circle_tcp_build
+$(OUT)/tests/circle/$(1)/net/%.o: $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $$(dir $$@)
+	$$(CXX) -O1 -g $$(PRVSLY_CXX_STANDARD) $$(PRVSLY_SANITIZER_FLAGS) $$(CIRCLE_TEST_FLAGS) $$(CIRCLE_WARNINGS) $(2) -c -o $$@ $$(CIRCLE_COPY)/lib/net/$$*.cpp
 
-$(OUT)/tests/circle/tcp/lib/%.o: $(CIRCLE_COPY)/.copied $(wildcard tests/circle/stubs/circle/*.h) \
-                                   $(wildcard tests/circle/stubs/circle/*/*.h)
-	@mkdir -p $(dir $@)
-	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/$*.cpp
+$(OUT)/tests/circle/$(1)/lib/%.o: $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $$(dir $$@)
+	$$(CXX) -O1 -g $$(PRVSLY_CXX_STANDARD) $$(PRVSLY_SANITIZER_FLAGS) $$(CIRCLE_TEST_FLAGS) $$(CIRCLE_WARNINGS) $(2) -c -o $$@ $$(CIRCLE_COPY)/lib/$$*.cpp
+endef
+$(eval $(call circle_tcp_build,tcp,))
+$(eval $(call circle_tcp_build,tcp-ndebug,-DNDEBUG))
 
-CIRCLE_TCP_TEST_HEADERS := tests/circle/tcp_wire.hpp core/testing/check.hpp $(wildcard tests/circle/stubs/circle/*.h) \
-                           $(wildcard tests/circle/stubs/circle/*/*.h)
+CIRCLE_TCP_TEST_HEADERS := tests/circle/tcp_wire.hpp tests/circle/tcp_connection.hpp tests/circle/tcp_network.hpp \
+                           core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
 
 $(OUT)/tests/circle/tcp_repeated_syn_test $(OUT)/tests/circle/tcp_reset_timer_test \
-$(OUT)/tests/circle/tcp_handle_ownership_test $(OUT)/tests/circle/tcp_time_wait_room_test: $(OUT)/tests/circle/%: \
+$(OUT)/tests/circle/tcp_handle_ownership_test $(OUT)/tests/circle/tcp_time_wait_room_test \
+$(OUT)/tests/circle/tcp_half_open_test $(OUT)/tests/circle/tcp_segment_map_test \
+$(OUT)/tests/circle/tcp_listen_again_test $(OUT)/tests/circle/tcp_handshake_ack_test \
+$(OUT)/tests/circle/tcp_timeout_in_task_test $(OUT)/tests/circle/tcp_accept_established_test: $(OUT)/tests/circle/%: \
     tests/circle/%.cpp $(CIRCLE_TCP_OBJECTS) $(CIRCLE_TCP_TEST_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_TCP_OBJECTS)
+
+$(OUT)/tests/circle/tcp_handle_rule_test: tests/circle/tcp_handle_rule_test.cpp $(CIRCLE_TCP_NDEBUG_OBJECTS) \
+                                            $(CIRCLE_TCP_TEST_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_TCP_NDEBUG_OBJECTS)
+
+# The socket tests run the real socket.cpp on the transport layer and TCP
+# connections of the TCP tests, with the network subsystem and the scheduler
+# of stubs/socket_host.cpp, which counts the yields.
+CIRCLE_SOCKET_HEADERS := tests/circle/stubs/socket_host.hpp $(CIRCLE_TCP_TEST_HEADERS)
+CIRCLE_SOCKET_OBJECTS := $(OUT)/tests/circle/socket_host.o $(OUT)/tests/circle/socket.o $(CIRCLE_TCP_OBJECTS)
+
+$(OUT)/tests/circle/socket_host.o: tests/circle/stubs/socket_host.cpp $(CIRCLE_COPY)/.copied $(CIRCLE_SOCKET_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -c -o $@ $<
+
+$(OUT)/tests/circle/socket_listen_table_test $(OUT)/tests/circle/socket_send_yield_test: $(OUT)/tests/circle/%: \
+    tests/circle/%.cpp $(CIRCLE_SOCKET_OBJECTS) $(CIRCLE_SOCKET_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_SOCKET_OBJECTS)
 
 $(OUT)/tests/circle/timer.o: $(CIRCLE_COPY)/.copied $(CIRCLE_CLOCK_TEST_HEADERS)
 	@mkdir -p $(dir $@)
@@ -286,6 +385,38 @@ $(OUT)/tests/circle/timer_2038_ntp_era_test: tests/circle/timer_2038_ntp_era_tes
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) $(CIRCLE_CLOCK_LDFLAGS) -o $@ $< \
 		$(OUT)/tests/circle/timer.o $(OUT)/tests/circle/ntpclient.o $(OUT)/tests/circle/ptrlist.o $(CIRCLE_ASSERT_OBJECT)
+
+# The counter test runs the conversion of Circle's real timer.h that
+# GetClockTicks() and GetClockTicks64() call on a 64-bit build with the
+# physical counter. timer.h defines it, so the test links no object of
+# Circle's.
+$(OUT)/tests/circle/timer_counter_wrap_test: tests/circle/timer_counter_wrap_test.cpp $(CIRCLE_COPY)/.copied \
+    $(CIRCLE_CLOCK_TEST_HEADERS) core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) -o $@ $<
+
+# The task test runs Circle's real lib/sched/task.cpp as Circle builds it
+# where an application uses no C++ standard library (STDLIB_SUPPORT 1,
+# Circle's default), which is without the library's headers (-nostdinc++).
+# The scheduler and its event are the stand-ins of tests/circle/task_stubs/,
+# and the test itself is the heap that tests/circle/heap_stubs/ declares.
+CUSTOM_TESTS += tests/circle/task_without_stdlib_test
+CIRCLE_TASK_FLAGS := -Itests/circle/task_stubs $(CIRCLE_HEAP_STUB_FLAGS) -isystem $(CIRCLE_COPY)/include \
+                     -DAARCH=64 -DRASPPI=5 -DSTDLIB_SUPPORT=1 $(CIRCLE_OPTION_DEFINES)
+CIRCLE_TASK_HEADERS := $(wildcard tests/circle/task_stubs/circle/*.h tests/circle/task_stubs/circle/*/*.h) \
+                       $(CIRCLE_HEAP_STUB_HEADERS)
+
+$(OUT)/tests/circle/task_without_stdlib.o: $(CIRCLE_COPY)/.copied $(CIRCLE_TASK_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TASK_FLAGS) $(CIRCLE_WARNINGS) -nostdinc++ \
+		-c -o $@ $(CIRCLE_COPY)/lib/sched/task.cpp
+
+$(OUT)/tests/circle/task_without_stdlib_test: tests/circle/task_without_stdlib_test.cpp \
+    $(OUT)/tests/circle/task_without_stdlib.o $(OUT)/tests/circle/tcp/lib/string.o $(CIRCLE_ASSERT_OBJECT) \
+    $(CIRCLE_TASK_HEADERS) core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TASK_FLAGS) -o $@ $< $(OUT)/tests/circle/task_without_stdlib.o \
+		$(OUT)/tests/circle/tcp/lib/string.o $(CIRCLE_ASSERT_OBJECT)
 endif
 
 .PHONY: FORCE

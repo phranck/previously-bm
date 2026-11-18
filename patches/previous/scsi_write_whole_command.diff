@@ -1,0 +1,126 @@
+--- a/src/scsi.c
++++ b/src/scsi.c
+@@ -135,6 +135,55 @@
+ } SCSIdisk[ESP_MAX_DEVS];
+ 
+ 
++/* The blocks of one write command, gathered so that the image file takes
++ * them in one write rather than one write per block. They are written once
++ * the command's last block has come, once no further block fits, before the
++ * next command, and before their disk is ejected. */
++#define SCSI_GATHER_BYTES   (64 * 1024)  /* 128 blocks of SCSI_BLOCKSIZE */
++
++static struct {
++    uint8_t data[SCSI_GATHER_BYTES];
++    uint8_t target;   /* the disk the blocks go to */
++    uint32_t lba;     /* the first block */
++    uint32_t blocks;  /* how many there are; 0 for none */
++} scsi_gather;
++
++/* Writes the gathered blocks to their image file in one write. Returns true
++ * when there were none or the write succeeded; either way none are left. */
++static bool scsi_gather_flush(void) {
++    uint8_t target = scsi_gather.target;
++    uint32_t blocks = scsi_gather.blocks;
++
++    if (blocks == 0) {
++        return true;
++    }
++    scsi_gather.blocks = 0;
++    return File_Write(scsi_gather.data, blocks * SCSIdisk[target].blocksize,
++                      ((uint64_t)scsi_gather.lba) * SCSIdisk[target].blocksize, SCSIdisk[target].dsk);
++}
++
++/* Writes the blocks of a command that ended before its last block, and logs
++ * a failure, since that command can no longer report it. */
++static void scsi_gather_flush_unfinished(void) {
++    uint32_t lba = scsi_gather.lba;
++    uint32_t blocks = scsi_gather.blocks;
++
++    if (!scsi_gather_flush()) {
++        Log_Printf(LOG_WARN, "[SCSI] Writing %u block(s) at offset %u of an unfinished command failed.", blocks, lba);
++    }
++}
++
++/* Ends a write command in CHECK CONDITION with a write error at a block. */
++static void scsi_write_failed(uint8_t target, uint32_t lba) {
++    SCSIdisk[target].status = STAT_CHECK_COND;
++    SCSIdisk[target].sense.key = SK_MEDIA;
++    SCSIdisk[target].sense.code = SC_WRITE_ERROR;
++    SCSIdisk[target].sense.info = lba;
++    SCSIdisk[target].sense.valid = true;
++    SCSIbus.phase = PHASE_ST;
++}
++
++
+ /* Inquiry response data */
+ #define DEVTYPE_DISK        0x00    /* Read/Write disks */
+ #define DEVTYPE_TAPE        0x01    /* Tapes and other sequential devices */
+@@ -495,15 +544,23 @@
+     if (offset < SCSIdisk[target].size) {
+         prvsly_scsi_activity();
+         if (ConfigureParams.SCSI.nWriteProtection != WRITEPROT_ON) {
+-            if (!File_Write(scsi_buffer.data, SCSIdisk[target].blocksize, offset, SCSIdisk[target].dsk)) {
+-                SCSIdisk[target].status = STAT_CHECK_COND;
+-                SCSIdisk[target].sense.key = SK_MEDIA;
+-                SCSIdisk[target].sense.code = SC_WRITE_ERROR;
+-                SCSIdisk[target].sense.info = SCSIdisk[target].lba;
+-                SCSIdisk[target].sense.valid = true;
+-                SCSIbus.phase = PHASE_ST;
+-                host_scsi_write_end();
+-                return;
++            if (scsi_gather.blocks == 0) {
++                scsi_gather.target = target;
++                scsi_gather.lba = SCSIdisk[target].lba;
++            }
++            memcpy(scsi_gather.data + scsi_gather.blocks * SCSIdisk[target].blocksize, scsi_buffer.data,
++                   SCSIdisk[target].blocksize);
++            scsi_gather.blocks++;
++            if (SCSIdisk[target].blockcounter == 1 ||
++                (scsi_gather.blocks + 1) * SCSIdisk[target].blocksize > SCSI_GATHER_BYTES) {
++                /* Any block of the run may be the one that failed, so the
++                 * error names the first. */
++                uint32_t first = scsi_gather.lba;
++                if (!scsi_gather_flush()) {
++                    scsi_write_failed(target, first);
++                    host_scsi_write_end();
++                    return;
++                }
+             }
+         } else {
+             Log_Printf(LOG_SCSI_LEVEL, "[SCSI] WARNING: File write disabled!");
+@@ -527,6 +584,13 @@
+             SCSIbus.phase = PHASE_ST;
+         }
+     } else {
++        /* The blocks before this one are written first, as they were sent. */
++        uint32_t first = scsi_gather.lba;
++        if (!scsi_gather_flush()) {
++            scsi_write_failed(target, first);
++            host_scsi_write_end();
++            return;
++        }
+         SCSIdisk[target].status = STAT_CHECK_COND;
+         SCSIdisk[target].sense.key = SK_ILLEGAL_REQ;
+         SCSIdisk[target].sense.code = SC_INVALID_LBA;
+@@ -1082,6 +1146,10 @@
+     
+     Log_Printf(LOG_SCSI_LEVEL, "SCSI command: Opcode = $%02x, target = %i, LUN = %i", cdb[0], SCSIbus.target,lun);
+     
++    /* A write command that ended early leaves its blocks gathered, and this
++     * command may read them. */
++    scsi_gather_flush_unfinished();
++
+     SCSI_Command(cdb);
+ }
+ 
+@@ -1141,6 +1209,9 @@
+ }
+ 
+ void SCSI_Eject(uint8_t i) {    
++    if (scsi_gather.target == i) {
++        scsi_gather_flush_unfinished();
++    }
+     SCSIdisk[i].dsk = File_Close(SCSIdisk[i].dsk);
+     SCSIdisk[i].size = 0;
+     SCSIdisk[i].readonly = false;

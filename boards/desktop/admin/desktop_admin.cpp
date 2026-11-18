@@ -13,22 +13,23 @@
 
 namespace prvsly::desktop {
 
-DesktopAdmin::DesktopAdmin(std::string config_path, admin::LogSink &log)
+DesktopAdmin::DesktopAdmin(std::string config_path, admin::LogSink &log, admin::RequestDeadlines deadlines, crypto::ScryptCost cost)
     : m_Platform(std::move(config_path)),
-      m_Workspace(crypto::ScryptWorkspaceBytes({})),
-      m_Password(m_File, m_Workspace, nullptr),
+      m_Workspace(crypto::ScryptWorkspaceBytes(cost)),
+      m_Password(m_File, m_Workspace, nullptr, cost),
       m_FolderParts{&m_Disks},
       m_Configuration(m_MachineStore, m_FolderParts, &m_Disks),
-      m_StatusParts{&m_EmulatorRoutes, &m_Configuration},
+      m_StatusParts{&m_EmulatorRoutes, &m_Configuration, &m_Capabilities},
       m_Machine(m_Platform, m_StatusParts),
       m_EmulatorRoutes(m_Emulator, m_Pictures, m_Machine, nullptr),
       m_Pi(m_Platform, m_Board),
       m_Activity(m_Platform, m_Board),
-      m_Disks(m_DiskStore, m_Platform, m_Machine),
+      m_Disks(m_DiskStore, m_Platform, m_Machine, m_Capabilities),
       m_Listed(m_ListedStore),
       m_DimensionRom(m_ListedStore, m_RomBodies),
       m_RouteSets{&m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom},
+      m_Capabilities(m_RouteSets),
       m_Frame(m_Platform, &m_Password, m_Sessions, m_Attempts, m_RouteSets),
-      m_Server(m_Frame, log) {}
+      m_Server(m_Frame, log, deadlines) {}
 
 }  // namespace prvsly::desktop

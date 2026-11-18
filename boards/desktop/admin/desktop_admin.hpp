@@ -28,11 +28,13 @@
 #include "interface/admin-board/activity_routes.hpp"
 #include "interface/admin-board/fixed_board.hpp"
 #include "interface/admin-board/pi_routes.hpp"
+#include "interface/admin-crypto/scrypt.hpp"
 #include "interface/admin-disks/disk_routes.hpp"
 #include "interface/admin-disks/memory_disk_store.hpp"
 #include "interface/admin-emulator/emulator_routes.hpp"
 #include "interface/admin-emulator/fixed_emulator.hpp"
 #include "interface/admin-emulator/memory_pictures.hpp"
+#include "interface/admin-frame/capabilities.hpp"
 #include "interface/admin-frame/connection.hpp"
 #include "interface/admin-frame/folder_part.hpp"
 #include "interface/admin-frame/frame.hpp"
@@ -63,8 +65,10 @@ public:
    * @brief An admin that is not listening yet.
    * @param config_path Where the emulator's configuration is, as `GET /api/health` reports it.
    * @param log Takes the log lines; it outlives the admin.
+   * @param deadlines The idle and head deadlines of every connection; the admin's, `admin::RequestDeadlines{}`, by default, and shorter ones in `admin_server_test`.
+   * @param cost The cost the password hashes at, which its stored line names: the shipped cost, `crypto::ScryptCost{}`, by default, and `crypto::kScryptLeastCost` in `admin_server_test`, which does not test the hash.
    */
-  DesktopAdmin(std::string config_path, admin::LogSink &log);
+  DesktopAdmin(std::string config_path, admin::LogSink &log, admin::RequestDeadlines deadlines = {}, crypto::ScryptCost cost = {});
 
   /**
    * @brief Starts listening on the loopback.
@@ -105,11 +109,11 @@ private:
   static constexpr std::size_t kFolderPartCount = 1;
   std::array<admin::FolderPart *, kFolderPartCount> m_FolderParts;  ///< What the tree of files holds before Machines: the disks' folders.
   admin::ConfigurationRoutes m_Configuration;  ///< The routes of the machine's configuration, the tree of files, and what the status says the machine is set to, its file and whether it is set up, which asks the disks whether a system is on the card.
-  /// How many parts the status adds to the machine's facts: `2`, the emulator's and the configuration's.
-  static constexpr std::size_t kStatusPartCount = 2;
+  /// How many parts the status adds to the machine's facts: `3`, the emulator's, the configuration's and the capabilities.
+  static constexpr std::size_t kStatusPartCount = 3;
   /// How many sets of routes the frame is asked after its own: `8`, including the listed files and the dimension ROM.
   static constexpr std::size_t kRouteSetCount = 8;
-  std::array<const admin::StatusPart *, kStatusPartCount> m_StatusParts;  ///< What the status adds to the machine's facts: the emulator's, then the configuration's.
+  std::array<const admin::StatusPart *, kStatusPartCount> m_StatusParts;  ///< What the status adds to the machine's facts: the emulator's, the configuration's, then what the routes offer.
   admin::MachineRoutes m_Machine;           ///< The status and the reboot.
   admin::EmulatorRoutes m_EmulatorRoutes;   ///< Starting and stopping the NeXT, and the pictures of its screen.
   admin::FixedBoard m_Board;                ///< The board under the admin: a quiet Pi 5 whose values are set, since the desktop has no hardware to read.
@@ -122,6 +126,8 @@ private:
   admin::JsonBodies m_RomBodies;                     ///< The NeXTdimension ROM's metadata responses.
   admin::DimensionRomRoutes m_DimensionRom; ///< The NeXTdimension ROM's provenance and installation.
   std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's and the dimension ROM's.
+  /// What the sets offer the page, the status's last part and a member of the setup: made after the sets, so its span is of an array that is there, while the status's parts and the disks hold its address from before and read it only at a request.
+  admin::Capabilities m_Capabilities;
   admin::Frame m_Frame;                     ///< Decides about the requests.
   AdminServer m_Server;                     ///< Moves the bytes.
 };

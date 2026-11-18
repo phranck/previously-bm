@@ -43,6 +43,7 @@ export const en = {
   "menu.edit": "Edit Configuration",
   "menu.keep": "Put on the Shelf",
   "menu.unkeep": "Take off the Shelf",
+  "menu.dock": "Put in the Dock",
   "menu.rename": "Rename...",
   "menu.remove": "Remove",
 
@@ -164,6 +165,7 @@ export const en = {
   "editor.socket.note.twisted-pair": "Twisted pair, which every machine but the 1988 one has.",
   "editor.into-a-new-one": "This is one of the machines that come with Previously, and those cannot be changed. Save As keeps your changes as a configuration of your own, under a name you choose.",
   "editor.over-this-one": "{name} is a configuration of your own. Save writes your changes back into it.",
+  "editor.changed-while-naming": "The machine changed while its name was asked for, so nothing was saved. Save again to keep it as the window shows it now.",
   "ask.name.title": "Save configuration",
   "button.save": "Save",
   "button.save-as": "Save As...",
@@ -243,11 +245,15 @@ export const en = {
   "viewer.count.other": "{count} entries",
   "viewer.read-only": ", read only",
   "viewer.unreachable": "Not reachable",
+  "viewer.shelf": "Shelf",
+  "viewer.path": "Path",
+  "viewer.contents": "Contents",
 
   /* --- the terminal --------------------------------------------------- */
   "terminal.login": "login: ",
   "terminal.refused": "[no session: the machine refused, or one is open already]",
   "terminal.ended": "[the session has ended]",
+  "terminal.unsupported": "[no terminal: this machine offers no shell session]",
 
   /* --- the buttons ------------------------------------------------------ */
   "preview.empty": "Nothing to show.",
@@ -474,7 +480,6 @@ export const en = {
   "told.picture.no-such": "There is no picture of that name.",
   "told.emulator.busy": "The emulator is still being stopped or started. Try again once that is done.",
   "told.kernel.not-startable": "The kernel this machine would start next is missing or is not the one installed, so it neither restarts nor switches off.",
-  "told.kernel.upload-out-of-order": "A piece of the kernel did not follow the one before. Send the kernel again.",
   "told.kernel.upload-not-kept": "The card could not keep the kernel. The kernel already there stays.",
   "told.file.unavailable": "That file is not on the card or cannot be opened.",
   "told.file.not-written": "The file could not be written, so it is as it was.",
@@ -503,6 +508,7 @@ export const en = {
   "installer.emulator.what.install": "Install puts the current Previous on this machine, with everything it needs around it.",
   "installer.emulator.what.remove": "Remove deletes the Previous emulator from the host system, along with everything it brought with it.",
   "installer.emulator.what.update": "Update downloads Previous {version} from the archive it comes from.",
+  "installer.no-requests": "This machine takes no installation requests. Nothing can be installed, updated, downloaded or removed from this window.",
   "button.activate": "Activate",
   "installer.systems": "Systems",
   "installer.card": "Card",

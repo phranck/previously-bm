@@ -104,6 +104,10 @@ class NxAsk extends HTMLElement {
      *  one panel and the second question would otherwise draw over the first
      *  and leave whoever asked it waiting for an answer that never comes. */
     this.standing = Promise.resolve();
+    /** @type {HTMLElement | null} What held the keyboard outside the panel as
+     *  the question standing now came up, which `close()` gives it back to.
+     *  `null` where nothing did, which is how the panel starts. */
+    this.heldBefore = null;
     this.returns = true;
     for (const button of [this.parts.safe, this.parts.acting]) {
       button.addEventListener("click", () => this.close(button.dataset.answer === "yes"));
@@ -115,11 +119,20 @@ class NxAsk extends HTMLElement {
        Return presses the acting button, and only that one: "No button except
        for the default button should be operable by the Return key." Where the
        panel said its default is dangerous, Return presses nothing at all and
-       the answer has to be clicked. */
+       the answer has to be clicked. Either way the panel takes the key, so the
+       browser does not press whichever button holds the keyboard as well: in a
+       dangerous panel that would be the answer Return must not give, and after
+       Return answered, the next question standing in the same buttons would be
+       answered by it too. A Return that ends an input method's composition is
+       that method's, and answers nothing. */
     /** @type {(event: KeyboardEvent) => void} */
     this.keys = (event) => {
+      if (event.isComposing) return;
       if (event.key === "Escape") this.close(false);
-      if (event.key === "Enter" && this.returns) this.close(true);
+      if (event.key === "Enter") {
+        event.preventDefault();
+        if (this.returns) this.close(true);
+      }
     };
 
     /* The mark says Return will press the button, so it has to stop saying so
@@ -201,6 +214,10 @@ class NxAsk extends HTMLElement {
     this.returns = !dangerous;
     this.markTheReturnKey();
 
+    const holder = document.activeElement;
+    this.heldBefore = holder instanceof HTMLElement && holder !== document.body
+      && !this.contains(holder) ? holder : null;
+
     this.toggleAttribute("data-open", true);
     addEventListener("keydown", this.keys);
     addEventListener("focus", this.focusChanged);
@@ -235,11 +252,15 @@ class NxAsk extends HTMLElement {
    * @param {Question} question - As ask, and the field is shown.
    * @returns {Promise<string|null>} What was typed, or null where the panel was
    *   dismissed. Empty counts as dismissed, because a blank answer is not one.
+   *   A name or a code comes back without the spaces around it, so one of
+   *   spaces only is blank as well. A `secret` comes back exactly as typed,
+   *   because a space is part of a password like any other character.
    */
   async askFor(question) {
     const answered = await this.ask({ ...question, field: true });
     if (!answered) return null;
-    const typed = this.parts.entry.value.trim();
+    const value = this.parts.entry.value;
+    const typed = question.secret ? value : value.trim();
     return typed || null;
   }
 
@@ -252,8 +273,30 @@ class NxAsk extends HTMLElement {
     removeEventListener("keydown", this.keys);
     removeEventListener("focus", this.focusChanged);
     removeEventListener("blur", this.focusChanged);
+    this.giveTheKeyboardBack();
     this.settle?.(answer);
     this.settle = null;
+  }
+
+  /**
+   * Gives the keyboard back to `heldBefore` where it is in the panel, and
+   * otherwise takes it off the panel's own control.
+   *
+   * A closed panel is not drawn, so a button of it that kept the keyboard
+   * would hold it where nobody sees it, and the browser would take it away at
+   * its next redraw. WebKit then starts the next Tab inside the hidden panel,
+   * near the end of the document, and from there Tab runs off the page. Taken
+   * off here, it starts at the top of the page instead. A question queued
+   * behind this one notes the same holder again as it comes up.
+   */
+  giveTheKeyboardBack() {
+    const holder = this.heldBefore;
+    this.heldBefore = null;
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLElement) || !this.contains(focused)) return;
+    if (holder?.isConnected) holder.focus({ preventScroll: true });
+    /* What held it may be gone, or no longer able to hold it. */
+    if (this.contains(document.activeElement)) focused.blur();
   }
 }
 

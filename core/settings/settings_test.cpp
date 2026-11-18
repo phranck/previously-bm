@@ -4,9 +4,9 @@
 // Tests how the settings the kernel and the menu share are read
 // (core/settings/settings.h): the one rule for switches, audio_out's
 // names for the headphone jack and for a USB sound device,
-// resolution's sizes, scale's range, at its edges, the boot screen's kinds
-// and its time's range and steps, which hostnames are taken, and where the
-// Wi-Fi network's file is. Run from the tree's root, where the card's
+// resolution's sizes, scale's range, at its edges, the boot screen's switch
+// with the values earlier versions wrote, which hostnames are taken, and
+// where the Wi-Fi network's file is. Run from the tree's root, where the card's
 // files are.
 //
 //   make -f scripts/build/host_tests.mk test
@@ -57,28 +57,13 @@ void TestScale() {
 
 void TestBootScreen() {
   const char *name = "boot_screen";
-  Check(prvsly_boot_screen("off") == PRVSLY_BOOT_NONE && prvsly_boot_screen("still") == PRVSLY_BOOT_STILL &&
-            prvsly_boot_screen("animated") == PRVSLY_BOOT_ANIMATED,
-        name, "off, still and animated");
-  Check(prvsly_boot_screen("") == PRVSLY_BOOT_ANIMATED && prvsly_boot_screen("OFF") == PRVSLY_BOOT_ANIMATED &&
-            prvsly_boot_screen(PRVSLY_SETTING_BOOT_SCREEN_DEFAULT) == PRVSLY_BOOT_ANIMATED,
-        name, "anything unknown, and the default, is animated");
-  Check(prvsly_boot_screen(prvsly_boot_screen_value(PRVSLY_BOOT_NONE)) == PRVSLY_BOOT_NONE &&
-            prvsly_boot_screen(prvsly_boot_screen_value(PRVSLY_BOOT_STILL)) == PRVSLY_BOOT_STILL &&
-            prvsly_boot_screen(prvsly_boot_screen_value(PRVSLY_BOOT_ANIMATED)) == PRVSLY_BOOT_ANIMATED,
-        name, "each is written as it is read back");
-}
-
-void TestBootScreenTime() {
-  const char *name = "boot_screen_time";
-  Check(prvsly_boot_screen_time(2.0) == 2.0 && prvsly_boot_screen_time(3.5) == 3.5 && prvsly_boot_screen_time(6.0) == 6.0,
-        name, "2, 3.5 and 6 seconds stay");
-  Check(prvsly_boot_screen_time(1.0) == 2.0 && prvsly_boot_screen_time(-4.0) == 2.0 && prvsly_boot_screen_time(9.0) == 6.0,
-        name, "below 2 is 2, above 6 is 6");
-  Check(prvsly_boot_screen_time(3.2) == 3.0 && prvsly_boot_screen_time(3.25) == 3.5 && prvsly_boot_screen_time(5.9) == 6.0,
-        name, "a time between two steps is the nearer, half a step up");
-  Check(prvsly_boot_screen_time(__builtin_nan("")) == PRVSLY_SETTING_BOOT_SCREEN_TIME_DEFAULT, name,
-        "not a number is the default");
+  Check(prvsly_boot_screen_on(PRVSLY_SWITCH_ON) && !prvsly_boot_screen_on(PRVSLY_SWITCH_OFF), name,
+        "the switch the F12 menu writes, on and off");
+  Check(prvsly_boot_screen_on(nullptr) && prvsly_boot_screen_on(""), name, "without the setting it shows");
+  Check(prvsly_boot_screen_on("still") && prvsly_boot_screen_on("animated") && !prvsly_boot_screen_on("off"), name,
+        "the earlier values: still and animated show it, off doesn't");
+  Check(prvsly_boot_screen_on("yes") && !prvsly_boot_screen_on("OFF") && !prvsly_boot_screen_on("Animated"), name,
+        "any other value as every switch reads it");
 }
 
 void TestHostname() {
@@ -129,7 +114,6 @@ int main() {
   TestResolution();
   TestScale();
   TestBootScreen();
-  TestBootScreenTime();
   TestHostname();
   TestWifiConfig();
   return prvsly::test::Finish();

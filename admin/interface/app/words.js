@@ -369,12 +369,13 @@ const RELEASE_IN = /^\d+(?:\.\d+)*/;
  *   expected is still better on the screen than nothing.
  *
  * The build is dropped here rather than at the service, which goes on reporting
- * it: apt orders packages by it, and `dpkg-query -W previously` on the Pi is
- * where somebody reads it when they need it. What it buys on a screen is
- * nothing, and it costs the whole line.
+ * it. Under the Linux service apt orders packages by it, and
+ * `dpkg-query -W previously` on the Pi is where somebody reads it when they
+ * need it. What it buys on a screen is nothing, and it costs the whole line.
  *
- * Only for versions of this tool. The emulator's is Debian's, and `4.3-0wmlive1`
- * cut down to `4.3` would name a version that does not exist.
+ * Only for versions of this tool. The emulator's, under the Linux service, is
+ * Debian's, and `4.3-0wmlive1` cut down to `4.3` would name a version that
+ * does not exist.
  */
 function released(version) {
   if (!version) return NOTHING;

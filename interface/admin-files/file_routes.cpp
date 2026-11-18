@@ -25,7 +25,7 @@ constexpr std::string_view kTagBlanks = " \t";                       ///< The bl
 constexpr std::string_view kAnyTag = "*";                            ///< The list that holds every file.
 constexpr std::string_view kWeakMark = "W/";                         ///< Before a tag that matches by content only; the match here is the same.
 constexpr std::string_view kDocumentType = "text/html";              ///< What the content type of a document starts with.
-constexpr std::string_view kNameContentPolicy = "Content-Security-Policy-Report-Only";  ///< The field that names what a document may load; the browser reports what it would refuse and refuses nothing.
+constexpr std::string_view kNameContentPolicy = "Content-Security-Policy";  ///< The field that names what a document may load; the browser refuses everything else.
 constexpr std::string_view kNameReferrerPolicy = "Referrer-Policy";  ///< The field that keeps the address of the page from going with its requests.
 constexpr std::string_view kReferrerPolicy = "no-referrer";          ///< Nothing about the page is sent to another address.
 /// What a document may load: its own scripts, styles, pictures, faces, sounds and calls, a picture the page makes itself (`blob:`), and the inline styles of its markup. It may not be framed, and it takes no base address or form.

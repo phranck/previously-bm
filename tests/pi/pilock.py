@@ -70,8 +70,10 @@ MAX_LEASE_MINUTES = 15.0
 LEGACY_LEASE_MINUTES = 15.0
 # How long a ticket outlives the last call of its session, in seconds: `300`.
 TICKET_LIFETIME_SECONDS = 300.0
-# How often "acquire" looks again while it waits, in seconds: `3`.
-POLL_SECONDS = 3.0
+# How often "acquire" looks again while it waits, in seconds: `0.1`. A look reads
+# and writes a few small files on the local disk, so a waiting session takes a
+# Pi within a tenth of a second of its release.
+POLL_SECONDS = 0.1
 # How long "acquire" waits by default before it gives up for this call, in seconds: `120`.
 DEFAULT_WAIT_SECONDS = 120.0
 # The exit code of "acquire" and "run" when no Pi was free within the wait: `3`.

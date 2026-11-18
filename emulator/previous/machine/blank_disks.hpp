@@ -3,8 +3,8 @@
  * @brief Writes a blank disk image into the card's disks folder, as New Blank
  *        Disk... does for a drive.
  *
- * The F12 menu's New Blank Disk... (`interface/f12/menu_front.cpp`) calls
- * `MakeBlankDisk()`. The sizes and names are those of
+ * The F12 menu's New Blank Disk... (`interface/f12/disks/disk_actions.hpp`)
+ * calls `MakeBlankDisk()`. The sizes and names are those of
  * `core/next/next_blanks.hpp`. A big image takes
  * a while to write to the card, so the writer says how far it has come as it
  * goes. Only the emulator's thread calls it.

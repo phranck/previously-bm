@@ -282,9 +282,26 @@ def _reap(children):
 
 
 def _signal_group(pid, which):
-    """Sends one signal to a shell's whole process group, if it still exists."""
+    """Sends one signal to a shell's whole process group, if it still exists.
+
+    @param pid - The shell's process id, which is also its group's: the child
+      of `pty.fork()` makes itself a session and group leader with `setsid()`.
+    @param which - The signal.
+
+    The group is named by the shell's own id rather than asked of the system,
+    because a child that has not reached `setsid()` yet is still in the
+    helper's group, which is the service's, and in a test run that of pytest
+    and everything that started it. Until then that group of the shell's does
+    not exist, and the signal goes to the shell's process alone, which has no
+    children before its `exec`.
+    """
     try:
-        os.killpg(os.getpgid(pid), which)
+        os.killpg(pid, which)
+    except ProcessLookupError:
+        try:
+            os.kill(pid, which)
+        except OSError:
+            pass
     except OSError:
         pass
 

@@ -39,17 +39,12 @@ bool Drawable(const kit::Picture &picture) {
  * @param at The canvas's pixel.
  * @param picture The picture, drawable.
  * @param from The picture's pixel, inside it.
- * @param opacity How much of the picture shows, `0` to `kFullCoverage`.
  */
-void Lay(Canvas &canvas, Point at, const kit::Picture &picture, Point from, std::uint8_t opacity) {
+void Lay(Canvas &canvas, Point at, const kit::Picture &picture, Point from) {
   const std::uint32_t pixel =
       At(picture.pixels,
          (static_cast<std::size_t>(from.row) * static_cast<std::size_t>(picture.width)) + static_cast<std::size_t>(from.column));
-  const unsigned own = pixel >> kit::kPictureAlphaShift;
-  // The pixel's own opacity times the picture's, rounded to the nearest of
-  // the 256 a byte holds.
-  const unsigned coverage = ((own * opacity) + (kFullCoverage / 2U)) / kFullCoverage;
-  canvas.Blend(at, {.color = Color565(pixel), .coverage = static_cast<std::uint8_t>(coverage)});
+  canvas.Blend(at, {.color = Color565(pixel), .coverage = static_cast<std::uint8_t>(pixel >> kit::kPictureAlphaShift)});
 }
 
 }  // namespace
@@ -59,33 +54,31 @@ const kit::Picture *PictureNamed(std::span<const NamedPicture> pictures, std::st
   return found != pictures.end() ? found->picture : nullptr;
 }
 
-const kit::Picture &BoardPicture(prvsly_board board, BoardSize size) {
-  const bool boot = size == BoardSize::Boot;
+const kit::Picture &BoardPicture(prvsly_board board) {
   switch (board) {
     case PRVSLY_BOARD_PI4:
-      return boot ? kit::kBoardPi4X2 : kit::kBoardPi4;
+      return kit::kBoardPi4;
     case PRVSLY_BOARD_CM4:
-      return boot ? kit::kBoardCm4X2 : kit::kBoardCm4;
+      return kit::kBoardCm4;
     case PRVSLY_BOARD_CM5:
-      return boot ? kit::kBoardCm5X2 : kit::kBoardCm5;
+      return kit::kBoardCm5;
     default:
-      return boot ? kit::kBoardPi5X2 : kit::kBoardPi5;
+      return kit::kBoardPi5;
   }
 }
 
-void DrawPicture(Canvas &canvas, Point top_left, const kit::Picture &picture, std::uint8_t opacity) {
+void DrawPicture(Canvas &canvas, Point top_left, const kit::Picture &picture) {
   if (!Drawable(picture)) {
     return;
   }
   for (int row = 0; row < picture.height; ++row) {
     for (int column = 0; column < picture.width; ++column) {
-      Lay(canvas, {.column = top_left.column + column, .row = top_left.row + row}, picture, {.column = column, .row = row},
-          opacity);
+      Lay(canvas, {.column = top_left.column + column, .row = top_left.row + row}, picture, {.column = column, .row = row});
     }
   }
 }
 
-void DrawPart(Canvas &canvas, const Rect &box, const kit::Picture &picture, const Rect &part, std::uint8_t opacity) {
+void DrawPart(Canvas &canvas, const Rect &box, const kit::Picture &picture, const Rect &part) {
   if (!Drawable(picture) || box.width < 1 || box.height < 1 || part.width < 1 || part.height < 1 || part.left < 0 ||
       part.top < 0 || part.width > picture.width - part.left || part.height > picture.height - part.top) {
     return;
@@ -98,8 +91,7 @@ void DrawPart(Canvas &canvas, const Rect &box, const kit::Picture &picture, cons
       const auto from_column =
           static_cast<int>((static_cast<float>(column) + kPixelMiddle) * part_width / static_cast<float>(box.width));
       Lay(canvas, {.column = box.left + column, .row = box.top + row}, picture,
-          {.column = part.left + std::min(from_column, part.width - 1), .row = part.top + std::min(from_row, part.height - 1)},
-          opacity);
+          {.column = part.left + std::min(from_column, part.width - 1), .row = part.top + std::min(from_row, part.height - 1)});
     }
   }
 }

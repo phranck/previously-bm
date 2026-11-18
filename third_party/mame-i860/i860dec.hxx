@@ -56,7 +56,6 @@
 #undef  TRACE_ADDR_TRANSLATION
 #undef  TRACE_PAGE_FAULT
 #define TRACE_UNDEFINED_I860
-#undef  TRACE_EXT_INT
 #define TRACE_UNALIGNED_MEM
 
 
@@ -257,10 +256,6 @@ void NdI860::set_fregval_d (int fr, double d)
 #define GET_EPSR_WP()  ((m_cregs[CR_EPSR] >> 14) & 1)
 #define SET_EPSR_WP(val)  (m_cregs[CR_EPSR] = (m_cregs[CR_EPSR] & ~(1 << 14)) | (((val) & 1) << 14))
 
-/* EPSR: INT bit (EPSR[17]):  set/get.  */
-#define GET_EPSR_INT()  ((m_cregs[CR_EPSR] >> 17) & 1)
-#define SET_EPSR_INT(val)  (m_cregs[CR_EPSR] = (m_cregs[CR_EPSR] & ~(1 << 17)) | (((val) & 1) << 17))
-
 
 /* EPSR: OF flag (EPSR[24]):  set/get.  */
 #define GET_EPSR_OF()  ((m_cregs[CR_EPSR] >> 24) & 1)
@@ -284,51 +279,8 @@ void NdI860::set_fregval_d (int fr, double d)
 #define GET_FSR_SE()  ((m_cregs[CR_FSR] >> 8) & 1)
 #define SET_FSR_SE(val)  (m_cregs[CR_FSR] = (m_cregs[CR_FSR] & ~(1 << 8)) | (((val) & 1) << 8))
 
-
-int NdI860::has_delay_slot(uint32_t insn)
-{
-	int opc = (insn >> 26) & 0x3f;
-	if (opc == 0x10 || opc == 0x1a || opc == 0x1b || opc == 0x1d ||
-		opc == 0x1f || opc == 0x2d || (opc == 0x13 && (insn & 3) == 2))
-	return 1;
-	return 0;
-}
-
-/* This is the external interface for asserting/deasserting pins on
-   the i860.  */
-void NdI860::i860_set_pin (int pin, int val)
-{
-	if (pin == DEC_PIN_BUS_HOLD)
-		m_pin_bus_hold = val;
-	else if (pin == DEC_PIN_RESET)
-		m_pin_reset = val;
-	else
-		assert (0);
-}
-
-
-/* This is the external interface for indicating an external interrupt
-   to the i860.  */
-void NdI860::i860_gen_interrupt()
-{
-	/* If interrupts are enabled, then set PSR.IN and prepare for trap.
-	   Otherwise, the external interrupt is ignored.  We also set
-	   bit EPSR.INT (which tracks the INT pin).  */
-	if (GET_PSR_IM ())
-	{
-		SET_PSR_IN (1);
-		SET_EPSR_INT (1);
-		m_pending_trap = TRAP_WAS_EXTERNAL;
-	}
-
-#ifdef TRACE_EXT_INT
-	fprintf (stderr, "i860_gen_interrupt: External interrupt received ");
-	if (GET_PSR_IM ())
-		fprintf (stderr, "[PSR.IN set, preparing to trap]\n");
-	else
-		fprintf (stderr, "[ignored (interrupts disabled)]\n");
-#endif
-}
+/* FSR: AO bit (FSR[14]), the adder's last-stage result overflowed:  set.  */
+#define SET_FSR_AO(val)  (m_cregs[CR_FSR] = (m_cregs[CR_FSR] & ~(1 << 14)) | (((val) & 1) << 14))
 
 
 /* Fetch an aligned instruction pair the cache does not hold, and keep it
@@ -336,7 +288,7 @@ void NdI860::i860_gen_interrupt()
 uint64_t NdI860::fetch_pair (uint32_t pc)
 {
 	const uint32_t vaddr = pc & ~7U;
-	const std::size_t index = (vaddr >> 3) & 0x1ffU;
+	const std::size_t index = (vaddr >> 3) & (kInstructionCacheEntries - 1);
 	uint32_t paddr = vaddr;
 
 	/* A pair from the bus changes what the cache holds, which is an
@@ -379,7 +331,7 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 inline uint64_t NdI860::ifetch64 (uint32_t pc)
 {
 	const uint32_t vaddr = pc & ~7U;
-	const std::size_t index = (vaddr >> 3) & 0x1ffU;
+	const std::size_t index = (vaddr >> 3) & (kInstructionCacheEntries - 1);
 	if (m_InstructionCacheAddress[index] != vaddr)
 		return fetch_pair (pc);
 	return m_InstructionCache[index];
@@ -904,7 +856,7 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
 			fprintf (stderr, "0x%08x: ## Page fault (readmemi_emu).\n",
 						m_pc);
 #endif
-			m_exiting_readmem = 1;
+			m_exiting_readmem = kIntegerLoadFault;
 			return 0;
 		}
 		addr = phys;
@@ -936,12 +888,12 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
 	/* Now do the actual read.  */
 	if (size == 1)
 	{
-		uint32_t ret = m_program->read_byte(addr);
+		uint32_t ret = m_Program.read_byte(addr);
 		return ret & 0xff;
 	}
 	else if (size == 2)
 	{
-		uint32_t ret = m_program->read_word(addr);
+		uint32_t ret = m_Program.read_word(addr);
 #ifdef HOST_MSB
 		ret = swapendian_int16(ret);
 #endif
@@ -949,7 +901,7 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
 	}
 	else if (size == 4)
 	{
-		uint32_t ret = m_program->read_dword(addr);
+		uint32_t ret = m_Program.read_dword(addr);
 #ifdef HOST_MSB
 		ret = swapendian_int32(ret);
 #endif
@@ -988,7 +940,7 @@ void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
 			fprintf (stderr, "0x%08x: ## Page fault (writememi_emu).\n",
 						m_pc);
 #endif
-			m_exiting_readmem = 2;
+			m_exiting_readmem = kIntegerStoreFault;
 			return;
 		}
 		addr = phys;
@@ -1021,20 +973,20 @@ void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
 
 	/* Now do the actual write.  */
 	if (size == 1)
-		m_program->write_byte(addr, data);
+		m_Program.write_byte(addr, data);
 	else if (size == 2)
 	{
 #ifdef HOST_MSB
 		data = swapendian_int16(data);
 #endif
-		m_program->write_word(addr, data);
+		m_Program.write_word(addr, data);
 	}
 	else if (size == 4)
 	{
 #ifdef HOST_MSB
 		data = swapendian_int32(data);
 #endif
-		m_program->write_dword(addr, data);
+		m_Program.write_dword(addr, data);
 	}
 	else
 		assert (0);
@@ -1054,7 +1006,7 @@ void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 		uint32_t phys = get_address_translation (addr, 1, 0, host);
 		if (m_pending_trap && (GET_PSR_IAT () || GET_PSR_DAT ()))
 		{
-			m_exiting_readmem = 3;
+			m_exiting_readmem = kFloatLoadFault;
 			return;
 		}
 		addr = phys;
@@ -1108,7 +1060,7 @@ void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t w
 		uint32_t phys = get_address_translation (addr, 1, 1, host);
 		if (m_pending_trap && GET_PSR_DAT ())
 		{
-			m_exiting_readmem = 4;
+			m_exiting_readmem = kFloatStoreFault;
 			return;
 		}
 		addr = phys;
@@ -1148,14 +1100,14 @@ void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t w
 		m_pBus->Write128 (addr, get_register_words128 (data, big), big);
 	else
 	{
-		if (wmask & 0x80) m_program->write_byte(addr+7, data[0]);
-		if (wmask & 0x40) m_program->write_byte(addr+6, data[1]);
-		if (wmask & 0x20) m_program->write_byte(addr+5, data[2]);
-		if (wmask & 0x10) m_program->write_byte(addr+4, data[3]);
-		if (wmask & 0x08) m_program->write_byte(addr+3, data[4]);
-		if (wmask & 0x04) m_program->write_byte(addr+2, data[5]);
-		if (wmask & 0x02) m_program->write_byte(addr+1, data[6]);
-		if (wmask & 0x01) m_program->write_byte(addr+0, data[7]);
+		if (wmask & 0x80) m_Program.write_byte(addr+7, data[0]);
+		if (wmask & 0x40) m_Program.write_byte(addr+6, data[1]);
+		if (wmask & 0x20) m_Program.write_byte(addr+5, data[2]);
+		if (wmask & 0x10) m_Program.write_byte(addr+4, data[3]);
+		if (wmask & 0x08) m_Program.write_byte(addr+3, data[4]);
+		if (wmask & 0x04) m_Program.write_byte(addr+2, data[5]);
+		if (wmask & 0x02) m_Program.write_byte(addr+1, data[6]);
+		if (wmask & 0x01) m_Program.write_byte(addr+0, data[7]);
 	}
 }
 
@@ -1168,11 +1120,22 @@ static inline int32_t sign_ext (uint32_t x, int n)
 	return t;
 }
 
-
-void NdI860::unrecog_opcode (uint32_t pc, uint32_t insn)
+/**
+ * @brief Says whether the true sum of two signed 32-bit integers is negative, as `adds` sets PSR.CC and `bla` clears
+ *        PSR.LCC by it (Intel's i860 Programmer's Reference Manual, sections 7.7 and 7.11). The sum is taken in 64 bits,
+ *        where it always fits, so the most negative operand needs no negation.
+ * @param a One operand's bits.
+ * @param b The other operand's bits.
+ * @return `true` where the sum is below `0`.
+ */
+static inline bool signed_sum_negative (uint32_t a, uint32_t b)
 {
-	(void)pc;
-	(void)insn;
+	return static_cast<int64_t>(static_cast<int32_t>(a)) + static_cast<int64_t>(static_cast<int32_t>(b)) < 0;
+}
+
+
+void NdI860::unrecog_opcode ()
+{
 	SET_PSR_IT (1);
 	RaiseFault (I860Fault::kUnknownInstruction);
 	m_pending_trap = 1;
@@ -1490,7 +1453,7 @@ void NdI860::insn_fldy (uint32_t insn)
 	/* There is no pipelined load quad.  */
 	if (piped && size == 16)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -1833,8 +1796,8 @@ void NdI860::insn_adds (uint32_t insn)
 	/* Set OF and CC flags.
 	   For signed:
 	     OF = standard signed overflow.
-	     CC set   if isrc2 < -isrc1
-	     CC clear if isrc2 >= -isrc1
+	     CC set   if isrc2 + isrc1 < 0, the true sum
+	     CC clear if isrc2 + isrc1 >= 0
 	 */
 	sa = src1val & 0x80000000;
 	sb = get_iregval (isrc2) & 0x80000000;
@@ -1844,10 +1807,7 @@ void NdI860::insn_adds (uint32_t insn)
 	else
 		SET_EPSR_OF (0);
 
-	if ((int32_t)get_iregval (isrc2) < -(int32_t)(src1val))
-		SET_PSR_CC (1);
-	else
-		SET_PSR_CC (0);
+	SET_PSR_CC (signed_sum_negative (src1val, get_iregval (isrc2)) ? 1 : 0);
 
 	/* Now update the destination register.  */
 	set_iregval (idest, tmp_dest_val);
@@ -1873,8 +1833,8 @@ void NdI860::insn_adds_imm (uint32_t insn)
 	/* Set OF and CC flags.
 	   For signed:
 	     OF = standard signed overflow.
-	     CC set   if isrc2 < -isrc1
-	     CC clear if isrc2 >= -isrc1
+	     CC set   if isrc2 + isrc1 < 0, the true sum
+	     CC clear if isrc2 + isrc1 >= 0
 	 */
 	sa = src1val & 0x80000000;
 	sb = get_iregval (isrc2) & 0x80000000;
@@ -1884,10 +1844,7 @@ void NdI860::insn_adds_imm (uint32_t insn)
 	else
 		SET_EPSR_OF (0);
 
-	if ((int32_t)get_iregval (isrc2) < -(int32_t)(src1val))
-		SET_PSR_CC (1);
-	else
-		SET_PSR_CC (0);
+	SET_PSR_CC (signed_sum_negative (src1val, get_iregval (isrc2)) ? 1 : 0);
 
 	/* Now update the destination register.  */
 	set_iregval (idest, tmp_dest_val);
@@ -2057,7 +2014,7 @@ void NdI860::insn_shl (uint32_t insn)
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = get_iregval (get_isrc1 (insn));
+	src1val = get_iregval (get_isrc1 (insn)) & kShiftCountMask;
 	set_iregval (idest, get_iregval (isrc2) << src1val);
 }
 
@@ -2069,7 +2026,7 @@ void NdI860::insn_shl_imm (uint32_t insn)
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = sign_ext (get_imm16 (insn), 16);
+	src1val = sign_ext (get_imm16 (insn), 16) & kShiftCountMask;
 	set_iregval (idest, get_iregval (isrc2) << src1val);
 }
 
@@ -2081,7 +2038,7 @@ void NdI860::insn_shr (uint32_t insn)
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = get_iregval (get_isrc1 (insn));
+	src1val = get_iregval (get_isrc1 (insn)) & kShiftCountMask;
 
 	/* The iregs array is uint32_t, so this is a logical shift.  */
 	set_iregval (idest, get_iregval (isrc2) >> src1val);
@@ -2098,7 +2055,7 @@ void NdI860::insn_shr_imm (uint32_t insn)
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = sign_ext (get_imm16 (insn), 16);
+	src1val = sign_ext (get_imm16 (insn), 16) & kShiftCountMask;
 
 	/* The iregs array is uint32_t, so this is a logical shift.  */
 	set_iregval (idest, get_iregval (isrc2) >> src1val);
@@ -2115,7 +2072,7 @@ void NdI860::insn_shra (uint32_t insn)
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = get_iregval (get_isrc1 (insn));
+	src1val = get_iregval (get_isrc1 (insn)) & kShiftCountMask;
 
 	/* The iregs array is uint32_t, so cast isrc2 to get arithmetic shift.  */
 	set_iregval (idest, (int32_t)get_iregval (isrc2) >> src1val);
@@ -2129,7 +2086,7 @@ void NdI860::insn_shra_imm (uint32_t insn)
 	uint32_t isrc2 = get_isrc2 (insn);
 	uint32_t idest = get_idest (insn);
 
-	src1val = sign_ext (get_imm16 (insn), 16);
+	src1val = sign_ext (get_imm16 (insn), 16) & kShiftCountMask;
 
 	/* The iregs array is uint32_t, so cast isrc2 to get arithmetic shift.  */
 	set_iregval (idest, (int32_t)get_iregval (isrc2) >> src1val);
@@ -2856,7 +2813,7 @@ void NdI860::insn_bla (uint32_t insn)
 	target_addr = (int32_t)m_pc + 4 + (sbroff << 2);
 
 	/* Determine comparison result based on opcode.  */
-	lcc_tmp = ((int32_t)get_iregval (isrc2) >= -(int32_t)get_iregval (isrc1));
+	lcc_tmp = signed_sum_negative (get_iregval (isrc1), orig_isrc2val) ? 0 : 1;
 
 	set_iregval (isrc2, get_iregval (isrc1) + orig_isrc2val);
 
@@ -2941,14 +2898,14 @@ void NdI860::insn_fmul (uint32_t insn)
 	/* Only .dd is valid for pfmul.  */
 	if (is_pfmul3 && (insn & 0x180) != 0x180)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -3058,36 +3015,57 @@ void NdI860::insn_fmul (uint32_t insn)
 }
 
 
-/* Execute "fmlow.dd fsrc1,fsrc2,fdest" instruction.  */
+/* Execute "fmlow.dd fsrc1,fsrc2,fdest" instruction, which multiplies the
+   operands' 53-bit mantissas and writes bits 0..52 of their 106-bit
+   product to fdest, with its bit 105 in bit 53 (Intel 240875-001, section
+   8.2.2).  A mantissa is 1.f where the exponent field is not zero.  Where
+   it is zero the mantissa is 0.f, which gives the low 53 bits of the
+   integer product that the same section states for integers in the
+   operands' low-order parts; Figure 8-2 alone would add the 1 there too,
+   and no other source says which.  Bits 54..63 are undefined, and hold
+   the product of the signs in bit 63.  */
 void NdI860::insn_fmlow (uint32_t insn)
 {
+	/* A double's fraction, bits 0..51.  */
+	constexpr uint64_t kFraction = (UINT64_C(1) << 52) - 1;
+	/* A double's exponent field, bits 52..62.  */
+	constexpr uint64_t kExponent = UINT64_C(0x7ff) << 52;
+	/* The implicit 1 of a mantissa whose exponent field is not zero.  */
+	constexpr uint64_t kImplicitOne = UINT64_C(1) << 52;
+	/* A double's sign, bit 63.  */
+	constexpr uint64_t kSign = UINT64_C(1) << 63;
+	/* The product's bits that fdest gets in the same place, 0..52.  */
+	constexpr uint64_t kLowBits = (UINT64_C(1) << 53) - 1;
+	/* The product's top bit, which fdest gets in bit 53.  */
+	constexpr unsigned kTopBit = 105;
+	/* Where fdest gets the product's top bit.  */
+	constexpr unsigned kTopBitPlace = 53;
+
 	uint32_t fsrc1 = get_fsrc1 (insn);
 	uint32_t fsrc2 = get_fsrc2 (insn);
 	uint32_t fdest = get_fdest (insn);
 
-	double v1 = get_fregval_d (fsrc1);
-	double v2 = get_fregval_d (fsrc2);
-	int64_t i1, i2;
-	std::memcpy (&i1, &v1, sizeof(i1));
-	std::memcpy (&i2, &v2, sizeof(i2));
-	int64_t tmp = 0;
-
 	/* Only .dd is valid for fmlow.  */
 	if ((insn & 0x180) != 0x180)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
-	/* The lower 32-bits are obvious.  What exactly goes in the upper
-	   bits?
-	   Technically, the upper-most 10 bits are undefined, but i'd like
-	   to be undefined in the same way as the real i860 if possible.  */
-
-	/* Keep lower 53 bits of multiply.  */
-	tmp = i1 * i2;
-	tmp &= 0x001fffffffffffffULL;
-	tmp |= (i1 & 0x8000000000000000LL) ^ (i2 & 0x8000000000000000LL);
+	double v1 = get_fregval_d (fsrc1);
+	double v2 = get_fregval_d (fsrc2);
+	uint64_t i1 = 0;
+	uint64_t i2 = 0;
+	std::memcpy (&i1, &v1, sizeof(i1));
+	std::memcpy (&i2, &v2, sizeof(i2));
+	const auto mantissa = [] (uint64_t bits) {
+		return (bits & kFraction) | ((bits & kExponent) != 0 ? kImplicitOne : 0);
+	};
+	__extension__ using Product = unsigned __int128;
+	const Product product = static_cast<Product>(mantissa (i1)) * mantissa (i2);
+	uint64_t tmp = static_cast<uint64_t>(product) & kLowBits;
+	tmp |= static_cast<uint64_t>(product >> kTopBit) << kTopBitPlace;
+	tmp |= (i1 ^ i2) & kSign;
 	double converted;
 	std::memcpy (&converted, &tmp, sizeof(converted));
 	set_fregval_d (fdest, converted);
@@ -3112,7 +3090,7 @@ void NdI860::insn_fadd_sub (uint32_t insn)
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -3378,7 +3356,7 @@ void NdI860::insn_dualop (uint32_t insn)
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -3387,7 +3365,7 @@ void NdI860::insn_dualop (uint32_t insn)
 		/* Check for invalid DPC combination 16 for PFMAM.  */
 		if (dpc == 16)
 		{
-			unrecog_opcode (m_pc, insn);
+			unrecog_opcode ();
 			return;
 		}
 
@@ -3702,14 +3680,14 @@ void NdI860::insn_frsqr (uint32_t insn)
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
 	/* Check for invalid .ds combination.  */
 	if ((insn & 0x180) == 0x100)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -3818,17 +3796,28 @@ void NdI860::insn_fix (uint32_t insn)
 	else
 		rounded = trunc (source);
 
+	WriteConvertedInteger (fdest, source, rounded);
+}
+
+/* Write a conversion's integer into the low 32 bits of fdest, checking its
+   range before the cast, which is undefined outside int32_t.  A source that
+   is not finite is a source exception (SE), and a finite one whose integer
+   does not fit is the adder's overflow (AO); a source that converts clears
+   both.  Either exception gives the most negative integer and, with FTE
+   set, the floating-point trap.  */
+void NdI860::WriteConvertedInteger (uint32_t fdest, double source, double integral)
+{
+	const bool valid = std::isfinite (source);
+	const bool fits = valid && integral >= static_cast<double>(INT32_MIN) && integral <= static_cast<double>(INT32_MAX);
 	int32_t converted = INT32_MIN;
-	if (std::isfinite (source) && rounded >= static_cast<double>(INT32_MIN) && rounded <= static_cast<double>(INT32_MAX))
-		converted = static_cast<int32_t>(rounded);
-	else
+	if (fits)
+		converted = static_cast<int32_t>(integral);
+	SET_FSR_SE (valid ? 0 : 1);
+	SET_FSR_AO (valid && !fits ? 1 : 0);
+	if (!fits && GET_FSR_FTE ())
 	{
-		SET_FSR_SE (1);
-		if (GET_FSR_FTE ())
-		{
-			SET_PSR_FT (1);
-			m_pending_trap = 1;
-		}
+		SET_PSR_FT (1);
+		m_pending_trap = 1;
 	}
 	float result;
 	std::memcpy (&result, &converted, sizeof(result));
@@ -3854,33 +3843,17 @@ void NdI860::insn_ftrunc (uint32_t insn)
 	/* Check for invalid .ds or .ss combinations.  */
 	if ((insn & 0x080) == 0)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
 	/* Do the operation, being careful about source and result
 	   precision.  Operation: fdest = integer part of fsrc1 in
-	   lower 32-bits.  */
-	if (src_prec)
-	{
-		double v1 = get_fregval_d (fsrc1);
-		int32_t iv = (int32_t)v1;
-		/* We always write a single, since the lower 32-bits of fdest
-		   get the result (and the even numbered reg is the lower).  */
-		float converted;
-		std::memcpy (&converted, &iv, sizeof(converted));
-		set_fregval_s (fdest, converted);
-	}
-	else
-	{
-		float v1 = get_fregval_s (fsrc1);
-		int32_t iv = (int32_t)v1;
-		/* We always write a single, since the lower 32-bits of fdest
-		   get the result (and the even numbered reg is the lower).  */
-		float converted;
-		std::memcpy (&converted, &iv, sizeof(converted));
-		set_fregval_s (fdest, converted);
-	}
+	   lower 32-bits, which a single write gives (the even numbered
+	   reg is the lower).  A source out of range takes the path fix
+	   takes.  */
+	const double source = src_prec ? get_fregval_d (fsrc1) : static_cast<double>(get_fregval_s (fsrc1));
+	WriteConvertedInteger (fdest, source, trunc (source));
 
 	/* FIXME: Handle updating of pipestages for pftrunc.  */
 	/* Includes looking at ARP (add result precision.) */
@@ -3989,7 +3962,7 @@ void NdI860::insn_fiadd_sub (uint32_t insn)
 	if ((insn & 0x180) == 0x100
 		|| (insn & 0x180) == 0x080)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -4178,7 +4151,7 @@ void NdI860::insn_fzchk (uint32_t insn)
 	/* Check for S and R bits set.  */
 	if ((insn & 0x180) != 0x180)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -4268,7 +4241,7 @@ void NdI860::insn_form (uint32_t insn)
 	/* Check for S and R bits set.  */
 	if ((insn & 0x180) != 0x180)
 	{
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 		return;
 	}
 
@@ -4685,7 +4658,7 @@ void NdI860::decode_escape (uint32_t insn)
 	}
 
 	if (unrecognized)
-		unrecog_opcode (m_pc, insn);
+		unrecog_opcode ();
 }
 
 
@@ -4693,9 +4666,8 @@ void NdI860::decode_escape (uint32_t insn)
  * Main decoder driver.  Every instruction comes through here, so only
  * the first-level table's own instructions are decoded inline.
  *  insn = instruction at the current PC to execute.
- *  non_shadow = This insn is not in the shadow of a delayed branch).
  */
-inline void NdI860::decode_exec (uint32_t insn, uint32_t non_shadow)
+inline void NdI860::decode_exec (uint32_t insn)
 {
 	if (m_exiting_ifetch)
 		return;
@@ -4705,10 +4677,6 @@ inline void NdI860::decode_exec (uint32_t insn, uint32_t non_shadow)
 		(this->*entry.insn_exec)(insn);
 	else
 		decode_escape (insn);
-
-	/* For now, just treat every instruction as taking the same number of
-	   clocks-- a major oversimplification.  */
-	m_icount -= 9;
 }
 
 
@@ -4735,7 +4703,7 @@ void NdI860::reset_i860 ()
 	   try to detect defective i860 software.  */
 
 	/* PC is at trap address after reset.  */
-	m_pc = 0xffffff00;
+	m_pc = kTrapVector;
 
 	/* Set grs and frs to undefined/nonsense values, except r0.  */
 	for (i = 0; i < 32; i++)
@@ -4825,7 +4793,7 @@ void NdI860::HandleTrap (uint32_t savepc)
 	SET_PSR_DS ((m_Dim == DualMode::None && m_DimOp) || (m_Dim == DualMode::Temp && !m_DimOp));
 	m_DimCc = false;
 	m_DimCcValid = false;
-	m_pc = 0xffffff00;
+	m_pc = kTrapVector;
 }
 
 /* Restore the execution-side DIM state saved by HandleTrap.  */
@@ -4864,13 +4832,12 @@ void NdI860::RunCycle()
 	/* Kept for the snapshot of a fault this or a later cycle takes (TakeSnapshot()).  */
 	RecordPair (savepc, pair);
 	const uint32_t first_insn = starts_high ? static_cast<uint32_t>(pair >> 32) : static_cast<uint32_t>(pair);
-	m_icount = 9;
 
 	if (!(m_pc & 4))
 	{
 		MarkDualInstruction (first_insn);
 		if (!SkipFloatingInstruction (first_insn))
-			decode_exec (first_insn, 1);
+			decode_exec (first_insn);
 
 		if (m_pending_trap)
 		{
@@ -4890,7 +4857,7 @@ void NdI860::RunCycle()
 			savepc = m_pc;
 		const uint32_t high_insn = static_cast<uint32_t>(pair >> 32);
 		if (!SkipFloatingInstruction (high_insn))
-			decode_exec (high_insn, 1);
+			decode_exec (high_insn);
 
 		if (m_pending_trap)
 		{

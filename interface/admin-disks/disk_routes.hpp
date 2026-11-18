@@ -4,12 +4,16 @@
  *
  * | Route                     | Body                    | What it does                                                            |
  * |---------------------------|-------------------------|-------------------------------------------------------------------------|
- * | `GET /api/setup`          |                         | The systems, the room left and the copy under way (`setup_fields.hpp`). |
+ * | `GET /api/setup`          |                         | The systems, the room left, the copy under way and what the admin offers (`setup_fields.hpp`). |
  * | `POST /api/disk`          | `{"disk"}`              | The machine boots that system's disk.                                   |
  * | `POST /api/disc`          | `{"disc"}`              | The disc goes into the first free drive.                                |
  * | `POST /api/disc/eject`    | `{"slot"}`              | The disc comes out of that drive.                                       |
  * | `POST /api/disk/backup`   | `{"system"}`            | A copy of the system's disk is made (`copy_job.hpp`).                   |
  * | `POST /api/disk/restore`  | `{"system", "backup"}`  | The copy is put back over the system's disk.                            |
+ *
+ * The set has no `POST /api/setup`, so the setup's `capabilities` says that
+ * the Installer may not ask for an installation (`Capabilities`), while the
+ * copies stay its own.
  *
  * Every route needs a session: the frame sees to it, and to the host, the
  * origin and the body's size, before the set is asked. A body holds the keys
@@ -40,6 +44,7 @@
 #include "interface/admin-disks/card_layout.hpp"
 #include "interface/admin-disks/copy_job.hpp"
 #include "interface/admin-disks/disk_store.hpp"
+#include "interface/admin-frame/capabilities.hpp"
 #include "interface/admin-frame/folder_part.hpp"
 #include "interface/admin-frame/installed_systems.hpp"
 #include "interface/admin-frame/json_bodies.hpp"
@@ -61,8 +66,10 @@ public:
    * @param store The card and the NeXT's drives; it outlives the set.
    * @param platform The machine whose version the emulator has; it outlives the set.
    * @param status The machine's whole status, which the disk and disc routes' answers carry (`MachineRoutes`); it outlives the set.
+   * @param capabilities What the admin's routes offer, which the setup's answers carry; it outlives the set, and is read only at a request, so it may be made after the set.
    */
-  DiskRoutes(DiskStore &store, const Platform &platform, const StatusPart &status) : m_pStore(&store), m_pPlatform(&platform), m_pStatus(&status), m_Job(store) {}
+  DiskRoutes(DiskStore &store, const Platform &platform, const StatusPart &status, const Capabilities &capabilities)
+      : m_pStore(&store), m_pPlatform(&platform), m_pStatus(&status), m_pCapabilities(&capabilities), m_Job(store) {}
 
   /**
    * @brief Which routes the set has.
@@ -92,7 +99,7 @@ public:
   void WriteFolders(json::Writer &entries) override;
 
   /**
-   * @brief Whether any system of `kKnownSystems` has its disk on the card, as `GET /api/setup` answers `here` for each (`DiskOf()`).
+   * @brief Whether any system of `kKnownSystems` has its disk on the card, as `GET /api/setup` answers `here` for each (`DiskOf()`), from one listing of the disks folder (`AnySystemOnCard()`).
    * @return `true` at the first system whose disk is there; `false` if none is.
    */
   [[nodiscard]] bool AnySystemHere() override;
@@ -245,6 +252,7 @@ private:
   DiskStore *m_pStore;          ///< The card and the drives; never null.
   const Platform *m_pPlatform;  ///< The machine; never null.
   const StatusPart *m_pStatus;  ///< The machine's whole status; never null.
+  const Capabilities *m_pCapabilities;  ///< What the admin's routes offer; never null.
   CopyJob m_Job;                ///< The copy under way, or the last one.
   JsonBodies m_Bodies;          ///< The bodies the answers are written into.
   Listings m_Listings;          ///< Where an answer lists the card's folders.

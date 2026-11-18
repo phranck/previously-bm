@@ -83,7 +83,7 @@ void prvsly_next_idle(void);
  * @brief The display's refresh rate, as measured.
  *
  * The front end shows a frame for each refresh, and the F12 menu's Info
- * panel shows the rate (`interface/f12/menu_front.cpp`).
+ * panel shows the rate (`interface/f12/front/menu_front.cpp`).
  *
  * @return Hz: the last plausible measure, from above `20` to below `250`;
  *         `PRVSLY_NEXT_DISPLAY_HZ` until one is made.
@@ -94,14 +94,14 @@ double prvsly_next_refresh_rate(void);
  *         the picture shown anew, at the `aspect` setting. It runs after
  *         Previous's settings are applied (`prvsly_next_settings_apply()`)
  *         and after the F12 menu's Display panel changes the `scale`
- *         setting (`interface/f12/menu_front.cpp`). Without a display it
+ *         setting (`interface/f12/front/menu_front.cpp`). Without a display it
  *         does nothing. */
 void prvsly_next_video_settings_changed(void);
 
 /** @brief The display's resolution setting changed: its rate is measured
  *         again, where the board set a new mode, and the sound opened anew.
  *         The F12 menu's Display panel calls it after the resolution changed
- *         (`interface/f12/menu_front.cpp`). */
+ *         (`interface/f12/front/menu_front.cpp`). */
 void prvsly_next_display_mode_changed(void);
 
 /** `prvsly_next_request_power()`'s restart of the Pi: `0`. */

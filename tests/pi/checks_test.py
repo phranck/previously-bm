@@ -3,8 +3,11 @@
 out the speed from two readings of the structured state, waiting for the F12
 menu and for the NeXT to run in that state, shutting NeXTSTEP down from its
 Power panel, switching the NeXT on, putting a kernel on the Pi with --kernel,
-finding the title bar, the pointer and the drag, and counting the pixels in
-which two pictures differ with ImageMagick.
+finding the title bar, the pointer and the drag, counting the pixels in
+which two pictures differ with ImageMagick, reading the TCP faults from the
+log the tcp check's load wrote, and reading the window a connection's peer
+offers, from a listener on this Mac where its sockets give
+TCP_CONNECTION_INFO.
 
     python3 tests/pi/checks_test.py
 
@@ -14,12 +17,15 @@ skipped where it is not. Only Python's standard library is needed besides
 (docs/adr/0008).
 """
 
+import collections
 import contextlib
 import io
+import itertools
 import json
 import math
 import os
 import shutil
+import socket
 import tempfile
 import time
 import unittest
@@ -27,6 +33,7 @@ import unittest.mock
 
 import checks
 import screens
+import tcp_load
 import testloop
 from screens import recording
 
@@ -90,9 +97,29 @@ KERNEL_BANNER = "Previously 0.2.0 (%s, Previous r1858)" % KERNEL_COMMIT
 DIRTY_KERNEL_BANNER = "Previously 0.2.0 (%s-dirty, Previous r1858)" % KERNEL_COMMIT
 # The seconds a stand-in switch_on() reports until the Workspace.
 SWITCH_ON_SECONDS = 42
+# A bound for the kernel's upload below any time it can take, so even the stand-in's instant upload is too slow: `-1`.
+EVERY_UPLOAD_IS_SLOW = -1
 # The asks of the status after Return until the stand-in NeXT of PowerOffTest no longer runs: `2`, so the wait has to
 # ask again after a NeXT that still runs.
 ASKS_UNTIL_OFF = 2
+
+# The address the stand-in Pi of TcpTest answers at, and the name of the phase its load reports.
+PI_ADDRESS = ("192.168.178.44", 80)
+TCP_PHASE = "reset handshakes"
+# The stand-in Pi's log before the load, and the lines the load may add to it: a fault of a connection's state, as
+# UnexpectedState() in Circle's lib/net/tcpconnection.cpp writes it, and one of a handle, as GetConnection() in
+# lib/net/transportlayer.cpp writes it.
+LOG_BEFORE = "00:00:01.00 net: Link is Up\n00:00:03.00 dhcp: IP address is 192.168.178.44\n"
+TCP_FAULT_LINE = "00:01:12.40 tcp: Unexpected state 3 at line 1406\n"
+HANDLE_FAULT_LINE = "00:01:12.41 transport: Handle 7 names no connection in use (caller 0x80412c)\n"
+
+# The address WindowTest's listener takes a port on: this Mac's own, `127.0.0.1`.
+LOOPBACK = "127.0.0.1"
+# Where among the fields checks.CONNECTION_INFO_START reads `tcpi_maxseg` is, the connection's segment size in bytes,
+# which the system also gives as TCP_MAXSEG: `7`.
+MAXSEG_FIELD = 7
+# The window the stand-in admin of WindowTest offers, in bytes: `64240`, as the Pi's stack offers it.
+PI_WINDOW = 64240
 
 
 def clock(cycles):
@@ -153,9 +180,12 @@ class QuickWaits(unittest.TestCase):
     """Shortens checks' waits for the state for a test, and puts them back after."""
 
     def setUp(self):
-        for name, value in (("STATE_POLL_SECONDS", QUICK_POLL_SECONDS), ("OFF_STATE_WAIT_SECONDS", QUICK_SECONDS),
-                            ("RUN_WAIT_SECONDS", QUICK_SECONDS), ("SETTLE_AFTER_START_SECONDS", 0)):
-            quick = unittest.mock.patch.object(checks, name, value)
+        for module, name, value in ((testloop, "STATUS_POLL_SECONDS", QUICK_POLL_SECONDS),
+                                    (checks, "OFF_STATE_WAIT_SECONDS", QUICK_SECONDS),
+                                    (checks, "RUN_WAIT_SECONDS", QUICK_SECONDS),
+                                    (checks, "QUIET_POLL_SECONDS", QUICK_POLL_SECONDS),
+                                    (checks, "QUIET_WAIT_SECONDS", QUICK_SECONDS)):
+            quick = unittest.mock.patch.object(module, name, value)
             quick.start()
             self.addCleanup(quick.stop)
 
@@ -376,6 +406,65 @@ class SwitchOnTest(QuickWaits):
         self.assertEqual(admin.count(checks.RESTART_NEXT_ROUTE), 0)
 
 
+class QuietTest(QuickWaits):
+    """A start waits until NeXTSTEP has run at full speed for QUIET_SECONDS, by the machine's own clock in the speed
+    readings, whatever it did before; a busy stretch inside the window, below or above full speed, keeps it waiting.
+    The window is measured by the readings' clock, so the readings follow each other without a pause."""
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("QUIET_POLL_SECONDS", 0), ("QUIET_WAIT_SECONDS", LATE_SECONDS)):
+            patched = unittest.mock.patch.object(checks, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def states(self, shares):
+        """Readings of the structured state one second apart by the machine's clock, the NeXT running each second at
+        the next of SHARES, in percent of its clock, as a list."""
+        cycles, readings = 0, [speed_state(0, 0)]
+        for second, share in enumerate(shares, 1):
+            cycles += MEGAHERTZ * checks.MICROSECONDS_PER_SECOND * share // checks.PERCENT
+            readings.append(speed_state(second * checks.MICROSECONDS_PER_SECOND, cycles))
+        return readings
+
+    def test_a_nextstep_at_full_speed_is_quiet_once_the_window_is_full(self):
+        admin = self.admin(self.states([checks.PERCENT] * (checks.QUIET_SECONDS + 5)))
+        checks.wait_for_quiet(PI)
+        self.assertEqual(admin.count(testloop.SYSTEM_STATE_ROUTE), checks.QUIET_SECONDS + 1)
+
+    def test_a_busy_stretch_in_the_window_keeps_it_waiting_until_the_window_is_past_it(self):
+        # Quiet for 10 s, as after the Workspace, busy at 60% for 10 s, and at full speed from 20 s on: the first
+        # window wholly past the busy stretch is the one from 20 s to 40 s.
+        shares = [checks.PERCENT] * 10 + [60] * 10 + [checks.PERCENT] * (checks.QUIET_SECONDS + 5)
+        admin = self.admin(self.states(shares))
+        checks.wait_for_quiet(PI)
+        self.assertEqual(admin.count(testloop.SYSTEM_STATE_ROUTE), 20 + checks.QUIET_SECONDS + 1)
+
+    def test_a_slow_stretch_and_the_catching_up_after_it_keep_it_waiting_though_they_add_up_to_full_speed(self):
+        # The emulator makes up for time it lost, so 80% for 5 s and 120% for 5 s come to full speed over any window
+        # that holds both, as next5 showed: only the seconds after the catching up are quiet.
+        shares = [checks.PERCENT] * 5 + [80] * 5 + [120] * 5 + [checks.PERCENT] * (checks.QUIET_SECONDS + 5)
+        admin = self.admin(self.states(shares))
+        checks.wait_for_quiet(PI)
+        self.assertEqual(admin.count(testloop.SYSTEM_STATE_ROUTE), 15 + checks.QUIET_SECONDS + 1)
+
+    def test_catching_up_above_full_speed_is_busy_as_well(self):
+        admin = self.admin(self.states([137] * 5 + [checks.PERCENT] * (checks.QUIET_SECONDS + 5)))
+        checks.wait_for_quiet(PI)
+        self.assertEqual(admin.count(testloop.SYSTEM_STATE_ROUTE), 5 + checks.QUIET_SECONDS + 1)
+
+    def test_a_nextstep_that_never_runs_at_full_speed_fails_at_the_deadline_with_its_speed(self):
+        self.admin(self.states([60] * 10000))
+        started = time.monotonic()
+        with unittest.mock.patch.object(checks, "QUIET_POLL_SECONDS", QUICK_POLL_SECONDS), \
+                unittest.mock.patch.object(checks, "QUIET_WAIT_SECONDS", QUICK_SECONDS), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.wait_for_quiet(PI)
+        self.assertLess(time.monotonic() - started, QUICK_SECONDS + LATE_SECONDS)
+        self.assertIn("did not run at full speed", str(raised.exception))
+        self.assertIn("its last second ran at 60%", str(raised.exception))
+
+
 class PowerOffTest(QuickWaits):
     """NeXTSTEP is shut down from its Power panel with the power key once and Return, and the wait ends once the
     status says the NeXT no longer runs (testloop.runs()). The screen, the keys and the status are played by
@@ -472,6 +561,7 @@ class KernelTest(QuickWaits):
                 (checks, "extend_lease", lambda host, who: None),
                 (checks, "switch_on", lambda host: self.calls.append("switch_on") or SWITCH_ON_SECONDS),
                 (testloop, "wait_for_screen", lambda host, name, seconds: self.calls.append(name)),
+                (checks, "wait_for_quiet", lambda host: self.calls.append("quiet") or 0),
                 (testloop, "put", lambda host, path: self.calls.append("put")),
                 (testloop, "key", lambda host, usage: self.calls.append(usage))):
             patched = unittest.mock.patch.object(module, name, value)
@@ -488,21 +578,31 @@ class KernelTest(QuickWaits):
         return path
 
     def restart(self, outcome):
-        """Has testloop.restart_into() raise OUTCOME where it is an error and return it otherwise, recording its
-        expected commit."""
-        def restart_into(host, path, expected_git=None):
-            self.calls.append(("restart_into", expected_git))
+        """Has testloop.restart() raise OUTCOME where it is an error and return it otherwise, recording its expected
+        commit."""
+        def restart(host, expected_git=None):
+            self.calls.append(("restart", expected_git))
             if isinstance(outcome, Exception):
                 raise outcome
             return outcome
-        patched = unittest.mock.patch.object(testloop, "restart_into", restart_into)
+        patched = unittest.mock.patch.object(testloop, "restart", restart)
         patched.start()
         self.addCleanup(patched.stop)
+
+    def run_main(self, *arguments):
+        """main() on PI for SESSION with ARGUMENTS, a held lease, and checks that hold. Returns its exit code, the checks
+        it ran, as (host, who, name), and what it printed on stdout and on stderr."""
+        printed, errors = io.StringIO(), io.StringIO()
+        with unittest.mock.patch.object(testloop, "require_lease"), \
+                unittest.mock.patch.object(checks, "run_check", return_value=(True, "held")) as checked, \
+                contextlib.redirect_stdout(printed), contextlib.redirect_stderr(errors):
+            returned = checks.main([PI, *arguments, testloop.WHO_OPTION, SESSION])
+        return returned, [tuple(call.args) for call in checked.call_args_list], printed.getvalue(), errors.getvalue()
 
     def test_a_kernel_the_pi_does_not_load_is_refused_before_anything_changes(self):
         self.restart({"commit": KERNEL_COMMIT})
         with self.assertRaises(checks.CheckFailed) as raised:
-            checks.put_kernel(PI, self.kernel(UNLOADED_KERNEL), SESSION)
+            checks.put_kernel(PI, self.kernel(UNLOADED_KERNEL), SESSION, True)
         self.assertIn(LOADED_KERNEL, str(raised.exception))
         self.assertIn("nothing on %s changed" % PI, str(raised.exception))
         self.assertEqual(self.calls, [])
@@ -511,7 +611,7 @@ class KernelTest(QuickWaits):
         self.restart({"commit": KERNEL_COMMIT})
         with unittest.mock.patch.object(testloop, "status") as asked, \
                 self.assertRaises(checks.CheckFailed) as raised:
-            checks.put_kernel(PI, self.kernel(LOADED_KERNEL, DIRTY_KERNEL_BANNER), SESSION)
+            checks.put_kernel(PI, self.kernel(LOADED_KERNEL, DIRTY_KERNEL_BANNER), SESSION, True)
         self.assertIn(DIRTY_KERNEL_BANNER, str(raised.exception))
         self.assertIn("nothing on %s changed" % PI, str(raised.exception))
         asked.assert_not_called()
@@ -521,7 +621,7 @@ class KernelTest(QuickWaits):
         self.restart({"commit": KERNEL_COMMIT})
         with unittest.mock.patch.object(testloop, "status") as asked, \
                 self.assertRaises(checks.CheckFailed) as raised:
-            checks.put_kernel(PI, self.kernel(LOADED_KERNEL, test_build=False), SESSION)
+            checks.put_kernel(PI, self.kernel(LOADED_KERNEL, test_build=False), SESSION, True)
         self.assertIn("not a test build", str(raised.exception))
         self.assertIn(testloop.TEST_BUILD_COMMAND, str(raised.exception))
         self.assertIn("nothing on %s changed" % PI, str(raised.exception))
@@ -530,7 +630,7 @@ class KernelTest(QuickWaits):
 
     def test_a_missing_kernel_is_refused_before_anything_changes(self):
         with self.assertRaises(checks.CheckFailed):
-            checks.put_kernel(PI, os.path.join(self.folder, LOADED_KERNEL), SESSION)
+            checks.put_kernel(PI, os.path.join(self.folder, LOADED_KERNEL), SESSION, True)
         self.assertEqual(self.calls, [])
 
     def test_a_kernel_that_does_not_go_on_switches_the_next_on_again_and_runs_no_check(self):
@@ -542,22 +642,87 @@ class KernelTest(QuickWaits):
             returned = checks.main([PI, checks.KERNEL_OPTION, kernel, "cores", testloop.WHO_OPTION, SESSION])
         self.assertEqual(returned, checks.EXIT_FAILED)
         checked.assert_not_called()
-        self.assertEqual(self.calls, ["power_off", ("restart_into", KERNEL_COMMIT), "switch_on"])
+        self.assertEqual(self.calls, ["power_off", "put", ("restart", KERNEL_COMMIT), "switch_on"])
+        self.assertIn("did not go onto", errors.getvalue())
         self.assertIn("switched on again", errors.getvalue())
         self.assertIn("no check ran", errors.getvalue())
 
     def test_a_kernel_that_goes_on_is_waited_for_before_the_checks(self):
         self.restart({"commit": KERNEL_COMMIT})
-        kernel = self.kernel(LOADED_KERNEL)
-        printed = io.StringIO()
-        with unittest.mock.patch.object(testloop, "require_lease"), \
-                unittest.mock.patch.object(checks, "run_check", return_value=(True, "held")) as checked, \
-                contextlib.redirect_stdout(printed), contextlib.redirect_stderr(io.StringIO()):
-            returned = checks.main([PI, checks.KERNEL_OPTION, kernel, "cores", testloop.WHO_OPTION, SESSION])
+        returned, checked, printed, _ = self.run_main(checks.KERNEL_OPTION, self.kernel(LOADED_KERNEL), "cores")
         self.assertEqual(returned, checks.EXIT_OK)
-        self.assertEqual(self.calls, ["power_off", ("restart_into", KERNEL_COMMIT), "workspace"])
-        checked.assert_called_once_with(PI, SESSION, "cores")
-        self.assertEqual(printed.getvalue(), "%s %s cores: held\n" % (PI, KERNEL_COMMIT))
+        self.assertEqual(self.calls, ["power_off", "put", ("restart", KERNEL_COMMIT), "workspace", "quiet"])
+        self.assertEqual(checked, [(PI, SESSION, "cores")])
+        start, check = printed.splitlines()
+        self.assertTrue(start.startswith("%s %s start 1/1: %s " % (PI, KERNEL_COMMIT, checks.STEP_SHUTDOWN)), start)
+        self.assertEqual(self.step_names(start), [checks.STEP_SHUTDOWN, checks.STEP_UPLOAD, checks.STEP_RESTART,
+                                                  checks.STEP_WORKSPACE, checks.STEP_QUIET])
+        self.assertEqual(check, "%s %s cores: held" % (PI, KERNEL_COMMIT))
+
+    def test_a_series_puts_the_kernel_on_once_and_restarts_into_it_for_every_other_start(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        returned, checked, printed, _ = self.run_main(checks.KERNEL_OPTION, self.kernel(LOADED_KERNEL),
+                                                      checks.STARTS_OPTION, "3", "cores")
+        self.assertEqual(returned, checks.EXIT_OK)
+        once = ["power_off", ("restart", KERNEL_COMMIT), "workspace", "quiet"]
+        self.assertEqual(self.calls, ["power_off", "put", ("restart", KERNEL_COMMIT), "workspace", "quiet"] + once + once)
+        self.assertEqual(checked, [(PI, SESSION, "cores")] * 3)
+        starts = [line for line in printed.splitlines() if " start " in line]
+        self.assertEqual([line.split(":")[0] for line in starts],
+                         ["%s %s start %d/3" % (PI, KERNEL_COMMIT, number) for number in (1, 2, 3)])
+        self.assertNotIn(checks.STEP_UPLOAD, starts[1] + starts[2])
+
+    def test_a_series_without_a_kernel_restarts_into_the_commit_the_pi_runs(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        returned, checked, _, _ = self.run_main(checks.STARTS_OPTION, "2", "cores")
+        self.assertEqual(returned, checks.EXIT_OK)
+        self.assertEqual(self.calls, ["power_off", ("restart", KERNEL_COMMIT), "workspace", "quiet"] * 2)
+        self.assertEqual(len(checked), 2)
+
+    def test_a_series_of_checks_that_do_not_read_nextstep_begins_at_its_workspace(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        returned, checked, printed, _ = self.run_main(checks.STARTS_OPTION, "2", "tcp", "restart")
+        self.assertEqual(returned, checks.EXIT_OK)
+        self.assertEqual(self.calls, ["power_off", ("restart", KERNEL_COMMIT), "workspace"] * 2)
+        self.assertEqual(len(checked), 4)
+        for start in (line for line in printed.splitlines() if " start " in line):
+            self.assertEqual(self.step_names(start), [checks.STEP_SHUTDOWN, checks.STEP_RESTART, checks.STEP_WORKSPACE])
+
+    def test_a_slow_upload_fails_the_series_after_the_line_of_its_start(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        with unittest.mock.patch.object(checks, "UPLOAD_SECONDS_MAX", EVERY_UPLOAD_IS_SLOW):
+            returned, checked, printed, errors = self.run_main(checks.KERNEL_OPTION, self.kernel(LOADED_KERNEL),
+                                                               checks.STARTS_OPTION, "2", "cores")
+        self.assertEqual(returned, checks.EXIT_FAILED)
+        self.assertEqual(checked, [])
+        self.assertEqual(self.calls, ["power_off", "put", ("restart", KERNEL_COMMIT), "workspace", "quiet"])
+        self.assertIn(checks.STEP_UPLOAD, printed)
+        self.assertIn("more than the %d s an upload may take" % EVERY_UPLOAD_IS_SLOW, errors)
+        self.assertIn("no check ran", errors)
+
+    def step_names(self, line):
+        """The names of the steps a start's LINE gives the seconds of, in their order."""
+        return [part.split()[0] for part in line.split(": ", 1)[1].split(", ")]
+
+    def test_a_series_stops_after_the_first_start_whose_checks_did_not_all_hold(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        with unittest.mock.patch.object(testloop, "require_lease"), \
+                unittest.mock.patch.object(checks, "run_check", side_effect=[(True, "held"), (False, "FAILED: no"),
+                                                                             (True, "held")]) as checked, \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            returned = checks.main([PI, checks.STARTS_OPTION, "5", "cores", "menu", testloop.WHO_OPTION, SESSION])
+        self.assertEqual(returned, checks.EXIT_FAILED)
+        self.assertEqual(checked.call_count, 2)
+        self.assertEqual(self.calls.count("power_off"), 1)
+
+    def test_a_restart_that_does_not_come_back_switches_the_next_on_again_and_stops_the_series(self):
+        self.restart(testloop.TestLoopError("%s did not come back within 120 s" % PI))
+        returned, checked, _, errors = self.run_main(checks.STARTS_OPTION, "4", "cores")
+        self.assertEqual(returned, checks.EXIT_FAILED)
+        self.assertEqual(checked, [])
+        self.assertEqual(self.calls, ["power_off", ("restart", KERNEL_COMMIT), "switch_on"])
+        self.assertIn("did not restart into %s" % KERNEL_COMMIT, errors)
+        self.assertIn("switched on again", errors)
 
 
 class TitleBarTest(unittest.TestCase):
@@ -672,14 +837,25 @@ class BringBackTest(unittest.TestCase):
 
     ORIGINAL = (137, 87, 604)
     RATIOS = (0.57, 0.57)
+    # Where the title bar was before the way back, after the drag.
+    MOVED = (223, 124)
 
-    def bring(self, bars):
-        """What bring_back() returns, and the drags it made, where each settled screenshot shows the next of BARS."""
+    def bring(self, bars, looks=None):
+        """What bring_back() returns, and the drags it made, where each settled screenshot shows the next of BARS.
+        LOOKS, a list, gets what each settled screenshot was to wait for the bar to leave."""
         drags = []
-        with unittest.mock.patch.object(checks, "settled_screenshot", return_value=b"screen"), \
+        looks = [] if looks is None else looks
+        with unittest.mock.patch.object(checks, "settled_screenshot",
+                                        lambda host, folder, away_from=None: looks.append(away_from) or b"screen"), \
                 unittest.mock.patch.object(checks, "title_bar", side_effect=list(bars)), \
                 unittest.mock.patch.object(checks, "drag", lambda host, dx, dy: drags.append((dx, dy))):
-            return checks.bring_back(PI, "folder", self.ORIGINAL, self.RATIOS), drags
+            return checks.bring_back(PI, "folder", self.ORIGINAL, self.RATIOS, self.MOVED), drags
+
+    def test_only_the_look_after_the_way_back_waits_for_the_bar_to_leave(self):
+        # A drag on by a pixel or two may move the window by none, so the looks after it wait for no move.
+        looks = []
+        self.bring([(137, 90, 604), (137, 88, 604), self.ORIGINAL], looks)
+        self.assertEqual(looks, [self.MOVED, None, None])
 
     def test_a_window_that_came_back_exactly_is_not_dragged_on(self):
         self.assertEqual(self.bring([self.ORIGINAL]), ((137, 87), []))
@@ -701,6 +877,46 @@ class BringBackTest(unittest.TestCase):
         self.assertIn("gone after the way back", str(raised.exception))
         with self.assertRaises(checks.CheckFailed):
             self.bring([(137, 90, 604), None])
+
+
+class SettledScreenshotTest(unittest.TestCase):
+    """The screen counts as drawn at the first of two screenshots in a row that agree, taken one after the other from
+    the start, and after a drag only once the title bar has left where it was. The screenshots and their comparison
+    are played by stand-ins: each picture is its name, and two pictures agree where their names do."""
+
+    # The title bar in the pictures before and after a drag, as title_bar() finds it.
+    BARS = {b"before": (10, 20, 604), b"after": (50, 60, 604)}
+
+    def settle(self, pictures, away_from=None):
+        """What settled_screenshot() returns where the screenshots are PICTURES, an iterable, and how many it took."""
+        shots = unittest.mock.Mock(side_effect=pictures)
+        with unittest.mock.patch.object(testloop, "screenshot", shots), \
+                unittest.mock.patch.object(checks, "SETTLE_WAIT_SECONDS", QUICK_SECONDS), \
+                unittest.mock.patch.object(checks, "title_bar", self.BARS.get), \
+                unittest.mock.patch.object(checks, "screen_only", lambda ppm: ppm), \
+                unittest.mock.patch.object(checks, "differences",
+                                           lambda first, second, folder, masks=(): (0, None) if first == second
+                                           else (1, (0, 0, 1, 1))):
+            return checks.settled_screenshot(PI, "folder", away_from), shots.call_count
+
+    def test_the_first_of_two_that_agree_is_the_screen_from_the_first_screenshot_on(self):
+        started = time.monotonic()
+        self.assertEqual(self.settle([b"drawing", b"after", b"after"]), (b"after", 3))
+        self.assertLess(time.monotonic() - started, QUICK_SECONDS)
+
+    def test_after_a_drag_two_pictures_from_before_it_do_not_count(self):
+        before = self.BARS[b"before"][:2]
+        self.assertEqual(self.settle([b"before", b"before", b"after", b"after"], before), (b"after", 4))
+
+    def test_a_bar_that_does_not_leave_fails_at_the_deadline(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.settle(itertools.repeat(b"before"), self.BARS[b"before"][:2])
+        self.assertIn("did not move from 10,20", str(raised.exception))
+
+    def test_a_screen_that_keeps_changing_fails_at_the_deadline(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.settle(itertools.cycle([b"drawing", b"after"]))
+        self.assertIn("kept changing", str(raised.exception))
 
 
 @unittest.skipUnless(shutil.which("magick"), "ImageMagick's magick is not on the PATH")
@@ -764,6 +980,105 @@ class DifferencesTest(unittest.TestCase):
         self.assertEqual((returned, found_bar, tip), (bytes(second), (BAR_LEFT, BAR_TOP, BAR_WIDTH), target))
 
 
+def tcp_phase(outcomes, probe):
+    """A tcp_load.PhaseResult of the phase meant to come to DONE whose connections came to OUTCOMES and whose
+    requests after it came to PROBE, both dicts."""
+    return tcp_load.PhaseResult(TCP_PHASE, tcp_load.Outcome.DONE, collections.Counter(outcomes),
+                                collections.Counter(probe))
+
+
+class TcpTest(unittest.TestCase):
+    """The tcp check reads the faults from the part of the log written during the load, and fails on any of them, on
+    a phase that did not hold, and on a Workspace that is gone."""
+
+    HELD = tcp_phase({tcp_load.Outcome.DONE: 100}, {tcp_load.Outcome.ANSWERED: 20})
+    REFUSED = tcp_phase({tcp_load.Outcome.DONE: 99, tcp_load.Outcome.REFUSED: 1}, {tcp_load.Outcome.ANSWERED: 20})
+
+    def test_the_log_since_is_what_was_appended(self):
+        self.assertEqual(checks.log_since(LOG_BEFORE, LOG_BEFORE + TCP_FAULT_LINE), TCP_FAULT_LINE)
+
+    def test_a_log_started_anew_is_read_whole(self):
+        self.assertEqual(checks.log_since(LOG_BEFORE, TCP_FAULT_LINE), TCP_FAULT_LINE)
+
+    def test_only_the_lines_of_a_tcp_fault_are_faults(self):
+        log = LOG_BEFORE + TCP_FAULT_LINE + HANDLE_FAULT_LINE
+        self.assertEqual(checks.tcp_faults(log), [TCP_FAULT_LINE.strip(), HANDLE_FAULT_LINE.strip()])
+        self.assertEqual(checks.tcp_faults(LOG_BEFORE), [])
+
+    def check(self, results, appended="", workspace=True):
+        """Runs the tcp check on PI against a load that came to RESULTS, a log that grew by APPENDED meanwhile, and a
+        screen that shows the Workspace where WORKSPACE, and returns its line."""
+        with unittest.mock.patch.object(testloop, "answering_address", return_value=PI_ADDRESS), \
+                unittest.mock.patch.object(testloop, "read_log", side_effect=[LOG_BEFORE, LOG_BEFORE + appended]), \
+                unittest.mock.patch.object(testloop, "shows_workspace", return_value=workspace), \
+                unittest.mock.patch.object(tcp_load, "run", return_value=results) as run:
+            text = checks.check_tcp(PI)
+        run.assert_called_once_with(tcp_load.Target(PI_ADDRESS, PI))
+        return text
+
+    def test_a_load_that_held_without_faults_passes(self):
+        self.assertEqual(self.check([self.HELD]), "%s 100/100 done, then 20/20 answered; no TCP fault in the log"
+                         % TCP_PHASE)
+
+    def test_a_fault_in_the_log_fails_the_check(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.check([self.HELD], TCP_FAULT_LINE)
+        self.assertIn("1 TCP fault in the log, the first: %s" % TCP_FAULT_LINE.strip(), str(raised.exception))
+
+    def test_a_phase_that_did_not_hold_fails_the_check(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.check([self.HELD, self.REFUSED])
+        self.assertIn("99/100 done, 1 refused", str(raised.exception))
+
+    def test_a_workspace_gone_after_the_load_fails_the_check(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.check([self.HELD], workspace=False)
+        self.assertIn("the Workspace is not on the screen afterwards", str(raised.exception))
+
+
+@unittest.skipUnless(checks.CONNECTION_INFO_OPTION, "this system's sockets give no TCP_CONNECTION_INFO")
+class WindowTest(unittest.TestCase):
+    """The window check reads the window a listener on this Mac offers from a connection to it, and fails where the
+    window is smaller than the least or the listener takes no connection."""
+
+    def setUp(self):
+        self.listener = socket.socket()
+        self.addCleanup(self.listener.close)
+        self.listener.bind((LOOPBACK, 0))
+        self.listener.listen()
+        self.address = self.listener.getsockname()
+
+    def check(self, least):
+        """Runs the window check on PI, whose admin is the listener, with LEAST as the fewest bytes the window may
+        hold, and returns its line."""
+        with unittest.mock.patch.object(testloop, "answering_address", return_value=self.address), \
+                unittest.mock.patch.object(checks, "WINDOW_BYTES_MIN", least):
+            return checks.check_window(PI)
+
+    def test_the_window_is_read_where_the_header_puts_it(self):
+        # tcpi_maxseg comes from the same layout as tcpi_snd_wnd, and the system gives it as TCP_MAXSEG as well.
+        with socket.create_connection(self.address) as connection:
+            info = connection.getsockopt(socket.IPPROTO_TCP, checks.CONNECTION_INFO_OPTION,
+                                         checks.CONNECTION_INFO_START.size)
+            segment = connection.getsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG)
+        self.assertEqual(checks.CONNECTION_INFO_START.unpack_from(info)[MAXSEG_FIELD], segment)
+        self.assertGreater(checks.offered_window(info), segment)
+
+    def test_a_window_of_the_least_passes_and_one_smaller_fails(self):
+        # Two connections to one listener can be offered different windows, so the window read is given.
+        with unittest.mock.patch.object(checks, "offered_window", return_value=PI_WINDOW):
+            self.assertEqual(self.check(PI_WINDOW), "the admin offers a window of %d bytes" % PI_WINDOW)
+            with self.assertRaises(checks.CheckFailed) as raised:
+                self.check(PI_WINDOW + 1)
+        self.assertIn("fewer than the %d bytes" % (PI_WINDOW + 1), str(raised.exception))
+
+    def test_an_admin_that_takes_no_connection_fails(self):
+        self.listener.close()
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.check(1)
+        self.assertIn("took no connection", str(raised.exception))
+
+
 class CommandTest(unittest.TestCase):
     """The command line chooses the checks, and nothing reaches a Pi without a session."""
 
@@ -802,6 +1117,21 @@ class CommandTest(unittest.TestCase):
                 self.assertIsNone(checks.take_kernel(arguments))
         with unittest.mock.patch.object(testloop, "exchange") as sent, unittest.mock.patch("sys.stderr"):
             self.assertEqual(checks.main(["next4", checks.KERNEL_OPTION, testloop.WHO_OPTION, "me"]), checks.EXIT_USAGE)
+        sent.assert_not_called()
+
+
+    def test_the_starts_option_takes_a_whole_number_of_at_least_one_wherever_it_stands(self):
+        self.assertEqual(checks.take_starts(["next4", checks.STARTS_OPTION, "30", "tcp"]), (["next4", "tcp"], 30))
+        self.assertEqual(checks.take_starts(["next4", "tcp", checks.STARTS_OPTION, "2"]), (["next4", "tcp"], 2))
+        self.assertEqual(checks.take_starts(["next4", "tcp"]), (["next4", "tcp"], None))
+        for arguments in (["next4", checks.STARTS_OPTION],
+                          ["next4", checks.STARTS_OPTION, "2", checks.STARTS_OPTION, "2"],
+                          *(["next4", checks.STARTS_OPTION, count] for count in ("0", "-3", "x", "3.5", "²"))):
+            with self.subTest(arguments=arguments):
+                self.assertIsNone(checks.take_starts(arguments))
+        with unittest.mock.patch.object(testloop, "exchange") as sent, unittest.mock.patch("sys.stderr"):
+            self.assertEqual(checks.main(["next4", checks.STARTS_OPTION, "0", testloop.WHO_OPTION, "me"]),
+                             checks.EXIT_USAGE)
         sent.assert_not_called()
 
 

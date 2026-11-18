@@ -35,8 +35,6 @@ NdI860::NdI860(Bus &bus)
       m_M{},
       m_L{},
       m_G{},
-      m_pin_bus_hold(0),
-      m_pin_reset(0),
       m_exiting_readmem(0),
       m_exiting_ifetch(0),
       m_pc_updated(0),
@@ -52,8 +50,6 @@ NdI860::NdI860(Bus &bus)
       m_InstructionCacheAddress{},
       m_pBus(&bus),
       m_Program(*this),
-      m_program(&m_Program),
-      m_icount(0),
       m_Halted(false),
       m_ExternalInterrupt(false) {
   Reset();
@@ -62,8 +58,6 @@ NdI860::NdI860(Bus &bus)
 void NdI860::Reset() {
   // A reset leaves nothing as it was, the registers `Fingerprint()` does not cover among it.
   CountEffect();
-  m_pin_bus_hold = 0;
-  m_pin_reset = 0;
   m_exiting_readmem = 0;
   m_exiting_ifetch = 0;
   m_pc_updated = 0;
@@ -75,7 +69,6 @@ void NdI860::Reset() {
   m_DelaySlotPc = 0;
   m_DimCc = false;
   m_DimCcValid = false;
-  m_icount = 0;
   m_Halted.store(false, std::memory_order_relaxed);
   m_ExternalInterrupt = false;
   m_RaisedFaults = 0;
@@ -196,7 +189,7 @@ void NdI860::SetConditionCode(std::uint32_t value) {
 
 void NdI860::InvalidateInstructionCache() {
   m_InstructionCache.fill(0);
-  m_InstructionCacheAddress.fill(0xffffffffU);
+  m_InstructionCacheAddress.fill(kNoInstructionPair);
 }
 
 inline std::uint32_t NdI860::TranslationKind(bool store) const {
@@ -241,12 +234,12 @@ void NdI860::ExecuteDelaySlot(std::uint32_t original_pc) {
     m_FpOpSkipped = false;
     m_cregs[CR_PSR] &= ~(1U << 15);
   } else if (!SkipFloatingInstruction(insn)) {
-    decode_exec(insn, 0);
+    decode_exec(insn);
   }
   if (m_Dim != DualMode::None) {
     m_pc += 4;
     insn = ifetch(original_pc + 8);
-    decode_exec(insn, 0);
+    decode_exec(insn);
   }
   m_pc = original_pc;
 }

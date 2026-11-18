@@ -57,6 +57,9 @@ const DIMENSION_DEFAULT_MEMORY = 32;
 /** Where the bundled NeXTdimension ROM is read and restored. */
 const DIMENSION_ROM = "/api/dimension-rom";
 
+/** Where the service is asked what machine a draft settles as. */
+const SETTLED = "/api/machine/settled";
+
 /** What the editor shows one of at a time, and what each is called, in the order
  *  a machine is put together: what it is, what runs in it, what it remembers,
  *  what it draws with, and what is plugged into it. Every group in the markup
@@ -80,10 +83,12 @@ let showing = Object.keys(SUBJECTS)[0];
  *  @type {string | null} */
 let replacing = null;
 
-/** The last answer about the draft, so saving posts what was shown rather than
- *  asking again for something that may meanwhile read differently. Null while
- *  an answer is still on its way, which is what stops the button saving the
- *  machine that was in the window a moment ago.
+/** The answer to the newest question about the draft, which is what Save keeps,
+ *  so saving posts what was shown rather than asking again for something that
+ *  may meanwhile read differently. Null from the moment a question is asked
+ *  until its answer arrives, and after a question that got none, which is what
+ *  stops Save keeping the machine the controls have just moved away from.
+ *  Set only through `setTheAnswer`, which switches Save with it.
  *  @type {SettledAnswer | null} */
 let drafted = null;
 
@@ -130,9 +135,6 @@ function editConfiguration(machine, asker) {
     replacing = null;
     drafting = whatTheDescriptionSays(machine);
   }
-  /* Nothing to save until the service has said what this is, so the button
-     cannot send the machine the window held before. */
-  drafted = null;
 
   dimensionRom = undefined;
   installingDimensionRom = false;
@@ -195,7 +197,10 @@ async function drawTheDraft() {
   }
 
   const mine = ++asking;
-  const answer = await ask("/api/machine/settled", asked);
+  /* The answer before this one is about the machine the controls have just
+     moved away from, so Save has nothing to keep until this one arrives. */
+  setTheAnswer(null);
+  const answer = await ask(SETTLED, asked);
   /* A click while this was on its way asked a newer question, and that one's
      answer is the one the window belongs to. */
   if (mine !== asking) return;
@@ -204,13 +209,38 @@ async function drawTheDraft() {
     return;
   }
 
-  drafted = answer;
+  setTheAnswer(answer);
   /* What came back may differ from what was asked for, because Previous refuses
      some of it. The draft follows the answer, so the next question is asked
      about the machine that actually exists. */
   drafting = settledOf(answer);
 
   redrawTheEditor();
+}
+
+/**
+ * Makes an answer the one Save keeps, or leaves Save nothing to keep.
+ * @param {SettledAnswer | null} answer - The answer to the newest question
+ *   about the draft, or null while that question waits for its answer and
+ *   after it got none.
+ *
+ * The button and the menu entry are switched here in the same step, so they
+ * are grey for exactly as long as `isThereSomethingToSave` says no.
+ */
+function setTheAnswer(answer) {
+  drafted = answer;
+  holdTheControls();
+}
+
+/**
+ * Whether Save has a machine to keep.
+ * @returns {boolean} True once the newest question about the draft has its
+ *   answer, false while it waits and after it got none. `wireEditor` holds
+ *   the button and the menu entry to it, and `saveTheDraft` asks the same
+ *   question through `drafted` itself.
+ */
+function isThereSomethingToSave() {
+  return drafted !== null;
 }
 
 /**
@@ -537,11 +567,16 @@ function downloadTheDimensionRom() {
  *
  * A name is asked for once, when the configuration is a new one. Editing one of
  * your own writes it back under the name it already has, which is what there is
- * to do with it.
+ * to do with it. The note then says what the service made of it: that it was
+ * kept, why it was refused, or that the service could not be reached.
  */
 async function saveTheDraft() {
-  if (!drafted) return;
-  /* The menu entry calls this whether it is greyed or not. */
+  /** The answer Save was pressed on, which is what it keeps. Null where there
+   *  is none, which the button is held from, and which this refuses by itself
+   *  because the menu entry calls this whether it is greyed or not.
+   *  @type {SettledAnswer | null} */
+  const shown = drafted;
+  if (!shown) return;
   if (!allowed(Needs.Contact, "editor-note")) return;
 
   let name = replacing;
@@ -549,20 +584,29 @@ async function saveTheDraft() {
     name = await askPanelFor({
       name: t("ask.name.title"),
       text: [t("ask.rename.question")],
-      icon: machineArt(drafted.machine.enclosure),
+      icon: machineArt(shown.machine.enclosure),
       confirm: t("button.save"),
       dangerous: false,
     });
     if (name === null) return;
+    /* The window can still be used while the panel asks, and a press in it
+       asked about another machine, which is the one the window shows now. The
+       name was given to the one before, so nothing is kept. */
+    if (drafted !== shown) {
+      show("editor-note", t("editor.changed-while-naming"));
+      return;
+    }
   }
 
   const answer = await tell(Saved.Keep, {
     name,
-    configuration: drafted.configuration,
+    configuration: shown.configuration,
     replacing,
   });
-  show("editor-note", answer === null ? t("note.no-service") : say(answer));
-  if (!wasTaken(answer)) return;
+  if (!wasTaken(answer)) {
+    show("editor-note", answer === null ? t("note.no-service") : say(answer));
+    return;
+  }
 
   /* It is a configuration of its own from now on, so saving again writes over
      it rather than asking for another name, and the window carries its name. */
@@ -571,15 +615,18 @@ async function saveTheDraft() {
   drawWhatSavingWillDo();
   drawMachines();
   refresh();
+  /* Last, because drawWhatSavingWillDo() writes the same note, and the
+     service's sentence is what somebody who pressed Save reads there. */
+  show("editor-note", say(answer));
 }
 
 /** Wires the editor's button and its menu entry. Its tile in the dock is the
  *  dock's, and starts it the way the Apps folder does. */
 function wireEditor() {
   /* Keeping a configuration touches neither the machine nor the board, so it
-     needs the service and nothing more. */
-  hold("#editor-save", Needs.Contact);
-  hold('nx-menu-item[name="editor-save"]', Needs.Contact);
+     needs the service and an answer about what the window shows. */
+  hold("#editor-save", Needs.Contact, isThereSomethingToSave);
+  hold('nx-menu-item[name="editor-save"]', Needs.Contact, isThereSomethingToSave);
   hold("#editor-dimension-rom-install", Needs.Contact,
        () => dimensionRom?.present === false && !installingDimensionRom);
   byId("editor-save").addEventListener("click", saveTheDraft);

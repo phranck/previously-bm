@@ -18,7 +18,9 @@ of JavaScript by hand means knowing where a string ends, where a template
 literal ends and where a regular expression begins, and a mistake in that is a
 page that does not load. Both are needed here and on whatever runs the tests,
 and never on the Pi: what this writes is committed, so a package built from a
-checkout carries the same files as the published one.
+checkout carries the same files as the published one. esbuild is the version
+package-lock.json pins, out of node_modules (ESBUILD), so every checkout
+writes the same bytes.
 """
 
 import argparse
@@ -65,10 +67,19 @@ for (const file of process.argv.slice(1)) {
 process.stdout.write(JSON.stringify(read));
 """
 
-#: Each tool the build runs, and how to put it on a machine that lacks it.
+#: The esbuild the build runs: the version `package-lock.json` pins, which
+#: `npm ci` puts into `node_modules`. One installed for the whole machine is
+#: never run, because another version minifies into other bytes than the ones
+#: committed in `web/`.
+ESBUILD = HERE / "node_modules" / ".bin" / "esbuild"
+
+#: Each tool the build runs, as the command that runs it and how to put it on
+#: a machine that lacks it.
 TOOLS = {
-    "esbuild": "brew install esbuild, or npm install --global esbuild",
-    "node": "install the version ../.nvmrc names, such as with brew install node",
+    "esbuild": (str(ESBUILD),
+                "npm ci --prefix admin puts the version admin/package-lock.json pins there, "
+                "which the root make web does first"),
+    "node": ("node", "install the version ../.nvmrc names, such as with brew install node"),
 }
 
 #: The stylesheets, in the order they cascade.
@@ -89,13 +100,25 @@ SAYS = ("<!-- Built by admin/build_web.py from admin/interface/. "
         "The sources are in the repository. -->")
 
 
+def available(tool):
+    """Whether a tool the build runs is on this machine.
+
+    @param tool - One of TOOLS.
+    @returns bool, True where its command is there and can be run.
+    """
+    return shutil.which(TOOLS[tool][0]) is not None
+
+
 def need(tool):
     """Stops the build where a tool it runs is not on this machine.
 
     @param tool - One of TOOLS, which says how to install it.
+    @returns str, the command that runs it.
     """
-    if shutil.which(tool) is None:
-        raise SystemExit("%s is not here: %s" % (tool, TOOLS[tool]))
+    command, install = TOOLS[tool]
+    if not available(tool):
+        raise SystemExit("%s is not here: %s" % (tool, install))
+    return command
 
 
 def minified(text, loader):
@@ -106,9 +129,8 @@ def minified(text, loader):
     Legal comments are kept and moved to the foot, so the license the vendor
     stylesheet carries survives being bundled with everything else.
     """
-    need("esbuild")
     answer = subprocess.run(
-        ["esbuild", "--minify", "--legal-comments=eof",
+        [need("esbuild"), "--minify", "--legal-comments=eof",
          "--charset=utf8", "--loader=" + loader],
         input=text, capture_output=True, text=True, check=True)
     return answer.stdout
@@ -136,12 +158,12 @@ def script():
     the bundle, which changes nothing in code made of modules, so the build is
     given an empty one and ships the same whatever the checker is set to.
     """
-    need("esbuild")
+    esbuild = need("esbuild")
     with tempfile.TemporaryDirectory() as scratch:
         bundle = pathlib.Path(scratch) / BUNDLE_JS
         metafile = pathlib.Path(scratch) / "meta.json"
         subprocess.run(
-            ["esbuild", str(SOURCE / ENTRY), "--bundle", "--minify",
+            [esbuild, str(SOURCE / ENTRY), "--bundle", "--minify",
              "--format=iife", "--legal-comments=eof", "--charset=utf8",
              "--tsconfig-raw={}", "--log-level=warning",
              "--outfile=" + str(bundle), "--metafile=" + str(metafile)],
@@ -163,11 +185,11 @@ def catalogs(bundled):
     says so. Every other language is written here, so a browser holds English
     and the one language it is reading, and the rest stay on the Pi.
     """
-    need("node")
+    node = need("node")
     wanted = [path for path in sorted((SOURCE / CATALOGS).glob("*.js"))
               if path.resolve() not in bundled]
     answer = subprocess.run(
-        ["node", "--input-type=module", "--eval", READ_CATALOGS,
+        [node, "--input-type=module", "--eval", READ_CATALOGS,
          *(str(path) for path in wanted)],
         capture_output=True, text=True, check=True)
     read = json.loads(answer.stdout)

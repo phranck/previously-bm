@@ -31,17 +31,18 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_Files(admin::BuiltFiles()),
       m_FolderParts{&m_Disks},
       m_Configuration(m_MachineStore, m_FolderParts, &m_Disks),
-      m_StatusParts{&m_EmulatorRoutes, &m_Configuration},
+      m_StatusParts{&m_EmulatorRoutes, &m_Configuration, &m_Capabilities},
       m_Machine(m_Platform, m_StatusParts),
       m_pJobs(CheckTaskCreation(new (std::nothrow) JobTask)),  // NOLINT(cppcoreguidelines-owning-memory): a valid task belongs to the scheduler
       m_EmulatorRoutes(m_Emulator, m_Pictures, m_Machine, YieldToTasks, m_pJobs),
       m_Board(meters, sound),
       m_Pi(m_Platform, m_Board),
       m_Activity(m_Platform, m_Board),
-      m_Disks(m_DiskStore, m_Platform, m_Machine),
+      m_Disks(m_DiskStore, m_Platform, m_Machine, m_Capabilities),
       m_Listed(m_ListedStore),
       m_DimensionRom(m_ListedStore, m_RomBodies),
       m_Kernel(m_KernelStore),
+      m_Catalog(m_Frame),
       m_System(m_Platform, m_Emulator),
 #if PRVSLY_TEST_API
       m_Test(PublishedClaimCode),
@@ -51,6 +52,7 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
 #else
       m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System},
 #endif
+      m_Capabilities(m_RouteSets),
       m_Frame(m_Platform, m_Workspace.Bytes().empty() ? nullptr : &m_Password, m_Sessions, m_Attempts, m_RouteSets, &m_StartsFile, &m_KernelStore),
       m_Listener(network),
       m_Server(m_Frame, m_Log, m_Listener) {

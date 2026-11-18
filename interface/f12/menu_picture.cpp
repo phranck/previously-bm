@@ -54,13 +54,6 @@ using nextstep::TextStyle;
 /// Previously's name: the menu's title, and the portrait's caption while the
 /// running machine gives no version.
 constexpr std::string_view kProductName = "Previously";
-/// The type of a panel's note: `11` px, `.note`'s `font-size` in the kit
-/// (`admin/interface/nextstep.css`), which writes it as a number rather than
-/// a token.
-constexpr int kNoteSize = 11;
-/// The space between the buttons of a row: `8` px, `.buttons`'s `gap` in the
-/// kit, written as a number as well.
-constexpr int kButtonsGap = 8;
 /// What a password entry shows for each character: `"•"`, U+2022, in UTF-8,
 /// as WebKit draws `type="password"`.
 constexpr std::string_view kPasswordDot = "\xE2\x80\xA2";
@@ -163,7 +156,7 @@ void DrawReading(Canvas &canvas, const Box &box, std::string_view text) {
  * @param text Its words, separated by single spaces.
  */
 void DrawNote(Canvas &canvas, const Box &box, std::string_view text) {
-  const TextStyle style{.size = kNoteSize};
+  const TextStyle style{.size = kit::kNoteSize};
   float top = box.top;
   std::string_view rest = text;
   while (!rest.empty()) {
@@ -804,7 +797,7 @@ QuestionButtons QuestionButtonsOf(const PanelLayout &layout, const Question &que
   const int top = static_cast<int>(std::lround(last->box.top));
   const int acting = nextstep::ButtonWidth({.label = question.confirm, .returns = question.returns});
   const int safe = nextstep::ButtonWidth({.label = question.safe});
-  return {.safe = {.left = right - acting - kButtonsGap - safe, .top = top, .width = safe, .height = nextstep::ButtonHeight()},
+  return {.safe = {.left = right - acting - kit::kButtonsGap - safe, .top = top, .width = safe, .height = nextstep::ButtonHeight()},
           .acting = {.left = right - acting, .top = top, .width = acting, .height = nextstep::ButtonHeight()}};
 }
 

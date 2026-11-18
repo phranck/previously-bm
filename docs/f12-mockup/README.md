@@ -4,7 +4,7 @@ The F12 menu as phranck approved it on October 30, 2026 (P005), which the kernel
 
 The messages why the NeXT stopped, which stand on the desk without the menu, phranck approved on November 1, 2026 (P068). The page shows one when it is sent `{ message: "switched-off" }`, `"halted"` or `"stopped"` (`window.postMessage`). `"no-start-disk"`, `"no-start-optical-disk"` and `"no-start-floppy-disk"` show the message before the NeXT starts from SCSI Disk, Optical Disk or Floppy Disk while no drive of that kind holds a disk. Each names its drive and offers the same next step without predicting the ROM's response (P121).
 
-`boot.html` shows the boot screen the Display panel sets, running on a screen of 1024 by 600, 1280 by 720 or 1920 by 1080 (P111). It moves the board as the kernel does: in from the left at full speed with a short brake before the middle, slowly past the middle for the time set, and out to the right, gathering speed. Its speed streaks are as long as the board is fast. Under it stands the wordmark (issue 786 of the Linux edition), set in Bitcount Grid Single, which the page loads from Google Fonts.
+`boot.html` shows the boot screen the Display panel's *Custom Boot-Screen* switches on, running on a screen of 1024 by 600, 1280 by 720, 1920 by 1080 or 2048 by 1536 (#450). It lays out and fades the NeXT's photo from `interface/boot/photos` and the kit's wordmark on their gradient as the kernel does (`core/boot/`), the NeXTcube for the NeXT Computer and the NeXTcube and the NeXTstation for every NeXTstation.
 
 `notify.html` shows the notifications the kernel puts over the NeXT's picture, the admin's address with its code on a line of its own while the admin is unclaimed, and without the code when the page is opened with `?claimed`, a missing disk and a notice of Previous's, as the kit's `nx-notifications` beside NeXTSTEP's dock, on a grab of NeXTSTEP 3.3 at its own 1120 by 832 (P119). Choose ROM... opens from the Machine panel's button in `desk.html` (P118), which phranck approved on November 3, 2026. Both are shown to phranck before they are built, as is Insert Disk..., which browses the card's folders as NeXTSTEP's Open panel does (P116).
 
@@ -13,7 +13,7 @@ The pages read the admin's kit beside them, so they are served from a folder tha
 ```bash
 folder=$(mktemp -d)
 cp docs/f12-mockup/*.html "$folder"
-for name in admin/interface/app.css admin/interface/nextstep.css admin/interface/nextstep.js admin/web/parts admin/web/fonts design/grabs; do
+for name in admin/interface/app.css admin/interface/nextstep.css admin/interface/nextstep.js admin/web/parts admin/web/fonts design/grabs interface/boot/photos; do
   ln -s "$PWD/$name" "$folder/$(basename "$name")"
 done
 python3 -m http.server 8765 --directory "$folder"

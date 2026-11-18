@@ -123,7 +123,7 @@ enum prvsly_sound_plays {
 /**
  * @brief Which output plays now, and its name; on the emulator's thread,
  *        between its frames, as the F12 menu's Sound panel reads it while it
- *        is open (`interface/f12/menu_front.cpp`).
+ *        is open (`interface/f12/front/menu_front.cpp`).
  *
  * The Pi tells the state its sound keeps, which the admin's status tells
  * too (`Pi4Sound::State()` in `boards/raspberry-pi/sound/sound_output.hpp`).

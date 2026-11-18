@@ -2126,6 +2126,53 @@ def test_what_the_helper_is_doing_is_readable_while_it_runs(service, tmp_path):
     assert said["part"]["of"] == 60508875
 
 
+# -- what the shared interface may offer ---------------------------------
+
+
+#: The method and the route each capability stands on, as the page uses them:
+#: the Terminal's handshake and the Installer's requests.
+CAPABILITY_ROUTES = {
+    "terminal": ("GET", server.TERMINAL_ROUTE),
+    "setup": ("POST", server.SETUP_ROUTE),
+}
+
+#: What is sent to a POST route here, so nothing is asked of the helper: a
+#: job it does not know.
+NO_SUCH_JOB = {"do": "no-such-job"}
+
+
+def status_of(request):
+    """@param request - urllib.request.Request, sent as it is.
+    @returns int - The status it was answered with, a refusal's as well."""
+    try:
+        with urllib.request.urlopen(request, timeout=5) as answer:
+            return answer.status
+    except urllib.error.HTTPError as refused:
+        return refused.code
+
+
+def test_the_status_and_the_setup_say_this_service_offers_both(service):
+    """The page offers the Terminal and the Installer's requests by what these
+    say, and this service answers both on every machine it runs on."""
+    for route in ("/api/status", server.SETUP_ROUTE):
+        _, _, body = fetch(service + route)
+
+        assert json.loads(body)["capabilities"] == {"terminal": True, "setup": True}
+
+
+def test_every_capability_offered_is_a_route_that_answers(service, tmp_path):
+    """So what the page is told is what the routes do rather than what
+    somebody wrote down beside them."""
+    assert set(CAPABILITY_ROUTES) == set(server.CAPABILITIES)
+    for name, (method, route) in CAPABILITY_ROUTES.items():
+        body = json.dumps(NO_SUCH_JOB).encode("utf-8") if method == "POST" else None
+        request = urllib.request.Request(service + route, data=body, method=method)
+        sign(request)
+
+        assert (status_of(request) != 404) is server.CAPABILITIES[name], name
+    assert not (tmp_path / "setup").exists(), "a capability's check asked the helper for something"
+
+
 # -- this tool replacing itself -------------------------------------------
 
 

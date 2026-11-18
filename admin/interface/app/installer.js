@@ -9,13 +9,21 @@
  * request, and a program running as root does it and says how far it has got.
  * So what is drawn here comes from the Pi on every look, and a reload shows
  * the same thing a moment later.
+ *
+ * Asking for something is a POST to /api/setup, which only a backend that
+ * says so takes (`capabilities.js`). Where it does not, the buttons that ask
+ * are not there and nothing is sent, while the list of systems, the copies
+ * and starting a system that is on the card stay, because they stand on
+ * routes of their own.
  */
 
 import { t } from "../strings.js";
+import { Capability, heardCapabilities, offers, whenCapabilitiesChange } from "./capabilities.js";
 import { fillWithChoices } from "./fittings.js";
 import { activateTheSystem, fetchTheSystem, forgetTheSystem, installTheEmulator, removeTheEmulator, updateTheEmulator } from "./jobs.js";
 import { wasTaken } from "./outcome.js";
 import { byId, explain, show, theWindow } from "./page.js";
+import { fillTheTrough, howFar } from "./progress.js";
 import { ask, tell } from "./service.js";
 import { isSignedOut, mayPoll } from "./session.js";
 import { Needs, helperIs, hold, holdTheControls } from "./system.js";
@@ -38,6 +46,15 @@ const Install = /** @type {const} */ ({
   Fetch: "fetch",
   Forget: "forget",
 });
+
+/** The buttons whose press asks the service for one of Install, by their id:
+ *  the emulator's Install, Update and Remove, and a system's Download and
+ *  Remove. Activate is not among them, because starting a system is POST
+ *  /api/disk, which every backend has. */
+const REQUEST_BUTTONS = /** @type {const} */ ([
+  "installer-install", "installer-update", "installer-remove",
+  "installer-fetch", "installer-forget",
+]);
 
 /** How often the Installer looks. Faster than the desk's own poll, because a
  *  download says something new every second and this is a window somebody sits
@@ -110,7 +127,12 @@ let refusedWith = "";
  * lets an unpack stop half way through a disk image.
  */
 async function refreshTheInstaller() {
-  drawTheInstaller(await ask(SETUP));
+  const state = await ask(SETUP);
+  /* Taken in where the answer arrives rather than where it is drawn, because
+     a window drawn again from what it kept would otherwise repeat an older
+     word over a newer status. */
+  if (state !== null) heardCapabilities(state);
+  drawTheInstaller(state);
 }
 
 /**
@@ -185,7 +207,8 @@ function emulatorLine(emulator) {
  * @param {EmulatorPackage | null | undefined} emulator - What the service says
  *   about it.
  * @returns {string} The lines, one per button that is there, parted by
- *   newlines, which the stylesheet keeps.
+ *   newlines, which the stylesheet keeps; the one sentence saying that this
+ *   machine takes no installation requests where it has none of the buttons.
  *
  * Update is left out entirely where the archive has nothing newer, because a
  * button that would bring the same version is a button that does nothing. Its
@@ -193,6 +216,7 @@ function emulatorLine(emulator) {
  * somebody would press it.
  */
 function whatTheButtonsDo(emulator) {
+  if (!offers(Capability.Setup)) return t("installer.no-requests");
   if (!emulator?.here) return t("installer.emulator.what.install");
   /* Nothing at all about updating where there is nothing newer, because the
      button is not there either. A sentence explaining a button nobody can see
@@ -215,6 +239,9 @@ function drawTheSystems(systems) {
     ...systems.map((system) => {
       const row = document.createElement("div");
       row.className = "option system";
+      /* So the keyboard stays on its system when the list is drawn again,
+         which it is twice a second while the window is open. */
+      row.setAttribute("value", system.identifier);
       row.toggleAttribute("chosen", system.identifier === chosenSystem);
 
       /* Whether it is already here, as a mark rather than as a word: NeXT's
@@ -304,27 +331,10 @@ function drawWhatIsBeingInstalled(progress) {
 
   const step = t(`setup.step.${progress.step}`);
   if (running) {
+    /* The step's name above, and how far it has got below and in the bar. */
     show("installer-caption", step);
-    /* Which step of how many, and then what that step is doing at this moment
-       and how much of how much. One step can fetch, unpack and then move, and
-       a bar on its own says none of that. */
-    show("installer-note", [
-      t("installer.step", { done: progress.done, of: progress.of }),
-      progress.part
-        ? t(`installer.doing.${progress.part.doing}`, {
-            done: sized(progress.part.done, true),
-            of: sized(progress.part.of, true),
-          })
-        : "",
-    ].filter(Boolean).join(" "));
-    /* Two measures in one bar: which step of how many, and how far through a
-       step that knows. A download and an unpack are the only ones that know,
-       and they are the ones that take the minutes. */
-    const through = progress.part?.of
-      ? progress.part.done / progress.part.of : 0;
-    const done = (progress.done - 1 + Math.min(1, through)) / progress.of;
-    byId("installer-fill").style.width =
-      `${Math.round(done * 100)}%`;
+    show("installer-note", howFar(progress));
+    fillTheTrough(byId("installer-fill"), progress);
     return;
   }
 
@@ -365,13 +375,35 @@ function drawWhatIsBeingInstalled(progress) {
  *   system's state rather than to this window's buttons alone.
  */
 function allowInstalling(allowed) {
-  /* Not there at all where the archive has nothing newer, because a button
-     that would bring the version that is already here is a button that does
-     nothing. */
-  byId("installer-update").hidden =
-    !setupState?.emulator?.newer;
+  offerTheRequests();
   helperIs("installer", !allowed);
   holdTheControls();
+}
+
+/**
+ * Shows the buttons that ask for something where the backend takes such
+ * requests, and takes them away where it does not.
+ *
+ * Away rather than disabled, because a button that can never work on this
+ * machine is not one waiting for its moment. Update is not there either where
+ * the archive has nothing newer, because a button that would bring the
+ * version that is already here is a button that does nothing.
+ */
+function offerTheRequests() {
+  const taken = offers(Capability.Setup);
+  for (const id of REQUEST_BUTTONS) byId(id).hidden = !taken;
+  byId("installer-update").hidden = !taken || !setupState?.emulator?.newer;
+}
+
+/**
+ * What a button that asks for something needs on top of the system's state.
+ * @param {() => boolean} own - What the button itself asks, such as an
+ *   emulator that is not here before it can be installed.
+ * @returns {() => boolean} That, and a backend that takes the request, read
+ *   every time the controls are drawn.
+ */
+function asking(own) {
+  return () => offers(Capability.Setup) && own();
 }
 
 /** Whether the emulator is on this machine, as the last answer said. */
@@ -386,16 +418,17 @@ function theChosenSystem() {
 }
 
 /** Puts the six buttons under the system's state, each with what it asks on
- *  top of that. */
+ *  top of that, and the five that ask the service for something under a
+ *  backend that takes it as well. */
 function holdTheButtons() {
-  hold("#installer-install", Needs.Quiet, () => !emulatorIsHere());
-  hold("#installer-remove", Needs.Quiet, emulatorIsHere);
-  hold("#installer-update", Needs.Quiet, emulatorIsHere);
-  hold("#installer-fetch", Needs.Quiet, () => {
+  hold("#installer-install", Needs.Quiet, asking(() => !emulatorIsHere()));
+  hold("#installer-remove", Needs.Quiet, asking(emulatorIsHere));
+  hold("#installer-update", Needs.Quiet, asking(emulatorIsHere));
+  hold("#installer-fetch", Needs.Quiet, asking(() => {
     const chosen = theChosenSystem();
     return Boolean(chosen && !chosen.here);
-  });
-  hold("#installer-forget", Needs.Quiet, () => Boolean(theChosenSystem()?.here));
+  }));
+  hold("#installer-forget", Needs.Quiet, asking(() => Boolean(theChosenSystem()?.here)));
   /* A system that is not on the card cannot be started, and neither can the
      one the machine is already running. */
   hold("#installer-activate", Needs.Quiet,
@@ -412,9 +445,11 @@ function holdTheButtons() {
  *
  * Nothing waits for it to finish: the work takes minutes and happens on the Pi,
  * so what comes back is whether the request was taken, and the window follows
- * it from there.
+ * it from there. Nothing is sent at all to a backend that takes no such
+ * request, whatever asked.
  */
 async function askTheInstaller(job, system) {
+  if (!offers(Capability.Setup)) return;
   waitingForTheHelper = true;
   theRunBefore = setupState?.progress?.started_at ?? null;
   askedAt = Date.now();
@@ -437,6 +472,7 @@ async function askTheInstaller(job, system) {
   whilstWaiting = say(answer);
   if (!wasTaken(answer)) refusedWith = whilstWaiting;
   show("installer-note", whilstWaiting);
+  if ("systems" in answer) heardCapabilities(answer);
   drawTheInstaller("systems" in answer ? answer : setupState);
   refreshTheInstaller();
 }
@@ -457,6 +493,14 @@ function wireTheInstaller() {
   /* Opening it asks straight away, because a window that filled itself at the
      next poll would stand empty for a moment first. */
   window_.addEventListener("nx-open", refreshTheInstaller);
+
+  /* Whether the backend takes requests arrives with the status as well, and
+     the buttons and the sentence about them follow it at once. */
+  whenCapabilitiesChange(() => {
+    if (setupState) return drawTheInstaller(setupState);
+    offerTheRequests();
+    holdTheControls();
+  });
 
   /* While the window is open, or while something is being installed with it
      closed: a run takes minutes and goes on whether anybody is watching, and

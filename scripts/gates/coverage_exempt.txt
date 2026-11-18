@@ -1,26 +1,86 @@
-# The sources of our modules that no host test runs, and where they are
-# tested instead. scripts/gates/coverage.py fails a source that is neither
-# in a host test nor here. A path ending in / stands for the folder's
-# sources. One path a line, then the reason; # starts a comment.
+# The sources of our modules that no host test runs, each with the test that
+# runs it instead, the scenario of that test which does, and why no host test
+# can. scripts/gates/coverage.py fails a source that is neither in a host test
+# nor here, and a source named here that a host test runs. It counts a source
+# named here as tested elsewhere only while that test's artifact in
+# build/evidence/ shows the scenario passed with the source as it is now
+# (scripts/gates/evidence.py). Otherwise the source is unproven.
+#
+# One source a line, never a folder: its path, its test, its scenario, then
+# the reason; # starts a comment. The tests are "desktop", the desktop
+# simulator's (tests/desktop/run.py), whose scenarios are its tests;
+# "pi4" and "pi5", tests/pi/testloop.py run on that Pi; and "pi", either Pi.
+# testloop.py run's scenarios are "deploy", the test build taken by the admin
+# and the Pi restarted into it, "workspace", NeXTSTEP up to its Workspace,
+# and "dimension", the NeXTdimension's i860 running at the Workspace.
 
-boards/raspberry-pi/                      Circle's devices and the Pi's hardware: on the Pi, by tests/pi/testloop.py
-interface/test-api/                       the test build's endpoints, on Circle's network: on the Pi, by tests/pi/testloop.py
-interface/f12/front_picture.cpp           the picture the F12 menu and its messages share, through the host's calls: on the Pi, by tests/pi/testloop.py
-interface/f12/menu_front.cpp              the F12 menu's turn on the emulator's thread, through the host's calls: on the Pi, by tests/pi/testloop.py
-interface/f12/message_front.cpp           the F12 menu's messages on the emulator's thread, through the host's calls: on the Pi, by tests/pi/testloop.py
-interface/boot/boot_front.cpp             the boot screen's turn on the emulator's thread, through the host's calls: on the Pi, by tests/pi/testloop.py and its log
-boards/desktop/simulator/                 the simulator's program, which puts the desktop board together: by tests/desktop/run.py
-emulator/previous/dimension/i860.cpp    Previous's synchronous i860 board adapter: with the NeXTdimension ROM in the simulator and on the Pi
-emulator/previous/screen/nd_sdl.cpp     the NeXTdimension's SDL-free display holder: with the NeXTdimension ROM in the simulator and on the Pi
-emulator/previous/input/input_calls.cpp   Previous's keyboard and mouse calls: in the simulator, by tests/desktop/run.py
-emulator/previous/machine/dialog_calls.cpp      Previous's dialogs: in the simulator, by tests/desktop/run.py
-emulator/previous/machine/front_end.cpp         the front end's turn in Previous's main loop: in the simulator, by tests/desktop/run.py
-emulator/previous/machine/guest_zone.cpp        the Pi's time zone written into the NeXT's disk image through Previous's settings: in the simulator, by tests/desktop/run.py
-emulator/previous/machine/machine_settings.cpp  Previous's settings and ROMs on the card: in the simulator, by tests/desktop/run.py
-emulator/previous/machine/next_settings.cpp     Previous's settings as the F12 menu reads and writes them: on the Pi, by tests/pi/testloop.py
-emulator/previous/machine/previous_run.cpp      Previous started and run: in the simulator, by tests/desktop/run.py
-emulator/previous/machine/requests.cpp          the requests to restart the NeXT or switch the machine off: in the simulator, by tests/desktop/run.py
-emulator/previous/network/slirp_calls.cpp       SLiRP on the emulator's thread: in the simulator, by tests/desktop/run.py
-emulator/previous/screen/screen_calls.cpp       Previous's screen calls: in the simulator, by tests/desktop/run.py
-emulator/previous/screen/status_bar.cpp         Previous's status bar calls: in the simulator, by tests/desktop/run.py
-emulator/previous/sound/sound_calls.cpp         Previous's sound calls: in the simulator, by tests/desktop/run.py
+boards/desktop/simulator/host_entry.cpp            desktop machines        the desktop board's calls from the emulator, in the simulator's program
+boards/desktop/simulator/mac_paths.cpp             desktop machines        the folders the simulator finds on macOS, in its program
+boards/desktop/simulator/main.cpp                  desktop machines        the simulator's program, which puts the desktop board together
+boards/desktop/simulator/simulator.cpp             desktop machines        the simulator's loop around the emulator, in its program
+emulator/previous/input/input_calls.cpp            desktop keyboard        Previous's keyboard and mouse calls, which need Previous running
+emulator/previous/machine/dialog_calls.cpp         desktop missing_disk    Previous's dialogs, which need Previous running
+emulator/previous/machine/front_end.cpp            desktop menu            the front end's turn in Previous's main loop
+emulator/previous/machine/guest_zone.cpp           desktop workspace       the Pi's time zone written into the NeXT's disk image through Previous's settings; needs PRVSLY_DISK
+emulator/previous/machine/machine_settings.cpp     desktop machines        Previous's settings and ROMs on the card, which need Previous's configuration
+emulator/previous/machine/previous_run.cpp         desktop machines        Previous started and run
+emulator/previous/network/slirp_calls.cpp          desktop network         SLiRP on the emulator's thread, which needs Previous running
+emulator/previous/screen/status_bar.cpp            desktop machines        Previous's status bar calls, which need Previous running
+emulator/previous/sound/sound_calls.cpp            desktop sound           Previous's sound calls, which need Previous running
+interface/boot/boot_front.cpp                      desktop machines        the boot screen's turn on the emulator's thread, through the host's calls
+interface/f12/front/front_picture.cpp              desktop menu            the picture the F12 menu and its messages share, through the host's calls
+interface/f12/front/menu_front.cpp                 desktop menu            the F12 menu's turn on the emulator's thread, through the host's calls
+interface/f12/front/message_front.cpp              desktop no_start_disk   the F12 menu's messages on the emulator's thread, through the host's calls
+emulator/previous/dimension/i860.cpp               pi      dimension       Previous's synchronous i860 board adapter, which needs the NeXTdimension's ROM and NeXTSTEP
+emulator/previous/screen/nd_sdl.cpp                pi      dimension       the NeXTdimension's display holder, which needs the board running under NeXTSTEP
+boards/raspberry-pi/admin-disks/card_disk_store.cpp     pi   deploy      the admin's disks on the card, through Circle's FatFs
+boards/raspberry-pi/admin-emulator/card_pictures.cpp    pi   deploy      the admin's pictures on the card, through Circle's FatFs
+boards/raspberry-pi/admin-emulator/pi_emulator.cpp      pi   workspace   the admin's view of the emulator on the Pi's cores
+boards/raspberry-pi/admin-machine/card_machine_store.cpp pi  deploy      the admin's machines on the card, through Circle's FatFs
+boards/raspberry-pi/admin-test/pi_test_machine.cpp      pi   workspace   the test build's machine for the admin's test routes, on the Pi's cores
+boards/raspberry-pi/admin-test/pi_test_routes.cpp       pi   workspace   the test build's routes on Circle's network, which the Workspace's screenshots take
+boards/raspberry-pi/admin/admin_start.cpp               pi   deploy      the admin started as a Circle task
+boards/raspberry-pi/admin/admin_task.cpp                pi   deploy      the admin's Circle task
+boards/raspberry-pi/admin/card_kernel_store.cpp         pi   deploy      the kernel the admin takes, written through Circle's FatFs
+boards/raspberry-pi/admin/card_password_file.cpp        pi   deploy      the admin's password on the card, through Circle's FatFs
+boards/raspberry-pi/admin/circle_peer.cpp               pi   deploy      the admin's connections on Circle's sockets
+boards/raspberry-pi/admin/hash_workspace.cpp            pi   deploy      the password's hash in the Pi's memory, which a session needs
+boards/raspberry-pi/admin/job_task.cpp                  pi   deploy      the admin's jobs as a Circle task
+boards/raspberry-pi/admin/pi_admin.cpp                  pi   deploy      the admin put together from Circle's parts
+boards/raspberry-pi/admin/pi_board_source.cpp           pi   deploy      the Pi's readings for the admin, from Circle's devices
+boards/raspberry-pi/admin/pi_log_sink.cpp               pi   deploy      the log the admin reads, on the Pi
+boards/raspberry-pi/admin/pi_platform.cpp               pi   deploy      the admin's platform calls into Circle, the restart among them
+boards/raspberry-pi/admin/starts_file.cpp               pi   deploy      the count of the Pi's starts on the card, through Circle's FatFs
+boards/raspberry-pi/display/firmware.cpp                pi   workspace   the VideoCore firmware's mailbox calls
+boards/raspberry-pi/display/hdmi.cpp                    pi   workspace   the HDMI encoder's registers
+boards/raspberry-pi/display/hvs_channel.cpp             pi   workspace   the HVS channel's registers
+boards/raspberry-pi/display/mode_setter.cpp             pi   workspace   the display mode set through the VideoCore
+boards/raspberry-pi/display/pi4/display_driver.cpp      pi4  workspace   the Pi 4's direct display driver on its registers
+boards/raspberry-pi/display/pi4/hvs_output.cpp          pi4  workspace   the Pi 4's HVS output on its registers
+boards/raspberry-pi/display/pi4/mode_setting.cpp        pi4  workspace   the Pi 4's mode setting on its registers
+boards/raspberry-pi/display/pi5/display_driver.cpp      pi5  workspace   the Pi 5's direct display driver on its registers
+boards/raspberry-pi/display/pi5/hvs_output.cpp          pi5  workspace   the Pi 5's HVS output on its registers
+boards/raspberry-pi/display/pi5/mode_setting.cpp        pi5  workspace   the Pi 5's mode setting on its registers
+boards/raspberry-pi/input/keyboards.cpp                 pi   workspace   the USB keyboards through Circle's USB stack, attached as the Pi starts
+boards/raspberry-pi/input/mouse.cpp                     pi   workspace   the USB mouse through Circle's USB stack, attached as the Pi starts
+boards/raspberry-pi/kernel/boot.cpp                     pi   deploy      the kernel's start on the Pi
+boards/raspberry-pi/kernel/host_av.cpp                  pi   workspace   the picture and sound the emulator hands the Pi, every frame
+boards/raspberry-pi/kernel/host_av_pi4.cpp              pi4  workspace   the Pi 4's part of the picture and sound
+boards/raspberry-pi/kernel/host_entry.cpp               pi   workspace   the host's calls from the emulator on the Pi
+boards/raspberry-pi/kernel/pi_kernel.cpp                pi   deploy      the kernel's cores and devices put together
+boards/raspberry-pi/log/log.cpp                         pi   deploy      the log on the Pi
+boards/raspberry-pi/log/log_device.cpp                  pi   deploy      the log's file on the card, through Circle's FatFs
+boards/raspberry-pi/network/clock.cpp                   pi   deploy      the clock set over Circle's network
+boards/raspberry-pi/network/link.cpp                    pi   deploy      the network's link through Circle's drivers
+boards/raspberry-pi/network/name.cpp                    pi   deploy      the Pi's name on the network
+boards/raspberry-pi/network/responder.cpp               pi   deploy      the mDNS responder on Circle's sockets
+boards/raspberry-pi/network/sockets.cpp                 pi   workspace   the emulator's sockets on Circle's network
+boards/raspberry-pi/picture/device_memory.cpp           pi   workspace   the frame buffer's memory on the Pi
+boards/raspberry-pi/picture/kms_screen.cpp              pi   workspace   the picture on the direct display driver
+boards/raspberry-pi/picture/video_output.cpp            pi   workspace   the video output the Pi chooses
+boards/raspberry-pi/posix/posix.cpp                     pi   deploy      what the Pi's C library lacks of what Previous calls, stat() of the card's root
+boards/raspberry-pi/profiler/sampler.cpp                pi   profile     a test build's profiler, which only tests/pi/profiler.py runs, and which writes no artifact
+boards/raspberry-pi/settings/card_settings.cpp          pi   deploy      the settings from the card, through Circle's FatFs
+boards/raspberry-pi/sound/hdmi_sound_device.cpp         pi   workspace   the HDMI sound through Circle's device
+boards/raspberry-pi/sound/sound_output.cpp              pi   workspace   the sound output the Pi chooses
+boards/raspberry-pi/storage/card.cpp                    pi   deploy      the card through Circle's FatFs

@@ -34,6 +34,7 @@ export const sv = {
   "menu.edit": "Redigera konfigurationen",
   "menu.keep": "Lägg på hyllan",
   "menu.unkeep": "Ta bort från hyllan",
+  "menu.dock": "Lägg i Dock",
   "menu.rename": "Byt namn...",
   "menu.remove": "Ta bort",
 
@@ -151,6 +152,7 @@ export const sv = {
   "editor.socket.note.twisted-pair": "Partvinnad, som varje maskin utom den från 1988 har.",
   "editor.into-a-new-one": "Det här är en av maskinerna som följer med Previously, och de går inte att ändra. Spara som behåller dina ändringar som en egen konfiguration, under ett namn du väljer.",
   "editor.over-this-one": "{name} är en egen konfiguration. Spara skriver tillbaka dina ändringar i den.",
+  "editor.changed-while-naming": "Maskinen ändrades medan dess namn efterfrågades, så ingenting sparades. Spara igen för att behålla den så som fönstret visar den nu.",
   "ask.name.title": "Spara konfigurationen",
   "button.save": "Spara",
   "button.save-as": "Spara som...",
@@ -230,11 +232,15 @@ export const sv = {
   "viewer.count.other": "{count} objekt",
   "viewer.read-only": ", endast läsbar",
   "viewer.unreachable": "Onåbar",
+  "viewer.shelf": "Hylla",
+  "viewer.path": "Sökväg",
+  "viewer.contents": "Innehåll",
 
   /* --- the terminal --------------------------------------------------- */
   "terminal.login": "login: ",
   "terminal.refused": "[ingen session: maskinen sa nej, eller en är redan öppen]",
   "terminal.ended": "[sessionen är avslutad]",
+  "terminal.unsupported": "[ingen terminal: den här maskinen erbjuder ingen session]",
 
   /* --- the buttons ------------------------------------------------------ */
   "preview.empty": "Ingenting att visa.",
@@ -461,7 +467,6 @@ export const sv = {
   "told.picture.no-such": "Det finns ingen bild med det namnet.",
   "told.emulator.busy": "Emulatorn håller fortfarande på att stoppas eller startas. Försök igen när det är klart.",
   "told.kernel.not-startable": "Systemkärnan som den här maskinen skulle starta härnäst saknas eller är inte den installerade, så den varken startar om eller stängs av.",
-  "told.kernel.upload-out-of-order": "En del av systemkärnan följde inte på den förra. Skicka systemkärnan igen.",
   "told.kernel.upload-not-kept": "Kortet kunde inte spara systemkärnan. Den systemkärna som redan finns ligger kvar.",
   "told.file.unavailable": "Den filen finns inte på kortet eller går inte att öppna.",
   "told.file.not-written": "Filen kunde inte skrivas, så den är som den var.",
@@ -489,6 +494,7 @@ export const sv = {
   "installer.emulator.what.install": "Installera sätter det aktuella Previous på den här maskinen, med allt den behöver runt omkring.",
   "installer.emulator.what.remove": "Ta bort raderar emulatorn Previous från värdsystemet, med allt som kom med den.",
   "installer.emulator.what.update": "Uppdatera laddar ned Previous {version} från arkivet den kommer från.",
+  "installer.no-requests": "Den här maskinen tar inte emot förfrågningar om installation. Ingenting kan installeras, uppdateras, laddas ned eller tas bort från det här fönstret.",
   "button.activate": "Aktivera",
   "installer.systems": "System",
   "installer.card": "Kort",

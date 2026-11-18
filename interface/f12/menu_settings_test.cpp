@@ -5,14 +5,13 @@
 // settings they choose (interface/f12/menu_settings.hpp): every choice and
 // switch shown and taken back, the memory a machine takes, banks laid out
 // otherwise kept, a new machine's memory standing on its largest, the drive
-// chosen shown and its changes and Eject taken into it, the boot screen's
-// kind and time shown and taken back, the machine the admin wrote into
+// chosen shown and its changes and Eject taken into it, the machine the admin wrote into
 // previous.cfg shown as the menu opens, and the Network panel: the connection
 // and the time zone each way, what it shows of the settings and the Wi-Fi
 // file, the networks a scan found in order, a network chosen from them,
 // Wi-Fi written only with a network the Pi can join, and the web UI switched
-// on setting the HTTP admin's start counter back to none; and the Sound
-// panel's outputs each way and what it says plays.
+// on setting the HTTP admin's start counter back to none; the Sound panel's
+// outputs each way and what it says plays; and what the menu closes with.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -307,23 +306,6 @@ void TestInsert() {
   Check(!drives[kOptical].inserted && drives[kOptical].image.View().empty() && drives[0].inserted, kName,
         "Eject takes the image out of the drive chosen alone");
   Check(!values.DiskInDrive(), kName, "and the group shows the drive empty");
-}
-
-void TestBootScreen() {
-  f12::MenuValues values;
-  f12::ShowBootSettings({.kind = PRVSLY_BOOT_STILL, .time = 4.5}, values);
-  Check(values.Choice(f12::Setting::BootScreen) == 1 && values.Choice(f12::Setting::BootScreenTime) == 5, kName,
-        "the boot screen still for 4.5 s is the second radio button and the slider's sixth step");
-  const prvsly::boot::BootSettings chosen = f12::ChosenBootSettings(values);
-  Check(chosen.kind == PRVSLY_BOOT_STILL && chosen.time == 4.5, kName, "and is taken back as it was shown");
-  f12::ShowBootSettings({}, values);
-  Check(values.Choice(f12::Setting::BootScreen) == 2 && values.Choice(f12::Setting::BootScreenTime) == 3 &&
-            f12::ChosenBootSettings(values) == prvsly::boot::BootSettings{},
-        kName, "the defaults, animated for 3.5 s, come back unchanged");
-  values.SetChoice(f12::Setting::BootScreen, 0);
-  values.SetChoice(f12::Setting::BootScreenTime, 8);
-  const prvsly::boot::BootSettings off = f12::ChosenBootSettings(values);
-  Check(off.kind == PRVSLY_BOOT_NONE && off.time == 6.0, kName, "the first button is off, the last step 6 s");
 }
 
 /**
@@ -661,6 +643,17 @@ void TestUntouchedMenuChoosesTheShownSettings() {
   }
 }
 
+void TestClosing() {
+  using prvsly::machine::AfterSettings;
+  Check(f12::AfterSettingsOf(f12::Action::RestartNext) == AfterSettings::RestartNext &&
+            f12::AfterSettingsOf(f12::Action::RestartPreviously) == AfterSettings::RestartPi &&
+            f12::AfterSettingsOf(f12::Action::PowerOff) == AfterSettings::PowerOffPi,
+        kName, "Restart NeXT restarts the NeXT, Restart Previously the Pi, and Power Off switches the Pi off");
+  Check(f12::AfterSettingsOf(f12::Action::None) == AfterSettings::Nothing && f12::AfterSettingsOf(f12::Action::Hide) == AfterSettings::Nothing &&
+            f12::AfterSettingsOf(f12::Action::Eject) == AfterSettings::Nothing,
+        kName, "a menu closed without one of them, by Hide or after any other action, only closes");
+}
+
 int main() {
   TestConnection();
   TestTimeZone();
@@ -685,7 +678,7 @@ int main() {
   TestNewMachine();
   TestDrives();
   TestInsert();
-  TestBootScreen();
   TestUntouchedMenuChoosesTheShownSettings();
+  TestClosing();
   return prvsly::test::Finish();
 }

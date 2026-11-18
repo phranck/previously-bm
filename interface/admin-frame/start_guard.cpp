@@ -9,6 +9,7 @@
 
 #include "core/numbers/whole_number.hpp"
 #include "core/text/span_writer.hpp"
+#include "core/text/trim.hpp"
 
 #include <array>
 #include <cstdint>
@@ -21,22 +22,9 @@ namespace prvsly::admin {
 
 namespace {
 
-constexpr std::string_view kBlanks = " \t\r\n";  ///< What may stand around the count's text.
+constexpr std::string_view kBlanks = " \t\r\n";  ///< What may stand around the count's text (`TrimmedText()`).
 constexpr char kSeparator = '=';                 ///< Between the key and the count.
 constexpr char kLineEnd = '\n';                  ///< Ends the count's text.
-
-/**
- * @brief The text without the blanks around it.
- * @param text Any text.
- * @return @p text without the characters of `kBlanks` at both ends.
- */
-std::string_view Trimmed(std::string_view text) {
-  const std::size_t first = text.find_first_not_of(kBlanks);
-  if (first == std::string_view::npos) {
-    return {};
-  }
-  return text.substr(first, text.find_last_not_of(kBlanks) - first + 1);
-}
 
 }  // namespace
 
@@ -54,7 +42,7 @@ unsigned StartsRead(std::optional<std::string_view> text) {
   if (!text) {
     return kStartsAfterProof;
   }
-  std::string_view line = Trimmed(*text);
+  std::string_view line = TrimmedText(*text, kBlanks);
   if (!line.starts_with(kStartsKey)) {
     return kStartsLimit;
   }

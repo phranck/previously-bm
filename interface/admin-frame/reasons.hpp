@@ -64,7 +64,7 @@ inline constexpr std::string_view kReasonNoRandomness = "password.no-randomness"
 /// The source holds as many streams of a route as it may, or the route as many as it keeps open (the `StreamLimits` of its `StreamCount`, `kStreamsPerSource` and `kStreamsInAll` for Activity Monitor's): answered `503`.
 inline constexpr std::string_view kReasonTooManyStreams = "stream.too-many";
 
-/// Every body the admin keeps for answers of this kind is still being sent to another browser, so this request gets none rather than one of theirs (`BodyLeases`): answered `503`.
+/// Every body the admin keeps for answers of this kind is still being sent to another browser, so this request gets none rather than one of theirs (`BodyLeases`), or another kernel is still on its way to the card, and the admin takes one at a time (`KernelRoutes`): answered `503`.
 inline constexpr std::string_view kReasonBodiesBusy = "server.busy";
 
 /// The admin failed to make its own answer: answered `500`, and the connection ends.

@@ -22,6 +22,8 @@ import unittest
 
 import profiler_recording
 from profiler_recording import Kind, Mark, RecordingError, Sample
+import testloop  # noqa: F401,I100 (puts scripts/build on the path)
+import make_environment  # noqa: E402,I100 (scripts/build)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # The host test that writes the recording, as host_tests.mk names its program.
@@ -31,9 +33,8 @@ FIXTURE = "build/host/core/profiler/recording_fixture_test"
 WRITE_OPTION = "--write"
 JSON_SUFFIX = ".json"
 # make is run without the job server of a make this test may run under, whose
-# descriptors Python closes.
-MAKE_ENV = {key: value for key, value in os.environ.items()
-            if key not in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKELEVEL")}
+# descriptors Python closes (make_environment.py).
+MAKE_ENV = make_environment.without_parent_make()
 # The byte of the header that holds the version's low byte: right after the
 # four characters of the magic.
 VERSION_OFFSET = 4

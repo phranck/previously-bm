@@ -46,6 +46,9 @@ QUICK_KEY_REPEAT_SECONDS = 0.1
 QUICK_SHUTDOWN_WAIT_SECONDS = 0.5
 # A deadline is missed by at most this much: the longest pause plus slack.
 LATE_SECONDS = 1.0
+# How often a stand-in server looks whether it is to stop, in seconds: `0.01`. Its shutdown() waits for that look, so
+# socketserver's own interval of 0.5 s would add up to half a second to each test that starts a server.
+SERVER_POLL_SECONDS = 0.01
 # More resets than a handful of retries outlasts: only retrying until the
 # deadline gets through them.
 MANY_RESETS = 6
@@ -61,23 +64,20 @@ PRESSES_UNTIL_PANEL = 3
 # The password the stand-in admin accepts, and one it does not.
 PASSWORD = "a test password"
 WRONG_PASSWORD = "not the password"
-# The bytes of a piece of the kernel in the tests, and how many pieces the
-# kernel they send has; the last is shorter.
-TEST_PIECE_BYTES = 10
-TEST_PIECES = 3
-TEST_LAST_PIECE_BYTES = 4
-# The status the stand-in admin refuses with.
+# The bytes of the kernel the tests send.
+TEST_KERNEL_BYTES = 24
+# The status the stand-in admin refuses with, and a reason the admin gives it
+# with (kReasonSavedNameTaken in interface/admin-frame/reasons.hpp).
 CONFLICT = 409
+REASON_CONFLICT = "saved.name-taken"
 # The Pi's admin listens on HTTP's own port, and on its fallback where it
 # cannot (kAdminPort and kAdminFallbackPort in
 # boards/raspberry-pi/admin/admin_start.hpp).
 ADMIN_PORT = 80
 ADMIN_FALLBACK_PORT = 8080
-# The admin's route that installs a kernel in pieces, which every build has
-# (kKernelRoute in interface/admin-kernel/kernel_routes.hpp).
+# The admin's route that installs a kernel sent as the body of one request,
+# which every build has (kKernelRoute in interface/admin-kernel/kernel_routes.hpp).
 KERNEL_ROUTE = "/api/kernel"
-# What the admin answers a piece that continues no kernel with.
-REASON_OUT_OF_ORDER = "kernel.upload-out-of-order"
 # Where a test build's admin answers the claim code its screen shows
 # (interface/admin-test/test_routes.hpp), and the code the stand-in shows.
 CLAIM_CODE_ROUTE = "/api/test/claim-code"
@@ -203,7 +203,8 @@ class ResettingServer:
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.host = "127.0.0.1:%d" % self.httpd.server_address[1]
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.httpd.serve_forever,
+                                       kwargs={"poll_interval": SERVER_POLL_SECONDS}, daemon=True)
 
     def __enter__(self):
         self.thread.start()
@@ -239,7 +240,8 @@ class TricklingServer:
         self.tcp = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
         self.tcp.daemon_threads = True
         self.host = "127.0.0.1:%d" % self.tcp.server_address[1]
-        self.thread = threading.Thread(target=self.tcp.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.tcp.serve_forever,
+                                       kwargs={"poll_interval": SERVER_POLL_SECONDS}, daemon=True)
 
     def __enter__(self):
         self.thread.start()
@@ -327,7 +329,7 @@ class StandInAdmin:
                 elif cookie not in server.sessions:
                     self.refuse(FORBIDDEN, "password.required")
                 elif self.path == "/api/conflict":
-                    self.refuse(CONFLICT, REASON_OUT_OF_ORDER)
+                    self.refuse(CONFLICT, REASON_CONFLICT)
                 else:
                     self.answer(200, server.bodies.get(self.path.partition("?")[0], b"ok"))
 
@@ -339,7 +341,8 @@ class StandInAdmin:
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.host = "127.0.0.1:%d" % self.httpd.server_address[1]
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.httpd.serve_forever,
+                                       kwargs={"poll_interval": SERVER_POLL_SECONDS}, daemon=True)
 
     def forget(self):
         """Forgets every session, as a restart does."""
@@ -393,7 +396,8 @@ class TruncatingServer:
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.host = "127.0.0.1:%d" % self.httpd.server_address[1]
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.httpd.serve_forever,
+                                       kwargs={"poll_interval": SERVER_POLL_SECONDS}, daemon=True)
 
     def __enter__(self):
         self.thread.start()
@@ -411,7 +415,7 @@ class Quick(unittest.TestCase):
     NAMES = ("RETRY_SECONDS", "RETRY_PAUSE_FIRST_SECONDS", "PANEL_WAIT_SECONDS",
              "POWER_KEY_REPEAT_SECONDS", "SHUTDOWN_WAIT_SECONDS", "key", "wait_for_screen", "shows",
              "runs", "require_test_build", "read_log", "status", "put", "shutdown",
-             "request", "RESTART_GRACE_SECONDS", "POLL_SECONDS", "addresses", "UPLOAD_PIECE_BYTES",
+             "request", "POLL_SECONDS", "STATUS_POLL_SECONDS", "addresses",
              "tree_commit", "RESTART_WAIT_SECONDS", "exchange")
 
     def setUp(self):
@@ -421,6 +425,8 @@ class Quick(unittest.TestCase):
         testloop.PANEL_WAIT_SECONDS = QUICK_PANEL_WAIT_SECONDS
         testloop.POWER_KEY_REPEAT_SECONDS = QUICK_KEY_REPEAT_SECONDS
         testloop.SHUTDOWN_WAIT_SECONDS = QUICK_SHUTDOWN_WAIT_SECONDS
+        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
+        testloop.STATUS_POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.SESSIONS.clear()
         environment = unittest.mock.patch.dict(os.environ, {testloop.PASSWORD_VARIABLE: PASSWORD})
         environment.start()
@@ -614,7 +620,7 @@ class SessionTest(Quick):
         with StandInAdmin() as admin:
             with self.assertRaises(testloop.Refused) as raised:
                 testloop.request(admin.host, "/api/conflict", b"", "POST")
-            self.assertEqual(raised.exception.reason, REASON_OUT_OF_ORDER)
+            self.assertEqual(raised.exception.reason, REASON_CONFLICT)
             self.assertEqual(admin.paths("POST").count("/api/conflict"), 1)
 
     def test_the_password_comes_from_the_variable_or_from_a_file(self):
@@ -644,20 +650,14 @@ class SessionTest(Quick):
 
 
 class PutTest(Quick):
-    def test_the_kernel_goes_in_pieces_in_order(self):
-        testloop.UPLOAD_PIECE_BYTES = TEST_PIECE_BYTES
-        kernel = bytes(range(TEST_PIECE_BYTES * (TEST_PIECES - 1) + TEST_LAST_PIECE_BYTES))
+    def test_the_kernel_goes_whole_in_one_request(self):
+        kernel = bytes(range(TEST_KERNEL_BYTES))
         with tempfile.NamedTemporaryFile(suffix=".img") as kernel_file, StandInAdmin() as admin:
             kernel_file.write(kernel)
             kernel_file.flush()
             testloop.put(admin.host, kernel_file.name)
-            pieces = [call for call in admin.calls if call[1].startswith(KERNEL_ROUTE + "?")]
-        total = len(kernel)
-        self.assertEqual([call[1] for call in pieces],
-                         [KERNEL_ROUTE + "?offset=%d&total=%d" % (offset, total)
-                          for offset in range(0, total, TEST_PIECE_BYTES)])
-        self.assertEqual(b"".join(call[2] for call in pieces), kernel)
-        self.assertEqual(len(pieces), TEST_PIECES)
+            sent = [call for call in admin.calls if call[1].partition("?")[0] == KERNEL_ROUTE]
+        self.assertEqual([(call[0], call[1], call[2]) for call in sent], [("POST", KERNEL_ROUTE, kernel)])
 
 
 class DeployTest(Quick):
@@ -670,6 +670,9 @@ class DeployTest(Quick):
         restarted = []
 
         def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            if path == testloop.STATUS_ROUTE:
+                # The wait for the new boot asks for the status with a single attempt (testloop.status_once()).
+                return json.dumps(status(host)).encode("utf-8")
             requested.append(path)
             if path == testloop.SYSTEM_STATE_ROUTE:
                 return json.dumps(state or {}).encode("utf-8")
@@ -688,8 +691,6 @@ class DeployTest(Quick):
         testloop.status = status
         testloop.put = lambda host, path: None
         testloop.shutdown = lambda host: None
-        testloop.RESTART_GRACE_SECONDS = 0
-        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         return requested
 
     def setUp(self):
@@ -776,9 +777,7 @@ class DirtyKernelTest(Quick):
         testloop.shutdown = lambda host: reached.append("shutdown")
         testloop.put = lambda host, path: reached.append("put")
         testloop.request = lambda host, path, *arguments, **named: reached.append(path) or b"{}"
-        testloop.RESTART_GRACE_SECONDS = 0
         testloop.RESTART_WAIT_SECONDS = QUICK_GIVE_UP_SECONDS
-        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         return reached
 
     def test_a_dirty_kernel_is_refused_before_anything_reaches_the_pi(self):
@@ -1070,7 +1069,6 @@ class RotatedLogTest(Quick):
         testloop.require_test_build = lambda host: None
         testloop.read_log = lambda host: ROTATED_LOG if switched_off() else LOG_BEFORE_ROTATION
         testloop.status = lambda host: {"test_build": True, "running": not switched_off()}
-        testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.shutdown("next4")
         self.assertEqual(presses, [testloop.USAGE_RETURN])
 
@@ -1113,6 +1111,60 @@ class ImporterTest(unittest.TestCase):
             script.write("import testloop as loop\nfrom testloop import USAGE_F10\nloop.key(1)\nother.key(2)\n")
             script.flush()
             self.assertEqual(testloop_names(script.name), [(2, "USAGE_F10"), (3, "key")])
+
+
+class RunEvidenceTest(Quick):
+    """run writes its board's artifact for the coverage gate, with the
+    scenarios it passed, and as passed only where it got through."""
+
+    # The commit the stand-in build is made from, and the content the
+    # stand-in history has of a declared source.
+    COMMIT = "abc1234"
+    BLOBS = {"boards/raspberry-pi/storage/card.cpp": "0123abcd"}
+
+    def recorded(self, workspace_shows=True, state=None):
+        """What run records on a Pi 5 whose Workspace shows where
+        WORKSPACE_SHOWS, and whose structured state is STATE ({} for None),
+        as the arguments of each call of evidence.record()."""
+        calls = []
+
+        def wait(host, name, seconds):
+            if not workspace_shows:
+                raise testloop.TestLoopError("the Workspace did not show")
+            return b"P6"
+
+        stand_ins = {"status": lambda host: {"model": "Raspberry Pi 5"},
+                     "build_test_kernel": lambda raspi: ("previously-pi5.img", self.COMMIT),
+                     "deploy": lambda host, path, expected_git=None: {"commit": expected_git},
+                     "wait_for_screen": wait, "system_state": lambda host: state or {},
+                     "save": lambda path, data: None}
+        with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
+            for name, stand_in in stand_ins.items():
+                stack.enter_context(unittest.mock.patch.object(testloop, name, stand_in))
+            stack.enter_context(unittest.mock.patch.object(testloop.evidence, "committed_blobs",
+                                                           lambda paths, commit, root: dict(self.BLOBS)))
+            stack.enter_context(unittest.mock.patch.object(testloop.evidence, "record",
+                                                           lambda *arguments: calls.append(arguments)))
+            try:
+                testloop.run_run("next5", [])
+            except testloop.TestLoopError:
+                pass
+        return calls
+
+    def test_a_run_that_gets_through_passes_its_scenarios(self):
+        self.assertEqual(self.recorded(), [("pi5", self.COMMIT, [testloop.SCENARIO_DEPLOY, testloop.SCENARIO_WORKSPACE],
+                                            True, self.BLOBS, testloop.ROOT)])
+
+    def test_a_running_dimension_is_a_scenario_of_its_own(self):
+        state = {testloop.DIMENSION_MEMBER: {testloop.HALTED_MEMBER: False}}
+        self.assertIn(testloop.SCENARIO_DIMENSION, self.recorded(state=state)[0][2])
+        halted = {testloop.DIMENSION_MEMBER: {testloop.HALTED_MEMBER: True}}
+        self.assertNotIn(testloop.SCENARIO_DIMENSION, self.recorded(state=halted)[0][2])
+
+    def test_a_run_that_fails_records_a_failure(self):
+        """The deploy held, and the run still failed, so it proves nothing."""
+        self.assertEqual(self.recorded(workspace_shows=False),
+                         [("pi5", self.COMMIT, [testloop.SCENARIO_DEPLOY], False, self.BLOBS, testloop.ROOT)])
 
 
 if __name__ == "__main__":

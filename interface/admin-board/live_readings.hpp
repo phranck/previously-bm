@@ -31,20 +31,25 @@ namespace prvsly::f12 {
 /// whole seconds, advances one second at a time in the Info panel.
 inline constexpr double kLiveReadingSeconds = 0.5;
 
-/** @brief The twelve live readings in the Info panel. */
+/**
+ * @brief The twelve live readings in the Info panel.
+ *
+ * Each value is the index of its reading's text in `LiveReadings`, which `Update()` writes and `Text()` gives, and
+ * `menu_front.cpp` pairs each with the Info panel's row that shows it. A reading the board cannot take reads `n/a`.
+ */
 enum class LiveId : std::uint8_t {
-  ArmClock,
-  Temperature,
-  Power,
-  Memory,
-  Card,
-  Uptime,
-  Load,
-  Core0,
-  Core1,
-  Core2,
-  Core3,
-  Emulator,
+  ArmClock,     ///< The ARM clock, as `"1500 MHz"`, from `prvsly_cpu_status()`; `n/a` where that gives `0`.
+  Temperature,  ///< The board's temperature in degrees Celsius with one decimal (`admin::BoardSource::TemperatureCelsius()`).
+  Power,        ///< The firmware's throttled bits (`admin::BoardSource::Throttled()`), as `0x` and eight hexadecimal digits.
+  Memory,       ///< The memory free and in all, as `"<free> / <total> MB free"` (`admin::BoardSource::Memory()`).
+  Card,         ///< The card's space, as `"<free> / <total> MB free, <used> % used"` (`admin::BoardSource::Disk()`).
+  Uptime,       ///< How long the board has run, as `"2d 04:03:05"`, or `"04:03:05"` below a day.
+  Load,         ///< The one-, five- and fifteen-minute load averages with two decimals, as `"<one> / <five> / <fifteen>"` (`admin::LoadAverage`).
+  Core0,        ///< Core 0's share of the last interval as a whole percent (`admin::ActivitySampler::Cores()`), `n/a` where that gives none. `Core1` to `Core3` follow it, as `Update()` counts the cores from its value.
+  Core1,        ///< Core 1's share, as `Core0`'s, and `n/a` where the board reports fewer than two cores.
+  Core2,        ///< Core 2's share, as `Core0`'s, and `n/a` where the board reports fewer than three cores.
+  Core3,        ///< Core 3's share, as `Core0`'s, and `n/a` where the board reports fewer than four cores.
+  Emulator,     ///< The emulator's CPU share as a whole percent and its memory, as `"<share> %, <megabytes> MB"`, either part `n/a` where it cannot be read (`admin::ActivitySampler::Emulator()`). The last value, so `kLiveReadings` counts from it.
 };
 
 /// How many live readings there are: `12`.

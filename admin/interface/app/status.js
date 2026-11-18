@@ -1,6 +1,7 @@
 /* What the machine is doing, and the three buttons that change it. */
 
 import { t, writeTitle, writeWords } from "../strings.js";
+import { heardCapabilities } from "./capabilities.js";
 import { drawTheMenu } from "./menu.js";
 import { isAStatus } from "./outcome.js";
 import { byId, show, theWindow } from "./page.js";
@@ -18,10 +19,13 @@ import { Art, NOTHING, changedLine, cpuOf, machineArt, modelOf, nameOf, say, scr
 
 /**
  * Draws the state of the machine into the info window.
- * @param {StatusAnswer | null} status - What /api/status answered, or null.
+ * @param {StatusAnswer | null} status - What /api/status answered, or an
+ *   outcome that carries it, or null. Only an answer that has just arrived,
+ *   because what it says the backend offers is taken in as the newest word.
  *
  * And hands it to the system's state, which every control that changes
- * something follows, in this window and in every other.
+ * something follows, in this window and in every other, and what it says the
+ * backend offers to `capabilities.js`.
  */
 function drawStatus(status) {
   const state = byId("info-state");
@@ -77,6 +81,9 @@ function drawStatus(status) {
   }
 
   heard(status);
+  /* What the backend offers rides along with every status, so a backend that
+     changes under the page is believed at the next one. */
+  heardCapabilities(status);
 
   /* A machine with nothing on it says so and is offered the one thing that can
      be done with it. Before the console, because that one is also missing on a

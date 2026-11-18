@@ -21,6 +21,16 @@ void KeyQueue::Push(input::KeyChange change) {
   ++m_nCount;
 }
 
+bool KeyQueue::PushAll(std::span<const input::KeyChange> changes) {
+  if (changes.size() > kCapacity - m_nCount) {
+    return false;
+  }
+  for (const input::KeyChange &change : changes) {
+    Push(change);
+  }
+  return true;
+}
+
 void KeyQueue::Clear() {
   m_nFirst = 0;
   m_nCount = 0;

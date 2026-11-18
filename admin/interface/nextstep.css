@@ -119,6 +119,7 @@
   --slot-h: 52px;
   --pane-pad: 8px;       /* between a window's frame and what is in it */
   --reading-gap: 5px;    /* between one reading and the next, anywhere */
+  --buttons-gap: 8px;    /* between the buttons of a row at a block's foot */
   --portrait: 112px;     /* the picture beside a panel's readings */
   --portrait-gap: 14px;  /* between that picture and those readings */
   --band-gap: 6px;       /* between two framed bands of the File Viewer, which
@@ -157,6 +158,8 @@
   --line: 16px;
   /* The one thing it set smaller, whose capital is 7. */
   --status-size: 10px;
+  /* A panel's note under what it is about, a size between the two. */
+  --note-size: 11px;
   /* Its own line, because --line is measured for the interface's own type and
      reserves six pixels this one does not use. Whole and even, for the reason
      stated there. */
@@ -550,7 +553,39 @@ nx-window .wbtn {
 nx-window .wbtn.mini { background-image: var(--wbtn-mini); }
 nx-window .wbtn.close { background-image: var(--wbtn-close); }
 
+/* The close button is the browser's own button, so the keyboard reaches it,
+   and it wears none of what the kit draws a panel's button with: the bitmap is
+   bevel and glyph at once. Written with the title bar in it, so it outweighs
+   the pressed panel button's rule as well, which would put the sunken edge
+   around it. */
+nx-window .titlebar button.wbtn {
+  appearance: none;
+  border: 0;
+  border-image: none;
+  padding: 0;
+  background-color: transparent;
+}
+
+/* Where the keyboard is: the ring every control of this desk wears for the
+   keyboard, in white rather than black, because the bar it stands on is black
+   when the window is in front and dark gray behind, and white is what the bar
+   already writes its title in. The bar leaves exactly the ring's width and its
+   gap above and below the button. */
+nx-window .titlebar button.wbtn:focus-visible {
+  outline: var(--focus-ring) solid var(--white);
+  outline-offset: var(--focus-gap);
+}
+
 nx-window .title { flex: 1; text-align: center; font-weight: bold; }
+
+/* A window the keyboard is moving or resizing wears the ring every control of
+   this desk wears for the keyboard, around its frame. In white, as on the
+   close button, because what stands around a window is mostly the desktop's
+   blue gray, where white reads at about seven to one and black at three. */
+nx-window[moving], nx-window[resizing] {
+  outline: var(--focus-ring) solid var(--white);
+  outline-offset: var(--focus-gap);
+}
 
 /* Most windows hold their content clear of the frame. A terminal does not: its
    text view runs to the edge on every side, which is what flush says. */
@@ -687,6 +722,14 @@ nx-menu-item[last] { box-shadow: none; }
 nx-menu-item:hover { background: var(--white); }
 nx-menu-item:active { background: var(--black); color: var(--white); }
 
+/* The entry the keyboard is on takes the same white as the one under the
+   pointer, because both say where the hand is, and no ring: a ring round one
+   row of a column reads as a second kind of mark the menu does not have. In a
+   pop-up list the item the keyboard is on is lit instead, as the one under
+   the held mouse is, which popup.js does. */
+nx-menu-item:focus { outline: none; }
+nx-menu-item:focus-visible { background: var(--white); }
+
 /* An entry of a pop-up list, which popup.js builds out of these entries
    because NeXTSTEP drew its pop-up lists as menus. The mouse is already down
    there, so the entry under it is the one being pressed, and it is drawn the
@@ -699,6 +742,7 @@ nx-menu-item[lit] { background: var(--black); color: var(--white); }
    would happen. */
 nx-menu-item[disabled] { color: var(--dark); }
 nx-menu-item[disabled]:hover,
+nx-menu-item[disabled]:focus-visible,
 nx-menu-item[disabled]:active { background: none; color: var(--dark); }
 
 /* The place a picture goes, at the size NeXTSTEP put beside a line of menu
@@ -841,7 +885,8 @@ nx-tile {
      bevel the original gives a tile: the 68 of --dock-width is 64 of tile and
      that bevel on each side. The inner shadow of the one-pixel edge is left
      off, so the two pixels stay one color on each side. */
-  border-width: 2px;
+  --tile-bevel: 2px;
+  border-width: var(--tile-bevel);
   box-shadow: none;
   /* The face runs diagonally, not down. Measured at the four corners of a tile
      it reads #aaaaaa top left and #555555 bottom right, with the other two
@@ -859,6 +904,19 @@ nx-tile {
    says so before the hand lets go. */
 nx-tile[carried] { opacity: var(--lifted); }
 nx-tile[carried][leaving] { visibility: hidden; }
+
+/* The tile the keyboard is on wears the ring every control of this desk wears
+   for the keyboard, and never the browser's own. Inside the bevel rather than
+   around the tile, because the tiles of the dock touch one another and the
+   column stands against the edge of the screen, so a ring outside would be
+   drawn over the tiles beside it and cut off by the edge. A tile has no
+   chosen look to borrow instead: NeXTSTEP drew nothing on one but whether its
+   application runs. */
+nx-tile:focus { outline: none; }
+nx-tile:focus-visible {
+  outline: var(--focus-ring) solid var(--black);
+  outline-offset: calc(-1 * (var(--tile-bevel) + var(--focus-gap) + var(--focus-ring)));
+}
 
 /* A tile being carried, and an icon on its way to the floor. Above
    everything, because they pass over the windows, and deaf to the pointer,
@@ -1197,6 +1255,17 @@ nx-thing[chosen] { --mark: var(--white); }
 
 /* While a thing is being carried, the one it came from dims. */
 nx-thing[lifting] { opacity: var(--lifted); }
+
+/* The thing the keyboard is on wears the ring every control of this desk
+   wears for the keyboard, around its name, and never the browser's own. Not
+   the white of the chosen mark, which is what a menu entry the keyboard is on
+   wears: a shelf has a chosen thing as well, the arrows move the keyboard
+   without choosing, and the two have to be told apart. Around the name rather
+   than around the whole tile, because the name is what the white mark sits
+   behind and a ring as wide as the tile would take in the window's gray on
+   either side of a short one. */
+nx-thing:focus { outline: none; }
+nx-thing:focus-visible .name { outline: var(--focus-ring) solid var(--black); outline-offset: var(--focus-gap); }
 
 /* --- the panel that asks before it changes anything --------------------- */
 
@@ -1653,7 +1722,7 @@ button:focus-visible { outline: var(--focus-ring) solid var(--black); outline-of
 .buttons {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--buttons-gap);
   margin-top: 19px;
   flex: 0 0 auto;
 }
@@ -1665,7 +1734,7 @@ button:focus-visible { outline: var(--focus-ring) solid var(--black); outline-of
    */
 nx-window:not([fixed]) .buttons:last-child { padding-bottom: var(--pane-pad); }
 
-.note { margin: 8px 0 0; font-size: 11px; flex: 0 0 auto; }
+.note { margin: 8px 0 0; font-size: var(--note-size); flex: 0 0 auto; }
 /* A note with nothing in it takes no room at all. Its margin would otherwise
    hold a gap open under whatever is above it, which in the File Viewer is the
    band that has to reach the resize bar. */
@@ -1852,9 +1921,19 @@ input.entry:focus { outline: var(--focus-ring) solid var(--black); outline-offse
   background: var(--white);
 }
 
-/* Where the keyboard is: a list takes the arrow keys while it has the focus,
-   which the F12 menu needs, having no pointer to rely on. */
+/* Where the keyboard is, in a list that takes the arrow keys itself while it
+   has the focus, as the lists of the F12 menu's mockup do, having no pointer
+   to rely on: the kit's black ring around the list. */
 .options:focus-visible { outline: var(--focus-ring) solid var(--black); outline-offset: var(--focus-gap); }
+
+/* Where the keyboard is, in a list whose rows take it one at a time, as the
+   kit's `choosing="row"` has them: the ring inside the row it is on, so the
+   white of the chosen row stays the one mark of a choice, and a row against
+   the edge of its scroller is not cut. */
+.option:focus-visible {
+  outline: var(--focus-ring) solid var(--black);
+  outline-offset: calc(-1 * (var(--focus-gap) + var(--focus-ring)));
+}
 
 /* --- a browser ----------------------------------------------------------- */
 

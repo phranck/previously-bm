@@ -51,7 +51,11 @@ restarting. deploy refuses a kernel built from uncommitted changes, whose
 banner names a commit ending in -dirty, before anything reaches the Pi.
 run builds the kernel for the Pi at HOST, deploys it, checks that the Pi
 runs exactly that build, waits for the Workspace and saves a screenshot;
-it refuses a tree with uncommitted changes before it builds.
+it refuses a tree with uncommitted changes before it builds. Done or not, it
+writes the run's artifact for the coverage gate, build/evidence/pi4.json or
+pi5.json (scripts/gates/evidence.py): the commit, whether the run passed,
+which of its scenarios did (SCENARIO_DEPLOY, SCENARIO_WORKSPACE,
+SCENARIO_DIMENSION), and the content of each source declared for the board.
 
 Only Python's standard library is needed (docs/adr/0008).
 """
@@ -67,7 +71,6 @@ import sys
 import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
 import pilock
@@ -75,7 +78,9 @@ import screens
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(os.path.join(ROOT, "scripts", "build"))
+sys.path.append(os.path.join(ROOT, "scripts", "gates"))
 
+import evidence  # noqa: E402  (scripts/gates: what a run proves for the coverage gate)
 import kernel_build  # noqa: E402  (scripts/build: a kernel's banner and build, as check_card.py reads them)
 
 # USB HID usages of the keys this tool presses.
@@ -137,13 +142,12 @@ RETRY_PAUSE_LONGEST_SECONDS = 5
 # harmless (interface/test-api/testapi.hpp). Each run starts somewhere else, so it
 # never repeats the id a Pi last saw from the run before.
 REQUEST_ID_LIMIT = 2 ** 31
-# The bytes of the kernel one request carries: half of what the admin takes
-# in a body (kBodyBytesMax, interface/admin-frame/request.hpp).
-UPLOAD_PIECE_BYTES = 32 * 1024
-# What one piece of the kernel may take to be kept on the card.
+# The longest the request that carries a kernel waits for one read or write,
+# in seconds: `60`. Its answer comes once the card has the whole kernel and the
+# admin has read it back and put it in place.
 UPLOAD_TIMEOUT_SECONDS = 60
-# The admin's route that installs a kernel in pieces, which a release has as
-# well (interface/admin-kernel/kernel_routes.hpp).
+# The admin's route that installs a kernel sent as the body of one request,
+# which a release has as well (interface/admin-kernel/kernel_routes.hpp).
 KERNEL_ROUTE = "/api/kernel"
 # Where a test build's admin answers the claim code its screen shows, without
 # a session (interface/admin-test/test_routes.hpp).
@@ -168,11 +172,30 @@ SWITCHED_OFF_DIALOG = "switched_off"
 # took the request, and the reason it did not, such as `previous_busy`.
 ACCEPTED_MEMBER = "accepted"
 REASON_MEMBER = "reason"
+# The member of the structured state that names the NeXTdimension's i860,
+# null while no board is active, and in it whether the i860 is halted
+# (WriteDimensionMember() in interface/admin-utcp/system_state.cpp).
+DIMENSION_MEMBER = "dimension"
+HALTED_MEMBER = "halted"
+# The scenarios of run, as the coverage gate's declarations name them
+# (scripts/gates/coverage_exempt.txt): the test build taken by the admin and
+# the Pi restarted into it, NeXTSTEP up to its Workspace, and the
+# NeXTdimension's i860 running at the Workspace.
+SCENARIO_DEPLOY = "deploy"
+SCENARIO_WORKSPACE = "workspace"
+SCENARIO_DIMENSION = "dimension"
 # The key endpoint's pressed= for a key pressed and let go in one request
 # (interface/test-api/testapi.cpp).
 KEY_TAPPED = 2
+# The least time from the start of one screenshot of a wait to the start of the
+# next, in seconds: `2`. A screenshot of 2.8 MB took 5.7 s on next4 and 3.5 s on
+# next5 (2026-11-17), so the next one starts as soon as the one before is in.
 POLL_SECONDS = 2
-# A screenshot is 2.8 MB and is fetched every POLL_SECONDS, and a slow
+# How often a wait for the status or the structured state asks again, in
+# seconds: `0.2`. Either answer took under 0.1 s on next4 and next5
+# (2026-11-17), so a wait learns of a change within about a fifth of a second.
+STATUS_POLL_SECONDS = 0.2
+# A screenshot is 2.8 MB, and a slow
 # emulator takes minutes to show the Power panel. It may also lose a press
 # of the power key, so the key is pressed again this often while the
 # Workspace shows with no panel in front of it.
@@ -182,10 +205,13 @@ SHUTDOWN_WAIT_SECONDS = 180
 # The F12 menu closes at the next round of its loop, once a display refresh.
 MENU_CLOSE_SECONDS = 10
 RESTART_WAIT_SECONDS = 120
-# The admin still answers for a moment after the reboot request (the
-# emulator writes the disk images out first), with the old boot.
-RESTART_GRACE_SECONDS = 10
 WORKSPACE_WAIT_SECONDS = 300
+# The admin's status, which every build answers and which names the boot the
+# Pi runs (kPathStatus in interface/admin-frame/machine_routes.cpp).
+STATUS_ROUTE = "/api/status"
+# The admin's route that restarts the Pi once its answer is out, which every
+# build has (kPathReboot in interface/admin-frame/machine_routes.cpp).
+REBOOT_ROUTE = "/api/reboot"
 
 
 # A Pi's name can resolve to more than one address, some of them old: the
@@ -208,8 +234,8 @@ SESSION_COOKIE_FIELD = "Set-Cookie"
 # The reason the admin gives a request that needs a session it has not.
 REASON_PASSWORD_REQUIRED = "password.required"
 JSON_HEADERS = {"Content-Type": "application/json"}
-# Each host as the requests were given it, to the "address:port" it answers
-# at; empty at the start.
+# Each host as the requests were given it, to the (address, port) it answers
+# at (answering_address()); empty at the start.
 ANSWERING = {}
 # Each host as the requests were given it, to the Cookie header of the session
 # the admin gave this run; empty at the start. A restart ends the sessions.
@@ -281,6 +307,15 @@ _request_ids = itertools.count(int(time.time() * 1000))
 def next_request_id():
     """A new id for a key or mouse request."""
     return next(_request_ids) % REQUEST_ID_LIMIT
+
+
+def sleep_rest(started, interval):
+    """Sleeps for what is left of INTERVAL seconds since STARTED, a time of
+    time.monotonic(), and not at all where INTERVAL has passed already. A
+    wait whose request takes longer than its interval asks again at once."""
+    left = interval - (time.monotonic() - started)
+    if left > 0:
+        time.sleep(left)
 
 
 def split_port(host):
@@ -365,8 +400,8 @@ def require_lease(host, who):
                       % (who, name, "held by %s" % holding if holding else "nobody holds it with time left"))
 
 
-def answering(host):
-    """HOST as the "address:port" of its first address that takes a
+def answering_address(host):
+    """HOST as the (address, port) of its first address that takes a
     connection within CONNECT_PROBE_SECONDS, looked up once and kept in
     ANSWERING. Raises OSError if none does."""
     if host not in ANSWERING:
@@ -376,11 +411,19 @@ def answering(host):
                     pass
             except OSError:
                 continue
-            ANSWERING[host] = ("[%s]:%d" if ":" in address else "%s:%d") % (address, port)
+            ANSWERING[host] = (address, port)
             break
         else:
             raise OSError("no address of %s takes a connection" % host)
     return ANSWERING[host]
+
+
+def answering(host):
+    """HOST as the "address:port" of the address it answers at
+    (answering_address()), an IPv6 address in brackets. Raises OSError if
+    none answers."""
+    address, port = answering_address(host)
+    return ("[%s]:%d" if ":" in address else "%s:%d") % (address, port)
 
 
 def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None, headers=None, answer_seconds=None):
@@ -510,8 +553,19 @@ def request(host, path, data=None, method="GET", timeout=None, repeatable=None, 
 
 
 def status(host):
-    """The admin's /api/status as a dict."""
-    return json.loads(request(host, "/api/status"))
+    """The admin's /api/status as a dict (STATUS_ROUTE)."""
+    return json.loads(request(host, STATUS_ROUTE))
+
+
+def status_once(host):
+    """HOST's status as status() gives it, from a single attempt, or None
+    where that attempt gets no answer or a refusal, as while the Pi restarts.
+    It is not sent again, so a wait that asks every STATUS_POLL_SECONDS learns
+    of the Pi's answer at its next ask rather than after a retry's pause."""
+    try:
+        return json.loads(request(host, STATUS_ROUTE, repeatable=False))
+    except TestLoopError:
+        return None
 
 
 def system_state(host):
@@ -588,17 +642,19 @@ def wait_for_screen(host, name, seconds):
 
     Returns the screenshot that showed it; raises TestLoopError after
     SECONDS. A Pi that is restarting and does not answer counts as not
-    showing it yet.
+    showing it yet. A screenshot starts POLL_SECONDS after the one before
+    started, or at once where that one took longer (sleep_rest()).
     """
-    deadline = time.time() + seconds
-    while time.time() < deadline:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        started = time.monotonic()
         try:
             ppm = screenshot(host)
             if screens.shows(ppm, name):
                 return ppm
         except TestLoopError:
             pass
-        time.sleep(POLL_SECONDS)
+        sleep_rest(started, POLL_SECONDS)
     raise TestLoopError("%s did not show %s within %d s" % (host, name, seconds))
 
 
@@ -680,15 +736,19 @@ def close_f12_menu(host):
     """Closes the F12 menu on HOST if it shows: while it is open every key
     goes to it, the power key too, and the screen shows its picture rather
     than the Workspace. Raises TestLoopError if it still shows after
-    MENU_CLOSE_SECONDS."""
+    MENU_CLOSE_SECONDS. Each look starts POLL_SECONDS after the one before
+    started, or at once where that one took longer (sleep_rest())."""
     if not shows(host, "f12_menu"):
         return
     key(host, USAGE_F12)
     deadline = time.monotonic() + MENU_CLOSE_SECONDS
-    while shows(host, "f12_menu"):
-        if time.monotonic() >= deadline:
+    while True:
+        started = time.monotonic()
+        if not shows(host, "f12_menu"):
+            return
+        if started >= deadline:
             raise TestLoopError("%s still showed the F12 menu after %d s" % (host, MENU_CLOSE_SECONDS))
-        time.sleep(POLL_SECONDS)
+        sleep_rest(started, POLL_SECONDS)
 
 
 def shutdown(host):
@@ -696,10 +756,10 @@ def shutdown(host):
     then Return on the Power panel, which is checked on the screen first so
     that Return never lands in another window. An open F12 menu is closed
     first, and a Power panel already open is confirmed without pressing the
-    power key again. Returns once the NeXT no longer runs (runs()). A NeXT
-    that does not run at the start gets no key at all, and Return is not
-    pressed if it switched itself off before the panel showed, as a key
-    switches it on again."""
+    power key again. Returns once the NeXT no longer runs (runs(), asked
+    every STATUS_POLL_SECONDS). A NeXT that does not run at the start gets no
+    key at all, and Return is not pressed if it switched itself off before
+    the panel showed, as a key switches it on again."""
     require_test_build(host)
     if not runs(host):
         return
@@ -707,11 +767,11 @@ def shutdown(host):
     if not shows(host, "power_panel") and not open_power_panel(host):
         return
     key(host, USAGE_RETURN)
-    deadline = time.time() + SHUTDOWN_WAIT_SECONDS
-    while time.time() < deadline:
+    deadline = time.monotonic() + SHUTDOWN_WAIT_SECONDS
+    while time.monotonic() < deadline:
         if not runs(host):
             return
-        time.sleep(POLL_SECONDS)
+        time.sleep(STATUS_POLL_SECONDS)
     raise TestLoopError("NeXTSTEP on %s did not switch itself off within %d s"
                         % (host, SHUTDOWN_WAIT_SECONDS))
 
@@ -726,15 +786,10 @@ def board(model):
 
 def put(host, kernel_path):
     """Copies the file at KERNEL_PATH to HOST's SD card in place of the
-    kernel its firmware loads, in pieces of UPLOAD_PIECE_BYTES."""
-    with open(kernel_path, "rb") as kernel_file:
-        kernel = kernel_file.read()
-    for offset in range(0, len(kernel), UPLOAD_PIECE_BYTES):
-        query = urllib.parse.urlencode({"offset": offset, "total": len(kernel)})
-        # Repeatable: the admin answers a piece it has kept already as kept
-        # (interface/admin-kernel/kernel_upload.hpp).
-        request(host, KERNEL_ROUTE + "?" + query, kernel[offset:offset + UPLOAD_PIECE_BYTES], "POST",
-                UPLOAD_TIMEOUT_SECONDS, repeatable=True)
+    kernel its firmware loads, as the body of one request."""
+    # Repeatable: a kernel sent again begins afresh, and the admin drops the
+    # one a failed connection left unfinished (interface/admin-kernel/kernel_upload.hpp).
+    request(host, KERNEL_ROUTE, kernel_content(kernel_path), "POST", UPLOAD_TIMEOUT_SECONDS, repeatable=True)
 
 
 def kernel_content(kernel_path):
@@ -798,41 +853,58 @@ def deploy(host, kernel_path, expected_git=None, without_shutdown=False):
 
 def restart_into(host, kernel_path, expected_git=None):
     """Puts the kernel at KERNEL_PATH on HOST's SD card and restarts HOST
-    into it, NeXTSTEP left as it is: deploy() shuts it down first, and so
-    does a caller that powered it off itself (tests/pi/checks.py).
+    into it (restart()), NeXTSTEP left as it is, which deploy() shuts down
+    first. Returns what restart() returns and raises what it raises."""
+    put(host, kernel_path)
+    return restart(host, expected_git)
+
+
+def wait_for_new_boot(host, boot_before):
+    """Waits until HOST's status names a boot other than BOOT_BEFORE, the one
+    it named before a restart, as the admin's page tells a restart, and
+    returns that status.
+
+    The status is asked every STATUS_POLL_SECONDS, a single attempt each
+    (status_once()), so the old boot, which the admin still answers with for
+    a moment while the emulator writes the disk images out, is passed over
+    and the new one is seen at the first ask after it. Raises TestLoopError
+    where HOST did not come back within RESTART_WAIT_SECONDS.
+    """
+    deadline = time.monotonic() + RESTART_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        after = status_once(host)
+        if after is not None and after.get("boot") not in (None, boot_before):
+            return after
+        time.sleep(STATUS_POLL_SECONDS)
+    raise TestLoopError("%s did not come back within %d s" % (host, RESTART_WAIT_SECONDS))
+
+
+def restart(host, expected_git=None):
+    """Restarts HOST into the kernel its firmware loads, NeXTSTEP left as it
+    is, as restart_into() does after it put a kernel on the card and as a
+    series of starts does for every start after its first.
 
     The Pi counts as restarted once its status names a boot other than the
-    one it named just before the restart, as the admin's page tells it,
-    whether or not the reboot request was answered;
-    with EXPECTED_GIT it must then also report that version and a test
-    build, or the firmware started another kernel.
+    one it named just before the restart (wait_for_new_boot()), whether or
+    not the reboot request was answered. With EXPECTED_GIT the Pi must then
+    also report that version and a test build, or the firmware started
+    another kernel.
     Returns the status of the restarted Pi. Raises TestLoopError where HOST
     did not come back within RESTART_WAIT_SECONDS, or came back with another
     kernel than EXPECTED_GIT.
     """
-    put(host, kernel_path)
     boot_before = status(host).get("boot")
     try:
-        request(host, "/api/reboot", b"", "POST")
+        request(host, REBOOT_ROUTE, b"", "POST")
     except NoAnswer as error:
         # A Pi can restart before its reply reaches us; its boot below
         # tells whether it did.
         print("%s: waiting for the restart." % error)
-    deadline = time.time() + RESTART_WAIT_SECONDS
-    time.sleep(RESTART_GRACE_SECONDS)
-    while time.time() < deadline:
-        try:
-            after = status(host)
-        except TestLoopError:
-            after = None
-        if after is not None and after.get("boot") not in (None, boot_before):
-            if expected_git is not None and (after.get("commit") != expected_git
-                                             or not after.get("test_build")):
-                raise TestLoopError("%s restarted into %s (test build: %s), not the test build %s"
-                                    % (host, after.get("commit"), after.get("test_build"), expected_git))
-            return after
-        time.sleep(POLL_SECONDS)
-    raise TestLoopError("%s did not come back within %d s" % (host, RESTART_WAIT_SECONDS))
+    after = wait_for_new_boot(host, boot_before)
+    if expected_git is not None and (after.get("commit") != expected_git or not after.get("test_build")):
+        raise TestLoopError("%s restarted into %s (test build: %s), not the test build %s"
+                            % (host, after.get("commit"), after.get("test_build"), expected_git))
+    return after
 
 
 def tree_commit():
@@ -898,16 +970,42 @@ def run_deploy(host, rest):
     print("%s runs %s (%s)" % (host, after.get("commit"), "test build" if after.get("test_build") else "release"))
 
 
+def dimension_runs(state):
+    """Whether STATE, the admin's structured state as system_state() gives
+    it, shows a NeXTdimension whose i860 runs: True where its
+    DIMENSION_MEMBER is an object whose HALTED_MEMBER is false, False
+    otherwise, a state without a board included."""
+    board_state = state.get(DIMENSION_MEMBER)
+    return isinstance(board_state, dict) and board_state.get(HALTED_MEMBER) is False
+
+
 def run_run(host, rest):
     """The run command: builds a test kernel for HOST's board, deploys it,
     waits for the Workspace and saves the screenshot into the file REST
-    names, or screen.ppm."""
+    names, or screen.ppm.
+
+    Once the kernel is built, the run writes its artifact for the coverage
+    gate whether or not it gets through (evidence.record()): the scenarios it
+    passed, and the content of the sources declared for the board in the
+    commit it built."""
     raspi, _ = board(status(host).get("model", ""))
     kernel_path, git = build_test_kernel(raspi)
-    after = deploy(host, kernel_path, expected_git=git)
-    print("%s runs %s" % (host, after.get("commit")))
-    ppm = wait_for_screen(host, "workspace", WORKSPACE_WAIT_SECONDS)
-    save(rest[0] if rest else "screen.ppm", ppm)
+    test = board_name(raspi)
+    built = evidence.committed_blobs(evidence.declared_for(test, evidence.read_declarations()), git, ROOT)
+    passed = []
+    try:
+        after = deploy(host, kernel_path, expected_git=git)
+        passed.append(SCENARIO_DEPLOY)
+        print("%s runs %s" % (host, after.get("commit")))
+        ppm = wait_for_screen(host, "workspace", WORKSPACE_WAIT_SECONDS)
+        passed.append(SCENARIO_WORKSPACE)
+        if dimension_runs(system_state(host)):
+            passed.append(SCENARIO_DIMENSION)
+        save(rest[0] if rest else "screen.ppm", ppm)
+    except BaseException:
+        evidence.record(test, git, passed, False, built, ROOT)
+        raise
+    evidence.record(test, git, passed, True, built, ROOT)
     print("The Workspace is up.")
 
 

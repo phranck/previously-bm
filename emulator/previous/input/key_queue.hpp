@@ -25,15 +25,18 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <span>
 
 namespace prvsly {
 
 /** @brief Keys waiting for the NeXT. */
 class KeyQueue {
 public:
-  /// The keys that wait at most: `64`; more are dropped. At one key a tick
-  /// that is 0.32 s of the NeXT's time on its own keyboard, and 0.96 s on
-  /// Apple's.
+  /// The keys that wait at most: `64`. At one key a tick that is 0.32 s of
+  /// the NeXT's time on its own keyboard, and 0.96 s on Apple's. `Fill()`
+  /// takes no more from the machine's keyboards than fit, so the rest wait
+  /// there; `Push()` drops a key that finds no place, and `PushAll()` drops
+  /// all of its keys then.
   static constexpr std::size_t kCapacity = 64;
   /// The ticks from one key to the next for Apple's ADB keyboard: `3`, so it
   /// gets a key every 15 ms of the NeXT's time. The NeXT's own keyboard gets
@@ -46,6 +49,44 @@ public:
    *        if `kCapacity` keys wait already.
    */
   void Push(input::KeyChange change);
+
+  /**
+   * @brief Queues several keys, all of them or none.
+   *
+   * A key tapped goes in so, its press and its release, and never stays
+   * down for want of a place for its release.
+   *
+   * @param changes The keys, in order; none to `kCapacity` of them.
+   * @return `true` once all of them wait; `false` if they don't all fit, and
+   *         then none is queued.
+   */
+  bool PushAll(std::span<const input::KeyChange> changes);
+
+  /**
+   * @brief Takes keys from a source while there is a place for them.
+   *
+   * A key the queue would drop is left in the source, where it waits for
+   * the next call. The Pi's USB keyboards' queue keeps a place there for the
+   * release of every key it passed on pressed (`input::KeyChangeQueue` in
+   * `core/input/key_change_queue.hpp`), so such a release is lost neither
+   * there nor here.
+   *
+   * @tparam Read Callable as `read()`, giving a `std::optional` of
+   *         `input::KeyChange`.
+   * @param read The source: it gives the next key, or `std::nullopt` once
+   *        none waits, and is not called again then. It is called only while
+   *        a place is free.
+   */
+  template <typename Read>
+  void Fill(Read read) {
+    while (m_nCount < kCapacity) {
+      const std::optional<input::KeyChange> change = read();
+      if (!change) {
+        return;
+      }
+      Push(*change);
+    }
+  }
 
   /** @brief Forgets the keys waiting; the ADB keyboard's wait stays. */
   void Clear();

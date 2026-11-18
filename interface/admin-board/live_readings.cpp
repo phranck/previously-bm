@@ -32,8 +32,6 @@ constexpr std::uint64_t kMinuteSeconds = 60;
 constexpr std::uint64_t kHourSeconds = 60 * kMinuteSeconds;
 /// One day in seconds: `86400`.
 constexpr std::uint64_t kDaySeconds = 24 * kHourSeconds;
-/// One whole, as a percentage: `100`.
-constexpr std::uint32_t kPercent = 100;
 /// The base of the two decimal digits in an uptime: `10`.
 constexpr std::uint64_t kDecimalBase = 10;
 /// The hexadecimal digits in the firmware's raw power bits: `8`.
@@ -92,19 +90,6 @@ TextLine UptimeText(std::uint64_t seconds) {
   });
 }
 
-/**
- * @brief The used share of a card, as the admin calculates it.
- * @param disk The card's total and free megabytes.
- * @return The used percentage, rounded to the nearest whole percent.
- */
-std::uint32_t UsedPercent(const admin::DiskReading &disk) {
-  if (disk.total_mb == 0) {
-    return 0;
-  }
-  const std::uint64_t used = disk.free_mb >= disk.total_mb ? 0 : disk.total_mb - disk.free_mb;
-  return static_cast<std::uint32_t>((used * kPercent + disk.total_mb / 2) / disk.total_mb);
-}
-
 }  // namespace
 
 void LiveReadings::Put(LiveId id, const TextLine &text) {
@@ -139,7 +124,7 @@ void LiveReadings::Update(double now, unsigned arm_mhz) {
                              : Unavailable());
   const std::optional<admin::DiskReading> card = board.Disk();
   Put(LiveId::Card, card ? Line([&](TextLine &line) {
-        line << card->free_mb << " / " << card->total_mb << " MB free, " << UsedPercent(*card) << " % used";
+        line << card->free_mb << " / " << card->total_mb << " MB free, " << admin::UsedPercent(*card) << " % used";
       }) : Unavailable());
   Put(LiveId::Uptime, UptimeText(static_cast<std::uint64_t>(std::max(now, 0.0))));
   const std::optional<admin::LoadReading> load = m_Load.Reading();

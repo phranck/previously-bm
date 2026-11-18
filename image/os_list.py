@@ -2,7 +2,17 @@
 """Writes the OS list Raspberry Pi Imager reads Previously's image from, and
 the picture of each board beside it.
 
-    python3 image/os_list.py IMAGE --into DIRECTORY
+    python3 image/os_list.py IMAGE --into DIRECTORY --release-date YYYY-MM-DD
+        (--devices FILE | --fetch-devices) --devices-sha256 HEX
+
+Everything the list says comes from what it is given, so one image, one device
+list and one date always give the same list, byte for byte. The boards come
+from Raspberry Pi's own list (OFFICIAL): a reviewed copy of it in FILE, or the
+list fetched from its own host. Either is taken only with the SHA-256 HEX, so
+a list that changed upstream is refused rather than written. The list must
+name each board of BOARDS on exactly one device, and every device in it must
+have a name and a list of tags. The release date is the release's, given by
+whoever cuts it, never the day the list happens to be written.
 
 The Imager customises an image, which is how it sets the user, the hostname
 and the Wi-Fi, only where a list says how (rpi-imager
@@ -32,6 +42,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -71,8 +82,24 @@ INIT_FORMAT = "cloudinit-rpi"
 #: for Raspberry Pi OS.
 OFFICIAL = "https://downloads.raspberrypi.com/os_list_imagingutility_v4.json"
 
+#: The scheme and host a fetched list must come from, after every redirect.
+#: Anything else is refused before its bytes are read.
+OFFICIAL_SCHEME = "https"
+OFFICIAL_HOST = "downloads.raspberrypi.com"
+
+#: How long fetching OFFICIAL may wait for its host, in seconds: `60`.
+FETCH_TIMEOUT_SECONDS = 60
+
+#: How a SHA-256 is written: 64 lowercase hexadecimal digits.
+SHA256_TEXT = re.compile(r"[0-9a-f]{64}")
+
 #: How much of the image to unpack at a time while it is measured.
 CHUNK_BYTES = 4 * 1024 * 1024
+
+
+class ListError(Exception):
+    """A device list or a date the OS list can't be written from, with a
+    message for people."""
 
 
 def release():
@@ -103,6 +130,47 @@ def unpacked(image):
     return size, digest.hexdigest()
 
 
+def well_formed(device):
+    """Whether one record of a device list is a device the Imager can show.
+
+    @param device - Anything the list's `imager.devices` holds.
+    @returns bool, True for an object with a name that is text and is not
+      empty, and with tags that are a list of text, which may be empty.
+    """
+    return (isinstance(device, dict)
+            and isinstance(device.get("name"), str) and bool(device["name"])
+            and isinstance(device.get("tags"), list)
+            and all(isinstance(tag, str) for tag in device["tags"]))
+
+
+def boards_of(official):
+    """The devices of Raspberry Pi's own list that the image is for.
+
+    @param official - Raspberry Pi's own list, as JSON reads it.
+    @returns list of dict, each device that carries a tag of BOARDS, in the
+      list's order: one for each board.
+    @raises ListError where the list has no `imager.devices`, where a record
+      in it is not a device (well_formed()), or where a board's tag is on no
+      device, on more than one, or on a device with another board's tag.
+    """
+    imager = official.get("imager") if isinstance(official, dict) else None
+    devices = imager.get("devices") if isinstance(imager, dict) else None
+    if not isinstance(devices, list):
+        raise ListError("the device list has no imager.devices")
+    for index, device in enumerate(devices):
+        if not well_formed(device):
+            raise ListError("device %d of the device list has no name or no list of tags" % index)
+    chosen = [device for device in devices if set(device["tags"]) & set(BOARDS)]
+    for tag in BOARDS:
+        carrying = [device["name"] for device in chosen if tag in device["tags"]]
+        if len(carrying) != 1:
+            raise ListError("the device list has %d devices with the tag %s, "
+                            "and the image needs exactly one" % (len(carrying), tag))
+    if len(chosen) != len(BOARDS):
+        raise ListError("a device of the device list carries the tags of two boards")
+    return chosen
+
+
 def listing(image, official, date):
     """The OS list for one image.
 
@@ -111,11 +179,11 @@ def listing(image, official, date):
     @param date - str, the release date as YYYY-MM-DD.
     @returns dict, what goes into LIST: an entry for each of BOARDS, and those
       boards as Raspberry Pi's own list describes them.
+    @raises ListError as boards_of() does.
     """
+    devices = boards_of(official)
     size, digest = unpacked(image)
     version = release()
-    devices = [device for device in official["imager"]["devices"]
-               if set(device.get("tags", ())) & set(BOARDS)]
     return {
         "imager": {"devices": devices},
         "os_list": [{
@@ -160,26 +228,127 @@ def rendered(drawing, into):
                    check=True)
 
 
-def main():
+def checked(data, sha256):
+    """A device list, once its bytes are the ones reviewed.
+
+    @param data - bytes of the list as it was read or fetched.
+    @param sha256 - str, the SHA-256 of the reviewed list.
+    @returns dict, the list as JSON reads it.
+    @raises ListError where its SHA-256 is another or it is not JSON.
+    """
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != sha256:
+        raise ListError("the device list's SHA-256 is %s, not %s: "
+                        "review the list and give its digest" % (actual, sha256))
+    try:
+        return json.loads(data)
+    except ValueError as error:
+        raise ListError("the device list is not JSON: %s" % error) from error
+
+
+def fetched_devices(url=OFFICIAL):
+    """Raspberry Pi's own list, fetched from its host.
+
+    @param url - str, where it is fetched from, OFFICIAL by default.
+    @returns bytes, the list as it came.
+    @raises ListError where it can't be had, or where its answer comes from
+      anything but OFFICIAL_SCHEME and OFFICIAL_HOST once the redirects are
+      followed, which is checked before a byte of it is read.
+    """
+    try:
+        with urllib.request.urlopen(url, timeout=FETCH_TIMEOUT_SECONDS) as answer:
+            final = urllib.parse.urlsplit(answer.geturl())
+            if final.scheme != OFFICIAL_SCHEME or final.hostname != OFFICIAL_HOST:
+                raise ListError("the device list came from %s://%s, not from %s://%s"
+                                % (final.scheme, final.hostname, OFFICIAL_SCHEME, OFFICIAL_HOST))
+            return answer.read()
+    except OSError as error:
+        raise ListError("%s: %s" % (url, error)) from error
+
+
+def sha256_argument(text):
+    """Reads --devices-sha256.
+
+    @param text - str, as it was given.
+    @returns str, the same.
+    @raises argparse.ArgumentTypeError where it is not 64 lowercase
+      hexadecimal digits (SHA256_TEXT).
+    """
+    if not SHA256_TEXT.fullmatch(text):
+        raise argparse.ArgumentTypeError(
+            "%r is not a SHA-256 of 64 lowercase hexadecimal digits" % text)
+    return text
+
+
+def date_argument(text):
+    """Reads --release-date.
+
+    @param text - str, as it was given.
+    @returns str, the same.
+    @raises argparse.ArgumentTypeError where it is not a date of the calendar
+      written YYYY-MM-DD.
+    """
+    try:
+        date = datetime.date.fromisoformat(text)
+    except ValueError:
+        date = None
+    if date is None or date.isoformat() != text:
+        raise argparse.ArgumentTypeError("%r is not a date written YYYY-MM-DD" % text)
+    return text
+
+
+def written(image, data, sha256, date):
+    """The text of LIST.
+
+    @param image - pathlib.Path of the .img.xz.
+    @param data - bytes of Raspberry Pi's own list.
+    @param sha256 - str, the SHA-256 DATA must have.
+    @param date - str, the release date as YYYY-MM-DD.
+    @returns str, the list as JSON with two spaces a level and a line end.
+    @raises ListError as checked() and listing() do.
+    """
+    return json.dumps(listing(image, checked(data, sha256), date), indent=2) + "\n"
+
+
+def main(arguments=None):
+    """Writes the list and the pictures (see the module's docstring).
+
+    @param arguments - list of str, the command line after the program, or
+      None for the one it was started with.
+    @returns int, 0 once written, 1 where the device list is refused, in which
+      case nothing is written.
+    """
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("image", type=pathlib.Path, help="the .img.xz the release carries")
     parser.add_argument("--into", type=pathlib.Path, required=True,
                         help="the directory to write the list and the pictures into")
-    arguments = parser.parse_args()
-    arguments.into.mkdir(parents=True, exist_ok=True)
+    parser.add_argument("--release-date", type=date_argument, required=True,
+                        help="the date of the release, YYYY-MM-DD")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--devices", type=pathlib.Path,
+                        help="a reviewed copy of Raspberry Pi's own list")
+    source.add_argument("--fetch-devices", action="store_true",
+                        help="fetch Raspberry Pi's own list from %s" % OFFICIAL)
+    parser.add_argument("--devices-sha256", type=sha256_argument, required=True,
+                        help="the SHA-256 the device list must have")
+    arguments = parser.parse_args(arguments)
 
-    with urllib.request.urlopen(OFFICIAL, timeout=60) as answer:
-        official = json.load(answer)
-    written = listing(arguments.image, official,
-                      datetime.datetime.now(datetime.timezone.utc).date().isoformat())
-    text = json.dumps(written, indent=2) + "\n"
+    try:
+        data = arguments.devices.read_bytes() if arguments.devices else fetched_devices()
+        text = written(arguments.image, data, arguments.devices_sha256, arguments.release_date)
+    except (ListError, OSError) as error:
+        print("os_list: %s" % error, file=sys.stderr)
+        return 1
+    arguments.into.mkdir(parents=True, exist_ok=True)
     (arguments.into / LIST).write_text(text, encoding="utf-8")
     for board in BOARDS.values():
         rendered(PARTS / ("board-%s.svg" % board), arguments.into / (ICON % board))
     # Into the log as well, so a release says what it lists without anybody
     # downloading anything.
-    print("wrote %s and %d pictures into %s\n%s" % (LIST, len(BOARDS), arguments.into, text))
+    print("wrote %s and %d pictures into %s from the device list with SHA-256 %s\n%s"
+          % (LIST, len(BOARDS), arguments.into, arguments.devices_sha256, text))
+    return 0
 
 
 if __name__ == "__main__":

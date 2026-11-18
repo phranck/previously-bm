@@ -17,11 +17,11 @@ import subprocess
 import tempfile
 import unittest
 
+import make_environment
+
 ROOT = Path(__file__).resolve().parents[2]
-# Fixture makes own their parallel jobs. Python closes the parent make's
-# jobserver descriptors; inherited MAKEFLAGS would refer to closed pipes.
-MAKE_ENV = {key: value for key, value in os.environ.items()
-            if key not in {'MAKEFLAGS', 'MFLAGS', 'GNUMAKEFLAGS', 'MAKELEVEL'}}
+# Fixture makes own their parallel jobs, without the parent make's job server.
+MAKE_ENV = make_environment.without_parent_make()
 
 
 class KernelDependenciesTest(unittest.TestCase):
@@ -30,8 +30,7 @@ class KernelDependenciesTest(unittest.TestCase):
         cls.stdlib = ROOT / 'build/pi4/circle-stdlib'
         if not (cls.stdlib / '.built').exists():
             raise unittest.SkipTest('build Pi 4 libraries with make pi4 first')
-        cls.compiler_bin = subprocess.check_output(
-            ['make', '-s', 'print-toolchain-bin'], cwd=ROOT, env=MAKE_ENV, text=True).strip()
+        cls.compiler_bin = make_environment.toolchain_bin(ROOT)
 
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='previously-deps-')

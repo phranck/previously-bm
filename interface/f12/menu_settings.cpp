@@ -292,23 +292,6 @@ int VolumeChoice(int percent) {
 
 int VolumePercent(int choice) { return std::clamp(choice, 0, kLastVolume) * kVolumeStep; }
 
-void ShowBootSettings(const boot::BootSettings &settings, MenuValues &values) {
-  values.SetChoice(Setting::BootScreen, static_cast<int>(settings.kind));
-  // The slider's steps run from the shortest time up, half a second apart.
-  const double time = prvsly_boot_screen_time(settings.time);
-  values.SetChoice(Setting::BootScreenTime,
-                   static_cast<int>(std::lround((time - PRVSLY_BOOT_SCREEN_TIME_MIN) / PRVSLY_BOOT_SCREEN_TIME_STEP)));
-}
-
-boot::BootSettings ChosenBootSettings(const MenuValues &values) {
-  const int kind = std::clamp(values.Choice(Setting::BootScreen), static_cast<int>(PRVSLY_BOOT_NONE),
-                              static_cast<int>(PRVSLY_BOOT_ANIMATED));
-  return {.kind = static_cast<enum prvsly_boot_screen>(kind),
-          .time =
-              prvsly_boot_screen_time(PRVSLY_BOOT_SCREEN_TIME_MIN +
-                                      (static_cast<double>(values.Choice(Setting::BootScreenTime)) * PRVSLY_BOOT_SCREEN_TIME_STEP))};
-}
-
 void ShowNextSettings(const machine::NextSettings &settings, MenuValues &values) {
   for (const ChoiceField &choice : kChoices) {
     values.SetChoice(choice.setting, static_cast<int>(settings.*choice.field));
@@ -349,6 +332,19 @@ machine::NextSettings ChosenNextSettings(const MenuValues &values, const machine
     chosen.tests.*test.field = values.On(test.setting);
   }
   return chosen;
+}
+
+machine::AfterSettings AfterSettingsOf(Action closing) {
+  switch (closing) {
+    case Action::RestartNext:
+      return machine::AfterSettings::RestartNext;
+    case Action::RestartPreviously:
+      return machine::AfterSettings::RestartPi;
+    case Action::PowerOff:
+      return machine::AfterSettings::PowerOffPi;
+    default:
+      return machine::AfterSettings::Nothing;
+  }
 }
 
 machine::NextSettings FileMachine(const machine::NextSettings &running, std::string_view file) {

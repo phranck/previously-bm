@@ -2,7 +2,8 @@
 #
 # The documentation gate: Doxygen (Doxyfile) over the code that meets the
 # bar (bar_files.sh) for a board. Exits non-zero if a file, type, function,
-# member or parameter is not documented, or a comment is malformed.
+# member, parameter or enumerator is not documented, or a comment is
+# malformed.
 #
 #   scripts/gates/docs.sh pi4|pi5|desktop
 #
@@ -59,6 +60,9 @@ output=$(mktemp -d /tmp/prvsly-docs.XXXXXX)
     printf 'INPUT = %s\n' "${input[*]}"
     printf 'OUTPUT_DIRECTORY = %s\n' "$output"
 } | "$DOXYGEN" - || status=1
+# Doxygen warns about no undocumented enumerator, anonymous enum or member of
+# an anonymous type, so its XML is checked for them here.
+python3 scripts/gates/undocumented_values.py "$output/xml" || status=1
 command rm -rf "$output"
 
 if [ "$status" -eq 0 ]; then

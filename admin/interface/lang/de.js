@@ -34,6 +34,7 @@ export const de = {
   "menu.edit": "Konfiguration bearbeiten",
   "menu.keep": "Auf die Ablage legen",
   "menu.unkeep": "Von der Ablage nehmen",
+  "menu.dock": "Ins Dock legen",
   "menu.rename": "Umbenennen...",
   "menu.remove": "Entfernen",
 
@@ -151,6 +152,7 @@ export const de = {
   "editor.socket.note.twisted-pair": "Twisted Pair, die jede Maschine ausser der von 1988 hat.",
   "editor.into-a-new-one": "Das ist eine der Maschinen, die Previously mitbringt, und die lassen sich nicht ändern. „Sichern unter...“ legt deine Änderungen als eigene Konfiguration ab, unter einem Namen, den du wählst.",
   "editor.over-this-one": "{name} ist eine eigene Konfiguration. „Sichern“ schreibt deine Änderungen hinein zurück.",
+  "editor.changed-while-naming": "Die Maschine hat sich geändert, während nach ihrem Namen gefragt wurde, deshalb wurde nichts gesichert. Sichere noch einmal, um sie so zu behalten, wie das Fenster sie jetzt zeigt.",
   "ask.name.title": "Konfiguration sichern",
   "button.save": "Sichern",
   "button.save-as": "Sichern unter...",
@@ -230,11 +232,15 @@ export const de = {
   "viewer.count.other": "{count} Einträge",
   "viewer.read-only": ", nur lesbar",
   "viewer.unreachable": "Nicht erreichbar",
+  "viewer.shelf": "Ablage",
+  "viewer.path": "Pfad",
+  "viewer.contents": "Inhalt",
 
   /* --- the terminal --------------------------------------------------- */
   "terminal.login": "login: ",
   "terminal.refused": "[keine Sitzung: die Maschine hat abgelehnt, oder es läuft schon eine]",
   "terminal.ended": "[die Sitzung ist beendet]",
+  "terminal.unsupported": "[kein Terminal: diese Maschine bietet keine Shell-Sitzung an]",
 
   /* --- the buttons ------------------------------------------------------ */
   "preview.empty": "Nichts zu zeigen.",
@@ -461,7 +467,6 @@ export const de = {
   "told.picture.no-such": "Ein Bild dieses Namens gibt es nicht.",
   "told.emulator.busy": "Der Emulator wird gerade noch angehalten oder gestartet. Versuch es noch einmal, wenn das fertig ist.",
   "told.kernel.not-startable": "Der Kernel, den diese Maschine als Nächstes starten würde, fehlt oder ist nicht der installierte, deshalb startet sie weder neu noch schaltet sie sich aus.",
-  "told.kernel.upload-out-of-order": "Ein Stück des Kernels schloss nicht an das vorige an. Sende den Kernel noch einmal.",
   "told.kernel.upload-not-kept": "Die Karte konnte den Kernel nicht aufnehmen. Der bisherige Kernel bleibt.",
   "told.file.unavailable": "Diese Datei ist nicht auf der Karte oder lässt sich nicht öffnen.",
   "told.file.not-written": "Die Datei liess sich nicht schreiben und ist so, wie sie war.",
@@ -489,6 +494,7 @@ export const de = {
   "installer.emulator.what.install": "Installieren bringt das aktuelle Previous auf diese Maschine, mit allem, was es drumherum braucht.",
   "installer.emulator.what.remove": "Entfernen löscht den Previous Emulator vom Host-System, samt all seiner Abhängigkeiten.",
   "installer.emulator.what.update": "Aktualisieren lädt Previous {version} aus dem Archiv herunter, aus dem es kommt.",
+  "installer.no-requests": "Diese Maschine nimmt keine Installationsaufträge an. In diesem Fenster lässt sich nichts installieren, aktualisieren, herunterladen oder entfernen.",
   "button.activate": "Aktivieren",
   "installer.systems": "Systeme",
   "installer.card": "Karte",

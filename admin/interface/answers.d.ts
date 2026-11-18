@@ -200,7 +200,6 @@ export interface ToldValues {
   "picture.no-such": {};
   "emulator.busy": {};
   "kernel.not-startable": {};
-  "kernel.upload-out-of-order": {};
   "kernel.upload-not-kept": {};
   "file.unavailable": {};
   "file.not-written": {};
@@ -311,6 +310,23 @@ export interface Readiness {
   configuration: boolean;
   /** All three together. */
   set_up: boolean;
+}
+
+/**
+ * What the backend answering offers the page, from server.CAPABILITIES, which
+ * is true for both, and from `Capabilities` in interface/admin-frame/ of the
+ * kernel's admin, which reads each from the routes it registers and has
+ * neither. The page offers the Terminal and the Installer's requests only
+ * where these say so (interface/app/capabilities.js).
+ */
+export interface Capabilities {
+  /** Whether GET /api/terminal opens a shell session, which the Terminal
+   *  needs. */
+  terminal: boolean;
+  /** Whether POST /api/setup takes the Installer's requests: installing,
+   *  updating and removing the emulator, and fetching and removing a
+   *  system. */
+  setup: boolean;
 }
 
 /** One configuration in the shape the file of saved ones holds it and
@@ -630,6 +646,10 @@ export type StatusAnswer = {
   boot: string | null;
   file: ConfigurationFile;
   ready: Readiness;
+  /** What the backend offers. Absent from an older Python service, which
+   *  offers both, so the page reads an answer without it as offering both
+   *  (`WITHOUT_THE_MEMBER` in interface/app/capabilities.js). */
+  capabilities?: Capabilities;
 } & (
   | { configuration: StatusConfiguration; error?: never }
   | {
@@ -817,6 +837,9 @@ export interface SetupAnswer {
   /** Null where the helper has not run since the board started, or its file
    *  does not hold a JSON object. */
   progress: SetupProgress | null;
+  /** What the backend offers, as the status says it. Absent from an older
+   *  Python service, which offers both. */
+  capabilities?: Capabilities;
 }
 
 /** GET /api/update, from Handler._update. */

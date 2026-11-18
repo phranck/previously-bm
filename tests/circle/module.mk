@@ -78,14 +78,15 @@ $(CIRCLE_ASSERT_OBJECT): tests/circle/stubs/assertion_failed.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
 
-# What Circle's CNetBuffer::Dump() calls on the host: a stand-in for the
-# function Circle's lib/debug.cpp defines (stubs/debug_hex_dump.cpp), which
-# every test with Circle's TCP objects links.
-CIRCLE_DEBUG_HEX_DUMP_OBJECT := $(OUT)/tests/circle/debug_hex_dump.o
+# What Circle's CNetBuffer::Dump() and its heap allocator call on the host:
+# stand-ins for the functions Circle's lib/debug.cpp defines
+# (stubs/debug.cpp), which every test with Circle's TCP objects or its heap
+# allocator links. They take Circle's types, so they build with its headers.
+CIRCLE_DEBUG_OBJECT := $(OUT)/tests/circle/debug.o
 
-$(CIRCLE_DEBUG_HEX_DUMP_OBJECT): tests/circle/stubs/debug_hex_dump.cpp
+$(CIRCLE_DEBUG_OBJECT): tests/circle/stubs/debug.cpp $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -c -o $@ $<
 
 # The copy depends on this file and the Circle revision it is made from.
 $(OUT)/tests/circle/circle-revision: FORCE
@@ -98,16 +99,28 @@ $(CIRCLE_COPY)/.copied: $(OUT)/tests/circle/circle-revision tests/circle/module.
 	@git -C $(CIRCLE_SOURCES) archive $(CIRCLE_REVISION) include lib addon/fatfs | tar -x -C $(CIRCLE_COPY)
 	@touch $@
 
-$(OUT)/tests/circle/heapallocator.o: $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
-	@mkdir -p $(dir $@)
-	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/heapallocator.cpp
+# The heap tests run Circle's real lib/heapallocator.cpp twice: as Circle
+# builds it by default, with its assert() checks, and with NDEBUG, where a
+# check the allocator makes in every build is the only one left. Both builds
+# of the test come from one file, which the dependency gate
+# (scripts/gates/depends.py) reads here as the second one's source.
+CUSTOM_TESTS += tests/circle/heap_large_blocks_ndebug_test
+tests/circle/heap_large_blocks_ndebug_test.sources := tests/circle/heap_large_blocks_test.cpp
+CIRCLE_HEAP_FLAGS :=
+$(OUT)/tests/circle/heapallocator-ndebug.o $(OUT)/tests/circle/heap_large_blocks_ndebug_test: CIRCLE_HEAP_FLAGS := -DNDEBUG
 
-$(OUT)/tests/circle/heap_large_blocks_test: tests/circle/heap_large_blocks_test.cpp \
-                                              $(OUT)/tests/circle/heapallocator.o $(CIRCLE_ASSERT_OBJECT) core/testing/check.hpp \
-                                              $(CIRCLE_STUB_HEADERS)
+$(OUT)/tests/circle/heapallocator.o $(OUT)/tests/circle/heapallocator-ndebug.o: $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(OUT)/tests/circle/heapallocator.o \
-		$(CIRCLE_ASSERT_OBJECT)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) $(CIRCLE_HEAP_FLAGS) \
+		-c -o $@ $(CIRCLE_COPY)/lib/heapallocator.cpp
+
+$(OUT)/tests/circle/heap_large_blocks_test: $(OUT)/tests/circle/heapallocator.o
+$(OUT)/tests/circle/heap_large_blocks_ndebug_test: $(OUT)/tests/circle/heapallocator-ndebug.o
+$(OUT)/tests/circle/heap_large_blocks_test $(OUT)/tests/circle/heap_large_blocks_ndebug_test: \
+    $(tests/circle/heap_large_blocks_ndebug_test.sources) $(CIRCLE_ASSERT_OBJECT) $(CIRCLE_DEBUG_OBJECT) \
+    core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_HEAP_FLAGS) -o $@ $< $(filter %.o,$^)
 
 # The read-ahead tests run Circle's real addon/fatfs/diskio.cpp against a card
 # of the test's own, which they register with Circle's device name service.
@@ -265,7 +278,7 @@ CIRCLE_TCP_LIB_NAMES := ptrarray ptrlist string
 # The TCP objects of one build, below one folder of $(OUT)/tests/circle/.
 circle_tcp_objects = $(addprefix $(OUT)/tests/circle/$(1)/net/,$(addsuffix .o,$(CIRCLE_TCP_NET_NAMES))) \
                      $(addprefix $(OUT)/tests/circle/$(1)/lib/,$(addsuffix .o,$(CIRCLE_TCP_LIB_NAMES))) \
-                     $(CIRCLE_ASSERT_OBJECT) $(CIRCLE_DEBUG_HEX_DUMP_OBJECT)
+                     $(CIRCLE_ASSERT_OBJECT) $(CIRCLE_DEBUG_OBJECT)
 CIRCLE_TCP_OBJECTS := $(call circle_tcp_objects,tcp)
 CIRCLE_TCP_NDEBUG_OBJECTS := $(call circle_tcp_objects,tcp-ndebug)
 

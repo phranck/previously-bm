@@ -20,6 +20,7 @@
 #include "boards/desktop/admin/desktop_admin.hpp"
 #include "boards/desktop/admin/host_platform.hpp"
 #include "core/testing/check.hpp"
+#include "interface/admin-crypto/scrypt.hpp"
 
 #include <spawn.h>
 #include <sys/wait.h>
@@ -171,7 +172,8 @@ void TestAPortInUseCannotBeListenedOn() {
 
 void TestTheClientCallsRunAgainstTheServer() {
   DiscardingLog log;
-  prvsly::desktop::DesktopAdmin admin(kConfigPath, log, kShortDeadlines);
+  // The client signs in again and again, and the hash is `password_test`'s to test, so the admin hashes at the cheapest cost.
+  prvsly::desktop::DesktopAdmin admin(kConfigPath, log, kShortDeadlines, prvsly::crypto::kScryptLeastCost);
   Check(admin.Listen(0) && admin.Port() != 0, kName, "the server listens on a free port");
   const std::string code{admin.ClaimCode().value_or(std::string_view{})};
   Check(code.size() == prvsly::admin::kClaimCodeDigits, kName, "the admin has a claim code to hand on");

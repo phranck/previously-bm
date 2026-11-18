@@ -28,6 +28,7 @@
 #include "interface/admin-board/activity_routes.hpp"
 #include "interface/admin-board/fixed_board.hpp"
 #include "interface/admin-board/pi_routes.hpp"
+#include "interface/admin-crypto/scrypt.hpp"
 #include "interface/admin-disks/disk_routes.hpp"
 #include "interface/admin-disks/memory_disk_store.hpp"
 #include "interface/admin-emulator/emulator_routes.hpp"
@@ -65,8 +66,9 @@ public:
    * @param config_path Where the emulator's configuration is, as `GET /api/health` reports it.
    * @param log Takes the log lines; it outlives the admin.
    * @param deadlines The idle and head deadlines of every connection; the admin's, `admin::RequestDeadlines{}`, by default, and shorter ones in `admin_server_test`.
+   * @param cost The cost the password hashes at, which its stored line names: the shipped cost, `crypto::ScryptCost{}`, by default, and `crypto::kScryptLeastCost` in `admin_server_test`, which does not test the hash.
    */
-  DesktopAdmin(std::string config_path, admin::LogSink &log, admin::RequestDeadlines deadlines = {});
+  DesktopAdmin(std::string config_path, admin::LogSink &log, admin::RequestDeadlines deadlines = {}, crypto::ScryptCost cost = {});
 
   /**
    * @brief Starts listening on the loopback.

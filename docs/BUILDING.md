@@ -151,7 +151,7 @@ The `acquire` line prints the host and its lease token. Set `PILOCK_TOKEN` to th
 ```bash
 tests/pi/checks.py next4 --who NAME
 tests/pi/checks.py next4 load restart --who NAME
-tests/pi/checks.py next4 start scheduler --times 30 --who NAME
+tests/pi/checks.py next4 --starts 30 network scheduler --who NAME
 tests/pi/checks.py next4 --kernel build/pi4/previously-pi4.img --who NAME
 tests/pi/checks.py next4 tcp --who NAME
 tests/pi/pilock.py run --who NAME --host next4 -- tests/pi/checks.py next4 --kernel build/pi4/previously-pi4.img --starts 30 tcp --who NAME

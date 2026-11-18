@@ -44,6 +44,7 @@ void TestNames() {
             std::string_view{prvsly_profile_name(PRVSLY_PROFILE_NETWORK)} == "network" &&
             std::string_view{prvsly_profile_name(PRVSLY_PROFILE_SOUND)} == "sound" &&
             std::string_view{prvsly_profile_name(PRVSLY_PROFILE_FILES)} == "files" &&
+            std::string_view{prvsly_profile_name(PRVSLY_PROFILE_DISK)} == "disk" &&
             std::string_view{prvsly_profile_name(PRVSLY_PROFILE_SLEEP)} == "sleeping",
         name, "each kind has the log's word");
 }

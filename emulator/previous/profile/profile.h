@@ -47,11 +47,19 @@ enum prvsly_profile_kind {
 	    adds the time it takes once a second while the NeXT runs (`Tick`);
 	    the pushes while it is stopped are not counted. */
 	PRVSLY_PROFILE_FILES,
-	/** Sleeping to keep the NeXT to real time: `4`, `"sleeping"`. The sleep
+	/** Reading and writing the NeXT's disk images: `4`, `"disk"`. The front
+	    end adds the time each of Previous's `File_Read()` and `File_Write()`
+	    takes, failed ones included, as the calls around them tell it
+	    (`host_file_read_begin()` to `host_file_write_end()` in
+	    `emulator/previous/host/prefix.h`). The SCSI disks, the floppy disks
+	    and the magneto-optical disks all read and write through them, and
+	    so do a printout and a recording of the NeXT's sound. */
+	PRVSLY_PROFILE_DISK,
+	/** Sleeping to keep the NeXT to real time: `5`, `"sleeping"`. The sleep
 	    Previous's timing asks for adds the time it slept (`host_sleep_us`
 	    in `emulator/previous/host/host_calls.cpp`). */
 	PRVSLY_PROFILE_SLEEP,
-	/** How many kinds there are: `5`. No kind of its own: it and anything
+	/** How many kinds there are: `6`. No kind of its own: it and anything
 	    above it, or below `0`, is out of range. `prvsly_profile_add()`
 	    adds nothing for such a kind, `prvsly_profile_take()` gives `0` and
 	    `prvsly_profile_name()` gives `""`. */
@@ -78,8 +86,9 @@ double prvsly_profile_take(enum prvsly_profile_kind kind);
 /**
  * @brief The word the log names a kind by.
  * @param kind The kind, any.
- * @return `"frames"`, `"network"`, `"sound"`, `"files"` or `"sleeping"`, in
- *         `prvsly_profile_kind`'s order; `""` for a kind out of range.
+ * @return `"frames"`, `"network"`, `"sound"`, `"files"`, `"disk"` or
+ *         `"sleeping"`, in `prvsly_profile_kind`'s order; `""` for a kind out
+ *         of range.
  */
 const char *prvsly_profile_name(enum prvsly_profile_kind kind);
 

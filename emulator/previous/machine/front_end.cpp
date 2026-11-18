@@ -171,6 +171,10 @@ struct Front {
   /// The start the disk was last looked for at
   /// (`prvsly::machine::AskForStartDisk()`); none at the start.
   prvsly::machine::StartWatch starts{};
+  /// When the read or write of a disk image under way began
+  /// (`DiskBegins()`), in seconds; `0` at the start. Reads and writes never
+  /// overlap, so one time serves both.
+  double disk_began = 0.0;
 };
 
 /// The front end.
@@ -527,6 +531,28 @@ void WaitForKey() {
   }
 }
 
+/**
+ * @brief A read or write of one of the NeXT's disk images begins: its time is
+ *        taken for `DiskEnds()`, and a test build's profiler records the step.
+ * @param mark `prvsly::profiler::Mark::FileRead` or
+ *        `prvsly::profiler::Mark::FileWrite`.
+ */
+void DiskBegins(prvsly::profiler::Mark mark) {
+  prvsly::profiler::MarkBegin(mark, 0);
+  s_Front.disk_began = prvsly_time();
+}
+
+/**
+ * @brief The read or write `DiskBegins()` began has ended: its time goes to
+ *        the speed report's disk share (`PRVSLY_PROFILE_DISK`), and a test
+ *        build's profiler ends the step.
+ * @param mark The step `DiskBegins()` was given.
+ */
+void DiskEnds(prvsly::profiler::Mark mark) {
+  prvsly_profile_add(PRVSLY_PROFILE_DISK, prvsly_time() - s_Front.disk_began);
+  prvsly::profiler::MarkEnd(mark, 0);
+}
+
 }  // namespace
 
 namespace prvsly::machine {
@@ -658,15 +684,15 @@ void prvsly_next_idle() {
   prvsly::machine::PublishSettingsIfChanged();
 }
 
+void host_file_write_begin(void) { DiskBegins(prvsly::profiler::Mark::FileWrite); }
+
+void host_file_write_end(void) { DiskEnds(prvsly::profiler::Mark::FileWrite); }
+
+void host_file_read_begin(void) { DiskBegins(prvsly::profiler::Mark::FileRead); }
+
+void host_file_read_end(void) { DiskEnds(prvsly::profiler::Mark::FileRead); }
+
 #if defined(PRVSLY_TEST_API) && PRVSLY_TEST_API
-void host_file_write_begin(void) { prvsly::profiler::MarkBegin(prvsly::profiler::Mark::FileWrite, 0); }
-
-void host_file_write_end(void) { prvsly::profiler::MarkEnd(prvsly::profiler::Mark::FileWrite, 0); }
-
-void host_file_read_begin(void) { prvsly::profiler::MarkBegin(prvsly::profiler::Mark::FileRead, 0); }
-
-void host_file_read_end(void) { prvsly::profiler::MarkEnd(prvsly::profiler::Mark::FileRead, 0); }
-
 void host_scsi_write_begin(void) { prvsly::profiler::MarkBegin(prvsly::profiler::Mark::ScsiWrite, 0); }
 
 void host_scsi_write_end(void) { prvsly::profiler::MarkEnd(prvsly::profiler::Mark::ScsiWrite, 0); }

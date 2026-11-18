@@ -45,6 +45,13 @@ struct FineColor {
   std::uint16_t blue = 0;   ///< Blue, likewise; `0` by default.
 };
 
+/** @brief A pixel's place on the screen, which picks its place in the
+ *         Bayer matrix. */
+struct Place {
+  int column = 0;  ///< Its column, any; only its lowest `3` bits count; `0` by default.
+  int row = 0;     ///< Its row, likewise; `0` by default.
+};
+
 /**
  * @brief A fine color as the RGB565 pixel for its place.
  *
@@ -55,11 +62,10 @@ struct FineColor {
  * everywhere.
  *
  * @param color The color.
- * @param column The pixel's column, any; only its lowest `3` bits count.
- * @param row Its row, likewise.
+ * @param place The pixel's place.
  * @return The pixel: red in bits 15:11, green in 10:5, blue in 4:0.
  */
-[[nodiscard]] std::uint16_t Dithered565(FineColor color, int column, int row);
+[[nodiscard]] std::uint16_t Dithered565(FineColor color, Place place);
 
 }  // namespace av
 

@@ -47,15 +47,14 @@ constexpr std::array<std::array<std::uint8_t, kMatrixSide>, kMatrixSide> kBayer{
 /**
  * @brief The share of a level a place adds before its channel is cut to a
  *        whole level.
- * @param column The pixel's column, any.
- * @param row Its row, any.
+ * @param place The pixel's place.
  * @return In 256ths of a level, `2` to `254`: the middle of the place's
  *         rank among the matrix's `64`, so a channel `n` 256ths past a level
  *         takes the level above at about `n` of every `256` places.
  */
-std::uint32_t ThresholdAt(int column, int row) {
-  const std::size_t across = static_cast<unsigned>(column) & kMatrixMask;
-  const std::size_t down = static_cast<unsigned>(row) & kMatrixMask;
+std::uint32_t ThresholdAt(Place place) {
+  const std::size_t across = static_cast<unsigned>(place.column) & kMatrixMask;
+  const std::size_t down = static_cast<unsigned>(place.row) & kMatrixMask;
   const std::uint32_t rank = prvsly::At(std::span{prvsly::At(std::span{kBayer}, down)}, across);
   return ((rank * kWholeLevel) + (kWholeLevel / 2)) / kPlaces;
 }
@@ -74,9 +73,9 @@ std::uint32_t LevelOf(std::uint16_t fine, std::uint32_t largest, std::uint32_t t
 
 }  // namespace
 
-std::uint16_t Dithered565(FineColor color, int column, int row) {
+std::uint16_t Dithered565(FineColor color, Place place) {
   using namespace rgb565;
-  const std::uint32_t threshold = ThresholdAt(column, row);
+  const std::uint32_t threshold = ThresholdAt(place);
   return static_cast<std::uint16_t>((LevelOf(color.red, kRedMax, threshold) << kRedShift) |
                                     (LevelOf(color.green, kGreenMax, threshold) << kGreenShift) |
                                     LevelOf(color.blue, kBlueMax, threshold));

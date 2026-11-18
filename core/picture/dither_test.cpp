@@ -58,7 +58,7 @@ double MeanLevel(FineColor color, int left, int top, unsigned shift, std::uint32
   double sum = 0.0;
   for (int row = top; row < top + kBlock; ++row) {
     for (int column = left; column < left + kBlock; ++column) {
-      sum += static_cast<double>(LevelIn(Dithered565(color, column, row), shift, largest));
+      sum += static_cast<double>(LevelIn(Dithered565(color, {.column = column, .row = row}), shift, largest));
     }
   }
   return sum / kPlaces;
@@ -80,13 +80,13 @@ void TestOnALevel() {
   bool white = true;
   for (int row = 0; row < kBlock; ++row) {
     for (int column = 0; column < kBlock; ++column) {
-      black = black && Dithered565({}, column, row) == 0;
-      white = white && Dithered565({.red = 0xFF00, .green = 0xFF00, .blue = 0xFF00}, column, row) == 0xFFFF;
+      black = black && Dithered565({}, {.column = column, .row = row}) == 0;
+      white = white && Dithered565({.red = 0xFF00, .green = 0xFF00, .blue = 0xFF00}, {.column = column, .row = row}) == 0xFFFF;
     }
   }
   Check(black, name, "black draws black at every place");
   Check(white, name, "white draws white at every place");
-  Check(Dithered565({.red = 0xFFFF, .green = 0xFFFF, .blue = 0xFFFF}, 3, 5) == 0xFFFF, name, "values past full count as full");
+  Check(Dithered565({.red = 0xFFFF, .green = 0xFFFF, .blue = 0xFFFF}, {.column = 3, .row = 5}) == 0xFFFF, name, "values past full count as full");
 }
 
 void TestMeans() {
@@ -102,7 +102,7 @@ void TestMeans() {
     near = near && std::fabs(MeanLevel(color, kBlock, 2 * kBlock, kRedShift, kRedMax) - red) <= 1.0 / kPlaces + 1e-9 &&
            std::fabs(MeanLevel(color, 0, 0, kGreenShift, kGreenMax) - green) <= 1.0 / kPlaces + 1e-9;
     for (int place = 0; place < kBlock * kBlock; ++place) {
-      const std::uint32_t level = LevelIn(Dithered565(color, place % kBlock, place / kBlock), kRedShift, kRedMax);
+      const std::uint32_t level = LevelIn(Dithered565(color, {.column = place % kBlock, .row = place / kBlock}), kRedShift, kRedMax);
       between = between && static_cast<double>(level) >= std::floor(red) && static_cast<double>(level) <= std::ceil(red);
     }
   }
@@ -118,7 +118,7 @@ void TestDarkGray() {
   const FineColor gray{.red = 0x2300, .green = 0x2300, .blue = 0x2300};
   const double red = MeanLevel(gray, 0, 0, kRedShift, kRedMax);
   Check(red > 4.2 && red < 4.3, name, "#232323 mixes red's levels 4 and 5 a quarter of the way");
-  Check(Dithered565(gray, 5, 9) == Dithered565(gray, 5 + kBlock, 9 + kBlock), name, "the same place in another block draws the same");
+  Check(Dithered565(gray, {.column = 5, .row = 9}) == Dithered565(gray, {.column = 5 + kBlock, .row = 9 + kBlock}), name, "the same place in another block draws the same");
 }
 
 }  // namespace

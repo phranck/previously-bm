@@ -47,17 +47,21 @@ void TestEasing() {
         "takes a share outside to the nearer end");
 }
 
+/// The times `TestFade()` runs with, fixed here so its checks hold whatever
+/// times the boot screen runs with: `0.5` seconds alone, `0.5` fading in,
+/// `2.0` standing and `0.5` fading out, `3.5` seconds in all.
+constexpr Fade kTimes{.delay = 0.5, .fade_in = 0.5, .stand = 2.0, .fade_out = 0.5};
+
 void TestFade() {
   const char *name = "fade";
-  const Fade fade{};
-  Check(std::fabs(Duration(fade) - 3.5) < kNear, name, "the default times make 3.5 s");
-  Check(Is(ShownAt(-1.0, fade), 0.0) && Is(ShownAt(0.0, fade), 0.0) && Is(ShownAt(0.49, fade), 0.0), name,
+  Check(std::fabs(Duration(kTimes) - 3.5) < kNear, name, "the four times make the duration");
+  Check(Is(ShownAt(-1.0, kTimes), 0.0) && Is(ShownAt(0.0, kTimes), 0.0) && Is(ShownAt(0.49, kTimes), 0.0), name,
         "nothing of the device before and during the delay, the gradient alone");
-  Check(Is(ShownAt(0.75, fade), 0.5) && *ShownAt(0.55, fade) > 0.0 && *ShownAt(0.55, fade) < 0.1, name,
+  Check(Is(ShownAt(0.75, kTimes), 0.5) && *ShownAt(0.55, kTimes) > 0.0 && *ShownAt(0.55, kTimes) < 0.1, name,
         "the fade in rises along ease-in-out, halfway at its middle");
-  Check(Is(ShownAt(1.0, fade), 1.0) && Is(ShownAt(2.99, fade), 1.0), name, "whole while it stands");
-  Check(Is(ShownAt(3.25, fade), 0.5) && *ShownAt(3.45, fade) < 0.1, name, "the fade out falls along it");
-  Check(!ShownAt(3.5, fade) && !ShownAt(10.0, fade), name, "none once the time is up, and the boot screen ends");
+  Check(Is(ShownAt(1.0, kTimes), 1.0) && Is(ShownAt(2.99, kTimes), 1.0), name, "whole while it stands");
+  Check(Is(ShownAt(3.25, kTimes), 0.5) && *ShownAt(3.45, kTimes) < 0.1, name, "the fade out falls along it");
+  Check(!ShownAt(3.5, kTimes) && !ShownAt(10.0, kTimes), name, "none once the time is up, and the boot screen ends");
   Check(!ShownAt(1.0, {.fade_in = 0.0}) && !ShownAt(1.0, {.delay = -1.0}) && !ShownAt(1.0, {.fade_out = 0.0}), name,
         "none for times that can't be shown");
 }

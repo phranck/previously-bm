@@ -57,9 +57,9 @@ inline constexpr Easing kEaseInOut{.x1 = 0.42, .y1 = 0.0, .x2 = 0.58, .y2 = 1.0}
 inline constexpr double kDelaySeconds = 0.5;
 /// How long the device and the wordmark fade in: `0.5` seconds.
 inline constexpr double kFadeInSeconds = 0.5;
-/// How long they stand whole: `2.0` seconds.
-inline constexpr double kStandSeconds = 2.0;
-/// How long they fade out: `0.5` seconds. The four make `3.5` seconds.
+/// How long they stand whole: `4.0` seconds.
+inline constexpr double kStandSeconds = 4.0;
+/// How long they fade out: `0.5` seconds. The four make `5.5` seconds.
 inline constexpr double kFadeOutSeconds = 0.5;
 
 /**

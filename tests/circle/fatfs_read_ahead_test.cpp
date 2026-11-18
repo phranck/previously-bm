@@ -337,10 +337,11 @@ bool ReadRun(const FakeCard &card, LBA_t first, unsigned reads, UINT count, std:
 /// @param count How many.
 /// @param value Their byte.
 /// @param misalign As for `ReadMatches()`.
+/// @param drive As for `ReadMatches()`.
 /// @return What `disk_write()` returns.
-DRESULT WriteSectors(LBA_t sector, UINT count, BYTE value, std::size_t misalign = 0) {
+DRESULT WriteSectors(LBA_t sector, UINT count, BYTE value, std::size_t misalign = 0, BYTE drive = kDrive) {
   std::vector<BYTE> buffer((count * kSectorSize) + misalign, value);
-  return disk_write(kDrive, buffer.data() + misalign, sector, count);
+  return disk_write(drive, buffer.data() + misalign, sector, count);
 }
 
 /// @brief A run of single-sector reads costs one command, and then one for
@@ -581,8 +582,9 @@ void MisalignedReads() {
 
 /// @brief A drive whose buffer the heap cannot give reads every sector from
 /// the card, gets the card's sectors and logs one warning that names the
-/// drive. After `disk_initialize()` with a heap that gives the buffer, a run
-/// reads ahead again.
+/// drive's device. A failed write does not make it try again. After
+/// `disk_initialize()` with a heap that gives the buffer, a run reads ahead
+/// again.
 void NoBufferReadsFromTheCard() {
   FakeCard card;
   s_heap_fails = true;
@@ -593,9 +595,15 @@ void NoBufferReadsFromTheCard() {
   Check(drive.initialized && right && card.reads == kReads && card.largest == 1, kName,
         "a drive whose buffer the heap cannot give reads each sector from the card");
   const bool warned = CLogger::Get()->Written() == before + 1 &&
-                      CLogger::Get()->Last().find("Drive 1") != std::string::npos;
+                      CLogger::Get()->Last().find(kSecondCardName) != std::string::npos;
   Check(kReadAhead ? warned : CLogger::Get()->Written() == before, kName,
-        kReadAhead ? "and logs one warning that names the drive" : "and logs nothing");
+        kReadAhead ? "and logs one warning that names the drive's device" : "and logs nothing");
+  card.write_fails = true;
+  right = WriteSectors(kElsewhere, 1, 0xA7, 0, kSecondDrive) == RES_ERROR;
+  card.write_fails = false;
+  right = ReadRun(card, kRunStart, kReads, 1, 0, kSecondDrive) && right;
+  Check(right && card.reads == 2 * kReads && card.largest == 1 && CLogger::Get()->Written() == before + (kReadAhead ? 1 : 0),
+        kName, "after a failed write it still reads each sector from the card, and logs nothing more");
   s_heap_fails = false;
   right = disk_initialize(kSecondDrive) == 0 && ReadRun(card, kElsewhere, 2, 1, 0, kSecondDrive);
   Check(right && card.last_count == (kReadAhead ? kFirstSectors : 1), kName,

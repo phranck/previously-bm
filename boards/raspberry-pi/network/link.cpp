@@ -73,6 +73,20 @@ constexpr unsigned kScanMs = 4000;
 constexpr unsigned kScanStepMs = 100;
 /// Microseconds in a millisecond: `1000`, for the scan's wait.
 constexpr unsigned kUsPerMs = 1000;
+/// The receive window every TCP connection of the stack offers, in segments
+/// of 1460 bytes: `44`, which is 64,240 bytes. A window can't be larger
+/// without window scaling, which Circle's TCP doesn't offer, and
+/// `CTCPConnection::SetReceiveWindow()` takes from `1` up to this many;
+/// Circle's own default is `10`, 14,600 bytes. While the NeXT runs, Circle's
+/// tasks run once a frame (`HostAv::Present()` in
+/// `boards/raspberry-pi/kernel/host_av.cpp`), and a peer sends at most one
+/// window before the stack acknowledges it in the next run, so this window
+/// is what an upload to the admin gets per frame. Ethernet's receive ring
+/// holds such a window between two runs, with 256 frames on the Pi 4
+/// (Circle's `lib/bcm54213.cpp`) and 64 on the Pi 5 (`lib/macb.cpp`), and
+/// the Wi-Fi chip's driver queues what it receives without a limit
+/// (`addon/wlan/bcm4343.cpp`).
+constexpr unsigned kTcpReceiveWindowSegments = 44;
 /// The chip's command to start scanning: `"escan 3"`, which has Circle's
 /// driver start a scan every `3` seconds until it is stopped
 /// (`addon/wlan/ether4330.c`).
@@ -287,6 +301,8 @@ void StartNetwork(const CardSettings &settings) {
   if (!SetTimeZone(settings.Integer(PRVSLY_SETTING_TIMEZONE, PRVSLY_SETTING_TIMEZONE_DEFAULT))) {
     LogLine(kNetworkLogSource, LogWarning) << "Cannot set the time zone";
   }
+  // Circle reads it when a connection is made, so it is set before the stack exists.
+  CTCPConnection::SetReceiveWindow(kTcpReceiveWindowSegments);
   // The Pi 4, 400, 5, 500 and 500+ all have Ethernet and Wi-Fi on board.
   if (s_Link.medium == Medium::Ethernet) {
     if (CNetSubSystem *stack = StartEthernet(hostname)) {

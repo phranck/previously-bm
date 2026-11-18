@@ -122,6 +122,7 @@ test: $(PROGRAMS)
 	@python3 scripts/build/power_panel_test.py
 	@python3 scripts/build/kit_edges_test.py
 	@python3 scripts/build/kit_pictures_test.py
+	@python3 scripts/build/boot_photos_test.py
 	@python3 scripts/build/svg_pictures_test.py
 	@python3 scripts/build/kit_faces_test.py
 	@python3 scripts/build/admin_files_test.py

@@ -136,8 +136,7 @@ void DrawBarFace(Canvas &canvas, const Rect &face, const BarFace &bar) {
                 : KnobLayout{.left = static_cast<float>(trough.left) + along,
                              .top = static_cast<float>(trough.top),
                              .width = size,
-                             .height = static_cast<float>(trough.height)},
-           true);
+                             .height = static_cast<float>(trough.height)});
 }
 
 Rect ScrollerContent(const Rect &box) {

@@ -3,7 +3,7 @@
 //
 // Tests drawing in Previously's NeXTSTEP look (interface/nextstep/): a
 // canvas keeps every write inside its picture and refuses a shape its
-// buffer can't hold, the kit's three edges are laid round a box pixel
+// buffer can't hold, the kit's four edges are laid round a box pixel
 // for pixel as the admin lays their pictures, the corners and the clear
 // pixels included, and none round a box too small for them, and a
 // paragraph wraps between its words as a browser wraps it.
@@ -104,6 +104,19 @@ void TestSunkenAndGroove() {
   Check(groove.At(0, 0) == kDark && groove.At(1, 1) == kWhite && groove.At(kWidth - 2, kHeight - 2) == kDark &&
             groove.At(kWidth - 1, 1) == kWhite,
         kName, "groove: dark gray then white on the top and left, white then dark gray below and right");
+}
+
+
+void TestSlot() {
+  Picture slot;
+  DrawEdge(slot.canvas, {.left = 0, .top = 0, .width = kWidth, .height = kHeight}, Edge::Slot);
+  Check(slot.At(0, 0) == kBlack && slot.At(kWidth - 1, 0) == kBlack && slot.At(0, kHeight - 1) == kBlack &&
+            slot.At(0, 2) == kBlack,
+        kName, "slot: black on the top and the left, the top right and bottom left corners included");
+  Check(slot.At(kWidth - 1, 1) == kWhite && slot.At(kWidth - 1, kHeight - 1) == kWhite && slot.At(2, kHeight - 1) == kWhite,
+        kName, "slot: white on the right and the bottom");
+  Check(slot.At(1, 1) == kLight && slot.At(kWidth - 2, kHeight - 2) == kLight && slot.At(2, 2) == kLight, kName,
+        "slot: one line, and the box keeps its own gray inside it");
 }
 
 void TestTooSmall() {
@@ -253,6 +266,7 @@ int main() {
   TestCanvas();
   TestRaised();
   TestSunkenAndGroove();
+  TestSlot();
   TestTooSmall();
   TestBlend();
   TestText();

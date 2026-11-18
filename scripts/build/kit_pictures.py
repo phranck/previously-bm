@@ -43,6 +43,7 @@ BOOT_WORDMARK_SCALE = 3
 PICTURES = (("wbtn-close.png", 1), ("wbtn-mini.png", 1), ("switch.png", 1), ("switch-on.png", 1), ("radio.png", 1),
             ("radio-on.png", 1), ("return-key.png", 1), ("dimple.png", 1), ("arrow-up.png", 1), ("arrow-down.png", 1),
             ("arrow-left.png", 1), ("arrow-right.png", 1), ("branch.png", 1), ("branch-chosen.png", 1),
+            ("slider-knob.png", 1),
             ("Workspace.png", 1), ("winchester.png", 1), ("nextcube.png", 1), ("nextstation.png", 1),
             ("Previously.png", 1), ("board-pi4.svg", 1), ("board-pi5.svg", 1), ("board-cm4.svg", 1),
             ("board-cm5.svg", 1), ("wordmark.svg", BOOT_WORDMARK_SCALE), ("stop.png", 1), ("sign-info.svg", 1),

@@ -57,6 +57,24 @@ bool Column(const Screen &screen, int column, int top, int bottom, std::uint16_t
   return true;
 }
 
+/**
+ * @brief Whether any pixel of a box is one color.
+ * @param screen The screen.
+ * @param box The box.
+ * @param color The color, RGB565.
+ * @return Whether at least one of its pixels is it.
+ */
+bool HasColor(const Screen &screen, const Rect &box, std::uint16_t color) {
+  for (int row = box.top; row < box.top + box.height; ++row) {
+    for (int column = box.left; column < box.left + box.width; ++column) {
+      if (screen.At(column, row) == color) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 void TestSlider() {
   Screen screen{kit::kLight};
   prvsly::nextstep::DrawSlider(screen.canvas, {.left = 10, .top = 10, .width = 300, .height = prvsly::nextstep::SliderHeight()},
@@ -73,14 +91,7 @@ void TestSlider() {
   const Ink chosen = screen.InkIn({.left = 160, .top = 10, .width = 24, .height = 12}, Color565(kit::kLight), Color565(kit::kBlack));
   const Ink other = screen.InkIn({.left = 36, .top = 10, .width = 16, .height = 12}, Color565(kit::kLight), Color565(kit::kDark));
   const auto has_black = [&screen](int left, int width) {
-    for (int row = 10; row < 22; ++row) {
-      for (int column = left; column < left + width; ++column) {
-        if (screen.At(column, row) == Color565(kit::kBlack)) {
-          return true;
-        }
-      }
-    }
-    return false;
+    return HasColor(screen, {.left = left, .top = 10, .width = width, .height = 12}, Color565(kit::kBlack));
   };
   // The figures are round at their foot, which dips a smoothed row below the
   // baseline WebKit stands them on, so their last ink is 19 or 20.
@@ -98,6 +109,21 @@ void TestSlider() {
   Check(step_at(0.0F) == 0 && step_at(499.0F) == 4 &&
             prvsly::nextstep::SliderStepAt(box, {.ticks = std::span{kTicks}.first(1)}, 300.0F) == 0,
         kName, "and the first or the last beyond them, and none on a slider of one step");
+}
+
+void TestDisabledSlider() {
+  Screen screen{kit::kLight};
+  prvsly::nextstep::DrawSlider(screen.canvas, {.left = 10, .top = 10, .width = 300, .height = prvsly::nextstep::SliderHeight()},
+                               {.ticks = kTicks, .at = 2, .unit = "MB", .disabled = true});
+  const Rect figure{.left = 160, .top = 10, .width = 24, .height = 12};
+  const Ink drawn = screen.InkIn(figure, Color565(kit::kLight), Color565(kit::kDark));
+  Check(drawn.bottom >= figure.top && !HasColor(screen, figure, Color565(kit::kBlack)), kName,
+        "a disabled slider draws its chosen figure dark gray, as the others");
+  Check(!screen.Holds(kit::kDimple, {.column = 169, .row = 30}) && screen.At(161, 25) == Color565(kit::kWhite), kName,
+        "and its knob where it stands, without the dimple to take hold of");
+  Check(!HasColor(screen, {.left = 35, .top = 26, .width = 120, .height = 12}, Color565(kit::kDark)) &&
+            screen.At(33, 30) == Color565(kit::kDark),
+        kName, "its trough light gray inside its sunken edge, as NeXTSTEP fills a disabled bar, with no checker");
 }
 
 void TestScroller() {
@@ -134,6 +160,7 @@ void TestScroller() {
 
 int main() {
   TestSlider();
+  TestDisabledSlider();
   TestScroller();
   return prvsly::test::Finish();
 }

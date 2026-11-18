@@ -39,14 +39,15 @@ TEST_CONNECTIONS = 8
 
 
 class Server:
-    """A web server on 127.0.0.1 in threads of its own that answers each whole request with ANSWER, and keeps, for
-    each connection, how it ended (ENDED_*) and the bytes it gave. One that does not ACCEPT never takes a connection
+    """A web server on 127.0.0.1 in threads of its own that answers each whole request with ANSWER, counts the
+    connections it takes, and keeps, for each, how it ended (ENDED_*) and the bytes it gave. One that does not ACCEPT never takes a connection
     from its backlog, as a server whose every slot is taken."""
 
     def __init__(self, answer=HTTP_ANSWER, accept=True):
         self.answer = answer
         self.accept = accept
         self.endings = []
+        self._accepted = 0
         self._lock = threading.Lock()
         self._stopped = threading.Event()
         self._socket = socket.socket()
@@ -76,7 +77,14 @@ class Server:
                 connection, _ = self._socket.accept()
             except TimeoutError:
                 continue
+            with self._lock:
+                self._accepted += 1
             threading.Thread(target=self._handle, args=(connection,), daemon=True).start()
+
+    def accepted(self):
+        """How many connections the server has taken from its backlog so far."""
+        with self._lock:
+            return self._accepted
 
     def _handle(self, connection):
         """Reads CONNECTION until its request's header ends, it is closed or it is reset, answers a whole request, and
@@ -144,11 +152,19 @@ class ConnectionTest(unittest.TestCase):
             self.assertEqual(tcp_load.reset_handshake(server.target), tcp_load.Outcome.DONE)
             self.assertEqual(server.seen(1), [(ENDED_RESET, b"")])
 
-    def test_an_abandoned_handshake_never_reaches_the_server(self):
-        """The client's system resets the connection the server's system had begun, so the server never takes it."""
+    def test_an_abandoned_handshake_sends_the_server_nothing(self):
+        """The client's system resets the connection the server's system had begun, or, where the handshake finished
+        before the close, closes it with nothing sent. A whole request after it tells when the server has taken
+        everything before it, as it takes connections in their order."""
         with Server() as server:
             self.assertEqual(tcp_load.abandoned_handshake(server.target), tcp_load.Outcome.DONE)
-            self.assertEqual(server.seen(1), [])
+            self.assertEqual(tcp_load.ask(server.target), tcp_load.Outcome.ANSWERED)
+            endings = server.seen(server.accepted())
+        request = (ENDED_WITH_REQUEST, tcp_load.whole_request(server.target))
+        self.assertIn(request, endings)
+        others = [ending for ending in endings if ending != request]
+        self.assertEqual(len(others), len(endings) - 1)
+        self.assertTrue(all(ending != ENDED_WITH_REQUEST and received == b"" for ending, received in others), others)
 
     def test_a_port_nothing_listens_on_refuses_every_connection_that_waits_for_it(self):
         target = closed_target()

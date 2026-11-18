@@ -167,8 +167,10 @@ def reset_handshake(target):
 
 
 def abandoned_handshake(target):
-    """Begins a connection to TARGET and closes it before it is made: the SYN goes out, and the client's system, which
-    has forgotten the connection by the time the server's SYN/ACK comes, answers that with a RST. DONE where the
+    """Begins a connection to TARGET and closes it at once, before it is made: the SYN goes out, and the client's
+    system, which has forgotten the connection by the time the server's SYN/ACK comes, answers that with a RST. On a
+    link as fast as 127.0.0.1's, or with the client held up for a millisecond, the handshake can finish before the
+    close, which then ends a made connection with nothing sent. Either way no byte reaches the server. DONE where the
     connection was begun (BEGUN), REFUSED where the system reports a refusal at once, NO_ANSWER otherwise. A server
     that refuses the connection is not told apart from one that takes it, as the refusal comes after the close."""
     family = socket.AF_INET6 if ":" in target.address[0] else socket.AF_INET

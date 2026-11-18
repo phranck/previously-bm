@@ -8,9 +8,10 @@
 # files they change, so the working tree stays as the export was made.
 #
 # A copy is made again when a file it copies or a patch it applies changes,
-# and when a patch joins its set or leaves it. Taking a patch away leaves
-# nothing whose time make could compare, so a stamp beside each copy's folder
-# holds the names of its patches and is rewritten only when they change
+# and when a patch or a file joins its set or leaves it. Taking a patch away
+# leaves nothing whose time make could compare, so a stamp beside each copy's
+# folder holds the names of its files and its patches and is rewritten only
+# when they change
 # (scripts/build/stamp.mk). The stamp is not inside the folder, because
 # making the copy empties the folder.
 #
@@ -33,9 +34,9 @@ prvsly_patches_changing = $(if $(PREVIOUS_PATCHES),$(sort $(shell grep -lxF '+++
 # $(call prvsly_patched_copy_inputs,FOLDER,FILES,PATCHES): what the copy in
 # FOLDER of FILES of third_party/previous/src with PATCHES applied is made
 # from: the files, the patches, and the stamp FOLDER.patches, which this
-# writes when PATCHES name other patches than it holds.
+# writes when FILES or PATCHES name others than it holds.
 prvsly_patched_copy_inputs = $(addprefix $(PREVIOUS)/,$(2)) $(3) \
-        $(call prvsly_write_if_changed,$(1).patches,$(3))$(1).patches
+        $(call prvsly_write_if_changed,$(1).patches,$(2) $(3))$(1).patches
 
 # $(call prvsly_patched_copy,FOLDER,FILES,PATCHES): the recipe that makes the
 # copy. FOLDER is emptied, FILES of third_party/previous/src are copied to

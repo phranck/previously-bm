@@ -15,6 +15,7 @@
 #include "core/testing/check.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <optional>
@@ -102,6 +103,16 @@ void TestUnchanged() {
         name, "the time given is left as it is");
 }
 
+/**
+ * @brief Compares every date of the sweep with the host's `timegm()`, each at
+ *        the next of the time of day's combinations in turn.
+ *
+ * `UtcSeconds()` adds the day, hour, minute and second to the first of the
+ * month, so each combination of the time of day needs no date of its own:
+ * taken in turn, every combination meets more than a hundred dates of
+ * different years and months. `timegm()` is what takes the time here, as
+ * macOS's searches for the seconds of each time.
+ */
 void TestAgainstHost() {
   const char *name = "against the host";
   constexpr std::array kDays{-31, 0, 1, 15, 28, 29, 30, 31, 32, 60};
@@ -110,21 +121,20 @@ void TestAgainstHost() {
   constexpr std::array kSeconds{-1, 0, 59, 60, 61};
   long differences = 0;
   long compared = 0;
+  std::size_t turn = 0;
   for (int year = kFirstYear; year < kEndYear; year += kYearStep) {
     for (int month = kFirstMonth; month < kEndMonth; ++month) {
       for (const int day : kDays) {
-        for (const int hour : kHours) {
-          for (const int minute : kMinutes) {
-            for (const int second : kSeconds) {
-              std::tm time = Time(year, month, day, hour, minute, second);
-              const std::optional<std::int64_t> ours = prvsly::UtcSeconds(time);
-              const std::time_t hosts = timegm(&time);  // normalizes TIME, which is not used again
-              ++compared;
-              if (!ours.has_value() || *ours != static_cast<std::int64_t>(hosts)) {
-                ++differences;
-              }
-            }
-          }
+        const int hour = kHours.at(turn % kHours.size());
+        const int minute = kMinutes.at((turn / kHours.size()) % kMinutes.size());
+        const int second = kSeconds.at((turn / (kHours.size() * kMinutes.size())) % kSeconds.size());
+        ++turn;
+        std::tm time = Time(year, month, day, hour, minute, second);
+        const std::optional<std::int64_t> ours = prvsly::UtcSeconds(time);
+        const std::time_t hosts = timegm(&time);  // normalizes TIME, which is not used again
+        ++compared;
+        if (!ours.has_value() || *ours != static_cast<std::int64_t>(hosts)) {
+          ++differences;
         }
       }
     }

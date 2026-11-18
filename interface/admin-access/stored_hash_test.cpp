@@ -18,6 +18,7 @@ using prvsly::admin::FormatStoredHash;
 using prvsly::admin::kPasswordLineBytesMax;
 using prvsly::admin::ParseStoredHash;
 using prvsly::admin::StoredHash;
+using prvsly::crypto::kScryptLeastCost;
 using prvsly::test::Check;
 
 constexpr const char *kName = "stored hash";
@@ -65,11 +66,25 @@ void TestFormat() {
   Check(stored && FormatStoredHash(*stored, narrow) == 0, kName, "a buffer one byte short takes nothing");
 }
 
+/// How a line at `kScryptLeastCost` begins: the kind, then its N, r and p.
+constexpr std::string_view kLeastCostStart = "scrypt$2$1$1$";
+
+void TestCost() {
+  const std::optional<StoredHash> stored = ParseStoredHash(kPythonLine);
+  std::array<char, kPasswordLineBytesMax> out{};
+  const std::size_t length = stored ? FormatStoredHash(*stored, out, kScryptLeastCost) : 0;
+  const std::string_view line(out.data(), length);
+  Check(line.starts_with(kLeastCostStart), kName, "a hash made at another cost is written with that cost");
+  Check(ParseStoredHash(line, kScryptLeastCost).has_value() && !ParseStoredHash(line), kName, "and is read at that cost and at no other");
+  Check(!ParseStoredHash(kPythonLine, kScryptLeastCost), kName, "a line at the shipped cost is refused where another cost is checked");
+}
+
 }  // namespace
 
 int main() {
   TestParse();
   TestRefuse();
   TestFormat();
+  TestCost();
   return prvsly::test::Finish();
 }

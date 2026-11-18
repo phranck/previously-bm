@@ -219,11 +219,11 @@ void Pbkdf2Once(std::span<const std::uint8_t> password, std::span<const std::uin
 /**
  * @brief Whether a cost is inside the bounds.
  * @param cost Any cost.
- * @return `true` for a power of two N from `2` to `kScryptNMax`, an r from
- *         `1` to `kScryptRMax` and a p from `1` to `kScryptPMax`.
+ * @return `true` for a power of two N from `kScryptNMin` to `kScryptNMax`, an
+ *         r from `1` to `kScryptRMax` and a p from `1` to `kScryptPMax`.
  */
 bool CostAllowed(ScryptCost cost) {
-  return cost.n >= 2 && cost.n <= kScryptNMax && std::has_single_bit(cost.n) && cost.r >= 1 && cost.r <= kScryptRMax &&
+  return cost.n >= kScryptNMin && cost.n <= kScryptNMax && std::has_single_bit(cost.n) && cost.r >= 1 && cost.r <= kScryptRMax &&
          cost.p >= 1 && cost.p <= kScryptPMax;
 }
 

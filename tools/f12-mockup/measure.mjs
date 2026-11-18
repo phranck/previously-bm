@@ -47,6 +47,9 @@ const parts = (selector) => page.evaluate((selector) => {
   for (const element of root.querySelectorAll('*')) {
     if (!shown(element)) continue;
     if (browsers.some((browser) => browser !== element && browser.contains(element))) continue;
+    // A window's title bar and its close box are the kit's, which the kernel
+    // draws itself from the window's frame and title.
+    if (element.closest('.titlebar')) continue;
     const key = element.dataset.f12 ?? '';
     if (element.matches('nx-scroller.browser')) {
       add({ kind: 'browser', box: box(element), key });

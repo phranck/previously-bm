@@ -947,17 +947,6 @@ def restart(host, expected_git=None):
     is, as restart_into() does after it put a kernel on the card and as a
     series of starts does for every start after its first.
 
-    restart() says when the Pi counts as restarted and what EXPECTED_GIT
-    asks of it. Returns the status of the restarted Pi and raises
-    TestLoopError as restart() does.
-    """
-    put(host, kernel_path)
-    return restart(host, expected_git)
-
-
-def restart(host, expected_git=None):
-    """Restarts HOST with the kernel on its SD card, NeXTSTEP left as it is.
-
     The Pi counts as restarted once its status names a boot other than the
     one it named just before the restart (wait_for_new_boot()), whether or
     not the reboot request was answered. With EXPECTED_GIT the Pi must then

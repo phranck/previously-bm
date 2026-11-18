@@ -10,7 +10,7 @@ cleanly before every restart, and tells what the screen shows through
 tests/pi/screens.py, which tests/desktop/run.py uses too.
 
 HOST is a name or an address with an optional :PORT; the admin's port,
-80, is the default. The admin asks for its password. It is
+8810 (DEFAULT_ADMIN_PORT), is the default. The admin asks for its password. It is
 PRVSLY_ADMIN_PASSWORD where that is set, or the first line of the file
 PRVSLY_ADMIN_PASSWORD_FILE names. Without either it is the first line of
 ~/.local/share/previously/test-admin-password (DEFAULT_PASSWORD_FILE),

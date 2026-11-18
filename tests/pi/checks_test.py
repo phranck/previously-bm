@@ -125,7 +125,7 @@ STREAM_REFUSED_BODY = '{"ok":false,"reason":"request.not-found"}'
 EVERY_UPLOAD_IS_SLOW = -1
 
 # The address the stand-in Pi of TcpTest answers at, and the name of the phase its load reports.
-PI_ADDRESS = ("192.168.178.44", 80)
+PI_ADDRESS = ("192.168.178.44", testloop.DEFAULT_ADMIN_PORT)
 TCP_PHASE = "reset handshakes"
 # The stand-in Pi's log before the load, and the lines the load may add to it: a fault of a connection's state, as
 # UnexpectedState() in Circle's lib/net/tcpconnection.cpp writes it, and one of a handle, as GetConnection() in

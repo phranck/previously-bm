@@ -30,9 +30,9 @@ wait_for_state(HOST, CONDITION, SECONDS) returns the first state for which
 CONDITION is true.
 
 HOST is a name or an address with an optional :PORT, as tests/pi/testloop.py
-takes it, and the stream is opened with the admin session testloop.py keeps
-(PRVSLY_ADMIN_PASSWORD or PRVSLY_ADMIN_PASSWORD_FILE). The stream only reads,
-so it needs no lease of the Pi.
+takes it, and the stream is opened with the admin session testloop.py keeps,
+signed in with the password testloop.admin_password() gives. The stream only
+reads, so it needs no lease of the Pi.
 
 Only Python's standard library is needed (docs/adr/0008).
 """

@@ -10,9 +10,13 @@ cleanly before every restart, and tells what the screen shows through
 tests/pi/screens.py, which tests/desktop/run.py uses too.
 
 HOST is a name or an address with an optional :PORT; the admin's port,
-80, is the default. The admin asks for its password: set
-PRVSLY_ADMIN_PASSWORD to it, or PRVSLY_ADMIN_PASSWORD_FILE to a file whose
-first line it is. A Pi that has no password yet takes it from claim.
+80, is the default. The admin asks for its password. It is
+PRVSLY_ADMIN_PASSWORD where that is set, or the first line of the file
+PRVSLY_ADMIN_PASSWORD_FILE names. Without either it is the first line of
+~/.local/share/previously/test-admin-password (DEFAULT_PASSWORD_FILE),
+which holds the password the test Pis next4 and next5 take. A test that
+changes a Pi's password sets it back to that one before it releases the
+Pi's lease. A Pi that has no password yet takes it from claim.
 
     testloop.py status HOST
     testloop.py claim HOST --who NAME
@@ -249,9 +253,14 @@ CONNECT_PROBE_SECONDS = 2
 # A Pi whose admin had to fall back is named with :8080.
 DEFAULT_HTTP_PORT = 80
 # Where the admin's password is read from: the variable holds it, or the file
-# the second names holds it on its first line.
+# the second names holds it on its first line (admin_password()).
 PASSWORD_VARIABLE = "PRVSLY_ADMIN_PASSWORD"
 PASSWORD_FILE_VARIABLE = "PRVSLY_ADMIN_PASSWORD_FILE"
+# The file that holds the password the test Pis next4 and next5 take, on its
+# first line: `~/.local/share/previously/test-admin-password`. admin_password()
+# reads it where neither variable is set, so every session signs in with the
+# same password without being told where it is.
+DEFAULT_PASSWORD_FILE = os.path.join(os.path.expanduser("~"), ".local", "share", "previously", "test-admin-password")
 # The name of the cookie that holds a session (interface/admin-http/cookie.cpp).
 SESSION_COOKIE_FIELD = "Set-Cookie"
 # The reason the admin gives a request that needs a session it has not.
@@ -503,16 +512,20 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
 
 def admin_password():
     """The admin password of the Pis: PRVSLY_ADMIN_PASSWORD, or the first
-    line of the file PRVSLY_ADMIN_PASSWORD_FILE names. Raises TestLoopError
-    where neither gives one."""
+    line of the file PRVSLY_ADMIN_PASSWORD_FILE names, or, where neither
+    variable is set, the first line of DEFAULT_PASSWORD_FILE. Raises
+    TestLoopError where none gives one, and OSError where the file the
+    variable names cannot be read."""
     password = os.environ.get(PASSWORD_VARIABLE)
     path = os.environ.get(PASSWORD_FILE_VARIABLE)
+    if not path and os.path.isfile(DEFAULT_PASSWORD_FILE):
+        path = DEFAULT_PASSWORD_FILE
     if not password and path:
         with open(path, encoding="utf-8") as password_file:
             password = password_file.readline().rstrip("\r\n")
     if not password:
-        raise TestLoopError("set %s, or %s to a file that holds it, to the admin password of the Pis"
-                            % (PASSWORD_VARIABLE, PASSWORD_FILE_VARIABLE))
+        raise TestLoopError("set %s, or %s to a file that holds it, to the admin password of the Pis, or write it "
+                            "into %s" % (PASSWORD_VARIABLE, PASSWORD_FILE_VARIABLE, DEFAULT_PASSWORD_FILE))
     return password
 
 

@@ -460,15 +460,13 @@ class SwitchedOffTest(Watching):
 
 
 class SignedIn(Watching):
-    """Gives a test the admin password of testloop_test.StandInAdmin, and
-    puts the environment and testloop's sessions back after."""
+    """Gives a test the admin password of testloop_test.StandInAdmin, and no
+    password file of the machine the test runs on (testloop_test.give_password()),
+    and puts the environment and testloop's sessions back after."""
 
     def setUp(self):
         super().setUp()
-        environment = unittest.mock.patch.dict(os.environ, {testloop.PASSWORD_VARIABLE: testloop_test.PASSWORD})
-        environment.start()
-        self.addCleanup(environment.stop)
-        os.environ.pop(testloop.PASSWORD_FILE_VARIABLE, None)
+        testloop_test.give_password(self, testloop_test.PASSWORD)
         self.addCleanup(testloop.SESSIONS.clear)
         self.addCleanup(testloop.ANSWERING.clear)
 

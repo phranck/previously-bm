@@ -13,7 +13,7 @@
 
 namespace prvsly::desktop {
 
-DesktopAdmin::DesktopAdmin(std::string config_path, admin::LogSink &log)
+DesktopAdmin::DesktopAdmin(std::string config_path, admin::LogSink &log, admin::RequestDeadlines deadlines)
     : m_Platform(std::move(config_path)),
       m_Workspace(crypto::ScryptWorkspaceBytes({})),
       m_Password(m_File, m_Workspace, nullptr),
@@ -30,6 +30,6 @@ DesktopAdmin::DesktopAdmin(std::string config_path, admin::LogSink &log)
       m_RouteSets{&m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom},
       m_Capabilities(m_RouteSets),
       m_Frame(m_Platform, &m_Password, m_Sessions, m_Attempts, m_RouteSets),
-      m_Server(m_Frame, log) {}
+      m_Server(m_Frame, log, deadlines) {}
 
 }  // namespace prvsly::desktop

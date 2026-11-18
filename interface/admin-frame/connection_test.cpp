@@ -42,6 +42,7 @@ using prvsly::admin::LogSink;
 using prvsly::admin::PasswordBody;
 using prvsly::admin::ReadReply;
 using prvsly::admin::Reply;
+using prvsly::admin::RequestDeadlines;
 using prvsly::admin::Rig;
 using prvsly::admin::ScriptedEvent;
 using prvsly::admin::ScriptedStream;
@@ -100,8 +101,11 @@ struct Line {
   CollectedLog log;                  ///< The log.
   std::unique_ptr<Connection> link;  ///< The connection, which is large and therefore on the heap.
 
-  /** @brief A connection accepted at `kStart`. */
-  Line() : link(std::make_unique<Connection>(*rig.frame, log, kSource, kStart)) { rig.Claim(kThePassword); }
+  /** @brief A connection accepted at `kStart`, with the admin's deadlines. */
+  Line() : Line(RequestDeadlines{}) {}
+
+  /** @brief A connection accepted at `kStart`. @param deadlines Its idle and head deadlines. */
+  explicit Line(RequestDeadlines deadlines) : link(std::make_unique<Connection>(*rig.frame, log, kSource, kStart, 0, deadlines)) { rig.Claim(kThePassword); }
 
   /**
    * @brief Plays the socket's reading: puts bytes into the connection as far as there is room.
@@ -388,6 +392,20 @@ void TestTheHeaderDeadline() {
   }
   Check(line.link->State() == ConnectionState::kHead && line.link->Expired(kStart + kHeaderSeconds + kJustAfter), kName,
         "one byte a second does not hold a head past its deadline");
+}
+
+/// The deadlines `TestOtherDeadlines()` gives its connections: idle `2` s and head `3` s, both shorter than the admin's.
+constexpr RequestDeadlines kOtherDeadlines{.idle = 2.0, .head = 3.0};
+
+void TestOtherDeadlines() {
+  Line silent(kOtherDeadlines);
+  Check(!silent.link->Expired(kStart + kOtherDeadlines.idle - kJustBefore) && silent.link->Expired(kStart + kOtherDeadlines.idle + kJustAfter), kName,
+        "a connection given another idle time is ended after it, before the admin's");
+  Line slow(kOtherDeadlines);
+  (void)slow.Feed(Get("/api/health").substr(0, kFewBytes), kStart);
+  Check(slow.link->State() == ConnectionState::kHead && !slow.link->Expired(kStart + kOtherDeadlines.head - kJustBefore) &&
+            slow.link->Expired(kStart + kOtherDeadlines.head + kJustAfter),
+        kName, "and one given another head time is ended after that");
 }
 
 void TestTheBodyDeadline() {
@@ -701,6 +719,7 @@ int main() {
   TestTheHundredthRequestEnds();
   TestTheIdleDeadline();
   TestTheHeaderDeadline();
+  TestOtherDeadlines();
   TestTheBodyDeadline();
   TestACountAboveTheRoomIsCut();
   TestTheWriteDeadline();

@@ -64,8 +64,9 @@ public:
    * @brief An admin that is not listening yet.
    * @param config_path Where the emulator's configuration is, as `GET /api/health` reports it.
    * @param log Takes the log lines; it outlives the admin.
+   * @param deadlines The idle and head deadlines of every connection; the admin's, `admin::RequestDeadlines{}`, by default, and shorter ones in `admin_server_test`.
    */
-  DesktopAdmin(std::string config_path, admin::LogSink &log);
+  DesktopAdmin(std::string config_path, admin::LogSink &log, admin::RequestDeadlines deadlines = {});
 
   /**
    * @brief Starts listening on the loopback.

@@ -18,9 +18,10 @@
 
 namespace prvsly::admin {
 
-Connection::Connection(Frame &frame, LogSink &log, SourceAddress source, double now, std::uint8_t lane)  // NOLINT(bugprone-easily-swappable-parameters): an address, a time and a lane
-    : m_pFrame(&frame), m_pLog(&log), m_Source(source), m_nLane(lane) {
-  Enter(ConnectionState::kIdle, kIdleSeconds, now);
+Connection::Connection(Frame &frame, LogSink &log, SourceAddress source, double now, std::uint8_t lane,  // NOLINT(bugprone-easily-swappable-parameters): an address, a time and a lane
+                       RequestDeadlines deadlines)
+    : m_pFrame(&frame), m_pLog(&log), m_Source(source), m_nLane(lane), m_Deadlines(deadlines) {
+  Enter(ConnectionState::kIdle, m_Deadlines.idle, now);
 }
 
 Connection::~Connection() {
@@ -115,7 +116,7 @@ void Connection::Sent(std::size_t count, double now) {  // NOLINT(bugprone-easil
     Enter(ConnectionState::kStreaming, kNoDeadline, now);
     return;
   }
-  Enter(ConnectionState::kIdle, kIdleSeconds, now);
+  Enter(ConnectionState::kIdle, m_Deadlines.idle, now);
   Advance(now);
 }
 
@@ -242,7 +243,7 @@ void Connection::Advance(double now) {
     return;
   }
   if (m_State == ConnectionState::kIdle) {
-    Enter(ConnectionState::kHead, kHeaderSeconds, now);
+    Enter(ConnectionState::kHead, m_Deadlines.head, now);
   }
   http::RequestHead head;
   const http::HeadResult parsed = http::ParseRequestHead({m_Received.data(), m_nReceived}, head);

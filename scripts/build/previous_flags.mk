@@ -16,7 +16,12 @@ PREVIOUS := third_party/previous/src
 PREVIOUS_INCLUDE_DIRS := includes debug dsp softfloat dimension cpu
 # Those folders and src/ itself, after the one with config.h. The library
 # adds the CPU core's generated headers and zlib's (PREVIOUS_INCLUDES).
-PREVIOUS_SOURCE_INCLUDES = -I $(PRVSLY_PREVIOUS_INCLUDE) $(addprefix -I $(PREVIOUS)/,$(PREVIOUS_INCLUDE_DIRS)) -I $(PREVIOUS)
+# PREVIOUS_FOLDER_BEFORE_<folder> comes right before that folder: the library
+# sets PREVIOUS_FOLDER_BEFORE_cpu to its copy's cpu folder where a patch
+# changes a header of the CPU core (scripts/build/previous_library.mk), and
+# it is empty for every other folder and every other build.
+PREVIOUS_SOURCE_INCLUDES = -I $(PRVSLY_PREVIOUS_INCLUDE) \
+        $(foreach folder,$(PREVIOUS_INCLUDE_DIRS),$(addprefix -I ,$(PREVIOUS_FOLDER_BEFORE_$(folder))) -I $(PREVIOUS)/$(folder)) -I $(PREVIOUS)
 
 # The flags Previous's build gives its sources: the CPU core is WinUAE's
 # and kept in step with it, so its warnings are left alone (-w); -fwrapv as

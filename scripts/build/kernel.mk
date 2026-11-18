@@ -167,6 +167,10 @@ PREVIOUS_BOARD_PREFIX := -include boards/raspberry-pi/posix/posix.h
 PREVIOUS_BOARD_SLIRP := -I boards/raspberry-pi/posix/include
 include scripts/build/previous_library.mk
 
+# A patched header of Previous's CPU core is read from the library's copy,
+# by the modules that include Previous's headers as by Previous's own files.
+$(OBJS): | $(PREVIOUS_HEADERS_MADE)
+
 # The PNG writer compresses with zlib's deflate, which Previous's library
 # holds; its header is included as a system's, so the bar holds our code and
 # not zlib's.

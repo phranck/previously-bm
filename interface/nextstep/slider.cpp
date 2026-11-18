@@ -10,9 +10,11 @@
 #include "core/memory/span_at.hpp"
 #include "interface/nextstep/edges.hpp"
 #include "interface/nextstep/frame.hpp"
+#include "interface/nextstep/pictures.hpp"
 #include "interface/nextstep/text.hpp"
 #include "interface/nextstep/trough.hpp"
 
+#include "prvsly_kit_pictures.hpp"
 #include "prvsly_kit_tokens.hpp"
 
 #include <algorithm>
@@ -27,7 +29,11 @@ constexpr TextStyle kSmallStyle{.size = kit::kStatusSize, .color = kit::kDark};
 /// Where the trough begins below the slider's top: the ticks' line and the gap.
 constexpr int kTroughTop = kit::kStatusLine + kit::kTickGap;
 /// The knob's width, to a fraction.
-constexpr auto kKnob = static_cast<float>(kit::kSliderKnob);
+constexpr auto kKnob = static_cast<float>(kit::kSliderKnobWidth);
+
+static_assert(kit::kSliderKnob.width == kit::kSliderKnobWidth, "the knob's picture is as wide as the kit lays the knob");
+static_assert(kit::kSliderKnob.height == kit::kSliderHeight - (kSides * kit::kEdgeBorder),
+              "the knob's picture fills the slot inside its line");
 
 /** @brief Where a slider's scale lies across it, to a fraction. */
 struct Scale {
@@ -92,27 +98,28 @@ void DrawSlider(Canvas &canvas, const Rect &box, const SliderView &slider) {
                     .width = static_cast<int>(std::lround(scale_left + scale_width)) - trough_left,
                     .height = kit::kSliderHeight};
   // Light gray while it can't be used, as NeXTSTEP's SliderCell fills a
-  // disabled bar with NX_LTGRAY, and the checker's half gray otherwise.
+  // disabled bar with NX_LTGRAY, and the checker's half gray otherwise, its
+  // tiles starting where the kit starts them inside the slot's line.
   if (slider.disabled) {
     canvas.Fill(trough, Color565(kit::kLight));
   } else {
-    FillTrough(canvas, trough, {.column = trough.left + kit::kEdgeBorder, .row = trough.top + kit::kEdgeBorder});
+    FillTrough(canvas, trough,
+               {.column = trough.left + kit::kEdgeBorder + kit::kSliderTroughPhase, .row = trough.top + kit::kEdgeBorder});
   }
-  DrawEdge(canvas, trough, Edge::Sunken);
+  DrawEdge(canvas, trough, Edge::Slot);
 
   const std::size_t steps = slider.ticks.size();
   const bool choosing = steps > 1;
   const std::size_t at = choosing ? std::min(slider.at, steps - 1) : 0;
   const auto last = static_cast<float>(choosing ? steps - 1 : 1);
 
-  // The knob travels the trough inside its border less itself.
+  // The knob travels the slot inside its line less itself, its share of
+  // that put on a whole pixel as the kit rounds the knob's travel.
   const float room = scale_width - static_cast<float>(kSides * kit::kEdgeBorder) - kKnob;
-  DrawKnob(canvas,
-           {.left = scale_left + static_cast<float>(kit::kEdgeBorder) + (room * static_cast<float>(at) / last),
-            .top = static_cast<float>(trough.top + kit::kEdgeBorder),
-            .width = kKnob,
-            .height = static_cast<float>(kit::kSliderHeight - (kSides * kit::kEdgeBorder))},
-           choosing && !slider.disabled);
+  DrawPicture(canvas,
+              {.column = trough.left + kit::kEdgeBorder + static_cast<int>(std::lround(room * static_cast<float>(at) / last)),
+               .row = trough.top + kit::kEdgeBorder},
+              kit::kSliderKnob);
 
   if (choosing) {
     const int baseline = BaselineRow({.top = static_cast<float>(box.top), .height = kit::kStatusLine}, kSmallStyle);

@@ -1,9 +1,10 @@
 /**
  * @file edges.hpp
- * @brief The three edges every surface of the kit is drawn with.
+ * @brief The four edges every surface of the kit is drawn with.
  *
  * NeXTSTEP lit its surfaces from the top left, and each edge is two lines
- * of its grays round a box. The admin lays a picture of each round a box
+ * of its grays round a box, apart from a slider's slot, which is one. The
+ * admin lays a picture of each round a box
  * (`design/edges.py` and `design/kit/base.css`); this lays the same
  * pattern, pixel for pixel, out of the same pictures
  * (`prvsly_kit_edges.hpp`, `scripts/build/kit_edges.py`).
@@ -33,6 +34,10 @@ enum class Edge {
   /// A notch round a titled group: dark gray then white on the top and
   /// left, white then dark gray on the bottom and right (`kit::kEdgeGroove`).
   Groove,
+  /// The slot a slider's knob runs in: one line, black on the top and left
+  /// and at the top right and bottom left corners, white on the bottom and
+  /// right; inside it the box keeps its own pixels (`kit::kEdgeSlot`).
+  Slot,
 };
 
 /// The lines on each side of an edge: `2`, the pattern's rows and columns

@@ -1,12 +1,13 @@
 /**
  * @file trough.hpp
  * @brief The checkered trough a scroller's knob and a slider's knob move in,
- *        and the dimple on either knob.
+ *        and a scroller's knob with its dimple.
  *
  * The trough is `--trough` in `design/kit/base.css` (`kit::kTrough`), a
  * checker of the dark and the light gray two pixels on a side, which reads
  * as a gray halfway between them; the dimple is NeXTSTEP's own bitmap
- * (`kit::kDimple`), set where the kit sets it.
+ * (`kit::kDimple`), set where the kit sets it. A slider's knob is a picture
+ * of its own (`slider.cpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -37,8 +38,8 @@ struct KnobLayout {
 };
 
 /**
- * @brief Draws a raised knob, the window's gray in the raised edge, with the
- *        dimple in its middle.
+ * @brief Draws a scroller's knob, the window's gray in the raised edge, with
+ *        the dimple in its middle.
  *
  * Its edges are put on the nearest pixels, and the dimple half its size up
  * and left of the middle of the knob as laid out, inside its border, as a
@@ -46,10 +47,8 @@ struct KnobLayout {
  *
  * @param canvas Where; what falls outside it is left out.
  * @param knob The knob as laid out.
- * @param dimple Whether it carries the dimple, which a slider of one step
- *        leaves off.
  */
-void DrawKnob(Canvas &canvas, const KnobLayout &knob, bool dimple);
+void DrawKnob(Canvas &canvas, const KnobLayout &knob);
 
 }  // namespace prvsly::nextstep
 

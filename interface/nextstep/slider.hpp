@@ -5,11 +5,12 @@
  *
  * As the admin draws `nx-slider` (`design/kit/slider.css` and
  * `design/kit/slider.js`): the unit at the left in the small dark type, the
- * gap, and the scale taking the rest, its ticks over the sunken trough,
- * each a figure and a short line standing over the middle of the knob as it
- * stands on that step, the chosen figure black. The knob stands on its
- * step's share of the room it travels. Every measure is one of the kit's
- * tokens (`prvsly_kit_tokens.hpp`).
+ * gap, and the scale taking the rest, its ticks over the checkered trough in
+ * its slot, each a figure and a short line standing over the middle of the
+ * knob as it stands on that step, the chosen figure black. The knob is
+ * NeXTSTEP's own picture of two raised halves (`kit::kSliderKnob`), standing
+ * on its step's share of the room it travels. Every measure is one of the
+ * kit's tokens (`prvsly_kit_tokens.hpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -29,8 +30,8 @@ namespace prvsly::nextstep {
 struct SliderView {
   /// Each step's figure, UTF-8, in the order the steps sit on the scale; an
   /// empty one stands as a line without a figure. One step or none is a
-  /// reading rather than a choice: no ticks, and a knob at the start without
-  /// its dimple. None by default.
+  /// reading rather than a choice: no ticks, and the knob at the start. None
+  /// by default.
   std::span<const std::string_view> ticks{};
   /// The step the knob stands on, from `0`; `0` by default. One past the
   /// last stands on the last.
@@ -42,14 +43,14 @@ struct SliderView {
   /// `false` by default.
   bool focused = false;
   /// Whether it can't be used now, as `nx-slider[disabled]`: the trough
-  /// light gray rather than checkered, every figure dark gray, the chosen one
-  /// too, and the knob without its dimple; `false`, usable, by default.
+  /// light gray rather than checkered, and every figure dark gray, the chosen
+  /// one too; `false`, usable, by default.
   bool disabled = false;
 };
 
 /**
  * @brief How tall a slider is drawn: the same for every slider.
- * @return Its pixels down: the ticks' line, the gap and the trough, `32`.
+ * @return Its pixels down: the ticks' line, the gap and the trough, `30`.
  */
 [[nodiscard]] int SliderHeight();
 

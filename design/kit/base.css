@@ -256,23 +256,29 @@
      either side. */
   --field-pad-block: 3px;
   --field-pad-inline: 5px;
-  /* A scroller's and a slider's parts: the dimple on a knob, NeXTSTEP's 6 by 6,
-     set a pixel short of the knob's middle as the original is; an arrow, 9 by
-     9; and the trough, a checker of the dark and the light gray two pixels on
-     a side, which reads as a gray halfway between them. */
+  /* A scroller's parts: the dimple on its knob, NeXTSTEP's 6 by 6, set a
+     pixel short of the knob's middle as the original is; an arrow, 9 by 9;
+     and the trough, which a slider shares, a checker of the dark and the
+     light gray two pixels on a side, which reads as a gray halfway between
+     them. */
   --dimple-size: 6px;
   --arrow-size: 9px;
   --trough: repeating-conic-gradient(var(--dark) 0 25%, var(--light) 0 50%) 0 0 / 2px 2px;
-  /* A slider: its knob 22 wide, 8 px from the unit beside it, and the ticks
-     over it 2 px above the trough, each a dark line 1 px wide and 3 long. */
   /* The least a scroller's knob is, however much there is to scroll: below it
      the knob is no longer a target. */
   --smallest-knob: 16px;
-  --slider-knob: 22px;
+  /* A slider: its knob NeXTSTEP's own picture (`--slider-knob`), 19 wide, 8 px
+     from the unit beside it, and the ticks over it 2 px above the trough, each
+     a dark line 1 px wide and 3 long. */
+  --slider-knob-width: 19px;
+  /* Where a slider's checker starts inside its slot: 1 px along, so the top
+     left pixel is dark as in NeXTSTEP's sliders, where a scroller's trough
+     starts light. */
+  --slider-trough-phase: 1px;
   --slider-gap: 8px;
   /* The slider's trough, its edge included, and the line of the unit beside
-     it: 18 px. */
-  --slider-height: 18px;
+     it: 16 px, NeXTSTEP's 14 of checker and knob inside a one-pixel edge. */
+  --slider-height: 16px;
   --tick-gap: 2px;
   --tick-line: 1px;
   --tick-length: 3px;
@@ -357,16 +363,21 @@
   --arrow-right: url("parts/arrow-right.png");
   --radio: url("parts/radio.png");
   --radio-on: url("parts/radio-on.png");
+  /* A slider's knob, two raised halves with a groove between them, which
+     ../../design/controls.py cuts out of a grab of Preferences' Display
+     module. */
+  --slider-knob: url("parts/slider-knob.png");
   /* The arrow a browser puts on a folder, on a plain row and on the chosen
      one, which ../../design/controls.py cuts out of a grab of Edit's Open
      panel. */
   --branch: url("parts/branch.png");
   --branch-chosen: url("parts/branch-chosen.png");
-  /* The three edges below, which ../../design/edges.py draws in the grays
+  /* The four edges below, which ../../design/edges.py draws in the grays
      at the top of this block. */
   --edge-sunken: url("parts/edge-sunken.svg");
   --edge-raised: url("parts/edge-raised.svg");
   --edge-groove: url("parts/edge-groove.svg");
+  --edge-slot: url("parts/edge-slot.svg");
   --Check: url("parts/Check.png");
   --dock-marks: url("parts/dock-marks.png");
   --floppy: url("parts/floppy.png");
@@ -454,10 +465,10 @@ body {
   border: var(--frame-line) solid var(--black);
 }
 
-/* --- the three edges everything in this interface is built from ---------- */
+/* --- the four edges everything in this interface is built from ----------- */
 
 /* NeXTSTEP lit its surfaces from the top left, and every edge in the system is
-   one of these three. All are measured off the original.
+   one of these four. All are measured off the original.
 
    The first two say that a surface sits lower or higher than what surrounds
    it, and the count of lines differs by side: the lit side of a sunken surface
@@ -474,6 +485,10 @@ body {
    Groove: outer #555555 on top and left with #ffffff below and right, and
    inside that #ffffff on top and left with #555555 below and right.
 
+   The fourth is the slot a slider's knob runs in, one line on every side.
+   Slot: #000000 on top and left and at the top right and bottom left
+   corners, #ffffff below and right, and inside it the trough itself.
+
    Each edge is one picture, laid round the box as a border image two pixels
    wide over a border of one. The outer line lies on the border and the inner
    one on the first pixel of the padding, and the box takes the room a one
@@ -482,7 +497,7 @@ body {
    and draws a shadow from the unrounded edge, so at 125%, 150% and 175% those
    two come apart and the background shows between them. A border image draws
    both lines from the outer edge of the box. ../../design/edges.py draws the
-   three pictures and says which pixel is which gray.
+   four pictures and says which pixel is which gray.
 
    Each is a value rather than a rule alone, because a class cannot be put on
    a pseudo-element and some surfaces are drawn as one. Whatever draws an edge
@@ -494,6 +509,7 @@ body {
   --sunken: var(--edge-sunken) 2 / 2px / 0 stretch;
   --raised: var(--edge-raised) 2 / 2px / 0 stretch;
   --groove: var(--edge-groove) 2 / 2px / 0 stretch;
+  --slot: var(--edge-slot) 2 / 2px / 0 stretch;
 }
 
 .sunken,

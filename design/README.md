@@ -8,7 +8,7 @@ Two other drafts were tried and not taken up, one showing the back of the cube a
 
 ## Where the pictures come from
 
-The NeXTSTEP draft draws nothing itself but the boards the Info window wears, which NeXTSTEP has no picture of, the three edges its surfaces are built from, and the icon a PNG file wears. Its own mark is the Previously website's. Its icons are the original files out of a NeXTSTEP 3.3 disk image, and its window buttons and dock marks are cut from a screenshot of the running system, because NeXTSTEP drew those in PostScript and they exist as no file at all.
+The NeXTSTEP draft draws nothing itself but the boards the Info window wears, which NeXTSTEP has no picture of, the four edges its surfaces are built from, and the icon a PNG file wears. Its own mark is the Previously website's. Its icons are the original files out of a NeXTSTEP 3.3 disk image, and its window buttons and dock marks are cut from a screenshot of the running system, because NeXTSTEP drew those in PostScript and they exist as no file at all.
 
 Eleven tools do that work:
 
@@ -21,7 +21,7 @@ Eleven tools do that work:
 | `makepng.py` | Draws the icon a PNG file wears on NeXT's own TIFF sheet, because NeXTSTEP has none for a format that came later. |
 | `boards.py` | Draws the four Raspberry Pi boards the Info window and Activity Monitor show. |
 | `edges.py` | Draws the sunken, the raised and the grooved edge in the grays `kit/base.css` declares. |
-| `controls.py` | Cuts NeXTSTEP's switch and radio button, off and on, a knob's dimple and the scroller's arrows out of the two grabs of Preferences in `grabs/`, and a browser's folder arrow on a plain and on a chosen row out of the grab of Edit's Open panel there, into `../admin/web/parts/`. |
+| `controls.py` | Cuts NeXTSTEP's switch and radio button, off and on, a scroller knob's dimple, the scroller's arrows and a slider's knob out of the three grabs of Preferences in `grabs/`, and a browser's folder arrow on a plain and on a chosen row out of the grab of Edit's Open panel there, into `../admin/web/parts/`. |
 | `signs.py` | Draws the information sign and the warning triangle a notification wears beside the Workspace's stop sign, and paints the triangle into a PNG file from the same shapes. |
 | `mark.py` | Fetches the Previously mark, the icon of its tab and the pictures shown while the Pi starts and shuts down from the website, and writes the admin's copies into `../admin/web/parts/` and `../admin/packaging/`. |
 | `wordmark.py` | Draws the wordmark, the name as every place shows it as a mark, out of Bitcount Grid Single. |
@@ -94,7 +94,7 @@ python3 build.py
 
 ## The edges
 
-NeXTSTEP lit its surfaces from the top left, and every edge in it is two lines of its grays: a sunken field, a raised button, and the groove around a titled group. `edges.py` draws each as a small picture into `../admin/web/parts/`, as `edge-sunken.svg`, `edge-raised.svg` and `edge-groove.svg`, and `kit/base.css` lays it round a box as a border image two pixels wide over a border of one.
+NeXTSTEP lit its surfaces from the top left, and almost every edge in it is two lines of its grays: a sunken field, a raised button, and the groove around a titled group. A slider's trough is the exception, a slot with one black line on the top and left and one white line on the bottom and right. `edges.py` draws each as a small picture into `../admin/web/parts/`, as `edge-sunken.svg`, `edge-raised.svg`, `edge-groove.svg` and `edge-slot.svg`, and `kit/base.css` lays it round a box as a border image two pixels wide over a border of one.
 
 They are pictures because a border and an inset shadow beside it come apart in WebKit. It rounds a border's width down to whole device pixels and draws the shadow from the unrounded edge, so at 125%, 150% and 175% the background shows between the two lines. A border image draws both from the outer edge of the box. `../admin/tests/test_edges.py` fails when a rule puts a border and an inset shadow on the same side again, and when a picture no longer matches what `edges.py` draws. Run it again whenever a gray in `kit/base.css` changes:
 
@@ -200,7 +200,7 @@ The pictures in `../admin/web/parts/` are NeXT's, and NeXT's assets belong to Ap
 
 Fourteen are read out of the Workspace Manager's own bundle in a NeXTSTEP 3.3 disk image, and eight more out of Terminal.app, Preferences.app, Installer.app, Grab.app and Preview.app in the same image. Three are cut from a screenshot of the running system, because NeXTSTEP drew its window buttons and dock marks in PostScript and they exist as no file at all. Two come from the boot ROM, through the emulator's own grab, and the color machine is the machine icon with its screen lit.
 
-The four circuit boards in `board-*.svg` are this repository's own, apart from the logo on their processors, which is NeXT's. So are the three edges in `edge-*.svg`. `Previously.png` is the website's mark, which is NeXT's cube logo with a circuit board in place of the N.
+The four circuit boards in `board-*.svg` are this repository's own, apart from the logo on their processors, which is NeXT's. So are the four edges in `edge-*.svg`. `Previously.png` is the website's mark, which is NeXT's cube logo with a circuit board in place of the N.
 
 The tools are ours and hold none of it. `extract.py`, `bootpicture.py`, `ufs.py` and `nxtiff.py` know how to read a NeXT filesystem, a NeXT TIFF and a NeXT screen, which is a description of formats rather than a copy of anything.
 

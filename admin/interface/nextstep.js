@@ -4254,7 +4254,7 @@ class NxSlider extends HTMLElement {
         /* Under the middle of the knob when it stands on this step, which is
            half a knob in plus that step's share of the room it travels. */
         tick.style.left =
-          `calc(var(--slider-knob) / 2 + (100% - var(--slider-knob)) * ${at / last})`;
+          `calc(var(--slider-knob-width) / 2 + (100% - var(--slider-knob-width)) * ${at / last})`;
         return tick;
       })));
   }
@@ -4288,7 +4288,7 @@ class NxSlider extends HTMLElement {
        pixels the way a box is, and a knob standing half a pixel along is
        drawn blurred across two. */
     this.knob.style.transform =
-      `translateX(round(nearest, calc((100cqw - var(--slider-knob)) * ${at / last}), 1px))`;
+      `translateX(round(nearest, calc((100cqw - var(--slider-knob-width)) * ${at / last}), 1px))`;
     this.setAttribute("aria-valuenow", String(at));
     this.setAttribute("aria-valuetext", this.steps[at]?.label ?? "");
 

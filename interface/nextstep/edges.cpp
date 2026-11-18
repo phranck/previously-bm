@@ -1,6 +1,6 @@
 /**
  * @file edges.cpp
- * @brief The three edges of the kit: see `edges.hpp`.
+ * @brief The four edges of the kit: see `edges.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -33,6 +33,8 @@ const kit::EdgePattern &PatternOf(Edge edge) {
       return kit::kEdgeSunken;
     case Edge::Raised:
       return kit::kEdgeRaised;
+    case Edge::Slot:
+      return kit::kEdgeSlot;
     case Edge::Groove:
       break;
   }

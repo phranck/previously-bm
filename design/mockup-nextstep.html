@@ -266,23 +266,29 @@
      either side. */
   --field-pad-block: 3px;
   --field-pad-inline: 5px;
-  /* A scroller's and a slider's parts: the dimple on a knob, NeXTSTEP's 6 by 6,
-     set a pixel short of the knob's middle as the original is; an arrow, 9 by
-     9; and the trough, a checker of the dark and the light gray two pixels on
-     a side, which reads as a gray halfway between them. */
+  /* A scroller's parts: the dimple on its knob, NeXTSTEP's 6 by 6, set a
+     pixel short of the knob's middle as the original is; an arrow, 9 by 9;
+     and the trough, which a slider shares, a checker of the dark and the
+     light gray two pixels on a side, which reads as a gray halfway between
+     them. */
   --dimple-size: 6px;
   --arrow-size: 9px;
   --trough: repeating-conic-gradient(var(--dark) 0 25%, var(--light) 0 50%) 0 0 / 2px 2px;
-  /* A slider: its knob 22 wide, 8 px from the unit beside it, and the ticks
-     over it 2 px above the trough, each a dark line 1 px wide and 3 long. */
   /* The least a scroller's knob is, however much there is to scroll: below it
      the knob is no longer a target. */
   --smallest-knob: 16px;
-  --slider-knob: 22px;
+  /* A slider: its knob NeXTSTEP's own picture (`--slider-knob`), 19 wide, 8 px
+     from the unit beside it, and the ticks over it 2 px above the trough, each
+     a dark line 1 px wide and 3 long. */
+  --slider-knob-width: 19px;
+  /* Where a slider's checker starts inside its slot: 1 px along, so the top
+     left pixel is dark as in NeXTSTEP's sliders, where a scroller's trough
+     starts light. */
+  --slider-trough-phase: 1px;
   --slider-gap: 8px;
   /* The slider's trough, its edge included, and the line of the unit beside
-     it: 18 px. */
-  --slider-height: 18px;
+     it: 16 px, NeXTSTEP's 14 of checker and knob inside a one-pixel edge. */
+  --slider-height: 16px;
   --tick-gap: 2px;
   --tick-line: 1px;
   --tick-length: 3px;
@@ -354,6 +360,7 @@
   --dock-marks: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA0AAAACCAYAAACDvVapAAAAHUlEQVR4nGNgYGD4D8IgwIAAeMWYwDwUOagKPGIAV9Ea6OGY6DAAAAAASUVORK5CYII=");
   --edge-groove: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNCIgaGVpZ2h0PSIxNCIgdmlld0JveD0iMCAwIDE0IDE0IiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPgogIDwhLS0gR2VuZXJhdGVkIGJ5IGRlc2lnbi9lZGdlcy5weS4gRG8gbm90IGVkaXQgYnkgaGFuZDogY2hhbmdlIHRoZSBwYXR0ZXJuIHRoZXJlIGFuZCBydW4gaXQuIC0tPgogIDxwYXRoIGZpbGw9IiNmZmZmZmYiIGQ9Ik0xMyAwaDF2MWgtMXpNMSAxaDF2MWgtMXpNMiAxaDF2MWgtMXpNMyAxaDF2MWgtMXpNNCAxaDF2MWgtMXpNNSAxaDF2MWgtMXpNNiAxaDF2MWgtMXpNNyAxaDF2MWgtMXpNOCAxaDF2MWgtMXpNOSAxaDF2MWgtMXpNMTAgMWgxdjFoLTF6TTExIDFoMXYxaC0xek0xMiAxaDF2MWgtMXpNMTMgMWgxdjFoLTF6TTEgMmgxdjFoLTF6TTEzIDJoMXYxaC0xek0xIDNoMXYxaC0xek0xMyAzaDF2MWgtMXpNMSA0aDF2MWgtMXpNMTMgNGgxdjFoLTF6TTEgNWgxdjFoLTF6TTEzIDVoMXYxaC0xek0xIDZoMXYxaC0xek0xMyA2aDF2MWgtMXpNMSA3aDF2MWgtMXpNMTMgN2gxdjFoLTF6TTEgOGgxdjFoLTF6TTEzIDhoMXYxaC0xek0xIDloMXYxaC0xek0xMyA5aDF2MWgtMXpNMSAxMGgxdjFoLTF6TTEzIDEwaDF2MWgtMXpNMSAxMWgxdjFoLTF6TTEzIDExaDF2MWgtMXpNMSAxMmgxdjFoLTF6TTEzIDEyaDF2MWgtMXpNMSAxM2gxdjFoLTF6TTIgMTNoMXYxaC0xek0zIDEzaDF2MWgtMXpNNCAxM2gxdjFoLTF6TTUgMTNoMXYxaC0xek02IDEzaDF2MWgtMXpNNyAxM2gxdjFoLTF6TTggMTNoMXYxaC0xek05IDEzaDF2MWgtMXpNMTAgMTNoMXYxaC0xek0xMSAxM2gxdjFoLTF6TTEyIDEzaDF2MWgtMXpNMTMgMTNoMXYxaC0xeiIvPgogIDxwYXRoIGZpbGw9IiM1NTU1NTUiIGQ9Ik0wIDBoMXYxaC0xek0xIDBoMXYxaC0xek0yIDBoMXYxaC0xek0zIDBoMXYxaC0xek00IDBoMXYxaC0xek01IDBoMXYxaC0xek02IDBoMXYxaC0xek03IDBoMXYxaC0xek04IDBoMXYxaC0xek05IDBoMXYxaC0xek0xMCAwaDF2MWgtMXpNMTEgMGgxdjFoLTF6TTEyIDBoMXYxaC0xek0wIDFoMXYxaC0xek0wIDJoMXYxaC0xek0xMiAyaDF2MWgtMXpNMCAzaDF2MWgtMXpNMTIgM2gxdjFoLTF6TTAgNGgxdjFoLTF6TTEyIDRoMXYxaC0xek0wIDVoMXYxaC0xek0xMiA1aDF2MWgtMXpNMCA2aDF2MWgtMXpNMTIgNmgxdjFoLTF6TTAgN2gxdjFoLTF6TTEyIDdoMXYxaC0xek0wIDhoMXYxaC0xek0xMiA4aDF2MWgtMXpNMCA5aDF2MWgtMXpNMTIgOWgxdjFoLTF6TTAgMTBoMXYxaC0xek0xMiAxMGgxdjFoLTF6TTAgMTFoMXYxaC0xek0xMiAxMWgxdjFoLTF6TTAgMTJoMXYxaC0xek0yIDEyaDF2MWgtMXpNMyAxMmgxdjFoLTF6TTQgMTJoMXYxaC0xek01IDEyaDF2MWgtMXpNNiAxMmgxdjFoLTF6TTcgMTJoMXYxaC0xek04IDEyaDF2MWgtMXpNOSAxMmgxdjFoLTF6TTEwIDEyaDF2MWgtMXpNMTEgMTJoMXYxaC0xek0xMiAxMmgxdjFoLTF6TTAgMTNoMXYxaC0xeiIvPgo8L3N2Zz4K");
   --edge-raised: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNCIgaGVpZ2h0PSIxNCIgdmlld0JveD0iMCAwIDE0IDE0IiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPgogIDwhLS0gR2VuZXJhdGVkIGJ5IGRlc2lnbi9lZGdlcy5weS4gRG8gbm90IGVkaXQgYnkgaGFuZDogY2hhbmdlIHRoZSBwYXR0ZXJuIHRoZXJlIGFuZCBydW4gaXQuIC0tPgogIDxwYXRoIGZpbGw9IiNmZmZmZmYiIGQ9Ik0wIDBoMXYxaC0xek0xIDBoMXYxaC0xek0yIDBoMXYxaC0xek0zIDBoMXYxaC0xek00IDBoMXYxaC0xek01IDBoMXYxaC0xek02IDBoMXYxaC0xek03IDBoMXYxaC0xek04IDBoMXYxaC0xek05IDBoMXYxaC0xek0xMCAwaDF2MWgtMXpNMTEgMGgxdjFoLTF6TTEyIDBoMXYxaC0xek0wIDFoMXYxaC0xek0wIDJoMXYxaC0xek0wIDNoMXYxaC0xek0wIDRoMXYxaC0xek0wIDVoMXYxaC0xek0wIDZoMXYxaC0xek0wIDdoMXYxaC0xek0wIDhoMXYxaC0xek0wIDloMXYxaC0xek0wIDEwaDF2MWgtMXpNMCAxMWgxdjFoLTF6TTAgMTJoMXYxaC0xek0wIDEzaDF2MWgtMXoiLz4KICA8cGF0aCBmaWxsPSIjNTU1NTU1IiBkPSJNMTIgMWgxdjFoLTF6TTEyIDJoMXYxaC0xek0xMiAzaDF2MWgtMXpNMTIgNGgxdjFoLTF6TTEyIDVoMXYxaC0xek0xMiA2aDF2MWgtMXpNMTIgN2gxdjFoLTF6TTEyIDhoMXYxaC0xek0xMiA5aDF2MWgtMXpNMTIgMTBoMXYxaC0xek0xMiAxMWgxdjFoLTF6TTEgMTJoMXYxaC0xek0yIDEyaDF2MWgtMXpNMyAxMmgxdjFoLTF6TTQgMTJoMXYxaC0xek01IDEyaDF2MWgtMXpNNiAxMmgxdjFoLTF6TTcgMTJoMXYxaC0xek04IDEyaDF2MWgtMXpNOSAxMmgxdjFoLTF6TTEwIDEyaDF2MWgtMXpNMTEgMTJoMXYxaC0xek0xMiAxMmgxdjFoLTF6Ii8+CiAgPHBhdGggZmlsbD0iIzAwMDAwMCIgZD0iTTEzIDBoMXYxaC0xek0xMyAxaDF2MWgtMXpNMTMgMmgxdjFoLTF6TTEzIDNoMXYxaC0xek0xMyA0aDF2MWgtMXpNMTMgNWgxdjFoLTF6TTEzIDZoMXYxaC0xek0xMyA3aDF2MWgtMXpNMTMgOGgxdjFoLTF6TTEzIDloMXYxaC0xek0xMyAxMGgxdjFoLTF6TTEzIDExaDF2MWgtMXpNMTMgMTJoMXYxaC0xek0xIDEzaDF2MWgtMXpNMiAxM2gxdjFoLTF6TTMgMTNoMXYxaC0xek00IDEzaDF2MWgtMXpNNSAxM2gxdjFoLTF6TTYgMTNoMXYxaC0xek03IDEzaDF2MWgtMXpNOCAxM2gxdjFoLTF6TTkgMTNoMXYxaC0xek0xMCAxM2gxdjFoLTF6TTExIDEzaDF2MWgtMXpNMTIgMTNoMXYxaC0xek0xMyAxM2gxdjFoLTF6Ii8+Cjwvc3ZnPgo=");
+  --edge-slot: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNCIgaGVpZ2h0PSIxNCIgdmlld0JveD0iMCAwIDE0IDE0IiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPgogIDwhLS0gR2VuZXJhdGVkIGJ5IGRlc2lnbi9lZGdlcy5weS4gRG8gbm90IGVkaXQgYnkgaGFuZDogY2hhbmdlIHRoZSBwYXR0ZXJuIHRoZXJlIGFuZCBydW4gaXQuIC0tPgogIDxwYXRoIGZpbGw9IiNmZmZmZmYiIGQ9Ik0xMyAxaDF2MWgtMXpNMTMgMmgxdjFoLTF6TTEzIDNoMXYxaC0xek0xMyA0aDF2MWgtMXpNMTMgNWgxdjFoLTF6TTEzIDZoMXYxaC0xek0xMyA3aDF2MWgtMXpNMTMgOGgxdjFoLTF6TTEzIDloMXYxaC0xek0xMyAxMGgxdjFoLTF6TTEzIDExaDF2MWgtMXpNMTMgMTJoMXYxaC0xek0xIDEzaDF2MWgtMXpNMiAxM2gxdjFoLTF6TTMgMTNoMXYxaC0xek00IDEzaDF2MWgtMXpNNSAxM2gxdjFoLTF6TTYgMTNoMXYxaC0xek03IDEzaDF2MWgtMXpNOCAxM2gxdjFoLTF6TTkgMTNoMXYxaC0xek0xMCAxM2gxdjFoLTF6TTExIDEzaDF2MWgtMXpNMTIgMTNoMXYxaC0xek0xMyAxM2gxdjFoLTF6Ii8+CiAgPHBhdGggZmlsbD0iIzAwMDAwMCIgZD0iTTAgMGgxdjFoLTF6TTEgMGgxdjFoLTF6TTIgMGgxdjFoLTF6TTMgMGgxdjFoLTF6TTQgMGgxdjFoLTF6TTUgMGgxdjFoLTF6TTYgMGgxdjFoLTF6TTcgMGgxdjFoLTF6TTggMGgxdjFoLTF6TTkgMGgxdjFoLTF6TTEwIDBoMXYxaC0xek0xMSAwaDF2MWgtMXpNMTIgMGgxdjFoLTF6TTEzIDBoMXYxaC0xek0wIDFoMXYxaC0xek0wIDJoMXYxaC0xek0wIDNoMXYxaC0xek0wIDRoMXYxaC0xek0wIDVoMXYxaC0xek0wIDZoMXYxaC0xek0wIDdoMXYxaC0xek0wIDhoMXYxaC0xek0wIDloMXYxaC0xek0wIDEwaDF2MWgtMXpNMCAxMWgxdjFoLTF6TTAgMTJoMXYxaC0xek0wIDEzaDF2MWgtMXoiLz4KPC9zdmc+Cg==");
   --edge-sunken: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNCIgaGVpZ2h0PSIxNCIgdmlld0JveD0iMCAwIDE0IDE0IiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPgogIDwhLS0gR2VuZXJhdGVkIGJ5IGRlc2lnbi9lZGdlcy5weS4gRG8gbm90IGVkaXQgYnkgaGFuZDogY2hhbmdlIHRoZSBwYXR0ZXJuIHRoZXJlIGFuZCBydW4gaXQuIC0tPgogIDxwYXRoIGZpbGw9IiNmZmZmZmYiIGQ9Ik0xMyAwaDF2MWgtMXpNMTMgMWgxdjFoLTF6TTEzIDJoMXYxaC0xek0xMyAzaDF2MWgtMXpNMTMgNGgxdjFoLTF6TTEzIDVoMXYxaC0xek0xMyA2aDF2MWgtMXpNMTMgN2gxdjFoLTF6TTEzIDhoMXYxaC0xek0xMyA5aDF2MWgtMXpNMTMgMTBoMXYxaC0xek0xMyAxMWgxdjFoLTF6TTEzIDEyaDF2MWgtMXpNMSAxM2gxdjFoLTF6TTIgMTNoMXYxaC0xek0zIDEzaDF2MWgtMXpNNCAxM2gxdjFoLTF6TTUgMTNoMXYxaC0xek02IDEzaDF2MWgtMXpNNyAxM2gxdjFoLTF6TTggMTNoMXYxaC0xek05IDEzaDF2MWgtMXpNMTAgMTNoMXYxaC0xek0xMSAxM2gxdjFoLTF6TTEyIDEzaDF2MWgtMXpNMTMgMTNoMXYxaC0xeiIvPgogIDxwYXRoIGZpbGw9IiM1NTU1NTUiIGQ9Ik0wIDBoMXYxaC0xek0xIDBoMXYxaC0xek0yIDBoMXYxaC0xek0zIDBoMXYxaC0xek00IDBoMXYxaC0xek01IDBoMXYxaC0xek02IDBoMXYxaC0xek03IDBoMXYxaC0xek04IDBoMXYxaC0xek05IDBoMXYxaC0xek0xMCAwaDF2MWgtMXpNMTEgMGgxdjFoLTF6TTEyIDBoMXYxaC0xek0wIDFoMXYxaC0xek0wIDJoMXYxaC0xek0wIDNoMXYxaC0xek0wIDRoMXYxaC0xek0wIDVoMXYxaC0xek0wIDZoMXYxaC0xek0wIDdoMXYxaC0xek0wIDhoMXYxaC0xek0wIDloMXYxaC0xek0wIDEwaDF2MWgtMXpNMCAxMWgxdjFoLTF6TTAgMTJoMXYxaC0xek0wIDEzaDF2MWgtMXoiLz4KICA8cGF0aCBmaWxsPSIjMDAwMDAwIiBkPSJNMSAxaDF2MWgtMXpNMiAxaDF2MWgtMXpNMyAxaDF2MWgtMXpNNCAxaDF2MWgtMXpNNSAxaDF2MWgtMXpNNiAxaDF2MWgtMXpNNyAxaDF2MWgtMXpNOCAxaDF2MWgtMXpNOSAxaDF2MWgtMXpNMTAgMWgxdjFoLTF6TTExIDFoMXYxaC0xek0xMiAxaDF2MWgtMXpNMSAyaDF2MWgtMXpNMSAzaDF2MWgtMXpNMSA0aDF2MWgtMXpNMSA1aDF2MWgtMXpNMSA2aDF2MWgtMXpNMSA3aDF2MWgtMXpNMSA4aDF2MWgtMXpNMSA5aDF2MWgtMXpNMSAxMGgxdjFoLTF6TTEgMTFoMXYxaC0xek0xIDEyaDF2MWgtMXoiLz4KPC9zdmc+Cg==");
   --floppy: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAEkElEQVR4nOVa63HbMAxGel2AK2gFdwRlBHmEeAR5hGqEeARrBY0QjWCtwBHS4wMgAEGyc40t94ofZkhJJIAPIB4twD9OL3xyuVw+8W8PAMNpgl1dpYlLi3VTfTsT+/0emqaB3W5Ha3hkfP56gHEaBK9IP4n5j8vn4dABeAfgfNxhGE/QjG2ep/W6eYdxmgCm8Ep6b0o/aR4ovhp+MhNZeBzxCMjzcRyhrhvY7w/ieXkl7huU+7IoQPgon8xOCH/6yEwcUSfxFQ+eCeHZifG9Ko+Qvns9/BIHB403TQtQpfPi+Zx5NoafalfDNA4zIUiAxFpgljET1iNTSQgSyuPzFc3jdwRDYhrpfD5DPwy0LyKSj8gIZOXlsap2ME1jEGIPAH147we3Oa0JkiwjQIvZbKIcdCLTvEPzYaNBLrxcubQ/IVv4Cd8lfSQhilckfQgBUGNkBpkvxJIjQDaPSKDmcZ9sNsg8CakFcKj58H7eCjWfbb/M8Q1JBQGUXCGAmk9MSB9Y1Xz2AfQhmxzbn8DO63nMGjIQkAKQxXDb1z6QNXCT5g3kNPls2+gDqHH0xbRf1pgYLQRIsxIR0wfWNM9G8qklH/Doc27R5hPLnJklBITm/aoPXLP54ktFswsSgPSBORKkXn8NAW7zzPEsH1izea35r/gAcM0L5MpVrEnGAWbrQsOGLet7np4zxIh552MMCHf/mg8Au32E5hmiiwLwOIDBgyTjzMTrr0RYy+b57YPzt7aFcZjKbYNByhUfkLcNO58s2a0gQLafIx/YPtD3PRyPRzvm/8XoihqZ5ktwKAhLASiv+LhcPo/7joIGCjGMPby/n+cJ1jfPu64zbZwsKCM3TSPkVCJQL3xARMD8cV01cDr1CnZLkxJ5Bp5Sih5BKnVB80vxRMSBtGkZy22Ah7DbQQlBtixsFjXHbRxH654HYfM8PM/ikBbAykHE/Tsb9a2T1vk9LnOZ/BxH854H2p/nZnQhXIsDHE4RiVllIuKCGPk+RkTF+CLueVjUvI4joh5hpHyAFRFpu/jxMMXU+2HkIcTFXWberlNmAsw0Hykx39StCEoiLtxp3rzt4HjoJAIUL1ZyIW7r45iYl/ewe8i8P43w9rud+dKVmljbvKyJ26a9S1cCaegn6PqO2byqT4ycUNUD+rYpOc+9mQ8U9g/nUC5lZMnr9YC+bfJSEP/ezCPFczQCnL91HygI6HrgoeQ0AjpXWqwHrHvdjoB3Jc8QiAtGxF7ygZL/5/WFPPxhCEDi68aaWFdULHXcGAG42pVQlc+z+MDXamKjM7e9D/jVmlj6gLb9Z/ABHxbmORCS3Rs1+kJbIQC8U7caiY18/il8wBe+LDOye6O8EtvaB9wXcqF5b/JJfMBhonpLTSwqqe19wDME3E01sejHb+8Djmpiux6Y50KiH/8sPuBUr3QtF8ojrT+DD4DuYqzUA2afZmMEHOtqXK8H0g6yyt/aB+AWBBb68dv7gLf7SLqoH4fQNPXYPCUa+lPs7afmK+uyppPuNPepHzX0sxpdk/X/D8q/Rj8/9T+sxQ0Ygf+W/gBvb/whClfymwAAAABJRU5ErkJggg==");
   --folder: url("data:image/png;base64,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");
@@ -373,6 +380,7 @@
   --sign-alert: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAD0AAAAwCAYAAACi/HI3AAABtUlEQVR4nO2a4W3DIBCFuScv0K7SXbpCR0hHaEboCt2lq7QjXEWUVhENNpjjHSh5kvMjYODpO+CwHcJdtyEh9qUDjIHa4cnwITxcLTyGb6pxsDrKGT6X5aJgWtNaVEmVZlw8w9orzNG7g1LD57o6u2ldK3z6eHcLc3hQzhmOepXHMKtpzRVEw5/PL6fLizZGmMts2vCg/Csv2hiNMoP2wqb8pl//zKUR8NeYqoqIDE/6sEI5NZz7rzdteMzlVOy5DU/KXrThTdmDthi1o9co5xavnNYWNcvDCAzaoBwSLGkLm3K6A6VeGLTReD/1iYcVbbSMIf5YzOVLxXtyi5rVSg7vdHNHn+plWnMFLZRLaFuEOdiJSKl6JizwSERK1Ys2RqTcmzZGpdyTNmpvsN6iPLawpaKuSWJgfVLc86BBatpnU+6Vni6F9eyS/Y3cm0EbpRU9KVvPbYx2qNirmpUcrZRrFcd2edXKgja2xhgmUiltMClbqZX2YjEIxptGy5VcttpISa+9ZvVQGnFxld8yvbR2MqMQblDYKKd/2DYE6SP5w7YWlWaGUtog8zuvFvV4tXtXmFQ/ghU0ZxqRLYcAAAAASUVORK5CYII=");
   --sign-alert: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2MSIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDYxIDQ4IiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPgogIDwhLS0gR2VuZXJhdGVkIGJ5IGRlc2lnbi9zaWducy5weS4gRG8gbm90IGVkaXQgYnkgaGFuZDogY2hhbmdlIGEgbnVtYmVyIHRoZXJlIGFuZCBydW4gaXQuIC0tPgogIDxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDYgMCkiPgogICAgPHBvbHlnb24gcG9pbnRzPSIyNCw3IDQyLDQxIDYsNDEiIGZpbGw9IiMwMDAiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSI4IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgtMSAtMSkiLz4KICAgIDxwb2x5Z29uIHBvaW50cz0iMjQsNyA0Miw0MSA2LDQxIiBmaWxsPSIjZmZmIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iOCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMSAxKSIvPgogICAgPHBvbHlnb24gcG9pbnRzPSIyNCw3IDQyLDQxIDYsNDEiIGZpbGw9IiM3NzAwMTEiIHN0cm9rZT0iIzc3MDAxMSIgc3Ryb2tlLXdpZHRoPSI4IiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CiAgICA8cG9seWdvbiBwb2ludHM9IjI0LDguNSA0MS41LDQwLjUgNi41LDQwLjUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2FhYSIgc3Ryb2tlLXdpZHRoPSIxIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CiAgICA8cG9seWdvbiBwb2ludHM9IjI0LDE2LjUgMzUsMzYuNSAxMywzNi41IiBmaWxsPSIjZmZmIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgogICAgPGcgZmlsbD0iIzAwMCI+PHJlY3QgeD0iMjIiIHk9IjIxIiB3aWR0aD0iNCIgaGVpZ2h0PSIxMCIvPjxyZWN0IHg9IjIyIiB5PSIzMyIgd2lkdGg9IjQiIGhlaWdodD0iMyIvPjwvZz4KICA8L2c+Cjwvc3ZnPgo=");
   --sign-info: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2MSIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDYxIDQ4IiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPgogIDwhLS0gR2VuZXJhdGVkIGJ5IGRlc2lnbi9zaWducy5weS4gRG8gbm90IGVkaXQgYnkgaGFuZDogY2hhbmdlIGEgbnVtYmVyIHRoZXJlIGFuZCBydW4gaXQuIC0tPgogIDxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDYgMCkiPgogICAgPHBhdGggZD0iTTUgMkg0M0w0NiA1VjQzTDQzIDQ2SDVMMiA0M1Y1WiIgZmlsbD0iIzAwMCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoLTEgLTEpIi8+CiAgICA8cGF0aCBkPSJNNSAySDQzTDQ2IDVWNDNMNDMgNDZINUwyIDQzVjVaIiBmaWxsPSIjZmZmIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxIDEpIi8+CiAgICA8cGF0aCBkPSJNNSAySDQzTDQ2IDVWNDNMNDMgNDZINUwyIDQzVjVaIiBmaWxsPSIjMTAzNzdhIi8+CiAgICA8cGF0aCBkPSJNNi41IDQuNUg0MS41TDQzLjUgNi41VjQxLjVMNDEuNSA0My41SDYuNUw0LjUgNDEuNVY2LjVaIiBmaWxsPSJub25lIiBzdHJva2U9IiNhYWEiLz4KICAgIDxnIGZpbGw9IiNmZmYiPjxyZWN0IHg9IjIxIiB5PSI5IiB3aWR0aD0iNiIgaGVpZ2h0PSI2Ii8+PHJlY3QgeD0iMjEiIHk9IjE4IiB3aWR0aD0iNiIgaGVpZ2h0PSIxOCIvPjxyZWN0IHg9IjE4IiB5PSIxOCIgd2lkdGg9IjMiIGhlaWdodD0iMyIvPjxyZWN0IHg9IjE4IiB5PSIzNSIgd2lkdGg9IjEyIiBoZWlnaHQ9IjMiLz48L2c+CiAgPC9nPgo8L3N2Zz4K");
+  --slider-knob: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABMAAAAOCAIAAABCerDeAAAAQElEQVR4nO3MQQoAIQxD0U/xiu0hm0MquBgYRhHdOm+ZkFD3uTtQ6CTxJikzv/nDOGX/csEuWRYgIoaduuPrqQbGX0DuXQUROgAAAABJRU5ErkJggg==");
   --stop: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAD0AAAAwCAYAAACi/HI3AAAB40lEQVR4nOWagXHDIAxFhS4LpKtkFrKCR0hGaEboCvYsXqUZgZ7SOuWoU2P4suH4dz7nbKTwIgmwA1GDMkp+LcjPQJXIEpEDHsVH2hJRf6Ej1OmN7tB+Gi3gU/+R7XA8dyrgRgvY73CqQj8ocC4VWCR+/Iy50NGVAG21gDXBuWRgLXAuHVgDnGsARoNzLcBIcK4JGAXOtQEjwLlG4FxwXvMlJQG/AnfOuS1WZNWJqUExNagDwonUlLXfL0uGYXjW/bv7nG1/NW9/7ELbOfvw/m6RPgUdl88xz9KhXYxtrG91aPvTcYneFMG5a6/aSPTkmpz9676W7u9e09cAdElTui6lLXKq5FwHUwSk/uRApN+ckH4PuQ4eEeh/0+5x7rGR8Qe06UfePb3Hczdbr2ihRu8DKgpr6nhuaftf+qb63qymY1PQH43Fzh/NtcW5DiRKfkdjUzC0W2NbxIpsPHc0Urc6PVPtcsXUoJgaFFOD4og2z9FmaWrZQylvcziynbnRvTjwEFimPmOMQaa3KQk8FTilposAzwFOHch2Bc8Fzhm9dwFHAOdOWZuCo4AR8/Qm4Ehg1OJEFRwNjFyRqYBrAGvsI3NaW6pQwFrbJJ/gKCGBtR44TMnAmhtio/4yjREamFrVF4JqdB7sF/RyAAAAAElFTkSuQmCC");
   --switch-on: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA8AAAAPCAIAAAC0tAIdAAAAY0lEQVR4nJ3SUQrAIAwD0GTsivGQ5pCO+eGYUyvLVz8eJdCylIK9kDwB2A6pqzlCJ6nNgZZEckur0vFuSSmlL42baEQH2vaM9lpSznlGe72m6PSavnRIAdyXbzUW7tE7f/InF1XjKSYKbDjHAAAAAElFTkSuQmCC");
   --switch: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA8AAAAPCAIAAAC0tAIdAAAAL0lEQVR4nGP8//8/A3GAkZGRhYGBYfXq1QSVrgarYWIgBTCNqh42YcJCZDohBwAAqEUJI9zd+5oAAAAASUVORK5CYII=");
@@ -436,10 +444,10 @@ body {
   border: var(--frame-line) solid var(--black);
 }
 
-/* --- the three edges everything in this interface is built from ---------- */
+/* --- the four edges everything in this interface is built from ----------- */
 
 /* NeXTSTEP lit its surfaces from the top left, and every edge in the system is
-   one of these three. All are measured off the original.
+   one of these four. All are measured off the original.
 
    The first two say that a surface sits lower or higher than what surrounds
    it, and the count of lines differs by side: the lit side of a sunken surface
@@ -456,6 +464,10 @@ body {
    Groove: outer #555555 on top and left with #ffffff below and right, and
    inside that #ffffff on top and left with #555555 below and right.
 
+   The fourth is the slot a slider's knob runs in, one line on every side.
+   Slot: #000000 on top and left and at the top right and bottom left
+   corners, #ffffff below and right, and inside it the trough itself.
+
    Each edge is one picture, laid round the box as a border image two pixels
    wide over a border of one. The outer line lies on the border and the inner
    one on the first pixel of the padding, and the box takes the room a one
@@ -464,7 +476,7 @@ body {
    and draws a shadow from the unrounded edge, so at 125%, 150% and 175% those
    two come apart and the background shows between them. A border image draws
    both lines from the outer edge of the box. ../../design/edges.py draws the
-   three pictures and says which pixel is which gray.
+   four pictures and says which pixel is which gray.
 
    Each is a value rather than a rule alone, because a class cannot be put on
    a pseudo-element and some surfaces are drawn as one. Whatever draws an edge
@@ -476,6 +488,7 @@ body {
   --sunken: var(--edge-sunken) 2 / 2px / 0 stretch;
   --raised: var(--edge-raised) 2 / 2px / 0 stretch;
   --groove: var(--edge-groove) 2 / 2px / 0 stretch;
+  --slot: var(--edge-slot) 2 / 2px / 0 stretch;
 }
 
 .sunken,
@@ -2028,10 +2041,10 @@ nx-scroller.browser {
 
 /* --- nx-slider ----------------------------------------------------------- */
 
-/* A knob in a trough, which is what NeXTSTEP gave anything read along a scale.
-   It is the scroller's own pair of parts laid on its side: the same checkered
-   trough, the same raised knob with a dimple in it, and the same grays, so this
-   needs nothing that is not already in the kit.
+/* A knob in a trough, which is what NeXTSTEP gave anything read along a scale,
+   drawn as NeXTSTEP 3.3's Preferences draws its sliders: a checkered trough
+   14 px high inside the slot's one line, black at its top and left and white
+   at its bottom and right, and a knob of two raised halves filling it.
 
    It moves between the values it is given rather than sliding freely, because
    every scale in this interface is a set of steps and nothing between them
@@ -2048,7 +2061,8 @@ nx-slider {
 
 /* The trough. Its checker of #555555 and #aaaaaa reads as a gray halfway
    between them, which is how a machine with four grays drew a fifth, and it is
-   what the scroller's own trough is filled with. */
+   what the scroller's own trough is filled with, here starting dark at the top
+   left as NeXTSTEP's sliders do. Round it runs the slot's single line. */
 nx-slider .trough {
   position: relative;
   /* So the knob's own travel can be stated as a share of the trough. Without
@@ -2057,20 +2071,21 @@ nx-slider .trough {
   container-type: inline-size;
   height: var(--slider-height);
   border: var(--edge-border) solid;
-  border-image: var(--sunken);
+  border-image: var(--slot);
   background: var(--trough);
+  background-position: var(--slider-trough-phase) 0;
   cursor: default;
 }
 
+/* The knob, NeXTSTEP's own picture: the trough's height inside its edge, and
+   wide enough to take hold of. */
 nx-slider .knob {
   position: absolute;
   top: 0;
   bottom: 0;
   left: 0;
-  width: var(--slider-knob);
-  background: var(--light);
-  border: var(--edge-border) solid;
-  border-image: var(--raised);
+  width: var(--slider-knob-width);
+  background: var(--slider-knob);
   /* Moved with a transform, so traveling between two steps costs the
      compositor and nothing else. */
   transition: transform var(--slide-time, 120ms) ease-out;
@@ -2079,19 +2094,6 @@ nx-slider .knob {
 /* While it is being dragged it follows the pointer, and a transition there
    would have it trailing behind the hand holding it. */
 nx-slider[dragging] .knob { transition: none; }
-
-/* The dimple, which is what you take hold of. The scroller's knob carries the
-   same one. */
-nx-slider .knob::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: var(--dimple-size);
-  height: var(--dimple-size);
-  margin: calc(var(--dimple-size) / -2) 0 0 calc(var(--dimple-size) / -2);
-  background: var(--dimple);
-}
 
 /* The ticks, one over each step, saying what the scale is made of before
    anybody touches it. Over rather than under, so the hand on the knob is not
@@ -2141,16 +2143,14 @@ nx-slider .tick::before {
 }
 
 /* A scale offering one step is a reading rather than a choice, so its knob
-   fills the trough and stays where it is. */
+   stays at the start and the trough takes no pointer. */
 nx-slider[fixed] .trough { cursor: auto; }
-nx-slider[fixed] .knob::after { display: none; }
 
 /* A slider that can't be used now, as a switch whose words turn gray: its
    trough light gray rather than the checker's half gray, as NeXTSTEP's
-   SliderCell fills a disabled bar with NX_LTGRAY, no tick standing out in
-   black as the one in force, and a knob without the dimple to take hold of. */
+   SliderCell fills a disabled bar with NX_LTGRAY, and no tick standing out
+   in black as the one in force. */
 nx-slider[disabled] .trough { cursor: auto; background: var(--light); }
-nx-slider[disabled] .knob::after { display: none; }
 nx-slider[disabled] .tick[chosen] { color: var(--dark); }
 
 /* Focus is drawn on the trough rather than on the knob, because the trough is
@@ -6662,7 +6662,7 @@ class NxSlider extends HTMLElement {
         /* Under the middle of the knob when it stands on this step, which is
            half a knob in plus that step's share of the room it travels. */
         tick.style.left =
-          `calc(var(--slider-knob) / 2 + (100% - var(--slider-knob)) * ${at / last})`;
+          `calc(var(--slider-knob-width) / 2 + (100% - var(--slider-knob-width)) * ${at / last})`;
         return tick;
       })));
   }
@@ -6696,7 +6696,7 @@ class NxSlider extends HTMLElement {
        pixels the way a box is, and a knob standing half a pixel along is
        drawn blurred across two. */
     this.knob.style.transform =
-      `translateX(round(nearest, calc((100cqw - var(--slider-knob)) * ${at / last}), 1px))`;
+      `translateX(round(nearest, calc((100cqw - var(--slider-knob-width)) * ${at / last}), 1px))`;
     this.setAttribute("aria-valuenow", String(at));
     this.setAttribute("aria-valuetext", this.steps[at]?.label ?? "");
 

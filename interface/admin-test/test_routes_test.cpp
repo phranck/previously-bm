@@ -17,6 +17,7 @@
 #include "interface/admin-frame/frame_rig.hpp"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-http/request_head.hpp"
+#include "interface/admin-kernel/prefix_switch.hpp"
 #include "interface/admin-test/test_machine.hpp"
 #include "interface/admin-test/test_routes.hpp"
 
@@ -53,6 +54,10 @@ constexpr std::size_t kBodyBytes = 256;
 constexpr std::size_t kHeadBytes = 2048;
 constexpr std::array<std::uint8_t, 5> kLogBytes{'l', 'o', 'g', '\n', '!'};
 constexpr std::array<unsigned char, 4> kPpmBytes{'P', '6', 0x00, 0xFF};
+/// What the fake machine's firmware settings hold.
+constexpr std::string_view kConfigBytes = "[all]\n#os_prefix=kernel\n";
+/// A new `config.txt` with the layout a kernel install needs: one prefix line, turned off as `sdcard/config.txt` ships it.
+constexpr std::string_view kReadyConfig = "[pi4]\narm_boost=1\n[all]\n#os_prefix=kernel\ncmdline=/cmdline.txt\n";
 
 /** @brief A machine that records what it was asked and gives the replies a test sets. */
 class FakeMachine final : public TestMachine {
@@ -63,6 +68,9 @@ public:
   TestApiReply card_reply{};                                    ///< What `Card()` gives; `200` by default.
   TestApiReply wifi_reply{};                                    ///< What `RemoveWifi()` gives; `200` by default.
   bool log_readable = true;                                     ///< Whether `OpenLog()` gives the log; `true` by default.
+  bool config_readable = true;                                  ///< Whether `OpenFirmwareConfig()` gives the file; `true` by default.
+  TestApiReply config_reply{};                                  ///< What `ReplaceFirmwareConfig()` gives; `200` by default.
+  std::string config_written;                                   ///< The text the last `ReplaceFirmwareConfig()` was given; empty at the start.
   std::optional<std::string_view> claim_code{"12345678"};       ///< What `ClaimCode()` gives; a code by default.
   ProfileStart start_outcome = ProfileStart::kStarted;          ///< What `StartProfile()` gives; `kStarted` by default.
   /// What `StopProfile()` gives; by default a stopped recording of `kStoppedPeriodUs`, with two of the machine's cores.
@@ -123,7 +131,7 @@ public:
     if (!log_readable) {
       return {.body = nullptr, .outcome = prvsly::admin::BodyOpen::kAbsent};
     }
-    Bodies::Lease *lease = m_Logs.Take();
+    Bodies::Lease *lease = m_Bodies.Take();
     if (lease == nullptr) {
       return {.body = nullptr, .outcome = prvsly::admin::BodyOpen::kBusy};
     }
@@ -139,6 +147,33 @@ public:
       return {.body = nullptr, .outcome = prvsly::admin::BodyOpen::kBusy};
     }
     return {.body = lease, .outcome = prvsly::admin::BodyOpen::kOpened};
+  }
+
+  /**
+   * @brief The firmware settings, in a body of its own that holds a copy of them.
+   * @return A body of `kConfigBytes`; `kAbsent` if `config_readable` is not set; `kBusy` if `kBodiesPerConnection` bodies are lent, the log's included.
+   */
+  prvsly::admin::OpenedBody OpenFirmwareConfig() override {
+    asked = "firmware-config";
+    if (!config_readable) {
+      return {.body = nullptr, .outcome = prvsly::admin::BodyOpen::kAbsent};
+    }
+    Bodies::Lease *lease = m_Bodies.Take();
+    if (lease == nullptr) {
+      return {.body = nullptr, .outcome = prvsly::admin::BodyOpen::kBusy};
+    }
+    if (!lease->Held().Assign(kConfigBytes)) {
+      lease->Release();
+      return {.body = nullptr, .outcome = prvsly::admin::BodyOpen::kBusy};
+    }
+    return {.body = lease, .outcome = prvsly::admin::BodyOpen::kOpened};
+  }
+
+  /** @brief Replaces the firmware settings. @param text The new file, kept in `config_written`. @return `config_reply`. */
+  TestApiReply ReplaceFirmwareConfig(std::string_view text) override {
+    asked = "replace-firmware-config";
+    config_written = std::string(text);
+    return config_reply;
   }
 
   /** @brief The claim code the machine shows. @return `claim_code`. */
@@ -231,7 +266,7 @@ private:
   /// The bodies the machine lends, one per connection the admin keeps.
   using Bodies = prvsly::admin::BodyLeases<prvsly::admin::HeldBytesBody, prvsly::admin::kBodiesPerConnection>;
 
-  Bodies m_Logs;                                              ///< The log's bodies lent to answers; none lent at the start.
+  Bodies m_Bodies;                                            ///< The log's and the firmware settings' bodies lent to answers; none lent at the start.
   bool m_bLarge = false;                                      ///< Whether screens and logs are large; `false` by default.
   unsigned m_nCalls = 0;                                      ///< The calls of `Screen()` and `OpenLog()` since `SetLarge()`; `0` by default.
   std::array<unsigned char, kLargeBytes> m_Capture{};         ///< The one buffer of large screens; all `0` by default.
@@ -427,6 +462,57 @@ bool RefusedByMachine(Rig &rig, Method method, std::string_view target, int stat
   return served.answer.Status() == status && served.answer.Reason() == reason && served.answer.Source() == nullptr;
 }
 
+void TestReadingTheFirmwareSettings() {
+  Rig rig;
+  const std::string path = "/api/test/firmware-config";
+  Check(rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession, kName,
+        "the firmware settings are read with GET and replaced with POST, both for a session");
+  Served shown;
+  Serve(rig.routes, Method::kGet, path, {}, shown);
+  std::string read(kConfigBytes.size() + 1, '\0');
+  Check(shown.answer.Status() == 200 && shown.answer.Source() != nullptr && rig.machine.asked == "firmware-config" && shown.Has("Content-Type: text/plain; charset=utf-8") &&
+            shown.Has("Content-Length: " + std::to_string(kConfigBytes.size())),
+        kName, "they are answered as plain text of their size");
+  Check(shown.answer.Source()->Read(0, read) == kConfigBytes.size() && read.substr(0, kConfigBytes.size()) == kConfigBytes, kName, "which reads the file's bytes");
+  Check(RefusedUnasked(rig, Method::kGet, path + "?board=pi4", {}, 400, "test.firmware-config-query"), kName, "a read with a query is refused");
+  Check(RefusedUnasked(rig, Method::kGet, path, "x", 400, "test.firmware-config-body"), kName, "a read with a body is refused");
+  rig.machine.config_readable = false;
+  Check(RefusedByMachine(rig, Method::kGet, path, 503, "test.firmware-config-unreadable"), kName, "a file the card cannot open is refused");
+  Rig busy;
+  std::array<Served, prvsly::admin::kBodiesPerConnection> held{};
+  for (Served &served : held) {
+    Serve(busy.routes, Method::kGet, path, {}, served);
+  }
+  Check(held.back().answer.Status() == 200 && RefusedByMachine(busy, Method::kGet, path, 503, prvsly::admin::kReasonBodiesBusy), kName,
+        "a read while every body of the machine is lent is busy");
+}
+
+void TestReplacingTheFirmwareSettings() {
+  Rig rig;
+  const std::string path = "/api/test/firmware-config";
+  Served replaced;
+  Serve(rig.routes, Method::kPost, path, kReadyConfig, replaced);
+  Check(replaced.answer.Status() == 200 && replaced.Has("{\"ok\":true}") && rig.machine.asked == "replace-firmware-config" && rig.machine.config_written == kReadyConfig, kName,
+        "a new file with the layout an install needs goes to the machine whole, and is answered ok");
+  std::string largest(kReadyConfig);
+  largest.append(prvsly::admin::kConfigBytesMax - largest.size(), '#');
+  Served at_the_limit;
+  Serve(rig.routes, Method::kPost, path, largest, at_the_limit);
+  Check(at_the_limit.answer.Status() == 200 && rig.machine.config_written.size() == prvsly::admin::kConfigBytesMax, kName, "a file of the most bytes an install reads is taken");
+  largest.push_back('#');
+  Check(RefusedUnasked(rig, Method::kPost, path, largest, 413, prvsly::admin::kReasonTooLarge), kName, "a file of one byte more is too large, and the card never hears of it");
+  const std::array<std::string_view, 4> not_ready{"", "[all]\ncmdline=/cmdline.txt\n", "[all]\nos_prefix=other/\n", "[all]\n#os_prefix=kernel\nos_prefix=kernel/\n"};
+  for (const std::string_view config : not_ready) {
+    Check(RefusedUnasked(rig, Method::kPost, path, config, 400, "test.firmware-config-not-ready"), kName,
+          "an empty file, one without the prefix line, one with another prefix and one with two prefix lines are refused, and the card never hears of them");
+  }
+  Check(RefusedUnasked(rig, Method::kPost, path + "?board=pi4", kReadyConfig, 400, "test.firmware-config-query"), kName, "a replacement with a query is refused");
+  rig.machine.config_reply = {.status = 503, .text = "test.firmware-config-not-written\n"};
+  Served refused;
+  Serve(rig.routes, Method::kPost, path, kReadyConfig, refused);
+  Check(refused.answer.Status() == 503 && refused.answer.Reason() == "test.firmware-config-not-written", kName, "a file the card could not write is refused with the machine's reason");
+}
+
 void TestStartingAProfile() {
   Rig rig;
   const std::string start = "/api/test/profile-start";
@@ -592,6 +678,8 @@ int main() {
   TestTheScreen();
   TestKeysTheMouseAndTheCard();
   TestRemovingWifi();
+  TestReadingTheFirmwareSettings();
+  TestReplacingTheFirmwareSettings();
   TestTheLog();
   TestEveryBodyLentIsBusy();
   TestTheClaimCodeOnTheScreen();

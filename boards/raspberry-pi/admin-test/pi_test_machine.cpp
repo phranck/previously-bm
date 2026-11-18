@@ -13,6 +13,7 @@
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "boards/raspberry-pi/profiler/sampler.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
+#include "boards/raspberry-pi/storage/replaced_file.hpp"
 #include "core/concurrency/turn.hpp"
 #include "core/profiler/recording.hpp"
 #include "core/settings/settings.h"
@@ -20,6 +21,7 @@
 #include "core/text/text_line.hpp"
 #include "host/profiler.hpp"
 #include "host/system.h"
+#include "interface/admin-kernel/prefix_switch.hpp"
 #include "interface/test-api/testapi.hpp"
 
 #include <span>
@@ -28,10 +30,12 @@ namespace prvsly {
 
 namespace {
 
-/// HTTP's Service Unavailable: `503`, the answer when the card cannot remove the Wi-Fi file.
+/// HTTP's Service Unavailable: `503`, the answer when the card cannot remove the Wi-Fi file or write the firmware settings.
 constexpr int kHttpUnavailable = 503;
 /// The refusal's reason when the card cannot remove the Wi-Fi file.
 constexpr std::string_view kWifiNotRemoved = "test.wifi-not-removed\n";
+/// The refusal's reason when the card cannot write new firmware settings, and the old file stays.
+constexpr std::string_view kFirmwareConfigNotWritten = "test.firmware-config-not-written\n";
 
 /// The name the lines of a recording's start and stop carry in the log: `"profile"`, which Circle's logger writes before the line and `": "`.
 constexpr const char *kProfileLogSource = "profile";
@@ -88,16 +92,27 @@ std::optional<std::string_view> PiTestMachine::ClaimCode() {
   return std::string_view{m_ShownCode.data(), length};
 }
 
-admin::OpenedBody PiTestMachine::OpenLog() {
-  Bodies::Lease *lease = m_Logs.Take();
+admin::OpenedBody PiTestMachine::OpenCardFile(std::string_view path) {
+  Bodies::Lease *lease = m_Bodies.Take();
   if (lease == nullptr) {
     return {.body = nullptr, .outcome = admin::BodyOpen::kBusy};
   }
-  if (!lease->Held().Open(kLogFilePath)) {
+  if (!lease->Held().Open(path)) {
     lease->Release();  // no answer holds it, so the next request may take it
     return {.body = nullptr, .outcome = admin::BodyOpen::kAbsent};
   }
   return {.body = lease, .outcome = admin::BodyOpen::kOpened};
+}
+
+admin::OpenedBody PiTestMachine::OpenLog() { return OpenCardFile(kLogFilePath); }
+
+admin::OpenedBody PiTestMachine::OpenFirmwareConfig() { return OpenCardFile(admin::kConfigPath); }
+
+TestApiReply PiTestMachine::ReplaceFirmwareConfig(std::string_view text) {
+  if (card::WriteReplaced(admin::kConfigPath, text)) {
+    return {};
+  }
+  return {.status = kHttpUnavailable, .text = kFirmwareConfigNotWritten};
 }
 
 admin::ProfileStart PiTestMachine::StartProfile(std::uint32_t period_us) {

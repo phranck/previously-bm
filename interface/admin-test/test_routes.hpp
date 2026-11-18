@@ -1,6 +1,6 @@
 /**
  * @file test_routes.hpp
- * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, and a profile started, stopped and handed over.
+ * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, the firmware settings read and replaced, and a profile started, stopped and handed over.
  *
  * They let anyone signed in operate NeXTSTEP, so a release never has them
  * (`docs/adr/0007`). Every route needs a session; the
@@ -18,6 +18,8 @@
  * | `POST /api/test/remove-wifi`          | Removes the Wi-Fi file (`TestMachine::RemoveWifi()`).  |
  * | `GET /api/test/log`                   | The log as plain text (`TestMachine::OpenLog()`).      |
  * | `GET /api/test/claim-code`            | `{"code":"..."}`, the claim code the screen shows (`TestMachine::ClaimCode()`); without a session. |
+ * | `GET /api/test/firmware-config`       | The card's `config.txt` as plain text (`TestMachine::OpenFirmwareConfig()`). |
+ * | `POST /api/test/firmware-config`      | Replaces `config.txt` with the body (`TestMachine::ReplaceFirmwareConfig()`). |
  * | `POST /api/test/profile-start?period_us` | Starts a profile, in place of a stopped one (`TestMachine::StartProfile()`). |
  * | `POST /api/test/profile-stop`         | Stops the profile and answers its figures (`TestMachine::StopProfile()`). |
  * | `GET /api/test/profile`               | The stopped recording as `application/octet-stream` (`TestMachine::OpenProfile()`). |
@@ -44,6 +46,24 @@
  * | `503`  | `test.profile-no-memory`     | A start the machine has no memory for.                       |
  * | `503`  | `test.profile-core-silent`   | A start or a stop that a core did not answer.                |
  * | `503`  | `kReasonBodiesBusy`          | A download while another goes out.                           |
+ *
+ * A new `config.txt` is the request's body, at most `kConfigBytesMax` bytes,
+ * with the layout a kernel install needs (`CardConfigReady()` in
+ * `interface/admin-kernel/kernel_place.hpp`), so the test loop leaves no card
+ * that takes no kernel. The Pi replaces the file through
+ * `card::WriteReplaced()`, whose two renames leave no `config.txt` for a
+ * moment: a power cut then leaves `config.txt.old` on the card, and the
+ * firmware starts nothing until it has its old name again. The refusals:
+ *
+ * | Status | Reason                             | When                                                   |
+ * |--------|------------------------------------|--------------------------------------------------------|
+ * | `400`  | `test.firmware-config-query`       | Either request with a query.                           |
+ * | `400`  | `test.firmware-config-body`        | A `GET` with a body.                                   |
+ * | `413`  | `kReasonTooLarge`                  | A body of more than `kConfigBytesMax` bytes.           |
+ * | `400`  | `test.firmware-config-not-ready`   | A body without that layout, an empty one among them.   |
+ * | `503`  | `test.firmware-config-unreadable`  | A `GET` of a file the card cannot open.                |
+ * | `503`  | `kReasonBodiesBusy`                | A `GET` while every body of the machine is lent.       |
+ * | `503`  | the machine's reason               | A file the card could not write; the old one stays.    |
  *
  * Each screenshot and each log goes out in a body of its own, lent until its
  * connection is done with it (`BodyLeases`): a screenshot in one of
@@ -144,6 +164,21 @@ private:
    * @param answer Where the answer goes: the stopped recording as its body, or a refusal of the file's table.
    */
   void ShowProfile(const Request &request, Answer &answer);
+
+
+  /**
+   * @brief Answers `GET /api/test/firmware-config`.
+   * @param request The request, which may have neither a query nor a body.
+   * @param answer Where the answer goes: the file as its body, or a refusal of the file's table.
+   */
+  void ShowFirmwareConfig(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/test/firmware-config`.
+   * @param request The request, whose body is the new file and which may have no query.
+   * @param answer Where the answer goes: `{"ok":true}` once the body is the file, or a refusal of the file's table.
+   */
+  void ReplaceFirmwareConfig(const Request &request, Answer &answer);
 
   TestMachine *m_pMachine;               ///< What the routes drive; never null.
   BodyLeases<HeldBytesBody, kTestScreensLent> m_Screens;  ///< The screenshots still going out, each a copy of the capture's PPM; none lent at the start.

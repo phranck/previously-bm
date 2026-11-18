@@ -100,7 +100,7 @@ constexpr std::array<InputSpec, 1> kProfileInputs{{
 }};
 
 /// Every approved operation of every build, with no raw screenshots or credential-bearing files; the documents list the ones the frame serves, so those of `TestRoutes` only in a test build. The one stream is the NeXT's run state; Activity Monitor's is left out.
-constexpr std::array<ToolSpec, 30> kTools{{
+constexpr std::array<ToolSpec, 31> kTools{{
     {.name = "get_health", .description = "Read the admin installation and configuration health.", .path = "/api/health", .access = RouteAccess::kPublic},
     {.name = "get_status", .description = "Read the machine, build, emulator and configuration status.", .path = "/api/status"},
     {.name = "get_session", .description = "Read whether the current caller has an admin session.", .path = "/api/session", .access = RouteAccess::kPublic},
@@ -115,6 +115,7 @@ constexpr std::array<ToolSpec, 30> kTools{{
     {.name = "get_log", .description = "Download the current Previously log.", .path = "/api/file/log"},
     {.name = "get_older_log", .description = "Download the previous Previously log.", .path = "/api/file/log-older"},
     {.name = "get_test_log", .description = "Download the test machine's log.", .path = "/api/test/log"},
+    {.name = "get_firmware_config", .description = "Download the test machine's firmware settings, the card's config.txt, as the firmware reads them at the next start.", .path = "/api/test/firmware-config"},
     {.name = "start_profile", .description = "Start a profile of the test machine: every core records where it spends its time, in place of a stopped recording.", .method = http::Method::kPost, .path = "/api/test/profile-start", .input_location = InputLocation::kQuery, .inputs = kProfileInputs},
     {.name = "stop_profile", .description = "Stop the test machine's profile and read its period, the seconds it holds, its size in bytes and each core's bytes written and records overwritten.", .method = http::Method::kPost, .path = "/api/test/profile-stop"},
     {.name = "get_profile", .description = "Download the test machine's stopped profile: a header, then each core's records.", .path = "/api/test/profile"},

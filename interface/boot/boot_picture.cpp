@@ -59,22 +59,23 @@ std::size_t PixelsOf(const Box &box) {
 
 }  // namespace
 
-void DrawBackdrop(nextstep::Canvas &canvas, const Layout &layout) {
+void DrawBackdrop(nextstep::Canvas &canvas, const Backdrop &backdrop) {
   for (int row = 0; row < canvas.Height(); ++row) {
     for (int column = 0; column < canvas.Width(); ++column) {
-      canvas.Set({.column = column, .row = row}, av::Dithered565(BackdropAt(layout, column, row), {.column = column, .row = row}));
+      const av::Place place{.column = column, .row = row};
+      canvas.Set({.column = column, .row = row}, av::Dithered565(backdrop.At(place), place));
     }
   }
 }
 
-void BackdropUnder(const Layout &layout, const Box &box, std::span<av::FineColor> under) {
+void BackdropUnder(const Backdrop &backdrop, const Box &box, std::span<av::FineColor> under) {
   if (PixelsOf(box) == 0 || under.size() != PixelsOf(box)) {
     return;
   }
   std::size_t at = 0;
   for (int row = box.top; row < box.top + box.height; ++row) {
     for (int column = box.left; column < box.left + box.width; ++column) {
-      At(under, at++) = BackdropAt(layout, column, row);
+      At(under, at++) = backdrop.At({.column = column, .row = row});
     }
   }
 }

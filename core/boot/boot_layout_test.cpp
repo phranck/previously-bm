@@ -22,7 +22,7 @@
 
 namespace {
 
-using prvsly::boot::BackdropAt;
+using prvsly::boot::Backdrop;
 using prvsly::boot::Device;
 using prvsly::boot::DeviceOf;
 using prvsly::boot::Layout;
@@ -79,15 +79,21 @@ void TestBackdrop() {
   Check(cube.middle_column == 1024.0 && std::fabs(cube.middle_row - 691.2) < 1e-9, name, "the gradient's middle is the device's");
   Check(std::fabs(cube.reach - 1132.0) < 1e-9 && std::fabs(LayOut(kNext4, Device::Cube, kCubePhoto, kWordmark).reach - 442.1875) < 1e-9,
         name, "and it reaches #111111 1132 pixels out on 1536 rows, scaled with the rows");
-  const auto middle = BackdropAt(cube, 1023, 690);
+  Backdrop backdrop;
+  Check(backdrop.Prepare(cube), name, "the gradient is prepared");
+  const auto middle = backdrop.At({.column = 1023, .row = 690});
   Check(middle.red >= 0x22F0 && middle.red <= 0x2300 && middle.green == middle.red && middle.blue == middle.red, name,
         "#232323 behind the device's middle");
-  Check(BackdropAt(cube, 0, 1535).red == 0x1100 && BackdropAt(cube, 1024 + 1132, 691).red == 0x1100, name,
+  Check(backdrop.At({.column = 0, .row = 1535}).red == 0x1100 && backdrop.At({.column = 1024 + 1132, .row = 691}).red == 0x1100, name,
         "#111111 from the reach out, the corners among it");
   // Halfway out, light halfway between #232323's and #111111's is 27.4 of
   // 255 in sRGB, where a straight blend of the values would be 26.
-  const auto halfway = BackdropAt(cube, 1024 + 566, 691);
+  const auto halfway = backdrop.At({.column = 1024 + 566, .row = 691});
   Check(halfway.red > 0x1B40 && halfway.red < 0x1B80, name, "and between them blended in linear light, as the mockups are");
+  Backdrop flat;
+  Check(flat.Prepare(Layout{}) && flat.At({.column = 0, .row = 0}).red == 0x1100 && flat.At({.column = 500, .row = 300}).red == 0x1100, name,
+        "a gradient without a reach is #111111 everywhere");
+  Check(Backdrop{}.At({.column = 5, .row = 5}).red == 0, name, "and one not prepared is black");
 }
 
 }  // namespace

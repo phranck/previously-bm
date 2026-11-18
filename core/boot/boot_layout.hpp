@@ -27,6 +27,7 @@
 #ifndef PRVSLY_CORE_BOOT_BOOT_LAYOUT_HPP_
 #define PRVSLY_CORE_BOOT_BOOT_LAYOUT_HPP_
 
+#include "core/memory/heap_array.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/picture/dither.hpp"
 
@@ -125,18 +126,52 @@ struct Layout {
  */
 [[nodiscard]] Layout LayOut(Size screen, Device device, Size photo, Size wordmark);
 
+/// The gradient's colors kept for each pixel of distance from its middle:
+/// `4`. A pixel takes the color at its distance rounded to a quarter pixel,
+/// at most a 130th of one of a byte's steps off the exact one on a screen of
+/// `600` rows, and less on a larger one: a 350th on `kSetRows`.
+inline constexpr int kShadesPerPixel = 4;
+
 /**
- * @brief The gradient's color at a pixel.
- * @param layout Where the gradient's middle is and how far it reaches.
- * @param column The pixel's column, any.
- * @param row Its row, any.
- * @return The color, finer than a byte: `kBackdropMiddle` at the middle,
- *         `kBackdropEdge` from the reach out, and between them a blend in
- *         linear light by the distance of the pixel's middle, as sRGB's
- *         transfer function (IEC 61966-2-1) turns each channel into light
- *         and back.
+ * @brief The gradient laid out for one screen.
+ *
+ * Its colors are worked out once for each `kShadesPerPixel`th of a pixel of
+ * distance from the middle, so a pixel's color is looked up by its distance
+ * rather than worked out through sRGB's transfer function, which takes the
+ * Pi's time.
  */
-[[nodiscard]] av::FineColor BackdropAt(const Layout &layout, int column, int row);
+class Backdrop {
+public:
+  /**
+   * @brief Works out the gradient's colors for a layout.
+   * @param layout Where the gradient's middle is and how far it reaches.
+   * @return `true` once they are kept; `false` without the memory for them,
+   *         and `At()` gives black then.
+   */
+  [[nodiscard]] bool Prepare(const Layout &layout);
+
+  /**
+   * @brief The gradient's color at a pixel.
+   * @param place The pixel's place, any.
+   * @return The color, finer than a byte: `kBackdropMiddle` at the middle,
+   *         `kBackdropEdge` from the reach out, and between them a blend in
+   *         linear light by the distance of the pixel's middle, as sRGB's
+   *         transfer function (IEC 61966-2-1) turns each channel into light
+   *         and back; black before `Prepare()`.
+   */
+  [[nodiscard]] av::FineColor At(av::Place place) const;
+
+private:
+  /// The colors, the first at the middle and each `kShadesPerPixel`th of a
+  /// pixel further out, the last at the reach or beyond; empty at the
+  /// start.
+  HeapArray<av::FineColor> m_Shades;
+  /// The gradient's middle, in columns from the screen's left edge; `0` at
+  /// the start.
+  double m_fMiddleColumn = 0.0;
+  /// Its middle in rows from the top; `0` at the start.
+  double m_fMiddleRow = 0.0;
+};
 
 }  // namespace prvsly::boot
 

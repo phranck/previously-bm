@@ -177,17 +177,18 @@ void Finish() {
  * @brief Keeps a part at the size its box says, with the gradient under it.
  * @param part Where it is kept.
  * @param box Its box.
+ * @param backdrop The gradient, prepared for the screen.
  * @param make Fills its pixels, given room for them; `false` where it can't.
  * @return `true` once the part is kept; `false` without the memory or where
  *         @p make can't, which the caller logs.
  */
 template <typename Make>
-bool Keep(KeptPart &part, const boot::Box &box, Make make) {
+bool Keep(KeptPart &part, const boot::Box &box, const boot::Backdrop &backdrop, Make make) {
   const std::size_t pixels = static_cast<std::size_t>(box.width) * static_cast<std::size_t>(box.height);
   if (!part.pixels.Allocate(pixels) || !part.under.Allocate(pixels) || !make(part.pixels.Span())) {
     return false;
   }
-  boot::BackdropUnder(s_Boot.layout, box, part.under.Span());
+  boot::BackdropUnder(backdrop, box, part.under.Span());
   return true;
 }
 
@@ -210,6 +211,7 @@ bool Start(double mode_changed) {
   if (screen_width < 1 || screen_height < 1) {
     return false;
   }
+  const double began = prvsly_time();
   const boot::Device device = RunningDevice();
   const prvsly::kit::Picture &photo = device == boot::Device::Station ? prvsly::kit::kNextstationPhoto : prvsly::kit::kNextcubePhoto;
   const prvsly::kit::Picture &wordmark = prvsly::kit::kWordmarkX3;
@@ -220,26 +222,29 @@ bool Start(double mode_changed) {
   const av::ArgbPicture photo_pixels = ArgbOf(photo);
   const av::ArgbPicture wordmark_pixels = ArgbOf(wordmark);
   const int wordmark_scale = s_Boot.layout.wordmark_scale;
-  if (!s_Boot.pixels.Allocate(static_cast<std::size_t>(screen_width) * static_cast<std::size_t>(screen_height)) ||
-      !Keep(s_Boot.device, device_box,
+  boot::Backdrop backdrop;
+  if (!backdrop.Prepare(s_Boot.layout) ||
+      !s_Boot.pixels.Allocate(static_cast<std::size_t>(screen_width) * static_cast<std::size_t>(screen_height)) ||
+      !Keep(s_Boot.device, device_box, backdrop,
             [photo_pixels, device_box](std::span<av::FinePixel> pixels) {
               return av::Resample(photo_pixels, pixels, device_box.width, device_box.height);
             }) ||
-      !Keep(s_Boot.wordmark, s_Boot.layout.wordmark, [wordmark_pixels, wordmark_scale](std::span<av::FinePixel> pixels) {
-        return av::Enlarge(wordmark_pixels, wordmark_scale, pixels);
-      })) {
+      !Keep(s_Boot.wordmark, s_Boot.layout.wordmark, backdrop,
+            [wordmark_pixels, wordmark_scale](std::span<av::FinePixel> pixels) {
+              return av::Enlarge(wordmark_pixels, wordmark_scale, pixels);
+            })) {
     prvsly_log("boot screen: no memory for its picture");
     return false;
   }
   prvsly::nextstep::Canvas canvas{s_Boot.pixels.Span(), {.width = screen_width, .height = screen_height, .pitch = screen_width}};
-  boot::DrawBackdrop(canvas, s_Boot.layout);
+  boot::DrawBackdrop(canvas, backdrop);
   const double now = prvsly_time();
   s_Boot.started = mode_changed > 0.0 ? std::max(now, mode_changed + kModeSettleSeconds) : now;
   s_Boot.drawn = kNothingDrawn;
   prvsly::TextLine line;
   line << "boot screen of the " << (device == boot::Device::Station ? std::string_view{"station"} : std::string_view{"cube"})
        << ", " << device_box.width << 'x' << device_box.height << " on " << screen_width << 'x' << screen_height << ", drawn in "
-       << prvsly::Fixed{.value = prvsly_time() - now, .decimals = kSecondsDecimals} << " s, after "
+       << prvsly::Fixed{.value = now - began, .decimals = kSecondsDecimals} << " s, after "
        << prvsly::Fixed{.value = s_Boot.started - now, .decimals = kSecondsDecimals} << " s for the display";
   prvsly_log(line.CString());
   return true;

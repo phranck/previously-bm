@@ -24,13 +24,15 @@ emulator/previous/host/host_calls_test.flags := -isystem third_party/previous/sr
 # (scripts/build/previous_patches.mk), and is compiled with Previous's own
 # flags (scripts/build/previous_flags.mk), with the stand-ins of
 # scsi_test_stubs.c for what it calls in file.c, the statusbar, the activity
-# output and the log.
+# output and the log. Its setvbuf() is the stand-ins' prvsly_test_setvbuf(),
+# as the image it gets from File_Open() is no stream.
 ifdef HOST_TESTS
 SCSI_TEST_PATCHES := $(call prvsly_patches_changing,scsi.c)
 SCSI_TEST_COPY := $(OUT)/emulator/previous/host/previous
 SCSI_TEST_SCSI_C := $(SCSI_TEST_COPY)/src/scsi.c
 SCSI_TEST_INCLUDES := -include $(PRVSLY_PREVIOUS_PREFIX) $(PREVIOUS_SOURCE_INCLUDES) -iquote .
 SCSI_TEST_FLAGS := $(PREVIOUS_CFLAGS) -DPRVSLY_TEST_API=1 $(SCSI_TEST_INCLUDES)
+SCSI_TEST_SCSI_FLAGS := $(SCSI_TEST_FLAGS) -Dsetvbuf=prvsly_test_setvbuf
 SCSI_TEST_STUBS_FLAGS := -std=gnu11 -Wall -Werror $(SCSI_TEST_INCLUDES)
 SCSI_TEST_OBJECTS := $(OUT)/emulator/previous/host/scsi.o $(OUT)/emulator/previous/host/scsi_test_stubs.o
 CUSTOM_TESTS += emulator/previous/host/scsi_read_error_test
@@ -38,9 +40,9 @@ CUSTOM_TESTS += emulator/previous/host/scsi_read_error_test
 $(SCSI_TEST_SCSI_C): $(call prvsly_patched_copy_inputs,$(SCSI_TEST_COPY),scsi.c,$(SCSI_TEST_PATCHES))
 	@$(call prvsly_patched_copy,$(SCSI_TEST_COPY),scsi.c,$(SCSI_TEST_PATCHES))
 
-$(OUT)/emulator/previous/host/scsi.o: $(SCSI_TEST_SCSI_C) $(PRVSLY_PREVIOUS_PREFIX)
+$(OUT)/emulator/previous/host/scsi.o: $(SCSI_TEST_SCSI_C) $(PRVSLY_PREVIOUS_PREFIX) emulator/previous/host/module.mk
 	@mkdir -p $(dir $@)
-	$(CC) $(SCSI_TEST_FLAGS) -c -o $@ $(SCSI_TEST_SCSI_C)
+	$(CC) $(SCSI_TEST_SCSI_FLAGS) -c -o $@ $(SCSI_TEST_SCSI_C)
 
 $(OUT)/emulator/previous/host/scsi_test_stubs.o: emulator/previous/host/scsi_test_stubs.c $(PRVSLY_PREVIOUS_PREFIX)
 	@mkdir -p $(dir $@)

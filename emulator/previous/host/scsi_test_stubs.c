@@ -4,10 +4,12 @@
 // The stand-ins scsi_read_error_test links Previous's scsi.c with: the
 // configuration, the image file, the statusbar, the activity output and the
 // log, which scsi.c calls in Previous's file.c, statusbar and debug/log.c.
-// Reads give a pattern, one byte per block. Writes go to a copy of the image
-// in memory, and the first `TEST_WRITES_KEPT` of them are kept with their
-// place and size. The test says when reading or writing fails and counts
-// each reported sector access.
+// Reads give a pattern, one byte per block (`prvsly_test_pattern_byte()`).
+// Writes go to a copy of the image in memory. The first `TEST_CALLS_KEPT`
+// reads and writes are kept with their place and size, and `setvbuf()`, which
+// the test build of scsi.c calls as `prvsly_test_setvbuf()`, keeps the
+// buffering it gives the image's stream. The test says when reading or
+// writing fails and counts each reported sector access.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
@@ -23,10 +25,26 @@
 #include <stdlib.h>
 #include <string.h>
 
-/// How many of `File_Write()`'s calls are kept with their place and size:
-/// `256`, one for each block of the longest WRITE (6), so every piece of any
-/// write command is kept however small scsi.c makes them.
-#define TEST_WRITES_KEPT 256
+/// How many calls of `File_Read()` and of `File_Write()` are kept with their
+/// place and size: `256`, one for each block of the longest READ (6) or
+/// WRITE (6), so every piece of any command is kept however small scsi.c makes them.
+#define TEST_CALLS_KEPT 256
+/// What `prvsly_test_pattern_byte()` takes a block's number modulo: `255`, so
+/// the byte plus one is never `0`, which the image holds where nothing was written.
+#define TEST_PATTERN_CYCLE 255
+/// The buffering `prvsly_test_image_buffering()` reports before `setvbuf()`
+/// gave the image's stream any: `-1`, none of `_IONBF`, `_IOLBF` and `_IOFBF`.
+#define TEST_NO_BUFFERING_SET (-1)
+
+/// The calls of `File_Read()` or of `File_Write()` since the last reset.
+struct test_calls {
+  /// How many there were, failed ones included; `0` at the start.
+  unsigned count;
+  /// Where each of the first `TEST_CALLS_KEPT` began, in bytes.
+  off_t offsets[TEST_CALLS_KEPT];
+  /// How many bytes each of the first `TEST_CALLS_KEPT` asked for.
+  uint32_t sizes[TEST_CALLS_KEPT];
+};
 
 /// Previous's settings, which scsi.c reads for each target.
 CNF_PARAMS ConfigureParams;
@@ -44,12 +62,36 @@ static char s_image_handle = 0;
 /// The image's bytes as the successful writes left them, `s_image_size` of
 /// them; zero where nothing was written, and `NULL` before a disk is attached.
 static uint8_t *s_written = NULL;
-/// How many times `File_Write()` was called since the last reset, failed calls included.
-static unsigned s_write_count = 0;
-/// Where each of the first `TEST_WRITES_KEPT` calls of `File_Write()` began, in bytes.
-static off_t s_write_offsets[TEST_WRITES_KEPT] = {0};
-/// How many bytes each of the first `TEST_WRITES_KEPT` calls of `File_Write()` wrote.
-static uint32_t s_write_sizes[TEST_WRITES_KEPT] = {0};
+/// The calls of `File_Read()` since the last reset; none at the start.
+static struct test_calls s_reads = {0};
+/// The calls of `File_Write()` since the last reset; none at the start.
+static struct test_calls s_writes = {0};
+/// The buffering `setvbuf()` last gave the image's stream: `_IONBF`, `_IOLBF`
+/// or `_IOFBF`, and `TEST_NO_BUFFERING_SET` before it gave any.
+static int s_image_buffering = TEST_NO_BUFFERING_SET;
+
+/**
+ * @brief The kept calls of one of the two functions.
+ * @param writes `true` for `File_Write()`'s, `false` for `File_Read()`'s.
+ * @return Their record.
+ */
+static struct test_calls *calls_of(bool writes) {
+  return writes ? &s_writes : &s_reads;
+}
+
+/**
+ * @brief Counts a call and keeps its place and size while fewer than `TEST_CALLS_KEPT` are kept.
+ * @param calls The record of the function called.
+ * @param offset Where the call began, in bytes.
+ * @param size How many bytes it asked for.
+ */
+static void keep_call(struct test_calls *calls, off_t offset, uint32_t size) {
+  if (calls->count < TEST_CALLS_KEPT) {
+    calls->offsets[calls->count] = offset;
+    calls->sizes[calls->count] = size;
+  }
+  calls->count++;
+}
 
 /** @brief Counts one sector access scsi.c reports, as the LED output would show it. */
 void prvsly_scsi_activity(void) {
@@ -85,35 +127,77 @@ void prvsly_test_fail_writes(bool fail) {
   s_write_fails = fail;
 }
 
-/** @brief Forgets the calls of `File_Write()` so far, so the next one is number `0`. */
-void prvsly_test_reset_writes(void) {
-  s_write_count = 0;
+/**
+ * @brief Forgets the calls of `File_Read()` or of `File_Write()` so far, so the next one is number `0`.
+ * @param writes `true` for `File_Write()`'s, `false` for `File_Read()`'s.
+ */
+void prvsly_test_reset_calls(bool writes) {
+  calls_of(writes)->count = 0;
 }
 
 /**
- * @brief The calls of `File_Write()` since the last reset, failed ones included.
+ * @brief The calls of `File_Read()` or of `File_Write()` since the last reset, failed ones included.
+ * @param writes `true` for `File_Write()`'s, `false` for `File_Read()`'s.
  * @return Their number.
  */
-unsigned prvsly_test_write_count(void) {
-  return s_write_count;
+unsigned prvsly_test_call_count(bool writes) {
+  return calls_of(writes)->count;
 }
 
 /**
- * @brief Where a call of `File_Write()` began.
+ * @brief Where a call of `File_Read()` or of `File_Write()` began.
+ * @param writes `true` for `File_Write()`'s, `false` for `File_Read()`'s.
  * @param index The call's number since the last reset, from `0`.
- * @return Its offset in bytes, or `-1` for a number from `TEST_WRITES_KEPT` on.
+ * @return Its offset in bytes, or `-1` for a number from `TEST_CALLS_KEPT` on.
  */
-int64_t prvsly_test_write_offset(unsigned index) {
-  return index < TEST_WRITES_KEPT ? (int64_t)s_write_offsets[index] : -1;
+int64_t prvsly_test_call_offset(bool writes, unsigned index) {
+  return index < TEST_CALLS_KEPT ? (int64_t)calls_of(writes)->offsets[index] : -1;
 }
 
 /**
- * @brief How many bytes a call of `File_Write()` wrote.
+ * @brief How many bytes a call of `File_Read()` or of `File_Write()` asked for.
+ * @param writes `true` for `File_Write()`'s, `false` for `File_Read()`'s.
  * @param index The call's number since the last reset, from `0`.
- * @return Its size in bytes, or `0` for a number from `TEST_WRITES_KEPT` on.
+ * @return Its size in bytes, or `0` for a number from `TEST_CALLS_KEPT` on.
  */
-uint32_t prvsly_test_write_size(unsigned index) {
-  return index < TEST_WRITES_KEPT ? s_write_sizes[index] : 0;
+uint32_t prvsly_test_call_size(bool writes, unsigned index) {
+  return index < TEST_CALLS_KEPT ? calls_of(writes)->sizes[index] : 0;
+}
+
+/**
+ * @brief The byte every byte of a block holds in the pattern `File_Read()` gives.
+ * @param block The block's number, in blocks of `SCSI_BLOCKSIZE`.
+ * @return The number modulo `TEST_PATTERN_CYCLE`, plus one, so never `0`.
+ */
+uint8_t prvsly_test_pattern_byte(int64_t block) {
+  return (uint8_t)(block % TEST_PATTERN_CYCLE + 1);
+}
+
+/**
+ * @brief The buffering `setvbuf()` last gave the image's stream.
+ * @return `_IONBF`, `_IOLBF` or `_IOFBF`, or `TEST_NO_BUFFERING_SET` where it
+ *         gave none since the disk was attached.
+ */
+int prvsly_test_image_buffering(void) {
+  return s_image_buffering;
+}
+
+/**
+ * @brief Stands for `setvbuf()` in the test build of scsi.c, whose streams are
+ *        no streams, and keeps the buffering given to the image's.
+ * @param stream The stream, the image's or another.
+ * @param buffer The buffer to use, unused.
+ * @param mode `_IONBF`, `_IOLBF` or `_IOFBF`.
+ * @param size The buffer's size, unused.
+ * @return `0`, as `setvbuf()` does when it succeeds.
+ */
+int prvsly_test_setvbuf(FILE *stream, char *buffer, int mode, size_t size) {
+  (void)buffer;
+  (void)size;
+  if (stream == (FILE *)&s_image_handle) {
+    s_image_buffering = mode;
+  }
+  return 0;
 }
 
 /**
@@ -126,7 +210,8 @@ uint8_t prvsly_test_written_byte(int64_t offset) {
 }
 
 /**
- * @brief Attaches a writable hard disk image of the given size at a target, with nothing written yet.
+ * @brief Attaches a writable hard disk image of the given size at a target,
+ *        with nothing written yet and no buffering given to its stream yet.
  * @param target The SCSI target, from `0` to `ESP_MAX_DEVS` minus one.
  * @param size The image's size in bytes.
  */
@@ -134,6 +219,7 @@ void prvsly_test_attach_hard_disk(uint8_t target, int64_t size) {
   s_image_size = (off_t)size;
   free(s_written);
   s_written = calloc((size_t)size, 1);
+  s_image_buffering = TEST_NO_BUFFERING_SET;
   ConfigureParams.SCSI.target[target].nDeviceType = SD_HARDDISK;
   ConfigureParams.SCSI.target[target].bDiskInserted = true;
   ConfigureParams.SCSI.target[target].bWriteProtected = false;
@@ -176,19 +262,23 @@ FILE *File_Close(FILE *fp) {
 }
 
 /**
- * @brief Reads the pattern: each byte of a block is the block's number, modulo 256.
+ * @brief Reads the pattern, each byte `prvsly_test_pattern_byte()` of its block, and keeps the call's place and size.
  * @param data Where the bytes go.
- * @param size How many bytes, one block.
+ * @param size How many bytes, whole blocks of `SCSI_BLOCKSIZE`.
  * @param offset Where they begin in the image.
  * @param fp The file, unused.
- * @return `false` while `prvsly_test_fail_reads()` says so, `true` otherwise.
+ * @return `false` while `prvsly_test_fail_reads()` says so or for no bytes,
+ *         as `fread()` reads no element of size `0`; `true` otherwise.
  */
 bool File_Read(uint8_t *data, uint32_t size, off_t offset, FILE *fp) {
   (void)fp;
-  if (s_read_fails) {
+  keep_call(&s_reads, offset, size);
+  if (s_read_fails || size == 0) {
     return false;
   }
-  memset(data, (int)((offset / size) & 0xFF), size);
+  for (uint32_t index = 0; index < size; index++) {
+    data[index] = prvsly_test_pattern_byte((offset + index) / SCSI_BLOCKSIZE);
+  }
   return true;
 }
 
@@ -203,11 +293,7 @@ bool File_Read(uint8_t *data, uint32_t size, off_t offset, FILE *fp) {
  */
 bool File_Write(uint8_t *data, uint32_t size, off_t offset, FILE *fp) {
   (void)fp;
-  if (s_write_count < TEST_WRITES_KEPT) {
-    s_write_offsets[s_write_count] = offset;
-    s_write_sizes[s_write_count] = size;
-  }
-  s_write_count++;
+  keep_call(&s_writes, offset, size);
   if (s_write_fails || s_written == NULL || offset < 0 || offset + (off_t)size > s_image_size) {
     return false;
   }

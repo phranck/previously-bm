@@ -2,12 +2,14 @@
  * @file clock.hpp
  * @brief Circle's system clock as a `std::chrono` duration.
  *
- * The clock counts `CLOCKHZ` ticks a second from boot in 64 bits, so it
+ * The clock counts `CLOCKHZ` ticks a second from boot in 64 bits, converted
+ * from the CPU's counter without a product that could leave 64 bits, so it
  * neither wraps nor needs converting by hand: durations of it compare and
  * convert with other `std::chrono` durations exactly.
  *
  * Source: Circle, `include/circle/timer.h` (`CLOCKHZ`,
- * `CTimer::GetClockTicks64()`).
+ * `CTimer::GetClockTicks64()`, which converts the counter with
+ * `CTimer::CounterToClockTicks()`; `tests/circle/timer_counter_wrap_test.cpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

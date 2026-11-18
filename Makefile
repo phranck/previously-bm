@@ -14,7 +14,12 @@
 #   make kit, web     the generated interface files (scripts/build/admin_kit.mk)
 #   make docs         the modules' interfaces as HTML in build/docs
 #   make card         the card's boot partition in build/card, with both
-#                     kernels built for release, once the tests pass
+#                     kernels built for release, once the tests pass, and
+#                     checked as make card-check checks it
+#   make card-check   checks build/card as a release: complete, its kernels
+#                     built from this tree's last commit and no test builds,
+#                     and every file a release is built from committed
+#                     (scripts/build/check_card.py --release)
 #   make clean        the kernels and their objects
 #   make distclean    all of build/, the boards' libraries included
 #
@@ -36,7 +41,8 @@ include scripts/build/admin_kit.mk
 export PATH := $(PRVSLY_TOOLCHAIN_BIN):$(PATH)
 
 .DEFAULT_GOAL := all
-.PHONY: all $(PRVSLY_BOARDS) desktop test check docs card clean distclean print-toolchain-bin print-toolchain-nm
+.PHONY: all $(PRVSLY_BOARDS) desktop test check docs card card-check clean distclean print-toolchain-bin print-toolchain-nm \
+        print-card-sources
 
 all: $(PRVSLY_BOARDS)
 
@@ -80,24 +86,40 @@ docs:
 PRVSLY_CARD := build/card
 # What the user's folders hold, so they stay in zip files as well.
 prvsly_disks_readme := Disk images: NeXTSTEP on a SCSI hard disk image, CD-ROM, optical and floppy disk images (insert them from the menu, F12, Disks)
+# The tree's files the card holds, each as SOURCE=PLACE, where PLACE is its
+# path on the card. print-card-sources prints the sources, which
+# scripts/build/release_inputs.py counts among a release's inputs.
+PRVSLY_CARD_FILES := sdcard/config.txt=config.txt sdcard/cmdline.txt=cmdline.txt \
+	sdcard/wpa_supplicant.conf.example=wpa_supplicant.conf.example LICENSE=LICENSE.txt \
+	docs/SDCARD_README.txt=README.txt docs/ROMS.txt=roms/ROMS.txt sdcard/roms/ND_step1_v43.BIN=roms/ND_step1_v43.BIN \
+	$(foreach notice,$(wildcard sdcard/licenses/*),$(notice)=licenses/$(notdir $(notice)))
+# $(call prvsly_card_source,FILE) and $(call prvsly_card_place,FILE): the
+# source and the place of FILE, an entry of PRVSLY_CARD_FILES.
+prvsly_card_source = $(firstword $(subst =, ,$(1)))
+prvsly_card_place = $(lastword $(subst =, ,$(1)))
 
 card: test
 	$(if $(filter 1,$(PRVSLY_TEST_API)),$(error A card never has a test build; run make card without PRVSLY_TEST_API=1))
 	@$(MAKE) --no-print-directory $(PRVSLY_BOARDS) PRVSLY_TEST_API=0
 	@echo "  CARD  $(PRVSLY_CARD)"
-	@rm -rf $(PRVSLY_CARD) && mkdir -p $(PRVSLY_CARD)/disks $(PRVSLY_CARD)/roms
+	@rm -rf $(PRVSLY_CARD) && mkdir -p $(PRVSLY_CARD)/disks $(PRVSLY_CARD)/roms $(PRVSLY_CARD)/licenses
 	@python3 scripts/build/fetch_firmware.py $(PRVSLY_CARD)
 	@mkdir -p $(PRVSLY_CARD)/kernel && cp $(PRVSLY_CARD)/*.dtb $(PRVSLY_CARD)/kernel/
-	@cp sdcard/config.txt sdcard/cmdline.txt sdcard/wpa_supplicant.conf.example $(PRVSLY_CARD)/
-	@cp LICENSE $(PRVSLY_CARD)/LICENSE.txt
-	@cp -R sdcard/licenses $(PRVSLY_CARD)/
-	@cp docs/SDCARD_README.txt $(PRVSLY_CARD)/README.txt
+	@$(foreach file,$(PRVSLY_CARD_FILES),cp $(call prvsly_card_source,$(file)) $(PRVSLY_CARD)/$(call prvsly_card_place,$(file)) &&) true
 	@printf '%s\r\n' '$(prvsly_disks_readme)' > $(PRVSLY_CARD)/disks/README.txt
-	@cp docs/ROMS.txt $(PRVSLY_CARD)/roms/ROMS.txt
-	@cp sdcard/roms/ND_step1_v43.BIN $(PRVSLY_CARD)/roms/
 	@cp $(foreach board,$(PRVSLY_BOARDS),build/$(board)/previously-$(board).img) $(PRVSLY_CARD)/
 	@cp $(call prvsly_stdlib,pi4)/libs/circle/boot/armstub8-rpi4.bin $(PRVSLY_CARD)/
-	@python3 scripts/build/check_card.py $(PRVSLY_CARD)
+	@$(MAKE) --no-print-directory card-check
+
+# The card's check as a release, which make card ends with: a card is only
+# ever a release, so its kernels must come from committed files
+# (scripts/build/release_inputs.py).
+card-check:
+	@python3 scripts/build/check_card.py --release $(PRVSLY_CARD)
+
+# For scripts/build/release_inputs.py: the tree's files the card holds.
+print-card-sources:
+	@echo $(foreach file,$(PRVSLY_CARD_FILES),$(call prvsly_card_source,$(file)))
 
 # For the gates, which run outside make: where the toolchain is.
 print-toolchain-bin:
@@ -109,7 +131,8 @@ print-toolchain-nm:
 	@echo $(PRVSLY_TOOLCHAIN_BIN)/$(PRVSLY_TOOLCHAIN_TARGET)-nm
 
 clean:
-	@rm -rf $(foreach board,$(PRVSLY_BOARDS),build/$(board)/obj build/$(board)/previous build/$(board)/previous-patched build/$(board)/zlib build/$(board)/gen \
+	@rm -rf $(foreach board,$(PRVSLY_BOARDS),build/$(board)/obj build/$(board)/previous build/$(board)/previous-patched \
+		build/$(board)/previous-patched.patches build/$(board)/zlib build/$(board)/gen \
 		build/$(board)/libprevious.a build/$(board)/previous_sources.mk build/$(board)/previous_flags \
 		build/$(board)/previously-$(board).*)
 

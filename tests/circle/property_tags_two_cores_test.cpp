@@ -10,8 +10,9 @@
  * (`tests/circle/property_stubs/`), as on the board. The firmware is this
  * file's `CBcmMailBox::WriteRead()`: it answers the request it finds in that
  * page, under a lock of its own as the mailbox's spin lock is, and it holds
- * the first caller until a second one arrives, so the second core writes its
- * request while the first one waits for its answer.
+ * the first caller until a second one arrives or waits for the lock that
+ * `GetTags()` holds around the page, so a second core without that lock writes
+ * its request while the first one waits for its answer.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -20,6 +21,7 @@
 
 #include <circle/bcmpropertytags.h>
 #include <circle/memory.h>
+#include <circle/spinlock.h>
 
 #include <chrono>
 #include <condition_variable>
@@ -49,10 +51,11 @@ constexpr std::size_t kCodeOffset = 4;
 constexpr std::size_t kTagsOffset = 8;
 /// The values of the tags the test asks for: two words, an id and the value.
 constexpr std::size_t kTagValueWords = 2;
-/// How long the firmware holds the first caller for a second one: `1` s,
-/// long enough for the second thread to start under the sanitizers. With the
-/// lock in `GetTags()` no second caller can arrive, and the first one goes on
-/// after this.
+/// How long the firmware holds the first caller at most for a second one: `1`
+/// s, long enough for the second thread to start under the sanitizers. The
+/// second caller arrives at the firmware, or with the lock in `GetTags()`
+/// waits for that lock, which the lock's stand-in reports
+/// (`g_pSpinLockWaitHook`), long before.
 constexpr auto kSecondCallerWait = std::chrono::seconds(1);
 /// How long a request may take before the test counts it as stuck: `10` s.
 constexpr auto kStuckAfter = std::chrono::seconds(10);
@@ -70,6 +73,9 @@ struct TFirmware {
   unsigned callers = 0;
   /// Whether the first caller waits for a second; default `false`.
   bool hold_first = false;
+  /// Whether a second caller found the lock around the page taken and waits
+  /// for it (`NoteLockWait()`); default `false`.
+  bool second_waits = false;
   /// Whether the next request is refused with `kCodeResponseFailure`;
   /// default `false`.
   bool refuse_next = false;
@@ -91,8 +97,20 @@ void Reset(bool hold_first, bool refuse_next, bool wrong_address_next) {
   const std::lock_guard<std::mutex> guard(g_Firmware.lock);
   g_Firmware.callers = 0;
   g_Firmware.hold_first = hold_first;
+  g_Firmware.second_waits = false;
   g_Firmware.refuse_next = refuse_next;
   g_Firmware.wrong_address_next = wrong_address_next;
+}
+
+/**
+ * @brief Notes that a caller waits for a `CSpinLock` another holds, and tells
+ *        a first caller the firmware holds; `g_pSpinLockWaitHook` in
+ *        `tests/circle/stubs/circle/spinlock.h` calls it.
+ */
+void NoteLockWait() {
+  const std::lock_guard<std::mutex> guard(g_Firmware.lock);
+  g_Firmware.second_waits = true;
+  g_Firmware.arrived.notify_all();
 }
 
 /**
@@ -215,7 +233,8 @@ CBcmMailBox::~CBcmMailBox() = default;
 /**
  * @brief The stand-in firmware: answers the request in the shared page under
  *        its own lock, after holding the first caller of a case that asks for
- *        it until a second caller arrives or `kSecondCallerWait` passes.
+ *        it until a second caller arrives, one waits for the lock around the
+ *        page (`NoteLockWait()`), or `kSecondCallerWait` passes.
  * @param nData The bus address of the page, as `GetTags()` passes it.
  * @return @p nData, or another address once `wrong_address_next` is set.
  */
@@ -224,7 +243,7 @@ u32 CBcmMailBox::WriteRead(unsigned nData) {
   const unsigned caller = ++g_Firmware.callers;
   g_Firmware.arrived.notify_all();
   if (g_Firmware.hold_first && caller == 1) {
-    g_Firmware.arrived.wait_for(lock, kSecondCallerWait, [] { return g_Firmware.callers >= 2; });
+    g_Firmware.arrived.wait_for(lock, kSecondCallerWait, [] { return g_Firmware.callers >= 2 || g_Firmware.second_waits; });
   }
   if (g_Firmware.wrong_address_next) {
     g_Firmware.wrong_address_next = false;
@@ -239,6 +258,7 @@ u32 CBcmMailBox::WriteRead(unsigned nData) {
  * @return `0` if every check held, `1` otherwise.
  */
 int main() {
+  g_pSpinLockWaitHook = NoteLockWait;
   TestTwoCoresGetTheirOwnAnswers();
   TestAFailedRequestFreesTheBuffer();
   return prvsly::test::Finish();

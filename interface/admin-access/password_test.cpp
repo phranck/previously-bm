@@ -32,6 +32,7 @@ using prvsly::admin::kSaltBytes;
 using prvsly::admin::MemoryPasswordFile;
 using prvsly::admin::Password;
 using prvsly::admin::PasswordState;
+using prvsly::crypto::kScryptLeastCost;
 using prvsly::test::Check;
 
 constexpr const char *kName = "password";
@@ -176,6 +177,18 @@ void TestWorkspace() {
   Check(working.Matches(kGood) && g_yields > 0, kName, "a check hands the processor back while it works");
 }
 
+void TestCost() {
+  MemoryPasswordFile file;
+  std::vector<std::uint8_t> workspace(prvsly::crypto::ScryptWorkspaceBytes(kScryptLeastCost));
+  Password cheap(file, workspace, nullptr, kScryptLeastCost);
+  Check(cheap.Set(kGood, SaltFrom(0)) && cheap.Matches(kGood) && !cheap.Matches("a good passwore"), kName,
+        "a password set at another cost matches at that cost, and nothing else does");
+  Password shipped(file, Workspace(), nullptr);
+  Check(shipped.State() == PasswordState::kLocked && !shipped.Matches(kGood), kName, "its line locks a machine that checks at the shipped cost");
+  file.Put(kPythonLine);
+  Check(cheap.State() == PasswordState::kLocked && !cheap.Matches(kGood), kName, "and a line at the shipped cost locks one that checks at another cost");
+}
+
 }  // namespace
 
 int main() {
@@ -188,5 +201,6 @@ int main() {
   TestReplaceFails();
   TestPythonLines();
   TestWorkspace();
+  TestCost();
   return prvsly::test::Finish();
 }

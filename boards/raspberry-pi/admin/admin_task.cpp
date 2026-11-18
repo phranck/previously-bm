@@ -28,7 +28,7 @@
 namespace prvsly {
 
 AdminTask::AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound)
-    : CTask(kAdminTaskStackBytes, FALSE, std::nothrow), m_pNetwork(&network), m_pMeters(&meters), m_pSound(&sound) {
+    : CTask(kAdminTaskStackBytes, FALSE, TaskCreationChecked), m_pNetwork(&network), m_pMeters(&meters), m_pSound(&sound) {
   if (IsValid()) {
     SetName("admin");
   }
@@ -71,8 +71,8 @@ void AdminTask::Run() {
         LogLine(kAdminLogSource, LogWarning) << "Cannot reset the count of starts";
       }
     }
-    if (machine->Sending()) {
-      // A step sends one piece of a large body, so the next step comes as soon as the other tasks have had their turn: a pause after every piece would slow the body by that pause times its pieces.
+    if (machine->Sending() || machine->Receiving()) {
+      // A step sends one piece of a large body and reads what has arrived of one, so the next step comes as soon as the other tasks have had their turn: a pause after every step would slow the body by that pause times its steps.
       CScheduler::Get()->Yield();
     } else {
       CScheduler::Get()->MsSleep(kAdminStepMilliseconds);
@@ -80,7 +80,7 @@ void AdminTask::Run() {
   }
 }
 
-AdminOffTask::AdminOffTask() : CTask(kAdminOffTaskStackBytes, FALSE, std::nothrow) {
+AdminOffTask::AdminOffTask() : CTask(kAdminOffTaskStackBytes, FALSE, TaskCreationChecked) {
   if (IsValid()) {
     SetName("admin-off");
   }

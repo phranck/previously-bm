@@ -51,6 +51,7 @@ FACE_KINDS = {".ttf": "font/ttf", ".otf": "font/otf"}
 KIT_PARTS = (
     ("base", (), "the tokens, the reset and the two edges"),
     ("desk", (), "what the desk remembers, and the gestures"),
+    ("keys", (), "the keyboard of a composite control: one stop for Tab, and arrows"),
     ("window", (("nx-window", "NxWindow"),),
      "a frame that drags, resizes, closes and remembers"),
     ("menu", (("nx-menu", "NxMenu"), ("nx-menu-item", "NxMenuItem")),
@@ -75,7 +76,8 @@ KIT_PARTS = (
     ("group", (), "a titled group, its name set into the groove round it"),
     ("list", (), "a selection list in NeXT's light gray, the chosen row white"),
     ("browser", (), "a browser's titled columns and folder arrows, as the Open panel has them"),
-    ("choices", (), "a row of raised cells, the chosen one white"),
+    ("choices", (), "a row of raised cells, the chosen one white, and how the keyboard "
+                    "and assistive technology choose among cells and rows"),
     ("slider", (("nx-slider", "NxSlider"),),
      "a knob in a trough, moving between the steps it is given"),
     ("chart", (("nx-chart", "NxChart"),),

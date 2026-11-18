@@ -135,9 +135,7 @@ void TestEffects() {
   Check(effect(f12::Setting::PictureSize) == f12::Effect::AtOnce && effect(f12::Setting::Resolution) == f12::Effect::AtOnce &&
             effect(f12::Setting::Volume) == f12::Effect::AtOnce && effect(f12::Setting::Output) == f12::Effect::AfterRestart,
         kName, "picture, mode and volume at once, the sound's output after a restart");
-  Check(effect(f12::Setting::BootScreen) == f12::Effect::AfterRestart &&
-            effect(f12::Setting::BootScreenTime) == f12::Effect::AfterRestart,
-        kName, "the boot screen at the next start");
+  Check(effect(f12::Setting::BootScreen) == f12::Effect::AfterRestart, kName, "the boot screen at the next start");
   Check(effect(f12::Setting::Connection) == f12::Effect::AfterRestart && effect(f12::Setting::TimeZone) == f12::Effect::AfterRestart &&
             effect(f12::Setting::WifiPassword) == f12::Effect::AfterRestart,
         kName, "the network after a restart");
@@ -163,11 +161,9 @@ void TestChoices() {
             options(f12::Setting::TimeZone) == 27 && options(f12::Setting::Drive) == 10,
         kName, "five start devices, five picture sizes, three modes, eleven volumes, four outputs, three connections, "
                "27 time zones and ten drives");
-  const std::optional<f12::Control> boot_time = Changing(f12::Setting::BootScreenTime);
-  Check(options(f12::Setting::BootScreen) == 3 && boot_time && boot_time->options.size() == 9 &&
-            boot_time->options.front() == "2 s" && boot_time->options[3] == "3.5 s" && boot_time->options.back() == "6 s" &&
-            boot_time->ticks.size() == boot_time->options.size(),
-        kName, "the boot screen off, still or animated, for 2 to 6 s in half seconds");
+  const std::optional<f12::Control> boot = Changing(f12::Setting::BootScreen);
+  Check(boot && boot->kind == f12::Kind::Switch && options(f12::Setting::BootScreen) == 0, kName,
+        "the boot screen is a switch, on or off");
   const std::optional<f12::Control> zone = Changing(f12::Setting::TimeZone);
   Check(zone && zone->kind == f12::Kind::Stepper && zone->options.front() == "UTC-12" && zone->options[12] == "UTC" &&
             zone->options.back() == "UTC+14",

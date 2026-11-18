@@ -5,7 +5,9 @@
  * An answer is JSON unless a route gives it a `BodySource` and a content type,
  * or opens an `EventStream`, whose head has no length and whose events follow
  * for as long as the connection lasts, or leaves it to a `LateAnswer`, which
- * writes a fresh answer once a long job is done. It says it must not be cached or
+ * writes a fresh answer once a long job is done, or to a `BodySink`, which
+ * takes the request's body as it arrives and writes a fresh answer once the
+ * body is whole. It says it must not be cached or
  * sniffed unless a route says otherwise, and names the reason when it refuses.
  * A route fills an answer; the connection asks it for the bytes. An answer
  * whose JSON body did not fit its buffer is replaced by a short internal error
@@ -19,6 +21,7 @@
 #define PRVSLY_INTERFACE_ADMIN_FRAME_ANSWER_HPP_
 
 #include "interface/admin-access/sessions.hpp"
+#include "interface/admin-frame/body_sink.hpp"
 #include "interface/admin-frame/body_source.hpp"
 #include "interface/admin-frame/event_stream.hpp"
 #include "interface/admin-frame/late_answer.hpp"
@@ -163,6 +166,28 @@ public:
   [[nodiscard]] LateAnswer *Late() const { return m_pLate; }
 
   /**
+   * @brief Leaves the answer to a sink that takes the request's body as it arrives, which writes it once the body is whole, in place of this one.
+   *
+   * The connection gives the sink every byte of the body: the ones it has
+   * read already, and for a body that follows its head unread
+   * (`BodyFollows()`), which only a route whose set takes such a body
+   * (`Routes::TakesBody()`) is handed, each as it arrives, with the body
+   * deadline running from the last byte that arrived. Then it has the sink
+   * write the answer (`BodySink::Finish()`). Nothing this answer holds goes
+   * out; only whether the connection ends after it carries over to the fresh
+   * answer the sink writes.
+   *
+   * @param sink The sink; the answer does not own it, and it outlives the connection, which calls `BodySink::Abandon()` when it ends before the body is whole.
+   */
+  void TakeBody(BodySink &sink) { m_pSink = &sink; }
+
+  /**
+   * @brief The sink this answer is left to.
+   * @return The one given to `TakeBody()`; `nullptr` for an answer that is written now, which is the default.
+   */
+  [[nodiscard]] BodySink *Sink() const { return m_pSink; }
+
+  /**
    * @brief Answers `304`: the browser's copy is current, so there is no body and no content type.
    *
    * The fields that belong to the file, such as `ETag`, are added with `AddField()`.
@@ -256,6 +281,7 @@ private:
   const BodySource *m_pSource = nullptr;              ///< The body that is read piece by piece; `nullptr` by default.
   EventStream *m_pStream = nullptr;                   ///< The stream of events the answer opens; `nullptr` for an answer that is no stream, which is the default.
   LateAnswer *m_pLate = nullptr;                      ///< The late answer this one is left to; `nullptr` for an answer written now, which is the default.
+  BodySink *m_pSink = nullptr;                        ///< The sink this answer is left to; `nullptr` for an answer written now, which is the default.
   bool m_bBodyless = false;                           ///< Whether the answer is a `304`, which has no body and no content type; `false` by default.
   std::string_view m_ContentType;                     ///< The content type of a source's body; empty for the JSON body, which is the default.
   std::string_view m_CacheControl;                    ///< The value of `Cache-Control` set by `SetCacheControl()`; empty for `no-store`, which is the default.

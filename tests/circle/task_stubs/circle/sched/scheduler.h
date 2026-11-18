@@ -33,6 +33,15 @@ public:
   [[nodiscard]] CTask *Registered() const { return m_pTask; }
 
   /**
+   * @brief The state of a task, which only the scheduler may read.
+   * @param task The task.
+   * @return `TaskStateNew` for a task created suspended, `TaskStateReady` for
+   *         one created ready, and `TaskStateUnknown` for a checked task
+   *         whose stack could not be allocated.
+   */
+  static TTaskState StateOf(const CTask &task) { return task.GetState(); }
+
+  /**
    * @brief Returns the scheduler used by the production task.
    * @return The one host double.
    */

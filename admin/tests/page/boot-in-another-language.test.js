@@ -44,6 +44,23 @@ test("the markup is in the chosen language before the kit defines anything", asy
   for (const [key, shown] of first.words) assert.equal(shown, de[key] ?? en[key], key);
 });
 
+test("every window's close button is named in the chosen language", () => {
+  const buttons = [...document.querySelectorAll("nx-window .titlebar .close")];
+
+  assert.ok(buttons.length > 0, "no window has a close button");
+  for (const button of buttons) {
+    assert.equal(button.getAttribute("aria-label"), de["button.close"]);
+  }
+});
+
+test("the File Viewer's shelf, path and contents are named in the chosen language", () => {
+  const viewer = /** @type {import("../../interface/nextstep.js").NxViewer} */ (document.getElementById("file-viewer"));
+
+  assert.equal(viewer.keep.getAttribute("aria-label"), de["viewer.shelf"]);
+  assert.equal(viewer.path.getAttribute("aria-label"), de["viewer.path"]);
+  assert.equal(viewer.contents.getAttribute("aria-label"), de["viewer.contents"]);
+});
+
 test("the chosen catalog is the one file fetched", () => {
   assert.deepEqual(files, ["lang/de.json"]);
 });

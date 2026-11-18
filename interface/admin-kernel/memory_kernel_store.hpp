@@ -10,39 +10,44 @@
 
 #include "interface/admin-kernel/kernel_store.hpp"
 
+#include <cstddef>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace prvsly::admin {
 
 /** @brief A kernel store in memory. */
 class MemoryKernelStore final : public KernelStore {
 public:
-  bool begin_fails = false;   ///< Whether `Begin()` refuses; `false` by default.
-  bool append_fails = false;  ///< Whether `Append()` refuses; `false` by default.
-  bool commit_fails = false;  ///< Whether `Commit()` refuses; `false` by default.
-  std::string kept;           ///< The pieces kept since the last `Begin()`; empty by default.
-  std::string placed;         ///< The kernel `Commit()` put in place; empty by default.
-  int begins = 0;             ///< How often `Begin()` was called; `0` by default.
-  int commits = 0;            ///< How often `Commit()` was called; `0` by default.
-  int discards = 0;           ///< How often `Discard()` was called; `0` by default.
+  bool begin_fails = false;         ///< Whether `Begin()` refuses; `false` by default.
+  bool append_fails = false;        ///< Whether `Append()` refuses; `false` by default.
+  bool commit_fails = false;        ///< Whether `Commit()` refuses; `false` by default.
+  std::string kept;                 ///< The blocks kept since the last `Begin()`; empty by default.
+  std::string placed;               ///< The kernel `Commit()` put in place; empty by default.
+  std::vector<std::size_t> blocks;  ///< The size of every block `Append()` was asked to keep since the last `Begin()`, in order, kept or not; none by default.
+  int begins = 0;                   ///< How often `Begin()` was called; `0` by default.
+  int commits = 0;                  ///< How often `Commit()` was called; `0` by default.
+  int discards = 0;                 ///< How often `Discard()` was called; `0` by default.
 
   /**
    * @brief Starts a kernel.
-   * @return `false` if `begin_fails`; otherwise `true`, with `kept` empty.
+   * @return `false` if `begin_fails`; otherwise `true`, with `kept` and `blocks` empty.
    */
   bool Begin() override {
     ++begins;
     kept.clear();
+    blocks.clear();
     return !begin_fails;
   }
 
   /**
-   * @brief Keeps a piece.
-   * @param bytes The piece.
-   * @return `false` if `append_fails`; otherwise `true`, with the piece added to `kept`.
+   * @brief Keeps a block.
+   * @param bytes The block, whose size `blocks` notes.
+   * @return `false` if `append_fails`; otherwise `true`, with the block added to `kept`.
    */
   bool Append(std::span<const char> bytes) override {
+    blocks.push_back(bytes.size());
     if (append_fails) {
       return false;
     }

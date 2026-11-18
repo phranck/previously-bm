@@ -168,20 +168,15 @@ void TestArt() {
         "and into a box without width, nothing");
 }
 
-void TestOpacityAndPart() {
+void TestCoverAndPart() {
   // A row of four: black, red, green and blue, each opaque and each exact in
   // RGB565.
   static constexpr std::array<std::uint32_t, 4> kRow{0xFF000000U, 0xFFFF0000U, 0xFF00FF00U, 0xFF0000FFU};
   constexpr kit::Picture kFour{.width = 4, .height = 1, .pixels = kRow};
-  Screen faded{kit::kWhite};
-  prvsly::nextstep::DrawPicture(faded.canvas, {.column = kLeft, .row = kTop}, kFour, 0);
-  Check(faded.At(kLeft, kTop) == Color565(kit::kWhite), kName, "a picture drawn with no opacity leaves what is under it");
-  prvsly::nextstep::DrawPicture(faded.canvas, {.column = kLeft, .row = kTop}, kFour, prvsly::nextstep::kFullCoverage);
-  Check(faded.At(kLeft, kTop) == Color565(0x000000U), kName, "and with all of it covers it");
-  Screen half{kit::kWhite};
-  prvsly::nextstep::DrawPicture(half.canvas, {.column = kLeft, .row = kTop}, kFour, 0x80);
-  Check(half.At(kLeft, kTop) != Color565(kit::kWhite) && half.At(kLeft, kTop) != Color565(0x000000U), kName,
-        "and with half of it mixes the two");
+  Screen covered{kit::kWhite};
+  prvsly::nextstep::DrawPicture(covered.canvas, {.column = kLeft, .row = kTop}, kFour);
+  Check(covered.At(kLeft, kTop) == Color565(0x000000U) && covered.At(kLeft + 1, kTop) == Color565(0xFF0000U), kName,
+        "an opaque picture covers what is under it");
   Screen stretched{kit::kWhite};
   // The first two pixels stretched over four columns, and then squeezed into one.
   prvsly::nextstep::DrawPart(stretched.canvas, {.left = kLeft, .top = kTop, .width = 4, .height = 1}, kFour,
@@ -203,18 +198,10 @@ void TestOpacityAndPart() {
 
 void TestBoards() {
   using prvsly::nextstep::BoardPicture;
-  using prvsly::nextstep::BoardSize;
   Check(&BoardPicture(PRVSLY_BOARD_PI4) == &kit::kBoardPi4 && &BoardPicture(PRVSLY_BOARD_CM4) == &kit::kBoardCm4 &&
             &BoardPicture(PRVSLY_BOARD_CM5) == &kit::kBoardCm5 && &BoardPicture(PRVSLY_BOARD_PI5) == &kit::kBoardPi5,
         kName, "each board has its own drawing");
-  Check(&BoardPicture(PRVSLY_BOARD_PI4, BoardSize::Boot) == &kit::kBoardPi4X2 &&
-            &BoardPicture(PRVSLY_BOARD_CM4, BoardSize::Boot) == &kit::kBoardCm4X2 &&
-            &BoardPicture(PRVSLY_BOARD_CM5, BoardSize::Boot) == &kit::kBoardCm5X2 &&
-            &BoardPicture(PRVSLY_BOARD_PI5, BoardSize::Boot) == &kit::kBoardPi5X2,
-        kName, "and the boot screen its drawing at twice the size");
-  Check(&BoardPicture(PRVSLY_BOARD_OTHER) == &kit::kBoardPi5 &&
-            &BoardPicture(PRVSLY_BOARD_OTHER, BoardSize::Boot) == &kit::kBoardPi5X2,
-        kName, "any other board wears the Pi 5's");
+  Check(&BoardPicture(PRVSLY_BOARD_OTHER) == &kit::kBoardPi5, kName, "any other board wears the Pi 5's");
 }
 
 }  // namespace
@@ -222,7 +209,7 @@ void TestBoards() {
 int main() {
   TestInvalidPicture();
   TestArt();
-  TestOpacityAndPart();
+  TestCoverAndPart();
   TestBoards();
   TestSize();
   TestButton();

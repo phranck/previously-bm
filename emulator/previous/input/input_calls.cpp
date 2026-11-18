@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -297,6 +298,36 @@ void GiveMouse(prvsly::MouseMove move, unsigned buttons) {
 }
 
 /**
+ * @brief The next key from the machine's keyboards for the queue.
+ *
+ * A press of `PRVSLY_USAGE_POWER` or `PRVSLY_MENU_KEY` on the way is noted
+ * for `prvsly_next_power_requested()` or `prvsly_next_menu_requested()`,
+ * and their releases and any usage from `input::kUsageCount` on are
+ * dropped; none of them goes to the queue.
+ *
+ * @return The next key event (`prvsly_key_event` in `host/input.h`) for the
+ *         queue, or `std::nullopt` once none waits.
+ */
+std::optional<input::KeyChange> ReadKey() {
+  int usage = 0;
+  int pressed = 0;
+  while (prvsly_key_event(&usage, &pressed) != 0) {
+    if (usage == PRVSLY_USAGE_POWER) {
+      s_Input.power = s_Input.power || pressed != 0;
+      continue;
+    }
+    if (usage == PRVSLY_MENU_KEY) {
+      s_Input.menu = s_Input.menu || pressed != 0;
+      continue;
+    }
+    if (usage >= 0 && static_cast<unsigned>(usage) < input::kUsageCount) {
+      return input::KeyChange{.usage = static_cast<std::uint8_t>(usage), .pressed = pressed != 0};
+    }
+  }
+  return std::nullopt;
+}
+
+/**
  * @brief Takes a flag, which is then down again.
  * @param flag The flag, `true` or `false`; `false` afterwards.
  * @return `1` if it was `true`, `0` if not.
@@ -312,21 +343,7 @@ int Take(bool &flag) {
 extern "C" {
 
 void prvsly_next_input_poll() {
-  int usage = 0;
-  int pressed = 0;
-  while (prvsly_key_event(&usage, &pressed) != 0) {
-    if (usage == PRVSLY_USAGE_POWER) {
-      s_Input.power = s_Input.power || pressed != 0;
-      continue;
-    }
-    if (usage == PRVSLY_MENU_KEY) {
-      s_Input.menu = s_Input.menu || pressed != 0;
-      continue;
-    }
-    if (usage >= 0 && static_cast<unsigned>(usage) < input::kUsageCount) {
-      s_Input.queue.Push({.usage = static_cast<std::uint8_t>(usage), .pressed = pressed != 0});
-    }
-  }
+  s_Input.queue.Fill(ReadKey);
   const std::optional<input::KeyChange> key = s_Input.queue.Next(AppleKeyboard());
   if (key.has_value()) {
     GiveKey(*key);
@@ -354,8 +371,9 @@ void prvsly_next_tap_key(int usage) {
     return;
   }
   const auto key = static_cast<std::uint8_t>(usage);
-  s_Input.queue.Push({.usage = key, .pressed = true});
-  s_Input.queue.Push({.usage = key, .pressed = false});
+  const std::array tap = {input::KeyChange{.usage = key, .pressed = true},
+                          input::KeyChange{.usage = key, .pressed = false}};
+  static_cast<void>(s_Input.queue.PushAll(tap));
 }
 
 void prvsly_next_release_keys() {

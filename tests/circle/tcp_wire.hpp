@@ -24,7 +24,9 @@
 #include <circle/types.h>
 
 #include <array>
+#include <cstddef>
 #include <cstring>
+#include <optional>
 #include <vector>
 
 namespace prvsly::test::tcp_wire {
@@ -59,6 +61,12 @@ constexpr unsigned kHalfWordShift = 16;      ///< Bits in a 16 bit half of a 32 
 constexpr u16 kPeerWindow = 8192;  ///< The window the peer advertises, in bytes.
 constexpr u16 kPeerMss = 1460;     ///< The MSS option of the peer's SYNs, in bytes.
 
+/// The time of the timer stub's clock when a test opens its connections, in seconds; their initial sequence
+/// numbers come from it.
+constexpr unsigned kClockSeconds = 1000;
+/// The tick of the timer stub's clock when a test opens its connections.
+constexpr unsigned kClockTicks = 10;
+
 /// @brief A TCP header as it lies on the wire, with the 16 bits of data offset
 /// and flags in Circle's order (`TTCPHeader` in `tcpconnection.cpp`).
 struct WireHeader {
@@ -71,6 +79,14 @@ struct WireHeader {
   u16 checksum = 0;                      ///< The checksum, as `CChecksumCalculator` gives it; default `0`.
   u16 urgent = 0;                        ///< The urgent pointer; always `0`, the default.
   std::array<u8, kWordBytes> options{};  ///< The MSS option of a SYN; unused in other segments; default all `0`.
+};
+
+/// @brief What a segment from the peer carries besides the numbers of its header.
+struct Extras {
+  /// The MSS option a SYN carries, in bytes; `std::nullopt` for a SYN without the option, which leaves the Pi at the
+  /// MSS of RFC 1122 section 4.2.2.6. Default `kPeerMss`, as a client's SYN carries one. Other segments carry none.
+  std::optional<u16> mss = kPeerMss;
+  std::vector<u8> data;  ///< The bytes after the header; none by default.
 };
 
 /// @brief The part of a sent segment a test looks at.
@@ -122,19 +138,23 @@ class Wire {
   /// @return The address, `Addresses::peer`.
   CIPAddress Peer() const { return CIPAddress(m_Addresses.peer.data()); }
 
-  /// @brief Puts a segment from the peer to the Pi on the wire, without data.
+  /// @brief Puts a segment from the peer to the Pi on the wire.
   ///
-  /// A SYN carries the MSS option with `kPeerMss`, as a client's SYN does;
-  /// every segment advertises `kPeerWindow`.
+  /// A SYN carries the MSS option of `extras`, `kPeerMss` unless it says
+  /// otherwise, as a client's SYN does; every segment advertises
+  /// `kPeerWindow`.
   /// @param source_port The peer's port.
   /// @param destination_port The Pi's port.
   /// @param flags The segment's flags, `kFlag...` ored.
   /// @param sequence The segment's sequence number.
   /// @param acknowledgment The segment's acknowledgment number; `0` when
   /// `kFlagAck` is not set.
-  void Deliver(u16 source_port, u16 destination_port, u16 flags, u32 sequence, u32 acknowledgment) {
-    const bool is_syn = (flags & kFlagSyn) != 0;
-    const unsigned words = is_syn ? kHeaderWordsWithMss : kHeaderWords;
+  /// @param extras The MSS option of a SYN and the data after the header; by
+  /// default `kPeerMss` and no data.
+  void Deliver(u16 source_port, u16 destination_port, u16 flags, u32 sequence, u32 acknowledgment,
+               const Extras &extras = {}) {
+    const bool has_mss = (flags & kFlagSyn) != 0 && extras.mss.has_value();
+    const unsigned words = has_mss ? kHeaderWordsWithMss : kHeaderWords;
     WireHeader header;
     header.source_port = Swap16(source_port);
     header.destination_port = Swap16(destination_port);
@@ -142,16 +162,20 @@ class Wire {
     header.acknowledgment = Swap32(acknowledgment);
     header.offset_flags = static_cast<u16>((words << kDataOffsetShift) | flags);
     header.window = Swap16(kPeerWindow);
-    if (is_syn) {
-      header.options = {kOptionMss, kOptionMssLength, static_cast<u8>(kPeerMss >> kByteShift),
-                        static_cast<u8>(kPeerMss & kByteMask)};
+    if (has_mss) {
+      header.options = {kOptionMss, kOptionMssLength, static_cast<u8>(*extras.mss >> kByteShift),
+                        static_cast<u8>(*extras.mss & kByteMask)};
     }
-    const unsigned length = words * kWordBytes;
+    const unsigned header_length = words * kWordBytes;
+    std::vector<u8> segment(header_length + extras.data.size());
     const CIPAddress peer = Peer();
     const CIPAddress own(m_Addresses.own.data());
+    std::memcpy(segment.data(), &header, header_length);
+    std::memcpy(segment.data() + header_length, extras.data.data(), extras.data.size());
     CChecksumCalculator checksum(peer, own, IPPROTO_TCP);
-    header.checksum = checksum.Calculate(&header, length);
-    m_Layer.Deliver(peer, own, new CNetBuffer(CNetBuffer::Receive, length, &header));
+    header.checksum = checksum.Calculate(segment.data(), static_cast<unsigned>(segment.size()));
+    std::memcpy(segment.data() + offsetof(WireHeader, checksum), &header.checksum, sizeof header.checksum);
+    m_Layer.Deliver(peer, own, new CNetBuffer(CNetBuffer::Receive, segment.size(), segment.data()));
   }
 
   /// @brief Reads the segments the Pi sent since the last call.

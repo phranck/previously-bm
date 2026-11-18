@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Checks the NeXT running on a leased test Pi and prints one line a check.
+"""Checks the NeXT running on a leased test Pi and prints one line a check,
+after each start of a series where one is asked for.
 
-    checks.py HOST [--kernel FILE] [CHECK...] --who NAME
+    checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
-Without a CHECK it runs cores, menu, drag and load, in that order. restart
-runs only where it is named, as it takes several minutes.
+Without a CHECK it runs cores, menu, drag, load and window, in that order.
+tcp and restart run only where they are named: tcp loads the admin rather
+than the NeXT, and restart takes several minutes.
 
     cores    the cores' load from the admin's activity stream, and NeXTSTEP's
              speed and the i860's share over the same time, with NeXTSTEP as
@@ -16,6 +18,14 @@ runs only where it is named, as it takes several minutes.
     load     the File Viewer dragged to and fro for LOAD_SECONDS, with the
              cores' load meanwhile, and NeXTSTEP's speed and the i860's share
              over exactly the drag
+    window   the window the admin offers a new TCP connection, which has to
+             hold WINDOW_BYTES_MIN bytes or more, read from the Mac's side of
+             the connection with macOS's TCP_CONNECTION_INFO
+    tcp      the admin loaded with the connections a port scan and broken
+             clients make (tests/pi/tcp_load.py), each kind followed by
+             requests that all have to be answered, then no line of a TCP
+             fault of Circle's (TCP_FAULT_MARKERS) in the log written
+             meanwhile, and the Workspace still on the screen
     restart  NeXTSTEP shut down from its Power panel and the NeXT switched on
              again, with the seconds each step took
 
@@ -27,24 +37,38 @@ out as the log's speed line works them out over its ten seconds
 menu shows.
 
 With --kernel, the kernel FILE goes onto the Pi first: NeXTSTEP is shut down
-from its Power panel, the kernel is put on the card and the Pi restarted
-into it (testloop.restart_into()), and the checks begin
-SETTLE_AFTER_START_SECONDS after its Workspace shows. A FILE that is a
-release rather than a test build (kernel_build.is_test_build()), as every
-check needs a test build's routes, and a FILE the Pi would not take, one
-built from uncommitted changes or not named as the kernel the Pi's firmware
-loads (testloop.require_deployable()), are refused before anything on the
-Pi changes. Where the kernel does not go onto the Pi after
-the shutdown, the NeXT is switched on again and no check runs.
+from its Power panel, the kernel is put on the card, the Pi is restarted into
+it (testloop.restart()). The checks begin once its Workspace shows, or, where
+one of them reads NeXTSTEP (QUIET_CHECKS), once NeXTSTEP has run at full
+speed for QUIET_SECONDS (wait_for_quiet()). A FILE that is a release rather
+than a test build (kernel_build.is_test_build()), as every check needs a test
+build's routes, and a FILE the Pi would not take, one built from uncommitted
+changes or not named as the kernel the Pi's firmware loads
+(testloop.require_deployable()), are refused before anything on the Pi
+changes. Where the kernel does not go onto the Pi after the shutdown, the
+NeXT is switched on again and no check runs. The kernel goes onto the Pi as
+one request, and where that takes longer than UPLOAD_SECONDS_MAX, the start
+fails after its line, with the Pi running the kernel, and no check runs.
 
-The restart check, and --kernel after a kernel that did not go onto the Pi,
-switch the NeXT on with the admin's native restart_next once the structured
-state says it is switched off, as the power key does not switch it on from
-Previously's Switched Off panel, and wait for the state to say it runs
-before they wait for its Workspace.
+With --starts N, the Pi is started N times, and the checks run after each
+start. The first start puts FILE on the Pi where --kernel names one; every
+other start shuts NeXTSTEP down and restarts the Pi into the kernel on its
+card, which has to report the same commit each time, so the kernel goes over
+the network once. The series stops after the first start whose checks did
+not all hold, and at a start that fails. Each start prints a line with the
+seconds of its steps: `next4 abc1234 start 3/30: shutdown 39 s, restart 21 s,
+Workspace 87 s, quiet 41 s`, with the upload's seconds after the shutdown
+where the start puts the kernel on, and the wait for quiet only where a check
+that reads NeXTSTEP follows.
 
-Each line begins with HOST, the commit of the kernel the Pi runs and the
-check's name. The drag and load checks need the Workspace with a File Viewer
+The restart check, and a start whose kernel did not go onto the Pi or whose
+Pi did not come back, switch the NeXT on with the admin's native
+restart_next once the structured state says it is switched off, as the
+power key does not switch it on from Previously's Switched Off panel, and
+wait for the state to say it runs before they wait for its Workspace.
+
+Each check's line begins with HOST, the commit of the kernel the Pi runs and
+the check's name. The drag and load checks need the Workspace with a File Viewer
 on it, the first window whose title bar is found from the top of the screen.
 Every picture is compared with ImageMagick (`magick`), which has to be on the
 PATH. The power key is pressed once to open the Power panel and never again
@@ -53,9 +77,11 @@ that take a minute on a slow NeXT (#205).
 
 The command runs only for the session NAME and the lease token in
 PILOCK_TOKEN that hold the Pi's lease (tests/pi/pilock.py), and gives the
-lease MAX_LEASE_MINUTES more before each check and each step of restart. It
-exits with EXIT_OK where every check held, EXIT_FAILED where one did not,
-and with testloop.py's codes for a missing lease or a wrong command line.
+lease MAX_LEASE_MINUTES more before each start, each check and each step of
+a start or of restart, so a series runs under one `pilock.py run`. It exits
+with EXIT_OK where every check held, EXIT_FAILED where one did not or a
+start failed, and with testloop.py's codes for a missing lease or a wrong
+command line.
 """
 
 import json
@@ -63,7 +89,9 @@ import math
 import os
 import re
 import shutil
+import socket
 import statistics
+import struct
 import subprocess
 import sys
 import tempfile
@@ -73,14 +101,15 @@ import urllib.request
 
 import pilock
 import screens
+import tcp_load
 import testloop
 
 import kernel_build  # scripts/build, on the path testloop.py puts it on: a test build told as check_card.py tells it
 
 # The checks by their name on the command line, in the order they run.
-ALL_CHECKS = ("cores", "menu", "drag", "load", "restart")
-# The checks that run where none is named: all but restart.
-DEFAULT_CHECKS = ("cores", "menu", "drag", "load")
+ALL_CHECKS = ("cores", "menu", "drag", "load", "window", "tcp", "restart")
+# The checks that run where none is named: all but tcp and restart.
+DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
 # The exit code where a check did not hold or could not be done: `1`.
@@ -133,14 +162,34 @@ WHOLE_SHARE = 1.0
 PERCENT = 100
 # The part of a percent from which percent() rounds up: `0.5`, halves away from 0, as std::lround() rounds.
 HALF_PERCENT = 0.5
-# How often a wait for the structured state asks it again, in seconds: `1`. The state is a small answer, unlike a
-# screenshot.
-STATE_POLL_SECONDS = 1
 
 # How long the load check drags the window to and fro, in seconds: `60`.
 LOAD_SECONDS = 60
 # How far the load check drags the window each way, in the mouse's units: `120` across and `40` down.
 LOAD_SWING = (120, 40)
+
+# What a line of the log holds where Circle's TCP broke one of its own rules: a handle that names no connection in
+# use, which every build logs and survives (GetConnection() in
+# third_party/circle-stdlib/libs/circle/lib/net/transportlayer.cpp), and a connection in a state the code does not
+# expect (UnexpectedState() in lib/net/tcpconnection.cpp there), which the Pi's kernel, built without NDEBUG, logs as a
+# panic that stops it, so the requests after the load go unanswered as well.
+TCP_FAULT_MARKERS = ("Unexpected state", "names no connection in use")
+
+# The fewest bytes the window the admin offers a connection may hold: `64240`, 44 segments of 1460 bytes, the most a
+# window holds without window scaling, which Circle's TCP doesn't offer, and what the Pi's stack offers
+# (kTcpReceiveWindowSegments in boards/raspberry-pi/network/link.cpp). While NeXTSTEP runs, the Pi acknowledges what
+# arrived once a frame, so an upload gets one window a frame, and a smaller window makes it slower by its share.
+WINDOW_BYTES_MIN = 64240
+# macOS's socket option that gives a TCP connection's state as `struct tcp_connection_info` (TCP_CONNECTION_INFO in
+# <netinet/tcp.h>), which Python's socket module names on macOS alone, and None elsewhere; the window check needs it.
+CONNECTION_INFO_OPTION = getattr(socket, "TCP_CONNECTION_INFO", None)
+# The start of `struct tcp_connection_info` up to the window the peer offers: four bytes of state and window scales,
+# then `tcpi_options`, `tcpi_flags`, `tcpi_rto`, `tcpi_maxseg`, `tcpi_snd_ssthresh`, `tcpi_snd_cwnd` and
+# `tcpi_snd_wnd`, 32 bits each in the Mac's own byte order. getsockopt() is asked for these bytes alone.
+CONNECTION_INFO_START = struct.Struct("=4B7I")
+# Where among those fields `tcpi_snd_wnd` is, the window the peer offers in bytes with its scale applied: `10`, the
+# last.
+SEND_WINDOW_FIELD = 10
 
 # The mouse's units one request moves the pointer by at most: `2`, small
 # enough that NeXTSTEP does not speed the pointer up.
@@ -187,10 +236,9 @@ DIFFERENCE_FILE = "difference.png"
 # How far the drag check drags the window, in the mouse's units: `150` across and `70` up or down,
 # towards the middle of the screen.
 DRAG_DISTANCE = (150, 70)
-# How long the drag check lets NeXTSTEP draw after the drag before it looks, in seconds: `10`.
-SETTLE_SECONDS = 10
-# How many more screenshots the drag check takes until two in a row agree: `4`.
-SETTLE_LOOKS = 4
+# How long the drag check waits for NeXTSTEP to have drawn after a click or a drag, in seconds: `300`, five
+# screenshots of a minute each, as a slow NeXT takes them (#205). It looks from the moment the mouse's button is up.
+SETTLE_WAIT_SECONDS = 300
 # How often the drag check drags the window on after the way back, by the pixels it is still off, until its title bar
 # is where it was: `3`. The mouse's units do not map to whole pixels, so the way back is not the way there.
 BRING_BACK_TRIES = 3
@@ -220,9 +268,47 @@ MENU_WAIT_SECONDS = 120
 
 # The option that names a kernel to put on the Pi before the checks: `--kernel FILE`.
 KERNEL_OPTION = "--kernel"
-# How long the checks wait after the Workspace of a kernel put on the Pi with KERNEL_OPTION shows, before the first
-# check, in seconds: `60`.
-SETTLE_AFTER_START_SECONDS = 60
+# The option that names how often the Pi is started, each start followed by the checks: `--starts N`.
+STARTS_OPTION = "--starts"
+# The fewest starts STARTS_OPTION takes: `1`.
+FIRST_START = 1
+# The starts where STARTS_OPTION names none: `1` with KERNEL_OPTION, the start onto the kernel, and `0` without it,
+# where the checks run on the NeXT as it is.
+KERNEL_STARTS = 1
+NO_STARTS = 0
+# The checks that read NeXTSTEP's speed, the cores' load or its screen, which a NeXTSTEP still busy with its start
+# would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. window and
+# tcp talk to the admin rather than to NeXTSTEP, and restart shuts NeXTSTEP down, so none of them waits.
+QUIET_CHECKS = ("cores", "menu", "drag", "load")
+# How long NeXTSTEP has to have run at full speed to count as quiet, in seconds: `20`. After its Workspace showed,
+# NeXTSTEP was quiet for up to 11 s, then busy for 10 to 15 s, and quiet at full speed from then on, on next4 and next5
+# in eight starts (2026-11-17), so a window of 20 s takes in part of that busy stretch wherever it begins.
+QUIET_SECONDS = 20
+# How long a start waits for NeXTSTEP to be quiet, in seconds: `300`. The busy stretch ended within 26 s of the
+# Workspace in those eight starts, and a slow NeXT takes its time (#205).
+QUIET_WAIT_SECONDS = 300
+# How often the wait for quiet reads the structured state, in seconds: `1`. Each step from one reading to the next is
+# a second of NeXTSTEP's speed, and the wait ends within a second of the quiet.
+QUIET_POLL_SECONDS = 1
+# How far a quiet second's speed may lie from full speed, in percentage points: `2`. The quiet seconds after the busy
+# stretch ran at 99 to 101% on next4 and next5, and the busy ones at 64 to 96% and, catching up, at 112 to 137%
+# (2026-11-17).
+QUIET_TOLERANCE = 2
+# Microseconds in a second: `1000000`, as the speed readings count the machine's time in microseconds.
+MICROSECONDS_PER_SECOND = 1000000
+# The steps of a start, in the order restart_pi() takes them, as a start's line names them: NeXTSTEP's shutdown from
+# its Power panel, the kernel's upload where the start puts one on the Pi, the Pi's restart until its status names a
+# new boot, NeXTSTEP's start until its Workspace shows, and the wait until NeXTSTEP is quiet (wait_for_quiet()) where a
+# check that needs it follows (QUIET_CHECKS).
+STEP_SHUTDOWN = "shutdown"
+STEP_UPLOAD = "upload"
+STEP_RESTART = "restart"
+STEP_WORKSPACE = "Workspace"
+STEP_QUIET = "quiet"
+# The most seconds the kernel's upload may take before the start that put it on fails, after its line, with the Pi
+# running the kernel: `16`, about twice the slower of next4 and next5. A test kernel of 7.0 MB took 2.6 s on next4 and
+# 7.9 and 8.4 s on next5 as one request (2026-11-17), and 30 to 36 s as the 214 pieces the admin took before.
+UPLOAD_SECONDS_MAX = 16
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -398,8 +484,8 @@ def speed_text(shares):
 
 def wait_for_state(host, holds, seconds, failure):
     """Waits until HOST's structured state holds, as HOLDS, a function of the state, says, asking every
-    STATE_POLL_SECONDS, and returns that state. Raises CheckFailed with FAILURE, what did not happen, and SECONDS after
-    SECONDS."""
+    testloop.STATUS_POLL_SECONDS, and returns that state. Raises CheckFailed with FAILURE, what did not happen, and
+    SECONDS after SECONDS."""
     deadline = time.monotonic() + seconds
     while True:
         state = testloop.system_state(host)
@@ -407,7 +493,7 @@ def wait_for_state(host, holds, seconds, failure):
             return state
         if time.monotonic() >= deadline:
             raise CheckFailed("%s within %d s" % (failure, seconds))
-        time.sleep(STATE_POLL_SECONDS)
+        time.sleep(testloop.STATUS_POLL_SECONDS)
 
 
 def menu_shown(state):
@@ -425,6 +511,38 @@ def wait_for_menu(host, shown, seconds=MENU_WAIT_SECONDS):
     (wait_for_state()). Raises CheckFailed after SECONDS."""
     wait_for_state(host, lambda state: menu_shown(state) == shown, seconds,
                    "the F12 menu did not show" if shown else "the F12 menu did not close")
+
+
+def wait_for_quiet(host):
+    """Waits until NeXTSTEP on HOST has run at full speed for QUIET_SECONDS, and returns the seconds it waited.
+
+    The structured state is read every QUIET_POLL_SECONDS, and each step from one reading to the next counts as quiet
+    where its speed (shares_between(), percent()) lies within QUIET_TOLERANCE of PERCENT. NeXTSTEP counts as quiet once
+    every step over the last QUIET_SECONDS, by the machine's own clock, was. The emulator holds the NeXT at full speed
+    whenever it has time to spare, and leaves it while NeXTSTEP is busy: below it while it cannot keep up, and above it
+    while it makes up for the time it lost, so a slow stretch and the catching up after it come to full speed over any
+    window that holds both, and only each step on its own tells them from quiet.
+
+    Raises CheckFailed where NeXTSTEP has not run at full speed for QUIET_SECONDS within QUIET_WAIT_SECONDS, with the
+    speed of its last step, and where a reading has no speed or the NeXT started again (shares_between())."""
+    started = time.monotonic()
+    window = QUIET_SECONDS * MICROSECONDS_PER_SECOND
+    previous = testloop.system_state(host)
+    quiet_since = speed_reading(previous)[UPTIME_MEMBER]
+    speed = None
+    while time.monotonic() - started < QUIET_WAIT_SECONDS:
+        time.sleep(QUIET_POLL_SECONDS)
+        latest = testloop.system_state(host)
+        speed = percent(shares_between(previous, latest)[0])
+        now = speed_reading(latest)[UPTIME_MEMBER]
+        if abs(speed - PERCENT) > QUIET_TOLERANCE:
+            quiet_since = now
+        elif now - quiet_since >= window:
+            return time.monotonic() - started
+        previous = latest
+    last = "" if speed is None else "; its last second ran at %d%%" % speed
+    raise CheckFailed("NeXTSTEP on %s did not run at full speed for %d s within %d s%s"
+                      % (host, QUIET_SECONDS, QUIET_WAIT_SECONDS, last))
 
 
 # Pictures.
@@ -672,27 +790,42 @@ def drag(host, dx, dy):
         testloop.mouse(host, 0, 0, NO_BUTTON)
 
 
-def settled_screenshot(host, folder):
-    """HOST's screen once NeXTSTEP has drawn: after SETTLE_SECONDS, the first of two screenshots in a
-    row that agree left of the dock. Raises CheckFailed where none agree in SETTLE_LOOKS more."""
-    time.sleep(SETTLE_SECONDS)
-    picture = testloop.screenshot(host)
-    for _ in range(SETTLE_LOOKS):
+def settled_screenshot(host, folder, away_from=None):
+    """HOST's screen once NeXTSTEP has drawn: the first of two screenshots in a row that agree left of the dock, taken
+    one after the other from the start. With AWAY_FROM, a title bar's (left, top) before a drag, only screenshots whose
+    first title bar (title_bar()) lies elsewhere count, so that two pictures from before NeXTSTEP moved the window do
+    not pass for a settled screen. The differences are files in FOLDER.
+
+    Raises CheckFailed where no two agree within SETTLE_WAIT_SECONDS, or, with AWAY_FROM, where the title bar is still
+    there by then."""
+    deadline = time.monotonic() + SETTLE_WAIT_SECONDS
+    picture = None
+    while time.monotonic() < deadline:
         again = testloop.screenshot(host)
-        if differences(screen_only(picture), screen_only(again), folder)[0] == 0:
+        bar = title_bar(again) if away_from is not None else None
+        if bar is not None and bar[:2] == tuple(away_from):
+            picture = None
+            continue
+        if picture is not None and differences(screen_only(picture), screen_only(again), folder)[0] == 0:
             return picture
         picture = again
-    raise CheckFailed("the screen kept changing after the drag")
+    if away_from is not None and picture is None:
+        raise CheckFailed("the window did not move from %d,%d within %d s"
+                          % (away_from[0], away_from[1], SETTLE_WAIT_SECONDS))
+    raise CheckFailed("the screen kept changing for %d s after the mouse; pictures in %s"
+                      % (SETTLE_WAIT_SECONDS, folder))
 
 
-def bring_back(host, folder, bar, ratios):
+def bring_back(host, folder, bar, ratios, moved_from):
     """Drags HOST's File Viewer on, after the way back, until its title bar is at BAR, (left, top, width), where it was
     before the drag, or BRING_BACK_TRIES drags have been made. Each drag is by the pixels the bar is still off,
     converted with RATIOS, the pixels a mouse unit moved the window in the first drag (pixels_per_unit()), and is
-    followed by a settled screenshot (settled_screenshot()) in FOLDER. Returns the bar's last position as (left, top),
-    which is not BAR's where the tries ran out. Raises CheckFailed where the title bar is gone."""
+    followed by a settled screenshot (settled_screenshot()) in FOLDER. The first of them, after the way back, counts
+    only once the bar has left MOVED_FROM, its (left, top) before the way back; the later ones do not ask for a move,
+    as a drag by a pixel or two may move the window by none. Returns the bar's last position as (left, top), which is
+    not BAR's where the tries ran out. Raises CheckFailed where the title bar is gone."""
     for attempt in range(BRING_BACK_TRIES + 1):
-        back = title_bar(settled_screenshot(host, folder))
+        back = title_bar(settled_screenshot(host, folder, moved_from if attempt == 0 else None))
         if back is None:
             raise CheckFailed("the title bar is gone after the way back; pictures in %s" % folder)
         remaining = (bar[0] - back[0], bar[1] - back[1])
@@ -753,20 +886,18 @@ def check_drag(host):
     window = (bar[0], bar[1], bar[0] + bar[2], bar[1] + window_height(picture, bar[0], bar[1]))
     dx, dy = drag_direction(bar, (width, height))
     drag(host, dx, dy)
-    moved = settled_screenshot(host, folder)
+    moved = settled_screenshot(host, folder, bar[:2])
     new_bar = title_bar(moved)
     if new_bar is None or new_bar[2] != bar[2]:
         raise CheckFailed("the title bar is gone after the drag; pictures in %s" % folder)
     shift = (new_bar[0] - bar[0], new_bar[1] - bar[1])
-    if shift == (0, 0):
-        raise CheckFailed("the window did not move; pictures in %s" % folder)
     new_window = (window[0] + shift[0], window[1] + shift[1], window[2] + shift[0], window[3] + shift[1])
     if new_window[0] < 0 or new_window[1] < 0 or new_window[2] > DOCK_LEFT or new_window[3] > height:
         raise CheckFailed("the window went off the screen to %s; pictures in %s" % (new_window, folder))
     relative_tip = (tip[0] - window[0], tip[1] - window[1])
     count, box = differences(crop(picture, window), crop(moved, new_window), folder, [pointer_box(relative_tip)])
     drag(host, -dx, -dy)
-    back = bring_back(host, folder, bar, pixels_per_unit(shift, (dx, dy)))
+    back = bring_back(host, folder, bar, pixels_per_unit(shift, (dx, dy)), new_bar[:2])
     compared = (window[2] - window[0]) * (window[3] - window[1])
     text = "window %dx%d at %d,%d moved by %d,%d: %d of %d pixels differ, " % (
         window[2] - window[0], window[3] - window[1], window[0], window[1], shift[0], shift[1], count, compared)
@@ -803,24 +934,93 @@ def check_load(host):
     return "dragged for %d s: cores %s; %s" % (dragged, loads_text(loads), speed_text(shares_between(before, after)))
 
 
+def log_since(before, after):
+    """What the log AFTER holds that the log BEFORE, read earlier, did not: the rest of AFTER where it begins with
+    BEFORE, and all of AFTER where the Pi started its log file anew in between, once it was full
+    (kLogFileLimitBytes in boards/raspberry-pi/log/log_device.hpp)."""
+    return after[len(before):] if after.startswith(before) else after
+
+
+def tcp_faults(log):
+    """The lines of LOG, text, that report a TCP fault of Circle's (TCP_FAULT_MARKERS), in their order."""
+    return [line for line in log.splitlines() if any(marker in line for marker in TCP_FAULT_MARKERS)]
+
+
+def faults_text(faults):
+    """FAULTS, lines of the log, as the tcp check prints them: `no TCP fault in the log`, or how many there are and
+    the first of them."""
+    if not faults:
+        return "no TCP fault in the log"
+    return "%d TCP fault%s in the log, the first: %s" % (len(faults), "" if len(faults) == 1 else "s",
+                                                         faults[0].strip())
+
+
+def check_tcp(host):
+    """The admin on HOST loaded with the connections a port scan and broken clients make, phase by phase, each phase
+    followed by whole requests that all have to be answered (tcp_load.run()), at the address HOST answers at
+    (testloop.answering_address()). Afterwards the log written meanwhile has to hold no TCP fault of Circle's
+    (tcp_faults()), and the Workspace has to be on the screen. The line gives each phase's counts and the faults."""
+    target = tcp_load.Target(testloop.answering_address(host), host)
+    before = testloop.read_log(host)
+    results = tcp_load.run(target)
+    faults = tcp_faults(log_since(before, testloop.read_log(host)))
+    text = "; ".join([tcp_load.result_text(result) for result in results] + [faults_text(faults)])
+    if faults or not all(tcp_load.held(result) for result in results):
+        raise CheckFailed(text)
+    if not testloop.shows_workspace(host):
+        raise CheckFailed("%s; the Workspace is not on the screen afterwards" % text)
+    return text
+
+
+def offered_window(info):
+    """The window in bytes that the peer of a connection offers, from INFO, the bytes macOS's TCP_CONNECTION_INFO gave
+    for the connection (CONNECTION_INFO_START): its `tcpi_snd_wnd` (SEND_WINDOW_FIELD)."""
+    return CONNECTION_INFO_START.unpack_from(info)[SEND_WINDOW_FIELD]
+
+
+def check_window(host):
+    """The window the admin on HOST offers a new connection at the address HOST answers at
+    (testloop.answering_address()), read from the Mac's side of the connection (offered_window()) before anything is
+    sent on it, has to hold WINDOW_BYTES_MIN bytes or more. The line gives the window. Raises CheckFailed where the
+    admin takes no connection, and on a system whose sockets give no TCP_CONNECTION_INFO (CONNECTION_INFO_OPTION)."""
+    if CONNECTION_INFO_OPTION is None:
+        raise CheckFailed("the window check reads TCP_CONNECTION_INFO, which only macOS's sockets give")
+    address = testloop.answering_address(host)
+    try:
+        with socket.create_connection(address, timeout=testloop.CONNECT_PROBE_SECONDS) as connection:
+            info = connection.getsockopt(socket.IPPROTO_TCP, CONNECTION_INFO_OPTION, CONNECTION_INFO_START.size)
+    except OSError as error:
+        raise CheckFailed("the admin at %s:%d took no connection: %s" % (address[0], address[1], error)) from error
+    window = offered_window(info)
+    text = "the admin offers a window of %d bytes" % window
+    if window < WINDOW_BYTES_MIN:
+        raise CheckFailed("%s, fewer than the %d bytes an upload needs while NeXTSTEP runs" % (text, WINDOW_BYTES_MIN))
+    return text
+
+
 def power_off(host, who):
     """Shuts NeXTSTEP down on HOST from its Power panel: the power key once, a wait of up to
     PANEL_WAIT_SECONDS for the panel without pressing it again, and Return. Returns once the status
     says the NeXT no longer runs (testloop.runs(), as testloop.shutdown() asks it), with the seconds
     until the panel and from Return until then. Raises CheckFailed where the Workspace is not on the
     screen, the panel does not come, the NeXT switches itself off without it, or it still runs
-    OFF_WAIT_SECONDS after Return."""
+    OFF_WAIT_SECONDS after Return. A look for the panel starts testloop.POLL_SECONDS after the one
+    before started, or at once where that one took longer, and the status is asked every
+    testloop.STATUS_POLL_SECONDS after Return."""
     if not testloop.shows(host, "workspace"):
         raise CheckFailed("the Workspace is not on the screen")
     started = time.monotonic()
     testloop.key(host, testloop.USAGE_F10)
     deadline = started + PANEL_WAIT_SECONDS
-    while not testloop.shows(host, "power_panel"):
+    while True:
+        looked = time.monotonic()
+        if testloop.shows(host, "power_panel"):
+            break
         if not testloop.runs(host):
             raise CheckFailed("the NeXT switched itself off without its Power panel after %d s" % (time.monotonic() - started))
         if time.monotonic() > deadline:
             raise CheckFailed("no Power panel within %d s of the power key" % PANEL_WAIT_SECONDS)
-        time.sleep(testloop.POLL_SECONDS)
+        testloop.sleep_rest(looked, testloop.POLL_SECONDS)
     panel = time.monotonic() - started
     extend_lease(host, who)
     confirmed = time.monotonic()
@@ -828,7 +1028,7 @@ def power_off(host, who):
     while testloop.runs(host):
         if time.monotonic() - confirmed > OFF_WAIT_SECONDS:
             raise CheckFailed("the NeXT did not switch itself off within %d s of Return" % OFF_WAIT_SECONDS)
-        time.sleep(testloop.POLL_SECONDS)
+        time.sleep(testloop.STATUS_POLL_SECONDS)
     return panel, time.monotonic() - confirmed
 
 
@@ -872,16 +1072,14 @@ def switched_on_again(host, who):
     return "the NeXT was switched on again and showed its Workspace after %d s" % seconds
 
 
-def put_kernel(host, kernel, who):
-    """Puts the kernel at KERNEL on HOST for WHO's lease and waits for NeXTSTEP on it: NeXTSTEP shut down from its
-    Power panel (power_off()), the kernel put on the card and the Pi restarted into it (testloop.restart_into()),
-    which has to report the commit the kernel's banner names, its Workspace, and SETTLE_AFTER_START_SECONDS more.
-    Returns the status of the Pi on the new kernel.
+def put_kernel(host, kernel, who, quiet):
+    """Puts the kernel at KERNEL on HOST for WHO's lease and waits for NeXTSTEP on it, and where QUIET until NeXTSTEP is
+    quiet (restart_pi()), after which the Pi has to report the commit the kernel's banner names, and returns the
+    start's steps with their times.
 
     Raises CheckFailed before anything on HOST changes where there is no file at KERNEL, where it is a release rather
     than a test build (kernel_build.is_test_build()), whose routes every check needs, while testloop.deploy() takes a
-    release, or where the Pi would not take it (testloop.require_deployable()). Raises CheckFailed, after switching
-    the NeXT on again (switched_on_again()), where the kernel does not go onto HOST once NeXTSTEP is shut down."""
+    release, or where the Pi would not take it (testloop.require_deployable()). Raises what restart_pi() raises."""
     if not os.path.isfile(kernel):
         raise CheckFailed("there is no kernel at %s; nothing on %s changed" % (kernel, host))
     if not kernel_build.is_test_build(testloop.kernel_content(kernel)):
@@ -891,21 +1089,65 @@ def put_kernel(host, kernel, who):
         testloop.require_deployable(host, kernel)
     except testloop.TestLoopError as refusal:
         raise CheckFailed("%s; nothing on %s changed" % (refusal, host)) from refusal
+    return restart_pi(host, who, testloop.kernel_commit(kernel), quiet, kernel)
+
+
+def took(steps, step, since):
+    """Adds STEP, one of the STEP_ names, to STEPS with the seconds from SINCE, a time of time.monotonic(), until now,
+    and returns now, from which the next step is timed."""
+    now = time.monotonic()
+    steps.append((step, now - since))
+    return now
+
+
+def steps_text(steps):
+    """STEPS, a start's steps with their seconds (restart_pi()), as a start's line names them:
+    `shutdown 39 s, upload 34 s, restart 21 s, Workspace 93 s, quiet 41 s`."""
+    return ", ".join("%s %d s" % (step, seconds) for step, seconds in steps)
+
+
+def restart_pi(host, who, commit, quiet, kernel=None):
+    """Starts HOST again for WHO's lease and waits for NeXTSTEP on it: NeXTSTEP shut down from its Power panel
+    (power_off()), the kernel at KERNEL put on the card where one is named (testloop.put()), the Pi restarted into the
+    kernel on its card (testloop.restart()), after which it has to report COMMIT and a test build, its Workspace, and,
+    where QUIET, until NeXTSTEP is quiet (wait_for_quiet()). Each step is noted as it begins (note()). Returns the steps
+    with their seconds, as (STEP_ name, seconds) in their order, STEP_UPLOAD only with KERNEL and STEP_QUIET only where
+    QUIET.
+
+    Raises CheckFailed, after switching the NeXT on again (switched_on_again()), where the kernel does not go onto the
+    card, or where the Pi does not come back once NeXTSTEP is shut down or comes back with another kernel than
+    COMMIT's, and raises what wait_for_quiet() raises."""
+    steps = []
+    since = time.monotonic()
     note("NeXTSTEP on %s shuts down from its Power panel" % host)
     power_off(host, who)
+    since = took(steps, STEP_SHUTDOWN, since)
     extend_lease(host, who)
-    note("%s goes onto %s" % (kernel, host))
     try:
-        after = testloop.restart_into(host, kernel, testloop.kernel_commit(kernel))
+        if kernel is not None:
+            note("%s goes onto %s" % (kernel, host))
+            testloop.put(host, kernel)
+            since = took(steps, STEP_UPLOAD, since)
+        note("%s restarts into %s" % (host, commit))
+        testloop.restart(host, commit)
+        since = took(steps, STEP_RESTART, since)
     except testloop.TestLoopError as failure:
-        raise CheckFailed("%s did not go onto %s: %s; %s, and no check ran"
-                          % (kernel, host, failure, switched_on_again(host, who))) from failure
+        if kernel is not None:
+            what = "%s did not go onto %s" % (kernel, host)
+        else:
+            what = "%s did not restart into %s" % (host, commit)
+        raise CheckFailed("%s: %s; %s, and no check ran"
+                          % (what, failure, switched_on_again(host, who))) from failure
     extend_lease(host, who)
+    note("%s runs %s again; NeXTSTEP starts" % (host, commit))
     testloop.wait_for_screen(host, "workspace", START_WAIT_SECONDS)
-    extend_lease(host, who)
-    note("NeXTSTEP on %s settles for %d s" % (host, SETTLE_AFTER_START_SECONDS))
-    time.sleep(SETTLE_AFTER_START_SECONDS)
-    return after
+    since = took(steps, STEP_WORKSPACE, since)
+    if quiet:
+        extend_lease(host, who)
+        note("NeXTSTEP on %s comes to rest" % host)
+        wait_for_quiet(host)
+        took(steps, STEP_QUIET, since)
+    return steps
 
 
 # The command.
@@ -932,7 +1174,8 @@ def run_check(host, who, name):
 
 
 # The checks but restart, which needs the session as well, by their name on the command line.
-CHECKS = {"cores": check_cores, "menu": check_menu, "drag": check_drag, "load": check_load}
+CHECKS = {"cores": check_cores, "menu": check_menu, "drag": check_drag, "load": check_load, "window": check_window,
+          "tcp": check_tcp}
 
 
 def chosen_checks(names):
@@ -945,16 +1188,34 @@ def chosen_checks(names):
     return [name for name in ALL_CHECKS if name in names]
 
 
-def take_kernel(arguments):
-    """ARGUMENTS without KERNEL_OPTION and the FILE after it, and that FILE, None where ARGUMENTS name no kernel; or
-    None in place of both where KERNEL_OPTION has no FILE after it or comes more than once."""
-    if KERNEL_OPTION not in arguments:
+def take_option(arguments, option, valid):
+    """ARGUMENTS without OPTION and the value after it, and that value, None where ARGUMENTS do not name OPTION; or
+    None in place of both where OPTION has no value after it for which VALID, a function of the value's text, is
+    true, or comes more than once."""
+    if option not in arguments:
         return list(arguments), None
-    index = arguments.index(KERNEL_OPTION)
+    index = arguments.index(option)
     rest = arguments[:index] + arguments[index + 2:]
-    if index + 1 >= len(arguments) or arguments[index + 1].startswith("-") or KERNEL_OPTION in rest:
+    if index + 1 >= len(arguments) or not valid(arguments[index + 1]) or option in rest:
         return None
     return rest, arguments[index + 1]
+
+
+def take_kernel(arguments):
+    """ARGUMENTS without KERNEL_OPTION and the FILE after it, and that FILE, None where ARGUMENTS name no kernel; or
+    None in place of both where KERNEL_OPTION has no FILE after it or comes more than once (take_option())."""
+    return take_option(arguments, KERNEL_OPTION, lambda text: not text.startswith("-"))
+
+
+def take_starts(arguments):
+    """ARGUMENTS without STARTS_OPTION and the count after it, and that count, None where ARGUMENTS name none; or None
+    in place of both where STARTS_OPTION has no whole number of at least FIRST_START after it or comes more than once
+    (take_option())."""
+    taken = take_option(arguments, STARTS_OPTION,
+                        lambda text: text.isascii() and text.isdigit() and int(text) >= FIRST_START)
+    if taken is None or taken[1] is None:
+        return taken
+    return taken[0], int(taken[1])
 
 
 def usage():
@@ -963,30 +1224,76 @@ def usage():
     return EXIT_USAGE
 
 
+def run_checks(host, who, commit, names):
+    """Runs the checks NAMES on HOST for WHO, each noted with its seconds (note()), and prints a line for each, which
+    names COMMIT, the commit of the kernel HOST runs. Returns whether every one held."""
+    held = True
+    for name in names:
+        note("%s on %s" % (name, host))
+        started = time.monotonic()
+        passed, text = run_check(host, who, name)
+        note("%s on %s took %d s" % (name, host, time.monotonic() - started))
+        held = held and passed
+        print("%s %s %s: %s" % (host, commit, name, text), flush=True)
+    return held
+
+
+def require_quick_upload(host, kernel, steps):
+    """Raises CheckFailed where the upload among a start's STEPS (restart_pi()) took longer than UPLOAD_SECONDS_MAX,
+    naming KERNEL and HOST; the Pi runs the kernel then, and no check runs on it. A start without an upload passes."""
+    seconds = dict(steps).get(STEP_UPLOAD, 0)
+    if seconds > UPLOAD_SECONDS_MAX:
+        raise CheckFailed("%s took %.1f s to go onto %s, more than the %d s an upload may take; the Pi runs it, and no "
+                          "check ran" % (kernel, seconds, host, UPLOAD_SECONDS_MAX))
+
+
+def run_starts(host, who, kernel, starts, names):
+    """Starts HOST STARTS times for WHO, each start followed by the checks NAMES (run_checks()), and prints a line for
+    each start with its steps' seconds (steps_text()). The first start puts the kernel at KERNEL on the Pi where one is
+    named (put_kernel()); every other start restarts the Pi into the kernel it runs (restart_pi()), which has to be the
+    same commit after every restart. A start waits for NeXTSTEP to be quiet only where one of NAMES is in QUIET_CHECKS.
+    With STARTS NO_STARTS the checks run once on the NeXT as it is.
+
+    Returns whether every check held, and stops after the first start whose checks did not all hold. Raises
+    CheckFailed where a start fails, as put_kernel() and restart_pi() raise it, and after the first start's line where
+    its upload took longer than UPLOAD_SECONDS_MAX (require_quick_upload())."""
+    if starts == NO_STARTS:
+        return run_checks(host, who, testloop.status(host).get("commit"), names)
+    quiet = any(name in QUIET_CHECKS for name in names)
+    commit = None if kernel is not None else testloop.status(host).get("commit")
+    for number in range(FIRST_START, starts + 1):
+        note("start %d of %d on %s" % (number, starts, host))
+        extend_lease(host, who)
+        if number == FIRST_START and kernel is not None:
+            steps = put_kernel(host, kernel, who, quiet)
+            commit = testloop.kernel_commit(kernel)
+        else:
+            steps = restart_pi(host, who, commit, quiet)
+        print("%s %s start %d/%d: %s" % (host, commit, number, starts, steps_text(steps)), flush=True)
+        require_quick_upload(host, kernel, steps)
+        if not run_checks(host, who, commit, names):
+            return False
+    return True
+
+
 def main(arguments):
-    """Runs the checks ARGUMENTS name on the Pi they name (see the module's docstring), after putting the kernel they
-    name on it, and returns the exit code."""
+    """Runs the checks ARGUMENTS name on the Pi they name (see the module's docstring), after the starts they ask for,
+    and returns the exit code."""
     arguments, who = testloop.take_who(arguments)
-    taken = take_kernel(arguments)
-    if taken is None or not taken[0] or testloop.WHO_OPTION in taken[0]:
+    taken_kernel = take_kernel(arguments)
+    taken_starts = take_starts(taken_kernel[0]) if taken_kernel is not None else None
+    if taken_starts is None or not taken_starts[0] or testloop.WHO_OPTION in taken_starts[0]:
         return usage()
-    arguments, kernel = taken
+    (arguments, starts), kernel = taken_starts, taken_kernel[1]
+    if starts is None:
+        starts = KERNEL_STARTS if kernel is not None else NO_STARTS
     host, names = arguments[0], chosen_checks(arguments[1:])
     if names is None:
         return usage()
     try:
         testloop.require_lease(host, who)
         testloop.LEASES[host] = who
-        if kernel is not None:
-            extend_lease(host, who)
-            put_kernel(host, kernel, who)
-        commit = testloop.status(host).get("commit")
-        held = True
-        for name in names:
-            note("%s on %s" % (name, host))
-            passed, text = run_check(host, who, name)
-            held = held and passed
-            print("%s %s %s: %s" % (host, commit, name, text), flush=True)
+        held = run_starts(host, who, kernel, starts, names)
     except testloop.NoLease as refusal:
         print("checks: %s" % refusal, file=sys.stderr)
         return refusal.exit_code

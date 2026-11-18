@@ -51,10 +51,10 @@ public:
   static constexpr int kScreenWidth = 2;
   /// Their rows: `1`.
   static constexpr int kScreenHeight = 1;
-  /// The columns of a picture after `SetLargeScreen()`: `64`.
-  static constexpr int kLargeScreenWidth = 64;
-  /// Its rows: `64`, so its noise takes `12288` bytes, which a PNG cannot make much smaller.
-  static constexpr int kLargeScreenHeight = 64;
+  /// The columns of a picture after `SetLargeScreen()`: `256`.
+  static constexpr int kLargeScreenWidth = 256;
+  /// Its rows: `256`, so its noise takes `196608` bytes, which a PNG cannot make much smaller: three pieces of a connection's wire (`kWireBytesMax`, `65536`), which `emulator_routes_test.cpp` checks.
+  static constexpr int kLargeScreenHeight = 256;
 
   /** @brief A NeXT that has been running for `kRunningForSeconds`, showing a picture of two colors. */
   FixedEmulator() { SetScreens(kDefaultScreen); }

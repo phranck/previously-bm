@@ -20,6 +20,12 @@
 
 #include <mutex>
 
+/// What a `CSpinLock` calls when a thread finds it taken, before that thread
+/// waits for it; none, a null pointer, by default. The property tag test sets
+/// it before its threads start, so its stand-in firmware knows that the second
+/// core waits for the lock of the buffer all cores share.
+inline void (*g_pSpinLockWaitHook)() = nullptr;
+
 /// @brief Circle's spin lock, as a mutex: a second thread that wants it waits
 /// until the first lets it go. Like Circle's, it is not recursive.
 class CSpinLock {
@@ -30,8 +36,17 @@ class CSpinLock {
   /// interrupts to hold off, so the level changes nothing.
   explicit CSpinLock([[maybe_unused]] unsigned targetLevel = IRQ_LEVEL) {}
 
-  /// @brief Takes the lock, and waits while another thread holds it.
-  void Acquire() { m_Lock.lock(); }
+  /// @brief Takes the lock, and waits while another thread holds it, after
+  /// calling `g_pSpinLockWaitHook` where one is set.
+  void Acquire() {
+    if (m_Lock.try_lock()) {
+      return;
+    }
+    if (g_pSpinLockWaitHook != nullptr) {
+      g_pSpinLockWaitHook();
+    }
+    m_Lock.lock();
+  }
 
   /// @brief Lets the lock go; the caller holds it.
   void Release() { m_Lock.unlock(); }

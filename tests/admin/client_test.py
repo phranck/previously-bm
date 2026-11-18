@@ -13,12 +13,14 @@ change nothing on a Pi either.
 The machine behind the address has no password yet: the cases claim it first,
 with the claim code the machine shows on its screen, which `--claim-code` hands
 them, and the last one locks the source out for five minutes. With `--slow` the cases
-about the idle and the header deadlines run too; they take about fifteen seconds.
+about the idle and the header deadlines run too; at the admin's deadlines they take
+about fifteen seconds. An admin given shorter ones, as `admin_server_test` gives
+its own, names them with `--idle-seconds` and `--header-seconds`.
 With `--operate` the emulated NeXT is stopped, started and restarted, which on a
 Pi shuts NeXTSTEP down and brings it back; every other case leaves it as it is,
 and a picture of its screen that a case takes is deleted again.
 
-    python3 tests/admin/client_test.py --base http://127.0.0.1:8810 --claim-code CODE [--slow] [--operate] [--requests COUNT [--interface]]
+    python3 tests/admin/client_test.py --base http://127.0.0.1:8810 --claim-code CODE [--slow [--idle-seconds S] [--header-seconds S]] [--operate] [--requests COUNT [--interface]]
 
 With `--requests` the cases are followed by COUNT requests one after another, the
 way a browser loading the page and asking the admin would send them, half of them
@@ -49,9 +51,15 @@ LARGEST_BODY = 64 * 1024
 UNREAD_BODY = 8 * 1024 * 1024
 LONGEST_REQUEST_LINE = 2048
 WRONG_ATTEMPTS = 10
+# The admin's idle and head deadlines, `kIdleSeconds` and `kHeaderSeconds` in `interface/admin-frame/connection.hpp`, in
+# seconds: `5` and `10`. They are what `--idle-seconds` and `--header-seconds` name by default.
 IDLE_SECONDS = 5.0
 HEADER_SECONDS = 10.0
+# How much later than its deadline a connection may close, in seconds: `2`, or the deadline itself where that is shorter.
 DEADLINE_SLACK_SECONDS = 2.0
+# How much sooner than its deadline the client may see a connection close, in seconds: `1`, or half the deadline where
+# that is shorter. The idle deadline runs from when the admin handed the answer to its socket, before the client read it.
+DEADLINE_EARLY_SECONDS = 1.0
 # The slots one source holds, `kConnectionsPerSource` in `interface/admin-frame/connection_table.hpp`, which this client sees only from outside.
 CONNECTIONS_PER_SOURCE = 6
 SETTLE_SECONDS = 0.3
@@ -94,13 +102,18 @@ DEFAULT_SYSTEM = "nextstep-3.3"
 SYSTEM_ROOM_BYTES = 2512774400
 # The NeXT's SCSI drives, numbered from 0, the first holding the disk the machine boots.
 SLOTS = 7
-# The members of the status the admin's page reads (`admin/interface/app/status.js`), each under the page's name.
-PAGE_STATUS_FIELDS = ("running", "held", "console_active", "uptime_seconds", "boot", "file", "ready")
+# The members of the status the admin's page reads (`admin/interface/app/status.js` and `capabilities.js`), each under the page's name.
+PAGE_STATUS_FIELDS = ("running", "held", "console_active", "uptime_seconds", "boot", "file", "ready", "capabilities")
 # What an outcome of the disk and disc routes adds of the machine's status, and what one of the copies adds of the setup.
 STATUS_FIELDS = ("model", "commit", "test_build") + PAGE_STATUS_FIELDS
 # A name the status no longer answers: the board's uptime, which `boot` took the place of for telling a restart.
 RETIRED_STATUS_FIELDS = ("uptime_secs",)
-SETUP_FIELDS = ("systems", "default", "emulator", "needs", "room", "progress")
+SETUP_FIELDS = ("systems", "default", "emulator", "needs", "room", "progress", "capabilities")
+# What the page may offer, by the member of `capabilities` the status and the setup answer, with the method and the route each
+# stands on (`interface/admin-frame/capabilities.hpp`): a capability is on exactly where the admin has its route.
+CAPABILITY_ROUTES = (("terminal", "GET", "/api/terminal"), ("setup", "POST", "/api/setup"))
+# What a case sends `POST /api/setup`, so an admin that has the route changes nothing: a job no helper knows.
+NO_SUCH_JOB = {"do": "no-such-job"}
 # The applications the tree of files holds under /Apps.
 APPLICATIONS = 7
 
@@ -210,11 +223,13 @@ def build(method, path, host, fields=(), body=None, version="HTTP/1.1"):
 
 
 class Machine:
-    """What the cases share: where the admin is, the claim code it shows, and the password the cases chose for it."""
+    """What the cases share: where the admin is, the claim code it shows, its idle and head deadlines, and the password the cases chose for it."""
 
-    def __init__(self, base, claim_code=""):
+    def __init__(self, base, claim_code="", idle_seconds=IDLE_SECONDS, header_seconds=HEADER_SECONDS):
         self.base = base
         self.claim_code = claim_code
+        self.idle_seconds = idle_seconds
+        self.header_seconds = header_seconds
         self.netloc = urllib.parse.urlparse(base).netloc
         self.session = None
 
@@ -619,6 +634,19 @@ def case_the_status_answers_every_field_the_page_reads(machine):
     expect(ready["configuration"] == (status["configuration"] is not None), "configuration %r while the status has %r" % (ready["configuration"], status["configuration"]))
 
 
+def case_the_capabilities_are_the_routes_the_admin_has(machine):
+    """The page offers the Terminal and the Installer's requests by what these say, so each says whether its route answers."""
+    status = machine.call("GET", "/api/status", session=machine.session).json()
+    setup = machine.call("GET", "/api/setup", session=machine.session).json()
+    members = tuple((name, boolean) for name, _, _ in CAPABILITY_ROUTES)
+    expect_members(status["capabilities"], members, "the status's capabilities")
+    expect(setup["capabilities"] == status["capabilities"], "the setup says %r where the status says %r" % (setup["capabilities"], status["capabilities"]))
+    for name, method, path in CAPABILITY_ROUTES:
+        answer = machine.call(method, path, session=machine.session, body=NO_SUCH_JOB if method == "POST" else None)
+        has = answer.status != 404
+        expect(status["capabilities"][name] is has, "%s is %r while %s %s answers %d" % (name, status["capabilities"][name], method, path, answer.status))
+
+
 def case_a_picture_of_the_screen_is_a_png_that_is_kept(machine):
     running = machine.call("GET", "/api/status", session=machine.session).json()["running"]
     answer = machine.call("GET", "/api/screen", session=machine.session)
@@ -741,8 +769,10 @@ def case_an_answer_to_a_body_that_was_not_read_still_arrives(machine):
     try:
         refused(wire.read_answer(), 413, "request.too-large")
     finally:
-        wire.close()
+        # The sender ends once its body is out or the admin has closed. A socket closed under a send that waits on it
+        # does not wake that send on macOS, which then waits out SOCKET_SECONDS, so the socket is closed after it.
         sender.join()
+        wire.close()
 
 
 def case_a_connection_that_is_asked_to_close_closes(machine):
@@ -860,13 +890,21 @@ def case_a_copy_of_a_system_there_is_none_of_is_refused(machine):
 # -- deadlines (--slow) -----------------------------------------------------
 
 
+def expect_closed_at(wire, deadline, what):
+    """Fails unless the admin closes WIRE about DEADLINE seconds from now: no sooner than DEADLINE_EARLY_SECONDS before
+    it and no later than DEADLINE_SLACK_SECONDS after it, each at most half the deadline or the deadline itself, so a
+    short deadline is not taken for another. WHAT names the connection in the failure."""
+    started = time.monotonic()
+    expect(wire.ended(deadline + min(DEADLINE_SLACK_SECONDS, deadline)), "%s stays open past its deadline of %.1f s" % (what, deadline))
+    took = time.monotonic() - started
+    expect(took >= deadline - min(DEADLINE_EARLY_SECONDS, deadline / 2), "%s closed after %.1f s, before its deadline of %.1f s" % (what, took, deadline))
+
+
 def case_an_idle_connection_is_closed_after_its_deadline(machine):
     wire = Wire(machine.base)
     try:
         expect(machine.call("GET", "/api/health", wire=wire).status == 200, "not answered")
-        started = time.monotonic()
-        expect(wire.ended(IDLE_SECONDS + DEADLINE_SLACK_SECONDS), "an idle connection stays open")
-        expect(time.monotonic() - started >= IDLE_SECONDS - 1, "closed after %.1f s" % (time.monotonic() - started))
+        expect_closed_at(wire, machine.idle_seconds, "an idle connection")
     finally:
         wire.close()
 
@@ -875,9 +913,7 @@ def case_a_head_that_never_ends_is_closed_after_its_deadline(machine):
     wire = Wire(machine.base)
     try:
         wire.send(b"GET /api/health HTTP/1.1\r\nHost: " + machine.netloc.encode("ascii") + CRLF)
-        started = time.monotonic()
-        expect(wire.ended(HEADER_SECONDS + DEADLINE_SLACK_SECONDS), "an unfinished head keeps the connection open")
-        expect(time.monotonic() - started >= HEADER_SECONDS - 1, "closed after %.1f s" % (time.monotonic() - started))
+        expect_closed_at(wire, machine.header_seconds, "a connection with an unfinished head")
     finally:
         wire.close()
 
@@ -962,11 +998,13 @@ def main():
     parser.add_argument("--base", required=True, help="the admin's address, such as http://127.0.0.1:8810")
     parser.add_argument("--claim-code", required=True, help="the claim code the admin shows on its screen, such as admin_server_test hands on")
     parser.add_argument("--slow", action="store_true", help="also run the cases about the idle and header deadlines")
+    parser.add_argument("--idle-seconds", type=float, default=IDLE_SECONDS, metavar="S", help="the admin's idle deadline, %(default)s s by default")
+    parser.add_argument("--header-seconds", type=float, default=HEADER_SECONDS, metavar="S", help="the admin's head deadline, %(default)s s by default")
     parser.add_argument("--operate", action="store_true", help="also stop, start and restart the emulated NeXT")
     parser.add_argument("--requests", type=int, default=0, metavar="COUNT", help="then send COUNT requests one after another")
     parser.add_argument("--interface", action="store_true", help="the admin serves its interface: `/` must be answered with the page")
     arguments = parser.parse_args()
-    machine = Machine(arguments.base, arguments.claim_code)
+    machine = Machine(arguments.base, arguments.claim_code, arguments.idle_seconds, arguments.header_seconds)
     failures = 0
     for case in CASES:
         if (case in SLOW_CASES and not arguments.slow) or (case in OPERATING_CASES and not arguments.operate):

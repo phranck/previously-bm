@@ -36,10 +36,11 @@ namespace prvsly::desktop {
 class SimInput {
 public:
   /// The key queue's places: `1024`, so it holds `1023` key changes not taken
-  /// yet, one place staying free (`input::SpscQueue`). The emulator takes
-  /// every queued change each time it looks (`prvsly_key_event()`), so the
-  /// queue fills only with more than `1023` changes between two looks;
-  /// `Push()` then loses the change.
+  /// yet, one place staying free (`input::SpscQueue`). Each time the
+  /// emulator looks it takes as many changes as its own queue has a place
+  /// for (`prvsly_key_event()`, `prvsly::KeyQueue::Fill`), and its queue
+  /// gives the NeXT one a tick, so this queue fills only once more than
+  /// `1023` changes wait behind those; `Push()` then loses the change.
   static constexpr std::size_t kQueuePlaces = 1024;
 
   /**

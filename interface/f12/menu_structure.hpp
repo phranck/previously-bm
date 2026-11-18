@@ -143,8 +143,7 @@ enum class Setting : std::uint8_t {
   Verbose,               ///< The tests' verbose output.
   PictureSize,           ///< The picture's share of the screen, 80 to 100 %.
   Resolution,            ///< The display's mode.
-  BootScreen,            ///< The boot screen off, still or animated.
-  BootScreenTime,        ///< How long the boot screen stands, 2 to 6 s.
+  BootScreen,            ///< The boot screen, the emulated NeXT on a gradient while it starts, on or off.
   Volume,                ///< The volume, off to 100 %.
   Output,                ///< Where the sound goes.
   SoundPlaying,          ///< The output that plays now, and its name.

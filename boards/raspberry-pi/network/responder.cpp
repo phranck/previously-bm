@@ -87,7 +87,7 @@ public:
    * @param network The network; it lives as long as the Pi runs.
    * @param hostname The name to answer to; it lives as long as the Pi runs.
    */
-  ResponderTask(CNetSubSystem *network, const char *hostname) : CTask(TASK_STACK_SIZE, FALSE, std::nothrow), m_pNetwork(network), m_Responder(hostname) {
+  ResponderTask(CNetSubSystem *network, const char *hostname) : CTask(TASK_STACK_SIZE, FALSE, TaskCreationChecked), m_pNetwork(network), m_Responder(hostname) {
     if (IsValid()) {
       SetName("mdns");
       s_pThis = this;

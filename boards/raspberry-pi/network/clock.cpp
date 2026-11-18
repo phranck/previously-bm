@@ -52,7 +52,7 @@ public:
    *        so the scheduler runs it as `"ntp"`.
    * @param network The network, which lives as long as the Pi runs.
    */
-  explicit ClockTask(CNetSubSystem *network) : CTask(TASK_STACK_SIZE, FALSE, std::nothrow), m_pNetwork(network) {
+  explicit ClockTask(CNetSubSystem *network) : CTask(TASK_STACK_SIZE, FALSE, TaskCreationChecked), m_pNetwork(network) {
     if (IsValid()) {
       SetName("ntp");
     }

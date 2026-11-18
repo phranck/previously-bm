@@ -14,7 +14,6 @@ Previous is kept in Subversion on SourceForge (`https://svn.code.sf.net/p/previo
 | `emulator/previous/host/include/SDL3/SDL.h` | The SDL types Previous's `host.h` names its locks and threads after |
 | `emulator/previous/machine/` | Previous's `main.c` without SDL or threads: start up, the CPU loop, `Main_EventHandler()`; the front end's `GuiEvent_EventHandler()`; and the same functions as Previous's `src/gui-sdl/` dialog files |
 | `emulator/previous/host/host_calls.cpp` | Previous's `host.h` (`src/gui-sdl/sdlhost.c`): the calls that are built, without threads or semaphores. `host_num_cpus()` counts the machine's spare core, by which Previous decides to give the NeXTdimension's i860 a thread |
-| `emulator/previous/bus/` | The NeXTbus slot's address mapping; Previous's `NextBus.cpp` and the NeXTdimension supply the production bus |
 | `emulator/previous/network/` | `enet_slirp.c` without its thread: SLiRP polled from the emulator's event handler, its DNS server from the machine's network; and `src/slirp/rpc/csocket.c`, `udpsocket.c` and `tcpsocket.c` without their threads: Previous's NFS, NetInfo and other servers' sockets polled |
 | `emulator/previous/sockets/` | The BSD sockets SLiRP and the servers use (`socket_redirect.h`, `-include`d, makes their calls `prvsly_socket_*`): 127.0.0.1 in memory, the rest through the machine's TCP and UDP (`host/networking.h`) |
 | `boards/raspberry-pi/posix/include/sys/` | `uio.h`, `ioctl.h` and `un.h`: what SLiRP includes and newlib for Circle hasn't |

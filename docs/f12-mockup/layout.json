@@ -1227,7 +1227,7 @@
     164,
     8,
     628,
-    242
+    244
    ],
    "title": "Display",
    "parts": [
@@ -1323,93 +1323,46 @@
      "box": [
       173,
       133,
-      420,
-      84
-     ],
-     "text": "Boot Screen Time",
-     "key": "",
-     "legend": [
-      329.094,
-      133,
-      107.797,
-      16
-     ]
-    },
-    {
-     "kind": "slider",
-     "box": [
-      185,
-      151,
-      324,
-      32
-     ],
-     "key": "BootScreenTime"
-    },
-    {
-     "kind": "figure",
-     "box": [
-      517,
-      167,
-      64,
-      16
-     ],
-     "key": "BootScreenTime"
-    },
-    {
-     "kind": "group",
-     "box": [
-      603,
-      133,
-      180,
-      84
+      610,
+      86
      ],
      "text": "Boot Screen",
      "key": "",
      "legend": [
-      654.094,
+      439.094,
       133,
       77.797,
       16
      ]
     },
     {
-     "kind": "radio",
+     "kind": "switch",
      "box": [
-      615,
+      185,
       151,
-      156,
+      586,
       16
      ],
-     "key": "BootScreen:0",
-     "text": "Off"
+     "key": "BootScreen",
+     "text": "Custom Boot-Screen"
     },
     {
-     "kind": "radio",
+     "kind": "note",
      "box": [
-      615,
-      170,
-      156,
-      16
+      185,
+      175,
+      586,
+      32
      ],
-     "key": "BootScreen:1",
-     "text": "Still"
-    },
-    {
-     "kind": "radio",
-     "box": [
-      615,
-      189,
-      156,
-      16
-     ],
-     "key": "BootScreen:2",
-     "text": "Animated"
+     "key": "BootScreen",
+     "text": "While the NeXT starts, Previously shows it on a dark gradient: a NeXTcube or a NeXTstation, as the Machine panel sets it.",
+     "off": "The NeXT's own picture shows from the start."
     },
     {
      "kind": "note",
      "box": [
       173,
-      225,
+      227,
       610,
       16
      ],

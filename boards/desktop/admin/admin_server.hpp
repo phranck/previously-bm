@@ -33,8 +33,9 @@ public:
    * @brief A server that is not listening yet.
    * @param frame Answers the requests; it outlives the server.
    * @param log Takes the log lines; it outlives the server.
+   * @param deadlines The idle and head deadlines of every connection; the admin's, `admin::RequestDeadlines{}`, by default.
    */
-  AdminServer(admin::Frame &frame, admin::LogSink &log) : m_Server(frame, log, m_Listener) {}
+  AdminServer(admin::Frame &frame, admin::LogSink &log, admin::RequestDeadlines deadlines = {}) : m_Server(frame, log, m_Listener, deadlines) {}
   AdminServer(const AdminServer &) = delete;
   AdminServer &operator=(const AdminServer &) = delete;
   AdminServer(AdminServer &&) = delete;

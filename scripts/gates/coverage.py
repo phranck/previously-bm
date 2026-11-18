@@ -8,8 +8,19 @@ builds the host tests instrumented for clang's source-based coverage
 runs them, and reports the lines each of our modules' sources and headers
 ran. A file of ours that a host test runs fails below the minimum, 90 % of
 its lines. A module's source that no host test runs fails too, unless
-coverage_exempt.txt beside this script names it and where it is tested
-instead: on the Pi, or in the desktop simulator.
+coverage_exempt.txt beside this script declares the test that runs it
+instead, on the Pi or in the desktop simulator, and the scenario of that
+test which does. A declaration of a source a host test runs, or of no
+module's source, fails as well.
+
+Each declared source is then evidenced or unproven (evidence.py): evidenced
+only where the artifact its test left in build/evidence/ passed, holds its
+scenario, and ran the source as it is now. The report totals the lines the
+host tests ran, the sources evidenced elsewhere and the sources unproven.
+An unproven source does not fail the gate, because the tests on the Pi and
+in the desktop simulator are not part of make check, and a run of them is
+what proves it. It never counts as tested, though, and the last line says
+how many there are.
 
 The coverage tools have to match the compiler that built the tests: Xcode's
 through xcrun on macOS, llvm-profdata and llvm-cov on the PATH elsewhere.
@@ -18,15 +29,26 @@ Only Python's standard library is needed (docs/adr/0008).
 """
 
 import argparse
+import collections
 import json
 import os
 import shutil
 import subprocess
 import sys
 
+import evidence
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-EXEMPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "coverage_exempt.txt")
+EXEMPT = evidence.DECLARATIONS
 HOST_TESTS = ["make", "-s", "-C", ROOT, "-f", "scripts/build/host_tests.mk", "COVERAGE=1"]
+# What the gate says of a source no host test runs besides evidence.py's
+# verdicts: no declaration of it; and of a declaration, that a host test runs
+# its source, or that no module has it.
+UNDECLARED = "undeclared"
+HOST_TESTED = "host-tested"
+NO_SOURCE = "no-source"
+# The verdicts that fail the gate.
+FAILING = (UNDECLARED, HOST_TESTED, NO_SOURCE)
 PROFILES = os.path.join(ROOT, "build", "host-coverage", "profiles")
 MERGED = os.path.join(ROOT, "build", "host-coverage", "coverage.profdata")
 DEFAULT_MINIMUM = 90.0
@@ -43,24 +65,6 @@ def tool(name):
     if shutil.which("xcrun"):
         return ["xcrun", name]
     return [name]
-
-
-def exempt_paths(path=EXEMPT):
-    """The paths the exemption list names: the first word of each line
-    that is not blank or a comment."""
-    paths = []
-    with open(path, encoding="utf-8") as listing:
-        for line in listing:
-            words = line.split("#", 1)[0].split()
-            if words:
-                paths.append(words[0])
-    return paths
-
-
-def exempt(source, paths):
-    """True if SOURCE is one of PATHS, or in a folder of PATHS that ends
-    in /."""
-    return any(source == path or (path.endswith("/") and source.startswith(path)) for path in paths)
 
 
 def sources():
@@ -110,6 +114,44 @@ def ours(path):
             and not path.endswith("_test.cpp") and "/stubs/" not in path)
 
 
+def external_verdicts(untested, modules, declarations, root=ROOT):
+    """What the gate says of the module sources that no host test runs, and
+    of the declarations.
+
+    UNTESTED is the set of those sources, MODULES every module's source, and
+    DECLARATIONS what evidence.read_declarations() gives. Returns a list of
+    (verdict, path, declaration) sorted by path: evidence.verdict() for each
+    declared source of UNTESTED, UNDECLARED for one without a declaration,
+    and HOST_TESTED or NO_SOURCE for a declaration of a source a host test
+    runs or of no module's source. The declaration is None where there is
+    none for the path, and where its source is not one of UNTESTED."""
+    artifacts = {test: evidence.read_artifact(test, root) for test in evidence.ARTIFACT_TESTS}
+    blobs = evidence.working_blobs(sorted(untested & declarations.keys()), root)
+    found = []
+    for path in sorted(untested | declarations.keys()):
+        declaration = declarations.get(path)
+        if path not in untested:
+            found.append((HOST_TESTED if path in modules else NO_SOURCE, path, None))
+        elif declaration is None:
+            found.append((UNDECLARED, path, None))
+        else:
+            found.append((evidence.verdict(declaration, artifacts, blobs.get(path)), path, declaration))
+    return found
+
+
+def external_line(verdict, path, declaration):
+    """The report's line for PATH with VERDICT and DECLARATION, as
+    external_verdicts() gives them."""
+    listing = os.path.relpath(EXEMPT, ROOT)
+    if verdict == UNDECLARED:
+        return "FAIL no host test runs %s, and %s doesn't declare it" % (path, listing)
+    if verdict == HOST_TESTED:
+        return "FAIL %s declares %s, which a host test runs: take it out" % (listing, path)
+    if verdict == NO_SOURCE:
+        return "FAIL %s declares %s, which no module has" % (listing, path)
+    return "%-10s %s (%s, %s)" % (verdict, path, declaration.test, declaration.scenario)
+
+
 def main(arguments):
     """Runs the gate (see the module's docstring)."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -118,25 +160,34 @@ def main(arguments):
 
     modules, tested = sources()
     covered = line_coverage(run_tests())
-    paths = exempt_paths()
     failures = 0
+    host_lines = collections.Counter()
     for path, (lines_covered, lines) in sorted(covered.items()):
         if not ours(path) or lines == 0:
             continue
         percent = 100.0 * lines_covered / lines
         verdict = "ok" if percent >= options.minimum else "FAIL"
         failures += verdict == "FAIL"
+        host_lines.update(files=1, covered=lines_covered, lines=lines)
         print("%-4s %6.1f %%  %4d of %4d lines  %s" % (verdict, percent, lines_covered, lines, path))
-    for source in sorted(modules - tested):
-        if not exempt(source, paths):
-            print("FAIL no host test runs %s, and %s doesn't name it" % (source, os.path.relpath(EXEMPT, ROOT)))
-            failures += 1
-    print("Not run by the host tests, tested elsewhere (%s): %d sources" %
-          (os.path.relpath(EXEMPT, ROOT), len(modules - tested)))
+    verdicts = collections.Counter()
+    for verdict, path, declaration in external_verdicts(modules - tested, modules, evidence.read_declarations()):
+        verdicts[verdict] += 1
+        failures += verdict in FAILING
+        print(external_line(verdict, path, declaration))
+    unproven = sum(count for verdict, count in verdicts.items() if verdict not in FAILING + (evidence.EVIDENCED,))
+    print("Host tests: %d of %d lines (%.1f %%) of %d files" % (host_lines["covered"], host_lines["lines"],
+                                                                 100.0 * host_lines["covered"] / max(host_lines["lines"], 1),
+                                                                 host_lines["files"]))
+    print("Tested elsewhere with current evidence (%s): %d sources" % (evidence.EVIDENCE_FOLDER,
+                                                                       verdicts[evidence.EVIDENCED]))
+    print("Unproven, declared in %s without current evidence: %d sources" % (os.path.relpath(EXEMPT, ROOT), unproven))
     if failures:
         print("Coverage: %d file(s) below %.0f %% of their lines or not accounted for." % (failures, options.minimum))
         return 1
-    print("Coverage: every file the host tests run has %.0f %% of its lines or more." % options.minimum)
+    elsewhere = ("%d source(s) no host test runs are unproven" % unproven if unproven
+                 else "every source no host test runs has current evidence")
+    print("Coverage: every file the host tests run has %.0f %% of its lines or more; %s." % (options.minimum, elsewhere))
     return 0
 
 

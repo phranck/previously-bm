@@ -37,10 +37,11 @@ void CatalogRoutes::Handle(const Request &request, Answer &answer) {
     answer.Refuse(http::kStatusBadRequest, kReasonUnreadable);
     return;
   }
+  const Frame &frame = *m_pFrame;
   if (request.head->path == kUtcpPath) {
-    SendJson(answer, m_Bodies, [](json::Writer &body) { WriteUtcp(body); });
+    SendJson(answer, m_Bodies, [&frame](json::Writer &body) { WriteUtcp(body, frame); });
   } else {
-    SendJson(answer, m_Bodies, [](json::Writer &body) { WriteOpenApi(body); });
+    SendJson(answer, m_Bodies, [&frame](json::Writer &body) { WriteOpenApi(body, frame); });
   }
 }
 

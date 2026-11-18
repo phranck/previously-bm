@@ -65,6 +65,37 @@ std::optional<TextLine> DiskOf(DiskStore &store, const KnownSystem &system, next
   return std::nullopt;
 }
 
+namespace {
+
+/**
+ * @brief Whether a listing of `kDisksPath` holds a name `DiskOf()` looks for: the system's own file, or the folder its archive unpacks into.
+ * @param disks The listing.
+ * @param system The system.
+ * @return `true` if a file named `<identifier>.dd` or a folder named after the archive is in it, in any case.
+ */
+bool ListedAsDisk(const next::CardFolder &disks, const KnownSystem &system) {
+  TextLine named_file;
+  named_file << system.identifier << kDiskSuffix;
+  const std::string_view unpacked = UnpackedFolderName(system);
+  const std::span<const std::string_view> names = disks.Names();
+  const std::span<const bool> folders = disks.Folders();
+  for (std::size_t row = 0; row < names.size(); ++row) {
+    if (EqualAnyCase(At(names, row), At(folders, row) ? unpacked : named_file.View())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+bool AnySystemOnCard(DiskStore &store, Listings &listings) {
+  const bool listed = store.List(kDisksPath, listings.disks) && listings.disks.Complete();
+  return std::ranges::any_of(kKnownSystems, [&store, &listings, listed](const KnownSystem &system) {
+    return (!listed || ListedAsDisk(listings.disks, system)) && DiskOf(store, system, listings.systems).has_value();
+  });
+}
+
 CopyName ReadCopyName(std::string_view name) {
   const std::string_view stem = name.ends_with(kDiskSuffix) ? name.substr(0, name.size() - kDiskSuffix.size()) : name;
   const std::size_t mark = stem.find(kCopyNumberMark);

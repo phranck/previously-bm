@@ -34,6 +34,7 @@ export const fr = {
   "menu.edit": "Modifier la configuration",
   "menu.keep": "Poser sur l'étagère",
   "menu.unkeep": "Retirer de l'étagère",
+  "menu.dock": "Poser dans le Dock",
   "menu.rename": "Renommer...",
   "menu.remove": "Retirer",
 
@@ -151,6 +152,7 @@ export const fr = {
   "editor.socket.note.twisted-pair": "Paire torsadée, que possède toute machine sauf celle de 1988.",
   "editor.into-a-new-one": "C'est une des machines livrées avec Previously, et celles-ci ne se modifient pas. Enregistrer sous conserve vos changements comme une configuration à vous, sous un nom de votre choix.",
   "editor.over-this-one": "{name} est une configuration à vous. Enregistrer y réécrit vos changements.",
+  "editor.changed-while-naming": "La machine a changé pendant qu'on demandait son nom, rien n'a donc été enregistré. Enregistrez à nouveau pour la garder telle que la fenêtre la montre maintenant.",
   "ask.name.title": "Enregistrer la configuration",
   "button.save": "Enregistrer",
   "button.save-as": "Enregistrer sous...",
@@ -230,11 +232,15 @@ export const fr = {
   "viewer.count.other": "{count} éléments",
   "viewer.read-only": ", lecture seule",
   "viewer.unreachable": "Injoignable",
+  "viewer.shelf": "Étagère",
+  "viewer.path": "Chemin",
+  "viewer.contents": "Contenu",
 
   /* --- the terminal --------------------------------------------------- */
   "terminal.login": "login: ",
   "terminal.refused": "[pas de session : la machine a refusé, ou une session est déjà ouverte]",
   "terminal.ended": "[la session est terminée]",
+  "terminal.unsupported": "[pas de terminal : cette machine n'offre pas de session shell]",
 
   /* --- the buttons ------------------------------------------------------ */
   "preview.empty": "Rien à montrer.",
@@ -461,7 +467,6 @@ export const fr = {
   "told.picture.no-such": "Il n'y a pas d'image de ce nom.",
   "told.emulator.busy": "L'émulateur est encore en train de s'arrêter ou de démarrer. Réessayez une fois que c'est fait.",
   "told.kernel.not-startable": "Le noyau que cette machine démarrerait ensuite manque ou n'est pas celui qui est installé, elle ne redémarre donc pas et ne s'éteint pas.",
-  "told.kernel.upload-out-of-order": "Une partie du noyau ne suivait pas la précédente. Envoyez le noyau à nouveau.",
   "told.kernel.upload-not-kept": "La carte n'a pas pu garder le noyau. Le noyau déjà en place reste.",
   "told.file.unavailable": "Ce fichier n'est pas sur la carte ou ne peut pas être ouvert.",
   "told.file.not-written": "Le fichier n'a pas pu être écrit, il est donc tel qu'il était.",
@@ -489,6 +494,7 @@ export const fr = {
   "installer.emulator.what.install": "Installer met le Previous actuel sur cette machine, avec tout ce qu'il lui faut autour.",
   "installer.emulator.what.remove": "Retirer supprime l'émulateur Previous du système hôte, avec tout ce qu'il a amené avec lui.",
   "installer.emulator.what.update": "Mettre à jour télécharge Previous {version} depuis l'archive d'où il vient.",
+  "installer.no-requests": "Cette machine n'accepte aucune demande d'installation. Depuis cette fenêtre, rien ne peut être installé, mis à jour, téléchargé ni retiré.",
   "button.activate": "Activer",
   "installer.systems": "Systèmes",
   "installer.card": "Carte",

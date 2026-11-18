@@ -26,9 +26,11 @@
    the original shows wherever there is nothing to scroll. */
 nx-window[name="preferences"] .modules {
   /* As tall as one cell, its scroller and the sunken frame around both,
-     rather than taking the room the panel needs. */
+     rather than taking the room the panel needs. The frame is three lines of
+     --edge-border: its own at the top and the foot (base.css), and the inner
+     line every scroller keeps inside the top one (scroller.css). */
   flex: 0 0 auto;
-  height: calc(var(--module-pitch) + var(--scroller) + 2px);
+  height: calc(var(--module-pitch) + var(--scroller) + 3 * var(--edge-border));
 }
 
 nx-window[name="preferences"] .module-row {
@@ -57,6 +59,14 @@ nx-window[name="preferences"] .module-row {
 /* The chosen one, which NeXTSTEP drew by turning the cell white rather than
    by putting a mark in it. */
 .module[chosen] { background: var(--white); }
+
+/* Where the keyboard is: the kit's black ring inside the cell's raised edge,
+   as a tile of the dock wears it, because the cells touch and the sunken row
+   around them leaves no room outside. */
+.module:focus-visible {
+  outline: var(--focus-ring) solid var(--black);
+  outline-offset: calc(-1 * (var(--edge-border) + var(--focus-gap) + var(--focus-ring)));
+}
 
 /* Each module's own picture, at its own size: they are bitmaps and differ,
    52 by 49 for Localization and 66 by 57 for Monitor, so nothing here scales
@@ -231,6 +241,10 @@ nx-terminal .xterm-viewport::-webkit-scrollbar {
   border-image: none;
   border-color: transparent;
 }
+
+/* Where the keyboard is, as on a button: the kit's black ring, standing off
+   the socket's sunken edge. */
+.bank:focus-visible { outline: var(--focus-ring) solid var(--black); outline-offset: var(--focus-gap); }
 
 /* Named for the bank it sits in rather than for what it is, because Preferences
    has modules of its own further up this file and one stylesheet cannot hold

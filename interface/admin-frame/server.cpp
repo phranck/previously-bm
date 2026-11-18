@@ -14,6 +14,8 @@
 #include <limits>
 #include <new>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <utility>
 
 namespace prvsly::admin {
@@ -31,7 +33,7 @@ void Server::Accept(double now) {
     }
     m_Clients.at(admission.slot) = Client{};
     // The heap gives null when it is out of memory, and then the client is turned away: its socket closes when the loop turn ends.
-    std::unique_ptr<Connection> connection(new (std::nothrow) Connection(*m_pFrame, *m_pLog, arrival->source, now, static_cast<std::uint8_t>(admission.slot)));  // NOLINT(cppcoreguidelines-owning-memory): the unique_ptr takes it at once
+    std::unique_ptr<Connection> connection(new (std::nothrow) Connection(*m_pFrame, *m_pLog, arrival->source, now, static_cast<std::uint8_t>(admission.slot), m_Deadlines));  // NOLINT(cppcoreguidelines-owning-memory): the unique_ptr takes it at once
     if (connection == nullptr) {
       m_Table.Release(admission.slot);
       continue;
@@ -44,6 +46,7 @@ void Server::Accept(double now) {
 
 void Server::Serve(double now) {
   m_bSending = false;
+  m_bReceiving = false;
   m_pFrame->Tick(now);
   for (std::size_t slot = 0; slot < m_Clients.size(); ++slot) {
     if (m_Clients.at(slot).connection != nullptr) {
@@ -69,8 +72,10 @@ Waiting Server::WaitingFor(std::size_t slot) const {
 void Server::Linger(std::size_t slot, double now) {
   std::array<char, kLingerReadBytes> dropped{};
   const Transfer received = m_Clients.at(slot).peer->Receive(dropped);
-  if (received.broken || now >= m_Clients.at(slot).linger_until) {
-    Abandon(slot);
+  if (received.broken) {
+    Abandon(slot, kPowerAfterCloseLine);
+  } else if (now >= m_Clients.at(slot).linger_until) {
+    Abandon(slot, kPowerAfterWaitLine);
   }
 }
 
@@ -81,21 +86,13 @@ void Server::ServeSlot(std::size_t slot, double now) {
     return;
   }
   Connection &connection = *client.connection;
-  const std::span<char> room = connection.Space();
-  if (!room.empty()) {
-    const Transfer received = client.peer->Receive(room);
-    if (received.broken) {
-      client.peer_gone = true;
-    } else if (received.bytes > 0) {
-      connection.Received(received.bytes, now);
-    }
-  }
+  m_bReceiving = ReceiveArrived(client, now) || m_bReceiving;
   if (!client.peer_gone) {
     connection.Pump(now);
   }
   const SendResult sent = SendPending(client, now);
   if (sent == SendResult::kBroken) {
-    Abandon(slot);
+    Abandon(slot, kPowerWithoutAnswerLine);
     return;
   }
   m_bSending = m_bSending || sent == SendResult::kNextPiece;
@@ -108,14 +105,40 @@ void Server::ServeSlot(std::size_t slot, double now) {
   } else if (connection.Done()) {
     Finish(slot);
   } else if ((client.peer_gone && connection.Pending().empty()) || connection.Expired(now)) {
-    Abandon(slot);
+    Abandon(slot, kPowerWithoutAnswerLine);
   }
 }
 
-void Server::Abandon(std::size_t slot) {
+bool Server::ReceiveArrived(Client &client, double now) {
+  bool arrived = false;
+  std::size_t taken = 0;
+  while (taken < kReceiveBytesMax) {
+    const std::span<char> space = client.connection->Space();
+    const std::span<char> room = space.first(std::min(space.size(), kReceiveBytesMax - taken));
+    if (room.empty()) {
+      break;
+    }
+    const Transfer received = client.peer->Receive(room);
+    if (received.broken) {
+      client.peer_gone = true;
+      break;
+    }
+    if (received.bytes == 0) {
+      break;
+    }
+    const std::size_t count = std::min(received.bytes, room.size());
+    taken += count;
+    arrived = true;
+    client.connection->Received(count, now);
+  }
+  return arrived;
+}
+
+void Server::Abandon(std::size_t slot, std::string_view cause) {
   const std::optional<PowerAction> power = m_Clients.at(slot).connection->PowerRequested();
   Close(slot);
   if (power) {
+    m_pLog->Write(cause);
     m_pFrame->Power(*power);
   }
 }

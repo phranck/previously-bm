@@ -144,6 +144,7 @@ enum class Setting : std::uint8_t {
   PictureSize,           ///< The picture's share of the screen, 80 to 100 %.
   Resolution,            ///< The display's mode.
   BootScreen,            ///< The boot screen, the emulated NeXT on a gradient while it starts, on or off.
+  BootScreenSeconds,     ///< How long the boot screen's photo stands, 1 to 10 seconds.
   Volume,                ///< The volume, off to 100 %.
   Output,                ///< Where the sound goes.
   SoundPlaying,          ///< The output that plays now, and its name.
@@ -216,6 +217,9 @@ enum class Enabled : std::uint8_t {
   /// protected start disk, so the switch is not offered there, and it stays
   /// usable while on so such a disk can be unprotected.
   NotStartDisk,
+  /// While the Custom Boot-Screen switch is on (`Setting::BootScreen`): the
+  /// Duration slider, which sets how long a boot screen that shows stands.
+  BootScreenOn,
 };
 
 /** @brief One control: a reading, a switch, a choice, an entry or a button. */
@@ -265,8 +269,8 @@ enum class PanelId : std::uint8_t {
   Info,     ///< What this is and how it runs.
   Disks,    ///< Every drive the NeXT has, and what is in it.
   Machine,  ///< Which NeXT, its ROM and memory, and how it is used.
-  Startup,  ///< What the NeXT starts from and what it tests first.
-  Display,  ///< How large the picture is, the mode the screen runs in, and the boot screen.
+  Startup,  ///< What the NeXT starts from, what it tests first, and the boot screen.
+  Display,  ///< How large the picture is, and the mode the screen runs in.
   Sound,    ///< How loud, and where it goes.
   Network,  ///< How the Pi is connected, Wi-Fi, the web UI, the time zone.
 };

@@ -135,7 +135,9 @@ void TestEffects() {
   Check(effect(f12::Setting::PictureSize) == f12::Effect::AtOnce && effect(f12::Setting::Resolution) == f12::Effect::AtOnce &&
             effect(f12::Setting::Volume) == f12::Effect::AtOnce && effect(f12::Setting::Output) == f12::Effect::AfterRestart,
         kName, "picture, mode and volume at once, the sound's output after a restart");
-  Check(effect(f12::Setting::BootScreen) == f12::Effect::AfterRestart, kName, "the boot screen at the next start");
+  Check(effect(f12::Setting::BootScreen) == f12::Effect::AfterRestart &&
+            effect(f12::Setting::BootScreenSeconds) == f12::Effect::AfterRestart,
+        kName, "the boot screen and how long it stands at the next start");
   Check(effect(f12::Setting::Connection) == f12::Effect::AfterRestart && effect(f12::Setting::TimeZone) == f12::Effect::AfterRestart &&
             effect(f12::Setting::WifiPassword) == f12::Effect::AfterRestart,
         kName, "the network after a restart");
@@ -164,6 +166,16 @@ void TestChoices() {
   const std::optional<f12::Control> boot = Changing(f12::Setting::BootScreen);
   Check(boot && boot->kind == f12::Kind::Switch && options(f12::Setting::BootScreen) == 0, kName,
         "the boot screen is a switch, on or off");
+  const std::optional<f12::Control> seconds = Changing(f12::Setting::BootScreenSeconds);
+  Check(seconds && seconds->kind == f12::Kind::Slider && seconds->options.front() == "1 s" && seconds->options.back() == "10 s",
+        kName, "how long it stands is a slider from 1 s to 10 s");
+  bool startup_holds_it = false;
+  for (const f12::Group &group : f12::PanelOf(f12::PanelId::Startup).groups) {
+    startup_holds_it = startup_holds_it || (group.legend == "Boot Screen" && group.controls.size() == 2 &&
+                                            group.controls.front().setting == f12::Setting::BootScreen &&
+                                            group.controls.back().setting == f12::Setting::BootScreenSeconds);
+  }
+  Check(startup_holds_it, kName, "both stand in the Startup panel's Boot Screen group");
   const std::optional<f12::Control> zone = Changing(f12::Setting::TimeZone);
   Check(zone && zone->kind == f12::Kind::Stepper && zone->options.front() == "UTC-12" && zone->options[12] == "UTC" &&
             zone->options.back() == "UTC+14",
@@ -199,11 +211,16 @@ void TestEnabled() {
   EachControl([&](const f12::Panel &, const f12::Control &control) {
     const bool disk_buttons = control.kind == f12::Kind::Button && (control.action == f12::Action::Eject || control.action == f12::Action::NewBlankDisk);
     const bool protection = control.setting == f12::Setting::WriteProtected;
-    only_the_expected = only_the_expected && (control.enabled == f12::Enabled::Always) != (disk_buttons || protection);
+    const bool boot_seconds = control.setting == f12::Setting::BootScreenSeconds;
+    only_the_expected = only_the_expected && (control.enabled == f12::Enabled::Always) != (disk_buttons || protection || boot_seconds);
   });
-  Check(only_the_expected, kName, "only Eject, New Blank Disk... and Write Protected name a condition; UTCP is available in every build");
+  Check(only_the_expected, kName,
+        "only Eject, New Blank Disk..., Write Protected and the boot screen's Duration name a condition; UTCP is available in every "
+        "build");
   const std::optional<f12::Control> protect = Changing(f12::Setting::WriteProtected);
   Check(protect && protect->enabled == f12::Enabled::NotStartDisk, kName, "Write Protected wants a disk other than the one the NeXT starts from");
+  const std::optional<f12::Control> seconds = Changing(f12::Setting::BootScreenSeconds);
+  Check(seconds && seconds->enabled == f12::Enabled::BootScreenOn, kName, "the boot screen's Duration wants the boot screen on");
   std::optional<f12::Control> eject;
   std::optional<f12::Control> blank;
   EachControl([&](const f12::Panel &, const f12::Control &control) {

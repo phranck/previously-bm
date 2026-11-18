@@ -292,6 +292,13 @@ int VolumeChoice(int percent) {
 
 int VolumePercent(int choice) { return std::clamp(choice, 0, kLastVolume) * kVolumeStep; }
 
+
+int BootScreenSecondsChoice(int seconds) { return prvsly_boot_screen_seconds(seconds) - PRVSLY_BOOT_SCREEN_SECONDS_MIN; }
+
+int BootScreenSecondsValue(int choice) {
+  return PRVSLY_BOOT_SCREEN_SECONDS_MIN + std::clamp(choice, 0, PRVSLY_BOOT_SCREEN_SECONDS_MAX - PRVSLY_BOOT_SCREEN_SECONDS_MIN);
+}
+
 void ShowNextSettings(const machine::NextSettings &settings, MenuValues &values) {
   for (const ChoiceField &choice : kChoices) {
     values.SetChoice(choice.setting, static_cast<int>(settings.*choice.field));

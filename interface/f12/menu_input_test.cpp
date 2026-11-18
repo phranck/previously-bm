@@ -233,10 +233,18 @@ void TestShownControls() {
   const f12::Panel &display = f12::PanelOf(f12::PanelId::Display);
   const std::size_t without = f12::FocusableOf(display, values).count;
   values.SetResolutionChoice(true);
-  // The picture's size and the boot screen's switch, and the resolution
-  // between them only where it applies.
-  Check(without == 2 && f12::FocusableOf(display, values).count == 3, kName,
+  // The picture's size, and the resolution beside it only where it applies.
+  Check(without == 1 && f12::FocusableOf(display, values).count == 2, kName,
         "the resolution only where the resolution setting applies");
+
+  // The Startup panel's Duration slider takes the focus only while the boot
+  // screen's switch is on.
+  const f12::Panel &startup = f12::PanelOf(f12::PanelId::Startup);
+  values.SetOn(f12::Setting::BootScreen, false);
+  const std::size_t boot_off = f12::FocusableOf(startup, values).count;
+  values.SetOn(f12::Setting::BootScreen, true);
+  Check(f12::FocusableOf(startup, values).count == boot_off + 1, kName,
+        "the boot screen's Duration only while the boot screen is on");
   bool fits = true;
   for (const f12::Panel &panel : f12::Panels()) {
     fits = fits && f12::FocusableOf(panel, values).count < f12::kMaxFocusable;

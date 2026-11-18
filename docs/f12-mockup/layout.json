@@ -1029,7 +1029,7 @@
     164,
     8,
     628,
-    186
+    314
    ],
    "title": "Startup",
    "parts": [
@@ -1211,14 +1211,74 @@
      "text": "Verbose"
     },
     {
+     "kind": "group",
+     "box": [
+      173,
+      171,
+      610,
+      102
+     ],
+     "text": "Boot Screen",
+     "key": "",
+     "legend": [
+      439.094,
+      171,
+      77.797,
+      16
+     ]
+    },
+    {
+     "kind": "switch",
+     "box": [
+      185,
+      189,
+      288,
+      16
+     ],
+     "key": "BootScreen",
+     "text": "Custom Boot-Screen"
+    },
+    {
+     "kind": "note",
+     "box": [
+      185,
+      213,
+      288,
+      48
+     ],
+     "key": "BootScreen",
+     "text": "While the NeXT starts, Previously shows it on a dark gradient: a NeXTcube or a NeXTstation, as the Machine panel sets it.",
+     "off": "The NeXT's own picture shows from the start."
+    },
+    {
+     "kind": "slider",
+     "box": [
+      483,
+      189,
+      216,
+      32
+     ],
+     "key": "BootScreenSeconds"
+    },
+    {
+     "kind": "figure",
+     "box": [
+      707,
+      205,
+      64,
+      16
+     ],
+     "key": "BootScreenSeconds"
+    },
+    {
      "kind": "note",
      "box": [
       173,
-      169,
+      281,
       610,
-      16
+      32
      ],
-     "text": "A change here restarts the NeXT. Its ROM monitor (NeXT>) offers more: p sets these, b starts from a device."
+     "text": "A change of the start device or the tests restarts the NeXT. The boot screen changes the next time Previously starts. Its ROM monitor (NeXT>) offers more: p sets these, b starts from a device."
     }
    ]
   },
@@ -1227,7 +1287,7 @@
     164,
     8,
     628,
-    244
+    160
    ],
    "title": "Display",
    "parts": [
@@ -1319,50 +1379,10 @@
      "text": "1280 × 720"
     },
     {
-     "kind": "group",
-     "box": [
-      173,
-      133,
-      610,
-      86
-     ],
-     "text": "Boot Screen",
-     "key": "",
-     "legend": [
-      439.094,
-      133,
-      77.797,
-      16
-     ]
-    },
-    {
-     "kind": "switch",
-     "box": [
-      185,
-      151,
-      586,
-      16
-     ],
-     "key": "BootScreen",
-     "text": "Custom Boot-Screen"
-    },
-    {
-     "kind": "note",
-     "box": [
-      185,
-      175,
-      586,
-      32
-     ],
-     "key": "BootScreen",
-     "text": "While the NeXT starts, Previously shows it on a dark gradient: a NeXTcube or a NeXTstation, as the Machine panel sets it.",
-     "off": "The NeXT's own picture shows from the start."
-    },
-    {
      "kind": "note",
      "box": [
       173,
-      227,
+      131,
       610,
       16
      ],

@@ -271,10 +271,35 @@ constexpr std::array kTests{
     Control{.kind = Kind::Switch, .label = "SCSI Tests", .setting = Setting::ScsiTests, .effect = Effect::RestartsNext},
     Control{.kind = Kind::Switch, .label = "Verbose", .setting = Setting::Verbose, .effect = Effect::RestartsNext},
 };
-/// The Startup panel's groups.
+/// How long the boot screen's photo stands, as the slider's figure says it:
+/// `PRVSLY_BOOT_SCREEN_SECONDS_MIN` to `PRVSLY_BOOT_SCREEN_SECONDS_MAX`
+/// seconds, a step each.
+constexpr std::array<std::string_view, 10> kBootScreenSeconds{"1 s", "2 s", "3 s", "4 s", "5 s",
+                                                              "6 s", "7 s", "8 s", "9 s", "10 s"};
+static_assert(kBootScreenSeconds.size() == static_cast<std::size_t>(PRVSLY_BOOT_SCREEN_SECONDS_MAX - PRVSLY_BOOT_SCREEN_SECONDS_MIN + 1),
+              "a step for each second the setting takes");
+/// Their tick marks: the first, the fifth and the last second.
+constexpr std::array<std::string_view, 10> kBootScreenSecondsTicks{"1", "", "", "", "5", "", "", "", "", "10"};
+
+/// Whether the boot screen shows, as a switch, its note under it saying what
+/// it shows (`docs/f12-mockup/desk.html`), and how long its photo stands, as
+/// a slider that can be used while the switch is on.
+constexpr std::array kBootScreen{
+    Control{.kind = Kind::Switch, .label = "Custom Boot-Screen", .setting = Setting::BootScreen, .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Slider,
+            .setting = Setting::BootScreenSeconds,
+            .effect = Effect::AfterRestart,
+            .options = kBootScreenSeconds,
+            .ticks = kBootScreenSecondsTicks,
+            .unit = "Duration",
+            .enabled = Enabled::BootScreenOn},
+};
+/// The Startup panel's groups: what the NeXT starts from and its tests side
+/// by side, the boot screen under them.
 constexpr std::array kStartupGroups{
     Group{.legend = "Start From", .controls = kStartFrom},
     Group{.legend = "Tests at Power-On", .controls = kTests},
+    Group{.legend = "Boot Screen", .controls = kBootScreen},
 };
 
 // --- Display ----------------------------------------------------------------
@@ -303,17 +328,11 @@ constexpr std::array kResolution{
             .options = kResolutions,
             .shown = Shown::ResolutionChoice},
 };
-/// Whether the boot screen shows, as a switch; its note under it says what
-/// it shows (`docs/f12-mockup/desk.html`).
-constexpr std::array kBootScreen{
-    Control{.kind = Kind::Switch, .label = "Custom Boot-Screen", .setting = Setting::BootScreen, .effect = Effect::AfterRestart},
-};
-/// The Display panel's groups, row by row as the mockup has them: the
-/// picture's size and the mode, then the boot screen.
+/// The Display panel's groups, side by side as the mockup has them: the
+/// picture's size and the mode.
 constexpr std::array kDisplayGroups{
     Group{.legend = "Picture Size", .controls = kPictureSize},
     Group{.legend = "Resolution", .controls = kResolution},
-    Group{.legend = "Boot Screen", .controls = kBootScreen},
 };
 
 // --- Sound ------------------------------------------------------------------

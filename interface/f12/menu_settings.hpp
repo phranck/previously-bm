@@ -131,6 +131,24 @@ inline constexpr std::string_view kUsbPlays = " (USB)";
 [[nodiscard]] int VolumePercent(int choice);
 
 /**
+ * @brief The Startup panel's Duration slider's step for how long the boot
+ *        screen stands.
+ * @param seconds The setting as read, any; one outside
+ *        `PRVSLY_BOOT_SCREEN_SECONDS_MIN` to `PRVSLY_BOOT_SCREEN_SECONDS_MAX`
+ *        counts as the default, as `prvsly_boot_screen_seconds()` takes it.
+ * @return The step, `0` for `PRVSLY_BOOT_SCREEN_SECONDS_MIN` to `9` for
+ *         `PRVSLY_BOOT_SCREEN_SECONDS_MAX`.
+ */
+[[nodiscard]] int BootScreenSecondsChoice(int seconds);
+
+/**
+ * @brief The seconds a step of the Duration slider sets.
+ * @param choice The step, `0` to `9`; outside, the nearer end.
+ * @return `PRVSLY_BOOT_SCREEN_SECONDS_MIN` to `PRVSLY_BOOT_SCREEN_SECONDS_MAX`.
+ */
+[[nodiscard]] int BootScreenSecondsValue(int choice);
+
+/**
  * @brief Fills the Machine, Startup and Disks panels' values from the NeXT's
  *        settings.
  *

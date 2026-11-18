@@ -388,6 +388,26 @@ void TestVolume() {
         "and the slider has a step for each");
 }
 
+void TestBootScreenSeconds() {
+  constexpr int kSteps = PRVSLY_BOOT_SCREEN_SECONDS_MAX - PRVSLY_BOOT_SCREEN_SECONDS_MIN + 1;
+  Check(f12::BootScreenSecondsChoice(PRVSLY_BOOT_SCREEN_SECONDS_MIN) == 0 &&
+            f12::BootScreenSecondsChoice(PRVSLY_BOOT_SCREEN_SECONDS_MAX) == kSteps - 1,
+        kName, "the shortest stand is the slider's first step, the longest its last");
+  Check(f12::BootScreenSecondsChoice(PRVSLY_BOOT_SCREEN_SECONDS_MAX + 1) ==
+                f12::BootScreenSecondsChoice(PRVSLY_SETTING_BOOT_SCREEN_SECONDS_DEFAULT) &&
+            f12::BootScreenSecondsChoice(0) == f12::BootScreenSecondsChoice(PRVSLY_SETTING_BOOT_SCREEN_SECONDS_DEFAULT),
+        kName, "a setting outside the range stands on the default's step, as the boot screen takes it");
+  bool round_trip = true;
+  for (int seconds = PRVSLY_BOOT_SCREEN_SECONDS_MIN; seconds <= PRVSLY_BOOT_SCREEN_SECONDS_MAX; ++seconds) {
+    round_trip = round_trip && f12::BootScreenSecondsValue(f12::BootScreenSecondsChoice(seconds)) == seconds;
+  }
+  Check(round_trip && f12::BootScreenSecondsValue(-1) == PRVSLY_BOOT_SCREEN_SECONDS_MIN &&
+            f12::BootScreenSecondsValue(kSteps) == PRVSLY_BOOT_SCREEN_SECONDS_MAX,
+        kName, "each step sets its seconds, a step outside the nearer end");
+  Check(OptionsOf(f12::Setting::BootScreenSeconds).size() == static_cast<std::size_t>(kSteps), kName,
+        "and the slider has a step for each second");
+}
+
 void TestConnection() {
   Check(f12::ConnectionChoice(PRVSLY_NETWORK_OFF) == 0 && f12::ConnectionChoice(PRVSLY_NETWORK_ETHERNET) == 1 &&
             f12::ConnectionChoice(PRVSLY_NETWORK_WIFI) == 2 && f12::ConnectionChoice("token-ring") == 0,
@@ -670,6 +690,7 @@ int main() {
   TestResolutionAndOutput();
   TestSoundPlaying();
   TestVolume();
+  TestBootScreenSeconds();
   TestShown();
   TestChosen();
   TestFileMachine();

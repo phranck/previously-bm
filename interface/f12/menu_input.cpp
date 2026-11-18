@@ -166,6 +166,8 @@ bool IsEnabled(const Control &control, const MenuValues &values) {
     case Enabled::NotStartDisk:
       return values.On(Setting::WriteProtected) ||
              !IsStartDisk(values.Choice(Setting::StartFrom), values.Choice(Setting::Drive), values.Choice(Setting::DriveKind));
+    case Enabled::BootScreenOn:
+      return values.On(Setting::BootScreen);
     case Enabled::Always:
       break;
   }

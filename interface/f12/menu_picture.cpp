@@ -294,16 +294,19 @@ void DrawSliderPart(Canvas &canvas, const Scene &scene, const Part &part) {
   // offered, as the memory a machine takes, and shows only their ticks.
   const std::size_t offered = std::max<std::size_t>(Offered(*control, *scene.values), 1);
   const auto at = std::min(static_cast<std::size_t>(scene.values->Choice(part.setting)), offered - 1);
+  const bool disabled = IsDrawnDisabled(scene, control);
   if (part.kind == PartKind::Figure) {
-    // At the left of its column, right after the slider, as `.slid .figure`.
-    DrawWords(canvas, part.box, {.text = At(control->options, at)});
+    // At the left of its column, right after the slider, as `.slid .figure`;
+    // gray while the slider can't be used, as a disabled switch's words.
+    DrawWords(canvas, part.box, {.text = At(control->options, at), .style = {.color = disabled ? kit::kDark : kit::kBlack}});
     return;
   }
   nextstep::DrawSlider(canvas, Snapped(part.box),
                        {.ticks = control->ticks.first(std::min(offered, control->ticks.size())),
                         .at = at,
                         .unit = control->unit,
-                        .focused = HasFocus(scene, part)});
+                        .focused = HasFocus(scene, part),
+                        .disabled = disabled});
 }
 
 /**

@@ -373,41 +373,27 @@
 #define PRVSLY_SETTING_ASPECT_DEFAULT 1.0
 /** @} */
 
-/** @name The boot screen: the board and the wordmark the Pi shows while the
- *  NeXT starts behind them.
+/** @name The boot screen: the emulated NeXT and the wordmark the Pi shows on
+ *  a gradient while the NeXT starts behind them.
  *
- * The emulator reads both once, as it starts the NeXT, through
- * `prvsly_boot_screen()` and `prvsly_boot_screen_time()`, and shows the
- * boot screen for that start (`interface/boot/`). The F12 menu's Display
- * panel offers every value, and a change shows at the next start. */
+ * The emulator reads the switch once, as it starts the NeXT, through
+ * `prvsly_boot_screen_on()`, and shows the boot screen for that start or not
+ * (`interface/boot/`). The F12 menu's Display panel writes `PRVSLY_SWITCH_ON`
+ * or `PRVSLY_SWITCH_OFF` from its Custom Boot-Screen switch, and a change
+ * shows at the next start. */
 /** @{ */
-#define PRVSLY_SETTING_BOOT_SCREEN "boot_screen"  /**< The key: `"boot_screen"`. */
-/** None: `"off"`. The NeXT's own picture shows from the start. */
-#define PRVSLY_BOOT_SCREEN_OFF "off"
-/** The board and the wordmark standing above the vertical middle: `"still"`.
- *  They come in and go as the animated ones fly in and out, and stand for the
- *  time set in between. */
+/** The key of the switch: `"boot_screen"`. On shows the boot screen; off
+ *  shows the NeXT's own picture from the start. */
+#define PRVSLY_SETTING_BOOT_SCREEN "boot_screen"
+/** A value of the switch that reads as on: `"still"`, one of the two values
+ *  earlier versions of Previously write for a boot screen shown. */
 #define PRVSLY_BOOT_SCREEN_STILL "still"
-/** The board flying in, gliding past the middle for the time set and flying
- *  out, its wordmark coming and going with it: `"animated"`, and so any
- *  value the reader doesn't know. */
+/** The other: `"animated"`, which reads as on too. Their `"off"` reads as
+ *  off, as it does for every switch. */
 #define PRVSLY_BOOT_SCREEN_ANIMATED "animated"
-/** Without the setting: `PRVSLY_BOOT_SCREEN_ANIMATED`. */
-#define PRVSLY_SETTING_BOOT_SCREEN_DEFAULT PRVSLY_BOOT_SCREEN_ANIMATED
-/** The key of how long it stands, in seconds: `"boot_screen_time"`, from
- *  `PRVSLY_BOOT_SCREEN_TIME_MIN` to `PRVSLY_BOOT_SCREEN_TIME_MAX` in steps
- *  of `PRVSLY_BOOT_SCREEN_TIME_STEP`. Animated, the board glides past the
- *  middle for that long; still, it stands for that long. Coming in and going
- *  take their own time besides. */
-#define PRVSLY_SETTING_BOOT_SCREEN_TIME "boot_screen_time"
-/** The shortest: `2.0` seconds; a shorter time is taken as this. */
-#define PRVSLY_BOOT_SCREEN_TIME_MIN 2.0
-/** The longest: `6.0` seconds; a longer time is taken as this. */
-#define PRVSLY_BOOT_SCREEN_TIME_MAX 6.0
-/** The step: `0.5` seconds; a time between two is taken as the nearer. */
-#define PRVSLY_BOOT_SCREEN_TIME_STEP 0.5
-/** Without the setting, or with one that isn't a number: `3.5` seconds. */
-#define PRVSLY_SETTING_BOOT_SCREEN_TIME_DEFAULT 3.5
+/** Without the setting: `true`, on, so a card that names no `boot_screen`
+ *  shows it. */
+#define PRVSLY_SETTING_BOOT_SCREEN_DEFAULT true
 /** @} */
 
 /** @name The NeXT's SCSI activity LED on the Pi.
@@ -519,71 +505,24 @@ static inline double prvsly_scale(double value)
 }
 
 /**
- * @brief What the boot screen shows, as `boot_screen` says.
- *
- * The emulator shows the boot screen by it, and the F12 menu's Display
- * panel indexes its radio buttons by it.
- */
-enum prvsly_boot_screen {
-	PRVSLY_BOOT_NONE,      /**< None: `0`, `"off"`. */
-	PRVSLY_BOOT_STILL,     /**< The board and the wordmark standing: `1`, `"still"`. */
-	PRVSLY_BOOT_ANIMATED   /**< The board flying past: `2`, `"animated"`. */
-};
-
-/**
  * @brief Reads `boot_screen`.
- * @param value The setting's value, not `NULL`.
- * @return What the boot screen shows; anything unknown is animated,
- *         `PRVSLY_BOOT_ANIMATED`.
+ *
+ * The switch's rule (`prvsly_setting_on()`), and besides it the two values
+ * earlier versions of Previously write, `"still"` and `"animated"`, read as
+ * on.
+ *
+ * @param value The setting's value; `NULL` or empty without the setting.
+ * @return `true` to show the boot screen: for an on word, `"still"` and
+ *         `"animated"`, and without the setting
+ *         (`PRVSLY_SETTING_BOOT_SCREEN_DEFAULT`); `false` for any other
+ *         value, `"off"` among them.
  */
-static inline enum prvsly_boot_screen prvsly_boot_screen(const char *value)
+static inline bool prvsly_boot_screen_on(const char *value)
 {
-	if (strcmp(value, PRVSLY_BOOT_SCREEN_OFF) == 0)
-		return PRVSLY_BOOT_NONE;
-	if (strcmp(value, PRVSLY_BOOT_SCREEN_STILL) == 0)
-		return PRVSLY_BOOT_STILL;
-	return PRVSLY_BOOT_ANIMATED;
-}
-
-/**
- * @brief The value `boot_screen` is written as, which `prvsly_boot_screen()`
- *        reads back as the same.
- * @param kind What the boot screen shows; a value outside the enum is
- *        animated.
- * @return `PRVSLY_BOOT_SCREEN_OFF`, `PRVSLY_BOOT_SCREEN_STILL` or
- *         `PRVSLY_BOOT_SCREEN_ANIMATED`.
- */
-static inline const char *prvsly_boot_screen_value(enum prvsly_boot_screen kind)
-{
-	if (kind == PRVSLY_BOOT_NONE)
-		return PRVSLY_BOOT_SCREEN_OFF;
-	if (kind == PRVSLY_BOOT_STILL)
-		return PRVSLY_BOOT_SCREEN_STILL;
-	return PRVSLY_BOOT_SCREEN_ANIMATED;
-}
-
-/**
- * @brief Reads `boot_screen_time`.
- * @param value The setting's value in seconds, any number.
- * @return The value taken to the nearer end of `PRVSLY_BOOT_SCREEN_TIME_MIN`
- *         to `PRVSLY_BOOT_SCREEN_TIME_MAX` and then to the nearest
- *         `PRVSLY_BOOT_SCREEN_TIME_STEP`, half a step up; the default,
- *         `3.5`, for a value that isn't a number.
- */
-static inline double prvsly_boot_screen_time(double value)
-{
-	if (value > PRVSLY_BOOT_SCREEN_TIME_MAX)
-		return PRVSLY_BOOT_SCREEN_TIME_MAX;
-	if (value < PRVSLY_BOOT_SCREEN_TIME_MIN)
-		return PRVSLY_BOOT_SCREEN_TIME_MIN;
-	/* Neither above nor below the range, nor inside it: not a number. */
-	if (!(value >= PRVSLY_BOOT_SCREEN_TIME_MIN))
-		return PRVSLY_SETTING_BOOT_SCREEN_TIME_DEFAULT;
-	/* Whole steps, counted from the range's start, half a step rounding up;
-	 * the range holds them as an unsigned. */
-	const double half_step = 0.5;
-	unsigned steps = (unsigned)((value - PRVSLY_BOOT_SCREEN_TIME_MIN) / PRVSLY_BOOT_SCREEN_TIME_STEP + half_step);
-	return PRVSLY_BOOT_SCREEN_TIME_MIN + (double)steps * PRVSLY_BOOT_SCREEN_TIME_STEP;
+	if (value != NULL &&
+	    (strcmp(value, PRVSLY_BOOT_SCREEN_STILL) == 0 || strcmp(value, PRVSLY_BOOT_SCREEN_ANIMATED) == 0))
+		return true;
+	return prvsly_setting_on(value, PRVSLY_SETTING_BOOT_SCREEN_DEFAULT);
 }
 
 /**

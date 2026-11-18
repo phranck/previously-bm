@@ -11,7 +11,7 @@
  * that no drive holds the disk it starts from
  * (`interface/f12/front/message_front.cpp`), the notifications over the picture
  * (`interface/f12/notification_front.cpp`), and the boot screen with the
- * board and the wordmark while the NeXT starts
+ * emulated NeXT and the wordmark while the NeXT starts
  * (`interface/boot/boot_front.cpp`).
  *
  * This header is C, for the front end's C as much as the emulator's C++.

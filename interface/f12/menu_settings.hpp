@@ -26,7 +26,6 @@
 #include "emulator/previous/machine/next_settings.hpp"
 #include "host/networking.h"
 #include "host/sound_output.h"
-#include "interface/boot/boot_settings.hpp"
 #include "interface/f12/menu_structure.hpp"
 #include "interface/f12/menu_values.hpp"
 
@@ -34,23 +33,6 @@
 #include <string_view>
 
 namespace prvsly::f12 {
-
-/**
- * @brief Fills the Display panel's boot screen group from the boot screen's
- *        settings.
- * @param settings The settings, as read (`boot::ReadBootSettings()`).
- * @param values Where the values go: the radio button of what the boot
- *        screen shows, and the slider's step for its time.
- */
-void ShowBootSettings(const boot::BootSettings &settings, MenuValues &values);
-
-/**
- * @brief The boot screen's settings the values choose.
- * @param values The values, as the menu leaves them.
- * @return The settings: what the boot screen shows and how long, each one
- *         `core/settings/settings.h` takes.
- */
-boot::BootSettings ChosenBootSettings(const MenuValues &values);
 
 /// The smallest picture size the Display panel offers, in percent of what
 /// the screen takes: `80`. Its slider's first step.

@@ -3,43 +3,31 @@
 <head>
 <meta charset="utf-8">
 <title>Previously, the boot screen: mockup</title>
-<!-- The wordmark's face, with its whole weight axis. -->
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bitcount+Grid+Single:wght@100..900&display=block">
 <style>
   body { margin: 24px; font: 14px/1.45 -apple-system, Helvetica, sans-serif; background: #2b2b33; color: #e8e8ee; }
   h1 { font-size: 20px; margin: 0 0 4px; }
   p.lead { margin: 0 0 18px; color: #b8b8c4; max-width: 1280px; }
-  .layout { display: grid; grid-template-columns: max-content 1fr; gap: 28px; align-items: start; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 28px; align-items: start; }
   .side h2 { font-size: 15px; margin: 0 0 8px; }
   .side label { display: block; margin: 0 0 6px; }
-  .side input[type="number"] { width: 64px; font: inherit; }
   .side button { font: inherit; margin: 6px 6px 6px 0; padding: 3px 10px; }
-  .side output { font: 12px ui-monospace, Menlo, monospace; color: #b8b8c4; display: block; margin-top: 8px; }
-  /* The screen the kernel draws on, one canvas pixel for each of the screen's. */
-  canvas { display: block; background: #000; image-rendering: pixelated; }
+  .side output { font: 12px ui-monospace, Menlo, monospace; color: #b8b8c4; display: block; margin-top: 8px; white-space: pre-line; }
+  /* The screen the kernel draws on, one canvas pixel for each of the screen's,
+     shown smaller where the window is narrower than the screen. */
+  canvas { display: block; background: #000; max-width: 100%; height: auto; }
 </style>
 </head>
 <body>
 <h1>The boot screen</h1>
-<p class="lead">What the kernel shows while the NeXT starts behind it. Animated, the board flies in from the left and slows down just before the middle (CSS's ease-out), glides on slowly for the time set to just past the middle, and flies out to the right, speeding up (CSS's ease-in). Its speed streaks are as long as it is fast: they shrink into the board as it slows down, are gone while it glides, and grow out of it again as it leaves. The wordmark stands under it throughout, white at I and O and a little darker for each letter further out, its letters falling from weight 400 to 220 from left to right. Still, the board and the wordmark stand a quarter of the board's height above the vertical middle for the time set, coming and going together over the times the flights take.</p>
+<p class="lead">What the kernel shows while the NeXT starts behind it, as phranck set it on November 17, 2026 (#450). The emulated NeXT stands as a photo on a round gradient, with the wordmark under it: the NeXTcube for the NeXT Computer and the NeXTcube, and the NeXTstation for every NeXTstation. The device is centered across, with its middle at 45 % of the screen's height. On a screen of 1536 rows the cube fills a square of 512 and the station is 640 wide, and both grow and shrink with the rows. The gradient runs from #232323 behind the device to #111111, which it reaches 1132 of those rows out, blended in linear light. The wordmark is the kit's at 3 pixels to its dot, enlarged by the whole number of times 540 rows fit into the screen, and stands 28 pixels times that number under the device. The gradient stands alone for 0.5 s. Then the device and the wordmark fade in over 0.5 s along CSS's ease-in-out, stand for 2 s, and fade out over 0.5 s, and the NeXT's own picture shows. On a display that has just changed its mode, the kernel starts that time no earlier than 3 s after the change, and the gradient stands alone until then. The kernel dithers every color into the screen's RGB565, where this page draws 8 bits a channel.</p>
 <div class="layout">
   <canvas id="screen"></canvas>
   <div class="side">
     <h2>As the Display panel sets it</h2>
-    <label><input type="radio" name="boot" value="off"> Off</label>
-    <label><input type="radio" name="boot" value="still"> Still</label>
-    <label><input type="radio" name="boot" value="animated" checked> Animated</label>
-    <label>Time <select id="time"></select></label>
-    <h2 style="margin-top: 14px">Board and screen</h2>
-    <label>Board <select id="board"><option value="pi4">Raspberry Pi 4</option><option value="pi5" selected>Raspberry Pi 5</option><option value="cm4">Compute Module 4</option><option value="cm5">Compute Module 5</option></select></label>
-    <label>Size <select id="unit"><option value="2" selected>144 × 96, two pixels to each of the drawing's</option><option value="3">216 × 144, three, as Linux shows it</option></select></label>
-    <label>Wordmark <select id="dot"><option value="2">2 pixels to a dot</option><option value="3" selected>3 pixels to a dot</option><option value="4">4 pixels to a dot</option></select></label>
-    <label>Screen <select id="size"><option value="1024x600" selected>1024 × 600</option><option value="1280x720">1280 × 720</option><option value="1920x1080">1920 × 1080</option></select></label>
-    <h2 style="margin-top: 14px">The motion</h2>
-    <label>Flying in, easing out <input type="number" id="in" min="0.1" max="2" step="0.05" value="0.25"> s</label>
-    <label>Flying out, easing in <input type="number" id="out" min="0.2" max="2" step="0.05" value="0.25"> s</label>
-    <label>Gliding, either side of the middle <input type="number" id="glide" min="0" max="120" step="2" value="60"> px</label>
-    <label>Streaks, the way flown in <input type="number" id="streak" min="0.02" max="0.5" step="0.02" value="0.1"> s</label>
+    <label><input type="checkbox" id="on" checked> Custom Boot-Screen</label>
+    <h2 style="margin-top: 14px">Machine and screen</h2>
+    <label>Machine <select id="device"><option value="cube" selected>NeXT Computer or NeXTcube</option><option value="station">NeXTstation</option></select></label>
+    <label>Screen <select id="size"><option value="1024x600" selected>1024 × 600</option><option value="1280x720">1280 × 720</option><option value="1920x1080">1920 × 1080</option><option value="2048x1536">2048 × 1536</option></select></label>
     <button id="start">Start</button>
     <output id="said"></output>
   </div>
@@ -47,50 +35,51 @@
 <script type="module">
 const byId = (id) => document.getElementById(id);
 
-/* The board's drawing in the kit: 72 by 48 pixels, every edge on a whole
-   pixel but the NeXT logo's, so it is drawn at a whole multiple of that. */
-const DRAWING_WIDTH = 72;
-const DRAWING_HEIGHT = 48;
+/* The values below are the kernel's, and each names where the kernel keeps
+   it. This page is served on its own and cannot read the kernel's headers,
+   so a change there is made here as well. */
 
-/* The wordmark: the name in Bitcount Grid Single, a weight to each letter
-   (phranck on November 1, 2026). Its letters are dots on a grid of 100 units
-   to the em's 1000, 5 dots wide and 6 tall with a dot's room between them, and
-   the weight sets how much of its cell a dot fills. So a font size of ten
-   times a dot's pixels puts every dot on whole pixels. */
-const WORDMARK = "PREVIOUSLY";
-const WORDMARK_FACE = "Bitcount Grid Single";
-/* I and O stand in white, and each letter further out is a little darker
-   (phranck on November 1, 2026): its gray falls by this step for each letter
-   it stands from them. */
-const WHITE = 255;
-const DIMMING_STEP = 10;
-const MIDDLE_LETTERS = [4, 5];
-const DOTS_TO_THE_EM = 10;
-const DOTS_TALL = 6;
-const DOTS_TO_A_LETTER = 6;
-/* The letters' weights, falling by 20 from 400 to 220 from left to right, as
-   the wordmark is everywhere (issue 786 of the Linux edition). */
-const FIRST_WEIGHT = 400;
-const WEIGHT_STEP = 20;
-const WEIGHTS = [...WORDMARK].map((_, index) => FIRST_WEIGHT - WEIGHT_STEP * index);
-/* How far below the board the wordmark begins, as the line stood in the boot
-   picture Linux shows. */
+/* The rows of the screen the sizes are set for: kSetRows,
+   core/boot/boot_layout.hpp. */
+const SET_ROWS = 1536;
+/* The side of the square the cube's photo is fitted into on SET_ROWS
+   (kCubeSide), and the station's (kStationSide). */
+const SIDES = { cube: 512, station: 640 };
+/* Where the device's middle stands, as a share of the rows: kDeviceMiddle. */
+const DEVICE_MIDDLE = 0.45;
+/* The rows a screen has for each whole multiple of the wordmark's pixels
+   (kWordmarkRows), and the wordmark's gap under the device in those pixels
+   (kWordmarkGap). */
+const WORDMARK_ROWS = 540;
 const WORDMARK_GAP = 28;
-/* The board-height divisor for the boot picture's upward shift. */
-const BOARD_LIFT_DIVISOR = 4;
-
-/* The smear, as previous.li's hero.py lays it down: copies of the board, each
-   one pixel further along and weaker than the last, reaching one board width.
-   Its opacity is the share of the board's strength the trail keeps. */
-const STREAK_COPIES = 160;
-const STREAK_FALLOFF = 1.6;
-
-/* The time set, from 2 to 6 s in steps of half a second, 3.5 s unless it is
-   changed (phranck on November 1, 2026). */
-const DEFAULT_TIME = 3.5;
-for (let seconds = 2; seconds <= 6; seconds += 0.5) {
-  byId("time").add(new Option(`${seconds} s`, String(seconds), false, seconds === DEFAULT_TIME));
-}
+/* The pixels to each of the wordmark's dots in the kit's picture of it:
+   wordmark.svg at 3, scripts/build/kit_pictures.py. */
+const WORDMARK_DOT = 3;
+/* The gradient's color behind the device's middle (kBackdropMiddle), at its
+   reach and beyond (kBackdropEdge), and its reach on SET_ROWS
+   (kBackdropReach). */
+const BACKDROP_MIDDLE = 0x23;
+const BACKDROP_EDGE = 0x11;
+const BACKDROP_REACH = 1132;
+/* The longest side a photo is kept at: PHOTO_SIDE,
+   scripts/build/boot_photos.py. The kernel fits the photo it keeps, so the
+   layout starts from that size. */
+const PHOTO_SIDE = 640;
+/* The times in seconds: the gradient alone (kDelaySeconds), fading in
+   (kFadeInSeconds), standing (kStandSeconds) and fading out
+   (kFadeOutSeconds), core/boot/boot_fade.hpp. */
+const DELAY = 0.5;
+const FADE_IN = 0.5;
+const STAND = 2.0;
+const FADE_OUT = 0.5;
+/* sRGB's transfer function (IEC 61966-2-1), which the gradient is blended
+   through. */
+const SRGB_ENCODED_KNEE = 0.04045;
+const SRGB_LIGHT_KNEE = 0.0031308;
+const SRGB_SLOPE = 12.92;
+const SRGB_OFFSET = 0.055;
+const SRGB_EXPONENT = 2.4;
+const BYTE_MAX = 255;
 
 function loaded(source) {
   return new Promise((resolve, reject) => {
@@ -99,62 +88,6 @@ function loaded(source) {
     image.onerror = reject;
     image.src = source;
   });
-}
-
-/** The board's drawing at `unit` screen pixels to each of its own. */
-function boardAt(drawing, unit) {
-  const canvas = document.createElement("canvas");
-  canvas.width = DRAWING_WIDTH * unit;
-  canvas.height = DRAWING_HEIGHT * unit;
-  canvas.getContext("2d").drawImage(drawing, 0, 0, canvas.width, canvas.height);
-  return canvas;
-}
-
-/**
- * The board's smear towards the left: the board laid down again and again,
- * each copy one step further left and weaker, added in premultiplied alpha and
- * divided by all that was laid down, as hero.py's smear does. The trail is a
- * board width longer than the board, and its right part lies under the board.
- */
-function trailOf(board) {
-  const width = board.width;
-  const height = board.height;
-  const source = board.getContext("2d").getImageData(0, 0, width, height).data;
-  const reach = width;
-  const sum = new Float64Array((width + reach) * height * 4);
-  let total = 0;
-  for (let step = 0; step < STREAK_COPIES; step += 1) {
-    const share = step / (STREAK_COPIES - 1);
-    const weight = (1 - share) ** STREAK_FALLOFF;
-    total += weight;
-    const at = reach - Math.round(share * reach);
-    for (let row = 0; row < height; row += 1) {
-      for (let column = 0; column < width; column += 1) {
-        const from = (row * width + column) * 4;
-        const into = (row * (width + reach) + at + column) * 4;
-        const alpha = source[from + 3] / 255;
-        sum[into] += source[from] * alpha * weight;
-        sum[into + 1] += source[from + 1] * alpha * weight;
-        sum[into + 2] += source[from + 2] * alpha * weight;
-        sum[into + 3] += alpha * weight;
-      }
-    }
-  }
-  const trail = document.createElement("canvas");
-  trail.width = width + reach;
-  trail.height = height;
-  const context = trail.getContext("2d");
-  const pixels = context.createImageData(trail.width, height);
-  for (let index = 0; index < sum.length; index += 4) {
-    const alpha = Math.min(1, sum[index + 3] / total);
-    const divisor = alpha > 0.002 ? alpha * total : total;
-    pixels.data[index] = sum[index] / divisor;
-    pixels.data[index + 1] = sum[index + 1] / divisor;
-    pixels.data[index + 2] = sum[index + 2] / divisor;
-    pixels.data[index + 3] = alpha * 255;
-  }
-  context.putImageData(pixels, 0, 0);
-  return { canvas: trail, reach };
 }
 
 /**
@@ -176,157 +109,141 @@ function easing(x1, y1, x2, y2) {
     return along(y1, y2, (low + high) / 2);
   };
 }
-/* How often the share is halved: 2 to the 40th is far finer than a pixel. */
+/* How often the share is halved: 2 to the 40th is far finer than a frame. */
 const EASING_STEPS = 40;
-/* CSS's ease-out and ease-in (CSS Easing Level 1, 2.2): the flight in slows
-   down into the glide, the flight out speeds up from it (phranck on November
-   1, 2026). */
-const EASE_OUT = easing(0, 0, 0.58, 1);
-const EASE_IN = easing(0.42, 0, 1, 1);
-/* The time over which a speed is read off the way the board goes. */
-const SPEED_SPAN = 0.001;
+/* CSS's ease-in-out (CSS Easing Level 1, 2.2): kEaseInOut. */
+const EASE_IN_OUT = easing(0.42, 0, 0.58, 1);
 
-/**
- * Where the board's left edge stands at a time, or null once it has flown
- * out. The glide runs at one speed. Each flight is that speed plus an eased
- * share of the rest of its way, so the flight in ends and the flight out
- * begins at exactly the glide's speed: it flies in along CSS's ease-out and
- * out along its ease-in.
- */
-function placeAt(seconds, motion, screenWidth, boardWidth, reach) {
-  const middle = Math.round((screenWidth - boardWidth) / 2);
-  const from = -boardWidth;
-  const glideFrom = middle - motion.glide;
-  const glideTo = middle + motion.glide;
-  const to = screenWidth + reach;
-  const glideSpeed = (glideTo - glideFrom) / motion.time;
-  if (seconds < motion.in) {
-    return from + glideSpeed * seconds + (glideFrom - from - glideSpeed * motion.in) * EASE_OUT(seconds / motion.in);
+/** How much of the device and the wordmark shows at a time, 0 to 1, or null
+    once the boot screen's time is up: ShownAt(). */
+function shownAt(seconds) {
+  if (seconds < DELAY) return 0;
+  if (seconds < DELAY + FADE_IN) return EASE_IN_OUT((seconds - DELAY) / FADE_IN);
+  if (seconds < DELAY + FADE_IN + STAND) return 1;
+  if (seconds < DELAY + FADE_IN + STAND + FADE_OUT) return 1 - EASE_IN_OUT((seconds - DELAY - FADE_IN - STAND) / FADE_OUT);
+  return null;
+}
+
+/** A size of WIDTH by HEIGHT fitted into a square of SIDE with its shape
+    kept, its longer side SIDE: Fitted(). */
+function fitted(width, height, side) {
+  const proportion = (shorter, longer) => Math.max(1, Math.round(side * shorter / longer));
+  return width >= height ? { width: side, height: proportion(height, width) } : { width: proportion(width, height), height: side };
+}
+
+/** Where every part stands on a screen: LayOut(). */
+function layOut(screenWidth, screenHeight, device, photo, wordmark) {
+  const side = Math.max(1, Math.round(SIDES[device] * screenHeight / SET_ROWS));
+  const kept = Math.max(photo.width, photo.height) <= PHOTO_SIDE ? photo : fitted(photo.width, photo.height, PHOTO_SIDE);
+  const drawn = fitted(kept.width, kept.height, side);
+  const middleColumn = screenWidth / 2;
+  const middleRow = screenHeight * DEVICE_MIDDLE;
+  const startAround = (middle, length) => Math.round(middle - length / 2);
+  const deviceBox = { left: startAround(middleColumn, drawn.width), top: startAround(middleRow, drawn.height), ...drawn };
+  const scale = Math.max(1, Math.trunc(screenHeight / WORDMARK_ROWS));
+  const width = wordmark.width * scale;
+  const wordmarkBox = { left: startAround(middleColumn, width), top: deviceBox.top + deviceBox.height + WORDMARK_GAP * scale,
+                        width, height: wordmark.height * scale };
+  return { device: deviceBox, wordmark: wordmarkBox, middleColumn, middleRow, reach: BACKDROP_REACH * screenHeight / SET_ROWS };
+}
+
+/** The light an sRGB channel, 0 to 1, stands for, and back. */
+const lightOf = (encoded) => encoded <= SRGB_ENCODED_KNEE ? encoded / SRGB_SLOPE : ((encoded + SRGB_OFFSET) / (1 + SRGB_OFFSET)) ** SRGB_EXPONENT;
+const encodedOf = (light) => light <= SRGB_LIGHT_KNEE ? light * SRGB_SLOPE : (1 + SRGB_OFFSET) * light ** (1 / SRGB_EXPONENT) - SRGB_OFFSET;
+
+/** The gradient on a canvas of the screen's size: BackdropAt() for every
+    pixel, at its middle. */
+function backdropOf(screenWidth, screenHeight, layout) {
+  const canvas = document.createElement("canvas");
+  canvas.width = screenWidth;
+  canvas.height = screenHeight;
+  const context = canvas.getContext("2d");
+  const pixels = context.createImageData(screenWidth, screenHeight);
+  const middle = lightOf(BACKDROP_MIDDLE / BYTE_MAX);
+  const edge = lightOf(BACKDROP_EDGE / BYTE_MAX);
+  for (let row = 0; row < screenHeight; row += 1) {
+    for (let column = 0; column < screenWidth; column += 1) {
+      const share = Math.min(1, Math.hypot(column + 0.5 - layout.middleColumn, row + 0.5 - layout.middleRow) / layout.reach);
+      const value = Math.round(encodedOf(middle + (edge - middle) * share) * BYTE_MAX);
+      const at = (row * screenWidth + column) * 4;
+      pixels.data[at] = value;
+      pixels.data[at + 1] = value;
+      pixels.data[at + 2] = value;
+      pixels.data[at + 3] = BYTE_MAX;
+    }
   }
-  if (seconds < motion.in + motion.time) return glideFrom + glideSpeed * (seconds - motion.in);
-  const out = seconds - motion.in - motion.time;
-  if (out >= motion.out) return null;
-  return glideTo + glideSpeed * out + (to - glideTo - glideSpeed * motion.out) * EASE_IN(out / motion.out);
+  context.putImageData(pixels, 0, 0);
+  return canvas;
 }
 
-/**
- * Where the board stands at a time, and the share of the trail its streaks
- * show, or null once it has flown out. The streaks are as long as the way the
- * board covers in `motion.streak` seconds at what it is faster than the glide,
- * so they stand whole while it flies, shrink only once it has slowed down, are
- * gone while it glides, and are never longer than the trail. Speeds are in
- * pixels a second, read off the way the board goes either side of the time.
- */
-function motionAt(seconds, motion, screenWidth, boardWidth, reach) {
-  const place = (time) => placeAt(time, motion, screenWidth, boardWidth, reach);
-  const x = place(seconds);
-  if (x === null) return null;
-  const end = motion.in + motion.time + motion.out;
-  const before = Math.max(0, seconds - SPEED_SPAN);
-  const after = Math.min(end - SPEED_SPAN, seconds + SPEED_SPAN);
-  const speed = after > before ? (place(after) - place(before)) / (after - before) : 0;
-  const glideSpeed = 2 * motion.glide / motion.time;
-  return { x, speed, streak: Math.max(0, Math.min(1, (speed - glideSpeed) * motion.streak / reach)),
-           shown: shownAt(seconds, motion), boardShown: 1 };
-}
-
-/**
- * How much of the wordmark shows at a time, from 0 to 1: it comes in along
- * the flight in's curve, stands whole while the board glides, and goes along
- * the flight out's (phranck on November 1, 2026).
- */
-function shownAt(seconds, motion) {
-  if (seconds < motion.in) return EASE_OUT(seconds / motion.in);
-  if (seconds < motion.in + motion.time) return 1;
-  return 1 - EASE_IN(Math.min(1, (seconds - motion.in - motion.time) / motion.out));
+/** The kit's picture of the wordmark: wordmark.svg at WORDMARK_DOT pixels to
+    its dot. */
+function wordmarkOf(svg) {
+  const canvas = document.createElement("canvas");
+  canvas.width = svg.naturalWidth * WORDMARK_DOT;
+  canvas.height = svg.naturalHeight * WORDMARK_DOT;
+  canvas.getContext("2d").drawImage(svg, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 let running = 0;
 async function start() {
   const run = ++running;
   const [screenWidth, screenHeight] = byId("size").value.split("x").map(Number);
-  const unit = Number(byId("unit").value);
-  const name = byId("board").value;
-  const dot = Number(byId("dot").value);
-  const fontSize = dot * DOTS_TO_THE_EM;
-  const fontOf = (weight) => `${weight} ${fontSize}px "${WORDMARK_FACE}"`;
-  const [drawing] = await Promise.all([loaded(`parts/board-${name}.svg`),
-    ...WEIGHTS.map((weight) => document.fonts.load(fontOf(weight), WORDMARK))]);
+  const device = byId("device").value;
+  const [photo, svg] = await Promise.all([loaded(`photos/next${device}.png`), loaded("parts/wordmark.svg")]);
   if (run !== running) return;
-  const board = boardAt(drawing, unit);
-  const trail = trailOf(board);
+  const wordmark = wordmarkOf(svg);
+  const layout = layOut(screenWidth, screenHeight, device, { width: photo.naturalWidth, height: photo.naturalHeight }, wordmark);
 
   const screen = byId("screen");
   screen.width = screenWidth;
   screen.height = screenHeight;
   const context = screen.getContext("2d");
-  context.imageSmoothingEnabled = false;
-  const boardTop = Math.round((screenHeight - board.height) / 2) - Math.trunc(board.height / BOARD_LIFT_DIVISOR);
-  const middle = Math.round((screenWidth - board.width) / 2);
-  /* The word is as wide as its letters without the room after the last. */
-  const wordmarkLeft = Math.round((screenWidth - (WORDMARK.length * DOTS_TO_A_LETTER - 1) * dot) / 2);
-  const wordmarkTop = boardTop + board.height + WORDMARK_GAP;
-  const grayOf = (index) => WHITE - DIMMING_STEP * Math.min(...MIDDLE_LETTERS.map((middleLetter) => Math.abs(index - middleLetter)));
-  const drawWordmark = (shown) => {
-    const baseline = wordmarkTop + DOTS_TALL * dot;
-    context.globalAlpha = shown;
-    [...WORDMARK].forEach((letter, index) => {
-      const gray = grayOf(index);
-      context.fillStyle = `rgb(${gray}, ${gray}, ${gray})`;
-      context.font = fontOf(WEIGHTS[index]);
-      context.fillText(letter, wordmarkLeft + index * DOTS_TO_A_LETTER * dot, baseline);
-    });
-    context.globalAlpha = 1;
-  };
-
-  /* One frame, as the kernel draws it: black, the trail squeezed to the share
-     of its length the speed gives it and ending where the board begins, the
-     board as far as it shows, and the wordmark as far as it shows. */
-  const draw = (state) => {
+  for (const [name, box] of [["device", layout.device], ["wordmark", layout.wordmark]]) {
+    screen.dataset[name] = `${box.left},${box.top},${box.width},${box.height}`;
+  }
+  if (!byId("on").checked) {
     context.fillStyle = "#000";
     context.fillRect(0, 0, screenWidth, screenHeight);
-    if (state === null) return;
-    const x = Math.round(state.x);
-    const length = Math.round(trail.reach * state.streak);
-    if (length > 0) {
-      context.drawImage(trail.canvas, 0, 0, trail.reach, board.height, x - length, boardTop, length, board.height);
-    }
-    context.globalAlpha = state.boardShown;
-    context.drawImage(board, x, boardTop);
-    context.globalAlpha = 1;
-    drawWordmark(state.shown);
-  };
-  /* Still, the board and the wordmark stand above the vertical middle and come
-     and go together, over the times and along the curves the flights take
-     (phranck on November 1, 2026). */
-  const stillAt = (seconds) => {
-    if (seconds >= motion.in + motion.time + motion.out) return null;
-    const shown = shownAt(seconds, motion);
-    return { x: middle, speed: 0, streak: 0, shown, boardShown: shown };
-  };
-
-  const mode = document.querySelector('input[name="boot"]:checked').value;
-  const motion = { time: Number(byId("time").value), in: Number(byId("in").value),
-                   out: Number(byId("out").value), glide: Number(byId("glide").value), streak: Number(byId("streak").value) };
-  if (mode === "off") {
-    draw(null);
-    byId("said").textContent = "Nothing shows: the NeXT's picture comes at once.";
+    byId("said").textContent = "Nothing shows: the NeXT's own picture comes at once.";
     return;
   }
-  const total = motion.in + motion.time + motion.out;
-  byId("said").textContent = `Stands ${total.toFixed(2)} s in all. The board is ${board.width} by ${board.height}.`;
-  /* The time runs from the first frame on, so the first frame is the first
-     moment of the motion. */
+  const backdrop = backdropOf(screenWidth, screenHeight, layout);
+  const { device: deviceBox, wordmark: wordmarkBox } = layout;
+  byId("said").textContent = `${device === "cube" ? "The cube" : "The station"} is ${deviceBox.width} by ${deviceBox.height} at ${deviceBox.left}, ${deviceBox.top}.\n` +
+    `The wordmark is ${wordmarkBox.width} by ${wordmarkBox.height} at ${wordmarkBox.left}, ${wordmarkBox.top}.\n` +
+    `It stands ${(DELAY + FADE_IN + STAND + FADE_OUT).toFixed(1)} s in all.`;
+
+  /* One frame, as the kernel draws it: the gradient, the photo resized
+     smoothly and the wordmark enlarged by whole pixels, both as far as they
+     show; and black once the time is up, where the NeXT's own picture
+     shows. */
+  const draw = (shown) => {
+    if (shown === null) {
+      context.fillStyle = "#000";
+      context.fillRect(0, 0, screenWidth, screenHeight);
+      return;
+    }
+    context.drawImage(backdrop, 0, 0);
+    context.globalAlpha = shown;
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(photo, deviceBox.left, deviceBox.top, deviceBox.width, deviceBox.height);
+    context.imageSmoothingEnabled = false;
+    context.drawImage(wordmark, wordmarkBox.left, wordmarkBox.top, wordmarkBox.width, wordmarkBox.height);
+    context.globalAlpha = 1;
+  };
+  /* The time runs from the first frame on, as the kernel's runs from the
+     NeXT's first frame. */
   let began = null;
   const frame = (now) => {
     if (run !== running) return;
     began ??= now;
-    const seconds = (now - began) / 1000;
-    const state = mode === "still" ? stillAt(seconds) : motionAt(seconds, motion, screenWidth, board.width, trail.reach);
-    draw(state);
-    screen.dataset.x = state === null ? "" : String(Math.round(state.x));
-    screen.dataset.streak = state === null ? "" : String(Math.round(trail.reach * state.streak));
-    if (state !== null) requestAnimationFrame(frame);
+    const shown = shownAt((now - began) / 1000);
+    draw(shown);
+    screen.dataset.shown = shown === null ? "" : shown.toFixed(3);
+    if (shown !== null) requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 }

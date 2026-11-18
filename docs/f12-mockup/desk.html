@@ -261,8 +261,8 @@
   <p class="note">A change here restarts the NeXT. Its ROM monitor (NeXT&gt;) offers more: p sets these, b starts from a device.</p>
 </nx-window>
 
-<!-- Display: how large the picture is, the mode the screen runs in, and the
-     boot screen before the NeXT's picture. -->
+<!-- Display: how large the picture is, the mode the screen runs in, and
+     whether the boot screen shows the emulated NeXT before its picture. -->
 <nx-window data-f12="Display" name="f12-display" title="Display" fixed x="164" y="8" w="628" closed>
   <div class="stack">
     <div class="columns" style="grid-template-columns: 1fr 180px">
@@ -279,20 +279,15 @@
         </div>
       </fieldset>
     </div>
-    <div class="columns" style="grid-template-columns: 1fr 180px">
-      <fieldset class="group">
-        <legend>Boot Screen Time</legend>
-        <div class="slid"><nx-slider id="boot-time" data-f12="BootScreenTime"></nx-slider><span class="figure" id="boot-time-figure" data-f12="BootScreenTime">3.5 s</span></div>
-      </fieldset>
-      <fieldset class="group">
-        <legend>Boot Screen</legend>
-        <div class="one-column">
-          <label class="two-state"><input type="radio" class="radio" name="boot" data-f12="BootScreen:0"><span>Off</span></label>
-          <label class="two-state"><input type="radio" class="radio" name="boot" data-f12="BootScreen:1"><span>Still</span></label>
-          <label class="two-state"><input type="radio" class="radio" name="boot" data-f12="BootScreen:2" checked><span>Animated</span></label>
-        </div>
-      </fieldset>
-    </div>
+    <fieldset class="group">
+      <legend>Boot Screen</legend>
+      <div>
+        <label class="two-state"><input type="checkbox" class="switch" checked data-f12="BootScreen"><span>Custom Boot-Screen</span></label>
+        <p class="note" data-f12="BootScreen"
+           data-on="While the NeXT starts, Previously shows it on a dark gradient: a NeXTcube or a NeXTstation, as the Machine panel sets it."
+           data-off="The NeXT's own picture shows from the start."></p>
+      </div>
+    </fieldset>
   </div>
   <p class="note">If the screen cuts off the edges of the picture, make it smaller.</p>
 </nx-window>
@@ -583,14 +578,9 @@ slider("mouse", ["Slowest", "Slow", "Normal", "Fast", "Fastest"].map((name) => (
 slider("size", [80, 85, 90, 95, 100].map((size) => ({ value: size, label: `${size} %`, tick: String(size) })), 100, "size-figure");
 slider("volume", Array.from({ length: 11 }, (_, at) => at * 10).map((level) => ({
   value: level, label: level === 0 ? "Off" : `${level} %`, tick: level % 50 === 0 ? String(level) : "" })), 80, "volume-figure");
-/* How long the boot screen stands, from 2 to 6 s in steps of half a second,
-   3.5 s unless it is changed (phranck on November 1, 2026). */
-slider("boot-time", Array.from({ length: 9 }, (_, at) => 2 + at / 2).map((seconds) => ({
-  value: seconds, label: `${seconds} s`, tick: Number.isInteger(seconds) ? String(seconds) : "" })), 3.5, "boot-time-figure");
 byId("memory").says = "MB";
 byId("dimension-memory").says = "MB";
 byId("size").says = "%";
-byId("boot-time").says = "s";
 byId("volume").says = "%";
 byId("mouse").says = "Mouse";
 

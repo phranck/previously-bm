@@ -9,7 +9,8 @@
 // restart (memory_init() in third_party/previous/src/cpu/memory.c), so
 // without that the heap runs out after a few restarts. A block freed twice,
 // large or small, and memory the heap did not give, are left off its free
-// lists and logged, so two later requests never get one block.
+// lists and logged, so two later requests never get one block, and a block
+// freed before is not reallocated.
 //
 // The allocator runs on the host over a buffer of the test's, with stand-ins
 // for Circle's spin lock, logger and cache line length (stubs/circle/). The
@@ -47,8 +48,8 @@ constexpr const char *kName = "heap with NDEBUG";
 constexpr const char *kName = "heap";
 #endif
 
-/// @brief What the allocator's message about a block it does not free says.
-constexpr const char *kBadFree = "freed twice or not taken from this heap";
+/// @brief What the allocator's message about a block it does not free or reallocate says.
+constexpr const char *kBadFree = "was freed before or is not from this heap";
 
 /// @brief Circle's bucket sizes, from sysconfig.h.
 constexpr std::size_t kBucketSizes[] = {HEAP_BLOCK_BUCKET_SIZES};
@@ -233,12 +234,26 @@ void ForeignMemoryIsRefused() {
         "and a later request does not get it");
 }
 
+/// @brief A block freed before is not reallocated: the request returns `nullptr` and is logged, and the block, still on its free list, goes to one later request only.
+void ReallocationOfAFreedBlockIsRefused() {
+  TestHeap heap(Aligned(kBlock + kSlack));
+  void *block = heap.Allocator().Allocate(kSmall);
+  heap.Allocator().Free(block);
+  const unsigned before = CLogger::Get()->Written();
+  void *again = heap.Allocator().ReAllocate(block, kSmall / 2);
+  Check(again == nullptr && ReportedBadFree(before), kName, "reallocating a block freed before is refused and logged");
+  void *first = heap.Allocator().Allocate(kSmall);
+  void *second = heap.Allocator().Allocate(kSmall);
+  Check(first == block && second != nullptr && second != first, kName, "and the block goes to one later request only");
+}
+
 }  // namespace
 
 int main() {
   SecondFreeIsRefused(kBlock, "large block");
   SecondFreeIsRefused(kSmall, "bucket block");
   ForeignMemoryIsRefused();
+  ReallocationOfAFreedBlockIsRefused();
   FreedBlockIsTakenAgain();
   RestartsDoNotRunOut();
   SmallestBlockFirst();

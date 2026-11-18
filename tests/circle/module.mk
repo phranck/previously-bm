@@ -35,6 +35,12 @@ CIRCLE_TEST_FLAGS := -Itests/circle/stubs -isystem $(CIRCLE_COPY)/include -isyst
 # CIRCLE_TEST_FLAGS may read and therefore depends on, so a changed stand-in
 # rebuilds every object and test that reads it.
 CIRCLE_STUB_HEADERS := $(wildcard tests/circle/stubs/circle/*.h tests/circle/stubs/circle/*/*.h)
+# The stand-in of Circle's heap (heap_stubs/circle/memory.h), for the builds
+# whose Circle code takes memory from CMemorySystem: the task test's and the
+# read-ahead tests'. It comes before Circle's headers, and each such test
+# defines the heap's functions itself.
+CIRCLE_HEAP_STUB_FLAGS := -Itests/circle/heap_stubs
+CIRCLE_HEAP_STUB_HEADERS := $(wildcard tests/circle/heap_stubs/circle/*.h)
 CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 # What a build of a Circle commit other than the pinned integration may add to
 # Circle's warnings, such as -Wno-deprecated-volatile for a review branch on
@@ -116,10 +122,10 @@ $(OUT)/tests/circle/fatfs/diskio_read_ahead.o $(OUT)/tests/circle/fatfs_read_ahe
     CIRCLE_DISKIO_FLAGS := -DFATFS_READ_AHEAD
 
 $(OUT)/tests/circle/fatfs/diskio.o $(OUT)/tests/circle/fatfs/diskio_read_ahead.o: \
-    $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
+    $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS) $(CIRCLE_HEAP_STUB_HEADERS)
 	@mkdir -p $(dir $@)
-	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_WARNINGS) \
-		$(CIRCLE_DISKIO_FLAGS) -c -o $@ $(CIRCLE_COPY)/addon/fatfs/diskio.cpp
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_HEAP_STUB_FLAGS) $(CIRCLE_TEST_FLAGS) \
+		$(CIRCLE_WARNINGS) $(CIRCLE_DISKIO_FLAGS) -c -o $@ $(CIRCLE_COPY)/addon/fatfs/diskio.cpp
 
 $(OUT)/tests/circle/fatfs_read_ahead_test: $(OUT)/tests/circle/fatfs/diskio_read_ahead.o
 $(OUT)/tests/circle/fatfs_read_ahead_off_test: $(OUT)/tests/circle/fatfs/diskio.o
@@ -127,10 +133,11 @@ $(OUT)/tests/circle/fatfs_read_ahead_off_test: $(OUT)/tests/circle/fatfs/diskio.
 # (scripts/gates/depends.py) reads here as the test's source.
 tests/circle/fatfs_read_ahead_off_test.sources := tests/circle/fatfs_read_ahead_test.cpp
 $(OUT)/tests/circle/fatfs_read_ahead_test $(OUT)/tests/circle/fatfs_read_ahead_off_test: \
-    $(tests/circle/fatfs_read_ahead_off_test.sources) $(CIRCLE_DISKIO_OBJECTS) core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
+    $(tests/circle/fatfs_read_ahead_off_test.sources) $(CIRCLE_DISKIO_OBJECTS) core/testing/check.hpp $(CIRCLE_STUB_HEADERS) \
+    $(CIRCLE_HEAP_STUB_HEADERS)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_DISKIO_FLAGS) -o $@ $< \
-		$(filter %.o,$^)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_HEAP_STUB_FLAGS) $(CIRCLE_TEST_FLAGS) $(CIRCLE_DISKIO_FLAGS) \
+		-o $@ $< $(filter %.o,$^)
 
 $(CIRCLE_FATFS_OBJECTS): $(OUT)/tests/circle/%.o: $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
@@ -343,11 +350,12 @@ $(OUT)/tests/circle/timer_counter_wrap_test: tests/circle/timer_counter_wrap_tes
 # where an application uses no C++ standard library (STDLIB_SUPPORT 1,
 # Circle's default), which is without the library's headers (-nostdinc++).
 # The scheduler and its event are the stand-ins of tests/circle/task_stubs/,
-# and the test itself is the heap that memory.h there declares.
+# and the test itself is the heap that tests/circle/heap_stubs/ declares.
 CUSTOM_TESTS += tests/circle/task_without_stdlib_test
-CIRCLE_TASK_FLAGS := -Itests/circle/task_stubs -isystem $(CIRCLE_COPY)/include \
+CIRCLE_TASK_FLAGS := -Itests/circle/task_stubs $(CIRCLE_HEAP_STUB_FLAGS) -isystem $(CIRCLE_COPY)/include \
                      -DAARCH=64 -DRASPPI=5 -DSTDLIB_SUPPORT=1 $(CIRCLE_OPTION_DEFINES)
-CIRCLE_TASK_HEADERS := $(wildcard tests/circle/task_stubs/circle/*.h tests/circle/task_stubs/circle/*/*.h)
+CIRCLE_TASK_HEADERS := $(wildcard tests/circle/task_stubs/circle/*.h tests/circle/task_stubs/circle/*/*.h) \
+                       $(CIRCLE_HEAP_STUB_HEADERS)
 
 $(OUT)/tests/circle/task_without_stdlib.o: $(CIRCLE_COPY)/.copied $(CIRCLE_TASK_HEADERS)
 	@mkdir -p $(dir $@)

@@ -7,9 +7,9 @@
 // keep none (a reserve of `0` in `Setup()`), so a call there means the
 // allocator did something the test does not expect, and is printed. The
 // network code logs the faults of a connection and the calls that break its
-// rules, and its messages are printed the same way. The logger counts the
-// messages and keeps the last one, so a test can check that a fault was
-// reported.
+// rules, and its messages are printed the same way. The logger keeps every
+// message, so a test can check that a fault was reported and count the
+// messages that hold a text among those the code logs besides.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
@@ -17,11 +17,14 @@
 #ifndef PRVSLY_TOOLS_PATCHES_LOGGER_H_
 #define PRVSLY_TOOLS_PATCHES_LOGGER_H_
 
+#include <algorithm>
 #include <array>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
 #include <string>
+#include <string_view>
+#include <vector>
 
 /// @brief How serious a log message is, as Circle names it, in Circle's
 /// order and with Circle's values. The stand-in prints every message the
@@ -79,17 +82,27 @@ class CLogger {
     std::vsnprintf(message.data(), message.size(), format, arguments);
     va_end(arguments);
     std::fprintf(stderr, "%s: %s\n", source, message.data());
-    m_Last = message.data();
-    ++m_Written;
+    m_Messages.emplace_back(message.data());
   }
 
   /// @brief Counts the messages written since the program started.
   /// @return The count, `0` or more.
-  unsigned Written() const { return m_Written; }
+  unsigned Written() const { return static_cast<unsigned>(m_Messages.size()); }
 
   /// @brief Reads the last message, without its source.
   /// @return The message, empty before the first one.
-  const std::string &Last() const { return m_Last; }
+  const std::string &Last() const { return m_Messages.empty() ? kNoMessage : m_Messages.back(); }
+
+  /// @brief Counts the messages written since the program started that
+  /// contain a text, so a test finds its own among those the code logs besides.
+  /// @param text The text to look for, such as the fixed part of a message's
+  /// format.
+  /// @return The count, `0` or more.
+  unsigned Containing(std::string_view text) const {
+    return static_cast<unsigned>(std::count_if(m_Messages.begin(), m_Messages.end(), [text](const std::string &message) {
+      return message.find(text) != std::string::npos;
+    }));
+  }
 
   /// @brief Prints a message, as Circle's `WriteNoAlloc()` logs one without
   /// allocating memory; here the same as `Write()`.
@@ -102,10 +115,12 @@ class CLogger {
   }
 
  private:
-  /// The messages written since the program started; default `0`.
-  unsigned m_Written = 0;
-  /// The last message, without its source; default empty.
-  std::string m_Last;
+  /// What `Last()` returns before the first message: an empty text.
+  static inline const std::string kNoMessage{};
+
+  /// Every message written since the program started, without its source,
+  /// in the order written; none by default.
+  std::vector<std::string> m_Messages{};
 };
 
 /// @brief Names the source of the messages a file logs with the macros

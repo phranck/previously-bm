@@ -1,13 +1,15 @@
 #
 # The menu's kit, generated out of the files of admin/web as four headers in
 # build/generated/: its values (kit_tokens.py), its edges (kit_edges.py),
-# its pictures (kit_pictures.py) and its face (kit_faces.py), and with them the F12 menu's layout (f12_layout.py), out of the approved
-# mockup as WebKit lays it out (docs/f12-mockup/layout.json), and the title of
-# NeXTSTEP's Power panel (power_panel.py).
-# Every build that compiles interface/nextstep/ puts the
-# folder on its include path and makes the headers before it compiles;
-# "make check" makes them before clang-tidy reads the sources that include
-# them.
+# its pictures (kit_pictures.py) and its face (kit_faces.py). With them
+# come the F12 menu's layout (f12_layout.py), out of the approved mockup as
+# WebKit lays it out (docs/f12-mockup/layout.json), the title of NeXTSTEP's
+# Power panel (power_panel.py), the NeXTdimension's ROM (dimension_rom.py),
+# and the boot screen's photos of the NeXT (boot_photos.py), out of
+# interface/boot/photos/. Every build that compiles interface/nextstep/
+# puts the folder on its include path and makes the headers before it
+# compiles; "make check" makes them before clang-tidy reads the sources that
+# include them.
 #
 # Each header is written only when it would change, so a rule that runs
 # again leaves what includes it as it was.
@@ -24,8 +26,9 @@ PRVSLY_F12_LAYOUT := $(PRVSLY_GENERATED)/prvsly_f12_layout.hpp
 # for it (power_panel.py), out of the tests' screens.json and its recording.
 PRVSLY_POWER_PANEL := $(PRVSLY_GENERATED)/prvsly_power_panel.hpp
 PRVSLY_DIMENSION_ROM := $(PRVSLY_GENERATED)/prvsly_dimension_rom.hpp
+PRVSLY_BOOT_PHOTOS := $(PRVSLY_GENERATED)/prvsly_boot_photos.hpp
 PRVSLY_KIT_HEADERS := $(PRVSLY_KIT_TOKENS) $(PRVSLY_KIT_EDGES) $(PRVSLY_KIT_PICTURES) $(PRVSLY_KIT_FACES) $(PRVSLY_F12_LAYOUT) \
-                      $(PRVSLY_POWER_PANEL) $(PRVSLY_DIMENSION_ROM)
+                      $(PRVSLY_POWER_PANEL) $(PRVSLY_DIMENSION_ROM) $(PRVSLY_BOOT_PHOTOS)
 # What each header is made from besides its own script: the files of the
 # interface it reads, so a change to one makes the headers again.
 PRVSLY_KIT_INPUTS := scripts/build/interface_kit.py $(shell find admin/web -type f)
@@ -56,5 +59,10 @@ $(PRVSLY_POWER_PANEL): scripts/build/power_panel.py scripts/build/kit_tokens.py 
 	@python3 $< $@
 
 $(PRVSLY_DIMENSION_ROM): scripts/build/dimension_rom.py scripts/build/admin_files.py scripts/build/kit_tokens.py sdcard/roms/ND_step1_v43.BIN
+	@echo "  GEN   $@"
+	@python3 $< $@
+
+$(PRVSLY_BOOT_PHOTOS): scripts/build/boot_photos.py scripts/build/kit_pictures.py scripts/build/kit_tokens.py \
+                       $(wildcard interface/boot/photos/*.png)
 	@echo "  GEN   $@"
 	@python3 $< $@

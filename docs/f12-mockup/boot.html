@@ -19,7 +19,7 @@
 </head>
 <body>
 <h1>The boot screen</h1>
-<p class="lead">What the kernel shows while the NeXT starts behind it, as phranck set it on November 17, 2026 (#450). The emulated NeXT stands as a photo on a round gradient, with the wordmark under it: the NeXTcube for the NeXT Computer and the NeXTcube, and the NeXTstation for every NeXTstation. The device is centered across, with its middle at 45 % of the screen's height. On a screen of 1536 rows the cube fills a square of 512 and the station is 640 wide, and both grow and shrink with the rows. The gradient runs from #232323 behind the device to #111111, which it reaches 1132 of those rows out, blended in linear light. The wordmark is the kit's at 3 pixels to its dot, enlarged by the whole number of times 540 rows fit into the screen, and stands 28 pixels times that number under the device. The gradient stands alone for 0.5 s. Then the device and the wordmark fade in over 0.5 s along CSS's ease-in-out, stand for 2 s, and fade out over 0.5 s, and the NeXT's own picture shows. On a display that has just changed its mode, the kernel starts that time no earlier than 3 s after the change, and the gradient stands alone until then. The kernel dithers every color into the screen's RGB565, where this page draws 8 bits a channel.</p>
+<p class="lead">What the kernel shows while the NeXT starts behind it, as phranck set it on November 17, 2026 (#450). The emulated NeXT stands as a photo on a round gradient, with the wordmark under it: the NeXTcube for the NeXT Computer and the NeXTcube, and the NeXTstation for every NeXTstation. The device is centered across, with its middle at 45 % of the screen's height. On a screen of 1536 rows the cube fills a square of 512 and the station is 640 wide, and both grow and shrink with the rows. The gradient runs from #232323 behind the device to #111111, which it reaches 1132 of those rows out, blended in linear light. The wordmark is the kit's at 3 pixels to its dot, enlarged by the whole number of times 540 rows fit into the screen, and stands 28 pixels times that number under the device. The gradient stands alone for 0.5 s. Then the device and the wordmark fade in over 0.5 s along CSS's ease-in-out, stand for 4 s, and fade out over 0.5 s, and the NeXT's own picture shows. On a display that has just changed its mode, the kernel starts that time no earlier than 3 s after the change, and the gradient stands alone until then. The kernel dithers every color into the screen's RGB565, where this page draws 8 bits a channel.</p>
 <div class="layout">
   <canvas id="screen"></canvas>
   <div class="side">
@@ -70,7 +70,7 @@ const PHOTO_SIDE = 640;
    (kFadeOutSeconds), core/boot/boot_fade.hpp. */
 const DELAY = 0.5;
 const FADE_IN = 0.5;
-const STAND = 2.0;
+const STAND = 4.0;
 const FADE_OUT = 0.5;
 /* sRGB's transfer function (IEC 61966-2-1), which the gradient is blended
    through. */

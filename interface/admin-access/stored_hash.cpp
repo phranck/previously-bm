@@ -64,10 +64,10 @@ bool IsNumber(std::string_view field, std::uint32_t expected) {
 
 }  // namespace
 
-std::optional<StoredHash> ParseStoredHash(std::string_view line) {
+std::optional<StoredHash> ParseStoredHash(std::string_view line, crypto::ScryptCost cost) {
   const std::optional<std::array<std::string_view, kFieldCount>> fields = SplitFields(TrimmedText(line, kLineBlanks));
-  if (!fields || fields->at(kFieldKind) != kKind || !IsNumber(fields->at(kFieldN), crypto::kScryptDefaultN) ||
-      !IsNumber(fields->at(kFieldR), crypto::kScryptDefaultR) || !IsNumber(fields->at(kFieldP), crypto::kScryptDefaultP)) {
+  if (!fields || fields->at(kFieldKind) != kKind || !IsNumber(fields->at(kFieldN), cost.n) || !IsNumber(fields->at(kFieldR), cost.r) ||
+      !IsNumber(fields->at(kFieldP), cost.p)) {
     return std::nullopt;
   }
   StoredHash stored;
@@ -77,7 +77,7 @@ std::optional<StoredHash> ParseStoredHash(std::string_view line) {
   return stored;
 }
 
-std::size_t FormatStoredHash(const StoredHash &stored, std::span<char> out) {
+std::size_t FormatStoredHash(const StoredHash &stored, std::span<char> out, crypto::ScryptCost cost) {
   std::array<char, kSaltBytes * kHexPerByte> salt_text{};
   std::array<char, kHashBytes * kHexPerByte> hash_text{};
   if (!WriteHex(stored.salt, salt_text) || !WriteHex(stored.hash, hash_text)) {
@@ -85,7 +85,7 @@ std::size_t FormatStoredHash(const StoredHash &stored, std::span<char> out) {
   }
   SpanWriter writer(out);
   writer.Append(kKind);
-  for (const std::uint32_t number : {crypto::kScryptDefaultN, crypto::kScryptDefaultR, crypto::kScryptDefaultP}) {
+  for (const std::uint32_t number : {cost.n, cost.r, cost.p}) {
     writer.Append(std::string_view{&kSeparator, 1});
     writer.AppendUnsigned(number);
   }

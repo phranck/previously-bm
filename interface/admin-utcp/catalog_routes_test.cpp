@@ -110,7 +110,7 @@ struct ExpectedTool {
 };
 
 /// Every approved read, native control and existing power operation, of both builds.
-constexpr std::array<ExpectedTool, 30> kExpected{{
+constexpr std::array<ExpectedTool, 31> kExpected{{
     {"get_health", Method::kGet, "/api/health", RouteAccess::kPublic, Owner::kFrame},
     {"get_status", Method::kGet, "/api/status", RouteAccess::kSession, Owner::kMachine},
     {"get_session", Method::kGet, "/api/session", RouteAccess::kPublic, Owner::kFrame},
@@ -125,6 +125,7 @@ constexpr std::array<ExpectedTool, 30> kExpected{{
     {"get_log", Method::kGet, "/api/file/log", RouteAccess::kSession},
     {"get_older_log", Method::kGet, "/api/file/log-older", RouteAccess::kSession},
     {"get_test_log", Method::kGet, "/api/test/log", RouteAccess::kSession, Owner::kTest},
+    {"get_firmware_config", Method::kGet, "/api/test/firmware-config", RouteAccess::kSession, Owner::kTest},
     {"start_profile", Method::kPost, "/api/test/profile-start", RouteAccess::kSession, Owner::kTest},
     {"stop_profile", Method::kPost, "/api/test/profile-stop", RouteAccess::kSession, Owner::kTest},
     {"get_profile", Method::kGet, "/api/test/profile", RouteAccess::kSession, Owner::kTest},
@@ -223,6 +224,15 @@ public:
 
   /** @brief Has no log. @return `BodyOpen::kAbsent`, the default of `OpenedBody`. */
   [[nodiscard]] prvsly::admin::OpenedBody OpenLog() override { return {}; }
+
+  /** @brief Has no firmware settings. @return `BodyOpen::kAbsent`, the default of `OpenedBody`. */
+  [[nodiscard]] prvsly::admin::OpenedBody OpenFirmwareConfig() override { return {}; }
+
+  /** @brief Writes no firmware settings. @param text The new file, which it does not read. @return A `200` reply. */
+  [[nodiscard]] prvsly::TestApiReply ReplaceFirmwareConfig(std::string_view text) override {
+    static_cast<void>(text);
+    return {};
+  }
 
   /** @brief Shows no claim code. @return `std::nullopt`. */
   [[nodiscard]] std::optional<std::string_view> ClaimCode() override { return std::nullopt; }

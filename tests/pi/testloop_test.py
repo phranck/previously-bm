@@ -12,7 +12,7 @@ menu closed before the power key, of a NeXT that switches itself off while the
 Pi's log file starts anew, of a restart that comes without a reply to the
 reboot request, of restart() alone, which sends no kernel, of the log's text
 from the last start on, from the current log or the older one, of the older log
-the admin serves or does not have, of the lease of tests/pi/pilock.py that every command
+the admin serves or does not have, of the card's config.txt read and replaced, of the lease of tests/pi/pilock.py that every command
 reaching a Pi, status aside, needs before it sends anything, and of the names
 the other scripts take from testloop, which have to be defined in it.
 
@@ -1256,6 +1256,47 @@ class OlderLogTest(Quick):
         testloop.request = request
         with self.assertRaises(testloop.Refused):
             testloop.read_older_log("next5")
+
+
+# The config.txt the stand-in Pi holds, and the one a test sends in its place: each with the prefix line a kernel install
+# needs (CardConfigReady() in interface/admin-kernel/kernel_place.hpp).
+FIRMWARE_CONFIG = "[all]\n#os_prefix=kernel\n"
+NEW_FIRMWARE_CONFIG = "[pi4]\narm_boost=1\n[all]\n#os_prefix=kernel\n"
+
+
+class FirmwareConfigTest(Quick):
+    """The card's config.txt is read as text, and replaced whole and read back."""
+
+    def stand_in(self, keeps=True):
+        """A Pi whose config.txt is FIRMWARE_CONFIG until a replacement, which it keeps where KEEPS. Returns the
+        requests sent, as (path, data, method, repeatable)."""
+        sent = []
+        held = [FIRMWARE_CONFIG]
+
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            sent.append((path, data, method, repeatable))
+            if method == "POST" and keeps:
+                held[0] = data.decode("utf-8")
+            return held[0].encode("utf-8") if method == "GET" else b'{"ok":true}'
+
+        testloop.request = request
+        return sent
+
+    def test_the_file_is_read_as_text(self):
+        sent = self.stand_in()
+        self.assertEqual(testloop.firmware_config("next4"), FIRMWARE_CONFIG)
+        self.assertEqual(sent, [(testloop.FIRMWARE_CONFIG_ROUTE, None, "GET", None)])
+
+    def test_a_replacement_goes_whole_and_is_read_back(self):
+        sent = self.stand_in()
+        testloop.replace_firmware_config("next4", NEW_FIRMWARE_CONFIG)
+        self.assertEqual(sent, [(testloop.FIRMWARE_CONFIG_ROUTE, NEW_FIRMWARE_CONFIG.encode("utf-8"), "POST", True),
+                                (testloop.FIRMWARE_CONFIG_ROUTE, None, "GET", None)])
+
+    def test_a_file_read_back_that_differs_fails(self):
+        self.stand_in(keeps=False)
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.replace_firmware_config("next4", NEW_FIRMWARE_CONFIG)
 
 
 def testloop_names(path):

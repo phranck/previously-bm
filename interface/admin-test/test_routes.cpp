@@ -13,6 +13,8 @@
 #include "interface/admin-http/query.hpp"
 #include "interface/admin-http/request_head.hpp"
 #include "interface/admin-http/response_head.hpp"
+#include "interface/admin-kernel/kernel_place.hpp"
+#include "interface/admin-kernel/prefix_switch.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -35,6 +37,7 @@ constexpr std::string_view kPathClaimCode = "/api/test/claim-code";  ///< `GET`:
 constexpr std::string_view kPathProfileStart = "/api/test/profile-start";  ///< `POST`: starts a profile.
 constexpr std::string_view kPathProfileStop = "/api/test/profile-stop";    ///< `POST`: stops the profile.
 constexpr std::string_view kPathProfile = "/api/test/profile";             ///< `GET`: the stopped recording.
+constexpr std::string_view kPathFirmwareConfig = "/api/test/firmware-config";  ///< `GET`: the card's `config.txt`; `POST`: replaces it.
 constexpr std::string_view kKeyCode = "code";                 ///< The key of the claim code in its answer.
 constexpr std::string_view kKeyPeriodUs = "period_us";        ///< The key of the time between two samples, in the query of a start and in a stop's answer.
 constexpr std::string_view kKeySecondsHeld = "seconds_held";  ///< The key of the seconds a stopped recording holds, in a stop's answer.
@@ -44,7 +47,7 @@ constexpr std::string_view kKeyBytesWritten = "bytes_written";  ///< The key of 
 constexpr std::string_view kKeyRecordsOverwritten = "records_overwritten";  ///< The key of the records that gave way to newer ones, in a core's figures.
 
 constexpr std::string_view kTypeScreen = "image/x-portable-pixmap";  ///< The content type of the screen.
-constexpr std::string_view kTypeLog = "text/plain; charset=utf-8";   ///< The content type of the log.
+constexpr std::string_view kTypeText = "text/plain; charset=utf-8";  ///< The content type of the log and of the firmware settings.
 constexpr std::string_view kTypeProfile = "application/octet-stream";  ///< The content type of a recording.
 
 /// What stands between two parameters of a query: `&`. The profile's routes take one parameter at most.
@@ -76,6 +79,14 @@ constexpr std::string_view kReasonNoProfile = "test.no-profile";
 constexpr std::string_view kReasonProfileNoMemory = "test.profile-no-memory";
 /// The reason of a start or a stop that a core did not answer: answered `503`.
 constexpr std::string_view kReasonProfileCoreSilent = "test.profile-core-silent";
+/// The reason of a request for the firmware settings with a query, which neither takes: answered `400`.
+constexpr std::string_view kReasonFirmwareConfigQuery = "test.firmware-config-query";
+/// The reason of a `GET` of the firmware settings with a body: answered `400`.
+constexpr std::string_view kReasonFirmwareConfigBody = "test.firmware-config-body";
+/// The reason of new firmware settings without the layout a kernel install needs (`CardConfigReady()`): answered `400`.
+constexpr std::string_view kReasonFirmwareConfigNotReady = "test.firmware-config-not-ready";
+/// The reason of firmware settings the card cannot open: answered `503`.
+constexpr std::string_view kReasonFirmwareConfigUnreadable = "test.firmware-config-unreadable";
 
 /** @brief What the query of a start asks for. */
 struct PeriodAsked {
@@ -120,30 +131,32 @@ PeriodAsked PeriodAskedBy(std::string_view query) {
 }
 
 /**
- * @brief Refuses a request of the profile's routes that has a body, which none of them takes.
+ * @brief Refuses a request that has a body where its route takes none.
  * @param request The request.
- * @param answer Where the refusal goes: `400` with `kReasonProfileBody`.
+ * @param answer Where the refusal goes: `400` with @p reason.
+ * @param reason The route's reason for it: `kReasonProfileBody` for the profile's routes, `kReasonFirmwareConfigBody` for reading the firmware settings.
  * @return `true` if the request has a body and is refused.
  */
-bool RefusedForBody(const Request &request, Answer &answer) {
+bool RefusedForBody(const Request &request, Answer &answer, std::string_view reason) {
   if (request.body.empty()) {
     return false;
   }
-  answer.Refuse(http::kStatusBadRequest, kReasonProfileBody);
+  answer.Refuse(http::kStatusBadRequest, reason);
   return true;
 }
 
 /**
- * @brief Refuses a stop or a download that has a query, which neither takes.
+ * @brief Refuses a request that has a query where its route takes none.
  * @param request The request.
- * @param answer Where the refusal goes: `400` with `kReasonProfileQuery`.
+ * @param answer Where the refusal goes: `400` with @p reason.
+ * @param reason The route's reason for it: `kReasonProfileQuery` for a stop or a download of a profile, `kReasonFirmwareConfigQuery` for the firmware settings.
  * @return `true` if the request has a query and is refused.
  */
-bool RefusedForQuery(const Request &request, Answer &answer) {
+bool RefusedForQuery(const Request &request, Answer &answer, std::string_view reason) {
   if (request.head->query.empty()) {
     return false;
   }
-  answer.Refuse(http::kStatusBadRequest, kReasonProfileQuery);
+  answer.Refuse(http::kStatusBadRequest, reason);
   return true;
 }
 
@@ -181,9 +194,9 @@ RouteAccess TestRoutes::AccessOf(http::Method method, std::string_view path) con
   if (method == http::Method::kGet && path == kPathClaimCode) {
     return RouteAccess::kPublic;
   }
-  const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile);
+  const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig);
   const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi ||
-                                                         path == kPathProfileStart || path == kPathProfileStop);
+                                                         path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig);
   return is_get || is_post ? RouteAccess::kSession : RouteAccess::kNone;
 }
 
@@ -219,7 +232,7 @@ void TestRoutes::ShowLog(Answer &answer) {
   const OpenedBody log = m_pMachine->OpenLog();
   switch (log.outcome) {
     case BodyOpen::kOpened:
-      answer.SetSource(*log.body, kTypeLog);
+      answer.SetSource(*log.body, kTypeText);
       break;
     case BodyOpen::kAbsent:
       answer.Refuse(http::kStatusUnavailable, kReasonLogUnreadable);
@@ -244,7 +257,7 @@ void TestRoutes::ShowClaimCode(Answer &answer) {
 }
 
 void TestRoutes::StartProfile(const Request &request, Answer &answer) {
-  if (RefusedForBody(request, answer)) {
+  if (RefusedForBody(request, answer, kReasonProfileBody)) {
     return;
   }
   const PeriodAsked asked = PeriodAskedBy(request.head->query);
@@ -277,7 +290,7 @@ void TestRoutes::StartProfile(const Request &request, Answer &answer) {
 }
 
 void TestRoutes::StopProfile(const Request &request, Answer &answer) {
-  if (RefusedForBody(request, answer) || RefusedForQuery(request, answer)) {
+  if (RefusedForBody(request, answer, kReasonProfileBody) || RefusedForQuery(request, answer, kReasonProfileQuery)) {
     return;
   }
   const ProfileStopped stopped = m_pMachine->StopProfile();
@@ -295,7 +308,7 @@ void TestRoutes::StopProfile(const Request &request, Answer &answer) {
 }
 
 void TestRoutes::ShowProfile(const Request &request, Answer &answer) {
-  if (RefusedForBody(request, answer) || RefusedForQuery(request, answer)) {
+  if (RefusedForBody(request, answer, kReasonProfileBody) || RefusedForQuery(request, answer, kReasonProfileQuery)) {
     return;
   }
   BodyLeases<profiler::RecordingBytes, kTestProfilesLent>::Lease *lease = m_Profiles.Take();
@@ -316,6 +329,40 @@ void TestRoutes::ShowProfile(const Request &request, Answer &answer) {
       answer.Refuse(http::kStatusNotFound, kReasonNoProfile);
       break;
   }
+}
+
+void TestRoutes::ShowFirmwareConfig(const Request &request, Answer &answer) {
+  if (RefusedForQuery(request, answer, kReasonFirmwareConfigQuery) || RefusedForBody(request, answer, kReasonFirmwareConfigBody)) {
+    return;
+  }
+  const OpenedBody config = m_pMachine->OpenFirmwareConfig();
+  switch (config.outcome) {
+    case BodyOpen::kOpened:
+      answer.SetSource(*config.body, kTypeText);
+      break;
+    case BodyOpen::kAbsent:
+      answer.Refuse(http::kStatusUnavailable, kReasonFirmwareConfigUnreadable);
+      break;
+    case BodyOpen::kBusy:
+      answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
+      break;
+  }
+}
+
+void TestRoutes::ReplaceFirmwareConfig(const Request &request, Answer &answer) {
+  if (RefusedForQuery(request, answer, kReasonFirmwareConfigQuery)) {
+    return;
+  }
+  if (request.body.size() > kConfigBytesMax) {
+    answer.Refuse(http::kStatusContentTooLarge, kReasonTooLarge);
+    return;
+  }
+  // The admin installs a kernel only on a card whose `config.txt` has this layout, so a file without it is never written.
+  if (!CardConfigReady(request.body)) {
+    answer.Refuse(http::kStatusBadRequest, kReasonFirmwareConfigNotReady);
+    return;
+  }
+  Respond(m_pMachine->ReplaceFirmwareConfig(request.body), answer);
 }
 
 void TestRoutes::Handle(const Request &request, Answer &answer) {
@@ -339,6 +386,10 @@ void TestRoutes::Handle(const Request &request, Answer &answer) {
     StopProfile(request, answer);
   } else if (path == kPathProfile) {
     ShowProfile(request, answer);
+  } else if (path == kPathFirmwareConfig && request.head->method == http::Method::kPost) {
+    ReplaceFirmwareConfig(request, answer);
+  } else if (path == kPathFirmwareConfig) {
+    ShowFirmwareConfig(request, answer);
   } else {
     ShowLog(answer);
   }

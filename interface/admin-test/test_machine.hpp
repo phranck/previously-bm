@@ -1,6 +1,6 @@
 /**
  * @file test_machine.hpp
- * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, and record a profile.
+ * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, read and replace the firmware settings, and record a profile.
  *
  * The routes of a test build (`test_routes.hpp`) ask the machine through this
  * and know nothing of the emulator, so `test_routes_test.cpp` tests them on
@@ -111,6 +111,20 @@ public:
    * @return A body of the log's bytes, whose size is the log's size when this was called, lent until its connection gives it back (`BodyLeases`); `kAbsent` if the log cannot be read; `kBusy` if every body the machine lends is still being sent.
    */
   [[nodiscard]] virtual OpenedBody OpenLog() = 0;
+
+
+  /**
+   * @brief The card's firmware settings, `config.txt`, as they are now, in a body of its own that no other answer is given while its connection reads it.
+   * @return A body of the file's bytes, whose size is the file's size when this was called, lent until its connection gives it back (`BodyLeases`); `kAbsent` if the file cannot be read; `kBusy` if every body the machine lends is still being sent.
+   */
+  [[nodiscard]] virtual OpenedBody OpenFirmwareConfig() = 0;
+
+  /**
+   * @brief Replaces the card's firmware settings, `config.txt`, whole, so the firmware reads the new text at the next start.
+   * @param text The new file, which the route has checked: at most `kConfigBytesMax` bytes, with the layout a kernel install needs (`CardConfigReady()` in `interface/admin-kernel/kernel_place.hpp`).
+   * @return A `200` reply once @p text is the file; otherwise the refusal, and then the old file stays.
+   */
+  [[nodiscard]] virtual TestApiReply ReplaceFirmwareConfig(std::string_view text) = 0;
 
   /**
    * @brief The claim code the machine shows on its screen while the admin has no password, so the test loop claims a test Pi as somebody at its screen would.

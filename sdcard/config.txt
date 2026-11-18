@@ -11,6 +11,11 @@ arm_64bit=1
 kernel_address=0x80000
 kernel=previously-pi4.img
 armstub=armstub8-rpi4.bin
+# The board's highest clock. A Pi 4 B of revision 1.4 or 1.5 runs at
+# 1800 MHz with it, where the firmware's default is 1500 MHz, and the
+# emulator comes closer to the real NeXT's speed. A board without a
+# higher clock keeps its own.
+arm_boost=1
 # The Pi 5, Pi 500 and Pi 500+ match [pi5]. The Pi 5 needs no ARM stub, and
 # its firmware takes the framebuffer's depth from here: 32 bits.
 [pi5]

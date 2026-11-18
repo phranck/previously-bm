@@ -47,6 +47,7 @@ import evidence  # noqa: E402  (scripts/gates: what a run proves for the coverag
 import screens  # noqa: E402  (tests/pi, shared with the Pi's test loop)
 from testloop import USAGE_ESCAPE, USAGE_F10, USAGE_F12, USAGE_RETURN  # noqa: E402  (the keys tests/pi presses too)
 import version  # noqa: E402,I100  (scripts/build, on the path testloop.py gives it: the commit a build is made from)
+import make_environment  # noqa: E402,I100  (scripts/build likewise: a make started without the outer make's variables)
 
 OUT = os.path.join(ROOT, "build", "desktop-tests")
 TEST_SECONDS = 120
@@ -386,8 +387,12 @@ class Simulator:
         self.sanitize = sanitize
         self.roms = roms
         desktop = ["make", "-s", "-C", ROOT, "-f", "scripts/build/desktop.mk", "PRVSLY_SANITIZE=" + sanitize]
-        subprocess.run(desktop + ["-j%d" % (os.cpu_count() or 2)], check=True)
-        program = subprocess.run(desktop + ["print-program"], check=True, capture_output=True, text=True).stdout.strip()
+        # make test runs this script, whose own make then takes neither the
+        # outer make's job server nor its variables.
+        environment = make_environment.without_parent_make()
+        subprocess.run(desktop + ["-j%d" % (os.cpu_count() or 2)], check=True, env=environment)
+        program = subprocess.run(desktop + ["print-program"], check=True, capture_output=True, text=True,
+                                 env=environment).stdout.strip()
         self.program = os.path.join(ROOT, program)
 
     def run(self, name, script, system=None, command_line="", environment=None, with_roms=True, seconds=TEST_SECONDS,

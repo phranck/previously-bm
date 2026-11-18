@@ -96,8 +96,9 @@ $(PROGRAM): $(OBJS) $(PREVIOUS_LIB)
 	@$(CXX) $(DESKTOP_SANITIZER_FLAGS) -o $@ $(OBJS) $(PREVIOUS_LIB) -lm -pthread
 
 # The kit's headers, made before anything is compiled, as kernel.mk makes
-# them.
-$(OBJS): | $(PRVSLY_KIT_HEADERS)
+# them, and the copy of a patched header of Previous's CPU core, which the
+# modules read as Previous's own files do (scripts/build/previous_library.mk).
+$(OBJS): | $(PRVSLY_KIT_HEADERS) $(PREVIOUS_HEADERS_MADE)
 
 # The menu's drawing includes stb_truetype's header as a system's, as
 # kernel.mk gives it (interface/nextstep/truetype.cpp).

@@ -28,6 +28,11 @@ MAKE_ENV = make_environment.without_parent_make()
 HOST_MODULE = ROOT / 'emulator/previous/host/module.mk'
 # One of its settings that Previous's build reads, name and value.
 HOST_SETTING = re.compile(r'^(PRVSLY_PREVIOUS_(?:INCLUDE|PREFIX)) := (\S+)$', re.M)
+# The line a patch of patches/previous/ names SLiRP's ntp.c with.
+CHANGES_NTP = '+++ b/src/slirp/ntp.c\n'
+# How far back the fixture's own files are moved between two builds: two
+# seconds, more than the whole second GNU make 3.81 compares times in.
+EARLIER_NS = 2_000_000_000
 
 
 def previous_host_variables():
@@ -84,18 +89,23 @@ class KernelDependenciesTest(unittest.TestCase):
         self.environment = dict(MAKE_ENV, PATH=self.compiler_bin + ':' + os.environ['PATH'])
 
     def write(self, name, content):
+        """Writes the fixture NAME, newer than every output a build made."""
         path = self.fixtures / name
-        # GNU make 3.81 compares whole seconds. Shift only owned fixture
-        # inputs and outputs together, preserving their relative ordering.
-        # The changed file is then newer without waiting for the wall clock.
         if list((self.folder / 'build').rglob('*.o')):
-            for subtree in [self.fixtures, self.folder / 'build']:
-                for owned in subtree.rglob('*'):
-                    if owned.is_file() and not owned.is_symlink():
-                        stamp = owned.stat()
-                        os.utime(owned, ns=(stamp.st_atime_ns, stamp.st_mtime_ns - 2_000_000_000))
+            self.earlier()
         path.write_text(content)
         return path
+
+    def earlier(self):
+        """Moves the times of the fixture's own inputs and outputs back by
+        EARLIER_NS, keeping their order. GNU make 3.81 compares whole
+        seconds, so what the next build writes is then newer than all of
+        them without waiting for the wall clock."""
+        for subtree in [self.fixtures, self.folder / 'build']:
+            for owned in subtree.rglob('*'):
+                if owned.is_file() and not owned.is_symlink():
+                    stamp = owned.stat()
+                    os.utime(owned, ns=(stamp.st_atime_ns, stamp.st_mtime_ns - EARLIER_NS))
 
     def build(self, *options, succeeds=True):
         self.log.write_text('')
@@ -213,7 +223,7 @@ class KernelDependenciesTest(unittest.TestCase):
 
     def test_previous_objects_follow_the_headers_they_include(self):
         """A plain object of Previous and a patched one, SLiRP's cksum.c and
-        ntp.c (patches/previous/slirp_uptime.diff), are built again when a
+        ntp.c (patches/previous/ntp_clock_set.diff), are built again when a
         header they include changes, and only then. The header is a fixture
         put before each of Previous's files, as the board's prefix is."""
         self.write('previous_probe.h', '#define PREVIOUS_PROBE 1\n')
@@ -232,6 +242,37 @@ class KernelDependenciesTest(unittest.TestCase):
         compiles, scans = self.build(*options)
         self.assertEqual(sorted(call[call.index('-o') + 1] for call in compiles), sorted(self.objects))
         self.assertEqual(scans, [])
+
+
+    def test_a_patch_taken_away_builds_its_object_from_the_export(self):
+        """ntp.o, built from the patched copy, names the copy's ntp.c in its
+        dependency file. Once the patches that change ntp.c are taken away
+        the copy holds no ntp.c, and the next build compiles ntp.c from the
+        export rather than keeping the object or stopping on the file that
+        is gone."""
+        options = previous_host_variables()
+        self.objects = ['build/pi4/previous/slirp/ntp.o']
+        compiles, _ = self.build(*options)
+        self.assertEqual([call[-1] for call in compiles], ['build/pi4/previous-patched/src/slirp/ntp.c'])
+        self.assertIn('previous-patched/src/slirp/ntp.c', (self.folder / 'build/pi4/previous/slirp/ntp.d').read_text())
+        kept = [str(patch.relative_to(ROOT)) for patch in sorted((ROOT / 'patches/previous').glob('*.diff'))
+                if CHANGES_NTP not in patch.read_text(encoding='latin-1')]
+        self.earlier()
+        compiles, _ = self.build('PREVIOUS_PATCHES=' + ' '.join(kept), *options)
+        self.assertEqual([call[-1] for call in compiles], ['third_party/previous/src/slirp/ntp.c'])
+
+
+    def test_a_copy_made_again_does_not_stop_the_build(self):
+        """While the patched copy is made again, the copy's ntp.c that
+        ntp.o's dependency file names is gone for a moment. A parallel build
+        that asks for it then waits for the copy rather than stopping on a
+        file it has no rule for."""
+        options = previous_host_variables()
+        self.objects = ['build/pi4/previous/slirp/ntp.o']
+        self.build(*options)
+        shutil.rmtree(self.folder / 'build/pi4/previous-patched')
+        compiles, _ = self.build(*options)
+        self.assertEqual([call[-1] for call in compiles], ['build/pi4/previous-patched/src/slirp/ntp.c'])
 
     def test_disabled_dependency_checking_still_compiles(self):
         compiles, scans = self.build('CHECK_DEPS=0')

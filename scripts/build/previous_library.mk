@@ -55,8 +55,8 @@ HOSTCC ?= cc
 # include path (PREVIOUS_INCLUDE_DIRS), where no folder before it there has
 # a header of the same name, and is built with the flags the original would
 # have been, as the other files of src/ are. The NeXTdimension's are C++,
-# every other one is C, and a header is never patched, since the files
-# beside the original would go on reading the original.
+# every other one is C, and the only headers a patch may change are the CPU
+# core's (below).
 PREVIOUS_PATCHED := $(if $(PREVIOUS_PATCHES),$(sort $(patsubst src/%,%,$(shell sed -n 's|^+++ b/||p' $(PREVIOUS_PATCHES)))))
 PREVIOUS_PATCHED_SLIRP := $(filter slirp/%,$(PREVIOUS_PATCHED))
 PREVIOUS_PATCHED_CPU := $(filter cpu/%,$(PREVIOUS_PATCHED))
@@ -65,11 +65,42 @@ ifneq ($(findstring /,$(filter-out $(PREVIOUS_PATCHED_SLIRP) $(PREVIOUS_PATCHED_
                       $(patsubst cpu/%,%,$(PREVIOUS_PATCHED_CPU)) $(patsubst dimension/%,%,$(PREVIOUS_PATCHED_DIMENSION))),)
 $(error patches/previous may change only files directly in third_party/previous/src, its cpu folder, its slirp folder or its dimension folder: $(PREVIOUS_PATCHED))
 endif
-ifneq ($(strip $(filter-out %.c,$(filter-out $(PREVIOUS_PATCHED_DIMENSION),$(PREVIOUS_PATCHED))) $(filter-out %.cpp,$(PREVIOUS_PATCHED_DIMENSION))),)
-$(error patches/previous may change only C sources, and C++ sources in the dimension folder: $(PREVIOUS_PATCHED))
-endif
 PREVIOUS_PATCHED_DIR := $(B)/previous-patched
 PREVIOUS_PATCHED_STAMP := $(PREVIOUS_PATCHED_DIR)/.patched
+
+# The CPU core's headers the patches change (cpu/cpummu.h). A source beside
+# such a header finds the original before any include path, so every C
+# source of the cpu folder that includes one is copied beside the patched
+# header and built from the copy, as a patched source is. Every other file
+# finds the patched header in the copy's cpu folder, which comes right
+# before the original on the include path (PREVIOUS_FOLDER_BEFORE_cpu,
+# scripts/build/previous_flags.mk), and is compiled once the copy is made.
+# A header of the cpu folder that includes a patched one would go on reading
+# the original beside it, so the build stops on one.
+PREVIOUS_PATCHED_HEADERS := $(filter %.h,$(PREVIOUS_PATCHED_CPU))
+ifneq ($(strip $(filter-out %.c,$(filter-out $(PREVIOUS_PATCHED_DIMENSION) $(PREVIOUS_PATCHED_HEADERS),$(PREVIOUS_PATCHED))) \
+               $(filter-out %.cpp,$(PREVIOUS_PATCHED_DIMENSION))),)
+$(error patches/previous may change only C sources, the headers of the cpu folder, and C++ sources in the dimension folder: $(PREVIOUS_PATCHED))
+endif
+# $(call prvsly_previous_including,HEADER): the files of the cpu folder,
+# relative to third_party/previous/src, that include HEADER (cpu/cpummu.h)
+# with a quoted #include.
+prvsly_previous_including = $(patsubst $(PREVIOUS)/%,%,$(shell grep -lE \
+        '^[[:space:]]*$(prvsly_hash)[[:space:]]*include[[:space:]]*"$(subst .,\.,$(notdir $(1)))"' \
+        $(PREVIOUS)/cpu/*.c $(PREVIOUS)/cpu/*.h))
+PREVIOUS_HEADER_INCLUDERS := $(sort $(foreach header,$(PREVIOUS_PATCHED_HEADERS),$(call prvsly_previous_including,$(header))))
+PREVIOUS_HEADERS_INCLUDING := $(filter-out $(PREVIOUS_PATCHED_HEADERS),$(filter %.h,$(PREVIOUS_HEADER_INCLUDERS)))
+ifneq ($(PREVIOUS_HEADERS_INCLUDING),)
+$(error patches/previous may change only headers of the cpu folder that no other header there includes: $(PREVIOUS_HEADERS_INCLUDING))
+endif
+# Every file of src/ the library's copy holds: the patched ones, and the
+# sources that read a patched header beside it.
+PREVIOUS_COPIED := $(sort $(PREVIOUS_PATCHED) $(filter %.c,$(PREVIOUS_HEADER_INCLUDERS)))
+PREVIOUS_FOLDER_BEFORE_cpu := $(if $(PREVIOUS_PATCHED_HEADERS),$(PREVIOUS_PATCHED_DIR)/src/cpu)
+# What has to be made before any file that reads Previous's headers is
+# compiled: the copy, where it holds a header. The kernel's and the desktop's
+# own objects wait for it as well.
+PREVIOUS_HEADERS_MADE := $(if $(PREVIOUS_PATCHED_HEADERS),$(PREVIOUS_PATCHED_STAMP))
 
 $(PREVIOUS_SOURCES_MK): scripts/build/previous_sources.py $(PREVIOUS)/CMakeLists.txt \
                         $(wildcard $(PREVIOUS)/*/CMakeLists.txt) $(ZLIB)/CMakeLists.txt
@@ -97,12 +128,16 @@ SLIRP_FLAGS = $(PREVIOUS_FLAGS) $(PREVIOUS_SLIRP_INCLUDES) $(PREVIOUS_SLIRP_CFLA
               -include $(SOCKET_REDIRECT)
 ZLIB_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(ZLIB_CFLAGS)
 
-$(call prvsly_write_if_changed,$(PREVIOUS_FLAGS_STAMP),$(PREVIOUS_FLAGS) $(PREVIOUS_CXX_FLAGS) $(SLIRP_FLAGS) $(ZLIB_FLAGS))
+# The stamp every object depends on holds its flags and the patches the
+# library applies. A patch added or taken away changes which files are built
+# from the copy, and an object built from a copy before has nothing else
+# that tells it its source is now the export's.
+$(call prvsly_write_if_changed,$(PREVIOUS_FLAGS_STAMP),$(PREVIOUS_FLAGS) $(PREVIOUS_CXX_FLAGS) $(SLIRP_FLAGS) $(ZLIB_FLAGS) $(PREVIOUS_PATCHES))
 
 # The rules below need the lists, which the first reading hasn't yet.
 ifneq ($(PREVIOUS_CPUGEN_SRCS),)
 
-PREVIOUS_PATCHED_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(filter-out $(PREVIOUS_PATCHED_SLIRP) $(PREVIOUS_PATCHED_DIMENSION),$(PREVIOUS_PATCHED))))
+PREVIOUS_PATCHED_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(filter %.c,$(filter-out $(PREVIOUS_PATCHED_SLIRP) $(PREVIOUS_PATCHED_DIMENSION),$(PREVIOUS_COPIED)))))
 PREVIOUS_PATCHED_SLIRP_OBJS := $(addprefix $(B)/previous/,$(PREVIOUS_PATCHED_SLIRP:.c=.o))
 PREVIOUS_PATCHED_DIMENSION_OBJS := $(addprefix $(B)/previous/,$(PREVIOUS_PATCHED_DIMENSION:.cpp=.o))
 PREVIOUS_GEN_OBJS := $(addprefix $(PREVIOUS_GEN)/,$(PREVIOUS_CPUGEN_SRCS:.c=.o) $(PREVIOUS_CPUDEFS_SRC:.c=.o))
@@ -185,9 +220,15 @@ $(PREVIOUS_PATCHED_DIMENSION_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP)
 	@$(PRVSLY_KEEP_DEPENDENCIES)
 endif
 
-$(PREVIOUS_PATCHED_STAMP): $(call prvsly_patched_copy_inputs,$(PREVIOUS_PATCHED_DIR),$(PREVIOUS_PATCHED),$(PREVIOUS_PATCHES))
-	@$(call prvsly_patched_copy,$(PREVIOUS_PATCHED_DIR),$(PREVIOUS_PATCHED),$(PREVIOUS_PATCHES))
+$(PREVIOUS_PATCHED_STAMP): $(call prvsly_patched_copy_inputs,$(PREVIOUS_PATCHED_DIR),$(PREVIOUS_COPIED),$(PREVIOUS_PATCHES))
+	@$(call prvsly_patched_copy,$(PREVIOUS_PATCHED_DIR),$(PREVIOUS_COPIED),$(PREVIOUS_PATCHES))
 	@touch $@
+endif
+
+# Every file of Previous reads a patched header of the CPU core from the
+# copy, so the copy is made before any of them is compiled.
+ifneq ($(PREVIOUS_HEADERS_MADE),)
+$(PREVIOUS_OBJS): | $(PREVIOUS_HEADERS_MADE)
 endif
 
 $(B)/previous/%.o: $(PREVIOUS)/%.cpp $(PREVIOUS_GEN)/cputbl.h $(PREVIOUS_FLAGS_STAMP)
@@ -225,5 +266,11 @@ $(foreach object,$(PREVIOUS_OBJS),$(eval $(object): $(object:.o=.d)))
 $(PREVIOUS_DEPS): ;
 endif
 -include $(wildcard $(PREVIOUS_DEPS))
+
+# A file of the patched copy that a dependency file names is gone while the
+# copy is made again, and for good once its patch is taken away. It is then
+# taken as made, which builds its object again: from the copy, which the
+# object waits for, or from the export.
+$(PREVIOUS_PATCHED_DIR)/src/%: ;
 
 endif

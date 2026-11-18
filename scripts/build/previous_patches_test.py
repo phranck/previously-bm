@@ -3,8 +3,11 @@
 (scripts/build/previous_patches.mk and scripts/build/previous_library.mk):
 a patched C file of src/, of its cpu or slirp folder, and a patched C++ file
 of its dimension folder are built from the patched copy, every other file
-from the export, and a patch that names a header, a file of another folder
-or a C++ file outside the dimension folder stops the build. A copy finds the
+from the export, and a patch that names a header outside the cpu folder, a
+file of another folder or a C++ file outside the dimension folder stops the
+build. A patched header of the cpu folder is read by every file: the sources
+beside it that include it are built from the copy, and every other file
+finds it first on its include path. A copy finds the
 headers its original finds: no folder that comes before the original's on
 the include path has a header of the same name. Every patched copy, the
 library's and each one a host test compiles, follows the patches it is
@@ -20,6 +23,7 @@ the tree is touched.
 
 import difflib
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -42,6 +46,10 @@ COPIED_FOLDERS = ("dimension", "cpu")
 HEADER_SUFFIXES = (".h", ".hpp")
 # The words of make's error for a patch the rule refuses.
 REFUSED = "patches/previous may change only"
+# The header of the cpu folder the case of a patched header patches, and a
+# line of a source that includes it.
+PATCHED_HEADER = "cpummu.h"
+INCLUDES_PATCHED_HEADER = re.compile(r'^\s*#\s*include\s*"cpummu\.h"', re.M)
 # The environment of the makes this test runs, without a parent make's own
 # variables (make_environment.py).
 MAKE_ENV = make_environment.without_parent_make()
@@ -138,6 +146,39 @@ class PatchRuleTest(unittest.TestCase):
                 status, output = self.make([self.patch(path)])
                 self.assertNotEqual(status, 0, output)
                 self.assertIn(REFUSED, output)
+
+
+    def test_a_patched_cpu_header_is_read_by_every_file(self):
+        """A patched header of the cpu folder: the copy holds it and every C
+        source of that folder that includes it, each of those is built from
+        the copy, a source of the folder that does not include it is built
+        from the export, and a source of another folder finds the copy's cpu
+        folder right before the original's on its include path."""
+        objects = {name: "%s/previous/%s" % (self.build, name) for name in ("cpu/newcpu.o", "cpu/memory.o", "m68000.o")}
+        status, output = self.make([self.patch("src/cpu/" + PATCHED_HEADER)], *objects.values())
+        self.assertEqual(status, 0, output)
+        copy = "%s/previous-patched/src" % self.build
+        copied = next(line for line in output.splitlines() if "for file in " in line)
+        copied = copied.split("for file in ", 1)[1].split(";", 1)[0].split()
+        including = sorted("cpu/" + source.name for source in (PREVIOUS_SRC / "cpu").glob("*.c")
+                           if INCLUDES_PATCHED_HEADER.search(source.read_text(encoding=SOURCE_ENCODING)))
+        self.assertIn("cpu/newcpu.c", including)
+        self.assertEqual(sorted(copied), sorted(including + ["cpu/" + PATCHED_HEADER]))
+        self.assertEqual(self.compile_line(output, objects["cpu/newcpu.o"])[-1], copy + "/cpu/newcpu.c")
+        self.assertEqual(self.compile_line(output, objects["cpu/memory.o"])[-1], "third_party/previous/src/cpu/memory.c")
+        words = self.compile_line(output, objects["m68000.o"])
+        self.assertEqual(words[-1], "third_party/previous/src/m68000.c")
+        searched = [words[index + 1] for index, word in enumerate(words[:-1]) if word == "-I"]
+        self.assertEqual(searched.index(copy + "/cpu") + 1, searched.index("third_party/previous/src/cpu"))
+
+    def test_a_cpu_header_another_header_includes_is_refused(self):
+        """A header of the cpu folder that another header there includes
+        (readcpu.h, which newcpu.h includes) stops the build, since that
+        header would go on reading the original beside it."""
+        status, output = self.make([self.patch("src/cpu/readcpu.h")])
+        self.assertNotEqual(status, 0, output)
+        self.assertIn(REFUSED, output)
+        self.assertIn("cpu/newcpu.h", output)
 
     def test_copies_read_the_headers_their_originals_read(self):
         """No folder before a copied folder on the include path, nor the

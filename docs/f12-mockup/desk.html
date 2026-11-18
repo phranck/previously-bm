@@ -74,6 +74,9 @@
      figure, so the slider keeps its width whatever the figure says. */
   .slid { display: grid; grid-template-columns: 1fr 64px; gap: 8px; align-items: end; }
   .slid .figure { text-align: left; }
+  /* The figure of a slider that can't be used, gray as a disabled switch's
+     words (design/kit/switches.css). */
+  .slid .figure.disabled { color: var(--dark); }
 </style>
 </head>
 <body>
@@ -231,38 +234,54 @@
   <p class="note">A change of machine, NeXTdimension, ROM, memory or Variable Speed restarts the NeXT. The 68040 machines need ROM 2.x, the Turbos ROM 3.x.</p>
 </nx-window>
 
-<!-- Startup: what the NeXT starts from and what it tests first. -->
+<!-- Startup: what the NeXT starts from, what it tests first, and the boot
+     screen Previously shows while it starts, with how long it stands. -->
 <nx-window data-f12="Startup" name="f12-startup" title="Startup" fixed x="164" y="8" w="628" closed>
-  <div class="columns" style="grid-template-columns: 180px 1fr">
+  <div class="stack">
+    <div class="columns" style="grid-template-columns: 180px 1fr">
+      <fieldset class="group">
+        <legend>Start From</legend>
+        <div class="one-column">
+          <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:0"><span>ROM Monitor</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:1" checked><span>SCSI Disk</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:2"><span>Optical Disk</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:3"><span>Floppy Disk</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:4"><span>Network</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="group">
+        <legend>Tests at Power-On</legend>
+        <div class="two-columns">
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="MemoryTest"><span>Memory Test</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="ExtendedDiagnostics"><span>Extended Diagnostics</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="PowerOnTest"><span>Power-On Test</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="ShowDisplay"><span>Show the Display</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="SoundOutTest"><span>Sound Out Test</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="LoopUntilKey"><span>Loop Until a Key</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="ScsiTests"><span>SCSI Tests</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" data-f12="Verbose"><span>Verbose</span></label>
+        </div>
+      </fieldset>
+    </div>
+    <!-- The switch and its note at the left, and beside them how long the
+         photo stands, which can be set while the switch is on. -->
     <fieldset class="group">
-      <legend>Start From</legend>
-      <div class="one-column">
-        <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:0"><span>ROM Monitor</span></label>
-        <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:1" checked><span>SCSI Disk</span></label>
-        <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:2"><span>Optical Disk</span></label>
-        <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:3"><span>Floppy Disk</span></label>
-        <label class="two-state"><input type="radio" class="radio" name="start" data-f12="StartFrom:4"><span>Network</span></label>
-      </div>
-    </fieldset>
-    <fieldset class="group">
-      <legend>Tests at Power-On</legend>
-      <div class="two-columns">
-        <label class="two-state"><input type="checkbox" class="switch" data-f12="MemoryTest"><span>Memory Test</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" data-f12="ExtendedDiagnostics"><span>Extended Diagnostics</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" checked data-f12="PowerOnTest"><span>Power-On Test</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" data-f12="ShowDisplay"><span>Show the Display</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" checked data-f12="SoundOutTest"><span>Sound Out Test</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" data-f12="LoopUntilKey"><span>Loop Until a Key</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" checked data-f12="ScsiTests"><span>SCSI Tests</span></label>
-        <label class="two-state"><input type="checkbox" class="switch" data-f12="Verbose"><span>Verbose</span></label>
+      <legend>Boot Screen</legend>
+      <div class="columns">
+        <div>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="BootScreen"><span>Custom Boot-Screen</span></label>
+          <p class="note" data-f12="BootScreen"
+             data-on="While the NeXT starts, Previously shows it on a dark gradient: a NeXTcube or a NeXTstation, as the Machine panel sets it."
+             data-off="The NeXT's own picture shows from the start."></p>
+        </div>
+        <div class="slid" style="align-self: start"><nx-slider id="boot-seconds" data-f12="BootScreenSeconds"></nx-slider><span class="figure" id="boot-seconds-figure" data-f12="BootScreenSeconds">4 s</span></div>
       </div>
     </fieldset>
   </div>
-  <p class="note">A change here restarts the NeXT. Its ROM monitor (NeXT&gt;) offers more: p sets these, b starts from a device.</p>
+  <p class="note">A change of the start device or the tests restarts the NeXT. The boot screen changes the next time Previously starts. Its ROM monitor (NeXT&gt;) offers more: p sets these, b starts from a device.</p>
 </nx-window>
 
-<!-- Display: how large the picture is, the mode the screen runs in, and
-     whether the boot screen shows the emulated NeXT before its picture. -->
+<!-- Display: how large the picture is, and the mode the screen runs in. -->
 <nx-window data-f12="Display" name="f12-display" title="Display" fixed x="164" y="8" w="628" closed>
   <div class="stack">
     <div class="columns" style="grid-template-columns: 1fr 180px">
@@ -279,15 +298,6 @@
         </div>
       </fieldset>
     </div>
-    <fieldset class="group">
-      <legend>Boot Screen</legend>
-      <div>
-        <label class="two-state"><input type="checkbox" class="switch" checked data-f12="BootScreen"><span>Custom Boot-Screen</span></label>
-        <p class="note" data-f12="BootScreen"
-           data-on="While the NeXT starts, Previously shows it on a dark gradient: a NeXTcube or a NeXTstation, as the Machine panel sets it."
-           data-off="The NeXT's own picture shows from the start."></p>
-      </div>
-    </fieldset>
   </div>
   <p class="note">If the screen cuts off the edges of the picture, make it smaller.</p>
 </nx-window>
@@ -583,6 +593,21 @@ byId("dimension-memory").says = "MB";
 byId("size").says = "%";
 byId("volume").says = "%";
 byId("mouse").says = "Mouse";
+/* How long the boot screen's photo stands, 1 to 10 s (PRVSLY_BOOT_SCREEN_SECONDS_MIN
+   and _MAX in core/settings/settings.h), ticks at 1, 5 and 10. */
+slider("boot-seconds", Array.from({ length: 10 }, (_, at) => at + 1).map((seconds) => ({
+  value: seconds, label: `${seconds} s`, tick: seconds === 1 || seconds % 5 === 0 ? String(seconds) : "" })), 4, "boot-seconds-figure");
+byId("boot-seconds").says = "Duration";
+/* The Duration slider is disabled while the boot screen is off, its figure
+   gray as a disabled switch's words, as the kernel's menu has it
+   (Enabled::BootScreenOn in interface/f12/menu_structure.hpp). */
+const bootScreen = document.querySelector('input.switch[data-f12="BootScreen"]');
+const followBootScreen = () => {
+  byId("boot-seconds").toggleAttribute("disabled", !bootScreen.checked);
+  byId("boot-seconds-figure").classList.toggle("disabled", !bootScreen.checked);
+};
+bootScreen.addEventListener("change", followBootScreen);
+followBootScreen();
 
 /* --- one panel at a time, and the keyboard --------------------------------- */
 

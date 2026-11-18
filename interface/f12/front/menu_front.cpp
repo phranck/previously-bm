@@ -395,7 +395,7 @@ void SetSetting(const char *name, const char *value) {
  * @brief Puts a change of one of Previously's own settings into effect as
  *        it is made: the picture's size and the display's mode at once, the
  *        volume at once and kept by the emulator, the sound's output, the
- *        boot screen, the web UI (the `admin` setting), its address at each
+ *        boot screen and how long it stands, the web UI (the `admin` setting), its address at each
  *        start (`admin_address`), UTCP (`utcp`) and the time zone for the next
  *        start. The NeXT's settings, the connection and the Wi-Fi file wait
  *        for the menu to close (`Finish()`), as a network chosen from the
@@ -441,18 +441,26 @@ void ApplyChange(Setting changed) {
     case Setting::BootScreen:
       SetSetting(PRVSLY_SETTING_BOOT_SCREEN, values.On(changed) ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF);
       break;
+    case Setting::BootScreenSeconds: {
+      TextLine seconds;
+      seconds << BootScreenSecondsValue(values.Choice(changed));
+      SetSetting(PRVSLY_SETTING_BOOT_SCREEN_SECONDS, seconds.CString());
+      break;
+    }
     default:
       break;
   }
 }
 
-/** @brief Fills the Display, Sound and Network panels' values from
- *         Previously's own settings, the emulator's volume and the Wi-Fi
- *         file, as the menu opens (`NetworkPanel::Show()`). */
+/** @brief Fills the Startup panel's boot screen and the Display, Sound and
+ *         Network panels' values from Previously's own settings, the
+ *         emulator's volume and the Wi-Fi file, as the menu opens
+ *         (`NetworkPanel::Show()`). */
 void ShowPreviouslySettings() {
   MenuValues &values = s_Menu.values;
   s_Menu.network.Show(values);
   values.SetOn(Setting::BootScreen, boot::BootScreenOn());
+  values.SetChoice(Setting::BootScreenSeconds, BootScreenSecondsChoice(boot::BootScreenSeconds()));
   values.SetChoice(Setting::PictureSize,
                    PictureSizeChoice(prvsly_setting_real(PRVSLY_SETTING_SCALE, PRVSLY_SETTING_SCALE_DEFAULT)));
   values.SetChoice(Setting::Resolution,

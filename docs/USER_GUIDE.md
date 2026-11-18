@@ -65,8 +65,8 @@ The keyboard reaches everything. The up and down arrows light an entry, and **Re
 | Info...            | The version under a drawing of the board, the machine, its ROM, how fast the NeXT runs, the display, the network and the board |
 | Disks...           | The SCSI disks, the optical drives and the floppy drive, with Insert Disk..., New Blank Disk... and Eject (see Disks) |
 | Machine...         | The machine, its ROM (Choose ROM...) and memory, the NeXTdimension's settings on a cube, Swap Command and Alternate, the mouse's speed, the NeXT's Ethernet, Variable Speed |
-| Startup...         | What the NeXT starts from, and its tests at power-on (see Startup) |
-| Display...         | The picture's size, the resolution, the boot screen and how long it stands (see Display) |
+| Startup...         | What the NeXT starts from, its tests at power-on, the boot screen and how long it stands (see Startup) |
+| Display...         | The picture's size and the resolution (see Display) |
 | Sound...           | The volume, the output (automatic, USB, HDMI or the headphone jack), the output playing now, and two test tones |
 | Network...         | The Pi's address, its connection, the web UI, UTCP, the time zone, and Wi-Fi with its scan (see Networking and the web UI) |
 | Restart NeXT       | Switches the NeXT off and on, after asking |
@@ -115,7 +115,9 @@ A USB mouse is the NeXT's mouse, with its left and right buttons. Its movements 
 
 ## Startup
 
-The F12 menu's *Startup* panel has Previous's boot options, which the NeXT keeps in its NVRAM: what it starts from (*ROM Monitor*, *SCSI Disk*, *Optical Disk*, *Floppy Disk* or *Network*), and its tests at power-on (*Memory Test*, *Extended Diagnostics*, *Power-On Test*, *Show the Display*, *Sound Out Test*, *Loop Until a Key*, *SCSI Tests* and *Verbose*). A change restarts the NeXT. A NeXT set to start from a disk that no drive holds says so before it starts (No Start Disk, see Messages). The ROM monitor has more: `p` sets the boot settings, `b` starts from a device, as `b sd(1,0,0)` for SCSI disk 1.
+The F12 menu's *Startup* panel has Previous's boot options, which the NeXT keeps in its NVRAM: what it starts from (*ROM Monitor*, *SCSI Disk*, *Optical Disk*, *Floppy Disk* or *Network*), and its tests at power-on (*Memory Test*, *Extended Diagnostics*, *Power-On Test*, *Show the Display*, *Sound Out Test*, *Loop Until a Key*, *SCSI Tests* and *Verbose*). A change of these restarts the NeXT. A NeXT set to start from a disk that no drive holds says so before it starts (No Start Disk, see Messages). The ROM monitor has more: `p` sets the boot settings, `b` starts from a device, as `b sd(1,0,0)` for SCSI disk 1.
+
+The panel's *Boot Screen* group has the boot screen's switch, *Custom Boot-Screen*, and its *Duration* slider, which sets how long the photo stands, from 1 to 10 seconds. The slider can be used while the switch is on (see The boot screen).
 
 ## Machines and speed
 
@@ -139,11 +141,11 @@ These are the figures measured on the project's test Pis, a Raspberry Pi 4 Model
 
 The NeXT's MegaPixel Display is 1120x832. Previously shows it in the display's own preferred mode, as large as the screen takes at its own shape, with square pixels. Sharp pixels stay sharp where the picture's height is a whole multiple of 832 lines. At any other size the picture is scaled smoothly, so that no line is shown more often than another or left out. On a 1080p display, `scale=0.771` in `cmdline.txt` shows the NeXT's pixels one to one, with black bars around them. The display runs at 60 Hz, or at its own preferred mode's rate; the NeXT's own 68 Hz frames are shown as they come.
 
-The F12 menu's *Display* panel sets the picture's size (*Picture Size*, 80 to 100 %, smaller for a TV that cuts off the edges), the display's mode (*Resolution*: *Automatic*, 1920 × 1080 or 1280 × 720, offered with `video_driver=kms` alone), and the boot screen.
+The F12 menu's *Display* panel sets the picture's size (*Picture Size*, 80 to 100 %, smaller for a TV that cuts off the edges), the display's mode (*Resolution*: *Automatic*, 1920 × 1080 or 1280 × 720, offered with `video_driver=kms` alone).
 
 ### The boot screen
 
-While the NeXT starts, the boot screen shows a photo of the NeXT that Previously emulates in place of the NeXT's picture, and the NeXT starts behind it. A NeXT Computer or a NeXTcube shows the NeXTcube, and every NeXTstation shows the NeXTstation, as the Machine panel sets it. The photo stands on a dark gradient with the wordmark under it. The gradient shows alone for half a second. Then the photo and the wordmark fade in over half a second, stand for 4 seconds, and fade out over half a second, and the NeXT's own picture shows. On a display that has just changed its mode, the gradient shows alone until 3 seconds after the change, so the display shows the whole boot screen. The Display panel's *Custom Boot-Screen* switch turns the boot screen on, which it is by default, or off, and the NeXT's own picture then shows from the start (`boot_screen`). A change shows the next time Previously starts.
+While the NeXT starts, the boot screen shows a photo of the NeXT that Previously emulates in place of the NeXT's picture, and the NeXT starts behind it. A NeXT Computer or a NeXTcube shows the NeXTcube, and every NeXTstation shows the NeXTstation, as the Machine panel sets it. The photo stands on a dark gradient with the wordmark under it. The gradient shows alone for half a second. Then the photo and the wordmark fade in over half a second, stand for 4 seconds, and fade out over half a second, and the NeXT's own picture shows. The Startup panel's *Duration* slider sets how long they stand, from 1 to 10 seconds (`boot_screen_seconds`). On a display that has just changed its mode, the gradient shows alone until 3 seconds after the change, so the display shows the whole boot screen. The Startup panel's *Custom Boot-Screen* switch turns the boot screen on, which it is by default, or off, and the NeXT's own picture then shows from the start (`boot_screen`). A change of either shows the next time Previously starts.
 
 ## The NeXT's network
 
@@ -220,7 +222,8 @@ saving. A disk without that file is left as it is, and the log says so.
 | `scale`             | 0.1 to 1.0                   | `1.0`    | Size of the picture as a fraction of what the screen takes (the Display panel's *Picture Size*; less for a TV that cuts off the edges) |
 | `resolution`        | `auto`, `1920x1080`, `1280x720` | `auto` | Pi 4 and 5, with `video_driver=kms`: the display's mode (the Display panel's *Resolution*); `auto` is the display's own preferred mode from its EDID |
 | `video_driver`      | `kms`, `hvs`, `firmware`     | `kms`    | Pi 4 and 5: `kms` sets the display mode itself (60 Hz); `hvs` leaves the mode set in `config.txt`; `firmware` uses the firmware's framebuffer, if the others give trouble (see [PI4.md](PI4.md) and [PI5.md](PI5.md)) |
-| `boot_screen`       | `0`, `1`                     | `1`      | The boot screen while the NeXT starts (the Display panel's *Custom Boot-Screen*; see The boot screen). `still` and `animated` read as `1` |
+| `boot_screen`       | `0`, `1`                     | `1`      | The boot screen while the NeXT starts (the Startup panel's *Custom Boot-Screen*; see The boot screen). `still` and `animated` read as `1` |
+| `boot_screen_seconds` | 1 to 10                    | `4`      | How long the boot screen's photo stands, in seconds (the Startup panel's *Duration*); a value outside the range counts as `4` |
 | `sound`             | `0`, `1`                     | `1`      | Sound on or off |
 | `volume`            | 0 to 100                     | `100`    | Sound volume (the Sound panel's *Volume*) |
 | `audio_out`         | `auto`, `usb`, `hdmi`, `headphones` | `auto` | Where the sound goes (`auto`: a USB sound device, else HDMI, else the headphone jack if the display takes no sound; `usb`: a USB sound device alone, and no sound without one, which the log says). With `auto` and `usb` a USB sound device plugged in while NeXTSTEP runs takes the sound over, on any socket. Once it is removed, `auto` goes back to HDMI and `usb` plays nothing until one is plugged in again. The Sound panel's *Output* sets it, and writes `analog` for the headphone jack. Its *Playing On* names the output playing now, and changes while the panel is open |

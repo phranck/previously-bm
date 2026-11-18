@@ -6,8 +6,9 @@ length of one command.
 
     python3 tests/pi/pilock_test.py
 
-Every test works in its own temporary folder instead of /tmp/pi-locks, and the
-waits are shortened so the tests take a second or two.
+Every test works in its own temporary folder instead of /tmp/pi-locks. The
+waits are shortened, and a test that has to see something happen waits for
+it rather than for a span of time, so the tests take a few seconds together.
 """
 
 import contextlib
@@ -15,22 +16,30 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 import pilock
 
 # How often a waiting caller looks again in these tests, in seconds: `0.05`.
 QUICK_POLL_SECONDS = 0.05
+# How often a test looks whether what it waits for has happened, in seconds:
+# `0.01`. A look checks a file or a process, which costs next to nothing.
+LOOK_SECONDS = 0.01
 # A lease that has run out already: one second in the past, expressed in minutes: `-1 / 60`.
 EXPIRED_LEASE_MINUTES = -1.0 / 60.0
 # A lease long enough that it never runs out during a test, in minutes: `10`.
 LONG_LEASE_MINUTES = 10.0
-# How long a test waits for a Pi it expects not to get, in seconds: `0.2`.
-SHORT_WAIT_SECONDS = 0.2
-# How long a test waits for a Pi it expects to get, in seconds: `5`.
+# How long a test waits for a Pi it expects not to get, in seconds:
+# `QUICK_POLL_SECONDS`, so the caller looks once more before it gives up.
+# Nothing frees the Pi meanwhile, so a longer wait would show nothing more.
+SHORT_WAIT_SECONDS = QUICK_POLL_SECONDS
+# How long a test waits for a Pi it expects to get, or for anything else it
+# expects to happen, before it fails, in seconds: `5`.
 GENEROUS_WAIT_SECONDS = 5.0
 # The exit status of the command that fails in the "run" tests: `7`. Any status
 # other than `0` and pilock's own exit codes would do; this one shows that
@@ -42,21 +51,43 @@ MISSING_EXECUTABLE = "/nonexistent/pilock-test-command"
 RUNNER = "runner"
 # The name of a session that holds a Pi before "run" asks for it.
 HOLDER = "holder"
-# A lease that runs out while a test's command still runs, in minutes: one second, `1 / 60`.
+# A lease that a quick command ends within, in minutes: one second, `1 / 60`.
 SHORT_LEASE_MINUTES = 1.0 / 60.0
 # The grace period between SIGTERM and SIGKILL in these tests, in seconds: `0.2`.
 QUICK_GRACE_SECONDS = 0.2
-# How long the command sleeps that outlives SHORT_LEASE_MINUTES, in seconds: `5`.
+# A lease no longer than QUICK_GRACE_SECONDS, in minutes: `0.2 / 60`. "run"
+# keeps the grace before a lease's end for stopping its command, so under this
+# lease it stops the command as soon as it has started it.
+STOPPING_LEASE_MINUTES = QUICK_GRACE_SECONDS / pilock.SECONDS_PER_MINUTE
+# How long a command sleeps that "run" has to stop, in seconds: `5`.
 LONG_COMMAND_SECONDS = 5.0
 # How long a command takes that ends within SHORT_LEASE_MINUTES, in seconds: `0.2`.
 QUICK_COMMAND_SECONDS = 0.2
-# How long "run" may take at most to stop a command whose lease of
-# SHORT_LEASE_MINUTES ran out, in seconds: `3`, well below LONG_COMMAND_SECONDS.
+# How long "run" may take at most to stop a command under
+# STOPPING_LEASE_MINUTES, in seconds: `3`, well below LONG_COMMAND_SECONDS and
+# below a STOP_GRACE_SECONDS of LONG_COMMAND_SECONDS.
 STOP_BOUND_SECONDS = 3.0
+# How long the SIGKILL of test_stop_waits_for_the_group_after_sigkill takes to
+# arrive, in seconds: `0.1`, far longer than "stop" takes when it does not wait.
+KILL_DELAY_SECONDS = 0.1
 # next4 by the longer name its router gives it, whose first label pilock.py leases.
 FULL_NAME = "next4.fritz.box"
 # An address, which names no test Pi.
 PI_ADDRESS = "192.168.178.44"
+
+
+def alive(pid):
+    """True while the process PID exists and is not a zombie, as ps reports
+    it. A zombie has ended and only waits for its parent to read its status."""
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
+def kill_quietly(pid):
+    """Sends SIGKILL to the process PID, which a failed test may leave
+    running; a process that is gone already is fine."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.kill(pid, pilock.signal.SIGKILL)
 
 
 class PiLockTest(unittest.TestCase):
@@ -102,6 +133,22 @@ class PiLockTest(unittest.TestCase):
     def python(self, source):
         """A command that runs the Python SOURCE with this interpreter."""
         return [sys.executable, "-c", source]
+
+    def wait_until(self, condition):
+        """Waits until CONDITION, a function without arguments, returns
+        true, looking every LOOK_SECONDS; fails the test after
+        GENEROUS_WAIT_SECONDS."""
+        deadline = time.monotonic() + GENEROUS_WAIT_SECONDS
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, "what the test waits for did not happen")
+            threading.Event().wait(LOOK_SECONDS)
+
+    def ignore_sigterm(self):
+        """Makes the commands this test starts ignore SIGTERM from their first
+        instruction on, since a command inherits a signal its parent ignores;
+        the test's own handling comes back afterwards."""
+        previous = pilock.signal.signal(pilock.signal.SIGTERM, pilock.signal.SIG_IGN)
+        self.addCleanup(pilock.signal.signal, pilock.signal.SIGTERM, previous)
 
     def test_two_callers_get_the_two_pis_and_a_third_waits(self):
         first = self.acquire("first")
@@ -230,12 +277,14 @@ class PiLockTest(unittest.TestCase):
         self.assertNotIn("cannot start", errors)
 
     def test_run_stops_children_when_the_command_exits(self):
-        marker = os.path.join(self.root, "child-done")
-        child = self.python("import time; time.sleep(%r); open(%r, 'w').close()" % (QUICK_COMMAND_SECONDS, marker))
-        source = "import subprocess; subprocess.Popen(%r)" % child
+        child_pid = os.path.join(self.root, "child-pid")
+        child = self.python("import time; time.sleep(%r)" % LONG_COMMAND_SECONDS)
+        source = "import subprocess; open(%r, 'w').write(str(subprocess.Popen(%r).pid))" % (child_pid, child)
         self.assertEqual(self.run_command(self.python(source)), 0)
-        threading.Event().wait(2 * QUICK_COMMAND_SECONDS)
-        self.assertFalse(os.path.exists(marker))
+        with open(child_pid, encoding="utf-8") as handle:
+            pid = int(handle.read())
+        self.addCleanup(kill_quietly, pid)
+        self.assertFalse(alive(pid))
 
     def test_run_gives_children_the_full_stop_grace(self):
         cleaned = os.path.join(self.root, "child-cleaned")
@@ -273,17 +322,18 @@ class PiLockTest(unittest.TestCase):
             if sent_signal != pilock.signal.SIGKILL:
                 real_killpg(group, sent_signal)
                 return
-            timer = threading.Timer(QUICK_COMMAND_SECONDS, real_killpg, args=(group, sent_signal))
+            timer = threading.Timer(KILL_DELAY_SECONDS, real_killpg, args=(group, sent_signal))
             timers.append(timer)
             timer.start()
 
         pilock.os.killpg = delayed_killpg
         started = pilock.now()
-        pilock.stop(process)
+        # No grace, so the SIGKILL goes out at once and only its delay is waited for.
+        pilock.stop(process, 0.0)
         took = pilock.now() - started
         for timer in timers:
             timer.join()
-        self.assertGreaterEqual(took, QUICK_COMMAND_SECONDS / 2)
+        self.assertGreaterEqual(took, KILL_DELAY_SECONDS / 2)
 
     def test_run_releases_its_lease_after_a_failing_command(self):
         self.run_command(self.python("raise SystemExit(%d)" % FAILING_COMMAND_STATUS))
@@ -312,13 +362,15 @@ class PiLockTest(unittest.TestCase):
         pilock.stop = delayed_stop
         result = []
         worker = threading.Thread(target=lambda: result.append(pilock.run(
-            self.root, RUNNER, "next4", SHORT_LEASE_MINUTES, SHORT_WAIT_SECONDS,
+            self.root, RUNNER, "next4", STOPPING_LEASE_MINUTES, SHORT_WAIT_SECONDS,
             self.python("import time; time.sleep(%r)" % LONG_COMMAND_SECONDS))))
         worker.start()
         self.addCleanup(worker.join, GENEROUS_WAIT_SECONDS)
         self.addCleanup(finish.set)
         self.assertTrue(stopped.wait(GENEROUS_WAIT_SECONDS))
-        threading.Event().wait(SHORT_LEASE_MINUTES * pilock.SECONDS_PER_MINUTE)
+        # The stale run has not released yet, so its lease is still on file, up to its end.
+        stale_lease = pilock.read_owner(self.root, "next4")
+        self.wait_until(lambda: pilock.has_run_out(stale_lease))
         self.assertEqual(self.acquire(RUNNER, host="next4"), "next4")
         new_lease = pilock.read_owner(self.root, "next4")
         finish.set()
@@ -327,17 +379,18 @@ class PiLockTest(unittest.TestCase):
         self.assertEqual(result, [pilock.EXIT_LEASE_EXPIRED])
         self.assertEqual(pilock.read_owner(self.root, "next4"), new_lease)
 
-    def run_under_short_lease(self, source):
-        """Runs the Python SOURCE as RUNNER under a lease of SHORT_LEASE_MINUTES on
+    def run_under_lease(self, source, lease_minutes):
+        """Runs the Python SOURCE as RUNNER under a lease of LEASE_MINUTES on
         next4; returns the exit status, the seconds it took, and stderr."""
         errors = io.StringIO()
         started = pilock.now()
         with contextlib.redirect_stderr(errors):
-            status = pilock.run(self.root, RUNNER, "next4", SHORT_LEASE_MINUTES, SHORT_WAIT_SECONDS, self.python(source))
+            status = pilock.run(self.root, RUNNER, "next4", lease_minutes, SHORT_WAIT_SECONDS, self.python(source))
         return status, pilock.now() - started, errors.getvalue()
 
     def test_run_stops_a_command_that_outlives_its_lease(self):
-        status, took, errors = self.run_under_short_lease("import time; time.sleep(%r)" % LONG_COMMAND_SECONDS)
+        status, took, errors = self.run_under_lease("import time; time.sleep(%r)" % LONG_COMMAND_SECONDS,
+                                                    STOPPING_LEASE_MINUTES)
         self.assertEqual(status, pilock.EXIT_LEASE_EXPIRED)
         self.assertLess(took, STOP_BOUND_SECONDS)
         self.assertIn("next4", errors)
@@ -345,16 +398,15 @@ class PiLockTest(unittest.TestCase):
         self.assertIsNone(pilock.read_owner(self.root, "next4"))
 
     def test_run_kills_a_command_that_ignores_the_stop_request(self):
-        source = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(%r)" % LONG_COMMAND_SECONDS
-        status, took, _ = self.run_under_short_lease(source)
+        self.ignore_sigterm()
+        status, took, _ = self.run_under_lease("import time; time.sleep(%r)" % LONG_COMMAND_SECONDS, STOPPING_LEASE_MINUTES)
         self.assertEqual(status, pilock.EXIT_LEASE_EXPIRED)
         self.assertLess(took, STOP_BOUND_SECONDS)
 
     def test_run_shortens_the_stop_grace_to_the_lease_left(self):
         pilock.STOP_GRACE_SECONDS = LONG_COMMAND_SECONDS
-        previous = pilock.signal.signal(pilock.signal.SIGTERM, pilock.signal.SIG_IGN)
-        self.addCleanup(pilock.signal.signal, pilock.signal.SIGTERM, previous)
-        status, took, _ = self.run_under_short_lease("import time; time.sleep(%r)" % LONG_COMMAND_SECONDS)
+        self.ignore_sigterm()
+        status, took, _ = self.run_under_lease("import time; time.sleep(%r)" % LONG_COMMAND_SECONDS, STOPPING_LEASE_MINUTES)
         self.assertEqual(status, pilock.EXIT_LEASE_EXPIRED)
         self.assertLess(took, STOP_BOUND_SECONDS)
 
@@ -362,7 +414,7 @@ class PiLockTest(unittest.TestCase):
         marker = os.path.join(self.root, "done")
         source = "import time; time.sleep(%r); open(%r, 'w').close(); raise SystemExit(%d)" % (
             QUICK_COMMAND_SECONDS, marker, FAILING_COMMAND_STATUS)
-        status, _, errors = self.run_under_short_lease(source)
+        status, _, errors = self.run_under_lease(source, SHORT_LEASE_MINUTES)
         self.assertEqual(status, FAILING_COMMAND_STATUS)
         self.assertTrue(os.path.exists(marker))
         self.assertEqual(errors, "")
@@ -387,27 +439,24 @@ class PiLockTest(unittest.TestCase):
         for interrupted in (pilock.signal.SIGTERM, pilock.signal.SIGINT, pilock.signal.SIGHUP):
             with self.subTest(signal=interrupted):
                 ready = os.path.join(self.root, "ready-%d" % interrupted)
-                marker = os.path.join(self.root, "marker-%d" % interrupted)
                 child_source = (
-                    "import os, time; open(%r, 'w').write(str(os.getpid())); "
-                    "time.sleep(%r); open(%r, 'w').close()"
-                ) % (ready, 2 * QUICK_COMMAND_SECONDS, marker)
+                    "import os, time; open(%r, 'w').write(str(os.getpid())); time.sleep(%r)"
+                ) % (ready, LONG_COMMAND_SECONDS)
                 runner = pilock.subprocess.Popen(
                     [sys.executable, "-c", runner_source, "run", "--who", RUNNER, "--host", "next4",
                      "--wait", str(SHORT_WAIT_SECONDS), "--"] + self.python(child_source), env=environment)
                 self.addCleanup(lambda process=runner: process.kill() if process.poll() is None else None)
-                deadline = pilock.now() + GENEROUS_WAIT_SECONDS
-                while not os.path.exists(ready) and runner.poll() is None and pilock.now() < deadline:
-                    threading.Event().wait(QUICK_POLL_SECONDS)
+                # The child creates the file before it writes its number into it.
+                self.wait_until(lambda: (os.path.exists(ready) and os.path.getsize(ready) > 0) or runner.poll() is not None)
                 self.assertTrue(os.path.exists(ready))
                 with open(ready, encoding="utf-8") as handle:
-                    self.addCleanup(kill_group, int(handle.read()))
+                    child = int(handle.read())
+                self.addCleanup(kill_group, child)
                 runner.send_signal(interrupted)
                 self.assertEqual(pilock.exit_status(runner.wait(timeout=GENEROUS_WAIT_SECONDS)),
                                  pilock.exit_status(-interrupted))
-                threading.Event().wait(2 * QUICK_COMMAND_SECONDS)
                 self.assertIsNone(pilock.read_owner(self.root, "next4"))
-                self.assertFalse(os.path.exists(marker))
+                self.assertFalse(alive(child))
 
     def test_a_later_any_caller_leaves_the_host_an_earlier_ticket_needs(self):
         self.acquire("holder", host="next4")
@@ -424,16 +473,19 @@ class PiLockTest(unittest.TestCase):
         self.acquire("holder five", host="next5")
         order = []
 
-        def wait_as(who, delay):
-            threading.Event().wait(delay)
+        def wait_as(who):
             order.append((who, pilock.acquire(self.root, who, pilock.ANY_HOST, LONG_LEASE_MINUTES, GENEROUS_WAIT_SECONDS)))
 
-        late = threading.Thread(target=wait_as, args=("late", 0.3))
-        early = threading.Thread(target=wait_as, args=("early", 0.0))
+        def waiting(who):
+            """True once WHO has its ticket in the queue."""
+            return os.path.exists(pilock.ticket_path(self.root, who))
+
+        late = threading.Thread(target=wait_as, args=("late",))
+        early = threading.Thread(target=wait_as, args=("early",))
         early.start()
-        threading.Event().wait(0.15)
+        self.wait_until(lambda: waiting("early"))
         late.start()
-        threading.Event().wait(0.6)
+        self.wait_until(lambda: waiting("late"))
         self.release("next4", "holder")
         early.join()
         self.assertEqual([who for who, _ in order], ["early"])

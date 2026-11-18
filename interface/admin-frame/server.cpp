@@ -33,7 +33,7 @@ void Server::Accept(double now) {
     }
     m_Clients.at(admission.slot) = Client{};
     // The heap gives null when it is out of memory, and then the client is turned away: its socket closes when the loop turn ends.
-    std::unique_ptr<Connection> connection(new (std::nothrow) Connection(*m_pFrame, *m_pLog, arrival->source, now, static_cast<std::uint8_t>(admission.slot)));  // NOLINT(cppcoreguidelines-owning-memory): the unique_ptr takes it at once
+    std::unique_ptr<Connection> connection(new (std::nothrow) Connection(*m_pFrame, *m_pLog, arrival->source, now, static_cast<std::uint8_t>(admission.slot), m_Deadlines));  // NOLINT(cppcoreguidelines-owning-memory): the unique_ptr takes it at once
     if (connection == nullptr) {
       m_Table.Release(admission.slot);
       continue;

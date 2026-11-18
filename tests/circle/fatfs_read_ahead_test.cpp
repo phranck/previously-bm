@@ -16,8 +16,10 @@
 // `disk_initialize()` and after `CTRL_EJECT`, at the card's end, and for reads
 // that straddle the buffer's end. A bad sector ahead of the reads fails one
 // read-ahead for the whole run, and a bad sector in the requested range
-// costs two failed reads. Without the option, every read is one command for
-// exactly the sectors it asks for.
+// costs two failed reads. A drive whose buffer the heap cannot give reads
+// every sector from the card and logs one warning, until `disk_initialize()`
+// tries again. Without the option, every read is one command for exactly the
+// sectors it asks for.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -26,6 +28,8 @@
 
 #include <circle/device.h>
 #include <circle/devicenameservice.h>
+#include <circle/logger.h>
+#include <circle/memory.h>
 // ff.h declares the types diskio.h uses.
 #include <ff.h>
 #include <diskio.h>
@@ -33,11 +37,35 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "core/testing/check.hpp"
+
+namespace {
+
+/// @brief Whether the heap fails: `false` at the start, `true` while a check
+/// makes it fail.
+bool s_heap_fails = false;
+
+}  // namespace
+
+/**
+ * @brief The heap a drive's read-ahead buffer comes from.
+ * @param size The bytes to allocate.
+ * @param type The heap, which the test does not tell apart.
+ * @return The block; `0` while `s_heap_fails` is `true`. A drive keeps its
+ * block for good, as `diskio.cpp` does, so none is given back.
+ */
+void *CMemorySystem::HeapAllocate(size_t size, [[maybe_unused]] int type) {
+  if (s_heap_fails) {
+    return nullptr;
+  }
+  return std::malloc(size);  // NOLINT(cppcoreguidelines-no-malloc): the heap gives raw blocks, as Circle's does
+}
 
 namespace {
 
@@ -59,6 +87,13 @@ constexpr BYTE kDrive = 0;
 
 /// @brief The device name `diskio.cpp` looks up for drive 0: `"emmc1"`.
 constexpr const char *kCardName = "emmc1";
+
+/// @brief A second physical drive: `1`, whose read-ahead only the check of a
+/// failing heap uses, so its buffer is not allocated before that check.
+constexpr BYTE kSecondDrive = 1;
+
+/// @brief The device name `diskio.cpp` looks up for drive 1: `"emmc2"`.
+constexpr const char *kSecondCardName = "emmc2";
 
 /// @brief Bytes in a sector: FatFs's `FF_MIN_SS`, which `diskio.cpp` reads
 /// and writes in.
@@ -228,24 +263,31 @@ class FakeCard : public CDevice {
   std::uint64_t position_ = 0;      ///< Where the next command starts, in bytes; `0` at first.
 };
 
-/// @brief A card that `diskio.cpp` finds as drive 0 while this object lives,
+/// @brief A card that `diskio.cpp` finds as a drive while this object lives,
 /// set up with `disk_initialize()`. The card must outlive it: when the card
 /// goes, Circle calls `diskio.cpp`'s removal handler, as on a real removal.
 class Drive {
  public:
-  /// @brief Registers the card as `kCardName` and sets the drive up.
+  /// @brief Registers the card under the drive's device name and sets the
+  /// drive up.
   /// @param card The card.
-  explicit Drive(FakeCard &card) {
-    CDeviceNameService::Get()->AddDevice(kCardName, &card, TRUE);
-    initialized = disk_initialize(kDrive) == 0;
+  /// @param drive The physical drive: `kDrive` by default, or `kSecondDrive`.
+  /// @param name The device name `diskio.cpp` looks up for it: `kCardName` by
+  /// default, or `kSecondCardName`.
+  explicit Drive(FakeCard &card, BYTE drive = kDrive, const char *name = kCardName) : name_(name) {
+    CDeviceNameService::Get()->AddDevice(name_, &card, TRUE);
+    initialized = disk_initialize(drive) == 0;
   }
 
-  ~Drive() { CDeviceNameService::Get()->RemoveDevice(kCardName, TRUE); }
+  ~Drive() { CDeviceNameService::Get()->RemoveDevice(name_, TRUE); }
 
   Drive(const Drive &) = delete;
   Drive &operator=(const Drive &) = delete;
 
   bool initialized = false;  ///< Whether `disk_initialize()` found the card.
+
+ private:
+  const char *name_;  ///< The device name the card is registered under.
 };
 
 /// @brief Reads sectors through `disk_read()`.
@@ -254,12 +296,13 @@ class Drive {
 /// @param count How many.
 /// @param misalign Bytes the buffer starts after an aligned one: `0`, or
 /// `kMisalign` for `diskio.cpp`'s path for buffers that are not word aligned.
+/// @param drive The physical drive: `kDrive` by default.
 /// @return Whether `disk_read()` succeeded and each sector holds the card's
 /// byte for it.
-bool ReadMatches(const FakeCard &card, LBA_t sector, UINT count, std::size_t misalign = 0) {
+bool ReadMatches(const FakeCard &card, LBA_t sector, UINT count, std::size_t misalign = 0, BYTE drive = kDrive) {
   std::vector<BYTE> buffer((count * kSectorSize) + misalign, 0);
   BYTE *out = buffer.data() + misalign;
-  if (disk_read(kDrive, out, sector, count) != RES_OK) {
+  if (disk_read(drive, out, sector, count) != RES_OK) {
     return false;
   }
   bool right = true;
@@ -278,11 +321,13 @@ bool ReadMatches(const FakeCard &card, LBA_t sector, UINT count, std::size_t mis
 /// @param reads How many reads.
 /// @param count The sectors of each.
 /// @param misalign As for `ReadMatches()`.
+/// @param drive As for `ReadMatches()`.
 /// @return Whether each read held the card's bytes.
-bool ReadRun(const FakeCard &card, LBA_t first, unsigned reads, UINT count, std::size_t misalign = 0) {
+bool ReadRun(const FakeCard &card, LBA_t first, unsigned reads, UINT count, std::size_t misalign = 0,
+             BYTE drive = kDrive) {
   bool right = true;
   for (unsigned index = 0; index < reads; ++index) {
-    right = ReadMatches(card, first + index, count, misalign) && right;
+    right = ReadMatches(card, first + index, count, misalign, drive) && right;
   }
   return right;
 }
@@ -292,10 +337,11 @@ bool ReadRun(const FakeCard &card, LBA_t first, unsigned reads, UINT count, std:
 /// @param count How many.
 /// @param value Their byte.
 /// @param misalign As for `ReadMatches()`.
+/// @param drive As for `ReadMatches()`.
 /// @return What `disk_write()` returns.
-DRESULT WriteSectors(LBA_t sector, UINT count, BYTE value, std::size_t misalign = 0) {
+DRESULT WriteSectors(LBA_t sector, UINT count, BYTE value, std::size_t misalign = 0, BYTE drive = kDrive) {
   std::vector<BYTE> buffer((count * kSectorSize) + misalign, value);
-  return disk_write(kDrive, buffer.data() + misalign, sector, count);
+  return disk_write(drive, buffer.data() + misalign, sector, count);
 }
 
 /// @brief A run of single-sector reads costs one command, and then one for
@@ -534,10 +580,41 @@ void MisalignedReads() {
         "a run of reads into misaligned buffers gets the card's sectors");
 }
 
+/// @brief A drive whose buffer the heap cannot give reads every sector from
+/// the card, gets the card's sectors and logs one warning that names the
+/// drive's device. A failed write does not make it try again. After
+/// `disk_initialize()` with a heap that gives the buffer, a run reads ahead
+/// again.
+void NoBufferReadsFromTheCard() {
+  FakeCard card;
+  s_heap_fails = true;
+  Drive drive(card, kSecondDrive, kSecondCardName);
+  const unsigned before = CLogger::Get()->Written();
+  constexpr unsigned kReads = 3 * kFirstSectors;
+  bool right = ReadRun(card, kRunStart, kReads, 1, 0, kSecondDrive);
+  Check(drive.initialized && right && card.reads == kReads && card.largest == 1, kName,
+        "a drive whose buffer the heap cannot give reads each sector from the card");
+  const bool warned = CLogger::Get()->Written() == before + 1 &&
+                      CLogger::Get()->Last().find(kSecondCardName) != std::string::npos;
+  Check(kReadAhead ? warned : CLogger::Get()->Written() == before, kName,
+        kReadAhead ? "and logs one warning that names the drive's device" : "and logs nothing");
+  card.write_fails = true;
+  right = WriteSectors(kElsewhere, 1, 0xA7, 0, kSecondDrive) == RES_ERROR;
+  card.write_fails = false;
+  right = ReadRun(card, kRunStart, kReads, 1, 0, kSecondDrive) && right;
+  Check(right && card.reads == 2 * kReads && card.largest == 1 && CLogger::Get()->Written() == before + (kReadAhead ? 1 : 0),
+        kName, "after a failed write it still reads each sector from the card, and logs nothing more");
+  s_heap_fails = false;
+  right = disk_initialize(kSecondDrive) == 0 && ReadRun(card, kElsewhere, 2, 1, 0, kSecondDrive);
+  Check(right && card.last_count == (kReadAhead ? kFirstSectors : 1), kName,
+        kReadAhead ? "after disk_initialize() a run reads ahead again" : "after disk_initialize() a run reads nothing ahead");
+}
+
 }  // namespace
 
 int main() {
   CDeviceNameService names;
+  NoBufferReadsFromTheCard();
   SingleSectorRun();
   OverlappingRun();
   ScatteredReads();

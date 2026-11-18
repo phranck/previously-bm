@@ -98,6 +98,18 @@ inline constexpr double kBodySeconds = 30.0;
 /// The seconds a connection may stay silent between two requests: `5`.
 inline constexpr double kIdleSeconds = 5.0;
 
+/**
+ * @brief The seconds a client has for its next request: to begin it, and to send its head whole.
+ *
+ * The defaults are the admin's on every machine. `admin_server_test` gives its
+ * admin shorter ones, so it sees both close a connection on real sockets
+ * without waiting the fifteen seconds of the defaults.
+ */
+struct RequestDeadlines {
+  double idle = kIdleSeconds;    ///< The seconds a connection may stay silent between two requests; `kIdleSeconds` by default.
+  double head = kHeaderSeconds;  ///< The seconds a request's head may take from its first byte; `kHeaderSeconds` by default.
+};
+
 /// The seconds the peer may leave an answer unreceived without taking any of it: `10`.
 inline constexpr double kWriteSeconds = 10.0;
 
@@ -144,8 +156,9 @@ public:
    * @param source The address the client connected from.
    * @param now The time in seconds, from any steady clock the caller keeps.
    * @param lane The lane a test build's profiler records the connection's requests in (`prvsly::profiler::Mark::AdminRequest`): the connection's slot in the server, so the requests of two connections that overlap stay apart. `0` by default, for a connection on its own.
+   * @param deadlines The idle and head deadlines; the admin's, `RequestDeadlines{}`, by default.
    */
-  Connection(Frame &frame, LogSink &log, SourceAddress source, double now, std::uint8_t lane = 0);
+  Connection(Frame &frame, LogSink &log, SourceAddress source, double now, std::uint8_t lane = 0, RequestDeadlines deadlines = {});
   Connection(const Connection &) = delete;
   Connection &operator=(const Connection &) = delete;
   Connection(Connection &&) = delete;
@@ -309,6 +322,7 @@ private:
   unsigned m_nRequests = 0;                        ///< The requests answered so far; `0` by default.
   bool m_bEnding = false;                          ///< Whether the connection ends after the answer being sent; `false` by default.
   std::uint8_t m_nLane = 0;                        ///< The lane its requests are recorded in, from the constructor; `0` by default.
+  RequestDeadlines m_Deadlines{};                  ///< The idle and head deadlines, from the constructor; the admin's by default.
   bool m_bAnswering = false;                       ///< Whether a request is whole and its answer is not out yet, which is the step `BeginRequest()` begins and `EndRequest()` ends; `false` by default.
   std::optional<PowerAction> m_oPower{};           ///< What the answer being sent asks of the machine; none by default.
 };

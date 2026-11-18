@@ -61,8 +61,10 @@ public:
    * @param frame Answers the requests; it outlives the server.
    * @param log Takes the log lines; it outlives the server.
    * @param listener Where the clients come from; it outlives the server.
+   * @param deadlines The idle and head deadlines of every connection; the admin's, `RequestDeadlines{}`, by default.
    */
-  Server(Frame &frame, LogSink &log, Listener &listener) : m_pFrame(&frame), m_pLog(&log), m_pListener(&listener) {}
+  Server(Frame &frame, LogSink &log, Listener &listener, RequestDeadlines deadlines = {})
+      : m_pFrame(&frame), m_pLog(&log), m_pListener(&listener), m_Deadlines(deadlines) {}
   Server(const Server &) = delete;
   Server &operator=(const Server &) = delete;
   Server(Server &&) = delete;
@@ -180,6 +182,7 @@ private:
   Frame *m_pFrame;                                      ///< Answers the requests; never null.
   LogSink *m_pLog;                                      ///< Takes the log lines; never null.
   Listener *m_pListener;                                ///< Where the clients come from; never null.
+  RequestDeadlines m_Deadlines;                         ///< The idle and head deadlines each connection is made with, from the constructor.
   ConnectionTable m_Table;                              ///< Which slots are taken, and by whom.
   std::array<Client, kConnectionSlots> m_Clients{};     ///< The slots' sockets and connections.
   bool m_bSending = false;                              ///< What `Sending()` answers: set by `Serve()` for the step it ran; `false` by default.

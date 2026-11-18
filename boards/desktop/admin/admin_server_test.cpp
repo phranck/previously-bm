@@ -3,8 +3,9 @@
  * @brief Tests the admin's server on real sockets: the client calls of `tests/admin/client_test.py` run against it over the loopback.
  *
  * The test starts the admin on a free port, runs the Python client against it,
- * with the cases that stop and start its stand-in for the NeXT, and passes if
- * the client does. With `--serve [PORT]` the program serves on
+ * with the cases that stop and start its stand-in for the NeXT and the cases
+ * about the idle and head deadlines, which it makes short (`kShortDeadlines`),
+ * and passes if the client does. With `--serve [PORT]` the program serves on
  * that port, or on a free one, until it is stopped and prints its address and
  * the claim code, so the same client can be pointed at it by hand:
  *
@@ -19,6 +20,7 @@
 #include "boards/desktop/admin/desktop_admin.hpp"
 #include "boards/desktop/admin/host_platform.hpp"
 #include "core/testing/check.hpp"
+#include "interface/admin-crypto/scrypt.hpp"
 
 #include <spawn.h>
 #include <sys/wait.h>
@@ -53,6 +55,16 @@ constexpr const char *kMissingConfig = "no/such/previous.cfg";
 constexpr std::size_t kSmallDraw = 16;
 /// The seconds a platform made a moment ago may have been up: far more than a test takes.
 constexpr std::uint32_t kUptimeSecondsMax = 60;
+/// The idle deadline of the admin the client runs against, in seconds: `0.5`, a tenth of `admin::kIdleSeconds`.
+constexpr double kShortIdleSeconds = 0.5;
+/// Its head deadline, in seconds: `1.5`, three times `kShortIdleSeconds`, so a connection closed at the other deadline fails the client's case.
+constexpr double kShortHeadSeconds = 1.5;
+/// The deadlines the client's run waits for, two seconds together instead of the fifteen of `admin::RequestDeadlines{}`.
+constexpr prvsly::admin::RequestDeadlines kShortDeadlines{.idle = kShortIdleSeconds, .head = kShortHeadSeconds};
+/// The client's flag that names the admin's idle deadline: `"--idle-seconds"`, which `tests/admin/client_test.py` reads.
+constexpr const char *kIdleFlag = "--idle-seconds";
+/// The client's flag that names the admin's head deadline: `"--header-seconds"`, which `tests/admin/client_test.py` reads.
+constexpr const char *kHeaderFlag = "--header-seconds";
 
 /** @brief Writes the log lines to the standard error. */
 class StandardErrorLog final : public prvsly::admin::LogSink {
@@ -72,11 +84,13 @@ public:
  * @brief Runs the client against a base address and waits for it.
  * @param base The address, such as `http://127.0.0.1:8810`.
  * @param code The claim code the admin shows, which the client claims it with.
+ * @param deadlines The admin's idle and head deadlines, which the client's cases about them wait for.
  * @return The client's exit status; `-1` if it could not be started or did not exit.
  */
-int RunClient(const std::string &base, const std::string &code) {
-  std::array<std::string, 8> words{kInterpreter, kClient, "--base", base, "--slow", "--operate", std::string(kClaimCodeFlag), code};
-  std::array<char *, 9> arguments{};
+int RunClient(const std::string &base, const std::string &code, prvsly::admin::RequestDeadlines deadlines) {
+  std::array<std::string, 12> words{kInterpreter, kClient, "--base", base, "--slow", "--operate", std::string(kClaimCodeFlag), code,
+                                    kIdleFlag, std::to_string(deadlines.idle), kHeaderFlag, std::to_string(deadlines.head)};
+  std::array<char *, words.size() + 1> arguments{};
   for (std::size_t index = 0; index < words.size(); ++index) {
     arguments.at(index) = words.at(index).data();
   }
@@ -158,13 +172,14 @@ void TestAPortInUseCannotBeListenedOn() {
 
 void TestTheClientCallsRunAgainstTheServer() {
   DiscardingLog log;
-  prvsly::desktop::DesktopAdmin admin(kConfigPath, log);
+  // The client signs in again and again, and the hash is `password_test`'s to test, so the admin hashes at the cheapest cost.
+  prvsly::desktop::DesktopAdmin admin(kConfigPath, log, kShortDeadlines, prvsly::crypto::kScryptLeastCost);
   Check(admin.Listen(0) && admin.Port() != 0, kName, "the server listens on a free port");
   const std::string code{admin.ClaimCode().value_or(std::string_view{})};
   Check(code.size() == prvsly::admin::kClaimCodeDigits, kName, "the admin has a claim code to hand on");
   std::atomic<bool> stop{false};
   std::thread server([&admin, &stop] { admin.Run(stop); });
-  const int status = RunClient("http://127.0.0.1:" + std::to_string(admin.Port()), code);
+  const int status = RunClient("http://127.0.0.1:" + std::to_string(admin.Port()), code, kShortDeadlines);
   stop.store(true);
   server.join();
   Check(status == 0, kName, "the client calls pass over real sockets");

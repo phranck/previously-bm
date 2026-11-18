@@ -9,7 +9,8 @@
  * `emulator/previous/machine/front_calls.h`), as phranck set it on November
  * 17, 2026 (#450), while `boot_screen` is on (`core/settings/settings.h`).
  *
- * The first frame reads the switch, the display's size and the machine, lays
+ * The first frame reads the switch, how long the boot screen stands
+ * (`boot_screen_seconds`), the display's size and the machine, lays
  * the boot screen out for the screen at its own pixels
  * (`core/boot/boot_layout.hpp`), resizes the device's photo and enlarges the
  * wordmark to the sizes it draws them at, draws the gradient, and starts the
@@ -103,7 +104,8 @@ struct KeptPart {
 struct BootScreen {
   /// Where it stands; `Stage::NotStarted` at the start.
   Stage stage = Stage::NotStarted;
-  /// Its times; the defaults.
+  /// Its times; the defaults, its stand `boot_screen_seconds`'s once started
+  /// (`boot::BootScreenSeconds()`).
   boot::Fade fade;
   /// Where its parts stand on the screen; nothing until started.
   boot::Layout layout;
@@ -193,7 +195,8 @@ bool Keep(KeptPart &part, const boot::Box &box, const boot::Backdrop &backdrop, 
 }
 
 /**
- * @brief Reads the switch, lays the boot screen out for the display, keeps
+ * @brief Reads the switch and how long the boot screen stands, lays the boot
+ *        screen out for the display, keeps
  *        its parts, draws the gradient and sets when its time starts.
  * @param mode_changed When the display last changed its mode, in seconds;
  *        `0` if it never did.
@@ -205,6 +208,7 @@ bool Start(double mode_changed) {
   if (!boot::BootScreenOn()) {
     return false;
   }
+  s_Boot.fade.stand = static_cast<double>(boot::BootScreenSeconds());
   int screen_width = 0;
   int screen_height = 0;
   prvsly_display_size(&screen_width, &screen_height);
@@ -245,7 +249,8 @@ bool Start(double mode_changed) {
   line << "boot screen of the " << (device == boot::Device::Station ? std::string_view{"station"} : std::string_view{"cube"})
        << ", " << device_box.width << 'x' << device_box.height << " on " << screen_width << 'x' << screen_height << ", drawn in "
        << prvsly::Fixed{.value = now - began, .decimals = kSecondsDecimals} << " s, after "
-       << prvsly::Fixed{.value = s_Boot.started - now, .decimals = kSecondsDecimals} << " s for the display";
+       << prvsly::Fixed{.value = s_Boot.started - now, .decimals = kSecondsDecimals} << " s for the display, standing "
+       << prvsly::Fixed{.value = s_Boot.fade.stand, .decimals = kSecondsDecimals} << " s";
   prvsly_log(line.CString());
   return true;
 }
@@ -269,6 +274,11 @@ void DrawParts(double shown) {
 namespace prvsly::boot {
 
 bool BootScreenOn() { return prvsly_boot_screen_on(prvsly_setting_text(PRVSLY_SETTING_BOOT_SCREEN, nullptr)); }
+
+int BootScreenSeconds() {
+  return prvsly_boot_screen_seconds(
+      prvsly_setting_int(PRVSLY_SETTING_BOOT_SCREEN_SECONDS, PRVSLY_SETTING_BOOT_SCREEN_SECONDS_DEFAULT));
+}
 
 }  // namespace prvsly::boot
 

@@ -20,6 +20,8 @@
 #ifndef PRVSLY_CORE_BOOT_BOOT_FADE_HPP_
 #define PRVSLY_CORE_BOOT_BOOT_FADE_HPP_
 
+#include "core/settings/settings.h"
+
 #include <optional>
 
 namespace prvsly::boot {
@@ -57,8 +59,10 @@ inline constexpr Easing kEaseInOut{.x1 = 0.42, .y1 = 0.0, .x2 = 0.58, .y2 = 1.0}
 inline constexpr double kDelaySeconds = 0.5;
 /// How long the device and the wordmark fade in: `0.5` seconds.
 inline constexpr double kFadeInSeconds = 0.5;
-/// How long they stand whole: `4.0` seconds.
-inline constexpr double kStandSeconds = 4.0;
+/// How long they stand whole where `boot_screen_seconds` names no time of its
+/// own: `PRVSLY_SETTING_BOOT_SCREEN_SECONDS_DEFAULT`, `4.0` seconds
+/// (`core/settings/settings.h`).
+inline constexpr double kStandSeconds = static_cast<double>(PRVSLY_SETTING_BOOT_SCREEN_SECONDS_DEFAULT);
 /// How long they fade out: `0.5` seconds. The four make `5.5` seconds.
 inline constexpr double kFadeOutSeconds = 0.5;
 

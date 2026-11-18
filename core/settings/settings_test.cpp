@@ -5,7 +5,8 @@
 // (core/settings/settings.h): the one rule for switches, audio_out's
 // names for the headphone jack and for a USB sound device,
 // resolution's sizes, scale's range, at its edges, the boot screen's switch
-// with the values earlier versions wrote, which hostnames are taken, and
+// with the values earlier versions wrote and its seconds' range, which
+// hostnames are taken, and
 // where the Wi-Fi network's file is. Run from the tree's root, where the card's
 // files are.
 //
@@ -66,6 +67,17 @@ void TestBootScreen() {
         "any other value as every switch reads it");
 }
 
+void TestBootScreenSeconds() {
+  const char *name = "boot_screen_seconds";
+  Check(prvsly_boot_screen_seconds(PRVSLY_BOOT_SCREEN_SECONDS_MIN) == PRVSLY_BOOT_SCREEN_SECONDS_MIN &&
+            prvsly_boot_screen_seconds(PRVSLY_BOOT_SCREEN_SECONDS_MAX) == PRVSLY_BOOT_SCREEN_SECONDS_MAX &&
+            prvsly_boot_screen_seconds(PRVSLY_BOOT_SCREEN_SECONDS_MIN + 1) == PRVSLY_BOOT_SCREEN_SECONDS_MIN + 1,
+        name, "the ends of the range and a second between stay");
+  Check(prvsly_boot_screen_seconds(PRVSLY_BOOT_SCREEN_SECONDS_MIN - 1) == PRVSLY_SETTING_BOOT_SCREEN_SECONDS_DEFAULT &&
+            prvsly_boot_screen_seconds(PRVSLY_BOOT_SCREEN_SECONDS_MAX + 1) == PRVSLY_SETTING_BOOT_SCREEN_SECONDS_DEFAULT,
+        name, "a second outside the range gives the default");
+}
+
 void TestHostname() {
   const char *name = "hostname";
   Check(prvsly_hostname_valid("next4") && prvsly_hostname_valid("my-pi") && prvsly_hostname_valid("4pi") &&
@@ -114,6 +126,7 @@ int main() {
   TestResolution();
   TestScale();
   TestBootScreen();
+  TestBootScreenSeconds();
   TestHostname();
   TestWifiConfig();
   return prvsly::test::Finish();

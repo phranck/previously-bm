@@ -67,16 +67,21 @@ struct Tent {
   double radius = kNarrowestTent;  ///< How far it reaches either side, from `kNarrowestTent` up, its default.
 };
 
+/** @brief One direction of a resize, across or down. */
+struct Direction {
+  int from_size = 1;  ///< The source's pixels along it, from `1` up; `1` by default.
+  int to_size = 1;    ///< The result's, from `1` up; `1` by default.
+};
+
 /**
  * @brief The tent one result pixel takes along one direction.
- * @param from_size The source's pixels in that direction, from `1` up.
- * @param to_size The result's, from `1` up.
- * @param index The result pixel, `0` to @p to_size less one.
+ * @param direction The direction.
+ * @param index The result pixel, `0` to its `to_size` less one.
  * @return Its tent: its middle over the place the pixel covers, and one
  *         source pixel wide or as wide as the source pixels it covers.
  */
-Tent TentOf(int from_size, int to_size, int index) {
-  const double scale = static_cast<double>(from_size) / static_cast<double>(to_size);
+Tent TentOf(Direction direction, int index) {
+  const double scale = static_cast<double>(direction.from_size) / static_cast<double>(direction.to_size);
   return {.center = ((static_cast<double>(index) + kHalfPixel) * scale) - kHalfPixel, .radius = std::max(kNarrowestTent, scale)};
 }
 
@@ -182,13 +187,13 @@ bool Resample(const ArgbPicture &from, std::span<FinePixel> to, int to_width, in
     const std::size_t row_start = static_cast<std::size_t>(row) * from_columns;
     for (int column = 0; column < to_width; ++column) {
       prvsly::At(step, (static_cast<std::size_t>(row) * to_columns) + static_cast<std::size_t>(column)) =
-          UnderTent(from.width, TentOf(from.width, to_width, column), [&from, row_start](int index) {
+          UnderTent(from.width, TentOf({.from_size = from.width, .to_size = to_width}, column), [&from, row_start](int index) {
             return Premultiplied(prvsly::At(from.pixels, row_start + static_cast<std::size_t>(index)));
           });
     }
   }
   for (int row = 0; row < to_height; ++row) {
-    const Tent tent = TentOf(from.height, to_height, row);
+    const Tent tent = TentOf({.from_size = from.height, .to_size = to_height}, row);
     for (int column = 0; column < to_width; ++column) {
       const auto at = static_cast<std::size_t>(column);
       prvsly::At(to, (static_cast<std::size_t>(row) * to_columns) + at) =

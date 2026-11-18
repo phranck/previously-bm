@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Tests of testloop.py's requests and shutdown on a slow emulator, of the
 address it reaches a Pi at when the Pi's name also resolves to an old one, of
-the session the admin asks for, of the kernel sent in pieces, of a kernel
+the session the admin asks for and the password it signs in with, from a
+variable, a file it names or the test Pis' own file, of the kernel sent whole
+in one request, of a kernel
 built from uncommitted changes or named for another Pi, which is never
 deployed, of the line a deploy without a shutdown prints only where NeXTSTEP
 is not shut down cleanly, of a native Previous action, of its power
@@ -67,6 +69,9 @@ PRESSES_UNTIL_PANEL = 3
 # The password the stand-in admin accepts, and one it does not.
 PASSWORD = "a test password"
 WRONG_PASSWORD = "not the password"
+# The name give_password() gives testloop.DEFAULT_PASSWORD_FILE in a folder of the test's own, which holds no file until
+# the test writes one: `test-admin-password`.
+DEFAULT_PASSWORD_NAME = "test-admin-password"
 # The bytes of the kernel the tests send.
 TEST_KERNEL_BYTES = 24
 # The status the stand-in admin refuses with, and a reason the admin gives it
@@ -175,6 +180,25 @@ def write_kernel(folder, banner, name="previously-pi5.img"):
     with open(path, "wb") as kernel:
         kernel.write(KERNEL_PADDING + banner.encode("ascii") + KERNEL_PADDING)
     return path
+
+
+def give_password(test, password):
+    """Gives TEST, a unittest.TestCase being set up, PASSWORD as the admin password in testloop.PASSWORD_VARIABLE
+    until it ends, without testloop.PASSWORD_FILE_VARIABLE, and with testloop.DEFAULT_PASSWORD_FILE named
+    DEFAULT_PASSWORD_NAME in an empty folder of its own, so that no test reads the password file of the machine it runs
+    on. Returns that path, where the test may write a file. The environment and the path are put back, and the folder
+    removed, once TEST ends."""
+    environment = unittest.mock.patch.dict(os.environ, {testloop.PASSWORD_VARIABLE: password})
+    environment.start()
+    test.addCleanup(environment.stop)
+    os.environ.pop(testloop.PASSWORD_FILE_VARIABLE, None)
+    folder = tempfile.TemporaryDirectory(prefix="testloop-test-password-")
+    test.addCleanup(folder.cleanup)
+    default_file = os.path.join(folder.name, DEFAULT_PASSWORD_NAME)
+    patched = unittest.mock.patch.object(testloop, "DEFAULT_PASSWORD_FILE", default_file)
+    patched.start()
+    test.addCleanup(patched.stop)
+    return default_file
 
 
 class ResettingServer:
@@ -412,8 +436,9 @@ class TruncatingServer:
 
 
 class Quick(unittest.TestCase):
-    """Shortens testloop's waits for a test, gives it the admin password, and
-    puts everything back after."""
+    """Shortens testloop's waits for a test, gives it the admin password and
+    no password file of the machine it runs on (give_password()), and puts
+    everything back after."""
 
     NAMES = ("RETRY_SECONDS", "RETRY_PAUSE_FIRST_SECONDS", "PANEL_WAIT_SECONDS",
              "POWER_KEY_REPEAT_SECONDS", "SHUTDOWN_WAIT_SECONDS", "key", "wait_for_screen", "shows",
@@ -431,10 +456,7 @@ class Quick(unittest.TestCase):
         testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.STATUS_POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.SESSIONS.clear()
-        environment = unittest.mock.patch.dict(os.environ, {testloop.PASSWORD_VARIABLE: PASSWORD})
-        environment.start()
-        self.addCleanup(environment.stop)
-        os.environ.pop(testloop.PASSWORD_FILE_VARIABLE, None)
+        self.default_password_file = give_password(self, PASSWORD)
 
     def tearDown(self):
         testloop.SESSIONS.clear()
@@ -635,6 +657,27 @@ class SessionTest(Quick):
             password_file.write("%s\nsecond line\n" % PASSWORD)
             password_file.flush()
             os.environ[testloop.PASSWORD_FILE_VARIABLE] = password_file.name
+            self.assertEqual(testloop.admin_password(), PASSWORD)
+
+
+    def test_without_either_variable_the_password_comes_from_the_default_file(self):
+        del os.environ[testloop.PASSWORD_VARIABLE]
+        with self.assertRaises(testloop.TestLoopError) as raised:
+            testloop.admin_password()
+        self.assertIn(self.default_password_file, str(raised.exception))
+        with open(self.default_password_file, "w", encoding="utf-8") as password_file:
+            password_file.write("%s\nsecond line\n" % PASSWORD)
+        self.assertEqual(testloop.admin_password(), PASSWORD)
+
+    def test_either_variable_comes_before_the_default_file(self):
+        with open(self.default_password_file, "w", encoding="utf-8") as password_file:
+            password_file.write(WRONG_PASSWORD + "\n")
+        self.assertEqual(testloop.admin_password(), PASSWORD)
+        del os.environ[testloop.PASSWORD_VARIABLE]
+        with tempfile.NamedTemporaryFile("w", suffix=".password") as named_file:
+            named_file.write(PASSWORD + "\n")
+            named_file.flush()
+            os.environ[testloop.PASSWORD_FILE_VARIABLE] = named_file.name
             self.assertEqual(testloop.admin_password(), PASSWORD)
 
     def test_a_pi_without_a_password_is_given_one_and_signed_in(self):

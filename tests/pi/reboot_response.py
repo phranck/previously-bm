@@ -15,8 +15,8 @@ close causes the server's line, so the two sides join without comparing the
 Mac's clock with the Pi's. RUN_DIR/timeline.json holds the client's order and
 the Pi's lines, and response_before_reboot is true only where that order was
 seen. The test also confirms the Workspace and compares every admin-accessible
-original file byte for byte. Credentials come from testloop's
-PRVSLY_ADMIN_PASSWORD_FILE or PRVSLY_ADMIN_PASSWORD, never from this file.
+original file byte for byte. The admin's password comes from
+testloop.admin_password(), never from this file.
 """
 
 import hashlib

@@ -26,9 +26,9 @@ lines go to the standard output, and with --log also to the end of FILE.
 The tool runs until it is interrupted (Ctrl-C), and then exits with
 EXIT_INTERRUPTED.
 
-The admin asks for its password: set PRVSLY_ADMIN_PASSWORD to it, or
-PRVSLY_ADMIN_PASSWORD_FILE to a file whose first line it is. Only Python's
-standard library is needed (docs/adr/0008).
+The admin's password comes from where tests/pi/testloop.py takes it
+(testloop.admin_password()). Only Python's standard library is needed
+(docs/adr/0008).
 """
 
 import argparse

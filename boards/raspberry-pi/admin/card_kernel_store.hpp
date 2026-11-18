@@ -34,6 +34,7 @@
 #include "interface/admin-kernel/prefix_switch.hpp"
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -158,7 +159,7 @@ public:
   [[nodiscard]] bool Append(std::span<const char> bytes) override;
 
   /**
-   * @brief Closes the incoming file, verifies it and switches the firmware to it (`admin::PutKernelInPlace()`), and logs the place it was written to, the switch made and the `os_prefix` `config.txt` names after it.
+   * @brief Closes the incoming file, verifies it and switches the firmware to it (`admin::PutKernelInPlace()`), and logs its bytes, the seconds the card took to write them, the place it was written to, the switch made and the `os_prefix` `config.txt` names after it.
    * @return `true` once the firmware starts the new kernel, whose digest the next `KernelStartable()` asks for; `false` if the card refused a step or the file is not what was sent.
    */
   [[nodiscard]] bool Commit() override;
@@ -198,6 +199,8 @@ private:
   crypto::Sha256 m_Hash;                                     ///< The digest of the pieces written since `Begin()`.
   std::optional<crypto::Sha256Digest> m_Installed;           ///< The digest of the last kernel `Commit()` switched to; `std::nullopt` until one, and then any kernel in the named place lets a restart go ahead.
   CardKernelFiles m_Files;                                   ///< The card, as the replacement asks it.
+  std::size_t m_nWrittenBytes = 0;                           ///< The bytes `Append()` has written since `Begin()`; `0` at the start.
+  double m_fWriteSeconds = 0.0;                              ///< The seconds the card took for them, which `Commit()` logs; `0` at the start.
 };
 
 /**

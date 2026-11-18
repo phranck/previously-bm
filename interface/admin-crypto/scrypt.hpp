@@ -20,6 +20,9 @@
 
 namespace prvsly::crypto {
 
+/// The smallest N scrypt takes: `2`, the smallest power of two above `1`.
+inline constexpr std::uint32_t kScryptNMin = 2;
+
 /// The largest N scrypt takes: `1048576` (2^20), RFC 7914's fourth vector.
 inline constexpr std::uint32_t kScryptNMax = 1U << 20U;
 
@@ -51,13 +54,20 @@ inline constexpr std::uint32_t kScryptDefaultP = 1;
  * 16 MiB of working memory.
  */
 struct ScryptCost {
-  /// The CPU and memory cost N: a power of two from `2` to `kScryptNMax`; `kScryptDefaultN` by default.
+  /// The CPU and memory cost N: a power of two from `kScryptNMin` to `kScryptNMax`; `kScryptDefaultN` by default.
   std::uint32_t n = kScryptDefaultN;
   /// The block size r: from `1` to `kScryptRMax`; `kScryptDefaultR` by default.
   std::uint32_t r = kScryptDefaultR;
   /// The parallelization p: from `1` to `kScryptPMax`; `kScryptDefaultP` by default.
   std::uint32_t p = kScryptDefaultP;
 };
+
+/**
+ * The cheapest cost scrypt takes: N `kScryptNMin`, r and p `1`, which needs
+ * 640 bytes of working memory. No stored password has it; the tests use it
+ * where a hash is only on their way to something else.
+ */
+inline constexpr ScryptCost kScryptLeastCost{.n = kScryptNMin, .r = 1, .p = 1};
 
 /// What `Scrypt()` calls now and then while it works; none, a null pointer, is fine too.
 using ScryptYield = void (*)();

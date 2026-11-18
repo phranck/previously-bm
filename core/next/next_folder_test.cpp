@@ -5,7 +5,7 @@
 // (core/next/next_folder.hpp): its rows added and found, the folders first
 // and each group in the alphabet's order in any case, what stands beside a
 // row kept with it, that a row past the most rows or the names' room is left
-// out, and a path's file name.
+// out and the folder then says it is not complete, and a path's file name.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -65,14 +65,17 @@ void TestSameInAnyCase() {
 
 void TestFull() {
   next::CardFolder folder;
-  Check(!folder.Add("", true) && folder.Names().empty(), kName, "an empty name is left out");
+  Check(!folder.Add("", true) && folder.Names().empty() && folder.Complete(), kName, "an empty name is left out, and the folder is still complete");
   for (std::size_t row = 0; row < next::kFolderRows; ++row) {
     static_cast<void>(folder.Add(std::to_string(row), false));
   }
-  Check(folder.Names().size() == next::kFolderRows && !folder.Add("more.dd", false), kName, "a row past the most is left out");
+  Check(folder.Complete(), kName, "a folder of the most rows is complete");
+  Check(folder.Names().size() == next::kFolderRows && !folder.Add("more.dd", false) && !folder.Complete(), kName,
+        "a row past the most is left out, and the folder is no longer complete");
   folder.Clear();
-  Check(folder.Names().empty() && folder.Add(std::string(next::kFolderNameBytes, 'a'), false) && !folder.Add("b", false), kName,
-        "a name past the names' room is left out, and a cleared folder holds nothing");
+  Check(folder.Complete(), kName, "a cleared folder is complete again");
+  Check(folder.Names().empty() && folder.Add(std::string(next::kFolderNameBytes, 'a'), false) && !folder.Add("b", false) && !folder.Complete(), kName,
+        "a name past the names' room is left out, the folder no longer complete, and a cleared folder holds nothing");
 }
 
 void TestFileName() {

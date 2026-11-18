@@ -15,10 +15,11 @@ import { t } from "../strings.js";
 import { wasTaken } from "./outcome.js";
 import { byId, show, theWindow } from "./page.js";
 import { showTheReleaseNotes } from "./preview.js";
+import { fillTheTrough, howFar } from "./progress.js";
 import { ask, tell } from "./service.js";
 import { mayPoll } from "./session.js";
 import { Needs, helperIs, hold, holdTheControls } from "./system.js";
-import { released, say, sized } from "./words.js";
+import { released, say } from "./words.js";
 
 /** @typedef {import("../answers.js").UpdateAnswer} UpdateAnswer */
 /** @typedef {import("../answers.js").UpdateReading} UpdateReading */
@@ -219,26 +220,14 @@ function drawWhatIsHappening(state) {
  * Fills the trough and says which step of how many.
  * @param {SetupProgress} progress - What the helper wrote.
  *
- * Two measures in one bar: which step of how many, and how far through a step
- * that knows. Only the download knows, and the step after it is where the
- * service goes away, which is the part nobody can see for themselves.
+ * The step's name comes first, because this window has no caption of its own
+ * to carry it. Only the download knows how far it is, and the step after it
+ * is where the service goes away, which is the part nobody can see for
+ * themselves.
  */
 function drawHowFarItHasGot(progress) {
-  show("pi-update-note", [
-    t(`setup.step.${progress.step}`),
-    t("installer.step", { done: progress.done, of: progress.of }),
-    progress.part
-      ? t(`installer.doing.${progress.part.doing}`, {
-          done: sized(progress.part.done, true),
-          of: sized(progress.part.of, true),
-        })
-      : "",
-  ].filter(Boolean).join(" "));
-
-  const through = progress.part?.of ? progress.part.done / progress.part.of : 0;
-  const done = (progress.done - 1 + Math.min(1, through)) / progress.of;
-  byId("pi-update-fill").style.width =
-    `${Math.round(done * 100)}%`;
+  show("pi-update-note", `${t(`setup.step.${progress.step}`)} ${howFar(progress)}`);
+  fillTheTrough(byId("pi-update-fill"), progress);
 }
 
 /**

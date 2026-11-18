@@ -164,7 +164,7 @@
 </nx-window>
 
 <nx-window name="log" data-t-title="app.log" x="180" y="60" w="560" h="380" min-w="340" min-h="240" closed>
-  <div class="choices subjects log-choices">
+  <div class="choices subjects log-choices" choosing="page">
     <div class="choice" id="log-current" chosen><div class="choice-name" data-t="log.current"></div></div>
     <div class="choice" id="log-older"><div class="choice-name" data-t="log.older"></div></div>
   </div>
@@ -176,7 +176,7 @@
   <p class="note" id="log-absent-note" data-t="log.older-absent-note" hidden></p>
 </nx-window>
 
-<nx-window name="files" title="Previously" x="180" y="330" w="470" h="480"
+<nx-window name="files" title="Previously" x="180" y="330" w="470" h="485"
            min-w="340" min-h="340" closed>
   <nx-viewer id="file-viewer"></nx-viewer>
   <p class="busy"></p>
@@ -219,17 +219,17 @@
     </div>
   </div>
 
-  <div class="choices subjects" id="editor-subjects"></div>
+  <div class="choices subjects" id="editor-subjects" choosing="page"></div>
 
   <div class="editor-groups">
     <fieldset class="group" subject="machine">
       <legend data-t="editor.machine"></legend>
-      <div class="choices" id="editor-kinds"></div>
+      <div class="choices" id="editor-kinds" choosing="one-of"></div>
       <p class="note" id="editor-kinds-note"></p>
     </fieldset>
     <fieldset class="group" subject="machine" id="editor-boards-group">
       <legend data-t="editor.boards"></legend>
-      <div class="choices" id="editor-boards"></div>
+      <div class="choices" id="editor-boards" choosing="each"></div>
       <p class="note" id="editor-boards-note"></p>
     </fieldset>
     <fieldset class="group" subject="processor">
@@ -239,12 +239,12 @@
     </fieldset>
     <fieldset class="group" subject="processor">
       <legend data-t="editor.dsp"></legend>
-      <div class="choices" id="editor-dsps"></div>
+      <div class="choices" id="editor-dsps" choosing="one-of"></div>
       <p class="note" id="editor-dsps-note"></p>
     </fieldset>
     <fieldset class="group" subject="processor" id="editor-dsp-memory-group">
       <legend data-t="editor.dsp-memory"></legend>
-      <div class="choices" id="editor-dsp-memory"></div>
+      <div class="choices" id="editor-dsp-memory" choosing="one-of"></div>
       <p class="note" id="editor-dsp-memory-note"></p>
     </fieldset>
     <fieldset class="group" subject="memory">
@@ -254,12 +254,12 @@
     </fieldset>
     <fieldset class="group" subject="memory">
       <legend data-t="editor.banks"></legend>
-      <div class="banks" id="editor-banks"></div>
+      <div class="banks" id="editor-banks" choosing="press"></div>
       <p class="note" id="editor-banks-note"></p>
     </fieldset>
     <fieldset class="group" subject="graphics" id="editor-dimension-group">
       <legend data-t="editor.dimension"></legend>
-      <div class="choices" id="editor-dimensions"></div>
+      <div class="choices" id="editor-dimensions" choosing="each"></div>
       <p class="note" id="editor-dimensions-note"></p>
     </fieldset>
 
@@ -282,17 +282,17 @@
     </fieldset>
     <fieldset class="group" subject="fitted">
       <legend data-t="editor.drives"></legend>
-      <div class="choices" id="editor-drives"></div>
+      <div class="choices" id="editor-drives" choosing="each"></div>
       <p class="note" id="editor-drives-note"></p>
     </fieldset>
     <fieldset class="group" subject="fitted">
       <legend data-t="editor.ports"></legend>
-      <div class="choices" id="editor-ports"></div>
+      <div class="choices" id="editor-ports" choosing="each"></div>
       <p class="note" id="editor-ports-note"></p>
     </fieldset>
     <fieldset class="group" subject="fitted" id="editor-socket-group">
       <legend data-t="editor.socket"></legend>
-      <div class="choices" id="editor-sockets"></div>
+      <div class="choices" id="editor-sockets" choosing="one-of"></div>
       <p class="note" id="editor-sockets-note"></p>
     </fieldset>
   </div>
@@ -316,7 +316,7 @@
     </div>
   </div>
 
-  <div class="choices subjects" id="installer-tabs"></div>
+  <div class="choices subjects" id="installer-tabs" choosing="page"></div>
   <div class="installer-groups">
     <fieldset class="group" subject="emulator">
       <legend data-t="installer.emulator.title"></legend>
@@ -331,7 +331,7 @@
     <fieldset class="group" subject="systems">
       <legend data-t="installer.systems"></legend>
 
-      <div class="systems options" id="installer-systems"></div>
+      <div class="systems options" id="installer-systems" choosing="row"></div>
       <p class="note" id="installer-systems-note"></p>
       <div class="buttons">
         <button id="installer-forget" data-t="button.remove"></button>
@@ -362,18 +362,21 @@
 
   <nx-menu-item name="disc" data-t="menu.insert"></nx-menu-item>
 
+  <nx-menu-item name="dock" data-t="menu.dock"></nx-menu-item>
+
   <nx-menu-item name="shelf" data-t="menu.keep"></nx-menu-item>
 </nx-menu>
 
 <nx-menu name="picture-menu" context data-t-title="menu.picture">
   <nx-menu-item name="delete" data-t="menu.delete"></nx-menu-item>
+  <nx-menu-item name="shelf" data-t="menu.keep"></nx-menu-item>
 </nx-menu>
 
 <nx-window name="preferences" data-t-title="app.preferences" fixed
            x="560" y="120" w="440" h="350" min-h="240" closed>
 
   <nx-scroller class="modules" bars="across">
-    <div class="module-row">
+    <div class="module-row" choosing="page">
       <div class="module" value="localization" chosen><i class="art"></i></div>
       <div class="module" value="monitor"><i class="art"></i></div>
       <div class="module" value="notifications"><i class="art"></i></div>
@@ -384,12 +387,12 @@
 
   <nx-scroller>
    <div class="module-panel">
-    <div class="options" id="languages"></div>
+    <div class="options" id="languages" choosing="row"></div>
     <div class="module-page" id="sizes" hidden>
 
       <fieldset class="group">
         <legend data-t="size.title"></legend>
-        <div class="choices" id="size-choices"></div>
+        <div class="choices" id="size-choices" choosing="one-of"></div>
       </fieldset>
     </div>
 
@@ -453,7 +456,7 @@
   </nx-scroller>
   <div class="notes" id="preview-notes" hidden>
     <nx-scroller>
-      <div class="options" id="preview-releases"></div>
+      <div class="options" id="preview-releases" choosing="row"></div>
     </nx-scroller>
     <nx-scroller>
       <div class="document" id="preview-document"></div>

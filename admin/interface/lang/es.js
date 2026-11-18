@@ -34,6 +34,7 @@ export const es = {
   "menu.edit": "Editar la configuración",
   "menu.keep": "Poner en la repisa",
   "menu.unkeep": "Quitar de la repisa",
+  "menu.dock": "Poner en el Dock",
   "menu.rename": "Renombrar...",
   "menu.remove": "Quitar",
 
@@ -151,6 +152,7 @@ export const es = {
   "editor.socket.note.twisted-pair": "Par trenzado, que tiene toda máquina salvo la de 1988.",
   "editor.into-a-new-one": "Esta es una de las máquinas que vienen con Previously, y esas no se pueden cambiar. Guardar como conserva tus cambios como una configuración tuya, con el nombre que elijas.",
   "editor.over-this-one": "{name} es una configuración tuya. Guardar escribe tus cambios de vuelta en ella.",
+  "editor.changed-while-naming": "La máquina cambió mientras se preguntaba su nombre, así que no se guardó nada. Vuelve a guardar para conservarla tal como la muestra ahora la ventana.",
   "ask.name.title": "Guardar la configuración",
   "button.save": "Guardar",
   "button.save-as": "Guardar como...",
@@ -230,11 +232,15 @@ export const es = {
   "viewer.count.other": "{count} elementos",
   "viewer.read-only": ", solo lectura",
   "viewer.unreachable": "Inalcanzable",
+  "viewer.shelf": "Repisa",
+  "viewer.path": "Ruta",
+  "viewer.contents": "Contenido",
 
   /* --- the terminal --------------------------------------------------- */
   "terminal.login": "login: ",
   "terminal.refused": "[sin sesión: la máquina se ha negado, o ya hay una abierta]",
   "terminal.ended": "[la sesión ha terminado]",
+  "terminal.unsupported": "[sin terminal: esta máquina no ofrece sesiones de shell]",
 
   /* --- the buttons ------------------------------------------------------ */
   "preview.empty": "Nada que mostrar.",
@@ -461,7 +467,6 @@ export const es = {
   "told.picture.no-such": "No hay ninguna imagen con ese nombre.",
   "told.emulator.busy": "El emulador todavía se está deteniendo o arrancando. Inténtalo de nuevo cuando termine.",
   "told.kernel.not-startable": "El kernel que esta máquina arrancaría a continuación falta o no es el instalado, así que no se reinicia ni se apaga.",
-  "told.kernel.upload-out-of-order": "Una parte del kernel no seguía a la anterior. Envía el kernel de nuevo.",
   "told.kernel.upload-not-kept": "La tarjeta no pudo guardar el kernel. Se queda el kernel que ya estaba.",
   "told.file.unavailable": "Ese archivo no está en la tarjeta o no se puede abrir.",
   "told.file.not-written": "No se pudo escribir el archivo, así que está como estaba.",
@@ -489,6 +494,7 @@ export const es = {
   "installer.emulator.what.install": "Instalar pone el Previous actual en esta máquina, con todo lo que necesita a su alrededor.",
   "installer.emulator.what.remove": "Quitar borra el emulador Previous del sistema anfitrión, con todo lo que vino con él.",
   "installer.emulator.what.update": "Actualizar descarga Previous {version} del archivo del que viene.",
+  "installer.no-requests": "Esta máquina no acepta peticiones de instalación. Desde esta ventana no se puede instalar, actualizar, descargar ni quitar nada.",
   "button.activate": "Activar",
   "installer.systems": "Sistemas",
   "installer.card": "Tarjeta",

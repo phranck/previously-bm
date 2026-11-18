@@ -303,35 +303,16 @@ constexpr std::array kResolution{
             .options = kResolutions,
             .shown = Shown::ResolutionChoice},
 };
-/// How long the boot screen stands, 2 to 6 s in steps of half a second, as
-/// the slider's figure says it (`PRVSLY_BOOT_SCREEN_TIME_MIN` to
-/// `PRVSLY_BOOT_SCREEN_TIME_MAX` in `core/settings/settings.h`).
-constexpr std::array<std::string_view, 9> kBootScreenTimes{"2 s",   "2.5 s", "3 s",   "3.5 s", "4 s",
-                                                           "4.5 s", "5 s",   "5.5 s", "6 s"};
-/// Their tick marks: the whole seconds.
-constexpr std::array<std::string_view, 9> kBootScreenTimeTicks{"2", "", "3", "", "4", "", "5", "", "6"};
-/// What the boot screen shows, in `prvsly_boot_screen`'s order.
-constexpr std::array<std::string_view, 3> kBootScreens{"Off", "Still", "Animated"};
-
-/// How long the boot screen stands, as a slider.
-constexpr std::array kBootScreenTime{
-    Control{.kind = Kind::Slider,
-            .setting = Setting::BootScreenTime,
-            .effect = Effect::AfterRestart,
-            .options = kBootScreenTimes,
-            .ticks = kBootScreenTimeTicks,
-            .unit = "s"},
-};
-/// What the boot screen shows, as radio buttons.
+/// Whether the boot screen shows, as a switch; its note under it says what
+/// it shows (`docs/f12-mockup/desk.html`).
 constexpr std::array kBootScreen{
-    Control{.kind = Kind::Radio, .setting = Setting::BootScreen, .effect = Effect::AfterRestart, .options = kBootScreens},
+    Control{.kind = Kind::Switch, .label = "Custom Boot-Screen", .setting = Setting::BootScreen, .effect = Effect::AfterRestart},
 };
 /// The Display panel's groups, row by row as the mockup has them: the
-/// picture's size and the mode, then the boot screen's time and what it shows.
+/// picture's size and the mode, then the boot screen.
 constexpr std::array kDisplayGroups{
     Group{.legend = "Picture Size", .controls = kPictureSize},
     Group{.legend = "Resolution", .controls = kResolution},
-    Group{.legend = "Boot Screen Time", .controls = kBootScreenTime},
     Group{.legend = "Boot Screen", .controls = kBootScreen},
 };
 

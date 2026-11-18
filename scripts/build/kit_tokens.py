@@ -203,14 +203,17 @@ def tokens(stylesheet):
     return scalars | gradients
 
 
-def opening(guard, brief, origin, includes):
+def opening(guard, brief, origin, includes, generated_includes=()):
     """The lines a generated header begins with: its Doxygen block, which
     says what it holds (BRIEF) and where it came from and how it changes
-    (ORIGIN), the include guard GUARD, the standard headers INCLUDES, and
-    the opening of prvsly::kit. Doxygen gives an @file without a name to
-    the file it stands in."""
+    (ORIGIN), the include guard GUARD, the other generated headers
+    GENERATED_INCLUDES it builds on, none unless they are given, the
+    standard headers INCLUDES, and the opening of prvsly::kit. Doxygen
+    gives an @file without a name to the file it stands in."""
     return (["/**", " * @file", " * @brief %s" % brief, " *", " * %s" % origin, " */", "",
              "#ifndef %s" % guard, "#define %s" % guard, ""]
+            + ['#include "%s"' % name for name in generated_includes]
+            + ([""] if generated_includes else [])
             + ["#include <%s>" % name for name in includes]
             + ["", "namespace prvsly::kit {", ""])
 

@@ -97,6 +97,26 @@ test("a log that is shown again brings the explanation back", async () => {
   assert.equal(document.getElementById("log-absent-note").hidden, true);
 });
 
+test("a log whose text comes after the other log was chosen does not write over it", async () => {
+  /** Lets the older log's text arrive, which it does not until the test says so. */
+  let giveText = () => {};
+  FILES["/api/file/log-older"] = () => /** @type {Response} */ (/** @type {unknown} */ ({
+    ok: true,
+    status: 200,
+    text: () => new Promise((resolve) => { giveText = () => resolve(OLDER); }),
+  }));
+  document.getElementById("log-older").click();
+  await settled();
+  document.getElementById("log-current").click();
+  await settled();
+
+  giveText();
+  await settled();
+
+  assert.equal(shown(), CURRENT);
+  FILES["/api/file/log-older"] = () => new Response(OLDER);
+});
+
 test("a log that is read while the service is busy says so, and keeps no old text", async () => {
   FILES["/api/file/log"] = () => new Response("", { status: 503 });
   requested = [];

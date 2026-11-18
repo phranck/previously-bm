@@ -83,6 +83,16 @@ function assertThePageSpeaks(code) {
   }
   const chosen = document.querySelector("#languages [chosen]");
   assert.equal(chosen?.textContent, LANGUAGE_NAMES[code]);
+  /* The kit's close buttons carry no text the markup could hold, so the page
+     names them itself, and again whenever the language changes. */
+  for (const button of document.querySelectorAll("nx-window .titlebar .close")) {
+    assert.equal(button.getAttribute("aria-label"), catalogs[code]["button.close"]);
+  }
+  /* Nor do the File Viewer's three bands, each a list the keyboard reaches. */
+  const viewer = /** @type {import("../../interface/nextstep.js").NxViewer} */ (document.getElementById("file-viewer"));
+  assert.equal(viewer.keep.getAttribute("aria-label"), catalogs[code]["viewer.shelf"]);
+  assert.equal(viewer.path.getAttribute("aria-label"), catalogs[code]["viewer.path"]);
+  assert.equal(viewer.contents.getAttribute("aria-label"), catalogs[code]["viewer.contents"]);
 }
 
 test("choosing a language fetches its catalog and writes the page in it", async () => {

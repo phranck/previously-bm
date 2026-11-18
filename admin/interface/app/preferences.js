@@ -3,6 +3,7 @@
 
 import { LANGUAGE_NAMES, currentLanguage, setLanguage, t, writeWords } from "../strings.js";
 import { redrawActivity } from "./activity.js";
+import { noticeTheApplications } from "./dock.js";
 import { redrawTheEditor } from "./editor.js";
 import { drawTheInstaller, drawTheTabs, setupState } from "./installer.js";
 import { drawTheMenu } from "./menu.js";
@@ -11,7 +12,7 @@ import { changeNotificationSettings, notificationSettings, redrawTheNotification
 import { tell } from "./service.js";
 import { whenSignedIn } from "./session.js";
 import { askAboutUpdates, hasAnUpdateSource } from "./update.js";
-import { byId } from "./page.js";
+import { byId, nameWhatShowsNoWords } from "./page.js";
 import { showTheNotesAgain } from "./preview.js";
 import { drawSizes } from "./size.js";
 import { refresh } from "./status.js";
@@ -30,6 +31,9 @@ function drawLanguages() {
     const option = document.createElement("div");
     option.className = "option";
     option.textContent = name;
+    /* So the keyboard stays on the language it chose when the whole page is
+       drawn again in it. */
+    option.setAttribute("value", code);
     option.toggleAttribute("chosen", code === currentLanguage());
     option.addEventListener("click", () => speak(code));
     return option;
@@ -51,13 +55,17 @@ const MODULES = {
  *
  * A row of pictures with the chosen one's panel underneath, which is how
  * NeXTSTEP built this window. Only one panel is up at a time, and the name
- * between the row and the panel is that module's own.
+ * between the row and the panel is that module's own. A cell holds only its
+ * picture, so it is named for its module as well, which is what assistive
+ * technology reads for the tab it is.
  */
 function showModule(which) {
   const module = MODULES[which];
   if (!module) return;
 
   for (const cell of document.querySelectorAll("nx-window[name='preferences'] .module")) {
+    const its = MODULES[cell.getAttribute("value") ?? ""];
+    if (its) cell.setAttribute("aria-label", t(its.name));
     cell.toggleAttribute("chosen", cell.getAttribute("value") === which);
   }
   for (const [name, one] of Object.entries(MODULES)) {
@@ -200,8 +208,13 @@ function speak(code) {
     if (setupState) drawTheInstaller(setupState);
     else drawTheTabs();
     /* The menu's title is a name this page chooses rather than a string in
-       the markup, so translate() does not reach it. */
+       the markup, so translate() does not reach it. Neither are the names of
+       the windows' close buttons and the File Viewer's bands, which carry no
+       text, nor the names of the tiles on the floor, which the floor is
+       handed when it is drawn. */
     drawTheMenu();
+    nameWhatShowsNoWords();
+    noticeTheApplications();
     refresh();
     /* Activity Monitor names its cores itself, one row per core the board
        has, so its last reading is drawn again rather than waiting for the

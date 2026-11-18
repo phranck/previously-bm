@@ -70,7 +70,7 @@ struct KeyChange {
  * (`interface/test-api/testapi.cpp`) and the desktop simulator
  * (`boards/desktop/input/sim_input.hpp`). They answer `prvsly_key_down` and
  * `prvsly_key_modifiers` (`host/input.h`), and the F12 menu reads Shift and
- * Control from the modifiers (`interface/f12/menu_front.cpp`).
+ * Control from the modifiers (`interface/f12/front/menu_front.cpp`).
  */
 class HeldKeys {
 public:

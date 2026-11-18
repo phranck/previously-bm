@@ -5,8 +5,7 @@ Previously turns a Raspberry Pi 4 or 5 into a NeXT: the NeXT Computer (the
 It runs the Previous emulator on the bare hardware, so it starts in a couple
 of seconds and can be switched off at any time.
 
-Previously is new: it has been tested in the desktop simulator, not yet on a
-Raspberry Pi. How fast NeXTSTEP runs on a Pi is not known yet.
+Previously is new. It is tested on a Raspberry Pi 4 and a Pi 5 and in the desktop simulator, and how fast NeXTSTEP runs on each Pi is under [Speed on the Pis](#speed-on-the-pis).
 
 ## The SD card
 
@@ -37,7 +36,7 @@ Disks); then it starts from that disk.
 
 The F12 menu's *Disks* panel lists the NeXT's drives, and the group beside the list shows the drive chosen: the disk in it, and what it is.
 
-- **SCSI Disk 0 to 6**: each a hard disk, a CD-ROM or a floppy drive, or none, as its radio buttons choose, with a disk image. NeXTSTEP and OPENSTEP are installed on a hard disk image (a raw image of the whole disk), of at most 2 GB on the Pi (the C library Previously uses can't go further into a file). A hard disk put into SCSI Disk 0 of a NeXT that starts from its ROM monitor also makes it start from that disk (the Startup panel's *Start From* chooses otherwise).
+- **SCSI Disk 0 to 6**: each a hard disk, a CD-ROM or a floppy drive, or none, as its radio buttons choose, with a disk image. NeXTSTEP and OPENSTEP are installed on a hard disk image (a raw image of the whole disk). On the Pi an image can be as large as a file on the card's FAT32, which is 4 GiB less one byte. The host tests read and write an image beyond 2 GiB through the file system code the Pi runs, and on a Pi 5 such an image is attached with its whole size and NeXTSTEP starts with it in a drive. Whether the NeXT reads and writes beyond 2 GiB on a Pi is still to be checked in [#157](https://git.layered.work/phranck/previously-bm/issues/157). A hard disk put into SCSI Disk 0 of a NeXT that starts from its ROM monitor also makes it start from that disk (the Startup panel's *Start From* chooses otherwise).
 - **Optical Drive 0, 1**: the NeXT Computer's magneto-optical drives, with optical disk images, each connected or not (*Drive Connected*).
 - **Floppy Drive**: the 2.88 MB floppy drive of the 68040 machines, connected or not.
 
@@ -126,7 +125,15 @@ The NeXT Computer and NeXTcube also have a *NeXTdimension* switch. It opens the 
 
 Previous normally keeps the NeXT's time by its CPU: a busy NeXT on a Pi that can't keep up runs slow, clock and all. *Variable Speed* runs the NeXT's clock in real time instead while programs run, as Previous's own option does, so it keeps time whatever the Pi manages. A change of it restarts the NeXT. The panel says under the switch what it does as it stands: off, the NeXT keeps its exact clock; on, it runs as fast as the Pi can.
 
-Not emulated: sound input and the laser printer. With the NeXTdimension switched on, NeXTSTEP shows its 32-bit color picture in place of the cube's own. On the Pi the board's i860 runs on a core of its own, beside the one the NeXT's CPU runs on. The i860 is emulated more slowly than the real processor runs, and the NeXT's CPU keeps step with it, so NeXTSTEP slows down while the board draws: a window dragged to and fro runs at about 60 percent of full speed on a Pi 4 and at full speed on a Pi 5. While the board only waits, its i860 rests and NeXTSTEP runs at full speed on both. For color at full speed, choose the NeXTstation in Color or Turbo Color: 4096 colors on the same display, which NeXTSTEP shows in color as it is.
+Not emulated: sound input and the laser printer. With the NeXTdimension switched on, NeXTSTEP shows its 32-bit color picture in place of the cube's own. On the Pi the board's i860 runs on a core of its own, beside the one the NeXT's CPU runs on, and how fast NeXTSTEP runs with it is under Speed on the Pis, below. For color without the board, choose the NeXTstation in Color or Turbo Color: 4096 colors on the same display, which NeXTSTEP shows in color as it is.
+
+### Speed on the Pis
+
+These are the figures measured on the project's test Pis, a Raspberry Pi 4 Model B and a Raspberry Pi 5, with NeXTSTEP 3.3. Each names the issue that records it. On any Pi, the Info panel shows how fast the NeXT runs.
+
+- Without a NeXTdimension, NeXTSTEP waiting in its Workspace runs at the real machine's speed on the Pi 4, as a NeXTcube ([#209](https://git.layered.work/phranck/previously-bm/issues/209)), and on the Pi 5 ([#199](https://git.layered.work/phranck/previously-bm/issues/199)).
+- With a NeXTdimension, its i860 rests while it only waits, and NeXTSTEP then runs at the real machine's speed on both Pis. While the board draws, the NeXT's CPU keeps step with the emulated i860, so a window dragged to and fro runs at about 60 percent of the real machine's speed on the Pi 4 and at its full speed on the Pi 5 ([#207](https://git.layered.work/phranck/previously-bm/issues/207)).
+- Work that reads or writes the disk a lot, such as NeXTSTEP's file system check, runs slower than the real machine. [#20](https://git.layered.work/phranck/previously-bm/issues/20) holds the figures and the work on it.
 
 ## Display
 
@@ -136,7 +143,7 @@ The F12 menu's *Display* panel sets the picture's size (*Picture Size*, 80 to 10
 
 ### The boot screen
 
-While the NeXT starts, the boot screen shows a drawing of the Pi it runs on and the wordmark in place of the NeXT's picture, and the NeXT starts behind it. *Animated*, the default, flies the board in, lets it glide past the middle and flies it out again; *Still* has it stand above the vertical middle; *Off* shows the NeXT's own picture from the start (`boot_screen`). *Boot Screen Time* sets how long the board glides or stands, from 2 to 6 seconds in half seconds, 3.5 seconds by default (`boot_screen_time`); coming in and going take their own time besides. A change shows the next time Previously starts.
+While the NeXT starts, the boot screen shows a photo of the NeXT that Previously emulates in place of the NeXT's picture, and the NeXT starts behind it. A NeXT Computer or a NeXTcube shows the NeXTcube, and every NeXTstation shows the NeXTstation, as the Machine panel sets it. The photo stands on a dark gradient with the wordmark under it. The gradient shows alone for half a second. Then the photo and the wordmark fade in over half a second, stand for 2 seconds, and fade out over half a second, and the NeXT's own picture shows. On a display that has just changed its mode, the gradient shows alone until 3 seconds after the change, so the display shows the whole boot screen. The Display panel's *Custom Boot-Screen* switch turns the boot screen on, which it is by default, or off, and the NeXT's own picture then shows from the start (`boot_screen`). A change shows the next time Previously starts.
 
 ## The NeXT's network
 
@@ -162,7 +169,7 @@ test the network with one of those.
 Nothing comes in from outside: the NeXT can connect out, but other
 computers can't connect to it.
 
-Tested on a Raspberry Pi 5 with OPENSTEP 4.2.
+On the test Pis, a Raspberry Pi 4 Model B and a Raspberry Pi 5, the NeXT reaches this network as NeXTSTEP starts: packets pass both ways through SLiRP, and Previous's NetInfo and NFS servers run ([#48](https://git.layered.work/phranck/previously-bm/issues/48)).
 
 ## Networking and the web UI
 
@@ -188,7 +195,7 @@ A Pi whose admin has no password shows a claim code of eight digits in the web U
 
 From the admin you can download and replace `previously.cfg`, `previous.cfg`, `wpa_supplicant.conf` and the saved machines, and download the log. It also handles the disk images and the machine, takes pictures of the NeXT's screen, and restarts or shuts down the Pi. A changed setting takes effect after a reboot.
 
-The admin also installs a new kernel for its own board: `previously-pi5.img` on a Pi 5, 500 or 500+, `previously-pi4.img` on a Pi 4 or 400. It takes the kernel in pieces from a client that is signed in (`POST /api/kernel`), and `tests/pi/testloop.py put HOST KERNEL --who NAME` sends it that way for the session that holds the test Pi's lease ([BUILDING.md](BUILDING.md#testing-on-the-pi)). The new kernel starts at the next restart. The card keeps the kernel in one of two places, its root and the `kernel` folder. The prefix line in `config.txt` decides which one starts: with `os_prefix=kernel/` the firmware starts the kernel in `kernel`, and nothing if that folder has none; with `#os_prefix=kernel` it starts the one in the root. A new kernel is written to the other place under a name of its own and checked against what was sent. Then the admin turns the prefix line, and only after that removes the old kernel. A power cut at any moment leaves a kernel that starts. The `kernel` folder also holds copies of the device trees from the root, which the firmware needs beside a kernel there; `make card` puts them there, and the admin never copies them. The admin installs a kernel only on a card whose `config.txt` has exactly one prefix line, `os_prefix=kernel/` or `#os_prefix=kernel`, as the release's `config.txt` has, and into `kernel` only while that folder holds every device tree of the root. On any other card it refuses the kernel and changes nothing. Before a restart, the admin checks that the place the prefix line names holds a kernel, the one just installed after an install. If it does not, the admin refuses the restart and the Pi keeps running.
+The admin also installs a new kernel for its own board: `previously-pi5.img` on a Pi 5, 500 or 500+, `previously-pi4.img` on a Pi 4 or 400. It takes the kernel as the body of one request from a client that is signed in (`POST /api/kernel`), writes it to the card as it arrives, and takes one kernel at a time. `tests/pi/testloop.py put HOST KERNEL --who NAME` sends it that way for the session that holds the test Pi's lease ([BUILDING.md](BUILDING.md#testing-on-the-pi)). The new kernel starts at the next restart. The card keeps the kernel in one of two places, its root and the `kernel` folder. The prefix line in `config.txt` decides which one starts: with `os_prefix=kernel/` the firmware starts the kernel in `kernel`, and nothing if that folder has none; with `#os_prefix=kernel` it starts the one in the root. A new kernel is written to the other place under a name of its own and checked against what was sent. Then the admin turns the prefix line, and only after that removes the old kernel. A power cut at any moment leaves a kernel that starts. The `kernel` folder also holds copies of the device trees from the root, which the firmware needs beside a kernel there; `make card` puts them there, and the admin never copies them. The admin installs a kernel only on a card whose `config.txt` has exactly one prefix line, `os_prefix=kernel/` or `#os_prefix=kernel`, as the release's `config.txt` has, and into `kernel` only while that folder holds every device tree of the root. On any other card it refuses the kernel and changes nothing. Before a restart, the admin checks that the place the prefix line names holds a kernel, the one just installed after an install. If it does not, the admin refuses the restart and the Pi keeps running.
 
 The admin has no file manager for the whole card. `cmdline.txt`, `config.txt` and the firmware are changed with the card in another computer.
 
@@ -213,8 +220,7 @@ saving. A disk without that file is left as it is, and the log says so.
 | `scale`             | 0.1 to 1.0                   | `1.0`    | Size of the picture as a fraction of what the screen takes (the Display panel's *Picture Size*; less for a TV that cuts off the edges) |
 | `resolution`        | `auto`, `1920x1080`, `1280x720` | `auto` | Pi 4 and 5, with `video_driver=kms`: the display's mode (the Display panel's *Resolution*); `auto` is the display's own preferred mode from its EDID |
 | `video_driver`      | `kms`, `hvs`, `firmware`     | `kms`    | Pi 4 and 5: `kms` sets the display mode itself (60 Hz); `hvs` leaves the mode set in `config.txt`; `firmware` uses the firmware's framebuffer, if the others give trouble (see [PI4.md](PI4.md) and [PI5.md](PI5.md)) |
-| `boot_screen`       | `off`, `still`, `animated`   | `animated` | What shows while the NeXT starts: nothing, the board and the wordmark standing above the vertical middle, or the board flying past (the Display panel's *Boot Screen*; see The boot screen) |
-| `boot_screen_time`  | 2.0 to 6.0, in steps of 0.5  | `3.5`    | Seconds the boot screen's board stands or glides past the middle (the Display panel's *Boot Screen Time*) |
+| `boot_screen`       | `0`, `1`                     | `1`      | The boot screen while the NeXT starts (the Display panel's *Custom Boot-Screen*; see The boot screen). `still` and `animated` read as `1` |
 | `sound`             | `0`, `1`                     | `1`      | Sound on or off |
 | `volume`            | 0 to 100                     | `100`    | Sound volume (the Sound panel's *Volume*) |
 | `audio_out`         | `auto`, `usb`, `hdmi`, `headphones` | `auto` | Where the sound goes (`auto`: a USB sound device, else HDMI, else the headphone jack if the display takes no sound; `usb`: a USB sound device alone, and no sound without one, which the log says). With `auto` and `usb` a USB sound device plugged in while NeXTSTEP runs takes the sound over, on any socket. Once it is removed, `auto` goes back to HDMI and `usb` plays nothing until one is plugged in again. The Sound panel's *Output* sets it, and writes `analog` for the headphone jack. Its *Playing On* names the output playing now, and changes while the panel is open |

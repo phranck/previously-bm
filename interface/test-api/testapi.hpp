@@ -25,8 +25,11 @@
 // the endpoints below, which the admin's test routes
 // (`interface/admin-test/test_routes.cpp`) and the kernel's picture and input (`host_av.cpp` and `host_entry.cpp` in
 // `boards/raspberry-pi/kernel/`) then call. `0`, the
-// default and what `make card` always builds, leaves all of them out.
+// default and what `make card` always builds, leaves all of them out. A
+// host test gives it on its compiler's command line instead.
+#ifndef PRVSLY_TEST_API
 #include "prvsly_test_api.h"
+#endif
 
 #if PRVSLY_TEST_API
 

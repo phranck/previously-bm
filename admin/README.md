@@ -14,6 +14,8 @@ The interface runs in the user's browser. Its backend is C++ code in `interface/
 
 The generated files are committed. `make kit-test` rebuilds them and fails if they differ from their sources. It also runs the element and page tests in Node against happy-dom. `make kit-lint` runs Oxlint and the JavaScript type check. `make test` and `make check` include these checks alongside the native host tests and quality gates.
 
+`make -C admin browser PYTHON=.venv/bin/python3` runs the tests in `browser/` in headless WebKit, for what only a browser that lays the page out can show. `docs/BUILDING.md` says what they need.
+
 Node's required version is recorded in `.nvmrc`. Development packages are pinned in `package-lock.json` and installed with `npm ci`.
 
 The important paths are:
@@ -53,6 +55,8 @@ The admin uses plain HTTP on port 80, with port 8080 as fallback. There is no TL
 An unclaimed device shows an eight-digit claim code on its screen. That code is required to choose the first password. Later changes require a valid session. Passwords are stored only as scrypt hashes. Sessions use random 256-bit identifiers, expire after 30 days, and are invalidated when the password changes. Cookies are `HttpOnly` and `SameSite=Strict`.
 
 State-changing requests require a matching origin and host. Downloads and uploads are limited to fixed entries and never accept arbitrary paths. Test endpoints that can control the emulator are excluded from release builds.
+
+Every page the admin serves carries a `Content-Security-Policy` that the browser enforces. The page loads only its own scripts, styles, pictures, fonts, sounds and requests, runs no inline script, submits no form, and cannot be shown inside a frame of another page. It is sent with `Referrer-Policy: no-referrer`, so no request carries the page's address elsewhere.
 
 ## Files from the Linux-based sibling project
 

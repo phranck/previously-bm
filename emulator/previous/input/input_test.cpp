@@ -6,14 +6,17 @@
 // USB keys as the NeXT's own keys and as Apple's, A among them, whose ADB
 // code is 0; the modifiers as the NeXT's bits, with Command and Alternate
 // swapped or not; keys given one a tick, an ADB keyboard's one every third,
-// the queue's capacity and clearing; and the mouse scaled, accelerated,
-// what rounding loses kept, and a move bounded.
+// the queue's capacity and clearing, a tap taken whole or not at all, and
+// the queue filled from the keyboards' with no release lost; and the mouse
+// scaled, accelerated, what rounding loses kept, and a move bounded.
 //
 //   make -f scripts/build/host_tests.mk test
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
+#include "core/input/held_keys.hpp"
+#include "core/input/key_change_queue.hpp"
 #include "core/input/usages.h"
 #include "core/testing/check.hpp"
 #include "emulator/previous/input/key_codes.hpp"
@@ -21,6 +24,8 @@
 #include "emulator/previous/input/key_queue.hpp"
 #include "emulator/previous/input/mouse_scale.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -147,6 +152,63 @@ void TestQueue() {
   Check(!queue.Next(false), name, "cleared, nothing waits");
 }
 
+/**
+ * @brief A tap that finds a place for its press but not its release goes in
+ *        not at all, so its key never stays down.
+ */
+void TestTap() {
+  const char *name = "tap";
+  KeyQueue queue;
+  for (std::size_t waiting = 1; waiting < KeyQueue::kCapacity; ++waiting) {
+    queue.Push({.usage = kUsageA, .pressed = true});
+  }
+  const std::array tap = {input::KeyChange{.usage = kUsageB, .pressed = true},
+                          input::KeyChange{.usage = kUsageB, .pressed = false}};
+  const bool queued = queue.PushAll(tap);
+  input::HeldKeys next;
+  while (const std::optional<input::KeyChange> key = queue.Next(false)) {
+    next.Apply(*key);
+  }
+  Check(!queued && !next.Down(kUsageB), name, "one place left: neither the press nor the release goes in");
+  Check(queue.PushAll(tap) && queue.Next(false) && queue.Next(false) && !queue.Next(false), name,
+        "with places for both, both go in");
+}
+
+/// The places of the keyboards' queue `TestFill` fills: `128`, so it holds
+/// more changes than `KeyQueue` has places for.
+constexpr std::size_t kKeyboardPlaces = 128;
+
+/**
+ * @brief A key held as its keyboard goes is let go on the NeXT, though the
+ *        keyboards' queue was full and the emulator's too.
+ *
+ * Taking every change waiting at once would drop what doesn't fit in
+ * `KeyQueue`, A's release among it, and the NeXT would hold A.
+ */
+void TestFill() {
+  const char *name = "fill";
+  input::KeyChangeQueue<kKeyboardPlaces> keyboards;
+  static_cast<void>(keyboards.Push({.usage = kUsageA, .pressed = true}));
+  for (std::size_t typed = 0; typed < kKeyboardPlaces; ++typed) {
+    static_cast<void>(keyboards.Push({.usage = kUsageB, .pressed = true}));
+    static_cast<void>(keyboards.Push({.usage = kUsageB, .pressed = false}));
+  }
+  static_cast<void>(keyboards.Push({.usage = kUsageA, .pressed = false}));
+
+  KeyQueue queue;
+  input::HeldKeys next;
+  const auto read = [&keyboards] { return keyboards.Pop(); };
+  for (std::size_t tick = 0; tick < kKeyboardPlaces + KeyQueue::kCapacity; ++tick) {
+    queue.Fill(read);
+    if (const std::optional<input::KeyChange> key = queue.Next(false)) {
+      next.Apply(*key);
+    }
+  }
+  Check(!next.Down(kUsageA) && !next.Down(kUsageB), name,
+        "the NeXT gets A let go, though both queues were full when the keyboard went");
+  Check(!keyboards.Pop() && !queue.Next(false), name, "and nothing waits any more");
+}
+
 void TestMouse() {
   const char *name = "mouse";
   MouseScale same;
@@ -193,6 +255,8 @@ int main() {
   TestAppleKeys();
   TestModifiers();
   TestQueue();
+  TestTap();
+  TestFill();
   TestMouse();
   TestKeyNames();
   return prvsly::test::Finish();

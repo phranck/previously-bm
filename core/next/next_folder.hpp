@@ -118,6 +118,14 @@ public:
    */
   [[nodiscard]] std::optional<std::size_t> Find(std::string_view name) const;
 
+  /**
+   * @brief Whether it holds every row it was given since it was last emptied.
+   * @return `true` for a new folder and after `Clear()`; `false` once `Add()`
+   *         left a row out because `kFolderRows` rows were there or its name
+   *         did not fit. An empty name, which is left out too, does not count.
+   */
+  [[nodiscard]] bool Complete() const { return m_bComplete; }
+
 private:
   std::array<char, kFolderNameBytes> m_Text{};        ///< The names, one after another; all `0` at the start.
   std::size_t m_nTextUsed = 0;                        ///< The bytes of `m_Text` taken, from the start; none at the start.
@@ -125,6 +133,7 @@ private:
   std::array<bool, kFolderRows> m_Folders{};          ///< Whether each row is a folder; all `false` at the start.
   std::array<std::string_view, kFolderRows> m_Notes{};  ///< What stands beside each row; the first `m_nRows` count, none at the start.
   std::size_t m_nRows = 0;                            ///< The rows, from `0` to `kFolderRows`; none at the start.
+  bool m_bComplete = true;                            ///< Whether no row was left out for want of room since `Clear()`, as `Complete()` says; `true` at the start.
 };
 
 }  // namespace prvsly::next

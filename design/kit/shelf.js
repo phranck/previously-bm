@@ -1,16 +1,35 @@
 /* --- nx-shelf and nx-thing ---------------------------------------------- */
 
-/** A floor of icons, of which at most one is chosen at a time. */
+/**
+ * A floor of icons, of which at most one is chosen at a time.
+ *
+ * It is a `listbox` and each thing an `option`, the chosen one
+ * `aria-selected`. The keyboard reaches it as one stop in the Tab order and
+ * moves as `roveThrough()` says, with the arrows going by where the things are
+ * drawn, because a shelf wraps its things into as many rows as its width
+ * leaves. Space does what one click does, which chooses, and Enter what a
+ * double click does, which opens. A grayed thing is passed by.
+ */
 class NxShelf extends HTMLElement {
   connectedCallback() {
     if (this.ready) return;
     this.ready = true;
+    if (!this.hasAttribute("role")) this.setAttribute("role", "listbox");
     this.addEventListener("click", (event) => {
       const thing = closestTo(event, "nx-thing");
       if (!thing || !this.contains(thing)) return;
       if (thing.hasAttribute("disabled")) return;
       this.choose(thing);
     });
+    roveThrough(this, () => this.things, nearestThatWay);
+  }
+
+  /** @returns {HTMLElement[]} The things on this shelf, in the order they are
+   *  drawn, which is row by row. */
+  get things() {
+    return [...this.querySelectorAll(":scope > nx-thing")]
+      .filter((thing) => thing instanceof HTMLElement)
+      .map((thing) => /** @type {HTMLElement} */ (thing));
   }
 
   /** @param {HTMLElement} thing - The one to mark, clearing the others. */
@@ -29,11 +48,19 @@ class NxShelf extends HTMLElement {
  *   carried or opened.
  * @attr dockable - It is an application, so the dock takes it when it is
  *   carried there.
+ * @attr disabled - Gray it: it is not carried, not opened, not chosen, and the
+ *   keyboard passes it by. Said to assistive technology through
+ *   `aria-disabled`.
+ *
+ * It is an `option` unless whatever built it named another role first, and
+ * says whether it is chosen through `aria-selected`, which follows `chosen`
+ * whenever the page sets or clears it.
  */
 class NxThing extends HTMLElement {
   connectedCallback() {
     if (this.ready) return;
     this.ready = true;
+    if (!this.hasAttribute("role")) this.setAttribute("role", "option");
 
     const slot = document.createElement("span");
     slot.className = "slot art";
@@ -50,13 +77,19 @@ class NxThing extends HTMLElement {
     this.art = art;
 
     if (this.hasAttribute("value")) this.carry();
-    this.draggable = this.canBeUsed;
+    this.attributeChangedCallback();
   }
 
-  /** Watched so that switching a thing off takes its drag handle with it. */
-  static get observedAttributes() { return ["disabled"]; }
+  /** The attributes whose changes `attributeChangedCallback()` hears:
+   *  `disabled`, which takes the drag handle with it and which
+   *  `aria-disabled` repeats, and `chosen`, which `aria-selected` repeats. */
+  static get observedAttributes() { return ["disabled", "chosen"]; }
 
+  /** Says whether it is grayed and whether it is chosen, and lets it be lifted
+   *  only while it can be used, each time the page changes either. */
   attributeChangedCallback() {
+    this.setAttribute("aria-disabled", String(this.hasAttribute("disabled")));
+    this.setAttribute("aria-selected", String(this.hasAttribute("chosen")));
     if (this.ready) this.draggable = this.canBeUsed;
   }
 

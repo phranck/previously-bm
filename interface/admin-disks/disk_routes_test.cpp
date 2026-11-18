@@ -12,6 +12,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/next/next_folder.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-disks/disk_routes.hpp"
 #include "interface/admin-disks/known_systems.hpp"
@@ -37,6 +38,7 @@
 namespace {
 
 using prvsly::admin::Answer;
+using prvsly::admin::Capabilities;
 using prvsly::admin::ConfigurationRoutes;
 using prvsly::admin::DiskRoutes;
 using prvsly::admin::FixedPlatform;
@@ -57,8 +59,12 @@ constexpr std::size_t kTextBytes = 128;
 constexpr std::string_view kDisk33 = "/disks/nextstep-3.3.dd";
 constexpr std::string_view kDisk42 = "/disks/Openstep 4.2 HD Image With Previous/OS42.dd";
 constexpr std::string_view kDisc = "/disks/discs/developer.iso";
+/// A disk on the card that is no known system's: `/disks/blank.dd`.
+constexpr std::string_view kOtherDisk = "/disks/blank.dd";
 constexpr double kNow = 50.0;
 constexpr int kTicksMax = 100;
+/// What the setup says the rig's two sets offer: no terminal, and no `POST /api/setup`, since the disks have its `GET` alone.
+constexpr std::string_view kNeitherCapability = R"("capabilities":{"terminal":false,"setup":false})";
 
 /** @brief An answer, its status, its reason and its whole body. */
 struct Served {
@@ -120,15 +126,17 @@ struct Served {
   }
 };
 
-/** @brief The routes, their machine, their platform and its status, and the routes that answer the tree of files with theirs. */
+/** @brief The routes, their machine, their platform and its status, the routes that answer the tree of files with theirs, and what the two sets offer. */
 struct Rig {
   MemoryDiskStore store;                         ///< The card and the drives.
   FixedPlatform platform;                        ///< The machine's facts.
   MachineRoutes status{platform};                ///< The machine's whole status: its facts alone, as no part is added.
-  DiskRoutes routes{store, platform, status};    ///< The routes.
+  DiskRoutes routes{store, platform, status, capabilities};  ///< The routes, which read `capabilities` only at a request.
   MemoryMachineStore machines;                   ///< Where the tree's routes find `previous.cfg` and the saved configurations: neither, so Machines holds System alone.
   std::array<FolderPart *, 1> folders{&routes};  ///< The tree's parts: the routes alone.
   ConfigurationRoutes files{machines, folders};  ///< The routes that answer `GET /api/files`.
+  std::array<Routes *, 2> sets{&files, &routes};  ///< The sets an admin would give the frame: the tree's and the disks'.
+  Capabilities capabilities{sets};               ///< What the two offer: neither a terminal nor `POST /api/setup`.
 
   /**
    * @brief Gives a request to the set that has its route, `files` before `routes` as the admin asks them, and reads the answer whole.
@@ -305,6 +313,7 @@ void TestTheStateOfTheSystems() {
             setup->Has(R"({"identifier":"nextstep-2.2","name":"NeXTSTEP 2.2","size":23459626,"unpacked":2012774400,"here":false,"booting":false})"),
         kName, "each of the six with whether it is here and booted");
   Check(setup->Has(R"("emulator":{"here":true,"version":"1.2.3-test","newest":null,"newer":false})"), kName, "the emulator is the kernel's own");
+  Check(setup->Has(kNeitherCapability), kName, "and the setup says the admin takes no installation and has no terminal, as no set registers either route");
   rig.store.free_bytes.reset();
   Check(rig.Serve(Method::kGet, "/api/setup")->KindOf("room") == prvsly::json::Kind::kNull, kName, "a card that cannot say its room says none");
 }
@@ -319,6 +328,17 @@ void TestWhetherASystemIsOnTheCard() {
   Rig filled;
   filled.Fill();
   Check(filled.routes.AnySystemHere(), kName, "and so is one under its own name");
+  Rig others;
+  others.store.Put(kOtherDisk, "blank");
+  others.store.Put(kDisc, "disc");
+  Check(!others.routes.AnySystemHere() && others.store.listings == 1 && others.store.file_lookups == 0, kName,
+        "a disks folder without a system's file or folder is listed once and looked into no further");
+  Rig crowded;
+  for (std::size_t row = 0; row <= prvsly::next::kFolderRows; ++row) {
+    crowded.store.Put("/disks/blank-" + std::to_string(row) + ".dd", "blank");
+  }
+  crowded.store.Put(kDisk33, "disk 3.3");
+  Check(crowded.routes.AnySystemHere(), kName, "a system past what one listing holds is found by its name");
 }
 
 void TestOneCopyAtATime() {
@@ -328,8 +348,8 @@ void TestOneCopyAtATime() {
   Check(rig.Serve(Method::kPost, "/api/disk/backup", R"({"system":"nextstep-9.9"})")->Outcome(409, "setup.no-such-system"), kName, "a system there is none of is refused");
   const auto taken = rig.Serve(Method::kPost, "/api/disk/backup", R"({"system":"nextstep-3.3"})");
   Check(taken->Outcome(200, "setup.asked") && taken->Text("job") == "back-up" && taken->Has(R"("progress":{"do":"back-up","system":"nextstep-3.3")") &&
-            taken->Has(R"("systems":[)"),
-        kName, "a copy is taken, and the setup with its record rides along");
+            taken->Has(R"("systems":[)") && taken->Has(kNeitherCapability),
+        kName, "a copy is taken, and the setup with its record and what the admin offers rides along");
   const auto second = rig.Serve(Method::kPost, "/api/disk/restore", R"({"system":"nextstep-3.3","backup":"nextstep-3.3_1.dd"})");
   Check(second->Outcome(409, "setup.one-at-a-time") && second->reason == "setup.one-at-a-time", kName, "a second while it runs is refused");
   rig.RunTheCopy();

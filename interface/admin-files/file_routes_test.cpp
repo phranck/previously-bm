@@ -112,8 +112,9 @@ void TestADocument() {
   Check(served.head.starts_with("HTTP/1.1 200 OK\r\n") && served.Has("Content-Type: text/html; charset=utf-8") && served.Has("Content-Length: 6"), kName,
         "a document is 200 with its type and its size");
   Check(served.Has("ETag: \"index-tag\"") && served.Has("Cache-Control: no-cache"), kName, "its tag and how long it is kept");
-  Check(served.HasField("Content-Security-Policy-Report-Only") && served.Has("Referrer-Policy: no-referrer") && served.Has("X-Content-Type-Options: nosniff"), kName,
+  Check(served.HasField("Content-Security-Policy") && served.Has("Referrer-Policy: no-referrer") && served.Has("X-Content-Type-Options: nosniff"), kName,
         "it carries the policy of what it loads, the referrer policy and nosniff");
+  Check(!served.HasField("Content-Security-Policy-Report-Only"), kName, "the policy is enforced, not only reported");
   Check(served.head.find("frame-ancestors 'none'") != std::string::npos && served.head.find("default-src 'none'") != std::string::npos, kName,
         "the policy allows nothing the page does not name and no framing");
   Check(served.answer.Source() == &kFiles.at(0), kName, "and the body is read from the file");
@@ -127,7 +128,7 @@ void TestAFileThatIsNotADocument() {
   Serve(routes, "/parts/a.png", {}, served);
   Check(served.Has("Content-Type: image/png") && served.Has("Cache-Control: public, max-age=86400") && served.Has("ETag: \"picture-tag\""), kName,
         "a picture is served with its type, tag and the day a browser keeps it");
-  Check(!served.HasField("Content-Security-Policy-Report-Only") && !served.HasField("Referrer-Policy"), kName, "and without the policy of a document");
+  Check(!served.HasField("Content-Security-Policy") && !served.HasField("Referrer-Policy"), kName, "and without the policy of a document");
 }
 
 void TestAFileTheBrowserHolds() {
@@ -136,7 +137,7 @@ void TestAFileTheBrowserHolds() {
   Serve(routes, "/index.html", "If-None-Match: \"index-tag\"\r\n", same);
   Check(same.head.starts_with("HTTP/1.1 304 Not Modified\r\n") && same.Has("ETag: \"index-tag\"") && same.Has("Cache-Control: no-cache"), kName,
         "a browser that holds the file is told 304 with the tag and the cache control");
-  Check(!same.HasField("Content-Length") && !same.HasField("Content-Type") && same.answer.Source() == nullptr && !same.HasField("Content-Security-Policy-Report-Only"), kName,
+  Check(!same.HasField("Content-Length") && !same.HasField("Content-Type") && same.answer.Source() == nullptr && !same.HasField("Content-Security-Policy"), kName,
         "and nothing of the body");
   Served star;
   Serve(routes, "/index.html", "If-None-Match: *\r\n", star);

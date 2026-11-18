@@ -233,9 +233,9 @@ void TestShownControls() {
   const f12::Panel &display = f12::PanelOf(f12::PanelId::Display);
   const std::size_t without = f12::FocusableOf(display, values).count;
   values.SetResolutionChoice(true);
-  // The picture's size and the boot screen's time and kind, and the
-  // resolution between them only where it applies.
-  Check(without == 3 && f12::FocusableOf(display, values).count == 4, kName,
+  // The picture's size and the boot screen's switch, and the resolution
+  // between them only where it applies.
+  Check(without == 2 && f12::FocusableOf(display, values).count == 3, kName,
         "the resolution only where the resolution setting applies");
   bool fits = true;
   for (const f12::Panel &panel : f12::Panels()) {

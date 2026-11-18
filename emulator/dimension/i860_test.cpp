@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -165,6 +166,59 @@ constexpr std::uint32_t Or(std::uint32_t source1, std::uint32_t source2, std::ui
 /** @brief Encodes `andnot #immediate,isrc2,idest`. */
 constexpr std::uint32_t AndNotImmediate(std::uint16_t immediate, std::uint32_t source2, std::uint32_t destination) {
   return 0xd4000000U | (source2 << 21) | (destination << 16) | immediate;
+}
+
+/** @brief The word of `shl isrc1,isrc2,idest` without its registers: primary opcode `0x28`. */
+constexpr std::uint32_t kShiftLeft = 0xa0000000U;
+/** @brief The word of `shr isrc1,isrc2,idest` without its registers: primary opcode `0x2a`. */
+constexpr std::uint32_t kShiftRight = 0xa8000000U;
+/** @brief The word of `shra isrc1,isrc2,idest` without its registers: primary opcode `0x2e`. */
+constexpr std::uint32_t kShiftRightArithmetic = 0xb8000000U;
+/** @brief The bit that turns a shift's register form into its constant form, `#const,isrc2,idest`: bit 26, the lowest of the primary opcode. */
+constexpr std::uint32_t kShiftConstantForm = 1U << 26;
+
+/**
+ * @brief Encodes a shift by a register, `isrc1,isrc2,idest`.
+ * @param shift The shift: `kShiftLeft`, `kShiftRight` or `kShiftRightArithmetic`.
+ * @param source1 The register that holds the count.
+ * @param source2 The register that holds the value to shift.
+ * @param destination The register that gets the result.
+ * @return The instruction word.
+ */
+constexpr std::uint32_t ShiftByRegister(std::uint32_t shift, std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return shift | (source2 << 21) | (destination << 16) | (source1 << 11);
+}
+
+/**
+ * @brief Encodes a shift by a constant, `#const,isrc2,idest`.
+ * @param shift The shift: `kShiftLeft`, `kShiftRight` or `kShiftRightArithmetic`, whose constant form this encodes.
+ * @param count The 16-bit constant, which the decoder sign-extends.
+ * @param source2 The register that holds the value to shift.
+ * @param destination The register that gets the result.
+ * @return The instruction word.
+ */
+constexpr std::uint32_t ShiftByConstant(std::uint32_t shift, std::uint16_t count, std::uint32_t source2, std::uint32_t destination) {
+  return shift | kShiftConstantForm | (source2 << 21) | (destination << 16) | count;
+}
+
+/** @brief Encodes `adds isrc1,isrc2,idest`, a signed add. */
+constexpr std::uint32_t AddSigned(std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return 0x90000000U | (source2 << 21) | (destination << 16) | (source1 << 11);
+}
+
+/** @brief Encodes `bla isrc1ni,isrc2,sbroff`, the offset in instructions from the one after the branch. */
+constexpr std::uint32_t BranchOnLoopAdd(std::uint32_t source1, std::uint32_t source2, std::int32_t offset) {
+  return 0xb4000000U | (source2 << 21) | (source1 << 11) | SplitOffset(offset);
+}
+
+/** @brief Encodes `fmlow.dd fsrc1,fsrc2,fdest`, extended opcode `0x21` with both precision bits set. */
+constexpr std::uint32_t MultiplyLow(std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return 0x480001a1U | (source1 << 11) | (source2 << 21) | (destination << 16);
+}
+
+/** @brief Encodes `ftrunc fsrc1,fdest`, extended opcode `0x3a`, with a double-precision result: `.dd` for a double source, `.sd` for a single one, and `pftrunc` where `pipelined` is set. */
+constexpr std::uint32_t Truncate(std::uint32_t source1, std::uint32_t destination, bool source_double, bool pipelined) {
+  return 0x480000baU | (source1 << 11) | (destination << 16) | (source_double ? 0x100U : 0U) | (pipelined ? 0x400U : 0U);
 }
 
 /** @brief Encodes `ld.l #displacement(isrc2),idest`, the displacement a multiple of four. */
@@ -1446,6 +1500,152 @@ void TestFixRounding() {
   Check(core.ReadFloat32Bits(4) == 2, kName, "fix accepts a double-precision source");
 }
 
+/** @brief The value the shift tests shift: `0x80000003`, whose sign bit tells `shra` from `shr` and whose low bits move under `shl`. */
+constexpr std::uint32_t kShiftedValue = 0x80000003U;
+/** @brief A count of `32`, the width of the operand, which the i860 takes as `0`. */
+constexpr std::uint32_t kCountOfWidth = 32;
+/** @brief A count of `33`, which the i860 takes as `1`. */
+constexpr std::uint32_t kCountPastWidth = 33;
+/** @brief The constant `0xffff`, which is `-1` once sign-extended and which the i860 takes as a count of `31`. */
+constexpr std::uint16_t kConstantMinusOne = 0xffff;
+/** @brief The lowest bit of PSR.SC, the shift count `shr` keeps for `shrd`: bit 17. */
+constexpr unsigned kPsrShiftCountShift = 17;
+/** @brief PSR.SC's five bits once shifted down by `kPsrShiftCountShift`: `0x1f`. */
+constexpr std::uint32_t kPsrShiftCountBits = 0x1fU;
+
+/**
+ * @brief Checks that `shl`, `shr` and `shra` take their count modulo 32, by a register and by a constant, as section
+ *        7.8 of Intel's i860 Programmer's Reference Manual says, and that `shr` keeps the count it used in PSR.SC.
+ *
+ * Every case shifts `r2`, which holds `kShiftedValue`, into `r4`, by `r3` in the register form.
+ */
+void TestShiftCounts() {
+  struct Case {
+    std::uint32_t instruction;                 ///< The shift.
+    std::uint32_t count;                       ///< What `r3` holds.
+    std::uint32_t result;                      ///< What `r4` holds afterwards.
+    std::optional<std::uint32_t> shift_count;  ///< What PSR.SC holds afterwards, for `shr`; none for `shl` and `shra`, which leave it.
+    const char *what;                          ///< What the check expects, in words.
+  };
+  const std::array cases{
+      Case{ShiftByRegister(kShiftLeft, 3, 2, 4), kCountOfWidth, 0x80000003U, std::nullopt, "shl by a register of 32 shifts by 0"},
+      Case{ShiftByRegister(kShiftLeft, 3, 2, 4), kCountPastWidth, 0x00000006U, std::nullopt, "shl by a register of 33 shifts by 1"},
+      Case{ShiftByConstant(kShiftLeft, kCountOfWidth, 2, 4), 0, 0x80000003U, std::nullopt, "shl by the constant 32 shifts by 0"},
+      Case{ShiftByConstant(kShiftLeft, kConstantMinusOne, 2, 4), 0, 0x80000000U, std::nullopt, "shl by the constant -1 shifts by 31"},
+      Case{ShiftByRegister(kShiftRight, 3, 2, 4), kCountOfWidth, 0x80000003U, 0, "shr by a register of 32 shifts by 0 and keeps 0 in PSR.SC"},
+      Case{ShiftByRegister(kShiftRight, 3, 2, 4), kCountPastWidth, 0x40000001U, 1, "shr by a register of 33 shifts by 1 and keeps 1 in PSR.SC"},
+      Case{ShiftByConstant(kShiftRight, kCountPastWidth, 2, 4), 0, 0x40000001U, 1, "shr by the constant 33 shifts by 1 and keeps 1 in PSR.SC"},
+      Case{ShiftByConstant(kShiftRight, kConstantMinusOne, 2, 4), 0, 0x00000001U, 31, "shr by the constant -1 shifts by 31 and keeps 31 in PSR.SC"},
+      Case{ShiftByRegister(kShiftRightArithmetic, 3, 2, 4), kCountOfWidth, 0x80000003U, std::nullopt, "shra by a register of 32 shifts by 0"},
+      Case{ShiftByRegister(kShiftRightArithmetic, 3, 2, 4), kCountPastWidth, 0xc0000001U, std::nullopt, "shra by a register of 33 shifts by 1"},
+      Case{ShiftByConstant(kShiftRightArithmetic, kCountOfWidth, 2, 4), 0, 0x80000003U, std::nullopt, "shra by the constant 32 shifts by 0"},
+      Case{ShiftByConstant(kShiftRightArithmetic, kConstantMinusOne, 2, 4), 0, 0xffffffffU, std::nullopt, "shra by the constant -1 shifts by 31"},
+  };
+  for (const Case &one : cases) {
+    Memory memory;
+    memory.Instruction(kResetPc, one.instruction);
+    memory.Instruction(kResetPc + 4, kNoOperation);
+    NdI860 core{memory};
+    core.WriteInteger(2, kShiftedValue);
+    core.WriteInteger(3, one.count);
+    core.RunCycle();
+    const std::uint32_t shift_count = (core.ReadControl(Control::Psr) >> kPsrShiftCountShift) & kPsrShiftCountBits;
+    Check(core.ReadInteger(4) == one.result && (!one.shift_count || shift_count == *one.shift_count), kName, one.what);
+  }
+}
+
+/** @brief The most negative 32-bit integer's bits: `0x80000000`, whose negation does not fit 32 bits. */
+constexpr std::uint32_t kMostNegative = 0x80000000U;
+/** @brief The most positive 32-bit integer: `0x7fffffff`. */
+constexpr std::uint32_t kMostPositive = 0x7fffffffU;
+/** @brief PSR.CC, the condition code: bit 2. */
+constexpr std::uint32_t kPsrConditionCode = 1U << 2;
+/** @brief PSR.LCC, the loop condition code `bla` reads and writes: bit 3. */
+constexpr std::uint32_t kPsrLoopConditionCode = 1U << 3;
+/** @brief `shl r0,r0,r0`, which changes no register and, unlike `kNoOperation`, an `addu` that writes PSR.CC, leaves PSR.CC as it is. */
+constexpr std::uint32_t kConditionKeepingNoOperation = ShiftByRegister(kShiftLeft, 0, 0, 0);
+
+/**
+ * @brief Checks that `adds` and `bla` decide CC and LCC by the true sum of their operands, as pages 7-9 and 7-16 of
+ *        Intel's i860 Programmer's Reference Manual say, the most negative operand included.
+ */
+void TestSignedSums() {
+  struct Case {
+    std::uint32_t source1;  ///< What `r3`, the instruction's `isrc1`, holds.
+    std::uint32_t source2;  ///< What `r2`, its `isrc2`, holds.
+    bool negative;          ///< Whether their true sum is below `0`.
+    const char *what;       ///< What the check of `adds` expects, in words.
+  };
+  const std::array cases{
+      Case{kMostNegative, 0, true, "adds of the most negative integer and 0 sets CC"},
+      Case{kMostNegative, kMostPositive, true, "adds of the most negative and the most positive integer sets CC, as their sum is -1"},
+      Case{kMostPositive, 1, false, "adds whose true sum is 2^31 clears CC, though its 32-bit result is negative"},
+  };
+  for (const Case &one : cases) {
+    Memory memory;
+    memory.Instruction(kResetPc, AddSigned(3, 2, 4));
+    memory.Instruction(kResetPc + 4, kConditionKeepingNoOperation);
+    NdI860 core{memory};
+    core.WriteInteger(2, one.source2);
+    core.WriteInteger(3, one.source1);
+    // CC starts as the opposite of what the sum gives, so the check sees `adds` write it.
+    core.WriteControl(Control::Psr, one.negative ? 0 : kPsrConditionCode);
+    core.RunCycle();
+    const bool condition = (core.ReadControl(Control::Psr) & kPsrConditionCode) != 0;
+    Check(condition == one.negative && core.ReadInteger(4) == one.source1 + one.source2, kName, one.what);
+  }
+  for (const Case &one : cases) {
+    Memory memory;
+    memory.Instruction(kResetPc, BranchOnLoopAdd(3, 2, 1));
+    memory.Instruction(kResetPc + 4, kNoOperation);
+    memory.Instruction(kResetPc + 8, kNoOperation);
+    NdI860 core{memory};
+    core.WriteInteger(2, one.source2);
+    core.WriteInteger(3, one.source1);
+    core.WriteControl(Control::Psr, one.negative ? kPsrLoopConditionCode : 0);
+    core.RunCycle();
+    const bool loop_condition = (core.ReadControl(Control::Psr) & kPsrLoopConditionCode) != 0;
+    Check(loop_condition == !one.negative && core.ReadInteger(2) == one.source1 + one.source2, kName,
+          one.negative ? "bla clears LCC where the true sum of its operands is negative, the most negative operand included"
+                       : "bla sets LCC where the true sum of its operands is 0 or more, though its 32-bit result is negative");
+  }
+}
+
+/** @brief Bits 0 to 53 of `fmlow`'s result, the ones section 8.2.2 of Intel's 240875-001 defines; the 10 above are undefined. */
+constexpr std::uint64_t kMultiplyLowDefinedBits = (std::uint64_t{1} << 54U) - 1U;
+
+/**
+ * @brief Checks that `fmlow` gives bits 0 to 52 of its operands' 106-bit mantissa product in bits 0 to 52, and bit 105
+ *        in bit 53, taking the implicit 1 where an exponent field is not zero and the integer product where both are.
+ */
+void TestMultiplyLow() {
+  struct Case {
+    std::uint64_t source1;  ///< The bits of `f2`.
+    std::uint64_t source2;  ///< The bits of `f4`.
+    std::uint64_t result;   ///< The bits `f6` holds afterwards.
+    const char *what;       ///< What the check expects, in words.
+  };
+  const std::array cases{
+      Case{6, 7, 42, "fmlow of 6 and 7, whose exponent fields are zero, gives their integer product"},
+      Case{0xffffffffULL, 0x200000ULL, 0x001fffffffe00000ULL, "fmlow of two integers whose product reaches bit 52 gives the integer product's low 53 bits"},
+      Case{0x4000000000000001ULL, 0x4000000000000002ULL, 0x0010000000000002ULL,
+           "fmlow of two doubles with an even exponent field takes their implicit 1s: (2^52 + 1)(2^52 + 2) gives 2^52 + 2"},
+      Case{0xc000000000000001ULL, 0x4000000000000002ULL, 0x0010000000000002ULL, "fmlow of a negative double gives the same bits, as the sign is no part of a mantissa"},
+      Case{0x3ff8000000000000ULL, 0x3ff8000000000000ULL, 0x0020000000000000ULL, "fmlow of 1.5 and 1.5 puts the product's bit 105 into bit 53"},
+      Case{0x3fffffffffffffffULL, 0x3fffffffffffffffULL, 0x0020000000000001ULL, "fmlow of the largest mantissa with itself gives (2^53 - 1)^2's bit 105 and its low 53 bits"},
+  };
+  for (const Case &one : cases) {
+    Memory memory;
+    memory.Instruction(kResetPc, MultiplyLow(2, 4, 6));
+    memory.Instruction(kResetPc + 4, kNoOperation);
+    NdI860 core{memory};
+    core.WriteFloat64Bits(2, one.source1);
+    core.WriteFloat64Bits(4, one.source2);
+    core.RunCycle();
+    Check((core.ReadFloat64Bits(6) & kMultiplyLowDefinedBits) == one.result, kName, one.what);
+  }
+}
+
 /** @brief Checks external interrupt levels, FIR after a pair, and an illegal instruction. */
 void TestInterruptAndIllegalInstruction() {
   Memory memory;
@@ -1829,6 +2029,77 @@ void TestFaults() {
     Check(core.Pc() == kResetPc && (core.ReadControl(Control::Psr) & kPsrInterruptMode) == 0 && core.Faults() == I860Faults{}, kName,
           "a trap the external interrupt alone raises counts no fault");
   }
+}
+
+/** @brief FSR.SE, the source exception: bit 8, which a conversion sets for a source that is not finite. */
+constexpr std::uint32_t kFsrSourceException = 1U << 8;
+/** @brief FSR.AO, the adder's overflow: bit 14, which a conversion sets for a finite source whose integer does not fit 32 bits. */
+constexpr std::uint32_t kFsrAdderOverflow = 1U << 14;
+/** @brief The two FSR bits by which a conversion reports a source it cannot convert: `kFsrSourceException` and `kFsrAdderOverflow`. */
+constexpr std::uint32_t kFsrConversionExceptions = kFsrSourceException | kFsrAdderOverflow;
+
+/**
+ * @brief Checks how `fix`, `pfix`, `ftrunc` and `pftrunc` report a source they cannot convert: a finite one whose
+ *        integer does not fit 32 bits in FSR.AO, one that is not finite in FSR.SE, both with the most negative integer,
+ *        and with FSR.FTE set the trap. A source that converts clears both bits. Every case starts with both bits set,
+ *        so a bit it expects clear is one the conversion cleared.
+ */
+void TestConversionExceptions() {
+  struct Case {
+    std::uint32_t instruction;  ///< The conversion, from `f2` into `f4`, rounding to nearest where it is `fix`.
+    std::uint64_t source;       ///< The bits of `f2`: a double's, or for `.sd` a single's in the low 32 bits.
+    std::uint32_t result;       ///< The bits `f4` holds afterwards.
+    std::uint32_t exceptions;   ///< The bits of `kFsrConversionExceptions` that FSR holds afterwards.
+    const char *what;           ///< What the check expects, in words.
+  };
+  const std::array cases{
+      Case{Truncate(2, 4, true, false), std::bit_cast<std::uint64_t>(-2.75), static_cast<std::uint32_t>(-2), 0,
+           "ftrunc.dd of -2.75 gives -2 and clears FSR.SE and FSR.AO"},
+      Case{Truncate(2, 4, true, false), std::bit_cast<std::uint64_t>(-2147483648.5), kMostNegative, 0,
+           "ftrunc.dd of -2147483648.5 gives the most negative integer, which fits"},
+      Case{Truncate(2, 4, true, false), std::bit_cast<std::uint64_t>(2147483648.0), kMostNegative, kFsrAdderOverflow,
+           "ftrunc.dd of 2147483648, one past the most positive integer, sets FSR.AO"},
+      Case{Truncate(2, 4, false, false), std::bit_cast<std::uint32_t>(3.0e9F), kMostNegative, kFsrAdderOverflow, "ftrunc.sd of 3e9 sets FSR.AO"},
+      Case{Truncate(2, 4, true, false), std::bit_cast<std::uint64_t>(std::numeric_limits<double>::quiet_NaN()), kMostNegative, kFsrSourceException,
+           "ftrunc.dd of a NaN sets FSR.SE and not FSR.AO"},
+      Case{Fix(2, 4, true, true, false), std::bit_cast<std::uint64_t>(2147483647.25), kMostPositive, 0,
+           "fix.dd of 2147483647.25 rounds to the most positive integer, which fits"},
+      Case{Fix(2, 4, true, true, false), std::bit_cast<std::uint64_t>(2147483647.5), kMostNegative, kFsrAdderOverflow,
+           "fix.dd of 2147483647.5 rounds past the most positive integer and sets FSR.AO"},
+      Case{Fix(2, 4, false, true, false), std::bit_cast<std::uint32_t>(-std::numeric_limits<float>::infinity()), kMostNegative, kFsrSourceException,
+           "fix.sd of minus infinity sets FSR.SE and not FSR.AO"},
+      Case{Fix(2, 4, true, true, true), std::bit_cast<std::uint64_t>(-1.0e10), kMostNegative, kFsrAdderOverflow, "pfix.dd of -1e10 sets FSR.AO"},
+  };
+  for (const Case &one : cases) {
+    Memory memory;
+    memory.Instruction(kResetPc, one.instruction);
+    memory.Instruction(kResetPc + 4, kNoOperation);
+    NdI860 core{memory};
+    core.WriteControl(Control::Fsr, kFsrConversionExceptions);
+    core.WriteFloat64Bits(2, one.source);
+    core.RunCycle();
+    Check(core.ReadFloat32Bits(4) == one.result && (core.ReadControl(Control::Fsr) & kFsrConversionExceptions) == one.exceptions, kName, one.what);
+  }
+  {
+    // What `pftrunc` writes to `fdest` is not the pipeline's (`insn_ftrunc()`), so only FSR is checked.
+    Memory memory;
+    memory.Instruction(kResetPc, Truncate(2, 4, true, true));
+    memory.Instruction(kResetPc + 4, kNoOperation);
+    NdI860 core{memory};
+    core.WriteControl(Control::Fsr, kFsrConversionExceptions);
+    core.WriteFloat64Bits(2, std::bit_cast<std::uint64_t>(1.0e10));
+    core.RunCycle();
+    Check((core.ReadControl(Control::Fsr) & kFsrConversionExceptions) == kFsrAdderOverflow, kName, "pftrunc.dd of 1e10 sets FSR.AO");
+  }
+  Memory memory;
+  memory.Instruction(kResetPc, Truncate(2, 4, true, false));
+  NdI860 core{memory};
+  core.WriteFloat64Bits(2, std::bit_cast<std::uint64_t>(1.0e10));
+  core.WriteControl(Control::Fsr, kFsrTrapEnable);
+  core.RunCycle();
+  Check(core.Pc() == kResetPc && OnlyFault(core, I860Fault::kFloatingPoint, kResetPc) &&
+            (core.ReadControl(Control::Fsr) & kFsrConversionExceptions) == kFsrAdderOverflow,
+        kName, "ftrunc of 1e10 with FSR.FTE set sets FSR.AO and takes the floating-point trap");
 }
 
 /**
@@ -2315,12 +2586,16 @@ int main() {
   TestTrapAndDualState();
   TestConditionCodeAndKnf();
   TestFixRounding();
+  TestShiftCounts();
+  TestSignedSums();
+  TestMultiplyLow();
   TestInterruptAndIllegalInstruction();
   TestCoreEscapes();
   TestEffects();
   TestEffectsWithoutTranslation();
   TestFaultNames();
   TestFaults();
+  TestConversionExceptions();
   TestSnapshot();
   TestQuadLoadIntoZero();
   TestFloatWriters();

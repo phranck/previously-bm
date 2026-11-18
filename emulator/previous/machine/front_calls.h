@@ -7,11 +7,11 @@
  * The emulator is below the interface, so it calls these and the front end
  * defines them, as the machine defines `host/`'s. Every kernel and the
  * desktop simulator have the same front end: the F12 menu
- * (`interface/f12/menu_front.cpp`), its messages why the NeXT stopped and
+ * (`interface/f12/front/menu_front.cpp`), its messages why the NeXT stopped and
  * that no drive holds the disk it starts from
- * (`interface/f12/message_front.cpp`), the notifications over the picture
+ * (`interface/f12/front/message_front.cpp`), the notifications over the picture
  * (`interface/f12/notification_front.cpp`), and the boot screen with the
- * board and the wordmark while the NeXT starts
+ * emulated NeXT and the wordmark while the NeXT starts
  * (`interface/boot/boot_front.cpp`).
  *
  * This header is C, for the front end's C as much as the emulator's C++.

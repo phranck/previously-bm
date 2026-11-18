@@ -254,7 +254,7 @@ void NoteScreen(next::Screen screen);
 /**
  * @brief Notes whether the F12 menu shows, on the emulator's thread.
  *
- * The menu's turn (`RunMenu()` in `interface/f12/menu_run.hpp`) notes it
+ * The menu's turn (`RunMenu()` in `interface/f12/front/menu_run.hpp`) notes it
  * shown once its picture has taken the NeXT's place, and not shown as soon
  * as the picture is gone, however the menu closed: F12, Escape, Hide, an
  * action that closes it, or a request that waits.

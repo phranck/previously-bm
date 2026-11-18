@@ -39,7 +39,18 @@ ifeq ($(COVERAGE),1)
 CXXFLAGS += -fprofile-instr-generate -fcoverage-mapping -DPRVSLY_COVERAGE
 endif
 HOST_TESTS := 1
+# The linker's flag that leaves out every section nothing reaches, for a
+# test that links one of Previous's files without all that file calls.
+PRVSLY_DEAD_STRIP := -Wl,--gc-sections
+ifeq ($(shell uname),Darwin)
+PRVSLY_DEAD_STRIP := -Wl,-dead_strip
+endif
 
+# Previous's flags and its patches, for the tests that build one of its
+# files as the build does; the module.mk files read them as they are
+# included.
+include scripts/build/previous_flags.mk
+include scripts/build/previous_patches.mk
 include scripts/build/modules.mk
 # The kit's headers, which interface/nextstep/'s tests include.
 include scripts/build/kit.mk
@@ -81,6 +92,7 @@ test: $(PROGRAMS)
 	@python3 tests/pi/reboot_response_test.py
 	@python3 tests/pi/screens_test.py
 	@python3 tests/pi/checks_test.py
+	@python3 tests/pi/tcp_load_test.py
 	@python3 tests/pi/profiler_recording_test.py
 	@python3 tests/pi/profiler_symbols_test.py
 	@python3 tests/pi/profiler_stacks_test.py
@@ -91,9 +103,12 @@ test: $(PROGRAMS)
 	@python3 tests/pi/profiler_test.py
 	@python3 tests/desktop/run_test.py
 	@python3 scripts/gates/depends_test.py
+	@python3 scripts/gates/evidence_test.py
 	@python3 scripts/gates/circle_options_test.py
 	@python3 scripts/gates/scheduler_callers_test.py
+	@python3 scripts/gates/undocumented_values_test.py
 	@python3 tests/circle/irq_stub_test.py
+	@python3 tests/circle/red_run_test.py
 	@python3 scripts/build/pinned_test.py
 	@python3 scripts/build/fetch_firmware_test.py
 	@python3 scripts/build/fetch_previous_test.py
@@ -108,11 +123,14 @@ test: $(PROGRAMS)
 	@python3 scripts/build/screen_parts_test.py
 	@python3 scripts/build/kit_edges_test.py
 	@python3 scripts/build/kit_pictures_test.py
+	@python3 scripts/build/boot_photos_test.py
 	@python3 scripts/build/svg_pictures_test.py
 	@python3 scripts/build/kit_faces_test.py
 	@python3 scripts/build/admin_files_test.py
 	@python3 scripts/build/dimension_rom_test.py
 	@python3 scripts/build/version_test.py
+	@python3 scripts/build/release_inputs_test.py
+	@python3 scripts/build/check_card_test.py
 
 # The test programs, for scripts/gates/coverage.py.
 print-programs:

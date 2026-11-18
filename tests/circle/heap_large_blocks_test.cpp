@@ -7,10 +7,15 @@
 // big enough for, the smallest such block first, and never by a request a
 // bucket serves. Previous frees and allocates the NeXT's memory on every
 // restart (memory_init() in third_party/previous/src/cpu/memory.c), so
-// without that the heap runs out after a few restarts.
+// without that the heap runs out after a few restarts. A block freed twice,
+// large or small, and memory the heap did not give, are left off its free
+// lists and logged, so two later requests never get one block, and a block
+// freed before is not reallocated.
 //
 // The allocator runs on the host over a buffer of the test's, with stand-ins
-// for Circle's spin lock, logger and cache line length (stubs/circle/).
+// for Circle's spin lock, logger and cache line length (stubs/circle/). The
+// test builds twice, as `heap_large_blocks_test` with Circle's `assert()`
+// checks and as `heap_large_blocks_ndebug_test` with `NDEBUG`.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -18,13 +23,16 @@
 //
 
 #include <circle/heapallocator.h>
+#include <circle/logger.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
 #include <memory>
+#include <string>
 
 #include "core/testing/check.hpp"
 
@@ -32,7 +40,16 @@ namespace {
 
 using prvsly::test::Check;
 
+/// @brief The name the checks print, by the build: `"heap"` with Circle's
+/// `assert()` checks, `"heap with NDEBUG"` without them.
+#ifdef NDEBUG
+constexpr const char *kName = "heap with NDEBUG";
+#else
 constexpr const char *kName = "heap";
+#endif
+
+/// @brief What the allocator's message about a block it does not free or reallocate says.
+constexpr const char *kBadFree = "was freed before or is not from this heap";
 
 /// @brief Circle's bucket sizes, from sysconfig.h.
 constexpr std::size_t kBucketSizes[] = {HEAP_BLOCK_BUCKET_SIZES};
@@ -179,9 +196,64 @@ void BlockKeepsItsRoom() {
         "a large block grows into its rounded up room in place");
 }
 
+/// @brief Whether the allocator logged one message since @p before, and that
+/// one names a block it does not free.
+/// @param before The logger's count of messages before the free.
+/// @return `true` for exactly one new message, which says `kBadFree`.
+bool ReportedBadFree(unsigned before) {
+  return CLogger::Get()->Written() == before + 1 && CLogger::Get()->Last().find(kBadFree) != std::string::npos;
+}
+
+/// @brief A block freed twice is left off the free list and logged, so the
+/// next two requests of its size get two blocks: the freed one and another.
+/// @param size The block's size: `kBlock` for a large block, `kSmall` for one
+/// of a bucket.
+/// @param what What the checks call the block.
+void SecondFreeIsRefused(std::size_t size, const char *what) {
+  TestHeap heap(Aligned(3 * kBlock + kSlack));
+  void *block = heap.Allocator().Allocate(size);
+  heap.Allocator().Free(block);
+  const unsigned before = CLogger::Get()->Written();
+  heap.Allocator().Free(block);
+  Check(ReportedBadFree(before), kName, (std::string("a second free of a ") + what + " is logged").c_str());
+  void *first = heap.Allocator().Allocate(size);
+  void *second = heap.Allocator().Allocate(size);
+  Check(first == block && second != nullptr && second != first, kName,
+        (std::string("and the next two requests of its size get two blocks, ") + what).c_str());
+}
+
+/// @brief Memory the heap did not give, whose header holds no magic of the
+/// heap's, is left off the free lists and logged.
+void ForeignMemoryIsRefused() {
+  TestHeap heap(Aligned(kBlock + kSlack));
+  alignas(HEAP_BLOCK_ALIGN) std::array<std::uint8_t, sizeof(THeapBlockHeader) + kSmall> foreign{};
+  const unsigned before = CLogger::Get()->Written();
+  heap.Allocator().Free(foreign.data() + sizeof(THeapBlockHeader));
+  Check(ReportedBadFree(before), kName, "freeing memory the heap did not give is logged");
+  Check(heap.Allocator().Allocate(kSmall) != foreign.data() + sizeof(THeapBlockHeader), kName,
+        "and a later request does not get it");
+}
+
+/// @brief A block freed before is not reallocated: the request returns `nullptr` and is logged, and the block, still on its free list, goes to one later request only.
+void ReallocationOfAFreedBlockIsRefused() {
+  TestHeap heap(Aligned(kBlock + kSlack));
+  void *block = heap.Allocator().Allocate(kSmall);
+  heap.Allocator().Free(block);
+  const unsigned before = CLogger::Get()->Written();
+  void *again = heap.Allocator().ReAllocate(block, kSmall / 2);
+  Check(again == nullptr && ReportedBadFree(before), kName, "reallocating a block freed before is refused and logged");
+  void *first = heap.Allocator().Allocate(kSmall);
+  void *second = heap.Allocator().Allocate(kSmall);
+  Check(first == block && second != nullptr && second != first, kName, "and the block goes to one later request only");
+}
+
 }  // namespace
 
 int main() {
+  SecondFreeIsRefused(kBlock, "large block");
+  SecondFreeIsRefused(kSmall, "bucket block");
+  ForeignMemoryIsRefused();
+  ReallocationOfAFreedBlockIsRefused();
   FreedBlockIsTakenAgain();
   RestartsDoNotRunOut();
   SmallestBlockFirst();

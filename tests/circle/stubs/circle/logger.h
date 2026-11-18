@@ -6,9 +6,12 @@
 // reserve for that message (`lib/heapallocator.cpp`). The heap test's heaps
 // keep none (a reserve of `0` in `Setup()`), so a call there means the
 // allocator did something the test does not expect, and is printed. The
-// network code logs the faults of a connection, and its messages are
-// printed the same way. A test that has to see the messages takes them with
-// a function of its own (`SetSink()`).
+// network code logs the faults of a connection and the calls that break its
+// rules, and its messages are printed the same way. The logger keeps every
+// message, so a test can check that a fault was reported and count the
+// messages that hold a text among those the code logs besides. A test whose
+// threads log at the same time takes the messages with a function of its own
+// (`SetSink()`) instead.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
@@ -16,9 +19,14 @@
 #ifndef PRVSLY_TOOLS_PATCHES_LOGGER_H_
 #define PRVSLY_TOOLS_PATCHES_LOGGER_H_
 
+#include <algorithm>
+#include <array>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
+#include <string>
+#include <string_view>
+#include <vector>
 
 /// @brief How serious a log message is, as Circle names it, in Circle's
 /// order and with Circle's values. The stand-in prints every message the
@@ -45,12 +53,17 @@ enum TLogSeverity {
   LogTrace
 };
 
-/// @brief Circle's logger, printing to the host's standard error, or handing
-/// its messages to a test.
+/// @brief Circle's logger, printing to the host's standard error and keeping
+/// what it prints, or handing its messages to a test.
 class CLogger {
  public:
+  /// @brief The longest message the logger keeps, in bytes with its end; a
+  /// longer one is kept cut short, and printed cut short.
+  static constexpr std::size_t kMessageBytes = 512;
+
   /// @brief The one logger.
-  /// @return The logger every caller shares, made at the first call.
+  /// @return The logger every caller shares, made at the first call, with no
+  /// message yet.
   static CLogger *Get() {
     static CLogger logger;
     return &logger;
@@ -58,7 +71,7 @@ class CLogger {
 
   /// @brief What a test takes the messages with in the place of the host's
   /// standard error: who logs it, how serious it is, any `TLogSeverity`, and
-  /// the message with its arguments put in, cut at `kSinkMessageLength`.
+  /// the message with its arguments put in, cut at `kMessageBytes`.
   using TSink = void (*)(const char *source, TLogSeverity severity, const char *message);
 
   /// @brief Hands every message from now on to a test, or prints them again.
@@ -70,28 +83,46 @@ class CLogger {
   void SetSink(TSink sink) { m_Sink = sink; }
 
   /// @brief Prints a message, as Circle's `Write()` logs one: @p source,
-  /// `": "`, the message and a line end. With a sink set (`SetSink()`), the
-  /// sink gets the message and nothing is printed.
+  /// `": "`, the message and a line end, and keeps it as the last. With a
+  /// sink set (`SetSink()`), the sink gets the message, and it is neither
+  /// printed nor kept, as the sink's test logs from several threads at once.
   /// @param source Who logs it: the heap allocator's name, `"test"` in the
   /// test.
   /// @param severity How serious it is, any `TLogSeverity`; it changes
   /// nothing here, and a sink is told it.
   /// @param format The message, a `printf` format for the arguments after it.
   void Write(const char *source, TLogSeverity severity, const char *format, ...) {
-    char message[kSinkMessageLength] = {};
+    std::array<char, kMessageBytes> message{};
     std::va_list arguments;
     va_start(arguments, format);
-    if (m_Sink == nullptr) {
-      std::fprintf(stderr, "%s: ", source);
-      std::vfprintf(stderr, format, arguments);
-      std::fputc('\n', stderr);
-    } else {
-      static_cast<void>(std::vsnprintf(message, sizeof message, format, arguments));
-    }
+    std::vsnprintf(message.data(), message.size(), format, arguments);
     va_end(arguments);
     if (m_Sink != nullptr) {
-      m_Sink(source, severity, message);
+      m_Sink(source, severity, message.data());
+      return;
     }
+    std::fprintf(stderr, "%s: %s\n", source, message.data());
+    m_Messages.emplace_back(message.data());
+  }
+
+  /// @brief Counts the messages written since the program started while no
+  /// sink was set.
+  /// @return The count, `0` or more.
+  unsigned Written() const { return static_cast<unsigned>(m_Messages.size()); }
+
+  /// @brief Reads the last message, without its source.
+  /// @return The message, empty before the first one.
+  const std::string &Last() const { return m_Messages.empty() ? kNoMessage : m_Messages.back(); }
+
+  /// @brief Counts the messages written since the program started that
+  /// contain a text, so a test finds its own among those the code logs besides.
+  /// @param text The text to look for, such as the fixed part of a message's
+  /// format.
+  /// @return The count, `0` or more.
+  unsigned Containing(std::string_view text) const {
+    return static_cast<unsigned>(std::count_if(m_Messages.begin(), m_Messages.end(), [text](const std::string &message) {
+      return message.find(text) != std::string::npos;
+    }));
   }
 
   /// @brief Prints a message, as Circle's `WriteNoAlloc()` logs one without
@@ -105,11 +136,15 @@ class CLogger {
   }
 
  private:
-  /// The longest message a sink is given, with its end: `512` bytes. A longer
-  /// one is cut there. Printing to standard error has no such limit.
-  static constexpr std::size_t kSinkMessageLength = 512;
-  /// Who takes the messages in the place of standard error; default
-  /// `nullptr`, which prints them, set by `SetSink()`.
+  /// What `Last()` returns before the first message: an empty text.
+  static inline const std::string kNoMessage{};
+
+  /// Every message written since the program started without a sink, without
+  /// its source, in the order written; none by default.
+  std::vector<std::string> m_Messages{};
+  /// Who takes the messages in the place of standard error and
+  /// `m_Messages`; default `nullptr`, which prints and keeps them, set by
+  /// `SetSink()`.
   TSink m_Sink = nullptr;
 };
 

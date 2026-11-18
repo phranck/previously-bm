@@ -34,6 +34,7 @@ export const it = {
   "menu.edit": "Modifica la configurazione",
   "menu.keep": "Metti sulla mensola",
   "menu.unkeep": "Togli dalla mensola",
+  "menu.dock": "Metti nel Dock",
   "menu.rename": "Rinomina...",
   "menu.remove": "Rimuovi",
 
@@ -151,6 +152,7 @@ export const it = {
   "editor.socket.note.twisted-pair": "Doppino, che ha ogni macchina tranne quella del 1988.",
   "editor.into-a-new-one": "Questa è una delle macchine che arrivano con Previously, e quelle non si possono cambiare. Salva come conserva le tue modifiche come una configurazione tua, con un nome a tua scelta.",
   "editor.over-this-one": "{name} è una configurazione tua. Salva ci scrive dentro le tue modifiche.",
+  "editor.changed-while-naming": "La macchina è cambiata mentre se ne chiedeva il nome, quindi non è stato salvato nulla. Salva di nuovo per tenerla come la mostra ora la finestra.",
   "ask.name.title": "Salva la configurazione",
   "button.save": "Salva",
   "button.save-as": "Salva come...",
@@ -230,11 +232,15 @@ export const it = {
   "viewer.count.other": "{count} voci",
   "viewer.read-only": ", sola lettura",
   "viewer.unreachable": "Irraggiungibile",
+  "viewer.shelf": "Mensola",
+  "viewer.path": "Percorso",
+  "viewer.contents": "Contenuto",
 
   /* --- the terminal --------------------------------------------------- */
   "terminal.login": "login: ",
   "terminal.refused": "[nessuna sessione: la macchina ha rifiutato, o una è già aperta]",
   "terminal.ended": "[la sessione è terminata]",
+  "terminal.unsupported": "[nessun terminale: questa macchina non offre sessioni di shell]",
 
   /* --- the buttons ------------------------------------------------------ */
   "preview.empty": "Niente da mostrare.",
@@ -461,7 +467,6 @@ export const it = {
   "told.picture.no-such": "Non c'è nessuna immagine con quel nome.",
   "told.emulator.busy": "L'emulatore si sta ancora fermando o avviando. Riprova quando ha finito.",
   "told.kernel.not-startable": "Il kernel che questa macchina avvierebbe dopo manca o non è quello installato, quindi non si riavvia né si spegne.",
-  "told.kernel.upload-out-of-order": "Una parte del kernel non seguiva quella precedente. Invia di nuovo il kernel.",
   "told.kernel.upload-not-kept": "La scheda non ha potuto conservare il kernel. Resta il kernel già presente.",
   "told.file.unavailable": "Quel file non è sulla scheda o non si può aprire.",
   "told.file.not-written": "Non è stato possibile scrivere il file, che è rimasto com'era.",
@@ -489,6 +494,7 @@ export const it = {
   "installer.emulator.what.install": "Installa mette il Previous attuale su questa macchina, con tutto quello che gli serve intorno.",
   "installer.emulator.what.remove": "Rimuovi elimina l'emulatore Previous dal sistema host, con tutto quello che è arrivato con lui.",
   "installer.emulator.what.update": "Aggiorna scarica Previous {version} dall'archivio da cui viene.",
+  "installer.no-requests": "Questa macchina non accetta richieste di installazione. Da questa finestra non si può installare, aggiornare, scaricare né rimuovere nulla.",
   "button.activate": "Attiva",
   "installer.systems": "Sistemi",
   "installer.card": "Scheda",

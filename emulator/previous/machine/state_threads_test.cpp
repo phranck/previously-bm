@@ -40,8 +40,9 @@ using prvsly::machine::RunProgress;
 using prvsly::machine::SettingsReading;
 using prvsly::machine::SpeedReading;
 
-/// The readings the emulator's thread publishes, numbered from `1`: `100000`.
-constexpr std::uint64_t kReadings = 100000;
+/// The readings the emulator's thread publishes, numbered from `1`: `1000`,
+/// as many as `seqlock_threads_test.cpp` needs to see a torn record.
+constexpr std::uint64_t kReadings = 1000;
 /// The m68k's cycles per number of a reading: `33`, so its count is the
 /// number times this.
 constexpr std::uint64_t kM68kCyclesPerNumber = 33;
@@ -53,17 +54,20 @@ constexpr std::uint64_t kBoardlessEvery = 3;
 constexpr std::uint64_t kMegahertzSpread = 97;
 /// Every how many numbers the i860 is halted: every `2`nd.
 constexpr std::uint64_t kHaltedEvery = 2;
-/// The runs the emulator's thread publishes, numbered from `1`: `100000`.
-constexpr std::uint64_t kRuns = 100000;
+/// The runs the emulator's thread publishes, numbered from `1`: `1000`, as
+/// many as the readings.
+constexpr std::uint64_t kRuns = 1000;
 /// Every how many numbers a run does not run: every `2`nd.
 constexpr std::uint64_t kStoppedEvery = 2;
 /// Every how many numbers Previous cannot switch the NeXT on: every `3`rd.
 constexpr std::uint64_t kNotReadyEvery = 3;
 /// The seconds a run's start lies after the clock's start per number: `0.25`.
 constexpr double kSecondsPerNumber = 0.25;
-/// The settings the emulator's thread publishes, numbered from `1`: `2000`,
-/// fewer than the others, as each is several thousand bytes.
-constexpr std::uint64_t kSettings = 2000;
+/// The settings the emulator's thread publishes, numbered from `1`: `200`,
+/// fewer than the others, as each is several thousand bytes. A `Seqlock` that
+/// gives its bytes without comparing its counts fails all three cases with
+/// these numbers in each of five runs.
+constexpr std::uint64_t kSettings = 200;
 /// The slots a console may be in, which the number's remainder by it gives: `7`.
 constexpr std::uint64_t kSlots = 7;
 

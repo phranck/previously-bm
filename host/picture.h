@@ -3,9 +3,10 @@
  * @brief The emulator's picture: its frame buffer, the part of it shown,
  *        and the display it is shown on.
  *
- * All of it runs on core 1. `prvsly_picture_show()` also lets Circle's tasks
- * run and writes the log out, so it is where the emulator gives the rest
- * of the machine its turn once a frame. On the Pi the kernel's `HostAv`
+ * All of it runs on core 1. `prvsly_picture_show()` also copies the pictures
+ * the admin asked for and writes the log out, once a frame; Circle's tasks
+ * run on core 0 (`Kernel::Run()` in
+ * `boards/raspberry-pi/kernel/pi_kernel.cpp`). On the Pi the kernel's `HostAv`
  * does the work (`boards/raspberry-pi/kernel/host_av.hpp`), in the desktop
  * simulator `SimPicture` (`boards/desktop/picture/sim_picture.hpp`), which
  * has no window.
@@ -132,7 +133,7 @@ void prvsly_picture_replace(const uint16_t *pixels, int width, int height, uint1
  *        while it measures the refresh rate or waits
  *        (`emulator/previous/machine/front_end.cpp`), and the F12 menu and
  *        its messages pass `1` (`FrontPicture::Present()` in
- *        `interface/f12/front_picture.hpp`).
+ *        `interface/f12/front/front_picture.hpp`).
  */
 void prvsly_picture_show(int wait_vsync);
 
@@ -187,7 +188,7 @@ void prvsly_picture_times(struct prvsly_show_times *times);
 /**
  * @brief The display's size.
  *
- * The F12 menu's Info panel shows it (`interface/f12/menu_front.cpp`), and
+ * The F12 menu's Info panel shows it (`interface/f12/front/menu_front.cpp`), and
  * the boot screen is laid out for it (`interface/boot/boot_front.cpp`).
  *
  * @param width Where its pixels a row go: on the Pi the video mode's with

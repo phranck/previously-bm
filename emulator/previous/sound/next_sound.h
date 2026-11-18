@@ -53,7 +53,7 @@ void prvsly_next_sound_feed_silence(void);
  *        now.
  *
  * The F12 menu's Sound panel's Play NeXT Tone and Play Test Tone call it
- * (`interface/f12/menu_front.cpp`), and the log hears
+ * (`interface/f12/front/menu_front.cpp`), and the log hears
  * `"sound: test tone, 440 Hz at "` and the rate. It returns at once; the
  * rest plays as `prvsly_next_sound_test_tone_step()` is called. A tone
  * started again begins again. Without an output it does nothing.

@@ -11,8 +11,8 @@ reads the PNG and SVG files PICTURES names out of
 admin/web/parts/ of this tree (interface_kit.py) and
 writes each into OUT as a prvsly::kit::Picture named after its file:
 wbtn-close.png becomes kWbtnClose and board-pi5.svg kBoardPi5, and a
-drawing also drawn larger, several pixels to each of its own, carries that
-number: board-pi5.svg at 2 becomes kBoardPi5X2. A pixel is
+drawing drawn larger, several pixels to each of its own, carries that
+number: wordmark.svg at 3 becomes kWordmarkX3. A pixel is
 0xAARRGGBB, its opacity in the top byte, which is 0xFF throughout a file
 without opacity. Only the kind of PNG file the admin's parts are is read:
 8 bits a channel, RGB or RGBA, not interlaced. An SVG file is drawn as
@@ -31,10 +31,9 @@ import interface_kit
 import kit_tokens
 import svg_pictures
 
-# The boards and the wordmark as the boot screen shows them: the board at
-# 144 by 96, a little smaller than the boot picture Linux shows, and the
-# wordmark at 3 pixels to its dot (P111, phranck on November 1, 2026).
-BOOT_BOARD_SCALE = 2
+# The wordmark as the boot screen shows it: at 3 pixels to its dot (P111,
+# phranck on November 1, 2026), which it enlarges further on a larger
+# screen (core/boot/boot_layout.hpp).
 BOOT_WORDMARK_SCALE = 3
 # The pictures, each as the name of its file and how many pixels each of its
 # own is drawn, 1 being its own size. The notifications' signs are among them:
@@ -46,9 +45,7 @@ PICTURES = (("wbtn-close.png", 1), ("wbtn-mini.png", 1), ("switch.png", 1), ("sw
             ("arrow-left.png", 1), ("arrow-right.png", 1), ("branch.png", 1), ("branch-chosen.png", 1),
             ("Workspace.png", 1), ("winchester.png", 1), ("nextcube.png", 1), ("nextstation.png", 1),
             ("Previously.png", 1), ("board-pi4.svg", 1), ("board-pi5.svg", 1), ("board-cm4.svg", 1),
-            ("board-cm5.svg", 1), ("board-pi4.svg", BOOT_BOARD_SCALE), ("board-pi5.svg", BOOT_BOARD_SCALE),
-            ("board-cm4.svg", BOOT_BOARD_SCALE), ("board-cm5.svg", BOOT_BOARD_SCALE),
-            ("wordmark.svg", BOOT_WORDMARK_SCALE), ("stop.png", 1), ("sign-info.svg", 1),
+            ("board-cm5.svg", 1), ("wordmark.svg", BOOT_WORDMARK_SCALE), ("stop.png", 1), ("sign-info.svg", 1),
             ("sign-alert.png", 1))
 # Where a picture is, by the name of its file.
 PICTURE = "admin/web/parts/%s"

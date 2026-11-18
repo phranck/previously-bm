@@ -37,6 +37,7 @@ using prvsly::admin::kConnectionsPerSource;
 using prvsly::admin::kIdleSeconds;
 using prvsly::admin::kNoHandle;
 using prvsly::admin::kPowerPeerSeconds;
+using prvsly::admin::kReceiveBytesMax;
 using prvsly::admin::kWriteSeconds;
 using prvsly::admin::Listener;
 using prvsly::admin::LogSink;
@@ -62,6 +63,7 @@ constexpr int kFirstHandle = 40;
 constexpr std::size_t kSendAtATime = 10;
 constexpr std::size_t kReadAtATime = 100;
 constexpr std::size_t kFewBytes = 20;
+constexpr char kFiller = 'x';  // a byte a client sends that no request needs
 constexpr std::size_t kNoLimit = std::numeric_limits<std::size_t>::max();
 constexpr std::string_view kGet = "GET /api/health HTTP/1.1\r\nHost: localhost:8810\r\n\r\n";
 constexpr std::string_view kGetThenClose = "GET /api/health HTTP/1.1\r\nHost: localhost:8810\r\nConnection: close\r\n\r\n";
@@ -70,11 +72,34 @@ constexpr std::string_view kRetryLine = "retry: 2000\n\n";  // the first bytes o
 constexpr double kLongAfter = 3600.0;                       // far past every deadline that has an end
 constexpr std::size_t kBrowserConnectionsPerHost = 6;       // what Chromium and Firefox open to one host for a page load, all at once
 
-/** @brief The log, which these tests do not read. */
-class DiscardingLog final : public LogSink {
+/** @brief A line of the log, and how many times the machine had acted on a power request when it was written. */
+struct LoggedLine {
+  std::string text;          ///< The line.
+  std::size_t powered = 0;   ///< The power actions before it; `0` by default.
+};
+
+/** @brief The log, which keeps its lines with what the machine had done before each. */
+class RecordingLog final : public LogSink {
 public:
-  /** @brief Drops a line. */
-  void Write(std::string_view /*line*/) override {}
+  /** @brief A log beside a rig. @param rig The rig, whose platform's power actions each line notes; it outlives the log. */
+  explicit RecordingLog(const Rig &rig) : m_pRig(&rig) {}
+
+  /** @brief Keeps a line. @param line The line. */
+  void Write(std::string_view line) override { m_Lines.push_back({.text = std::string(line), .powered = m_pRig->platform.Powered().size()}); }
+
+  /**
+   * @brief The first line that is TEXT.
+   * @param text The line looked for.
+   * @return It, with the power actions before it; none if no line is.
+   */
+  [[nodiscard]] std::optional<LoggedLine> Find(std::string_view text) const {
+    const auto found = std::find_if(m_Lines.begin(), m_Lines.end(), [text](const LoggedLine &line) { return line.text == text; });
+    return found == m_Lines.end() ? std::nullopt : std::optional<LoggedLine>(*found);
+  }
+
+private:
+  const Rig *m_pRig;                ///< The rig; never null.
+  std::vector<LoggedLine> m_Lines;  ///< The lines in their order; none at the start.
 };
 
 /** @brief What a scripted client does, and what became of its socket. */
@@ -158,12 +183,12 @@ private:
 /** @brief A server with everything behind it. */
 struct Bench {
   Rig rig;                 ///< The frame and what is behind it.
-  DiscardingLog log;       ///< The log.
+  RecordingLog log;        ///< The log.
   ScriptedListener stack;  ///< The clients.
   Server server;           ///< The server under test.
 
   /** @brief A bench with no client. */
-  Bench() : server(*rig.frame, log, stack) {}
+  Bench() : log(rig), server(*rig.frame, log, stack) {}
 
   /** @brief Serves until nothing moves any more. @param now The time in seconds. */
   void Settle(double now) {
@@ -199,6 +224,28 @@ void TestAnAnswerGoesOutInPieces() {
 
 /** @brief The request for the rig's body of several pieces of the wire. @return Its bytes. */
 std::string GetBig() { return "GET " + std::string(prvsly::admin::kRigPathBig) + " HTTP/1.1\r\nHost: localhost:8810\r\n\r\n"; }
+
+void TestAStepReadsEverythingThatArrived() {
+  Script client{.incoming = std::string(kGet) + std::string(kGet) + std::string(kGet)};
+  Bench bench;
+  bench.stack.Connect(client);
+  bench.server.Accept(kStart);
+  bench.server.Serve(kStart);
+  Check(client.incoming.size() > kReadAtATime && client.read == client.incoming.size(), kName, "a step reads everything the socket holds, though the socket hands it over in several calls");
+  Check(bench.server.Receiving(), kName, "and says that bytes arrived, so the caller steps again at once");
+  bench.Settle(kStart);
+  bench.server.Serve(kStart);
+  Check(!bench.server.Receiving(), kName, "a step at which nothing arrives says so");
+}
+
+void TestAStepReadsAtMostOneBufferFromAClient() {
+  Script client{.incoming = std::string(kGetStream) + std::string(2 * kReceiveBytesMax, kFiller)};
+  Bench bench;
+  bench.stack.Connect(client);
+  bench.server.Accept(kStart);
+  bench.server.Serve(kStart);
+  Check(client.read == kReceiveBytesMax, kName, "a step reads at most one buffer's worth from a client, though a stream drops what arrives and so always has room");
+}
 
 void TestALargeBodyLeavesTheOtherClientsTheirTurn() {
   Script big{.incoming = GetBig()};
@@ -345,9 +392,12 @@ void TestARestartWaitsForTheClientToClose() {
   const prvsly::admin::Reply reply = ReadReply(client.outgoing);
   Check(reply.status == 200 && reply.closing, kName, "the answer to a reboot is sent whole and ends the connection");
   Check(client.finished && !client.destroyed && bench.rig.platform.Powered().empty(), kName, "the socket is finished, but the machine does not restart while the client may still be reading");
+  Check(!bench.log.Find(prvsly::admin::kPowerAfterCloseLine), kName, "nothing says the client took the answer before it closed its end");
   client.hangs_up = true;
   bench.server.Serve(kSignedIn + kStep);
   Check(client.destroyed && RestartedOnce(bench.rig), kName, "the machine restarts once the client has closed its end");
+  const std::optional<LoggedLine> cause = bench.log.Find(prvsly::admin::kPowerAfterCloseLine);
+  Check(cause && cause->powered == 0, kName, "and the log says, before the machine acts, that the client took the answer and closed its end");
   bench.Settle(kSignedIn + kStep);
   Check(RestartedOnce(bench.rig), kName, "and only once");
 }
@@ -362,6 +412,9 @@ void TestARestartDoesNotWaitLongerThanItsLimit() {
   Check(!client.destroyed && bench.rig.platform.Powered().empty(), kName, "a client that keeps its end open is waited for");
   bench.server.Serve(kSignedIn + kPowerPeerSeconds + kStep);
   Check(client.destroyed && RestartedOnce(bench.rig), kName, "but not longer than the limit, and then the machine restarts");
+  const std::optional<LoggedLine> cause = bench.log.Find(prvsly::admin::kPowerAfterWaitLine);
+  Check(cause && cause->powered == 0 && !bench.log.Find(prvsly::admin::kPowerAfterCloseLine), kName,
+        "the log says the client kept its end open, and never that it closed it");
 }
 
 void TestARestartHappensWhenTheClientFailsFirst() {
@@ -371,6 +424,9 @@ void TestARestartHappensWhenTheClientFailsFirst() {
   bench.server.Accept(kSignedIn);
   bench.Settle(kSignedIn);
   Check(client.destroyed && RestartedOnce(bench.rig), kName, "a request that was allowed restarts the machine though its client never read the answer");
+  const std::optional<LoggedLine> cause = bench.log.Find(prvsly::admin::kPowerWithoutAnswerLine);
+  Check(cause && cause->powered == 0 && !bench.log.Find(prvsly::admin::kPowerAfterCloseLine), kName,
+        "the log says the client failed before it took the answer, and never that it took it");
 }
 
 void TestCloseAllClosesEveryClient() {
@@ -434,6 +490,8 @@ void TestEveryStepTellsTheRoutesTheTime() {
 int main() {
   TestAClientIsAnswered();
   TestAnAnswerGoesOutInPieces();
+  TestAStepReadsEverythingThatArrived();
+  TestAStepReadsAtMostOneBufferFromAClient();
   TestALargeBodyLeavesTheOtherClientsTheirTurn();
   TestASocketThatTakesNothingEndsAtTheWriteDeadline();
   TestAClosingAnswerFinishesTheClient();

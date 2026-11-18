@@ -19,11 +19,7 @@ Keys:
   Alt               Alternate           F10 or Delete     Power
   F5/F6, End/Home   Volume down/up      F1/F2, PgDn/PgUp  Brightness
 
-Networking: choose Ethernet or Wi-Fi in the F12 menu's Network... panel
-and restart Previously (or add network=ethernet or network=wifi to
-cmdline.txt), then open the address a notification shows at the top right
-of the screen in a browser to manage the files on this card and start
-disk images. (The NeXT itself has no network yet.)
+Networking: choose Ethernet or Wi-Fi in the F12 menu's Network... panel and restart Previously (or add network=ethernet or network=wifi to cmdline.txt). A notification at the top right of the screen then shows the web UI's address. Open it in a browser to look after the settings, the disk images and the machine. The NeXT's own Ethernet goes out through the Pi's network: Ethernet Connected in the F12 menu's Machine... panel plugs it in, and "The NeXT's network" in docs/USER_GUIDE.md says what it reaches.
 
 No need to shut down: just switch it off (shutting NeXTSTEP down first
 keeps its disk tidy).

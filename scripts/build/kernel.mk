@@ -156,7 +156,7 @@ CPPFLAGS += $(VERSION_DEFINES)
 # when it changes: make would not see a change of these defines on its own.
 PRVSLY_VERSION_STAMP := $(B)/prvsly_version
 $(call prvsly_write_if_changed,$(PRVSLY_VERSION_STAMP),$(VERSION_DEFINES))
-$(addprefix $(OBJ)/,boards/raspberry-pi/admin/pi_platform.o boards/raspberry-pi/admin-test/pi_test_machine.o boards/raspberry-pi/kernel/pi_kernel.o interface/f12/menu_front.o): $(PRVSLY_VERSION_STAMP)
+$(addprefix $(OBJ)/,boards/raspberry-pi/admin/pi_platform.o boards/raspberry-pi/admin-test/pi_test_machine.o boards/raspberry-pi/kernel/pi_kernel.o interface/f12/front/menu_front.o): $(PRVSLY_VERSION_STAMP)
 
 # Previous, its CPU core and zlib (scripts/build/previous_library.mk), with what
 # every machine needs before each of Previous's files

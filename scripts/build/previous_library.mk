@@ -15,8 +15,9 @@
 #   PREVIOUS_BOARD_SLIRP   what SLiRP needs of the build's C library
 #
 # and get PREVIOUS_LIB, PREVIOUS_GEN (the folder of the CPU core's
-# generated headers), PREVIOUS_INCLUDES, PREVIOUS_PREFIX and
-# PREVIOUS_SLIRP_CFLAGS for the rules of the menu and of the modules.
+# generated headers), PREVIOUS_INCLUDES and PREVIOUS_PREFIX for the rules of
+# the menu and of the modules, with PREVIOUS and PREVIOUS_SLIRP_CFLAGS from
+# scripts/build/previous_flags.mk.
 #
 # Which sources are built comes from Previous's and zlib's own CMake files
 # (scripts/build/previous_sources.py), written to $(B)/previous_sources.mk
@@ -26,13 +27,15 @@
 # Previous's build does for a cross compile (src/cpu/CMakeLists.txt).
 # Every object is built again when the flags it was built with change
 # ($(B)/previous_flags). Patches in patches/previous/ are applied to a copy
-# of the files they change, $(B)/previous-patched.
+# of the files they change, $(B)/previous-patched
+# (scripts/build/previous_patches.mk).
 #
 
 include scripts/build/stamp.mk
 include scripts/build/compiler_cache.mk
+include scripts/build/previous_flags.mk
+include scripts/build/previous_patches.mk
 
-PREVIOUS := third_party/previous/src
 ZLIB := third_party/zlib
 PREVIOUS_GEN := $(B)/gen
 PREVIOUS_LIB := $(B)/libprevious.a
@@ -44,16 +47,13 @@ HOSTCC ?= cc
 # of its CPU core's folder, of its slirp folder, or the NeXTdimension's C++
 # sources directly in its dimension folder: the diffs' paths are relative to
 # third_party/previous (a/src/dma.c, a/src/cpu/memory.c, a/src/slirp/ntp.c,
-# a/src/dimension/nd_devs.cpp). The build applies them to a copy of those
-# files, and the working tree stays as the export was made. A copy of a CPU
-# core's or of a NeXTdimension file finds the headers beside the original
-# through that folder on the include path (PREVIOUS_INCLUDE_DIRS), where no
-# folder before it there has a header of the same name, and is built with
-# the flags the original would have been, as the other files of src/ are.
-# The NeXTdimension's are C++, every other one is C, and a header is never
-# patched, since the files beside the original would go on reading the
-# original.
-PREVIOUS_PATCHES := $(sort $(wildcard patches/previous/*.diff))
+# a/src/dimension/nd_devs.cpp). A copy of a CPU core's or of a NeXTdimension
+# file finds the headers beside the original through that folder on the
+# include path (PREVIOUS_INCLUDE_DIRS), where no folder before it there has
+# a header of the same name, and is built with the flags the original would
+# have been, as the other files of src/ are. The NeXTdimension's are C++,
+# every other one is C, and a header is never patched, since the files
+# beside the original would go on reading the original.
 PREVIOUS_PATCHED := $(if $(PREVIOUS_PATCHES),$(sort $(patsubst src/%,%,$(shell sed -n 's|^+++ b/||p' $(PREVIOUS_PATCHES)))))
 PREVIOUS_PATCHED_SLIRP := $(filter slirp/%,$(PREVIOUS_PATCHED))
 PREVIOUS_PATCHED_CPU := $(filter cpu/%,$(PREVIOUS_PATCHED))
@@ -77,11 +77,9 @@ $(PREVIOUS_SOURCES_MK): scripts/build/previous_sources.py $(PREVIOUS)/CMakeLists
 # than the CMake files; make then reads its makefiles again.
 -include $(PREVIOUS_SOURCES_MK)
 
-# Previous's include folders, in its build's order (src/CMakeLists.txt),
-# after the one with config.h and <SDL3/SDL.h> (emulator/previous/host/).
-PREVIOUS_INCLUDE_DIRS := includes debug dsp softfloat dimension cpu
-PREVIOUS_INCLUDES = -I $(PRVSLY_PREVIOUS_INCLUDE) $(addprefix -I $(PREVIOUS)/,$(PREVIOUS_INCLUDE_DIRS)) \
-                    -I $(PREVIOUS) -I $(PREVIOUS_GEN) -I $(ZLIB) -isystem emulator/previous/dimension
+# Previous's include folders (scripts/build/previous_flags.mk), then the CPU
+# core's generated headers and zlib's.
+PREVIOUS_INCLUDES = $(PREVIOUS_SOURCE_INCLUDES) -I $(PREVIOUS_GEN) -I $(ZLIB) -isystem emulator/previous/dimension
 PREVIOUS_PREFIX = -include $(PRVSLY_PREVIOUS_PREFIX) $(PREVIOUS_BOARD_PREFIX)
 
 # The C++ board objects embed the local i860 adapter and the standalone core,
@@ -91,31 +89,15 @@ PREVIOUS_PREFIX = -include $(PRVSLY_PREVIOUS_PREFIX) $(PREVIOUS_BOARD_PREFIX)
 PREVIOUS_LOCAL_HEADERS := emulator/previous/dimension/i860.hpp emulator/previous/dimension/i860cfg.h emulator/dimension/i860.hpp \
                           emulator/previous/dimension/shared_register.hpp emulator/previous/screen/dimension_rows.hpp
 
-# The flags Previous's build gives its sources: the CPU core is WinUAE's
-# and kept in step with it, so its warnings are left alone (-w); -fwrapv as
-# Previous's build has it, as the CPU core counts on signed overflow
-# wrapping. GCC 14 and later make passing an int * for an int32_t * an
-# error; with the 32-bit Arm toolchain int32_t is a long, of the same size.
-# -fno-common puts a variable defined without a value in more than one
-# file into BSS as one, as GCC does by default and Apple's clang does not:
-# the macOS linker otherwise gathers them in a common section whose
-# alignment it has to reduce.
-PREVIOUS_CFLAGS := -std=gnu11 -fwrapv -fno-common -w -Wno-incompatible-pointer-types
-# The C++ board and bus sources use the project's C++ standard and no C-only flags.
+# The C++ board and bus sources use the project's C++ standard and no C-only
+# flags; the C sources get PREVIOUS_CFLAGS (scripts/build/previous_flags.mk).
 PREVIOUS_CXXFLAGS := $(PRVSLY_CXX_STANDARD) -fwrapv -fno-common -w
-# What SLiRP's CMake build finds (src/slirp/CMakeLists.txt) on a C library
-# with BSD sockets.
-PREVIOUS_SLIRP_CFLAGS := -DHAVE_SYS_IOCTL_H -DHAVE_UNISTD_H -DHAVE_STRERROR
 # What zlib's configure script would find (zconf.h).
 ZLIB_CFLAGS := -DHAVE_UNISTD_H -DHAVE_STDARG_H -fno-common -w
 
 PREVIOUS_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(PREVIOUS_CFLAGS) $(PREVIOUS_INCLUDES) $(PREVIOUS_PREFIX) -iquote .
 PREVIOUS_CXX_FLAGS = $(PREVIOUS_BOARD_CXXFLAGS) $(PREVIOUS_CXXFLAGS) $(PREVIOUS_INCLUDES) $(PREVIOUS_PREFIX) -iquote . -isystem emulator/previous/dimension
-# SLiRP's and Previous's servers' socket calls are the NeXT network's
-# (emulator/previous/sockets/socket_redirect.h, with the tree's root for
-# its quoted includes).
-SOCKET_REDIRECT := emulator/previous/sockets/socket_redirect.h
-SLIRP_FLAGS = $(PREVIOUS_FLAGS) -I $(PREVIOUS)/slirp -I $(PREVIOUS)/slirp/rpc $(PREVIOUS_SLIRP_CFLAGS) $(PREVIOUS_BOARD_SLIRP) -iquote . \
+SLIRP_FLAGS = $(PREVIOUS_FLAGS) $(PREVIOUS_SLIRP_INCLUDES) $(PREVIOUS_SLIRP_CFLAGS) $(PREVIOUS_BOARD_SLIRP) -iquote . \
               -include $(SOCKET_REDIRECT)
 ZLIB_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(ZLIB_CFLAGS)
 
@@ -203,12 +185,8 @@ $(PREVIOUS_PATCHED_DIMENSION_OBJS): $(B)/previous/%.o: $(PREVIOUS_PATCHED_STAMP)
 	@$(call prvsly_compile,$(PREVIOUS_CXX)) $(PREVIOUS_CXX_FLAGS) -c -o $@ $(PREVIOUS_PATCHED_DIR)/src/$*.cpp
 endif
 
-$(PREVIOUS_PATCHED_STAMP): $(PREVIOUS_PATCHES) $(addprefix $(PREVIOUS)/,$(PREVIOUS_PATCHED))
-	@rm -rf $(PREVIOUS_PATCHED_DIR) && mkdir -p $(PREVIOUS_PATCHED_DIR)/src
-	@for file in $(PREVIOUS_PATCHED); do mkdir -p $(PREVIOUS_PATCHED_DIR)/src/$$(dirname $$file) && cp $(PREVIOUS)/$$file $(PREVIOUS_PATCHED_DIR)/src/$$file || exit 1; done
-	@for patch in $(PREVIOUS_PATCHES); do \
-		echo "  PATCH $$patch"; patch -s -p1 -d $(PREVIOUS_PATCHED_DIR) < $$patch || exit 1; \
-	done
+$(PREVIOUS_PATCHED_STAMP): $(call prvsly_patched_copy_inputs,$(PREVIOUS_PATCHED_DIR),$(PREVIOUS_PATCHED),$(PREVIOUS_PATCHES))
+	@$(call prvsly_patched_copy,$(PREVIOUS_PATCHED_DIR),$(PREVIOUS_PATCHED),$(PREVIOUS_PATCHES))
 	@touch $@
 endif
 

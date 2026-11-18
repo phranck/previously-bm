@@ -53,6 +53,7 @@
 #include "interface/admin-disks/disk_routes.hpp"
 #include "interface/admin-emulator/emulator_routes.hpp"
 #include "interface/admin-files/file_routes.hpp"
+#include "interface/admin-frame/capabilities.hpp"
 #include "interface/admin-frame/folder_part.hpp"
 #include "interface/admin-frame/frame.hpp"
 #include "interface/admin-frame/machine_routes.hpp"
@@ -117,6 +118,12 @@ public:
   [[nodiscard]] bool Sending() const { return m_Server.Sending(); }
 
   /**
+   * @brief Whether the last step took bytes from a client (`admin::Server::Receiving()`).
+   * @return `true` if so, and the caller steps again at once; `false` otherwise, which is the default before the first step.
+   */
+  [[nodiscard]] bool Receiving() const { return m_Server.Receiving(); }
+
+  /**
    * @brief How many requests the admin has answered.
    * @return The count since it was made, any answer counted whatever its status; `0` at the start.
    */
@@ -150,7 +157,9 @@ private:
   static constexpr std::size_t kFolderPartCount = 1;
   std::array<admin::FolderPart *, kFolderPartCount> m_FolderParts;  ///< What the tree of files holds before Machines: the disks' folders.
   admin::ConfigurationRoutes m_Configuration;  ///< The machine's configuration: the settled view, the tree of files, the saved ones, and the status's configuration, its file and whether the Pi is set up, which asks the disks whether a system is on the card.
-  std::array<const admin::StatusPart *, 2> m_StatusParts;  ///< What the status adds to the machine's facts: the emulator's, then the configuration's.
+  /// How many parts the status adds to the machine's facts: `3`, the emulator's, the configuration's and the capabilities.
+  static constexpr std::size_t kStatusPartCount = 3;
+  std::array<const admin::StatusPart *, kStatusPartCount> m_StatusParts;  ///< What the status adds to the machine's facts: the emulator's, the configuration's, then what the routes offer.
   admin::MachineRoutes m_Machine;              ///< The status and the reboot.
   /// The task the stops, restarts and switchings off of the Pi run in, which the scheduler owns from its constructor on; `nullptr` if the heap had no room for it, and then each runs inside its request.
   JobTask *m_pJobs = nullptr;
@@ -166,7 +175,7 @@ private:
   admin::DimensionRomRoutes m_DimensionRom;    ///< The NeXTdimension ROM's provenance and installation.
   CardKernelStore m_KernelStore;               ///< This board's kernel on the card, `kBoardKernelName` in the root and in `kKernelPrefixFolder`; the frame asks it before a restart whether the next start finds a kernel.
   admin::KernelRoutes m_Kernel;                ///< The route that installs a new kernel.
-  admin::CatalogRoutes m_Catalog;              ///< The OpenAPI and UTCP discovery documents, in every build.
+  admin::CatalogRoutes m_Catalog;              ///< The OpenAPI and UTCP discovery documents, in every build, which list what `m_Frame` serves, so a release lists none of the test loop's operations.
   admin::SystemRoutes m_System;                ///< The structured UTCP state and control endpoint, in every build.
 #if PRVSLY_TEST_API
   PiTestRoutes m_Test;                         ///< The test loop's routes: the screen, the keys, the mouse, the test card and the log; only a test build has them.
@@ -174,6 +183,8 @@ private:
   /// How many sets of routes the frame is asked after its own: `13` in a test build, `12` in a release, which leaves out only the test loop's.
   static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 13 : 12;
   std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the files, the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's, the dimension ROM's, the kernel's, discovery, UTCP, the test loop's.
+  /// What the sets offer the page, the status's last part and a member of the setup: made after the sets, so its span is of an array that is there, while the status's parts and the disks hold its address from before and read it only at a request.
+  admin::Capabilities m_Capabilities;
   CardStartsFile m_StartsFile;                 ///< The start counter on the card, which the frame clears before a restart it asks for.
   admin::Frame m_Frame;                        ///< Decides about the requests.
   CircleListener m_Listener;                   ///< The listening socket.

@@ -8,11 +8,11 @@ diff --git a/src/scsi.c b/src/scsi.c
      uint64_t offset = 0;
      
 @@ -498,5 +500,6 @@
-             if (scsi_batch.blocks == SCSI_BATCH_BLOCKS || SCSIdisk[target].blockcounter == 1) {
-                 if (!scsi_flush_write_batch()) {
-+                    host_scsi_write_end();
-                     return;
-                 }
+                 SCSIdisk[target].sense.info = SCSIdisk[target].lba;
+                 SCSIdisk[target].sense.valid = true;
+                 SCSIbus.phase = PHASE_ST;
++                host_scsi_write_end();
+                 return;
              }
 @@ -529,7 +531,8 @@
          SCSIdisk[target].sense.info = SCSIdisk[target].lba;

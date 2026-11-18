@@ -5,7 +5,7 @@
  *
  * The desktop simulator types a script's text with it
  * (`boards/desktop/input/us_typing.hpp`), and the F12 menu turns a key into
- * what it types into an entry (`interface/f12/menu_front.cpp`). One table
+ * what it types into an entry (`interface/f12/front/menu_front.cpp`). One table
  * serves both directions, so the two can't disagree.
  *
  * This file is part of Previously. See LICENSE for licensing details.

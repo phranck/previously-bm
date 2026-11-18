@@ -9,7 +9,7 @@
  * where the page hears that and stops asking until somebody has signed in.
  */
 
-import { defineTheKit } from "./nextstep.js";
+import { defineTheKit, wireTheChoices } from "./nextstep.js";
 import { loadTheChosenLanguage, translate } from "./strings.js";
 import { defineTheTerminal } from "./terminal.js";
 import { greetTheFirstVisit } from "./app/about.js";
@@ -23,6 +23,7 @@ import { wireTheInstaller } from "./app/installer.js";
 import { wireMachines } from "./app/machines.js";
 import { drawTheMenu, watchTheFrontWindow } from "./app/menu.js";
 import { wireTheNotifications } from "./app/notifications.js";
+import { nameWhatShowsNoWords } from "./app/page.js";
 import { REFRESH_MS } from "./app/pi.js";
 import { drawLanguages, wirePreferences } from "./app/preferences.js";
 import { wirePreview } from "./app/preview.js";
@@ -31,7 +32,7 @@ import { wireTerminal } from "./app/shell.js";
 import { chosenSize, drawAtSize } from "./app/size.js";
 import { refresh, wireButtons } from "./app/status.js";
 import { wireTheUpdate } from "./app/update.js";
-import { drawMachines, wireOpening } from "./app/viewer.js";
+import { drawMachines, watchWhatIsOffered, wireOpening } from "./app/viewer.js";
 
 /**
  * Wakes the page, once the words of the language chosen are here.
@@ -42,8 +43,12 @@ import { drawMachines, wireOpening } from "./app/viewer.js";
  */
 function wake() {
   translate();
+  nameWhatShowsNoWords();
   defineTheKit();
   defineTheTerminal();
+  /* Before anything draws a cell, so every group is one stop in the Tab order
+     and says what it is for from the first cell it holds. */
+  wireTheChoices();
 
   drawAtSize(chosenSize());
   wireButtons();
@@ -63,6 +68,7 @@ function wake() {
   watchTheFrontWindow();
   greetTheFirstVisit();
   watchTheApplications();
+  watchWhatIsOffered();
   drawLanguages();
   /* Both before the editor is filled, because what it shows is the machine
      that is set and which of the saved configurations that is, and neither is

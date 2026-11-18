@@ -202,14 +202,6 @@ PiReadings ReadPi(const Platform &platform, const BoardSource &board) {
           .sound = board.Sound()};
 }
 
-std::uint32_t UsedPercent(const DiskReading &disk) {
-  if (disk.total_mb == 0) {
-    return 0;
-  }
-  const std::uint64_t used = disk.free_mb >= disk.total_mb ? 0 : disk.total_mb - disk.free_mb;
-  return static_cast<std::uint32_t>((used * kPercentOfAll + disk.total_mb / 2) / disk.total_mb);
-}
-
 bool UnderVoltageNow(std::uint32_t throttled) { return CauseSet(throttled, kThrottledNowFirstBit, kUnderVoltageCause); }
 
 void WritePi(json::Writer &body, const PiReadings &readings) {

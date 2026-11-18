@@ -54,9 +54,20 @@ inline constexpr std::size_t kRigStatusOffset = 9;
 /// The digits of a status.
 inline constexpr std::size_t kRigStatusDigits = 3;
 
-/** @brief The working memory the hash needs, made once because it is 16 MiB. @return The memory. */
+/**
+ * The cost the rig's password hashes at: `crypto::kScryptLeastCost`, the
+ * cheapest scrypt takes. The tests over the rig test the frame and its
+ * routes, which hash a password only on their way to something else; at the
+ * shipped cost (`crypto::ScryptCost{}`, 16 MiB) the hashes are about 90% of
+ * the time `frame_test` and `connection_test` run. `password_test.cpp`,
+ * `stored_hash_test.cpp` and `scrypt_test.cpp` test the hash at the shipped
+ * cost.
+ */
+inline constexpr crypto::ScryptCost kRigScryptCost = crypto::kScryptLeastCost;
+
+/** @brief The working memory the rig's hash needs at `kRigScryptCost`, made once. @return The memory. */
 inline std::vector<std::uint8_t> &Workspace() {
-  static std::vector<std::uint8_t> workspace(prvsly::crypto::ScryptWorkspaceBytes({}));
+  static std::vector<std::uint8_t> workspace(prvsly::crypto::ScryptWorkspaceBytes(kRigScryptCost));
   return workspace;
 }
 
@@ -379,7 +390,7 @@ struct Rig {
   std::optional<Frame> frame;  ///< The frame, made once the platform is set up.
 
   /** @brief A rig. @param options How it is set up. */
-  explicit Rig(const RigOptions &options = {}) : password(file, Workspace(), nullptr), attempts(options.allowed, kWrongWindowSeconds) {
+  explicit Rig(const RigOptions &options = {}) : password(file, Workspace(), nullptr, kRigScryptCost), attempts(options.allowed, kWrongWindowSeconds) {
     platform.SetRandom(options.random);
     frame.emplace(platform, options.has_password ? &password : nullptr, sessions, attempts, route_sets);
   }

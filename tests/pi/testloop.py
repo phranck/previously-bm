@@ -248,10 +248,10 @@ REBOOT_ROUTE = "/api/reboot"
 # within CONNECT_PROBE_SECONDS, and that address is kept for the requests
 # after until a connection to it fails.
 CONNECT_PROBE_SECONDS = 2
-# The admin's port where the host names none: 80, HTTP's own, which the Pi's
-# admin listens on (kAdminPort in boards/raspberry-pi/admin/admin_start.hpp).
-# A Pi whose admin had to fall back is named with :8080.
-DEFAULT_HTTP_PORT = 80
+# The admin's port where the host names none: 8810, which the Pi's admin
+# listens on (kAdminPort in core/network/web_address.hpp). A Pi whose admin
+# had to fall back is named with :8080.
+DEFAULT_ADMIN_PORT = 8810
 # Where the admin's password is read from: the variable holds it, or the file
 # the second names holds it on its first line (admin_password()).
 PASSWORD_VARIABLE = "PRVSLY_ADMIN_PASSWORD"
@@ -352,10 +352,10 @@ def sleep_rest(started, interval):
 
 def split_port(host):
     """HOST, a name or an address with an optional :PORT, as its name and its
-    port, DEFAULT_HTTP_PORT where it names none. An IPv6 address, which holds
+    port, DEFAULT_ADMIN_PORT where it names none. An IPv6 address, which holds
     more than one colon, names no port."""
     name, _, port = host.rpartition(":") if host.count(":") == 1 else (host, "", "")
-    return name, int(port) if port else DEFAULT_HTTP_PORT
+    return name, int(port) if port else DEFAULT_ADMIN_PORT
 
 
 def resolve(name, port):

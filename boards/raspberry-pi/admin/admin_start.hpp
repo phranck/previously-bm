@@ -30,13 +30,7 @@ namespace prvsly {
 
 class CardSettings;
 
-/// The port the admin listens on: `kHttpPort`, `80`, HTTP's own, so a browser reaches it at the Pi's bare address.
-inline constexpr std::uint16_t kAdminPort = kHttpPort;
-
-/// The port the admin listens on when `kAdminPort` cannot be listened on: `8080`. The screen's address then names it (`WebAddress()` in `core/network/web_address.hpp`, through `prvsly_admin_port()`). Circle's TCP `Bind()` does not refuse a port another socket holds (`CSocket::Bind` in Circle's `lib/net/socket.cpp`), so on the Pi as it stands the admin gets `kAdminPort`.
-inline constexpr std::uint16_t kAdminFallbackPort = 8080;
-
-/// The ports the admin tries, in this order (`admin::ListenOnFirst()` in `interface/admin-frame/listen_ports.hpp`): `kAdminPort`, then `kAdminFallbackPort`.
+/// The ports the admin tries, in this order (`admin::ListenOnFirst()` in `interface/admin-frame/listen_ports.hpp`): `kAdminPort`, `8810`, then `kAdminFallbackPort`, `8080`, both in `core/network/web_address.hpp`. The screen's address names the one it got (`WebAddress()`, through `prvsly_admin_port()`).
 inline constexpr std::array<std::uint16_t, 2> kAdminPorts = {kAdminPort, kAdminFallbackPort};
 
 /**

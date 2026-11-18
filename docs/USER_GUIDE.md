@@ -173,7 +173,7 @@ On the test Pis, a Raspberry Pi 4 Model B and a Raspberry Pi 5, the NeXT reaches
 
 ## Networking and the web UI
 
-Previously can join your network over Ethernet or Wi-Fi. The admin then serves the web UI on port 80, or on port 8080 where it cannot have 80, so the Pi can be looked after from any browser on the same network.
+Previously can join your network over Ethernet or Wi-Fi. The admin then serves the web UI on port 8810, or on port 8080 where it cannot have 8810, so the Pi can be looked after from any browser on the same network.
 
 Turn it on in the F12 menu's *Network* panel: *Connection* chooses *Off*, *Ethernet* or *Wi-Fi*, and Previously takes it up after it restarts (*Restart Previously*). For Wi-Fi, *Scan* lists the networks in reach, strongest first, each secure or open and strong, good or weak. Choosing one fills in *Name* and sets the connection to Wi-Fi, and the password the Wi-Fi file has for that network stays. Type the *Password* of a secure network, and set *Country* to your two letter country code; it decides which channels are allowed. A hidden network can be typed in under *Name* instead. The menu writes `wpa_supplicant.conf` and the connection as it closes, Wi-Fi only with a network the Pi can join, so a Pi reached over Ethernet stays reachable. The scan finds nothing while Wi-Fi isn't running: choose *Wi-Fi*, restart Previously, and scan then. Or, in `cmdline.txt` (on the same single line as the other options):
 
@@ -185,7 +185,7 @@ Turn it on in the F12 menu's *Network* panel: *Connection* chooses *Off*, *Ether
 Wi-Fi needs the files in the `firmware` folder, which `make card` puts
 there.
 
-Once the Pi has an address and the admin listens, the web UI's notification shows the address at the top right of the NeXT's picture for 3 seconds (`http://192.168.1.50/ opens it from any browser on the network.`, or `http://192.168.1.50:8080/` on port 8080), and the log says the port. Open that address in a browser.
+Once the Pi has an address and the admin listens, the web UI's notification shows the address at the top right of the NeXT's picture for 3 seconds (`http://192.168.1.50:8810/ opens it from any browser on the network.`, or `http://192.168.1.50:8080/` on port 8080), and the log says the port. Open that address in a browser.
 
 The Pi can also be reached by its name, whatever address it gets: `previously.local`, unless `hostname=` in `cmdline.txt` gives it another one. With `hostname=studio` it is `studio.local`. A name has 2 to 30 letters, digits and hyphens, and it neither starts nor ends with a hyphen. When another device on the network already answers to the name, the Pi takes `studio-2.local` instead. The log shows the name it answers to.
 
@@ -228,7 +228,7 @@ saving. A disk without that file is left as it is, and the log says so.
 | `enable_logging`    | `off`, `uart`, `file`        | `off`    | Where the log goes (see Logging) |
 | `scsi_led_gpio`     | BCM GPIO 0 to 27, except 14, 15 and the `gpiofanpin`; negative disables it | `-1` | External LED that pulses on each NeXT SCSI sector read or write (see SCSI activity LED) |
 | `network`           | `off`, `ethernet`, `wifi`    | `off`    | Networking (see Networking and the web UI) |
-| `admin`             | `0`, `1`                     | `1`      | The admin, the web UI on port 80, when networking is on (the Network panel's *Activate Web UI*). After two starts that did not last five minutes each, the next start leaves it off; five minutes of that start bring it back at the following one, and so does switching the Network panel's *Activate Web UI* on (the count is `starts=N` in `previously-admin.starts` on the card) |
+| `admin`             | `0`, `1`                     | `1`      | The admin, the web UI on port 8810, when networking is on (the Network panel's *Activate Web UI*). After two starts that did not last five minutes each, the next start leaves it off; five minutes of that start bring it back at the following one, and so does switching the Network panel's *Activate Web UI* on (the count is `starts=N` in `previously-admin.starts` on the card) |
 | `admin_address`     | `0`, `1`                     | `1`      | The admin's address in its notification at each start (the Network panel's *Show Address at Start*); the claim code of an admin without a password shows either way |
 | `utcp`              | `0`, `1`                     | `1`      | OpenAPI and UTCP discovery and the native structured state and Previous-control endpoints in every build (the Network panel's *UTCP*); takes effect at once |
 | `timezone`          | minutes east of UTC          | `0`      | Time zone of the Pi's clock and of NeXTSTEP's |

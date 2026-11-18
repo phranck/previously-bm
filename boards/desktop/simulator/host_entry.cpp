@@ -213,8 +213,8 @@ int prvsly_network_address(char *address, unsigned size) {
 
 int prvsly_admin_claim_code(char * /*code*/, unsigned /*size*/) { return 0; }  // The desktop simulator runs no admin.
 
-// The desktop simulator runs no admin, and answers as one on HTTP's own port would, so the web UI's notification shows at PRVSLY_SIM_IP as on a Pi.
-unsigned prvsly_admin_port(void) { return prvsly::kHttpPort; }
+// The desktop simulator runs no admin, and answers as the Pi's admin on its own port would, so the web UI's notification shows at PRVSLY_SIM_IP as on a Pi.
+unsigned prvsly_admin_port(void) { return prvsly::kAdminPort; }
 
 void prvsly_network_status(char *text, unsigned size) {
   const std::optional<std::string_view> address = Simulator::Get().Address();

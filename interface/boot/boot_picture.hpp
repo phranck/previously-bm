@@ -45,19 +45,19 @@ struct Part {
 /**
  * @brief Draws the gradient over the whole canvas.
  * @param canvas Where.
- * @param layout Where its middle is and how far it reaches.
+ * @param backdrop The gradient, prepared for the canvas's layout.
  */
-void DrawBackdrop(nextstep::Canvas &canvas, const Layout &layout);
+void DrawBackdrop(nextstep::Canvas &canvas, const Backdrop &backdrop);
 
 /**
  * @brief The gradient's colors in a box, which a part is laid over.
- * @param layout Where its middle is and how far it reaches.
+ * @param backdrop The gradient, prepared for the picture's layout.
  * @param box The box, any; its pixels past the picture's edges are
  *        worked out as well, though nothing draws them.
  * @param under Where the colors go, row after row, `box.width` times
  *        `box.height` of them; for another count nothing is written.
  */
-void BackdropUnder(const Layout &layout, const Box &box, std::span<av::FineColor> under);
+void BackdropUnder(const Backdrop &backdrop, const Box &box, std::span<av::FineColor> under);
 
 /**
  * @brief Draws a part over the gradient under it, in its box.

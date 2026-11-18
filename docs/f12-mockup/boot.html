@@ -151,8 +151,10 @@ function layOut(screenWidth, screenHeight, device, photo, wordmark) {
 const lightOf = (encoded) => encoded <= SRGB_ENCODED_KNEE ? encoded / SRGB_SLOPE : ((encoded + SRGB_OFFSET) / (1 + SRGB_OFFSET)) ** SRGB_EXPONENT;
 const encodedOf = (light) => light <= SRGB_LIGHT_KNEE ? light * SRGB_SLOPE : (1 + SRGB_OFFSET) * light ** (1 / SRGB_EXPONENT) - SRGB_OFFSET;
 
-/** The gradient on a canvas of the screen's size: BackdropAt() for every
-    pixel, at its middle. */
+/** The gradient on a canvas of the screen's size, every pixel's color
+    worked out at its middle. The kernel's Backdrop looks each up from the
+    colors it worked out for every quarter pixel of distance, which differs
+    by less than a 130th of a byte's step. */
 function backdropOf(screenWidth, screenHeight, layout) {
   const canvas = document.createElement("canvas");
   canvas.width = screenWidth;

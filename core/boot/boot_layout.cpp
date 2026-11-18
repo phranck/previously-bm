@@ -7,9 +7,13 @@
 
 #include "core/boot/boot_layout.hpp"
 
+#include "core/memory/span_at.hpp"
+
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace prvsly::boot {
 
@@ -93,6 +97,23 @@ double EncodedOf(double light) {
   return light <= kSrgbLightKnee ? light * kSrgbSlope : (kSrgbScale * std::pow(light, 1.0 / kSrgbExponent)) - kSrgbOffset;
 }
 
+/**
+ * @brief The gradient's color a share of the way out.
+ * @param share How far out, `0` at the middle to `1` at the reach.
+ * @return The color: each channel of the two ends turned into light, blended
+ *         by @p share, and turned back into sRGB, as a byte's value times
+ *         `256`.
+ */
+av::FineColor ShadeAt(double share) {
+  /// One channel, given where it starts in a color written `0xRRGGBB`.
+  const auto channel = [share](unsigned shift) {
+    const double middle = LightOf(static_cast<double>((kBackdropMiddle >> shift) & kChannelMask) / kByteMax);
+    const double edge = LightOf(static_cast<double>((kBackdropEdge >> shift) & kChannelMask) / kByteMax);
+    return static_cast<std::uint16_t>(std::lround(EncodedOf(middle + ((edge - middle) * share)) * kByteMax * kFineUnit));
+  };
+  return {.red = channel(kRedShift), .green = channel(kGreenShift), .blue = channel(0)};
+}
+
 }  // namespace
 
 Device DeviceOf(next::Model model) { return model == next::Model::Station ? Device::Station : Device::Cube; }
@@ -123,19 +144,32 @@ Layout LayOut(Size screen, Device device, Size photo, Size wordmark) {
   return layout;
 }
 
-av::FineColor BackdropAt(const Layout &layout, int column, int row) {
-  const double distance =
-      std::hypot(static_cast<double>(column) + kHalf - layout.middle_column, static_cast<double>(row) + kHalf - layout.middle_row);
-  const double share = layout.reach > 0.0 ? std::min(1.0, distance / layout.reach) : 1.0;
-  /// One channel, given where it starts in a color written `0xRRGGBB`: the
-  /// two ends' light blended by `share`, turned back into sRGB, as a byte's
-  /// value times `256`.
-  const auto channel = [share](unsigned shift) {
-    const double middle = LightOf(static_cast<double>((kBackdropMiddle >> shift) & kChannelMask) / kByteMax);
-    const double edge = LightOf(static_cast<double>((kBackdropEdge >> shift) & kChannelMask) / kByteMax);
-    return static_cast<std::uint16_t>(std::lround(EncodedOf(middle + ((edge - middle) * share)) * kByteMax * kFineUnit));
-  };
-  return {.red = channel(kRedShift), .green = channel(kGreenShift), .blue = channel(0)};
+bool Backdrop::Prepare(const Layout &layout) {
+  m_fMiddleColumn = layout.middle_column;
+  m_fMiddleRow = layout.middle_row;
+  const double reach = std::max(0.0, layout.reach);
+  const auto steps = static_cast<std::size_t>(std::ceil(reach * kShadesPerPixel)) + 1;
+  if (!m_Shades.Allocate(steps)) {
+    return false;
+  }
+  const std::span<av::FineColor> shades = m_Shades.Span();
+  for (std::size_t step = 0; step < steps; ++step) {
+    const double distance = static_cast<double>(step) / kShadesPerPixel;
+    prvsly::At(shades, step) = ShadeAt(reach > 0.0 ? std::min(1.0, distance / reach) : 1.0);
+  }
+  return true;
+}
+
+av::FineColor Backdrop::At(av::Place place) const {
+  const std::span<const av::FineColor> shades = m_Shades.Span();
+  if (shades.empty()) {
+    return {};
+  }
+  const double across = static_cast<double>(place.column) + kHalf - m_fMiddleColumn;
+  const double down = static_cast<double>(place.row) + kHalf - m_fMiddleRow;
+  const double steps = std::sqrt((across * across) + (down * down)) * kShadesPerPixel;
+  const auto last = static_cast<double>(shades.size() - 1);
+  return prvsly::At(shades, static_cast<std::size_t>(std::lround(std::min(steps, last))));
 }
 
 }  // namespace prvsly::boot

@@ -26,11 +26,11 @@
 
 namespace {
 
+using prvsly::boot::Backdrop;
 using prvsly::boot::Box;
 using prvsly::boot::Device;
 using prvsly::boot::DrawBackdrop;
 using prvsly::boot::DrawPart;
-using prvsly::boot::Layout;
 using prvsly::boot::Part;
 using prvsly::test::Check;
 
@@ -88,11 +88,16 @@ struct Picture {
 };
 
 /**
- * @brief The picture's layout, the gradient's middle where it stands.
- * @return A layout of the picture with a cube of the part's size.
+ * @brief The picture's gradient, its middle where a cube of the part's size
+ *        stands.
+ * @return The gradient, prepared.
  */
-Layout TestLayout() {
-  return prvsly::boot::LayOut({.width = kColumns, .height = kRows}, Device::Cube, {.width = kSide, .height = kSide}, {});
+Backdrop PreparedBackdrop() {
+  Backdrop backdrop;
+  const bool prepared =
+      backdrop.Prepare(prvsly::boot::LayOut({.width = kColumns, .height = kRows}, Device::Cube, {.width = kSide, .height = kSide}, {}));
+  Check(prepared, "boot picture", "the gradient is prepared");
+  return backdrop;
 }
 
 /**
@@ -108,13 +113,13 @@ std::array<av::FinePixel, kPartPixels> PartOf(av::FinePixel pixel) {
 
 /**
  * @brief The gradient under a box of the part's size.
- * @param layout The layout.
+ * @param backdrop The gradient.
  * @param box The box, `kSide` by `kSide`.
  * @return Its colors.
  */
-std::array<av::FineColor, kPartPixels> UnderOf(const Layout &layout, const Box &box) {
+std::array<av::FineColor, kPartPixels> UnderOf(const Backdrop &backdrop, const Box &box) {
   std::array<av::FineColor, kPartPixels> under{};
-  prvsly::boot::BackdropUnder(layout, box, under);
+  prvsly::boot::BackdropUnder(backdrop, box, under);
   return under;
 }
 
@@ -124,8 +129,8 @@ constexpr av::FinePixel kWhite{.color = {.red = kFull, .green = kFull, .blue = k
 void TestBackdrop() {
   const char *name = "boot picture";
   Picture picture;
-  const Layout layout = TestLayout();
-  DrawBackdrop(picture.canvas, layout);
+  const Backdrop backdrop = PreparedBackdrop();
+  DrawBackdrop(picture.canvas, backdrop);
   // The middle is at column 32 and row 21.6; the block around it.
   const double middle = picture.MeanRed(28, 18);
   Check(middle > 4.1 && middle < 4.3, name, "the gradient is #232323 behind the device, red's level 4.25 on the mean");
@@ -135,60 +140,60 @@ void TestBackdrop() {
 
 void TestPart() {
   const char *name = "boot picture";
-  const Layout layout = TestLayout();
+  const Backdrop backdrop = PreparedBackdrop();
   const Box box{.left = 8, .top = 8, .width = kSide, .height = kSide};
   const auto white = PartOf(kWhite);
   Picture whole;
-  DrawBackdrop(whole.canvas, layout);
-  DrawPart(whole.canvas, {.box = box, .pixels = white, .under = UnderOf(layout, box)}, 1.0);
+  DrawBackdrop(whole.canvas, backdrop);
+  DrawPart(whole.canvas, {.box = box, .pixels = white, .under = UnderOf(backdrop, box)}, 1.0);
   Check(whole.At(8, 8) == 0xFFFF && whole.At(15, 15) == 0xFFFF, name, "a part all shown is its own color in its box");
   Picture gradient;
-  DrawBackdrop(gradient.canvas, layout);
+  DrawBackdrop(gradient.canvas, backdrop);
   Check(whole.At(7, 8) == gradient.At(7, 8) && whole.At(16, 15) == gradient.At(16, 15), name, "and leaves the gradient around it");
   Picture none;
-  DrawBackdrop(none.canvas, layout);
-  DrawPart(none.canvas, {.box = box, .pixels = white, .under = UnderOf(layout, box)}, 0.0);
+  DrawBackdrop(none.canvas, backdrop);
+  DrawPart(none.canvas, {.box = box, .pixels = white, .under = UnderOf(backdrop, box)}, 0.0);
   Check(none.pixels == gradient.pixels, name, "a part not shown draws the gradient alone");
   Picture half;
-  DrawBackdrop(half.canvas, layout);
-  DrawPart(half.canvas, {.box = box, .pixels = white, .under = UnderOf(layout, box)}, 0.5);
+  DrawBackdrop(half.canvas, backdrop);
+  DrawPart(half.canvas, {.box = box, .pixels = white, .under = UnderOf(backdrop, box)}, 0.5);
   const double halfway = half.MeanRed(8, 8);
   Check(halfway > 16.0 && halfway < 18.5, name, "half shown, white is halfway between the gradient and white");
   const auto clear = PartOf({});
   Picture transparent;
-  DrawBackdrop(transparent.canvas, layout);
-  DrawPart(transparent.canvas, {.box = box, .pixels = clear, .under = UnderOf(layout, box)}, 1.0);
+  DrawBackdrop(transparent.canvas, backdrop);
+  DrawPart(transparent.canvas, {.box = box, .pixels = clear, .under = UnderOf(backdrop, box)}, 1.0);
   Check(transparent.pixels == gradient.pixels, name, "a part without opacity shows the gradient through");
 }
 
 void TestRedrawn() {
   const char *name = "boot picture";
-  const Layout layout = TestLayout();
+  const Backdrop backdrop = PreparedBackdrop();
   const Box box{.left = 20, .top = 12, .width = kSide, .height = kSide};
   const auto gray = PartOf({.color = {.red = 0x4000, .green = 0x3000, .blue = 0x2000}, .alpha = 0x8000});
   Picture once;
-  DrawBackdrop(once.canvas, layout);
-  DrawPart(once.canvas, {.box = box, .pixels = gray, .under = UnderOf(layout, box)}, 0.8);
+  DrawBackdrop(once.canvas, backdrop);
+  DrawPart(once.canvas, {.box = box, .pixels = gray, .under = UnderOf(backdrop, box)}, 0.8);
   Picture twice;
-  DrawBackdrop(twice.canvas, layout);
-  DrawPart(twice.canvas, {.box = box, .pixels = gray, .under = UnderOf(layout, box)}, 0.3);
-  DrawPart(twice.canvas, {.box = box, .pixels = gray, .under = UnderOf(layout, box)}, 0.8);
+  DrawBackdrop(twice.canvas, backdrop);
+  DrawPart(twice.canvas, {.box = box, .pixels = gray, .under = UnderOf(backdrop, box)}, 0.3);
+  DrawPart(twice.canvas, {.box = box, .pixels = gray, .under = UnderOf(backdrop, box)}, 0.8);
   Check(once.pixels == twice.pixels, name, "a part drawn again over itself is the same as drawn once, so a fade leaves no seam");
 }
 
 void TestCut() {
   const char *name = "boot picture";
-  const Layout layout = TestLayout();
+  const Backdrop backdrop = PreparedBackdrop();
   const auto white = PartOf(kWhite);
   Picture cut;
-  DrawBackdrop(cut.canvas, layout);
-  DrawPart(cut.canvas, {.box = {.left = kColumns - 4, .top = -4, .width = kSide, .height = kSide}, .pixels = white, .under = UnderOf(layout, {.left = kColumns - 4, .top = -4, .width = kSide, .height = kSide})}, 1.0);
+  DrawBackdrop(cut.canvas, backdrop);
+  DrawPart(cut.canvas, {.box = {.left = kColumns - 4, .top = -4, .width = kSide, .height = kSide}, .pixels = white, .under = UnderOf(backdrop, {.left = kColumns - 4, .top = -4, .width = kSide, .height = kSide})}, 1.0);
   Check(cut.At(kColumns - 1, 0) == 0xFFFF && cut.At(kColumns - 4, 3) == 0xFFFF, name, "a part reaching past an edge is cut there");
   Picture gradient;
-  DrawBackdrop(gradient.canvas, layout);
+  DrawBackdrop(gradient.canvas, backdrop);
   Picture wrong;
-  DrawBackdrop(wrong.canvas, layout);
-  DrawPart(wrong.canvas, {.box = {.left = 8, .top = 8, .width = kSide, .height = kSide - 1}, .pixels = white, .under = UnderOf(layout, {.left = 8, .top = 8, .width = kSide, .height = kSide - 1})}, 1.0);
+  DrawBackdrop(wrong.canvas, backdrop);
+  DrawPart(wrong.canvas, {.box = {.left = 8, .top = 8, .width = kSide, .height = kSide - 1}, .pixels = white, .under = UnderOf(backdrop, {.left = 8, .top = 8, .width = kSide, .height = kSide - 1})}, 1.0);
   Check(wrong.pixels == gradient.pixels, name, "a part whose pixels aren't its box's draws nothing");
 }
 

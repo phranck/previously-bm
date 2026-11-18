@@ -236,13 +236,7 @@ saving. A disk without that file is left as it is, and the log says so.
 
 ## Logging
 
-Previously logs what it is doing, which helps when something doesn't work:
-the version, the display and sound set up, the ROMs found, devices coming
-and going, network status, and Previous's own messages (the ROM loaded,
-disks inserted, anything it didn't like). Every 10 seconds it notes how
-fast the NeXT runs, the Pi's CPU clock and temperature, and what part of
-the emulator's time went to the picture, the network, sound and waiting.
-Choose where it goes with `enable_logging` in `cmdline.txt`:
+Previously logs what it is doing, which helps when something doesn't work: the version, the display and sound set up, the ROMs found, devices coming and going, network status, and Previous's own messages (the ROM loaded, disks inserted, anything it didn't like). Every 10 seconds it notes how fast the NeXT runs, the Pi's CPU clock and temperature, and what part of the emulator's time went to the picture, the network, sound, saving written files to the card, reading and writing the NeXT's disks, and waiting. Choose where it goes with `enable_logging` in `cmdline.txt`:
 
 - **Off** (the default, also when `enable_logging` isn't set): no log.
 - **UART**: the serial port, GPIO14 TX and GPIO15 RX at 115200 baud

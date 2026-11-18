@@ -13,13 +13,14 @@
  * which FatFs doesn't allow. The desktop simulator saves the same way as
  * the Pi.
  *
- * It also declares the calls Previous's `File_Write` and `scsi_write_sector`
- * make around their test-build profiler steps and the one to the front end
- * after each write to a file of the NeXT's (`host_file_written()`), and the
- * one its `memory_init`
- * and `memory_uninit` make with the size of the
- * NeXT's RAM (`host_ram_allocated()`), and the call that reads the NeXT's
- * Ethernet chip for the admin (`prvsly_ethernet_read()`).
+ * It also declares the calls Previous's `File_Read` and `File_Write` make
+ * around each read and write of a disk image, which the front end times
+ * (`host_file_read_begin()`), the ones `scsi_write_sector` makes around its
+ * test-build profiler step, the one to the front end after each write to a
+ * file of the NeXT's (`host_file_written()`), the one its `memory_init` and
+ * `memory_uninit` make with the size of the NeXT's RAM
+ * (`host_ram_allocated()`), and the call that reads the NeXT's Ethernet chip
+ * for the admin (`prvsly_ethernet_read()`).
  *
  * Every build of Previous's files includes this with `-include`
  * (`PRVSLY_PREVIOUS_PREFIX` in `emulator/previous/host/module.mk`, used by
@@ -62,28 +63,46 @@ FILE *prvsly_temporary_file(void);
 #endif
 #endif
 
-#if defined(PRVSLY_TEST_API) && PRVSLY_TEST_API
-/** @brief Begins the profiler's step around Previous's `File_Write()`, on the emulator's thread. */
-void host_file_write_begin(void);
-/** @brief Ends the profiler's step around Previous's `File_Write()`, on the emulator's thread. */
-void host_file_write_end(void);
-/** @brief Begins the profiler's step around Previous's `File_Read()`, on the emulator's thread. */
+/**
+ * @brief A read of one of the NeXT's disk images begins.
+ *
+ * Previous's `File_Read()` (`file.c`) calls it before each read, which the
+ * SCSI disks, the floppy disks and the magneto-optical disks read their
+ * images through, and `host_file_read_end()` after it, whether the read
+ * succeeded or failed (`patches/previous/file_read_profile.diff`). The front
+ * end adds the time between the two to the speed report's `disk` share
+ * (`PRVSLY_PROFILE_DISK` in `emulator/previous/profile/profile.h`), and a test
+ * build's profiler records it as a `File read` step. The emulator's thread
+ * calls it, and reads never overlap.
+ */
 void host_file_read_begin(void);
-/** @brief Ends the profiler's step around Previous's `File_Read()`, on the emulator's thread. */
+/** @brief The read that `host_file_read_begin()` began has ended, whether it
+ *         succeeded or failed; the emulator's thread calls it. */
 void host_file_read_end(void);
+/**
+ * @brief A write of one of the NeXT's disk images begins.
+ *
+ * Previous's `File_Write()` (`file.c`) calls it before each write and flush,
+ * which the disks write their images through, as do a printout and a
+ * recording of the NeXT's sound their files (`grab.c`), and
+ * `host_file_write_end()` after them, whether they succeeded or failed
+ * (`patches/previous/file_written_hook.diff`). The front end adds the time
+ * between the two to the speed report's `disk` share, and a test build's
+ * profiler records it as a `File write` step, as for a read
+ * (`host_file_read_begin()`). The emulator's thread calls it, and writes never
+ * overlap each other or a read.
+ */
+void host_file_write_begin(void);
+/** @brief The write that `host_file_write_begin()` began has ended, whether
+ *         it succeeded or failed; the emulator's thread calls it. */
+void host_file_write_end(void);
+
+#if defined(PRVSLY_TEST_API) && PRVSLY_TEST_API
 /** @brief Begins the profiler's step around one SCSI block write, on the emulator's thread. */
 void host_scsi_write_begin(void);
 /** @brief Ends the profiler's step around one SCSI block write, on the emulator's thread. */
 void host_scsi_write_end(void);
 #else
-/** @brief Leaves `File_Write()` without a profiler step in a build that has none. */
-static inline void host_file_write_begin(void) {}
-/** @brief Leaves `File_Write()` without a profiler step in a build that has none. */
-static inline void host_file_write_end(void) {}
-/** @brief Leaves `File_Read()` without a profiler step in a build that has none. */
-static inline void host_file_read_begin(void) {}
-/** @brief Leaves `File_Read()` without a profiler step in a build that has none. */
-static inline void host_file_read_end(void) {}
 /** @brief Leaves a SCSI block write without a profiler step in a build that has none. */
 static inline void host_scsi_write_begin(void) {}
 /** @brief Leaves a SCSI block write without a profiler step in a build that has none. */

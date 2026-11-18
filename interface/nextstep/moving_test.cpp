@@ -93,6 +93,9 @@ void TestSlider() {
             Column(screen, 107, 22, 24, Color565(kit::kDark)) && Column(screen, 172, 22, 24, Color565(kit::kDark)) &&
             Column(screen, 236, 22, 24, Color565(kit::kDark)) && Column(screen, 301, 22, 24, Color565(kit::kDark)),
         kName, "the ticks' lines stand at 43, 107, 172, 236 and 301, each middle put on a pixel");
+  Check(screen.At(43, 24) == Color565(kit::kBlack) && screen.At(172, 24) == Color565(kit::kBlack) &&
+            screen.At(301, 24) == Color565(kit::kBlack),
+        kName, "the trough's top line runs on under each tick's line, as WebKit paints the trough over the ticks");
   const Ink chosen = screen.InkIn({.left = 160, .top = 10, .width = 24, .height = 12}, Color565(kit::kLight), Color565(kit::kBlack));
   const Ink other = screen.InkIn({.left = 36, .top = 10, .width = 16, .height = 12}, Color565(kit::kLight), Color565(kit::kDark));
   const auto has_black = [&screen](int left, int width) {

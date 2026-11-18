@@ -7,7 +7,12 @@
 // the unrecovered read error code and the block in REQUEST SENSE's
 // information bytes, and a read that succeeds stays GOOD. Writes also check
 // that each attempt forms one profiler step. Sector reads and writes each
-// report activity once, while a non-data command reports none.
+// report activity once, while a non-data command reports none. The blocks of
+// a write command reach the image file in one write, or in runs that follow
+// each other where they do not fit in `SCSI_GATHER_BYTES`
+// (patches/previous/scsi_write_whole_command.diff), and blocks a command
+// leaves unfinished are written before the next command and before their
+// disk is ejected.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -27,6 +32,11 @@ void prvsly_test_fail_writes(bool fail);
 void prvsly_test_attach_hard_disk(uint8_t target, int64_t size);
 void prvsly_test_reset_scsi_activity(void);
 unsigned prvsly_test_scsi_activity_count(void);
+void prvsly_test_reset_writes(void);
+unsigned prvsly_test_write_count(void);
+int64_t prvsly_test_write_offset(unsigned index);
+uint32_t prvsly_test_write_size(unsigned index);
+uint8_t prvsly_test_written_byte(int64_t offset);
 }
 
 namespace {
@@ -77,6 +87,46 @@ constexpr std::size_t kSenseKeyByte = 2;
 constexpr std::size_t kSenseCodeByte = 12;
 /// The last of REQUEST SENSE's four information bytes: `6`.
 constexpr std::size_t kSenseInfoLastByte = 6;
+/// The sense key of an illegal request: `0x05`.
+constexpr uint8_t kSenseIllegalRequest = 0x05;
+/// The additional sense code of a block beyond the disk's end: `0x21`.
+constexpr uint8_t kSenseInvalidBlock = 0x21;
+/// The WRITE (6) command.
+constexpr uint8_t kWriteSix = 0x0A;
+/// The TEST UNIT READY command.
+constexpr uint8_t kTestUnitReady = 0x00;
+/// The length of WRITE (6), TEST UNIT READY and REQUEST SENSE: `6`.
+constexpr std::size_t kSixByteLength = 6;
+/// The byte of WRITE (6) that holds the block's least significant byte: `3`.
+constexpr std::size_t kSixLbaLowByte = 3;
+/// The byte of WRITE (6) that holds the transfer length: `4`.
+constexpr std::size_t kSixLengthByte = 4;
+/// The transfer length with which a WRITE (6) asks for `kMostSixBlocks`: `0`.
+constexpr uint8_t kSixLengthOfMost = 0;
+/// The blocks a WRITE (6) with a transfer length of `0` asks for: `256`, the most it can.
+constexpr uint32_t kMostSixBlocks = 256;
+/// The blocks a typical write command of NeXTSTEP sends: `16`.
+constexpr uint32_t kCommandBlocks = 16;
+/// Where the command of `kCommandBlocks` begins: block `8`.
+constexpr uint32_t kCommandStart = 8;
+/// Where the command that fails begins: block `5`.
+constexpr uint32_t kFailedRunStart = 5;
+/// The blocks an unfinished command sends before it ends: `3`.
+constexpr uint32_t kUnfinishedBlocks = 3;
+/// Where the unfinished command begins: block `20`.
+constexpr uint32_t kUnfinishedStart = 20;
+/// The blocks of the command that runs over the disk's end: `4`, of which the
+/// first `kBlocksBeforeTheEnd` lie on the disk.
+constexpr uint32_t kOverEndBlocks = 4;
+/// The blocks of that command that lie on the disk: `2`.
+constexpr uint32_t kBlocksBeforeTheEnd = 2;
+/// Where the longest command begins: block `1`.
+constexpr uint32_t kLongStart = 1;
+/// The blocks on the disk of the longest command: `512`, room for `kMostSixBlocks`.
+constexpr int64_t kLargeDiskBlocks = 512;
+/// What `BlockByte()` takes a block's number modulo: `255`, so the byte
+/// plus one is never `0`, which the image holds where nothing was written.
+constexpr uint32_t kBlockByteCycle = 255;
 /// The write-step begins so far.
 std::size_t s_ScsiWriteBegins = 0;
 /// The write-step ends so far.
@@ -107,21 +157,85 @@ void ReadFailedBlockCommand() {
 }
 
 /**
- * @brief Sends WRITE (10) for one block at `kFailedBlock`; the caller sends the block's data.
+ * @brief Sends WRITE (10) for some blocks; the caller sends their data.
+ * @param first The first block, below `256`.
+ * @param blocks How many blocks, from `1` to `255`.
  */
-void WriteBlockCommand() {
+void WriteCommand(uint32_t first, uint32_t blocks) {
   uint8_t cdb[kReadTenLength] = {kWriteTen, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-  cdb[kLbaLowByte] = kFailedBlock;
-  cdb[kLengthLowByte] = kOneBlock;
+  cdb[kLbaLowByte] = static_cast<uint8_t>(first);
+  cdb[kLengthLowByte] = static_cast<uint8_t>(blocks);
   SCSIdisk_Receive_Command(cdb, kIdentifyLun0);
 }
+
+/**
+ * @brief Sends WRITE (10) for one block at `kFailedBlock`; the caller sends the block's data.
+ */
+void WriteBlockCommand() { WriteCommand(kFailedBlock, kOneBlock); }
 
 /**
  * @brief Sends REQUEST SENSE, which fills `scsi_buffer` with the sense data.
  */
 void RequestSenseCommand() {
-  uint8_t cdb[6] = {kRequestSense, 0, 0, 0, kRequestSenseLength, 0};
+  uint8_t cdb[kSixByteLength] = {kRequestSense, 0, 0, 0, kRequestSenseLength, 0};
   SCSIdisk_Receive_Command(cdb, kIdentifyLun0);
+}
+
+/**
+ * @brief Sends TEST UNIT READY, a command without data.
+ */
+void TestUnitReadyCommand() {
+  uint8_t cdb[kSixByteLength] = {kTestUnitReady, 0, 0, 0, 0, 0};
+  SCSIdisk_Receive_Command(cdb, kIdentifyLun0);
+}
+
+/**
+ * @brief The byte all bytes of a block are sent as.
+ * @param block The block's number.
+ * @return The number modulo `kBlockByteCycle`, plus one, so never `0`.
+ */
+uint8_t BlockByte(uint32_t block) { return static_cast<uint8_t>(block % kBlockByteCycle + 1); }
+
+/**
+ * @brief Sends the data of blocks, each block's bytes `BlockByte()` of its number.
+ * @param first The first block's number.
+ * @param blocks How many blocks.
+ */
+void SendBlocks(uint32_t first, uint32_t blocks) {
+  for (uint32_t block = first; block < first + blocks; block++) {
+    for (int64_t sent = 0; sent < kBlockBytes; sent++) {
+      SCSIdisk_Receive_Data(BlockByte(block));
+    }
+  }
+}
+
+/**
+ * @brief Whether the image holds blocks as `SendBlocks()` sent them.
+ * @param first The first block's number.
+ * @param blocks How many blocks.
+ * @return `true` where the first and the last byte of each block are `BlockByte()` of its number.
+ */
+bool WrittenAsSent(uint32_t first, uint32_t blocks) {
+  for (uint32_t block = first; block < first + blocks; block++) {
+    const int64_t start = static_cast<int64_t>(block) * kBlockBytes;
+    if (prvsly_test_written_byte(start) != BlockByte(block) ||
+        prvsly_test_written_byte(start + kBlockBytes - 1) != BlockByte(block)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * @brief Whether a call of `File_Write()` wrote exactly a run of blocks.
+ * @param index The call's number since the last reset, from `0`.
+ * @param first The run's first block.
+ * @param blocks How many blocks the run has.
+ * @return `true` where the call began at the run's first block and wrote all of its blocks.
+ */
+bool WroteRun(unsigned index, uint32_t first, uint32_t blocks) {
+  return prvsly_test_write_offset(index) == static_cast<int64_t>(first) * kBlockBytes &&
+         static_cast<int64_t>(prvsly_test_write_size(index)) == static_cast<int64_t>(blocks) * kBlockBytes;
 }
 
 /**
@@ -239,6 +353,133 @@ void TestGoodReadIsGood() {
   Check(SCSIdisk_Send_Status() == kStatusGood, name, "and its status is GOOD");
 }
 
+/**
+ * @brief The blocks of a write command reach the image in one write, once its last block has come.
+ */
+void TestACommandIsOneWrite() {
+  const char *name = "one write per command";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  prvsly_test_fail_writes(false);
+  prvsly_test_reset_writes();
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  WriteCommand(kCommandStart, kCommandBlocks);
+  SendBlocks(kCommandStart, kCommandBlocks - 1);
+  Check(prvsly_test_write_count() == 0, name, "the blocks before the last are not written yet");
+  SendBlocks(kCommandStart + kCommandBlocks - 1, 1);
+  Check(prvsly_test_write_count() == 1 && WroteRun(0, kCommandStart, kCommandBlocks), name,
+        "the last block brings all of them in one write at the first");
+  Check(WrittenAsSent(kCommandStart, kCommandBlocks), name, "with every block as it was sent");
+  Check(SCSIbus.phase == PHASE_ST && SCSIdisk_Send_Status() == kStatusGood, name, "and the command ends GOOD");
+}
+
+/**
+ * @brief The longest WRITE (6) reaches the image in fewer writes than blocks,
+ *        whose runs follow each other and hold every block as it was sent.
+ */
+void TestALongCommandIsWrittenInRuns() {
+  const char *name = "long command";
+  prvsly_test_attach_hard_disk(kTarget, kLargeDiskBlocks * kBlockBytes);
+  prvsly_test_fail_writes(false);
+  prvsly_test_reset_writes();
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  uint8_t cdb[kSixByteLength] = {kWriteSix, 0, 0, 0, 0, 0};
+  cdb[kSixLbaLowByte] = static_cast<uint8_t>(kLongStart);
+  cdb[kSixLengthByte] = kSixLengthOfMost;
+  SCSIdisk_Receive_Command(cdb, kIdentifyLun0);
+  SendBlocks(kLongStart, kMostSixBlocks);
+  const unsigned writes = prvsly_test_write_count();
+  int64_t next = static_cast<int64_t>(kLongStart) * kBlockBytes;
+  for (unsigned index = 0; index < writes; index++) {
+    next = prvsly_test_write_offset(index) == next ? next + prvsly_test_write_size(index) : -1;
+  }
+  Check(writes > 0 && writes < kMostSixBlocks, name, "its blocks reach the image in fewer writes than blocks");
+  Check(next == static_cast<int64_t>(kLongStart + kMostSixBlocks) * kBlockBytes, name,
+        "each write begins where the one before ended, and together they hold all blocks");
+  Check(WrittenAsSent(kLongStart, kMostSixBlocks), name, "with every block as it was sent");
+  Check(SCSIbus.phase == PHASE_ST && SCSIdisk_Send_Status() == kStatusGood, name, "and the command ends GOOD");
+}
+
+/**
+ * @brief A run whose write fails ends its command in CHECK CONDITION with a
+ *        write error at the run's first block, as any of its blocks may be the one that failed.
+ */
+void TestAFailedRunNamesItsFirstBlock() {
+  const char *name = "failed run";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  prvsly_test_fail_writes(true);
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  WriteCommand(kFailedRunStart, kCommandBlocks);
+  SendBlocks(kFailedRunStart, kCommandBlocks - 1);
+  Check(SCSIbus.phase == PHASE_DO, name, "the blocks before the last are taken");
+  SendBlocks(kFailedRunStart + kCommandBlocks - 1, 1);
+  Check(SCSIbus.phase == PHASE_ST && SCSIdisk_Send_Status() == kStatusCheckCondition, name,
+        "after the last block, the command ends in CHECK CONDITION");
+  RequestSenseCommand();
+  Check(scsi_buffer.data[kSenseKeyByte] == kSenseMediumError && scsi_buffer.data[kSenseCodeByte] == kSenseWriteError,
+        name, "REQUEST SENSE names a write error");
+  Check(static_cast<uint32_t>(scsi_buffer.data[kSenseInfoLastByte]) == kFailedRunStart, name, "at the run's first block");
+  prvsly_test_fail_writes(false);
+}
+
+/**
+ * @brief The blocks of a write command that ends before its last block are written before the next command.
+ */
+void TestAnUnfinishedCommandIsWrittenBeforeTheNext() {
+  const char *name = "unfinished command";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  prvsly_test_fail_writes(false);
+  prvsly_test_reset_writes();
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  WriteCommand(kUnfinishedStart, kCommandBlocks);
+  SendBlocks(kUnfinishedStart, kUnfinishedBlocks);
+  Check(prvsly_test_write_count() == 0, name, "the blocks of a command that goes on are not written yet");
+  TestUnitReadyCommand();
+  Check(prvsly_test_write_count() == 1 && WroteRun(0, kUnfinishedStart, kUnfinishedBlocks), name,
+        "the next command first writes the blocks sent so far, in one write");
+  Check(WrittenAsSent(kUnfinishedStart, kUnfinishedBlocks), name, "as they were sent");
+}
+
+/**
+ * @brief The blocks of a write command that has not ended are written before their disk is ejected.
+ */
+void TestEjectWritesTheBlocksSentSoFar() {
+  const char *name = "eject";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  prvsly_test_fail_writes(false);
+  prvsly_test_reset_writes();
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  WriteCommand(kUnfinishedStart, kCommandBlocks);
+  SendBlocks(kUnfinishedStart, kUnfinishedBlocks);
+  SCSI_Eject(kTarget);
+  Check(prvsly_test_write_count() == 1 && WroteRun(0, kUnfinishedStart, kUnfinishedBlocks), name,
+        "ejecting the disk writes the blocks sent so far, in one write");
+  Check(WrittenAsSent(kUnfinishedStart, kUnfinishedBlocks), name, "as they were sent");
+}
+
+/**
+ * @brief A write command that runs over the disk's end writes the blocks
+ *        before the end, and ends in CHECK CONDITION at the first block beyond it.
+ */
+void TestBlocksBeforeTheEndAreWritten() {
+  const char *name = "over the end";
+  prvsly_test_attach_hard_disk(kTarget, kDiskBlocks * kBlockBytes);
+  prvsly_test_fail_writes(false);
+  prvsly_test_reset_writes();
+  const auto first = static_cast<uint32_t>(kDiskBlocks) - kBlocksBeforeTheEnd;
+  Check(!SCSIdisk_Select(kInitiator, kTarget), name, "the disk is selected");
+  WriteCommand(first, kOverEndBlocks);
+  SendBlocks(first, kBlocksBeforeTheEnd + 1);
+  Check(prvsly_test_write_count() == 1 && WroteRun(0, first, kBlocksBeforeTheEnd), name,
+        "the blocks before the end are written in one write");
+  Check(WrittenAsSent(first, kBlocksBeforeTheEnd), name, "as they were sent");
+  Check(SCSIbus.phase == PHASE_ST && SCSIdisk_Send_Status() == kStatusCheckCondition, name,
+        "the first block beyond the end ends the command in CHECK CONDITION");
+  RequestSenseCommand();
+  Check(scsi_buffer.data[kSenseKeyByte] == kSenseIllegalRequest && scsi_buffer.data[kSenseCodeByte] == kSenseInvalidBlock,
+        name, "REQUEST SENSE names a block beyond the end");
+  Check(scsi_buffer.data[kSenseInfoLastByte] == kDiskBlocks, name, "and that block");
+}
+
 }  // namespace
 
 int main() {
@@ -249,5 +490,11 @@ int main() {
   TestWriteReportsActivity();
   TestRequestSenseDoesNotReportActivity();
   TestGoodReadIsGood();
+  TestACommandIsOneWrite();
+  TestALongCommandIsWrittenInRuns();
+  TestAFailedRunNamesItsFirstBlock();
+  TestAnUnfinishedCommandIsWrittenBeforeTheNext();
+  TestEjectWritesTheBlocksSentSoFar();
+  TestBlocksBeforeTheEndAreWritten();
   return prvsly::test::Finish();
 }

@@ -4,16 +4,21 @@
  *
  * `scrypt$16384$8$1$<salt as hex>$<hash as hex>`: the same line the Python
  * service writes, so a card or a file made by either is read by both. The cost
- * in the line must be the cost this build uses; a line with another one is not
- * a stored hash, because the memory a check needs is the cost, and a card
- * must not be able to ask for any amount of it. Pure, so
- * `stored_hash_test.cpp` tests it on the host.
+ * in the line must be the cost the password is checked at, which is the
+ * shipped cost (`crypto::ScryptCost{}`) but in the tests that hash only on
+ * their way to something else (`kRigScryptCost` in
+ * `interface/admin-frame/frame_rig.hpp`); a line with another one is not a
+ * stored hash, because the memory a check needs is the cost, and a card must
+ * not be able to ask for any amount of it. Pure, so `stored_hash_test.cpp`
+ * tests it on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
 #ifndef PRVSLY_INTERFACE_ADMIN_ACCESS_STORED_HASH_HPP_
 #define PRVSLY_INTERFACE_ADMIN_ACCESS_STORED_HASH_HPP_
+
+#include "interface/admin-crypto/scrypt.hpp"
 
 #include <array>
 #include <cstddef>
@@ -42,19 +47,21 @@ struct StoredHash {
 /**
  * @brief Reads a stored hash from a line.
  * @param line The line, with blanks or a line end around it allowed.
+ * @param cost The cost the line has to name; the shipped cost, `crypto::ScryptCost{}`, by default.
  * @return The salt and hash, or `std::nullopt` unless the line is exactly
- *         `scrypt`, the cost this build uses, a salt of `kSaltBytes` and a hash
+ *         `scrypt`, @p cost's N, r and p, a salt of `kSaltBytes` and a hash
  *         of `kHashBytes` as lower-case hex, in six fields divided by `$`.
  */
-[[nodiscard]] std::optional<StoredHash> ParseStoredHash(std::string_view line);
+[[nodiscard]] std::optional<StoredHash> ParseStoredHash(std::string_view line, crypto::ScryptCost cost = {});
 
 /**
  * @brief Writes a stored hash as a line, without a line end.
  * @param stored The salt and the hash.
  * @param out Where the line goes.
+ * @param cost The cost the hash was made at, which the line names; the shipped cost, `crypto::ScryptCost{}`, by default.
  * @return The bytes written; `0` if the line does not fit @p out, with nothing written.
  */
-[[nodiscard]] std::size_t FormatStoredHash(const StoredHash &stored, std::span<char> out);
+[[nodiscard]] std::size_t FormatStoredHash(const StoredHash &stored, std::span<char> out, crypto::ScryptCost cost = {});
 
 }  // namespace prvsly::admin
 

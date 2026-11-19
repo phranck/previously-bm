@@ -67,7 +67,7 @@ public:
 
   /**
    * @brief What the Pi says about itself.
-   * @return Circle's name for the model, `PRVSLY_COMMIT`, the seconds since the Pi started, whether `PRVSLY_TEST_API` is on, the name of this start drawn when the platform was made, and the yields and sleeps Circle's scheduler took from a core other than 0 (`CScheduler::GetSecondaryCoreCalls()`).
+   * @return Circle's name for the model, `PRVSLY_COMMIT`, the seconds since the Pi started, whether `PRVSLY_TEST_API` is on, the name of this start drawn when the platform was made, and the yields, sleeps and waits for a set event Circle's scheduler took from a core other than 0 (`CScheduler::GetSecondaryCoreCalls()`).
    */
   [[nodiscard]] admin::MachineFacts Facts() const override;
 

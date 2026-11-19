@@ -89,9 +89,9 @@ struct SystemState {
 /**
  * @brief Writes the whole state as the one JSON object `GET /api/test/system-state` answers, both clocks included.
  *
- * Its `kernel` object ends with `secondary_core_scheduler_calls`, the yields and sleeps the tasks' scheduler took from
- * another core since the machine started (`MachineFacts::secondary_core_scheduler_calls`). Anything but `0` there is
- * a fault in the kernel, and `tests/pi/checks.py` fails on it. Its `network` member, after `speed` and from the same
+ * Its `kernel` object ends with `secondary_core_scheduler_calls`, the yields, sleeps and waits for a set event the
+ * tasks' scheduler took from another core since the machine started (`MachineFacts::secondary_core_scheduler_calls`).
+ * Anything but `0` there is a fault in the kernel, and `tests/pi/checks.py` fails on it. Its `network` member, after `speed` and from the same
  * reading, holds `slirp`, the frames between the NeXT's Ethernet chip and SLiRP since SLiRP last started, and
  * `ethernet`, the chip's connection, whether its receiver is copying a frame, its registers as numbers and its
  * buffers' bytes (`machine::NetworkReading`), so a start that stops on its network shows which side stopped; `null`

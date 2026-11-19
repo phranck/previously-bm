@@ -54,6 +54,13 @@ public:
   /** @brief Does nothing, as the test drives the task explicitly. */
   void Yield() {}
 
+  /**
+   * @brief Does nothing, as every call of the test runs on core 0, where Circle's check passes.
+   * @param operation How Circle's panic names the call, such as `"Terminate"`; unused.
+   * @param caller The return address the panic names; unused.
+   */
+  void PanicOnSecondaryCore([[maybe_unused]] const char *operation, [[maybe_unused]] const void *caller) {}
+
   /** @brief Runs the registered task once and deletes it after termination. */
   void RunNext() {
     CTask *task = m_pTask;

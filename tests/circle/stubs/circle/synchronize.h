@@ -4,7 +4,8 @@
 // Stands in for Circle's `synchronize.h` in the host tests of
 // `tests/circle/`. The heap allocator needs only the cache line length its
 // blocks are aligned to, the network code the level its spin locks run at,
-// and the property tags the two barriers around the firmware's buffer.
+// and the property tags the barriers around the firmware's buffer and around
+// their note that a core is in a request, and the level they are called at.
 // Circle's own header has the Arm barriers, which the host can't build, so
 // the stand-in's are the host's memory fences.
 //
@@ -24,6 +25,13 @@ inline void DataSyncBarrier() { std::atomic_thread_fence(std::memory_order_seq_c
 /// @brief Circle's barrier before reading what the firmware wrote, here a full
 /// fence. `CBcmPropertyTags::GetTags()` calls it before it reads the answer.
 inline void DataMemBarrier() { std::atomic_thread_fence(std::memory_order_seq_cst); }
+
+/// @brief Circle's barrier that keeps the compiler from moving memory accesses
+/// across it, here a fence for the calling thread alone, as an interrupt
+/// handler runs on the core it interrupted. `CBcmPropertyTags::GetTags()`
+/// calls it after it notes that its core is in a request and before it clears
+/// that note.
+inline void CompilerBarrier() { std::atomic_signal_fence(std::memory_order_seq_cst); }
 
 /// @brief The longest data cache line on AArch64: `64` bytes, as Circle's
 /// `synchronize64.h` defines it for the Pi 4 and 5. The heap allocator
@@ -49,5 +57,21 @@ inline void DataMemBarrier() { std::atomic_thread_fence(std::memory_order_seq_cs
 /// `synchronize.h` names it: `1`. Circle's spin lock takes it when no level
 /// is given.
 #define IRQ_LEVEL 1
+
+/// @brief The level code runs at in a fast interrupt handler, as Circle's
+/// `synchronize.h` names it: `2`.
+#define FIQ_LEVEL 2
+
+/// The level `CurrentExecutionLevel()` reports on the calling thread, which
+/// stands for a core: `TASK_LEVEL`, `IRQ_LEVEL` or `FIQ_LEVEL`; `TASK_LEVEL`
+/// by default. The property tag test sets it to stand for an interrupt
+/// handler, or for a task with its interrupts disabled.
+inline thread_local unsigned g_nExecutionLevel = TASK_LEVEL;
+
+/// @brief Circle's `CurrentExecutionLevel()`, which reads the interrupt masks
+/// of the calling core. `CBcmPropertyTags::GetTags()` asks it whether it may
+/// log a call it refuses, which it does below `FIQ_LEVEL`.
+/// @return `g_nExecutionLevel` of the calling thread.
+inline unsigned CurrentExecutionLevel() { return g_nExecutionLevel; }
 
 #endif  // PRVSLY_TOOLS_PATCHES_SYNCHRONIZE_H_

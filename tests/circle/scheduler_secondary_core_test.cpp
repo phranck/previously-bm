@@ -842,13 +842,14 @@ void TestCallersBeyondTheLimit() {
 }  // namespace
 
 /**
- * @brief Takes a task's stack from the host's heap, for the stack of a task
- *        created with the checked constructor, which no case here uses.
+ * @brief Takes a task's stack from the host's heap, which `task.cpp` asks for
+ *        every task.
  * @param size The bytes to allocate.
  * @param type The heap; unused, the host has one.
+ * @param may_fail Whether the caller handles `0`; unused, the host's heap does not fail here.
  * @return The block; `0` if the host has no memory left.
  */
-void *CMemorySystem::HeapAllocate(size_t size, [[maybe_unused]] int type) {
+void *CMemorySystem::HeapAllocate(size_t size, [[maybe_unused]] int type, [[maybe_unused]] boolean may_fail) {
   return std::malloc(size);  // NOLINT(cppcoreguidelines-no-malloc): pairs with HeapFree()
 }
 

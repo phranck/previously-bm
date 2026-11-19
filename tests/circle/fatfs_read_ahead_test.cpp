@@ -57,10 +57,11 @@ bool s_heap_fails = false;
  * @brief The heap a drive's read-ahead buffer comes from.
  * @param size The bytes to allocate.
  * @param type The heap, which the test does not tell apart.
+ * @param may_fail Whether the caller handles `0`, which the test does not tell apart.
  * @return The block; `0` while `s_heap_fails` is `true`. A drive keeps its
  * block for good, as `diskio.cpp` does, so none is given back.
  */
-void *CMemorySystem::HeapAllocate(size_t size, [[maybe_unused]] int type) {
+void *CMemorySystem::HeapAllocate(size_t size, [[maybe_unused]] int type, [[maybe_unused]] boolean may_fail) {
   if (s_heap_fails) {
     return nullptr;
   }

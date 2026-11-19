@@ -447,8 +447,9 @@ $(OUT)/tests/circle/timer_clock_ticks_test: tests/circle/timer_clock_ticks_test.
 # The task test runs Circle's real lib/sched/task.cpp as Circle builds it
 # where an application uses no C++ standard library (STDLIB_SUPPORT 1,
 # Circle's default), which is without the library's headers (-nostdinc++).
-# The scheduler and its event are the stand-ins of tests/circle/task_stubs/,
-# and the test itself is the heap that tests/circle/heap_stubs/ declares.
+# The scheduler, its event and the logger are the stand-ins of
+# tests/circle/task_stubs/, and the test itself is the heap that
+# tests/circle/heap_stubs/ declares.
 CUSTOM_TESTS += tests/circle/task_without_stdlib_test
 CIRCLE_TASK_FLAGS := -Itests/circle/task_stubs $(CIRCLE_HEAP_STUB_FLAGS) -isystem $(CIRCLE_COPY)/include \
                      -DAARCH=64 -DRASPPI=5 -DSTDLIB_SUPPORT=1 $(CIRCLE_OPTION_DEFINES)
@@ -460,12 +461,12 @@ $(OUT)/tests/circle/task_without_stdlib.o: $(CIRCLE_COPY)/.copied $(CIRCLE_TASK_
 	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TASK_FLAGS) $(CIRCLE_WARNINGS) -nostdinc++ \
 		-c -o $@ $(CIRCLE_COPY)/lib/sched/task.cpp
 
-$(OUT)/tests/circle/task_without_stdlib_test: tests/circle/task_without_stdlib_test.cpp \
+$(OUT)/tests/circle/task_without_stdlib_test: tests/circle/task_without_stdlib_test.cpp tests/circle/task_stubs/logger.cpp \
     $(OUT)/tests/circle/task_without_stdlib.o $(OUT)/tests/circle/tcp/lib/string.o $(CIRCLE_ASSERT_OBJECT) \
     $(CIRCLE_TASK_HEADERS) core/testing/check.hpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TASK_FLAGS) -o $@ $< $(OUT)/tests/circle/task_without_stdlib.o \
-		$(OUT)/tests/circle/tcp/lib/string.o $(CIRCLE_ASSERT_OBJECT)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TASK_FLAGS) -o $@ $< tests/circle/task_stubs/logger.cpp \
+		$(OUT)/tests/circle/task_without_stdlib.o $(OUT)/tests/circle/tcp/lib/string.o $(CIRCLE_ASSERT_OBJECT)
 endif
 
 .PHONY: FORCE

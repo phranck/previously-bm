@@ -3,7 +3,7 @@
 a stylesheet's :root rules become constants named after their properties,
 nothing else does, a property declared twice must agree with itself, and
 a kit file is read out of this tree, a changed header replaces its file
-whole, and the kit's stylesheet keeps a notification message's line
+whole, an unchanged one takes the current time, and the kit's stylesheet keeps a notification message's line
 breaks, where the kernel breaks its lines too.
 
     python3 scripts/build/kit_tokens_test.py
@@ -22,6 +22,9 @@ import kit_tokens
 MESSAGE_RULE = re.compile(r"nx-notification \.message\s*\{([^}]*)\}")
 # The declaration that keeps a message's line breaks, each starting a line.
 KEEPS_LINE_BREAKS = re.compile(r"white-space\s*:\s*pre-line\s*(;|$)")
+# A file time long past, in nanoseconds since 1970: 2001-09-09, older than
+# any time a build writes, so a file set to it reads as made before its inputs.
+AN_OLD_TIME_NS = 1_000_000_000_000_000_000
 
 STYLESHEET = """
 /* --ignored: #123456; in a comment */
@@ -148,13 +151,21 @@ class WriteTest(unittest.TestCase):
             self.assertEqual(written.read(), "new\n")
         self.assertEqual(os.listdir(self.folder.name), ["header.hpp"])
 
-    def test_an_unchanged_header_leaves_its_file(self):
-        """A header that holds the text already keeps its file and its time."""
+    def test_an_unchanged_header_takes_the_current_time(self):
+        """A header that holds the text already stays the same file and takes
+        the current time. make ran the generator because an input is newer
+        than the header, so the header has to be newer afterwards, or make -q,
+        which release_inputs.py asks before a card, never finds the kernel
+        current."""
         kit_tokens.write_if_changed(self.path, "same\n")
+        os.utime(self.path, ns=(AN_OLD_TIME_NS, AN_OLD_TIME_NS))
         before = os.stat(self.path)
         kit_tokens.write_if_changed(self.path, "same\n")
         after = os.stat(self.path)
-        self.assertEqual((before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns))
+        self.assertEqual(before.st_ino, after.st_ino)
+        self.assertGreater(after.st_mtime_ns, before.st_mtime_ns)
+        with open(self.path, encoding="utf-8") as written:
+            self.assertEqual(written.read(), "same\n")
 
 
 class KitTest(unittest.TestCase):

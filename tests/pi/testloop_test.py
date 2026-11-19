@@ -149,6 +149,13 @@ ROTATED_LOG = "Nov 11 07:32:08.87 prvsly: %s\n" % testloop.SWITCHED_OFF
 # What deploy() prints without a shutdown where NeXTSTEP is not shut down
 # cleanly.
 NOT_SHUT_DOWN_LINE = "NeXTSTEP is not shut down: its next start checks the disk."
+# The models the test Pis' status names (/api/status): next4's, next5's and
+# next500's, as each answered on 2026-11-19, and one of a board Previously
+# has no kernel for.
+MODEL_PI4 = "Raspberry Pi 4 Model B"
+MODEL_PI5 = "Raspberry Pi 5"
+MODEL_PI500 = "Raspberry Pi 500"
+MODEL_WITHOUT_KERNEL = "Raspberry Pi 3 Model B"
 # A kernel's file named for no Pi, as a scratch series named one.
 UNLOADED_KERNEL = "div2.img"
 # The reason the admin gives a native action while an earlier request waits
@@ -721,6 +728,20 @@ class PutTest(Quick):
             testloop.put(admin.host, kernel_file.name)
             sent = [call for call in admin.calls if call[1].partition("?")[0] == KERNEL_ROUTE]
         self.assertEqual([(call[0], call[1], call[2]) for call in sent], [("POST", KERNEL_ROUTE, kernel)])
+
+
+class BoardTest(unittest.TestCase):
+    """The board and kernel file of each test Pi, by the model its status names."""
+
+    def test_each_test_pi_gets_its_boards_kernel(self):
+        for model, expected in ((MODEL_PI4, ("4", "previously-pi4.img")), (MODEL_PI5, ("5", "previously-pi5.img")),
+                                (MODEL_PI500, ("5", "previously-pi5.img"))):
+            with self.subTest(model=model):
+                self.assertEqual(testloop.board(model), expected)
+
+    def test_a_model_without_a_kernel_is_refused(self):
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.board(MODEL_WITHOUT_KERNEL)
 
 
 class DeployTest(Quick):

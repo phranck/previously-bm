@@ -14,7 +14,7 @@ HOST is a name or an address with an optional :PORT; the admin's port,
 PRVSLY_ADMIN_PASSWORD where that is set, or the first line of the file
 PRVSLY_ADMIN_PASSWORD_FILE names. Without either it is the first line of
 ~/.local/share/previously/test-admin-password (DEFAULT_PASSWORD_FILE),
-which holds the password the test Pis next4 and next5 take. A test that
+which holds the password the test Pis (pilock.HOSTS) take. A test that
 changes a Pi's password sets it back to that one before it releases the
 Pi's lease. A Pi that has no password yet takes it from claim.
 
@@ -98,8 +98,11 @@ USAGE_F12 = 0x45  # the F12 menu's key, which closes it wherever its focus is
 USAGE_RETURN = 0x28
 USAGE_ESCAPE = 0x29
 
-# Each Pi by the model name /api/status gives: its RASPPI (Circle's
-# Config.mk) and the kernel file its firmware loads (sdcard/config.txt).
+# Each Pi by the start of the model name /api/status gives: its RASPPI
+# (Circle's Config.mk) and the kernel file its firmware loads
+# (sdcard/config.txt). board() compares the start, so the Pi 500, which
+# names itself `Raspberry Pi 500`, takes the Pi 5's kernel, as its firmware
+# does under `[pi5]`.
 BOARDS = {
     "Raspberry Pi 5": ("5", "previously-pi5.img"),
     "Raspberry Pi 4": ("4", "previously-pi4.img"),
@@ -266,7 +269,7 @@ DEFAULT_ADMIN_PORT = 8810
 # the second names holds it on its first line (admin_password()).
 PASSWORD_VARIABLE = "PRVSLY_ADMIN_PASSWORD"
 PASSWORD_FILE_VARIABLE = "PRVSLY_ADMIN_PASSWORD_FILE"
-# The file that holds the password the test Pis next4 and next5 take, on its
+# The file that holds the password the test Pis (pilock.HOSTS) take, on its
 # first line: `~/.local/share/previously/test-admin-password`. admin_password()
 # reads it where neither variable is set, so every session signs in with the
 # same password without being told where it is.

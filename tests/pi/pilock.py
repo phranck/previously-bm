@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Shares the test Pis between sessions: first come, first served, with a lease.
 
-    pilock.py run --who NAME --host next4|next5 [--lease MINUTES] [--wait SECONDS] -- COMMAND ...
-    pilock.py acquire --who NAME [--host next4|next5|any] [--lease MINUTES] [--wait SECONDS]
+    pilock.py run --who NAME --host next4|next5|next500 [--lease MINUTES] [--wait SECONDS] -- COMMAND ...
+    pilock.py acquire --who NAME [--host next4|next5|next500|any] [--lease MINUTES] [--wait SECONDS]
     pilock.py release HOST --who NAME [--token TOKEN]
     pilock.py extend HOST --who NAME [--token TOKEN] [--lease MINUTES]
     pilock.py status
@@ -55,7 +55,11 @@ LOCK_ROOT = "/tmp/pi-locks"
 QUEUE_FOLDER = ".queue"
 MUTEX_FILE = ".mutex"
 OWNER_FILE = "owner"
-HOSTS = ("next4", "next5")
+# The test Pis, by the first label of the name each answers to: `next4`, the
+# Pi 4; `next5`, the Pi 5; `next500`, the Pi 500 (Ethernet, no display
+# attached). pi_name() compares the whole label, so `next500` never stands
+# for `next5`. A session that asks for ANY_HOST may get any of them.
+HOSTS = ("next4", "next5", "next500")
 ANY_HOST = "any"
 # The environment variable through which "run" gives its command its lease token.
 TOKEN_VARIABLE = "PILOCK_TOKEN"

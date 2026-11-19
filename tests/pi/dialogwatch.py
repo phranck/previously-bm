@@ -41,8 +41,11 @@ import pilock
 import screens
 import testloop
 
-# The test Pis, by the names their router gives them.
-HOSTS = ("next4.fritz.box", "next5.fritz.box")
+# The domain the router gives the test Pis' names: `.fritz.box`.
+ROUTER_DOMAIN = ".fritz.box"
+# The test Pis, by the names their router gives them: each of pilock.HOSTS
+# with ROUTER_DOMAIN, such as `next4.fritz.box`.
+HOSTS = tuple(name + ROUTER_DOMAIN for name in pilock.HOSTS)
 # The least time between two looks at a Pi's screen, in seconds: `3`. A
 # screenshot is 2.8 MB (testloop.py) and the Pi's admin serves one request at
 # a time, so a Pi 4 that needs 8 to 48 seconds for a screenshot would be busy

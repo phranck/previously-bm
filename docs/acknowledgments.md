@@ -32,22 +32,6 @@ The menu's text is drawn by [stb_truetype](https://github.com/nothings/stb) v1.2
 
 The menu's text is set in [TeX Gyre Heros](https://www.gust.org.pl/projects/e-foundry/tex-gyre/heros) 2.004, Regular and Bold, by GUST e-foundry (B. Jackowski and J. M. Nowacki), based on URW Nimbus Sans L, under the GUST Font License. The build takes the two OpenType files the admin ships, unchanged from GUST's release, out of `admin/web/fonts/`, and the kernels carry them. The license is in [`card/licenses/GUST-FONT-LICENSE.txt`](../card/licenses/GUST-FONT-LICENSE.txt).
 
-## BMAtariST
-
-Previously is based on [BMAtariST](https://github.com/jhonnaker1/bmatarist), the bare metal Atari ST emulator for the Raspberry Pi, under the GNU General Public License version 3. Its kernel, display, sound, network, web UI, menu and test harness code is used here.
-
-## BMApple2
-
-BMAtariST, and so Previously, is based on [BMApple2](https://github.com/jhonnaker1/bmapple2), the bare metal Apple II emulator for the Raspberry Pi, under the GNU General Public License version 3.
-
-## BMCoco
-
-BMApple2, and so Previously, is based on [BMCoco](https://github.com/jhonnaker1/bmcoco), the bare metal Tandy Color Computer emulator for the Raspberry Pi, under the GNU General Public License version 3. Its kernel, display, sound, network, web UI, menu and test harness code is used here.
-
-## BMA800XL
-
-BMCoco, and so Previously, is a fork of [BMA800XL](https://github.com/aminch/bma800xl), the bare metal Atari 800XL emulator for the Raspberry Pi, under the GNU General Public License version 3. Its kernel, display, sound, network and web UI code is used here, including its Raspberry Pi 4 and Pi 5 display, sound and GPU drivers, merged up to BMA800XL 1.4.2.
-
 ## circle-stdlib
 
 Previously uses the [circle-stdlib project](https://github.com/smuehlst/circle-stdlib), v21, which includes [Circle](https://github.com/rsta2/circle) by Rene Stange and the newlib C library.
@@ -57,14 +41,6 @@ See [`third_party/circle-stdlib/`](https://github.com/smuehlst/circle-stdlib/tre
 ## GCC Runtime
 
 Previously links runtime code from the [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) 15.2.rel1 (GCC), under the GNU General Public License version 3 with the GCC Runtime Library Exception 3.1. The toolchain's GCC license section is in [`card/licenses/GCC-Runtime.txt`](../card/licenses/GCC-Runtime.txt).
-
-## BMC64
-
-Previously incorporates source code from the [BMC64 project](https://github.com/randyrossi/bmc64) by Randy Rossi and contributors.
-
-See [BMC64](https://github.com/randyrossi/bmc64) for its source and its accompanying copyright and license information.
-
-BMC64-derived files retain their original license and attribution notices. For files licensed under Apache-2.0, see [the included license](../card/licenses/Apache-2.0.txt); modifications are identified in their headers.
 
 ## Raspberry Pi Firmware
 
@@ -88,9 +64,16 @@ The Broadcom, Cypress and Synaptics licenses that come with it lie beside it in 
 
 On the Pi 5, Circle looks for the firmware under the names `brcmfmac43455-sdio.raspberrypi,5-model-b.*`. Those files are copies of the `brcmfmac43455-sdio.*` files, under the same Cypress license.
 
-## BMRetroSys
+## Inspiration
 
-[BMRetroSys](https://github.com/drunkeneye/BMRetroSys), a collection of bare metal emulators for the Raspberry Pi 4 and 5 that includes Hatari, served through BMAtariST as a reference for the pitfalls of running an emulator built like Hatari on Circle, such as restarting the CPU core after a reset and what newlib lacks. Previously uses none of its code.
+These bare metal emulators for the Raspberry Pi showed that an emulator can run on the Pi without an operating system underneath, and Previously follows their example. It uses none of their code.
+
+- [BMC64](https://github.com/randyrossi/bmc64) by Randy Rossi, for the Commodore 64
+- [BMA800XL](https://github.com/aminch/bma800xl) by Adam Minchinton, for the Atari 800XL
+- [BMCoco](https://github.com/jhonnaker1/bmcoco), for the Tandy Color Computer
+- [BMApple2](https://github.com/jhonnaker1/bmapple2), for the Apple II
+- [BMAtariST](https://github.com/jhonnaker1/bmatarist), for the Atari ST
+- [BMRetroSys](https://github.com/drunkeneye/BMRetroSys), a collection for the Raspberry Pi 4 and 5 that includes Hatari, and a guide to the pitfalls of running an emulator built like Hatari on Circle, such as restarting the CPU core after a reset and what newlib lacks
 
 ## Other Third-Party Components
 

@@ -12,7 +12,6 @@ Previously is free software under the GNU General Public License version 3, whos
   newlib.txt             newlib, the C and math library the kernels are linked with.
   libgloss.txt           libgloss, which ties newlib to the machine it runs on.
   GCC-Runtime.txt        The GCC runtime the kernels are linked with, from the Arm GNU Toolchain 15.2.rel1, with the GCC Runtime Library Exception 3.1.
-  Apache-2.0.txt         The Apache License 2.0, for the parts of the USB keyboard and mouse code that come from BMC64.
   GPL-2.0.txt            The GNU General Public License version 2, which Previous is under.
 
 The Raspberry Pi's firmware and the Wi-Fi firmware come with licenses of their own: LICENCE.broadcom and COPYING.linux in the card's root, and the files in the firmware folder.

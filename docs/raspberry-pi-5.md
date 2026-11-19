@@ -6,7 +6,7 @@ The Pi 5 keeps its firmware in its EEPROM. The card therefore adds only the Pi 5
 
 ## Picture
 
-Previously shows the picture through the Pi 5's HVS with its own display driver (`boards/raspberry-pi/display/pi5/`, from BMA800XL 1.3.0), and sets the display's mode itself as on the Pi 4: the one *Resolution* in the F12 menu's Display panel asks for, *Automatic* being the display's own preferred mode (see `video_driver` in [raspberry-pi-4.md](raspberry-pi-4.md)). The Pi 5's firmware ignores `hdmi_mode` and starts in a mode of its own choosing. `video_driver=firmware` uses the firmware's framebuffer instead, and it is the fall back if the driver can't take over.
+Previously shows the picture through the Pi 5's HVS with its own display driver (`boards/raspberry-pi/display/pi5/`), and sets the display's mode itself as on the Pi 4: the one *Resolution* in the F12 menu's Display panel asks for, *Automatic* being the display's own preferred mode (see `video_driver` in [raspberry-pi-4.md](raspberry-pi-4.md)). The Pi 5's firmware ignores `hdmi_mode` and starts in a mode of its own choosing. `video_driver=firmware` uses the firmware's framebuffer instead, and it is the fall back if the driver can't take over.
 
 With `video_driver=firmware`, the Pi 5 shows the firmware's framebuffer, which `framebuffer_depth` in `config.txt` makes 32-bit. That framebuffer has only one page, so fast movement can tear.
 

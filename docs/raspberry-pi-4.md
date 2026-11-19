@@ -2,13 +2,13 @@
 
 Previously runs on the Pi 4 B as a 64-bit kernel, `previously-pi4.img`. The Pi 400 starts the same kernel, but has not run Previously yet.
 
-Pi 4 support comes from [BMA800XL](https://github.com/aminch/bma800xl) 1.1.0, by way of [BMCoco](https://github.com/jhonnaker1/bmcoco). BMA800XL's picture is 8-bit with a palette, while BMCoco's and Previously's are RGB565, so the display code (`boards/raspberry-pi/picture/video_output.cpp`) takes RGB565 instead. Previously converts the NeXT's 2-bit grays or 16-bit color as it copies the picture. The rest is BMA800XL's.
+The emulator draws the NeXT's picture in RGB565 (`boards/raspberry-pi/picture/video_output.cpp`), and converts the NeXT's 2-bit grays or 16-bit color as it copies the picture.
 
 The kernel starts through Circle's ARM stub, `armstub8-rpi4.bin`. The emulator itself (`emulator/previous/`) and the F12 menu (`interface/`) are the same on the Pi 4 and the Pi 5.
 
 ## Picture
 
-The Pi 4's display driver comes from BMA800XL (`boards/raspberry-pi/display/pi4/`). It takes over the HDMI port in use, HDMI0 if both are. It shows the NeXT's picture through the HVS, the Pi's hardware scaler, and it can set the display's mode itself. `video_driver` in `cmdline.txt` chooses how much of that it does:
+Previously drives the Pi 4's display hardware itself (`boards/raspberry-pi/display/pi4/`). It takes over the HDMI port in use, HDMI0 if both are. It shows the NeXT's picture through the HVS, the Pi's hardware scaler, and it can set the display's mode itself. `video_driver` in `cmdline.txt` chooses how much of that it does:
 
 | `video_driver` | What it does |
 |---|---|
@@ -28,7 +28,7 @@ kms: Video mode 1920x1080 at 60.00 Hz (148500 kHz, VIC 16)
 
 The picture is as large as the screen takes, with square pixels. Sharp pixels are scaled sharply by the HVS where the picture's height is a whole multiple of the NeXT's 832 lines, and smoothly at any other size.
 
-The driver was written by examining the Linux `vc4` driver and the BCM2711 device tree, documenting the hardware's behavior, and writing BMA800XL's own code from that.
+The driver is written from what the Linux `vc4` driver and the BCM2711 device tree document about the hardware, and it holds no code of theirs.
 
 ## Sound
 

@@ -40,34 +40,44 @@ $(OUT)/emulator/previous/machine/requests_threads_test: $(emulator/previous/mach
 		$(emulator/previous/machine/requests_test.sources)
 endif
 
-# The 68040's instruction fetch takes the page of the last fetch from its page
-# cache before it matches the transparent translation registers
-# (patches/previous/mmu_page_caches_first.diff). cpummu.c is C, so its test is
+# The 68040's instruction fetch matches the transparent translation registers
+# as the registers give it, after every write of one by MOVEC or by the
+# debugger (patches/previous/mmu_ttr_table.diff). cpummu.c is C, so its test is
 # a custom rule, as scsi.c's (emulator/previous/host/module.mk): a copy of
-# cpummu.c and cpummu.h with the patches that change them applied, as the build
+# cpummu.c, cpummu.h and newcpu_common.c, whose val_move2c2() is the
+# debugger's write, with the patches that change them applied, as the build
 # applies them (scripts/build/previous_patches.mk), compiled with Previous's
-# own flags (scripts/build/previous_flags.mk) and function sections. The copy's
-# mmu_match_ttr_ins() is named prvsly_test_real_mmu_match_ttr_ins(), so the
-# stand-ins of mmu_fetch_test_stubs.c count the matches of the fetches they
-# make. Dead stripping leaves out what neither the fetches nor the table walk
-# reach.
+# own flags (scripts/build/previous_flags.mk) and function sections. Dead
+# stripping leaves out what neither the fetches, the table walk nor the
+# debugger's write reach.
 ifdef HOST_TESTS
-MMU_FETCH_TEST_FILES := cpu/cpummu.c cpu/cpummu.h
+MMU_FETCH_TEST_FILES := cpu/cpummu.c cpu/cpummu.h cpu/newcpu_common.c
 MMU_FETCH_TEST_PATCHES := $(sort $(foreach file,$(MMU_FETCH_TEST_FILES),$(call prvsly_patches_changing,$(file))))
 MMU_FETCH_TEST_COPY := $(OUT)/emulator/previous/machine/cpummu
 MMU_FETCH_TEST_C := $(MMU_FETCH_TEST_COPY)/src/cpu/cpummu.c
+MMU_FETCH_TEST_COMMON_C := $(MMU_FETCH_TEST_COPY)/src/cpu/newcpu_common.c
 MMU_FETCH_TEST_FLAGS := $(PREVIOUS_CFLAGS) -ffunction-sections -fdata-sections -include $(PRVSLY_PREVIOUS_PREFIX) \
                         -I $(MMU_FETCH_TEST_COPY)/src/cpu $(PREVIOUS_SOURCE_INCLUDES) -iquote .
-MMU_FETCH_TEST_OBJECTS := $(OUT)/emulator/previous/machine/cpummu.o $(OUT)/emulator/previous/machine/mmu_fetch_test_stubs.o
+MMU_FETCH_TEST_OBJECTS := $(OUT)/emulator/previous/machine/cpummu.o $(OUT)/emulator/previous/machine/newcpu_common.o \
+                          $(OUT)/emulator/previous/machine/mmu_fetch_test_stubs.o
 CUSTOM_TESTS += emulator/previous/machine/mmu_fetch_test
 emulator/previous/machine/mmu_fetch_test.sources := emulator/previous/machine/mmu_fetch_test.cpp
 
 $(MMU_FETCH_TEST_C): $(call prvsly_patched_copy_inputs,$(MMU_FETCH_TEST_COPY),$(MMU_FETCH_TEST_FILES),$(MMU_FETCH_TEST_PATCHES))
 	@$(call prvsly_patched_copy,$(MMU_FETCH_TEST_COPY),$(MMU_FETCH_TEST_FILES),$(MMU_FETCH_TEST_PATCHES))
 
+# The one copy holds every file of MMU_FETCH_TEST_FILES, so newcpu_common.c is
+# there once cpummu.c is.
+$(MMU_FETCH_TEST_COMMON_C): $(MMU_FETCH_TEST_C) ;
+
 $(OUT)/emulator/previous/machine/cpummu.o: $(MMU_FETCH_TEST_C) $(PRVSLY_PREVIOUS_PREFIX) emulator/previous/machine/module.mk
 	@mkdir -p $(dir $@)
-	$(CC) $(MMU_FETCH_TEST_FLAGS) -Dmmu_match_ttr_ins=prvsly_test_real_mmu_match_ttr_ins -c -o $@ $(MMU_FETCH_TEST_C)
+	$(CC) $(MMU_FETCH_TEST_FLAGS) -c -o $@ $(MMU_FETCH_TEST_C)
+
+$(OUT)/emulator/previous/machine/newcpu_common.o: $(MMU_FETCH_TEST_COMMON_C) $(PRVSLY_PREVIOUS_PREFIX) \
+                                                  emulator/previous/machine/module.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(MMU_FETCH_TEST_FLAGS) -c -o $@ $(MMU_FETCH_TEST_COMMON_C)
 
 $(OUT)/emulator/previous/machine/mmu_fetch_test_stubs.o: emulator/previous/machine/mmu_fetch_test_stubs.c \
                                                         emulator/previous/machine/mmu_fetch_test.h $(MMU_FETCH_TEST_C) \

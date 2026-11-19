@@ -1,14 +1,13 @@
 //
 // mmu_fetch_test_stubs.c
 //
-// What mmu_fetch_test links the 68040's MMU with (src/cpu/cpummu.c and
-// src/cpu/cpummu.h, with the patches that change them): the CPU's registers
-// and settings, a physical memory with the page tables of one translated
-// page, and the log. Its functions start that MMU, fetch through the patched
-// mmu_get_iword() and mmu_get_ilong(), set an instruction TTR as MOVEC does,
-// and count the matches of the instruction TTRs. The test build of cpummu.c
-// names its own mmu_match_ttr_ins() prvsly_test_real_mmu_match_ttr_ins(), so
-// the fetches compiled here call the counting mmu_match_ttr_ins() below.
+// What mmu_fetch_test links the 68040's MMU with (src/cpu/cpummu.c,
+// src/cpu/cpummu.h and src/cpu/newcpu_common.c, with the patches that change
+// them): the CPU's registers and settings, a physical memory with the page
+// tables of one translated page, and the log. Its functions start that MMU,
+// set an instruction TTR as MOVEC and as the debugger do, fetch through the
+// patched mmu_get_iword() and mmu_get_ilong(), and match an address against
+// the instruction TTRs as a fetch does and as the registers themselves give it.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
@@ -83,12 +82,6 @@ uae_u8 ce_cachable[65536];
 
 /// The physical memory, all zero until `prvsly_test_mmu_start()` fills it.
 static uae_u8 s_memory[TEST_MEMORY_BYTES];
-/// How often a fetch compiled here matched the instruction TTRs since the
-/// last start; `0` at the start.
-static unsigned s_ttr_matches = 0;
-
-/// The test build's name of cpummu.c's own `mmu_match_ttr_ins()`.
-int prvsly_test_real_mmu_match_ttr_ins(uaecptr addr, bool super);
 
 /**
  * @brief The offset in `s_memory` of a physical address: the address modulo
@@ -139,19 +132,6 @@ void (*x_phys_put_word)(uaecptr, uae_u32) = NULL;
 void (*x_phys_put_long)(uaecptr, uae_u32) = test_put_long;
 
 /**
- * @brief The instruction TTRs' match that the fetches compiled here call:
- *        counts it, and asks cpummu.c's own.
- * @param addr The logical address fetched from.
- * @param super Whether the fetch is the supervisor's.
- * @return What cpummu.c's own gives: `TTR_NO_MATCH`, `TTR_NO_WRITE` or
- *         `TTR_OK_MATCH`.
- */
-int mmu_match_ttr_ins(uaecptr addr, bool super) {
-  ++s_ttr_matches;
-  return prvsly_test_real_mmu_match_ttr_ins(addr, super);
-}
-
-/**
  * @brief Fills every even offset of a page of the physical memory with a word.
  * @param page The page's physical address, aligned to `TEST_PAGE_BYTES`.
  * @param word The word, from `0` to `0xFFFF`.
@@ -169,8 +149,7 @@ static void fill_page(uaecptr page, uae_u32 word) {
  *        `mmu_fill_atc()` walks them, pages of 4 KB, and an empty page cache.
  *
  * The translated page holds `PRVSLY_TEST_TRANSLATED_WORD`, and the logical page's
- * own physical address `PRVSLY_TEST_TRANSPARENT_WORD`. The count of matches starts
- * at `0`.
+ * own physical address `PRVSLY_TEST_TRANSPARENT_WORD`.
  */
 void prvsly_test_mmu_start(void) {
   memset(s_memory, 0, sizeof s_memory);
@@ -188,13 +167,12 @@ void prvsly_test_mmu_start(void) {
   fill_page(PRVSLY_TEST_LOGICAL_PAGE, PRVSLY_TEST_TRANSPARENT_WORD);
   mmu_tt_modified();
   mmu_set_tc(MMU_TCR_E);
-  s_ttr_matches = 0;
 }
 
 /**
  * @brief Sets an instruction TTR as MOVEC does (`newcpu_common.c`): keeps the
  *        bits of `TEST_MOVEC_TTR_MASK` and announces it (`mmu_tt_modified()`).
- * @param which `0` for ITT0, any other for ITT1.
+ * @param which `PRVSLY_TEST_ITT0` for ITT0, any other for ITT1.
  * @param value The value written.
  */
 void prvsly_test_set_itt(int which, uint32_t value) {
@@ -205,6 +183,14 @@ void prvsly_test_set_itt(int which, uint32_t value) {
   }
   mmu_tt_modified();
 }
+
+/**
+ * @brief Sets an instruction TTR through the debugger's `val_move2c2()`, with
+ *        the register number MOVEC gives it (`TTR_I0` or `TTR_I1`).
+ * @param which `PRVSLY_TEST_ITT0` for ITT0, any other for ITT1.
+ * @param value The value written, whole.
+ */
+void prvsly_test_debugger_set_itt(int which, uint32_t value) { val_move2c2(which == PRVSLY_TEST_ITT0 ? TTR_I0 : TTR_I1, value); }
 
 /**
  * @brief Fetches a word of an instruction through the patched `mmu_get_iword()`.
@@ -222,21 +208,29 @@ uint16_t prvsly_test_fetch_word(uint32_t addr) { return mmu_get_iword(addr, sz_w
 uint32_t prvsly_test_fetch_long(uint32_t addr) { return mmu_get_ilong(addr, sz_long); }
 
 /**
- * @brief Has the debugger translate an instruction address
- *        (`debug_mmu_translate()`) and end, as its commands do.
+ * @brief Matches an address against the instruction TTRs through the patched
+ *        `mmu_match_ttr_ins()`, as a fetch does.
  * @param addr The logical address.
- * @return The physical address it gives.
+ * @param super Whether the access is the supervisor's.
+ * @return The match and `mmu_cache_state` after it, which was
+ *         `PRVSLY_TEST_CACHE_UNTOUCHED` before.
  */
-uint32_t prvsly_test_debugger_translate(uint32_t addr) {
-  struct mmu_debug_data *data = NULL;
-  const uaecptr physical = debug_mmu_translate(addr, 0, true, false, false, sz_word, &data);
-  debug_mmu_translate_end();
-  return physical;
+PrvslyTestTtrMatch prvsly_test_fetch_match(uint32_t addr, bool super) {
+  mmu_cache_state = PRVSLY_TEST_CACHE_UNTOUCHED;
+  const int match = mmu_match_ttr_ins(addr, super);
+  return (PrvslyTestTtrMatch){.match = match, .cache_state = mmu_cache_state};
 }
 
 /**
- * @brief How often the fetches matched the instruction TTRs since the last
- *        start.
- * @return The count, from `0`.
+ * @brief Matches an address against ITT0 and ITT1 through `mmu_match_ttr()`
+ *        with `data` false, which compares the registers as they are now.
+ * @param addr The logical address.
+ * @param super Whether the access is the supervisor's.
+ * @return The match and `mmu_cache_state` after it, which was
+ *         `PRVSLY_TEST_CACHE_UNTOUCHED` before.
  */
-unsigned prvsly_test_ttr_matches(void) { return s_ttr_matches; }
+PrvslyTestTtrMatch prvsly_test_register_match(uint32_t addr, bool super) {
+  mmu_cache_state = PRVSLY_TEST_CACHE_UNTOUCHED;
+  const int match = mmu_match_ttr(addr, super, false);
+  return (PrvslyTestTtrMatch){.match = match, .cache_state = mmu_cache_state};
+}

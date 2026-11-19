@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Checks the Pi's answer to POST /api/pi/reboot on a leased test Pi.
 
-Usage: python3 tests/pi/reboot_response.py next4|next5 RUN_DIR
+Usage: python3 tests/pi/reboot_response.py HOST RUN_DIR
+
+HOST is one of the test Pis tests/pi/pilock.py leases (pilock.HOSTS).
 
 The whole answer must reach the client before the Pi resets. The client reads
 the answer to its end and closes the connection, and only then does the Pi's
@@ -268,7 +270,7 @@ def release(host, token):
 
 
 def main(arguments):
-    if len(arguments) != 2 or arguments[0] not in ("next4", "next5"):
+    if len(arguments) != 2 or arguments[0] not in pilock.HOSTS:
         print(__doc__.strip())
         return 2
     host, run_dir = arguments

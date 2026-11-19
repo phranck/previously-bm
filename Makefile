@@ -93,7 +93,7 @@ prvsly_disks_readme := Disk images: NeXTSTEP on a SCSI hard disk image, CD-ROM, 
 # scripts/build/release_inputs.py counts among a release's inputs.
 PRVSLY_CARD_FILES := card/config.txt=config.txt card/cmdline.txt=cmdline.txt \
 	card/wpa_supplicant.conf.example=wpa_supplicant.conf.example LICENSE=LICENSE.txt \
-	card/README.txt=README.txt card/roms.txt=roms/README.txt card/roms/ND_step1_v43.BIN=roms/ND_step1_v43.BIN \
+	card/README.txt=README.txt docs/guide.md=guide.md card/roms.txt=roms/README.txt card/roms/ND_step1_v43.BIN=roms/ND_step1_v43.BIN \
 	$(foreach notice,$(wildcard card/licenses/*),$(notice)=licenses/$(notdir $(notice)))
 # $(call prvsly_card_source,FILE) and $(call prvsly_card_place,FILE): the
 # source and the place of FILE, an entry of PRVSLY_CARD_FILES.

@@ -44,6 +44,6 @@ Power Off in the F12 menu shuts NeXTSTEP down and then switches the Pi off. If t
 Settings and licenses
 ---------------------
 
-Previously reads its settings from cmdline.txt and from previously.cfg, which the F12 menu and the web admin write. Previously's guide, docs/guide.md in its source, describes every setting.
+Previously reads its settings from cmdline.txt and from previously.cfg, which the F12 menu and the web admin write. guide.md beside this file is Previously's guide and describes every setting.
 
-Previously is free software under the GNU General Public License version 3, in LICENSE.txt. The licenses folder holds the licenses of the software by others inside Previously, such as Previous and zlib. LICENCE.broadcom, COPYING.linux and the firmware folder hold those of the Raspberry Pi's firmware and the Wi-Fi firmware.
+Previously is free software under the GNU General Public License version 3, in LICENSE.txt, and its source is at https://git.layered.work/phranck/previously-bm. The licenses folder holds the licenses of the software by others inside Previously, such as Previous and zlib. LICENCE.broadcom, COPYING.linux and the firmware folder hold those of the Raspberry Pi's firmware and the Wi-Fi firmware.

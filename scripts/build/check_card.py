@@ -42,7 +42,7 @@ BUILT_BOOT_FILES = {"pi4": ["armstub8-rpi4.bin"], "pi5": []}
 # board uses (firmware.json's entries without boards).
 REQUIRED = [
     "config.txt", "cmdline.txt",
-    "LICENSE.txt", "README.txt", "wpa_supplicant.conf.example",
+    "LICENSE.txt", "README.txt", "guide.md", "wpa_supplicant.conf.example",
     "licenses/README.txt", "licenses/previous.txt", "licenses/slirp.txt", "licenses/zlib.txt",
     "licenses/Apache-2.0.txt", "licenses/GPL-2.0.txt", "licenses/newlib.txt", "licenses/libgloss.txt",
     "licenses/GCC-Runtime.txt", "licenses/stb_truetype.txt", "licenses/GUST-FONT-LICENSE.txt", "licenses/mame-i860.txt",

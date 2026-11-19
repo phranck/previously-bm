@@ -10,6 +10,7 @@ Previously is new. It is tested on a Raspberry Pi 4 B, a Pi 5 and a Pi 500, and 
 |------------------|-------------------------------------------------------------|
 | `previously-pi4.img`, `previously-pi5.img` | Previously for the Pi 4 and Pi 400, and the Pi 5, 500 and 500+ |
 | `start4.elf`, `fixup4.dat`, `armstub8-rpi4.bin`, `*.dtb`, `overlays/` | Raspberry Pi firmware (the Pi 5's own is in its EEPROM) |
+| `README.txt`, `guide.md` | A short introduction, and this guide              |
 | `config.txt`     | Raspberry Pi firmware settings: the display mode            |
 | `cmdline.txt`    | Previously's options (see Options)                              |
 | `previously.cfg`     | Settings changed in the F12 menu (written by Previously)    |
@@ -18,12 +19,13 @@ Previously is new. It is tested on a Raspberry Pi 4 B, a Pi 5 and a Pi 500, and 
 | `disks/`         | For your disk images (any folder works)                     |
 | `Documents/Pictures/` | Pictures of the NeXT's screen taken in the HTTP admin, as `Screen YYYY-MM-DD HH.MM.SS.png` in the Pi's local time (written by Previously) |
 | `firmware/`      | Wi-Fi firmware                                              |
+| `LICENSE.txt`, `licenses/` | Previously's license, and the licenses of the software it holds |
 
 The NeXT writes straight to its disk images on the card, and Previously pushes what it wrote out to the card two seconds after the NeXT stopped writing, and at the latest five seconds after the first write that waits while it keeps writing. Shutting NeXTSTEP down first keeps its disk tidy. The F12 menu's Power Off presses the NeXT's power key, answers NeXTSTEP's Power panel with Turn It Off, and switches the Pi off once the NeXT has switched itself off. The NeXT's F10 power key and the Pi 5's power button leave the Power panel for you to answer. Switching the Pi off without shutting NeXTSTEP down leaves its disk marked as not shut down, and the next start checks the whole file system, as on a real NeXT.
 
 ## ROMs
 
-A NeXT starts from its ROM. The NeXT's system ROMs are copyrighted and not included: copy images of yours into the card's `roms` folder (see [card/roms.txt](../card/roms.txt)). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). The NeXTdimension ROM is included from [Previous 4.5 (r1858)](https://previous.nextcommunity.net/release/Previous_4.5-macOS-r1858.zip) as `ND_step1_v43.BIN`. The web admin shows its source, size and SHA-256, installs it in the card's `roms` folder if it is missing, and offers it for download. Another ROM can be chosen in the F12 menu's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder that start the machine the panel has chosen, each with the machines it starts, and *Choose* takes the one chosen for that machine. With a NeXTdimension enabled, its own *Choose ROM...* lists only the board's ROMs.
+A NeXT starts from its ROM. The NeXT's system ROMs are copyrighted and not included: copy images of yours into the card's `roms` folder, whose `README.txt` says which ROM fits which NeXT ([card/roms.txt](../card/roms.txt) in the source). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). The NeXTdimension ROM is included from [Previous 4.5 (r1858)](https://previous.nextcommunity.net/release/Previous_4.5-macOS-r1858.zip) as `ND_step1_v43.BIN`. The web admin shows its source, size and SHA-256, installs it in the card's `roms` folder if it is missing, and offers it for download. Another ROM can be chosen in the F12 menu's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder that start the machine the panel has chosen, each with the machines it starts, and *Choose* takes the one chosen for that machine. With a NeXTdimension enabled, its own *Choose ROM...* lists only the board's ROMs.
 
 Without a hard disk in SCSI Disk 0, the NeXT on a new card stays in its ROM monitor at the `NeXT>` prompt, where `help` lists the monitor's commands. As soon as SCSI Disk 0 holds a hard disk (see Disks), the NeXT starts from it.
 

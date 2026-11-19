@@ -32,7 +32,7 @@ Previously runs on the **Raspberry Pi 4 Model B** with `previously-pi4.img`, and
 3. Copy your ROMs into `roms`, and a NeXTSTEP disk image into `disks`.
 4. Boot the Pi with a USB keyboard and mouse connected. The NeXT tests itself and stops at its ROM monitor (`NeXT>`). Press **F12**, open *Disks...* with SCSI Disk 0 chosen, press *Insert Disk...*, choose yours and press *Insert*, then close the menu with **F12**: the NeXT starts again, from it.
 
-**F12** opens and closes the F12 menu. The Windows key is the NeXT's Command key and Alt its Alternate key, and the guide's [Keyboard and mouse](docs/guide.md#keyboard-and-mouse) lists the NeXT's other keys. The [guide](docs/guide.md) describes everything else, including the options in `cmdline.txt`, and [docs/index.md](docs/index.md) lists all the documents.
+**F12** opens and closes the F12 menu. The Windows key is the NeXT's Command key and Alt its Alternate key, and the guide's [Keyboard and mouse](docs/guide.md#keyboard-and-mouse) lists the NeXT's other keys. The [guide](docs/guide.md), which the card carries as `guide.md`, describes everything else, including the options in `cmdline.txt`, and [docs/index.md](docs/index.md) lists all the documents.
 
 ## Building
 

@@ -2,7 +2,7 @@
 
 ## What you need
 
-- A Raspberry Pi 5, Pi 500 or Pi 500+, or a Raspberry Pi 4 Model B or Pi 400. Emulating the NeXT's 68030 and 68040 with their MMUs needs the speed of one of these boards.
+- A Raspberry Pi 4 Model B, a Raspberry Pi 5 or a Pi 500. Emulating the NeXT's 68030 and 68040 with their MMUs needs the speed of one of these boards. A Pi 400 or a Pi 500+ starts the same kernels, but neither has run Previously yet.
 - A microSD card. Previously itself needs only a few MB, and a NeXTSTEP disk image usually takes 400 MB to 2 GB.
 - An HDMI display. Previously runs it in its own preferred mode and fits the NeXT's 1120x832 picture to it.
 - A USB keyboard and a USB mouse.

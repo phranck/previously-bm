@@ -2,7 +2,7 @@
 
 Previously turns a Raspberry Pi 4 or 5 into a NeXT: the NeXT Computer (the 68030 Cube), the NeXTcube, the NeXTstation and their Turbo and Color models. It runs the Previous emulator directly on the hardware, so the NeXT starts within seconds of switching the Pi on.
 
-Previously is new. It is tested on a Raspberry Pi 4 and a Pi 5 and in the desktop simulator, and how fast NeXTSTEP runs on each Pi is under [Speed on the Pis](#speed-on-the-pis).
+Previously is new. It is tested on a Raspberry Pi 4 B, a Pi 5 and a Pi 500, and in the desktop simulator. A Pi 400 or a Pi 500+ starts the same kernels, but neither has run Previously yet. How fast NeXTSTEP runs on each Pi is under [Speed on the Pis](#speed-on-the-pis).
 
 ## The SD card
 
@@ -103,7 +103,7 @@ A key reaches the NeXT as the key in the same place on a NeXT keyboard. For the 
 | Sound volume down, up    | F5, F6, or End, Home                   |
 | Brightness down, up      | F1, F2, or Page Down, Page Up          |
 
-The Machine panel's *Swap Command and Alternate* swaps those two. Caps Lock holds Shift, as on a NeXT keyboard (which has none). F12 is the F12 menu. The Pi's own power key (a Pi 400's Fn+F10) shuts the Pi down once the NeXT has: it presses the NeXT's power key, NeXTSTEP asks in its Power panel, and the Pi follows once the NeXT has switched itself off.
+The Machine panel's *Swap Command and Alternate* swaps those two. Caps Lock holds Shift, as on a NeXT keyboard (which has none). F12 is the F12 menu. A Pi 5's power button or a Pi 500's power key shuts the Pi down once the NeXT has: it presses the NeXT's power key, NeXTSTEP asks in its Power panel, and the Pi follows once the NeXT has switched itself off.
 
 A USB mouse is the NeXT's mouse, with its left and right buttons. Its movements are scaled, with some acceleration, as in Previous; the Machine panel's mouse speed, from Slowest to Fastest, makes it slower or faster (`fLinScale` and `fExpScale` in `previous.cfg`'s `[Mouse]` section are the exact settings).
 

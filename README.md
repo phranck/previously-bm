@@ -4,7 +4,7 @@ Previously emulates NeXT's computers, the NeXT Computer, the NeXTcube and the Ne
 
 Previously comes from a family of bare metal emulators for the Raspberry Pi: [BMC64](https://github.com/randyrossi/bmc64) for the Commodore 64, [BMA800XL](https://github.com/aminch/bma800xl) for the Atari 800XL, [BMCoco](https://github.com/jhonnaker1/bmcoco) for the Tandy Color Computer, [BMApple2](https://github.com/jhonnaker1/bmapple2) for the Apple II, and [BMAtariST](https://github.com/jhonnaker1/bmatarist) for the Atari ST, which Previously started from. The [acknowledgments](docs/acknowledgments.md) say what Previously owes to each of them and to the other open source projects it builds on. Previously would not exist without their authors and contributors, and thanks them all.
 
-**Status: early.** Previously boots the NeXT's ROMs and NeXTSTEP 3.3 on a Raspberry Pi 4 and a Pi 5, and in the desktop simulator (`boards/desktop/`). How fast NeXTSTEP runs on each Pi is in the guide's [Speed on the Pis](docs/guide.md#speed-on-the-pis).
+**Status: early.** Previously boots the NeXT's ROMs and NeXTSTEP 3.3 on a Raspberry Pi 4, a Pi 5 and a Pi 500, and in the desktop simulator (`boards/desktop/`). How fast NeXTSTEP runs on each Pi is in the guide's [Speed on the Pis](docs/guide.md#speed-on-the-pis).
 
 - Emulates the NeXT Computer (68030), NeXTcube, NeXTcube Turbo, NeXTstation, NeXTstation Turbo, NeXTstation Color and NeXTstation Turbo Color, chosen in the F12 menu
 - SCSI hard disk, CD-ROM and floppy images, optical (MO) disks and the floppy drive, as Previous has them
@@ -23,7 +23,7 @@ Previously includes neither NeXT's system ROMs nor NeXTSTEP, because both are st
 
 ## Supported hardware
 
-The **Raspberry Pi 4 Model B and Pi 400** (`previously-pi4.img`, 64-bit) and the **Raspberry Pi 5, Pi 500 and Pi 500+** (`previously-pi5.img`, 64-bit). The NeXT's 68030 and 68040 are emulated with their MMUs, which takes a fast core. See [docs/raspberry-pi-4.md](docs/raspberry-pi-4.md) and [docs/raspberry-pi-5.md](docs/raspberry-pi-5.md).
+Previously runs on the **Raspberry Pi 4 Model B** with `previously-pi4.img`, and on the **Raspberry Pi 5** and the **Pi 500** with `previously-pi5.img`, both 64-bit kernels. The Pi 400 starts the Pi 4's kernel and the Pi 500+ the Pi 5's, but neither has run Previously yet. The NeXT's 68030 and 68040 are emulated with their MMUs, which takes a fast core. See [docs/raspberry-pi-4.md](docs/raspberry-pi-4.md) and [docs/raspberry-pi-5.md](docs/raspberry-pi-5.md).
 
 ## Getting started
 

@@ -1,7 +1,7 @@
 Previously
 ==========
 
-Previously turns a Raspberry Pi into a NeXT computer. This card starts it on a Raspberry Pi 4 B or Pi 400, and on a Pi 5, Pi 500 or Pi 500+.
+Previously turns a Raspberry Pi into a NeXT computer. It runs on a Raspberry Pi 4 B, a Pi 5 and a Pi 500. A Pi 400 or a Pi 500+ starts the same kernels, but neither has run Previously yet.
 
 
 Setting up the card

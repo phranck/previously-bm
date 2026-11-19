@@ -1,6 +1,6 @@
 # Raspberry Pi 5, Pi 500 and Pi 500+
 
-Previously runs on the Pi 5, Pi 500 and Pi 500+ as a 64-bit kernel, `previously-pi5.img`. Wherever the hardware matches the Pi 4's, it runs the same code (`boards/raspberry-pi/` and `boards/raspberry-pi/display/`, see [raspberry-pi-4.md](raspberry-pi-4.md)). The emulator, the menus, USB keyboards and mice, Ethernet, Wi-Fi and the web UI work as on the Pi 4.
+Previously runs on the Pi 5 and the Pi 500 as a 64-bit kernel, `previously-pi5.img`. The Pi 500+ starts the same kernel, but has not run Previously yet. Wherever the hardware matches the Pi 4's, it runs the same code (`boards/raspberry-pi/` and `boards/raspberry-pi/display/`, see [raspberry-pi-4.md](raspberry-pi-4.md)). The emulator, the menus, USB keyboards and mice, Ethernet, Wi-Fi and the web UI work as on the Pi 4.
 
 The Pi 5 keeps its firmware in its EEPROM. The card therefore adds only the Pi 5's device trees, `overlays/bcm2712d0.dtbo`, and the Wi-Fi firmware under the name Circle expects on the Pi 5, `firmware/brcmfmac43455-sdio.raspberrypi,5-model-b.*`.
 

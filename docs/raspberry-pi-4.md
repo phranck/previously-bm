@@ -1,6 +1,6 @@
 # Raspberry Pi 4 B and Pi 400
 
-Previously runs on the Pi 4 B and Pi 400 as a 64-bit kernel, `previously-pi4.img`. The emulator, menus, USB keyboards and mice, networking and the web UI work as in the rest of the family.
+Previously runs on the Pi 4 B as a 64-bit kernel, `previously-pi4.img`. The Pi 400 starts the same kernel, but has not run Previously yet.
 
 Pi 4 support comes from [BMA800XL](https://github.com/aminch/bma800xl) 1.1.0, by way of [BMCoco](https://github.com/jhonnaker1/bmcoco). BMA800XL's picture is 8-bit with a palette, while BMCoco's and Previously's are RGB565, so the display code (`boards/raspberry-pi/picture/video_output.cpp`) takes RGB565 instead. Previously converts the NeXT's 2-bit grays or 16-bit color as it copies the picture. The rest is BMA800XL's.
 
@@ -43,4 +43,4 @@ With `auto` and `usb` the sound follows a USB sound device while NeXTSTEP runs, 
 
 ## Shut Down
 
-*Shut Down* asks the NeXT first by pressing its power key. The F12 menu's Power Off recognizes NeXTSTEP's Power panel and answers Turn It Off. A keyboard's power key, Fn+F10 on the Pi 400, leaves that panel for you to answer. The ROM monitor's "really power down?" also needs your answer. Once NeXTSTEP has shut down and the NeXT has switched itself off, the Pi halts the way Linux powers it off, so NeXTSTEP's disks stay clean. A NeXT that isn't switched off within two minutes leaves the Pi on. The Pi 400 switches itself off; Fn+F10 turns it back on. The Pi 4 B halts; unplug it, or connect GPIO3 to ground, to start it again.
+*Shut Down* asks the NeXT first by pressing its power key. The F12 menu's Power Off recognizes NeXTSTEP's Power panel and answers Turn It Off. A keyboard's power key leaves that panel for you to answer. The ROM monitor's "really power down?" also needs your answer. Once NeXTSTEP has shut down and the NeXT has switched itself off, the Pi halts the way Linux powers it off, so NeXTSTEP's disks stay clean. A NeXT that isn't switched off within two minutes leaves the Pi on. The Pi 4 B halts; unplug it, or connect GPIO3 to ground, to start it again.

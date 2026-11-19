@@ -5,7 +5,8 @@
 // `tests/circle/`. The heap allocator needs only the cache line length its
 // blocks are aligned to, the network code the level its spin locks run at,
 // and the property tags the barriers around the firmware's buffer and around
-// their note that a core is in a request, and the level they are called at.
+// their note that a core is in a request, the level they are called at, and
+// the critical section around their note of a call refused at `FIQ_LEVEL`.
 // Circle's own header has the Arm barriers, which the host can't build, so
 // the stand-in's are the host's memory fences.
 //
@@ -73,5 +74,17 @@ inline thread_local unsigned g_nExecutionLevel = TASK_LEVEL;
 /// log a call it refuses, which it does below `FIQ_LEVEL`.
 /// @return `g_nExecutionLevel` of the calling thread.
 inline unsigned CurrentExecutionLevel() { return g_nExecutionLevel; }
+
+/// @brief Circle's `EnterCritical()`, which masks the calling core's
+/// interrupts up to @p targetLevel until `LeaveCritical()`. The host has no
+/// interrupts, and a test's interrupt handler runs only where the test calls
+/// it, so the stand-in does nothing. `CBcmPropertyTags::GetTags()` takes its
+/// note of a call refused at `FIQ_LEVEL` inside one.
+/// @param targetLevel `IRQ_LEVEL`, the default as in Circle, or `FIQ_LEVEL`.
+inline void EnterCritical([[maybe_unused]] unsigned targetLevel = IRQ_LEVEL) {}
+
+/// @brief Circle's `LeaveCritical()`, which restores the interrupt masks the
+/// matching `EnterCritical()` found; here nothing, as that one does nothing.
+inline void LeaveCritical() {}
 
 #endif  // PRVSLY_TOOLS_PATCHES_SYNCHRONIZE_H_

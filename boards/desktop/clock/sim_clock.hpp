@@ -34,7 +34,7 @@ public:
   /// The display's refresh rate unless one is given: `60` Hz. The
   /// constructor takes it by default, and `SimulatorOptions::refresh_rate`
   /// starts at it, which `PRVSLY_SIM_REFRESH` replaces
-  /// (`boards/desktop/simulator/main.cpp`). At it, `WaitForRefresh()` waits
+  /// (`boards/desktop/simulator/previously_sim.cpp`). At it, `WaitForRefresh()` waits
   /// to the next sixtieth of a second, so a script's frame
   /// (`ScriptLine::frame`) is a sixtieth of a second of virtual time.
   static constexpr double kDefaultRefreshRate = 60.0;

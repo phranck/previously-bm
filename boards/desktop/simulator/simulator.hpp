@@ -40,7 +40,7 @@ namespace prvsly::desktop {
 
 /**
  * @brief How the simulator runs, from its environment
- *        (`OptionsFromEnvironment` in `main.cpp`).
+ *        (`OptionsFromEnvironment` in `previously_sim.cpp`).
  */
 struct SimulatorOptions {
   /// The settings, as `cmdline.txt` gives them: `PRVSLY_CMDLINE`, any text;

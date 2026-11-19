@@ -276,10 +276,17 @@ def write_if_changed(path, text):
     PATH's place in one step, because scripts/gates/tidy.sh runs many makes
     at once and each makes the headers: a header written in place could be
     read half written by another make.
+
+    A PATH that holds TEXT already stays the same file and takes the current
+    time. make runs a generator because one of its inputs is newer than
+    PATH, so PATH has to be newer afterwards, or make finds it out of date
+    after every build and make -q, which scripts/build/release_inputs.py asks
+    before a card, never finds the kernels current.
     """
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as existing:
             if existing.read() == text:
+                os.utime(path)
                 return
     folder = os.path.dirname(path) or "."
     os.makedirs(folder, exist_ok=True)

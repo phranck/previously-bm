@@ -175,11 +175,10 @@ WORKSPACE = next_state(screen=testloop.WORKSPACE_SCREEN)
 POWER_PANEL = next_state(screen=testloop.POWER_PANEL_SCREEN)
 # The yields and sleeps from another core a stand-in kernel counts in SchedulerTest: `3`.
 SCHEDULER_CALLS = 3
-# The lines of a log as the kernel writes them (log source after the time): the two first yields from another core that
+# The lines of a log as the kernel writes them (log source after the time): the first two calls from other cores that
 # Circle's scheduler logs, the line of the name's answer (responder.cpp) and the line of the clock (clock.cpp).
-FIRST_YIELD_LINE = ("Nov 11 08:01:00.00 circle: Yield or sleep on core 1 (return address 0x1234), tasks run on core 0 "
-                    "only")
-SECOND_YIELD_LINE = "Nov 11 08:01:05.00 circle: Yield or sleep on core 2 (return address 0x5678), tasks run on core 0 only"
+FIRST_YIELD_LINE = "Nov 11 08:01:00.00 sched: Yield on core 1 (return address 0x1234), tasks run on core 0 only"
+SECOND_YIELD_LINE = "Nov 11 08:01:05.00 sched: usSleep on core 2 (return address 0x5678), tasks run on core 0 only"
 NAME_LINE = "Nov 11 08:00:10.00 network: Answers to next4.local"
 CLOCK_LINE = "Nov 11 08:00:12.00 network: Time set from NTP: 1793721706 s since 1970, UTC"
 # A line of the log that says neither, and why a log could not be read in the tests.
@@ -475,7 +474,7 @@ class SchedulerTest(QuickWaits):
 
     def test_a_kernel_that_counts_none_holds(self):
         self.admin([scheduler_state(0)])
-        self.assertEqual(checks.check_scheduler(PI), "no yield or sleep from a core other than 0 since the Pi started")
+        self.assertEqual(checks.check_scheduler(PI), "no yield, sleep or wait from a core other than 0 since the Pi started")
 
     def fails(self, log=None, unreadable=False):
         """The message check_scheduler() fails with where the state counts SCHEDULER_CALLS calls and the log since the
@@ -489,7 +488,7 @@ class SchedulerTest(QuickWaits):
 
     def test_a_call_from_another_core_fails_with_the_count(self):
         message = self.fails(YIELD_LOG)
-        self.assertIn("%d yields or sleeps" % SCHEDULER_CALLS, message)
+        self.assertIn("%d yields, sleeps or waits" % SCHEDULER_CALLS, message)
 
     def test_the_failure_quotes_the_first_line_of_the_log_that_names_a_call(self):
         message = self.fails(YIELD_LOG)
@@ -501,7 +500,7 @@ class SchedulerTest(QuickWaits):
         unreadable = self.fails(unreadable=True)
         self.assertIn("could not be read", unreadable)
         self.assertIn(LOG_UNREADABLE, unreadable)
-        self.assertIn("%d yields or sleeps" % SCHEDULER_CALLS, unreadable)
+        self.assertIn("%d yields, sleeps or waits" % SCHEDULER_CALLS, unreadable)
 
     def test_a_kernel_that_counts_none_reads_no_log(self):
         self.admin([scheduler_state(0)])

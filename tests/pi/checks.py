@@ -19,9 +19,10 @@ takes several minutes.
     drag       a File Viewer clicked to the front and dragged by its title
                bar, compared pixel for pixel with itself before the drag, and
                dragged back to where it was, with where it came back to
-    load       the File Viewer dragged to and fro for LOAD_SECONDS, with the
-               cores' load meanwhile, and NeXTSTEP's speed and the i860's
-               share over exactly the drag
+    load       the File Viewer dragged to and fro for LOAD_SECONDS, a mouse
+               move every LOAD_PACE_SECONDS, with the window's size, the
+               moves a second, the cores' load meanwhile, and NeXTSTEP's
+               speed and the i860's share over exactly the drag
     window     the window the admin offers a new TCP connection, which has to
                hold WINDOW_BYTES_MIN bytes or more, read from the Mac's side
                of the connection with macOS's TCP_CONNECTION_INFO
@@ -204,6 +205,13 @@ LEASE_EXTEND_EVERY_SECONDS = 60
 LOAD_SECONDS = 60
 # How far the load check drags the window each way, in the mouse's units: `120` across and `40` down.
 LOAD_SWING = (120, 40)
+# The time from one of the load check's mouse requests to the next, in seconds: `0.1`, ten moves a second. NeXTSTEP
+# draws the File Viewer anew for each move, so its speed during the drag depends on the moves it gets a second: on
+# next4 with main of 2026-11-19 it ran at 45% with ten a second and at 35% with 11.7. The load check therefore sends
+# its requests at this pace however long the admin takes to answer them (Pace), and every kernel gets the same drag.
+# During the drag the admin answered in 50 ms with that kernel and in 85 ms with the one of 2026-11-14, in the median,
+# so both keep the pace.
+LOAD_PACE_SECONDS = 0.1
 
 # What a line of the log holds where Circle's TCP broke one of its own rules: a handle that names no connection in
 # use, which every build logs and survives (GetConnection() in
@@ -864,15 +872,51 @@ def screen_only(ppm):
 
 # The pointer and the mouse.
 
-def move(host, dx, dy, buttons=NO_BUTTON, step=MOUSE_STEP):
-    """Moves HOST's pointer by DX, DY in the mouse's units, STEP at most a request, holding BUTTONS."""
+def pause_between_moves():
+    """The pause after each of move()'s requests where it is given no other: MOUSE_PAUSE_SECONDS, from the answer on."""
+    time.sleep(MOUSE_PAUSE_SECONDS)
+
+
+class Pace:
+    """Spaces requests PERIOD seconds apart, counted from the moment it is made, as move()'s pause.
+
+    The request after the Nth waits until N periods have passed since then, and goes at once where they have, so the
+    requests after a slow answer make up for it, and they keep PERIOD on average for as long as the answers take less.
+    CLOCK and SLEEP are time.monotonic and time.sleep, or a test's stand-ins. REQUESTS counts the requests it spaced,
+    from 0."""
+
+    def __init__(self, period, clock=time.monotonic, sleep=time.sleep):
+        """A pace of PERIOD seconds, above 0, from now by CLOCK."""
+        self.period = period
+        self.requests = 0
+        self._clock = clock
+        self._sleep = sleep
+        self._started = clock()
+
+    def __call__(self):
+        """Counts a request that was just answered, and waits until the time of the next."""
+        self.requests += 1
+        wait = self._started + self.requests * self.period - self._clock()
+        if wait > 0:
+            self._sleep(wait)
+
+    def rate(self):
+        """The requests a second it spaced since it was made: 1 / PERIOD where every answer came within its period, and
+        fewer where the answers took longer on average; 0 before any time has passed."""
+        elapsed = self._clock() - self._started
+        return self.requests / elapsed if elapsed > 0 else 0
+
+
+def move(host, dx, dy, buttons=NO_BUTTON, step=MOUSE_STEP, pause=pause_between_moves):
+    """Moves HOST's pointer by DX, DY in the mouse's units, STEP at most a request, holding BUTTONS, and calls PAUSE
+    after each request: pause_between_moves() by default, or a Pace, which spaces the requests at its period."""
     while dx or dy:
         part_x = max(-step, min(step, dx))
         part_y = max(-step, min(step, dy))
         testloop.mouse(host, part_x, part_y, buttons)
         dx -= part_x
         dy -= part_y
-        time.sleep(MOUSE_PAUSE_SECONDS)
+        pause()
 
 
 def pointer_moved(before, after, old_tip, folder):
@@ -1060,26 +1104,32 @@ def check_drag(host):
 
 
 def check_load(host):
-    """The File Viewer dragged to and fro for LOAD_SECONDS: the cores' load meanwhile, and NeXTSTEP's speed and the
-    i860's share between a reading of the structured state just before the button goes down and one just after it
-    comes up."""
+    """The File Viewer dragged to and fro for LOAD_SECONDS with a mouse request every LOAD_PACE_SECONDS (Pace): the
+    window's size, the moves a second it got, the cores' load meanwhile, and NeXTSTEP's speed and the i860's share
+    between a reading of the structured state just before the button goes down and one just after it comes up. The
+    speed depends on the window's size and on the moves a second, so the line names both: `window 750x655 dragged for
+    60 s at 10.0 moves a second: cores ...`."""
     folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % "load")
-    grab_title_bar(host, folder)
+    picture, bar, _ = grab_title_bar(host, folder)
     shutil.rmtree(folder)
+    height = window_height(picture, bar[0], bar[1])
     reader = CoreReader(host).start()
     before = testloop.system_state(host)
     started = time.monotonic()
     testloop.mouse(host, 0, 0, LEFT_BUTTON)
+    pace = Pace(LOAD_PACE_SECONDS)
     try:
         while time.monotonic() - started < LOAD_SECONDS:
-            move(host, LOAD_SWING[0], LOAD_SWING[1], LEFT_BUTTON)
-            move(host, -LOAD_SWING[0], -LOAD_SWING[1], LEFT_BUTTON)
+            move(host, LOAD_SWING[0], LOAD_SWING[1], LEFT_BUTTON, pause=pace)
+            move(host, -LOAD_SWING[0], -LOAD_SWING[1], LEFT_BUTTON, pause=pace)
+        moves = pace.rate()
     finally:
         testloop.mouse(host, 0, 0, NO_BUTTON)
     after = testloop.system_state(host)
     dragged = time.monotonic() - started
     loads = mean_loads(reader.stop())
-    return "dragged for %d s: cores %s; %s" % (dragged, loads_text(loads), speed_text(shares_between(before, after)))
+    return "window %dx%d dragged for %d s at %.1f moves a second: cores %s; %s" % (
+        bar[2], height, dragged, moves, loads_text(loads), speed_text(shares_between(before, after)))
 
 
 def log_since(before, after):

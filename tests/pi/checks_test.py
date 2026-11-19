@@ -9,7 +9,7 @@ the clock it waits for in the log, keeping the Pi's log and bringing the NeXT
 back to its Workspace after a start that failed, the scheduler check's quote
 of the log's line, putting a kernel on the Pi with --kernel, the series of
 starts with --starts, finding the title bar, the pointer and the drag,
-counting the pixels in which two pictures differ with ImageMagick, reading
+spacing the load check's mouse requests at its pace, counting the pixels in which two pictures differ with ImageMagick, reading
 the TCP faults from the log the tcp check's load wrote, and reading the
 window a connection's peer offers, from a listener on this Mac where its
 sockets give TCP_CONNECTION_INFO.
@@ -1296,6 +1296,64 @@ class PointerTest(unittest.TestCase):
         ppm = paint(picture(), 3, 4, 5, 6, WHITE)
         cropped = checks.crop(bytes(ppm), (3, 4, 6, 7))
         self.assertEqual(screens.picture(cropped), (3, 3, WHITE * 2 + BACKGROUND + WHITE * 2 + BACKGROUND + BACKGROUND * 3))
+
+
+# The pace PaceTest spaces its requests at, in seconds: `0.1`, the load check's (checks.LOAD_PACE_SECONDS). The time a
+# quick answer takes, and a slow one's, which is longer than two periods: `0.02` and `0.25`.
+PACE_PERIOD = 0.1
+QUICK_ANSWER = 0.02
+SLOW_ANSWER = 0.25
+
+
+class PaceTest(unittest.TestCase):
+    """The load check's requests go a period apart from the first, the ones after a slow answer make up for it, and
+    move() calls its pause after each request. The clock is a stand-in that only the answers and the pace's waits move
+    on, so the times are exact."""
+
+    def setUp(self):
+        self.now = 0.0
+        self.sent = []
+        self.pace = checks.Pace(PACE_PERIOD, clock=lambda: self.now, sleep=self.sleep)
+
+    def sleep(self, seconds):
+        """The stand-in for time.sleep(): moves the clock on by SECONDS."""
+        self.now += seconds
+
+    def request(self, answer):
+        """A request sent now that takes ANSWER seconds to be answered, followed by the pace."""
+        self.sent.append(round(self.now, 6))
+        self.now += answer
+        self.pace()
+
+    def test_quick_answers_are_spaced_a_period_apart(self):
+        for _ in range(4):
+            self.request(QUICK_ANSWER)
+        self.assertEqual(self.sent, [0.0, 0.1, 0.2, 0.3])
+        self.assertAlmostEqual(self.pace.rate(), 1 / PACE_PERIOD)
+
+    def test_the_requests_after_a_slow_answer_make_up_for_it(self):
+        for answer in (QUICK_ANSWER, SLOW_ANSWER, QUICK_ANSWER, QUICK_ANSWER, QUICK_ANSWER):
+            self.request(answer)
+        # The slow answer ends at 0.35, after the third request's time of 0.2 and the fourth's of 0.3, so both go at
+        # once, and the fifth keeps its own time of 0.4.
+        self.assertEqual(self.sent, [0.0, 0.1, 0.35, 0.37, 0.4])
+        self.assertAlmostEqual(self.pace.rate(), 1 / PACE_PERIOD)
+
+    def test_answers_slower_than_the_pace_lower_its_rate(self):
+        for _ in range(4):
+            self.request(SLOW_ANSWER)
+        self.assertAlmostEqual(self.pace.rate(), 1 / SLOW_ANSWER)
+        self.assertEqual(self.pace.requests, 4)
+
+    def test_a_pace_with_no_time_passed_has_no_rate(self):
+        self.assertEqual(self.pace.rate(), 0)
+
+    def test_move_calls_its_pause_after_each_request(self):
+        requests = []
+        with unittest.mock.patch.object(testloop, "mouse", lambda host, dx, dy, buttons: requests.append((dx, dy))):
+            checks.move(PI, 5, -3, checks.LEFT_BUTTON, pause=self.pace)
+        self.assertEqual(requests, [(2, -2), (2, -1), (1, 0)])
+        self.assertEqual(self.pace.requests, len(requests))
 
 
 class BringBackTest(unittest.TestCase):

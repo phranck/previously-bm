@@ -3,8 +3,9 @@
 a stylesheet's :root rules become constants named after their properties,
 nothing else does, a property declared twice must agree with itself, and
 a kit file is read out of this tree, a changed header replaces its file
-whole, an unchanged one takes the current time, and the kit's stylesheet keeps a notification message's line
-breaks, where the kernel breaks its lines too.
+whole, an unchanged one takes the current time, and the kit's stylesheet
+keeps a notification message's line breaks, where the kernel breaks its
+lines too.
 
     python3 scripts/build/kit_tokens_test.py
 """

@@ -33,10 +33,11 @@ takes several minutes.
                meanwhile, and the Workspace still on the screen
     restart    NeXTSTEP shut down from its Power panel and the NeXT switched
                on again, with the seconds each step took
-    scheduler  the yields and sleeps Circle's scheduler took from a core
-               other than 0 since the Pi started, which have to be none, with
-               the first of them as the Pi's log names it; it runs last, so
-               it counts what the checks before it caused
+    scheduler  the yields, sleeps and waits for a set event Circle's
+               scheduler took from a core other than 0 since the Pi started,
+               which have to be none, with the first of them as the Pi's log
+               names it; it runs last, so it counts what the checks before it
+               caused
 
 The speed and the i860's share come from two readings of the admin's
 structured state (testloop.system_state()), one before and one after, worked
@@ -174,9 +175,10 @@ MEGAHERTZ_MEMBER = "megahertz"
 # Whether the F12 menu shows, true or false. Previous's members, which say whether the NeXT runs, how often it
 # started and the dialog it waits in, are testloop's (testloop.PREVIOUS_MEMBER), as testloop.deploy() reads them too.
 MENU_MEMBER = "menu"
-# The kernel's object, and in it the yields and sleeps Circle's scheduler took from a core other than 0 since the Pi
-# started (WriteSystemState() in interface/admin-utcp/system_state.cpp, from CScheduler::GetSecondaryCoreCalls() in
-# the Circle fork). The scheduler switches tasks for core 0 alone, so each of them is a fault in the kernel.
+# The kernel's object, and in it the yields, sleeps and waits for a set event Circle's scheduler took from a core other
+# than 0 since the Pi started (WriteSystemState() in interface/admin-utcp/system_state.cpp, from
+# CScheduler::GetSecondaryCoreCalls() in the Circle fork). The scheduler switches tasks for core 0 alone, so each of
+# them is a fault in the kernel.
 KERNEL_MEMBER = "kernel"
 SCHEDULER_CALLS_MEMBER = "secondary_core_scheduler_calls"
 # The native operation that switches the NeXT on where it waits switched off, as it starts it again where it runs

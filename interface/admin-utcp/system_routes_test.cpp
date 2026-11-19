@@ -132,7 +132,7 @@ public:
   void SetTestBuild(bool test_build) { m_TestBuild = test_build; }
 
   /**
-   * @brief Sets the yields and sleeps the scheduler took from another core.
+   * @brief Sets the yields, sleeps and waits for a set event the scheduler took from another core.
    *
    * @param calls The count `Facts()` gives from now on.
    */
@@ -191,7 +191,7 @@ public:
 private:
   FixedPlatform m_Base;                 ///< The delegated implementation.
   bool m_TestBuild = true;              ///< Whether this is a test build; `true` by default.
-  std::uint32_t m_SchedulerCalls = 0;   ///< The yields and sleeps the scheduler took from another core; `0` by default.
+  std::uint32_t m_SchedulerCalls = 0;   ///< The calls the scheduler took from another core; `0` by default.
 };
 
 /**
@@ -985,7 +985,7 @@ void TestTheClocksAreLeftOut() {
 
 /** @brief The state's kernel object ends with the calls the scheduler took from another core, and no event carries them. */
 void TestSchedulerCallsFromAnotherCore() {
-  /// The yields and sleeps from another core the test gives the scheduler: `3`.
+  /// The calls from another core the test gives the scheduler: `3`.
   constexpr std::uint32_t kSchedulerCalls = 3;
   /// The member's name with the colon after it, as the state writes it before the count.
   const std::string member = R"("secondary_core_scheduler_calls":)";

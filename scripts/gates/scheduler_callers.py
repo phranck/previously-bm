@@ -31,8 +31,8 @@ function was read.
 The gate follows a call and a tail call. It does not follow a call through a
 pointer, so a chain ends where a pointer starts it, and a function that is
 called both directly and through a pointer is judged by its direct callers.
-Circle itself counts a yield or a sleep that reaches it on another core and
-stops the system on a call that needs a task
+Circle itself counts a yield, a sleep or a wait for a set event that reaches
+it on another core and stops the system on a call that needs a task
 (`CScheduler::GetSecondaryCoreCalls()` in the Circle fork), and
 `tests/pi/checks.py` reads that count on the boards.
 """

@@ -173,7 +173,7 @@ SWITCHED_OFF = next_state(running=False, dialog=testloop.SWITCHED_OFF_DIALOG)
 # The states of a running NeXT whose NeXTSTEP shows the Workspace, and its Power panel.
 WORKSPACE = next_state(screen=testloop.WORKSPACE_SCREEN)
 POWER_PANEL = next_state(screen=testloop.POWER_PANEL_SCREEN)
-# The yields and sleeps from another core a stand-in kernel counts in SchedulerTest: `3`.
+# The calls from another core a stand-in kernel counts in SchedulerTest: `3`.
 SCHEDULER_CALLS = 3
 # The lines of a log as the kernel writes them (log source after the time): the first two calls from other cores that
 # Circle's scheduler logs, the line of the name's answer (responder.cpp) and the line of the clock (clock.cpp).
@@ -196,7 +196,7 @@ YIELD_LOG = log_text(OTHER_LINE, FIRST_YIELD_LINE, SECOND_YIELD_LINE)
 
 
 def scheduler_state(calls):
-    """A structured state whose kernel counts CALLS yields and sleeps from another core, as the admin writes it, or
+    """A structured state whose kernel counts CALLS calls from another core, as the admin writes it, or
     whose kernel does not count them for None."""
     kernel = {} if calls is None else {checks.SCHEDULER_CALLS_MEMBER: calls}
     return dict(next_state(), **{checks.KERNEL_MEMBER: kernel})

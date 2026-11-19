@@ -6,11 +6,11 @@
 // default). The module's rule compiles the real lib/sched/task.cpp without
 // the library's headers (-nostdinc++). This test is the heap both
 // constructors take a stack from, and the logger of
-// tests/circle/task_stubs/ keeps what task.cpp logs. The checked constructor
-// asks the heap with may_fail, so that a full heap returns 0 without taking
-// its reserve: a heap that fails leaves the task invalid, outside the
-// scheduler and without a message. The other constructor asks without it,
-// and a stack the heap cannot give is a panic that names the caller. A stack
+// tests/circle/task_stubs/ keeps what task.cpp logs. Both constructors ask
+// the heap with may_fail, so that a full heap returns 0 without taking its
+// reserve. For the checked constructor a heap that fails leaves the task
+// invalid, outside the scheduler and without a message. For the other one a
+// stack the heap cannot give is a panic that names the caller. A stack
 // the heap gave is given back once the task ends, and a task made suspended
 // stays new through either constructor.
 //
@@ -148,8 +148,8 @@ void TestPlainStack() {
   PlainTask *task = new PlainTask;
   Check(task->IsValid() && CScheduler::Get()->Registered() == task && CScheduler::StateOf(*task) == TaskStateReady,
         kName, "a task without the check joins the scheduler ready to run");
-  Check(s_nAllocated == allocated + 1 && s_bLastMayFail == FALSE, kName,
-        "and its stack comes from the heap, asked without may_fail");
+  Check(s_nAllocated == allocated + 1 && s_bLastMayFail == TRUE, kName,
+        "and its stack comes from the heap, asked to return 0 rather than take its reserve");
   CScheduler::Get()->RunNext();
   Check(s_nRuns == runs + 1 && s_nFreed == freed + 1, kName, "its end gives the stack back to the heap once");
 }

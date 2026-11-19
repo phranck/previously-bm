@@ -7,7 +7,8 @@
 // (`-nostdinc++`), as Circle builds it by default, so this header includes
 // nothing. The shared stand-in of `tests/circle/stubs/` keeps its messages in
 // standard containers, so it cannot be read there. `task.cpp` logs a stack it
-// cannot allocate with `LOGPANIC`, and the logger keeps the last message and
+// cannot allocate with `LOGPANIC`, or with `LOGWARN` where `STDLIB_SUPPORT` is
+// `3` or more, and the logger keeps the last message and
 // counts the panics, so a test reads both. `tests/circle/task_stubs/logger.cpp`
 // defines it.
 //
@@ -69,5 +70,9 @@ class CLogger {
 
 /// @brief Logs a message of severity `LogPanic` from `From`.
 #define LOGPANIC(...) CLogger::Get()->Write(From, LogPanic, __VA_ARGS__)
+
+/// @brief Logs a message of severity `LogWarning` from `From`. `task.cpp` logs a stack it cannot allocate with it,
+///        before it throws `std::bad_alloc`, where `STDLIB_SUPPORT` is `3` or more.
+#define LOGWARN(...) CLogger::Get()->Write(From, LogWarning, __VA_ARGS__)
 
 #endif  // PRVSLY_TESTS_CIRCLE_TASK_STUBS_LOGGER_H_

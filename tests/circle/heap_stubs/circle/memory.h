@@ -35,9 +35,9 @@ public:
    * @param size The bytes to allocate.
    * @param type The heap: `HEAP_LOW`, `HEAP_HIGH` or `HEAP_ANY`.
    * @param may_fail `TRUE` where the caller handles `0`, which Circle's heap then
-   *        returns without taking its reserve, as `task.cpp` asks for a checked
-   *        task's stack; `FALSE`, the default, where a full heap halts the system
-   *        first.
+   *        returns without taking its reserve, as `task.cpp` asks for every
+   *        task's stack; `FALSE`, the default, where a full heap reports itself
+   *        first, with a panic below `STDLIB_SUPPORT` `3`.
    * @return The block; `0` where the test makes the heap fail.
    */
   static void *HeapAllocate(size_t size, int type, boolean may_fail = FALSE);

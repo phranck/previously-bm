@@ -153,11 +153,22 @@ class PiLockTest(unittest.TestCase):
         previous = pilock.signal.signal(pilock.signal.SIGTERM, pilock.signal.SIG_IGN)
         self.addCleanup(pilock.signal.signal, pilock.signal.SIGTERM, previous)
 
-    def test_two_callers_get_the_two_pis_and_a_third_waits(self):
-        first = self.acquire("first")
-        second = self.acquire("second")
-        self.assertEqual({first, second}, set(pilock.HOSTS))
-        self.assertIsNone(self.acquire("third"))
+    def hold_the_other_pis(self, *named):
+        """Lets a session of its own hold each Pi of HOSTS but the NAMED ones,
+        so a caller that asks for any Pi waits for one of the NAMED."""
+        for host in pilock.HOSTS:
+            if host not in named:
+                self.assertEqual(self.acquire("holder of " + host, host=host), host)
+
+    def test_each_caller_gets_a_pi_of_its_own_until_none_is_left(self):
+        taken = [self.acquire("caller %d" % index) for index in range(len(pilock.HOSTS))]
+        self.assertEqual(set(taken), set(pilock.HOSTS))
+        self.assertIsNone(self.acquire("one too many"))
+
+    def test_the_whole_first_label_names_the_pi(self):
+        self.assertEqual(pilock.pi_name("next500.fritz.box"), "next500")
+        self.assertEqual(pilock.pi_name("next5.fritz.box"), "next5")
+        self.assertIsNone(pilock.pi_name("next50.fritz.box"))
 
     def test_a_session_holds_one_pi_at_most(self):
         self.assertIsNotNone(self.acquire("greedy"))
@@ -512,6 +523,7 @@ class PiLockTest(unittest.TestCase):
     def test_the_longest_waiting_caller_comes_first(self):
         self.acquire("holder", host="next4")
         self.acquire("holder five", host="next5")
+        self.hold_the_other_pis("next4", "next5")
         order = []
 
         def wait_as(who):

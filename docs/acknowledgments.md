@@ -2,7 +2,7 @@
 
 Previously incorporates software and other materials from third-party projects. Third-party components remain subject to their respective copyright and license terms.
 
-The original copyright, license, and attribution notices supplied with these components are retained with their source where applicable. The notices and licences for code Previously adapts from other projects are in [`card/licenses/`](../card/licenses/), which becomes the `licenses` folder of the SD card.
+The original copyright, license, and attribution notices supplied with these components are retained with their source where applicable. The notices and licenses for code Previously adapts from other projects are in [`card/licenses/`](../card/licenses/), which becomes the `licenses` folder of the SD card.
 
 ## Previous
 
@@ -16,17 +16,17 @@ Left out of `third_party/previous` (and so of Previously):
 - The NeXTdimension's Intel i860 emulator (`src/dimension/i860*`), by Jason Eckhardt. Previous's copy still carries the old MAME license (non-commercial use), which is not compatible with the GPL. Previously uses MAME's BSD 3-clause decoder from commit `5cfcb7fec6ce311c08f18edc18cee5e6db1b9774` in `third_party/mame-i860/` and implements the NeXTdimension-specific execution and bus behavior separately. Previous's `NextBus.cpp` and six other NeXTdimension board files are built under the GPL. Their SDL display holder is replaced locally. MAME's notice is in [`card/licenses/mame-i860.txt`](../card/licenses/mame-i860.txt).
 - Blank disk images (`disks/`).
 
-The NeXT's network is Previous's SLiRP (`src/slirp/`: Danny Gasparovski's SLiRP, under its own BSD-style licence, with 4.4BSD code from the University of California under the BSD licence, and QEMU's BOOTP and TFTP servers, by Fabrice Bellard and Magnus Damm, under the MIT licence) and Previous's own NFS, NetInfo, portmap, bootparam and DNS servers (`src/slirp/rpc/`, by Simon Schubiger and Andreas Grabher, under the MIT licence). Their notices are in [`card/licenses/slirp.txt`](../card/licenses/slirp.txt).
+The NeXT's network is Previous's SLiRP (`src/slirp/`: Danny Gasparovski's SLiRP, under its own BSD-style license, with 4.4BSD code from the University of California under the BSD license, and QEMU's BOOTP and TFTP servers, by Fabrice Bellard and Magnus Damm, under the MIT license) and Previous's own NFS, NetInfo, portmap, bootparam and DNS servers (`src/slirp/rpc/`, by Simon Schubiger and Andreas Grabher, under the MIT license). Their notices are in [`card/licenses/slirp.txt`](../card/licenses/slirp.txt).
 
 Its notice is in [`card/licenses/previous.txt`](../card/licenses/previous.txt) and the GNU General Public License version 2 in [`card/licenses/GPL-2.0.txt`](../card/licenses/GPL-2.0.txt).
 
 ## zlib
 
-Previously incorporates [zlib](https://zlib.net/) 1.3.2 (the `third_party/zlib` submodule), for gzipped disk images and for the pictures of the screen the HTTP admin writes as PNG files, under the zlib licence. Its notice is in [`card/licenses/zlib.txt`](../card/licenses/zlib.txt).
+Previously incorporates [zlib](https://zlib.net/) 1.3.2 (the `third_party/zlib` submodule), for gzipped disk images and for the pictures of the screen the HTTP admin writes as PNG files, under the zlib license. Its notice is in [`card/licenses/zlib.txt`](../card/licenses/zlib.txt).
 
 ## stb_truetype
 
-The menu's text is drawn by [stb_truetype](https://github.com/nothings/stb) v1.26 by Sean Barrett, from the stb repository's commit `003501f6d7a8668ce8b6d875e34dd97ad0d5d5b5`, kept unchanged as `third_party/stb/stb_truetype.h`, under the MIT licence or in the public domain, as its notice offers. Its notice is in [`card/licenses/stb_truetype.txt`](../card/licenses/stb_truetype.txt).
+The menu's text is drawn by [stb_truetype](https://github.com/nothings/stb) v1.26 by Sean Barrett, from the stb repository's commit `003501f6d7a8668ce8b6d875e34dd97ad0d5d5b5`, kept unchanged as `third_party/stb/stb_truetype.h`, under the MIT license or in the public domain, as its notice offers. Its notice is in [`card/licenses/stb_truetype.txt`](../card/licenses/stb_truetype.txt).
 
 ## TeX Gyre Heros
 
@@ -56,7 +56,7 @@ See [`third_party/circle-stdlib/`](https://github.com/smuehlst/circle-stdlib/tre
 
 ## GCC Runtime
 
-Previously links runtime code from the [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) 15.2.rel1 (GCC), under the GNU General Public License version 3 with the GCC Runtime Library Exception 3.1. The toolchain's GCC licence section is in [`card/licenses/GCC-Runtime.txt`](../card/licenses/GCC-Runtime.txt).
+Previously links runtime code from the [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) 15.2.rel1 (GCC), under the GNU General Public License version 3 with the GCC Runtime Library Exception 3.1. The toolchain's GCC license section is in [`card/licenses/GCC-Runtime.txt`](../card/licenses/GCC-Runtime.txt).
 
 ## BMC64
 
@@ -70,7 +70,7 @@ BMC64-derived files retain their original license and attribution notices. For f
 
 Previously includes the Raspberry Pi 4's boot firmware (`start4.elf` and `fixup4.dat`; the Pi 5's is in its EEPROM) and the Raspberry Pi 4 and Pi 5 device trees from the [Raspberry Pi firmware repository](https://github.com/raspberrypi/firmware).
 
-Their licences are next to them on the SD card, which gets them at the commit [`scripts/build/firmware.json`](../scripts/build/firmware.json) names: `LICENCE.broadcom` for the firmware and `COPYING.linux` for the device trees. See the [Raspberry Pi firmware repository](https://github.com/raspberrypi/firmware/tree/master/boot) for more.
+Their licenses are next to them on the SD card, which gets them at the commit [`scripts/build/firmware.json`](../scripts/build/firmware.json) names: `LICENCE.broadcom` for the firmware and `COPYING.linux` for the device trees. See the [Raspberry Pi firmware repository](https://github.com/raspberrypi/firmware/tree/master/boot) for more.
 
 ## Linux
 
@@ -82,15 +82,15 @@ For the Raspberry Pi 4, Previously includes `armstub8-rpi4.bin`, built from [Cir
 
 ## Wi-Fi Firmware
 
-Previously includes the Wi-Fi firmware for the Raspberry Pi's wireless chip from the [RPi-Distro firmware-nonfree repository](https://github.com/RPi-Distro/firmware-nonfree), downloaded when Previously is built.
+Previously includes the firmware for the Raspberry Pi's wireless chip from the [RPi-Distro firmware-nonfree repository](https://github.com/RPi-Distro/firmware-nonfree), which the build downloads.
 
-See the `firmware/` folder on the SD card for the Broadcom, Cypress and Synaptics licenses that accompany it.
+The Broadcom, Cypress and Synaptics licenses that come with it lie beside it in the card's `firmware/` folder.
 
-The Pi 5's files (`brcmfmac43455-sdio.raspberrypi,5-model-b.*`) are copies of the `brcmfmac43455-sdio.*` files under the name Circle looks for on the Pi 5, under the same Cypress license.
+On the Pi 5, Circle looks for the firmware under the names `brcmfmac43455-sdio.raspberrypi,5-model-b.*`. Those files are copies of the `brcmfmac43455-sdio.*` files, under the same Cypress license.
 
 ## BMRetroSys
 
-[BMRetroSys](https://github.com/drunkeneye/BMRetroSys), a bare metal emulator collection for the Raspberry Pi 4 and 5 that also runs Hatari, was a reference (through BMAtariST) for the pitfalls of running a Hatari-style emulator on Circle (restarting the CPU core after a reset, what newlib lacks). No code from it is used.
+[BMRetroSys](https://github.com/drunkeneye/BMRetroSys), a collection of bare metal emulators for the Raspberry Pi 4 and 5 that includes Hatari, served through BMAtariST as a reference for the pitfalls of running an emulator built like Hatari on Circle, such as restarting the CPU core after a reset and what newlib lacks. Previously uses none of its code.
 
 ## Other Third-Party Components
 

@@ -1,23 +1,14 @@
 # Raspberry Pi 5, Pi 500 and Pi 500+
 
-Previously runs on the Pi 5, Pi 500 and Pi 500+ as a 64-bit kernel,
-`previously-pi5.img`. It shares the Pi 4's code (`boards/raspberry-pi/` and `boards/raspberry-pi/display/`, see
-[raspberry-pi-4.md](raspberry-pi-4.md)) wherever the hardware is the same; the emulator, menus,
-USB keyboards and mice, networking (Ethernet and Wi-Fi) and the web UI
-work as on the other boards.
+Previously runs on the Pi 5, Pi 500 and Pi 500+ as a 64-bit kernel, `previously-pi5.img`. Wherever the hardware matches the Pi 4's, it runs the same code (`boards/raspberry-pi/` and `boards/raspberry-pi/display/`, see [raspberry-pi-4.md](raspberry-pi-4.md)). The emulator, the menus, USB keyboards and mice, Ethernet, Wi-Fi and the web UI work as on the Pi 4.
 
-The Pi 5's firmware is in its EEPROM, so the card only adds the Pi 5's
-device trees, `overlays/bcm2712d0.dtbo`, and the Wi-Fi firmware under the
-name Circle looks for on the Pi 5
-(`firmware/brcmfmac43455-sdio.raspberrypi,5-model-b.*`).
+The Pi 5 keeps its firmware in its EEPROM. The card therefore adds only the Pi 5's device trees, `overlays/bcm2712d0.dtbo`, and the Wi-Fi firmware under the name Circle expects on the Pi 5, `firmware/brcmfmac43455-sdio.raspberrypi,5-model-b.*`.
 
 ## Picture
 
 Previously shows the picture through the Pi 5's HVS with its own display driver (`boards/raspberry-pi/display/pi5/`, from BMA800XL 1.3.0), and sets the display's mode itself as on the Pi 4: the one *Resolution* in the F12 menu's Display panel asks for, *Automatic* being the display's own preferred mode (see `video_driver` in [raspberry-pi-4.md](raspberry-pi-4.md)). The Pi 5's firmware ignores `hdmi_mode` and starts in a mode of its own choosing. `video_driver=firmware` uses the firmware's framebuffer instead, and it is the fall back if the driver can't take over.
 
-The firmware's framebuffer on the Pi 5 is 32-bit (`framebuffer_depth` in
-`config.txt`) and has a single page, so with `video_driver=firmware` fast
-movement can tear.
+With `video_driver=firmware`, the Pi 5 shows the firmware's framebuffer, which `framebuffer_depth` in `config.txt` makes 32-bit. That framebuffer has only one page, so fast movement can tear.
 
 ## Sound
 

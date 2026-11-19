@@ -218,6 +218,28 @@ $(OUT)/tests/circle/property_tags_two_cores_test: tests/circle/property_tags_two
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_PROPERTY_FLAGS) -o $@ $< $(CIRCLE_PROPERTY_OBJECTS)
 
+# The memory size test runs Circle's real lib/memory64.cpp and its memory.h,
+# built for the Raspberry Pi 5 with the boards' options, against the
+# stand-ins of tests/circle/memory_stubs/, which come before the other stubs.
+# memory64.cpp sets the MMU's registers with AArch64 instructions, so the
+# test builds only on an AArch64 host; there it runs without the MMU, and
+# nothing of that code runs.
+CIRCLE_MEMORY_FLAGS := -Itests/circle/memory_stubs $(CIRCLE_TEST_FLAGS)
+CIRCLE_MEMORY_HEADERS := $(wildcard tests/circle/memory_stubs/circle/*.h)
+CIRCLE_MEMORY_OBJECTS := $(OUT)/tests/circle/memory64.o $(CIRCLE_ASSERT_OBJECT)
+ifneq ($(filter arm64 aarch64,$(shell uname -m)),)
+CUSTOM_TESTS += tests/circle/memory_sizes_test
+endif
+
+$(OUT)/tests/circle/memory64.o: $(CIRCLE_COPY)/.copied $(CIRCLE_MEMORY_HEADERS) $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_MEMORY_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/memory64.cpp
+
+$(OUT)/tests/circle/memory_sizes_test: tests/circle/memory_sizes_test.cpp $(CIRCLE_MEMORY_OBJECTS) \
+                                       $(CIRCLE_MEMORY_HEADERS) core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_MEMORY_FLAGS) -o $@ $< $(CIRCLE_MEMORY_OBJECTS)
+
 # The scheduler test runs Circle's real scheduler, events, mutex, semaphore
 # and task from threads that each stand for a core, under ThreadSanitizer,
 # which reports a secondary core that touches a task while core 0 switches

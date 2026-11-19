@@ -1,5 +1,5 @@
 #
-# The bar for code quality (docs/BUILDING.md, "C and C++"), in one place
+# The bar for code quality (docs/building-and-testing.md, "C and C++"), in one place
 # for the kernels (scripts/build/kernel.mk) and the host tests
 # (scripts/build/host_tests.mk).
 #

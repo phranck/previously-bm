@@ -28,7 +28,7 @@ constexpr std::string_view kRootFolder = "/";
 /// The settings file: `"/previously.cfg"`, `PRVSLY_SETTINGS_FILE` in the card's root, where the kernel loads it (`kSettingsFile` in `boards/raspberry-pi/kernel/pi_kernel.cpp`).
 constexpr std::string_view kSettingsPath = "/" PRVSLY_SETTINGS_FILE;
 
-/// What the name of every kernel the firmware starts ends in: `".img"`, as `previously-pi4.img` and `previously-pi5.img` in `sdcard/config.txt`. No file of the list does.
+/// What the name of every kernel the firmware starts ends in: `".img"`, as `previously-pi4.img` and `previously-pi5.img` in `card/config.txt`. No file of the list does.
 constexpr std::string_view kKernelSuffix = ".img";
 
 /// The path of each file of the list, in the order of `admin::ListedFile`.

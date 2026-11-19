@@ -115,7 +115,7 @@ INCLUDE := $(CIRCLE_STDLIB_INCLUDES) $(INCLUDE) -I $(CIRCLEHOME)/addon/fatfs \
 PREVIOUS_BOARD_CFLAGS := $(CFLAGS) -DPRVSLY_TEST_API=$(PRVSLY_TEST_API)
 PREVIOUS_BOARD_CXXFLAGS := $(CPPFLAGS) -DPRVSLY_TEST_API=$(PRVSLY_TEST_API)
 
-# The code that meets the bar for code quality (docs/BUILDING.md): the
+# The code that meets the bar for code quality (docs/building-and-testing.md): the
 # modules', with the headers in a module's include/ folder, whose paths
 # another project names (config.h and <SDL3/SDL.h> for Previous, <sys/un.h> for SLiRP).
 # Its objects build without a single warning, and scripts/gates/tidy.sh

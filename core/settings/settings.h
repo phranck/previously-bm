@@ -105,7 +105,7 @@
 #define PRVSLY_SETTING_AUDIO_OUT_DEFAULT PRVSLY_AUDIO_OUT_AUTO
 /** @} */
 
-/** @name The Pi 4 and 5's display driver (`docs/PI4.md`).
+/** @name The Pi 4 and 5's display driver (`docs/raspberry-pi-4.md`).
  *
  * The Pi reads it once, as it sets up the display (`VideoDriver` in
  * `boards/raspberry-pi/kernel/host_av_pi4.cpp`). */
@@ -226,7 +226,7 @@
  *  lies in the card's root whatever the `root` setting says. The Pi joins
  *  the network it names (`JoinWifi` in
  *  `boards/raspberry-pi/network/link.cpp`), the card ships a template of it
- *  (`sdcard/wpa_supplicant.conf.example`), the admin downloads and replaces
+ *  (`card/wpa_supplicant.conf.example`), the admin downloads and replaces
  *  it there (`kWifi` in `interface/admin-listed-files/listed_files.hpp`), and
  *  the F12 menu's Network panel reads and writes it
  *  (`interface/f12/wifi_file.hpp`). */

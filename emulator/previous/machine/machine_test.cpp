@@ -63,7 +63,7 @@ void TestRoms() {
         name, "the NeXTcube and the NeXTstation from the 68040's alone");
   Check(starts(RomKind::k68040, "NeXTstation Color") && starts(RomKind::kTurbo, "NeXTstation Color") &&
             !starts(RomKind::k68030, "NeXTstation Color"),
-        name, "the NeXTstation Color from the 68040's and the Turbos', as docs/ROMS.txt says");
+        name, "the NeXTstation Color from the 68040's and the Turbos', as card/roms.txt says");
   Check(starts(RomKind::kTurbo, "NeXTcube Turbo") && !starts(RomKind::k68040, "NeXTcube Turbo") &&
             starts(RomKind::kTurbo, "NeXTstation Turbo Color") && !starts(RomKind::k68040, "NeXTstation Turbo Color"),
         name, "a Turbo from the Turbos' alone");

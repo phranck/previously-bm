@@ -93,14 +93,14 @@ import evidence  # noqa: E402  (scripts/gates: what a run proves for the coverag
 import kernel_build  # noqa: E402  (scripts/build: a kernel's banner and build, as check_card.py reads them)
 
 # USB HID usages of the keys this tool presses.
-USAGE_F10 = 0x43  # the NeXT's power key (docs/USER_GUIDE.md)
+USAGE_F10 = 0x43  # the NeXT's power key (docs/guide.md)
 USAGE_F12 = 0x45  # the F12 menu's key, which closes it wherever its focus is
 USAGE_RETURN = 0x28
 USAGE_ESCAPE = 0x29
 
 # Each Pi by the start of the model name /api/status gives: its RASPPI
 # (Circle's Config.mk) and the kernel file its firmware loads
-# (sdcard/config.txt). board() compares the start, so the Pi 500, which
+# (card/config.txt). board() compares the start, so the Pi 500, which
 # names itself `Raspberry Pi 500`, takes the Pi 5's kernel, as its firmware
 # does under `[pi5]`.
 BOARDS = {

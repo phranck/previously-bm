@@ -1,11 +1,7 @@
 Previous
 ========
 
-Previously's emulation is Previous (https://previous.alternative-system.com/),
-the NeXT emulator by Andreas Grabher, Simon Schubiger and Gilles Fétis,
-based on the Atari ST emulator Hatari, built into the kernels with
-Previously's front end (emulator/previous/ and interface/). Its notice, as in
-its readme.previous.txt:
+The NeXT inside Previously's kernels is Previous (https://previous.alternative-system.com/), the NeXT emulator by Andreas Grabher, Simon Schubiger and Gilles Fétis, which grew out of the Atari ST emulator Hatari. Previously's own front end (emulator/previous/ and interface/ in its source) runs it on the Pi. Previous's notice, from its readme.previous.txt:
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -17,21 +13,13 @@ its readme.previous.txt:
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
     General Public License for more details.
 
-The GNU General Public License version 2 is GPL-2.0.txt in this folder;
-Previously as a whole is under version 3 (LICENSE.txt in the root of the
-card). Previous's 68030 and 68040 CPU core comes from WinUAE (Toni Wilen
-and others) and UAE (Bernd Schmidt and others); its DSP56001 emulation from
-ARAnyM and Hatari (GPL version 2 or later).
+GPL-2.0.txt in this folder is the GNU General Public License version 2. Previously as a whole is under version 3, in LICENSE.txt in the card's root.
 
-Previous's NeXTdimension emulation, and its i860 emulator, are not in
-Previously (yet). NeXT's system ROMs are not included either. The
-NeXTdimension ROM is included from Previous 4.5 (r1858), with its size and
-SHA-256 pinned. The web admin reports that provenance and installs it on
-existing cards.
+Previous's 68030 and 68040 core comes from WinUAE (Toni Wilen and others) and UAE (Bernd Schmidt and others), and its DSP56001 from ARAnyM and Hatari, all under the GPL version 2 or later.
 
-Previous's floating point emulation (src/softfloat/, from QEMU and
-Hatari) is derived from
-the SoftFloat package, with this notice:
+Previous's own i860 emulator is not in Previously, because its license does not fit Previously's. The NeXTdimension's i860 runs on a core of Previously's own instead, which decodes its instructions with MAME's decoder (mame-i860.txt). NeXT's system ROMs are not on the card. The NeXTdimension's ROM, roms/ND_step1_v43.BIN, comes from Previous 4.5 (r1858), and the build checks its size and SHA-256. The web admin shows where it comes from and installs it on cards that are already in use.
+
+Previous's floating point emulation (src/softfloat/, which came through QEMU and Hatari) is derived from the SoftFloat package, whose notice is:
 
     Written by John R. Hauser.  This work was made possible in part by the
     International Computer Science Institute, located at Suite 600, 1947 Center

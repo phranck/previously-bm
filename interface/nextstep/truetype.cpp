@@ -6,7 +6,7 @@
  * The build takes `third_party/stb/` as a system's headers (`-isystem`),
  * so stb_truetype's code is held to its own standard rather than the
  * bar's, as Previous's and Circle's are, and clang-tidy reports nothing
- * inside it. It is kept unchanged (`docs/THIRD_PARTY.md`).
+ * inside it. It is kept unchanged (`docs/acknowledgments.md`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

@@ -1,11 +1,8 @@
 # Previously User Guide
 
-Previously turns a Raspberry Pi 4 or 5 into a NeXT: the NeXT Computer (the
-68030 Cube), the NeXTcube, NeXTstation and their Turbo and Color models.
-It runs the Previous emulator on the bare hardware, so it starts in a couple
-of seconds and can be switched off at any time.
+Previously turns a Raspberry Pi 4 or 5 into a NeXT: the NeXT Computer (the 68030 Cube), the NeXTcube, the NeXTstation and their Turbo and Color models. It runs the Previous emulator directly on the hardware, so the NeXT starts within seconds of switching the Pi on.
 
-Previously is new. It is tested on a Raspberry Pi 4 and a Pi 5 and in the desktop simulator, and how fast NeXTSTEP runs on each Pi is under [Speed on the Pis](#speed-on-the-pis).
+Previously is new. It is tested on a Raspberry Pi 4 B, a Pi 5 and a Pi 500, and in the desktop simulator. A Pi 400 or a Pi 500+ starts the same kernels, but neither has run Previously yet. How fast NeXTSTEP runs on each Pi is under [Speed on the Pis](#speed-on-the-pis).
 
 ## The SD card
 
@@ -13,6 +10,7 @@ Previously is new. It is tested on a Raspberry Pi 4 and a Pi 5 and in the deskto
 |------------------|-------------------------------------------------------------|
 | `previously-pi4.img`, `previously-pi5.img` | Previously for the Pi 4 and Pi 400, and the Pi 5, 500 and 500+ |
 | `start4.elf`, `fixup4.dat`, `armstub8-rpi4.bin`, `*.dtb`, `overlays/` | Raspberry Pi firmware (the Pi 5's own is in its EEPROM) |
+| `README.txt`, `guide.md` | A short introduction, and this guide              |
 | `config.txt`     | Raspberry Pi firmware settings: the display mode            |
 | `cmdline.txt`    | Previously's options (see Options)                              |
 | `previously.cfg`     | Settings changed in the F12 menu (written by Previously)    |
@@ -21,16 +19,15 @@ Previously is new. It is tested on a Raspberry Pi 4 and a Pi 5 and in the deskto
 | `disks/`         | For your disk images (any folder works)                     |
 | `Documents/Pictures/` | Pictures of the NeXT's screen taken in the HTTP admin, as `Screen YYYY-MM-DD HH.MM.SS.png` in the Pi's local time (written by Previously) |
 | `firmware/`      | Wi-Fi firmware                                              |
+| `LICENSE.txt`, `licenses/` | Previously's license, and the licenses of the software it holds |
 
 The NeXT writes straight to its disk images on the card, and Previously pushes what it wrote out to the card two seconds after the NeXT stopped writing, and at the latest five seconds after the first write that waits while it keeps writing. Shutting NeXTSTEP down first keeps its disk tidy. The F12 menu's Power Off presses the NeXT's power key, answers NeXTSTEP's Power panel with Turn It Off, and switches the Pi off once the NeXT has switched itself off. The NeXT's F10 power key and the Pi 5's power button leave the Power panel for you to answer. Switching the Pi off without shutting NeXTSTEP down leaves its disk marked as not shut down, and the next start checks the whole file system, as on a real NeXT.
 
 ## ROMs
 
-A NeXT starts from its ROM. The NeXT's system ROMs are copyrighted and not included: copy images of yours into the card's `roms` folder (see [ROMS.txt](ROMS.txt)). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). The NeXTdimension ROM is included from [Previous 4.5 (r1858)](https://previous.nextcommunity.net/release/Previous_4.5-macOS-r1858.zip) as `ND_step1_v43.BIN`. The web admin shows its source, size and SHA-256, installs it in the card's `roms` folder if it is missing, and offers it for download. Another ROM can be chosen in the F12 menu's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder that start the machine the panel has chosen, each with the machines it starts, and *Choose* takes the one chosen for that machine. With a NeXTdimension enabled, its own *Choose ROM...* lists only the board's ROMs.
+A NeXT starts from its ROM. The NeXT's system ROMs are copyrighted and not included: copy images of yours into the card's `roms` folder, whose `README.txt` says which ROM fits which NeXT ([card/roms.txt](../card/roms.txt) in the source). Previously finds them by size: 64K for the NeXT Computer (ROM 0.8 to 1.2), 128K for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x, told by a name with "3." in it, as `Rev_3.3_v74.BIN`). The NeXTdimension ROM is included from [Previous 4.5 (r1858)](https://previous.nextcommunity.net/release/Previous_4.5-macOS-r1858.zip) as `ND_step1_v43.BIN`. The web admin shows its source, size and SHA-256, installs it in the card's `roms` folder if it is missing, and offers it for download. Another ROM can be chosen in the F12 menu's Machine panel: *Choose ROM...* lists the ROMs in the card's `roms` folder that start the machine the panel has chosen, each with the machines it starts, and *Choose* takes the one chosen for that machine. With a NeXTdimension enabled, its own *Choose ROM...* lists only the board's ROMs.
 
-A new card's NeXT starts in its ROM monitor, the `NeXT>` prompt (`help`
-there lists its commands), until a hard disk is put in SCSI disk 0 (see
-Disks); then it starts from that disk.
+Without a hard disk in SCSI Disk 0, the NeXT on a new card stays in its ROM monitor at the `NeXT>` prompt, where `help` lists the monitor's commands. As soon as SCSI Disk 0 holds a hard disk (see Disks), the NeXT starts from it.
 
 ## Disks
 
@@ -44,7 +41,7 @@ The F12 menu's *Disks* panel lists the NeXT's drives, and the group beside the l
 
 The menu writes the drives back as it closes. Changing a hard disk, a SCSI target's kind or a drive's connection restarts the NeXT, and a CD-ROM, an optical disk or a floppy goes in at once.
 
-**Blank disks**: *New Blank Disk...*, for a SCSI target or the floppy drive, lists the sizes of the NeXT's own drives, which Previous recognises: 105 MB to 2.8 GB hard disks, two of them for NeXTSTEP before 2.0, and 720 KB, 1.44 MB and 2.88 MB floppies. *Create* writes an empty disk image of that size into the card's `disks` folder and puts it into the drive, for installing NeXTSTEP on (from a CD-ROM image in another SCSI target) or for more space. NeXTSTEP's BuildDisk (or Disk.app) then labels and formats it. A big one takes a while to write to the SD card; the panel shows how far it is.
+**Blank disks**: *New Blank Disk...*, for a SCSI target or the floppy drive, lists the sizes of the NeXT's own drives, which Previous recognizes: 105 MB to 2.8 GB hard disks, two of them for NeXTSTEP before 2.0, and 720 KB, 1.44 MB and 2.88 MB floppies. *Create* writes an empty disk image of that size into the card's `disks` folder and puts it into the drive, for installing NeXTSTEP on (from a CD-ROM image in another SCSI target) or for more space. NeXTSTEP's BuildDisk (or Disk.app) then labels and formats it. A big one takes a while to write to the SD card; the panel shows how far it is.
 
 ## SCSI activity LED
 
@@ -97,19 +94,18 @@ A notification at the top right of the NeXT's picture tells of something for 3 s
 
 ## Keyboard and mouse
 
-Keys go to the NeXT by where they are on the keyboard. The NeXT's keys the host
-keyboard doesn't have, as in Previous:
+A key reaches the NeXT as the key in the same place on a NeXT keyboard. For the NeXT's own keys, which a PC keyboard lacks, Previously uses the same keys as Previous:
 
-| PC key                   | NeXT key                  |
-|--------------------------|---------------------------|
-| Windows (Command on a Mac keyboard) | Command        |
-| Alt                      | Alternate                 |
-| Control                  | Control                   |
-| F10 or Delete            | Power                     |
-| F5 and F6, End and Home  | Sound volume down and up  |
-| F1 and F2, Page Down and Page Up | Brightness down and up |
+| NeXT key                 | On a PC keyboard                       |
+|--------------------------|----------------------------------------|
+| Command                  | Windows, or Command on a Mac keyboard  |
+| Alternate                | Alt                                    |
+| Control                  | Control                                |
+| Power                    | F10 or Delete                          |
+| Sound volume down, up    | F5, F6, or End, Home                   |
+| Brightness down, up      | F1, F2, or Page Down, Page Up          |
 
-The Machine panel's *Swap Command and Alternate* swaps those two. Caps Lock holds Shift, as on a NeXT keyboard (which has none). F12 is the F12 menu. The Pi's own power key (a Pi 400's Fn+F10) shuts the Pi down once the NeXT has: it presses the NeXT's power key, NeXTSTEP asks in its Power panel, and the Pi follows once the NeXT has switched itself off.
+The Machine panel's *Swap Command and Alternate* swaps those two. Caps Lock holds Shift, as on a NeXT keyboard (which has none). F12 is the F12 menu. A Pi 5's power button or a Pi 500's power key shuts the Pi down once the NeXT has: it presses the NeXT's power key, NeXTSTEP asks in its Power panel, and the Pi follows once the NeXT has switched itself off.
 
 A USB mouse is the NeXT's mouse, with its left and right buttons. Its movements are scaled, with some acceleration, as in Previous; the Machine panel's mouse speed, from Slowest to Fastest, makes it slower or faster (`fLinScale` and `fExpScale` in `previous.cfg`'s `[Mouse]` section are the exact settings).
 
@@ -134,7 +130,7 @@ Not emulated: sound input and the laser printer. With the NeXTdimension switched
 These are the figures measured on the project's test Pis, a Raspberry Pi 4 Model B and a Raspberry Pi 5, with NeXTSTEP 3.3. Each names the issue that records it. On any Pi, the Info panel shows how fast the NeXT runs.
 
 - Without a NeXTdimension, NeXTSTEP waiting in its Workspace runs at the real machine's speed on the Pi 4, as a NeXTcube ([#209](https://git.layered.work/phranck/previously-bm/issues/209)), and on the Pi 5 ([#199](https://git.layered.work/phranck/previously-bm/issues/199)).
-- With a NeXTdimension, its i860 rests while it only waits, and NeXTSTEP then runs at the real machine's speed on both Pis. While the board draws, the NeXT's CPU keeps step with the emulated i860, so a window dragged to and fro runs at about 60 percent of the real machine's speed on the Pi 4 and at its full speed on the Pi 5 ([#207](https://git.layered.work/phranck/previously-bm/issues/207)).
+- With a NeXTdimension, its i860 rests while it only waits, and NeXTSTEP then runs at the real machine's speed on both Pis. While the board draws, the NeXT's CPU keeps step with the emulated i860, so a window dragged to and fro runs at about 46 percent of the real machine's speed on the Pi 4 and at its full speed on the Pi 5 ([#207](https://git.layered.work/phranck/previously-bm/issues/207)).
 - Work that reads or writes the disk a lot, such as NeXTSTEP's file system check, runs slower than the real machine. [#20](https://git.layered.work/phranck/previously-bm/issues/20) holds the figures and the work on it.
 
 ## Display
@@ -151,25 +147,19 @@ While the NeXT starts, the boot screen shows a photo of the NeXT that Previously
 
 The Machine panel's *Ethernet Connected* plugs the NeXT's Ethernet in or out (it is plugged in on a new card), and the line under it says which. The NeXT is then on a small network of its own inside Previously, with a router (SLiRP, as in Previous) that takes its connections out through the Pi's own network: turn that on too (the Network panel, below). NeXTSTEP gets its address (10.0.2.15) and its router (10.0.2.2) by itself as it starts, and can reach what the Pi can: ftp, telnet, web servers.
 
-The network inside has Previous's own servers too, which NeXTSTEP asks for
-its settings as it starts (NetInfo), and an NFS server sharing the SD card
-with the NeXT (as `nfs`, at 10.0.2.254).
+The network inside also has Previous's own servers: NetInfo, which NeXTSTEP asks for its settings as it starts, and an NFS server that shares the SD card with the NeXT as `nfs`, at 10.0.2.254.
 
 NeXTSTEP also asks a time server inside Previously for the date and the time as it starts, so its clock is right from the Workspace on, as long as the Pi's own clock has been set from NTP by then (the Network panel, below). It shows them in the time zone NeXTSTEP itself is set to, not the one in the F12 menu's Network panel, which is the Pi's. With the NeXT's Ethernet unplugged there is no time server, and NeXTSTEP starts from the date of the last write to its disk.
 
-For names to resolve, create `/etc/resolv.conf` on the NeXT (as root)
-with this line (10.0.2.3 is the DNS server inside Previously, which passes
-lookups on to your network's):
+To look up names, NeXTSTEP needs the file `/etc/resolv.conf` with the line below, which root creates on the NeXT. 10.0.2.3 is the DNS server inside Previously, and it passes every lookup on to your network's DNS server.
 
-    nameserver 10.0.2.3
+```text
+nameserver 10.0.2.3
+```
 
-**Ping won't work** to anything outside: SLiRP can't send real pings
-(Previous on a desktop is the same), so only its own addresses, 10.0.2.2
-and 10.0.2.3, answer. Connections to servers (telnet, ftp, the web) work:
-test the network with one of those.
+**Ping reaches nothing outside.** SLiRP cannot send real pings, and Previous on a desktop behaves the same. Only SLiRP's own addresses, 10.0.2.2 and 10.0.2.3, answer one. To test the network, connect to a server with telnet, ftp or a web browser instead.
 
-Nothing comes in from outside: the NeXT can connect out, but other
-computers can't connect to it.
+The NeXT can open connections to the outside, but no other computer can open one to the NeXT.
 
 On the test Pis, a Raspberry Pi 4 Model B and a Raspberry Pi 5, the NeXT reaches this network as NeXTSTEP starts: packets pass both ways through SLiRP, and Previous's NetInfo and NFS servers run ([#48](https://git.layered.work/phranck/previously-bm/issues/48)).
 
@@ -180,12 +170,9 @@ Previously can join your network over Ethernet or Wi-Fi. The admin then serves t
 Turn it on in the F12 menu's *Network* panel: *Connection* chooses *Off*, *Ethernet* or *Wi-Fi*, and Previously takes it up after it restarts (*Restart Previously*). For Wi-Fi, *Scan* lists the networks in reach, strongest first, each secure or open and strong, good or weak. Choosing one fills in *Name* and sets the connection to Wi-Fi, and the password the Wi-Fi file has for that network stays. Type the *Password* of a secure network, and set *Country* to your two letter country code; it decides which channels are allowed. A hidden network can be typed in under *Name* instead. The menu writes `wpa_supplicant.conf` and the connection as it closes, Wi-Fi only with a network the Pi can join, so a Pi reached over Ethernet stays reachable. The scan finds nothing while Wi-Fi isn't running: choose *Wi-Fi*, restart Previously, and scan then. Or, in `cmdline.txt` (on the same single line as the other options):
 
 - Ethernet: `network=ethernet`
-- Wi-Fi: `network=wifi`, and copy `wpa_supplicant.conf.example` to
-  `wpa_supplicant.conf` in the root of the card with your network's name,
-  password and country.
+- Wi-Fi: `network=wifi`, together with `wpa_supplicant.conf` in the card's root. Copy `wpa_supplicant.conf.example` to that name and fill in your network's name, password and country.
 
-Wi-Fi needs the files in the `firmware` folder, which `make card` puts
-there.
+Wi-Fi needs the files in the `firmware` folder, which `make card` puts on the card.
 
 Once the Pi has an address and the admin listens, the web UI's notification shows the address at the top right of the NeXT's picture for 3 seconds (`http://192.168.1.50:8810/ opens it from any browser on the network.`, or `http://192.168.1.50:8080/` on port 8080), and the log says the port. Open that address in a browser.
 
@@ -197,7 +184,7 @@ A Pi whose admin has no password shows a claim code of eight digits in the web U
 
 From the admin you can download and replace `previously.cfg`, `previous.cfg`, `wpa_supplicant.conf` and the saved machines, and download the log. It also handles the disk images and the machine, takes pictures of the NeXT's screen, and restarts or shuts down the Pi. A changed setting takes effect after a reboot.
 
-The admin also installs a new kernel for its own board: `previously-pi5.img` on a Pi 5, 500 or 500+, `previously-pi4.img` on a Pi 4 or 400. It takes the kernel as the body of one request from a client that is signed in (`POST /api/kernel`), writes it to the card as it arrives, and takes one kernel at a time. `tests/pi/testloop.py put HOST KERNEL --who NAME` sends it that way for the session that holds the test Pi's lease ([BUILDING.md](BUILDING.md#testing-on-the-pi)). The new kernel starts at the next restart. The card keeps the kernel in one of two places, its root and the `kernel` folder. The prefix line in `config.txt` decides which one starts: with `os_prefix=kernel/` the firmware starts the kernel in `kernel`, and nothing if that folder has none; with `#os_prefix=kernel` it starts the one in the root. A new kernel is written to the other place under a name of its own and checked against what was sent. Then the admin turns the prefix line, and only after that removes the old kernel. A power cut at any moment leaves a kernel that starts. The `kernel` folder also holds copies of the device trees from the root, which the firmware needs beside a kernel there; `make card` puts them there, and the admin never copies them. The admin installs a kernel only on a card whose `config.txt` has exactly one prefix line, `os_prefix=kernel/` or `#os_prefix=kernel`, as the release's `config.txt` has, and into `kernel` only while that folder holds every device tree of the root. On any other card it refuses the kernel and changes nothing. Before a restart, the admin checks that the place the prefix line names holds a kernel, the one just installed after an install. If it does not, the admin refuses the restart and the Pi keeps running.
+The admin also installs a new kernel for its own board: `previously-pi5.img` on a Pi 5, 500 or 500+, `previously-pi4.img` on a Pi 4 or 400. It takes the kernel as the body of one request from a client that is signed in (`POST /api/kernel`), writes it to the card as it arrives, and takes one kernel at a time. `tests/pi/testloop.py put HOST KERNEL --who NAME` sends it that way for the session that holds the test Pi's lease ([building-and-testing.md](building-and-testing.md#testing-on-the-pi)). The new kernel starts at the next restart. The card keeps the kernel in one of two places, its root and the `kernel` folder. The prefix line in `config.txt` decides which one starts: with `os_prefix=kernel/` the firmware starts the kernel in `kernel`, and nothing if that folder has none; with `#os_prefix=kernel` it starts the one in the root. A new kernel is written to the other place under a name of its own and checked against what was sent. Then the admin turns the prefix line, and only after that removes the old kernel. A power cut at any moment leaves a kernel that starts. The `kernel` folder also holds copies of the device trees from the root, which the firmware needs beside a kernel there; `make card` puts them there, and the admin never copies them. The admin installs a kernel only on a card whose `config.txt` has exactly one prefix line, `os_prefix=kernel/` or `#os_prefix=kernel`, as the release's `config.txt` has, and into `kernel` only while that folder holds every device tree of the root. On any other card it refuses the kernel and changes nothing. Before a restart, the admin checks that the place the prefix line names holds a kernel, the one just installed after an install. If it does not, the admin refuses the restart and the Pi keeps running.
 
 The admin has no file manager for the whole card. `cmdline.txt`, `config.txt` and the firmware are changed with the card in another computer.
 
@@ -207,10 +194,7 @@ The HTTP server starts when either *Activate Web UI* or *UTCP* is on. To leave i
 
 The network also sets the Pi's clock, so files saved on the card get the right date and time. Set `timezone` to your offset from UTC in minutes, for example `timezone=600` for UTC+10, or choose it under the Network panel's *Time Zone*. (Previous sets the NeXT's clock to the Pi's date and time when it starts.)
 
-NeXTSTEP shows its time in the same zone, with or without networking. As the Pi starts, it writes the zone into
-`/private/etc/zoneinfo/localtime` on each hard disk image that is in a drive and not write protected, so a zone you
-chose in NeXTSTEP's Preferences is replaced by the Pi's at every start. NeXTSTEP's zone is fixed, with no daylight
-saving. A disk without that file is left as it is, and the log says so.
+NeXTSTEP shows its time in the same zone, with or without networking. As the Pi starts, it writes the zone into `/private/etc/zoneinfo/localtime` on each hard disk image that is in a drive and not write protected, so a zone you chose in NeXTSTEP's Preferences is replaced by the Pi's at every start. NeXTSTEP's zone is fixed, with no daylight saving. A disk without that file is left as it is, and the log says so.
 
 ## Options
 
@@ -221,7 +205,7 @@ saving. A disk without that file is left as it is, and the log says so.
 | `aspect`            | number                       | `1.0`    | Multiplies the width of the picture |
 | `scale`             | 0.1 to 1.0                   | `1.0`    | Size of the picture as a fraction of what the screen takes (the Display panel's *Picture Size*; less for a TV that cuts off the edges) |
 | `resolution`        | `auto`, `1920x1080`, `1280x720` | `auto` | Pi 4 and 5, with `video_driver=kms`: the display's mode (the Display panel's *Resolution*); `auto` is the display's own preferred mode from its EDID |
-| `video_driver`      | `kms`, `hvs`, `firmware`     | `kms`    | Pi 4 and 5: `kms` sets the display mode itself (60 Hz); `hvs` leaves the mode set in `config.txt`; `firmware` uses the firmware's framebuffer, if the others give trouble (see [PI4.md](PI4.md) and [PI5.md](PI5.md)) |
+| `video_driver`      | `kms`, `hvs`, `firmware`     | `kms`    | Pi 4 and 5: `kms` sets the display mode itself (60 Hz); `hvs` leaves the mode set in `config.txt`; `firmware` uses the firmware's framebuffer, if the others give trouble (see [raspberry-pi-4.md](raspberry-pi-4.md) and [raspberry-pi-5.md](raspberry-pi-5.md)) |
 | `boot_screen`       | `0`, `1`                     | `1`      | The boot screen while the NeXT starts (the Startup panel's *Custom Boot-Screen*; see The boot screen). `still` and `animated` read as `1` |
 | `boot_screen_seconds` | 1 to 10                    | `4`      | How long the boot screen's photo stands, in seconds (the Startup panel's *Duration*); a value outside the range counts as `4` |
 | `sound`             | `0`, `1`                     | `1`      | Sound on or off |
@@ -242,14 +226,12 @@ saving. A disk without that file is left as it is, and the log says so.
 Previously logs what it is doing, which helps when something doesn't work: the version, the display and sound set up, the ROMs found, devices coming and going, network status, and Previous's own messages (the ROM loaded, disks inserted, anything it didn't like). Every 10 seconds it notes how fast the NeXT runs, the Pi's CPU clock and temperature, and what part of the emulator's time went to the picture, the network, sound, saving written files to the card, reading and writing the NeXT's disks, and waiting. Choose where it goes with `enable_logging` in `cmdline.txt`:
 
 - **Off** (the default, also when `enable_logging` isn't set): no log.
-- **UART**: the serial port, GPIO14 TX and GPIO15 RX at 115200 baud
-  (all boards, the Pi 5 too). Needs a USB serial adapter.
+- **UART**: the serial port, GPIO14 TX and GPIO15 RX at 115200 baud, on every board including the Pi 5. It needs a USB serial adapter.
 - **File**: the serial port, and `previously.log` in the root of the SD card. The file starts with what was logged since boot, and is written to the card every few seconds, so it is complete after a crash, a hang or switching off. Once it reaches 1 MiB, it is renamed to `previously.log.old`, which replaces the older one, and `previously.log` starts anew. So the card holds at most 2 MiB of log, and the boot before a failed start is still there. Download `previously.log` from the admin to send with a bug report; `previously.log.old` is on the card. Writing the log costs a little time on each frame, so switch it off once you have what you need.
 
 ## Troubleshooting
 
-**"No ROM for the NeXT Computer" (or another machine)**: there is no ROM
-for the machine in the card's `roms` folder (see ROMs). Copy yours there.
+**"No ROM for the NeXT Computer" (or another machine)**: there is no ROM for the machine in the card's `roms` folder (see ROMs). Copy yours there.
 
 **"The NeXT's CPU halted"**: usually a ROM that isn't the machine's (a 2.x or 3.x ROM on the 68030 NeXT Computer, or the other way round). The CPU Halted message's *Previously Menu...* opens the Machine panel: choose the machine again, which sets its CPU, and check its ROM with *Choose ROM...*.
 
@@ -271,6 +253,4 @@ for the machine in the card's `roms` folder (see ROMs). Copy yours there.
 
 **The TV cuts off the edges of the picture**: many TVs enlarge the picture and crop its edges (overscan). Make the Display panel's *Picture Size* smaller (90% usually does), or turn overscan off on the TV ("Just Scan", "Screen Fit" or "1:1").
 
-**Keyboard or mouse not working**: unplug it and plug it in again; devices
-can come and go while the emulator runs. Some keyboards need a longer
-`usbpowerdelay` (add `usbpowerdelay=1000` to `cmdline.txt`).
+**Keyboard or mouse not working**: unplug it and plug it in again; devices can come and go while the emulator runs. Some keyboards need a longer `usbpowerdelay` (add `usbpowerdelay=1000` to `cmdline.txt`).

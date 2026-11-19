@@ -29,7 +29,7 @@ namespace prvsly::next {
 /// Insert Disk... opens on at first.
 inline constexpr std::string_view kDisksFolder = "disks";
 /// The folder on the card that holds the NeXT's ROMs: `"roms"`, which the
-/// emulator searches first and Choose ROM... lists (`docs/ROMS.txt`).
+/// emulator searches first and Choose ROM... lists (`card/roms.txt`).
 inline constexpr std::string_view kRomsFolder = "roms";
 /// What separates the names of a path on the card: `'/'`.
 inline constexpr char kPathSeparator = '/';

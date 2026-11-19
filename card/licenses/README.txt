@@ -30,4 +30,4 @@ The Raspberry Pi firmware and Wi-Fi firmware licences are with the
 firmware (LICENCE.broadcom, COPYING.linux, and the firmware folder).
 
 All third-party software in Previously:
-https://git.layered.work/phranck/previously-bm/src/branch/main/docs/THIRD_PARTY.md
+https://git.layered.work/phranck/previously-bm/src/branch/main/docs/acknowledgments.md

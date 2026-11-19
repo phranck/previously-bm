@@ -2,7 +2,7 @@
  * @file kernel_install_test.cpp
  * @brief Runs whole kernel installs over a card made as `make card` makes it, and resolves what the Pi 4 firmware starts afterwards, as `config.txt`'s `[pi4]` `kernel=`, its `os_prefix` and the card's files say.
  *
- * The card holds the release's `config.txt` (`sdcard/config.txt`, its prefix
+ * The card holds the release's `config.txt` (`card/config.txt`, its prefix
  * line off), the device trees in the root and in `kernel/`, and the running
  * kernel in the root. Every install here runs the code the Pi runs
  * (`PutKernelInPlace()` over `PrefixSwitch`); only the file operations are in
@@ -52,7 +52,7 @@ using prvsly::test::Check;
 
 constexpr const char *kName = "kernel install";
 /// The release's `config.txt`, from the tree's root, where the host tests run.
-constexpr const char *kReleaseConfigPath = "sdcard/config.txt";
+constexpr const char *kReleaseConfigPath = "card/config.txt";
 /// The Pi 4's kernel names, as `CardKernelStore` makes them.
 constexpr KernelPaths kPaths{.root = "/previously-pi4.img",
                              .root_incoming = "/previously-pi4.img.new",

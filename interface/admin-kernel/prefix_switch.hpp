@@ -28,7 +28,7 @@ namespace prvsly::admin {
 /// The firmware's settings on the card: `"/config.txt"`.
 inline constexpr std::string_view kConfigPath = "/config.txt";
 
-/// The most bytes of `config.txt` the switch reads: `8192`, more than three times what `sdcard/config.txt` holds. A longer file counts as unreadable, and no install changes it.
+/// The most bytes of `config.txt` the switch reads: `8192`, more than three times what `card/config.txt` holds. A longer file counts as unreadable, and no install changes it.
 inline constexpr std::size_t kConfigBytesMax = 8192;
 
 /** @brief The file operations the switch asks of the card. */

@@ -8,7 +8,7 @@
   is usually 400 MB to 2 GB).
 - An HDMI display. Previously runs it in its own preferred mode and fits the NeXT's 1120x832 picture to it.
 - A USB keyboard and a USB mouse.
-- Your NeXT's ROMs (see [ROMS.txt](ROMS.txt)): they are copyrighted, so
+- Your NeXT's ROMs (see [card/roms.txt](../card/roms.txt)): they are copyrighted, so
   Previously can't include them. And, to do more than the ROM monitor, a disk
   image with NeXTSTEP or OPENSTEP installed.
 
@@ -28,11 +28,11 @@
 The NeXT tests itself (its memory, the FPU, SCSI and the rest), which takes a few seconds, and then starts from its disk, or stops at the ROM monitor (`NeXT>`) when there is none. Press **F12** for the F12 menu: in *Disks...*, with SCSI Disk 0 chosen, *Insert Disk...* puts a disk image in, and once the menu closes the NeXT starts again from it. *Machine...* chooses which NeXT it is.
 
 The display runs in its own preferred mode, with the NeXT's picture as large as it takes. If you get no picture, see
-[Troubleshooting](USER_GUIDE.md#troubleshooting) in the User Guide.
+[Troubleshooting](guide.md#troubleshooting) in the User Guide.
 
 ## Networking (optional)
 
-To look after the Pi from a browser, choose Ethernet or Wi-Fi under *Connection* in the F12 menu's *Network...* panel, then *Restart Previously*; a notification at the top right of the screen shows the web UI's address. For Wi-Fi, *Scan* lists the networks in range, and a secure one needs its *Password*. See [Networking and the web UI](USER_GUIDE.md#networking-and-the-web-ui).
+To look after the Pi from a browser, choose Ethernet or Wi-Fi under *Connection* in the F12 menu's *Network...* panel, then *Restart Previously*; a notification at the top right of the screen shows the web UI's address. For Wi-Fi, *Scan* lists the networks in range, and a secure one needs its *Password*. See [Networking and the web UI](guide.md#networking-and-the-web-ui).
 
 ## Upgrading
 
@@ -41,6 +41,6 @@ Copy the new release's files over the old ones, except for files you have change
 With networking on, the new kernel (`previously-pi5.img` for a Pi 5, 500 or
 500+, `previously-pi4.img` for a Pi 4 or 400) can also be installed through
 the admin and started with a restart (see [Networking and the web
-UI](USER_GUIDE.md#networking-and-the-web-ui)). Updates that change other
+UI](guide.md#networking-and-the-web-ui)). Updates that change other
 files (the Pi firmware in the root or in `firmware/`) need the card in a
 computer.

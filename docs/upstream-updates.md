@@ -2,7 +2,7 @@
 
 ## Previous
 
-Previous is kept in Subversion on SourceForge (`https://svn.code.sf.net/p/previous/code/trunk`), so it is not a submodule. `third_party/previous` holds an export of its trunk at the revision `scripts/build/previous.json` pins. `scripts/build/fetch_previous.py` makes that export, which needs `svn`, and leaves out what `previous.json` lists: the NeXT's ROMs and a ROM disassembly (`src/*.BIN`, `src/*.ASM`), the NeXTdimension's i860 core (`src/dimension/i860*`) and Previous's blank disk images. The F12 menu makes blank disks itself. The NeXTdimension ROM is kept separately in `sdcard/roms/ND_step1_v43.BIN` with its digest pinned, so an export cannot remove it from the cards. Previous is changed only by the patches in `patches/previous/`, which [patches/README.md](../patches/README.md) lists, and everything that connects it to the kernel is in `scripts/build/`, `emulator/previous/` and `boards/raspberry-pi/posix/`:
+Previous is kept in Subversion on SourceForge (`https://svn.code.sf.net/p/previous/code/trunk`), so it is not a submodule. `third_party/previous` holds an export of its trunk at the revision `scripts/build/previous.json` pins. `scripts/build/fetch_previous.py` makes that export, which needs `svn`, and leaves out what `previous.json` lists: the NeXT's ROMs and a ROM disassembly (`src/*.BIN`, `src/*.ASM`), the NeXTdimension's i860 core (`src/dimension/i860*`) and Previous's blank disk images. The F12 menu makes blank disks itself. The NeXTdimension ROM is kept separately in `card/roms/ND_step1_v43.BIN` with its digest pinned, so an export cannot remove it from the cards. Previous is changed only by the patches in `patches/previous/`, which [patches/README.md](../patches/README.md) lists, and everything that connects it to the kernel is in `scripts/build/`, `emulator/previous/` and `boards/raspberry-pi/posix/`:
 
 | File | What it has to do with Previous |
 |---|---|
@@ -33,10 +33,10 @@ To move to a newer Previous:
    `PRVSLY_ROMS=<your ROMs> tests/desktop/run.py`, and try NeXTSTEP
    in the live simulator (`scripts/desktop/live_simulator.sh`). Then build the kernels
    (`make`) and try them on a Pi.
-4. Update the version in `docs/THIRD_PARTY.md`, and commit:
+4. Update the version in `docs/acknowledgments.md`, and commit:
 
    ```
-   git add third_party/previous scripts/build/previous.json emulator/previous docs/THIRD_PARTY.md
+   git add third_party/previous scripts/build/previous.json emulator/previous docs/acknowledgments.md
    git commit -m "Update Previous to r<revision>"
    ```
 
@@ -45,8 +45,8 @@ To move to a newer Previous:
 zlib is a submodule in `third_party/zlib`, at a release tag (`v1.3.2`).
 Check out a newer tag, whose source files come from its `CMakeLists.txt`
 (`ZLIB_SRCS`, read by `scripts/build/previous_sources.py`), and update the
-version in `docs/THIRD_PARTY.md` and
-`sdcard/licenses/zlib.txt`.
+version in `docs/acknowledgments.md` and
+`card/licenses/zlib.txt`.
 
 ## circle-stdlib (Circle and newlib)
 
@@ -58,10 +58,10 @@ To update, move the Circle integration branch to a new revision, update the `lib
 
 ## The NeXTdimension
 
-The NeXTdimension's CPU uses MAME's BSD 3-clause i860 decoder in `third_party/mame-i860/`. Previous's `src/dimension/i860*` files remain excluded because their noncommercial restriction is incompatible with Previously's GPL distribution. The standalone `NdI860` adapter in `emulator/dimension/` implements the board's bus, CS8, endianness, dual-instruction execution and interrupts. MAME's notice is in `sdcard/licenses/mame-i860.txt`.
+The NeXTdimension's CPU uses MAME's BSD 3-clause i860 decoder in `third_party/mame-i860/`. Previous's `src/dimension/i860*` files remain excluded because their noncommercial restriction is incompatible with Previously's GPL distribution. The standalone `NdI860` adapter in `emulator/dimension/` implements the board's bus, CS8, endianness, dual-instruction execution and interrupts. MAME's notice is in `card/licenses/mame-i860.txt`.
 
 `NextBus.cpp` and six NeXTdimension board files are built from Previous: `dimension.cpp`, `nd_mem.cpp`, `nd_nbic.cpp`, `nd_devs.cpp`, `nd_vio.cpp` and `nd_rom.cpp`. `scripts/build/previous_sources_test.py` enforces exactly this list. Previous's `nd_sdl.cpp` is replaced by the SDL-free holder in `emulator/previous/screen/nd_sdl.cpp`.
 
 Previous sets `bI860Thread` where `host_num_cpus()` is above one. The adapter in `emulator/previous/dimension/i860.cpp` then runs the i860 on the machine's spare core (`host/spare_core.h`, core 2 on the Pi) in the loop of `emulator/dimension/i860_runner.hpp`, which stands in for the thread of Previous's own `i860.cpp`: it takes the board's messages, runs the cycles the m68k's slices grant it, and parks while the emulator is paused. The m68k waits while the i860 is more than a millisecond of its clock behind, so NeXTSTEP sees both at their clocks' ratio; Previous's own thread drops what the i860 did not run within a vertical blank instead. The desktop simulator has no spare core, so its i860 runs on the emulator's thread, a few cycles after each slice of the m68k. On either, an i860 that only waits rests (`emulator/dimension/i860_rest.hpp`): where a batch of cycles ends with the core's fingerprint as an earlier batch ended and the core has counted no effect in between (`NdI860::Effects()` and `NdI860::Fingerprint()`), the i860 goes round a loop that changes nothing, and it runs no cycle until the board has a message for it or a span of its clock has passed, a millisecond at most. The cycles that pass meanwhile count as run, in the log's speed line too. `patches/previous/nd_message_hook.diff` lets the board tell the adapter of each message, as the board's port is private. Previous's log lines from the spare core go to the machine's log (`boards/raspberry-pi/posix/previous_log.cpp`), as the C library's `stderr` is safe on core 1 alone. The selected board's 32-bit 1120x832 picture is converted into the existing RGB565 framebuffer in `emulator/previous/screen/`. `get_system_state` reports the selected display slot, board presence and video enablement for structured tests.
 
-The board needs its own ROM (`ND_step1_v43.BIN`). It is included from Previous 4.5 (r1858) in `sdcard/roms/`. The web admin shows that provenance and installs the image on existing cards.
+The board needs its own ROM (`ND_step1_v43.BIN`). It is included from Previous 4.5 (r1858) in `card/roms/`. The web admin shows that provenance and installs the image on existing cards.

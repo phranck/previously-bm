@@ -8,7 +8,7 @@
  * WPA reads (`JoinWifi` in `boards/raspberry-pi/network/link.cpp`). The F12
  * menu's Network panel shows the name, the password and the country it reads
  * here and writes them back in the form of the card's template
- * (`sdcard/wpa_supplicant.conf.example`). Pure computation, so
+ * (`card/wpa_supplicant.conf.example`). Pure computation, so
  * `core/network/wifi_config_test.cpp` tests it on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -35,7 +35,7 @@ inline constexpr std::size_t kWifiPasswordBytesMax = 63;
 /// `config.c`), and reads no more.
 inline constexpr std::size_t kWifiCountryBytes = 2;
 /// The country without a file or without a `country` line: `"US"`, as the
-/// card's template (`sdcard/wpa_supplicant.conf.example`) has it.
+/// card's template (`card/wpa_supplicant.conf.example`) has it.
 inline constexpr std::string_view kWifiCountryDefault = "US";
 /// The most bytes of the file the F12 menu reads and writes: `1024`, several
 /// times what the longest file it writes takes, its longest name, password

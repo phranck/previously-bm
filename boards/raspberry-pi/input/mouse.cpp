@@ -3,7 +3,7 @@
  * @brief The USB mouse: see `mouse.hpp`.
  *
  * Based on BMC64's kernel.cpp; those parts remain under the Apache License
- * 2.0 (sdcard/licenses/Apache-2.0.txt).
+ * 2.0 (card/licenses/Apache-2.0.txt).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

@@ -61,7 +61,7 @@ COPIED_NOTICES = {
 }
 
 # config.txt's prefix line, on (os_prefix=kernel/) or off (#os_prefix=kernel),
-# which names the folder of the second kernel (sdcard/config.txt, and
+# which names the folder of the second kernel (card/config.txt, and
 # kPrefixLineOn and kPrefixLineOff in interface/admin-kernel/kernel_place.hpp).
 # The folder must hold the device trees the root does in both cases, because a
 # kernel install turns the line on. The group is the folder's name.

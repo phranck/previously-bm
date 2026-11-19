@@ -91,10 +91,10 @@ prvsly_disks_readme := Disk images: NeXTSTEP on a SCSI hard disk image, CD-ROM, 
 # The tree's files the card holds, each as SOURCE=PLACE, where PLACE is its
 # path on the card. print-card-sources prints the sources, which
 # scripts/build/release_inputs.py counts among a release's inputs.
-PRVSLY_CARD_FILES := sdcard/config.txt=config.txt sdcard/cmdline.txt=cmdline.txt \
-	sdcard/wpa_supplicant.conf.example=wpa_supplicant.conf.example LICENSE=LICENSE.txt \
-	docs/SDCARD_README.txt=README.txt docs/ROMS.txt=roms/ROMS.txt sdcard/roms/ND_step1_v43.BIN=roms/ND_step1_v43.BIN \
-	$(foreach notice,$(wildcard sdcard/licenses/*),$(notice)=licenses/$(notdir $(notice)))
+PRVSLY_CARD_FILES := card/config.txt=config.txt card/cmdline.txt=cmdline.txt \
+	card/wpa_supplicant.conf.example=wpa_supplicant.conf.example LICENSE=LICENSE.txt \
+	card/README.txt=README.txt card/roms.txt=roms/ROMS.txt card/roms/ND_step1_v43.BIN=roms/ND_step1_v43.BIN \
+	$(foreach notice,$(wildcard card/licenses/*),$(notice)=licenses/$(notdir $(notice)))
 # $(call prvsly_card_source,FILE) and $(call prvsly_card_place,FILE): the
 # source and the place of FILE, an entry of PRVSLY_CARD_FILES.
 prvsly_card_source = $(firstword $(subst =, ,$(1)))

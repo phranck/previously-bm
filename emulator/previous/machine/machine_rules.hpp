@@ -47,7 +47,7 @@ enum class RomKind : std::uint8_t {
 /**
  * @brief The machines a kind of ROM starts, as Choose ROM... says them
  *        beside the ROM, in the approved mockup's words
- *        (`docs/f12-mockup/desk.html`, after `docs/ROMS.txt`).
+ *        (`docs/f12-mockup/desk.html`, after `card/roms.txt`).
  * @param kind The kind.
  * @return `"NeXT Computer"` for `RomKind::k68030`, `"NeXTcube, NeXTstation,
  *         NeXTstation Color"` for `RomKind::k68040`, `"Turbos and Color"` for
@@ -57,7 +57,7 @@ enum class RomKind : std::uint8_t {
 [[nodiscard]] std::string_view RomMachines(RomKind kind);
 
 /**
- * @brief Whether a kind of ROM starts a machine, as `docs/ROMS.txt` says:
+ * @brief Whether a kind of ROM starts a machine, as `card/roms.txt` says:
  *        Choose ROM... lists only the ROMs that start the machine chosen.
  * @param kind The kind.
  * @param machine The machine.

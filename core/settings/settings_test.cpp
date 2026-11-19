@@ -103,7 +103,7 @@ void TestWifiConfig() {
   const std::string_view path{PRVSLY_WIFI_CONFIG_PATH};
   Check(path.size() > 1 && path.front() == '/' && path.find('/', 1) == std::string_view::npos, name,
         "a file in the card's root, whatever the root setting says");
-  const std::string shipped = "sdcard/" + std::string{path.substr(1)} + ".example";
+  const std::string shipped = "card/" + std::string{path.substr(1)} + ".example";
   Check(std::filesystem::exists(shipped), name, "the card ships a template of the file the network reads");
 }
 

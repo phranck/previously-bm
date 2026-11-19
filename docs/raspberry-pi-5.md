@@ -2,7 +2,7 @@
 
 Previously runs on the Pi 5, Pi 500 and Pi 500+ as a 64-bit kernel,
 `previously-pi5.img`. It shares the Pi 4's code (`boards/raspberry-pi/` and `boards/raspberry-pi/display/`, see
-[PI4.md](PI4.md)) wherever the hardware is the same; the emulator, menus,
+[raspberry-pi-4.md](raspberry-pi-4.md)) wherever the hardware is the same; the emulator, menus,
 USB keyboards and mice, networking (Ethernet and Wi-Fi) and the web UI
 work as on the other boards.
 
@@ -13,7 +13,7 @@ name Circle looks for on the Pi 5
 
 ## Picture
 
-Previously shows the picture through the Pi 5's HVS with its own display driver (`boards/raspberry-pi/display/pi5/`, from BMA800XL 1.3.0), and sets the display's mode itself as on the Pi 4: the one *Resolution* in the F12 menu's Display panel asks for, *Automatic* being the display's own preferred mode (see `video_driver` in [PI4.md](PI4.md)). The Pi 5's firmware ignores `hdmi_mode` and starts in a mode of its own choosing. `video_driver=firmware` uses the firmware's framebuffer instead, and it is the fall back if the driver can't take over.
+Previously shows the picture through the Pi 5's HVS with its own display driver (`boards/raspberry-pi/display/pi5/`, from BMA800XL 1.3.0), and sets the display's mode itself as on the Pi 4: the one *Resolution* in the F12 menu's Display panel asks for, *Automatic* being the display's own preferred mode (see `video_driver` in [raspberry-pi-4.md](raspberry-pi-4.md)). The Pi 5's firmware ignores `hdmi_mode` and starts in a mode of its own choosing. `video_driver=firmware` uses the firmware's framebuffer instead, and it is the fall back if the driver can't take over.
 
 The firmware's framebuffer on the Pi 5 is 32-bit (`framebuffer_depth` in
 `config.txt`) and has a single page, so with `video_driver=firmware` fast
@@ -21,7 +21,7 @@ movement can tear.
 
 ## Sound
 
-Sound goes to a USB sound device, and otherwise out over HDMI, on the port the display is plugged into (HDMI0 if both are), as `audio_out` in [PI4.md](PI4.md) says. A USB sound device plugged in or removed while NeXTSTEP runs switches the sound without a restart. The Pi 5 and Pi 500 have no headphone jack. Over HDMI the sound runs about 24 ms later than on the Pi 4, which keeps it clean on the Pi 5.
+Sound goes to a USB sound device, and otherwise out over HDMI, on the port the display is plugged into (HDMI0 if both are), as `audio_out` in [raspberry-pi-4.md](raspberry-pi-4.md) says. A USB sound device plugged in or removed while NeXTSTEP runs switches the sound without a restart. The Pi 5 and Pi 500 have no headphone jack. Over HDMI the sound runs about 24 ms later than on the Pi 4, which keeps it clean on the Pi 5.
 
 ## Fan
 

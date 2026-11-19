@@ -4,7 +4,7 @@ and turns the recording into a trace that opens in Perfetto.
 
 A test build (make pi4|pi5 PRVSLY_TEST_API=1) samples every core once a
 period while a recording runs, and its admin starts, stops and hands over a
-recording (docs/BUILDING.md, interface/admin-test/test_routes.hpp).
+recording (docs/building-and-testing.md, interface/admin-test/test_routes.hpp).
 
     profiler.py record HOST TRACE [--seconds SECONDS] [--period-us MICROSECONDS] --who NAME
     profiler.py start HOST [--period-us MICROSECONDS] --who NAME
@@ -17,7 +17,7 @@ records while something else happens. fetch stops it and downloads what the
 cores' rings hold, the last seconds before something went wrong, or
 downloads the last stopped recording where none runs. MICROSECONDS is the
 time between two samples of a core; without it the Pi takes its default,
-and it refuses a period it does not sample at (docs/BUILDING.md).
+and it refuses a period it does not sample at (docs/building-and-testing.md).
 
 record and fetch keep the recording beside TRACE, under its name with the
 extension .profile, and convert turns a kept one into TRACE again without a

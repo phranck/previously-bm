@@ -30,7 +30,7 @@ using prvsly::test::Check;
 
 constexpr const char *kName = "wifi config";
 
-/// The card's template, `sdcard/wpa_supplicant.conf.example`.
+/// The card's template, `card/wpa_supplicant.conf.example`.
 constexpr std::string_view kTemplate =
     "country=US\n\nnetwork={\n\tssid=\"replace-with-network-name\"\n\tpsk=\"replace-with-network-password\"\n\tkey_mgmt=WPA-PSK\n}\n";
 

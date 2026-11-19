@@ -14,7 +14,7 @@ The interface runs in the user's browser. Its backend is C++ code in `interface/
 
 The generated files are committed. `make kit-test` rebuilds them and fails if they differ from their sources. It also runs the element and page tests in Node against happy-dom. `make kit-lint` runs Oxlint and the JavaScript type check. `make test` and `make check` include these checks alongside the native host tests and quality gates.
 
-`make -C admin browser PYTHON=.venv/bin/python3` runs the tests in `browser/` in headless WebKit, for what only a browser that lays the page out can show. `docs/BUILDING.md` says what they need.
+`make -C admin browser PYTHON=.venv/bin/python3` runs the tests in `browser/` in headless WebKit, for what only a browser that lays the page out can show. `docs/building-and-testing.md` says what they need.
 
 Node's required version is recorded in `.nvmrc`. Development packages are pinned in `package-lock.json` and installed with `npm ci`.
 
@@ -62,4 +62,4 @@ Every page the admin serves carries a `Content-Security-Policy` that the browser
 
 `admin/previously/`, `admin/packaging/`, `admin/display/`, `image/`, and the top-level `install.sh` belong to the separate Linux-based Previously project. They are not part of the bare-metal product and must not be used as installation instructions for this repository.
 
-The authoritative build and usage documentation for this repository is in `docs/BUILDING.md`, `docs/INSTALLATION.md`, and `docs/USER_GUIDE.md`.
+The authoritative build and usage documentation for this repository is in `docs/building-and-testing.md`, `docs/getting-started.md`, and `docs/guide.md`.

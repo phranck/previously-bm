@@ -18,9 +18,9 @@ and network come from those projects.
 
 Previously wouldn't be possible without the work behind the open source
 projects it builds on. Thanks to their authors and contributors for making
-it available; see the [third-party](docs/THIRD_PARTY.md) acknowledgements.
+it available; see the [third-party](docs/acknowledgments.md) acknowledgements.
 
-**Status: early.** Previously boots the NeXT's ROMs and NeXTSTEP 3.3 on a Raspberry Pi 4 and a Pi 5, and in the desktop simulator (`boards/desktop/`). How fast NeXTSTEP runs on each Pi is in the User Guide's [Speed on the Pis](docs/USER_GUIDE.md#speed-on-the-pis).
+**Status: early.** Previously boots the NeXT's ROMs and NeXTSTEP 3.3 on a Raspberry Pi 4 and a Pi 5, and in the desktop simulator (`boards/desktop/`). How fast NeXTSTEP runs on each Pi is in the User Guide's [Speed on the Pis](docs/guide.md#speed-on-the-pis).
 
 - Emulates the NeXT Computer (68030), NeXTcube, NeXTcube Turbo, NeXTstation, NeXTstation Turbo, NeXTstation Color and NeXTstation Turbo Color, chosen in the F12 menu
 - SCSI hard disk, CD-ROM and floppy images, optical (MO) disks and the floppy
@@ -32,21 +32,21 @@ it available; see the [third-party](docs/THIRD_PARTY.md) acknowledgements.
 - The F12 menu, in NeXTSTEP's look, for the disks (blank ones too), the machine, its ROM and memory, what it starts from, the keyboard and the mouse, the display and the boot screen, sound and network, with messages when the NeXT stops and notifications over its picture
 - Optional Ethernet or Wi-Fi with the admin, a web UI on port 8810 (8080 where 8810 cannot be listened on) behind a password: the settings, the disks, the machine, pictures of the screen, a new kernel and a restart, from a browser. The F12 menu's Network panel switches it on and off.
 
-Not emulated (yet): sound input. The NeXTdimension, the NeXTcube's 32-bit color graphics board with its own Intel i860, is emulated on a NeXT Computer or NeXTcube: switch it on in the F12 menu's Machine panel. On the Pi its i860 runs on a core of its own, beside the one the NeXT's CPU runs on, and how fast NeXTSTEP runs with it is in the User Guide's [Speed on the Pis](docs/USER_GUIDE.md#speed-on-the-pis). For color without the board, choose a NeXTstation Color or NeXTstation Turbo Color: 4096 colors on the same 1120x832 display.
+Not emulated (yet): sound input. The NeXTdimension, the NeXTcube's 32-bit color graphics board with its own Intel i860, is emulated on a NeXT Computer or NeXTcube: switch it on in the F12 menu's Machine panel. On the Pi its i860 runs on a core of its own, beside the one the NeXT's CPU runs on, and how fast NeXTSTEP runs with it is in the User Guide's [Speed on the Pis](docs/guide.md#speed-on-the-pis). For color without the board, choose a NeXTstation Color or NeXTstation Turbo Color: 4096 colors on the same 1120x832 display.
 
 ## ROMs and NeXTSTEP
 
 NeXT's ROMs and NeXTSTEP are copyrighted and not included. Copy your ROMs
 into the card's `roms` folder: a 64K one for the NeXT Computer (ROM 1.x),
 and 128K ones for the 68040 machines (ROM 2.x) and the Turbos (ROM 3.x).
-Disk images go in `disks`. See [docs/ROMS.txt](docs/ROMS.txt).
+Disk images go in `disks`. See [card/roms.txt](card/roms.txt).
 
 ## Supported hardware
 
 The **Raspberry Pi 4 Model B and Pi 400** (`previously-pi4.img`, 64-bit) and
 the **Raspberry Pi 5, Pi 500 and Pi 500+** (`previously-pi5.img`, 64-bit). The
 NeXT's 68030 and 68040 are emulated with their MMUs, which takes a fast
-core. See [docs/PI4.md](docs/PI4.md) and [docs/PI5.md](docs/PI5.md).
+core. See [docs/raspberry-pi-4.md](docs/raspberry-pi-4.md) and [docs/raspberry-pi-5.md](docs/raspberry-pi-5.md).
 
 ## Getting started
 
@@ -67,9 +67,9 @@ core. See [docs/PI4.md](docs/PI4.md) and [docs/PI5.md](docs/PI5.md).
 | F5/F6 (End/Home)         | Sound volume down/up                              |
 | F1/F2 (Page Down/Up)     | Brightness down/up                                |
 
-See the [User Guide](docs/USER_GUIDE.md) for all the details, including the
+See the [User Guide](docs/guide.md) for all the details, including the
 options in `cmdline.txt`. All the documents are listed in
-[docs/README.md](docs/README.md).
+[docs/index.md](docs/index.md).
 
 ## Building
 
@@ -77,10 +77,10 @@ options in `cmdline.txt`. All the documents are listed in
 PRVSLY_ROMS=/path/to/your/roms make card
 ```
 
-runs the tests, builds the kernels for the Pi 4 and 5, stages the SD card files in `build/card/`, and refuses the card where anything it is built from is not committed. `make` alone builds both kernels, and `make pi4` or `make pi5` one. It works on Linux and on macOS on Apple silicon. The desktop simulator's tests need your ROMs (`PRVSLY_ROMS`); without them they are left out. See [docs/BUILDING.md](docs/BUILDING.md).
+runs the tests, builds the kernels for the Pi 4 and 5, stages the SD card files in `build/card/`, and refuses the card where anything it is built from is not committed. `make` alone builds both kernels, and `make pi4` or `make pi5` one. It works on Linux and on macOS on Apple silicon. The desktop simulator's tests need your ROMs (`PRVSLY_ROMS`); without them they are left out. See [docs/building-and-testing.md](docs/building-and-testing.md).
 
 Previously can also run on the host, in a simulator, for testing and debugging, and
-live in a web page: see [docs/SIMULATOR.md](docs/SIMULATOR.md).
+live in a web page: see [docs/desktop-simulator.md](docs/desktop-simulator.md).
 
 ## How it fits together
 
@@ -115,4 +115,4 @@ Previously is free software under the GNU General Public License version 3;
 see [LICENSE](LICENSE). It includes software from other projects under
 their own licences (Previous under the GPL version 2 or later, with parts
 from WinUAE, Hatari, ARAnyM and SoftFloat; zlib under its own); see
-[docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).
+[docs/acknowledgments.md](docs/acknowledgments.md).

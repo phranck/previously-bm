@@ -1,0 +1,115 @@
+--- a/src/cpu/cpummu.c
++++ b/src/cpu/cpummu.c
+@@ -64,6 +64,8 @@
+ bool rmw_cycle;
+ static bool ismoves;
+ bool mmu_ttr_enabled, mmu_ttr_enabled_ins, mmu_ttr_enabled_data;
++/* The instruction TTRs' answers that mmu_match_ttr_ins() reads (cpummu.h), which mmu_tt_modified() fills. */
++struct mmu_ttr_ins_answer mmu_ttr_ins_answers[MMU_TTR_PRIVILEGES][MMU_TTR_REGIONS];
+ int mmu_atc_ways[2];
+ int way_random;
+ 
+@@ -133,11 +135,28 @@
+ #endif
+ }
+ 
++static int mmu_do_match_ttr(uae_u32 ttr, uaecptr addr, bool super);
++
+ void mmu_tt_modified (void)
+ {
+ 	mmu_ttr_enabled_ins = ((regs.itt0 | regs.itt1) & MMU_TTR_BIT_ENABLED) != 0;
+ 	mmu_ttr_enabled_data = ((regs.dtt0 | regs.dtt1) & MMU_TTR_BIT_ENABLED) != 0;
+ 	mmu_ttr_enabled = mmu_ttr_enabled_ins || mmu_ttr_enabled_data;
++	/* mmu_match_ttr_ins() reads its answers from mmu_ttr_ins_answers, so they are worked out again for every write of
++	   a TTR. mmu_do_match_ttr() sets mmu_cache_state on a match, and mmu_cache_state keeps the value it has here. */
++	uae_u8 cache_state = mmu_cache_state;
++	for (int super = 0; super < MMU_TTR_PRIVILEGES; super++) {
++		for (int region = 0; region < MMU_TTR_REGIONS; region++) {
++			uaecptr addr = (uaecptr)region << MMU_TTR_REGION_SHIFT;
++			struct mmu_ttr_ins_answer *answer = &mmu_ttr_ins_answers[super][region];
++			mmu_cache_state = 0;
++			answer->match = mmu_do_match_ttr(regs.itt0, addr, super != 0);
++			if (answer->match == TTR_NO_MATCH)
++				answer->match = mmu_do_match_ttr(regs.itt1, addr, super != 0);
++			answer->cache_state = mmu_cache_state;
++		}
++	}
++	mmu_cache_state = cache_state;
+ }
+ 
+ 
+@@ -580,18 +599,6 @@
+ 		}
+ 	}
+ 	return TTR_NO_MATCH;
+-}
+-
+-int mmu_match_ttr_ins(uaecptr addr, bool super)
+-{
+-	int res;
+-	
+-	if (!mmu_ttr_enabled_ins)
+-		return TTR_NO_MATCH;
+-	res = mmu_do_match_ttr(regs.itt0, addr, super);
+-	if (res == TTR_NO_MATCH)
+-		res = mmu_do_match_ttr(regs.itt1, addr, super);
+-	return res;
+ }
+ 
+ int mmu_match_ttr(uaecptr addr, bool super, bool data)
+--- a/src/cpu/cpummu.h
++++ b/src/cpu/cpummu.h
+@@ -172,7 +172,34 @@
+ extern struct mmu_atc_line mmu_atc_array[ATC_TYPE][ATC_SLOTS][ATC_WAYS];
+ 
+ extern void mmu_tt_modified(void);
+-extern int mmu_match_ttr_ins(uaecptr addr, bool super);
++/* The 16 MB regions of the logical address space that a TTR's logical base and mask name: 256, one for each value of
++   an address's top byte. */
++#define MMU_TTR_REGIONS 256
++/* How far an address is shifted right to give its region: 24. */
++#define MMU_TTR_REGION_SHIFT 24
++/* The two kinds of access a TTR's S field tells apart: 2, the user's at index 0 and the supervisor's at index 1. */
++#define MMU_TTR_PRIVILEGES 2
++
++/* What the instruction TTRs give for one region and one kind of access. */
++struct mmu_ttr_ins_answer {
++	uae_u8 match;        /* TTR_NO_MATCH, TTR_NO_WRITE or TTR_OK_MATCH; TTR_NO_MATCH until mmu_tt_modified() first runs */
++	uae_u8 cache_state;  /* What mmu_cache_state becomes on a match, the matching TTR's cache mode; 0 without a match */
++};
++/* The instruction TTRs' answers, by the kind of access and the region, worked out from ITT0 and ITT1 by
++   mmu_tt_modified() whenever a TTR is written. */
++extern struct mmu_ttr_ins_answer mmu_ttr_ins_answers[MMU_TTR_PRIVILEGES][MMU_TTR_REGIONS];
++
++/* Matches an instruction access against ITT0 and ITT1, as mmu_match_ttr() does with data false: TTR_NO_MATCH,
++   TTR_NO_WRITE or TTR_OK_MATCH, and on a match mmu_cache_state set to the TTR's cache mode. A TTR matches on the
++   region and the kind of access alone, so the answer is read from mmu_ttr_ins_answers rather than worked out for
++   every fetch. */
++static ALWAYS_INLINE int mmu_match_ttr_ins(uaecptr addr, bool super)
++{
++	const struct mmu_ttr_ins_answer *answer = &mmu_ttr_ins_answers[super][addr >> MMU_TTR_REGION_SHIFT];
++	if (answer->match != TTR_NO_MATCH)
++		mmu_cache_state = answer->cache_state;
++	return answer->match;
++}
+ extern int mmu_match_ttr(uaecptr addr, bool super, bool data);
+ extern void mmu_bus_error_ttr_write_fault(uaecptr addr, bool super, bool data, uae_u32 val, int size);
+ extern int mmu_match_ttr_write(uaecptr addr, bool super, bool data, uae_u32 val, int size);
+--- a/src/cpu/newcpu_common.c
++++ b/src/cpu/newcpu_common.c
+@@ -28,10 +28,11 @@
+ 	case 1: regs.dfc = val; break;
+ 	case 2: regs.cacr = val; break;
+ 	case 3: regs.tcr = val; break;
+-	case 4: regs.itt0 = val; break;
+-	case 5: regs.itt1 = val; break;
+-	case 6: regs.dtt0 = val; break;
+-	case 7: regs.dtt1 = val; break;
++	/* A TTR written here is announced as MOVEC announces it, so mmu_match_ttr_ins() answers from the new value. */
++	case 4: regs.itt0 = val; mmu_tt_modified (); break;
++	case 5: regs.itt1 = val; mmu_tt_modified (); break;
++	case 6: regs.dtt0 = val; mmu_tt_modified (); break;
++	case 7: regs.dtt1 = val; mmu_tt_modified (); break;
+ 	case 8: regs.buscr = val; break;
+ 	case 0x800: regs.usp = val; break;
+ 	case 0x801: regs.vbr = val; break;

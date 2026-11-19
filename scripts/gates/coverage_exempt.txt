@@ -16,7 +16,7 @@
 
 boards/desktop/simulator/host_entry.cpp            desktop machines        the desktop board's calls from the emulator, in the simulator's program
 boards/desktop/simulator/mac_paths.cpp             desktop machines        the folders the simulator finds on macOS, in its program
-boards/desktop/simulator/main.cpp                  desktop machines        the simulator's program, which puts the desktop board together
+boards/desktop/simulator/previously_sim.cpp        desktop machines        the simulator's program, which puts the desktop board together
 boards/desktop/simulator/simulator.cpp             desktop machines        the simulator's loop around the emulator, in its program
 emulator/previous/input/input_calls.cpp            desktop keyboard        Previous's keyboard and mouse calls, which need Previous running
 emulator/previous/machine/dialog_calls.cpp         desktop missing_disk    Previous's dialogs, which need Previous running

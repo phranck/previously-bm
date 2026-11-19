@@ -1,5 +1,5 @@
 /**
- * @file main.cpp
+ * @file previously_sim.cpp
  * @brief The desktop simulator's program: its options from the environment,
  *        then the NeXT.
  *

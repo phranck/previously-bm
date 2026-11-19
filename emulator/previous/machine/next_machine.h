@@ -35,7 +35,7 @@ extern "C" {
  *
  * The board calls it once, on the emulator's thread
  * (`boards/raspberry-pi/kernel/pi_kernel.cpp`,
- * `boards/desktop/simulator/main.cpp`). Without a display it logs
+ * `boards/desktop/simulator/previously_sim.cpp`). Without a display it logs
  * `"no display"` and waits for good; once Previous stops it shows why and
  * keeps the display and the sound going.
  */

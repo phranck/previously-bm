@@ -383,6 +383,9 @@ UPLOAD_SECONDS_MAX = 16
 # The name of a start, as the folder that keeps the Pi's log after a start that failed names it (saved_log()):
 # `start`.
 START_STEP = "start"
+# The name of the network check, as the folder that keeps the Pi's log after it failed names it (saved_log()):
+# `network`.
+NETWORK_STEP = "network"
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -1310,8 +1313,12 @@ def wait_for_network_lines(host):
 def check_network(host):
     """The log since HOST's start holds the line that says the Pi answers to its name and the line that says its clock
     is set from NTP (wait_for_network_lines()). After a start of a series (--starts) it tells whether the network
-    came up in that start."""
-    wait_for_network_lines(host)
+    came up in that start. Where a line is missing, the failure also says where HOST's log since its start is kept
+    (saved_log()), so the start can be read after the Pi has started again."""
+    try:
+        wait_for_network_lines(host)
+    except CheckFailed as failure:
+        raise CheckFailed("%s; %s" % (failure, saved_log(host, NETWORK_STEP))) from failure
     return "answers to its name and its clock is set from NTP"
 
 

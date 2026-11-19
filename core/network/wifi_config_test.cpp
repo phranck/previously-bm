@@ -20,6 +20,8 @@
 
 #include <array>
 #include <cstddef>
+#include <fstream>
+#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -30,14 +32,23 @@ using prvsly::test::Check;
 
 constexpr const char *kName = "wifi config";
 
-/// The card's template, `card/wpa_supplicant.conf.example`.
-constexpr std::string_view kTemplate =
-    "country=US\n\nnetwork={\n\tssid=\"replace-with-network-name\"\n\tpsk=\"replace-with-network-password\"\n\tkey_mgmt=WPA-PSK\n}\n";
+/// The card's template, relative to the source tree's root, where the host tests run.
+constexpr const char *kTemplatePath = "card/wpa_supplicant.conf.example";
+
+/**
+ * @brief The card's template as it ships, comments included.
+ * @return The text of `kTemplatePath`; empty if the file cannot be read, which fails the check that reads it.
+ */
+std::string TemplateText() {
+  std::ifstream file(kTemplatePath, std::ios::binary);
+  return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
 
 void TestParse() {
-  const prvsly::WifiConfig read = prvsly::ParseWifiConfig(kTemplate);
-  Check(read.name == "replace-with-network-name" && read.password == "replace-with-network-password" && read.country == "US", kName,
-        "the card's template gives its name, password and country");
+  const std::string shipped = TemplateText();
+  const prvsly::WifiConfig read = prvsly::ParseWifiConfig(shipped);
+  Check(read.name == "your-network-name" && read.password == "your-network-password" && read.country == "US", kName,
+        "the card's template gives its name, password and country, past the comments around them");
   const prvsly::WifiConfig none = prvsly::ParseWifiConfig("");
   Check(none.name.empty() && none.password.empty() && none.country == prvsly::kWifiCountryDefault, kName,
         "no file gives no network, and the country US, as the template has it");

@@ -1,33 +1,49 @@
-Previously - bare metal NeXT emulator for the Raspberry Pi 4 and 5
-==============================================================
+Previously
+==========
 
-Copy everything in this folder to the root of a FAT32 SD card and start a
-Raspberry Pi 5, 500, 4 or 400 from it, with a USB keyboard and mouse.
+Previously turns a Raspberry Pi into a NeXT computer. This card starts it on a Raspberry Pi 4 B or Pi 400, and on a Pi 5, Pi 500 or Pi 500+.
 
-The NeXT needs its ROM, which is copyrighted and not included: copy yours
-into the roms folder (see roms/README.txt). With no disk to start from, the
-NeXT stops at its ROM monitor, the "NeXT>" prompt.
 
-NeXTSTEP: copy a hard disk image with NeXTSTEP (or OPENSTEP) installed to
-the disks folder, press F12, open Disks... with SCSI Disk 0 chosen, press
-Insert Disk..., choose it and press Insert, and close the menu with F12:
-the NeXT starts again, from it. (New Blank Disk... there makes an empty
-one, for installing NeXTSTEP on.)
+Setting up the card
+-------------------
 
-Keys:
-  F12               The F12 menu        Windows           Command
-  Alt               Alternate           F10 or Delete     Power
-  F5/F6, End/Home   Volume down/up      F1/F2, PgDn/PgUp  Brightness
+Format the SD card as FAT32 and copy everything in this folder into its root. Connect a display over HDMI, a USB keyboard and a USB mouse, then switch the Pi on.
 
-Networking: choose Ethernet or Wi-Fi in the F12 menu's Network... panel and restart Previously (or add network=ethernet or network=wifi to cmdline.txt). A notification at the top right of the screen then shows the web UI's address. Open it in a browser to look after the settings, the disk images and the machine. The NeXT's own Ethernet goes out through the Pi's network: Ethernet Connected in the F12 menu's Machine... panel plugs it in, and "The NeXT's network" in docs/guide.md says what it reaches.
+NeXT's system ROMs are still under copyright, so Previously cannot include one. Copy an image of your own machine's ROM into the roms folder. roms/README.txt says which ROM fits which NeXT. Without a disk to start from, the NeXT stays in its ROM monitor and shows the "NeXT>" prompt.
 
-No need to shut down: just switch it off (shutting NeXTSTEP down first
-keeps its disk tidy).
+To run NeXTSTEP or OPENSTEP, copy a disk image with the system installed into the disks folder. Press F12 to open the F12 menu, open Disks..., choose SCSI Disk 0 and pick your image with Insert Disk.... When you close the menu with F12, the NeXT starts again from that disk. New Blank Disk... in the same place creates an empty disk image to install NeXTSTEP on.
 
-Licences: Previously is under the GPL version 3 (LICENSE.txt); the licenses
-folder has the notices for other projects' code it includes (Previous,
-zlib and the rest), and the firmware folder the Raspberry Pi and Wi-Fi
-firmware's licences.
 
-Options are in cmdline.txt; see docs/guide.md in Previously's source
-for all of them: https://git.layered.work/phranck/previously-bm
+Keys
+----
+
+  F12                        opens and closes the F12 menu
+  Windows                    Command
+  Alt                        Alternate
+  F10 or Delete              the NeXT's power key
+  F5 and F6, End and Home    sound volume down and up
+  F1 and F2, PgDn and PgUp   brightness down and up
+
+
+Network
+-------
+
+The F12 menu's Network... panel connects the Pi over Ethernet or Wi-Fi. The choice takes effect when Previously restarts. network=ethernet or network=wifi in cmdline.txt sets the same. For Wi-Fi, the panel lists the networks it finds, or wpa_supplicant.conf in the card's root names one, as wpa_supplicant.conf.example shows.
+
+Once the Pi has an address, a notification at the top right of the screen shows where its web admin answers. Open that address in a browser to change the settings, manage the disk images and control the machine.
+
+The NeXT's own Ethernet port reaches the network through the Pi. Ethernet Connected in the F12 menu's Machine... panel plugs its cable in.
+
+
+Switching off
+-------------
+
+Power Off in the F12 menu shuts NeXTSTEP down and then switches the Pi off. If the power goes while NeXTSTEP still runs, its disk stays marked as in use, and NeXTSTEP checks the whole disk at the next start, as a real NeXT does.
+
+
+Settings and licenses
+---------------------
+
+Previously reads its settings from cmdline.txt and from previously.cfg, which the F12 menu and the web admin write. Previously's guide, docs/guide.md in its source, describes every setting.
+
+Previously is free software under the GNU General Public License version 3, in LICENSE.txt. The licenses folder holds the licenses of the software by others inside Previously, such as Previous and zlib. LICENCE.broadcom, COPYING.linux and the firmware folder hold those of the Raspberry Pi's firmware and the Wi-Fi firmware.

@@ -1,0 +1,12 @@
+--- a/src/scsi.c
++++ b/src/scsi.c
+@@ -457,6 +457,9 @@
+     uint32_t sectors = (uint32_t)((SCSIdisk[target].size / blocksize) - 1); /* Last LBA */
+     
+     Log_Printf(LOG_SCSI_LEVEL, "[SCSI] Read capacity: %d sectors (blocksize: %d)", sectors, blocksize);
++    /* #157's measurement: the size a disk of 2 GiB or more answers, in every log. */
++    Log_Printf(LOG_WARN, "[P157] READ CAPACITY target %i: last LBA %u, block size %u, image bytes %llu",
++               target, sectors, blocksize, (unsigned long long)SCSIdisk[target].size);
+     
+     scsi_buffer.data[0] = (sectors >> 24) & 0xFF;
+     scsi_buffer.data[1] = (sectors >> 16) & 0xFF;

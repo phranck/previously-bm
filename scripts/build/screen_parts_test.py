@@ -60,7 +60,9 @@ class ScreenPartsTest(unittest.TestCase):
             screen_parts.part_pixels(entry)
 
     def test_command_writes_every_part_once_when_the_input_is_unchanged(self):
-        """The header holds every part, and unchanged input leaves its identity and time alone."""
+        """The header holds every part, and unchanged input keeps the same
+        file with the same text, which takes the current time, as
+        kit_tokens.write_if_changed() gives it."""
         with tempfile.TemporaryDirectory(prefix="screen-parts-test.") as folder:
             path = os.path.join(folder, "parts.hpp")
             self.assertEqual(screen_parts.main([path]), 0)
@@ -71,7 +73,10 @@ class ScreenPartsTest(unittest.TestCase):
                 self.assertIn("> %s{{" % part.name, written)
             self.assertEqual(screen_parts.main([path]), 0)
             after = os.stat(path)
-            self.assertEqual((before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns))
+            self.assertEqual(before.st_ino, after.st_ino)
+            self.assertGreaterEqual(after.st_mtime_ns, before.st_mtime_ns)
+            with open(path, encoding="utf-8") as output:
+                self.assertEqual(output.read(), written)
 
     def test_input_error_does_not_replace_an_existing_header(self):
         """A bad recording fails the command and keeps its earlier output."""

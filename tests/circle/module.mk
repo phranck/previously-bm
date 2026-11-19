@@ -196,19 +196,22 @@ $(OUT)/tests/circle/cputhrottle_fan_pin_test: tests/circle/cputhrottle_fan_pin_t
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_THROTTLE_FLAGS) -o $@ $< $(CIRCLE_THROTTLE_OBJECTS)
 
-# The property tag test runs Circle's real lib/bcmpropertytags.cpp from two
-# threads, with the coherent page of tests/circle/property_stubs/, which comes
-# before the other stubs. The test itself answers for the firmware.
+# The property tag test runs Circle's real lib/bcmpropertytags.cpp from
+# threads that stand for cores, with the coherent page of
+# tests/circle/property_stubs/, which comes before the other stubs. The test
+# itself answers for the firmware. It links the stand-in of Circle's stack
+# trace, which the property tags log after a call they refuse.
 CIRCLE_PROPERTY_FLAGS := -Itests/circle/property_stubs $(CIRCLE_TEST_FLAGS)
 CIRCLE_PROPERTY_HEADERS := $(wildcard tests/circle/property_stubs/circle/*.h)
-CIRCLE_PROPERTY_OBJECTS := $(OUT)/tests/circle/bcmpropertytags.o $(CIRCLE_ASSERT_OBJECT)
+CIRCLE_PROPERTY_OBJECTS := $(OUT)/tests/circle/bcmpropertytags.o $(CIRCLE_ASSERT_OBJECT) $(CIRCLE_DEBUG_OBJECT)
 
 $(OUT)/tests/circle/bcmpropertytags.o: $(CIRCLE_COPY)/.copied $(CIRCLE_PROPERTY_HEADERS) $(CIRCLE_STUB_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_PROPERTY_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/bcmpropertytags.cpp
 
 $(OUT)/tests/circle/property_tags_two_cores_test: tests/circle/property_tags_two_cores_test.cpp $(CIRCLE_PROPERTY_OBJECTS) \
-                                                  $(CIRCLE_PROPERTY_HEADERS) core/testing/check.hpp $(CIRCLE_STUB_HEADERS)
+                                                  $(CIRCLE_PROPERTY_HEADERS) core/testing/check.hpp $(CIRCLE_STUB_HEADERS) \
+                                                  tests/circle/call_site.hpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_PROPERTY_FLAGS) -o $@ $< $(CIRCLE_PROPERTY_OBJECTS)
 
@@ -265,7 +268,7 @@ $(OUT)/tests/circle/scheduler_secondary_core_ndebug_test: $(call CIRCLE_SCHED_LI
     $(OUT)/tests/circle/sched-ndebug/string.o
 $(OUT)/tests/circle/scheduler_secondary_core_test $(OUT)/tests/circle/scheduler_secondary_core_ndebug_test: \
     $(tests/circle/scheduler_secondary_core_ndebug_test.sources) $(OUT)/tests/circle/sched/assertion_failed.o \
-    $(CIRCLE_SCHED_HEADERS) core/testing/check.hpp
+    $(CIRCLE_SCHED_HEADERS) core/testing/check.hpp tests/circle/call_site.hpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(THREAD_SANITIZER_FLAGS) $(CIRCLE_SCHED_FLAGS) $(CIRCLE_SCHED_NDEBUG) -o $@ $< $(filter %.o,$^)
 

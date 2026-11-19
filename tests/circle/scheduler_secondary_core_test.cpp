@@ -25,6 +25,7 @@
  */
 
 #include "core/testing/check.hpp"
+#include "tests/circle/call_site.hpp"
 
 #include <circle/logger.h>
 #include <circle/memory.h>
@@ -112,23 +113,11 @@ constexpr unsigned kLoggedPlaces = MAX_SECONDARY_CORE_CALLERS;
 /// The new places `TestCallersBeyondTheLimit()` yields from:
 /// `kLoggedPlaces + 1`, one more than the scheduler logs.
 constexpr unsigned kNewPlaces = kLoggedPlaces + 1;
-/// How the scheduler's messages introduce the return address:
-/// `"return address 0x"`, followed by its hex digits.
-constexpr const char *kReturnAddressMark = "return address 0x";
-/// The base of the return address's digits: `16`.
-constexpr int kHexBase = 16;
-/// How far after `MarkCallSite()`'s own return address the return address of
-/// the next call may lie, in bytes: `64`. The two calls follow each other in
-/// one function, a few instructions apart, while the code of Circle's
-/// classes lies in their own objects, far from the test's.
-constexpr std::uintptr_t kCallSiteBytes = 64;
+
+using prvsly::test::MarkCallSite;
 
 /// How many times `TaskSwitch()` ran since the program's start; `0` then.
 std::atomic<unsigned> g_Switches{0};
-
-/// The return address of the last `MarkCallSite()`, which is the place of
-/// the call that follows it; `nullptr` before the first.
-const void *g_CallSite = nullptr;
 
 /// Whether each of the places of `YieldFromPlace()` yielded; all `false` at
 /// the start. The store after the yield keeps the yield from being the last
@@ -205,31 +194,17 @@ TLog Log() {
 }
 
 /**
- * @brief Notes the place of the call that follows it in the same function:
- *        its own return address, which `NamesCallSite()` compares with the
- *        one a message of the scheduler names.
- */
-[[gnu::noinline]] void MarkCallSite() { g_CallSite = __builtin_return_address(0); }
-
-/**
  * @brief Whether a message names a core and the place of the call after the
  *        last `MarkCallSite()`, and so not a place inside one of Circle's
  *        classes that the call went through.
  * @param message A message of the scheduler.
  * @param core How the message has to name the core, such as
  *        `kSecondaryCoreName`.
- * @return `true` if it holds @p core and a return address at most
- *         `kCallSiteBytes` after `g_CallSite`.
+ * @return `true` if it holds @p core and `prvsly::test::NamesCallSite()`
+ *         finds the place in it.
  */
-bool NamesCallSite(const std::string &message, const char *core) {
-  const std::size_t mark = message.find(kReturnAddressMark);
-  if (mark == std::string::npos || message.find(core) == std::string::npos) {
-    return false;
-  }
-  const char *const digits = message.c_str() + mark + std::strlen(kReturnAddressMark);
-  const auto address = static_cast<std::uintptr_t>(std::strtoull(digits, nullptr, kHexBase));
-  const auto site = reinterpret_cast<std::uintptr_t>(g_CallSite);
-  return address > site && address - site <= kCallSiteBytes;
+bool NamesCoreAndCallSite(const std::string &message, const char *core) {
+  return message.find(core) != std::string::npos && prvsly::test::NamesCallSite(message);
 }
 
 /**
@@ -406,7 +381,7 @@ void CheckPanics(Call call, const std::string &operation, const char *name, cons
   }
   const TLog log = Log();
   const bool placed = place == TPlace::kAny ? log.panic.find(kSecondaryCoreName) != std::string::npos
-                                             : NamesCallSite(log.panic, kSecondaryCoreName);
+                                             : NamesCoreAndCallSite(log.panic, kSecondaryCoreName);
   prvsly::test::Check(panicked && log.panics == panics + 1 && NamesCall(log.panic, operation) && placed, name, what);
   StopIfFailed();
 }
@@ -432,7 +407,7 @@ void CheckCountedAndLogged(Call call, const std::string &operation, const char *
     panicked = Panics(call);
   }
   const TLog log = Log();
-  const bool named = NamesCall(log.warning, operation) && NamesCallSite(log.warning, kSecondaryCoreName);
+  const bool named = NamesCall(log.warning, operation) && NamesCoreAndCallSite(log.warning, kSecondaryCoreName);
   prvsly::test::Check(!panicked && log.panics == before.panics && scheduler->GetSecondaryCoreCalls() == calls + 1 &&
                           log.warnings == before.warnings + 1 && named,
                       name, what);
@@ -548,7 +523,7 @@ void TestSecondaryCoreYield() {
     scheduler->Yield();
   }
   prvsly::test::Check(scheduler->GetSecondaryCoreCalls() == calls + kRepeatedYields + 1 &&
-                          Log().warnings == warnings + 2 && NamesCallSite(Log().warning, kOtherSecondaryCoreName),
+                          Log().warnings == warnings + 2 && NamesCoreAndCallSite(Log().warning, kOtherSecondaryCoreName),
                       kName, "one from another place on another core is counted and logged with that core");
   prvsly::test::Check(g_Switches == switches, kName, "none of them switches a task");
 }
@@ -574,7 +549,7 @@ void TestSecondaryCoreSleep() {
   prvsly::test::Check(CTimer::Delayed() == delayed, kName, "usSleep() delays the core for its time");
   // A sleep that did not delay the core put core 0's task to sleep instead.
   StopIfFailed();
-  prvsly::test::Check(NamesCall(Log().warning, kMicroSleepCall) && NamesCallSite(Log().warning, kSecondaryCoreName),
+  prvsly::test::Check(NamesCall(Log().warning, kMicroSleepCall) && NamesCoreAndCallSite(Log().warning, kSecondaryCoreName),
                       kName, "usSleep() is logged with its name and the place of the call");
   OnSecondaryCore([scheduler] { scheduler->MsSleep(kSleepMilliSeconds); });
   delayed += kSleepMilliSeconds * kMicroSecondsPerMilliSecond;

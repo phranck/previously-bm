@@ -151,7 +151,7 @@ CBcmMailBox::CBcmMailBox(unsigned nChannel, boolean bEarlyUse) : m_nChannel(nCha
 
 CBcmMailBox::~CBcmMailBox() = default;
 
-CBcmPropertyTags::CBcmPropertyTags(boolean bEarlyUse) : m_MailBox(0, bEarlyUse), m_bEarlyUse(bEarlyUse) {}
+CBcmPropertyTags::CBcmPropertyTags(boolean bEarlyUse) : m_MailBox(0, bEarlyUse) {}
 
 CBcmPropertyTags::~CBcmPropertyTags() = default;
 

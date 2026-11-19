@@ -5,7 +5,7 @@ Copy everything in this folder to the root of a FAT32 SD card and start a
 Raspberry Pi 5, 500, 4 or 400 from it, with a USB keyboard and mouse.
 
 The NeXT needs its ROM, which is copyrighted and not included: copy yours
-into the roms folder (see roms/ROMS.txt). With no disk to start from, the
+into the roms folder (see roms/README.txt). With no disk to start from, the
 NeXT stops at its ROM monitor, the "NeXT>" prompt.
 
 NeXTSTEP: copy a hard disk image with NeXTSTEP (or OPENSTEP) installed to

@@ -763,6 +763,10 @@ class PowerOffTest(QuickWaits):
         self.assertIn("did not switch itself off after Return within", self.failure())
 
 
+# What NetworkTest's stand-in for checks.saved_log() says, as the clause a failure of the network check ends with.
+KEPT_LOG_CLAUSE = "the Pi's log since its start in /kept/log.txt"
+
+
 class NetworkTest(QuickWaits):
     """The network check waits for the log since the start to hold the line of the name's answer and the line of the
     clock, and says which of them is missing. The log is played by a stand-in that READS counts."""
@@ -771,11 +775,18 @@ class NetworkTest(QuickWaits):
         super().setUp()
         self.reads = 0
         self.logs = [log_text(OTHER_LINE, NAME_LINE, CLOCK_LINE)]
+        self.kept = []
         for module, name, value in ((testloop, "log_since_start", self.next_log),
-                                    (checks, "NETWORK_LINES_WAIT_SECONDS", QUICK_SECONDS)):
+                                    (checks, "NETWORK_LINES_WAIT_SECONDS", QUICK_SECONDS),
+                                    (checks, "saved_log", self.keep_log)):
             patched = unittest.mock.patch.object(module, name, value)
             patched.start()
             self.addCleanup(patched.stop)
+
+    def keep_log(self, host, name):
+        """Stands in for checks.saved_log(): notes HOST and NAME in KEPT and says where the log would be kept."""
+        self.kept.append((host, name))
+        return KEPT_LOG_CLAUSE
 
     def next_log(self, host):
         """The next of LOGS, the last one over and over, as the log since the start that HOST gives."""
@@ -793,6 +804,13 @@ class NetworkTest(QuickWaits):
     def test_a_log_with_both_lines_holds(self):
         self.assertEqual(checks.check_network(PI), "answers to its name and its clock is set from NTP")
         self.assertEqual(self.reads, 1)
+        self.assertEqual(self.kept, [])
+
+    def test_a_failure_keeps_the_log_and_says_where(self):
+        self.logs = [log_text(OTHER_LINE, NAME_LINE)]
+        message = self.failure()
+        self.assertTrue(message.endswith("; " + KEPT_LOG_CLAUSE), message)
+        self.assertEqual(self.kept, [(PI, checks.NETWORK_STEP)])
 
     def test_a_log_without_the_names_line_fails_after_the_wait_and_says_so(self):
         self.logs = [log_text(OTHER_LINE, CLOCK_LINE)]

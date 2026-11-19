@@ -15,6 +15,12 @@ public:
   void Set() {}
   /** @brief Returns immediately instead of waiting. */
   void Wait() {}
+  /**
+   * @brief Returns immediately instead of waiting, as `CTask::WaitForTermination()` calls it.
+   * @param caller The return address of the caller of `CTask`, which Circle's event passes to the scheduler's report
+   *        of a wait on a secondary core; any, and the double reads nothing from it.
+   */
+  void Wait([[maybe_unused]] const void *caller) {}
 };
 
 #endif  // PRVSLY_TESTS_CIRCLE_TASK_STUBS_SYNCHRONIZATIONEVENT_H_

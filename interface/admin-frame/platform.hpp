@@ -25,9 +25,10 @@ struct MachineFacts {
   std::uint32_t uptime_seconds = 0;  ///< The seconds since the machine started, which `GET /api/pi` answers; `0` by default.
   bool test_build = false;         ///< Whether the build answers the test endpoints; `false` by default.
   std::string_view boot{};         ///< The name of the start the machine is in, new at every start (`boot_name.hpp`); empty if it has none, which the status answers as `null`. Empty by default.
-  /// The yields and sleeps that reached the tasks' scheduler from a core other than the one its tasks run on, since
-  /// the machine started. Each is a fault in the kernel, which the scheduler contains and counts, and the structured
-  /// state answers the count (`WriteSystemState()`); `0` by default and on a machine without such a scheduler.
+  /// The yields, sleeps and waits for a set event that reached the tasks' scheduler from a core other than the one
+  /// its tasks run on, since the machine started. Each is a fault in the kernel, which the scheduler contains and
+  /// counts, and the structured state answers the count (`WriteSystemState()`); `0` by default and on a machine
+  /// without such a scheduler.
   std::uint32_t secondary_core_scheduler_calls = 0;
   /// The machine's HDMI ports a display is plugged into, a bit for each port: bit `0` for HDMI0, bit `1` for HDMI1,
   /// read anew for every state. The structured state and its events answer them as `kernel.hdmi_displays`, the list

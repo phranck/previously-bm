@@ -173,13 +173,12 @@ SWITCHED_OFF = next_state(running=False, dialog=testloop.SWITCHED_OFF_DIALOG)
 # The states of a running NeXT whose NeXTSTEP shows the Workspace, and its Power panel.
 WORKSPACE = next_state(screen=testloop.WORKSPACE_SCREEN)
 POWER_PANEL = next_state(screen=testloop.POWER_PANEL_SCREEN)
-# The yields and sleeps from another core a stand-in kernel counts in SchedulerTest: `3`.
+# The calls from another core a stand-in kernel counts in SchedulerTest: `3`.
 SCHEDULER_CALLS = 3
-# The lines of a log as the kernel writes them (log source after the time): the two first yields from another core that
+# The lines of a log as the kernel writes them (log source after the time): the first two calls from other cores that
 # Circle's scheduler logs, the line of the name's answer (responder.cpp) and the line of the clock (clock.cpp).
-FIRST_YIELD_LINE = ("Nov 11 08:01:00.00 circle: Yield or sleep on core 1 (return address 0x1234), tasks run on core 0 "
-                    "only")
-SECOND_YIELD_LINE = "Nov 11 08:01:05.00 circle: Yield or sleep on core 2 (return address 0x5678), tasks run on core 0 only"
+FIRST_YIELD_LINE = "Nov 11 08:01:00.00 sched: Yield on core 1 (return address 0x1234), tasks run on core 0 only"
+SECOND_YIELD_LINE = "Nov 11 08:01:05.00 sched: usSleep on core 2 (return address 0x5678), tasks run on core 0 only"
 NAME_LINE = "Nov 11 08:00:10.00 network: Answers to next4.local"
 CLOCK_LINE = "Nov 11 08:00:12.00 network: Time set from NTP: 1793721706 s since 1970, UTC"
 # A line of the log that says neither, and why a log could not be read in the tests.
@@ -197,7 +196,7 @@ YIELD_LOG = log_text(OTHER_LINE, FIRST_YIELD_LINE, SECOND_YIELD_LINE)
 
 
 def scheduler_state(calls):
-    """A structured state whose kernel counts CALLS yields and sleeps from another core, as the admin writes it, or
+    """A structured state whose kernel counts CALLS calls from another core, as the admin writes it, or
     whose kernel does not count them for None."""
     kernel = {} if calls is None else {checks.SCHEDULER_CALLS_MEMBER: calls}
     return dict(next_state(), **{checks.KERNEL_MEMBER: kernel})
@@ -475,7 +474,7 @@ class SchedulerTest(QuickWaits):
 
     def test_a_kernel_that_counts_none_holds(self):
         self.admin([scheduler_state(0)])
-        self.assertEqual(checks.check_scheduler(PI), "no yield or sleep from a core other than 0 since the Pi started")
+        self.assertEqual(checks.check_scheduler(PI), "no yield, sleep or wait from a core other than 0 since the Pi started")
 
     def fails(self, log=None, unreadable=False):
         """The message check_scheduler() fails with where the state counts SCHEDULER_CALLS calls and the log since the
@@ -489,7 +488,7 @@ class SchedulerTest(QuickWaits):
 
     def test_a_call_from_another_core_fails_with_the_count(self):
         message = self.fails(YIELD_LOG)
-        self.assertIn("%d yields or sleeps" % SCHEDULER_CALLS, message)
+        self.assertIn("%d yields, sleeps or waits" % SCHEDULER_CALLS, message)
 
     def test_the_failure_quotes_the_first_line_of_the_log_that_names_a_call(self):
         message = self.fails(YIELD_LOG)
@@ -501,7 +500,7 @@ class SchedulerTest(QuickWaits):
         unreadable = self.fails(unreadable=True)
         self.assertIn("could not be read", unreadable)
         self.assertIn(LOG_UNREADABLE, unreadable)
-        self.assertIn("%d yields or sleeps" % SCHEDULER_CALLS, unreadable)
+        self.assertIn("%d yields, sleeps or waits" % SCHEDULER_CALLS, unreadable)
 
     def test_a_kernel_that_counts_none_reads_no_log(self):
         self.admin([scheduler_state(0)])
@@ -764,6 +763,10 @@ class PowerOffTest(QuickWaits):
         self.assertIn("did not switch itself off after Return within", self.failure())
 
 
+# What NetworkTest's stand-in for checks.saved_log() says, as the clause a failure of the network check ends with.
+KEPT_LOG_CLAUSE = "the Pi's log since its start in /kept/log.txt"
+
+
 class NetworkTest(QuickWaits):
     """The network check waits for the log since the start to hold the line of the name's answer and the line of the
     clock, and says which of them is missing. The log is played by a stand-in that READS counts."""
@@ -772,11 +775,18 @@ class NetworkTest(QuickWaits):
         super().setUp()
         self.reads = 0
         self.logs = [log_text(OTHER_LINE, NAME_LINE, CLOCK_LINE)]
+        self.kept = []
         for module, name, value in ((testloop, "log_since_start", self.next_log),
-                                    (checks, "NETWORK_LINES_WAIT_SECONDS", QUICK_SECONDS)):
+                                    (checks, "NETWORK_LINES_WAIT_SECONDS", QUICK_SECONDS),
+                                    (checks, "saved_log", self.keep_log)):
             patched = unittest.mock.patch.object(module, name, value)
             patched.start()
             self.addCleanup(patched.stop)
+
+    def keep_log(self, host, name):
+        """Stands in for checks.saved_log(): notes HOST and NAME in KEPT and says where the log would be kept."""
+        self.kept.append((host, name))
+        return KEPT_LOG_CLAUSE
 
     def next_log(self, host):
         """The next of LOGS, the last one over and over, as the log since the start that HOST gives."""
@@ -794,6 +804,13 @@ class NetworkTest(QuickWaits):
     def test_a_log_with_both_lines_holds(self):
         self.assertEqual(checks.check_network(PI), "answers to its name and its clock is set from NTP")
         self.assertEqual(self.reads, 1)
+        self.assertEqual(self.kept, [])
+
+    def test_a_failure_keeps_the_log_and_says_where(self):
+        self.logs = [log_text(OTHER_LINE, NAME_LINE)]
+        message = self.failure()
+        self.assertTrue(message.endswith("; " + KEPT_LOG_CLAUSE), message)
+        self.assertEqual(self.kept, [(PI, checks.NETWORK_STEP)])
 
     def test_a_log_without_the_names_line_fails_after_the_wait_and_says_so(self):
         self.logs = [log_text(OTHER_LINE, CLOCK_LINE)]

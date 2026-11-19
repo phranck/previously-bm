@@ -33,10 +33,11 @@ takes several minutes.
                meanwhile, and the Workspace still on the screen
     restart    NeXTSTEP shut down from its Power panel and the NeXT switched
                on again, with the seconds each step took
-    scheduler  the yields and sleeps Circle's scheduler took from a core
-               other than 0 since the Pi started, which have to be none, with
-               the first of them as the Pi's log names it; it runs last, so
-               it counts what the checks before it caused
+    scheduler  the yields, sleeps and waits for a set event Circle's
+               scheduler took from a core other than 0 since the Pi started,
+               which have to be none, with the first of them as the Pi's log
+               names it; it runs last, so it counts what the checks before it
+               caused
 
 The speed and the i860's share come from two readings of the admin's
 structured state (testloop.system_state()), one before and one after, worked
@@ -174,9 +175,10 @@ MEGAHERTZ_MEMBER = "megahertz"
 # Whether the F12 menu shows, true or false. Previous's members, which say whether the NeXT runs, how often it
 # started and the dialog it waits in, are testloop's (testloop.PREVIOUS_MEMBER), as testloop.deploy() reads them too.
 MENU_MEMBER = "menu"
-# The kernel's object, and in it the yields and sleeps Circle's scheduler took from a core other than 0 since the Pi
-# started (WriteSystemState() in interface/admin-utcp/system_state.cpp, from CScheduler::GetSecondaryCoreCalls() in
-# the Circle fork). The scheduler switches tasks for core 0 alone, so each of them is a fault in the kernel.
+# The kernel's object, and in it the yields, sleeps and waits for a set event Circle's scheduler took from a core other
+# than 0 since the Pi started (WriteSystemState() in interface/admin-utcp/system_state.cpp, from
+# CScheduler::GetSecondaryCoreCalls() in the Circle fork). The scheduler switches tasks for core 0 alone, so each of
+# them is a fault in the kernel.
 KERNEL_MEMBER = "kernel"
 SCHEDULER_CALLS_MEMBER = "secondary_core_scheduler_calls"
 # The native operation that switches the NeXT on where it waits switched off, as it starts it again where it runs
@@ -322,9 +324,10 @@ CLOCK_LINE_MARK = "Time set from NTP: "
 # What a missing line means, as the network check's failure names it.
 NAME_MISSING = "the Pi does not answer to its name"
 CLOCK_MISSING = "its clock is not set from NTP"
-# What the first yield or sleep Circle's scheduler takes from a core other than 0 logs begins with: `Yield or sleep on
-# core`, followed by the core and the return address.
-SCHEDULER_LOG_MARK = "Yield or sleep on core"
+# What each line ends with that Circle's scheduler logs for a call from a core other than 0: `, tasks run on core 0
+# only`. The line begins with the call, such as `Yield`, `usSleep` or `Wait for a set event`, followed by the core and
+# the return address; the scheduler logs the first call from each return address.
+SCHEDULER_LOG_MARK = ", tasks run on core 0 only"
 # What a failure says where the Pi's log could not be read, with the reason (first_scheduler_call(), saved_log()).
 LOG_UNREADABLE_FORMAT = "the Pi's log could not be read: %s"
 # The file in saved_log()'s folder that keeps the Pi's log since its start.
@@ -380,6 +383,9 @@ UPLOAD_SECONDS_MAX = 16
 # The name of a start, as the folder that keeps the Pi's log after a start that failed names it (saved_log()):
 # `start`.
 START_STEP = "start"
+# The name of the network check, as the folder that keeps the Pi's log after it failed names it (saved_log()):
+# `network`.
+NETWORK_STEP = "network"
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -658,9 +664,9 @@ def wait_for_menu(host, shown, seconds=MENU_WAIT_SECONDS):
 # Circle's scheduler, from the structured state.
 
 def scheduler_calls(state):
-    """The yields and sleeps Circle's scheduler took from a core other than 0 since the Pi started, as the structured
-    STATE counts them (SCHEDULER_CALLS_MEMBER in KERNEL_MEMBER). Raises CheckFailed for a kernel whose state does not
-    count them."""
+    """The yields, sleeps and waits for a set event Circle's scheduler took from a core other than 0 since the Pi
+    started, as the structured STATE counts them (SCHEDULER_CALLS_MEMBER in KERNEL_MEMBER). Raises CheckFailed for a
+    kernel whose state does not count them."""
     kernel = state.get(KERNEL_MEMBER)
     calls = kernel.get(SCHEDULER_CALLS_MEMBER) if isinstance(kernel, dict) else None
     if isinstance(calls, bool) or not isinstance(calls, int):
@@ -1197,8 +1203,8 @@ def check_window(host):
 
 
 def first_scheduler_call(host):
-    """What HOST's log since its start says of the first yield or sleep Circle's scheduler took from a core other than
-    0, as a clause of the scheduler check's failure: the line that holds SCHEDULER_LOG_MARK, in quotes, or that the log
+    """What HOST's log since its start says of the first call Circle's scheduler took from a core other than 0, as a
+    clause of the scheduler check's failure: the first line that holds SCHEDULER_LOG_MARK, in quotes, or that the log
     has none or could not be read."""
     try:
         log = testloop.log_since_start(host)
@@ -1211,16 +1217,16 @@ def first_scheduler_call(host):
 
 
 def check_scheduler(host):
-    """No yield and no sleep reached Circle's scheduler from a core other than 0 since HOST started
-    (scheduler_calls()). The scheduler contains such a call and logs the first with its core and its return address,
-    so one that is counted has done no harm and still names a caller that has to go. Where the count is not 0, the
-    failure quotes that line of HOST's log since its start (first_scheduler_call()); the count is the reason the check
-    fails."""
+    """No yield, sleep or wait for a set event reached Circle's scheduler from a core other than 0 since HOST started
+    (scheduler_calls()). The scheduler contains such a call and logs the first from each return address with its
+    core, so one that is counted has done no harm and still names a caller that has to go. Where the count is not 0,
+    the failure quotes the first such line of HOST's log since its start (first_scheduler_call()); the count is the
+    reason the check fails."""
     calls = scheduler_calls(testloop.system_state(host))
     if calls:
-        raise CheckFailed("Circle's scheduler took %d yields or sleeps from a core other than 0 since the Pi started; %s"
-                          % (calls, first_scheduler_call(host)))
-    return "no yield or sleep from a core other than 0 since the Pi started"
+        raise CheckFailed("Circle's scheduler took %d yields, sleeps or waits from a core other than 0 since the Pi "
+                          "started; %s" % (calls, first_scheduler_call(host)))
+    return "no yield, sleep or wait from a core other than 0 since the Pi started"
 
 
 def power_off(host, who):
@@ -1307,8 +1313,12 @@ def wait_for_network_lines(host):
 def check_network(host):
     """The log since HOST's start holds the line that says the Pi answers to its name and the line that says its clock
     is set from NTP (wait_for_network_lines()). After a start of a series (--starts) it tells whether the network
-    came up in that start."""
-    wait_for_network_lines(host)
+    came up in that start. Where a line is missing, the failure also says where HOST's log since its start is kept
+    (saved_log()), so the start can be read after the Pi has started again."""
+    try:
+        wait_for_network_lines(host)
+    except CheckFailed as failure:
+        raise CheckFailed("%s; %s" % (failure, saved_log(host, NETWORK_STEP))) from failure
     return "answers to its name and its clock is set from NTP"
 
 

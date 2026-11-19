@@ -212,39 +212,62 @@ $(OUT)/tests/circle/property_tags_two_cores_test: tests/circle/property_tags_two
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_PROPERTY_FLAGS) -o $@ $< $(CIRCLE_PROPERTY_OBJECTS)
 
-# The scheduler test runs Circle's real scheduler, events, mutex and semaphore
-# from threads that each stand for a core, under ThreadSanitizer, which
-# reports a secondary core that touches a task while core 0 switches them. It
-# builds with tests/circle/sched_stubs/ alone before Circle's headers: that
+# The scheduler test runs Circle's real scheduler, events, mutex, semaphore
+# and task from threads that each stand for a core, under ThreadSanitizer,
+# which reports a secondary core that touches a task while core 0 switches
+# them. It builds with tests/circle/sched_stubs/ before Circle's headers: that
 # folder holds the stand-ins the test needs and passes the shared ones on,
 # because the shared folder's stand-in for CSynchronizationEvent would take
-# the place of Circle's own, which the test runs. Every object the test links
-# is built for it, as ThreadSanitizer needs.
-CUSTOM_TESTS += tests/circle/scheduler_secondary_core_test
-CIRCLE_SCHED_FLAGS := -Itests/circle/sched_stubs -isystem $(CIRCLE_COPY)/include \
+# the place of Circle's own, which the test runs. The heap's stand-in
+# (tests/circle/heap_stubs/) is for task.cpp, whose checked constructor takes
+# a stack from it. Every object the test links is built for it, as
+# ThreadSanitizer needs.
+#
+# The test builds twice from one file: with Circle's assert() checks, as
+# Circle builds by default, into sched/, and with NDEBUG into sched-ndebug/,
+# where a check Circle makes in every build is the only one left. The
+# dependency gate (scripts/gates/depends.py) reads the file here as the second
+# build's source.
+CUSTOM_TESTS += tests/circle/scheduler_secondary_core_test tests/circle/scheduler_secondary_core_ndebug_test
+tests/circle/scheduler_secondary_core_ndebug_test.sources := tests/circle/scheduler_secondary_core_test.cpp
+CIRCLE_SCHED_FLAGS := -Itests/circle/sched_stubs $(CIRCLE_HEAP_STUB_FLAGS) -isystem $(CIRCLE_COPY)/include \
                       -DAARCH=64 -DRASPPI=5 -DSTDLIB_SUPPORT=3 $(CIRCLE_OPTION_DEFINES)
-CIRCLE_SCHED_HEADERS := $(wildcard tests/circle/sched_stubs/circle/*.h tests/circle/stubs/circle/*.h)
-CIRCLE_SCHED_NAMES := scheduler synchronizationevent mutex semaphore
-CIRCLE_SCHED_LIB_OBJECTS := $(addprefix $(OUT)/tests/circle/sched/,$(addsuffix .o,$(CIRCLE_SCHED_NAMES)))
-CIRCLE_SCHED_OBJECTS := $(CIRCLE_SCHED_LIB_OBJECTS) $(OUT)/tests/circle/sched/string.o \
-                        $(OUT)/tests/circle/sched/assertion_failed.o
+CIRCLE_SCHED_HEADERS := $(wildcard tests/circle/sched_stubs/circle/*.h tests/circle/stubs/circle/*.h) \
+                        $(CIRCLE_HEAP_STUB_HEADERS)
+# Circle's files of lib/sched/ the test runs, and the objects of a build in
+# the folder $(1).
+CIRCLE_SCHED_NAMES := scheduler synchronizationevent mutex semaphore task
+CIRCLE_SCHED_LIB_FOR = $(addprefix $(OUT)/tests/circle/$(1)/,$(addsuffix .o,$(CIRCLE_SCHED_NAMES)))
+CIRCLE_SCHED_LIB_OBJECTS := $(call CIRCLE_SCHED_LIB_FOR,sched) $(call CIRCLE_SCHED_LIB_FOR,sched-ndebug)
+CIRCLE_SCHED_STRING_OBJECTS := $(OUT)/tests/circle/sched/string.o $(OUT)/tests/circle/sched-ndebug/string.o
+# The define of the build with NDEBUG, which only that build's objects and
+# test are given.
+CIRCLE_SCHED_NDEBUG :=
+$(OUT)/tests/circle/sched-ndebug/%.o $(OUT)/tests/circle/scheduler_secondary_core_ndebug_test: \
+    CIRCLE_SCHED_NDEBUG := -DNDEBUG
 
-$(CIRCLE_SCHED_LIB_OBJECTS): $(OUT)/tests/circle/sched/%.o: $(CIRCLE_COPY)/.copied $(CIRCLE_SCHED_HEADERS)
+$(CIRCLE_SCHED_LIB_OBJECTS): $(OUT)/tests/circle/%.o: $(CIRCLE_COPY)/.copied $(CIRCLE_SCHED_HEADERS)
 	@mkdir -p $(dir $@)
-	$(CXX) -g $(PRVSLY_CXX_STANDARD) $(THREAD_SANITIZER_FLAGS) $(CIRCLE_SCHED_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/sched/$*.cpp
+	$(CXX) -g $(PRVSLY_CXX_STANDARD) $(THREAD_SANITIZER_FLAGS) $(CIRCLE_SCHED_FLAGS) $(CIRCLE_WARNINGS) $(CIRCLE_SCHED_NDEBUG) \
+		-c -o $@ $(CIRCLE_COPY)/lib/sched/$(notdir $*).cpp
 
-$(OUT)/tests/circle/sched/string.o: $(CIRCLE_COPY)/.copied $(CIRCLE_SCHED_HEADERS)
+$(CIRCLE_SCHED_STRING_OBJECTS): $(CIRCLE_COPY)/.copied $(CIRCLE_SCHED_HEADERS)
 	@mkdir -p $(dir $@)
-	$(CXX) -g $(PRVSLY_CXX_STANDARD) $(THREAD_SANITIZER_FLAGS) $(CIRCLE_SCHED_FLAGS) $(CIRCLE_WARNINGS) -c -o $@ $(CIRCLE_COPY)/lib/string.cpp
+	$(CXX) -g $(PRVSLY_CXX_STANDARD) $(THREAD_SANITIZER_FLAGS) $(CIRCLE_SCHED_FLAGS) $(CIRCLE_WARNINGS) $(CIRCLE_SCHED_NDEBUG) \
+		-c -o $@ $(CIRCLE_COPY)/lib/string.cpp
 
 $(OUT)/tests/circle/sched/assertion_failed.o: tests/circle/stubs/assertion_failed.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(THREAD_SANITIZER_FLAGS) -c -o $@ $<
 
-$(OUT)/tests/circle/scheduler_secondary_core_test: tests/circle/scheduler_secondary_core_test.cpp $(CIRCLE_SCHED_OBJECTS) \
-                                                   $(CIRCLE_SCHED_HEADERS) core/testing/check.hpp
+$(OUT)/tests/circle/scheduler_secondary_core_test: $(call CIRCLE_SCHED_LIB_FOR,sched) $(OUT)/tests/circle/sched/string.o
+$(OUT)/tests/circle/scheduler_secondary_core_ndebug_test: $(call CIRCLE_SCHED_LIB_FOR,sched-ndebug) \
+    $(OUT)/tests/circle/sched-ndebug/string.o
+$(OUT)/tests/circle/scheduler_secondary_core_test $(OUT)/tests/circle/scheduler_secondary_core_ndebug_test: \
+    $(tests/circle/scheduler_secondary_core_ndebug_test.sources) $(OUT)/tests/circle/sched/assertion_failed.o \
+    $(CIRCLE_SCHED_HEADERS) core/testing/check.hpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(THREAD_SANITIZER_FLAGS) $(CIRCLE_SCHED_FLAGS) -o $@ $< $(CIRCLE_SCHED_OBJECTS)
+	$(CXX) $(CXXFLAGS) $(THREAD_SANITIZER_FLAGS) $(CIRCLE_SCHED_FLAGS) $(CIRCLE_SCHED_NDEBUG) -o $@ $< $(filter %.o,$^)
 
 # The Pi 5 Ethernet test runs Circle's real lib/macb.cpp against a stand-in of
 # its controller in the test, which every register access reaches through

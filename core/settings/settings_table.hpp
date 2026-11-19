@@ -179,7 +179,7 @@ std::size_t WriteSettingsFile(const SettingsTable &table, std::span<char> out);
  *
  * The settings' whole numbers go through it (`SettingsStore::Integer()`),
  * and so do the desktop simulator's options from its environment
- * (`boards/desktop/simulator/main.cpp`).
+ * (`boards/desktop/simulator/previously_sim.cpp`).
  *
  * @param value The text, all of it the number: an optional `'-'` and
  *        decimal digits, no `'+'` and no spaces; `nullptr` for none.

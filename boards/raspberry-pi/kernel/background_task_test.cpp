@@ -10,19 +10,23 @@
 #include "core/testing/check.hpp"
 #include "host/system.h"
 
+#include <circle/logger.h>
 #include <circle/memory.h>
 #include <circle/sched/scheduler.h>
 
 #include <new>
 
 /**
- * @brief The heap a checked task's stack comes from: the global allocation,
+ * @brief The heap every task's stack comes from: the global allocation,
  *        which `SetAllocationFailureAfter()` makes fail.
  * @param size The bytes to allocate.
  * @param type The heap, which the test does not tell apart.
+ * @param may_fail Whether the caller handles `nullptr`, which the test does not tell apart.
  * @return The block; `nullptr` once the allocation fails.
  */
-void *CMemorySystem::HeapAllocate(size_t size, [[maybe_unused]] int type) { return ::operator new(size, std::nothrow); }
+void *CMemorySystem::HeapAllocate(size_t size, [[maybe_unused]] int type, [[maybe_unused]] boolean may_fail) {
+  return ::operator new(size, std::nothrow);
+}
 
 /**
  * @brief Gives back a block from `HeapAllocate()`.
@@ -60,9 +64,11 @@ void TestOuterAllocationFailure() {
 /** @brief Fails the stack allocation after the outer task exists. */
 void TestStackAllocationFailure() {
   unsigned runs = 0;
+  const unsigned panics = CLogger::Get()->Panics();
   SetAllocationFailureAfter(1);
   Check(prvsly_run_in_background(CountRun, &runs) == 0, kName, "a stack allocation failure returns zero");
   Check(runs == 0 && CScheduler::Get()->Registered() == nullptr, kName, "and the failed task neither runs nor remains registered");
+  Check(CLogger::Get()->Panics() == panics, kName, "and nothing halts the system");
   SetAllocationFailure(false);
 }
 

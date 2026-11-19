@@ -2,8 +2,8 @@
  * @file kms_screen.hpp
  * @brief The picture on the kernel's own display driver.
  *
- * The direct display driver (`boards/raspberry-pi/display/`, `docs/PI4.md`,
- * `docs/PI5.md`) shows the picture through the HVS, the Pi's hardware
+ * The direct display driver (`boards/raspberry-pi/display/`, `docs/raspberry-pi-4.md`,
+ * `docs/raspberry-pi-5.md`) shows the picture through the HVS, the Pi's hardware
  * scaler, in two buffers of its own. The HVS gets the view as it is, and
  * only the lines that changed are drawn again (`frame_shadow.hpp`). With
  * the `Kms` driver it also sets the display's mode, the one the resolution

@@ -10,7 +10,7 @@ submodule. previous.json pins the revision and lists what the export
 leaves out:
 
     src/*.BIN, src/*.ASM   the NeXT's ROMs and a disassembly of one; the
-                           ROMs are the user's own (docs/ROMS.txt)
+                           ROMs are the user's own (card/roms.txt)
     src/dimension/i860*    the NeXTdimension's i860 core, which Previously
                            does not ship
     disks                  Previous's blank disk images; the menu makes

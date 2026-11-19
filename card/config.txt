@@ -1,0 +1,75 @@
+# Previously's config.txt, which the Raspberry Pi's firmware reads before it
+# starts the kernel. Previously's own settings live in cmdline.txt and in
+# previously.cfg.
+
+# The Pi 4 B and the Pi 400 read the [pi4] section. Their firmware starts
+# the 64-bit kernel at address 0x80000 through Circle's ARM stub.
+[pi4]
+arm_64bit=1
+kernel_address=0x80000
+armstub=armstub8-rpi4.bin
+kernel=previously-pi4.img
+# A Pi 4 B of board revision 1.4 or 1.5 runs at 1800 MHz with arm_boost
+# instead of 1500 MHz, which brings the NeXT closer to its real speed.
+# Boards that cannot run faster keep their own clock.
+arm_boost=1
+# The second HDMI port, HDMI1, starts in the same picture mode as HDMI0.
+hdmi_group:1=1
+hdmi_mode:1=16
+
+# The Pi 5, Pi 500 and Pi 500+ read the [pi5] section. They need no ARM
+# stub, and their firmware takes the framebuffer's 32 bits per pixel from
+# here.
+[pi5]
+arm_64bit=1
+kernel_address=0x80000
+kernel=previously-pi5.img
+framebuffer_depth=32
+framebuffer_ignore_alpha=1
+
+# Every board reads what follows.
+[all]
+
+# While the next line stays a comment, the firmware starts the kernel in
+# the card's root. Turned on, it starts the one in the kernel/ folder. The
+# web admin installs a new kernel in the place that is not in use and then
+# switches the line to match, and it does so only while this file has this
+# line exactly once. Change it by hand only together with the kernel, since
+# a line that names a folder without a kernel leaves the Pi dark.
+#os_prefix=kernel
+# Previously reads cmdline.txt from the card's root, wherever the kernel is.
+cmdline=/cmdline.txt
+
+# The picture starts at 1920x1080 and 60 Hz. With video_driver=kms, which is
+# Previously's default, the kernel then switches to the mode chosen in its
+# Display settings. hdmi_mode only decides the mode with video_driver=hvs or
+# video_driver=firmware, and only on a Pi 4, because a Pi 5's firmware
+# chooses a mode of its own.
+disable_overscan=1
+hdmi_group=1
+hdmi_mode=16
+# Other values for hdmi_mode: 4 for 1280x720 at 60 Hz, 19 for 1280x720 at
+# 50 Hz, and 31 for 1920x1080 at 50 Hz. At 720 lines the NeXT's 832 lines
+# are scaled down to fit the screen.
+
+# The settings below that start with # are switched off. Remove the # to
+# switch one on.
+# A display that shows no picture may show one in the safe mode.
+#hdmi_safe=1
+# Some displays play sound only when the Pi sends HDMI rather than DVI.
+#hdmi_drive=2
+# A stronger HDMI signal helps against interference on long cables.
+#config_hdmi_boost=4
+# The filter that scales the picture. 8 keeps pixels sharp, 2 is soft, and
+# 6, the firmware's default, is softer still.
+#scaling_kernel=8
+
+# The 3.5 mm jack's composite video, which works with no HDMI display
+# plugged in. 0 is NTSC and 2 is PAL.
+sdtv_mode=0
+# The memory the GPU keeps for itself, in megabytes.
+gpu_mem=64
+# No rainbow square from the firmware at the start.
+disable_splash=1
+# No wait before the kernel starts.
+boot_delay=0

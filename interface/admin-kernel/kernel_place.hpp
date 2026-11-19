@@ -13,7 +13,7 @@
  * other, so one is written over the other in place and the file keeps its
  * length.
  *
- * A card has this layout from `make card` on (`sdcard/config.txt`, and the
+ * A card has this layout from `make card` on (`card/config.txt`, and the
  * device trees in `kernel/`), and an install never makes it: a card whose
  * `config.txt` does not have it (`CardConfigReady()`), or whose `kernel/`
  * lacks the device trees, takes no kernel. On a card that has it, an install
@@ -43,7 +43,7 @@ namespace prvsly::admin {
 /// The prefix line turned on: `"os_prefix=kernel/"`; the folder is `kKernelPrefixFolder` of `boards/raspberry-pi/admin/card_kernel_store.hpp` without its leading `/`.
 inline constexpr std::string_view kPrefixLineOn = "os_prefix=kernel/";
 
-/// The prefix line turned off: `"#os_prefix=kernel"`, a comment the firmware skips, exactly as long as `kPrefixLineOn`. `sdcard/config.txt` ships it so, since a new card's kernel is in the root.
+/// The prefix line turned off: `"#os_prefix=kernel"`, a comment the firmware skips, exactly as long as `kPrefixLineOn`. `card/config.txt` ships it so, since a new card's kernel is in the root.
 inline constexpr std::string_view kPrefixLineOff = "#os_prefix=kernel";
 
 /// The folder `kPrefixLineOn` names: `"kernel/"`, as `config.txt` writes it after `os_prefix=`.
@@ -93,7 +93,7 @@ inline constexpr std::size_t kCardSectorBytes = 512;
  * or `#os_prefix=` at its start. That line is `kPrefixLineOn` or
  * `kPrefixLineOff`, and it lies within one sector of the card
  * (`EditInOneSector()`), so an install can turn it in place.
- * `sdcard/config.txt`, which `make card` puts on every card, has it with the
+ * `card/config.txt`, which `make card` puts on every card, has it with the
  * line off. Nothing else in the file is looked at.
  *
  * @param config The file's text.
@@ -108,7 +108,7 @@ inline constexpr std::size_t kCardSectorBytes = 512;
  * between them leaves it half old and half new: `os_prefix=kernel` with the
  * old line's `l` after it names a folder `kernell` that does not exist, and
  * the firmware starts nothing. Within one sector every cut leaves the old
- * line or the new one. `sdcard/config.txt` puts its prefix line within one.
+ * line or the new one. `card/config.txt` puts its prefix line within one.
  *
  * @param edit The edit.
  * @return `true` if its first and last byte are in the same `kCardSectorBytes` of the file, also for no bytes; `false` otherwise.

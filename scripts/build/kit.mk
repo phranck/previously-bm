@@ -60,7 +60,7 @@ $(PRVSLY_SCREEN_PARTS): scripts/build/screen_parts.py scripts/build/kit_tokens.p
 	@echo "  GEN   $@"
 	@python3 $< $@
 
-$(PRVSLY_DIMENSION_ROM): scripts/build/dimension_rom.py scripts/build/admin_files.py scripts/build/kit_tokens.py sdcard/roms/ND_step1_v43.BIN
+$(PRVSLY_DIMENSION_ROM): scripts/build/dimension_rom.py scripts/build/admin_files.py scripts/build/kit_tokens.py card/roms/ND_step1_v43.BIN
 	@echo "  GEN   $@"
 	@python3 $< $@
 

@@ -311,7 +311,7 @@ void TestALineAcrossTwoSectorsIsNotTurned() {
 }
 
 /// The release's `config.txt`, from the tree's root, where the host tests run.
-constexpr const char *kReleaseConfigPath = "sdcard/config.txt";
+constexpr const char *kReleaseConfigPath = "card/config.txt";
 
 void TestWhatACardsConfigTxtHolds() {
   std::ifstream file(kReleaseConfigPath, std::ios::binary);

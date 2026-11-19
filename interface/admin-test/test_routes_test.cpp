@@ -56,7 +56,7 @@ constexpr std::array<std::uint8_t, 5> kLogBytes{'l', 'o', 'g', '\n', '!'};
 constexpr std::array<unsigned char, 4> kPpmBytes{'P', '6', 0x00, 0xFF};
 /// What the fake machine's firmware settings hold.
 constexpr std::string_view kConfigBytes = "[all]\n#os_prefix=kernel\n";
-/// A new `config.txt` with the layout a kernel install needs: one prefix line, turned off as `sdcard/config.txt` ships it.
+/// A new `config.txt` with the layout a kernel install needs: one prefix line, turned off as `card/config.txt` ships it.
 constexpr std::string_view kReadyConfig = "[pi4]\narm_boost=1\n[all]\n#os_prefix=kernel\ncmdline=/cmdline.txt\n";
 
 /** @brief A machine that records what it was asked and gives the replies a test sets. */

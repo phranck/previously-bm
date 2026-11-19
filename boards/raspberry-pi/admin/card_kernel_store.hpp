@@ -41,17 +41,17 @@
 
 namespace prvsly {
 
-/// The prefix folder of the preferred slot, on the card: `"/kernel/"`. `sdcard/config.txt` names the same folder in its prefix line for both boards (`admin::kPrefixLineOn`), and `make card` puts the device trees into it; a change here changes those as well.
+/// The prefix folder of the preferred slot, on the card: `"/kernel/"`. `card/config.txt` names the same folder in its prefix line for both boards (`admin::kPrefixLineOn`), and `make card` puts the device trees into it; a change here changes those as well.
 inline constexpr std::string_view kKernelPrefixFolder = "/kernel/";
 
 /// What the firmware's device trees end with: `".dtb"`. The prefix folder is ready once it holds each one the card's root holds.
 inline constexpr std::string_view kDeviceTreeSuffix = ".dtb";
 
 #if RASPPI >= 5
-/// The name of this board's kernel: `previously-pi5.img`, which `sdcard/config.txt` names for the Pi 5, and `BOARDS` in `tests/pi/testloop.py` knows the board by.
+/// The name of this board's kernel: `previously-pi5.img`, which `card/config.txt` names for the Pi 5, and `BOARDS` in `tests/pi/testloop.py` knows the board by.
 inline constexpr std::string_view kBoardKernelName = "previously-pi5.img";
 #else
-/// The name of this board's kernel: `previously-pi4.img`, which `sdcard/config.txt` names for the Pi 4, and `BOARDS` in `tests/pi/testloop.py` knows the board by.
+/// The name of this board's kernel: `previously-pi4.img`, which `card/config.txt` names for the Pi 4, and `BOARDS` in `tests/pi/testloop.py` knows the board by.
 inline constexpr std::string_view kBoardKernelName = "previously-pi4.img";
 #endif
 

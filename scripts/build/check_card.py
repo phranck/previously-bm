@@ -42,11 +42,11 @@ BUILT_BOOT_FILES = {"pi4": ["armstub8-rpi4.bin"], "pi5": []}
 # board uses (firmware.json's entries without boards).
 REQUIRED = [
     "config.txt", "cmdline.txt",
-    "LICENSE.txt", "README.txt", "wpa_supplicant.conf.example",
+    "LICENSE.txt", "README.txt", "guide.md", "wpa_supplicant.conf.example",
     "licenses/README.txt", "licenses/previous.txt", "licenses/slirp.txt", "licenses/zlib.txt",
-    "licenses/Apache-2.0.txt", "licenses/GPL-2.0.txt", "licenses/newlib.txt", "licenses/libgloss.txt",
+    "licenses/GPL-2.0.txt", "licenses/newlib.txt", "licenses/libgloss.txt",
     "licenses/GCC-Runtime.txt", "licenses/stb_truetype.txt", "licenses/GUST-FONT-LICENSE.txt", "licenses/mame-i860.txt",
-    "disks/README.txt", "roms/ROMS.txt", "roms/ND_step1_v43.BIN",
+    "disks/README.txt", "roms/README.txt", "roms/ND_step1_v43.BIN",
 ]
 
 # The NeXTdimension ROM every card carries, with its pinned digest.
@@ -61,7 +61,7 @@ COPIED_NOTICES = {
 }
 
 # config.txt's prefix line, on (os_prefix=kernel/) or off (#os_prefix=kernel),
-# which names the folder of the second kernel (sdcard/config.txt, and
+# which names the folder of the second kernel (card/config.txt, and
 # kPrefixLineOn and kPrefixLineOff in interface/admin-kernel/kernel_place.hpp).
 # The folder must hold the device trees the root does in both cases, because a
 # kernel install turns the line on. The group is the folder's name.

@@ -1,10 +1,7 @@
 SLiRP and Previous's network servers
 ====================================
 
-Previously's network for the NeXT is SLiRP (Previous's src/slirp/), a NAT
-router, with Previous's own NFS, NetInfo, portmap, bootparam and DNS
-servers (src/slirp/rpc/), built into the kernels. Their notices follow, as
-in their source files.
+The NeXT reaches the network through SLiRP (src/slirp/ in Previous), a router that translates its addresses, and talks to Previous's own NFS, NetInfo, portmap, bootparam and DNS servers (src/slirp/rpc/), all inside the kernels. Each notice below is quoted from the source file named before it.
 
 SLiRP (src/slirp/COPYRIGHT):
 

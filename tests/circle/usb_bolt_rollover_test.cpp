@@ -6,9 +6,10 @@
 // integration). A keyboard that has more keys down than its report holds fills
 // every key field with ErrorRollOver (0x01). The generic report handler keeps
 // the keys it knew and updates only the modifiers on such a report, while the
-// raw handler still gets it. The Bolt and the 8BitDo driver turn their key
-// bitmaps into such boot reports, in usage order, and report a rollover above
-// six keys.
+// raw handler still gets it. The two other error usages, POSTFail (0x02) and
+// ErrorUndefined (0x03), are no keys either. The Bolt and the 8BitDo driver
+// turn their key bitmaps into such boot reports, in usage order, and report a
+// rollover above six keys.
 //
 // The real driver runs against stand-ins for the USB HID device below it and
 // the keyboard behaviour above it (tests/circle/usb_stubs/), which records
@@ -39,6 +40,8 @@ constexpr const char *kName = "USB keyboard rollover";
 constexpr u8 kLeftShift = 0x02;      ///< The Left Shift bit of the modifier byte.
 constexpr u8 kLeftShiftKey = 0x81;   ///< Left Shift as the behaviour gets it: `0x80` plus its bit.
 constexpr u8 kRollOver = 0x01;       ///< ErrorRollOver.
+constexpr u8 kPostFail = 0x02;       ///< POSTFail, the usage of a keyboard whose self test failed.
+constexpr u8 kErrorUndefined = 0x03; ///< ErrorUndefined, the usage of any other error.
 constexpr u8 kKeyA = 0x04;           ///< The usage of A.
 constexpr u8 kKeyB = 0x05;           ///< The usage of B.
 constexpr u8 kKeyC = 0x06;           ///< The usage of C.
@@ -119,12 +122,16 @@ BootReport Boot(u8 modifiers, std::initializer_list<u8> keys) {
   return report;
 }
 
+/// @brief A boot report of an error, as a keyboard sends it.
+/// @param modifiers The modifier byte.
+/// @param usage The error's usage: `kRollOver`, `kPostFail` or `kErrorUndefined`.
+/// @return The report, with @p usage in all six key fields.
+BootReport Error(u8 modifiers, u8 usage) { return Boot(modifiers, {usage, usage, usage, usage, usage, usage}); }
+
 /// @brief A boot report of a rollover.
 /// @param modifiers The modifier byte.
 /// @return The report, with ErrorRollOver in all six key fields.
-BootReport RollOver(u8 modifiers) {
-  return Boot(modifiers, {kRollOver, kRollOver, kRollOver, kRollOver, kRollOver, kRollOver});
-}
+BootReport RollOver(u8 modifiers) { return Error(modifiers, kRollOver); }
 
 /// @brief A Bolt report.
 /// @param modifiers The modifier byte.
@@ -213,6 +220,23 @@ void TestRollOverUpdatesTheModifiers() {
   Check(Send(keyboard, Boot(0, {})).empty(), kName, "and stays up after it");
 }
 
+/**
+ * @brief An error report other than a rollover releases the keys it does not name, and its usage goes neither down
+ *        nor up, also beside a key.
+ * @param usage The error's usage, `kPostFail` or `kErrorUndefined`.
+ * @param name The case's name, for the checks.
+ */
+void TestErrorUsageIsNoKey(u8 usage, const char *name) {
+  BootKeyboard keyboard;
+  Check(Send(keyboard, Boot(0, {kKeyA})) == std::vector<TKeyEvent>{{true, kKeyA}}, name, "A goes down");
+  Check(Send(keyboard, Error(0, usage)) == std::vector<TKeyEvent>{{false, kKeyA}}, name,
+        "the error report releases A and reports no key of its own");
+  Check(Send(keyboard, Boot(0, {})).empty(), name, "nothing goes up after the error report");
+  Check(Send(keyboard, Boot(0, {usage, kKeyB})) == std::vector<TKeyEvent>{{true, kKeyB}}, name,
+        "the error usage beside B reports only B");
+  Check(Send(keyboard, Boot(0, {})) == std::vector<TKeyEvent>{{false, kKeyB}}, name, "and only B goes up");
+}
+
 void TestTheRawHandlerGetsTheRollOver() {
   BootKeyboard keyboard;
   TakeRaw();
@@ -294,6 +318,8 @@ void TestEightBitDoRollOverKeepsTheKeys() {
 int main() {
   TestRollOverKeepsTheKeys();
   TestRollOverUpdatesTheModifiers();
+  TestErrorUsageIsNoKey(kPostFail, "USB keyboard POSTFail");
+  TestErrorUsageIsNoKey(kErrorUndefined, "USB keyboard ErrorUndefined");
   TestTheRawHandlerGetsTheRollOver();
   TestBoltKeyRangesAndModifiers();
   TestBoltSixKeysAreOrdered();

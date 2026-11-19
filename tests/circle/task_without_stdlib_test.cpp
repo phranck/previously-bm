@@ -4,25 +4,28 @@
 // Tests Circle's CTask constructors as Circle builds them where an
 // application uses no C++ standard library (STDLIB_SUPPORT 1, Circle's
 // default). The module's rule compiles the real lib/sched/task.cpp without
-// the library's headers (-nostdinc++). This test is the heap the checked
-// constructor takes a stack from: a heap that fails leaves the task invalid
-// and outside the scheduler, and a stack it gave is given back once the task
-// ends. It also counts the stacks of the constructor without the check,
-// which come from new [] and go back with delete [], and it reads whether a
-// task made suspended stays new through either constructor.
+// the library's headers (-nostdinc++). This test is the heap both
+// constructors take a stack from, and the logger of
+// tests/circle/task_stubs/ keeps what task.cpp logs. The checked constructor
+// asks the heap with may_fail, so that a full heap returns 0 without taking
+// its reserve: a heap that fails leaves the task invalid, outside the
+// scheduler and without a message. The other constructor asks without it,
+// and a stack the heap cannot give is a panic that names the caller. A stack
+// the heap gave is given back once the task ends, and a task made suspended
+// stays new through either constructor.
 //
 //   make -f scripts/build/host_tests.mk test
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
+#include <circle/logger.h>
 #include <circle/memory.h>
 #include <circle/sched/scheduler.h>
 #include <circle/sched/task.h>
 
-#include <cstddef>
 #include <cstdlib>
-#include <new>
+#include <cstring>
 
 #include "core/testing/check.hpp"
 
@@ -31,22 +34,14 @@ namespace {
 /// @brief Whether the heap fails: `false` at the start, `true` while a test makes it fail.
 bool s_bHeapFails = false;
 
+/// @brief Whether the last request to the heap handles `0` (`may_fail`); `FALSE` at the start.
+boolean s_bLastMayFail = FALSE;
+
 /// @brief The blocks the heap has given, `0` at the start.
 unsigned s_nAllocated = 0;
 
 /// @brief The blocks given back to the heap, `0` at the start.
 unsigned s_nFreed = 0;
-
-/// @brief The block the last `new []` of `TASK_STACK_SIZE` bytes returned,
-///        which is the stack of a task made without the check; `nullptr` at
-///        the start and once that block is freed.
-void *s_pPlainStack = nullptr;
-
-/// @brief The `new []` of `TASK_STACK_SIZE` bytes so far, `0` at the start.
-unsigned s_nPlainAllocated = 0;
-
-/// @brief The `delete []` of a block from `s_pPlainStack` so far, `0` at the start.
-unsigned s_nPlainFreed = 0;
 
 /// @brief The runs of every task this test made, `0` at the start.
 unsigned s_nRuns = 0;
@@ -54,12 +49,14 @@ unsigned s_nRuns = 0;
 }  // namespace
 
 /**
- * @brief The heap a checked task's stack comes from.
+ * @brief The heap every task's stack comes from.
  * @param size The bytes to allocate.
  * @param type The heap, which the test does not tell apart.
+ * @param may_fail Whether the caller handles `0`, which the test keeps in `s_bLastMayFail`.
  * @return The block; `0` while `s_bHeapFails` is `true`.
  */
-void *CMemorySystem::HeapAllocate(size_t size, [[maybe_unused]] int type) {
+void *CMemorySystem::HeapAllocate(size_t size, [[maybe_unused]] int type, boolean may_fail) {
+  s_bLastMayFail = may_fail;
   if (s_bHeapFails) {
     return nullptr;
   }
@@ -76,49 +73,15 @@ void CMemorySystem::HeapFree(void *block) {
   std::free(block);  // NOLINT(cppcoreguidelines-no-malloc): see HeapAllocate()
 }
 
-/**
- * @brief Every `new []` of the program, which counts a block of `TASK_STACK_SIZE` bytes.
- * @param size The bytes to allocate.
- * @return The block.
- * @throws `std::bad_alloc` where `std::malloc` returns `nullptr`.
- */
-void *operator new[](std::size_t size) {
-  void *block = std::malloc(size == 0 ? 1 : size);  // NOLINT(cppcoreguidelines-no-malloc): the replacement allocates raw bytes
-  if (block == nullptr) {
-    throw std::bad_alloc{};
-  }
-  if (size == TASK_STACK_SIZE) {
-    s_pPlainStack = block;
-    ++s_nPlainAllocated;
-  }
-  return block;
-}
-
-/**
- * @brief Every `delete []` of the program, which counts the block `s_pPlainStack` names.
- * @param block The block, or `nullptr`.
- */
-void operator delete[](void *block) noexcept {
-  if (block != nullptr && block == s_pPlainStack) {
-    s_pPlainStack = nullptr;
-    ++s_nPlainFreed;
-  }
-  std::free(block);  // NOLINT(cppcoreguidelines-no-malloc): see operator new[]
-}
-
-/**
- * @brief Every sized `delete []` of the program, as the unsized one.
- * @param block The block, or `nullptr`.
- * @param size The bytes, which the unsized one does not need.
- */
-void operator delete[](void *block, [[maybe_unused]] std::size_t size) noexcept { operator delete[](block); }
-
 namespace {
 
 using prvsly::test::Check;
 
 /// @brief The name every check of this test prints.
 constexpr const char *kName = "Circle task without the C++ standard library";
+
+/// @brief The start of the panic for a stack the heap cannot give, which goes on with the caller's address.
+constexpr const char *kNoStack = "No stack for new task (caller 0x";
 
 /** @brief A task whose stack the checked constructor allocates. */
 class CheckedTask : public CTask {
@@ -137,7 +100,7 @@ public:
 class PlainTask : public CTask {
 public:
   /**
-   * @brief Takes its stack with `new []`, whose failure the task does not report.
+   * @brief Takes its stack from the heap, and reports a missing one with a panic.
    * @param suspended `TRUE` for a task that does not run before `Start()`, `FALSE` by default.
    */
   explicit PlainTask(boolean suspended = FALSE) : CTask(TASK_STACK_SIZE, suspended) {}
@@ -146,15 +109,18 @@ public:
   void Run() override { ++s_nRuns; }
 };
 
-/** @brief A heap that fails leaves the task invalid and outside the scheduler, with nothing to give back. */
+/** @brief A heap that fails leaves a checked task invalid and outside the scheduler, without a message. */
 void TestHeapFailure() {
   const unsigned runs = s_nRuns;
   const unsigned freed = s_nFreed;
+  const unsigned panics = CLogger::Get()->Panics();
   s_bHeapFails = true;
   CheckedTask *task = new CheckedTask;
+  Check(s_bLastMayFail == TRUE, kName, "the checked constructor asks the heap to return 0 rather than take its reserve");
   Check(!task->IsValid() && CScheduler::StateOf(*task) == TaskStateUnknown, kName,
         "a stack the heap cannot give leaves the task invalid");
   Check(CScheduler::Get()->Registered() == nullptr, kName, "and the invalid task stays outside the scheduler");
+  Check(CLogger::Get()->Panics() == panics, kName, "and nothing halts the system");
   delete task;
   Check(s_nRuns == runs && s_nFreed == freed, kName, "and deleting it runs nothing and gives nothing back");
   s_bHeapFails = false;
@@ -174,21 +140,34 @@ void TestCheckedStack() {
         "the task runs once, and its end gives the stack back to the heap once");
 }
 
-/** @brief The constructor without a check takes its stack with `new []` and gives it back with `delete []`. */
+/** @brief The constructor without a check takes its stack from the heap as well, and gives it back there. */
 void TestPlainStack() {
   const unsigned runs = s_nRuns;
   const unsigned allocated = s_nAllocated;
   const unsigned freed = s_nFreed;
-  const unsigned plain_allocated = s_nPlainAllocated;
-  const unsigned plain_freed = s_nPlainFreed;
   PlainTask *task = new PlainTask;
   Check(task->IsValid() && CScheduler::Get()->Registered() == task && CScheduler::StateOf(*task) == TaskStateReady,
         kName, "a task without the check joins the scheduler ready to run");
-  Check(s_nPlainAllocated == plain_allocated + 1 && s_nAllocated == allocated, kName,
-        "and its stack comes from new [], not from the checked heap");
+  Check(s_nAllocated == allocated + 1 && s_bLastMayFail == FALSE, kName,
+        "and its stack comes from the heap, asked without may_fail");
   CScheduler::Get()->RunNext();
-  Check(s_nRuns == runs + 1 && s_nPlainFreed == plain_freed + 1 && s_nFreed == freed, kName,
-        "its end gives the stack back with delete [] once, and nothing to the checked heap");
+  Check(s_nRuns == runs + 1 && s_nFreed == freed + 1, kName, "its end gives the stack back to the heap once");
+}
+
+/** @brief A stack the heap cannot give to a task without the check is a panic, which names the caller. */
+void TestPlainFailure() {
+  const unsigned freed = s_nFreed;
+  const unsigned panics = CLogger::Get()->Panics();
+  s_bHeapFails = true;
+  PlainTask *task = new PlainTask;
+  Check(CLogger::Get()->Panics() == panics + 1 && std::strncmp(CLogger::Get()->Last(), kNoStack, std::strlen(kNoStack)) == 0,
+        kName,
+        "a stack the heap cannot give is a panic that names the caller");
+  Check(!task->IsValid() && CScheduler::Get()->Registered() == nullptr, kName,
+        "and where the system went on, the task would stay outside the scheduler");
+  delete task;
+  Check(s_nFreed == freed, kName, "and deleting it gives nothing back");
+  s_bHeapFails = false;
 }
 
 /** @brief A task made suspended stays new through either constructor until it starts. */
@@ -207,6 +186,7 @@ int main() {
   TestHeapFailure();
   TestCheckedStack();
   TestPlainStack();
+  TestPlainFailure();
   TestSuspendedCreation();
   return prvsly::test::Finish();
 }

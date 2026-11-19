@@ -153,6 +153,10 @@ class CLogger {
 /// @param name The source, such as `"netbuf"`.
 #define LOGMODULE(name) static const char From[] = name
 
+/// @brief Logs a message of severity `LogPanic` from `From`, after which the
+/// board halts. `lib/sched/task.cpp` logs a stack it cannot allocate with it.
+#define LOGPANIC(...) CLogger::Get()->Write(From, LogPanic, __VA_ARGS__)
+
 /// @brief Logs a message of severity `LogError` from `From`.
 #define LOGERR(...) CLogger::Get()->Write(From, LogError, __VA_ARGS__)
 

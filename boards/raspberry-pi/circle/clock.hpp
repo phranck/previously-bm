@@ -9,7 +9,8 @@
  *
  * Source: Circle, `include/circle/timer.h` (`CLOCKHZ`,
  * `CTimer::GetClockTicks64()`, which converts the counter with
- * `CTimer::CounterToClockTicks()`; `tests/circle/timer_counter_wrap_test.cpp`).
+ * `CTimer::CounterToClockTicks()`; `tests/circle/timer_counter_wrap_test.cpp`
+ * and `tests/circle/timer_clock_ticks_test.cpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

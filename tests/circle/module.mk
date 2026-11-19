@@ -55,10 +55,13 @@ CUSTOM_TESTS += tests/circle/timer_2038_ntp_era_test tests/circle/timer_counter_
 
 # The clock tests use Circle's real timer.h, not the monotonic timer stub
 # used by the TCP tests. The other stand-ins provide only what timer.cpp
-# and ntpclient.cpp need on the host. RASPPI=1 keeps Arm-specific timer
-# instructions out of the host build without changing the calendar code.
-CIRCLE_CLOCK_TEST_FLAGS := -Itests/circle/clock_stubs -isystem $(CIRCLE_COPY)/include -isystem $(CIRCLE_COPY)/addon/fatfs \
-                           -DAARCH=64 -DRASPPI=1 -DSTDLIB_SUPPORT=3 $(CIRCLE_OPTION_DEFINES)
+# and ntpclient.cpp need on the host. The flags of a build for the Raspberry
+# Pi model $(1): RASPPI=1 keeps Arm-specific timer instructions out of the
+# host build without changing the calendar code, and the counter tests build
+# for model 5.
+circle_clock_test_flags = -Itests/circle/clock_stubs -isystem $(CIRCLE_COPY)/include -isystem $(CIRCLE_COPY)/addon/fatfs \
+                          -DAARCH=64 -DRASPPI=$(1) -DSTDLIB_SUPPORT=3 $(CIRCLE_OPTION_DEFINES)
+CIRCLE_CLOCK_TEST_FLAGS := $(call circle_clock_test_flags,1)
 CIRCLE_CLOCK_TEST_HEADERS := $(wildcard tests/circle/clock_stubs/circle/*.h tests/circle/clock_stubs/circle/*/*.h \
                                         tests/circle/clock_stubs/circle/*/*/*.h)
 CIRCLE_CLOCK_LDFLAGS := -Wl,--gc-sections
@@ -412,14 +415,34 @@ $(OUT)/tests/circle/timer_2038_ntp_era_test: tests/circle/timer_2038_ntp_era_tes
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) $(CIRCLE_CLOCK_LDFLAGS) -o $@ $< \
 		$(OUT)/tests/circle/timer.o $(OUT)/tests/circle/ntpclient.o $(OUT)/tests/circle/ptrlist.o $(CIRCLE_ASSERT_OBJECT)
 
-# The counter test runs the conversion of Circle's real timer.h that
-# GetClockTicks() and GetClockTicks64() call on a 64-bit build with the
-# physical counter. timer.h defines it, so the test links no object of
-# Circle's.
-$(OUT)/tests/circle/timer_counter_wrap_test: tests/circle/timer_counter_wrap_test.cpp $(CIRCLE_COPY)/.copied \
-    $(CIRCLE_CLOCK_TEST_HEADERS) core/testing/check.hpp
+# The counter tests build Circle's timer as a 64-bit build for the Raspberry
+# Pi 5 makes it, with the physical counter, which RASPPI=5 turns on
+# (include/circle/sysconfig.h). The conversion test needs only the timer's
+# header. The clock ticks test runs the real lib/timer.cpp, whose
+# GetClockTicks() and GetClockTicks64() read the counter registers of the
+# host. macOS lets a program read them on an AArch64 Mac, so the test is one
+# of the tests there only. The functions it does not call are left out of the
+# link, as for the clock tests.
+CIRCLE_COUNTER_TEST_FLAGS := $(call circle_clock_test_flags,5)
+ifeq ($(shell uname -sm),Darwin arm64)
+CUSTOM_TESTS += tests/circle/timer_clock_ticks_test
+endif
+
+$(OUT)/tests/circle/timer-pi5.o: $(CIRCLE_COPY)/.copied $(CIRCLE_CLOCK_TEST_HEADERS)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_CLOCK_TEST_FLAGS) -o $@ $<
+	$(CXX) -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_COUNTER_TEST_FLAGS) $(CIRCLE_CLOCK_WARNINGS) \
+		-ffunction-sections -fdata-sections -c -o $@ $(CIRCLE_COPY)/lib/timer.cpp
+
+$(OUT)/tests/circle/timer_counter_wrap_test: tests/circle/timer_counter_wrap_test.cpp $(CIRCLE_COPY)/.copied \
+    $(CIRCLE_CLOCK_TEST_HEADERS) tests/circle/exact_clock_ticks.hpp core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_COUNTER_TEST_FLAGS) -o $@ $<
+
+$(OUT)/tests/circle/timer_clock_ticks_test: tests/circle/timer_clock_ticks_test.cpp $(OUT)/tests/circle/timer-pi5.o \
+    $(CIRCLE_ASSERT_OBJECT) $(CIRCLE_CLOCK_TEST_HEADERS) tests/circle/exact_clock_ticks.hpp core/testing/check.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_COUNTER_TEST_FLAGS) $(CIRCLE_CLOCK_LDFLAGS) -o $@ $< \
+		$(OUT)/tests/circle/timer-pi5.o $(CIRCLE_ASSERT_OBJECT)
 
 # The task test runs Circle's real lib/sched/task.cpp as Circle builds it
 # where an application uses no C++ standard library (STDLIB_SUPPORT 1,

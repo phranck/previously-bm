@@ -94,6 +94,9 @@ constexpr const char *kCurrentTaskCall = "GetCurrentTask";
 constexpr const char *kNewTaskCall = "New task";
 /// How the scheduler's panic names the end of a task: `"Terminate"`.
 constexpr const char *kTerminateCall = "Terminate";
+/// How the scheduler's panic names the wait for a task's end:
+/// `"WaitForTermination"`.
+constexpr const char *kWaitForTerminationCall = "WaitForTermination";
 /// The timeout of the test's waits with one, in microseconds: `1000`.
 constexpr unsigned kWaitMicroSeconds = 1000;
 /// How many times each core yields while the others do: `20000`, enough for
@@ -246,10 +249,12 @@ enum class TPlace {
   kCallSite,
   /// No place in particular, for the making of a task. On the board GCC makes
   /// `CTask`'s complete object constructor one function with its base object
-  /// constructor, so the return address `task.cpp` reads there is the
-  /// creator's. On the host the two are separate functions, because Mach-O
-  /// has no constructor aliases, and the first calls the second, so the
-  /// return address lies in the first.
+  /// constructor, so the return address `task.cpp` reads there lies in the
+  /// function that called the constructor: the constructor of the class
+  /// derived from `CTask`, or the place of the `new` for a plain `CTask`. On
+  /// the host the two are separate functions, because Mach-O has no
+  /// constructor aliases, and the first calls the second, so the return
+  /// address lies in the first.
   kAny,
 };
 
@@ -729,8 +734,8 @@ void TestSecondaryCoreRelease() {
 /**
  * @brief Ending a task on a secondary core is a system panic that names the
  *        place of the call and leaves the task as it is, and waiting there
- *        for the end of a task that has not ended is a panic that names the
- *        caller of the wait.
+ *        for the end of a task is a panic that names the place of the call
+ *        before it reads the task list, which core 0 may change meanwhile.
  */
 void TestSecondaryCoreTaskEnd() {
   constexpr const char *kName = "task ended on a secondary core";
@@ -750,7 +755,7 @@ void TestSecondaryCoreTaskEnd() {
         MarkCallSite();
         task->WaitForTermination();
       },
-      kWaitCall, kName, "waiting for the end of a task is a panic that names the caller of the wait");
+      kWaitForTerminationCall, kName, "waiting for the end of a task is a panic that names the place of the call");
   prvsly::test::Check(g_Switches == switches, kName, "no task is switched");
 }
 

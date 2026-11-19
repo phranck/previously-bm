@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 """Drives #157's measurement of a disk image larger than 2 GiB on next4 or next5, under a lease of tests/pi/pilock.py.
 
-    p157_measure.py HOST WHO prepare KERNEL   deploys KERNEL, keeps HOST's previous.cfg, makes the image, attaches it
-                                               as SCSI target 1, starts the NeXT and prints READ CAPACITY's lines
+    p157_measure.py HOST WHO prepare KERNEL   deploys KERNEL, keeps HOST's previous.cfg, makes the image and attaches it
+    p157_measure.py HOST WHO attach           attaches the image as SCSI target 1 in the kept previous.cfg, restarts
+                                               the Pi with it and prints READ CAPACITY's lines for target 1
     p157_measure.py HOST WHO type TEXT        types TEXT and Return on the NeXT
     p157_measure.py HOST WHO chord MOD KEY    presses the modifier with USB usage MOD, taps KEY, releases MOD
     p157_measure.py HOST WHO key KEY          taps the key with USB usage KEY
+    p157_measure.py HOST WHO point X Y        takes the pointer to the screen's point X, Y left of the dock
+    p157_measure.py HOST WHO click X Y        takes the pointer there and clicks
+    p157_measure.py HOST WHO double-click X Y takes the pointer there and clicks twice
+    p157_measure.py HOST WHO nudge DX DY      moves the pointer by DX, DY in the mouse's units
+    p157_measure.py HOST WHO double-click-here  clicks twice where the pointer is
     p157_measure.py HOST WHO screen FILE      keeps the NeXT's screen as FILE, a PNG
     p157_measure.py HOST WHO blocks           prints the image's known blocks as the card holds them
     p157_measure.py HOST WHO cleanup          switches the NeXT off, prints the blocks, puts the kept previous.cfg back
-                                               byte for byte, starts the NeXT, removes the image and the kept copy
+                                               byte for byte, restarts the Pi, removes the image and the kept copy
 
 The measurement routes are boards/raspberry-pi/admin-test/p157_routes.hpp's, on the measurement branch only. A usage is
 written in hexadecimal, such as 0xE3 for the left Windows key, which the NeXT takes as Command.
@@ -21,6 +27,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 import checks
@@ -104,8 +111,18 @@ def make_image(host):
     print("\n".join(lines))
 
 
+def restart_with_settings(host, who):
+    """Switches HOST's NeXT off from its Workspace where it runs, restarts the Pi, whose Previous reads previous.cfg
+    as it starts, and waits for the Workspace. A start of the NeXT alone (checks.start_next()) keeps the drives
+    Previous has."""
+    if checks.workspace_shown(testloop.system_state(host)):
+        checks.power_off(host, who)
+    testloop.restart(host)
+    checks.wait_for_workspace(host, who)
+
+
 def prepare(host, who, kernel):
-    """Deploys KERNEL on HOST, keeps its previous.cfg, makes and attaches the image, and starts the NeXT with it."""
+    """Deploys KERNEL on HOST, keeps its previous.cfg, makes and attaches the image, and starts the Pi with it."""
     path = kept_config(host)
     if path.exists():
         raise testloop.TestLoopError("%s exists from an earlier run; cleanup puts it back first" % path)
@@ -116,11 +133,17 @@ def prepare(host, who, kernel):
     original = testloop.request(host, CONFIG_ROUTE)
     path.write_bytes(original)
     make_image(host)
-    checks.power_off(host, who)
-    testloop.request(host, CONFIG_ROUTE, attached(original.decode("utf-8")).encode("utf-8"), "POST")
-    seconds = checks.start_next(host, who)
-    print("The Workspace is up %d s after the start, with %s as target 1." % (seconds, IMAGE_PATH))
-    print("\n".join(capacity_lines(host)))
+    attach(host, who)
+
+
+def attach(host, who):
+    """Attaches the image as SCSI target 1 in the kept previous.cfg of HOST, restarts the Pi with it, and prints READ
+    CAPACITY's lines of the start."""
+    original = kept_config(host).read_text(encoding="utf-8")
+    testloop.request(host, CONFIG_ROUTE, attached(original).encode("utf-8"), "POST")
+    restart_with_settings(host, who)
+    print("The Workspace is up with %s as target 1." % IMAGE_PATH)
+    print("\n".join(line for line in capacity_lines(host) if "target 1:" in line))
 
 
 def send_key(host, usage, pressed):
@@ -167,6 +190,43 @@ def chord(host, modifier, usage):
     send_key(host, modifier, KEY_UP)
 
 
+def double_click(host):
+    """Clicks HOST's left button twice where the pointer is, each request after the answer to the one before, which
+    NeXTSTEP takes as a double click."""
+    for _ in range(2):
+        testloop.mouse(host, 0, 0, checks.LEFT_BUTTON)
+        testloop.mouse(host, 0, 0, checks.NO_BUTTON)
+
+
+def click_at(host, target, clicks=1):
+    """Takes HOST's pointer to TARGET, a point (x, y) of the screen left of the dock, as checks.grab_title_bar() takes
+    it to a title bar, and clicks there CLICKS times: 0, 1 or 2. Raises checks.CheckFailed where the pointer does not
+    get there. A point on the dock is reached with a point beside it and nudge."""
+    with tempfile.TemporaryDirectory() as folder:
+        checks.move(host, -checks.HOME_DISTANCE, -checks.HOME_DISTANCE, step=checks.HOME_STEP)
+        home = testloop.screenshot(host)
+        home_tip = tip = (0, 0)
+        scale = [checks.FIRST_POINTER_SCALE, checks.FIRST_POINTER_SCALE]
+        for _ in range(checks.POINTER_MOVES):
+            asked = [round((target[axis] - tip[axis]) / scale[axis]) for axis in (0, 1)]
+            checks.move(host, asked[0], asked[1])
+            found = checks.pointer_moved(home, testloop.screenshot(host), home_tip, folder)
+            if found is None:
+                raise checks.CheckFailed("the pointer did not move")
+            for axis in (0, 1):
+                if asked[axis] and found[axis] != tip[axis]:
+                    scale[axis] = (found[axis] - tip[axis]) / asked[axis]
+            tip = found
+            if checks.near(tip, target):
+                if clicks == 2:
+                    double_click(host)
+                elif clicks == 1:
+                    checks.click(host)
+                print("pointer at %s, clicked %d times" % (tip, clicks))
+                return
+    raise checks.CheckFailed("the pointer came to %s, not to %s" % (tip, target))
+
+
 def screen(host, png):
     """Keeps HOST's screen as PNG, through a PPM beside it."""
     ppm = png + ".ppm"
@@ -198,11 +258,10 @@ def cleanup(host, who):
     testloop.request(host, CONFIG_ROUTE, expected, "POST")
     if testloop.request(host, CONFIG_ROUTE) != expected:
         raise testloop.TestLoopError("the configuration put back on %s differs; the image is left in place" % host)
-    seconds = checks.start_next(host, who)
+    restart_with_settings(host, who)
     testloop.request(host, REMOVE_ROUTE, b"", "POST")
     path.unlink()
-    print("%s has its previous.cfg back byte for byte, the Workspace %d s after the start, and no %s."
-          % (host, seconds, IMAGE_PATH))
+    print("%s has its previous.cfg back byte for byte, its Workspace up, and no %s." % (host, IMAGE_PATH))
 
 
 def act(host, who, arguments):
@@ -210,12 +269,20 @@ def act(host, who, arguments):
     command, rest = arguments[0], arguments[1:]
     if command == "prepare" and len(rest) == 1:
         prepare(host, who, rest[0])
+    elif command == "attach" and not rest:
+        attach(host, who)
     elif command == "type" and len(rest) == 1:
         type_text(host, rest[0])
     elif command == "chord" and len(rest) == 2:
         chord(host, int(rest[0], 16), int(rest[1], 16))
     elif command == "key" and len(rest) == 1:
         send_key(host, int(rest[0], 16), testloop.KEY_TAPPED)
+    elif command in ("point", "click", "double-click") and len(rest) == 2:
+        click_at(host, (int(rest[0]), int(rest[1])), ("point", "click", "double-click").index(command))
+    elif command == "nudge" and len(rest) == 2:
+        checks.move(host, int(rest[0]), int(rest[1]))
+    elif command == "double-click-here" and not rest:
+        double_click(host)
     elif command == "screen" and len(rest) == 1:
         screen(host, rest[0])
     elif command == "blocks" and not rest:

@@ -25,6 +25,7 @@
 #include "emulator/previous/machine/state.hpp"
 #include "emulator/previous/sound/next_sound.h"
 #include "core/settings/settings.h"
+#include "host/admin.h"
 #include "host/clock.h"
 #include "host/input.h"
 #include "host/log.h"
@@ -36,6 +37,7 @@
 #include "interface/boot/boot_settings.hpp"
 #include "interface/f12/front/front_picture.hpp"
 #include "interface/admin-board/live_readings.hpp"
+#include "interface/f12/admin_password.hpp"
 #include "interface/f12/disks/disk_actions.hpp"
 #include "interface/f12/menu_input.hpp"
 #include "interface/f12/menu_layout.hpp"
@@ -84,6 +86,26 @@ constexpr unsigned kScaleDecimals = 2;
 /// rate, `0`.
 constexpr int kTheNextsWay = 1;
 constexpr int kAtTheOutput = 0;  ///< As `kTheNextsWay`.
+
+/// What the note under New Password says while the admin changes the
+/// password: `"Setting password..."`. The six notes are the approved words of
+/// #174.
+constexpr std::string_view kAdminPasswordWorking = "Setting password...";
+/// What it says once the admin has changed it: `"Password changed."`.
+constexpr std::string_view kAdminPasswordChanged = "Password changed.";
+/// What it says where the two entries differ: `"Passwords do not match."`.
+constexpr std::string_view kAdminPasswordMismatch = "Passwords do not match.";
+/// What it says where the admin would refuse the password:
+/// `"Use 8 to 128 characters."`, `admin::kPasswordShortest` to
+/// `admin::kPasswordLongest` code points of valid UTF-8.
+constexpr std::string_view kAdminPasswordUnacceptable = "Use 8 to 128 characters.";
+/// What it says where no admin runs that takes the request, and the old
+/// password stays: `"Admin is not available."`.
+constexpr std::string_view kAdminPasswordUnavailable = "Admin is not available.";
+/// What it says where the admin could not keep the new password, as when the
+/// salt could not be drawn or the card took no hash, and the old one stays:
+/// `"Password could not be set."`.
+constexpr std::string_view kAdminPasswordFailed = "Password could not be set.";
 
 /** @brief What a round of keys asks of the menu, the strongest last. */
 enum class Next : std::uint8_t {
@@ -139,6 +161,14 @@ struct Menu {
   /// The live readings' revision in the last picture, `0` at the start. The
   /// Info panel is drawn again when their next update changes it.
   std::uint32_t live_revision = 0;
+  /// Whether a new admin password waits for the admin or is being set
+  /// (`QueueAdminPassword()`, `PollAdminPassword()`), kept from one opening
+  /// to the next; `false` at the start and once its result is shown.
+  bool admin_password_pending = false;
+  /// What the note under New Password says, one of the `kAdminPassword`
+  /// notes; empty, the default, shows the mockup's words, the password's
+  /// rule.
+  std::string_view admin_password_note{};
 };
 
 /// The menu.
@@ -275,6 +305,7 @@ void Draw(std::string_view writing = {}) {
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::Board)) = prvsly_board_name();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::SoundPlaying)) = s_Menu.sound_playing.View();
   At(std::span{texts.readings}, static_cast<std::size_t>(Setting::DimensionRom)) = ShownRom();
+  At(std::span{texts.notes}, static_cast<std::size_t>(Setting::AdminPassword)) = s_Menu.admin_password_note;
   constexpr std::array<std::pair<Setting, LiveId>, kLiveReadings> kLive{{
       {Setting::ArmClock, LiveId::ArmClock},
       {Setting::Temperature, LiveId::Temperature},
@@ -321,6 +352,83 @@ void ShowWriting(void *context, std::string_view file, int percent) {
   prvsly_next_idle();
 }
 
+/** @brief Overwrites both admin password entries with zeroes and empties
+ *         them (`MenuValues::ClearText()`), so no typed password stays in
+ *         memory. */
+void ClearAdminPasswordEntries() {
+  s_Menu.values.ClearText(Setting::AdminPassword);
+  s_Menu.values.ClearText(Setting::AdminPasswordAgain);
+}
+
+/** @brief Brings the password's rule back under New Password in place of an
+ *         earlier request's result, unless a request is still on its way,
+ *         whose note stays until its result comes (`PollAdminPassword()`). */
+void ShowAdminPasswordRule() {
+  if (!s_Menu.admin_password_pending) {
+    s_Menu.admin_password_note = {};
+  }
+}
+
+/**
+ * @brief Hands the new admin password to the running admin, as Set
+ *        Password... does once its question is answered yes, after checking
+ *        both entries against each other and the admin's rule
+ *        (`ValidateAdminPassword()`). Neither entry reaches the settings or
+ *        the log.
+ *
+ * The note under New Password then says why it was not handed over, or that
+ * it is being set; both entries are cleared once the admin has the request.
+ * While an earlier request waits or runs, nothing more is handed over.
+ */
+void QueueAdminPassword() {
+  if (s_Menu.admin_password_pending) {
+    return;
+  }
+  const std::string_view typed = s_Menu.values.Text(Setting::AdminPassword);
+  switch (ValidateAdminPassword(typed, s_Menu.values.Text(Setting::AdminPasswordAgain))) {
+    case AdminPasswordProblem::kMismatch:
+      s_Menu.admin_password_note = kAdminPasswordMismatch;
+      return;
+    case AdminPasswordProblem::kUnacceptable:
+      s_Menu.admin_password_note = kAdminPasswordUnacceptable;
+      return;
+    case AdminPasswordProblem::kNone:
+      break;
+  }
+  if (prvsly_admin_password_set(typed.data(), static_cast<unsigned>(typed.size())) == 0) {
+    s_Menu.admin_password_note = kAdminPasswordUnavailable;
+    return;
+  }
+  s_Menu.admin_password_pending = true;
+  s_Menu.admin_password_note = kAdminPasswordWorking;
+  ClearAdminPasswordEntries();
+}
+
+/**
+ * @brief Asks how the new admin password's request stands, while one waits
+ *        or runs, and puts its result under New Password once it is done.
+ * @return `Next::Draw` once a result has come, which the note then says;
+ *         `Next::Stay` while it waits or runs, and without a request.
+ */
+Next PollAdminPassword() {
+  if (!s_Menu.admin_password_pending) {
+    return Next::Stay;
+  }
+  const enum prvsly_admin_password_status status = prvsly_admin_password_poll();
+  if (status == PRVSLY_ADMIN_PASSWORD_IDLE || status == PRVSLY_ADMIN_PASSWORD_BUSY) {
+    return Next::Stay;
+  }
+  s_Menu.admin_password_pending = false;
+  if (status == PRVSLY_ADMIN_PASSWORD_CHANGED) {
+    s_Menu.admin_password_note = kAdminPasswordChanged;
+  } else if (status == PRVSLY_ADMIN_PASSWORD_UNAVAILABLE) {
+    s_Menu.admin_password_note = kAdminPasswordUnavailable;
+  } else {
+    s_Menu.admin_password_note = kAdminPasswordFailed;
+  }
+  return Next::Draw;
+}
+
 /**
  * @brief Takes what a button or an answered question asks.
  * @param action The action.
@@ -333,8 +441,10 @@ void ShowWriting(void *context, std::string_view file, int percent) {
  *         disk is then in the drive the panel shows and is written back as
  *         the menu closes, for Choose in Choose ROM...'s, whose ROM the
  *         Machine panel then shows and the menu writes back as it closes, for
- *         Scan, whose networks the Network panel then lists, and for the
- *         actions the panels bring later, which do nothing yet.
+ *         Scan, whose networks the Network panel then lists, for Set
+ *         Password..., whose note under New Password then says how its
+ *         request stands (`QueueAdminPassword()`), and for the actions the
+ *         panels bring later, which do nothing yet.
  */
 Next Act(Action action) {
   switch (action) {
@@ -369,6 +479,9 @@ Next Act(Action action) {
     case Action::ScanWifi:
       s_Menu.network.Scan(s_Menu.values);
       return Next::Draw;
+    case Action::SetAdminPassword:
+      QueueAdminPassword();
+      return Next::Draw;
     default:
       return Next::Draw;
   }
@@ -397,7 +510,9 @@ void SetSetting(const char *name, const char *value) {
  *        volume at once and kept by the emulator, the sound's output, the
  *        boot screen and how long it stands, the web UI (the `admin` setting), its address at each
  *        start (`admin_address`), UTCP (`utcp`) and the time zone for the next
- *        start. The NeXT's settings, the connection and the Wi-Fi file wait
+ *        start. A change of an admin password entry brings the password's
+ *        rule back under New Password while no request runs, and is saved
+ *        nowhere. The NeXT's settings, the connection and the Wi-Fi file wait
  *        for the menu to close (`Finish()`), as a network chosen from the
  *        list changes the name and the connection together; the Network
  *        panel notes those (`NetworkPanel::Follow()`).
@@ -447,6 +562,11 @@ void ApplyChange(Setting changed) {
       SetSetting(PRVSLY_SETTING_BOOT_SCREEN_SECONDS, seconds.CString());
       break;
     }
+    case Setting::AdminPassword:
+    case Setting::AdminPasswordAgain:
+      // An entry is no setting: it is kept nowhere.
+      ShowAdminPasswordRule();
+      break;
     default:
       break;
   }
@@ -563,7 +683,8 @@ Next TakeKeys() {
 }
 
 /**
- * @brief Puts what the menu chose into effect once it has closed: what the
+ * @brief Puts what the menu chose into effect once it has closed, after
+ *        clearing both admin password entries: what the
  *        Network panel changed (`NetworkPanel::Write()`), its connection as
  *        one of Previously's own settings, those saved to the card once where
  *        they changed, then the NeXT's settings and what the menu closes
@@ -576,6 +697,7 @@ Next TakeKeys() {
  * it a second time.
  */
 void Finish() {
+  ClearAdminPasswordEntries();
   if (const char *connection = s_Menu.network.Write(s_Menu.values)) {
     SetSetting(PRVSLY_SETTING_NETWORK, connection);
   }
@@ -619,6 +741,9 @@ void RunMenu(std::optional<PanelId> panel) {
   ShowNextSettings(s_Menu.shown, s_Menu.values);
   ShowRomInUse();
   ShowPreviouslySettings();
+  // Both password entries open empty.
+  ClearAdminPasswordEntries();
+  ShowAdminPasswordRule();
   s_Menu.values.SetResolutionChoice(prvsly_display_resolution_choice() != 0);
   static_cast<void>(ReadSoundPlaying());
   UpdateLiveReadings(prvsly_time());
@@ -632,7 +757,7 @@ void RunMenu(std::optional<PanelId> panel) {
     if (prvsly_next_pending_requests() != 0) {
       break;
     }
-    Next next = TakeKeys();
+    Next next = std::max(PollAdminPassword(), TakeKeys());
     if (next != Next::Close) {
       next = std::max(next, TakeMouse());
     }

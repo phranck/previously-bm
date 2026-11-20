@@ -10,6 +10,7 @@
 #include "boards/raspberry-pi/admin/log_source.hpp"
 #include "boards/raspberry-pi/admin/shown_claim_code.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
+#include "interface/admin-access/password_change.hpp"
 #include "interface/admin-files/built_files.hpp"
 
 #include <circle/sched/scheduler.h>
@@ -66,6 +67,11 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
 void PiAdmin::Step(double now) {
   m_Server.Accept(now);
   m_Server.Serve(now);
+}
+
+bool PiAdmin::SetPassword(std::string_view typed) {
+  // `m_Password` is used only with the hash's working memory, as the frame is given none without it.
+  return HasPassword() && admin::ChangePassword(m_Password, m_Sessions, m_Platform, typed);
 }
 
 }  // namespace prvsly

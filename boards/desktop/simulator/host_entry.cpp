@@ -283,6 +283,11 @@ unsigned prvsly_admin_starts(void) { return prvsly::admin::kStartsAfterProof; }
 
 int prvsly_admin_reset_starts(void) { return 1; }
 
+// The desktop simulator runs no admin, so no request for a new password is taken.
+int prvsly_admin_password_set(const char * /*text*/, unsigned /*length*/) { return 0; }
+
+enum prvsly_admin_password_status prvsly_admin_password_poll(void) { return PRVSLY_ADMIN_PASSWORD_UNAVAILABLE; }
+
 const char *prvsly_board_name(void) { return kBoardName; }
 
 enum prvsly_board prvsly_which_board(void) { return PRVSLY_BOARD_OTHER; }

@@ -1,7 +1,8 @@
 /**
  * @file admin.h
  * @brief The HTTP admin's start counter, as the F12 menu's Administration
- *        panel reads and resets it.
+ *        panel reads and resets it, and the new admin password the panel
+ *        hands to the running admin.
  *
  * The counter is `PRVSLY_ADMIN_STARTS_FILE` in the card's root, `starts=N`
  * (`interface/admin-frame/start_guard.hpp`). The Administration panel shows
@@ -17,6 +18,13 @@
  * simulator's admin keeps no count (`boards/desktop/admin/` neither reads nor
  * writes one), so there the count is always `admin::kStartsAfterProof` and a
  * reset is kept nowhere.
+ *
+ * A new password is copied into one bounded buffer that the admin's own task
+ * takes and changes the password from, in its own context, so the emulator
+ * never touches the admin's password or its sessions
+ * (`interface/admin-access/password_request.hpp`). The buffer is overwritten
+ * once the change is done. The desktop simulator runs no admin, so there every
+ * request is unavailable.
  *
  * This header is C, as the rest of `host/` is.
  *
@@ -47,6 +55,42 @@ unsigned prvsly_admin_starts(void);
  *         unchanged.
  */
 int prvsly_admin_reset_starts(void);
+
+/** @brief How the F12 menu's request for a new admin password stands. */
+enum prvsly_admin_password_status {
+  PRVSLY_ADMIN_PASSWORD_IDLE = 0,    /**< No request waits or runs, as before the first. */
+  PRVSLY_ADMIN_PASSWORD_BUSY,        /**< A request is copied, waits for the admin or runs. */
+  PRVSLY_ADMIN_PASSWORD_CHANGED,     /**< The admin changed the password; told once, then idle. */
+  PRVSLY_ADMIN_PASSWORD_FAILED,      /**< The admin could not change it, and the old one stands; told once, then idle. */
+  PRVSLY_ADMIN_PASSWORD_UNAVAILABLE  /**< No admin runs that takes a request: off, not listening, or the desktop simulator. */
+};
+
+/**
+ * @brief Hands a new admin password to the running admin.
+ *
+ * The bytes are copied, so the caller may overwrite its own at once. The
+ * admin's task overwrites the copy once it has changed the password or failed
+ * to.
+ *
+ * @param text The password's UTF-8 bytes; `NULL` is refused.
+ * @param length How many bytes @p text holds, at most
+ *        `admin::kPasswordBytesMax`.
+ * @return `1` once the request waits for the admin; `0` for `NULL`, for more
+ *         bytes than that, while another request waits or runs or its result
+ *         is not told yet (`prvsly_admin_password_poll()`), and without a
+ *         running admin, and always in the desktop simulator.
+ */
+int prvsly_admin_password_set(const char *text, unsigned length);
+
+/**
+ * @brief How the last request stands; a finished one is told once.
+ * @return `PRVSLY_ADMIN_PASSWORD_BUSY` while it waits or runs,
+ *         `PRVSLY_ADMIN_PASSWORD_CHANGED` or `PRVSLY_ADMIN_PASSWORD_FAILED`
+ *         once it is done, and `PRVSLY_ADMIN_PASSWORD_IDLE` after that;
+ *         `PRVSLY_ADMIN_PASSWORD_UNAVAILABLE` without a running admin, and
+ *         always in the desktop simulator.
+ */
+enum prvsly_admin_password_status prvsly_admin_password_poll(void);
 
 #ifdef __cplusplus
 }

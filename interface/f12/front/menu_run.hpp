@@ -25,7 +25,9 @@ namespace prvsly::f12 {
  * image chosen into the drive shown, the Network panel Previously's
  * network settings and the Wi-Fi file (`PRVSLY_WIFI_CONFIG_PATH`), whose Scan
  * lists the networks in reach, and the Administration panel the web UI, its
- * address at each start and UTCP. Restart NeXT, Restart Previously and Power
+ * address at each start and UTCP, and takes a new admin password, which Set
+ * Password... hands to the running admin (`prvsly_admin_password_set()` in
+ * `host/admin.h`). Restart NeXT, Restart Previously and Power
  * Off act as their entries say, and the Sound panel's buttons play their
  * test tones.
  *
@@ -43,7 +45,10 @@ namespace prvsly::f12 {
  * Wi-Fi only with a network the Pi can join (`ConnectionToWrite()` in
  * `menu_settings.hpp`). UTCP takes effect at once, and all the others after
  * Previously restarts. Scan waits for the networks in reach
- * (`prvsly_wifi_scan()`).
+ * (`prvsly_wifi_scan()`). Both admin password entries are kept nowhere, and
+ * are overwritten as the menu opens, as it closes, and once the admin has
+ * the request; the note under New Password says how the request stands,
+ * asked each round (`prvsly_admin_password_poll()`).
  *
  * The menu's 800 by 600 picture takes the NeXT's place on the display
  * (`prvsly_picture_replace()` in `host/picture.h`) and is drawn again after

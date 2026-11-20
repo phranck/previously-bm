@@ -38,6 +38,7 @@
 #include "interface/f12/front/front_picture.hpp"
 #include "interface/admin-board/live_readings.hpp"
 #include "interface/f12/admin_password.hpp"
+#include "interface/f12/administration/administration_panel.hpp"
 #include "interface/f12/disks/disk_actions.hpp"
 #include "interface/f12/menu_input.hpp"
 #include "interface/f12/menu_layout.hpp"
@@ -131,6 +132,10 @@ struct Menu {
   /// the networks the last scan found, kept from one opening to the next, and
   /// what the panel changed; none found at the start.
   NetworkPanel network;
+  /// The Administration panel beyond its values: whether the web UI's switch
+  /// was on as the menu opened, which decides whether the admin's start
+  /// counter is reset as it closes; off at the start.
+  AdministrationPanel administration;
   /// What the menu does once it has closed and written the settings back:
   /// Restart NeXT, Restart Previously or Power Off, answered yes; none at
   /// the start and after it is done.
@@ -554,11 +559,13 @@ void ApplyChange(Setting changed) {
 
 /** @brief Fills the Startup panel's boot screen and the Display, Sound,
  *         Network and Administration panels' values from Previously's own
- *         settings, the emulator's volume and the Wi-Fi file, as the menu
- *         opens (`NetworkPanel::Show()`). */
+ *         settings, the emulator's volume, the Wi-Fi file and the HTTP
+ *         admin's start counter, as the menu opens (`NetworkPanel::Show()`,
+ *         `AdministrationPanel::Show()`). */
 void ShowPreviouslySettings() {
   MenuValues &values = s_Menu.values;
   s_Menu.network.Show(values);
+  s_Menu.administration.Show(values);
   values.SetOn(Setting::BootScreen, boot::BootScreenOn());
   values.SetChoice(Setting::BootScreenSeconds, BootScreenSecondsChoice(boot::BootScreenSeconds()));
   values.SetChoice(Setting::PictureSize,
@@ -664,8 +671,9 @@ Next TakeKeys() {
 
 /**
  * @brief Puts what the menu chose into effect once it has closed, after
- *        clearing both admin password entries: what the
- *        Network panel changed (`NetworkPanel::Write()`), its connection as
+ *        clearing both admin password entries: the admin's start counter
+ *        reset where the web UI was switched on (`AdministrationPanel::Write()`),
+ *        what the Network panel changed (`NetworkPanel::Write()`), its connection as
  *        one of Previously's own settings, those saved to the card once where
  *        they changed, then the NeXT's settings and what the menu closes
  *        with, Restart NeXT, Restart Previously or Power Off where one was
@@ -678,6 +686,7 @@ Next TakeKeys() {
  */
 void Finish() {
   ClearAdminPasswordEntries();
+  s_Menu.administration.Write(s_Menu.values);
   if (const char *connection = s_Menu.network.Write(s_Menu.values)) {
     SetSetting(PRVSLY_SETTING_NETWORK, connection);
   }

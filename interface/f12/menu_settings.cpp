@@ -465,13 +465,16 @@ int TimeZoneMinutes(int choice) {
 
 void ShowNetworkSettings(const NetworkSettings &settings, MenuValues &values) {
   values.SetChoice(Setting::Connection, ConnectionChoice(settings.connection));
-  values.SetOn(Setting::WebUi, settings.web_ui && !settings.admin_held_off);
-  values.SetOn(Setting::AdminAddress, settings.admin_address);
-  values.SetOn(Setting::Utcp, settings.utcp);
   values.SetChoice(Setting::TimeZone, TimeZoneChoice(settings.time_zone));
   ShowText(values, Setting::WifiName, settings.wifi.name);
   ShowText(values, Setting::WifiPassword, settings.wifi.password);
   ShowText(values, Setting::WifiCountry, settings.wifi.country);
+}
+
+void ShowAdministrationSettings(const AdministrationSettings &settings, MenuValues &values) {
+  values.SetOn(Setting::WebUi, settings.web_ui && !settings.admin_held_off);
+  values.SetOn(Setting::AdminAddress, settings.admin_address);
+  values.SetOn(Setting::Utcp, settings.utcp);
 }
 
 WifiConfig ChosenWifiConfig(const MenuValues &values) {

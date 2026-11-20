@@ -11,7 +11,8 @@
  * opens, keeps them consistent as they change, and makes the settings they
  * choose as it closes, which the front end writes back once
  * (`interface/f12/front/menu_front.cpp`), the Network panel's through
- * `interface/f12/network/network_panel.hpp`.
+ * `interface/f12/network/network_panel.hpp` and the Administration panel's
+ * switches through `interface/f12/administration/administration_panel.hpp`.
  *
  * Pure computation, the host tests (`scripts/build/host_tests.mk`) cover it.
  *
@@ -310,11 +311,32 @@ void FollowChange(Setting changed, MenuValues &values);
 [[nodiscard]] int TimeZoneMinutes(int choice);
 
 /** @brief What the Network panel shows of Previously's settings and the
- *         Wi-Fi file as the menu opens, and the Administration panel's
- *         switches: the web UI, its address at each start and UTCP. */
+ *         Wi-Fi file as the menu opens. */
 struct NetworkSettings {
   /// `network`, not `NULL`; `PRVSLY_SETTING_NETWORK_DEFAULT`, off, by default.
   const char *connection = PRVSLY_SETTING_NETWORK_DEFAULT;
+  /// `timezone`, minutes east of UTC; `PRVSLY_SETTING_TIMEZONE_DEFAULT`, UTC,
+  /// by default.
+  int time_zone = PRVSLY_SETTING_TIMEZONE_DEFAULT;
+  /// The Wi-Fi file as read (`ParseWifiConfig()`); no network and the country
+  /// `kWifiCountryDefault` by default.
+  WifiConfig wifi{};
+};
+
+/**
+ * @brief Fills the Network panel's values from the settings and the Wi-Fi
+ *        file.
+ * @param settings What they say.
+ * @param values Where the values go: the connection, the time zone, and the
+ *        Wi-Fi network's name, password and country. A text longer than its
+ *        entry holds (`Control::length_max`, `kTextMax` at most) shows empty.
+ */
+void ShowNetworkSettings(const NetworkSettings &settings, MenuValues &values);
+
+/** @brief What the Administration panel's switches show of Previously's
+ *         settings and the HTTP admin's start counter as the menu opens: the
+ *         web UI, its address at each start and UTCP. */
+struct AdministrationSettings {
   /// `admin`, the HTTP admin that serves the web UI, as `prvsly_setting_on()`
   /// reads it: `true` for on, `false` for off; `PRVSLY_SETTING_ADMIN_DEFAULT`,
   /// on, by default.
@@ -332,26 +354,17 @@ struct NetworkSettings {
   /// reads it: `true` for on, `false` for off; `PRVSLY_SETTING_UTCP_DEFAULT`, on,
   /// by default.
   bool utcp = PRVSLY_SETTING_UTCP_DEFAULT;
-  /// `timezone`, minutes east of UTC; `PRVSLY_SETTING_TIMEZONE_DEFAULT`, UTC,
-  /// by default.
-  int time_zone = PRVSLY_SETTING_TIMEZONE_DEFAULT;
-  /// The Wi-Fi file as read (`ParseWifiConfig()`); no network and the country
-  /// `kWifiCountryDefault` by default.
-  WifiConfig wifi{};
 };
 
 /**
- * @brief Fills the Network panel's values and the Administration panel's
- *        switches from the settings and the Wi-Fi file.
+ * @brief Fills the Administration panel's switches from the settings and the
+ *        start counter.
  * @param settings What they say.
- * @param values Where the values go: the connection, the time zone, and the
- *        Wi-Fi network's name, password and country in the Network panel;
- *        the web UI, off while the admin's start counter keeps the admin
- *        off, its address at each start, and UTCP in the Administration
- *        panel. A text longer than its entry holds (`Control::length_max`,
- *        `kTextMax` at most) shows empty.
+ * @param values Where the switches go: the web UI, off while the admin's
+ *        start counter keeps the admin off, its address at each start, and
+ *        UTCP.
  */
-void ShowNetworkSettings(const NetworkSettings &settings, MenuValues &values);
+void ShowAdministrationSettings(const AdministrationSettings &settings, MenuValues &values);
 
 /**
  * @brief The Wi-Fi file the values choose.
@@ -448,7 +461,7 @@ void FollowNetworkChange(Setting changed, MenuValues &values, std::span<const pr
 
 /**
  * @brief Whether the menu resets the HTTP admin's start counter as it
- *        closes (`NetworkPanel::Write()`).
+ *        closes (`AdministrationPanel::Write()`).
  *
  * Switching the Administration panel's web UI on sets the count back to `admin::kStartsAfterProof`,
  * so an admin the counter keeps off (`admin::StartAdmin()` in

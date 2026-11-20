@@ -8,10 +8,8 @@
 #include "interface/f12/network/network_panel.hpp"
 
 #include "core/text/text_line.hpp"
-#include "host/admin.h"
 #include "host/log.h"
 #include "host/settings.h"
-#include "interface/admin-frame/start_guard.hpp"
 #include "interface/f12/menu_picture.hpp"
 #include "interface/f12/menu_settings.hpp"
 #include "interface/f12/wifi_file.hpp"
@@ -33,19 +31,10 @@ void NetworkPanel::Show(MenuValues &values) {
   m_Saved = ParseWifiConfig(ReadWifiFile(m_pWifiPath, m_WifiFile));
   m_bWifiChanged = false;
   m_bConnectionChanged = false;
-  // The counter is read from the card only where the admin is wanted, since
-  // it keeps nothing off otherwise.
-  const bool admin_on = prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_ADMIN, nullptr), PRVSLY_SETTING_ADMIN_DEFAULT);
   ShowNetworkSettings({.connection = prvsly_setting_text(PRVSLY_SETTING_NETWORK, PRVSLY_SETTING_NETWORK_DEFAULT),
-                       .web_ui = admin_on,
-                       .admin_held_off = admin_on && admin::HeldOffByStarts(admin_on, prvsly_admin_starts()),
-                       .admin_address = prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_ADMIN_ADDRESS, nullptr),
-                                                          PRVSLY_SETTING_ADMIN_ADDRESS_DEFAULT),
-                       .utcp = prvsly_setting_on(prvsly_setting_text(PRVSLY_SETTING_UTCP, nullptr), PRVSLY_SETTING_UTCP_DEFAULT),
                        .time_zone = prvsly_setting_int(PRVSLY_SETTING_TIMEZONE, PRVSLY_SETTING_TIMEZONE_DEFAULT),
                        .wifi = m_Saved},
                       values);
-  m_bWebUiShown = values.On(Setting::WebUi);
   ShowNetworks(Listed(), values);
 }
 
@@ -84,9 +73,6 @@ void NetworkPanel::Follow(Setting changed, MenuValues &values) {
 }
 
 const char *NetworkPanel::Write(const MenuValues &values) {
-  if (AdminStartsToReset(m_bWebUiShown, values) && prvsly_admin_reset_starts() == 0) {
-    prvsly_log("F12 menu: " PRVSLY_ADMIN_STARTS_FILE " could not be written");
-  }
   std::string_view fault = WifiFault(values, Listed());
   if (m_bWifiChanged) {
     m_bWifiChanged = false;

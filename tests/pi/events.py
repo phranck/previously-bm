@@ -13,8 +13,8 @@ happened, or null while no board is active.
 
     events.py HOST
 
-prints one line per event and flushes it at once, so a watcher of the output,
-such as Claude Code's Monitor, learns of each change as it happens:
+prints one line per event and flushes it at once, so a watcher of the output
+learns of each change as it happens:
 
     14:02:07 next5 state running=true dialog=none screen=workspace starts=3 commit=abc1234 boot=0011... hdmi_displays=[1] i860_halted=false i860_faults=data_access:2 i860_last=data_access@0xf8001000
 

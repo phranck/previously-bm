@@ -11,9 +11,9 @@ emulator/previous/network.tests += emulator/previous/network/server_sockets_test
 emulator/previous/network/server_sockets_test.sources := emulator/previous/network/server_sockets_test.cpp emulator/previous/network/server_sockets.cpp emulator/previous/network/rpc_record.cpp core/text/text_line.cpp core/testing/allocation_failure.cpp $(OUT)/emulator/previous/network/xdr_test.o
 emulator/previous/network/server_sockets_test.flags := -Ithird_party/previous/src -Ithird_party/previous/src/slirp -Ithird_party/previous/src/slirp/rpc -Ithird_party/previous/src/includes -Ithird_party/previous/src/debug -Ithird_party/previous/src/dsp -Ithird_party/previous/src/softfloat -Ithird_party/previous/src/dimension -Ithird_party/previous/src/cpu -Iemulator/previous/host/include -ffunction-sections -fdata-sections -Wno-unused-private-field
 ifdef HOST_TESTS
-# server_sockets_test runs SLiRP's xdr.c with the test's malloc() and free(),
-# from a copy that has the patches that change it applied, as the build
-# applies them (scripts/build/previous_patches.mk).
+# server_sockets_test runs SLiRP's xdr.c from a copy that has the patches
+# that change it applied, as the build applies them
+# (scripts/build/previous_patches.mk).
 XDR_TEST_PATCHES := $(call prvsly_patches_changing,slirp/rpc/xdr.c)
 XDR_TEST_COPY := $(OUT)/emulator/previous/network/xdr
 XDR_TEST_XDR_C := $(XDR_TEST_COPY)/src/slirp/rpc/xdr.c
@@ -23,7 +23,7 @@ $(XDR_TEST_XDR_C): $(call prvsly_patched_copy_inputs,$(XDR_TEST_COPY),slirp/rpc/
 
 $(OUT)/emulator/previous/network/xdr_test.o: $(XDR_TEST_XDR_C)
 	@mkdir -p $(dir $@)
-	$(CC) -O1 -g -std=gnu11 -Wall -Wextra -Werror $(PRVSLY_SANITIZER_FLAGS) $(emulator/previous/network/server_sockets_test.flags) -Dmalloc=TestMalloc -Dfree=TestFree -c -o $@ $<
+	$(CC) -O1 -g -std=gnu11 -Wall -Wextra -Werror $(PRVSLY_SANITIZER_FLAGS) $(emulator/previous/network/server_sockets_test.flags) -c -o $@ $<
 
 # slirp.c is C, so its test is a custom rule, as scsi.c's is
 # (emulator/previous/host/module.mk). The copy of slirp.c has the patches

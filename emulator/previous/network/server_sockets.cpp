@@ -189,7 +189,7 @@ struct ServerSide {
 };
 
 /**
- * @brief Closes and frees a complete or partial server socket.
+ * @brief Closes and frees a server socket.
  * @param socket The socket; nothing for `nullptr`.
  * @return `nullptr`, for the field that held it.
  */
@@ -208,7 +208,8 @@ csocket_t *DeleteConnection(csocket_t *socket) {
  *        answers, 1 MiB each (`xdr_init` in Previous's `rpc/xdr.c`).
  * @param side What it is for.
  * @return The socket, closed and without a descriptor, or `nullptr` without
- *         the memory. Every partial allocation is released first.
+ *         the memory for the socket itself. Previous's `xdr_init()` takes
+ *         its buffers for granted.
  */
 csocket_t *NewConnection(const ServerSide &side) {
   auto *socket = new (std::nothrow) csocket_t{};  // NOLINT(cppcoreguidelines-owning-memory): owned through Previous's C structures, freed by DeleteConnection()
@@ -220,13 +221,7 @@ csocket_t *NewConnection(const ServerSide &side) {
   socket->m_serverPort = side.port;
   socket->m_pServer = side.server;
   socket->m_Input = xdr_init();
-  if (socket->m_Input == nullptr) {
-    return DeleteConnection(socket);
-  }
   socket->m_Output = xdr_init();
-  if (socket->m_Output == nullptr) {
-    return DeleteConnection(socket);
-  }
   return socket;
 }
 

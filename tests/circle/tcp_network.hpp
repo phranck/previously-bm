@@ -2,8 +2,8 @@
  * @file tcp_network.hpp
  * @brief Circle's transport layer with its clients' view of the wire.
  *
- * The TCP tests that look at several connections, `tests/circle/tcp_*_test.cpp`
- * and `tests/circle/socket_listen_table_test.cpp`, run Circle's real
+ * The TCP test, `tests/circle/tcp_repeated_syn_test.cpp`, and the socket test,
+ * `tests/circle/socket_send_yield_test.cpp`, run Circle's real
  * `CTransportLayer` and TCP connections (`lib/net/transportlayer.cpp`,
  * `lib/net/tcpconnection.cpp`) against the fake network layer of
  * `stubs/circle/net/networklayer.h`, through `tests/circle/tcp_wire.hpp`. Each
@@ -66,33 +66,7 @@ class Network {
   /// @param acknowledgment The segment's acknowledgment number; `0` when `tcp_wire::kFlagAck` is not set.
   /// @return The segments the Pi sent in answer, in the order it sent them.
   std::vector<tcp_wire::Segment> ClientSends(u16 client_port, u16 flags, u32 sequence, u32 acknowledgment) {
-    return ClientSendsTo(m_Port, client_port, flags, sequence, acknowledgment);
-  }
-
-  /// @brief Sends a segment from a client to any port of the Pi and lets the transport layer handle it.
-  /// @param own_port The Pi's port the segment goes to.
-  /// @param client_port The client's port.
-  /// @param flags The segment's flags, `tcp_wire::kFlag...` ored.
-  /// @param sequence The segment's sequence number.
-  /// @param acknowledgment The segment's acknowledgment number; `0` when `tcp_wire::kFlagAck` is not set.
-  /// @return The segments the Pi sent in answer, in the order it sent them.
-  std::vector<tcp_wire::Segment> ClientSendsTo(u16 own_port, u16 client_port, u16 flags, u32 sequence,
-                                               u32 acknowledgment) {
-    m_Wire.Deliver(client_port, own_port, flags, sequence, acknowledgment);
-    m_Transport.Process();
-    return m_Wire.TakeSent();
-  }
-
-  /// @brief Sends two segments from a client to the Pi before the transport layer handles either, as when both
-  /// wait in its queue.
-  /// @param client_port The client's port.
-  /// @param first The first segment's flags, sequence number and acknowledgment number.
-  /// @param second The second segment's flags, sequence number and acknowledgment number.
-  /// @return The segments the Pi sent in answer to both, in the order it sent them.
-  std::vector<tcp_wire::Segment> ClientSendsTwo(u16 client_port, const tcp_wire::Segment &first,
-                                                const tcp_wire::Segment &second) {
-    m_Wire.Deliver(client_port, m_Port, first.flags, first.sequence, first.acknowledgment);
-    m_Wire.Deliver(client_port, m_Port, second.flags, second.sequence, second.acknowledgment);
+    m_Wire.Deliver(client_port, m_Port, flags, sequence, acknowledgment);
     m_Transport.Process();
     return m_Wire.TakeSent();
   }

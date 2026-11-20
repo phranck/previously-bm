@@ -8,8 +8,7 @@
 // allocator did something the test does not expect, and is printed. The
 // network code logs the faults of a connection and the calls that break its
 // rules, and its messages are printed the same way. The logger keeps every
-// message, so a test can check that a fault was reported and count the
-// messages that hold a text among those the code logs besides. A test whose
+// message, so a test can check that a fault was reported. A test whose
 // threads log at the same time takes the messages with a function of its own
 // (`SetSink()`) instead.
 //
@@ -19,13 +18,11 @@
 #ifndef PRVSLY_TOOLS_PATCHES_LOGGER_H_
 #define PRVSLY_TOOLS_PATCHES_LOGGER_H_
 
-#include <algorithm>
 #include <array>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
 #include <string>
-#include <string_view>
 #include <vector>
 
 /// @brief How serious a log message is, as Circle names it, in Circle's
@@ -114,17 +111,6 @@ class CLogger {
   /// @return The message, empty before the first one.
   const std::string &Last() const { return m_Messages.empty() ? kNoMessage : m_Messages.back(); }
 
-  /// @brief Counts the messages written since the program started that
-  /// contain a text, so a test finds its own among those the code logs besides.
-  /// @param text The text to look for, such as the fixed part of a message's
-  /// format.
-  /// @return The count, `0` or more.
-  unsigned Containing(std::string_view text) const {
-    return static_cast<unsigned>(std::count_if(m_Messages.begin(), m_Messages.end(), [text](const std::string &message) {
-      return message.find(text) != std::string::npos;
-    }));
-  }
-
   /// @brief Prints a message, as Circle's `WriteNoAlloc()` logs one without
   /// allocating memory; here the same as `Write()`.
   /// @param source Who logs it, as for `Write()`.
@@ -154,7 +140,7 @@ class CLogger {
 #define LOGMODULE(name) static const char From[] = name
 
 /// @brief Logs a message of severity `LogPanic` from `From`, after which the
-/// board halts. `lib/sched/task.cpp` logs a stack it cannot allocate with it.
+/// board halts.
 #define LOGPANIC(...) CLogger::Get()->Write(From, LogPanic, __VA_ARGS__)
 
 /// @brief Logs a message of severity `LogError` from `From`.

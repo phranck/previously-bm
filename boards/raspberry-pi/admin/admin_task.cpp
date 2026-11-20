@@ -28,10 +28,8 @@
 namespace prvsly {
 
 AdminTask::AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound)
-    : CTask(kAdminTaskStackBytes, FALSE, TaskCreationChecked), m_pNetwork(&network), m_pMeters(&meters), m_pSound(&sound) {
-  if (IsValid()) {
-    SetName("admin");
-  }
+    : CTask(kAdminTaskStackBytes), m_pNetwork(&network), m_pMeters(&meters), m_pSound(&sound) {
+  SetName("admin");
 }
 
 void AdminTask::Run() {
@@ -80,11 +78,7 @@ void AdminTask::Run() {
   }
 }
 
-AdminOffTask::AdminOffTask() : CTask(kAdminOffTaskStackBytes, FALSE, TaskCreationChecked) {
-  if (IsValid()) {
-    SetName("admin-off");
-  }
-}
+AdminOffTask::AdminOffTask() : CTask(kAdminOffTaskStackBytes) { SetName("admin-off"); }
 
 void AdminOffTask::Run() {
   const ClockTicks started = ClockNow();

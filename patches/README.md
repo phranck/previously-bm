@@ -2,7 +2,7 @@
 
 ## Circle
 
-Circle comes from `phranck/circle` on GitHub, through `phranck/circle-stdlib` there, at the commits the submodule `third_party/circle-stdlib` and its `libs/circle` record. That integration contains the fixes prepared for upstream review, and the checks of Previously's own rules, which stay there. Each board's build (`scripts/build/libraries.mk`) copies the committed sources and builds them with Circle's options from `scripts/build/circle_options.mk`. The host tests live in `tests/circle/`.
+Circle comes from `phranck/circle` on GitHub, through `phranck/circle-stdlib` there, at the commits the submodule `third_party/circle-stdlib` and its `libs/circle` record. That integration is Circle's `develop` with Previously's changes on top, one commit each: the fixes of real defects, what Previously's code needs from Circle, and the checks of Previously's own rules, which stay there. Each board's build (`scripts/build/libraries.mk`) copies the committed sources and builds them with Circle's options from `scripts/build/circle_options.mk`. The host tests live in `tests/circle/`.
 
 The review pull requests in `phranck/circle` target `develop`, and [ADR 0009](../docs/adr/0009-every-change-to-circle-meets-one-hardening-bar.md) says what each of them has to meet. They remain unmerged in the fork. A fix goes to `rsta2/circle` as a pull request of its own, with the fix and its test alone.
 

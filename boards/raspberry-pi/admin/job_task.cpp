@@ -18,11 +18,7 @@ constexpr const char *kJobTaskName = "admin-jobs";
 
 }  // namespace
 
-JobTask::JobTask() : CTask(kJobTaskStackBytes, FALSE, TaskCreationChecked) {
-  if (IsValid()) {
-    SetName(kJobTaskName);
-  }
-}
+JobTask::JobTask() : CTask(kJobTaskStackBytes) { SetName(kJobTaskName); }
 
 bool JobTask::Begin(admin::Job &job) {
   if (m_pJob != nullptr) {

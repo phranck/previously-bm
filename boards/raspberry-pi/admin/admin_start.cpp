@@ -12,7 +12,6 @@
 #include "boards/raspberry-pi/admin/log_source.hpp"
 #include "boards/raspberry-pi/admin/starts_file.hpp"
 #include "boards/raspberry-pi/circle/pi_cores.hpp"
-#include "boards/raspberry-pi/circle/task_creation.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/network/link.hpp"
 #include "boards/raspberry-pi/settings/card_settings.hpp"
@@ -41,7 +40,7 @@ void StartAdminServer(CardSettings &settings, const PiCoreMeters &meters, Pi4Sou
                                          << static_cast<unsigned>(admin::kProofSeconds) << " s";
     // Lives until it has cleared the count; the scheduler owns it, as the admin's task.
     static AdminOffTask *off = nullptr;
-    off = CheckTaskCreation(new (std::nothrow) AdminOffTask);  // NOLINT(cppcoreguidelines-owning-memory): a valid task belongs to the scheduler
+    off = new (std::nothrow) AdminOffTask;  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
     if (off == nullptr) {
       LogLine(kAdminLogSource, LogError) << "Cannot start the task that clears the count of starts";
     }
@@ -54,7 +53,7 @@ void StartAdminServer(CardSettings &settings, const PiCoreMeters &meters, Pi4Sou
   }
   // The task registers itself with Circle's scheduler and lives until the Pi goes down; this pointer is the scheduler's owner-by-proxy and keeps the task reachable.
   static AdminTask *task = nullptr;
-  task = CheckTaskCreation(new (std::nothrow) AdminTask(*network, meters, sound));  // NOLINT(cppcoreguidelines-owning-memory): a valid task belongs to the scheduler
+  task = new (std::nothrow) AdminTask(*network, meters, sound);  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
   if (task == nullptr) {
     LogLine(kAdminLogSource, LogError) << "Cannot start the HTTP admin's task";
   }

@@ -108,21 +108,6 @@ void TestANewClientStillReachesAWaitingConnection() {
   Check(network.HasPeer(0), kName, "by the waiting connection");
 }
 
-/// @brief A client resets its connection and connects again from the same port; the new SYN reaches a listening connection and not the one the reset closed.
-void TestASynAfterAResetReachesAListener() {
-  Network network(kPort);
-  Check(network.Listen() == 0 && network.Listen() == 1, kName, "two connections wait, with the handles 0 and 1");
-  const std::vector<Segment> synack = network.ClientSends(kFirstClientPort, kFlagSyn, kFirstClientSequence, 0);
-  const u32 acknowledgment = synack.empty() ? 0 : synack.at(0).sequence + 1;
-  network.ClientSends(kFirstClientPort, kFlagAck, kFirstClientSequence + 1, acknowledgment);
-  const std::vector<Segment> answer =
-      network.ClientSendsTwo(kFirstClientPort, {kFlagReset | kFlagAck, kFirstClientSequence + 1, acknowledgment, 0},
-                             {kFlagSyn, kOtherClientSequence, 0, 0});
-  Check(!AnyHas(answer, kFlagReset), kName, "the new SYN after the reset is not answered with a RST");
-  Check(answer.size() == 1 && answer.at(0).flags == (kFlagSyn | kFlagAck), kName, "but with a SYN/ACK");
-  Check(network.HasPeer(1), kName, "by the connection that waited");
-}
-
 }  // namespace
 
 /// @brief Runs the tests.
@@ -131,6 +116,5 @@ int main() {
   TestARepeatedSynIsAnsweredWithTheSameSynAck();
   TestTheAckOfTheFirstSynAckIsNotReset();
   TestANewClientStillReachesAWaitingConnection();
-  TestASynAfterAResetReachesAListener();
   return prvsly::test::Finish();
 }

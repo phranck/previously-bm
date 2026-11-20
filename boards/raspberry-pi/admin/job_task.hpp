@@ -35,7 +35,7 @@ inline constexpr unsigned kJobTaskStackBytes = kAdminTaskStackBytes;
 /** @brief Runs the admin's long jobs, one at a time, for as long as the Pi runs. */
 class JobTask final : public CTask, public admin::JobRunner {
 public:
-  /** @brief A task that the scheduler runs from then on, registered when its stack exists; it has no job yet. */
+  /** @brief A task that registers itself with the scheduler, which runs it from then on; it has no job yet. */
   JobTask();
 
   /**

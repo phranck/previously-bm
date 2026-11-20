@@ -9,7 +9,6 @@
 
 #include "boards/raspberry-pi/admin/log_source.hpp"
 #include "boards/raspberry-pi/admin/shown_claim_code.hpp"
-#include "boards/raspberry-pi/circle/task_creation.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "interface/admin-files/built_files.hpp"
 
@@ -33,7 +32,7 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_Configuration(m_MachineStore, m_FolderParts, &m_Disks),
       m_StatusParts{&m_EmulatorRoutes, &m_Configuration, &m_Capabilities},
       m_Machine(m_Platform, m_StatusParts),
-      m_pJobs(CheckTaskCreation(new (std::nothrow) JobTask)),  // NOLINT(cppcoreguidelines-owning-memory): a valid task belongs to the scheduler
+      m_pJobs(new (std::nothrow) JobTask),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
       m_EmulatorRoutes(m_Emulator, m_Pictures, m_Machine, YieldToTasks, m_pJobs),
       m_Board(meters, sound),
       m_Pi(m_Platform, m_Board),

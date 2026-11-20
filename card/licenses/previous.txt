@@ -1,7 +1,7 @@
 Previous
 ========
 
-The NeXT inside Previously's kernels is Previous (https://previous.alternative-system.com/), the NeXT emulator by Andreas Grabher, Simon Schubiger and Gilles Fétis, which grew out of the Atari ST emulator Hatari. Previously's own front end (emulator/previous/ and interface/ in its source) runs it on the Pi. Previous's notice, from its readme.previous.txt:
+The NeXT inside Previously's kernels is Previous (https://previous.nextcommunity.net/), the NeXT emulator by Andreas Grabher, Simon Schubiger and Gilles Fétis, which grew out of the Atari ST emulator Hatari. Previously's own front end (emulator/previous/ and interface/ in its source) runs it on the Pi. Previous's notice, from its readme.previous.txt:
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by

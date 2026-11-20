@@ -8,6 +8,7 @@ The fixture owns every source, generated header, object and dependency file
 it changes. It never touches production source timestamps or build outputs.
 """
 
+import difflib
 import hashlib
 import json
 import os
@@ -28,8 +29,13 @@ MAKE_ENV = make_environment.without_parent_make()
 HOST_MODULE = ROOT / 'emulator/previous/host/module.mk'
 # One of its settings that Previous's build reads, name and value.
 HOST_SETTING = re.compile(r'^(PRVSLY_PREVIOUS_(?:INCLUDE|PREFIX)) := (\S+)$', re.M)
-# The line a patch of patches/previous/ names SLiRP's ntp.c with.
-CHANGES_NTP = '+++ b/src/slirp/ntp.c\n'
+# SLiRP's ntp.c in Previous's export, which the fixture's own patch changes.
+NTP_SOURCE = 'third_party/previous/src/slirp/ntp.c'
+# The fixture's patch of ntp.c, so the tests of a patched object do not depend
+# on which patches patches/previous/ holds.
+NTP_PATCH = 'fixtures/ntp_probe.diff'
+# The line the fixture's patch puts before the first line of ntp.c.
+NTP_PROBE_LINE = '/* previously-deps fixture */\n'
 # How far back the fixture's own files are moved between two builds: two
 # seconds, more than the whole second GNU make 3.81 compares times in.
 EARLIER_NS = 2_000_000_000
@@ -95,6 +101,15 @@ class KernelDependenciesTest(unittest.TestCase):
             self.earlier()
         path.write_text(content)
         return path
+
+    def ntp_patch(self):
+        """Writes NTP_PATCH, which puts NTP_PROBE_LINE before the first line
+        of the export's ntp.c, and returns make's setting that applies it as
+        the only patch of Previous."""
+        original = (ROOT / NTP_SOURCE).read_text().splitlines(keepends=True)
+        self.write(Path(NTP_PATCH).name, ''.join(difflib.unified_diff(
+            original, [NTP_PROBE_LINE] + original, 'a/src/slirp/ntp.c', 'b/src/slirp/ntp.c')))
+        return 'PREVIOUS_PATCHES=' + NTP_PATCH
 
     def earlier(self):
         """Moves the times of the fixture's own inputs and outputs back by
@@ -223,12 +238,12 @@ class KernelDependenciesTest(unittest.TestCase):
 
     def test_previous_objects_follow_the_headers_they_include(self):
         """A plain object of Previous and a patched one, SLiRP's cksum.c and
-        ntp.c (patches/previous/ntp_clock_set.diff), are built again when a
-        header they include changes, and only then. The header is a fixture
-        put before each of Previous's files, as the board's prefix is."""
+        ntp.c with the fixture's patch, are built again when a header they
+        include changes, and only then. The header is a fixture put before
+        each of Previous's files, as the board's prefix is."""
         self.write('previous_probe.h', '#define PREVIOUS_PROBE 1\n')
         options = ['PREVIOUS_BOARD_PREFIX=-include boards/raspberry-pi/posix/posix.h -include fixtures/previous_probe.h']
-        options += previous_host_variables()
+        options += previous_host_variables() + [self.ntp_patch()]
         self.objects = ['build/pi4/previous/slirp/cksum.o', 'build/pi4/previous/slirp/ntp.o']
         compiles, scans = self.build(*options)
         self.assertEqual(len(compiles), 2)
@@ -246,20 +261,19 @@ class KernelDependenciesTest(unittest.TestCase):
 
     def test_a_patch_taken_away_builds_its_object_from_the_export(self):
         """ntp.o, built from the patched copy, names the copy's ntp.c in its
-        dependency file. Once the patches that change ntp.c are taken away
-        the copy holds no ntp.c, and the next build compiles ntp.c from the
+        dependency file. Once the fixture's patch of ntp.c is taken away the
+        copy holds no ntp.c, and the next build compiles ntp.c from the
         export rather than keeping the object or stopping on the file that
-        is gone."""
+        is gone. That build applies patches/previous/, none of which changes
+        ntp.c."""
         options = previous_host_variables()
         self.objects = ['build/pi4/previous/slirp/ntp.o']
-        compiles, _ = self.build(*options)
+        compiles, _ = self.build(self.ntp_patch(), *options)
         self.assertEqual([call[-1] for call in compiles], ['build/pi4/previous-patched/src/slirp/ntp.c'])
         self.assertIn('previous-patched/src/slirp/ntp.c', (self.folder / 'build/pi4/previous/slirp/ntp.d').read_text())
-        kept = [str(patch.relative_to(ROOT)) for patch in sorted((ROOT / 'patches/previous').glob('*.diff'))
-                if CHANGES_NTP not in patch.read_text(encoding='latin-1')]
         self.earlier()
-        compiles, _ = self.build('PREVIOUS_PATCHES=' + ' '.join(kept), *options)
-        self.assertEqual([call[-1] for call in compiles], ['third_party/previous/src/slirp/ntp.c'])
+        compiles, _ = self.build(*options)
+        self.assertEqual([call[-1] for call in compiles], [NTP_SOURCE])
 
 
     def test_a_copy_made_again_does_not_stop_the_build(self):
@@ -267,7 +281,7 @@ class KernelDependenciesTest(unittest.TestCase):
         ntp.o's dependency file names is gone for a moment. A parallel build
         that asks for it then waits for the copy rather than stopping on a
         file it has no rule for."""
-        options = previous_host_variables()
+        options = previous_host_variables() + [self.ntp_patch()]
         self.objects = ['build/pi4/previous/slirp/ntp.o']
         self.build(*options)
         shutil.rmtree(self.folder / 'build/pi4/previous-patched')

@@ -20,9 +20,7 @@
 
 #include "core/memory/heap_array.hpp"
 #include "core/memory/span_at.hpp"
-#include "core/network/clock_set.hpp"
 #include "core/text/text_line.hpp"
-#include "emulator/previous/host/prefix.h"
 #include "emulator/previous/network/frame_layout.hpp"
 #include "emulator/previous/network/frame_summary.hpp"
 #include "emulator/previous/network/rip_family.hpp"
@@ -42,7 +40,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <ctime>
 #include <span>
 
 // Previous's headers here declare C functions without saying so. SLiRP's
@@ -374,15 +371,5 @@ void prvsly_next_network_read(prvsly_network_reading *reading) {
                                     .queued = static_cast<std::uint32_t>(s_Network.count),
                                     .dropped = s_Network.dropped};
 }
-
-/**
- * @brief Whether the host's clock has been set to the real time, which
- *        Previous's time server (`ntp_input` in `slirp/ntp.c`) asks before it
- *        answers the NeXT (`patches/previous/ntp_clock_set.diff`).
- * @return `true` if the clock shows a time it was set to
- *         (`prvsly::ClockIsSet()`); `false` if it counts from 1970, as the
- *         Pi's does until NTP sets it, or can't be read.
- */
-bool host_clock_is_set() { return prvsly::ClockIsSet(static_cast<std::int64_t>(std::time(nullptr))); }
 
 }  // extern "C"

@@ -87,26 +87,6 @@ constexpr unsigned kScaleDecimals = 2;
 constexpr int kTheNextsWay = 1;
 constexpr int kAtTheOutput = 0;  ///< As `kTheNextsWay`.
 
-/// What the note under New Password says while the admin changes the
-/// password: `"Setting password..."`. The six notes are the approved words of
-/// #174.
-constexpr std::string_view kAdminPasswordWorking = "Setting password...";
-/// What it says once the admin has changed it: `"Password changed."`.
-constexpr std::string_view kAdminPasswordChanged = "Password changed.";
-/// What it says where the two entries differ: `"Passwords do not match."`.
-constexpr std::string_view kAdminPasswordMismatch = "Passwords do not match.";
-/// What it says where the admin would refuse the password:
-/// `"Use 8 to 128 characters."`, `admin::kPasswordShortest` to
-/// `admin::kPasswordLongest` code points of valid UTF-8.
-constexpr std::string_view kAdminPasswordUnacceptable = "Use 8 to 128 characters.";
-/// What it says where no admin runs that takes the request, and the old
-/// password stays: `"Admin is not available."`.
-constexpr std::string_view kAdminPasswordUnavailable = "Admin is not available.";
-/// What it says where the admin could not keep the new password, as when the
-/// salt could not be drawn or the card took no hash, and the old one stays:
-/// `"Password could not be set."`.
-constexpr std::string_view kAdminPasswordFailed = "Password could not be set.";
-
 /** @brief What a round of keys asks of the menu, the strongest last. */
 enum class Next : std::uint8_t {
   Stay,   ///< Nothing changed on the screen; the default.

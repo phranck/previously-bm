@@ -9,8 +9,8 @@ interface/f12.tests := interface/f12/admin_password_test interface/f12/menu_inpu
 # What the menu's input needs to choose from: the card's disk images (core/next/next_browser.hpp) and the sizes of a blank disk (core/next/next_blanks.hpp).
 interface/f12/choose_sources := core/next/next_blanks.cpp core/next/next_browser.cpp core/next/next_folder.cpp core/next/next_images.cpp core/next/next_rows.cpp core/text/any_case.cpp
 interface/f12/menu_structure_test.sources := interface/f12/menu_structure_test.cpp interface/f12/menu_structure.cpp
-# The admin's password rule, which the two entries are checked against. Expanded when a rule is made, as interface/admin-access/module.mk may be read after this one.
-interface/f12/admin_password_test.sources = interface/f12/admin_password_test.cpp interface/f12/admin_password.cpp $(interface/admin-access/password_sources)
+# The admin's password rule, which the two entries are checked against, and the panel's layout, whose note states the rule. Expanded when a rule is made, as interface/admin-access/module.mk may be read after this one.
+interface/f12/admin_password_test.sources = interface/f12/admin_password_test.cpp interface/f12/admin_password.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp $(interface/admin-access/password_sources)
 # What the menu's keys and clicks need, which its input's test and the UTCP switch's build on.
 interface/f12/input_sources := interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp core/text/utf8.cpp $(interface/f12/choose_sources)
 interface/f12/menu_input_test.sources := interface/f12/menu_input_test.cpp $(interface/f12/input_sources)

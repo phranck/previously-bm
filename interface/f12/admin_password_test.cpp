@@ -5,7 +5,8 @@
 // password entries (interface/f12/admin_password.hpp): two equal entries of an
 // acceptable password pass, two that differ are a mismatch before any rule is
 // asked, and the rule is the admin's own, 8 to 128 code points of valid UTF-8,
-// counted in code points rather than bytes.
+// counted in code points rather than bytes. The panel's words for that rule
+// name the admin's own numbers.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -15,12 +16,18 @@
 #include "interface/f12/admin_password.hpp"
 
 #include "interface/admin-access/password.hpp"
+#include "interface/f12/menu_layout.hpp"
 
 #include "core/testing/check.hpp"
 
+#include <algorithm>
+#include <cctype>
+#include <charconv>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -89,11 +96,46 @@ void TestMalformed() {
   Check(ValidateAdminPassword(broken, broken) == AdminPasswordProblem::kUnacceptable, kName, "malformed UTF-8 is refused");
 }
 
+/**
+ * @brief The whole numbers a text writes in decimal digits, in order.
+ * @param text Any words.
+ * @return Each run of digits as a number; none for words without digits.
+ */
+std::vector<std::size_t> NumbersIn(std::string_view text) {
+  std::vector<std::size_t> numbers;
+  const char *at = text.data();
+  const char *const end = text.data() + text.size();
+  while (at != end) {
+    if (std::isdigit(static_cast<unsigned char>(*at)) == 0) {
+      ++at;
+      continue;
+    }
+    std::size_t number = 0;
+    at = std::from_chars(at, end, number).ptr;
+    numbers.push_back(number);
+  }
+  return numbers;
+}
+
+/** @brief The words that state the password's rule give the admin's own numbers. */
+void TestRuleWords() {
+  const std::vector<std::size_t> rule{prvsly::admin::kPasswordShortest, prvsly::admin::kPasswordLongest};
+  Check(NumbersIn(prvsly::f12::kAdminPasswordUnacceptable) == rule, kName,
+        "the note for a refused password names kPasswordShortest and kPasswordLongest");
+  const std::span<const prvsly::f12::Part> parts = prvsly::f12::LayoutOf(prvsly::f12::PanelId::Administration, false).parts;
+  const auto note = std::ranges::find_if(parts, [](const prvsly::f12::Part &part) {
+    return part.kind == prvsly::f12::PartKind::Note && part.setting == prvsly::f12::Setting::AdminPassword;
+  });
+  Check(note != parts.end() && NumbersIn(note->text) == rule, kName,
+        "the note under New Password names kPasswordShortest and kPasswordLongest");
+}
+
 }  // namespace
 
 int main() {
   TestMatching();
   TestBounds();
   TestMalformed();
+  TestRuleWords();
   return prvsly::test::Finish();
 }

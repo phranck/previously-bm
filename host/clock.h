@@ -28,8 +28,7 @@ extern "C" {
  * `emulator/previous/host/host_calls.cpp`). The front end paces the NeXT's
  * frames and measures the display's refresh rate by it
  * (`emulator/previous/machine/front_end.cpp`), and the profile times the
- * emulator's parts with it. SLiRP's clock counts its milliseconds, so the
- * NeXT's UDP sockets expire by it (`patches/previous/slirp_uptime.diff`).
+ * emulator's parts with it.
  *
  * @return Seconds, from `0` up, never going back. On the Pi it is Circle's
  *         system timer since boot, which counts microseconds (`ClockNow()`

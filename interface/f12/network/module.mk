@@ -12,5 +12,5 @@ interface/f12/network/network_panel_test.sources = $(sort interface/f12/network/
   interface/f12/menu_settings.cpp interface/f12/wifi_file.cpp $(interface/f12/drawing_sources) core/network/wifi_config.cpp \
   core/storage/open_file.cpp core/storage/shared_files.cpp core/text/span_writer.cpp interface/admin-frame/start_guard.cpp interface/admin-machine/previous_config.cpp \
   $(interface/admin-machine/settings_sources))
-# stb_truetype's header as a system's, and the test build's switch, as interface/f12's tests have them.
-interface/f12/network/network_panel_test.flags := -isystem third_party/stb -DPRVSLY_TEST_API=1
+# stb_truetype's header as a system's, as interface/f12's tests have it.
+interface/f12/network/network_panel_test.flags := -isystem third_party/stb

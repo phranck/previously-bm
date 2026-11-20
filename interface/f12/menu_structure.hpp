@@ -214,7 +214,6 @@ enum class Shown : std::uint8_t {
 /** @brief When a control can be used; it is drawn disabled otherwise. */
 enum class Enabled : std::uint8_t {
   Always,       ///< Always. The default.
-  TestBuild,    ///< Only in a test build (`PRVSLY_TEST_API`): the UTCP switch.
   DiskInDrive,  ///< While the drive the Disks panel shows has a disk in it: Eject.
   /// While New Blank Disk... makes disks for the drive the Disks panel shows,
   /// which it does for a SCSI target and a floppy drive and not for an optical

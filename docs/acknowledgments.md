@@ -68,11 +68,12 @@ On the Pi 5, Circle looks for the firmware under the names `brcmfmac43455-sdio.r
 
 These bare metal emulators for the Raspberry Pi showed that an emulator can run on the Pi without an operating system underneath, and Previously follows their example. It uses none of their code.
 
+- [BMNeXT](https://github.com/jhonnaker1/bmnext) by Jamie Honnaker, for the NeXT computers with Previous, which inspired Previously on bare metal
 - [BMC64](https://github.com/randyrossi/bmc64) by Randy Rossi, for the Commodore 64
 - [BMA800XL](https://github.com/aminch/bma800xl) by Adam Minchinton, for the Atari 800XL
-- [BMCoco](https://github.com/jhonnaker1/bmcoco), for the Tandy Color Computer
-- [BMApple2](https://github.com/jhonnaker1/bmapple2), for the Apple II
-- [BMAtariST](https://github.com/jhonnaker1/bmatarist), for the Atari ST
+- [BMCoco](https://github.com/jhonnaker1/bmcoco) by Jamie Honnaker, for the Tandy Color Computer
+- [BMApple2](https://github.com/jhonnaker1/bmapple2) by Jamie Honnaker, for the Apple II
+- [BMAtariST](https://github.com/jhonnaker1/bmatarist) by Jamie Honnaker, for the Atari ST
 - [BMRetroSys](https://github.com/drunkeneye/BMRetroSys), a collection for the Raspberry Pi 4 and 5 that includes Hatari, and a guide to the pitfalls of running an emulator built like Hatari on Circle, such as restarting the CPU core after a reset and what newlib lacks
 
 ## Other Third-Party Components

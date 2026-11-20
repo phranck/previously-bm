@@ -1,6 +1,6 @@
 # Build Instructions
 
-Previously's bare-metal kernels build on Linux (Debian, Ubuntu, WSL) and macOS, with one `make` in the `bare-metal` folder.
+Previously's bare-metal kernels build on Linux (Debian, Ubuntu, WSL) and macOS, with one `make` at the repository's root.
 
 ## Prerequisites
 
@@ -24,7 +24,7 @@ The Arm GNU Toolchain 15.2.rel1 for `aarch64-none-elf` comes into `~/.cache/prev
 ## Downloading the files
 
 ```bash
-git clone --recursive ssh://git@git.layered.work/phranck/previously-bm.git
+git clone --recursive https://git.layered.work/phranck/previously-bm.git
 cd previously-bm
 ```
 

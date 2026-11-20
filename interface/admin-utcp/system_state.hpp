@@ -7,7 +7,7 @@
  * with the dialog the NeXT waits in and whether NeXTSTEP shows its Workspace
  * or its Power panel, and whether a NeXTdimension's i860 is halted and which
  * faults it has taken. The system state adds the machine's names, the calls the scheduler took from another core, the display, the
- * counters the NeXT's speed is measured by, the NeXT's network, whether the F12 menu shows, the
+ * counters the NeXT's speed is measured by, the NeXT's network, whether the F12 menu shows, the notifications posted, the
  * start device and the drives, which the route answers and an event leaves
  * out, because ten drives do not fit one event (`kEventBytesMax`), the
  * counters change with every tick, the network with every frame, and a loop that yields on another core
@@ -68,6 +68,9 @@ struct SystemState {
   /// the emulator's first tick.
   std::optional<machine::SpeedReading> speed;
   bool menu = false;                         ///< Whether the F12 menu shows (`machine::MenuShown()`); `false` by default.
+  /// How many notifications of each kind have been posted over the NeXT's picture since the machine started
+  /// (`machine::NotificationsPosted()`); every count `0` by default.
+  machine::NotificationCounts notifications{};
 };
 
 /**
@@ -95,7 +98,10 @@ struct SystemState {
  * reading, holds `slirp`, the frames between the NeXT's Ethernet chip and SLiRP since SLiRP last started, and
  * `ethernet`, the chip's connection, whether its receiver is copying a frame, its registers as numbers and its
  * buffers' bytes (`machine::NetworkReading`), so a start that stops on its network shows which side stopped; `null`
- * before the emulator's first tick.
+ * before the emulator's first tick. Its `notifications` member, after `menu`, is
+ * `{"admin":A,"missing_disk":M,"previous":P}`, the notifications of each kind posted since the machine started
+ * (`machine::NotificationCounts`), so a test tells whether the admin's address came at the start
+ * (`admin_address`), also once its seconds are up.
  *
  * @param body The destination, before its top-level value.
  * @param state The snapshot.

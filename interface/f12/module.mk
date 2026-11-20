@@ -33,8 +33,8 @@ interface/f12/menu_message_test.sources = interface/f12/menu_message_test.cpp in
 interface/f12/notification_sources := interface/f12/notifications.cpp interface/f12/notification_layout.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp core/text/text_line.cpp core/text/utf8.cpp
 interface/f12/notifications_test.sources := interface/f12/notifications_test.cpp $(interface/f12/notification_sources) interface/nextstep/canvas.cpp interface/nextstep/text.cpp interface/nextstep/truetype.cpp
 interface/f12/notification_picture_test.sources = interface/f12/notification_picture_test.cpp interface/f12/notification_picture.cpp $(interface/f12/notification_sources) $(interface/nextstep.sources)
-# The front's test stands in for the board's clock itself (prvsly_time()).
-interface/f12/notification_front_test.sources = interface/f12/notification_front_test.cpp interface/f12/notification_front.cpp interface/f12/notification_picture.cpp $(interface/f12/notification_sources) $(interface/nextstep.sources)
+# The front's test stands in for the board's clock itself (prvsly_time()); the machine's state holds the counts of the notifications posted.
+interface/f12/notification_front_test.sources = interface/f12/notification_front_test.cpp interface/f12/notification_front.cpp interface/f12/notification_picture.cpp emulator/previous/machine/state.cpp core/next/next_images.cpp core/text/any_case.cpp $(interface/f12/notification_sources) $(interface/nextstep.sources)
 
 # stb_truetype's header as a system's, as interface/nextstep/module.mk gives its tests.
 interface/f12/menu_picture_test.flags := -isystem third_party/stb

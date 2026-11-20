@@ -512,6 +512,30 @@ void TestSpeedAndMenu() {
 }
 
 /**
+ * @brief The text the state writes the notifications posted as.
+ * @param counts The counts.
+ * @return `"notifications":{"admin":A,"missing_disk":M,"previous":P}`, after the menu and before the start device.
+ */
+std::string NotificationsText(const prvsly::machine::NotificationCounts &counts) {
+  return R"("menu":false,"notifications":{"admin":)" + std::to_string(counts.admin) + R"(,"missing_disk":)" +
+         std::to_string(counts.missing_disk) + R"(,"previous":)" + std::to_string(counts.previous) + R"(},"start_from":)";
+}
+
+/** @brief The state counts the notifications posted of each kind, after the menu, so a test tells whether one came after its seconds are up. */
+void TestNotificationsState() {
+  SystemRig rig;
+  const prvsly::machine::NotificationCounts before = prvsly::machine::NotificationsPosted();
+  Check(rig.Get(kStatePath).reply.body.find(NotificationsText(before)) != std::string::npos, kName,
+        "the state names the notifications posted of each kind after the menu");
+  prvsly::machine::NoteNotificationPosted(PRVSLY_NOTICE_ADMIN);
+  prvsly::machine::NoteNotificationPosted(PRVSLY_NOTICE_PREVIOUS);
+  const prvsly::machine::NotificationCounts after{
+      .admin = before.admin + 1, .missing_disk = before.missing_disk, .previous = before.previous + 1};
+  Check(rig.Get(kStatePath).reply.body.find(NotificationsText(after)) != std::string::npos, kName,
+        "and counts each one posted with its own kind");
+}
+
+/**
  * @brief The network the tests publish: SLiRP started with frames each way, and a Turbo's chip in thin wire that
  *        receives an answer.
  * @param connection The chip's connection; `kThinWire` by default.
@@ -1293,6 +1317,7 @@ int main() {
   TestScreenState();
   TestDisplayState();
   TestSpeedAndMenu();
+  TestNotificationsState();
   TestNetworkState();
   TestDimensionState();
   TestStartFromDisk();

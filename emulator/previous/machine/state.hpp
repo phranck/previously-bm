@@ -2,8 +2,8 @@
  * @file state.hpp
  * @brief Where the NeXT's run is, the dialog it waits in and which of the
  *        pictures a test waits for NeXTSTEP shows, the settings it starts
- *        with next and its display, whether the F12 menu shows, and the
- *        counters the NeXT's speed is measured by with its network, readable
+ *        with next and its display, whether the F12 menu shows, how many
+ *        notifications of each kind have been posted, and the counters the NeXT's speed is measured by with its network, readable
  *        without a screenshot.
  *
  * The front end owns the values and changes them only on the emulator's
@@ -270,6 +270,43 @@ void SetMenuShown(bool shown);
  *         not open for want of the memory for its picture.
  */
 [[nodiscard]] bool MenuShown();
+
+/**
+ * @brief How many notifications of each kind the front end has posted over
+ *        the NeXT's picture since the machine started (`prvsly_front_notify()`
+ *        in `interface/f12/notification_front.cpp`).
+ *
+ * A post is counted whether or not it rewrites a notification that still
+ * stands, and before the boot screen is gone, so a test reads from it whether
+ * a notification came at all, also after its seconds are up. The counts start
+ * from `0` with the machine and not with each start of the NeXT.
+ */
+struct NotificationCounts {
+  /// The admin's notifications (`PRVSLY_NOTICE_ADMIN`): its address at the
+  /// start (`admin_address`) and its claim code; `0` by default.
+  unsigned admin = 0;
+  /// The notifications of a drive without its disk
+  /// (`PRVSLY_NOTICE_MISSING_DISK`); `0` by default.
+  unsigned missing_disk = 0;
+  /// Previous's own notifications (`PRVSLY_NOTICE_PREVIOUS`); `0` by default.
+  unsigned previous = 0;
+};
+
+/**
+ * @brief Counts one notification posted of the kind @p notice; any thread,
+ *        though only the emulator's posts.
+ * @param notice Its kind: `PRVSLY_NOTICE_ADMIN`, `PRVSLY_NOTICE_MISSING_DISK`
+ *        or `PRVSLY_NOTICE_PREVIOUS`.
+ */
+void NoteNotificationPosted(prvsly_notice notice);
+
+/**
+ * @brief How many notifications of each kind have been posted
+ *        (`NoteNotificationPosted()`); any thread.
+ * @return The counts, each read on its own, so a post under way may show in
+ *         one count before the next is read.
+ */
+[[nodiscard]] NotificationCounts NotificationsPosted();
 
 /**
  * @brief Publishes a reading of the speed's counters as the latest, on the

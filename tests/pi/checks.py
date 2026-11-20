@@ -5,8 +5,9 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network and restart run only where they are named: network is for a
-start (--starts), and restart takes several minutes.
+order. network, tone and restart run only where they are named: network is
+for a start (--starts), tone plays two tones through the Pi's sound, and
+restart takes several minutes.
 
     network    the log since the Pi's start holding the line that says the Pi
                answers to its name and the line that says its clock is set
@@ -15,6 +16,12 @@ start (--starts), and restart takes several minutes.
                NeXTSTEP's speed and the i860's share over the same time, with
                NeXTSTEP as it is
     menu       the cores' load with the F12 menu open, and after it closed
+    tone       the F12 menu's Sound panel's Play NeXT Tone and Play Test Tone,
+               each pressed with Space and the pointer moved at once, with the
+               output the sound plays on, the pixels that changed in a
+               picture taken while the tone played, which have to be some, and
+               the seconds from Space to that picture, which have to lie
+               within the tone's length
     drag       a File Viewer clicked to the front and dragged by its title
                bar, compared pixel for pixel with itself before the drag, and
                dragged back to where it was, with where it came back to
@@ -71,9 +78,10 @@ NeXT that runs with the Workspace as the active application. A stream that
 cannot be opened, as after the Pi's restart, is opened again until the wait's
 time is up. While a wait runs, the lease is extended every
 LEASE_EXTEND_EVERY_SECONDS, so a wait as long as the lease ends with its
-result before tests/pi/pilock.py run stops the command. The menu check asks
-the structured state again every testloop.STATUS_POLL_SECONDS, as the events
-do not name the F12 menu. The drag and load checks look at screenshots.
+result before tests/pi/pilock.py run stops the command. The menu and tone
+checks ask the structured state again every testloop.STATUS_POLL_SECONDS, as
+the events do not name the F12 menu. The tone, drag and load checks look at
+screenshots.
 
 Each check's line begins with HOST, the commit of the kernel the Pi runs and
 the check's name. The drag and load checks need the Workspace with a File Viewer
@@ -101,6 +109,7 @@ start failed, and with testloop.py's codes for a missing lease or a wrong
 command line.
 """
 
+import collections
 import contextlib
 import json
 import math
@@ -126,8 +135,9 @@ import kernel_build  # scripts/build, on the path testloop.py puts it on: a test
 
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
-ALL_CHECKS = ("network", "cores", "menu", "drag", "load", "window", "restart", "scheduler")
-# The checks that run where none is named: all but network and restart.
+ALL_CHECKS = ("network", "cores", "menu", "tone", "drag", "load", "window", "restart", "scheduler")
+# The checks that run where none is named: all but network, tone and restart. tone plays sound on the Pi, so it runs
+# only where somebody asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -297,8 +307,43 @@ OFF_STATE_WAIT_SECONDS = 120
 # How long switch_on() waits for a state event that says the NeXT runs once Previous took the request to switch it on,
 # in seconds: `30`. A NeXT that waits for a start disk does not run.
 RUN_WAIT_SECONDS = 30
-# How long the menu check waits for the F12 menu to show and to close, in seconds: `120`.
+# How long the menu and tone checks wait for the F12 menu to show and to close, in seconds: `120`.
 MENU_WAIT_SECONDS = 120
+# The Escapes that close the F12 menu wherever F12 opened it: `2`, the first from a panel to the menu and the second
+# out of the menu (MenuInput::PanelKey() and MenuInput::MenuKey() in interface/f12/menu_input.cpp). F12 opens the menu
+# with a panel or alone, never with a question or a chooser in front (MenuInput::Open() there).
+ESCAPES_TO_CLOSE = 2
+
+# One of the Sound panel's buttons the tone check presses: its label, as the panel shows it (kSoundButtons in
+# interface/f12/menu_structure.cpp), the Tabs from the panel's first control to it, and whether it plays the tone the
+# NeXT's way, through the NeXT's own sound at its 44.1 kHz, rather than straight to the output at the output's rate
+# (prvsly_next_sound_test_tone() in emulator/previous/sound/sound_calls.cpp).
+Tone = collections.namedtuple("Tone", "label tabs next_way")
+# The tones in the order the tone check plays them, the order in which Tab walks to their buttons.
+TONES = (Tone("Play NeXT Tone", testloop.TABS_TO_NEXT_TONE, True),
+         Tone("Play Test Tone", testloop.TABS_TO_TEST_TONE, False))
+# How far the tone check moves the pointer to the right at once while a tone plays, and back after it, in the mouse's
+# units: `120`, as the check by hand on next4 and next5 on 2026-11-18 moved it (#163). Before the first tone the check
+# takes the pointer into the top left corner of the menu's picture with one move by HOME_DISTANCE left and up, as the
+# menu keeps its pointer inside its picture (Pointer::MoveTo() in interface/f12/menu_pointer.cpp), so the picture's
+# right edge never stops the move to the right.
+TONE_MOVE_UNITS = 120
+# The header that defines the tone's length in seconds, relative to the repository's root, and how it defines it:
+# `inline constexpr unsigned kToneSeconds = SECONDS;` (emulator/previous/sound/test_tone.hpp). tone_seconds() reads it,
+# so the tone check gives a tone as long as a kernel built from this tree plays it.
+TONE_HEADER = os.path.join("emulator", "previous", "sound", "test_tone.hpp")
+TONE_SECONDS_DEFINITION = re.compile(r"inline constexpr unsigned kToneSeconds = (\d+);")
+# The line the sound logs as a tone begins, after the kernel's source name, with the rate the tone is made at, and with
+# ` (the NeXT's way)` for Play NeXT Tone (prvsly_next_sound_test_tone() in emulator/previous/sound/sound_calls.cpp):
+# `prvsly: sound: test tone, 440 Hz at 48000 Hz`. Group 1 is the rate, and group 2 the NeXT's way, None without it.
+TONE_LINE = re.compile(r"sound: test tone, 440 Hz at (\d+) Hz( \(the NeXT's way\))?$")
+# The line the Pi's sound logs as it starts an output, after its source name `sound` (kLogSource and Pi4Sound::Start()
+# in boards/raspberry-pi/sound/sound_output.cpp): the output's name and its rate, such as `sound: HDMI1 sound, 48000
+# Hz`. The name is a USB sound device's product name, `USB` for a device without one, `HDMI0` or `HDMI1`, or `Headphone
+# jack` (core/sound/sound_state.cpp). Group 1 is the name.
+OUTPUT_LINE = re.compile(r"\bsound: (.+) sound, \d+ Hz$")
+# What the tone check's line names as the output where the log since the Pi's start names none (output_in_use()).
+NO_OUTPUT = "an output the log does not name"
 
 # How long the network check waits for the log since the Pi's start to hold the line of the name's answer and the line
 # of the clock, in seconds: `120`. The network brings both up some seconds after the start, before the Workspace.
@@ -334,8 +379,9 @@ KERNEL_STARTS = 1
 NO_STARTS = 0
 # The checks that read NeXTSTEP's speed, the cores' load or its screen, which a NeXTSTEP still busy with its start
 # would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. network,
-# window and scheduler read the admin and the log rather than NeXTSTEP, and restart shuts NeXTSTEP down, so none of
-# them waits.
+# window and scheduler read the admin and the log rather than NeXTSTEP, tone reads the F12 menu's picture, which shows
+# in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
+# interface/f12/front/menu_front.cpp), and restart shuts NeXTSTEP down, so none of them waits.
 QUIET_CHECKS = ("cores", "menu", "drag", "load")
 # How long NeXTSTEP has to have run at full speed to count as quiet, in seconds: `20`. After its Workspace showed,
 # NeXTSTEP was quiet for up to 11 s, then busy for 10 to 15 s, and quiet at full speed from then on, on next4 and next5
@@ -372,6 +418,8 @@ START_STEP = "start"
 # The name of the network check, as the folder that keeps the Pi's log after it failed names it (saved_log()):
 # `network`.
 NETWORK_STEP = "network"
+# The name of the tone check, as the folder that keeps its pictures names it (FOLDER_PREFIX_FORMAT): `tone`.
+TONE_STEP = "tone"
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -647,6 +695,71 @@ def wait_for_menu(host, shown, seconds=MENU_WAIT_SECONDS):
                           "the F12 menu did not show" if shown else "the F12 menu did not close")
 
 
+def require_nextstep_without_menu(host):
+    """Raises CheckFailed where HOST's structured state says the F12 menu shows, or that the NeXT does not run in
+    NeXTSTEP with no dialog of Previous's, so a check that opens the menu presses no key where the NeXT is elsewhere."""
+    state = testloop.system_state(host)
+    if menu_shown(state):
+        raise CheckFailed("the F12 menu shows already")
+    previous = state.get(testloop.PREVIOUS_MEMBER, {})
+    if not testloop.next_running(state) or previous.get(testloop.DIALOG_MEMBER) != testloop.NO_DIALOG:
+        raise CheckFailed("the NeXT does not run in NeXTSTEP: running %s, dialog %s"
+                          % (previous.get(testloop.RUNNING_MEMBER), previous.get(testloop.DIALOG_MEMBER)))
+
+
+def open_menu_alone(host):
+    """Opens the F12 menu on HOST alone, with no panel open and no entry lit, and returns once the structured state says
+    it shows (wait_for_menu()). The menu must not show before.
+
+    F12 opens the menu as it was left: with the panel that was open as it closed, and its focus where it was, or alone
+    with no entry lit (MenuInput::Open() in interface/f12/menu_input.cpp). So F12 opens it, ESCAPES_TO_CLOSE Escapes
+    close an open panel and then the menu, and once the menu no longer shows, F12 opens it alone. Where no panel was
+    open, the first Escape closes the menu and the second goes to NeXTSTEP, as the menu leaves the keys after the one
+    that closes it for the NeXT (TakeKeys() in interface/f12/front/menu_front.cpp). Raises CheckFailed where the menu
+    does not show or does not close within MENU_WAIT_SECONDS."""
+    testloop.key(host, testloop.USAGE_F12)
+    wait_for_menu(host, True)
+    for usage in [testloop.USAGE_ESCAPE] * ESCAPES_TO_CLOSE:
+        testloop.key(host, usage)
+    wait_for_menu(host, False)
+    testloop.key(host, testloop.USAGE_F12)
+    wait_for_menu(host, True)
+
+
+def close_menu(host):
+    """Closes the F12 menu on HOST with F12, which closes it wherever its focus is (MenuInput::Key() in
+    interface/f12/menu_input.cpp), and waits until the structured state says it no longer shows (wait_for_menu()).
+    Raises CheckFailed where it still shows after MENU_WAIT_SECONDS."""
+    testloop.key(host, testloop.USAGE_F12)
+    wait_for_menu(host, False)
+
+
+def menu_closed(host):
+    """Closes the F12 menu on HOST after a step of the tone check that failed, where the structured state says it shows
+    (close_menu()), and says how that went, as a clause of the failure's message."""
+    try:
+        if not menu_shown(testloop.system_state(host)):
+            return "the F12 menu does not show"
+        close_menu(host)
+    except testloop.TestLoopError as failure:
+        return "the F12 menu could not be closed: %s" % failure
+    return "the F12 menu was closed"
+
+
+def keys_to_tone(tabs, focus=None):
+    """The keys, as USB HID usages in the order they are pressed, that give the focus to the Sound panel's control TABS
+    Tabs from the panel's first control.
+
+    From the F12 menu shown alone with no entry lit, where FOCUS is None, the default: the Downs to its entry Sound...
+    (testloop.downs_to(), testloop.ENTRY_SOUND), Return, which opens the panel with the focus on its first control
+    (MenuInput::OpenLit() in interface/f12/menu_input.cpp), and TABS Tabs. From the panel with the focus FOCUS Tabs from
+    its first control, not more than TABS: the Tabs between the two."""
+    if focus is None:
+        return ([testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_SOUND) + [testloop.USAGE_RETURN]
+                + [testloop.USAGE_TAB] * tabs)
+    return [testloop.USAGE_TAB] * (tabs - focus)
+
+
 # Circle's scheduler, from the structured state.
 
 def scheduler_calls(state):
@@ -857,9 +970,11 @@ def crop(ppm, box):
 
 
 def screen_only(ppm):
-    """The part of the screenshot PPM left of the dock, which the checks compare."""
-    _, height, _ = screens.picture(ppm)
-    return crop(ppm, (0, 0, DOCK_LEFT, height))
+    """The part of the screenshot PPM left of the dock, which the checks compare: all of a picture no wider than the
+    dock's first column, as the F12 menu's picture of 800 by 600 pixels (kPictureWidth and kPictureHeight in
+    interface/f12/menu_layout.hpp), which has no dock."""
+    width, height, _ = screens.picture(ppm)
+    return crop(ppm, (0, 0, min(width, DOCK_LEFT), height))
 
 
 # The pointer and the mouse.
@@ -1018,6 +1133,85 @@ def bring_back(host, folder, bar, ratios, moved_from):
         drag(host, *return_units(remaining, ratios))
 
 
+# The tones of the F12 menu's Sound panel.
+
+def tone_seconds(root=testloop.ROOT):
+    """How long a tone plays, in whole seconds: kToneSeconds as TONE_HEADER under ROOT, the repository's root by
+    default, defines it (TONE_SECONDS_DEFINITION). Raises CheckFailed where the header cannot be read or does not define
+    it so."""
+    path = os.path.join(root, TONE_HEADER)
+    try:
+        with open(path, encoding="utf-8") as header:
+            found = TONE_SECONDS_DEFINITION.search(header.read())
+    except OSError as error:
+        raise CheckFailed("the tone's length could not be read from %s: %s" % (path, error)) from error
+    if found is None:
+        raise CheckFailed("%s does not define the tone's length as `%s`" % (path, TONE_SECONDS_DEFINITION.pattern))
+    return int(found.group(1))
+
+
+def tone_lines(log, next_way):
+    """How many lines of LOG, the Pi's log since its start, say that a tone began (TONE_LINE): those of the tone played
+    the NeXT's way where NEXT_WAY, and those of the tone played straight to the output where not."""
+    matches = (TONE_LINE.search(line) for line in log.splitlines())
+    return sum(1 for match in matches if match is not None and (match.group(2) is not None) == next_way)
+
+
+def output_in_use(log):
+    """The name of the output the Pi's sound plays on, from LOG, the Pi's log since its start: the name in the last line
+    the sound logs as it starts an output (OUTPUT_LINE), as a USB sound device plugged in or removed starts another, or
+    NO_OUTPUT where the log has no such line."""
+    names = [match.group(1) for match in (OUTPUT_LINE.search(line) for line in log.splitlines()) if match is not None]
+    return names[-1] if names else NO_OUTPUT
+
+
+def require_tone_held(tone, added, seconds, length, changed, folder):
+    """Raises CheckFailed, naming FOLDER, which keeps the pictures, where TONE, a Tone, did not hold.
+
+    It holds where ADDED, the lines of TONE (tone_lines()) that the Pi's log since its start holds more than before
+    Space, is one, so the tone began; where SECONDS, the time from Space until the picture taken while the tone played
+    was in, is not above LENGTH, the tone's seconds (tone_seconds()), so the picture was taken before the tone ended;
+    and where CHANGED, the pixels in which that picture differs from the one before Space, is not 0, as a pointer that
+    stays where it was while the tone plays leaves the picture as it was."""
+    if added != 1:
+        raise CheckFailed("%s: the Pi's log holds %d new lines of its tone after Space, not one; pictures in %s"
+                          % (tone.label, added, folder))
+    if seconds > length:
+        raise CheckFailed("%s: the picture while the tone played came %.1f s after Space, later than the tone's %d s, "
+                          "so it may show the menu after the tone; pictures in %s" % (tone.label, seconds, length, folder))
+    if changed == 0:
+        raise CheckFailed("%s: the picture while the tone played is the one before Space, so the pointer did not follow "
+                          "the mouse; pictures in %s" % (tone.label, folder))
+
+
+def play_tone(host, folder, tone, length):
+    """Plays TONE, a Tone whose button has the focus in the F12 menu's Sound panel on HOST, and moves the pointer while
+    it plays. Returns its part of the tone check's line: the output the sound plays on (output_in_use()), the pixels
+    that changed with their box, and the seconds from Space to the picture taken while the tone played.
+
+    The screen before is a settled screenshot (settled_screenshot()), and the tone's lines in the Pi's log since its
+    start are counted then (tone_lines()). The time is taken just before Space, so the tone cannot have begun earlier.
+    The pointer moves TONE_MOVE_UNITS to the right in one request at once after Space, and one screenshot follows. The
+    two pictures are compared left of the dock (screen_only(), differences()) in FOLDER, which keeps them. The check
+    then waits until LENGTH seconds, the tone's length (tone_seconds()), have passed since Space: the admin says nothing
+    of a tone that plays, so that length is what the wait has. The pointer goes back by TONE_MOVE_UNITS, and the log is
+    read again. Raises CheckFailed where the tone did not hold (require_tone_held())."""
+    before = settled_screenshot(host, folder)
+    lines_before = tone_lines(testloop.log_since_start(host), tone.next_way)
+    pressed = time.monotonic()
+    testloop.key(host, testloop.USAGE_SPACE)
+    testloop.mouse(host, TONE_MOVE_UNITS, 0, NO_BUTTON)
+    during = testloop.screenshot(host)
+    seconds = time.monotonic() - pressed
+    changed, box = differences(screen_only(before), screen_only(during), folder)
+    time.sleep(max(0.0, length - (time.monotonic() - pressed)))
+    testloop.mouse(host, -TONE_MOVE_UNITS, 0, NO_BUTTON)
+    log = testloop.log_since_start(host)
+    require_tone_held(tone, tone_lines(log, tone.next_way) - lines_before, seconds, length, changed, folder)
+    return "%s on %s: %d pixels changed within %s, the picture %.1f s after Space" % (
+        tone.label, output_in_use(log), changed, box, seconds)
+
+
 # The checks. Each returns the text of its line and raises CheckFailed where it does not hold.
 
 def check_cores(host):
@@ -1031,22 +1225,48 @@ def check_cores(host):
 
 def check_menu(host):
     """The cores' load with the F12 menu open and after it closed. F12 is pressed once to open the menu and once to
-    close it, and each time the structured state is asked until it says so (wait_for_menu()). The NeXT has to run
-    with no dialog of Previous's and no menu showing before."""
-    state = testloop.system_state(host)
-    if menu_shown(state):
-        raise CheckFailed("the F12 menu shows already")
-    previous = state.get(testloop.PREVIOUS_MEMBER, {})
-    if not testloop.next_running(state) or previous.get(testloop.DIALOG_MEMBER) != testloop.NO_DIALOG:
-        raise CheckFailed("the NeXT does not run in NeXTSTEP: running %s, dialog %s"
-                          % (previous.get(testloop.RUNNING_MEMBER), previous.get(testloop.DIALOG_MEMBER)))
+    close it (close_menu()), and each time the structured state is asked until it says so (wait_for_menu()). The NeXT
+    has to run with no dialog of Previous's and no menu showing before (require_nextstep_without_menu())."""
+    require_nextstep_without_menu(host)
     testloop.key(host, testloop.USAGE_F12)
     wait_for_menu(host, True)
     opened = read_cores(host)
-    testloop.key(host, testloop.USAGE_F12)
-    wait_for_menu(host, False)
+    close_menu(host)
     closed = read_cores(host)
     return "open: cores %s; closed: cores %s" % (loads_text(opened), loads_text(closed))
+
+
+def check_tone(host):
+    """The F12 menu's pointer follows the mouse while each of TONES plays: the Sound panel's Play NeXT Tone and Play
+    Test Tone, each pressed with Space while the pointer moves at once (play_tone()). The line names, for each, the
+    output the sound plays on, the pixels that changed and their box, and the seconds from Space to the picture: `Play
+    NeXT Tone on HDMI1: 192 pixels changed within (399, 299, 529, 314), the picture 0.8 s after Space; Play Test Tone
+    ...`.
+
+    The tone's length is read first (tone_seconds()). The NeXT has to run in NeXTSTEP with no dialog of Previous's and
+    no menu showing (require_nextstep_without_menu()). The menu is then opened alone (open_menu_alone()), the pointer
+    taken into the top left corner of its picture by HOME_DISTANCE, and the keys to each tone's button pressed
+    (keys_to_tone()). F12 closes the menu at the end (close_menu()), and also where a step from the first F12 on fails,
+    which the failure then says (menu_closed()). The pictures are kept where the check fails, and the failure of a tone
+    names their folder (require_tone_held())."""
+    length = tone_seconds()
+    require_nextstep_without_menu(host)
+    try:
+        open_menu_alone(host)
+        folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % TONE_STEP)
+        testloop.mouse(host, -HOME_DISTANCE, -HOME_DISTANCE, NO_BUTTON)
+        parts = []
+        focus = None
+        for tone in TONES:
+            for usage in keys_to_tone(tone.tabs, focus):
+                testloop.key(host, usage)
+            focus = tone.tabs
+            parts.append(play_tone(host, folder, tone, length))
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s; %s" % (failure, menu_closed(host))) from failure
+    close_menu(host)
+    shutil.rmtree(folder)
+    return "; ".join(parts)
 
 
 def check_drag(host):
@@ -1452,8 +1672,8 @@ def run_check(host, who, name):
 
 
 # The checks that need only the Pi, by their name on the command line.
-CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "drag": check_drag, "load": check_load,
-          "window": check_window, "scheduler": check_scheduler}
+CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "tone": check_tone, "drag": check_drag,
+          "load": check_load, "window": check_window, "scheduler": check_scheduler}
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).

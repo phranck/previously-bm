@@ -92,11 +92,39 @@ sys.path.append(os.path.join(ROOT, "scripts", "gates"))
 import evidence  # noqa: E402  (scripts/gates: what a run proves for the coverage gate)
 import kernel_build  # noqa: E402  (scripts/build: a kernel's banner and build, as check_card.py reads them)
 
-# USB HID usages of the keys this tool presses.
+# USB HID usages of the keys this tool, tests/pi/checks.py and
+# tests/desktop/run.py press. Each is the value of its PRVSLY_USAGE_ in
+# core/input/usages.h where that header names the key, which
+# test_the_usages_are_the_kernels in testloop_test.py compares them with.
 USAGE_F10 = 0x43  # the NeXT's power key (docs/guide.md)
 USAGE_F12 = 0x45  # the F12 menu's key, which closes it wherever its focus is
-USAGE_RETURN = 0x28
-USAGE_ESCAPE = 0x29
+USAGE_RETURN = 0x28  # Return, which opens the F12 menu's entry that is lit and presses the button with the focus
+USAGE_ESCAPE = 0x29  # Escape, back in the F12 menu: from a panel to the menu, and from the menu out of it
+USAGE_A = 0x04  # the letter A, which usages.h does not name, as the kernel does nothing by it
+USAGE_DOWN = 0x51  # the down arrow: the F12 menu's next entry, and a list's next row
+USAGE_UP = 0x52  # the up arrow: the F12 menu's entry before, and a list's row before
+USAGE_RIGHT = 0x4F  # the right arrow: the next of a choice's options
+USAGE_TAB = 0x2B  # the F12 menu's next control
+USAGE_SPACE = 0x2C  # the F12 menu's press of the control or button with the focus
+
+# The F12 menu's entries the tests open, by their place from the top
+# (kEntries in interface/f12/menu_structure.cpp, which
+# test_the_entries_are_the_menus in testloop_test.py compares them with). A
+# menu opened with no entry lit lights Info at the first Down (downs_to()),
+# and Return opens the entry lit.
+ENTRY_DISKS = 1
+ENTRY_MACHINE = 2
+ENTRY_STARTUP = 3
+ENTRY_SOUND = 5
+ENTRY_RESTART_NEXT = 7
+# The Tabs from the Sound panel's first control, its volume, to each of its
+# buttons, in the order Tab walks the panel's controls (FocusableOf() in
+# interface/f12/menu_input.hpp, kSoundGroups and kSoundButtons in
+# interface/f12/menu_structure.cpp): past the volume and the output to Play
+# NeXT Tone, `2`, and one more to Play Test Tone, `3`. The output playing now
+# is a reading, which takes no focus.
+TABS_TO_NEXT_TONE = 2
+TABS_TO_TEST_TONE = 3
 
 # Each Pi by the start of the model name /api/status gives: its RASPPI
 # (Circle's Config.mk) and the kernel file its firmware loads
@@ -705,6 +733,14 @@ def wait_for_screen(host, name, seconds):
             pass
         sleep_rest(started, POLL_SECONDS)
     raise TestLoopError("%s did not show %s within %d s" % (host, name, seconds))
+
+
+def downs_to(entry):
+    """The Down presses that light the F12 menu's entry ENTRY (ENTRY_DISKS
+    and the like) in a menu opened with no entry lit (MenuInput::Open() in
+    interface/f12/menu_input.cpp): one more than its place, as the first
+    lights Info (MenuInput::MenuKey() there)."""
+    return entry + 1
 
 
 def key(host, usage):

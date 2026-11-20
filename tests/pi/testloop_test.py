@@ -13,8 +13,10 @@ Pi's log file starts anew, of a restart that comes without a reply to the
 reboot request, of restart() alone, which sends no kernel, of the log's text
 from the last start on, from the current log or the older one, of the older log
 the admin serves or does not have, of the card's config.txt read and replaced, of the lease of tests/pi/pilock.py that every command
-reaching a Pi, status aside, needs before it sends anything, and of the names
-the other scripts take from testloop, which have to be defined in it.
+reaching a Pi, status aside, needs before it sends anything, of the names
+the other scripts take from testloop, which have to be defined in it, and of
+the keys' usages and the F12 menu's entries testloop names, which have to be
+the kernel's.
 
     python3 tests/pi/testloop_test.py
 
@@ -89,6 +91,23 @@ ADMIN_FALLBACK_PORT = 8080
 WEB_ADDRESS_HEADER = os.path.join("core", "network", "web_address.hpp")
 # How the header defines a port: `inline constexpr std::uint16_t NAME = PORT;`.
 PORT_DEFINITION = r"inline constexpr std::uint16_t %s = (\d+);"
+# The header that names the keys the kernel does something by, relative to the repository's root, and how it defines
+# the one testloop names USAGE_NAME: `#define PRVSLY_USAGE_NAME 0xHEX`.
+USAGES_HEADER = os.path.join("core", "input", "usages.h")
+USAGE_DEFINITION = r"#define PRVSLY_%s\s+(0x[0-9A-Fa-f]+)\b"
+# What the name of each of testloop's keys begins with, and the keys among them the header does not name: the letter
+# A, which the kernel does nothing by.
+USAGE_PREFIX = "USAGE_"
+USAGES_OUTSIDE_THE_HEADER = ("USAGE_A",)
+# The file that lists the F12 menu's entries, relative to the repository's root, what begins and ends its list
+# kEntries, and how the list names an entry: `Entry{.label = "LABEL"`.
+MENU_STRUCTURE_SOURCE = os.path.join("interface", "f12", "menu_structure.cpp")
+ENTRIES_START = "constexpr std::array kEntries{"
+ENTRIES_END = "};"
+ENTRY_LABEL = r'Entry\{\.label = "([^"]+)"'
+# Each of testloop's entries by its name, with the label the menu shows for it.
+ENTRY_LABELS = (("ENTRY_DISKS", "Disks..."), ("ENTRY_MACHINE", "Machine..."), ("ENTRY_STARTUP", "Startup..."),
+                ("ENTRY_SOUND", "Sound..."), ("ENTRY_RESTART_NEXT", "Restart NeXT"))
 # The admin's route that installs a kernel sent as the body of one request,
 # which every build has (kKernelRoute in interface/admin-kernel/kernel_routes.hpp).
 KERNEL_ROUTE = "/api/kernel"
@@ -1358,6 +1377,34 @@ class ImporterTest(unittest.TestCase):
             script.write("import testloop as loop\nfrom testloop import USAGE_F10\nloop.key(1)\nother.key(2)\n")
             script.flush()
             self.assertEqual(testloop_names(script.name), [(2, "USAGE_F10"), (3, "key")])
+
+
+class KernelValuesTest(unittest.TestCase):
+    """The keys' usages and the F12 menu's entries testloop gives the tests are the kernel's, so a change of the header
+    or of the menu fails here rather than on a Pi or in the desktop simulator's run."""
+
+    def read(self, relative):
+        """The text of the file at RELATIVE, a path from the repository's root."""
+        with open(os.path.join(testloop.ROOT, relative), encoding="utf-8") as source:
+            return source.read()
+
+    def test_the_usages_are_the_kernels(self):
+        text = self.read(USAGES_HEADER)
+        names = [name for name in dir(testloop) if name.startswith(USAGE_PREFIX) and name not in USAGES_OUTSIDE_THE_HEADER]
+        self.assertTrue(names)
+        for name in names:
+            with self.subTest(usage=name):
+                found = re.search(USAGE_DEFINITION % name, text)
+                self.assertIsNotNone(found, "PRVSLY_%s is defined in %s" % (name, USAGES_HEADER))
+                self.assertEqual(int(found.group(1), 16), getattr(testloop, name))
+
+    def test_the_entries_are_the_menus(self):
+        text = self.read(MENU_STRUCTURE_SOURCE)
+        start = text.index(ENTRIES_START)
+        labels = re.findall(ENTRY_LABEL, text[start:text.index(ENTRIES_END, start)])
+        for name, label in ENTRY_LABELS:
+            with self.subTest(entry=name):
+                self.assertEqual(labels[getattr(testloop, name)], label)
 
 
 class RunEvidenceTest(Quick):

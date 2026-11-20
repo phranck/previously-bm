@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Tests of checks.py's logic that needs no Pi: reading the stream, working
 out the speed from two readings of the structured state, waiting for the F12
-menu in that state, waiting on the stream of state events for the NeXT and
+menu in that state, the tone check's keys, its count of each tone's lines in
+the log, its reading of the output in use from the log and of the tone's
+length from its header, and its decision whether a tone held, waiting on the
+stream of state events for the NeXT and
 for what NeXTSTEP shows, waiting for NeXTSTEP to be quiet, shutting NeXTSTEP
 down from its Power panel, switching the NeXT on, keeping the lease through a
 wait as long as the lease, the network check with the lines of the name and
@@ -120,6 +123,43 @@ STREAM_REFUSED_STATUS = 404
 STREAM_REFUSED_BODY = '{"ok":false,"reason":"request.not-found"}'
 # A bound for the kernel's upload below any time it can take, so even the stand-in's instant upload is too slow: `-1`.
 EVERY_UPLOAD_IS_SLOW = -1
+# A tone's length below any time a picture can take, so even the stand-in's instant picture comes too late: `-1`.
+EVERY_PICTURE_IS_LATE = -1
+
+# The F12 menu's picture, as a screenshot gives it while the menu shows: `800` by `600` pixels (kPictureWidth and
+# kPictureHeight in interface/f12/menu_layout.hpp).
+MENU_PICTURE_WIDTH = 800
+MENU_PICTURE_HEIGHT = 600
+# Lines of the Pi's log as the kernel writes them: a tone played the NeXT's way and one played straight to the output
+# (prvsly_next_sound_test_tone() in emulator/previous/sound/sound_calls.cpp), the sound starting on HDMI1 and on a USB
+# sound device whose product name holds spaces, and that device removed (boards/raspberry-pi/sound/sound_output.cpp).
+NEXT_TONE_LINE = "Nov 18 14:23:35.10 prvsly: sound: test tone, 440 Hz at 44100 Hz (the NeXT's way)"
+TEST_TONE_LINE = "Nov 18 14:23:37.15 prvsly: sound: test tone, 440 Hz at 48000 Hz"
+HDMI_OUTPUT_LINE = "Nov 18 14:20:01.00 sound: HDMI1 sound, 48000 Hz"
+USB_OUTPUT_LINE = "Nov 18 14:21:00.00 sound: USB Audio Device sound, 48000 Hz"
+USB_REMOVED_LINE = "Nov 18 14:22:00.00 sound: USB Audio Device removed"
+# The names of the outputs in those lines.
+HDMI_OUTPUT = "HDMI1"
+USB_OUTPUT = "USB Audio Device"
+# Each tone's line, by whether it is played the NeXT's way (checks.Tone.next_way).
+TONE_LINES = {True: NEXT_TONE_LINE, False: TEST_TONE_LINE}
+# How the header defines the tone's length, and the length a header of the tests defines: `7`, a length the tree's
+# header does not give.
+TONE_LENGTH_DEFINITION = "inline constexpr unsigned kToneSeconds = %d;\n"
+HEADER_TONE_SECONDS = 7
+# What ToneHeldTest gives require_tone_held(): a tone's length, a picture's seconds after Space within it and how far a
+# late one lies past it, the pixels the pointer changed, and a folder for the pictures, which the failures name. The
+# pixels and their box are those the check by hand on next5 found on 2026-11-18 (#163).
+TONE_SECONDS = 2
+PICTURE_SECONDS = 0.77
+LATE_PICTURE_SECONDS = 0.01
+POINTER_PIXELS = 192
+POINTER_BOX = (399, 299, 529, 314)
+PICTURES_FOLDER = "/pictures/checks-tone-test"
+# What ToneCheckTest's stand-ins note among the requests: a settled screenshot, a screenshot, and a read of the log.
+SETTLED_SCREENSHOT = "settled screenshot"
+SCREENSHOT = "screenshot"
+LOG_READ = "log since the start"
 
 # The address WindowTest's listener takes a port on: this Mac's own, `127.0.0.1`.
 LOOPBACK = "127.0.0.1"
@@ -453,6 +493,209 @@ class MenuTest(QuickWaits):
             with self.subTest(state=state), unittest.mock.patch.object(testloop, "key") as pressed:
                 with self.assertRaises(checks.CheckFailed):
                     checks.check_menu(PI)
+                pressed.assert_not_called()
+
+
+class ToneKeysTest(unittest.TestCase):
+    """The tone check goes from the F12 menu shown alone down to Sound..., opens it and tabs to a tone's button, and
+    from one button to the next with the Tabs between them."""
+
+    def test_from_the_menu_alone_the_keys_go_down_to_sound_open_it_and_tab_to_the_button(self):
+        self.assertEqual(checks.keys_to_tone(testloop.TABS_TO_NEXT_TONE),
+                         [testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_SOUND) + [testloop.USAGE_RETURN]
+                         + [testloop.USAGE_TAB] * testloop.TABS_TO_NEXT_TONE)
+
+    def test_from_one_button_the_keys_are_the_tabs_to_the_next(self):
+        self.assertEqual(checks.keys_to_tone(testloop.TABS_TO_TEST_TONE, testloop.TABS_TO_NEXT_TONE),
+                         [testloop.USAGE_TAB] * (testloop.TABS_TO_TEST_TONE - testloop.TABS_TO_NEXT_TONE))
+        self.assertEqual(checks.keys_to_tone(testloop.TABS_TO_NEXT_TONE, testloop.TABS_TO_NEXT_TONE), [])
+
+    def test_the_tones_are_played_in_the_order_tab_walks_to_their_buttons(self):
+        # keys_to_tone() tabs forward only, from one button to the next.
+        tabs = [tone.tabs for tone in checks.TONES]
+        self.assertEqual(tabs, sorted(tabs))
+
+
+class ToneLogTest(unittest.TestCase):
+    """The tone check counts each tone's lines in the Pi's log, reads from it the output the sound plays on, and reads
+    the tone's length from its header."""
+
+    def test_each_tone_counts_only_its_own_lines(self):
+        log = log_text(OTHER_LINE, NEXT_TONE_LINE, HDMI_OUTPUT_LINE, TEST_TONE_LINE, TEST_TONE_LINE)
+        self.assertEqual(checks.tone_lines(log, True), 1)
+        self.assertEqual(checks.tone_lines(log, False), 2)
+        self.assertEqual(checks.tone_lines(log_text(OTHER_LINE, HDMI_OUTPUT_LINE), False), 0)
+
+    def test_the_output_is_the_last_one_the_sound_started(self):
+        log = log_text(HDMI_OUTPUT_LINE, USB_OUTPUT_LINE, TEST_TONE_LINE)
+        self.assertEqual(checks.output_in_use(log), USB_OUTPUT)
+        self.assertEqual(checks.output_in_use(log + log_text(USB_REMOVED_LINE, HDMI_OUTPUT_LINE)), HDMI_OUTPUT)
+
+    def test_a_log_without_an_output_says_so(self):
+        self.assertEqual(checks.output_in_use(log_text(OTHER_LINE, NEXT_TONE_LINE, USB_REMOVED_LINE)), checks.NO_OUTPUT)
+
+    def test_the_length_is_the_one_the_header_defines(self):
+        self.assertGreater(checks.tone_seconds(), 0)
+        with tempfile.TemporaryDirectory() as root:
+            header = os.path.join(root, checks.TONE_HEADER)
+            os.makedirs(os.path.dirname(header))
+            with open(header, "w", encoding="utf-8") as header_file:
+                header_file.write(TONE_LENGTH_DEFINITION % HEADER_TONE_SECONDS)
+            self.assertEqual(checks.tone_seconds(root), HEADER_TONE_SECONDS)
+
+    def test_a_header_that_is_missing_or_defines_no_length_fails(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.tone_seconds(root)
+            self.assertIn("could not be read", str(raised.exception))
+            header = os.path.join(root, checks.TONE_HEADER)
+            os.makedirs(os.path.dirname(header))
+            with open(header, "w", encoding="utf-8") as header_file:
+                header_file.write(log_text(OTHER_LINE))
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.tone_seconds(root)
+            self.assertIn("does not define", str(raised.exception))
+
+
+class ToneHeldTest(unittest.TestCase):
+    """A tone holds where its line came once, the picture came within its length, and the picture changed; each
+    failure names the folder of the pictures."""
+
+    TONE = checks.TONES[0]
+
+    def fails(self, added=1, seconds=PICTURE_SECONDS, changed=POINTER_PIXELS):
+        """The message require_tone_held() fails with for ADDED new lines, a picture SECONDS after Space and CHANGED
+        pixels, the others as a tone that holds has them."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.require_tone_held(self.TONE, added, seconds, TONE_SECONDS, changed, PICTURES_FOLDER)
+        message = str(raised.exception)
+        self.assertIn(self.TONE.label, message)
+        self.assertIn(PICTURES_FOLDER, message)
+        return message
+
+    def test_a_tone_that_began_with_a_picture_in_time_that_changed_holds(self):
+        checks.require_tone_held(self.TONE, 1, PICTURE_SECONDS, TONE_SECONDS, POINTER_PIXELS, PICTURES_FOLDER)
+
+    def test_a_picture_at_the_tones_end_holds_and_one_after_it_fails(self):
+        checks.require_tone_held(self.TONE, 1, TONE_SECONDS, TONE_SECONDS, POINTER_PIXELS, PICTURES_FOLDER)
+        self.assertIn("later than the tone's %d s" % TONE_SECONDS,
+                      self.fails(seconds=TONE_SECONDS + LATE_PICTURE_SECONDS))
+
+    def test_a_tone_whose_line_is_missing_or_came_twice_fails(self):
+        for added in (0, 2):
+            with self.subTest(added=added):
+                self.assertIn("%d new lines" % added, self.fails(added=added))
+
+    def test_a_picture_that_did_not_change_fails(self):
+        self.assertIn("did not follow the mouse", self.fails(changed=0))
+
+
+class ToneCheckTest(QuickWaits):
+    """The tone check opens the F12 menu alone, takes the pointer into its corner, goes down to Sound... and tabs to
+    each tone's button, plays each with Space while it moves the pointer, and closes the menu. The structured state,
+    the keys, the mouse, the screenshots, the log and the comparison of the pictures are played by stand-ins, which note
+    in the StandInAdmin's SENT what was asked, in order. The log holds a line of each tone whose Space was pressed,
+    where LOGS_TONES, and the pictures differ in CHANGED pixels."""
+
+    # The states the menu goes through: no menu before, shown after F12, closed after the Escapes, shown alone after
+    # F12, and closed after the last F12.
+    STATES = [next_state(), next_state(menu=True), next_state(), next_state(menu=True), next_state()]
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        self.logs_tones = True
+        self.changed = POINTER_PIXELS
+        self.length = QUICK_SECONDS
+        self.sent = self.admin(self.STATES).sent
+        for module, name, value in ((testloop, "key", self.stand_in_admin.key),
+                                    (testloop, "mouse", self.mouse),
+                                    (testloop, "screenshot", lambda host: self.noted(SCREENSHOT)),
+                                    (testloop, "log_since_start", self.log),
+                                    (checks, "settled_screenshot", lambda host, folder: self.noted(SETTLED_SCREENSHOT)),
+                                    (checks, "screen_only", lambda ppm: ppm),
+                                    (checks, "differences", self.differences),
+                                    (checks, "tone_seconds", lambda: self.length),
+                                    (tempfile, "tempdir", self.folder)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def noted(self, what):
+        """Notes WHAT in SENT and returns it as the picture asked for."""
+        self.sent.append(what)
+        return what
+
+    def mouse(self, host, dx, dy, buttons):
+        """testloop.mouse() as the admin takes it: notes the move by DX, DY with BUTTONS in SENT."""
+        self.sent.append((dx, dy, buttons))
+
+    def log(self, host):
+        """The Pi's log since its start: the output HDMI1 started, and, where LOGS_TONES, a line of each of the tones
+        whose Space SENT holds, in the order of checks.TONES."""
+        self.sent.append(LOG_READ)
+        played = checks.TONES[:self.sent.count(testloop.USAGE_SPACE)] if self.logs_tones else ()
+        return log_text(HDMI_OUTPUT_LINE, *(TONE_LINES[tone.next_way] for tone in played))
+
+    def differences(self, first, second, folder, masks=()):
+        """checks.differences() of pictures that differ in CHANGED pixels within POINTER_BOX, or in none."""
+        return self.changed, POINTER_BOX if self.changed else None
+
+    def tone_steps(self):
+        """What play_tone() asks for, in order, for one tone."""
+        return [SETTLED_SCREENSHOT, LOG_READ, testloop.USAGE_SPACE, (checks.TONE_MOVE_UNITS, 0, checks.NO_BUTTON),
+                SCREENSHOT, (-checks.TONE_MOVE_UNITS, 0, checks.NO_BUTTON), LOG_READ]
+
+    def test_the_menu_is_opened_alone_each_tone_played_while_the_pointer_moves_and_the_menu_closed(self):
+        text = checks.check_tone(PI)
+        state = testloop.SYSTEM_STATE_ROUTE
+        first, second = checks.TONES
+        self.assertEqual(self.sent, [state, testloop.USAGE_F12, state] + [testloop.USAGE_ESCAPE] * checks.ESCAPES_TO_CLOSE
+                         + [state, testloop.USAGE_F12, state, (-checks.HOME_DISTANCE, -checks.HOME_DISTANCE, checks.NO_BUTTON)]
+                         + checks.keys_to_tone(first.tabs) + self.tone_steps()
+                         + checks.keys_to_tone(second.tabs, first.tabs) + self.tone_steps()
+                         + [testloop.USAGE_F12, state])
+        for tone in checks.TONES:
+            self.assertIn("%s on %s: %d pixels changed within %s" % (tone.label, HDMI_OUTPUT, POINTER_PIXELS, POINTER_BOX),
+                          text)
+        self.assertEqual(os.listdir(self.folder), [])
+
+    def failure(self):
+        """The message check_tone() fails with where the menu shows until the F12 after the failure closes it, which
+        SENT has to end with, and the folder of its pictures has to be kept."""
+        self.admin(self.STATES[:-1] + [next_state(menu=True), next_state()])
+        self.sent = self.stand_in_admin.sent
+        with unittest.mock.patch.object(testloop, "key", self.stand_in_admin.key), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_tone(PI)
+        message = str(raised.exception)
+        self.assertEqual(self.sent[-2:], [testloop.USAGE_F12, testloop.SYSTEM_STATE_ROUTE])
+        self.assertTrue(message.endswith("; the F12 menu was closed"), message)
+        (kept,) = os.listdir(self.folder)
+        self.assertIn(os.path.join(self.folder, kept), message)
+        return message
+
+    def test_a_pointer_that_does_not_move_fails_and_the_menu_is_closed(self):
+        self.changed = 0
+        self.assertIn("%s: the picture while the tone played is the one before Space" % checks.TONES[0].label,
+                      self.failure())
+
+    def test_a_tone_without_its_line_fails_and_the_menu_is_closed(self):
+        self.logs_tones = False
+        self.assertIn("0 new lines", self.failure())
+
+    def test_a_late_picture_fails_and_the_menu_is_closed(self):
+        self.length = EVERY_PICTURE_IS_LATE
+        self.assertIn("later than the tone's", self.failure())
+
+    def test_the_check_presses_nothing_where_the_next_does_not_run_in_nextstep(self):
+        for state in (next_state(menu=True), SWITCHED_OFF):
+            self.admin([state])
+            with self.subTest(state=state), unittest.mock.patch.object(testloop, "key") as pressed:
+                with self.assertRaises(checks.CheckFailed):
+                    checks.check_tone(PI)
                 pressed.assert_not_called()
 
 
@@ -1296,6 +1539,12 @@ class PointerTest(unittest.TestCase):
         self.assertEqual(checks.pointer_tip(checks.changed_parts(self.OBJECTS)), (431, 27))
         self.assertIsNone(checks.pointer_tip([]))
 
+    def test_a_screenshot_is_compared_left_of_the_dock_and_the_menus_picture_whole(self):
+        self.assertEqual(screens.picture(checks.screen_only(bytes(picture())))[:2], (checks.DOCK_LEFT, HEIGHT))
+        menu = bytes(paint(picture(MENU_PICTURE_WIDTH, MENU_PICTURE_HEIGHT), MENU_PICTURE_WIDTH - 1,
+                           MENU_PICTURE_HEIGHT - 1, MENU_PICTURE_WIDTH, MENU_PICTURE_HEIGHT, WHITE))
+        self.assertEqual(checks.screen_only(menu), menu)
+
     def test_a_crop_keeps_its_pixels(self):
         ppm = paint(picture(), 3, 4, 5, 6, WHITE)
         cropped = checks.crop(bytes(ppm), (3, 4, 6, 7))
@@ -1569,6 +1818,11 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(checks.chosen_checks(["scheduler", "network", "cores"]), ["network", "cores", "scheduler"])
         self.assertNotIn("network", checks.chosen_checks([]))
         self.assertEqual(checks.chosen_checks([]), ["cores", "menu", "drag", "load", "window", "scheduler"])
+
+    def test_the_tone_check_runs_only_where_it_is_named(self):
+        self.assertNotIn("tone", checks.chosen_checks([]))
+        self.assertEqual(checks.chosen_checks(["scheduler", "tone", "menu"]), ["menu", "tone", "scheduler"])
+        self.assertIs(checks.CHECKS["tone"], checks.check_tone)
 
     def test_the_checks_that_need_the_session_are_given_it(self):
         for name in ("restart",):

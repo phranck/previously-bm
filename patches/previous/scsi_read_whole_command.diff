@@ -1,10 +1,9 @@
 --- a/src/scsi.c
 +++ b/src/scsi.c
-@@ -564,6 +564,48 @@
-     
+@@ -555,7 +555,48 @@
      Log_Printf(LOG_SCSI_LEVEL, "[SCSI] Write sector: %i block(s) at offset %i (blocksize: %i byte)",
                 SCSIdisk[target].blockcounter, SCSIdisk[target].lba, SCSIdisk[target].blocksize);
-+}
+ }
 +
 +/* The blocks of one read command, read from the image file in one read
 + * rather than one read per block, as far as they fit. The image's stream is
@@ -18,12 +17,12 @@
 +    uint32_t lba;     /* the first block */
 +    uint32_t blocks;  /* how many there are; 0 for none */
 +} scsi_read_run;
-+
+ 
 +/* Copies the target's current block into scsi_buffer from the run. Where the
 + * run does not hold it, reads a new run from that block on: the command's
-+ * remaining blocks, as many as fit and the disk holds. Returns false when
-+ * that read fails, and the run is then empty. */
-+static bool scsi_read_block(uint8_t target) {
++ * remaining blocks, as many as fit and the disk holds. Where that read
++ * fails, the run stays empty, and scsi_buffer keeps what it held. */
++static void scsi_read_block(uint8_t target) {
 +    uint32_t lba = SCSIdisk[target].lba;
 +    uint32_t blocksize = SCSIdisk[target].blocksize;
 +
@@ -39,26 +38,27 @@
 +        }
 +        scsi_read_run.blocks = 0;
 +        if (!File_Read(scsi_read_run.data, blocks * blocksize, ((uint64_t)lba) * blocksize, SCSIdisk[target].dsk)) {
-+            return false;
++            return;
 +        }
 +        scsi_read_run.lba = lba;
 +        scsi_read_run.blocks = blocks;
 +    }
 +    memcpy(scsi_buffer.data, scsi_read_run.data + (lba - scsi_read_run.lba) * blocksize, blocksize);
-+    return true;
- }
- 
++}
++
  static void scsi_read_sector(void) {
-@@ -584,7 +626,7 @@
-         prvsly_scsi_activity();
+     uint8_t target = SCSIbus.target;
+     uint64_t offset = 0;
+@@ -575,7 +616,7 @@
          if (SCSIdisk[target].shadow && SCSIdisk[target].shadow[SCSIdisk[target].lba]) {
              memcpy(scsi_buffer.data, SCSIdisk[target].shadow[SCSIdisk[target].lba], SCSIdisk[target].blocksize);
--        } else if (!File_Read(scsi_buffer.data, SCSIdisk[target].blocksize, offset, SCSIdisk[target].dsk)) {
-+        } else if (!scsi_read_block(target)) {
-             SCSIdisk[target].status = STAT_CHECK_COND;
-             SCSIdisk[target].sense.key = SK_MEDIA;
-             SCSIdisk[target].sense.code = SC_UNRECOVERED_READ;
-@@ -617,6 +659,7 @@
+         } else {
+-            File_Read(scsi_buffer.data, SCSIdisk[target].blocksize, offset, SCSIdisk[target].dsk);
++            scsi_read_block(target);
+         }
+         scsi_buffer.size = scsi_buffer.limit = SCSIdisk[target].blocksize;
+         
+@@ -600,6 +641,7 @@
      scsi_buffer.size = scsi_buffer.limit = 0;
      scsi_buffer.disk = true;
      scsi_buffer.time = SCSI_GetTime(target);
@@ -66,7 +66,7 @@
      
      SCSIdisk[target].status = STAT_GOOD;
      SCSIdisk[target].sense.key = SK_NOSENSE;
-@@ -1125,6 +1168,11 @@
+@@ -1108,6 +1150,11 @@
              SCSIdisk[i].dsk = File_Open(ConfigureParams.SCSI.target[i].szImageName, "rb");
              SCSIdisk[i].readonly = true;
          }

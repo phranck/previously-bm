@@ -35,7 +35,7 @@ SCSI_TEST_FLAGS := $(PREVIOUS_CFLAGS) -DPRVSLY_TEST_API=1 $(SCSI_TEST_INCLUDES)
 SCSI_TEST_SCSI_FLAGS := $(SCSI_TEST_FLAGS) -Dsetvbuf=prvsly_test_setvbuf
 SCSI_TEST_STUBS_FLAGS := -std=gnu11 -Wall -Werror $(SCSI_TEST_INCLUDES)
 SCSI_TEST_OBJECTS := $(OUT)/emulator/previous/host/scsi.o $(OUT)/emulator/previous/host/scsi_test_stubs.o
-CUSTOM_TESTS += emulator/previous/host/scsi_read_error_test
+CUSTOM_TESTS += emulator/previous/host/scsi_transfer_test
 
 $(SCSI_TEST_SCSI_C): $(call prvsly_patched_copy_inputs,$(SCSI_TEST_COPY),scsi.c,$(SCSI_TEST_PATCHES))
 	@$(call prvsly_patched_copy,$(SCSI_TEST_COPY),scsi.c,$(SCSI_TEST_PATCHES))
@@ -48,8 +48,8 @@ $(OUT)/emulator/previous/host/scsi_test_stubs.o: emulator/previous/host/scsi_tes
 	@mkdir -p $(dir $@)
 	$(CC) $(SCSI_TEST_STUBS_FLAGS) -c -o $@ $<
 
-$(OUT)/emulator/previous/host/scsi_read_error_test: emulator/previous/host/scsi_read_error_test.cpp $(SCSI_TEST_OBJECTS) \
-                                                    core/testing/check.hpp
+$(OUT)/emulator/previous/host/scsi_transfer_test: emulator/previous/host/scsi_transfer_test.cpp $(SCSI_TEST_OBJECTS) \
+                                                  core/testing/check.hpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) -isystem third_party/previous/src/includes -o $@ $< $(SCSI_TEST_OBJECTS)
 

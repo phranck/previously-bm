@@ -137,20 +137,6 @@ void host_file_written(uint32_t size);
  */
 void host_ram_allocated(uint32_t bytes);
 
-/**
- * @brief Whether the host's clock has been set to the real time.
- *
- * Previous's time server (`ntp_input` in `slirp/ntp.c`) answers the NeXT's
- * request for the time only if it is, as the patch
- * `patches/previous/ntp_clock_set.diff` has it. The Pi's clock counts from
- * 1970 until NTP sets it.
- *
- * @return `true` if the clock shows a time it was set to; `false` if it
- *         counts from 1970 (`prvsly::ClockIsSet()` in
- *         `core/network/clock_set.hpp`).
- */
-bool host_clock_is_set(void);
-
 #ifdef __cplusplus
 }
 #endif

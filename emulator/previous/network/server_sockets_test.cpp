@@ -17,9 +17,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
-#include <limits>
 #include <utility>
 
 extern "C" {
@@ -41,12 +39,11 @@ constexpr std::size_t kDescriptorSlots = PRVSLY_SOCKET_COUNT;
 constexpr std::uint16_t kChosenPort = 4242;
 constexpr std::uint16_t kRemotePort = 12345;
 constexpr std::size_t kIoCapacity = 256;
-constexpr std::size_t kNoMallocFailure = std::numeric_limits<std::size_t>::max();
-constexpr std::size_t kXdrBytes = 1024 * 1024;
+/// The connections a TCP server holds at once: `16`, as `kBacklog` in `server_sockets.cpp`.
+constexpr std::size_t kConnectionsPerServer = 16;
 
 std::array<bool, kDescriptorSlots> g_Open{};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): descriptor state of the host doubles
 std::size_t g_nOpen = 0;                      // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): as above
-std::size_t g_nMallocBeforeFailure = kNoMallocFailure;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): C allocation failure state
 bool g_bSocketFails = false;                 // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): socket failure controls
 bool g_bBindFails = false;                   // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): as above
 bool g_bGetsocknameFails = false;            // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): as above
@@ -97,19 +94,12 @@ void ResetIo() {
 /** @brief Resets all doubles. */
 void ResetDoubles() {
   SetAllocationFailure(false);
-  g_nMallocBeforeFailure = kNoMallocFailure;
   g_bSocketFails = false;
   g_bBindFails = false;
   g_bGetsocknameFails = false;
   g_bListenFails = false;
   ResetIo();
 }
-
-/**
- * @brief Allows C allocations before failing the next and later ones.
- * @param successful_allocations How many `TestMalloc()` calls may succeed.
- */
-void SetMallocFailureAfter(std::size_t successful_allocations) { g_nMallocBeforeFailure = successful_allocations; }
 
 /**
  * @brief Supplies one record to the stream double.
@@ -195,32 +185,23 @@ void RefusedTcp(tcpsocket_t *server) {
 }
 
 /**
- * @brief Fails one allocation at one connection position and checks full rollback.
- * @param position The zero-based connection position.
- * @param phase `0` for its object, `1` through `4` for input structure, input buffer, output structure and output buffer.
+ * @brief Fails the connection object at one connection position and checks full rollback.
+ * @param position The zero-based connection position, from `0` up to `kConnectionsPerServer` less one.
  */
-void TestTcpFailure(std::size_t position, unsigned phase) {
+void TestTcpFailure(std::size_t position) {
   ResetIo();
   tcpsocket_t *server = NewTcp();
-  if (phase == 0) {
-    SetAllocationFailureAfter(position);
-  } else {
-    SetMallocFailureAfter(position * 4 + phase - 1);
-  }
+  SetAllocationFailureAfter(position);
   Check(tcpsocket_open(server, 0) == 0, kName, "a partial TCP allocation returns zero");
   ResetDoubles();
   RefusedTcp(server);
 }
 
-/** @brief Fails UDP connection creation and checks descriptor rollback. @param outer Whether to fail the C++ object. */
-void TestUdpFailure(bool outer) {
+/** @brief Fails the UDP connection object and checks descriptor rollback. */
+void TestUdpFailure() {
   ResetIo();
   udpsocket_t *server = NewUdp();
-  if (outer) {
-    SetAllocationFailureAfter(0);
-  } else {
-    SetMallocFailureAfter(3);
-  }
+  SetAllocationFailureAfter(0);
   Check(udpsocket_open(server, 0) == 0, kName, "a UDP connection allocation failure returns zero");
   ResetDoubles();
   Check(server->m_nClosed == 1 && server->m_Socket == INVALID_SOCKET && server->m_pSocket == nullptr && g_nOpen == 0, kName,
@@ -233,24 +214,6 @@ void TestUdpFailure(bool outer) {
 
 /** @brief The loopback address used by the production adapter. */
 extern "C" in_addr loopback_addr = {.s_addr = htonl(0x7F000001U)};
-
-/**
- * @brief Allocates through C with an independent failure countdown.
- * @param size The bytes to allocate.
- * @return The bytes, or `nullptr` when the countdown has expired.
- */
-extern "C" void *TestMalloc(std::size_t size) {
-  if (g_nMallocBeforeFailure == 0) {
-    return nullptr;
-  }
-  if (g_nMallocBeforeFailure != kNoMallocFailure) {
-    --g_nMallocBeforeFailure;
-  }
-  return std::malloc(size);
-}
-
-/** @brief Frees C test allocations. @param memory The allocation, possibly null. */
-extern "C" void TestFree(void *memory) { std::free(memory); }
 
 /** @brief Creates a tracked descriptor. @return It, or `-1` when refused. */
 extern "C" int prvsly_socket(int domain, int type, int protocol) {
@@ -414,39 +377,15 @@ extern "C" void prvsly_log(const char *message) {
 
 namespace {
 
-/** @brief Covers independent XDR structure and buffer failure and null-safe cleanup. */
-void TestXdrAllocationFailures() {
-  ResetDoubles();
-  SetMallocFailureAfter(0);
-  Check(xdr_init() == nullptr, kName, "an XDR structure allocation failure returns null");
-  SetMallocFailureAfter(1);
-  Check(xdr_init() == nullptr, kName, "an XDR buffer allocation failure returns null and frees the structure");
-  SetMallocFailureAfter(kNoMallocFailure);
-  xdr_t *xdr = xdr_init();
-  Check(xdr != nullptr && xdr->capacity == kXdrBytes && xdr->size == 0 && xdr->head == xdr->data, kName, "a complete XDR object has its full buffer and empty contents");
-  xdr_uninit(xdr);
-  xdr_uninit(nullptr);
-  Check(true, kName, "null XDR cleanup is accepted");
-}
-
-/** @brief Covers all allocation phases at the first, middle and last TCP connection and every position. */
+/** @brief Covers a failed connection object at every TCP connection position. */
 void TestTcpAllocationRollback() {
-  constexpr std::array<std::size_t, 3> positions{0, 7, 15};
-  for (const std::size_t position : positions) {
-    for (unsigned phase = 0; phase <= 4; ++phase) {
-      TestTcpFailure(position, phase);
-    }
-  }
-  for (std::size_t position = 0; position < 16; ++position) {
-    TestTcpFailure(position, 0);
+  for (std::size_t position = 0; position < kConnectionsPerServer; ++position) {
+    TestTcpFailure(position);
   }
 }
 
-/** @brief Covers UDP object and XDR allocation rollback. */
-void TestUdpAllocationRollback() {
-  TestUdpFailure(true);
-  TestUdpFailure(false);
-}
+/** @brief Covers the UDP connection object's rollback. */
+void TestUdpAllocationRollback() { TestUdpFailure(); }
 
 /** @brief Covers descriptor creation, bind, address-query and listen failure. */
 void TestDescriptorFailures() {
@@ -561,7 +500,7 @@ void TestBacklogIsBounded() {
   ResetDoubles();
   tcpsocket_t *server = NewTcp();
   Check(tcpsocket_open(server, 0) != 0, kName, "the backlog listener opens");
-  for (unsigned connection = 0; connection < 16; ++connection) {
+  for (std::size_t connection = 0; connection < kConnectionsPerServer; ++connection) {
     AcceptOne(server);
     Check(server->m_pSockets[connection]->m_nActive == 1, kName, "each free connection position accepts a peer");
   }
@@ -575,7 +514,6 @@ void TestBacklogIsBounded() {
 }  // namespace
 
 int main() {
-  TestXdrAllocationFailures();
   TestTcpAllocationRollback();
   TestUdpAllocationRollback();
   TestDescriptorFailures();

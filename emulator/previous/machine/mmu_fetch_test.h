@@ -5,7 +5,7 @@
  * The stand-ins of `mmu_fetch_test_stubs.c` start it. This holds the page
  * its tables translate, the words a fetch reads from it translated and
  * untranslated, the TTRs the test sets, and the calls that start it, set an
- * instruction TTR as MOVEC and as the debugger do, fetch through it, and
+ * instruction TTR as MOVEC does, fetch through it, and
  * match an address against the instruction TTRs. C, for the stand-ins, which
  * are compiled with Previous's flags, as much as for the test.
  *
@@ -39,12 +39,10 @@ extern "C" {
 /// An instruction TTR over the 16 MB from `0xFF000000`, which the test's page
 /// is not in: `0xFF00C000`.
 #define PRVSLY_TEST_TTR_ELSEWHERE 0xFF00C000u
-/// The first instruction TTR, ITT0, as `prvsly_test_set_itt()` and
-/// `prvsly_test_debugger_set_itt()` name it: `0`.
+/// The first instruction TTR, ITT0, as `prvsly_test_set_itt()` names it: `0`.
 #define PRVSLY_TEST_ITT0 0
-/// The second instruction TTR, ITT1, as `prvsly_test_set_itt()` and
-/// `prvsly_test_debugger_set_itt()` name it: `1`, and any value but
-/// `PRVSLY_TEST_ITT0`.
+/// The second instruction TTR, ITT1, as `prvsly_test_set_itt()` names it:
+/// `1`, and any value but `PRVSLY_TEST_ITT0`.
 #define PRVSLY_TEST_ITT1 1
 
 /**
@@ -78,14 +76,6 @@ void prvsly_test_mmu_start(void);
  * @param value The value written.
  */
 void prvsly_test_set_itt(int which, uint32_t value);
-
-/**
- * @brief Sets an instruction TTR as the debugger's register command does
- *        (`val_move2c2()`).
- * @param which `PRVSLY_TEST_ITT0` or `PRVSLY_TEST_ITT1`.
- * @param value The value written.
- */
-void prvsly_test_debugger_set_itt(int which, uint32_t value);
 
 /**
  * @brief Fetches a word of an instruction (`mmu_get_iword()`).

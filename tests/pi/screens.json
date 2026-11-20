@@ -27,5 +27,15 @@
     "about": "The title bar of the F12 menu's own menu, whose 800 by 600 picture a screenshot shows in place of the NeXT's while it is open (interface/f12/menu_run.hpp). The same with any entry lit and any panel open. Measured on October 31, 2026 on a Raspberry Pi 4.",
     "region": [8, 8, 156, 29],
     "sha1": "1ae545232cfa594365ae4993d630c996848c08d8"
+  },
+  "admin_password_mismatch": {
+    "about": "The note under New Password in the F12 menu's Administration panel once Set Password... was answered yes with two entries that differ: Passwords do not match. Its box in docs/f12-mockup/layout.json, on the menu's 800 by 600 picture. Measured on November 20, 2026 on a Raspberry Pi 4 (next4).",
+    "region": [502, 82, 771, 98],
+    "sha1": "40ce8e5892807ec2e29133a133f6965a075fa930"
+  },
+  "admin_password_changed": {
+    "about": "The same note once the admin has set the new password: Password changed. Measured on November 20, 2026 on a Raspberry Pi 4 (next4).",
+    "region": [502, 82, 771, 98],
+    "sha1": "321431d716fcba618d22bb3546c3a58b605259cc"
   }
 }

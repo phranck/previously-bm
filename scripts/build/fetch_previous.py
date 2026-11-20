@@ -4,7 +4,7 @@
     python3 scripts/build/fetch_previous.py [REVISION]
     python3 scripts/build/fetch_previous.py --pinned
 
-Previous (https://previous.alternative-system.com/) is kept in Subversion
+Previous (https://previous.nextcommunity.net/) is kept in Subversion
 on SourceForge, so the tree holds an export of its trunk instead of a
 submodule. previous.json pins the revision and lists what the export
 leaves out:

@@ -14,7 +14,7 @@
 
 # Previously
 
-Previously emulates NeXT's computers, the NeXT Computer, the NeXTcube and the NeXTstation, directly on a Raspberry Pi 4 or 5, with no operating system underneath. The NeXT inside is [Previous](https://previous.alternative-system.com/), the NeXT emulator by Andreas Grabher, Simon Schubiger and Gilles Fétis.
+Previously emulates NeXT's computers, the NeXT Computer, the NeXTcube and the NeXTstation, directly on a Raspberry Pi 4 or 5, with no operating system underneath. The NeXT inside is [Previous](https://previous.nextcommunity.net/), the NeXT emulator by Andreas Grabher, Simon Schubiger and Gilles Fétis.
 
 Previously on bare metal is inspired by [BMNeXT](https://github.com/jhonnaker1/bmnext) by Jamie Honnaker, which runs Previous on the Raspberry Pi without an operating system. Thank you, Jamie, for the inspiration.
 

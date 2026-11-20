@@ -9,8 +9,9 @@
 // previous.cfg shown as the menu opens, and the Network panel: the connection
 // and the time zone each way, what it shows of the settings and the Wi-Fi
 // file, the networks a scan found in order, a network chosen from them,
-// Wi-Fi written only with a network the Pi can join, and the web UI switched
-// on setting the HTTP admin's start counter back to none; the Sound panel's
+// Wi-Fi written only with a network the Pi can join; the Administration
+// panel's switches as the settings and the HTTP admin's start counter show
+// them, and the web UI switched on setting that counter back to none; the Sound panel's
 // outputs each way and what it says plays; and what the menu closes with.
 //
 //   make -f scripts/build/host_tests.mk test
@@ -453,18 +454,17 @@ prvsly_wifi_network Network(std::string_view name, int signal, bool secure) {
 
 /// What the Network panel shows of a Pi on Ethernet with a Wi-Fi file.
 const f12::NetworkSettings kNetwork{.connection = PRVSLY_NETWORK_ETHERNET,
-                                    .web_ui = false,
-                                    .admin_address = false,
-                                    .utcp = false,
                                     .time_zone = 60,
                                     .wifi = {.name = "Home", .password = "secret password", .country = "AT"}};
+
+/// What the Administration panel shows of a Pi with every switch off.
+const f12::AdministrationSettings kAdministration{.web_ui = false, .admin_address = false, .utcp = false};
 
 void TestNetworkShown() {
   f12::MenuValues values;
   f12::ShowNetworkSettings(kNetwork, values);
-  Check(values.Choice(f12::Setting::Connection) == 1 && !values.On(f12::Setting::WebUi) &&
-            !values.On(f12::Setting::AdminAddress) && !values.On(f12::Setting::Utcp) && values.Choice(f12::Setting::TimeZone) == 13,
-        kName, "the connection, the web UI, the admin's address at start, UTCP and the time zone shown");
+  Check(values.Choice(f12::Setting::Connection) == 1 && values.Choice(f12::Setting::TimeZone) == 13, kName,
+        "the connection and the time zone shown");
   Check(values.Text(f12::Setting::WifiName) == "Home" && values.Text(f12::Setting::WifiPassword) == "secret password" &&
             values.Text(f12::Setting::WifiCountry) == "AT",
         kName, "and the Wi-Fi file's name, password and country");
@@ -472,14 +472,30 @@ void TestNetworkShown() {
   Check(chosen.name == "Home" && chosen.password == "secret password" && chosen.country == "AT", kName,
         "which come back as the Wi-Fi file to write");
   f12::NetworkSettings none{};
-  const std::string long_password(f12::kTextMax + 1, '1');
+  // One byte more than the Wi-Fi password's entry holds, which is far less
+  // than an entry of the admin password holds (`f12::kTextMax`).
+  const std::string long_password(prvsly::kWifiPasswordBytesMax + 1, '1');
   none.wifi.password = long_password;
   f12::ShowNetworkSettings(none, values);
-  Check(values.Choice(f12::Setting::Connection) == 0 && values.On(f12::Setting::WebUi) && values.On(f12::Setting::AdminAddress) &&
-            values.On(f12::Setting::Utcp) && values.Text(f12::Setting::WifiPassword).empty() &&
+  Check(values.Choice(f12::Setting::Connection) == 0 && values.Text(f12::Setting::WifiPassword).empty() &&
             values.Choice(f12::Setting::TimeZone) == 12 && values.Text(f12::Setting::WifiName).empty() &&
             values.Text(f12::Setting::WifiCountry) == prvsly::kWifiCountryDefault,
-        kName, "the defaults show off, the web UI and its address at start on, UTC and no network, and a password too long for an entry none");
+        kName, "the defaults show off, UTC and no network, and a password too long for its entry none");
+  const std::string longest_password(prvsly::kWifiPasswordBytesMax, '1');
+  none.wifi.password = longest_password;
+  f12::ShowNetworkSettings(none, values);
+  Check(values.Text(f12::Setting::WifiPassword) == longest_password, kName, "a password as long as its entry holds shows whole");
+}
+
+/** @brief The Administration panel's switches show the settings, and on by default. */
+void TestAdministrationShown() {
+  f12::MenuValues values;
+  f12::ShowAdministrationSettings(kAdministration, values);
+  Check(!values.On(f12::Setting::WebUi) && !values.On(f12::Setting::AdminAddress) && !values.On(f12::Setting::Utcp), kName,
+        "the web UI, the admin's address at start and UTCP shown");
+  f12::ShowAdministrationSettings({}, values);
+  Check(values.On(f12::Setting::WebUi) && values.On(f12::Setting::AdminAddress) && values.On(f12::Setting::Utcp), kName,
+        "the defaults show the web UI, its address at start and UTCP on");
 }
 
 void TestNetworks() {
@@ -610,7 +626,7 @@ void TestConnectionWritten() {
  */
 void TestAdminStarts() {
   f12::MenuValues values;
-  f12::ShowNetworkSettings(kNetwork, values);
+  f12::ShowAdministrationSettings(kAdministration, values);
   values.SetOn(f12::Setting::WebUi, true);
   prvsly::admin::MemoryStartsFile file;
   file.written = "starts=2\n";
@@ -627,16 +643,16 @@ void TestAdminStarts() {
  *        switched off, which switching it on then sets free.
  */
 void TestAdminHeldOff() {
-  f12::NetworkSettings held = kNetwork;
+  f12::AdministrationSettings held = kAdministration;
   held.web_ui = true;
   held.admin_held_off = true;
   f12::MenuValues values;
-  f12::ShowNetworkSettings(held, values);
+  f12::ShowAdministrationSettings(held, values);
   Check(!values.On(f12::Setting::WebUi), kName, "the web UI on, but the admin kept off by its counter, shows the switch off");
   values.SetOn(f12::Setting::WebUi, true);
   Check(f12::AdminStartsToReset(false, values), kName, "and switching it on sets the counter back");
   held.admin_held_off = false;
-  f12::ShowNetworkSettings(held, values);
+  f12::ShowAdministrationSettings(held, values);
   Check(values.On(f12::Setting::WebUi), kName, "without the counter in the way the switch shows the web UI as it is");
 }
 
@@ -684,6 +700,7 @@ int main() {
   TestNetworkEmbeddedNul();
   TestNetworkNote();
   TestConnectionWritten();
+  TestAdministrationShown();
   TestAdminStarts();
   TestAdminHeldOff();
   TestPictureSize();

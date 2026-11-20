@@ -21,7 +21,9 @@ namespace {
 
 using prvsly::CountCodePoints;
 using prvsly::EncodeUtf8;
+using prvsly::IsContinuationByte;
 using prvsly::IsMalformed;
+using prvsly::IsScalarValue;
 using prvsly::NextCodePoint;
 using prvsly::test::Check;
 
@@ -97,6 +99,21 @@ void TestCounting() {
   Check(CountCodePoints("\xFF\xFF") == 2, kName, "a malformed byte counts once");
 }
 
+/** @brief Tests which code points UTF-8 holds: none past U+10FFFF and no surrogate. */
+void TestScalarValues() {
+  Check(IsScalarValue(U'\0') && IsScalarValue(0xD7FF) && IsScalarValue(0xE000) && IsScalarValue(U'\U0010FFFF'), kName,
+        "the code points beside the surrogates and the last are scalar values");
+  Check(!IsScalarValue(0xD800) && !IsScalarValue(0xDFFF) && !IsScalarValue(0x110000), kName,
+        "a surrogate and a code point past U+10FFFF are none");
+}
+
+/** @brief Tests which bytes continue a code point. */
+void TestContinuationBytes() {
+  Check(IsContinuationByte('\x80') && IsContinuationByte('\xBF'), kName, "10xxxxxx continues a code point");
+  Check(!IsContinuationByte('A') && !IsContinuationByte('\x7F') && !IsContinuationByte('\xC0') && !IsContinuationByte('\xFF'),
+        kName, "an ASCII byte and a first byte do not");
+}
+
 }  // namespace
 
 int main() {
@@ -105,5 +122,7 @@ int main() {
   TestEncoding();
   TestMalformedTest();
   TestCounting();
+  TestScalarValues();
+  TestContinuationBytes();
   return prvsly::test::Finish();
 }

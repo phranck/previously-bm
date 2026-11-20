@@ -39,6 +39,10 @@
   /* A field takes its column's width rather than its own, so a column a
      button shares is as wide as the button. */
   .fields input.entry, .fields nx-field { width: 0; min-width: 100%; }
+  /* A note or a row of buttons among the rows stands in the fields' column,
+     a row of its own, the grid's gap above and below it in place of its
+     margin. */
+  .fields > .note, .fields > .buttons { grid-column: 2; margin: 0; }
 
   /* The drives as a selection list, each with the disk that is in it. */
   .disks { display: grid; grid-template-columns: 230px 1fr; gap: 12px; }
@@ -89,6 +93,7 @@
   <nx-menu-item opens="f12-display">Display...</nx-menu-item>
   <nx-menu-item opens="f12-sound">Sound...</nx-menu-item>
   <nx-menu-item opens="f12-network">Network...</nx-menu-item>
+  <nx-menu-item opens="f12-administration">Administration...</nx-menu-item>
   <nx-menu-item name="restart-next">Restart NeXT</nx-menu-item>
   <nx-menu-item name="restart-previously">Restart Previously</nx-menu-item>
   <nx-menu-item name="power-off">Power Off</nx-menu-item>
@@ -329,13 +334,13 @@
   </div>
 </nx-window>
 
-<!-- Network: how the Pi is connected, Wi-Fi, the web UI, the time zone. -->
+<!-- Network: how the Pi is connected, Wi-Fi, the time zone. -->
 <nx-window data-f12="Network" name="f12-network" title="Network" fixed x="164" y="8" w="628" closed>
   <div class="stack">
     <div class="pair"><b>Address</b><nx-field data-f12="Address">10.0.0.159 on Ethernet</nx-field></div>
-    <!-- Connection over Web UI and Time, and Wi-Fi beside both. The second
-         row takes whatever Wi-Fi needs beyond the first, so the taller
-         column sets the bottom edge of both. -->
+    <!-- Connection over Time, and Wi-Fi beside both. The second row takes
+         whatever Wi-Fi needs beyond the first, so the taller column sets the
+         bottom edge of both. -->
     <div class="columns" style="grid-template-columns: 200px 1fr; grid-template-rows: auto 1fr">
       <fieldset class="group">
         <legend>Connection</legend>
@@ -346,14 +351,9 @@
         </div>
       </fieldset>
       <fieldset class="group">
-        <legend>Web UI and Time</legend>
-        <div class="stack" style="gap: var(--reading-gap)">
-          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="WebUi"><span>Activate Web UI</span></label>
-          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="Utcp"><span>UTCP</span></label>
-          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="AdminAddress"><span>Show Address at Start</span></label>
-          <div class="fields">
-            <nx-row><label>Time Zone</label><nx-field data-f12="TimeZone">UTC+1</nx-field></nx-row>
-          </div>
+        <legend>Time</legend>
+        <div class="fields">
+          <nx-row><label>Time Zone</label><nx-field data-f12="TimeZone">UTC+1</nx-field></nx-row>
         </div>
       </fieldset>
       <fieldset class="group" style="grid-column: 2; grid-row: 1 / span 2">
@@ -370,7 +370,38 @@
       </fieldset>
     </div>
   </div>
-  <p class="note">Previously takes connection, Web UI, address and time zone changes after it restarts. UTCP takes effect at once.</p>
+  <p class="note">Previously takes connection and time zone changes after it restarts.</p>
+</nx-window>
+
+<!-- Administration: how the Pi is reached from elsewhere, the web UI, its
+     address at start and UTCP, and the admin's password (approved on
+     November 20, 2026). The note under New Password gives the password's
+     rule, and the kernel says there how a new password's request stands. -->
+<nx-window data-f12="Administration" name="f12-administration" title="Administration" fixed x="164" y="8" w="628" closed>
+  <div class="stack">
+    <div class="columns" style="grid-template-columns: 200px 1fr">
+      <fieldset class="group">
+        <legend>Remote Control</legend>
+        <div class="stack" style="gap: var(--reading-gap)">
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="WebUi"><span>Activate Web UI</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="AdminAddress"><span>Show Address at Start</span></label>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="Utcp"><span>UTCP</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="group">
+        <legend>Admin Password</legend>
+        <div class="fields">
+          <nx-row><label>New Password</label><input class="entry" type="password" autocomplete="new-password" minlength="8" maxlength="128" required data-f12="AdminPassword" value="new password"></nx-row>
+          <p class="note" data-f12="AdminPassword">8 to 128 characters.</p>
+          <nx-row><label>Repeat Password</label><input class="entry" type="password" autocomplete="new-password" minlength="8" maxlength="128" required data-f12="AdminPasswordAgain" value="new password"></nx-row>
+          <div class="buttons">
+            <button id="set-admin-password" data-f12="SetAdminPassword">Set Password...</button>
+          </div>
+        </div>
+      </fieldset>
+    </div>
+  </div>
+  <p class="note">Web UI and address changes take effect after Previously restarts. UTCP and a new admin password take effect at once.</p>
 </nx-window>
 
 <nx-ask id="ask"></nx-ask>
@@ -645,6 +676,11 @@ for (const [name, question] of Object.entries(ACTIONS)) {
 byId("eject").addEventListener("click", () => ask.ask({
   name: "Eject", text: ["The disk is taken out of the drive.", "Whatever NeXTSTEP has not written to it is lost."],
   confirm: "Eject", cancel: "Cancel", dangerous: true, icon: "Workspace" }));
+/* The Administration panel's Set Password... asks first too, as the new
+   password signs every browser out of the admin. */
+byId("set-admin-password").addEventListener("click", () => ask.ask({
+  name: "Set Admin Password", text: ["The new password replaces the current admin password.", "Every browser has to sign in again."],
+  confirm: "Set Password", cancel: "Cancel", dangerous: true, icon: "Workspace" }));
 
 /* What the front end says when the NeXT stops, in the panel the menu asks its
    questions in: the button Return presses at the right, the other beside it. */

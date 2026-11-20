@@ -5,8 +5,9 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, tone and restart run only where they are named: network is
-for a start (--starts), tone plays two tones through the Pi's sound, and
+order. network, tone, admin-password and restart run only where they are
+named: network is for a start (--starts), tone plays two tones through the
+Pi's sound, admin-password changes the admin's password for a while, and
 restart takes several minutes.
 
     network    the log since the Pi's start holding the line that says the Pi
@@ -22,6 +23,13 @@ restart takes several minutes.
                picture taken while the tone played, which have to be some, and
                the seconds from Space to that picture, which have to lie
                within the tone's length
+    admin-password
+               the F12 menu's Administration panel: two entries that differ
+               show "Passwords do not match." and keep the password and the
+               session; a new password drawn in memory shows "Password
+               changed.", ends the session from before, refuses the Pi's own
+               password and signs in; the Pi's own password is then set back
+               over HTTP, also where a step failed
     drag       a File Viewer clicked to the front and dragged by its title
                bar, compared pixel for pixel with itself before the drag, and
                dragged back to where it was, with where it came back to
@@ -78,10 +86,10 @@ NeXT that runs with the Workspace as the active application. A stream that
 cannot be opened, as after the Pi's restart, is opened again until the wait's
 time is up. While a wait runs, the lease is extended every
 LEASE_EXTEND_EVERY_SECONDS, so a wait as long as the lease ends with its
-result before tests/pi/pilock.py run stops the command. The menu and tone
-checks ask the structured state again every testloop.STATUS_POLL_SECONDS, as
-the events do not name the F12 menu. The tone, drag and load checks look at
-screenshots.
+result before tests/pi/pilock.py run stops the command. The menu, tone and
+admin-password checks ask the structured state again every
+testloop.STATUS_POLL_SECONDS, as the events do not name the F12 menu. The
+tone, admin-password, drag and load checks look at screenshots.
 
 Each check's line begins with HOST, the commit of the kernel the Pi runs and
 the check's name. The drag and load checks need the Workspace with a File Viewer
@@ -115,6 +123,7 @@ import json
 import math
 import os
 import re
+import secrets
 import shutil
 import socket
 import statistics
@@ -135,9 +144,9 @@ import kernel_build  # scripts/build, on the path testloop.py puts it on: a test
 
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
-ALL_CHECKS = ("network", "cores", "menu", "tone", "drag", "load", "window", "restart", "scheduler")
-# The checks that run where none is named: all but network, tone and restart. tone plays sound on the Pi, so it runs
-# only where somebody asks for it.
+ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "drag", "load", "window", "restart", "scheduler")
+# The checks that run where none is named: all but network, tone, admin-password and restart. tone plays sound on the
+# Pi and admin-password changes the admin's password for a while, so each runs only where somebody asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -345,6 +354,31 @@ OUTPUT_LINE = re.compile(r"\bsound: (.+) sound, \d+ Hz$")
 # What the tone check's line names as the output where the log since the Pi's start names none (output_in_use()).
 NO_OUTPUT = "an output the log does not name"
 
+# The characters of the passwords the admin-password check types into the Administration panel's entries: the lower
+# case letters and the digits, each one key without Shift (testloop.typing_usages()), as the test API presses a key
+# alone. Their counts lie from `12` to `20` characters, inside the 8 to 128 the admin takes (kPasswordShortest and
+# kPasswordLongest in interface/admin-access/password.hpp), and each is drawn with Python's secrets module.
+TEMPORARY_PASSWORD_CHARACTERS = testloop.LETTERS + testloop.DIGITS_ROW
+TEMPORARY_PASSWORD_SHORTEST = 12
+TEMPORARY_PASSWORD_LONGEST = 20
+# The passwords the admin-password check draws (temporary_passwords()): two that differ, for the mismatch, and the one
+# it sets, `3`.
+TEMPORARY_PASSWORDS = 3
+# The screens.json entries of the note under New Password once Set Password... has been answered yes: "Passwords do
+# not match." where the two entries differ, and "Password changed." once the admin has set the new password
+# (kAdminPasswordMismatch and kAdminPasswordChanged in interface/f12/admin_password.hpp).
+MISMATCH_NOTE = "admin_password_mismatch"
+CHANGED_NOTE = "admin_password_changed"
+# How long the admin-password check waits for a note, in seconds: `60`. The admin task takes the request in its own
+# loop (interface/admin-access/password_request.hpp) and hashes the password with scrypt
+# (interface/admin-access/password.hpp), and a screenshot of a slow NeXT takes up to a minute (#205).
+NOTE_WAIT_SECONDS = 60
+# The file in the admin-password check's folder that keeps the screen where a note did not show.
+NOTE_PICTURE_FILE = "note.ppm"
+# The name of the admin-password check, as the folder that keeps its picture names it (FOLDER_PREFIX_FORMAT):
+# `admin-password`.
+ADMIN_PASSWORD_STEP = "admin-password"
+
 # How long the network check waits for the log since the Pi's start to hold the line of the name's answer and the line
 # of the clock, in seconds: `120`. The network brings both up some seconds after the start, before the Workspace.
 NETWORK_LINES_WAIT_SECONDS = 120
@@ -379,8 +413,8 @@ KERNEL_STARTS = 1
 NO_STARTS = 0
 # The checks that read NeXTSTEP's speed, the cores' load or its screen, which a NeXTSTEP still busy with its start
 # would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. network,
-# window and scheduler read the admin and the log rather than NeXTSTEP, tone reads the F12 menu's picture, which shows
-# in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
+# window and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the F12 menu's
+# picture, which shows in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
 # interface/f12/front/menu_front.cpp), and restart shuts NeXTSTEP down, so none of them waits.
 QUIET_CHECKS = ("cores", "menu", "drag", "load")
 # How long NeXTSTEP has to have run at full speed to count as quiet, in seconds: `20`. After its Workspace showed,
@@ -758,6 +792,41 @@ def keys_to_tone(tabs, focus=None):
         return ([testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_SOUND) + [testloop.USAGE_RETURN]
                 + [testloop.USAGE_TAB] * tabs)
     return [testloop.USAGE_TAB] * (tabs - focus)
+
+
+def keys_to_new_password():
+    """The keys, as USB HID usages in the order they are pressed, that give the focus to the Administration panel's
+    entry New Password from the F12 menu shown alone with no entry lit: the Downs to its entry Administration...
+    (testloop.downs_to(), testloop.ENTRY_ADMINISTRATION), Return, which opens the panel with the focus on its first
+    control (MenuInput::OpenLit() in interface/f12/menu_input.cpp), and testloop.TABS_TO_NEW_PASSWORD Tabs."""
+    return ([testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_ADMINISTRATION) + [testloop.USAGE_RETURN]
+            + [testloop.USAGE_TAB] * testloop.TABS_TO_NEW_PASSWORD)
+
+
+def keys_to_set_password(typed, repeated):
+    """The keys, as USB HID usages in the order they are pressed, that set the admin password from the Administration
+    panel with the focus on New Password (keys_to_new_password()): TYPED typed into New Password
+    (testloop.typing_usages()), Return, which goes on to Repeat Password (MenuInput::ControlKey() in
+    interface/f12/menu_input.cpp), REPEATED typed into it, Tab to Set Password..., Space, which asks first with Cancel
+    focused, Tab to the button that sets it, and Space, which answers yes (MenuInput::QuestionKey() there). Return
+    presses nothing in the question. Raises testloop.TestLoopError where either text holds a character no key types
+    alone."""
+    return (testloop.typing_usages(typed) + [testloop.USAGE_RETURN] + testloop.typing_usages(repeated)
+            + [testloop.USAGE_TAB, testloop.USAGE_SPACE, testloop.USAGE_TAB, testloop.USAGE_SPACE])
+
+
+def press_keys(host, usages):
+    """Presses the keys USAGES, USB HID usages, on HOST one after the other (testloop.key())."""
+    for usage in usages:
+        testloop.key(host, usage)
+
+
+def open_menu_with_pointer_home(host):
+    """Opens the F12 menu on HOST alone (open_menu_alone()) and takes its pointer into the top left corner of its
+    picture with one move by HOME_DISTANCE left and up, as the menu keeps its pointer inside its picture
+    (Pointer::MoveTo() in interface/f12/menu_pointer.cpp), away from every control and note of a panel."""
+    open_menu_alone(host)
+    testloop.mouse(host, -HOME_DISTANCE, -HOME_DISTANCE, NO_BUTTON)
 
 
 # Circle's scheduler, from the structured state.
@@ -1212,6 +1281,86 @@ def play_tone(host, folder, tone, length):
         tone.label, output_in_use(log), changed, box, seconds)
 
 
+# The admin password of the F12 menu's Administration panel.
+
+def temporary_passwords(count, original):
+    """COUNT passwords drawn with Python's secrets module, which differ from each other and from ORIGINAL, the Pi's own
+    password: each TEMPORARY_PASSWORD_SHORTEST to TEMPORARY_PASSWORD_LONGEST characters of
+    TEMPORARY_PASSWORD_CHARACTERS, which the admin takes and a key each types. They are kept in memory alone."""
+    drawn = []
+    while len(drawn) < count:
+        length = TEMPORARY_PASSWORD_SHORTEST + secrets.randbelow(
+            TEMPORARY_PASSWORD_LONGEST - TEMPORARY_PASSWORD_SHORTEST + 1)
+        password = "".join(secrets.choice(TEMPORARY_PASSWORD_CHARACTERS) for _ in range(length))
+        if password != original and password not in drawn:
+            drawn.append(password)
+    return drawn
+
+
+def wait_for_note(host, note, folder):
+    """Waits until HOST's screen shows NOTE, the screens.json entry of a note under New Password, MISMATCH_NOTE or
+    CHANGED_NOTE (testloop.wait_for_screen()), for NOTE_WAIT_SECONDS. Raises CheckFailed after them with the screen
+    kept in NOTE_PICTURE_FILE of FOLDER, which the failure names."""
+    try:
+        testloop.wait_for_screen(host, note, NOTE_WAIT_SECONDS)
+    except testloop.TestLoopError as failure:
+        path = os.path.join(folder, NOTE_PICTURE_FILE)
+        testloop.save(path, testloop.screenshot(host))
+        raise CheckFailed("%s; the screen in %s" % (failure, path)) from failure
+
+
+def require_password_unchanged(host, original, kept):
+    """Raises CheckFailed where the admin on HOST ended KEPT, the session from before, a Cookie header
+    (testloop.signed_in()), or no longer signs in with ORIGINAL, the Pi's own password (testloop.sign_in()), whose new
+    session is not kept."""
+    if not testloop.signed_in(host, kept):
+        raise CheckFailed("the session from before the mismatch ended")
+    testloop.sign_in(host, original)
+
+
+def require_password_changed(host, original, temporary, kept):
+    """Raises CheckFailed where the admin on HOST still holds KEPT, the session from before the new password, a Cookie
+    header (testloop.signed_in()), still signs in with ORIGINAL, the Pi's own password (testloop.password_refused()), or
+    does not sign in with TEMPORARY, the new one (testloop.sign_in()). A new session is not kept."""
+    if testloop.signed_in(host, kept):
+        raise CheckFailed("the session from before the new password still holds")
+    if not testloop.password_refused(host, original):
+        raise CheckFailed("the admin still signs in with the original password")
+    testloop.sign_in(host, temporary)
+
+
+def restore_admin_password(host, original, temporary):
+    """Sets HOST's admin password back to ORIGINAL, the Pi's own, where it is TEMPORARY, and makes sure ORIGINAL signs
+    in, and returns what it did, as a clause of the check's line. A sign-in with TEMPORARY that the admin refuses
+    (testloop.REASON_PASSWORD_REFUSED) means the password did not change. Otherwise its session chooses ORIGINAL over
+    HTTP (testloop.choose_password()). Either way the requests after it sign in with ORIGINAL again
+    (testloop.PASSWORDS, testloop.SESSIONS). Raises testloop.TestLoopError where ORIGINAL does not sign in in the
+    end."""
+    try:
+        try:
+            cookie = testloop.sign_in(host, temporary)
+        except testloop.Refused as refused:
+            if refused.reason != testloop.REASON_PASSWORD_REFUSED:
+                raise
+            testloop.sign_in(host, original)
+            return "the original password was never changed and signs in"
+        testloop.choose_password(host, cookie, original)
+        testloop.sign_in(host, original)
+        return "the original password is set back and signs in"
+    finally:
+        testloop.PASSWORDS.pop(host, None)
+        testloop.SESSIONS.pop(host, None)
+
+
+def admin_password_restored(host, original, temporary):
+    """Sets HOST's admin password back to ORIGINAL after a step of the admin-password check that failed
+    (restore_admin_password()) and says how that went, as a clause of the failure's message."""
+    try:
+        return restore_admin_password(host, original, temporary)
+    except testloop.TestLoopError as failure:
+        return "the original password could not be set back: %s" % failure
+
+
 # The checks. Each returns the text of its line and raises CheckFailed where it does not hold.
 
 def check_cores(host):
@@ -1252,14 +1401,12 @@ def check_tone(host):
     length = tone_seconds()
     require_nextstep_without_menu(host)
     try:
-        open_menu_alone(host)
+        open_menu_with_pointer_home(host)
         folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % TONE_STEP)
-        testloop.mouse(host, -HOME_DISTANCE, -HOME_DISTANCE, NO_BUTTON)
         parts = []
         focus = None
         for tone in TONES:
-            for usage in keys_to_tone(tone.tabs, focus):
-                testloop.key(host, usage)
+            press_keys(host, keys_to_tone(tone.tabs, focus))
             focus = tone.tabs
             parts.append(play_tone(host, folder, tone, length))
     except testloop.TestLoopError as failure:
@@ -1267,6 +1414,58 @@ def check_tone(host):
     close_menu(host)
     shutil.rmtree(folder)
     return "; ".join(parts)
+
+
+def check_admin_password(host):
+    """The F12 menu's Administration panel sets the admin password, and refuses two entries that differ.
+
+    The Pi's own password (testloop.admin_password()) signs in first, and its session is kept. Three passwords are
+    drawn in memory (temporary_passwords()), and none of them is printed or written anywhere. The NeXT has to run in
+    NeXTSTEP with no dialog of Previous's and no menu showing (require_nextstep_without_menu()). Each time the menu is
+    opened alone with its pointer in its corner (open_menu_with_pointer_home()), and the keys go to New Password
+    (keys_to_new_password()) and then set the password (keys_to_set_password()).
+
+    First two passwords that differ are typed into the two entries: the note has to say "Passwords do not match."
+    (wait_for_note(), MISMATCH_NOTE), and the session and the password have to stay
+    (require_password_unchanged()). The menu is closed (close_menu()), which empties the entries, and opened again.
+    Then the third password is typed into both: the note has to say "Password changed." (CHANGED_NOTE), the session
+    from before has to have ended, the Pi's own password has to be refused, and the new one has to sign in
+    (require_password_changed()). The requests in between sign in with the new password (testloop.PASSWORDS). F12
+    closes the menu, and the Pi's own password is set back over HTTP and has to sign in (restore_admin_password()).
+
+    Where a step from the first F12 on fails, the menu is closed (menu_closed()) and the Pi's own password set back
+    (admin_password_restored()) before the failure is raised, which says how both went and names the screen kept where
+    a note did not show (wait_for_note()). An error of any other kind is raised as it is once both are done."""
+    original = testloop.admin_password()
+    first, second, temporary = temporary_passwords(TEMPORARY_PASSWORDS, original)
+    require_nextstep_without_menu(host)
+    kept = testloop.session(host)
+    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % ADMIN_PASSWORD_STEP)
+    try:
+        open_menu_with_pointer_home(host)
+        press_keys(host, keys_to_new_password() + keys_to_set_password(first, second))
+        wait_for_note(host, MISMATCH_NOTE, folder)
+        require_password_unchanged(host, original, kept)
+        close_menu(host)
+        open_menu_with_pointer_home(host)
+        testloop.PASSWORDS[host] = temporary
+        press_keys(host, keys_to_new_password() + keys_to_set_password(temporary, temporary))
+        wait_for_note(host, CHANGED_NOTE, folder)
+        require_password_changed(host, original, temporary, kept)
+        close_menu(host)
+        restored = restore_admin_password(host, original, temporary)
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s; %s; %s" % (failure, menu_closed(host), admin_password_restored(host, original, temporary))) \
+            from failure
+    except Exception:
+        # A fault of the check itself still leaves the Pi with its menu closed and its own password.
+        menu_closed(host)
+        admin_password_restored(host, original, temporary)
+        raise
+    shutil.rmtree(folder)
+    return ("two entries that differ showed \"Passwords do not match.\" and kept the password and its session; a new "
+            "password showed \"Password changed.\", ended the session from before, refused the original password and "
+            "signed in; %s" % restored)
 
 
 def check_drag(host):
@@ -1672,8 +1871,9 @@ def run_check(host, who, name):
 
 
 # The checks that need only the Pi, by their name on the command line.
-CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "tone": check_tone, "drag": check_drag,
-          "load": check_load, "window": check_window, "scheduler": check_scheduler}
+CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "tone": check_tone,
+          "admin-password": check_admin_password, "drag": check_drag, "load": check_load, "window": check_window,
+          "scheduler": check_scheduler}
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).

@@ -136,6 +136,21 @@ public:
   [[nodiscard]] bool HasPassword() const { return !m_Workspace.Bytes().empty(); }
 
   /**
+   * @brief Replaces the admin's password with a new one, as the F12 menu's
+   *        Set Password... asks (`admin::ChangePassword()`), and signs every
+   *        browser out once the new one is kept. Runs in the admin's task,
+   *        which owns the password and the sessions.
+   * @param typed The new password, UTF-8 of `admin::kPasswordShortest` to
+   *        `admin::kPasswordLongest` code points (`admin::Acceptable()`).
+   * @return `true` once the card holds the new password's hash and the
+   *         sessions are gone; `false` for a password the admin refuses, for
+   *         an admin without the hash's working memory (`HasPassword()`), and
+   *         where the salt could not be drawn or the card took no hash, and
+   *         then the old password and every session stay.
+   */
+  [[nodiscard]] bool SetPassword(std::string_view typed);
+
+  /**
    * @brief The claim code the Pi shows while the admin has no password (`admin::Frame::ClaimCode()`); it reads the password file.
    * @return The code; `std::nullopt` once the admin has a password.
    */

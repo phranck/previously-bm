@@ -106,6 +106,14 @@ USAGE_UP = 0x52  # the up arrow: the F12 menu's entry before, and a list's row b
 USAGE_RIGHT = 0x4F  # the right arrow: the next of a choice's options
 USAGE_TAB = 0x2B  # the F12 menu's next control
 USAGE_SPACE = 0x2C  # the F12 menu's press of the control or button with the focus
+# The digit 1, the first key of the digits' row, which usages.h does not name either: `0x1E`. The row's keys follow it
+# in the order of DIGITS_ROW (kUsageOne and kDigits in core/input/us_layout.cpp, which
+# test_the_typed_keys_are_the_layouts in testloop_test.py compares them with).
+USAGE_ONE = 0x1E
+# The lower case letters, whose keys follow USAGE_A in this order, and the digits' row, whose keys follow USAGE_ONE in
+# this order: `"1234567890"` (typing_usages()).
+LETTERS = "abcdefghijklmnopqrstuvwxyz"
+DIGITS_ROW = "1234567890"
 
 # The F12 menu's entries the tests open, by their place from the top
 # (kEntries in interface/f12/menu_structure.cpp, which
@@ -116,7 +124,15 @@ ENTRY_DISKS = 1
 ENTRY_MACHINE = 2
 ENTRY_STARTUP = 3
 ENTRY_SOUND = 5
-ENTRY_RESTART_NEXT = 7
+ENTRY_ADMINISTRATION = 7
+ENTRY_RESTART_NEXT = 8
+# The Tabs from the Administration panel's first control, Activate Web UI, to
+# its entry New Password, in the order Tab walks the panel's controls
+# (FocusableOf() in interface/f12/menu_input.cpp, kRemoteControl and
+# kAdminPassword in interface/f12/menu_structure.cpp): past Activate Web UI,
+# Show Address at Start and UTCP, `3`. Return in New Password goes on to Repeat
+# Password, and one Tab from there to Set Password....
+TABS_TO_NEW_PASSWORD = 3
 # The Tabs from the Sound panel's first control, its volume, to each of its
 # buttons, in the order Tab walks the panel's controls (FocusableOf() in
 # interface/f12/menu_input.hpp, kSoundGroups and kSoundButtons in
@@ -304,8 +320,27 @@ PASSWORD_FILE_VARIABLE = "PRVSLY_ADMIN_PASSWORD_FILE"
 DEFAULT_PASSWORD_FILE = os.path.join(os.path.expanduser("~"), ".local", "share", "previously", "test-admin-password")
 # The name of the cookie that holds a session (interface/admin-http/cookie.cpp).
 SESSION_COOKIE_FIELD = "Set-Cookie"
-# The reason the admin gives a request that needs a session it has not.
+# The admin's route of the session, which every build has (kPathSession in
+# interface/admin-frame/frame.cpp): GET says whether the machine has a
+# password and whether the request's session holds (SIGNED_IN_MEMBER), and
+# POST signs in with the password its body names. Neither needs a session.
+SESSION_ROUTE = "/api/session"
+# The member of GET SESSION_ROUTE's answer that says whether the session the
+# request carries holds, true or false (kKeySignedIn in
+# interface/admin-frame/access_routes.cpp).
+SIGNED_IN_MEMBER = "signed_in"
+# The admin's route that chooses the password (kPathPassword in
+# interface/admin-frame/frame.cpp): with the claim code on a machine without
+# one, and with a session on a machine that has one, which then ends every
+# session and hands out a new one (AccessRoutes::ChoosePassword() in
+# interface/admin-frame/access_routes.cpp).
+PASSWORD_ROUTE = "/api/password"
+# The reason the admin gives a request that needs a session it has not
+# (kReasonPasswordRequired in interface/admin-frame/reasons.hpp).
 REASON_PASSWORD_REQUIRED = "password.required"
+# The reason it gives a sign-in with another password than the machine's
+# (kReasonPasswordRefused there), which it counts against the source.
+REASON_PASSWORD_REFUSED = "password.refused"
 JSON_HEADERS = {"Content-Type": "application/json"}
 # Each host as the requests were given it, to the (address, port) it answers
 # at (answering_address()); empty at the start.
@@ -313,6 +348,11 @@ ANSWERING = {}
 # Each host as the requests were given it, to the Cookie header of the session
 # the admin gave this run; empty at the start. A restart ends the sessions.
 SESSIONS = {}
+# Each host as the requests were given it, to the admin password a check has
+# given it for the time being, which session() signs in with in place of
+# admin_password(); empty at the start, and empty again once the check has set
+# the Pi's own password back (tests/pi/checks.py admin-password).
+PASSWORDS = {}
 # Each host main() acts on, to the name of the session whose lease every
 # request to it needs (require_lease()); empty at the start, and for a caller
 # that imports this module and holds no lease, such as tests/pi/dialogwatch.py.
@@ -570,25 +610,72 @@ def admin_password():
     return password
 
 
-def keep_session(host, fields):
-    """Remembers the session an answer from HOST hands out, and returns it as
+def handed_session(host, fields):
+    """The session the answer from HOST with the header FIELDS hands out, as
     a Cookie header. Raises TestLoopError if the answer hands out none."""
     cookie = fields.get(SESSION_COOKIE_FIELD)
     if not cookie:
         raise TestLoopError("%s gave no session" % host)
-    SESSIONS[host] = cookie.split(";")[0]
+    return cookie.split(";")[0]
+
+
+def keep_session(host, fields):
+    """Remembers the session an answer from HOST hands out (handed_session())
+    in SESSIONS, and returns it as a Cookie header."""
+    SESSIONS[host] = handed_session(host, fields)
     return SESSIONS[host]
 
 
+def sign_in(host, password):
+    """Signs in to HOST's admin with PASSWORD (SESSION_ROUTE) and returns the
+    new session as a Cookie header, without keeping it in SESSIONS. Raises
+    Refused where the admin refuses PASSWORD, with REASON_PASSWORD_REFUSED,
+    which it counts against this Mac."""
+    _, fields = exchange(host, SESSION_ROUTE, json.dumps({"password": password}).encode("utf-8"), "POST",
+                         repeatable=True, headers=JSON_HEADERS)
+    return handed_session(host, fields)
+
+
+def password_refused(host, password):
+    """Whether HOST's admin refuses to sign in with PASSWORD
+    (REASON_PASSWORD_REFUSED), False where it signs in, whose session is not
+    kept. Raises Refused for any other refusal."""
+    try:
+        sign_in(host, password)
+    except Refused as refused:
+        if refused.reason != REASON_PASSWORD_REFUSED:
+            raise
+        return True
+    return False
+
+
+def signed_in(host, cookie):
+    """Whether the session COOKIE, a Cookie header, still holds on HOST, as
+    GET SESSION_ROUTE answers it in SIGNED_IN_MEMBER; a session the admin has
+    ended or never handed out does not."""
+    body, _ = exchange(host, SESSION_ROUTE, headers={"Cookie": cookie})
+    return json.loads(body).get(SIGNED_IN_MEMBER) is True
+
+
+def choose_password(host, cookie, password):
+    """Gives HOST's admin PASSWORD as its new password for the session COOKIE,
+    a Cookie header (PASSWORD_ROUTE), and returns the session the admin hands
+    out with it, as a Cookie header. The admin ends every session first, so
+    the request is sent once: a repeat would carry a session that ended.
+    Raises Refused where the admin refuses it."""
+    _, fields = exchange(host, PASSWORD_ROUTE, json.dumps({"password": password}).encode("utf-8"), "POST",
+                         repeatable=False, headers=dict(JSON_HEADERS, Cookie=cookie))
+    return handed_session(host, fields)
+
+
 def session(host):
-    """The Cookie header of HOST's session, signing in with the admin
-    password the first time. Raises Refused where the admin refuses the
-    password; it is not tried twice, since the admin locks a source out
-    that guesses wrong too often."""
+    """The Cookie header of HOST's session, signing in the first time with
+    the password a check has given HOST for the time being (PASSWORDS), or
+    else with the admin password (admin_password()). Raises Refused where
+    the admin refuses the password; it is not tried twice, since the admin
+    locks a source out that guesses wrong too often."""
     if host not in SESSIONS:
-        _, fields = exchange(host, "/api/session", json.dumps({"password": admin_password()}).encode("utf-8"),
-                             "POST", repeatable=True, headers=JSON_HEADERS)
-        keep_session(host, fields)
+        SESSIONS[host] = sign_in(host, PASSWORDS.get(host) or admin_password())
     return SESSIONS[host]
 
 
@@ -599,13 +686,13 @@ def claim(host):
     A Pi without a password takes one only with the claim code its screen
     shows. A test build answers that code at CLAIM_CODE_ROUTE, so the test
     loop reads it there as somebody at the screen would."""
-    body, _ = exchange(host, "/api/session")
+    body, _ = exchange(host, SESSION_ROUTE)
     if json.loads(body).get("claimed"):
         return False
     code_body, _ = exchange(host, CLAIM_CODE_ROUTE)
     code = json.loads(code_body)["code"]
     password_body = json.dumps({"password": admin_password(), "code": code}).encode("utf-8")
-    _, fields = exchange(host, "/api/password", password_body, "POST", headers=JSON_HEADERS)
+    _, fields = exchange(host, PASSWORD_ROUTE, password_body, "POST", headers=JSON_HEADERS)
     keep_session(host, fields)
     return True
 
@@ -741,6 +828,24 @@ def downs_to(entry):
     interface/f12/menu_input.cpp): one more than its place, as the first
     lights Info (MenuInput::MenuKey() there)."""
     return entry + 1
+
+
+def typing_usages(text):
+    """The usages of the keys that type TEXT on a US keyboard without Shift,
+    one key a character, in order, as the F12 menu reads them
+    (input::UsCharacter() in core/input/us_layout.cpp): a lower case letter's
+    key follows USAGE_A in the order of LETTERS, and a digit's follows
+    USAGE_ONE in the order of DIGITS_ROW. Raises TestLoopError for any other
+    character, which takes Shift or a key of another kind."""
+    usages = []
+    for character in text:
+        if character in LETTERS:
+            usages.append(USAGE_A + LETTERS.index(character))
+        elif character in DIGITS_ROW:
+            usages.append(USAGE_ONE + DIGITS_ROW.index(character))
+        else:
+            raise TestLoopError("%r is no lower case letter or digit, which alone are typed" % character)
+    return usages
 
 
 def key(host, usage):

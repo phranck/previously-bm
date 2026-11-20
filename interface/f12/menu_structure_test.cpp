@@ -67,24 +67,107 @@ std::optional<f12::Control> Changing(f12::Setting setting) {
   return count == 1 ? found : std::nullopt;
 }
 
+/// The place of the menu's first entry that acts, Restart NeXT: `8`, after the eight that open a panel.
+constexpr std::size_t kFirstActing = 8;
+/// The place of its last entry, Hide: `11`.
+constexpr std::size_t kLastEntry = 11;
+
+/** @brief The menu's entries in the mockup's order, Administration... between Network... and Restart NeXT. */
 void TestEntries() {
-  constexpr std::array<std::string_view, 11> kLabels{"Info...",    "Disks...",     "Machine...",         "Startup...",
-                                                     "Display...", "Sound...",     "Network...",         "Restart NeXT",
-                                                     "Restart Previously", "Power Off", "Hide"};
+  constexpr std::array<std::string_view, 12> kLabels{"Info...",    "Disks...",           "Machine...", "Startup...",
+                                                     "Display...", "Sound...",           "Network...", "Administration...",
+                                                     "Restart NeXT", "Restart Previously", "Power Off",  "Hide"};
   const auto entries = f12::Entries();
   Check(entries.size() == kLabels.size() &&
             std::ranges::equal(entries, kLabels, {}, &f12::Entry::label),
-        kName, "eleven entries, as the mockup has them");
+        kName, "twelve entries, as the mockup has them");
   bool panels_in_order = true;
   for (std::size_t at = 0; at < f12::Panels().size(); at++) {
     panels_in_order = panels_in_order && entries[at].opens == f12::Panels()[at].id &&
                       f12::PanelOf(f12::Panels()[at].id).id == f12::Panels()[at].id;
   }
-  Check(f12::Panels().size() == 7 && panels_in_order, kName, "the first seven open the seven panels, in order");
-  Check(entries[7].action == f12::Action::RestartNext && entries[8].action == f12::Action::RestartPreviously &&
-            entries[9].action == f12::Action::PowerOff && entries[10].action == f12::Action::Hide &&
-            !entries[7].opens && !entries[10].opens,
+  Check(f12::Panels().size() == kFirstActing && panels_in_order && entries[kFirstActing - 1].opens == f12::PanelId::Administration,
+        kName, "the first eight open the eight panels, in order, Administration the last of them");
+  Check(entries[kFirstActing].action == f12::Action::RestartNext && entries[kFirstActing + 1].action == f12::Action::RestartPreviously &&
+            entries[kFirstActing + 2].action == f12::Action::PowerOff && entries[kLastEntry].action == f12::Action::Hide &&
+            !entries[kFirstActing].opens && !entries[kLastEntry].opens,
         kName, "and the last four act");
+}
+
+/**
+ * @brief The groups of a panel, by their legends.
+ * @param id The panel.
+ * @param legend The legend; empty for a group shown without a frame.
+ * @return The first group with that legend; none where the panel has none.
+ */
+std::optional<f12::Group> GroupOf(f12::PanelId id, std::string_view legend) {
+  for (const f12::Group &group : f12::PanelOf(id).groups) {
+    if (group.legend == legend) {
+      return group;
+    }
+  }
+  return std::nullopt;
+}
+
+/** @brief The Administration panel's Remote Control group holds the three switches the admin is reached by. */
+void TestRemoteControl() {
+  const f12::Panel &administration = f12::PanelOf(f12::PanelId::Administration);
+  const std::optional<f12::Group> remote = GroupOf(f12::PanelId::Administration, "Remote Control");
+  Check(administration.title == "Administration" && administration.buttons.empty() && remote && remote->controls.size() == 3 &&
+            std::ranges::all_of(remote->controls, [](const f12::Control &control) { return control.kind == f12::Kind::Switch; }),
+        kName, "the Administration panel's Remote Control group holds three switches and the panel no buttons along its foot");
+  Check(remote && remote->controls[0].setting == f12::Setting::WebUi && remote->controls[0].label == "Activate Web UI" &&
+            remote->controls[0].effect == f12::Effect::AfterRestart && remote->controls[1].setting == f12::Setting::AdminAddress &&
+            remote->controls[1].label == "Show Address at Start" && remote->controls[1].effect == f12::Effect::AfterRestart &&
+            remote->controls[2].setting == f12::Setting::Utcp && remote->controls[2].label == "UTCP" &&
+            remote->controls[2].effect == f12::Effect::AtOnce,
+        kName, "Activate Web UI and Show Address at Start after a restart, then UTCP at once, one under the other");
+}
+
+/** @brief The Administration panel's Admin Password group: two bounded entries and the button that sets the password. */
+void TestAdminPassword() {
+  const std::optional<f12::Group> password = GroupOf(f12::PanelId::Administration, "Admin Password");
+  Check(password && password->controls.size() == 3, kName, "the Admin Password group holds two entries and a button");
+  if (!password || password->controls.size() != 3) {
+    return;
+  }
+  const f12::Control &first = password->controls[0];
+  const f12::Control &again = password->controls[1];
+  const f12::Control &set = password->controls[2];
+  Check(first.kind == f12::Kind::Entry && first.setting == f12::Setting::AdminPassword && first.label == "New Password" &&
+            first.effect == f12::Effect::None && first.length_max == prvsly::admin::kPasswordBytesMax &&
+            first.code_points_max == prvsly::admin::kPasswordLongest,
+        kName, "New Password takes the admin's most code points, bounded to their widest UTF-8");
+  Check(again.kind == f12::Kind::Entry && again.setting == f12::Setting::AdminPasswordAgain && again.label == "Repeat Password" &&
+            again.effect == f12::Effect::None && again.length_max == prvsly::admin::kPasswordBytesMax &&
+            again.code_points_max == prvsly::admin::kPasswordLongest,
+        kName, "Repeat Password takes the same");
+  Check(set.kind == f12::Kind::Button && set.label == "Set Password..." && set.action == f12::Action::SetAdminPassword &&
+            set.effect == f12::Effect::Action,
+        kName, "and Set Password... does it");
+  Check(f12::kTextMax == prvsly::admin::kPasswordBytesMax, kName, "an entry's text holds the longest admin password");
+}
+
+/** @brief The Network panel keeps the address, Connection, the time zone and Wi-Fi, and none of the switches that moved. */
+void TestNetworkGroups() {
+  const f12::Panel &network = f12::PanelOf(f12::PanelId::Network);
+  constexpr std::array<std::string_view, 4> kLegends{"", "Connection", "Time", "Wi-Fi"};
+  Check(std::ranges::equal(network.groups, kLegends, {}, &f12::Group::legend), kName,
+        "the Network panel's groups: the address, Connection, Time and Wi-Fi");
+  const std::optional<f12::Group> time = GroupOf(f12::PanelId::Network, "Time");
+  Check(time && time->controls.size() == 1 && time->controls[0].setting == f12::Setting::TimeZone, kName,
+        "Time holds the time zone alone");
+  bool moved = true;
+  for (const f12::Group &group : network.groups) {
+    moved = moved && std::ranges::none_of(group.controls, [](const f12::Control &control) {
+              return control.setting == f12::Setting::WebUi || control.setting == f12::Setting::AdminAddress ||
+                     control.setting == f12::Setting::Utcp;
+            });
+  }
+  Check(moved, kName, "the web UI, its address and UTCP are switched in the Administration panel, not here");
+  const std::optional<f12::Control> wifi_password = Changing(f12::Setting::WifiPassword);
+  Check(wifi_password && wifi_password->length_max == prvsly::kWifiPasswordBytesMax && wifi_password->code_points_max == 0, kName,
+        "the Wi-Fi password keeps its 63 bytes");
 }
 
 void TestOnePlaceEach() {
@@ -189,11 +272,18 @@ void TestChoices() {
   Check(f12::IsScsiDrive(6) && !f12::IsScsiDrive(7), kName, "seven SCSI targets first");
 }
 
-/** @brief The Network panel offers an immediate UTCP switch in every build. */
+/** @brief The Administration panel offers an immediate UTCP switch in every build. */
 void TestUtcpSwitch() {
   const std::optional<f12::Control> control = Changing(f12::Setting::Utcp);
   Check(control && control->kind == f12::Kind::Switch && control->label == "UTCP" && control->effect == f12::Effect::AtOnce, kName,
         "UTCP is a switch whose change takes effect at once");
+  f12::PanelId found = f12::PanelId::Info;
+  EachControl([&](const f12::Panel &panel, const f12::Control &each) {
+    if (each.setting == f12::Setting::Utcp) {
+      found = panel.id;
+    }
+  });
+  Check(found == f12::PanelId::Administration, kName, "it stands in the Administration panel");
 }
 
 void TestShown() {
@@ -257,6 +347,9 @@ void TestStartDisk() {
 
 int main() {
   TestEntries();
+  TestRemoteControl();
+  TestAdminPassword();
+  TestNetworkGroups();
   TestOnePlaceEach();
   TestEffects();
   TestChoices();

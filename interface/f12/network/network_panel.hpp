@@ -45,9 +45,8 @@ public:
 
   /**
    * @brief Fills the panel's values as the menu opens: from Previously's own
-   *        settings, the HTTP admin's start counter where the admin is wanted,
-   *        and the Wi-Fi file, and its list from the last scan. Nothing
-   *        counts as changed afterwards.
+   *        settings and the Wi-Fi file, and its list from the last scan.
+   *        Nothing counts as changed afterwards.
    * @param values Where they go (`ShowNetworkSettings()`, `ShowNetworks()`).
    */
   void Show(MenuValues &values);
@@ -78,10 +77,8 @@ public:
    *        changed. Neither the file nor a connection set to Wi-Fi is taken
    *        where the Pi could not join the network they name (`WifiFault()`),
    *        or where the card took no file, so a Pi reached over Ethernet is
-   *        still reached after it restarts. The HTTP admin's start counter is
-   *        set back where the web UI was switched on (`AdminStartsToReset()`).
-   *        The log hears of what was not written. Nothing counts as changed
-   *        afterwards.
+   *        still reached after it restarts. The log hears of what was not
+   *        written. Nothing counts as changed afterwards.
    * @param values The values, as the menu leaves them.
    * @return The `network` setting to save, as `ConnectionToWrite()` gives it,
    *         where the connection changed and may be taken; `nullptr` where it
@@ -101,7 +98,6 @@ private:
   WifiConfig m_Saved{};                                   ///< What the Wi-Fi file said as the menu opened, whose password a network of its name keeps; no network at the start.
   bool m_bWifiChanged = false;                            ///< Whether the name, password or country changed since `Show()`; `false` at the start and after `Write()`.
   bool m_bConnectionChanged = false;                      ///< Whether the connection changed since `Show()`; `false` at the start and after `Write()`.
-  bool m_bWebUiShown = false;                             ///< Whether the web UI's switch was on as the menu opened, for `AdminStartsToReset()`; off at the start.
   std::array<prvsly_wifi_network, kNetworksMax> m_Networks{};  ///< The networks the last scan found, the strongest first; none at the start.
   std::size_t m_nListed = 0;                              ///< How many of `m_Networks` the list shows, from `0` to its rows; `0` at the start and after a scan that found none.
 };

@@ -161,14 +161,17 @@ constexpr std::size_t kWeakNote = 2;
 constexpr std::string_view kNeedsPassword = "the network needs its password";
 
 /**
- * @brief Sets an entry's text, or empties it where the text is too long for
- *        an entry.
+ * @brief Sets an entry of the Network panel to a text, or empties it where
+ *        the text is longer than the entry holds (`Control::length_max`), so
+ *        it never shows more than could be typed into it.
  * @param values The values.
- * @param setting The entry's value.
+ * @param setting The entry's value, one of the Network panel's entries.
  * @param text The text.
  */
 void ShowText(MenuValues &values, Setting setting, std::string_view text) {
-  if (!values.SetText(setting, text)) {
+  const Control *entry = ControlOf(PanelId::Network, setting);
+  const std::size_t room = entry != nullptr ? std::min(entry->length_max, kTextMax) : kTextMax;
+  if (text.size() > room || !values.SetText(setting, text)) {
     static_cast<void>(values.SetText(setting, {}));
   }
 }
@@ -462,13 +465,16 @@ int TimeZoneMinutes(int choice) {
 
 void ShowNetworkSettings(const NetworkSettings &settings, MenuValues &values) {
   values.SetChoice(Setting::Connection, ConnectionChoice(settings.connection));
-  values.SetOn(Setting::WebUi, settings.web_ui && !settings.admin_held_off);
-  values.SetOn(Setting::AdminAddress, settings.admin_address);
-  values.SetOn(Setting::Utcp, settings.utcp);
   values.SetChoice(Setting::TimeZone, TimeZoneChoice(settings.time_zone));
   ShowText(values, Setting::WifiName, settings.wifi.name);
   ShowText(values, Setting::WifiPassword, settings.wifi.password);
   ShowText(values, Setting::WifiCountry, settings.wifi.country);
+}
+
+void ShowAdministrationSettings(const AdministrationSettings &settings, MenuValues &values) {
+  values.SetOn(Setting::WebUi, settings.web_ui && !settings.admin_held_off);
+  values.SetOn(Setting::AdminAddress, settings.admin_address);
+  values.SetOn(Setting::Utcp, settings.utcp);
 }
 
 WifiConfig ChosenWifiConfig(const MenuValues &values) {

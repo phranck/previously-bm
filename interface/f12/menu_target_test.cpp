@@ -43,7 +43,8 @@ constexpr int kMachine = 2;      ///< As `kDisks`.
 constexpr int kStartup = 3;      ///< As `kDisks`.
 constexpr int kDisplay = 4;      ///< As `kMachine`.
 constexpr int kNetwork = 6;      ///< As `kMachine`.
-constexpr int kRestartNext = 7;  ///< As `kMachine`.
+constexpr int kAdministration = 7;  ///< As `kMachine`.
+constexpr int kRestartNext = 8;  ///< As `kMachine`.
 /// The memory slider's last step, its fifth.
 constexpr int kLastMemory = 4;
 /// The first optical drive's row in the Disks panel's list.
@@ -151,6 +152,22 @@ void TestMoreControls() {
   const f12::Target bar = f12::TargetAt(input, values, {.column = static_cast<int>(list.left) + 4, .row = static_cast<int>(list.top) + 8});
   Check(bar.control == f12::ControlOf(f12::PanelId::Network, f12::Setting::WifiNetwork) && bar.option == -1, kName,
         "one on a list's scroller lands on the list and picks no row");
+
+  Open(input, values, kAdministration);
+  const f12::PanelLayout &administration = f12::LayoutOf(f12::PanelId::Administration, false);
+  Check(input.OpenPanel() == f12::PanelId::Administration &&
+            f12::TargetAt(input, values, Middle(BoxOf(administration, f12::PartKind::Switch, f12::Setting::Utcp, -1))).control ==
+                f12::ControlOf(f12::PanelId::Administration, f12::Setting::Utcp),
+        kName, "a click on the Administration panel's UTCP lands on its switch");
+  Check(f12::TargetAt(input, values, Middle(BoxOf(administration, f12::PartKind::Entry, f12::Setting::AdminPasswordAgain, -1))).control ==
+                f12::ControlOf(f12::PanelId::Administration, f12::Setting::AdminPasswordAgain) &&
+            f12::TargetAt(input, values, Middle(BoxOf(administration, f12::PartKind::Note, f12::Setting::AdminPassword, -1))).kind ==
+                f12::Target::Kind::None,
+        kName, "one on Repeat Password lands on it, one on the note under New Password on nothing");
+  const auto set = std::ranges::find_if(administration.parts, [](const f12::Part &part) { return part.action == f12::Action::SetAdminPassword; });
+  Check(set != administration.parts.end() &&
+            f12::TargetAt(input, values, Middle(set->box)).control == f12::ButtonOf(f12::PanelId::Administration, f12::Action::SetAdminPassword),
+        kName, "and one on Set Password... on the button");
 }
 
 void TestShown() {

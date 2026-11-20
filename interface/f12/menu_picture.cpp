@@ -10,6 +10,7 @@
 #include "core/memory/span_at.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/text/text_line.hpp"
+#include "core/text/utf8.hpp"
 #include "interface/f12/menu_layout.hpp"
 #include "interface/nextstep/browser.hpp"
 #include "interface/nextstep/button.hpp"
@@ -57,15 +58,9 @@ constexpr std::string_view kProductName = "Previously";
 /// What a password entry shows for each character: `"•"`, U+2022, in UTF-8,
 /// as WebKit draws `type="password"`.
 constexpr std::string_view kPasswordDot = "\xE2\x80\xA2";
-/// The most bytes of dots a password's characters take: three a dot for
-/// each of the `kTextMax` characters it may have.
-constexpr std::size_t kDotsMax = kTextMax * 3;
-/// The two bits that tell a UTF-8 continuation byte, `0xC0`.
-constexpr unsigned kContinuationMask = 0xC0U;
-/// What those bits are in a continuation byte, `0x80`: `10`.
-constexpr unsigned kContinuation = 0x80U;
-/// The menu's entries, as many as `Entries()` gives.
-constexpr std::size_t kMenuEntries = 11;
+/// The most bytes of dots a password's characters take: a `kPasswordDot`
+/// for each of the `kTextMax` characters it may have.
+constexpr std::size_t kDotsMax = kTextMax * kPasswordDot.size();
 /// The kit's picture of a cube, which the Machine panel's shelf and Choose
 /// ROM...'s panel show for the NeXT Computer and the NeXTcubes: `"nextcube"`,
 /// as `--nextcube` names it.
@@ -231,6 +226,28 @@ std::string_view ReadingOf(const Scene &scene, const Part &part) {
 }
 
 /**
+ * @brief A note's words.
+ * @param scene The values and the texts.
+ * @param part The note.
+ * @return For a note bound to a value, the words the running machine gives
+ *         for it (`MenuTexts::notes`), as how the admin password's request
+ *         stands; where it gives none, a switch's words for off while the
+ *         switch is off; the mockup's words otherwise, for the panel's note
+ *         and for a bound note without words for off, as the admin
+ *         password's rule.
+ */
+std::string_view NoteOf(const Scene &scene, const Part &part) {
+  if (part.setting == Setting::None) {
+    return part.text;
+  }
+  const std::string_view given = At(std::span{scene.texts->notes}, static_cast<std::size_t>(part.setting));
+  if (!given.empty()) {
+    return given;
+  }
+  return part.off_text.empty() || scene.values->On(part.setting) ? part.text : part.off_text;
+}
+
+/**
  * @brief Draws a group: its groove and its legend, the chosen drive's name
  *        for the Disks panel's drive group.
  * @param canvas Where.
@@ -371,6 +388,17 @@ void DrawListPart(Canvas &canvas, const Scene &scene, const Part &part) {
 }
 
 /**
+ * @brief Whether an entry holds a password, which it shows as dots, as WebKit
+ *        draws `type="password"`.
+ * @param setting The entry's value.
+ * @return `true` for the Wi-Fi password and both admin password entries;
+ *         `false` for every other value.
+ */
+constexpr bool IsPassword(Setting setting) {
+  return setting == Setting::WifiPassword || setting == Setting::AdminPassword || setting == Setting::AdminPasswordAgain;
+}
+
+/**
  * @brief Draws a text entry, its words in dots for a password, and its
  *        insertion point at the end while the keyboard is at it.
  * @param canvas Where.
@@ -380,16 +408,13 @@ void DrawListPart(Canvas &canvas, const Scene &scene, const Part &part) {
 void DrawEntryPart(Canvas &canvas, const Scene &scene, const Part &part) {
   std::string_view text = scene.values->Text(part.setting);
   std::array<char, kDotsMax> dots{};
-  if (part.setting == Setting::WifiPassword) {
+  if (IsPassword(part.setting)) {
+    // One dot for each character, as many as the dots' room holds.
+    const std::size_t shown = std::min(CountCodePoints(text), dots.size() / kPasswordDot.size());
     std::size_t length = 0;
-    for (const char byte : text) {
-      // One dot for each character: the bytes that begin one, which are
-      // all but UTF-8's continuation bytes.
-      if ((static_cast<unsigned>(static_cast<unsigned char>(byte)) & kContinuationMask) != kContinuation &&
-          length + kPasswordDot.size() <= dots.size()) {
-        std::ranges::copy(kPasswordDot, std::span{dots}.subspan(length).begin());
-        length += kPasswordDot.size();
-      }
+    for (std::size_t dot = 0; dot < shown; ++dot) {
+      std::ranges::copy(kPasswordDot, std::span{dots}.subspan(length).begin());
+      length += kPasswordDot.size();
     }
     text = {dots.data(), length};
   }
@@ -400,7 +425,6 @@ void DrawEntryPart(Canvas &canvas, const Scene &scene, const Part &part) {
                        .caret = focused ? std::optional<std::size_t>{text.size()} : std::nullopt,
                        .focused = focused});
 }
-
 
 /**
  * @brief Draws the Info panel's portrait: its well, the drawing of the board
@@ -603,8 +627,7 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
       DrawButtonPart(canvas, scene, part);
       break;
     case PartKind::Note:
-      // A switch's note says what the switch does as it stands.
-      DrawNote(canvas, part.box, part.setting == Setting::None || scene.values->On(part.setting) ? part.text : part.off_text);
+      DrawNote(canvas, part.box, NoteOf(scene, part));
       break;
     case PartKind::Portrait:
       DrawPortraitPart(canvas, scene, part);
@@ -807,7 +830,7 @@ QuestionButtons QuestionButtonsOf(const PanelLayout &layout, const Question &que
 void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const MenuValues &values, const MenuTexts &texts) {
   canvas.Fill({.left = 0, .top = 0, .width = kPictureWidth, .height = kPictureHeight}, Color565(kit::kDesktop));
 
-  std::array<nextstep::MenuEntry, kMenuEntries> entries{};
+  std::array<nextstep::MenuEntry, kEntryCount> entries{};
   const std::span<const Entry> listed = Entries();
   for (std::size_t at = 0; at < entries.size() && at < listed.size(); at++) {
     At(std::span{entries}, at) = {.text = At(listed, at).label,

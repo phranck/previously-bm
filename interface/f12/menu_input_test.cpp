@@ -5,9 +5,11 @@
 // values it changes (menu_values.hpp): walking the menu, opening a panel and
 // going back, Tab through a panel's controls, each kind of control's keys,
 // the controls left out for the drive chosen and without the resolution
-// choice, typing into an entry up to its length, a list's chosen row taken
-// again, the questions, Restart NeXT's and Eject's, whose Return presses
-// nothing and whose Escape is the safe answer, a click on an entry, a control
+// choice, the Administration panel's switches and entries, typing into an
+// entry up to its length in bytes and in code points, an entry cleared, a
+// list's chosen row taken again, the questions, Restart NeXT's, Eject's and
+// Set Password...'s, whose Return presses nothing and whose Escape is the
+// safe answer, a click on an entry, a control
 // or a question's button, Write Protected withheld from the disk the NeXT
 // starts from, a panel opened for a message, and Choose ROM...'s list of the
 // card's ROMs.
@@ -29,6 +31,7 @@
 #include "core/testing/check.hpp"
 #include "interface/f12/test_layout.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -47,10 +50,13 @@ constexpr int kMachine = 2;          ///< As `kDisks`.
 constexpr int kStartup = 3;          ///< As `kDisks`.
 constexpr int kDisplay = 4;          ///< As `kDisks`.
 constexpr int kNetwork = 6;          ///< As `kDisks`.
-constexpr int kRestartNext = 7;      ///< As `kDisks`.
-constexpr int kRestartPreviously = 8;  ///< As `kDisks`.
-constexpr int kPowerOff = 9;         ///< As `kDisks`.
-constexpr int kHide = 10;            ///< As `kDisks`.
+constexpr int kAdministration = 7;   ///< As `kDisks`.
+constexpr int kRestartNext = 8;      ///< As `kDisks`.
+constexpr int kRestartPreviously = 9;  ///< As `kDisks`.
+constexpr int kPowerOff = 10;        ///< As `kDisks`.
+constexpr int kHide = 11;            ///< As `kDisks`.
+/// A character UTF-8 writes in its widest form, four bytes: U+1F600.
+constexpr char32_t kWidest = U'\U0001F600';
 /// The first optical drive's row in the Disks panel's list.
 constexpr int kOpticalDrive = 7;
 /// The Disks panel's row of the SCSI target the NeXT starts from (`next::kStartTarget`).
@@ -267,20 +273,10 @@ void TestEntries() {
   f12::MenuInput input(values);
   input.Open();
   OpenEntry(input, kNetwork);
-  Press(input, PRVSLY_USAGE_TAB);
-  Press(input, PRVSLY_USAGE_TAB);
-  const bool utcp_enabled = values.On(f12::Setting::Utcp);
-  Check(input.Focused()->setting == f12::Setting::Utcp && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::Utcp) &&
-            values.On(f12::Setting::Utcp) != utcp_enabled,
-        kName, "Tab goes from the web UI to UTCP, which Space turns over");
-  Press(input, PRVSLY_USAGE_TAB);
-  const bool address_shown = values.On(f12::Setting::AdminAddress);
-  Check(input.Focused()->setting == f12::Setting::AdminAddress && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::AdminAddress) &&
-            values.On(f12::Setting::AdminAddress) != address_shown,
-        kName, "and on to the address at start, which Space turns over");
+  Check(input.Focused()->setting == f12::Setting::Connection, kName, "the Network panel focuses the connection first");
   Press(input, PRVSLY_USAGE_TAB);
   Check(input.Focused()->setting == f12::Setting::TimeZone && ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::TimeZone),
-        kName, "and on to the time zone, which the arrows step");
+        kName, "Tab goes from the connection to the time zone, which the arrows step");
   Press(input, PRVSLY_USAGE_TAB);
   Check(Press(input, PRVSLY_USAGE_DOWN).kind == f12::Outcome::Kind::None && Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
         kName, "an empty list of networks takes no arrow and no Return");
@@ -312,6 +308,42 @@ void TestEntries() {
         kName, "Return goes on to the country, which takes two letters");
 }
 
+/** @brief Administration... opens its panel, whose switches and entries Tab walks in the mockup's order. */
+void TestAdministrationPanel() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  Check(OpenEntry(input, kAdministration).kind == f12::Outcome::Kind::Moved && input.OpenPanel() == f12::PanelId::Administration &&
+            input.Lit() == kAdministration,
+        kName, "Administration..., between Network... and Restart NeXT, opens its panel");
+  const bool web_ui = values.On(f12::Setting::WebUi);
+  Check(input.Focused()->setting == f12::Setting::WebUi && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::WebUi) &&
+            values.On(f12::Setting::WebUi) != web_ui,
+        kName, "it focuses Activate Web UI first, which Space turns over");
+  Press(input, PRVSLY_USAGE_TAB);
+  const bool address_shown = values.On(f12::Setting::AdminAddress);
+  Check(input.Focused()->setting == f12::Setting::AdminAddress && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::AdminAddress) &&
+            values.On(f12::Setting::AdminAddress) != address_shown,
+        kName, "Tab goes on to Show Address at Start, which Space turns over");
+  Press(input, PRVSLY_USAGE_TAB);
+  const bool utcp_enabled = values.On(f12::Setting::Utcp);
+  Check(input.Focused()->setting == f12::Setting::Utcp && ChangedOf(Press(input, PRVSLY_USAGE_SPACE), f12::Setting::Utcp) &&
+            values.On(f12::Setting::Utcp) != utcp_enabled,
+        kName, "and on to UTCP, which Space turns over");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::AdminPassword &&
+            ChangedOf(input.Key({.usage = kKeyOne, .typed = U'1'}), f12::Setting::AdminPassword) &&
+            values.Text(f12::Setting::AdminPassword) == "1",
+        kName, "then New Password, which takes what is typed");
+  Press(input, PRVSLY_USAGE_RETURN);
+  Check(input.Focused()->setting == f12::Setting::AdminPasswordAgain, kName, "Return goes on to Repeat Password");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->kind == f12::Kind::Button && input.Focused()->action == f12::Action::SetAdminPassword, kName,
+        "and Tab to Set Password..., the last");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::WebUi, kName, "from where Tab wraps to the first");
+}
+
 void TestText() {
   f12::MenuValues values;
   Check(values.Type(f12::Setting::WifiName, U'ä') && values.Text(f12::Setting::WifiName) == "\xC3\xA4" &&
@@ -322,16 +354,40 @@ void TestText() {
   Check(!values.Type(f12::Setting::WifiName, U'\t') && !values.Type(f12::Setting::WifiName, 0xD800) &&
             !values.Type(f12::Setting::WifiName, 0x110000),
         kName, "control characters, surrogates and no code points stay out");
+  const std::string wifi_full(prvsly::kWifiPasswordBytesMax, 'x');
+  Check(values.SetText(f12::Setting::WifiPassword, wifi_full) &&
+            !values.Type(*f12::ControlOf(f12::PanelId::Network, f12::Setting::WifiPassword), U'y'),
+        kName, "the Wi-Fi password takes nothing past its 63 bytes");
   const std::string full(f12::kTextMax, 'x');
-  Check(values.SetText(f12::Setting::WifiPassword, full) && !values.Type(f12::Setting::WifiPassword, U'y') &&
-            !values.SetText(f12::Setting::WifiPassword, full + "y"),
-        kName, "nothing past 63 bytes");
+  Check(values.SetText(f12::Setting::WifiName, full) && !values.Type(f12::Setting::WifiName, U'y') &&
+            !values.SetText(f12::Setting::WifiName, full + "y"),
+        kName, "and no entry anything past the bytes every entry holds");
+  values.SetText(f12::Setting::WifiName, "");
   Check(!values.Erase(f12::Setting::WifiCountry), kName, "and nothing to delete in empty text");
   const f12::Control one_byte{.kind = f12::Kind::Entry, .setting = f12::Setting::WifiCountry, .length_max = 1};
   const f12::Control three_bytes{.kind = f12::Kind::Entry, .setting = f12::Setting::WifiName, .length_max = 3};
-  Check(values.Type(one_byte, U'A') && !values.Type(one_byte, U'T') && !values.Type(three_bytes, U'\U0001F600') &&
+  Check(values.Type(one_byte, U'A') && !values.Type(one_byte, U'T') && !values.Type(three_bytes, kWidest) &&
             values.Text(f12::Setting::WifiCountry) == "A",
         kName, "nor past a smaller limit, which takes a character whole or not at all");
+
+  const f12::Control &admin = *f12::ControlOf(f12::PanelId::Administration, f12::Setting::AdminPassword);
+  bool each_taken = true;
+  for (std::size_t typed = 0; typed < prvsly::admin::kPasswordLongest; ++typed) {
+    each_taken = values.Type(admin, kWidest) && each_taken;
+  }
+  Check(each_taken && values.Text(f12::Setting::AdminPassword).size() == prvsly::admin::kPasswordBytesMax &&
+            !values.Type(admin, U'x'),
+        kName, "the admin password takes 128 code points of four bytes each and no 129th");
+  values.SetText(f12::Setting::AdminPassword, "");
+  for (std::size_t typed = 0; typed < prvsly::admin::kPasswordLongest; ++typed) {
+    static_cast<void>(values.Type(admin, U'x'));
+  }
+  Check(values.Text(f12::Setting::AdminPassword).size() == prvsly::admin::kPasswordLongest && !values.Type(admin, U'x'), kName,
+        "and 128 of one byte each, its code points counted rather than its bytes");
+  const std::string_view held = values.Text(f12::Setting::AdminPassword);
+  values.ClearText(f12::Setting::AdminPassword);
+  Check(values.Text(f12::Setting::AdminPassword).empty() && std::ranges::all_of(held, [](char byte) { return byte == 0; }), kName,
+        "clearing an entry overwrites every byte it held");
 }
 
 void TestQuestions() {
@@ -360,6 +416,19 @@ void TestQuestions() {
   OpenEntry(input, kPowerOff);
   Check(input.Where() == f12::Place::Question && input.Asking() == f12::Action::PowerOff && !input.ActingFocused(), kName,
         "Power Off asks first, Cancel focused, as Restart NeXT does");
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  OpenEntry(input, kAdministration);
+  const f12::Control *set_password = f12::ButtonOf(f12::PanelId::Administration, f12::Action::SetAdminPassword);
+  Check(input.Click({.kind = f12::Target::Kind::Control, .control = set_password}).kind == f12::Outcome::Kind::Moved &&
+            input.Asking() == f12::Action::SetAdminPassword && !input.ActingFocused() &&
+            Press(input, PRVSLY_USAGE_RETURN).kind == f12::Outcome::Kind::None,
+        kName, "Set Password... asks first, Cancel focused and Return doing nothing");
+  Check(Press(input, PRVSLY_USAGE_SPACE).kind == f12::Outcome::Kind::Moved && !input.Asking() &&
+            input.OpenPanel() == f12::PanelId::Administration,
+        kName, "Cancel keeps the old password, back in the Administration panel");
+  input.Click({.kind = f12::Target::Kind::Control, .control = set_password});
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(ActOf(Press(input, PRVSLY_USAGE_SPACE), f12::Action::SetAdminPassword), kName, "only the acting button sets the new password");
 }
 
 void TestEject() {
@@ -838,6 +907,7 @@ int main() {
   TestMachinePanel();
   TestShownControls();
   TestEntries();
+  TestAdministrationPanel();
   TestText();
   TestQuestions();
   TestEject();

@@ -3,20 +3,19 @@
 //
 // Tests the Network panel beyond its values (interface/f12/network/network_panel.hpp):
 // what it shows as the menu opens, what a scan lists, and what it writes as the
-// menu closes, the Wi-Fi file, the connection and the admin's start counter, and
-// what it keeps as it was when Wi-Fi could not join.
+// menu closes, the Wi-Fi file and the connection, and what it keeps as it was
+// when Wi-Fi could not join.
 //
 //   make -f scripts/build/host_tests.mk test
 //
-// The board's calls, Previously's settings, the admin's start counter, the Wi-Fi
-// scan and the log, are stood in for here. The Wi-Fi file is a real file in a
-// folder of the test's own.
+// The board's calls, Previously's settings, the Wi-Fi scan and the log, are
+// stood in for here. The Wi-Fi file is a real file in a folder of the test's
+// own.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
 
 #include "core/testing/check.hpp"
-#include "interface/admin-frame/start_guard.hpp"
 #include "interface/f12/menu_picture.hpp"
 #include "interface/f12/menu_settings.hpp"
 #include "interface/f12/network/network_panel.hpp"
@@ -58,9 +57,6 @@ constexpr std::string_view kShortPassword = "short";
 /** @brief What the board's calls answer, and what they were told. */
 struct Board {
   std::map<std::string, std::string> settings;  ///< Previously's settings by key; none at the start.
-  unsigned starts = 0;                          ///< The admin's start counter; `0` at the start.
-  int reset_answer = 1;                         ///< What `prvsly_admin_reset_starts()` answers: `1` once written, `0` for a card that refused.
-  int resets = 0;                               ///< How often the counter was reset; `0` at the start.
   bool wifi_running = true;                     ///< Whether a scan finds Wi-Fi running; `true` at the start.
   std::vector<prvsly_wifi_network> heard;       ///< What a scan hears, in the order it hears them; none at the start.
   std::vector<std::string> logged;              ///< The log's lines; none at the start.
@@ -79,13 +75,6 @@ const char *prvsly_setting_text(const char *name, const char *fallback) {
 }
 
 int prvsly_setting_int(const char * /*name*/, int fallback) { return fallback; }
-
-unsigned prvsly_admin_starts(void) { return s_Board.starts; }
-
-int prvsly_admin_reset_starts(void) {
-  ++s_Board.resets;
-  return s_Board.reset_answer;
-}
 
 int prvsly_wifi_scan(struct prvsly_wifi_network *networks, int max) {
   if (!s_Board.wifi_running) {
@@ -193,32 +182,12 @@ void TestTheMenuOpensOnTheSettingsAndTheFile() {
   NetworkPanel panel(card.Path());
   MenuValues values;
   panel.Show(values);
-  Check(values.Choice(Setting::Connection) == kEthernetChoice && values.On(Setting::WebUi), name,
-        "the connection and the web UI are the settings'");
+  Check(values.Choice(Setting::Connection) == kEthernetChoice, name, "the connection is the settings'");
   Check(values.Text(Setting::WifiName) == "Home" && values.Text(Setting::WifiPassword) == "homepassword" &&
             values.Text(Setting::WifiCountry) == "AT",
         name, "the name, password and country are the Wi-Fi file's");
-  Check(panel.Write(values) == nullptr && card.Read() == kSavedFile && s_Board.logged.empty() && s_Board.resets == 0, name,
+  Check(panel.Write(values) == nullptr && card.Read() == kSavedFile && s_Board.logged.empty(), name,
         "a menu that changed nothing writes nothing");
-}
-
-void TestTheCounterHoldsTheWebUiOffUntilItIsSwitchedOn() {
-  const char *name = "admin starts";
-  Fresh();
-  s_Board.starts = prvsly::admin::kStartsLimit;
-  Card card;
-  NetworkPanel panel(card.Path());
-  MenuValues values;
-  panel.Show(values);
-  Check(!values.On(Setting::WebUi), name, "an admin the counter keeps off shows its switch off");
-  values.SetOn(Setting::WebUi, true);
-  static_cast<void>(panel.Write(values));
-  Check(s_Board.resets == 1 && s_Board.logged.empty(), name, "switching it on sets the counter back as the menu closes");
-  s_Board.reset_answer = 0;
-  panel.Show(values);
-  values.SetOn(Setting::WebUi, true);
-  static_cast<void>(panel.Write(values));
-  Check(Logged(PRVSLY_ADMIN_STARTS_FILE " could not be written"), name, "and the log hears of a counter the card did not take");
 }
 
 void TestAScanWithoutWifiListsNothing() {
@@ -338,7 +307,6 @@ void TestAFileTheCardRefusesKeepsTheConnectionAsItWas() {
 
 int main() {
   TestTheMenuOpensOnTheSettingsAndTheFile();
-  TestTheCounterHoldsTheWebUiOffUntilItIsSwitchedOn();
   TestAScanWithoutWifiListsNothing();
   TestAScanListsTheStrongestFirstAndNoMoreThanTheListShows();
   TestANetworkChosenFromTheListIsJoined();

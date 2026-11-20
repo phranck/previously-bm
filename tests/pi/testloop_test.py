@@ -96,9 +96,25 @@ PORT_DEFINITION = r"inline constexpr std::uint16_t %s = (\d+);"
 USAGES_HEADER = os.path.join("core", "input", "usages.h")
 USAGE_DEFINITION = r"#define PRVSLY_%s\s+(0x[0-9A-Fa-f]+)\b"
 # What the name of each of testloop's keys begins with, and the keys among them the header does not name: the letter
-# A, which the kernel does nothing by.
+# A and the digit 1, which the kernel does nothing by.
 USAGE_PREFIX = "USAGE_"
-USAGES_OUTSIDE_THE_HEADER = ("USAGE_A",)
+USAGES_OUTSIDE_THE_HEADER = ("USAGE_A", "USAGE_ONE")
+# The file that maps the US keyboard's keys to characters, relative to the repository's root, how it defines the first
+# letter's and the first digit's usage, `constexpr std::uint8_t NAME = 0xHEX;`, and how it defines the digits' row,
+# `constexpr std::string_view kDigits = "DIGITS";`.
+US_LAYOUT_SOURCE = os.path.join("core", "input", "us_layout.cpp")
+LAYOUT_USAGE_DEFINITION = r"constexpr std::uint8_t %s = (0x[0-9A-Fa-f]+);"
+LAYOUT_DIGITS_DEFINITION = r'constexpr std::string_view kDigits = "([0-9]+)";'
+# Each of testloop's first keys of a run of typed characters, by its name, with the name us_layout.cpp gives it.
+LAYOUT_USAGES = (("USAGE_A", "kUsageA"), ("USAGE_ONE", "kUsageOne"))
+# The letters a US keyboard types without Shift, in the order of their keys: `26`, as kLetters in us_layout.cpp.
+LETTER_KEYS = 26
+# Text typed without Shift, and the usages of its keys: the first and the last letter, and the first and the last digit
+# of the digits' row, whose last is 0.
+TYPED_TEXT = "az10"
+TYPED_USAGES = [0x04, 0x1D, 0x1E, 0x27]
+# Characters that take Shift or a key of another kind, which typing_usages() refuses.
+UNTYPED_CHARACTERS = ("A", "!", " ", "-")
 # The file that lists the F12 menu's entries, relative to the repository's root, what begins and ends its list
 # kEntries, and how the list names an entry: `Entry{.label = "LABEL"`.
 MENU_STRUCTURE_SOURCE = os.path.join("interface", "f12", "menu_structure.cpp")
@@ -107,7 +123,10 @@ ENTRIES_END = "};"
 ENTRY_LABEL = r'Entry\{\.label = "([^"]+)"'
 # Each of testloop's entries by its name, with the label the menu shows for it.
 ENTRY_LABELS = (("ENTRY_DISKS", "Disks..."), ("ENTRY_MACHINE", "Machine..."), ("ENTRY_STARTUP", "Startup..."),
-                ("ENTRY_SOUND", "Sound..."), ("ENTRY_RESTART_NEXT", "Restart NeXT"))
+                ("ENTRY_SOUND", "Sound..."), ("ENTRY_ADMINISTRATION", "Administration..."),
+                ("ENTRY_RESTART_NEXT", "Restart NeXT"))
+# The admin password the password tests give the stand-in admin in place of PASSWORD.
+NEW_PASSWORD = "a new test password"
 # The admin's route that installs a kernel sent as the body of one request,
 # which every build has (kKernelRoute in interface/admin-kernel/kernel_routes.hpp).
 KERNEL_ROUTE = "/api/kernel"
@@ -333,14 +352,20 @@ def ends(test, function, *arguments):
 
 
 class StandInAdmin:
-    """An admin on 127.0.0.1 that signs in the PASSWORD, wants the session it
-    handed out on every other route, and can forget its sessions as a
-    restart does. CALLS lists what it was asked, as (method, path, body,
-    Origin, Cookie). BODIES maps a route's path without its query to the body
-    it answers a signed-in request with; every other route answers "ok"."""
+    """An admin on 127.0.0.1 that signs in its PASSWORD, PASSWORD at first,
+    wants the session it handed out on every other route, and can forget its
+    sessions as a restart does. GET /api/session says whether the machine is
+    claimed and whether the request's session holds. POST /api/password takes
+    the claim code on a machine that is not claimed, and a session on one that
+    is, whose sessions it then all ends, as the admin does; either way the
+    body's password becomes PASSWORD and a new session is handed out. CALLS
+    lists what it was asked, as (method, path, body, Origin, Cookie). BODIES
+    maps a route's path without its query to the body it answers a signed-in
+    request with; every other route answers "ok"."""
 
     def __init__(self, claimed=True, bodies=None):
         self.claimed = claimed
+        self.password = PASSWORD
         self.bodies = bodies or {}
         self.sessions = set()
         self.calls = []
@@ -371,9 +396,10 @@ class StandInAdmin:
                 cookie = (self.headers.get("Cookie") or "").partition("=")[2]
                 server.calls.append((self.command, self.path, body, self.headers.get("Origin"), cookie))
                 if self.path == "/api/session" and self.command == "GET":
-                    self.answer(200, json.dumps({"claimed": server.claimed}).encode("utf-8"))
+                    self.answer(200, json.dumps({"claimed": server.claimed,
+                                                 "signed_in": cookie in server.sessions}).encode("utf-8"))
                 elif self.path == "/api/session":
-                    if json.loads(body).get("password") == PASSWORD:
+                    if json.loads(body).get("password") == server.password:
                         self.open_session()
                     else:
                         self.refuse(FORBIDDEN, "password.refused")
@@ -383,7 +409,12 @@ class StandInAdmin:
                     if not server.claimed and json.loads(body).get("code") != CLAIM_CODE:
                         self.refuse(FORBIDDEN, "claim.code-refused")
                         return
+                    if server.claimed and cookie not in server.sessions:
+                        self.refuse(FORBIDDEN, "password.required")
+                        return
+                    server.sessions.clear()
                     server.claimed = True
+                    server.password = json.loads(body).get("password")
                     self.open_session()
                 elif cookie not in server.sessions:
                     self.refuse(FORBIDDEN, "password.required")
@@ -488,10 +519,12 @@ class Quick(unittest.TestCase):
         testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.STATUS_POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.SESSIONS.clear()
+        testloop.PASSWORDS.clear()
         self.default_password_file = give_password(self, PASSWORD)
 
     def tearDown(self):
         testloop.SESSIONS.clear()
+        testloop.PASSWORDS.clear()
         for name, value in self.saved.items():
             setattr(testloop, name, value)
 
@@ -736,6 +769,78 @@ class SessionTest(Quick):
         with StandInAdmin(claimed=True) as admin:
             self.assertFalse(testloop.claim(admin.host))
             self.assertEqual(admin.paths("POST"), [])
+
+
+class PasswordTest(Quick):
+    """A check signs in with a password of its own, tells a refused password from a session that ended, chooses a new
+    password with a session, and has the requests after it sign in with the password it gave the Pi."""
+
+    def test_a_sign_in_hands_out_a_session_that_holds_and_is_not_kept(self):
+        with StandInAdmin() as admin:
+            cookie = testloop.sign_in(admin.host, PASSWORD)
+            self.assertTrue(testloop.signed_in(admin.host, cookie))
+            self.assertEqual(testloop.SESSIONS, {})
+            self.assertEqual(json.loads(admin.calls[0][2]), {"password": PASSWORD})
+
+    def test_a_wrong_password_is_refused_and_told_apart_from_the_right_one(self):
+        with StandInAdmin() as admin:
+            self.assertTrue(testloop.password_refused(admin.host, WRONG_PASSWORD))
+            self.assertFalse(testloop.password_refused(admin.host, PASSWORD))
+            with self.assertRaises(testloop.Refused) as raised:
+                testloop.sign_in(admin.host, WRONG_PASSWORD)
+            self.assertEqual(raised.exception.reason, testloop.REASON_PASSWORD_REFUSED)
+
+    def test_a_refusal_for_another_reason_is_no_refused_password(self):
+        with ResettingServer(resets=0, body=json.dumps({"reason": REASON_CONFLICT}).encode("utf-8"),
+                             status=CONFLICT) as server:
+            with self.assertRaises(testloop.Refused):
+                testloop.password_refused(server.host, PASSWORD)
+
+    def test_a_session_the_admin_never_handed_out_does_not_hold(self):
+        with StandInAdmin() as admin:
+            self.assertFalse(testloop.signed_in(admin.host, "previously_session=never"))
+
+    def test_a_new_password_ends_every_session_and_refuses_the_old_password(self):
+        with StandInAdmin() as admin:
+            before = testloop.sign_in(admin.host, PASSWORD)
+            after = testloop.choose_password(admin.host, before, NEW_PASSWORD)
+            self.assertFalse(testloop.signed_in(admin.host, before))
+            self.assertTrue(testloop.signed_in(admin.host, after))
+            self.assertTrue(testloop.password_refused(admin.host, PASSWORD))
+            self.assertFalse(testloop.password_refused(admin.host, NEW_PASSWORD))
+            chosen = [call for call in admin.calls if call[1] == testloop.PASSWORD_ROUTE]
+            self.assertEqual([(json.loads(call[2]), call[4]) for call in chosen],
+                             [({"password": NEW_PASSWORD}, before.partition("=")[2])])
+
+    def test_a_new_password_without_a_session_is_refused_and_sent_once(self):
+        with StandInAdmin() as admin:
+            with self.assertRaises(testloop.Refused) as raised:
+                testloop.choose_password(admin.host, "previously_session=never", NEW_PASSWORD)
+            self.assertEqual(raised.exception.reason, testloop.REASON_PASSWORD_REQUIRED)
+            self.assertEqual(admin.paths("POST"), [testloop.PASSWORD_ROUTE])
+            self.assertEqual(admin.password, PASSWORD)
+
+    def test_the_requests_after_a_new_password_sign_in_with_the_one_the_check_gave(self):
+        with StandInAdmin() as admin:
+            testloop.request(admin.host, "/api/status")
+            testloop.choose_password(admin.host, testloop.SESSIONS[admin.host], NEW_PASSWORD)
+            testloop.PASSWORDS[admin.host] = NEW_PASSWORD
+            self.assertEqual(testloop.request(admin.host, "/api/status"), b"ok")
+            sign_ins = [json.loads(call[2]) for call in admin.calls if call[:2] == ("POST", testloop.SESSION_ROUTE)]
+            self.assertEqual(sign_ins, [{"password": PASSWORD}, {"password": NEW_PASSWORD}])
+
+
+class TypingTest(unittest.TestCase):
+    """Text is typed with one key a character, a lower case letter or a digit, and nothing else is typed."""
+
+    def test_letters_and_digits_are_their_keys(self):
+        self.assertEqual(testloop.typing_usages(TYPED_TEXT), TYPED_USAGES)
+        self.assertEqual(testloop.typing_usages(""), [])
+
+    def test_a_character_that_takes_shift_or_another_key_is_refused(self):
+        for character in UNTYPED_CHARACTERS:
+            with self.subTest(character=character), self.assertRaises(testloop.TestLoopError):
+                testloop.typing_usages("a" + character)
 
 
 class PutTest(Quick):
@@ -1397,6 +1502,19 @@ class KernelValuesTest(unittest.TestCase):
                 found = re.search(USAGE_DEFINITION % name, text)
                 self.assertIsNotNone(found, "PRVSLY_%s is defined in %s" % (name, USAGES_HEADER))
                 self.assertEqual(int(found.group(1), 16), getattr(testloop, name))
+
+    def test_the_typed_keys_are_the_layouts(self):
+        text = self.read(US_LAYOUT_SOURCE)
+        for name, layout_name in LAYOUT_USAGES:
+            with self.subTest(usage=name):
+                found = re.search(LAYOUT_USAGE_DEFINITION % layout_name, text)
+                self.assertIsNotNone(found, "%s is defined in %s" % (layout_name, US_LAYOUT_SOURCE))
+                self.assertEqual(int(found.group(1), 16), getattr(testloop, name))
+        digits = re.search(LAYOUT_DIGITS_DEFINITION, text)
+        self.assertIsNotNone(digits, "kDigits is defined in %s" % US_LAYOUT_SOURCE)
+        self.assertEqual(digits.group(1), testloop.DIGITS_ROW)
+        self.assertEqual(len(testloop.LETTERS), LETTER_KEYS)
+        self.assertEqual(testloop.LETTERS, "".join(sorted(set(testloop.LETTERS))))
 
     def test_the_entries_are_the_menus(self):
         text = self.read(MENU_STRUCTURE_SOURCE)

@@ -4,13 +4,15 @@
  *        settings the values choose.
  *
  * The Machine, Startup and Disks panels show Previous's settings
- * (`emulator/previous/machine/next_settings.hpp`), the Display, Sound and
- * Network panels Previously's own (`core/settings/settings.h`), and the
- * Network panel the Wi-Fi file too (`core/network/wifi_config.hpp`). The menu
- * fills its values from them as it opens, keeps them consistent as they
- * change, and makes the settings they choose as it closes, which the front
- * end writes back once (`interface/f12/front/menu_front.cpp`), the Network
- * panel's through `interface/f12/network/network_panel.hpp`.
+ * (`emulator/previous/machine/next_settings.hpp`), the Display, Sound,
+ * Network and Administration panels Previously's own
+ * (`core/settings/settings.h`), and the Network panel the Wi-Fi file too
+ * (`core/network/wifi_config.hpp`). The menu fills its values from them as it
+ * opens, keeps them consistent as they change, and makes the settings they
+ * choose as it closes, which the front end writes back once
+ * (`interface/f12/front/menu_front.cpp`), the Network panel's through
+ * `interface/f12/network/network_panel.hpp` and the Administration panel's
+ * switches through `interface/f12/administration/administration_panel.hpp`.
  *
  * Pure computation, the host tests (`scripts/build/host_tests.mk`) cover it.
  *
@@ -313,6 +315,28 @@ void FollowChange(Setting changed, MenuValues &values);
 struct NetworkSettings {
   /// `network`, not `NULL`; `PRVSLY_SETTING_NETWORK_DEFAULT`, off, by default.
   const char *connection = PRVSLY_SETTING_NETWORK_DEFAULT;
+  /// `timezone`, minutes east of UTC; `PRVSLY_SETTING_TIMEZONE_DEFAULT`, UTC,
+  /// by default.
+  int time_zone = PRVSLY_SETTING_TIMEZONE_DEFAULT;
+  /// The Wi-Fi file as read (`ParseWifiConfig()`); no network and the country
+  /// `kWifiCountryDefault` by default.
+  WifiConfig wifi{};
+};
+
+/**
+ * @brief Fills the Network panel's values from the settings and the Wi-Fi
+ *        file.
+ * @param settings What they say.
+ * @param values Where the values go: the connection, the time zone, and the
+ *        Wi-Fi network's name, password and country. A text longer than its
+ *        entry holds (`Control::length_max`, `kTextMax` at most) shows empty.
+ */
+void ShowNetworkSettings(const NetworkSettings &settings, MenuValues &values);
+
+/** @brief What the Administration panel's switches show of Previously's
+ *         settings and the HTTP admin's start counter as the menu opens: the
+ *         web UI, its address at each start and UTCP. */
+struct AdministrationSettings {
   /// `admin`, the HTTP admin that serves the web UI, as `prvsly_setting_on()`
   /// reads it: `true` for on, `false` for off; `PRVSLY_SETTING_ADMIN_DEFAULT`,
   /// on, by default.
@@ -330,25 +354,17 @@ struct NetworkSettings {
   /// reads it: `true` for on, `false` for off; `PRVSLY_SETTING_UTCP_DEFAULT`, on,
   /// by default.
   bool utcp = PRVSLY_SETTING_UTCP_DEFAULT;
-  /// `timezone`, minutes east of UTC; `PRVSLY_SETTING_TIMEZONE_DEFAULT`, UTC,
-  /// by default.
-  int time_zone = PRVSLY_SETTING_TIMEZONE_DEFAULT;
-  /// The Wi-Fi file as read (`ParseWifiConfig()`); no network and the country
-  /// `kWifiCountryDefault` by default.
-  WifiConfig wifi{};
 };
 
 /**
- * @brief Fills the Network panel's values from the settings and the Wi-Fi
- *        file.
+ * @brief Fills the Administration panel's switches from the settings and the
+ *        start counter.
  * @param settings What they say.
- * @param values Where the values go: the connection, the web UI, off while
- *        the admin's start counter keeps the admin off, its address at each
- *        start, UTCP, the time zone, and
- *        the Wi-Fi network's name, password and country. A text
- *        longer than an entry holds (`kTextMax`) shows empty.
+ * @param values Where the switches go: the web UI, off while the admin's
+ *        start counter keeps the admin off, its address at each start, and
+ *        UTCP.
  */
-void ShowNetworkSettings(const NetworkSettings &settings, MenuValues &values);
+void ShowAdministrationSettings(const AdministrationSettings &settings, MenuValues &values);
 
 /**
  * @brief The Wi-Fi file the values choose.
@@ -444,10 +460,10 @@ void FollowNetworkChange(Setting changed, MenuValues &values, std::span<const pr
 [[nodiscard]] const char *ConnectionToWrite(const MenuValues &values, std::span<const prvsly_wifi_network> networks);
 
 /**
- * @brief Whether the Network panel resets the HTTP admin's start counter as
- *        the menu closes.
+ * @brief Whether the menu resets the HTTP admin's start counter as it
+ *        closes (`AdministrationPanel::Write()`).
  *
- * Switching the web UI on sets the count back to `admin::kStartsAfterProof`,
+ * Switching the Administration panel's web UI on sets the count back to `admin::kStartsAfterProof`,
  * so an admin the counter keeps off (`admin::StartAdmin()` in
  * `interface/admin-frame/start_guard.hpp`) starts again after Previously
  * restarts. The board resets it with the admin's one reset,

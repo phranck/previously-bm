@@ -7,9 +7,11 @@
 // structure given a place, each radio button for its option and each button
 // for its action, so a control the mockup lost or a key it misspells fails
 // here rather than leaving a gap on the screen; the Network panel's labels
-// and fields standing in columns, and the groups side by side ending on one
-// edge; and the questions asked first and the panels that offer something
-// to choose, each laid out with the mockup's words.
+// and fields standing in columns, the Administration panel's switches beside
+// its password entries, note and button, each panel's note, and the groups
+// side by side ending on one edge; and the questions asked first and the
+// panels that offer something to choose, each laid out with the mockup's
+// words.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -358,6 +360,41 @@ void TestGroupsEndTogether() {
   Check(together, kName, "in every panel the groups side by side end on one bottom edge");
 }
 
+/**
+ * @brief The box of a group of a panel, by its legend.
+ * @param layout The panel's layout.
+ * @param legend The legend's words.
+ * @return Its box; nothing where the layout has no such group.
+ */
+f12::Box GroupBoxOf(const f12::PanelLayout &layout, std::string_view legend) {
+  const auto found = std::ranges::find_if(
+      layout.parts, [&](const f12::Part &part) { return part.kind == f12::PartKind::Group && part.text == legend; });
+  return found == layout.parts.end() ? f12::Box{} : found->box;
+}
+
+/**
+ * @brief Whether one box holds another whole.
+ * @param outer The box that may hold it.
+ * @param inner The box held.
+ * @return `true` if both have a width and every edge of `inner` lies on or within `outer`'s.
+ */
+bool Holds(const f12::Box &outer, const f12::Box &inner) {
+  return outer.width > 0.0F && inner.width > 0.0F && inner.left >= outer.left && inner.top >= outer.top &&
+         Right(inner) <= Right(outer) && Bottom(inner) <= Bottom(outer);
+}
+
+/**
+ * @brief The words of a panel's note under its groups, the one bound to no value.
+ * @param layout The panel's layout.
+ * @return Its words; empty where the layout has no such note.
+ */
+std::string_view NoteOf(const f12::PanelLayout &layout) {
+  const auto found = std::ranges::find_if(
+      layout.parts, [](const f12::Part &part) { return part.kind == f12::PartKind::Note && part.setting == f12::Setting::None; });
+  return found == layout.parts.end() ? std::string_view{} : found->text;
+}
+
+/** @brief The Network panel's labels and fields stand in columns, and its groups end on one edge. */
 void TestNetworkColumns() {
   using f12::testing::BoxOf;
   const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network, false);
@@ -381,7 +418,53 @@ void TestNetworkColumns() {
   const f12::Box zone_label = ColumnLabelOf(network, "Time Zone");
   Check(zone.width > 0.0F && zone_label.width > 0.0F && Right(zone_label) < zone.left, kName,
         "Time Zone stands as a label before its reading");
-  Check(GroupsEndTogether(network), kName, "Web UI and Time ends on Wi-Fi's bottom edge");
+  const f12::Box connection = GroupBoxOf(network, "Connection");
+  const f12::Box time = GroupBoxOf(network, "Time");
+  const f12::Box wifi = GroupBoxOf(network, "Wi-Fi");
+  Check(time.width > 0.0F && Under(connection, time) && SideBySide(time, wifi) && Holds(time, zone), kName,
+        "the Time group, holding the time zone, stands under Connection and beside Wi-Fi");
+  Check(GroupsEndTogether(network), kName, "Time ends on Wi-Fi's bottom edge");
+  Check(NoteOf(network) == "Previously takes connection and time zone changes after it restarts.", kName,
+        "the Network panel's note names what it still holds");
+}
+
+/** @brief The Administration panel: Remote Control's switches beside Admin Password's entries, note and button. */
+void TestAdministrationColumns() {
+  using f12::testing::BoxOf;
+  const f12::PanelLayout &administration = f12::LayoutOf(f12::PanelId::Administration, false);
+  const f12::Box remote = GroupBoxOf(administration, "Remote Control");
+  const f12::Box password = GroupBoxOf(administration, "Admin Password");
+  Check(remote.width > 0.0F && password.width > 0.0F && SideBySide(remote, password) && Right(remote) <= password.left, kName,
+        "Remote Control stands at the left and Admin Password beside it");
+  const f12::Box web_ui = BoxOf(administration, f12::PartKind::Switch, f12::Setting::WebUi, -1);
+  const f12::Box address = BoxOf(administration, f12::PartKind::Switch, f12::Setting::AdminAddress, -1);
+  const f12::Box utcp = BoxOf(administration, f12::PartKind::Switch, f12::Setting::Utcp, -1);
+  Check(Holds(remote, web_ui) && Holds(remote, address) && Holds(remote, utcp) && Under(web_ui, address) && Under(address, utcp) &&
+            Same(web_ui.left, address.left) && Same(address.left, utcp.left),
+        kName, "Activate Web UI, Show Address at Start and UTCP stand one under the other in Remote Control");
+
+  const f12::Box first = BoxOf(administration, f12::PartKind::Entry, f12::Setting::AdminPassword, -1);
+  const f12::Box again = BoxOf(administration, f12::PartKind::Entry, f12::Setting::AdminPasswordAgain, -1);
+  const f12::Box rule = BoxOf(administration, f12::PartKind::Note, f12::Setting::AdminPassword, -1);
+  const f12::Box set = ButtonBoxOf(administration, f12::Action::SetAdminPassword);
+  const f12::Box first_label = ColumnLabelOf(administration, "New Password");
+  const f12::Box again_label = ColumnLabelOf(administration, "Repeat Password");
+  Check(Holds(password, first) && Holds(password, again) && Holds(password, rule) && Holds(password, set), kName,
+        "both entries, the note and the button stand in Admin Password");
+  Check(SameColumn(first, again) && SameColumn(first_label, again_label) && Right(first_label) < first.left, kName,
+        "New Password and Repeat Password stand in one column of labels before their fields, which share both edges");
+  Check(Same(rule.left, first.left) && ReadingGapApart(first, rule) && ReadingGapApart(rule, RowOf({again_label, again})), kName,
+        "the note stands under the first entry at its left edge, and the second entry under the note, a reading gap apart");
+  Check(Same(Right(set), Right(again)) && ReadingGapApart(again, set) && set.left > again.left, kName,
+        "Set Password... stands under the second entry at its right");
+  Check(NoteOf(administration) ==
+            "Web UI and address changes take effect after Previously restarts. UTCP and a new admin password take effect at once.",
+        kName, "the panel's note says when each change takes effect");
+  const auto rule_part = std::ranges::find_if(administration.parts, [](const f12::Part &part) {
+    return part.kind == f12::PartKind::Note && part.setting == f12::Setting::AdminPassword;
+  });
+  Check(rule_part != administration.parts.end() && rule_part->text == "8 to 128 characters." && rule_part->off_text.empty(), kName,
+        "the note under the first entry gives the password's rule");
 }
 
 /// The height of a paragraph on one line, as the mockup measures it: `16`
@@ -395,12 +478,14 @@ struct AskedLines {
 };
 
 void TestQuestions() {
-  // Restart NeXT and Eject say what is lost in a second paragraph; Restart
-  // Previously and Power Off say in one that NeXTSTEP shuts down first.
-  constexpr std::array<AskedLines, 4> kAsked{{{.action = f12::Action::RestartNext, .lines = 2},
+  // Restart NeXT and Eject say what is lost in a second paragraph, and Set
+  // Admin Password says there who signs in again; Restart Previously and
+  // Power Off say in one that NeXTSTEP shuts down first.
+  constexpr std::array<AskedLines, 5> kAsked{{{.action = f12::Action::RestartNext, .lines = 2},
                                               {.action = f12::Action::RestartPreviously, .lines = 1},
                                               {.action = f12::Action::PowerOff, .lines = 1},
-                                              {.action = f12::Action::Eject, .lines = 2}}};
+                                              {.action = f12::Action::Eject, .lines = 2},
+                                              {.action = f12::Action::SetAdminPassword, .lines = 2}}};
   bool laid_out = true;
   for (const AskedLines &asked : kAsked) {
     const f12::PanelLayout &question = f12::QuestionLayout(asked.action);
@@ -433,6 +518,12 @@ void TestQuestions() {
             power_off->text == "NeXTSTEP shuts down first, then the Pi switches off." && power_off->warning.empty() &&
             power_off->safe == f12::kCancel && power_off->confirm == "Power Off" && !power_off->returns,
         kName, "Power Off asks first, in the mockup's words, Return pressing nothing");
+  const std::optional<f12::Question> password = f12::QuestionFor(f12::Action::SetAdminPassword);
+  Check(password && password->action == f12::Action::SetAdminPassword && password->name == "Set Admin Password" &&
+            password->text == "The new password replaces the current admin password." &&
+            password->warning == "Every browser has to sign in again." && password->safe == f12::kCancel &&
+            password->confirm == "Set Password" && !password->returns,
+        kName, "Set Password... asks first, in the approved words, Return pressing nothing");
   Check(!f12::QuestionFor(f12::Action::Hide) && !f12::QuestionFor(f12::Action::InsertDisk) &&
             f12::QuestionLayout(f12::Action::Hide).parts.empty(),
         kName, "nothing else asks");
@@ -499,6 +590,7 @@ int main() {
   TestMenu();
   TestControlsPlaced();
   TestNetworkColumns();
+  TestAdministrationColumns();
   TestGroupsEndTogether();
   TestQuestions();
   TestChooser();

@@ -1,7 +1,7 @@
 # core/text: Lines of text built from typed parts, for the log, text copied into a C string's buffer, and texts compared in any case.
 
 MODULES += core/text
-core/text.interface := core/text/any_case.hpp core/text/copy_text.hpp core/text/hex_text.hpp core/text/span_writer.hpp core/text/text_bytes.hpp core/text/text_line.hpp core/text/trim.hpp core/text/utf8.hpp
+core/text.interface := core/text/any_case.hpp core/text/copy_text.hpp core/text/hex_text.hpp core/text/secure_text.hpp core/text/span_writer.hpp core/text/text_bytes.hpp core/text/text_line.hpp core/text/trim.hpp core/text/utf8.hpp
 core/text.sources := core/text/any_case.cpp core/text/copy_text.cpp core/text/hex_text.cpp core/text/span_writer.cpp core/text/text_line.cpp core/text/utf8.cpp
 core/text.depends := core/memory
 core/text.test_depends := core/testing

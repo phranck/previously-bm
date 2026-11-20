@@ -11,10 +11,6 @@
 #include "core/memory/span_at.hpp"
 #include "interface/f12/menu_layout.hpp"
 
-#ifndef PRVSLY_TEST_API
-#include "prvsly_test_api.h"
-#endif
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -157,8 +153,6 @@ bool IsShown(const Control &control, const MenuValues &values) {
 
 bool IsEnabled(const Control &control, const MenuValues &values) {
   switch (control.enabled) {
-    case Enabled::TestBuild:
-      return PRVSLY_TEST_API != 0;
     case Enabled::DiskInDrive:
       return values.DiskInDrive();
     case Enabled::BlankDiskDrive:
@@ -195,18 +189,6 @@ std::size_t Offered(const Control &control, const MenuValues &values) {
     return rows;
   }
   return rows == 0 ? control.options.size() : std::min(rows, control.options.size());
-}
-
-const Control *ControlOf(PanelId panel, Setting setting) {
-  const Control *found = nullptr;
-  for (const Group &group : PanelOf(panel).groups) {
-    for (const Control &control : group.controls) {
-      if (control.setting == setting && (found == nullptr || control.kind != Kind::Reading)) {
-        found = &control;
-      }
-    }
-  }
-  return found;
 }
 
 const Control *ButtonOf(PanelId panel, Action action) {

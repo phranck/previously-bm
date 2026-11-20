@@ -3,7 +3,10 @@
 out the speed from two readings of the structured state, waiting for the F12
 menu in that state, the tone check's keys, its count of each tone's lines in
 the log, its reading of the output in use from the log and of the tone's
-length from its header, and its decision whether a tone held, waiting on the
+length from its header, and its decision whether a tone held, the
+admin-password check's keys, the passwords it draws, its steps through the
+F12 menu and over HTTP and the Pi's own password set back after each of them
+that fails, waiting on the
 stream of state events for the NeXT and
 for what NeXTSTEP shows, waiting for NeXTSTEP to be quiet, shutting NeXTSTEP
 down from its Power panel, switching the NeXT on, keeping the lease through a
@@ -160,6 +163,23 @@ PICTURES_FOLDER = "/pictures/checks-tone-test"
 SETTLED_SCREENSHOT = "settled screenshot"
 SCREENSHOT = "screenshot"
 LOG_READ = "log since the start"
+
+# The passwords of AdminPasswordCheckTest: the Pi's own, which takes characters no key types alone, as a password the
+# check never types, the two that differ, and the one the check sets.
+ORIGINAL_PASSWORD = "The Pi's own password!"
+FIRST_PASSWORD = "first12345678"
+SECOND_PASSWORD = "second12345678"
+TEMPORARY_PASSWORD = "temporary12345678"
+# What a picture of the screen is in AdminPasswordCheckTest, as its stand-in for testloop.screenshot() gives it.
+SCREEN_PICTURE = b"P6\n1 1\n255\n\x00\x00\x00"
+# What an error of the admin-password check itself names in AdminPasswordCheckTest.
+CHECK_FAULT = "a fault of the check"
+# The passwords TemporaryPasswordTest draws, as the check draws them, and the characters its stand-in for
+# secrets.choice() makes each draw of, which repeat the Pi's own password and then one drawn before, so that only two
+# differ.
+DRAWN_PASSWORDS = 3
+REPEATED_DRAWS = ("a", "a", "b", "b", "c")
+DIFFERENT_DRAWS = 2
 
 # The address WindowTest's listener takes a port on: this Mac's own, `127.0.0.1`.
 LOOPBACK = "127.0.0.1"
@@ -697,6 +717,261 @@ class ToneCheckTest(QuickWaits):
                 with self.assertRaises(checks.CheckFailed):
                     checks.check_tone(PI)
                 pressed.assert_not_called()
+
+
+class AdminPasswordKeysTest(unittest.TestCase):
+    """The admin-password check goes from the F12 menu shown alone down to Administration..., opens it and tabs to New
+    Password, types both entries, asks with Set Password... and answers yes with the button that is not Cancel."""
+
+    def test_from_the_menu_alone_the_keys_go_down_to_administration_open_it_and_tab_to_new_password(self):
+        self.assertEqual(checks.keys_to_new_password(),
+                         [testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_ADMINISTRATION)
+                         + [testloop.USAGE_RETURN] + [testloop.USAGE_TAB] * testloop.TABS_TO_NEW_PASSWORD)
+
+    def test_both_entries_are_typed_then_the_question_is_asked_and_answered_yes(self):
+        self.assertEqual(checks.keys_to_set_password(FIRST_PASSWORD, SECOND_PASSWORD),
+                         testloop.typing_usages(FIRST_PASSWORD) + [testloop.USAGE_RETURN]
+                         + testloop.typing_usages(SECOND_PASSWORD)
+                         + [testloop.USAGE_TAB, testloop.USAGE_SPACE, testloop.USAGE_TAB, testloop.USAGE_SPACE])
+
+    def test_a_password_no_key_types_alone_is_refused(self):
+        with self.assertRaises(testloop.TestLoopError):
+            checks.keys_to_set_password(ORIGINAL_PASSWORD, ORIGINAL_PASSWORD)
+
+
+class TemporaryPasswordTest(unittest.TestCase):
+    """The admin-password check draws passwords the admin takes and a key each types, which differ from each other and
+    from the Pi's own."""
+
+    def test_each_password_is_as_long_as_allowed_and_typed_by_its_keys(self):
+        drawn = checks.temporary_passwords(DRAWN_PASSWORDS, ORIGINAL_PASSWORD)
+        self.assertEqual(len(drawn), DRAWN_PASSWORDS)
+        for password in drawn:
+            with self.subTest(length=len(password)):
+                self.assertGreaterEqual(len(password), checks.TEMPORARY_PASSWORD_SHORTEST)
+                self.assertLessEqual(len(password), checks.TEMPORARY_PASSWORD_LONGEST)
+                self.assertTrue(set(password) <= set(checks.TEMPORARY_PASSWORD_CHARACTERS))
+                self.assertEqual(len(testloop.typing_usages(password)), len(password))
+
+    def test_a_draw_of_the_pis_own_password_or_of_one_drawn_before_is_drawn_again(self):
+        # Every draw is as short as allowed, and its characters are the next of REPEATED_DRAWS, each a whole password.
+        shortest = checks.TEMPORARY_PASSWORD_SHORTEST
+        characters = iter(character for draw in REPEATED_DRAWS for character in draw * shortest)
+        with unittest.mock.patch.object(checks.secrets, "randbelow", return_value=0), \
+                unittest.mock.patch.object(checks.secrets, "choice", lambda alphabet: next(characters)):
+            drawn = checks.temporary_passwords(DIFFERENT_DRAWS, "a" * shortest)
+        self.assertEqual(drawn, ["b" * shortest, "c" * shortest])
+
+    def test_the_bounds_lie_inside_the_admins(self):
+        # kPasswordShortest and kPasswordLongest in interface/admin-access/password.hpp: `8` and `128`.
+        self.assertGreaterEqual(checks.TEMPORARY_PASSWORD_SHORTEST, 8)
+        self.assertLessEqual(checks.TEMPORARY_PASSWORD_LONGEST, 128)
+
+
+class AdminPasswordCheckTest(QuickWaits):
+    """The admin-password check refuses two entries that differ, sets a new password through the F12 menu, checks the
+    sessions and the passwords over HTTP, and sets the Pi's own password back, also where a step fails. The admin's
+    password and sessions are played by stand-ins for testloop's sign_in(), signed_in() and choose_password(), and the
+    F12 menu by stand-ins for the keys, the mouse and the wait for a note. The menu sets the password typed into New
+    Password once the check waits for CHANGED_NOTE, where CHANGES, and shows each note where its NOTE_SHOWS says so."""
+
+    # The states the menu goes through: no menu before, then twice shown after F12, closed after the Escapes and shown
+    # alone after F12, each time closed after it.
+    STATES = [next_state(), next_state(menu=True), next_state(), next_state(menu=True), next_state(),
+              next_state(menu=True), next_state(), next_state(menu=True), next_state()]
+    # The states that menu_closed() reads after a step that failed with the menu shown: shown, then closed after F12.
+    CLOSED_AFTER_FAILURE = [next_state(menu=True), next_state()]
+    # The states read up to the failure of a step in the first opening of the menu, and of one in the second.
+    FIRST_OPENING = 4
+    SECOND_OPENING = 8
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        self.password = ORIGINAL_PASSWORD
+        self.sessions = set()
+        self.issued = 0
+        self.changes = True
+        self.mismatch_ends_sessions = False
+        self.keeps_sessions = False
+        self.note_shows = {checks.MISMATCH_NOTE: True, checks.CHANGED_NOTE: True}
+        self.sent = self.admin(self.STATES).sent
+        for module, name, value in ((testloop, "key", self.stand_in_admin.key),
+                                    (testloop, "mouse", lambda host, dx, dy, buttons: self.sent.append((dx, dy))),
+                                    (testloop, "wait_for_screen", self.wait_for_screen),
+                                    (testloop, "screenshot", lambda host: SCREEN_PICTURE),
+                                    (testloop, "admin_password", lambda: ORIGINAL_PASSWORD),
+                                    (testloop, "sign_in", self.sign_in),
+                                    (testloop, "signed_in", lambda host, cookie: cookie in self.sessions),
+                                    (testloop, "choose_password", self.choose_password),
+                                    (checks, "temporary_passwords",
+                                     lambda count, original: [FIRST_PASSWORD, SECOND_PASSWORD, TEMPORARY_PASSWORD]),
+                                    (tempfile, "tempdir", self.folder)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+        for kept in (testloop.SESSIONS, testloop.PASSWORDS):
+            emptied = unittest.mock.patch.dict(kept, clear=True)
+            emptied.start()
+            self.addCleanup(emptied.stop)
+
+    def open_session(self):
+        """A new session of the stand-in admin, as a Cookie header."""
+        self.issued += 1
+        cookie = "previously_session=s%d" % self.issued
+        self.sessions.add(cookie)
+        return cookie
+
+    def sign_in(self, host, password):
+        """testloop.sign_in() as the admin answers it: a new session for its PASSWORD, and a refusal otherwise."""
+        if password != self.password:
+            raise testloop.Refused("POST", testloop.SESSION_ROUTE, 403,
+                                   json.dumps({"ok": False, "reason": testloop.REASON_PASSWORD_REFUSED}))
+        return self.open_session()
+
+    def choose_password(self, host, cookie, password):
+        """testloop.choose_password() as the admin answers it: PASSWORD for a session that holds, every session ended
+        and a new one handed out."""
+        if cookie not in self.sessions:
+            raise testloop.Refused("POST", testloop.PASSWORD_ROUTE, 403,
+                                   json.dumps({"ok": False, "reason": testloop.REASON_PASSWORD_REQUIRED}))
+        self.change(password)
+        return self.open_session()
+
+    def change(self, password):
+        """Makes PASSWORD the admin's password and ends every session, unless KEEPS_SESSIONS."""
+        self.password = password
+        if not self.keeps_sessions:
+            self.sessions.clear()
+
+    def typed(self):
+        """What the keys typed into New Password after the last keys to it (checks.keys_to_new_password()), up to the
+        Return that goes on to Repeat Password."""
+        prefix = checks.keys_to_new_password()
+        start = max(index for index in range(len(self.sent)) if self.sent[index:index + len(prefix)] == prefix)
+        characters = checks.TEMPORARY_PASSWORD_CHARACTERS
+        by_usage = dict(zip(testloop.typing_usages(characters), characters))
+        typed = itertools.takewhile(lambda usage: usage != testloop.USAGE_RETURN, self.sent[start + len(prefix):])
+        return "".join(by_usage[usage] for usage in typed)
+
+    def wait_for_screen(self, host, name, seconds):
+        """testloop.wait_for_screen() for a note: the menu changes the password once CHANGED_NOTE is waited for, where
+        CHANGES, a mismatch ends every session where MISMATCH_ENDS_SESSIONS, and the note shows where NOTE_SHOWS says
+        so."""
+        self.sent.append(name)
+        if name == checks.CHANGED_NOTE and self.changes:
+            self.change(self.typed())
+        if name == checks.MISMATCH_NOTE and self.mismatch_ends_sessions:
+            self.sessions.clear()
+        if not self.note_shows[name]:
+            raise testloop.TestLoopError("%s did not show %s within %d s" % (host, name, seconds))
+        return SCREEN_PICTURE
+
+    def opened(self):
+        """What open_menu_with_pointer_home() asks for, in order."""
+        state = testloop.SYSTEM_STATE_ROUTE
+        return ([testloop.USAGE_F12, state] + [testloop.USAGE_ESCAPE] * checks.ESCAPES_TO_CLOSE
+                + [state, testloop.USAGE_F12, state, (-checks.HOME_DISTANCE, -checks.HOME_DISTANCE)])
+
+    def test_a_mismatch_is_refused_a_new_password_is_set_and_the_pis_own_is_set_back(self):
+        text = checks.check_admin_password(PI)
+        state = testloop.SYSTEM_STATE_ROUTE
+        self.assertEqual(self.sent, [state] + self.opened() + checks.keys_to_new_password()
+                         + checks.keys_to_set_password(FIRST_PASSWORD, SECOND_PASSWORD) + [checks.MISMATCH_NOTE]
+                         + [testloop.USAGE_F12, state] + self.opened() + checks.keys_to_new_password()
+                         + checks.keys_to_set_password(TEMPORARY_PASSWORD, TEMPORARY_PASSWORD) + [checks.CHANGED_NOTE]
+                         + [testloop.USAGE_F12, state])
+        self.assertIn('"Passwords do not match."', text)
+        self.assertIn('"Password changed."', text)
+        self.assertTrue(text.endswith("the original password is set back and signs in"), text)
+        self.assertEqual((self.password, testloop.PASSWORDS, testloop.SESSIONS), (ORIGINAL_PASSWORD, {}, {}))
+        self.assertEqual(os.listdir(self.folder), [])
+        for password in (FIRST_PASSWORD, SECOND_PASSWORD, TEMPORARY_PASSWORD):
+            self.assertNotIn(password, text)
+
+    def shown_until_failure(self, states_before):
+        """Has the menu show after the STATES_BEFORE first states until the F12 after a failure closes it: a new
+        StandInAdmin, whose SENT the keys, the mouse and the notes go to for the rest of the test."""
+        self.admin(self.STATES[:states_before] + self.CLOSED_AFTER_FAILURE)
+        self.sent = self.stand_in_admin.sent
+        patched = unittest.mock.patch.object(testloop, "key", self.stand_in_admin.key)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def failure(self, states_before):
+        """The message check_admin_password() fails with where the menu shows after the STATES_BEFORE first states until
+        the F12 after the failure closes it (shown_until_failure()), which SENT has to end with. The Pi's own password
+        has to be the admin's again in the end, and the check's passwords gone."""
+        self.shown_until_failure(states_before)
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_admin_password(PI)
+        message = str(raised.exception)
+        self.assertEqual(self.sent[-2:], [testloop.USAGE_F12, testloop.SYSTEM_STATE_ROUTE])
+        self.assertIn("; the F12 menu was closed; ", message)
+        self.assertEqual((self.password, testloop.PASSWORDS, testloop.SESSIONS), (ORIGINAL_PASSWORD, {}, {}))
+        return message
+
+    def test_a_mismatch_note_that_does_not_show_fails_with_its_screen_kept_and_the_password_unchanged(self):
+        self.note_shows[checks.MISMATCH_NOTE] = False
+        message = self.failure(self.FIRST_OPENING)
+        self.assertIn("did not show %s" % checks.MISMATCH_NOTE, message)
+        self.assertTrue(message.endswith("the original password was never changed and signs in"), message)
+        (kept,) = os.listdir(self.folder)
+        picture = os.path.join(self.folder, kept, checks.NOTE_PICTURE_FILE)
+        self.assertIn(picture, message)
+        with open(picture, "rb") as picture_file:
+            self.assertEqual(picture_file.read(), SCREEN_PICTURE)
+        self.assertNotIn(checks.CHANGED_NOTE, self.sent)
+
+    def test_a_mismatch_that_ends_the_session_fails(self):
+        self.mismatch_ends_sessions = True
+        self.assertIn("the session from before the mismatch ended", self.failure(self.FIRST_OPENING))
+
+    def test_a_changed_note_that_does_not_show_fails_and_the_pis_own_password_is_set_back(self):
+        self.note_shows[checks.CHANGED_NOTE] = False
+        message = self.failure(self.SECOND_OPENING)
+        self.assertIn("did not show %s" % checks.CHANGED_NOTE, message)
+        self.assertTrue(message.endswith("the original password is set back and signs in"), message)
+
+    def test_a_password_the_menu_did_not_change_fails_and_is_left_as_it_is(self):
+        self.changes = False
+        self.note_shows[checks.CHANGED_NOTE] = False
+        self.assertTrue(self.failure(self.SECOND_OPENING).endswith("the original password was never changed and signs in"))
+
+    def test_a_session_from_before_that_still_holds_fails_and_the_pis_own_password_is_set_back(self):
+        self.keeps_sessions = True
+        message = self.failure(self.SECOND_OPENING)
+        self.assertIn("the session from before the new password still holds", message)
+        self.assertTrue(message.endswith("the original password is set back and signs in"), message)
+
+    def test_a_password_that_cannot_be_set_back_says_so(self):
+        self.note_shows[checks.CHANGED_NOTE] = False
+        refusal = testloop.Refused("POST", testloop.PASSWORD_ROUTE, 503, json.dumps({"reason": "password.cannot-be-kept"}))
+        self.shown_until_failure(self.SECOND_OPENING)
+        with unittest.mock.patch.object(testloop, "choose_password", side_effect=refusal), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_admin_password(PI)
+        self.assertIn("the original password could not be set back: %s" % refusal, str(raised.exception))
+        self.assertEqual(testloop.PASSWORDS, {})
+
+    def test_an_error_of_the_check_itself_still_closes_the_menu_and_sets_the_pis_own_password_back(self):
+        self.shown_until_failure(self.SECOND_OPENING)
+        with unittest.mock.patch.object(checks, "require_password_changed", side_effect=KeyError(CHECK_FAULT)), \
+                self.assertRaises(KeyError):
+            checks.check_admin_password(PI)
+        self.assertEqual(self.sent[-2:], [testloop.USAGE_F12, testloop.SYSTEM_STATE_ROUTE])
+        self.assertEqual((self.password, testloop.PASSWORDS), (ORIGINAL_PASSWORD, {}))
+
+    def test_the_check_presses_nothing_where_the_next_does_not_run_in_nextstep(self):
+        for state in (next_state(menu=True), SWITCHED_OFF):
+            self.admin([state])
+            with self.subTest(state=state), unittest.mock.patch.object(testloop, "key") as pressed:
+                with self.assertRaises(checks.CheckFailed):
+                    checks.check_admin_password(PI)
+                pressed.assert_not_called()
+            self.assertEqual(self.password, ORIGINAL_PASSWORD)
 
 
 class SchedulerTest(QuickWaits):
@@ -1823,6 +2098,13 @@ class CommandTest(unittest.TestCase):
         self.assertNotIn("tone", checks.chosen_checks([]))
         self.assertEqual(checks.chosen_checks(["scheduler", "tone", "menu"]), ["menu", "tone", "scheduler"])
         self.assertIs(checks.CHECKS["tone"], checks.check_tone)
+
+    def test_the_admin_password_check_runs_only_where_it_is_named_and_needs_no_quiet_nextstep(self):
+        self.assertNotIn("admin-password", checks.chosen_checks([]))
+        self.assertEqual(checks.chosen_checks(["scheduler", "admin-password", "tone"]),
+                         ["tone", "admin-password", "scheduler"])
+        self.assertIs(checks.CHECKS["admin-password"], checks.check_admin_password)
+        self.assertNotIn("admin-password", checks.QUIET_CHECKS)
 
     def test_the_checks_that_need_the_session_are_given_it(self):
         for name in ("restart",):

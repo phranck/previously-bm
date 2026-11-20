@@ -22,9 +22,9 @@ namespace prvsly::f12 {
 namespace {
 
 /// Each panel's layout, in `PanelId`'s order.
-constexpr std::array<std::reference_wrapper<const PanelLayout>, 7> kPanelLayouts{
+constexpr std::array<std::reference_wrapper<const PanelLayout>, kPanelCount> kPanelLayouts{
     generated::kInfo,    generated::kDisks, generated::kMachine, generated::kStartup,
-    generated::kDisplay, generated::kSound, generated::kNetwork};
+    generated::kDisplay, generated::kSound, generated::kNetwork, generated::kAdministration};
 
 /// A pixel's middle, half a pixel in from its edges.
 constexpr float kPixelMiddle = 0.5F;
@@ -78,7 +78,8 @@ const PanelLayout &QuestionLayout(Action action) {
   // dialogs ask before an eject (dlgSCSI.c, dlgOpticalDisk.c, dlgFloppy.c).
   // Restart Previously and Power Off ask too, as NeXTSTEP shuts down before
   // Previously restarts or the Pi switches off
-  // (emulator/previous/machine/requests.cpp).
+  // (emulator/previous/machine/requests.cpp). Set Password... asks, as the
+  // old password stops working and every browser signs in again.
   switch (action) {
     case Action::RestartNext:
       return generated::kQuestionRestartNext;
@@ -88,6 +89,8 @@ const PanelLayout &QuestionLayout(Action action) {
       return generated::kQuestionPowerOff;
     case Action::Eject:
       return generated::kQuestionEject;
+    case Action::SetAdminPassword:
+      return generated::kQuestionSetAdminPassword;
     default:
       return kNoQuestion;
   }

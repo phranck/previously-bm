@@ -64,8 +64,6 @@ constexpr std::size_t kDotsMax = kTextMax * 3;
 constexpr unsigned kContinuationMask = 0xC0U;
 /// What those bits are in a continuation byte, `0x80`: `10`.
 constexpr unsigned kContinuation = 0x80U;
-/// The menu's entries, as many as `Entries()` gives.
-constexpr std::size_t kMenuEntries = 11;
 /// The kit's picture of a cube, which the Machine panel's shelf and Choose
 /// ROM...'s panel show for the NeXT Computer and the NeXTcubes: `"nextcube"`,
 /// as `--nextcube` names it.
@@ -807,7 +805,7 @@ QuestionButtons QuestionButtonsOf(const PanelLayout &layout, const Question &que
 void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const MenuValues &values, const MenuTexts &texts) {
   canvas.Fill({.left = 0, .top = 0, .width = kPictureWidth, .height = kPictureHeight}, Color565(kit::kDesktop));
 
-  std::array<nextstep::MenuEntry, kMenuEntries> entries{};
+  std::array<nextstep::MenuEntry, kEntryCount> entries{};
   const std::span<const Entry> listed = Entries();
   for (std::size_t at = 0; at < entries.size() && at < listed.size(); at++) {
     At(std::span{entries}, at) = {.text = At(listed, at).label,

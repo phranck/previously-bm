@@ -507,6 +507,7 @@ constexpr std::array kPanels{
     Panel{.id = PanelId::Sound, .title = "Sound", .groups = kSoundGroups, .buttons = kSoundButtons},
     Panel{.id = PanelId::Network, .title = "Network", .groups = kNetworkGroups},
 };
+static_assert(kPanels.size() == kPanelCount, "a panel for each PanelId, in its order");
 
 /// The menu's entries, from the top.
 constexpr std::array kEntries{
@@ -522,6 +523,7 @@ constexpr std::array kEntries{
     Entry{.label = "Power Off", .action = Action::PowerOff},
     Entry{.label = "Hide", .action = Action::Hide},
 };
+static_assert(kEntries.size() == kEntryCount, "an entry for each panel and each of the entries that act");
 
 }  // namespace
 

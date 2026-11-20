@@ -22,7 +22,7 @@ namespace prvsly::f12 {
 namespace {
 
 /// Each panel's layout, in `PanelId`'s order.
-constexpr std::array<std::reference_wrapper<const PanelLayout>, 7> kPanelLayouts{
+constexpr std::array<std::reference_wrapper<const PanelLayout>, kPanelCount> kPanelLayouts{
     generated::kInfo,    generated::kDisks, generated::kMachine, generated::kStartup,
     generated::kDisplay, generated::kSound, generated::kNetwork};
 

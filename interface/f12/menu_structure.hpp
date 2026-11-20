@@ -275,6 +275,10 @@ enum class PanelId : std::uint8_t {
   Network,  ///< How the Pi is connected, Wi-Fi, the web UI, the time zone.
 };
 
+/// How many panels `PanelId` names: one more than its last, `Network`. A
+/// table of every panel's layout has this many rows (`Panels()`).
+constexpr std::size_t kPanelCount = static_cast<std::size_t>(PanelId::Network) + 1;
+
 /**
  * @brief One panel: its groups and its buttons. Its notes, the one under the
  *        groups and those under its switches, are the mockup's words in its
@@ -314,9 +318,18 @@ struct Question {
   bool returns = false;
 };
 
+/// How many of the menu's entries act rather than open a panel: `4`, Restart
+/// NeXT, Restart Previously, Power Off and Hide, the last four.
+constexpr std::size_t kActingEntries = 4;
+
+/// How many entries the menu has: one for each of the `kPanelCount` panels
+/// and the `kActingEntries` after them. A table of every entry, as the
+/// picture's, has this many rows (`Entries()`).
+constexpr std::size_t kEntryCount = kPanelCount + kActingEntries;
+
 /**
  * @brief The menu's entries, from the top.
- * @return The eleven entries: the seven panels from Info to Network, Restart
+ * @return The `kEntryCount` entries: the panels from Info to Network, Restart
  *         NeXT, Restart Previously, Power Off and Hide.
  */
 std::span<const Entry> Entries();

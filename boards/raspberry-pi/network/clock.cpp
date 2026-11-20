@@ -8,7 +8,6 @@
 #include "boards/raspberry-pi/network/clock.hpp"
 
 #include "boards/raspberry-pi/circle/headers.hpp"
-#include "boards/raspberry-pi/circle/task_creation.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/network/log_source.hpp"
 #include "core/network/time_zone.hpp"
@@ -22,7 +21,6 @@
 #include <time.h>
 
 #include <array>
-#include <new>
 
 namespace prvsly {
 
@@ -48,15 +46,11 @@ constexpr std::size_t kTimeZoneNameBytes = 16;
 class ClockTask : public CTask {
 public:
   /**
-   * @brief Registers the task with Circle's scheduler when its stack exists,
-   *        so the scheduler runs it as `"ntp"`.
+   * @brief Registers the task with Circle's scheduler, which runs it, as
+   *        `"ntp"`.
    * @param network The network, which lives as long as the Pi runs.
    */
-  explicit ClockTask(CNetSubSystem *network) : CTask(TASK_STACK_SIZE, FALSE, TaskCreationChecked), m_pNetwork(network) {
-    if (IsValid()) {
-      SetName("ntp");
-    }
-  }
+  explicit ClockTask(CNetSubSystem *network) : m_pNetwork(network) { SetName("ntp"); }
 
   /**
    * @brief Waits for the network, then sets the time now, again after
@@ -115,8 +109,8 @@ bool SetTimeZone(int minutes_east) {
 }
 
 void StartClock(CNetSubSystem *network) {
-  // Circle's scheduler owns a valid task for its whole life.
-  static_cast<void>(CheckTaskCreation(new (std::nothrow) ClockTask(network)));  // NOLINT(cppcoreguidelines-owning-memory): a valid task belongs to the scheduler
+  // Circle's scheduler owns its tasks once they are constructed.
+  new ClockTask(network);  // NOLINT(cppcoreguidelines-owning-memory): the scheduler deletes it when it ends, which it never does
 }
 
 }  // namespace prvsly

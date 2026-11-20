@@ -2,7 +2,8 @@
  * @file tcp_wire.hpp
  * @brief The peer's end of the wire in the TCP tests of Circle's integration.
  *
- * The TCP tests, `tests/circle/tcp_*_test.cpp`, run Circle's real TCP code
+ * The TCP test, `tests/circle/tcp_repeated_syn_test.cpp`, and the socket test,
+ * `tests/circle/socket_send_yield_test.cpp`, run Circle's real TCP code
  * against the fake network layer of `stubs/circle/net/networklayer.h`. This
  * header builds the segments a peer puts on the wire and reads the segments
  * the Pi sent, in the byte order and the header layout of Circle's
@@ -26,7 +27,6 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <optional>
 #include <vector>
 
 namespace prvsly::test::tcp_wire {
@@ -81,14 +81,6 @@ struct WireHeader {
   std::array<u8, kWordBytes> options{};  ///< The MSS option of a SYN; unused in other segments; default all `0`.
 };
 
-/// @brief What a segment from the peer carries besides the numbers of its header.
-struct Extras {
-  /// The MSS option a SYN carries, in bytes; `std::nullopt` for a SYN without the option, which leaves the Pi at the
-  /// MSS of RFC 1122 section 4.2.2.6. Default `kPeerMss`, as a client's SYN carries one. Other segments carry none.
-  std::optional<u16> mss = kPeerMss;
-  std::vector<u8> data;  ///< The bytes after the header; none by default.
-};
-
 /// @brief The part of a sent segment a test looks at.
 struct Segment {
   u16 flags = 0;           ///< Its flags, `kFlag...` ored, only those of `kFlagsRead`; default `0`.
@@ -140,20 +132,16 @@ class Wire {
 
   /// @brief Puts a segment from the peer to the Pi on the wire.
   ///
-  /// A SYN carries the MSS option of `extras`, `kPeerMss` unless it says
-  /// otherwise, as a client's SYN does; every segment advertises
-  /// `kPeerWindow`.
+  /// A SYN carries the MSS option `kPeerMss`, as a client's SYN does; every
+  /// segment advertises `kPeerWindow` and carries no data.
   /// @param source_port The peer's port.
   /// @param destination_port The Pi's port.
   /// @param flags The segment's flags, `kFlag...` ored.
   /// @param sequence The segment's sequence number.
   /// @param acknowledgment The segment's acknowledgment number; `0` when
   /// `kFlagAck` is not set.
-  /// @param extras The MSS option of a SYN and the data after the header; by
-  /// default `kPeerMss` and no data.
-  void Deliver(u16 source_port, u16 destination_port, u16 flags, u32 sequence, u32 acknowledgment,
-               const Extras &extras = {}) {
-    const bool has_mss = (flags & kFlagSyn) != 0 && extras.mss.has_value();
+  void Deliver(u16 source_port, u16 destination_port, u16 flags, u32 sequence, u32 acknowledgment) {
+    const bool has_mss = (flags & kFlagSyn) != 0;
     const unsigned words = has_mss ? kHeaderWordsWithMss : kHeaderWords;
     WireHeader header;
     header.source_port = Swap16(source_port);
@@ -163,15 +151,14 @@ class Wire {
     header.offset_flags = static_cast<u16>((words << kDataOffsetShift) | flags);
     header.window = Swap16(kPeerWindow);
     if (has_mss) {
-      header.options = {kOptionMss, kOptionMssLength, static_cast<u8>(*extras.mss >> kByteShift),
-                        static_cast<u8>(*extras.mss & kByteMask)};
+      header.options = {kOptionMss, kOptionMssLength, static_cast<u8>(kPeerMss >> kByteShift),
+                        static_cast<u8>(kPeerMss & kByteMask)};
     }
     const unsigned header_length = words * kWordBytes;
-    std::vector<u8> segment(header_length + extras.data.size());
+    std::vector<u8> segment(header_length);
     const CIPAddress peer = Peer();
     const CIPAddress own(m_Addresses.own.data());
     std::memcpy(segment.data(), &header, header_length);
-    std::memcpy(segment.data() + header_length, extras.data.data(), extras.data.size());
     CChecksumCalculator checksum(peer, own, IPPROTO_TCP);
     header.checksum = checksum.Calculate(segment.data(), static_cast<unsigned>(segment.size()));
     std::memcpy(segment.data() + offsetof(WireHeader, checksum), &header.checksum, sizeof header.checksum);

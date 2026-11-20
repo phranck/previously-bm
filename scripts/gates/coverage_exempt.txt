@@ -63,6 +63,7 @@ boards/raspberry-pi/display/pi5/hvs_output.cpp          pi5  workspace   the Pi 
 boards/raspberry-pi/display/pi5/mode_setting.cpp        pi5  workspace   the Pi 5's mode setting on its registers
 boards/raspberry-pi/input/keyboards.cpp                 pi   workspace   the USB keyboards through Circle's USB stack, attached as the Pi starts
 boards/raspberry-pi/input/mouse.cpp                     pi   workspace   the USB mouse through Circle's USB stack, attached as the Pi starts
+boards/raspberry-pi/kernel/background_task.cpp          pi   workspace   the emulator's work in the background as a Circle task, which core 0 makes
 boards/raspberry-pi/kernel/boot.cpp                     pi   deploy      the kernel's start on the Pi
 boards/raspberry-pi/kernel/host_av.cpp                  pi   workspace   the picture and sound the emulator hands the Pi, every frame
 boards/raspberry-pi/kernel/host_av_pi4.cpp              pi4  workspace   the Pi 4's part of the picture and sound

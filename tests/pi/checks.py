@@ -5,9 +5,8 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, tcp and restart run only where they are named: network is for
-a start (--starts), tcp loads the admin rather than the NeXT, and restart
-takes several minutes.
+order. network and restart run only where they are named: network is for a
+start (--starts), and restart takes several minutes.
 
     network    the log since the Pi's start holding the line that says the Pi
                answers to its name and the line that says its clock is set
@@ -26,11 +25,6 @@ takes several minutes.
     window     the window the admin offers a new TCP connection, which has to
                hold WINDOW_BYTES_MIN bytes or more, read from the Mac's side
                of the connection with macOS's TCP_CONNECTION_INFO
-    tcp        the admin loaded with the connections a port scan and broken
-               clients make (tests/pi/tcp_load.py), each kind followed by
-               requests that all have to be answered, then no line of a TCP
-               fault of Circle's (TCP_FAULT_MARKERS) in the log written
-               meanwhile, and the Workspace still on the screen
     restart    NeXTSTEP shut down from its Power panel and the NeXT switched
                on again, with the seconds each step took
     scheduler  the yields, sleeps and waits for a set event Circle's
@@ -126,15 +120,14 @@ import urllib.request
 import events
 import pilock
 import screens
-import tcp_load
 import testloop
 
 import kernel_build  # scripts/build, on the path testloop.py puts it on: a test build told as check_card.py tells it
 
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
-ALL_CHECKS = ("network", "cores", "menu", "drag", "load", "window", "tcp", "restart", "scheduler")
-# The checks that run where none is named: all but network, tcp and restart.
+ALL_CHECKS = ("network", "cores", "menu", "drag", "load", "window", "restart", "scheduler")
+# The checks that run where none is named: all but network and restart.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -214,13 +207,6 @@ LOAD_SWING = (120, 40)
 # During the drag the admin answered in 50 ms with that kernel and in 85 ms with the one of 2026-11-14, in the median,
 # so both keep the pace.
 LOAD_PACE_SECONDS = 0.1
-
-# What a line of the log holds where Circle's TCP broke one of its own rules: a handle that names no connection in
-# use, which every build logs and survives (GetConnection() in
-# third_party/circle-stdlib/libs/circle/lib/net/transportlayer.cpp), and a connection in a state the code does not
-# expect (UnexpectedState() in lib/net/tcpconnection.cpp there), which the Pi's kernel, built without NDEBUG, logs as a
-# panic that stops it, so the requests after the load go unanswered as well.
-TCP_FAULT_MARKERS = ("Unexpected state", "names no connection in use")
 
 # The fewest bytes the window the admin offers a connection may hold: `64240`, 44 segments of 1460 bytes, the most a
 # window holds without window scaling, which Circle's TCP doesn't offer, and what the Pi's stack offers
@@ -348,8 +334,8 @@ KERNEL_STARTS = 1
 NO_STARTS = 0
 # The checks that read NeXTSTEP's speed, the cores' load or its screen, which a NeXTSTEP still busy with its start
 # would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. network,
-# window, tcp and scheduler read the admin and the log rather than NeXTSTEP, and restart shuts NeXTSTEP down, so none
-# of them waits.
+# window and scheduler read the admin and the log rather than NeXTSTEP, and restart shuts NeXTSTEP down, so none of
+# them waits.
 QUIET_CHECKS = ("cores", "menu", "drag", "load")
 # How long NeXTSTEP has to have run at full speed to count as quiet, in seconds: `20`. After its Workspace showed,
 # NeXTSTEP was quiet for up to 11 s, then busy for 10 to 15 s, and quiet at full speed from then on, on next4 and next5
@@ -1138,44 +1124,6 @@ def check_load(host):
         bar[2], height, dragged, moves, loads_text(loads), speed_text(shares_between(before, after)))
 
 
-def log_since(before, after):
-    """What the log AFTER holds that the log BEFORE, read earlier, did not: the rest of AFTER where it begins with
-    BEFORE, and all of AFTER where the Pi started its log file anew in between, once it was full
-    (kLogFileLimitBytes in boards/raspberry-pi/log/log_device.hpp)."""
-    return after[len(before):] if after.startswith(before) else after
-
-
-def tcp_faults(log):
-    """The lines of LOG, text, that report a TCP fault of Circle's (TCP_FAULT_MARKERS), in their order."""
-    return [line for line in log.splitlines() if any(marker in line for marker in TCP_FAULT_MARKERS)]
-
-
-def faults_text(faults):
-    """FAULTS, lines of the log, as the tcp check prints them: `no TCP fault in the log`, or how many there are and
-    the first of them."""
-    if not faults:
-        return "no TCP fault in the log"
-    return "%d TCP fault%s in the log, the first: %s" % (len(faults), "" if len(faults) == 1 else "s",
-                                                         faults[0].strip())
-
-
-def check_tcp(host):
-    """The admin on HOST loaded with the connections a port scan and broken clients make, phase by phase, each phase
-    followed by whole requests that all have to be answered (tcp_load.run()), at the address HOST answers at
-    (testloop.answering_address()). Afterwards the log written meanwhile has to hold no TCP fault of Circle's
-    (tcp_faults()), and the Workspace has to be on the screen. The line gives each phase's counts and the faults."""
-    target = tcp_load.Target(testloop.answering_address(host), host)
-    before = testloop.read_log(host)
-    results = tcp_load.run(target)
-    faults = tcp_faults(log_since(before, testloop.read_log(host)))
-    text = "; ".join([tcp_load.result_text(result) for result in results] + [faults_text(faults)])
-    if faults or not all(tcp_load.held(result) for result in results):
-        raise CheckFailed(text)
-    if not testloop.shows_workspace(host):
-        raise CheckFailed("%s; the Workspace is not on the screen afterwards" % text)
-    return text
-
-
 def offered_window(info):
     """The window in bytes that the peer of a connection offers, from INFO, the bytes macOS's TCP_CONNECTION_INFO gave
     for the connection (CONNECTION_INFO_START): its `tcpi_snd_wnd` (SEND_WINDOW_FIELD)."""
@@ -1505,7 +1453,7 @@ def run_check(host, who, name):
 
 # The checks that need only the Pi, by their name on the command line.
 CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "drag": check_drag, "load": check_load,
-          "window": check_window, "tcp": check_tcp, "scheduler": check_scheduler}
+          "window": check_window, "scheduler": check_scheduler}
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).

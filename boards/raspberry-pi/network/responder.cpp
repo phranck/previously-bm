@@ -15,7 +15,6 @@
 
 #include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/circle/headers.hpp"
-#include "boards/raspberry-pi/circle/task_creation.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "core/mdns/message.hpp"
 #include "core/mdns/responder.hpp"
@@ -32,7 +31,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <new>
 #include <span>
 
 namespace prvsly {
@@ -87,11 +85,9 @@ public:
    * @param network The network; it lives as long as the Pi runs.
    * @param hostname The name to answer to; it lives as long as the Pi runs.
    */
-  ResponderTask(CNetSubSystem *network, const char *hostname) : CTask(TASK_STACK_SIZE, FALSE, TaskCreationChecked), m_pNetwork(network), m_Responder(hostname) {
-    if (IsValid()) {
-      SetName("mdns");
-      s_pThis = this;
-    }
+  ResponderTask(CNetSubSystem *network, const char *hostname) : m_pNetwork(network), m_Responder(hostname) {
+    SetName("mdns");
+    s_pThis = this;
   }
 
   ResponderTask(const ResponderTask &) = delete;
@@ -238,9 +234,9 @@ ResponderTask *ResponderTask::s_pThis = nullptr;
 }  // namespace
 
 void StartResponder(CNetSubSystem *network, const char *hostname) {
-  // Circle's scheduler owns a valid task and deletes it once Run() returns
+  // Circle's scheduler owns a task and deletes it once Run() returns
   // (lib/sched/scheduler.cpp, TaskStateTerminated).
-  static_cast<void>(CheckTaskCreation(new (std::nothrow) ResponderTask(network, hostname)));  // NOLINT(cppcoreguidelines-owning-memory): a valid task belongs to the scheduler
+  new ResponderTask(network, hostname);  // NOLINT(cppcoreguidelines-owning-memory): owned by Circle's scheduler, see above
 }
 
 const char *ResponderName() { return ResponderTask::Settled(); }

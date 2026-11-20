@@ -28,7 +28,6 @@
 #include "tests/circle/call_site.hpp"
 
 #include <circle/logger.h>
-#include <circle/memory.h>
 #include <circle/multicore.h>
 #include <circle/sched/mutex.h>
 #include <circle/sched/scheduler.h>
@@ -840,26 +839,6 @@ void TestCallersBeyondTheLimit() {
 }
 
 }  // namespace
-
-/**
- * @brief Takes a task's stack from the host's heap, which `task.cpp` asks for
- *        every task.
- * @param size The bytes to allocate.
- * @param type The heap; unused, the host has one.
- * @param may_fail Whether the caller handles `0`; unused, the host's heap does not fail here.
- * @return The block; `0` if the host has no memory left.
- */
-void *CMemorySystem::HeapAllocate(size_t size, [[maybe_unused]] int type, [[maybe_unused]] boolean may_fail) {
-  return std::malloc(size);  // NOLINT(cppcoreguidelines-no-malloc): pairs with HeapFree()
-}
-
-/**
- * @brief Gives back a block from `HeapAllocate()`.
- * @param block The block.
- */
-void CMemorySystem::HeapFree(void *block) {
-  std::free(block);  // NOLINT(cppcoreguidelines-no-malloc): see HeapAllocate()
-}
 
 /**
  * @brief Stands in for Circle's task switch, an assembly routine that saves

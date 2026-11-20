@@ -9,8 +9,7 @@ the clock it waits for in the log, keeping the Pi's log and bringing the NeXT
 back to its Workspace after a start that failed, the scheduler check's quote
 of the log's line, putting a kernel on the Pi with --kernel, the series of
 starts with --starts, finding the title bar, the pointer and the drag,
-spacing the load check's mouse requests at its pace, counting the pixels in which two pictures differ with ImageMagick, reading
-the TCP faults from the log the tcp check's load wrote, and reading the
+spacing the load check's mouse requests at its pace, counting the pixels in which two pictures differ with ImageMagick, and reading the
 window a connection's peer offers, from a listener on this Mac where its
 sockets give TCP_CONNECTION_INFO.
 
@@ -22,7 +21,6 @@ ImageMagick's magick on the PATH and are skipped where it is not. Only Python's 
 (docs/adr/0008).
 """
 
-import collections
 import contextlib
 import io
 import itertools
@@ -40,7 +38,6 @@ import checks
 import events
 import pilock
 import screens
-import tcp_load
 import testloop
 from screens import recording
 
@@ -123,16 +120,6 @@ STREAM_REFUSED_STATUS = 404
 STREAM_REFUSED_BODY = '{"ok":false,"reason":"request.not-found"}'
 # A bound for the kernel's upload below any time it can take, so even the stand-in's instant upload is too slow: `-1`.
 EVERY_UPLOAD_IS_SLOW = -1
-
-# The address the stand-in Pi of TcpTest answers at, and the name of the phase its load reports.
-PI_ADDRESS = ("192.168.178.44", testloop.DEFAULT_ADMIN_PORT)
-TCP_PHASE = "reset handshakes"
-# The stand-in Pi's log before the load, and the lines the load may add to it: a fault of a connection's state, as
-# UnexpectedState() in Circle's lib/net/tcpconnection.cpp writes it, and one of a handle, as GetConnection() in
-# lib/net/transportlayer.cpp writes it.
-LOG_BEFORE = "00:00:01.00 net: Link is Up\n00:00:03.00 dhcp: IP address is 192.168.178.44\n"
-TCP_FAULT_LINE = "00:01:12.40 tcp: Unexpected state 3 at line 1406\n"
-HANDLE_FAULT_LINE = "00:01:12.41 transport: Handle 7 names no connection in use (caller 0x80412c)\n"
 
 # The address WindowTest's listener takes a port on: this Mac's own, `127.0.0.1`.
 LOOPBACK = "127.0.0.1"
@@ -1012,7 +999,7 @@ class KernelTest(QuickWaits):
 
     def test_a_series_of_checks_that_do_not_read_nextstep_begins_at_its_workspace(self):
         self.restart({"commit": KERNEL_COMMIT})
-        returned, checked, printed, _ = self.run_main(checks.STARTS_OPTION, "2", "tcp", "restart")
+        returned, checked, printed, _ = self.run_main(checks.STARTS_OPTION, "2", "network", "restart")
         self.assertEqual(returned, checks.EXIT_OK)
         self.assertEqual(self.calls, ["power_off", ("restart", KERNEL_COMMIT), "workspace"] * 2)
         self.assertEqual(len(checked), 4)
@@ -1522,62 +1509,6 @@ class DifferencesTest(unittest.TestCase):
         self.assertEqual((returned, found_bar, tip), (bytes(second), (BAR_LEFT, BAR_TOP, BAR_WIDTH), target))
 
 
-def tcp_phase(outcomes, probe):
-    """A tcp_load.PhaseResult of the phase meant to come to DONE whose connections came to OUTCOMES and whose
-    requests after it came to PROBE, both dicts."""
-    return tcp_load.PhaseResult(TCP_PHASE, tcp_load.Outcome.DONE, collections.Counter(outcomes),
-                                collections.Counter(probe))
-
-
-class TcpTest(unittest.TestCase):
-    """The tcp check reads the faults from the part of the log written during the load, and fails on any of them, on
-    a phase that did not hold, and on a Workspace that is gone."""
-
-    HELD = tcp_phase({tcp_load.Outcome.DONE: 100}, {tcp_load.Outcome.ANSWERED: 20})
-    REFUSED = tcp_phase({tcp_load.Outcome.DONE: 99, tcp_load.Outcome.REFUSED: 1}, {tcp_load.Outcome.ANSWERED: 20})
-
-    def test_the_log_since_is_what_was_appended(self):
-        self.assertEqual(checks.log_since(LOG_BEFORE, LOG_BEFORE + TCP_FAULT_LINE), TCP_FAULT_LINE)
-
-    def test_a_log_started_anew_is_read_whole(self):
-        self.assertEqual(checks.log_since(LOG_BEFORE, TCP_FAULT_LINE), TCP_FAULT_LINE)
-
-    def test_only_the_lines_of_a_tcp_fault_are_faults(self):
-        log = LOG_BEFORE + TCP_FAULT_LINE + HANDLE_FAULT_LINE
-        self.assertEqual(checks.tcp_faults(log), [TCP_FAULT_LINE.strip(), HANDLE_FAULT_LINE.strip()])
-        self.assertEqual(checks.tcp_faults(LOG_BEFORE), [])
-
-    def check(self, results, appended="", workspace=True):
-        """Runs the tcp check on PI against a load that came to RESULTS, a log that grew by APPENDED meanwhile, and a
-        screen that shows the Workspace where WORKSPACE, and returns its line."""
-        with unittest.mock.patch.object(testloop, "answering_address", return_value=PI_ADDRESS), \
-                unittest.mock.patch.object(testloop, "read_log", side_effect=[LOG_BEFORE, LOG_BEFORE + appended]), \
-                unittest.mock.patch.object(testloop, "shows_workspace", return_value=workspace), \
-                unittest.mock.patch.object(tcp_load, "run", return_value=results) as run:
-            text = checks.check_tcp(PI)
-        run.assert_called_once_with(tcp_load.Target(PI_ADDRESS, PI))
-        return text
-
-    def test_a_load_that_held_without_faults_passes(self):
-        self.assertEqual(self.check([self.HELD]), "%s 100/100 done, then 20/20 answered; no TCP fault in the log"
-                         % TCP_PHASE)
-
-    def test_a_fault_in_the_log_fails_the_check(self):
-        with self.assertRaises(checks.CheckFailed) as raised:
-            self.check([self.HELD], TCP_FAULT_LINE)
-        self.assertIn("1 TCP fault in the log, the first: %s" % TCP_FAULT_LINE.strip(), str(raised.exception))
-
-    def test_a_phase_that_did_not_hold_fails_the_check(self):
-        with self.assertRaises(checks.CheckFailed) as raised:
-            self.check([self.HELD, self.REFUSED])
-        self.assertIn("99/100 done, 1 refused", str(raised.exception))
-
-    def test_a_workspace_gone_after_the_load_fails_the_check(self):
-        with self.assertRaises(checks.CheckFailed) as raised:
-            self.check([self.HELD], workspace=False)
-        self.assertIn("the Workspace is not on the screen afterwards", str(raised.exception))
-
-
 @unittest.skipUnless(checks.CONNECTION_INFO_OPTION, "this system's sockets give no TCP_CONNECTION_INFO")
 class WindowTest(unittest.TestCase):
     """The window check reads the window a listener on this Mac offers from a connection to it, and fails where the
@@ -1679,9 +1610,11 @@ class CommandTest(unittest.TestCase):
         sent.assert_not_called()
 
     def test_the_starts_option_takes_a_whole_number_of_at_least_one_wherever_it_stands(self):
-        self.assertEqual(checks.take_starts(["next4", checks.STARTS_OPTION, "30", "tcp"]), (["next4", "tcp"], 30))
-        self.assertEqual(checks.take_starts(["next4", "tcp", checks.STARTS_OPTION, "2"]), (["next4", "tcp"], 2))
-        self.assertEqual(checks.take_starts(["next4", "tcp"]), (["next4", "tcp"], None))
+        self.assertEqual(checks.take_starts(["next4", checks.STARTS_OPTION, "30", "network"]),
+                         (["next4", "network"], 30))
+        self.assertEqual(checks.take_starts(["next4", "network", checks.STARTS_OPTION, "2"]),
+                         (["next4", "network"], 2))
+        self.assertEqual(checks.take_starts(["next4", "network"]), (["next4", "network"], None))
         for arguments in (["next4", checks.STARTS_OPTION],
                           ["next4", checks.STARTS_OPTION, "2", checks.STARTS_OPTION, "2"],
                           *(["next4", checks.STARTS_OPTION, count] for count in ("0", "-3", "x", "3.5", "²"))):

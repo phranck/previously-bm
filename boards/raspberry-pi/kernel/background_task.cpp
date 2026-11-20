@@ -8,11 +8,8 @@
 #include "host/system.h"
 
 #include "boards/raspberry-pi/circle/core0_call.hpp"
-#include "boards/raspberry-pi/circle/task_creation.hpp"
 
 #include <circle/sched/task.h>
-
-#include <new>
 
 namespace {
 
@@ -23,11 +20,12 @@ namespace {
 class BackgroundTask : public CTask {
 public:
   /**
-   * @brief Registers the task with Circle's scheduler when its stack exists.
+   * @brief Registers the task with Circle's scheduler, which runs it the
+   *        next time core 0 lets the tasks run.
    * @param function The function, not `NULL`.
    * @param argument What it gets, any.
    */
-  BackgroundTask(void (*function)(void *), void *argument) : CTask(TASK_STACK_SIZE, FALSE, TaskCreationChecked), m_pFunction(function), m_pArgument(argument) {}
+  BackgroundTask(void (*function)(void *), void *argument) : m_pFunction(function), m_pArgument(argument) {}
 
   /** @brief Runs the function, once. */
   void Run() override { m_pFunction(m_pArgument); }
@@ -39,12 +37,14 @@ private:
 
 }  // namespace
 
-// A successful task belongs to Circle's scheduler and is deleted when it ends,
-// which the analyzer can't see.
+// Circle's scheduler owns a task once it is constructed, and deletes it when
+// it ends, which the analyzer can't see. Core 0 makes it, since Circle's
+// scheduler stops the system at a task made on another core.
 // NOLINTBEGIN(cppcoreguidelines-owning-memory,clang-analyzer-cplusplus.NewDeleteLeaks)
 int prvsly_run_in_background(void (*fn)(void *arg), void *arg) {
   return prvsly::EvaluateOnCore0<int>([fn, arg] {
-    return prvsly::CheckTaskCreation(new (std::nothrow) BackgroundTask(fn, arg)) != nullptr ? 1 : 0;
+    static_cast<void>(new BackgroundTask(fn, arg));
+    return 1;
   });
 }
 // NOLINTEND(cppcoreguidelines-owning-memory,clang-analyzer-cplusplus.NewDeleteLeaks)

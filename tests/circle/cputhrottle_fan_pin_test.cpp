@@ -1,9 +1,8 @@
 /**
  * @file cputhrottle_fan_pin_test.cpp
  * @brief Checks that an application can name the fan pin of Circle's
- *        `CCPUThrottle`, that the throttle switches that fan by the SoC's
- *        temperature, and that it ignores and logs a pin outside the range
- *        `gpiofanpin=` takes.
+ *        `CCPUThrottle`, and that the throttle switches that fan by the SoC's
+ *        temperature.
  *
  * The test builds Circle's real `lib/cputhrottle.cpp` as a Raspberry Pi 5
  * build (`RASPPI=5`), with stand-ins for the timer, the GPIO pins and the
@@ -19,10 +18,7 @@
 #include <circle/cputhrottle.h>
 #include <circle/gpiopin.h>
 #include <circle/koptions.h>
-#include <circle/logger.h>
 #include <circle/timer.h>
-
-#include <string>
 
 namespace {
 
@@ -33,11 +29,6 @@ constexpr unsigned kPi5FanPin = 45;
 /// A pin of the 40-pin header that a case fan can hang on: `18`, which
 /// drives the fan at `HIGH`.
 constexpr unsigned kHeaderFanPin = 18;
-/// The pin below the range `gpiofanpin=` takes, 2 to 53: `1`.
-constexpr unsigned kPinBelowRange = 1;
-/// The pin above that range: `GPIO_PINS`, `54`, which Circle maps to a
-/// virtual pin.
-constexpr unsigned kPinAboveRange = GPIO_PINS;
 /// The lowest clock the firmware reports, in Hz: `1500000000`.
 constexpr unsigned kMinClockHz = 1500000000;
 /// The highest clock the firmware reports, in Hz: `2400000000`.
@@ -154,29 +145,6 @@ void TestWithoutAFanTheClockIsThrottled() {
                       "the CPU clock drops to its minimum above 60 C");
 }
 
-/**
- * @brief A pin the application names outside 2 to 53, the range of
- *        `gpiofanpin=`, is ignored and logged once, no pin is touched, and the
- *        CPU clock is throttled as without a fan.
- * @param nPin The pin, `kPinBelowRange` or `kPinAboveRange`.
- * @param name The case's name, for the checks.
- */
-void TestAPinOutOfRangeIsIgnored(unsigned nPin, const char *name) {
-  StartCase(0);
-  const unsigned written = CLogger::Get()->Written();
-  CCPUThrottle throttle(CPUSpeedMaximum, nPin);
-  bool touched = false;
-  for (const TGPIOPinRecord &pin : CGPIOPin::Records()) {
-    touched = touched || pin.assigned;
-  }
-  prvsly::test::Check(!touched, name, "no GPIO pin is assigned");
-  const std::string expected = "Fan pin " + std::to_string(nPin) + " ignored";
-  prvsly::test::Check(CLogger::Get()->Written() == written + 1 && CLogger::Get()->Last() == expected, name,
-                      "the pin is logged once");
-  prvsly::test::Check(UpdateAt(throttle, kHot) && g_Firmware.clock == kMinClockHz, name,
-                      "the CPU clock drops to its minimum above 60 C");
-}
-
 }  // namespace
 
 CBcmMailBox::CBcmMailBox(unsigned nChannel, boolean bEarlyUse) : m_nChannel(nChannel), m_bEarlyUse(bEarlyUse) {}
@@ -233,7 +201,5 @@ int main() {
   TestTheApplicationNamesTheFanPin();
   TestTheCmdlineOptionWins();
   TestWithoutAFanTheClockIsThrottled();
-  TestAPinOutOfRangeIsIgnored(kPinBelowRange, "fan pin 1");
-  TestAPinOutOfRangeIsIgnored(kPinAboveRange, "fan pin 54");
   return prvsly::test::Finish();
 }

@@ -25,16 +25,6 @@ namespace {
 constexpr char32_t kFirstTyped = 0x20;
 /// Delete, the one control character above the space: `0x7F`.
 constexpr char32_t kDelete = 0x7F;
-/// The first code point past Unicode's last: `0x110000`.
-constexpr char32_t kPastUnicode = 0x110000;
-/// The first and the last surrogate, which stand for no character on their
-/// own: `0xD800` and `0xDFFF`.
-constexpr char32_t kFirstSurrogate = 0xD800;
-constexpr char32_t kLastSurrogate = 0xDFFF;  ///< As `kFirstSurrogate`.
-/// A continuation byte's marker and its mask: `0x80` under `0xC0`, which
-/// `MenuValues::Erase()` steps back over to a character's first byte.
-constexpr unsigned kContinuation = 0x80;
-constexpr unsigned kContinuationMask = 0xC0;  ///< As `kContinuation`.
 
 }  // namespace
 
@@ -85,8 +75,7 @@ void MenuValues::ClearText(Setting setting) {
 }
 
 bool MenuValues::Type(const Control &entry, char32_t code_point) {
-  if (code_point < kFirstTyped || code_point == kDelete || code_point >= kPastUnicode ||
-      (code_point >= kFirstSurrogate && code_point <= kLastSurrogate)) {
+  if (code_point < kFirstTyped || code_point == kDelete || !IsScalarValue(code_point)) {
     return false;
   }
   std::array<char, kUtf8BytesMax> bytes{};
@@ -111,9 +100,7 @@ bool MenuValues::Erase(Setting setting) {
   // The last byte, then back over the continuation bytes to the
   // character's first.
   slot.length--;
-  while (slot.length > 0 &&
-         (static_cast<unsigned>(static_cast<unsigned char>(At(std::span{slot.text}, slot.length))) & kContinuationMask) ==
-             kContinuation) {
+  while (slot.length > 0 && IsContinuationByte(At(std::span{slot.text}, slot.length))) {
     slot.length--;
   }
   return true;

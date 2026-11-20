@@ -10,6 +10,7 @@
 #include "core/memory/span_at.hpp"
 #include "core/next/next_choices.hpp"
 #include "core/text/text_line.hpp"
+#include "core/text/utf8.hpp"
 #include "interface/f12/menu_layout.hpp"
 #include "interface/nextstep/browser.hpp"
 #include "interface/nextstep/button.hpp"
@@ -57,13 +58,9 @@ constexpr std::string_view kProductName = "Previously";
 /// What a password entry shows for each character: `"•"`, U+2022, in UTF-8,
 /// as WebKit draws `type="password"`.
 constexpr std::string_view kPasswordDot = "\xE2\x80\xA2";
-/// The most bytes of dots a password's characters take: three a dot for
-/// each of the `kTextMax` characters it may have.
-constexpr std::size_t kDotsMax = kTextMax * 3;
-/// The two bits that tell a UTF-8 continuation byte, `0xC0`.
-constexpr unsigned kContinuationMask = 0xC0U;
-/// What those bits are in a continuation byte, `0x80`: `10`.
-constexpr unsigned kContinuation = 0x80U;
+/// The most bytes of dots a password's characters take: a `kPasswordDot`
+/// for each of the `kTextMax` characters it may have.
+constexpr std::size_t kDotsMax = kTextMax * kPasswordDot.size();
 /// The kit's picture of a cube, which the Machine panel's shelf and Choose
 /// ROM...'s panel show for the NeXT Computer and the NeXTcubes: `"nextcube"`,
 /// as `--nextcube` names it.
@@ -412,15 +409,12 @@ void DrawEntryPart(Canvas &canvas, const Scene &scene, const Part &part) {
   std::string_view text = scene.values->Text(part.setting);
   std::array<char, kDotsMax> dots{};
   if (IsPassword(part.setting)) {
+    // One dot for each character, as many as the dots' room holds.
+    const std::size_t shown = std::min(CountCodePoints(text), dots.size() / kPasswordDot.size());
     std::size_t length = 0;
-    for (const char byte : text) {
-      // One dot for each character: the bytes that begin one, which are
-      // all but UTF-8's continuation bytes.
-      if ((static_cast<unsigned>(static_cast<unsigned char>(byte)) & kContinuationMask) != kContinuation &&
-          length + kPasswordDot.size() <= dots.size()) {
-        std::ranges::copy(kPasswordDot, std::span{dots}.subspan(length).begin());
-        length += kPasswordDot.size();
-      }
+    for (std::size_t dot = 0; dot < shown; ++dot) {
+      std::ranges::copy(kPasswordDot, std::span{dots}.subspan(length).begin());
+      length += kPasswordDot.size();
     }
     text = {dots.data(), length};
   }
@@ -431,7 +425,6 @@ void DrawEntryPart(Canvas &canvas, const Scene &scene, const Part &part) {
                        .caret = focused ? std::optional<std::size_t>{text.size()} : std::nullopt,
                        .focused = focused});
 }
-
 
 /**
  * @brief Draws the Info panel's portrait: its well, the drawing of the board

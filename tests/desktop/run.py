@@ -45,7 +45,9 @@ sys.path.insert(0, os.path.join(ROOT, "scripts", "gates"))
 
 import evidence  # noqa: E402  (scripts/gates: what a run proves for the coverage gate)
 import screens  # noqa: E402  (tests/pi, shared with the Pi's test loop)
-from testloop import USAGE_ESCAPE, USAGE_F10, USAGE_F12, USAGE_RETURN  # noqa: E402  (the keys tests/pi presses too)
+from testloop import (  # noqa: E402  (the keys tests/pi presses too, and the F12 menu's entries and Tabs it walks)
+    ENTRY_DISKS, ENTRY_MACHINE, ENTRY_RESTART_NEXT, ENTRY_SOUND, ENTRY_STARTUP, TABS_TO_NEXT_TONE, USAGE_A, USAGE_DOWN,
+    USAGE_ESCAPE, USAGE_F10, USAGE_F12, USAGE_RETURN, USAGE_RIGHT, USAGE_SPACE, USAGE_TAB, USAGE_UP, downs_to)
 import version  # noqa: E402,I100  (scripts/build, on the path testloop.py gives it: the commit a build is made from)
 import make_environment  # noqa: E402,I100  (scripts/build likewise: a make started without the outer make's variables)
 
@@ -54,26 +56,12 @@ TEST_SECONDS = 120
 DISK_TEST_SECONDS = 600
 ROM_SIZES = (65536, 131072)
 
-# USB HID usages of the keys the tests press.
-USAGE_A = 0x04
-USAGE_DOWN = 0x51
-USAGE_UP = 0x52
-USAGE_RIGHT = 0x4F
-USAGE_TAB = 0x2B  # the F12 menu's next control
-USAGE_SPACE = 0x2C  # the F12 menu's press of the control or button with the focus
+# USB HID usages of the keys only these tests press; the keys tests/pi
+# presses too are testloop's (tests/pi/testloop.py).
 USAGE_POWER = 0x66  # the Pi 400's Fn+F10: the Pi switches off
 USAGE_Y = 0x1C  # the answer to the ROM monitor's "really power down?"
 KEY_HELD_FRAMES = 2
 MENU_KEY_FRAMES = 10  # from one key the menu is given to the next, as the menu tests press them
-# The F12 menu's entries, by their place from the top (kEntries in
-# interface/f12/menu_structure.cpp). A run's first F12 opens the menu with no
-# entry lit, the first Down lights Info (downs_to()), and Return opens the
-# entry lit.
-ENTRY_DISKS = 1
-ENTRY_MACHINE = 2
-ENTRY_STARTUP = 3
-ENTRY_SOUND = 5
-ENTRY_RESTART_NEXT = 7
 # The Tabs from a panel's first control to one of its own, in the order Tab
 # walks them (FocusableOf() in interface/f12/menu_input.hpp): in the Machine
 # panel from the shelf of boards past the models and NeXTdimension, Choose
@@ -231,17 +219,10 @@ def keys(usages_and_frames):
     return "".join(key(usage, frame) for usage, frame in usages_and_frames)
 
 
-def downs_to(entry):
-    """The Down presses that light the F12 menu's entry ENTRY (ENTRY_DISKS and
-    the like) in a menu opened with no entry lit, as a run's first F12 opens
-    it (MenuInput::Open() in interface/f12/menu_input.hpp): one more than its
-    place, as the first lights Info."""
-    return entry + 1
-
-
 def menu_keys(frame, entry, panel_keys, close=True):
     """The keys, from FRAME on and MENU_KEY_FRAMES apart, that open the F12
-    menu, go down to its entry ENTRY (ENTRY_DISKS and the like) and open it
+    menu, which a run's first F12 opens with no entry lit, go down to its
+    entry ENTRY (testloop's ENTRY_DISKS and the like, downs_to()) and open it
     with Return, press each usage of PANEL_KEYS in turn, and close the menu
     with F12, or leave it open where CLOSE is False."""
     usages = [USAGE_F12] + [USAGE_DOWN] * downs_to(entry) + [USAGE_RETURN] + list(panel_keys) + ([USAGE_F12] if close else [])
@@ -758,7 +739,7 @@ def test_sound(simulator, results):
     print("Sound at the NeXT's pitch over the Pi 5's HDMI (48 kHz, 32 ms at a time)")
     # Tab past the volume and the output to Play NeXT Tone, and Space plays it
     # while the menu stays open.
-    script = (menu_keys(300, ENTRY_SOUND, [USAGE_TAB, USAGE_TAB], close=False) +
+    script = (menu_keys(300, ENTRY_SOUND, [USAGE_TAB] * TABS_TO_NEXT_TONE, close=False) +
               "420 audio\n" + key(USAGE_SPACE, 430) + "800 audio\n801 quit\n")
     tone = simulator.run("tone", script, environment={"PRVSLY_SIM_RATE": TONE_RATE, "PRVSLY_SIM_CHUNK": TONE_CHUNK})
     results.check(tone.logged(r"test tone, 440 Hz at 44100 Hz .the NeXT's way."), "tone", "the tone played the NeXT's way")

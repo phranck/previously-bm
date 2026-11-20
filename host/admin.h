@@ -1,11 +1,11 @@
 /**
  * @file admin.h
- * @brief The HTTP admin's start counter, as the F12 menu's Network panel reads
- *        and resets it.
+ * @brief The HTTP admin's start counter, as the F12 menu's Administration
+ *        panel reads and resets it.
  *
  * The counter is `PRVSLY_ADMIN_STARTS_FILE` in the card's root, `starts=N`
- * (`interface/admin-frame/start_guard.hpp`). The Network panel shows the web
- * UI switched off while the count keeps the admin off
+ * (`interface/admin-frame/start_guard.hpp`). The Administration panel shows
+ * the web UI switched off while the count keeps the admin off
  * (`admin::HeldOffByStarts()`), and switching the web UI on resets the count
  * (`AdminStartsToReset()` in `interface/f12/menu_settings.hpp`). The Pi
  * answers both with the admin's own reading of the file and its one reset,

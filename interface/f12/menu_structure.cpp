@@ -457,14 +457,8 @@ constexpr std::array kAddress{
 constexpr std::array kConnection{
     Control{.kind = Kind::Radio, .setting = Setting::Connection, .effect = Effect::AfterRestart, .options = kConnections},
 };
-/// The web UI, UTCP, its address at each start, and the time zone.
-constexpr std::array kWebUiAndTime{
-    Control{.kind = Kind::Switch, .label = "Activate Web UI", .setting = Setting::WebUi, .effect = Effect::AfterRestart},
-    Control{.kind = Kind::Switch, .label = "UTCP", .setting = Setting::Utcp, .effect = Effect::AtOnce},
-    Control{.kind = Kind::Switch,
-            .label = "Show Address at Start",
-            .setting = Setting::AdminAddress,
-            .effect = Effect::AfterRestart},
+/// The time zone.
+constexpr std::array kTime{
     Control{.kind = Kind::Stepper,
             .label = "Time Zone",
             .setting = Setting::TimeZone,
@@ -484,20 +478,59 @@ constexpr std::array kWifi{
             .setting = Setting::WifiCountry,
             .effect = Effect::AfterRestart,
             .length_max = kWifiCountryBytes},
-    Control{.kind = Kind::Entry, .label = "Password", .setting = Setting::WifiPassword, .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Entry,
+            .label = "Password",
+            .setting = Setting::WifiPassword,
+            .effect = Effect::AfterRestart,
+            .length_max = kWifiPasswordBytesMax},
     Control{.kind = Kind::Button, .label = "Scan", .effect = Effect::Action, .action = Action::ScanWifi},
 };
 /// The Network panel's groups.
 constexpr std::array kNetworkGroups{
     Group{.controls = kAddress},
     Group{.legend = "Connection", .controls = kConnection},
-    Group{.legend = "Web UI and Time", .controls = kWebUiAndTime},
+    Group{.legend = "Time", .controls = kTime},
     Group{.legend = "Wi-Fi", .controls = kWifi},
+};
+
+// --- Administration ---------------------------------------------------------
+
+/// How the admin is reached: the web UI and its address at each start, which
+/// Previously takes after it restarts, and UTCP, which it takes at once.
+constexpr std::array kRemoteControl{
+    Control{.kind = Kind::Switch, .label = "Activate Web UI", .setting = Setting::WebUi, .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Switch,
+            .label = "Show Address at Start",
+            .setting = Setting::AdminAddress,
+            .effect = Effect::AfterRestart},
+    Control{.kind = Kind::Switch, .label = "UTCP", .setting = Setting::Utcp, .effect = Effect::AtOnce},
+};
+/// The admin password typed twice, each entry bounded as the admin bounds a
+/// password, and the button that sets it, which asks first. The entries hold
+/// no setting, so a change of them does nothing until the button is pressed.
+constexpr std::array kAdminPassword{
+    Control{.kind = Kind::Entry,
+            .label = "New Password",
+            .setting = Setting::AdminPassword,
+            .length_max = admin::kPasswordBytesMax,
+            .code_points_max = admin::kPasswordLongest},
+    Control{.kind = Kind::Entry,
+            .label = "Repeat Password",
+            .setting = Setting::AdminPasswordAgain,
+            .length_max = admin::kPasswordBytesMax,
+            .code_points_max = admin::kPasswordLongest},
+    Control{.kind = Kind::Button, .label = "Set Password...", .effect = Effect::Action, .action = Action::SetAdminPassword},
+};
+/// The Administration panel's groups, side by side as the mockup has them:
+/// the remote control and the admin password.
+constexpr std::array kAdministrationGroups{
+    Group{.legend = "Remote Control", .controls = kRemoteControl},
+    Group{.legend = "Admin Password", .controls = kAdminPassword},
 };
 
 // --- The panels, the menu and its questions ---------------------------------
 
-/// The seven panels, in the menu's order.
+/// The panels, in the menu's order.
 constexpr std::array kPanels{
     Panel{.id = PanelId::Info, .title = "Info", .groups = kInfoGroups},
     Panel{.id = PanelId::Disks, .title = "Disks", .groups = kDisksGroups, .buttons = kDisksButtons},
@@ -506,6 +539,7 @@ constexpr std::array kPanels{
     Panel{.id = PanelId::Display, .title = "Display", .groups = kDisplayGroups},
     Panel{.id = PanelId::Sound, .title = "Sound", .groups = kSoundGroups, .buttons = kSoundButtons},
     Panel{.id = PanelId::Network, .title = "Network", .groups = kNetworkGroups},
+    Panel{.id = PanelId::Administration, .title = "Administration", .groups = kAdministrationGroups},
 };
 static_assert(kPanels.size() == kPanelCount, "a panel for each PanelId, in its order");
 
@@ -518,6 +552,7 @@ constexpr std::array kEntries{
     Entry{.label = "Display...", .opens = PanelId::Display},
     Entry{.label = "Sound...", .opens = PanelId::Sound},
     Entry{.label = "Network...", .opens = PanelId::Network},
+    Entry{.label = "Administration...", .opens = PanelId::Administration},
     Entry{.label = "Restart NeXT", .action = Action::RestartNext},
     Entry{.label = "Restart Previously", .action = Action::RestartPreviously},
     Entry{.label = "Power Off", .action = Action::PowerOff},
@@ -532,6 +567,18 @@ std::span<const Entry> Entries() { return kEntries; }
 std::span<const Panel> Panels() { return kPanels; }
 
 const Panel &PanelOf(PanelId id) { return At(std::span{kPanels}, static_cast<std::size_t>(id)); }
+
+const Control *ControlOf(PanelId panel, Setting setting) {
+  const Control *found = nullptr;
+  for (const Group &group : PanelOf(panel).groups) {
+    for (const Control &control : group.controls) {
+      if (control.setting == setting && (found == nullptr || control.kind != Kind::Reading)) {
+        found = &control;
+      }
+    }
+  }
+  return found;
+}
 
 std::span<const std::string_view> DriveNames() { return kDrives; }
 

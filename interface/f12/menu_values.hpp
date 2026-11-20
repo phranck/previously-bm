@@ -75,15 +75,25 @@ public:
   bool SetText(Setting setting, std::string_view text);
 
   /**
+   * @brief Overwrites every byte an entry's text can hold with zeroes and
+   *        makes it empty, so a password typed into it is not left in
+   *        memory (`ClearTextSecurely()`).
+   * @param setting The value, any.
+   */
+  void ClearText(Setting setting);
+
+  /**
    * @brief Types a character at the end of an entry's text.
-   * @param entry The entry: its value (`Control::setting`) and the most bytes
+   * @param entry The entry: its value (`Control::setting`), the most bytes
    *        its text takes (`Control::length_max`), of which more than
-   *        `kTextMax` takes `kTextMax`.
+   *        `kTextMax` takes `kTextMax`, and the most code points it takes
+   *        (`Control::code_points_max`), `0` for no count.
    * @param code_point The character, a Unicode code point from `0x20`, below
    *        `0x110000` and not a surrogate.
    * @return `true` once it is added as UTF-8; `false` for a control
-   *         character, an invalid code point, or no room left in the entry's
-   *         bytes for all of the character, which leave the text as it was.
+   *         character, an invalid code point, no room left in the entry's
+   *         bytes for all of the character, or an entry that holds its most
+   *         code points already, which leave the text as it was.
    */
   bool Type(const Control &entry, char32_t code_point);
 

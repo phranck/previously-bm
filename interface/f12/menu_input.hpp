@@ -103,7 +103,9 @@ struct KeyPress {
 };
 
 /// The most controls of one panel that take the focus: `16`, more than the
-/// Network panel's nine, which has the most.
+/// Machine panel's eleven with a NeXTdimension and the Startup panel's
+/// eleven, which have the most (`TestShownControls()` in
+/// `menu_input_test.cpp` checks every panel against it).
 constexpr std::size_t kMaxFocusable = 16;
 
 /** @brief The controls of a panel that take the focus, in Tab's order. */
@@ -152,15 +154,6 @@ bool IsEnabled(const Control &control, const MenuValues &values);
  *         takes.
  */
 std::size_t Offered(const Control &control, const MenuValues &values);
-
-/**
- * @brief The control of a panel that shows a value.
- * @param panel The panel.
- * @param setting The value, other than `Setting::None`.
- * @return The control that changes it, or where none does, the reading of
- *         it; none where the panel has neither.
- */
-const Control *ControlOf(PanelId panel, Setting setting);
 
 /**
  * @brief The button of a panel that does an action.

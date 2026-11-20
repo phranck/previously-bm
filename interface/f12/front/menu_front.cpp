@@ -452,10 +452,10 @@ void ApplyChange(Setting changed) {
   }
 }
 
-/** @brief Fills the Startup panel's boot screen and the Display, Sound and
- *         Network panels' values from Previously's own settings, the
- *         emulator's volume and the Wi-Fi file, as the menu opens
- *         (`NetworkPanel::Show()`). */
+/** @brief Fills the Startup panel's boot screen and the Display, Sound,
+ *         Network and Administration panels' values from Previously's own
+ *         settings, the emulator's volume and the Wi-Fi file, as the menu
+ *         opens (`NetworkPanel::Show()`). */
 void ShowPreviouslySettings() {
   MenuValues &values = s_Menu.values;
   s_Menu.network.Show(values);

@@ -229,6 +229,28 @@ std::string_view ReadingOf(const Scene &scene, const Part &part) {
 }
 
 /**
+ * @brief A note's words.
+ * @param scene The values and the texts.
+ * @param part The note.
+ * @return For a note bound to a value, the words the running machine gives
+ *         for it (`MenuTexts::notes`), as how the admin password's request
+ *         stands; where it gives none, a switch's words for off while the
+ *         switch is off; the mockup's words otherwise, for the panel's note
+ *         and for a bound note without words for off, as the admin
+ *         password's rule.
+ */
+std::string_view NoteOf(const Scene &scene, const Part &part) {
+  if (part.setting == Setting::None) {
+    return part.text;
+  }
+  const std::string_view given = At(std::span{scene.texts->notes}, static_cast<std::size_t>(part.setting));
+  if (!given.empty()) {
+    return given;
+  }
+  return part.off_text.empty() || scene.values->On(part.setting) ? part.text : part.off_text;
+}
+
+/**
  * @brief Draws a group: its groove and its legend, the chosen drive's name
  *        for the Disks panel's drive group.
  * @param canvas Where.
@@ -369,6 +391,17 @@ void DrawListPart(Canvas &canvas, const Scene &scene, const Part &part) {
 }
 
 /**
+ * @brief Whether an entry holds a password, which it shows as dots, as WebKit
+ *        draws `type="password"`.
+ * @param setting The entry's value.
+ * @return `true` for the Wi-Fi password and both admin password entries;
+ *         `false` for every other value.
+ */
+constexpr bool IsPassword(Setting setting) {
+  return setting == Setting::WifiPassword || setting == Setting::AdminPassword || setting == Setting::AdminPasswordAgain;
+}
+
+/**
  * @brief Draws a text entry, its words in dots for a password, and its
  *        insertion point at the end while the keyboard is at it.
  * @param canvas Where.
@@ -378,7 +411,7 @@ void DrawListPart(Canvas &canvas, const Scene &scene, const Part &part) {
 void DrawEntryPart(Canvas &canvas, const Scene &scene, const Part &part) {
   std::string_view text = scene.values->Text(part.setting);
   std::array<char, kDotsMax> dots{};
-  if (part.setting == Setting::WifiPassword) {
+  if (IsPassword(part.setting)) {
     std::size_t length = 0;
     for (const char byte : text) {
       // One dot for each character: the bytes that begin one, which are
@@ -601,8 +634,7 @@ void DrawPart(Canvas &canvas, const Scene &scene, const Part &part) {
       DrawButtonPart(canvas, scene, part);
       break;
     case PartKind::Note:
-      // A switch's note says what the switch does as it stands.
-      DrawNote(canvas, part.box, part.setting == Setting::None || scene.values->On(part.setting) ? part.text : part.off_text);
+      DrawNote(canvas, part.box, NoteOf(scene, part));
       break;
     case PartKind::Portrait:
       DrawPortraitPart(canvas, scene, part);

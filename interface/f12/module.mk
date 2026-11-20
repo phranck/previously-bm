@@ -3,18 +3,18 @@
 MODULES += interface/f12
 interface/f12.interface := interface/f12/menu_input.hpp interface/f12/menu_layout.hpp interface/f12/menu_message.hpp interface/f12/menu_picture.hpp interface/f12/menu_pointer.hpp interface/f12/menu_settings.hpp interface/f12/menu_structure.hpp interface/f12/menu_target.hpp interface/f12/menu_values.hpp interface/f12/wifi_file.hpp interface/f12/notification_layout.hpp interface/f12/notifications.hpp interface/f12/notification_picture.hpp
 interface/f12.sources := interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_message.cpp interface/f12/menu_picture.cpp interface/f12/menu_pointer.cpp interface/f12/menu_settings.cpp interface/f12/menu_structure.cpp interface/f12/menu_target.cpp interface/f12/menu_values.cpp interface/f12/wifi_file.cpp interface/f12/notification_layout.cpp interface/f12/notifications.cpp interface/f12/notification_picture.cpp interface/f12/notification_front.cpp
-interface/f12.depends := core/concurrency core/input core/memory core/network core/next core/numbers core/settings core/storage core/text emulator/previous/machine host interface/admin-machine interface/nextstep
+interface/f12.depends := core/concurrency core/input core/memory core/network core/next core/numbers core/settings core/storage core/text emulator/previous/machine host interface/admin-access interface/admin-machine interface/nextstep
 interface/f12.test_depends := core/testing interface/admin-frame
 interface/f12.tests := interface/f12/menu_input_test interface/f12/menu_layout_test interface/f12/menu_message_test interface/f12/menu_picture_test interface/f12/menu_pointer_test interface/f12/menu_settings_test interface/f12/menu_structure_test interface/f12/menu_target_test interface/f12/wifi_file_test interface/f12/notification_layout_test interface/f12/notifications_test interface/f12/notification_picture_test interface/f12/notification_front_test interface/f12/utcp_switch_test interface/f12/utcp_switch_release_test
 # What the menu's input needs to choose from: the card's disk images (core/next/next_browser.hpp) and the sizes of a blank disk (core/next/next_blanks.hpp).
 interface/f12/choose_sources := core/next/next_blanks.cpp core/next/next_browser.cpp core/next/next_folder.cpp core/next/next_images.cpp core/next/next_rows.cpp core/text/any_case.cpp
 interface/f12/menu_structure_test.sources := interface/f12/menu_structure_test.cpp interface/f12/menu_structure.cpp
-interface/f12/menu_input_test.sources = interface/f12/menu_input_test.cpp interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp $(interface/f12/choose_sources)
+interface/f12/menu_input_test.sources = interface/f12/menu_input_test.cpp interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp core/text/utf8.cpp $(interface/f12/choose_sources)
 interface/f12/menu_layout_test.sources := interface/f12/menu_layout_test.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp
 interface/f12/wifi_file_test.sources := interface/f12/wifi_file_test.cpp interface/f12/wifi_file.cpp core/storage/shared_files.cpp core/network/wifi_config.cpp core/storage/open_file.cpp core/text/span_writer.cpp
 interface/f12/notification_layout_test.sources := interface/f12/notification_layout_test.cpp interface/f12/notification_layout.cpp
 interface/f12/menu_pointer_test.sources := interface/f12/menu_pointer_test.cpp interface/f12/menu_pointer.cpp
-interface/f12/menu_settings_test.sources = interface/f12/menu_settings_test.cpp interface/f12/menu_settings.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp core/network/wifi_config.cpp interface/admin-frame/start_guard.cpp core/next/next_images.cpp core/text/span_writer.cpp core/text/text_line.cpp interface/admin-machine/previous_config.cpp $(interface/admin-machine/settings_sources)
+interface/f12/menu_settings_test.sources = interface/f12/menu_settings_test.cpp interface/f12/menu_settings.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp core/text/utf8.cpp core/network/wifi_config.cpp interface/admin-frame/start_guard.cpp core/next/next_images.cpp core/text/span_writer.cpp core/text/text_line.cpp interface/admin-machine/previous_config.cpp $(interface/admin-machine/settings_sources)
 # What draws the menu, which its picture's test and its clicks' test build
 # on. Expanded when a rule is made, since interface/nextstep/module.mk is
 # read after this one.
@@ -38,7 +38,7 @@ interface/f12/notification_picture_test.flags := -isystem third_party/stb
 interface/f12/notification_front_test.flags := -isystem third_party/stb
 
 # Both sides of the UTCP switch, and the test-build behavior everywhere else.
-interface/f12/utcp_switch_sources = interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp $(interface/f12/choose_sources)
+interface/f12/utcp_switch_sources = interface/f12/menu_input.cpp interface/f12/menu_layout.cpp interface/f12/menu_structure.cpp interface/f12/menu_values.cpp core/text/utf8.cpp $(interface/f12/choose_sources)
 interface/f12/utcp_switch_test.sources = interface/f12/utcp_switch_test.cpp $(interface/f12/utcp_switch_sources)
 interface/f12/utcp_switch_release_test.sources = interface/f12/utcp_switch_release_test.cpp $(interface/f12/utcp_switch_sources)
 $(foreach test,$(filter-out interface/f12/utcp_switch_release_test,$(interface/f12.tests)),$(eval $(test).flags += -DPRVSLY_TEST_API=1))

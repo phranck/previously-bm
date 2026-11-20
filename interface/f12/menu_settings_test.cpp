@@ -472,14 +472,20 @@ void TestNetworkShown() {
   Check(chosen.name == "Home" && chosen.password == "secret password" && chosen.country == "AT", kName,
         "which come back as the Wi-Fi file to write");
   f12::NetworkSettings none{};
-  const std::string long_password(f12::kTextMax + 1, '1');
+  // One byte more than the Wi-Fi password's entry holds, which is far less
+  // than an entry of the admin password holds (`f12::kTextMax`).
+  const std::string long_password(prvsly::kWifiPasswordBytesMax + 1, '1');
   none.wifi.password = long_password;
   f12::ShowNetworkSettings(none, values);
   Check(values.Choice(f12::Setting::Connection) == 0 && values.On(f12::Setting::WebUi) && values.On(f12::Setting::AdminAddress) &&
             values.On(f12::Setting::Utcp) && values.Text(f12::Setting::WifiPassword).empty() &&
             values.Choice(f12::Setting::TimeZone) == 12 && values.Text(f12::Setting::WifiName).empty() &&
             values.Text(f12::Setting::WifiCountry) == prvsly::kWifiCountryDefault,
-        kName, "the defaults show off, the web UI and its address at start on, UTC and no network, and a password too long for an entry none");
+        kName, "the defaults show off, the web UI and its address at start on, UTC and no network, and a password too long for its entry none");
+  const std::string longest_password(prvsly::kWifiPasswordBytesMax, '1');
+  none.wifi.password = longest_password;
+  f12::ShowNetworkSettings(none, values);
+  Check(values.Text(f12::Setting::WifiPassword) == longest_password, kName, "a password as long as its entry holds shows whole");
 }
 
 void TestNetworks() {

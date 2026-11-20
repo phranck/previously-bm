@@ -4,7 +4,8 @@
 // Tests the F12 menu's picture (interface/f12/menu_picture.hpp): the desk
 // round the menu, the lit entry, a panel opened beside it, a radio group's
 // choice, the controls left out for the drive chosen and without the
-// resolution choice, a password drawn as dots, each network's note beside
+// resolution choice, a password drawn as dots, the admin password's two
+// entries as dots and the note under them, each network's note beside
 // its name and the rows a panel's list shows, the question with its focus
 // on Cancel first, a disabled button and Write Protected disabled for the
 // disk the NeXT starts from, the shelf of boards with the processor each has
@@ -59,7 +60,8 @@ constexpr int kMachine = 2;       ///< As `kDisks`.
 constexpr int kStartup = 3;       ///< As `kDisks`.
 constexpr int kDisplay = 4;       ///< As `kDisks`.
 constexpr int kNetwork = 6;       ///< As `kDisks`.
-constexpr int kRestartNext = 7;   ///< As `kDisks`.
+constexpr int kAdministration = 7;  ///< As `kDisks`.
+constexpr int kRestartNext = 8;   ///< As `kDisks`.
 /// The first optical drive's row in the Disks panel's list.
 constexpr int kOpticalDrive = 7;
 /// How many rows of sizes New Blank Disk... shows at once: the list's view is 116 pixels high.
@@ -281,6 +283,37 @@ void TestEntries() {
   values.SetText(f12::Setting::WifiPassword, "abc");
   Check(DifferIn(second, Draw(input, values), BoxOf(layout, f12::PartKind::Entry, f12::Setting::WifiPassword, -1)), kName,
         "and a dot more for a character more");
+}
+
+/** @brief The Administration panel draws both admin passwords as dots, and the note under the first says the rule or the request's status. */
+void TestAdminPasswordEntries() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kAdministration);
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Administration, false);
+  const f12::Box first_entry = BoxOf(layout, f12::PartKind::Entry, f12::Setting::AdminPassword, -1);
+  const f12::Box again_entry = BoxOf(layout, f12::PartKind::Entry, f12::Setting::AdminPasswordAgain, -1);
+  values.SetText(f12::Setting::AdminPassword, "ab");
+  values.SetText(f12::Setting::AdminPasswordAgain, "ab");
+  const Picture first = Draw(input, values);
+  values.SetText(f12::Setting::AdminPassword, "cd");
+  values.SetText(f12::Setting::AdminPasswordAgain, "cd");
+  const Picture second = Draw(input, values);
+  Check(first_entry.width > 0.0F && again_entry.width > 0.0F && !DifferIn(first, second, first_entry) &&
+            !DifferIn(first, second, again_entry),
+        kName, "both admin passwords are drawn as one dot a character, whatever they are");
+  values.SetText(f12::Setting::AdminPassword, "abc");
+  const Picture longer = Draw(input, values);
+  Check(DifferIn(second, longer, first_entry) && !DifferIn(second, longer, again_entry), kName,
+        "and the first gains a dot for a character more, the second staying as it was");
+
+  const f12::Box note = BoxOf(layout, f12::PartKind::Note, f12::Setting::AdminPassword, -1);
+  Check(note.width > 0.0F && CountColor(longer, note, prvsly::nextstep::Color565(kit::kBlack)) > 0, kName,
+        "the note under the first entry shows the password's rule before any request");
+  f12::MenuTexts status;
+  prvsly::At(std::span{status.notes}, static_cast<std::size_t>(f12::Setting::AdminPassword)) = "Password changed.";
+  Check(DifferIn(longer, Draw(input, values, status), note), kName, "and the request's status in its place");
 }
 
 void TestNetworks() {
@@ -667,14 +700,11 @@ void TestTimeZone() {
   f12::MenuInput input(values);
   input.Open();
   OpenEntry(input, kNetwork);
-  Press(input, PRVSLY_USAGE_TAB);
-  Press(input, PRVSLY_USAGE_TAB);
-  Press(input, PRVSLY_USAGE_TAB);
-  const Picture address = Draw(input, values);
+  const Picture connection = Draw(input, values);
   Press(input, PRVSLY_USAGE_TAB);
   const Picture zone = Draw(input, values);
-  Check(DifferIn(address, zone,Around(BoxOf(f12::LayoutOf(f12::PanelId::Network, false), f12::PartKind::Reading, f12::Setting::TimeZone, -1))),
-        kName, "the keyboard's ring goes round the time zone while it steps");
+  Check(DifferIn(connection, zone, Around(BoxOf(f12::LayoutOf(f12::PanelId::Network, false), f12::PartKind::Reading, f12::Setting::TimeZone, -1))),
+        kName, "the keyboard's ring goes round the time zone while it steps, one Tab after the connection");
 }
 
 void TestLongReading() {
@@ -751,6 +781,7 @@ int main() {
   TestRadios();
   TestShownControls();
   TestEntries();
+  TestAdminPasswordEntries();
   TestNetworks();
   TestQuestion();
   TestChooser();

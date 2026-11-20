@@ -44,10 +44,11 @@ public:
   explicit NetworkPanel(const char *wifi_path = PRVSLY_WIFI_CONFIG_PATH) noexcept : m_pWifiPath(wifi_path) {}
 
   /**
-   * @brief Fills the panel's values as the menu opens: from Previously's own
-   *        settings, the HTTP admin's start counter where the admin is wanted,
-   *        and the Wi-Fi file, and its list from the last scan. Nothing
-   *        counts as changed afterwards.
+   * @brief Fills the panel's values, and the Administration panel's
+   *        switches, as the menu opens: from Previously's own settings, the
+   *        HTTP admin's start counter where the admin is wanted, and the
+   *        Wi-Fi file, and its list from the last scan. Nothing counts as
+   *        changed afterwards.
    * @param values Where they go (`ShowNetworkSettings()`, `ShowNetworks()`).
    */
   void Show(MenuValues &values);
@@ -79,7 +80,8 @@ public:
    *        where the Pi could not join the network they name (`WifiFault()`),
    *        or where the card took no file, so a Pi reached over Ethernet is
    *        still reached after it restarts. The HTTP admin's start counter is
-   *        set back where the web UI was switched on (`AdminStartsToReset()`).
+   *        set back where the Administration panel's web UI was switched on
+   *        (`AdminStartsToReset()`).
    *        The log hears of what was not written. Nothing counts as changed
    *        afterwards.
    * @param values The values, as the menu leaves them.

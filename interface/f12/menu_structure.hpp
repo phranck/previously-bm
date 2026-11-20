@@ -3,9 +3,10 @@
  * @brief The F12 menu as data: its entries, its panels, their groups and
  *        controls, and the questions it asks.
  *
- * The structure is the menu phranck approved on October 30, 2026
- * (`docs/f12-mockup/desk.html`): a menu of eleven entries at the upper left,
- * seven of which open a panel beside it, and one of which, Restart NeXT,
+ * The structure is the menu phranck approved on October 30, 2026, with the
+ * Administration panel he approved on November 20, 2026
+ * (`docs/f12-mockup/desk.html`): a menu of twelve entries at the upper left,
+ * eight of which open a panel beside it, and one of which, Restart NeXT,
  * asks an attention panel first, as the Disks panel's Eject does. Each
  * control names the value it reads and writes (`Setting`)
  * and what a change does (`Effect`), and leaves where the value lives to the
@@ -23,6 +24,7 @@
 
 #include "core/network/wifi_config.hpp"
 #include "core/next/next_choices.hpp"
+#include "interface/admin-access/password.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -32,10 +34,11 @@
 
 namespace prvsly::f12 {
 
-/// The most bytes an entry's text holds: `63`, `kWifiPasswordBytesMax`, the
-/// longest Wi-Fi password, and more than a network's name or a country code
-/// take (`Control::length_max`).
-constexpr std::size_t kTextMax = kWifiPasswordBytesMax;
+/// The most bytes an entry's text holds: `512`, `admin::kPasswordBytesMax`,
+/// the longest admin password with every code point in UTF-8's widest form,
+/// and more than a Wi-Fi password, a network's name or a country code take
+/// (`Control::length_max`).
+constexpr std::size_t kTextMax = admin::kPasswordBytesMax;
 
 /// The time zone farthest west the Network panel's stepper offers, in whole
 /// hours east of UTC: `-12`, UTC-12, its first step.
@@ -58,8 +61,9 @@ enum class Effect : std::uint8_t {
   /// optical disk or a floppy: what a disk change does depends on the drive.
   RestartsNextForHardDisk,
   /// Previously takes the change after it restarts: the sound output, the
-  /// boot screen and the Network panel's connection, web UI, address and time
-  /// zone are read once, as it starts. UTCP uses `AtOnce` instead.
+  /// boot screen, the Network panel's connection and time zone, and the
+  /// Administration panel's web UI and its address are read once, as it
+  /// starts. The Administration panel's UTCP uses `AtOnce` instead.
   AfterRestart,
   /// A button, which does something and holds no value (`Action`).
   Action,
@@ -161,12 +165,16 @@ enum class Setting : std::uint8_t {
   DriveDisk,             ///< The disk in the drive shown, a reading.
   DriveKind,             ///< A SCSI target's kind.
   DriveConnected,        ///< An optical or floppy drive connected.
-  WriteProtected,        ///< The disk in the drive write protected; the last.
+  WriteProtected,        ///< The disk in the drive write protected.
+  /// The new admin password as typed, never saved, and the note under its
+  /// entry that says how the request stands (`MenuTexts::notes`).
+  AdminPassword,
+  AdminPasswordAgain,    ///< The new admin password typed again, never saved; the last.
 };
 
 /// How many values `Setting` names, `None` included: one more than its last,
-/// `WriteProtected`. A table of every value has this many rows.
-constexpr std::size_t kSettings = static_cast<std::size_t>(Setting::WriteProtected) + 1;
+/// `AdminPasswordAgain`. A table of every value has this many rows.
+constexpr std::size_t kSettings = static_cast<std::size_t>(Setting::AdminPasswordAgain) + 1;
 
 /** @brief What a button or a menu entry does. */
 enum class Action : std::uint8_t {
@@ -183,6 +191,7 @@ enum class Action : std::uint8_t {
   RestartPreviously,  ///< The Pi restarted, once the NeXT has asked itself and shut down.
   PowerOff,           ///< The Pi shut down for the power to go, once the NeXT has asked itself and shut down.
   Hide,               ///< The menu closed, as F12 or Escape close it.
+  SetAdminPassword,   ///< The admin password replaced by the two entries' text, after a question.
 };
 
 /**
@@ -246,10 +255,15 @@ struct Control {
   /// always by default.
   Enabled enabled = Enabled::Always;
   /// The most bytes an entry's text takes as it is typed, from `1`: the
-  /// network name's `kSsidBytesMax`, the country's `kWifiCountryBytes`;
-  /// `kTextMax`, the default, for the password and every other kind, which
-  /// types nothing.
+  /// network name's `kSsidBytesMax`, the country's `kWifiCountryBytes`, the
+  /// Wi-Fi password's `kWifiPasswordBytesMax`; `kTextMax`, the default, for
+  /// the admin password and every other kind, which types nothing.
   std::size_t length_max = kTextMax;
+  /// The most Unicode code points an entry's text takes as it is typed, from
+  /// `1`, which `length_max` bounds as well: the admin password's
+  /// `admin::kPasswordLongest`. `0`, the default, counts none, so only
+  /// `length_max` applies.
+  std::size_t code_points_max = 0;
 };
 
 /** @brief A group of controls under a legend, as the kit's `fieldset.group`. */
@@ -272,12 +286,15 @@ enum class PanelId : std::uint8_t {
   Startup,  ///< What the NeXT starts from, what it tests first, and the boot screen.
   Display,  ///< How large the picture is, and the mode the screen runs in.
   Sound,    ///< How loud, and where it goes.
-  Network,  ///< How the Pi is connected, Wi-Fi, the web UI, the time zone.
+  Network,  ///< How the Pi is connected, Wi-Fi, the time zone.
+  /// How the admin is reached, the web UI, its address at each start and
+  /// UTCP, and its password; the last.
+  Administration,
 };
 
-/// How many panels `PanelId` names: one more than its last, `Network`. A
-/// table of every panel's layout has this many rows (`Panels()`).
-constexpr std::size_t kPanelCount = static_cast<std::size_t>(PanelId::Network) + 1;
+/// How many panels `PanelId` names: one more than its last, `Administration`.
+/// A table of every panel's layout has this many rows (`Panels()`).
+constexpr std::size_t kPanelCount = static_cast<std::size_t>(PanelId::Administration) + 1;
 
 /**
  * @brief One panel: its groups and its buttons. Its notes, the one under the
@@ -329,14 +346,14 @@ constexpr std::size_t kEntryCount = kPanelCount + kActingEntries;
 
 /**
  * @brief The menu's entries, from the top.
- * @return The `kEntryCount` entries: the panels from Info to Network, Restart
- *         NeXT, Restart Previously, Power Off and Hide.
+ * @return The `kEntryCount` entries: the panels from Info to Administration,
+ *         Restart NeXT, Restart Previously, Power Off and Hide.
  */
 std::span<const Entry> Entries();
 
 /**
  * @brief The panels, in the menu's order.
- * @return The seven panels, `PanelId`'s order.
+ * @return The `kPanelCount` panels, `PanelId`'s order.
  */
 std::span<const Panel> Panels();
 
@@ -346,6 +363,15 @@ std::span<const Panel> Panels();
  * @return The panel.
  */
 const Panel &PanelOf(PanelId id);
+
+/**
+ * @brief The control of a panel that shows a value.
+ * @param panel The panel.
+ * @param setting The value, other than `Setting::None`.
+ * @return The control that changes it, or where none does, the reading of
+ *         it; none where the panel has neither.
+ */
+const Control *ControlOf(PanelId panel, Setting setting);
 
 /**
  * @brief The drives the Disks panel lists, by their names.

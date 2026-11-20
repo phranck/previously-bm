@@ -161,14 +161,17 @@ constexpr std::size_t kWeakNote = 2;
 constexpr std::string_view kNeedsPassword = "the network needs its password";
 
 /**
- * @brief Sets an entry's text, or empties it where the text is too long for
- *        an entry.
+ * @brief Sets an entry of the Network panel to a text, or empties it where
+ *        the text is longer than the entry holds (`Control::length_max`), so
+ *        it never shows more than could be typed into it.
  * @param values The values.
- * @param setting The entry's value.
+ * @param setting The entry's value, one of the Network panel's entries.
  * @param text The text.
  */
 void ShowText(MenuValues &values, Setting setting, std::string_view text) {
-  if (!values.SetText(setting, text)) {
+  const Control *entry = ControlOf(PanelId::Network, setting);
+  const std::size_t room = entry != nullptr ? std::min(entry->length_max, kTextMax) : kTextMax;
+  if (text.size() > room || !values.SetText(setting, text)) {
     static_cast<void>(values.SetText(setting, {}));
   }
 }

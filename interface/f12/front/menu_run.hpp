@@ -22,9 +22,10 @@ namespace prvsly::f12 {
  * The Machine and Startup panels show and change Previous's settings, the
  * Display and Sound panels Previously's own and the volume, the Disks panel
  * the drives, whose Insert Disk... browses the card's folders and puts the
- * image chosen into the drive shown, and the Network panel Previously's
+ * image chosen into the drive shown, the Network panel Previously's
  * network settings and the Wi-Fi file (`PRVSLY_WIFI_CONFIG_PATH`), whose Scan
- * lists the networks in reach. Restart NeXT, Restart Previously and Power
+ * lists the networks in reach, and the Administration panel the web UI, its
+ * address at each start and UTCP. Restart NeXT, Restart Previously and Power
  * Off act as their entries say, and the Sound panel's buttons play their
  * test tones.
  *
@@ -35,12 +36,13 @@ namespace prvsly::f12 {
  * Display and Sound panels' values are filled from Previously's settings
  * and the volume; a change is set as it is made, the picture's size, the
  * display's mode and the volume take effect at once, and the settings file
- * is saved once as the menu closes. The Network panel's values are filled
- * from Previously's settings and the Wi-Fi file; the web UI and the time
- * zone are set as they change, and the connection and the Wi-Fi file
- * written as the menu closes, Wi-Fi only with a network the Pi can join
- * (`ConnectionToWrite()` in `menu_settings.hpp`); all of them take effect
- * after Previously restarts. Scan waits for the networks in reach
+ * is saved once as the menu closes. The Network and Administration panels'
+ * values are filled from Previously's settings and the Wi-Fi file; the time
+ * zone, the web UI, its address at each start and UTCP are set as they
+ * change, and the connection and the Wi-Fi file written as the menu closes,
+ * Wi-Fi only with a network the Pi can join (`ConnectionToWrite()` in
+ * `menu_settings.hpp`). UTCP takes effect at once, and all the others after
+ * Previously restarts. Scan waits for the networks in reach
  * (`prvsly_wifi_scan()`).
  *
  * The menu's 800 by 600 picture takes the NeXT's place on the display

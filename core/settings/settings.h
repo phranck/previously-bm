@@ -268,7 +268,7 @@
  *  long as the start counter allows it, and the emulator then shows its
  *  address once the network has one (`ShowAdmin` in
  *  `emulator/previous/machine/front_end.cpp`). Any value but an on word
- *  leaves it off. The F12 menu's Network panel writes `PRVSLY_SWITCH_ON` or
+ *  leaves it off. The F12 menu's Administration panel writes `PRVSLY_SWITCH_ON` or
  *  `PRVSLY_SWITCH_OFF` from its Activate Web UI switch (`interface/f12/front/menu_front.cpp`),
  *  and switching it on also clears the start counter, so the next start
  *  brings back an admin the counter kept off (`AdminStartsToReset()` in
@@ -283,7 +283,7 @@
  *  the network has one (`ShowNetworkAddress` in
  *  `emulator/previous/machine/front_end.cpp`); off leaves it out. The claim
  *  code of an admin without a password is shown either way (`ShowAdmin`), as
- *  nobody could claim it otherwise. The F12 menu's Network panel writes
+ *  nobody could claim it otherwise. The F12 menu's Administration panel writes
  *  `PRVSLY_SWITCH_ON` or `PRVSLY_SWITCH_OFF` from its Show Address at Start
  *  switch (`interface/f12/front/menu_front.cpp`). */
 #define PRVSLY_SETTING_ADMIN_ADDRESS "admin_address"
@@ -301,8 +301,8 @@
 /** The key of the UTCP switch: `"utcp"`, read by `prvsly_setting_on()`. On
  *  accepts authenticated discovery and native system requests; off closes
  *  `/utcp`, `/openapi.json` and the native system routes. The F12 menu's
- *  Network panel writes `PRVSLY_SWITCH_ON` or `PRVSLY_SWITCH_OFF` from its
- *  UTCP switch (`interface/f12/front/menu_front.cpp`). */
+ *  Administration panel writes `PRVSLY_SWITCH_ON` or `PRVSLY_SWITCH_OFF` from
+ *  its UTCP switch (`interface/f12/front/menu_front.cpp`). */
 #define PRVSLY_SETTING_UTCP "utcp"
 /** Without the setting: `true`, on, so every build offers UTCP until it is
  *  switched off. */

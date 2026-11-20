@@ -197,18 +197,6 @@ std::size_t Offered(const Control &control, const MenuValues &values) {
   return rows == 0 ? control.options.size() : std::min(rows, control.options.size());
 }
 
-const Control *ControlOf(PanelId panel, Setting setting) {
-  const Control *found = nullptr;
-  for (const Group &group : PanelOf(panel).groups) {
-    for (const Control &control : group.controls) {
-      if (control.setting == setting && (found == nullptr || control.kind != Kind::Reading)) {
-        found = &control;
-      }
-    }
-  }
-  return found;
-}
-
 const Control *ButtonOf(PanelId panel, Action action) {
   const Panel &shown = PanelOf(panel);
   const auto does = [action](const Control &control) { return control.kind == Kind::Button && control.action == action; };

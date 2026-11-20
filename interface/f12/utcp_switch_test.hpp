@@ -13,15 +13,17 @@
 namespace prvsly::f12 {
 
 /**
- * @brief Checks the UTCP switch's structure and availability in the current build.
- * @return `true` when the switch has the approved behavior and is enabled in
+ * @brief Checks the UTCP switch's structure, its place and its availability in the current build.
+ * @return `true` when the switch stands in the Administration panel and not in
+ *         the Network panel, has the approved behavior and is enabled in
  *         every build, unless the user switches it off.
  */
 inline bool UtcpSwitchMatchesBuild() {
-  const Control *control = ControlOf(PanelId::Network, Setting::Utcp);
+  const Control *control = ControlOf(PanelId::Administration, Setting::Utcp);
   MenuValues values;
-  return control != nullptr && control->kind == Kind::Switch && control->label == "UTCP" && control->effect == Effect::AtOnce &&
-         control->enabled == Enabled::Always && IsEnabled(*control, values);
+  return control != nullptr && ControlOf(PanelId::Network, Setting::Utcp) == nullptr && control->kind == Kind::Switch &&
+         control->label == "UTCP" && control->effect == Effect::AtOnce && control->enabled == Enabled::Always &&
+         IsEnabled(*control, values);
 }
 
 }  // namespace prvsly::f12

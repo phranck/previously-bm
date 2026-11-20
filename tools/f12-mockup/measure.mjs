@@ -7,7 +7,7 @@
 //
 // URL serves desk.html beside the admin's kit, as docs/f12-mockup/README.md
 // says. The Playwright it runs in is the one package.json pins, the version
-// the kit's parts were measured with. The menu, every panel, the four
+// the kit's parts were measured with. The menu, every panel, the five
 // questions, Insert Disk...'s, New Blank Disk...'s and Choose ROM...'s panels,
 // the three messages why the NeXT stopped and the three before it starts from
 // a disk no drive holds are measured, the attention panels with their words.
@@ -19,7 +19,8 @@
 // option's index ("Output:1"), or an Action's name; a thing on a shelf by
 // the shelf's Setting and its place on it. A note under a switch
 // carries the switch's key and its words for on and for off (data-on,
-// data-off).
+// data-off); a note under an entry carries the entry's key, so the kernel
+// can give it words of its own at run time.
 import { webkit } from 'playwright';
 import { writeFileSync } from 'node:fs';
 
@@ -89,7 +90,7 @@ const parts = (selector) => page.evaluate((selector) => {
       // A switch's note: its words for on and for off, and the switch's key.
       add({ kind: 'note', box: box(element), key, text: element.dataset.on, off: element.dataset.off });
     } else if (element.matches('p.note')) {
-      add({ kind: 'note', box: box(element), text: text(element) });
+      add({ kind: 'note', box: box(element), key, text: text(element) });
     } else if (element.matches('.naming > .icon')) {
       // Its picture's name, out of the kit's `var(--name)` the panel set.
       add({ kind: 'icon', box: box(element), text: element.style.backgroundImage.match(/--([\w-]+)/)?.[1] ?? '' });
@@ -122,7 +123,7 @@ layout.menu = await page.evaluate(() => {
   const menu = document.querySelector('nx-menu');
   return { frame: box(menu), entries: [...menu.querySelectorAll('nx-menu-item')].map(box) };
 });
-for (const panel of ['Info', 'Disks', 'Machine', 'Startup', 'Display', 'Sound', 'Network']) {
+for (const panel of ['Info', 'Disks', 'Machine', 'Startup', 'Display', 'Sound', 'Network', 'Administration']) {
   await open(`f12-${panel.toLowerCase()}`);
   if (panel === 'Machine') {
     // A cube without the board: its switch is shown, its group is not.
@@ -160,8 +161,8 @@ const reload = async () => {
   await page.waitForTimeout(300);
 };
 // The questions asked before an entry or a button acts, with their words:
-// Restart NeXT's, Restart Previously's and Power Off's, and Eject's in the
-// Disks panel.
+// Restart NeXT's, Restart Previously's and Power Off's, Eject's in the Disks
+// panel and Set Password...'s in the Administration panel.
 layout.questions = {};
 for (const entry of ['restart-next', 'restart-previously', 'power-off']) {
   await reload();
@@ -175,6 +176,12 @@ await page.waitForTimeout(150);
 await page.evaluate(() => document.getElementById('eject').click());
 await page.waitForTimeout(250);
 layout.questions.eject = await parts('nx-ask .panel');
+await reload();
+await open('f12-administration');
+await page.waitForTimeout(150);
+await page.evaluate(() => document.getElementById('set-admin-password').click());
+await page.waitForTimeout(250);
+layout.questions['set-admin-password'] = await parts('nx-ask .panel');
 // The panels that offer something to choose before they act, with their
 // words: Insert Disk...'s browser, New Blank Disk...'s list of sizes and
 // Choose ROM...'s list of the card's ROMs.

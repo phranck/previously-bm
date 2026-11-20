@@ -116,7 +116,7 @@ ENTRY_DISKS = 1
 ENTRY_MACHINE = 2
 ENTRY_STARTUP = 3
 ENTRY_SOUND = 5
-ENTRY_RESTART_NEXT = 7
+ENTRY_RESTART_NEXT = 8
 # The Tabs from the Sound panel's first control, its volume, to each of its
 # buttons, in the order Tab walks the panel's controls (FocusableOf() in
 # interface/f12/menu_input.hpp, kSoundGroups and kSoundButtons in

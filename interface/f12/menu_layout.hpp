@@ -163,10 +163,11 @@ const PanelLayout &LayoutOf(PanelId id, bool other_drive, bool dimension = false
  * @brief How the question an entry or a button asks before it acts is laid
  *        out, with the mockup's words in its name, lines and buttons.
  * @param action The entry's or the button's action, any.
- * @return Its layout, icon, name, two paragraphs and two buttons, for
- *         `RestartNext` and for `Eject`; for any other action, which acts
- *         without asking, a layout of no parts, which draws nothing and has
- *         no buttons.
+ * @return Its layout, icon, name, one or two paragraphs and two buttons, for
+ *         `RestartNext`, `RestartPreviously`, `PowerOff`, `Eject` and
+ *         `SetAdminPassword`; for any other action, which acts without
+ *         asking, a layout of no parts, which draws nothing and has no
+ *         buttons.
  */
 const PanelLayout &QuestionLayout(Action action);
 

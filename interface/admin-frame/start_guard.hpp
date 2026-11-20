@@ -53,7 +53,7 @@ inline constexpr std::string_view kStartsKey = "starts";
 /**
  * @brief Whether the count, and not the setting, keeps the admin off.
  *
- * The F12 menu's Network panel shows such an admin as its web UI switched off,
+ * The F12 menu's Administration panel shows such an admin as its web UI switched off,
  * which switching on sets free (`interface/f12/menu_settings.hpp`).
  *
  * @param setting_on The `admin` setting (`PRVSLY_SETTING_ADMIN`): `true` for on, `false` for off, which is its default.
@@ -130,7 +130,7 @@ public:
  * the frame before every restart the admin asks for (`Frame::Power()`), since
  * that ends the boot cleanly, a boot with the admin left off once
  * `OffBootProven()` (`AdminOffTask`), and the F12 menu as it closes after its
- * Network panel turned the web UI on (`prvsly_admin_reset_starts()` in
+ * Administration panel turned the web UI on (`prvsly_admin_reset_starts()` in
  * `boards/raspberry-pi/admin/starts_file.cpp`), so the next start brings an
  * admin back that the counter kept off.
  *

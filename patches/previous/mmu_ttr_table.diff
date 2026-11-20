@@ -95,21 +95,3 @@
  extern int mmu_match_ttr(uaecptr addr, bool super, bool data);
  extern void mmu_bus_error_ttr_write_fault(uaecptr addr, bool super, bool data, uae_u32 val, int size);
  extern int mmu_match_ttr_write(uaecptr addr, bool super, bool data, uae_u32 val, int size);
---- a/src/cpu/newcpu_common.c
-+++ b/src/cpu/newcpu_common.c
-@@ -28,10 +28,11 @@
- 	case 1: regs.dfc = val; break;
- 	case 2: regs.cacr = val; break;
- 	case 3: regs.tcr = val; break;
--	case 4: regs.itt0 = val; break;
--	case 5: regs.itt1 = val; break;
--	case 6: regs.dtt0 = val; break;
--	case 7: regs.dtt1 = val; break;
-+	/* A TTR written here is announced as MOVEC announces it, so mmu_match_ttr_ins() answers from the new value. */
-+	case 4: regs.itt0 = val; mmu_tt_modified (); break;
-+	case 5: regs.itt1 = val; mmu_tt_modified (); break;
-+	case 6: regs.dtt0 = val; mmu_tt_modified (); break;
-+	case 7: regs.dtt1 = val; mmu_tt_modified (); break;
- 	case 8: regs.buscr = val; break;
- 	case 0x800: regs.usp = val; break;
- 	case 0x801: regs.vbr = val; break;

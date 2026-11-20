@@ -68,7 +68,6 @@ LIBRARY_COPY_MADE = LIBRARY_COPY_FOLDER + "/.patched"
 HOST_TEST_COPIES = {
     "scsi.c": "emulator/previous/host/previous/src/scsi.c",
     "file.c": "emulator/previous/host/file-write/src/file.c",
-    "slirp/slirp.c": "emulator/previous/network/previous/src/slirp/slirp.c",
     "slirp/rpc/xdr.c": "emulator/previous/network/xdr/src/slirp/rpc/xdr.c",
 }
 # Where the two fixture patches of one file put their lines: after this many

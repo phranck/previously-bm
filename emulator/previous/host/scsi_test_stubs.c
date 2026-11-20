@@ -1,15 +1,15 @@
 //
 // scsi_test_stubs.c
 //
-// The stand-ins scsi_read_error_test links Previous's scsi.c with: the
+// The stand-ins scsi_transfer_test links Previous's scsi.c with: the
 // configuration, the image file, the statusbar, the activity output and the
 // log, which scsi.c calls in Previous's file.c, statusbar and debug/log.c.
 // Reads give a pattern, one byte per block (`prvsly_test_pattern_byte()`).
 // Writes go to a copy of the image in memory. The first `TEST_CALLS_KEPT`
 // reads and writes are kept with their place and size, and `setvbuf()`, which
 // the test build of scsi.c calls as `prvsly_test_setvbuf()`, keeps the
-// buffering it gives the image's stream. The test says when reading or
-// writing fails and counts each reported sector access.
+// buffering it gives the image's stream. The test counts each reported
+// sector access.
 //
 // This file is part of Previously. See LICENSE for licensing details.
 //
@@ -51,10 +51,6 @@ CNF_PARAMS ConfigureParams;
 
 /// The image's size in bytes, as `File_Length()` reports it.
 static off_t s_image_size = 0;
-/// Whether `File_Read()` reports a failed read.
-static bool s_read_fails = false;
-/// Whether `File_Write()` reports a failed write.
-static bool s_write_fails = false;
 /// How many SCSI sector reads and writes reported activity.
 static unsigned s_scsi_activity_count = 0;
 /// The address `File_Open()` hands out: never read, only compared with `NULL`.
@@ -109,22 +105,6 @@ void prvsly_test_reset_scsi_activity(void) {
  */
 unsigned prvsly_test_scsi_activity_count(void) {
   return s_scsi_activity_count;
-}
-
-/**
- * @brief Says whether `File_Read()` fails from now on.
- * @param fail `true` for a failed read, `false` for the pattern.
- */
-void prvsly_test_fail_reads(bool fail) {
-  s_read_fails = fail;
-}
-
-/**
- * @brief Says whether `File_Write()` fails from now on.
- * @param fail `true` for a failed write, `false` for one that reaches the copy of the image.
- */
-void prvsly_test_fail_writes(bool fail) {
-  s_write_fails = fail;
 }
 
 /**
@@ -224,7 +204,7 @@ void prvsly_test_attach_hard_disk(uint8_t target, int64_t size) {
   ConfigureParams.SCSI.target[target].bDiskInserted = true;
   ConfigureParams.SCSI.target[target].bWriteProtected = false;
   ConfigureParams.SCSI.nWriteProtection = WRITEPROT_OFF;
-  strncpy(ConfigureParams.SCSI.target[target].szImageName, "p156-test.img",
+  strncpy(ConfigureParams.SCSI.target[target].szImageName, "scsi-test.img",
           sizeof(ConfigureParams.SCSI.target[target].szImageName) - 1);
   SCSI_Insert(target);
 }
@@ -267,13 +247,13 @@ FILE *File_Close(FILE *fp) {
  * @param size How many bytes, whole blocks of `SCSI_BLOCKSIZE`.
  * @param offset Where they begin in the image.
  * @param fp The file, unused.
- * @return `false` while `prvsly_test_fail_reads()` says so or for no bytes,
- *         as `fread()` reads no element of size `0`; `true` otherwise.
+ * @return `false` for no bytes, as `fread()` reads no element of size `0`;
+ *         `true` otherwise.
  */
 bool File_Read(uint8_t *data, uint32_t size, off_t offset, FILE *fp) {
   (void)fp;
   keep_call(&s_reads, offset, size);
-  if (s_read_fails || size == 0) {
+  if (size == 0) {
     return false;
   }
   for (uint32_t index = 0; index < size; index++) {
@@ -288,13 +268,13 @@ bool File_Read(uint8_t *data, uint32_t size, off_t offset, FILE *fp) {
  * @param size How many there are.
  * @param offset Where they begin in the image.
  * @param fp The file, unused.
- * @return `false` while `prvsly_test_fail_writes()` says so or the bytes reach
- *         beyond the image, which then stays as it was; `true` otherwise.
+ * @return `false` where the bytes reach beyond the image, which then stays as
+ *         it was; `true` otherwise.
  */
 bool File_Write(uint8_t *data, uint32_t size, off_t offset, FILE *fp) {
   (void)fp;
   keep_call(&s_writes, offset, size);
-  if (s_write_fails || s_written == NULL || offset < 0 || offset + (off_t)size > s_image_size) {
+  if (s_written == NULL || offset < 0 || offset + (off_t)size > s_image_size) {
     return false;
   }
   memcpy(s_written + offset, data, size);

@@ -50,11 +50,20 @@ version in `docs/acknowledgments.md` and
 
 ## circle-stdlib (Circle and newlib)
 
-circle-stdlib is a submodule in `third_party/circle-stdlib`, fetched from `https://github.com/phranck/circle-stdlib.git`, whose branch `issue/179-circle-fork` carries the commit it is pinned to. Its `libs/circle` submodule points to `https://github.com/phranck/circle.git`, whose integration branch `issue/179-integration` contains the changes prepared for upstream review, and the checks of Previously's own rules, which stay there. Both forks live on GitHub beside their upstreams, because the pull requests for upstream start from them. The exact commits are recorded in the submodules. Only circle-newlib still uses patch files, listed in [patches/README.md](../patches/README.md).
+circle-stdlib is a submodule in `third_party/circle-stdlib`, fetched from `https://github.com/phranck/circle-stdlib.git`, whose branch `issue/179-circle-fork` carries the commit it is pinned to. Its `libs/circle` submodule points to `https://github.com/phranck/circle.git`, whose integration branch `issue/179-integration` is `rsta2/circle`'s `develop` with Previously's changes on top, one commit each: the fixes of real defects, what Previously's code needs from Circle, and the checks of Previously's own rules, which stay there. Both forks live on GitHub beside their upstreams, because the pull requests for upstream start from them. The exact commits are recorded in the submodules. Only circle-newlib still uses patch files, listed in [patches/README.md](../patches/README.md).
 
 A fix to Circle gets its own branch from `develop` and a review pull request in `phranck/circle`, and it reaches the integration branch as a `git cherry-pick -x` of that commit. [ADR 0009](adr/0009-every-change-to-circle-meets-one-hardening-bar.md) says what a fix has to meet.
 
-To update, move the Circle integration branch to a new revision, update the `libs/circle` gitlink in circle-stdlib, then run `git submodule sync --recursive`, `git submodule update --init --recursive` and `make card`. Rebase the pending review branches onto the new upstream `develop` and verify that every fix is still needed before updating the integration.
+A scheduled task compares both forks with their upstreams once a week and files an issue when one is ahead: the fork's `develop` with `rsta2/circle`'s `develop`, and circle-stdlib's `issue/179-circle-fork` with `smuehlst/circle-stdlib`'s `master`, the branch it is based on. The update then goes in this order:
+
+1. Fast-forward the fork's `develop` to `rsta2/circle`'s `develop`.
+2. Rebase the integration branch onto it. A change that upstream now holds is dropped, and every other one is checked for whether it is still needed.
+3. Run the host tests of `tests/circle/` against the rebased branch, with `CIRCLE_SOURCES` set to a checkout of the fork and `CIRCLE_REVISION` to the branch.
+4. Push the integration branch with `--force-with-lease`.
+5. Merge `smuehlst/circle-stdlib`'s `master` into circle-stdlib's `issue/179-circle-fork` where it is ahead, and point the branch's `libs/circle` gitlink at the new integration.
+6. Point `third_party/circle-stdlib` at the new circle-stdlib commit, run `git submodule sync --recursive` and `git submodule update --init --recursive`, and run the complete gate.
+
+The pending review branches are rebased onto the new `develop` in the same step.
 
 ## The NeXTdimension
 

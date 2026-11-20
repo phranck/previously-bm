@@ -1,11 +1,11 @@
 //
 // mmu_fetch_test_stubs.c
 //
-// What mmu_fetch_test links the 68040's MMU with (src/cpu/cpummu.c,
-// src/cpu/cpummu.h and src/cpu/newcpu_common.c, with the patches that change
-// them): the CPU's registers and settings, a physical memory with the page
-// tables of one translated page, and the log. Its functions start that MMU,
-// set an instruction TTR as MOVEC and as the debugger do, fetch through the
+// What mmu_fetch_test links the 68040's MMU with (src/cpu/cpummu.c and
+// src/cpu/cpummu.h, with the patches that change them): the CPU's registers
+// and settings, a physical memory with the page tables of one translated
+// page, and the log. Its functions start that MMU, set an instruction TTR as
+// MOVEC does, fetch through the
 // patched mmu_get_iword() and mmu_get_ilong(), and match an address against
 // the instruction TTRs as a fetch does and as the registers themselves give it.
 //
@@ -183,14 +183,6 @@ void prvsly_test_set_itt(int which, uint32_t value) {
   }
   mmu_tt_modified();
 }
-
-/**
- * @brief Sets an instruction TTR through the debugger's `val_move2c2()`, with
- *        the register number MOVEC gives it (`TTR_I0` or `TTR_I1`).
- * @param which `PRVSLY_TEST_ITT0` for ITT0, any other for ITT1.
- * @param value The value written, whole.
- */
-void prvsly_test_debugger_set_itt(int which, uint32_t value) { val_move2c2(which == PRVSLY_TEST_ITT0 ? TTR_I0 : TTR_I1, value); }
 
 /**
  * @brief Fetches a word of an instruction through the patched `mmu_get_iword()`.

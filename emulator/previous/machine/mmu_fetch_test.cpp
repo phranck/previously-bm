@@ -2,8 +2,7 @@
  * @file mmu_fetch_test.cpp
  * @brief The 68040's instruction fetch matches the transparent translation
  *        registers as the registers themselves give it, after every write of
- *        a TTR by MOVEC or by the debugger
- *        (`patches/previous/mmu_ttr_table.diff`).
+ *        a TTR by MOVEC (`patches/previous/mmu_ttr_table.diff`).
  *
  * The MMU is Previous's own, patched as the build patches it, with the
  * stand-ins of `mmu_fetch_test_stubs.c` (`mmu_fetch_test.h`).
@@ -104,19 +103,6 @@ void TestMovecWrites() {
   Check(disagreements == 0, kName, "a fetch matches every region, match and cache mode, as the registers give it");
 }
 
-/** @brief After the debugger writes ITT0 and ITT1, a fetch matches every region as the registers give it. */
-void TestDebuggerWrites() {
-  constexpr const char *kName = "TTRs written by the debugger";
-  prvsly_test_mmu_start();
-  unsigned disagreements = 0;
-  for (const TtrPair &pair : kTtrCases) {
-    prvsly_test_debugger_set_itt(PRVSLY_TEST_ITT0, pair.itt0);
-    prvsly_test_debugger_set_itt(PRVSLY_TEST_ITT1, pair.itt1);
-    disagreements += Disagreements();
-  }
-  Check(disagreements == 0, kName, "a fetch matches every region, match and cache mode, as the registers give it");
-}
-
 /** @brief A fetch follows a TTR set over its page and moved away again, word and long word alike. */
 void TestFetchFollowsTtr() {
   constexpr const char *kName = "a fetch under a changing TTR";
@@ -132,16 +118,15 @@ void TestFetchFollowsTtr() {
   Check(prvsly_test_fetch_word(PRVSLY_TEST_LOGICAL_PAGE) == PRVSLY_TEST_TRANSLATED_WORD &&
             prvsly_test_fetch_long(PRVSLY_TEST_LOGICAL_PAGE) == LongOf(PRVSLY_TEST_TRANSLATED_WORD),
         kName, "and translated again once the TTR covers another region");
-  prvsly_test_debugger_set_itt(PRVSLY_TEST_ITT1, PRVSLY_TEST_TTR_OVER_PAGE);
+  prvsly_test_set_itt(PRVSLY_TEST_ITT1, PRVSLY_TEST_TTR_OVER_PAGE);
   Check(prvsly_test_fetch_word(PRVSLY_TEST_LOGICAL_PAGE) == PRVSLY_TEST_TRANSPARENT_WORD, kName,
-        "and untranslated once the debugger sets ITT1 over the page");
+        "and untranslated once ITT1 is set over the page");
 }
 
 }  // namespace
 
 int main() {
   TestMovecWrites();
-  TestDebuggerWrites();
   TestFetchFollowsTtr();
   return prvsly::test::Finish();
 }

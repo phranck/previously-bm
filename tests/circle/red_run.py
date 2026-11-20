@@ -8,9 +8,8 @@ under `build/red/`, runs it, and says whether it ended with a failure there.
 A test that passes, hangs or does not build is no evidence, so each of them
 ends this program with a failure.
 
-    python3 tests/circle/red_run.py tests/circle/tcp_half_open_test 1b5e1252 \\
-        --sources /path/to/circle \\
-        [--make-variable CIRCLE_EXTRA_WARNINGS=-Wno-deprecated-volatile ...]
+    python3 tests/circle/red_run.py tests/circle/tcp_repeated_syn_test 93fb896 \\
+        --sources /path/to/circle [--make-variable NAME=VALUE ...]
 
 This file is part of Previously. See LICENSE for licensing details.
 """
@@ -85,7 +84,7 @@ def build(test: str, sources: str, commit: str, variables: list[str]) -> Path | 
     """Builds a test from a Circle commit into that commit's folder.
 
     @param test The test as `tests/circle/module.mk` names it, such as
-        `tests/circle/tcp_half_open_test`.
+        `tests/circle/tcp_repeated_syn_test`.
     @param sources The Circle repository.
     @param commit The commit's full hash.
     @param variables Further variables for make, each `NAME=VALUE`, such as

@@ -114,12 +114,6 @@ prvsly::(anonymous namespace)::YieldToTasks()
 prvsly::SleepAsATask(unsigned int)
 prvsly::PiEmulator::Wait(double)
 
-# The admin's listener on Circle's socket. `admin::Server::Accept()` calls its
-# virtual `Accept()` (`interface/admin-frame/server.cpp`), and `PiAdmin::Step()`
-# calls that server in the admin's task (`AdminTask::Run()` in
-# `boards/raspberry-pi/admin/admin_task.cpp`).
-prvsly::CircleListener::Accept()
-
 # Destructors of static objects. The C library would run them from its
 # `exit()`, through `__call_exitprocs()`. The kernel has its own `exit()`,
 # which runs none of them (`boards/raspberry-pi/kernel/exit.cpp`), and nothing

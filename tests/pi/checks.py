@@ -5,11 +5,12 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, tone, admin-password, restart and address run only where they
-are named: network is for a start (--starts), tone plays two tones through the
-Pi's sound, admin-password changes the admin's password for a while, restart
-takes several minutes, and address changes the settings file and starts the Pi
-three times.
+order. network, tone, admin-password, restart, address and arm-boost run only
+where they are named: network is for a start (--starts), tone plays two tones
+through the Pi's sound, admin-password changes the admin's password for a
+while, restart takes several minutes, address changes the settings file and
+starts the Pi three times, and arm-boost changes config.txt and starts the Pi
+twice.
 
     network    the log since the Pi's start holding the line that says the Pi
                answers to its name and the line that says its clock is set
@@ -48,6 +49,12 @@ three times.
                notification, with admin_address=0 it posts none; the Pi's own
                settings file is then put back and the Pi started again, also
                where a step failed; it needs a Pi whose admin has a password
+    arm-boost  the F12 menu's Machine panel's switch ARM at 1800 MHz, turned
+               off and on again, each time with config.txt read back, which
+               has to say arm_boost=0 and then be as it was, and the Pi started
+               again; the ARM's clock logged at each start, whose highest has
+               to lie lower with arm_boost=0; config.txt is put back where a
+               step failed; it needs a board that boosts
     scheduler  the yields, sleeps and waits for a set event Circle's
                scheduler took from a core other than 0 since the Pi started,
                which have to be none, with the first of them as the Pi's log
@@ -151,10 +158,11 @@ import kernel_build  # scripts/build, on the path testloop.py puts it on: a test
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "drag", "load", "window", "restart", "address",
-              "scheduler")
-# The checks that run where none is named: all but network, tone, admin-password, restart and address. tone plays
-# sound on the Pi, admin-password changes the admin's password for a while, and address changes the settings file and
-# starts the Pi three times, so each runs only where somebody asks for it.
+              "arm-boost", "scheduler")
+# The checks that run where none is named: all but network, tone, admin-password, restart, address and arm-boost. tone
+# plays sound on the Pi, admin-password changes the admin's password for a while, address changes the settings file and
+# starts the Pi three times, and arm-boost changes config.txt and starts the Pi twice, so each runs only where somebody
+# asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -484,6 +492,20 @@ START_STEP = "start"
 NETWORK_STEP = "network"
 # The name of the tone check, as the folder that keeps its pictures names it (FOLDER_PREFIX_FORMAT): `tone`.
 TONE_STEP = "tone"
+
+# config.txt's boost line, `arm_boost=1` or `arm_boost=0` in its `[pi4]` section, which the Machine panel's switch ARM
+# at 1800 MHz turns in place as the F12 menu closes (kArmBoostLineOn and kArmBoostLineOff in
+# interface/admin-kernel/arm_boost.hpp, WriteArmBoost() in interface/f12/front/menu_front.cpp). Group 1 is its value,
+# SETTING_ON or SETTING_OFF.
+BOOST_LINE = re.compile(r"^arm_boost=([01])$", re.MULTILINE)
+# The boost line with VALUE, SETTING_ON or SETTING_OFF.
+BOOST_LINE_FORMAT = "arm_boost=%s"
+# The line the kernel logs as it starts, after its source name, with the ARM's clock and the range Circle's CCPUThrottle
+# gives it, in MHz (Kernel::Start() in boards/raspberry-pi/kernel/pi_kernel.cpp): `CPU clock 1800 MHz (600 to 1800
+# MHz)`. Groups 1 to 3 are the clock, the lowest and the highest.
+CPU_CLOCK_LINE = re.compile(r"CPU clock (\d+) MHz \((\d+) to (\d+) MHz\)")
+# The ARM's clock in MHz as the kernel logs it at a start: now, lowest and highest.
+Clock = collections.namedtuple("Clock", "now lowest highest")
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -1754,6 +1776,107 @@ def check_address(host, who):
         ADDRESS_SETTING, SETTING_ON, counts[SETTING_ON], ADDRESS_SETTING, SETTING_OFF)
 
 
+def boost_value(text):
+    """The value of the one boost line (BOOST_LINE) in TEXT, the bytes of config.txt as text: SETTING_ON or
+    SETTING_OFF. Raises CheckFailed where TEXT has none or more than one, as the switch then turns nothing."""
+    values = BOOST_LINE.findall(text)
+    if len(values) != 1:
+        raise CheckFailed("config.txt has %d boost lines rather than one" % len(values))
+    return values[0]
+
+
+def with_boost(text, value):
+    """TEXT, config.txt as text with one boost line (boost_value()), with that line saying VALUE, SETTING_ON or
+    SETTING_OFF, and every other line as it stood, as the switch turns the line in place."""
+    return BOOST_LINE.sub(BOOST_LINE_FORMAT % value, text, count=1)
+
+
+def cpu_clock(host):
+    """The ARM's clock on HOST as the kernel logged it at the Pi's start (CPU_CLOCK_LINE in testloop.log_since_start()),
+    a Clock. Raises CheckFailed where the log since the start holds no such line."""
+    found = CPU_CLOCK_LINE.findall(testloop.log_since_start(host))
+    if not found:
+        raise CheckFailed("the log since the start names no CPU clock")
+    return Clock(*(int(megahertz) for megahertz in found[-1]))
+
+
+def clock_text(clock):
+    """CLOCK, a Clock, as the check's line names it: `1800 MHz (600 to 1800 MHz)`."""
+    return "%d MHz (%d to %d MHz)" % clock
+
+
+def turn_arm_boost(host):
+    """Turns the Machine panel's switch ARM at 1800 MHz on HOST and closes the F12 menu, which writes config.txt's boost
+    line (WriteArmBoost() in interface/f12/front/menu_front.cpp).
+
+    The NeXT has to run in NeXTSTEP with no dialog of Previous's and no menu showing (require_nextstep_without_menu()).
+    The menu is opened alone (open_menu_alone()), the Downs to its entry Machine... (testloop.downs_to(),
+    testloop.ENTRY_MACHINE) and Return open the panel with the focus on its first control, Shift-Tab takes the focus
+    back to its last one, which is the switch, as Tab wraps at either end and the switch ends the panel's last group
+    (kRunning in interface/f12/menu_structure.cpp), and Space turns it. F12 closes the menu (close_menu())."""
+    require_nextstep_without_menu(host)
+    open_menu_alone(host)
+    press_keys(host, [testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_MACHINE) + [testloop.USAGE_RETURN])
+    testloop.key_with_shift(host, testloop.USAGE_TAB)
+    testloop.key(host, testloop.USAGE_SPACE)
+    close_menu(host)
+
+
+def firmware_config_restored(host, original):
+    """Closes the F12 menu on HOST where it shows (menu_closed()) and puts ORIGINAL, its config.txt from before the
+    arm-boost check, back where the card holds another (testloop.replace_firmware_config()), after a step of the check
+    that failed, and says how both went, as a clause of the failure's message."""
+    closed = menu_closed(host)
+    try:
+        if testloop.firmware_config(host) == original:
+            return "%s; config.txt is as it was" % closed
+        testloop.replace_firmware_config(host, original)
+    except testloop.TestLoopError as failure:
+        return "%s; config.txt could not be put back: %s" % (closed, failure)
+    return "%s; config.txt was put back, which the Pi takes at its next start" % closed
+
+
+def check_arm_boost(host, who):
+    """The Machine panel's switch ARM at 1800 MHz turns config.txt's boost line, and the ARM runs slower with it off.
+
+    config.txt has to say arm_boost=1 first (boost_value()), and the clock the kernel logged at the Pi's start is read
+    (cpu_clock()). The switch is turned off (turn_arm_boost()), config.txt then has to be the same with arm_boost=0
+    (with_boost()), and the Pi is started again (restart_pi()) and its clock read. Then the switch is turned on, config.txt
+    has to be as it was, and the Pi is started again. The ARM's highest clock with arm_boost=0 has to lie below the one
+    with arm_boost=1. The line names the three clocks.
+
+    Where a step fails, the menu is closed and the original config.txt put back (firmware_config_restored()) before
+    the failure is raised, and run_check() brings the NeXT back to its Workspace. An error of any other kind is raised
+    as it is once both are done."""
+    commit = testloop.status(host).get("commit")
+    original = testloop.firmware_config(host)
+    if boost_value(original) != SETTING_ON:
+        raise CheckFailed("config.txt says %s; nothing changed" % (BOOST_LINE_FORMAT % SETTING_OFF))
+    before = cpu_clock(host)
+    clocks = {}
+    try:
+        for value in (SETTING_OFF, SETTING_ON):
+            note("ARM at 1800 MHz turned to %s on %s" % (BOOST_LINE_FORMAT % value, host))
+            turn_arm_boost(host)
+            if testloop.firmware_config(host) != with_boost(original, value):
+                raise CheckFailed("config.txt is not the one from before with %s after the switch"
+                                  % (BOOST_LINE_FORMAT % value))
+            restart_pi(host, who, commit, False)
+            clocks[value] = cpu_clock(host)
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s; %s" % (failure, firmware_config_restored(host, original))) from failure
+    except Exception:
+        # A fault of the check itself still leaves the Pi with its menu closed and its own config.txt.
+        firmware_config_restored(host, original)
+        raise
+    text = "before: %s; with %s: %s; with %s: %s" % (
+        clock_text(before), BOOST_LINE_FORMAT % SETTING_OFF, clock_text(clocks[SETTING_OFF]),
+        BOOST_LINE_FORMAT % SETTING_ON, clock_text(clocks[SETTING_ON]))
+    if clocks[SETTING_OFF].highest >= clocks[SETTING_ON].highest:
+        raise CheckFailed("the ARM runs no slower with %s: %s" % (BOOST_LINE_FORMAT % SETTING_OFF, text))
+    return text
+
+
 def wait_for_network_lines(host):
     """Waits until HOST's log since its start (testloop.log_since_start()) holds the line that says the Pi answers to
     its name (NAME_LINE_PATTERN) and the line that says its clock is set from NTP (CLOCK_LINE_MARK), asking every
@@ -1971,7 +2094,7 @@ CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "t
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).
-SESSION_CHECKS = {"restart": check_restart, "address": check_address}
+SESSION_CHECKS = {"restart": check_restart, "address": check_address, "arm-boost": check_arm_boost}
 
 
 def chosen_checks(names):

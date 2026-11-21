@@ -106,6 +106,9 @@ USAGE_UP = 0x52  # the up arrow: the F12 menu's entry before, and a list's row b
 USAGE_RIGHT = 0x4F  # the right arrow: the next of a choice's options
 USAGE_TAB = 0x2B  # the F12 menu's next control
 USAGE_SPACE = 0x2C  # the F12 menu's press of the control or button with the focus
+# The left Shift key: `0xE1`. Held with Tab, it turns the F12 menu's Tab back (kShift in interface/f12/menu_input.cpp),
+# as the test API's held keys answer prvsly_key_modifiers() (boards/raspberry-pi/kernel/host_entry.cpp).
+USAGE_LEFT_SHIFT = 0xE1
 # The digit 1, the first key of the digits' row, which usages.h does not name either: `0x1E`. The row's keys follow it
 # in the order of DIGITS_ROW (kUsageOne and kDigits in core/input/us_layout.cpp, which
 # test_the_typed_keys_are_the_layouts in testloop_test.py compares them with).
@@ -268,8 +271,12 @@ HALTED_MEMBER = "halted"
 SCENARIO_DEPLOY = "deploy"
 SCENARIO_WORKSPACE = "workspace"
 SCENARIO_DIMENSION = "dimension"
-# The key endpoint's pressed= for a key pressed and let go in one request
-# (interface/test-api/testapi.cpp).
+# The key endpoint's pressed= values (kKeyReleased, kKeyPressed and kKeyTapped
+# in interface/test-api/testapi.cpp): `0` lets the key go, `1` presses it and
+# keeps it down until a request lets it go, and `2` presses it and lets it go
+# in one request.
+KEY_RELEASED = 0
+KEY_PRESSED = 1
 KEY_TAPPED = 2
 # The least time from the start of one screenshot of a wait to the start of the
 # next, in seconds: `2`. A screenshot of 2.8 MB took 5.7 s on next4 and 3.5 s on
@@ -848,12 +855,24 @@ def typing_usages(text):
     return usages
 
 
-def key(host, usage):
-    """Presses and releases the key with USB HID USAGE on HOST, in one
-    request (pressed=2), so a late second request can't leave it down for
-    the menu to repeat."""
+def key(host, usage, pressed=KEY_TAPPED):
+    """Changes the key with USB HID USAGE on HOST as PRESSED says: KEY_TAPPED,
+    the default, presses and releases it in one request, so a late second
+    request can't leave it down for the menu to repeat; KEY_PRESSED keeps it
+    down and KEY_RELEASED lets it go."""
     request(host, "/api/test/key?usage=%d&pressed=%d&id=%d"
-            % (usage, KEY_TAPPED, next_request_id()), b"", "POST", repeatable=True)
+            % (usage, pressed, next_request_id()), b"", "POST", repeatable=True)
+
+
+def key_with_shift(host, usage):
+    """Presses and releases the key with USB HID USAGE on HOST while the left
+    Shift key (USAGE_LEFT_SHIFT) is held, and lets Shift go afterwards, also
+    where the key's request fails (key())."""
+    key(host, USAGE_LEFT_SHIFT, KEY_PRESSED)
+    try:
+        key(host, usage)
+    finally:
+        key(host, USAGE_LEFT_SHIFT, KEY_RELEASED)
 
 
 def mouse(host, dx, dy, buttons):

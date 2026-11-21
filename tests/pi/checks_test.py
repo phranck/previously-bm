@@ -6,7 +6,9 @@ the log, its reading of the output in use from the log and of the tone's
 length from its header, and its decision whether a tone held, the
 admin-password check's keys, the passwords it draws, its steps through the
 F12 menu and over HTTP and the Pi's own password set back after each of them
-that fails, waiting on the
+that fails, the arm-boost check's reading and turning of config.txt's boost
+line, its reading of the ARM's clock from the log, and its config.txt put back
+after a step that fails, waiting on the
 stream of state events for the NeXT and
 for what NeXTSTEP shows, waiting for NeXTSTEP to be quiet, shutting NeXTSTEP
 down from its Power panel, switching the NeXT on, keeping the lease through a
@@ -247,6 +249,20 @@ def scheduler_state(calls):
     whose kernel does not count them for None."""
     kernel = {} if calls is None else {checks.SCHEDULER_CALLS_MEMBER: calls}
     return dict(next_state(), **{checks.KERNEL_MEMBER: kernel})
+
+
+# A config.txt with its boost line in [pi4], as card/config.txt holds it, and the line's form for each value.
+BOOSTED_CONFIG = "[all]\narm_64bit=1\n\n[pi4]\narm_boost=1\n\n[pi5]\n"
+UNBOOSTED_CONFIG = "[all]\narm_64bit=1\n\n[pi4]\narm_boost=0\n\n[pi5]\n"
+# Lines of the kernel's start as boards/raspberry-pi/kernel/pi_kernel.cpp writes them: the ARM at 1500 MHz, and at
+# 1800 MHz with arm_boost=1.
+SLOW_CLOCK_LINE = "Nov 21 09:00:01.00 kernel: CPU clock 1500 MHz (600 to 1500 MHz)"
+FAST_CLOCK_LINE = "Nov 21 09:00:01.00 kernel: CPU clock 1800 MHz (600 to 1800 MHz)"
+# Those clocks as checks.cpu_clock() reads them.
+SLOW_CLOCK = checks.Clock(1500, 600, 1500)
+FAST_CLOCK = checks.Clock(1800, 600, 1800)
+# What a stand-in menu_closed() says in ArmBoostCheckTest.
+MENU_CLOSED = "the F12 menu was closed"
 
 
 class StandInAdmin:
@@ -717,6 +733,113 @@ class ToneCheckTest(QuickWaits):
                 with self.assertRaises(checks.CheckFailed):
                     checks.check_tone(PI)
                 pressed.assert_not_called()
+
+
+class ArmBoostLinesTest(unittest.TestCase):
+    """The arm-boost check reads and turns config.txt's one boost line and reads the ARM's clock from the start's log."""
+
+    def test_the_one_boost_line_gives_its_value(self):
+        self.assertEqual(checks.boost_value(BOOSTED_CONFIG), checks.SETTING_ON)
+        self.assertEqual(checks.boost_value(UNBOOSTED_CONFIG), checks.SETTING_OFF)
+
+    def test_no_boost_line_or_two_fail(self):
+        for text in ("[pi4]\n", BOOSTED_CONFIG + UNBOOSTED_CONFIG, "[pi4]\n#arm_boost=1\n"):
+            with self.subTest(text=text), self.assertRaises(checks.CheckFailed):
+                checks.boost_value(text)
+
+    def test_turning_the_line_changes_only_the_line(self):
+        self.assertEqual(checks.with_boost(BOOSTED_CONFIG, checks.SETTING_OFF), UNBOOSTED_CONFIG)
+        self.assertEqual(checks.with_boost(UNBOOSTED_CONFIG, checks.SETTING_ON), BOOSTED_CONFIG)
+
+    def test_the_clock_is_the_last_one_the_log_names(self):
+        with unittest.mock.patch.object(testloop, "log_since_start",
+                                        lambda host: log_text(SLOW_CLOCK_LINE, OTHER_LINE, FAST_CLOCK_LINE)):
+            clock = checks.cpu_clock(PI)
+        self.assertEqual(clock, FAST_CLOCK)
+        self.assertEqual(checks.clock_text(clock), "1800 MHz (600 to 1800 MHz)")
+
+    def test_a_log_without_the_clock_fails(self):
+        with unittest.mock.patch.object(testloop, "log_since_start", lambda host: log_text(OTHER_LINE)), \
+                self.assertRaises(checks.CheckFailed):
+            checks.cpu_clock(PI)
+
+
+class ArmBoostCheckTest(unittest.TestCase):
+    """The arm-boost check turns the switch off and on, starts the Pi after each, and compares the clocks; where a step
+    fails, the card gets its own config.txt back. The card, the menu and the starts are played by stand-ins: the switch
+    turns config.txt's line where WRITES, and a start runs the ARM at FAST_CLOCK with arm_boost=1 and at the clock of
+    UNBOOSTED otherwise."""
+
+    def setUp(self):
+        self.config = BOOSTED_CONFIG
+        self.clock = FAST_CLOCK
+        self.writes = True
+        self.unboosted = SLOW_CLOCK
+        self.replaced = []
+        for module, name, value in ((testloop, "status", lambda host: {"commit": KERNEL_COMMIT}),
+                                    (testloop, "firmware_config", lambda host: self.config),
+                                    (testloop, "replace_firmware_config", self.replace),
+                                    (checks, "turn_arm_boost", self.turn),
+                                    (checks, "restart_pi", self.restart),
+                                    (checks, "cpu_clock", lambda host: self.clock),
+                                    (checks, "menu_closed", lambda host: MENU_CLOSED),
+                                    (checks, "note", lambda text: None)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def replace(self, host, text):
+        """testloop.replace_firmware_config(): the card holds TEXT, which REPLACED notes."""
+        self.replaced.append(text)
+        self.config = text
+
+    def turn(self, host):
+        """checks.turn_arm_boost(): the switch turns the boost line where WRITES."""
+        if self.writes:
+            on = checks.boost_value(self.config) == checks.SETTING_ON
+            self.config = checks.with_boost(self.config, checks.SETTING_OFF if on else checks.SETTING_ON)
+
+    def restart(self, host, who, commit, shut_down):
+        """checks.restart_pi(): the Pi starts with the clock its config.txt gives."""
+        boosted = checks.boost_value(self.config) == checks.SETTING_ON
+        self.clock = FAST_CLOCK if boosted else self.unboosted
+
+    def test_the_clock_is_lower_without_the_boost_and_config_txt_ends_as_it_was(self):
+        text = checks.check_arm_boost(PI, SESSION)
+        self.assertEqual(text, "before: 1800 MHz (600 to 1800 MHz); with arm_boost=0: 1500 MHz (600 to 1500 MHz); "
+                               "with arm_boost=1: 1800 MHz (600 to 1800 MHz)")
+        self.assertEqual((self.config, self.replaced), (BOOSTED_CONFIG, []))
+
+    def test_a_switch_that_writes_nothing_fails_and_config_txt_is_as_it_was(self):
+        self.writes = False
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_arm_boost(PI, SESSION)
+        self.assertIn("config.txt is as it was", str(raised.exception))
+        self.assertEqual(self.config, BOOSTED_CONFIG)
+
+    def test_a_start_that_fails_puts_config_txt_back(self):
+        def failing_restart(host, who, commit, shut_down):
+            raise testloop.TestLoopError("the Pi did not come back")
+
+        with unittest.mock.patch.object(checks, "restart_pi", failing_restart), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_arm_boost(PI, SESSION)
+        self.assertIn("config.txt was put back", str(raised.exception))
+        self.assertEqual((self.config, self.replaced), (BOOSTED_CONFIG, [BOOSTED_CONFIG]))
+
+    def test_an_arm_no_slower_without_the_boost_fails(self):
+        self.unboosted = FAST_CLOCK
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_arm_boost(PI, SESSION)
+        self.assertIn("no slower", str(raised.exception))
+
+    def test_a_config_txt_without_the_boost_is_left_alone(self):
+        self.config = UNBOOSTED_CONFIG
+        with unittest.mock.patch.object(checks, "turn_arm_boost") as turned, \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_arm_boost(PI, SESSION)
+        turned.assert_not_called()
+        self.assertIn("nothing changed", str(raised.exception))
 
 
 class AdminPasswordKeysTest(unittest.TestCase):
@@ -2207,7 +2330,8 @@ class CommandTest(unittest.TestCase):
         self.assertNotIn("admin-password", checks.QUIET_CHECKS)
 
     def test_the_checks_that_need_the_session_are_given_it(self):
-        for name in ("restart", "address"):
+        self.assertNotIn("arm-boost", checks.chosen_checks([]))
+        for name in ("restart", "address", "arm-boost"):
             seen = []
             with self.subTest(check=name), unittest.mock.patch.object(checks, "extend_lease"), \
                     unittest.mock.patch.dict(checks.SESSION_CHECKS, {name: lambda host, who: seen.append((host, who)) or "ok"}):

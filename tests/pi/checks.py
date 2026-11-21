@@ -1839,7 +1839,8 @@ def firmware_config_restored(host, original):
 def check_arm_boost(host, who):
     """The Machine panel's switch ARM at 1800 MHz turns config.txt's boost line, and the ARM runs slower with it off.
 
-    config.txt has to say arm_boost=1 first (boost_value()), and the clock the kernel logged at the Pi's start is read
+    The check waits for the Workspace first (wait_for_workspace()), config.txt has to say arm_boost=1 (boost_value()),
+    and the clock the kernel logged at the Pi's start is read
     (cpu_clock()). The switch is turned off (turn_arm_boost()), config.txt then has to be the same with arm_boost=0
     (with_boost()), and the Pi is started again (restart_pi()) and its clock read. Then the switch is turned on, config.txt
     has to be as it was, and the Pi is started again. The ARM's highest clock with arm_boost=0 has to lie below the one
@@ -1848,6 +1849,9 @@ def check_arm_boost(host, who):
     Where a step fails, the menu is closed and the original config.txt put back (firmware_config_restored()) before
     the failure is raised, and run_check() brings the NeXT back to its Workspace. An error of any other kind is raised
     as it is once both are done."""
+    # A Pi that has just started runs the NeXT before NeXTSTEP shows its Workspace, and the start after the switch
+    # shuts NeXTSTEP down from there (power_off()), so nothing changes before the Workspace shows.
+    wait_for_workspace(host, who)
     commit = testloop.status(host).get("commit")
     original = testloop.firmware_config(host)
     if boost_value(original) != SETTING_ON:

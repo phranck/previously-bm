@@ -263,6 +263,9 @@ SLOW_CLOCK = checks.Clock(1500, 600, 1500)
 FAST_CLOCK = checks.Clock(1800, 600, 1800)
 # What a stand-in menu_closed() says in ArmBoostCheckTest.
 MENU_CLOSED = "the F12 menu was closed"
+# The steps ArmBoostCheckTest's stand-ins note in order: the wait for the Workspace, and a turn of the switch.
+WORKSPACE_STEP = "workspace"
+TURN_STEP = "turn"
 
 
 class StandInAdmin:
@@ -776,7 +779,9 @@ class ArmBoostCheckTest(unittest.TestCase):
         self.writes = True
         self.unboosted = SLOW_CLOCK
         self.replaced = []
+        self.steps = []
         for module, name, value in ((testloop, "status", lambda host: {"commit": KERNEL_COMMIT}),
+                                    (checks, "wait_for_workspace", lambda host, who: self.steps.append(WORKSPACE_STEP)),
                                     (testloop, "firmware_config", lambda host: self.config),
                                     (testloop, "replace_firmware_config", self.replace),
                                     (checks, "turn_arm_boost", self.turn),
@@ -794,7 +799,8 @@ class ArmBoostCheckTest(unittest.TestCase):
         self.config = text
 
     def turn(self, host):
-        """checks.turn_arm_boost(): the switch turns the boost line where WRITES."""
+        """checks.turn_arm_boost(): the switch turns the boost line where WRITES, which STEPS notes."""
+        self.steps.append(TURN_STEP)
         if self.writes:
             on = checks.boost_value(self.config) == checks.SETTING_ON
             self.config = checks.with_boost(self.config, checks.SETTING_OFF if on else checks.SETTING_ON)
@@ -809,6 +815,10 @@ class ArmBoostCheckTest(unittest.TestCase):
         self.assertEqual(text, "before: 1800 MHz (600 to 1800 MHz); with arm_boost=0: 1500 MHz (600 to 1500 MHz); "
                                "with arm_boost=1: 1800 MHz (600 to 1800 MHz)")
         self.assertEqual((self.config, self.replaced), (BOOSTED_CONFIG, []))
+
+    def test_the_workspace_shows_before_the_switch_turns(self):
+        checks.check_arm_boost(PI, SESSION)
+        self.assertEqual(self.steps, [WORKSPACE_STEP, TURN_STEP, TURN_STEP])
 
     def test_a_switch_that_writes_nothing_fails_and_config_txt_is_as_it_was(self):
         self.writes = False

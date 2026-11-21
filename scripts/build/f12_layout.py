@@ -7,7 +7,9 @@ draws the approved mockup without a place copied by hand.
 reads LAYOUT, which tools/f12-mockup/measure.mjs wrote by measuring
 docs/f12-mockup/desk.html in WebKit at 800 by 600, and writes OUT: the
 menu's frame and entries, each panel's frame, title and parts, the Disks
-panel as it stands for an optical or floppy drive, the questions Restart
+panel as it stands for an optical or floppy drive, the Machine panel for a
+station and for a cube holding a NeXTdimension, each of the three Machine
+panels again with the ARM switch of a board that boosts, the questions Restart
 NeXT, Restart Previously, Power Off, Eject and Set Password... ask, Insert
 Disk...'s, New Blank Disk...'s and Choose ROM...'s panels, the three messages
 why the NeXT stopped and the three before it starts from a disk no drive
@@ -34,7 +36,7 @@ HEADER_GUARD = "PRVSLY_F12_LAYOUT_HPP_"
 # The panels in the menu's order, by their key in LAYOUT, and the C++ name of
 # each one's table.
 PANELS = ["Info", "Disks", "Machine", "Startup", "Display", "Sound", "Network", "Administration", "DisksOtherDrive", "MachineStation",
-          "MachineDimension"]
+          "MachineDimension", "MachineBoost", "MachineStationBoost", "MachineDimensionBoost"]
 # The questions, by their key in LAYOUT, and the C++ name of each one's table,
 # which is the Action it asks for.
 QUESTIONS = {"restart-next": "RestartNext", "restart-previously": "RestartPreviously", "power-off": "PowerOff",

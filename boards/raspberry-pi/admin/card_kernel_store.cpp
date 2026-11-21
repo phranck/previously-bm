@@ -158,24 +158,6 @@ bool CardKernelFiles::NamePrefix() { return m_Switch.Name(); }
 
 bool CardKernelFiles::UnnamePrefix() { return m_Switch.Unname(); }
 
-std::optional<std::string_view> CardKernelFiles::ReadWhole(std::string_view path, std::span<char> room) {
-  card::File file;
-  std::size_t length = 0;
-  if (file.Open(path, card::Mode::Read) != card::Result::Ok || file.Read(room, length) != card::Result::Ok || !file.AtEnd()) {
-    return std::nullopt;
-  }
-  return std::string_view{room.data(), length};
-}
-
-bool CardKernelFiles::WriteAt(std::string_view path, const admin::ConfigEdit &edit) {
-  // Opened to write at the end rather than emptied, then moved back to the edit's place.
-  card::File file;
-  const bool written = file.Open(path, card::Mode::Append) == card::Result::Ok && file.Seek(edit.offset) == card::Result::Ok &&
-                       file.Write(edit.bytes) == card::Result::Ok;
-  const bool closed = file.Close() == card::Result::Ok;
-  return written && closed;
-}
-
 CardKernelStore::CardKernelStore()
     : m_Paths{.root = PathInto(kCardRoot, kBoardKernelName, {}, m_Root),
               .root_incoming = PathInto(kCardRoot, kBoardKernelName, card::kNewSuffix, m_RootIncoming),

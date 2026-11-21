@@ -63,7 +63,9 @@ enum class Effect : std::uint8_t {
   /// Previously takes the change after it restarts: the sound output, the
   /// boot screen, the Network panel's connection and time zone, and the
   /// Administration panel's web UI and its address are read once, as it
-  /// starts. The Administration panel's UTCP uses `AtOnce` instead.
+  /// starts, and the firmware reads the Machine panel's ARM boost from
+  /// `config.txt` as the Pi starts. The Administration panel's UTCP uses
+  /// `AtOnce` instead.
   AfterRestart,
   /// A button, which does something and holds no value (`Action`).
   Action,
@@ -120,6 +122,7 @@ enum class Setting : std::uint8_t {
   DimensionRom,          ///< The ROM file the NeXTdimension starts from.
   EthernetConnected,     ///< The NeXT's Ethernet.
   VariableSpeed,         ///< Previous's variable speed.
+  ArmBoost,              ///< Whether the ARM runs at 1800 MHz from the next start, `config.txt`'s boost line (`prvsly_arm_boost()`).
   Speed,                 ///< How fast the NeXT runs against the real one, a reading.
   Display,               ///< The display's size and refresh rate, a reading.
   Address,               ///< The Pi's address and connection, a reading.
@@ -209,6 +212,9 @@ enum class Shown : std::uint8_t {
   ResolutionChoice,  ///< Where the resolution setting applies (`prvsly_display_resolution_choice()`).
   Cube,              ///< A NeXT Computer or NeXTcube, which has a NeXTbus.
   Dimension,         ///< While the cube chosen holds a NeXTdimension.
+  /// On a board that boosts and whose `config.txt` has the boost line to turn
+  /// (`prvsly_arm_boost()` other than `PRVSLY_ARM_BOOST_NONE`).
+  ArmBoost,
 };
 
 /** @brief When a control can be used; it is drawn disabled otherwise. */

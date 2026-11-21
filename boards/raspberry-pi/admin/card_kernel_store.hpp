@@ -26,6 +26,7 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_CARD_KERNEL_STORE_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_CARD_KERNEL_STORE_HPP_
 
+#include "boards/raspberry-pi/admin/card_config_files.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "interface/admin-crypto/sha256.hpp"
 #include "interface/admin-frame/start_check.hpp"
@@ -55,8 +56,8 @@ inline constexpr std::string_view kBoardKernelName = "previously-pi5.img";
 inline constexpr std::string_view kBoardKernelName = "previously-pi4.img";
 #endif
 
-/** @brief The card as `admin::PutKernelInPlace()` and `admin::PrefixSwitch` ask it. */
-class CardKernelFiles final : public admin::KernelFiles, public admin::ConfigFiles {
+/** @brief The card as `admin::PutKernelInPlace()` and `admin::PrefixSwitch` ask it; `config.txt` is read and written as `CardConfigFiles` does. */
+class CardKernelFiles final : public admin::KernelFiles, public CardConfigFiles {
 public:
   /**
    * @brief Whether a file is there.
@@ -116,22 +117,6 @@ public:
    * @return `admin::PrefixSwitch::Unname()`.
    */
   [[nodiscard]] bool UnnamePrefix() override;
-
-  /**
-   * @brief Reads a file whole (`card::File`).
-   * @param path Its path on the card.
-   * @param room Where its bytes go.
-   * @return A view of them in @p room; `std::nullopt` if it cannot be opened or read, or holds more than @p room.
-   */
-  [[nodiscard]] std::optional<std::string_view> ReadWhole(std::string_view path, std::span<char> room) override;
-
-  /**
-   * @brief Writes bytes over a file where it stands: opened to write without emptying it, so it keeps its length and every other byte.
-   * @param path Its path.
-   * @param edit Where and what.
-   * @return `true` once written and closed; `false` if the card refused a step.
-   */
-  [[nodiscard]] bool WriteAt(std::string_view path, const admin::ConfigEdit &edit) override;
 
 private:
   admin::PrefixSwitch m_Switch{*this};  ///< `config.txt`'s switch over this card.

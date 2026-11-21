@@ -16,7 +16,8 @@ the admin serves or does not have, of the card's config.txt read and replaced, o
 reaching a Pi, status aside, needs before it sends anything, of the names
 the other scripts take from testloop, which have to be defined in it, and of
 the keys' usages and the F12 menu's entries testloop names, which have to be
-the kernel's.
+the kernel's, and of a key pressed with Shift held, which lets Shift go also
+where the key fails.
 
     python3 tests/pi/testloop_test.py
 
@@ -841,6 +842,37 @@ class TypingTest(unittest.TestCase):
         for character in UNTYPED_CHARACTERS:
             with self.subTest(character=character), self.assertRaises(testloop.TestLoopError):
                 testloop.typing_usages("a" + character)
+
+
+class KeyWithShiftTest(unittest.TestCase):
+    """A key is pressed while Shift is held, and Shift is let go also where the key's request fails."""
+
+    def sent_keys(self, failing_usage=None):
+        """The (usage, pressed) pairs key_with_shift() sends for Tab, where the request for FAILING_USAGE fails."""
+        sent = []
+
+        def request(host, path, data=None, method="GET", timeout=None, repeatable=None):
+            query = dict(pair.split("=") for pair in path.partition("?")[2].split("&"))
+            usage, pressed = int(query["usage"]), int(query["pressed"])
+            sent.append((usage, pressed))
+            if usage == failing_usage:
+                raise testloop.TestLoopError("the key was not taken")
+            return b""
+
+        with unittest.mock.patch.object(testloop, "request", request):
+            try:
+                testloop.key_with_shift(LEASED_PI, testloop.USAGE_TAB)
+            except testloop.TestLoopError:
+                pass
+        return sent
+
+    def test_shift_is_held_around_the_key(self):
+        self.assertEqual(self.sent_keys(), [(testloop.USAGE_LEFT_SHIFT, testloop.KEY_PRESSED),
+                                            (testloop.USAGE_TAB, testloop.KEY_TAPPED),
+                                            (testloop.USAGE_LEFT_SHIFT, testloop.KEY_RELEASED)])
+
+    def test_shift_is_let_go_where_the_key_fails(self):
+        self.assertEqual(self.sent_keys(testloop.USAGE_TAB)[-1], (testloop.USAGE_LEFT_SHIFT, testloop.KEY_RELEASED))
 
 
 class PutTest(Quick):

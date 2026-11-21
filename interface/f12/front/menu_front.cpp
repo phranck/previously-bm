@@ -154,6 +154,10 @@ struct Menu {
   /// notes; empty, the default, shows the mockup's words, the password's
   /// rule.
   std::string_view admin_password_note{};
+  /// Whether `config.txt` said `arm_boost=1` as the menu opened
+  /// (`ShowArmBoost()`), against which `WriteArmBoost()` tells a change;
+  /// `false` at the start.
+  bool arm_boost_shown = false;
 };
 
 /// The menu.
@@ -577,6 +581,30 @@ void ShowPreviouslySettings() {
   values.SetChoice(Setting::Volume, VolumeChoice(prvsly_next_volume()));
 }
 
+/** @brief Fills the Machine panel's ARM switch from the card's `config.txt`
+ *         as the menu opens, and shows it only where `prvsly_arm_boost()`
+ *         offers it. */
+void ShowArmBoost() {
+  const enum prvsly_arm_boost_state boost = prvsly_arm_boost();
+  s_Menu.arm_boost_shown = boost == PRVSLY_ARM_BOOST_ON;
+  s_Menu.values.SetArmBoostChoice(boost != PRVSLY_ARM_BOOST_NONE);
+  s_Menu.values.SetOn(Setting::ArmBoost, s_Menu.arm_boost_shown);
+}
+
+/** @brief Turns `config.txt`'s boost line as the ARM switch says, once the
+ *         menu has closed and only where the switch changed, so the card is
+ *         written once however often it was turned; the host logs a write the
+ *         card refused (`prvsly_arm_boost_set()`). */
+void WriteArmBoost() {
+  const bool on = s_Menu.values.On(Setting::ArmBoost);
+  if (!s_Menu.values.ArmBoostChoice() || on == s_Menu.arm_boost_shown) {
+    return;
+  }
+  if (prvsly_arm_boost_set(on ? 1 : 0) != 0) {
+    s_Menu.arm_boost_shown = on;
+  }
+}
+
 /**
  * @brief What the menu does after a key or a click.
  * @param outcome What the key or the click did.
@@ -675,7 +703,8 @@ Next TakeKeys() {
  *        reset where the web UI was switched on (`AdministrationPanel::Write()`),
  *        what the Network panel changed (`NetworkPanel::Write()`), its connection as
  *        one of Previously's own settings, those saved to the card once where
- *        they changed, then the NeXT's settings and what the menu closes
+ *        they changed, `config.txt`'s boost line where the ARM switch changed
+ *        (`WriteArmBoost()`), then the NeXT's settings and what the menu closes
  *        with, Restart NeXT, Restart Previously or Power Off where one was
  *        answered yes (`AfterSettingsOf()`, `machine::CloseWithSettings()`).
  *
@@ -696,6 +725,7 @@ void Finish() {
       prvsly_log("F12 menu: " PRVSLY_SETTINGS_FILE " was not saved");
     }
   }
+  WriteArmBoost();
   machine::NextSettings chosen = ChosenNextSettings(s_Menu.values, s_Menu.shown);
   chosen.drives = s_Menu.drives;
   chosen.rom = s_Menu.rom;
@@ -734,6 +764,7 @@ void RunMenu(std::optional<PanelId> panel) {
   ClearAdminPasswordEntries();
   ShowAdminPasswordRule();
   s_Menu.values.SetResolutionChoice(prvsly_display_resolution_choice() != 0);
+  ShowArmBoost();
   static_cast<void>(ReadSoundPlaying());
   UpdateLiveReadings(prvsly_time());
   Draw();

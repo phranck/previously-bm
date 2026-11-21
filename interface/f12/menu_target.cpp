@@ -228,8 +228,7 @@ Target DragTargetAt(const MenuInput &input, const MenuValues &values, nextstep::
   if (dragged == nullptr || !panel) {
     return {};
   }
-  for (const Part &part : LayoutOf(*panel, !IsScsiDrive(values.Choice(Setting::Drive)), values.On(Setting::Dimension),
-                                            values.Choice(Setting::Model) != static_cast<int>(next::Model::Station)).parts) {
+  for (const Part &part : ShownLayoutOf(*panel, values).parts) {
     if (part.kind == PartKind::Slider && ControlOf(*panel, part.setting) == dragged) {
       return Clicked(dragged, SliderStep(part, *dragged, values, pixel), values);
     }
@@ -254,8 +253,7 @@ Target TargetAt(const MenuInput &input, const MenuValues &values, nextstep::Poin
   if (!panel) {
     return {};
   }
-  for (const Part &part : LayoutOf(*panel, !IsScsiDrive(values.Choice(Setting::Drive)), values.On(Setting::Dimension),
-                                            values.Choice(Setting::Model) != static_cast<int>(next::Model::Station)).parts) {
+  for (const Part &part : ShownLayoutOf(*panel, values).parts) {
     if (Contains(part.box, pixel)) {
       if (const Target target = PartTarget(*panel, values, part, pixel); target.kind != Target::Kind::None) {
         return target;

@@ -122,7 +122,7 @@ void TestPanels() {
   bool inside = true;
   for (const f12::Panel &panel : f12::Panels()) {
     for (const bool other_drive : {false, true}) {
-      const f12::PanelLayout &layout = f12::LayoutOf(panel.id, other_drive);
+      const f12::PanelLayout &layout = f12::LayoutOf(panel.id, {.other_drive = other_drive});
       titled = titled && layout.title == panel.title;
       inside = inside && Inside(layout.frame) &&
                std::ranges::all_of(layout.parts, [](const f12::Part &part) { return Inside(part.box); });
@@ -130,30 +130,30 @@ void TestPanels() {
   }
   Check(titled, kName, "each panel under its own title");
   Check(inside, kName, "every panel and every part inside the 800 by 600 picture");
-  const f12::PanelLayout &dimension = f12::LayoutOf(f12::PanelId::Machine, false, true);
+  const f12::PanelLayout &dimension = f12::LayoutOf(f12::PanelId::Machine, {.dimension = true});
   Check(std::ranges::all_of(dimension.parts, [](const f12::Part &part) { return Inside(part.box); }), kName,
         "every part of the Machine panel with a NeXTdimension is inside the picture too");
-  Check(&f12::LayoutOf(f12::PanelId::Disks, true) != &f12::LayoutOf(f12::PanelId::Disks, false) &&
-            &dimension != &f12::LayoutOf(f12::PanelId::Machine, false) &&
-            &f12::LayoutOf(f12::PanelId::Info, true, true) == &f12::LayoutOf(f12::PanelId::Info, false),
+  Check(&f12::LayoutOf(f12::PanelId::Disks, {.other_drive = true}) != &f12::LayoutOf(f12::PanelId::Disks) &&
+            &dimension != &f12::LayoutOf(f12::PanelId::Machine) &&
+            &f12::LayoutOf(f12::PanelId::Info, {.other_drive = true, .dimension = true, .boost = true}) == &f12::LayoutOf(f12::PanelId::Info),
         kName, "the Disks panel stands otherwise for another drive, and the Machine panel for a NeXTdimension");
 }
 
 void TestDimensionLayouts() {
-  const f12::PanelLayout &cube = f12::LayoutOf(f12::PanelId::Machine, false);
-  const f12::PanelLayout &station = f12::LayoutOf(f12::PanelId::Machine, false, false, false);
-  const f12::PanelLayout &enabled = f12::LayoutOf(f12::PanelId::Machine, false, true);
+  const f12::PanelLayout &cube = f12::LayoutOf(f12::PanelId::Machine);
+  const f12::PanelLayout &station = f12::LayoutOf(f12::PanelId::Machine, {.cube = false});
+  const f12::PanelLayout &enabled = f12::LayoutOf(f12::PanelId::Machine, {.dimension = true});
   Check(Has(cube, f12::PartKind::Switch, f12::Setting::Dimension, -1) &&
             !Has(station, f12::PartKind::Switch, f12::Setting::Dimension, -1) &&
             Has(enabled, f12::PartKind::Switch, f12::Setting::Dimension, -1) &&
             Has(enabled, f12::PartKind::Reading, f12::Setting::DimensionProcessor, -1),
         kName, "a cube shows the NeXTdimension switch whether its group is open or not, a station shows neither");
-  Check(&f12::LayoutOf(f12::PanelId::Machine, false, true, false) == &station, kName,
+  Check(&f12::LayoutOf(f12::PanelId::Machine, {.dimension = true, .cube = false}) == &station, kName,
         "a station never selects the NeXTdimension layout, even if a caller enables the flag");
 }
 
 void TestShelf() {
-  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine);
   std::size_t things = 0;
   bool laid_out = true;
   for (const f12::Part &part : machine.parts) {
@@ -176,7 +176,7 @@ void TestMenu() {
   Check(Inside(f12::MenuFrame()) && f12::MenuEntryBoxes().size() == f12::Entries().size() &&
             std::ranges::all_of(f12::MenuEntryBoxes(), Inside),
         kName, "the menu and a row for each of its entries");
-  const f12::Box panel = f12::LayoutOf(f12::PanelId::Info, false).frame;
+  const f12::Box panel = f12::LayoutOf(f12::PanelId::Info).frame;
   Check(f12::MenuFrame().left + f12::MenuFrame().width <= panel.left, kName, "the panels stand right of the menu");
 }
 
@@ -186,13 +186,17 @@ void TestControlsPlaced() {
     for (const f12::Group &group : panel.groups) {
       for (const f12::Control &control : group.controls) {
         // A drive's kinds stand only where a SCSI target is chosen, its
-        // connection only where another drive is.
+        // connection only where another drive is, and the ARM switch only on
+        // a board that boosts.
         const bool other_drive = control.shown == f12::Shown::OtherDrive;
-        placed = placed && Placed(f12::LayoutOf(panel.id, other_drive, panel.id == f12::PanelId::Machine), control);
+        const bool boost = control.shown == f12::Shown::ArmBoost;
+        placed = placed &&
+                 Placed(f12::LayoutOf(panel.id, {.other_drive = other_drive, .dimension = panel.id == f12::PanelId::Machine, .boost = boost}),
+                        control);
       }
     }
     for (const f12::Control &button : panel.buttons) {
-      placed = placed && HasButton(f12::LayoutOf(panel.id, false), button.action);
+      placed = placed && HasButton(f12::LayoutOf(panel.id), button.action);
     }
   }
   Check(placed, kName, "every control of every panel has its place");
@@ -350,11 +354,28 @@ bool GroupsEndTogether(const f12::PanelLayout &layout) {
   });
 }
 
+/** @brief Each Machine layout has a twin for a board that boosts, which alone shows the ARM switch, inside the picture. */
+void TestBoostLayouts() {
+  constexpr std::array<f12::LayoutVariant, 3> kBases{{{}, {.dimension = true}, {.cube = false}}};
+  bool twinned = true;
+  for (f12::LayoutVariant variant : kBases) {
+    const f12::PanelLayout &plain = f12::LayoutOf(f12::PanelId::Machine, variant);
+    variant.boost = true;
+    const f12::PanelLayout &boost = f12::LayoutOf(f12::PanelId::Machine, variant);
+    twinned = twinned && &plain != &boost && !Has(plain, f12::PartKind::Switch, f12::Setting::ArmBoost, -1) &&
+              Has(boost, f12::PartKind::Switch, f12::Setting::ArmBoost, -1) &&
+              Has(boost, f12::PartKind::Note, f12::Setting::ArmBoost, -1) && Inside(boost.frame) &&
+              std::ranges::all_of(boost.parts, [](const f12::Part &part) { return Inside(part.box); }) && GroupsEndTogether(boost);
+  }
+  Check(twinned, kName,
+        "the cube, the cube with a NeXTdimension and the station each show the ARM switch and its note only where the board boosts");
+}
+
 void TestGroupsEndTogether() {
   bool together = true;
   for (const f12::Panel &panel : f12::Panels()) {
     for (const bool other_drive : {false, true}) {
-      together = together && GroupsEndTogether(f12::LayoutOf(panel.id, other_drive));
+      together = together && GroupsEndTogether(f12::LayoutOf(panel.id, {.other_drive = other_drive}));
     }
   }
   Check(together, kName, "in every panel the groups side by side end on one bottom edge");
@@ -397,7 +418,7 @@ std::string_view NoteOf(const f12::PanelLayout &layout) {
 /** @brief The Network panel's labels and fields stand in columns, and its groups end on one edge. */
 void TestNetworkColumns() {
   using f12::testing::BoxOf;
-  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network, false);
+  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network);
   const f12::Box name = BoxOf(network, f12::PartKind::Entry, f12::Setting::WifiName, -1);
   const f12::Box password = BoxOf(network, f12::PartKind::Entry, f12::Setting::WifiPassword, -1);
   const f12::Box country = BoxOf(network, f12::PartKind::Entry, f12::Setting::WifiCountry, -1);
@@ -431,7 +452,7 @@ void TestNetworkColumns() {
 /** @brief The Administration panel: Remote Control's switches beside Admin Password's entries, note and button. */
 void TestAdministrationColumns() {
   using f12::testing::BoxOf;
-  const f12::PanelLayout &administration = f12::LayoutOf(f12::PanelId::Administration, false);
+  const f12::PanelLayout &administration = f12::LayoutOf(f12::PanelId::Administration);
   const f12::Box remote = GroupBoxOf(administration, "Remote Control");
   const f12::Box password = GroupBoxOf(administration, "Admin Password");
   Check(remote.width > 0.0F && password.width > 0.0F && SideBySide(remote, password) && Right(remote) <= password.left, kName,
@@ -592,6 +613,7 @@ int main() {
   TestNetworkColumns();
   TestAdministrationColumns();
   TestGroupsEndTogether();
+  TestBoostLayouts();
   TestQuestions();
   TestChooser();
   TestChooseRomMeasured();

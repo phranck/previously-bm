@@ -153,6 +153,16 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(250);
 layout.panels.MachineDimension = await parts('nx-window[data-f12="Machine"]');
+// The same three on a board that boosts, its ARM switch under Ethernet Connected.
+await page.evaluate(() => { document.getElementById('arm-boost').hidden = false; });
+await page.waitForTimeout(250);
+layout.panels.MachineDimensionBoost = await parts('nx-window[data-f12="Machine"]');
+await page.evaluate(() => document.getElementById('dimension').click());
+await page.waitForTimeout(250);
+layout.panels.MachineBoost = await parts('nx-window[data-f12="Machine"]');
+await page.evaluate(() => document.getElementById('machines').children[2].click());
+await page.waitForTimeout(250);
+layout.panels.MachineStationBoost = await parts('nx-window[data-f12="Machine"]');
 
 // A fresh page, as an attention panel stays until it is answered.
 const reload = async () => {

@@ -41,6 +41,8 @@ boards/raspberry-pi/admin-test/pi_test_machine.cpp      pi   workspace   the tes
 boards/raspberry-pi/admin-test/pi_test_routes.cpp       pi   workspace   the test build's routes on Circle's network, which the Workspace's screenshots take
 boards/raspberry-pi/admin/admin_start.cpp               pi   deploy      the admin started as a Circle task
 boards/raspberry-pi/admin/admin_task.cpp                pi   deploy      the admin's Circle task
+boards/raspberry-pi/admin/arm_boost_host.cpp            pi4  arm-boost   config.txt's boost line for the F12 menu through Circle's FatFs, which only tests/pi/checks.py arm-boost runs, and which writes no artifact
+boards/raspberry-pi/admin/card_config_files.cpp         pi4  arm-boost   the card's config.txt as its switches turn it, through Circle's FatFs, which only tests/pi/checks.py arm-boost runs, and which writes no artifact
 boards/raspberry-pi/admin/card_kernel_store.cpp         pi   deploy      the kernel the admin takes, written through Circle's FatFs
 boards/raspberry-pi/admin/card_password_file.cpp        pi   deploy      the admin's password on the card, through Circle's FatFs
 boards/raspberry-pi/admin/circle_peer.cpp               pi   deploy      the admin's connections on Circle's sockets

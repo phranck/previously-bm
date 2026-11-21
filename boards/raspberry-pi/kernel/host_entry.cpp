@@ -37,6 +37,7 @@
 #include "boards/raspberry-pi/log/log.hpp"
 #include "core/memory/span_at.hpp"
 #include "core/sound/sound_state.hpp"
+#include "interface/admin-board/board_name.hpp"
 #include "interface/admin-board/live_readings.hpp"
 #include "interface/test-api/testapi.hpp"
 #include "core/text/copy_text.hpp"
@@ -338,7 +339,7 @@ int prvsly_wifi_scan(struct prvsly_wifi_network *aps, int max) {
 
 const char *prvsly_board_name(void) {
   const char *name = CMachineInfo::Get()->GetMachineName();
-  return name != nullptr ? name : kUnnamedBoard;
+  return name != nullptr ? prvsly::admin::ShownBoardName(name) : kUnnamedBoard;
 }
 
 enum prvsly_board prvsly_which_board(void) {

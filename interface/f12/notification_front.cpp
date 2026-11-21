@@ -10,7 +10,9 @@
  * NeXT's picture, drawn into it in the NeXT's own pixels
  * (`notification_picture.hpp`), each notification gone after its seconds
  * (`notifications.hpp`). A later notification of the same kind and headline
- * rewrites the one shown, and a call without one shows nothing. Drawing
+ * rewrites the one shown, and a call without one shows nothing. Each one
+ * posted is counted with its kind for the admin's state
+ * (`prvsly::machine::NoteNotificationPosted()`). Drawing
  * lets those go whose seconds are up, and draws into a frame buffer only
  * where it holds the picture's whole width; the rows given back are clamped
  * to the picture's height.
@@ -20,6 +22,7 @@
 
 #include "emulator/previous/machine/front_calls.h"
 
+#include "emulator/previous/machine/state.hpp"
 #include "host/clock.h"
 #include "interface/f12/notification_picture.hpp"
 #include "interface/f12/notifications.hpp"
@@ -58,6 +61,7 @@ extern "C" void prvsly_front_notify(const struct prvsly_notification *notificati
   if (notification == nullptr) {
     return;
   }
+  prvsly::machine::NoteNotificationPosted(notification->notice);
   prvsly::f12::TheShown().stack.Post(prvsly::f12::NoticeFor(*notification, prvsly_time()));
 }
 

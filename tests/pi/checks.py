@@ -5,10 +5,11 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, tone, admin-password and restart run only where they are
-named: network is for a start (--starts), tone plays two tones through the
-Pi's sound, admin-password changes the admin's password for a while, and
-restart takes several minutes.
+order. network, tone, admin-password, restart and address run only where they
+are named: network is for a start (--starts), tone plays two tones through the
+Pi's sound, admin-password changes the admin's password for a while, restart
+takes several minutes, and address changes the settings file and starts the Pi
+three times.
 
     network    the log since the Pi's start holding the line that says the Pi
                answers to its name and the line that says its clock is set
@@ -42,6 +43,11 @@ restart takes several minutes.
                of the connection with macOS's TCP_CONNECTION_INFO
     restart    NeXTSTEP shut down from its Power panel and the NeXT switched
                on again, with the seconds each step took
+    address    the admin's address at each start: with admin_address=1 in
+               the settings file the Pi starts again and posts an admin
+               notification, with admin_address=0 it posts none; the Pi's own
+               settings file is then put back and the Pi started again, also
+               where a step failed; it needs a Pi whose admin has a password
     scheduler  the yields, sleeps and waits for a set event Circle's
                scheduler took from a core other than 0 since the Pi started,
                which have to be none, with the first of them as the Pi's log
@@ -144,9 +150,11 @@ import kernel_build  # scripts/build, on the path testloop.py puts it on: a test
 
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
-ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "drag", "load", "window", "restart", "scheduler")
-# The checks that run where none is named: all but network, tone, admin-password and restart. tone plays sound on the
-# Pi and admin-password changes the admin's password for a while, so each runs only where somebody asks for it.
+ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "drag", "load", "window", "restart", "address",
+              "scheduler")
+# The checks that run where none is named: all but network, tone, admin-password, restart and address. tone plays
+# sound on the Pi, admin-password changes the admin's password for a while, and address changes the settings file and
+# starts the Pi three times, so each runs only where somebody asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -187,6 +195,28 @@ MEGAHERTZ_MEMBER = "megahertz"
 # Whether the F12 menu shows, true or false. Previous's members, which say whether the NeXT runs, how often it
 # started and the dialog it waits in, are testloop's (testloop.PREVIOUS_MEMBER), as testloop.deploy() reads them too.
 MENU_MEMBER = "menu"
+# The notifications posted since the Pi started, an object of counts by kind, and in it the admin's: its address at
+# the start and its claim code (WriteSystemState() in interface/admin-utcp/system_state.cpp, from
+# machine::NotificationsPosted() in emulator/previous/machine/state.hpp).
+NOTIFICATIONS_MEMBER = "notifications"
+ADMIN_NOTIFICATIONS_MEMBER = "admin"
+# The admin's route of the settings file, previously.cfg: GET downloads it and POST replaces it (kEntrySettings in
+# interface/admin-listed-files/listed_files.hpp). The kernel reads it as it starts.
+SETTINGS_ROUTE = "/api/file/settings"
+# The setting of the admin's address at each start (PRVSLY_SETTING_ADMIN_ADDRESS in core/settings/settings.h), and
+# its two values, PRVSLY_SWITCH_ON and PRVSLY_SWITCH_OFF.
+ADDRESS_SETTING = "admin_address"
+SETTING_ON = "1"
+SETTING_OFF = "0"
+# What parts a key from its value in a line of the settings file, and what ends a line the check adds, as the kernel
+# writes the file (WriteSettingsFile() in core/settings/settings_table.hpp); a line read may end in either of LINE_ENDS.
+SETTING_SEPARATOR = b"="
+SETTINGS_LINE_END = b"\r\n"
+LINE_ENDS = (b"\n", b"\r")
+# How long the address check waits for the admin's notification once the Pi's network is up, in seconds: `5`. The
+# kernel reads ADDRESS_SETTING once a second until the address is shown (core/settings/settings.h), so this is five
+# readings, and with the setting off the window in which none may come.
+ADDRESS_WAIT_SECONDS = 5
 # The kernel's object, and in it the yields, sleeps and waits for a set event Circle's scheduler took from a core other
 # than 0 since the Pi started (WriteSystemState() in interface/admin-utcp/system_state.cpp, from
 # CScheduler::GetSecondaryCoreCalls() in the Circle fork). The scheduler switches tasks for core 0 alone, so each of
@@ -1660,6 +1690,70 @@ def check_restart(host, who):
         panel, off, start)
 
 
+def with_setting(text, key, value):
+    """TEXT, the bytes of the settings file (SETTINGS_ROUTE), with KEY set to VALUE: every line that sets KEY left out,
+    as ReadSettingsFile() in core/settings/settings_table.cpp reads a line, its key without the spaces and tabs around
+    it, and one line `KEY=VALUE` added at the end with SETTINGS_LINE_END. A last line without its line end gets one
+    first. Every other line stays as it stood."""
+    name = key.encode("ascii")
+    kept = [line for line in text.splitlines(keepends=True)
+            if SETTING_SEPARATOR not in line or line.split(SETTING_SEPARATOR, 1)[0].strip() != name]
+    if kept and not kept[-1].endswith(LINE_ENDS):
+        kept[-1] += SETTINGS_LINE_END
+    return b"".join(kept) + name + SETTING_SEPARATOR + value.encode("ascii") + SETTINGS_LINE_END
+
+
+def admin_notifications(host):
+    """How many admin notifications HOST's admin has posted since the Pi started, its address and its claim code, from
+    the structured state (NOTIFICATIONS_MEMBER, ADMIN_NOTIFICATIONS_MEMBER)."""
+    return testloop.system_state(host)[NOTIFICATIONS_MEMBER][ADMIN_NOTIFICATIONS_MEMBER]
+
+
+def address_notifications(host):
+    """How many admin notifications HOST has posted once its network is up (wait_for_network_lines()) and the address
+    has had ADDRESS_WAIT_SECONDS to come (admin_notifications()). The count is read every testloop.STATUS_POLL_SECONDS
+    and returned as soon as it is above 0, so a start that shows the address does not wait out the seconds."""
+    wait_for_network_lines(host)
+    deadline = time.monotonic() + ADDRESS_WAIT_SECONDS
+    while True:
+        count = admin_notifications(host)
+        if count > 0 or time.monotonic() >= deadline:
+            return count
+        time.sleep(testloop.STATUS_POLL_SECONDS)
+
+
+def check_address(host, who):
+    """The admin's address at each start (ADDRESS_SETTING): the settings file with it on, the Pi started again
+    (restart_pi()), and an admin notification posted (address_notifications()); then with it off, the Pi started again,
+    and none posted. The Pi's own settings file is put back and the Pi started once more, also where a step failed, as
+    the kernel writes its settings from memory and would otherwise write the setting of the last step back. A Pi whose
+    admin has no password shows its claim code either way, so the check needs a Pi with one.
+
+    Raises CheckFailed where the address does not come with the setting on or comes with it off, and what restart_pi()
+    raises."""
+    commit = testloop.status(host).get("commit")
+    original = testloop.request(host, SETTINGS_ROUTE)
+    counts = {}
+    try:
+        for value in (SETTING_ON, SETTING_OFF):
+            note("%s=%s on %s" % (ADDRESS_SETTING, value, host))
+            testloop.request(host, SETTINGS_ROUTE, with_setting(original, ADDRESS_SETTING, value), "POST",
+                             repeatable=True)
+            restart_pi(host, who, commit, False)
+            counts[value] = address_notifications(host)
+    finally:
+        note("the settings file of %s goes back" % host)
+        testloop.request(host, SETTINGS_ROUTE, original, "POST", repeatable=True)
+        restart_pi(host, who, commit, False)
+    if counts[SETTING_ON] < 1:
+        raise CheckFailed("no admin notification came at the start with %s=%s" % (ADDRESS_SETTING, SETTING_ON))
+    if counts[SETTING_OFF] > 0:
+        raise CheckFailed("%d admin notification(s) came at the start with %s=%s"
+                          % (counts[SETTING_OFF], ADDRESS_SETTING, SETTING_OFF))
+    return "the address came with %s=%s (%d notification(s)) and not with %s=%s" % (
+        ADDRESS_SETTING, SETTING_ON, counts[SETTING_ON], ADDRESS_SETTING, SETTING_OFF)
+
+
 def wait_for_network_lines(host):
     """Waits until HOST's log since its start (testloop.log_since_start()) holds the line that says the Pi answers to
     its name (NAME_LINE_PATTERN) and the line that says its clock is set from NTP (CLOCK_LINE_MARK), asking every
@@ -1877,7 +1971,7 @@ CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "t
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).
-SESSION_CHECKS = {"restart": check_restart}
+SESSION_CHECKS = {"restart": check_restart, "address": check_address}
 
 
 def chosen_checks(names):

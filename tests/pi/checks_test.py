@@ -2076,6 +2076,106 @@ class WindowTest(unittest.TestCase):
         self.assertIn("took no connection", str(raised.exception))
 
 
+class AddressTest(unittest.TestCase):
+    """The address check sets admin_address in the settings file, starts the Pi for each value, and puts the Pi's own
+    file back."""
+
+    # The Pi's own settings file: a comment, a setting the check leaves alone, and admin_address set already.
+    ORIGINAL = b"# Previously's settings.\r\nvolume=80\r\nadmin_address = 1\r\n"
+
+    def setUp(self):
+        """Stands in for the admin's file route, the Pi's start and the notifications' count: every request and start
+        is recorded in self.calls, and self.counts gives the count after each start, by the value last written."""
+        self.calls = []
+        self.counts = {checks.SETTING_ON: 1, checks.SETTING_OFF: 0}
+        self.written = None
+
+        def request(host, path, data=None, method="GET", **options):
+            self.calls.append((method, path, data))
+            if method == "POST":
+                self.written = data
+                return b"{}"
+            return self.ORIGINAL
+
+        def count(host):
+            return self.counts[checks.SETTING_ON if self.written.endswith(b"=1\r\n") else checks.SETTING_OFF]
+
+        for module, name, value in (
+                (testloop, "request", request),
+                (testloop, "status", lambda host: {"commit": KERNEL_COMMIT}),
+                (checks, "restart_pi", lambda host, who, commit, quiet: self.calls.append(("start", commit))),
+                (checks, "address_notifications", count),
+                (checks, "note", lambda text: None)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def writes(self):
+        """The bytes each POST of the settings file wrote, in their order."""
+        return [call[2] for call in self.calls if call[:2] == ("POST", checks.SETTINGS_ROUTE)]
+
+    def test_a_setting_is_replaced_and_every_other_line_kept(self):
+        self.assertEqual(checks.with_setting(self.ORIGINAL, checks.ADDRESS_SETTING, checks.SETTING_OFF),
+                         b"# Previously's settings.\r\nvolume=80\r\nadmin_address=0\r\n")
+
+    def test_a_missing_setting_is_added_after_a_last_line_given_its_end(self):
+        self.assertEqual(checks.with_setting(b"volume=80", checks.ADDRESS_SETTING, checks.SETTING_ON),
+                         b"volume=80\r\nadmin_address=1\r\n")
+        self.assertEqual(checks.with_setting(b"", checks.ADDRESS_SETTING, checks.SETTING_ON), b"admin_address=1\r\n")
+
+    def test_a_comment_or_a_longer_key_is_no_setting_of_it(self):
+        text = b"#admin_address=0\nadmin_address_old=0\n"
+        self.assertEqual(checks.with_setting(text, checks.ADDRESS_SETTING, checks.SETTING_ON),
+                         text + b"admin_address=1\r\n")
+
+    def test_the_address_on_and_off_holds_and_the_file_goes_back(self):
+        held = checks.check_address(PI, SESSION)
+        self.assertIn("came with admin_address=1", held)
+        self.assertEqual([call for call in self.calls if call[0] == "start"], [("start", KERNEL_COMMIT)] * 3)
+        writes = self.writes()
+        self.assertTrue(writes[0].endswith(b"admin_address=1\r\n"))
+        self.assertTrue(writes[1].endswith(b"admin_address=0\r\n"))
+        self.assertEqual(writes[-1], self.ORIGINAL)
+
+    def test_no_address_with_the_setting_on_fails(self):
+        self.counts[checks.SETTING_ON] = 0
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_address(PI, SESSION)
+        self.assertIn("no admin notification came", str(raised.exception))
+        self.assertEqual(self.writes()[-1], self.ORIGINAL)
+
+    def test_an_address_with_the_setting_off_fails(self):
+        self.counts[checks.SETTING_OFF] = 1
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_address(PI, SESSION)
+        self.assertIn("with admin_address=0", str(raised.exception))
+        self.assertEqual(self.writes()[-1], self.ORIGINAL)
+
+    def test_a_failed_start_still_puts_the_file_back_and_starts_the_pi(self):
+        starts = []
+
+        def start(host, who, commit, quiet):
+            starts.append(commit)
+            if len(starts) == 1:
+                raise checks.CheckFailed("NeXTSTEP did not start")
+
+        with unittest.mock.patch.object(checks, "restart_pi", start), self.assertRaises(checks.CheckFailed):
+            checks.check_address(PI, SESSION)
+        self.assertEqual(self.writes()[-1], self.ORIGINAL)
+        self.assertEqual(len(starts), 2)
+
+    def test_the_count_is_read_from_the_structured_state(self):
+        state = {checks.NOTIFICATIONS_MEMBER: {checks.ADMIN_NOTIFICATIONS_MEMBER: 2, "missing_disk": 0,
+                                               "previous": 0}}
+        with unittest.mock.patch.object(testloop, "system_state", return_value=state):
+            self.assertEqual(checks.admin_notifications(PI), 2)
+
+    def test_the_address_check_runs_only_where_it_is_named_and_before_the_scheduler(self):
+        self.assertNotIn("address", checks.chosen_checks([]))
+        self.assertEqual(checks.chosen_checks(["scheduler", "address", "restart"]), ["restart", "address", "scheduler"])
+        self.assertIs(checks.SESSION_CHECKS["address"], checks.check_address)
+
+
 class CommandTest(unittest.TestCase):
     """The command line chooses the checks, and nothing reaches a Pi without a session."""
 
@@ -2107,7 +2207,7 @@ class CommandTest(unittest.TestCase):
         self.assertNotIn("admin-password", checks.QUIET_CHECKS)
 
     def test_the_checks_that_need_the_session_are_given_it(self):
-        for name in ("restart",):
+        for name in ("restart", "address"):
             seen = []
             with self.subTest(check=name), unittest.mock.patch.object(checks, "extend_lease"), \
                     unittest.mock.patch.dict(checks.SESSION_CHECKS, {name: lambda host, who: seen.append((host, who)) or "ok"}):

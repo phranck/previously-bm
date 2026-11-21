@@ -326,6 +326,7 @@ SystemState ReadSystemState(const Platform &platform, const EmulatorSource &emul
   state.dimension_present = shown.dimension_present;
   state.dimension_video_enabled = shown.dimension_video_enabled;
   state.menu = machine::MenuShown();
+  state.notifications = machine::NotificationsPosted();
   return state;
 }
 
@@ -366,6 +367,15 @@ void WriteSystemState(json::Writer &body, const SystemState &state) {
   WriteNetwork(body, state.speed);
   body.Key("menu");
   body.Bool(state.menu);
+  body.Key("notifications");
+  body.BeginObject();
+  body.Key("admin");
+  body.Integer(state.notifications.admin);
+  body.Key("missing_disk");
+  body.Integer(state.notifications.missing_disk);
+  body.Key("previous");
+  body.Integer(state.notifications.previous);
+  body.EndObject();
   body.Key("start_from");
   body.BeginObject();
   body.Key("index");

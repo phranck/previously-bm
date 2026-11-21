@@ -5,8 +5,9 @@
 // (interface/f12/notification_front.h): what it draws into the NeXT's
 // picture frame by frame as notifications come and go, read back pixel by
 // pixel against the boxes WebKit laid the mockup out in, which rows it has
-// the front end copy again, now and after the last one went, and a frame
-// buffer it can't draw into.
+// the front end copy again, now and after the last one went, a frame
+// buffer it can't draw into, and the count of each kind posted that the
+// admin's state shows (emulator/previous/machine/state.hpp).
 //
 // The front's calls to the platform are the board's clock, prvsly_time()
 // in host/clock.h, which the Pi's and the desktop's boards define, and whether
@@ -21,6 +22,7 @@
 
 #include "emulator/previous/machine/front_calls.h"
 
+#include "emulator/previous/machine/state.hpp"
 #include "host/clock.h"
 #include "interface/f12/menu_layout.hpp"
 #include "interface/f12/notification_layout.hpp"
@@ -218,6 +220,16 @@ void TestUnderBootScreen() {
   Check(Frame(Fresh()) == 1 && Frame(Fresh()) == 0, kName, "and goes when they are up, its rows copied again once");
 }
 
+/** @brief Each notification asked for is counted with its kind for the admin's state, and a call without one is not. */
+void TestCounted() {
+  const prvsly::machine::NotificationCounts before = prvsly::machine::NotificationsPosted();
+  Notify(PRVSLY_NOTICE_ADMIN);
+  prvsly_front_notify(nullptr);
+  const prvsly::machine::NotificationCounts after = prvsly::machine::NotificationsPosted();
+  Check(after.admin == before.admin + 1 && after.missing_disk == before.missing_disk && after.previous == before.previous,
+        kName, "a notification asked for is counted with its kind, and a call without one is not");
+}
+
 }  // namespace
 
 /**
@@ -239,5 +251,6 @@ int main() {
   TestGoing();
   TestCut();
   TestUnderBootScreen();
+  TestCounted();
   return prvsly::test::Finish();
 }

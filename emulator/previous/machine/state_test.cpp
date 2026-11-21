@@ -1,7 +1,8 @@
 /**
  * @file state_test.cpp
  * @brief Tests the published run with its dialog and its screen, the F12
- *        menu's state and the latest speed reading (`state.hpp`).
+ *        menu's state, the notifications posted and the latest speed reading
+ *        (`state.hpp`).
  *
  *   make -f scripts/build/host_tests.mk test
  *
@@ -28,7 +29,10 @@ using prvsly::machine::LatestSettings;
 using prvsly::machine::LatestSpeed;
 using prvsly::machine::MenuShown;
 using prvsly::machine::NextRun;
+using prvsly::machine::NoteNotificationPosted;
 using prvsly::machine::NoteRunProgress;
+using prvsly::machine::NotificationCounts;
+using prvsly::machine::NotificationsPosted;
 using prvsly::machine::NoteScreen;
 using prvsly::machine::NoteStartDiskCheck;
 using prvsly::machine::PublishSettings;
@@ -139,6 +143,21 @@ void TestMenuShown() {
   Check(!MenuShown(), "state", "and no longer once it closed");
 }
 
+/** @brief Each kind of notification posted is counted apart from the others. */
+void TestNotificationsPosted() {
+  const NotificationCounts none = NotificationsPosted();
+  Check(none.admin == 0 && none.missing_disk == 0 && none.previous == 0, "state", "no notification is counted at the start");
+  NoteNotificationPosted(PRVSLY_NOTICE_ADMIN);
+  NoteNotificationPosted(PRVSLY_NOTICE_ADMIN);
+  NoteNotificationPosted(PRVSLY_NOTICE_MISSING_DISK);
+  const NotificationCounts posted = NotificationsPosted();
+  Check(posted.admin == 2 && posted.missing_disk == 1 && posted.previous == 0, "state",
+        "each notification posted is counted with its own kind");
+  NoteNotificationPosted(PRVSLY_NOTICE_PREVIOUS);
+  Check(NotificationsPosted().previous == 1 && NotificationsPosted().admin == posted.admin, "state",
+        "and Previous's own apart from the admin's");
+}
+
 /**
  * @brief Whether a run's progress is the one expected.
  * @param progress What was read.
@@ -237,5 +256,6 @@ int main() {
   TestSpeedPublication();
   TestSettingsPublication();
   TestMenuShown();
+  TestNotificationsPosted();
   return prvsly::test::Finish();
 }

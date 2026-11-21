@@ -7,6 +7,7 @@
 
 #include "core/testing/check.hpp"
 #include "interface/admin-kernel/arm_boost.hpp"
+#include "interface/admin-kernel/memory_config_files.hpp"
 
 #include <array>
 #include <cstdint>
@@ -20,11 +21,14 @@ namespace {
 
 using prvsly::admin::ArmBoostLineEdit;
 using prvsly::admin::ArmBoostOf;
+using prvsly::admin::ArmBoostSwitch;
 using prvsly::admin::BoardCanBoost;
 using prvsly::admin::ConfigEdit;
 using prvsly::admin::kArmBoostLineOff;
 using prvsly::admin::kArmBoostLineOn;
 using prvsly::admin::kCardSectorBytes;
+using prvsly::admin::kConfigPath;
+using prvsly::admin::MemoryConfigFiles;
 using prvsly::test::Check;
 
 constexpr const char *kName = "arm boost";
@@ -79,11 +83,35 @@ void TestTheLineIsTurnedInPlace() {
 /// The release's `config.txt`, from the tree's root, where the host tests run.
 constexpr const char *kReleaseConfigPath = "card/config.txt";
 
-void TestTheReleaseBoosts() {
+/**
+ * @brief The release's `config.txt`.
+ * @return Its text; empty if it cannot be read.
+ */
+std::string ReleaseConfig() {
   std::ifstream file(kReleaseConfigPath, std::ios::binary);
-  const std::string release{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+  return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
+
+void TestTheReleaseBoosts() {
+  const std::string release = ReleaseConfig();
   Check(!release.empty() && ArmBoostOf(release) == true, kName, "the config.txt the release ships turns the boost on");
   Check(ArmBoostLineEdit(release, false).has_value(), kName, "and its line can be turned off in place");
+}
+
+void TestTheSwitchOnACard() {
+  MemoryConfigFiles card;
+  ArmBoostSwitch boost(card);
+  Check(!boost.State().has_value() && !boost.Turn(true), kName, "without a config.txt the switch reads nothing and turns nothing");
+  const std::string release = ReleaseConfig();
+  card.files.emplace(std::string(kConfigPath), release);
+  Check(boost.State() == true && boost.Turn(true) && card.Config() == release, kName, "on the release's card it reads on, and turning it on changes nothing");
+  Check(boost.Turn(false) && boost.State() == false && card.Config().size() == release.size(), kName, "turned off it reads off, at the file's old length");
+  Check(boost.Turn(true) && card.Config() == release, kName, "turned on again it is the release's file, byte for byte");
+  card.write_fails = true;
+  Check(!boost.Turn(false) && boost.State() == true, kName, "a card that refuses the write keeps the line as it was");
+  card.write_fails = false;
+  card.files[std::string(kConfigPath)] = "[all]\narm_boost=1\n";
+  Check(!boost.State().has_value() && !boost.Turn(false), kName, "a config.txt without the line in [pi4] is not turned");
 }
 
 }  // namespace
@@ -93,5 +121,6 @@ int main() {
   TestWhatTheLineSays();
   TestTheLineIsTurnedInPlace();
   TestTheReleaseBoosts();
+  TestTheSwitchOnACard();
   return prvsly::test::Finish();
 }

@@ -86,6 +86,43 @@ enum prvsly_board {
  */
 enum prvsly_board prvsly_which_board(void);
 
+/** @brief Whether the ARM runs at 1800 MHz from the next start (`prvsly_arm_boost()`). */
+enum prvsly_arm_boost {
+	/** `0`: the board cannot boost, or its `config.txt` has no boost line
+	    to turn, so the F12 menu's Machine panel shows no switch for it. */
+	PRVSLY_ARM_BOOST_NONE = 0,
+	/** `1`: `config.txt` says `arm_boost=0`, so the ARM keeps 1500 MHz. */
+	PRVSLY_ARM_BOOST_OFF = 1,
+	/** `2`: `config.txt` says `arm_boost=1`, so the ARM runs at 1800 MHz. */
+	PRVSLY_ARM_BOOST_ON = 2
+};
+
+/**
+ * @brief What the card's `config.txt` says of the ARM's boost to 1800 MHz.
+ *
+ * Only a Pi 4 B of revision 1.4 or later and a Pi 400 boost
+ * (`prvsly::admin::BoardCanBoost()` in `interface/admin-kernel/arm_boost.hpp`).
+ * The firmware reads `config.txt` at a start, so the answer is what the next
+ * start does; Info's ARM reading shows the clock it runs at now.
+ *
+ * @return On the Pi `PRVSLY_ARM_BOOST_ON` or `PRVSLY_ARM_BOOST_OFF` as the
+ *         boost line in `config.txt`'s `[pi4]` section says, and
+ *         `PRVSLY_ARM_BOOST_NONE` for a board that cannot boost, a
+ *         `config.txt` without the line, and one that cannot be read;
+ *         `PRVSLY_ARM_BOOST_NONE` in the desktop simulator.
+ */
+enum prvsly_arm_boost prvsly_arm_boost(void);
+
+/**
+ * @brief Turns `config.txt`'s boost line on or off in place, for the next start.
+ * @param on Nonzero for `arm_boost=1`, `0` for `arm_boost=0`.
+ * @return `1` once the line reads the form asked for, also if it did before;
+ *         `0` for a board that cannot boost, and if `config.txt` cannot be
+ *         read, has no boost line, or the card refused the write (the log
+ *         says so); always `0` in the desktop simulator.
+ */
+int prvsly_arm_boost_set(int on);
+
 /**
  * @brief Runs a function in the background, for work that waits on the
  *        network, which the emulator must not wait for.

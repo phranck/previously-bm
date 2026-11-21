@@ -16,7 +16,10 @@
  * place, the way `PrefixLineEdit()` in `kernel_place.hpp` turns the prefix
  * line, and the file keeps its length.
  *
- * Pure computation, which `arm_boost_test.cpp` covers on the host.
+ * `ArmBoostSwitch` reads and turns the line on a card through `ConfigFiles`,
+ * as `PrefixSwitch` does the prefix line, so the Pi's F12 menu
+ * (`prvsly_arm_boost()` in `host/system.h`) and the host tests run the same
+ * switch. `arm_boost_test.cpp` covers everything here on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -25,7 +28,9 @@
 #define PRVSLY_INTERFACE_ADMIN_KERNEL_ARM_BOOST_HPP_
 
 #include "interface/admin-kernel/kernel_place.hpp"
+#include "interface/admin-kernel/prefix_switch.hpp"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -95,6 +100,38 @@ inline constexpr std::uint32_t kFirstBoostingPi4BRevision = 4;
  * @return The place of the boost line that counts (`ArmBoostOf()`), and the form asked for; `std::nullopt` if the section has no boost line, if it already reads the form asked for, or if it lies across two sectors of the card (`EditInOneSector()`).
  */
 [[nodiscard]] std::optional<ConfigEdit> ArmBoostLineEdit(std::string_view config, bool on);
+
+/** @brief `config.txt`'s boost line on a card, read and turned in place. */
+class ArmBoostSwitch {
+public:
+  /**
+   * @brief A switch over a card.
+   * @param files The card; it outlives the switch.
+   */
+  explicit ArmBoostSwitch(ConfigFiles &files) : m_pFiles(&files) {}
+  ArmBoostSwitch(const ArmBoostSwitch &) = delete;
+  ArmBoostSwitch &operator=(const ArmBoostSwitch &) = delete;
+  ArmBoostSwitch(ArmBoostSwitch &&) = delete;
+  ArmBoostSwitch &operator=(ArmBoostSwitch &&) = delete;
+  ~ArmBoostSwitch() = default;
+
+  /**
+   * @brief What the card's `config.txt` says of the boost now.
+   * @return `ArmBoostOf()` for the file at `kConfigPath`; `std::nullopt` also if it cannot be read whole.
+   */
+  [[nodiscard]] std::optional<bool> State();
+
+  /**
+   * @brief Turns the card's boost line on or off in place.
+   * @param on `true` for `kArmBoostLineOn`, `false` for `kArmBoostLineOff`.
+   * @return `true` once the line reads the form asked for, also if it did before; `false` if `config.txt` cannot be read, has no boost line, the line lies across two sectors, or the card refused.
+   */
+  [[nodiscard]] bool Turn(bool on);
+
+private:
+  ConfigFiles *m_pFiles;                      ///< The card, from the constructor.
+  std::array<char, kConfigBytesMax> m_Read{};  ///< Where `config.txt` is read to; all `0` at the start.
+};
 
 }  // namespace prvsly::admin
 

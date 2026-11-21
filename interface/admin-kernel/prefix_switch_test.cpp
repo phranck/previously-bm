@@ -10,19 +10,13 @@
 
 #include "core/testing/check.hpp"
 #include "interface/admin-kernel/kernel_place.hpp"
+#include "interface/admin-kernel/memory_config_files.hpp"
 #include "interface/admin-kernel/prefix_switch.hpp"
 
-#include <algorithm>
-#include <map>
-#include <optional>
-#include <span>
 #include <string>
-#include <string_view>
 
 namespace {
 
-using prvsly::admin::ConfigEdit;
-using prvsly::admin::ConfigFiles;
 using prvsly::admin::kCardSectorBytes;
 using prvsly::admin::kConfigPath;
 using prvsly::admin::kPrefixLineOff;
@@ -30,40 +24,9 @@ using prvsly::admin::kPrefixLineOn;
 using prvsly::admin::PrefixState;
 using prvsly::admin::PrefixSwitch;
 using prvsly::test::Check;
+using MemoryConfig = prvsly::admin::MemoryConfigFiles;
 
 constexpr const char *kName = "prefix switch";
-
-/** @brief `config.txt` in memory. */
-class MemoryConfig final : public ConfigFiles {
-public:
-  std::map<std::string, std::string, std::less<>> files;  ///< The files by path; none at the start.
-
-  /** @brief Reads a file whole. @param path The path. @param room Where it goes. @return A view of it; `std::nullopt` if missing or too large. */
-  std::optional<std::string_view> ReadWhole(std::string_view path, std::span<char> room) override {
-    const auto found = files.find(path);
-    if (found == files.end() || found->second.size() > room.size()) {
-      return std::nullopt;
-    }
-    std::ranges::copy(found->second, room.begin());
-    return std::string_view{room.data(), found->second.size()};
-  }
-
-  /** @brief Writes over a file in place. @param path The path. @param edit Where and what. @return `false` for a missing file. */
-  bool WriteAt(std::string_view path, const ConfigEdit &edit) override {
-    const auto found = files.find(path);
-    if (found == files.end()) {
-      return false;
-    }
-    found->second.replace(edit.offset, edit.bytes.size(), edit.bytes);
-    return true;
-  }
-
-  /** @brief `config.txt` as it is now. @return Its text; empty without one. */
-  [[nodiscard]] std::string Config() const {
-    const auto found = files.find(kConfigPath);
-    return found == files.end() ? std::string{} : found->second;
-  }
-};
 
 void TestACardWithoutConfigTxt() {
   MemoryConfig card;

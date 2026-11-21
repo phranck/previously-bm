@@ -54,4 +54,21 @@ std::optional<ConfigEdit> ArmBoostLineEdit(std::string_view config, bool on) {
   return EditInOneSector(edit) ? std::optional<ConfigEdit>{edit} : std::nullopt;
 }
 
+std::optional<bool> ArmBoostSwitch::State() {
+  const std::optional<std::string_view> config = m_pFiles->ReadWhole(kConfigPath, m_Read);
+  return config ? ArmBoostOf(*config) : std::nullopt;
+}
+
+bool ArmBoostSwitch::Turn(bool on) {
+  const std::optional<std::string_view> config = m_pFiles->ReadWhole(kConfigPath, m_Read);
+  if (!config) {
+    return false;
+  }
+  if (ArmBoostOf(*config) == on) {
+    return true;
+  }
+  const std::optional<ConfigEdit> edit = ArmBoostLineEdit(*config, on);
+  return edit && m_pFiles->WriteAt(kConfigPath, *edit) && State() == on;
+}
+
 }  // namespace prvsly::admin

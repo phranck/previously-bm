@@ -181,6 +181,15 @@ void TestShown() {
         "a resolution that doesn't apply takes no click");
   values.SetResolutionChoice(true);
   Check(f12::TargetAt(input, values, resolution).kind == f12::Target::Kind::Control, kName, "one that applies does");
+
+  Open(input, values, kMachine);
+  const prvsly::nextstep::Point boost =
+      Middle(BoxOf(f12::LayoutOf(f12::PanelId::Machine, {.boost = true}), f12::PartKind::Switch, f12::Setting::ArmBoost, -1));
+  Check(f12::TargetAt(input, values, boost).kind == f12::Target::Kind::None, kName,
+        "on a board that does not boost, a click where the ARM switch would stand lands on nothing");
+  values.SetArmBoostChoice(true);
+  Check(f12::TargetAt(input, values, boost).control == f12::ControlOf(f12::PanelId::Machine, f12::Setting::ArmBoost), kName,
+        "on one that boosts it lands on the switch");
 }
 
 /**

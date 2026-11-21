@@ -293,7 +293,7 @@ const char *prvsly_board_name(void) { return kBoardName; }
 enum prvsly_board prvsly_which_board(void) { return PRVSLY_BOARD_OTHER; }
 
 // The desktop simulator has no config.txt and no ARM clock to raise, so the Machine panel shows no boost switch.
-enum prvsly_arm_boost prvsly_arm_boost(void) { return PRVSLY_ARM_BOOST_NONE; }
+enum prvsly_arm_boost_state prvsly_arm_boost(void) { return PRVSLY_ARM_BOOST_NONE; }
 
 int prvsly_arm_boost_set(int /*on*/) { return 0; }
 

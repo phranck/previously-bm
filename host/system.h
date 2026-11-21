@@ -87,7 +87,7 @@ enum prvsly_board {
 enum prvsly_board prvsly_which_board(void);
 
 /** @brief Whether the ARM runs at 1800 MHz from the next start (`prvsly_arm_boost()`). */
-enum prvsly_arm_boost {
+enum prvsly_arm_boost_state {
 	/** `0`: the board cannot boost, or its `config.txt` has no boost line
 	    to turn, so the F12 menu's Machine panel shows no switch for it. */
 	PRVSLY_ARM_BOOST_NONE = 0,
@@ -111,7 +111,7 @@ enum prvsly_arm_boost {
  *         `config.txt` without the line, and one that cannot be read;
  *         `PRVSLY_ARM_BOOST_NONE` in the desktop simulator.
  */
-enum prvsly_arm_boost prvsly_arm_boost(void);
+enum prvsly_arm_boost_state prvsly_arm_boost(void);
 
 /**
  * @brief Turns `config.txt`'s boost line on or off in place, for the next start.

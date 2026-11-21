@@ -41,7 +41,7 @@ bool ThisBoardCanBoost() { return prvsly::admin::BoardCanBoost(CMachineInfo::Get
 
 }  // namespace
 
-extern "C" enum prvsly_arm_boost prvsly_arm_boost(void) {
+extern "C" enum prvsly_arm_boost_state prvsly_arm_boost(void) {
   if (!ThisBoardCanBoost()) {
     return PRVSLY_ARM_BOOST_NONE;
   }

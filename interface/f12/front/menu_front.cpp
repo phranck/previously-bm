@@ -585,7 +585,7 @@ void ShowPreviouslySettings() {
  *         as the menu opens, and shows it only where `prvsly_arm_boost()`
  *         offers it. */
 void ShowArmBoost() {
-  const enum prvsly_arm_boost boost = prvsly_arm_boost();
+  const enum prvsly_arm_boost_state boost = prvsly_arm_boost();
   s_Menu.arm_boost_shown = boost == PRVSLY_ARM_BOOST_ON;
   s_Menu.values.SetArmBoostChoice(boost != PRVSLY_ARM_BOOST_NONE);
   s_Menu.values.SetOn(Setting::ArmBoost, s_Menu.arm_boost_shown);

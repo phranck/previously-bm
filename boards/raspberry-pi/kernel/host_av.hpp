@@ -184,7 +184,8 @@ public:
    * @brief The time `Present()` spent since the last call
    *        (`prvsly_picture_times()`), which starts the count anew.
    * @return Its parts, in seconds, which the front end logs as shares every
-   *         10 s.
+   *         10 s, and how the HVS's flips fell on its refreshes in that time
+   *         (`Pi4Video::TakeFlipCounts()`).
    */
   prvsly_show_times TakePresentTimes();
 

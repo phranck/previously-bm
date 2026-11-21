@@ -38,10 +38,14 @@ void HostAv::Present(bool wait_vsync) {
 }
 
 prvsly_show_times HostAv::TakePresentTimes() {
+  const prvsly::FlipCounts flips = m_Video.TakeFlipCounts();
   const prvsly_show_times times = {.capture = Seconds(m_Spent.capture),
                                    .tasks = Seconds(m_Spent.tasks),
                                    .log = Seconds(m_Spent.log),
-                                   .picture = Seconds(m_Spent.picture)};
+                                   .picture = Seconds(m_Spent.picture),
+                                   .flips_next = flips.next,
+                                   .flips_same = flips.same,
+                                   .flips_later = flips.later};
   m_Spent = {};
   return times;
 }

@@ -431,7 +431,11 @@ void ShowAdmin(double now) {
  * The board counts the last four (`prvsly_picture_times()`). The profile's
  * sums start again from `0`. It ends with `"; disk "`, the writes the NeXT
  * has made to its files since the run started, the KiB they came to, and the
- * syncs that pushed them out to the card.
+ * syncs that pushed them out to the card. Where the kernel's display driver
+ * flipped since the last report, `"; flips "` follows with the flips one
+ * refresh after the flip before, those in the same refresh, whose frame the
+ * screen never showed, and those two or more refreshes later, which showed
+ * the old frame again: `"; flips 598 next 0 same 1 later"`.
  *
  * The speed is how fast the NeXT ran from the last report's reading of the
  * speed's counters to @p reading, in percent of the real machine's speed
@@ -486,6 +490,10 @@ void ReportSpeed(double now, const prvsly::machine::SpeedReading &reading) {
   }
   line << "; disk " << s_Front.sync.Writes() << " writes " << s_Front.sync.Bytes() / kBytesPerKib << " KiB "
        << s_Front.sync.Syncs() << " syncs";
+  if (shown.flips_next != 0 || shown.flips_same != 0 || shown.flips_later != 0) {
+    line << "; flips " << shown.flips_next << " next " << shown.flips_same << " same " << shown.flips_later
+         << " later";
+  }
   prvsly_log(line.CString());
   s_Front.speed_since = now;
 }

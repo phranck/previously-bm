@@ -9,6 +9,8 @@
  * plane (`display_core.hpp`).
  *
  * The picture's worker waits without entering Circle's scheduler, which core 0 owns.
+ * Each flip is counted by the refreshes since the flip before
+ * (`prvsly::FlipPace`), which the front end logs.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -20,6 +22,7 @@
 #include "boards/raspberry-pi/display/dma.hpp"
 #include "boards/raspberry-pi/display/hvs_fields.hpp"
 #include "boards/raspberry-pi/display/log_source.hpp"
+#include "core/picture/flip_pace.hpp"
 #include "core/picture/picture.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "core/numbers/rounding.hpp"
@@ -175,6 +178,7 @@ public:
     // once the count has moved past now.
     m_nFlipCount = now;
     m_bFlipPending = true;
+    m_Pace.Note(now);
     if (wait_vsync && WaitForFlip(now)) {
       m_bFlipPending = false;
     }
@@ -192,6 +196,7 @@ public:
       m_pHvs->ShowBackground();
     }
     m_bFlipPending = false;
+    m_Pace.Restart();
   }
 
   /**
@@ -218,7 +223,17 @@ public:
    * @param have `true` for frames shown; `false` shows nothing from
    *         `Begin()` and `End()` until the picture is laid out again.
    */
-  void SetHavePicture(bool have) { m_bHavePicture = have; }
+  void SetHavePicture(bool have) {
+    m_bHavePicture = have;
+    m_Pace.Restart();
+  }
+
+  /**
+   * @brief The flips since the last call, by the refreshes since the flip
+   *        before each, which starts the count anew; any core.
+   * @return The sums (`prvsly::FlipPace::Take()`).
+   */
+  prvsly::FlipCounts TakeFlipCounts() { return m_Pace.Take(); }
 
 private:
   /// The longest wait for a frame: 100 ms, since a frame takes at most
@@ -264,6 +279,7 @@ private:
     m_Buffers = *buffers;
     m_nBufferWords = words;
     m_bFlipPending = false;
+    m_Pace.Restart();
     m_Plane.address = 0;  // nothing drawn into the new buffers yet
     return true;
   }
@@ -293,6 +309,9 @@ private:
   /// Whether the HVS's stop was logged, so it is logged once; `false` at the
   /// start.
   bool m_bTimedOut = false;
+  /// The flips by the refreshes between them, against the HVS's frame count
+  /// of `0` to `hvs::FrameCountMask`; none counted at the start.
+  prvsly::FlipPace m_Pace{hvs::FrameCountMask};
 };
 
 }  // namespace kms

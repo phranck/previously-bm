@@ -10,7 +10,11 @@
  * the NeXT (`emulator/previous/input/`), the network is polled
  * (`emulator/previous/network/`), and once a display refresh what changed of
  * the NeXT's display is copied to the frame buffer
- * (`emulator/previous/screen/`). The menu key opens the menu, the NeXT
+ * (`emulator/previous/screen/`). On the four syncs between two of these
+ * turns, 1000 times a second of the NeXT's time in all, the front end shows
+ * a frame where one is due (`host_frame_turn()`), so the frames follow the
+ * display's refresh within a millisecond of the NeXT's time rather than at
+ * the next 5 ms turn. The menu key opens the menu, the NeXT
  * paused. Previous writes the NeXT's disks straight to their images on the
  * card, and the Pi can lose its power at any time, so what the NeXT wrote is
  * pushed out to the card once it has stopped writing for
@@ -553,6 +557,33 @@ void DiskEnds(prvsly::profiler::Mark mark) {
   prvsly::profiler::MarkEnd(mark, 0);
 }
 
+/**
+ * @brief Shows the NeXT's display where a frame is due and the display has
+ *        taken the last one, then looks at the picture
+ *        (`LookAtScreen()`).
+ *
+ * The tick calls it, and so does each turn of Previous's 1 kHz sync between
+ * two ticks (`host_frame_turn()`), so a due frame waits at most 1 ms of the
+ * NeXT's time for its turn rather than up to a tick's 5 ms. A frame due
+ * while the display still shows the last one stays due for a later turn:
+ * showing it now would wait for the display's next refresh, and once the
+ * frames fall behind the display every frame would, which holds a
+ * TurboColor's window drag at a third of the NeXT's speed. The frame's time
+ * goes to the speed report's `frames` share (`PRVSLY_PROFILE_FRAMES`).
+ *
+ * @param now The time, in seconds (`prvsly_time()`).
+ */
+void ShowDueFrame(double now) {
+  if (!s_Front.frames.Due(now) || prvsly_picture_ready() == 0) {
+    return;
+  }
+  const double start = prvsly_time();
+  ShowFrame();
+  prvsly_profile_add(PRVSLY_PROFILE_FRAMES, prvsly_time() - start);
+  s_Front.frames.Shown(now, s_Front.refresh_rate);
+  LookAtScreen(now);
+}
+
 }  // namespace
 
 namespace prvsly::machine {
@@ -607,17 +638,7 @@ void Tick() {
   PublishSpeed(speed);
   prvsly_next_network_poll();
   prvsly_profile_add(PRVSLY_PROFILE_NETWORK, prvsly_time() - now);
-  // A frame due while the display still shows the last one stays due for a
-  // later tick: showing it now would wait for the display's next refresh,
-  // and once the frames fall behind the display every frame would, which
-  // holds a TurboColor's window drag at a third of the NeXT's speed.
-  if (s_Front.frames.Due(now) && prvsly_picture_ready() != 0) {
-    const double start = prvsly_time();
-    ShowFrame();
-    prvsly_profile_add(PRVSLY_PROFILE_FRAMES, prvsly_time() - start);
-    s_Front.frames.Shown(now, s_Front.refresh_rate);
-    LookAtScreen(now);
-  }
+  ShowDueFrame(now);
   if (prvsly_next_menu_requested() != 0) {
     prvsly_next_release_keys();
     Main_PauseEmulation(false);
@@ -666,6 +687,10 @@ void GuiEvent_EventHandler() {
     prvsly_next_press_power();
   }
   prvsly::machine::Tick();
+}
+
+void host_frame_turn(void) {
+  ShowDueFrame(prvsly_time());
 }
 
 void prvsly_next_idle() {

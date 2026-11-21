@@ -85,6 +85,12 @@ test("opening the window opens one stream, and a reading is drawn", () => {
   assert.equal(document.querySelectorAll("#activity-cores nx-leds")[3].value, 100);
 });
 
+test("the cores are named from 0, as the kernel counts them", () => {
+  const labels = [...document.querySelectorAll("#activity-cores label")].map((label) => label.textContent);
+
+  assert.deepEqual(labels, ["Core 0", "Core 1", "Core 2", "Core 3"]);
+});
+
 test("closing the window closes the stream", () => {
   theWindow().close();
 

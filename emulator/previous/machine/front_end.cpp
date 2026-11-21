@@ -10,7 +10,11 @@
  * the NeXT (`emulator/previous/input/`), the network is polled
  * (`emulator/previous/network/`), and once a display refresh what changed of
  * the NeXT's display is copied to the frame buffer
- * (`emulator/previous/screen/`). The menu key opens the menu, the NeXT
+ * (`emulator/previous/screen/`). On the four syncs between two of these
+ * turns, 1000 times a second of the NeXT's time in all, the front end shows
+ * a frame where one is due (`host_frame_turn()`), so the frames follow the
+ * display's refresh within a millisecond of the NeXT's time rather than at
+ * the next 5 ms turn. The menu key opens the menu, the NeXT
  * paused. Previous writes the NeXT's disks straight to their images on the
  * card, and the Pi can lose its power at any time, so what the NeXT wrote is
  * pushed out to the card once it has stopped writing for

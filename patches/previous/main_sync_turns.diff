@@ -34,7 +34,7 @@
  	Timing_Sync();
  
 -	CycInt_AddTimeEvent((1000*1000)/200, 0, EVENT_MAIN_EVENT); /* Poll events at 200 Hz */
-+	CycInt_AddTimeEvent((1000*1000)/MAIN_SYNC_HZ, 0, EVENT_MAIN_EVENT); /* Poll events at 200 Hz */
++	CycInt_AddTimeEvent((1000*1000)/MAIN_SYNC_HZ, 0, EVENT_MAIN_EVENT); /* Next sync turn, events every MAIN_POLL_TURNS */
  }
  
  #ifndef ENABLE_RENDERING_THREAD

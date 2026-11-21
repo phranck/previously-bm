@@ -48,6 +48,8 @@
 #include <fatfs/ff.h>
 
 #include <atomic>
+#include <optional>
+#include <string_view>
 
 // The emulator runs on core 1 (PRVSLY_CIRCLE_OPTIONS in scripts/build/circle_options.mk).
 #ifndef ARM_ALLOW_MULTI_CORE
@@ -286,12 +288,37 @@ private:
   bool StartLog();
 
   /**
+   * @brief Says that a step of the start failed: the log hears `"Cannot
+   *        start "` and the step, as an error, and before the picture starts
+   *        the screen shows `"Previously: Cannot start "` and the step in
+   *        Circle's text output, so a Pi whose card fails is not just dark.
+   *        Without a display the screen shows nothing.
+   * @param step What failed, such as `"the timer"`, `"the SD card"`,
+   *        `"stdio"`, `"USB"` or `"the cores"`.
+   * @return `false`, for the start to return.
+   */
+  bool StartFailed(std::string_view step);
+
+  /**
    * @brief Mounts the SD card, reads `/previously.cfg` and starts the SCSI
    *        activity LED where `scsi_led_gpio` names a free header pin.
    * @return `false` if the card or its file system can't be read, which is
    *         logged. An invalid LED pin is logged and left unused.
    */
   bool StartCard();
+
+  /**
+   * @brief Opens the card's storage: on a Compute Module 4 or 5 its eMMC, or
+   *        an SD card where it has none, as a Lite has; on every other board
+   *        its SD card (`card::DevicesToTry()`).
+   *
+   * The log hears `"Card on the eMMC"` or `"Card on the SD card"`. A storage
+   * that fails is closed again before the next is tried, and fails before
+   * Circle names it `emmc1`, so the next takes the name.
+   *
+   * @return `true` once one of them started; `false` if none did.
+   */
+  bool OpenCard();
 
   /**
    * @brief Sends the log where the settings say, and starts stdio on it.
@@ -361,7 +388,9 @@ private:
   /// at 60 C.
   CCPUThrottle m_CpuThrottle;
   CScheduler m_Scheduler;                   ///< Circle's tasks.
-  CEMMCDevice m_Emmc;                       ///< The SD card.
+  /// The card's storage, the SD card or a Compute Module's eMMC, once
+  /// `OpenCard()` found it; none before and if it found none.
+  std::optional<CEMMCDevice> m_Emmc;
   FATFS m_FileSystem{};                     ///< Its file system.
   CUSBHCIDevice m_Usb;                      ///< USB, with plug and play.
   CConsole m_Console;                       ///< stdio.
@@ -387,6 +416,10 @@ private:
   /// `false` from then on. Until then only core 0 runs, and may write the
   /// log file itself (`FlushStartupLog()`).
   std::atomic<bool> m_bStarting{true};
+  /// Whether `Start()` started the picture, which then holds the
+  /// framebuffer: `false` until then, and `StartFailed()` writes to the
+  /// screen only while it is.
+  bool m_bPictureStarted = false;
 
   /// The one kernel; `nullptr` until it is constructed.
   static Kernel *s_pThis;

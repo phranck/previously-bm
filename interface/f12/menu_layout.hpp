@@ -145,19 +145,35 @@ Box MenuFrame();
  */
 std::span<const Box> MenuEntryBoxes();
 
+/** @brief Which of a panel's layouts is meant; each field counts for one
+ *         panel only, and the defaults name the Disks panel for a SCSI target
+ *         and the Machine panel for a cube without a NeXTdimension on a board
+ *         that does not boost. */
+struct LayoutVariant {
+  /// For the Disks panel, `true` for an optical or floppy drive, whose Drive
+  /// Connected stands in place of the kinds; `false`, the default, for a
+  /// SCSI target.
+  bool other_drive = false;
+  /// For the Machine panel, `true` while a cube holds a NeXTdimension, which
+  /// shows the board's group; `false`, the default, otherwise.
+  bool dimension = false;
+  /// For the Machine panel, `false` for a NeXTstation, which has no
+  /// NeXTdimension switch and so no group for it either; `true`, the
+  /// default, for a cube.
+  bool cube = true;
+  /// For the Machine panel, `true` on a board that boosts, whose Running
+  /// group shows the ARM switch (`Shown::ArmBoost`); `false`, the default,
+  /// otherwise.
+  bool boost = false;
+};
+
 /**
  * @brief How a panel is laid out.
  * @param id The panel, any.
- * @param other_drive For the Disks panel, `true` for the layout of an optical
- *        or floppy drive, whose Drive Connected stands in place of the kinds;
- *        left out for every other panel.
- * @param dimension For the Machine panel, `true` while a cube holds a
- *        NeXTdimension, which shows the board's group; `false` otherwise.
- * @param cube For the Machine panel, `false` for a NeXTstation, which has no
- *        NeXTdimension switch; `true`, the default, for a cube.
+ * @param variant Which of its layouts; the default one by default.
  * @return Its layout.
  */
-const PanelLayout &LayoutOf(PanelId id, bool other_drive, bool dimension = false, bool cube = true);
+const PanelLayout &LayoutOf(PanelId id, LayoutVariant variant = {});
 
 /**
  * @brief How the question an entry or a button asks before it acts is laid

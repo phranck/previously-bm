@@ -40,6 +40,7 @@
 #include "core/next/next_folder.hpp"
 #include "core/next/next_images.hpp"
 #include "core/next/next_rows.hpp"
+#include "interface/f12/menu_layout.hpp"
 #include "interface/f12/menu_structure.hpp"
 #include "interface/f12/menu_values.hpp"
 
@@ -134,6 +135,17 @@ Focusable FocusableOf(const Panel &panel, const MenuValues &values);
  * @return `true` if it is always there, or its condition holds.
  */
 bool IsShown(const Control &control, const MenuValues &values);
+
+/**
+ * @brief The layout a panel has now, the one whose parts are those
+ *        `IsShown()` lets stand: the Disks panel's for the drive chosen, the
+ *        Machine panel's for the board chosen, its NeXTdimension and the ARM
+ *        switch (`LayoutOf()`).
+ * @param panel The panel, any.
+ * @param values The values.
+ * @return Its layout.
+ */
+const PanelLayout &ShownLayoutOf(PanelId panel, const MenuValues &values);
 
 /**
  * @brief Whether a control can be used now (`Enabled`).

@@ -145,10 +145,20 @@ bool IsShown(const Control &control, const MenuValues &values) {
       return values.Choice(Setting::Model) != static_cast<int>(next::Model::Station);
     case Shown::Dimension:
       return values.On(Setting::Dimension);
+    case Shown::ArmBoost:
+      return values.ArmBoostChoice();
     case Shown::Always:
       break;
   }
   return true;
+}
+
+const PanelLayout &ShownLayoutOf(PanelId panel, const MenuValues &values) {
+  const auto shown = [&values](Shown when) { return IsShown(Control{.shown = when}, values); };
+  return LayoutOf(panel, {.other_drive = shown(Shown::OtherDrive),
+                          .dimension = shown(Shown::Dimension),
+                          .cube = shown(Shown::Cube),
+                          .boost = shown(Shown::ArmBoost)});
 }
 
 bool IsEnabled(const Control &control, const MenuValues &values) {

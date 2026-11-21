@@ -231,13 +231,19 @@ constexpr std::array kKeyboardAndMouse{
             .ticks = kUnmarked,
             .unit = "Mouse"},
 };
-/// How the NeXT runs: its Ethernet and Previous's variable speed.
+/// How the NeXT runs: its Ethernet, Previous's variable speed, and on a board
+/// that boosts the ARM's 1800 MHz, which the firmware takes as the Pi starts.
 constexpr std::array kRunning{
     Control{.kind = Kind::Switch,
             .label = "Ethernet Connected",
             .setting = Setting::EthernetConnected,
             .effect = Effect::AtOnce},
     Control{.kind = Kind::Switch, .label = "Variable Speed", .setting = Setting::VariableSpeed, .effect = Effect::RestartsNext},
+    Control{.kind = Kind::Switch,
+            .label = "ARM at 1800 MHz",
+            .setting = Setting::ArmBoost,
+            .effect = Effect::AfterRestart,
+            .shown = Shown::ArmBoost},
 };
 /// The Machine panel's groups.
 constexpr std::array kMachineGroups{

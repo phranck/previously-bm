@@ -58,16 +58,19 @@ Box MenuFrame() { return generated::kMenuFrame; }
 
 std::span<const Box> MenuEntryBoxes() { return generated::kMenuEntries; }
 
-const PanelLayout &LayoutOf(PanelId id, bool other_drive, bool dimension, bool cube) {
-  if (id == PanelId::Disks && other_drive) {
+const PanelLayout &LayoutOf(PanelId id, LayoutVariant variant) {
+  if (id == PanelId::Disks && variant.other_drive) {
     return generated::kDisksOtherDrive;
   }
   if (id == PanelId::Machine) {
-    if (!cube) {
-      return generated::kMachineStation;
+    if (!variant.cube) {
+      return variant.boost ? generated::kMachineStationBoost : generated::kMachineStation;
     }
-    if (dimension) {
-      return generated::kMachineDimension;
+    if (variant.dimension) {
+      return variant.boost ? generated::kMachineDimensionBoost : generated::kMachineDimension;
+    }
+    if (variant.boost) {
+      return generated::kMachineBoost;
     }
   }
   return At(std::span{kPanelLayouts}, static_cast<std::size_t>(id)).get();

@@ -147,6 +147,20 @@ public:
   void SetResolutionChoice(bool applies) { m_bResolutionChoice = applies; }
 
   /**
+   * @brief Whether the board can boost and `config.txt` has the line to turn,
+   *        so the Machine panel shows its ARM switch (`Shown::ArmBoost`).
+   * @return `true` once set so; `false` at the start.
+   */
+  [[nodiscard]] bool ArmBoostChoice() const { return m_bArmBoostChoice; }
+
+  /**
+   * @brief Sets whether the Machine panel shows its ARM switch, from
+   *        `prvsly_arm_boost()`.
+   * @param offered `true` where it answers other than `PRVSLY_ARM_BOOST_NONE`.
+   */
+  void SetArmBoostChoice(bool offered) { m_bArmBoostChoice = offered; }
+
+  /**
    * @brief Whether the drive the Disks panel shows has a disk in it
    *        (`Enabled::DiskInDrive`).
    * @return `true` once set so; `false` at the start.
@@ -188,6 +202,7 @@ private:
   /// stays off; the two cubes' choices survive switching between them.
   std::array<bool, next::kModels.size()> m_Dimensions{};
   bool m_bResolutionChoice = false;       ///< Whether the resolution applies; `false` at the start.
+  bool m_bArmBoostChoice = false;         ///< Whether the ARM switch is shown; `false` at the start.
   bool m_bDiskInDrive = false;            ///< Whether the drive shown has a disk in it; `false` at the start.
 };
 

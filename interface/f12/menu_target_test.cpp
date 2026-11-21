@@ -75,7 +75,7 @@ void TestControls() {
   f12::MenuInput input(values);
   input.Open();
   Open(input, values, kStartup);
-  const f12::PanelLayout &startup = f12::LayoutOf(f12::PanelId::Startup, false);
+  const f12::PanelLayout &startup = f12::LayoutOf(f12::PanelId::Startup);
   const f12::Target radio =
       f12::TargetAt(input, values, Middle(BoxOf(startup, f12::PartKind::Radio, f12::Setting::StartFrom, 3)));
   Check(radio.kind == f12::Target::Kind::Control && radio.control == f12::ControlOf(f12::PanelId::Startup, f12::Setting::StartFrom) &&
@@ -83,7 +83,7 @@ void TestControls() {
         kName, "a click on a radio button lands on its group with its option");
 
   Open(input, values, kMachine);
-  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine);
   const f12::Target station = f12::TargetAt(input, values, Middle(BoxOf(machine, f12::PartKind::Thing, f12::Setting::Model, 2)));
   Check(station.option == 2 && station.control == f12::ControlOf(f12::PanelId::Machine, f12::Setting::Model), kName,
         "a click on a thing on the shelf lands on the shelf with that board");
@@ -104,7 +104,7 @@ void TestControls() {
   values.SetRows(f12::Setting::Memory, 0);
 
   Open(input, values, kNetwork);
-  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network, false);
+  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network);
   const auto scan = std::ranges::find_if(network.parts, [](const f12::Part &part) { return part.action == f12::Action::ScanWifi; });
   const f12::Target button = f12::TargetAt(input, values, Middle(scan->box));
   Check(button.control == f12::ButtonOf(f12::PanelId::Network, f12::Action::ScanWifi), kName, "a click on a button lands on it");
@@ -123,12 +123,12 @@ void TestMoreControls() {
   input.Open();
   Open(input, values, kStartup);
   const f12::Target verbose =
-      f12::TargetAt(input, values, Middle(BoxOf(f12::LayoutOf(f12::PanelId::Startup, false), f12::PartKind::Switch, f12::Setting::Verbose, -1)));
+      f12::TargetAt(input, values, Middle(BoxOf(f12::LayoutOf(f12::PanelId::Startup), f12::PartKind::Switch, f12::Setting::Verbose, -1)));
   Check(verbose.control == f12::ControlOf(f12::PanelId::Startup, f12::Setting::Verbose) && verbose.option == -1, kName,
         "a click on a switch lands on it");
 
   Open(input, values, kMachine);
-  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine);
   const f12::Target figure = f12::TargetAt(input, values, Middle(BoxOf(machine, f12::PartKind::Figure, f12::Setting::Memory, -1)));
   Check(figure.control == f12::ControlOf(f12::PanelId::Machine, f12::Setting::Memory) && figure.option == -1, kName,
         "one on the figure beside a slider lands on the slider and picks no step");
@@ -138,7 +138,7 @@ void TestMoreControls() {
         "one between the shelf and the models lands on nothing");
 
   Open(input, values, kNetwork);
-  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network, false);
+  const f12::PanelLayout &network = f12::LayoutOf(f12::PanelId::Network);
   Check(f12::TargetAt(input, values, Middle(BoxOf(network, f12::PartKind::Entry, f12::Setting::WifiName, -1))).control ==
             f12::ControlOf(f12::PanelId::Network, f12::Setting::WifiName),
         kName, "one on an entry lands on it");
@@ -154,7 +154,7 @@ void TestMoreControls() {
         "one on a list's scroller lands on the list and picks no row");
 
   Open(input, values, kAdministration);
-  const f12::PanelLayout &administration = f12::LayoutOf(f12::PanelId::Administration, false);
+  const f12::PanelLayout &administration = f12::LayoutOf(f12::PanelId::Administration);
   Check(input.OpenPanel() == f12::PanelId::Administration &&
             f12::TargetAt(input, values, Middle(BoxOf(administration, f12::PartKind::Switch, f12::Setting::Utcp, -1))).control ==
                 f12::ControlOf(f12::PanelId::Administration, f12::Setting::Utcp),
@@ -176,7 +176,7 @@ void TestShown() {
   input.Open();
   Open(input, values, kDisplay);
   const prvsly::nextstep::Point resolution =
-      Middle(BoxOf(f12::LayoutOf(f12::PanelId::Display, false), f12::PartKind::Radio, f12::Setting::Resolution, 0));
+      Middle(BoxOf(f12::LayoutOf(f12::PanelId::Display), f12::PartKind::Radio, f12::Setting::Resolution, 0));
   Check(f12::TargetAt(input, values, resolution).kind == f12::Target::Kind::None, kName,
         "a resolution that doesn't apply takes no click");
   values.SetResolutionChoice(true);
@@ -191,7 +191,7 @@ void TestShown() {
  * @return The target.
  */
 f12::Target ClickOnDisksButton(const f12::MenuInput &input, const f12::MenuValues &values, f12::Action action) {
-  const f12::PanelLayout &disks = f12::LayoutOf(f12::PanelId::Disks, false);
+  const f12::PanelLayout &disks = f12::LayoutOf(f12::PanelId::Disks);
   const auto button = std::ranges::find_if(disks.parts, [action](const f12::Part &part) { return part.action == action; });
   return f12::TargetAt(input, values, Middle(button->box));
 }
@@ -233,7 +233,7 @@ void TestDrag() {
   f12::MenuInput input(values);
   input.Open();
   Open(input, values, kMachine);
-  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine);
   const f12::Box memory = BoxOf(machine, f12::PartKind::Slider, f12::Setting::Memory, -1);
   const int middle_row = static_cast<int>(Middle(memory).row);
   Check(f12::DragTargetAt(input, values, {.column = 0, .row = middle_row}).kind == f12::Target::Kind::None, kName,

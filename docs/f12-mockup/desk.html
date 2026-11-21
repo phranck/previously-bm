@@ -219,8 +219,10 @@
       <legend>Running</legend>
       <!-- Each switch says under it what it does as it stands, in the kit's
            note, as the admin's Config Editor says it under its controls: the
-           words for on and for off are the note's data-on and data-off. -->
-      <div class="two-columns">
+           words for on and for off are the note's data-on and data-off. A
+           second row of a switch and its note stands the kit's gap between
+           two readings under the first. -->
+      <div class="two-columns" style="row-gap: var(--reading-gap)">
         <div>
           <label class="two-state"><input type="checkbox" class="switch" checked data-f12="EthernetConnected"><span>Ethernet Connected</span></label>
           <p class="note" data-f12="EthernetConnected"
@@ -232,6 +234,14 @@
           <p class="note" data-f12="VariableSpeed"
              data-on="The NeXT is running as fast as the Pi can, no longer at its exact clock."
              data-off="The NeXT is keeping its exact clock, as the real machine does."></p>
+        </div>
+        <!-- Only on a board that boosts, a Pi 4 B of revision 1.4 or later
+             and a Pi 400, whose config.txt has the boost line to turn. -->
+        <div id="arm-boost" hidden>
+          <label class="two-state"><input type="checkbox" class="switch" checked data-f12="ArmBoost"><span>ARM at 1800 MHz</span></label>
+          <p class="note" data-f12="ArmBoost"
+             data-on="The ARM runs at up to 1800 MHz. A change takes effect after Previously restarts."
+             data-off="The ARM runs at up to 1500 MHz. A change takes effect after Previously restarts."></p>
         </div>
       </div>
     </fieldset>

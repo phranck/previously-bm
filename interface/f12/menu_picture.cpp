@@ -802,7 +802,7 @@ std::size_t ChooserRowsInView(const PanelLayout &layout) {
 }
 
 std::size_t PanelListRowsInView(PanelId panel, Setting setting) {
-  const std::span<const Part> parts = LayoutOf(panel, false).parts;
+  const std::span<const Part> parts = LayoutOf(panel).parts;
   const auto list = std::ranges::find_if(parts, [setting](const Part &part) { return part.kind == PartKind::List && part.setting == setting; });
   if (list == parts.end()) {
     return 0;
@@ -842,8 +842,7 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
   const std::optional<PanelId> panel = input.OpenPanel();
   const Scene scene{.panel = panel.value_or(PanelId::Info), .input = &input, .values = &values, .texts = &texts};
   if (panel) {
-    const PanelLayout &layout = LayoutOf(*panel, !IsScsiDrive(values.Choice(Setting::Drive)), values.On(Setting::Dimension),
-                                     values.Choice(Setting::Model) != static_cast<int>(next::Model::Station));
+    const PanelLayout &layout = ShownLayoutOf(*panel, values);
     nextstep::DrawWindow(canvas, Snapped(layout.frame), layout.title,
                          input.Where() == Place::Panel && texts.writing.empty() ? nextstep::WindowState::Active
                                                                                 : nextstep::WindowState::Inactive);

@@ -122,7 +122,7 @@ void TestRuleWords() {
   const std::vector<std::size_t> rule{prvsly::admin::kPasswordShortest, prvsly::admin::kPasswordLongest};
   Check(NumbersIn(prvsly::f12::kAdminPasswordUnacceptable) == rule, kName,
         "the note for a refused password names kPasswordShortest and kPasswordLongest");
-  const std::span<const prvsly::f12::Part> parts = prvsly::f12::LayoutOf(prvsly::f12::PanelId::Administration, false).parts;
+  const std::span<const prvsly::f12::Part> parts = prvsly::f12::LayoutOf(prvsly::f12::PanelId::Administration).parts;
   const auto note = std::ranges::find_if(parts, [](const prvsly::f12::Part &part) {
     return part.kind == prvsly::f12::PartKind::Note && part.setting == prvsly::f12::Setting::AdminPassword;
   });

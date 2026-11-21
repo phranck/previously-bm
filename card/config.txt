@@ -11,7 +11,8 @@ armstub=armstub8-rpi4.bin
 kernel=previously-pi4.img
 # A Pi 4 B of board revision 1.4 or 1.5 runs at 1800 MHz with arm_boost
 # instead of 1500 MHz, which brings the NeXT closer to its real speed.
-# Boards that cannot run faster keep their own clock.
+# Boards that cannot run faster keep their own clock. The F12 menu's
+# Machine panel turns this line to arm_boost=0 and back.
 arm_boost=1
 # The second HDMI port, HDMI1, starts in the same picture mode as HDMI0.
 hdmi_group:1=1

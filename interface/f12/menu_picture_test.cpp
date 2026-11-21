@@ -208,7 +208,7 @@ void TestMenu() {
   input.Open();
   const Picture first = Draw(input, values);
   const std::uint16_t desk = prvsly::nextstep::Color565(kit::kDesktop);
-  const f12::Box panel = f12::LayoutOf(f12::PanelId::Info, false).frame;
+  const f12::Box panel = f12::LayoutOf(f12::PanelId::Info).frame;
   Check(PixelAt(first, 0, 0) == desk && PixelAt(first, f12::kPictureWidth - 1, f12::kPictureHeight - 1) == desk &&
             PixelAt(first, static_cast<int>(panel.left + (panel.width / 2)), static_cast<int>(panel.top + (panel.height / 2))) == desk,
         kName, "the menu alone on the desk");
@@ -235,7 +235,7 @@ void TestRadios() {
   const Picture first = Draw(input, values);
   Press(input, PRVSLY_USAGE_RIGHT);
   const Picture second = Draw(input, values);
-  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Startup, false);
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Startup);
   Check(DifferIn(first, second, BoxOf(layout, f12::PartKind::Radio, f12::Setting::StartFrom, 0)) &&
             DifferIn(first, second, BoxOf(layout, f12::PartKind::Radio, f12::Setting::StartFrom, 1)) &&
             !DifferIn(first, second, BoxOf(layout, f12::PartKind::Radio, f12::Setting::StartFrom, 3)),
@@ -250,7 +250,7 @@ void TestShownControls() {
   const Picture scsi = Draw(input, values);
   values.SetChoice(f12::Setting::Drive, kOpticalDrive);
   const Picture optical = Draw(input, values);
-  const f12::PanelLayout &other = f12::LayoutOf(f12::PanelId::Disks, true);
+  const f12::PanelLayout &other = f12::LayoutOf(f12::PanelId::Disks, {.other_drive = true});
   Check(DifferIn(scsi, optical, BoxOf(other, f12::PartKind::Switch, f12::Setting::DriveConnected, -1)), kName,
         "an optical drive shows Drive Connected where a SCSI target shows its kinds");
 
@@ -259,7 +259,7 @@ void TestShownControls() {
   const Picture without = Draw(input, values);
   values.SetResolutionChoice(true);
   const Picture with = Draw(input, values);
-  const f12::PanelLayout &display = f12::LayoutOf(f12::PanelId::Display, false);
+  const f12::PanelLayout &display = f12::LayoutOf(f12::PanelId::Display);
   Check(DifferIn(without, with, BoxOf(display, f12::PartKind::Radio, f12::Setting::Resolution, 0)), kName,
         "the resolution only where the resolution setting applies");
 }
@@ -269,7 +269,7 @@ void TestEntries() {
   f12::MenuInput input(values);
   input.Open();
   OpenEntry(input, kNetwork);
-  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Network, false);
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Network);
   values.SetText(f12::Setting::WifiName, "ab");
   values.SetText(f12::Setting::WifiPassword, "ab");
   const Picture first = Draw(input, values);
@@ -291,7 +291,7 @@ void TestAdminPasswordEntries() {
   f12::MenuInput input(values);
   input.Open();
   OpenEntry(input, kAdministration);
-  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Administration, false);
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Administration);
   const f12::Box first_entry = BoxOf(layout, f12::PartKind::Entry, f12::Setting::AdminPassword, -1);
   const f12::Box again_entry = BoxOf(layout, f12::PartKind::Entry, f12::Setting::AdminPasswordAgain, -1);
   values.SetText(f12::Setting::AdminPassword, "ab");
@@ -330,7 +330,7 @@ void TestNetworks() {
   values.SetRows(f12::Setting::WifiNetwork, static_cast<int>(kFound.size()));
   const Picture names = Draw(input, values, {.networks = kFound});
   const Picture notes = Draw(input, values, {.networks = kFound, .network_notes = kNotes});
-  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Network, false);
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Network);
   const f12::Part &list = *std::ranges::find_if(layout.parts, [](const f12::Part &part) { return part.kind == f12::PartKind::List; });
   const f12::Box first_row = list.boxes[0];
   const f12::Box right_half{.left = first_row.left + (first_row.width / 2), .top = first_row.top, .width = first_row.width / 2, .height = first_row.height};
@@ -500,7 +500,7 @@ void TestDisabledButtons() {
   f12::MenuInput input(values);
   input.Open();
   OpenEntry(input, kDisks);
-  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Disks, false);
+  const f12::PanelLayout &layout = f12::LayoutOf(f12::PanelId::Disks);
   const f12::Box eject = PartOf(layout, f12::PartKind::Button, f12::Action::Eject).box;
   const f12::Box blank = PartOf(layout, f12::PartKind::Button, f12::Action::NewBlankDisk).box;
   const f12::Box insert = PartOf(layout, f12::PartKind::Button, f12::Action::InsertDisk).box;
@@ -537,7 +537,7 @@ void TestStartDiskProtection() {
   f12::MenuInput input(values);
   input.Open();
   OpenEntry(input, kDisks);
-  const f12::Box protect = BoxOf(f12::LayoutOf(f12::PanelId::Disks, false), f12::PartKind::Switch, f12::Setting::WriteProtected, -1);
+  const f12::Box protect = BoxOf(f12::LayoutOf(f12::PanelId::Disks), f12::PartKind::Switch, f12::Setting::WriteProtected, -1);
   const std::uint16_t black = prvsly::nextstep::Color565(kit::kBlack);
   const std::uint16_t dark = prvsly::nextstep::Color565(kit::kDark);
   const Picture offered = Draw(input, values);
@@ -578,7 +578,7 @@ void TestMachine() {
   const Picture first = Draw(input, values);
   Press(input, PRVSLY_USAGE_RIGHT);
   const Picture second = Draw(input, values);
-  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine);
   const f12::Part &computer = ThingOf(machine, kComputerBoard);
   const f12::Part &cube = ThingOf(machine, kCubeBoard);
   const f12::Part &station = ThingOf(machine, kStationBoard);
@@ -611,14 +611,14 @@ void TestDimension() {
   input.Open();
   OpenEntry(input, kMachine);
   const Picture without = Draw(input, values);
-  const f12::Box switch_box = BoxOf(f12::LayoutOf(f12::PanelId::Machine, false), f12::PartKind::Switch, f12::Setting::Dimension, -1);
+  const f12::Box switch_box = BoxOf(f12::LayoutOf(f12::PanelId::Machine), f12::PartKind::Switch, f12::Setting::Dimension, -1);
   values.SetChoice(f12::Setting::Model, kStationBoard);
   const Picture station = Draw(input, values);
   Check(DifferIn(without, station, switch_box), kName, "a cube shows the NeXTdimension switch before it is enabled, a station does not");
   values.SetChoice(f12::Setting::Model, kComputerBoard);
   values.SetOn(f12::Setting::Dimension, true);
   const Picture with = Draw(input, values);
-  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false, true);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, {.dimension = true});
   const auto group = std::ranges::find_if(machine.parts, [](const f12::Part &part) {
     return part.kind == f12::PartKind::Group && part.text == "NeXTdimension";
   });
@@ -649,7 +649,7 @@ void TestOfferedSteps() {
   const Picture fewer = Draw(input, values);
   values.SetChoice(f12::Setting::Memory, 4);
   const Picture past = Draw(input, values);
-  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine);
   const f12::Box slider = BoxOf(machine, f12::PartKind::Slider, f12::Setting::Memory, -1);
   Check(DifferIn(all, fewer, slider), kName, "a slider offering fewer steps draws only their ticks");
   values.SetChoice(f12::Setting::Memory, 2);
@@ -661,7 +661,7 @@ void TestSwitchNotes() {
   f12::MenuInput input(values);
   input.Open();
   OpenEntry(input, kMachine);
-  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine, false);
+  const f12::PanelLayout &machine = f12::LayoutOf(f12::PanelId::Machine);
   const f12::Box ethernet = BoxOf(machine, f12::PartKind::Note, f12::Setting::EthernetConnected, -1);
   const f12::Box speed = BoxOf(machine, f12::PartKind::Note, f12::Setting::VariableSpeed, -1);
   const Picture unplugged = Draw(input, values);
@@ -676,7 +676,7 @@ void TestSliderFigures() {
   f12::MenuInput input(values);
   input.Open();
   OpenEntry(input, kMachine);
-  const f12::Box figure = BoxOf(f12::LayoutOf(f12::PanelId::Machine, false), f12::PartKind::Figure, f12::Setting::Memory, -1);
+  const f12::Box figure = BoxOf(f12::LayoutOf(f12::PanelId::Machine), f12::PartKind::Figure, f12::Setting::Memory, -1);
   // "8 MB", the narrowest of the memory's figures, far narrower than its column.
   values.SetChoice(f12::Setting::Memory, 0);
   const Picture smallest = Draw(input, values);
@@ -703,7 +703,7 @@ void TestTimeZone() {
   const Picture connection = Draw(input, values);
   Press(input, PRVSLY_USAGE_TAB);
   const Picture zone = Draw(input, values);
-  Check(DifferIn(connection, zone, Around(BoxOf(f12::LayoutOf(f12::PanelId::Network, false), f12::PartKind::Reading, f12::Setting::TimeZone, -1))),
+  Check(DifferIn(connection, zone, Around(BoxOf(f12::LayoutOf(f12::PanelId::Network), f12::PartKind::Reading, f12::Setting::TimeZone, -1))),
         kName, "the keyboard's ring goes round the time zone while it steps, one Tab after the connection");
 }
 
@@ -731,7 +731,7 @@ void TestBoard() {
     return Draw(input, values, texts);
   };
   const prvsly::nextstep::Rect art =
-      f12::Snapped(PartOf(f12::LayoutOf(f12::PanelId::Info, false), f12::PartKind::Portrait, f12::Action::None).inner);
+      f12::Snapped(PartOf(f12::LayoutOf(f12::PanelId::Info), f12::PartKind::Portrait, f12::Action::None).inner);
   // Whether the portrait holds a drawing at its own size: every pixel it
   // covers wholly, which are all but those round the board's corners.
   const auto shows = [&](const Picture &picture, const kit::Picture &drawing) {

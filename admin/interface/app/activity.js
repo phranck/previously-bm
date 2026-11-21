@@ -265,7 +265,9 @@ function drawTheCores(count) {
 
   return [...cores.children].flatMap((row, index) => {
     const label = row.querySelector("label");
-    if (label) label.textContent = t("activity.core", { number: index + 1 });
+    /* Counted from 0, as the kernel and the documentation count them: the
+       emulator runs on core 1 and a NeXTdimension's i860 on core 2. */
+    if (label) label.textContent = t("activity.core", { number: index });
     const meter = row.querySelector("nx-leds");
     return meter ? [meter] : [];
   });

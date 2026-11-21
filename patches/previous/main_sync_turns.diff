@@ -1,0 +1,40 @@
+--- a/src/main.c
++++ b/src/main.c
+@@ -210,8 +210,12 @@
+ /**
+  * Emulator message handler. Called from emulator.
+  */
++#define MAIN_SYNC_HZ   1000 /* Timing_Sync and the host's frame turn */
++#define MAIN_POLL_TURNS   5 /* sync turns per poll of events, 200 Hz */
++
+ void Main_EventHandler(void) {
+ 	static int statusBarUpdate = 0;
++	static int syncTurn = 0;
+ #ifndef ENABLE_RENDERING_THREAD
+ 	if (!bEmulationActive) {
+ 		host_semaphore_signal(pauseFlag);
+@@ -220,6 +224,15 @@
+ 		} while(!bEmulationActive);
+ 	}
+ #endif
++	if (++syncTurn < MAIN_POLL_TURNS) {
++#ifdef ENABLE_RENDERING_THREAD
++		host_frame_turn();
++#endif
++		Timing_Sync();
++		CycInt_AddTimeEvent((1000*1000)/MAIN_SYNC_HZ, 0, EVENT_MAIN_EVENT);
++		return;
++	}
++	syncTurn = 0;
+ 	if (++statusBarUpdate > 400) {
+ 		uint64_t vt;
+ 		uint64_t rt;
+@@ -246,7 +259,7 @@
+ 
+ 	Timing_Sync();
+ 
+-	CycInt_AddTimeEvent((1000*1000)/200, 0, EVENT_MAIN_EVENT); /* Poll events at 200 Hz */
++	CycInt_AddTimeEvent((1000*1000)/MAIN_SYNC_HZ, 0, EVENT_MAIN_EVENT); /* Poll events at 200 Hz */
+ }
+ 
+ #ifndef ENABLE_RENDERING_THREAD

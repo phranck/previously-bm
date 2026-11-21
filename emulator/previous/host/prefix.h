@@ -137,6 +137,19 @@ void host_file_written(uint32_t size);
  */
 void host_ram_allocated(uint32_t bytes);
 
+/**
+ * @brief A turn of Previous's sync between two polls of its events.
+ *
+ * Previous's `Main_EventHandler()` (`main.c`) syncs the NeXT's time with the
+ * real time 1000 times a second of the NeXT's time and polls its events on
+ * every fifth turn, 200 times a second, as the patch
+ * `patches/previous/main_sync_turns.diff` has it. It calls this on the four
+ * turns between, before it syncs, and the front end shows a frame there
+ * where one is due (`ShowDueFrame()` in
+ * `emulator/previous/machine/front_end.cpp`). The emulator's thread calls it.
+ */
+void host_frame_turn(void);
+
 #ifdef __cplusplus
 }
 #endif

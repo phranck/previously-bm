@@ -14,11 +14,11 @@
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "core/network/qualified_name.hpp"
 #include "core/settings/settings.h"
+#include "host/system.h"
 
 #include "emulator/previous/machine/next_machine.h"
 #include "prvsly_test_api.h"
 
-#include <circle/machineinfo.h>
 #include <circle/sched/scheduler.h>
 #include <circle/timer.h>
 
@@ -76,8 +76,9 @@ bool PiPlatform::ConfigReadable() const {
 }
 
 admin::MachineFacts PiPlatform::Facts() const {
-  const char *model = CMachineInfo::Get()->GetMachineName();
-  return {.model = model != nullptr ? model : "",
+  // The name the F12 menu shows too, so the status, UTCP and the web UI name
+  // a Compute Module as `Raspberry Pi CM4` rather than Circle's name.
+  return {.model = prvsly_board_name(),
           .commit = PRVSLY_COMMIT,
           .uptime_seconds = CTimer::Get()->GetUptime(),
           .test_build = PRVSLY_TEST_API != 0,

@@ -27,6 +27,7 @@
 #include "boards/raspberry-pi/kernel/host_av.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "boards/raspberry-pi/settings/card_settings.hpp"
+#include "boards/raspberry-pi/storage/card_devices.hpp"
 #include "core/concurrency/core_task.hpp"
 #include "core/watch/core1_watch.hpp"
 #include "core/watch/power_button.hpp"
@@ -49,6 +50,7 @@
 
 #include <atomic>
 #include <optional>
+#include <span>
 #include <string_view>
 
 // The emulator runs on core 1 (PRVSLY_CIRCLE_OPTIONS in scripts/build/circle_options.mk).
@@ -140,10 +142,12 @@ public:
   ~Kernel() = default;
 
   /**
-   * @brief Brings up the serial port and the log, the timer, the SD card
-   *        and the settings, stdio, the network, the HTTP admin (if the
-   *        `admin` setting and its start counter allow it), USB, the picture
-   *        and sound, and the cores, in that order; core 0.
+   * @brief Brings up the serial port and the log, the timer, the card and
+   *        the settings, stdio, the network, the HTTP admin (if the `admin`
+   *        setting and its start counter allow it), USB, the picture and
+   *        sound, and the cores, in that order; core 0. When `OpenCard()`
+   *        tries the USB drive, USB starts with the card, and the later step
+   *        then does nothing.
    *
    * The log hears the version first, `"Previously "` with `PRVSLY_VERSION`,
    * `PRVSLY_COMMIT` and Previous's revision, then the CPU's clock and its
@@ -294,31 +298,72 @@ private:
    *        Circle's text output, so a Pi whose card fails is not just dark.
    *        Without a display the screen shows nothing.
    * @param step What failed, such as `"the timer"`, `"the SD card"`,
-   *        `"stdio"`, `"USB"` or `"the cores"`.
+   *        `"the USB drive"`, `"stdio"`, `"USB"` or `"the cores"`.
    * @return `false`, for the start to return.
    */
   bool StartFailed(std::string_view step);
 
   /**
-   * @brief Mounts the SD card, reads `/previously.cfg` and starts the SCSI
-   *        activity LED where `scsi_led_gpio` names a free header pin.
-   * @return `false` if the card or its file system can't be read, which is
-   *         logged. An invalid LED pin is logged and left unused.
+   * @brief Mounts the card from the medium the Pi started from, reads
+   *        `/previously.cfg` and starts the SCSI activity LED where
+   *        `scsi_led_gpio` names a free header pin.
+   *
+   * The log hears `"Boot mode "` and the bootloader's `boot-mode`, or
+   * `"No boot mode in the device tree"`; `card::DevicesToTry()` orders the
+   * card's storage by it.
+   *
+   * @return `false` if no storage of the card opens or none has a file system
+   *         FatFs mounts, which is logged as `"the SD card"` or `"the SD
+   *         card's file system"`, or after a start from USB as `"the USB
+   *         drive"` or `"the USB drive's file system"`. An invalid LED pin is
+   *         logged and left unused.
    */
   bool StartCard();
 
+  /** @brief How `OpenCard()` ended. */
+  enum class CardOpening {
+    NoStorage,     ///< None of the storage it tried opened.
+    NoFileSystem,  ///< One opened at least, and FatFs mounted none.
+    Mounted,       ///< One opened and FatFs mounted it.
+  };
+
   /**
-   * @brief Opens the card's storage: on a Compute Module 4 or 5 its eMMC, or
-   *        an SD card where it has none, as a Lite has; on every other board
-   *        its SD card (`card::DevicesToTry()`).
+   * @brief Mounts the first of the card's storage that opens and has a file
+   *        system FatFs mounts.
    *
-   * The log hears `"Card on the eMMC"` or `"Card on the SD card"`. A storage
-   * that fails is closed again before the next is tried, and fails before
-   * Circle names it `emmc1`, so the next takes the name.
+   * The log hears `"Card on the eMMC"`, `"Card on the SD card"` or `"Card on
+   * the USB drive"` for the one mounted, and a warning `"No file system on
+   * the "` and the name for each that opened without one.
    *
-   * @return `true` once one of them started; `false` if none did.
+   * @param devices The storage to try, in order, as `card::DevicesToTry()`
+   *        gives it.
+   * @return `CardOpening::Mounted` once one is mounted;
+   *         `CardOpening::NoFileSystem` if one opened at least and none
+   *         mounted; `CardOpening::NoStorage` if none opened.
    */
-  bool OpenCard();
+  CardOpening OpenCard(std::span<const card::Device> devices);
+
+  /**
+   * @brief Opens one storage of the card.
+   *
+   * The SD card and the eMMC are one `CEMMCDevice` in `m_Emmc`: one that
+   * fails is closed again, and fails before Circle names it `emmc1`, so the
+   * next takes the name. Circle keeps the name of one that opened, so once
+   * one has opened, the other is not tried. The USB drive starts USB
+   * (`StartUsb()`) and is Circle's `umsd1`.
+   *
+   * @param device The storage.
+   * @return `true` if it opened; `false` if it is not there, it failed, or
+   *         it is the SD card or the eMMC and one of those already opened.
+   */
+  bool OpenStorage(card::Device device);
+
+  /**
+   * @brief Starts USB, which finds the devices plugged in, the first time it
+   *        is called, and answers how that went every time after.
+   * @return `true` if USB started; `false` if it didn't.
+   */
+  bool StartUsb();
 
   /**
    * @brief Sends the log where the settings say, and starts stdio on it.
@@ -357,7 +402,7 @@ private:
   friend void ::FlushStartupLog();
 
   // Order matters: members are constructed in this order.
-  CActLED m_ActLed;                         ///< The activity LED, for the SD card.
+  CActLED m_ActLed;                         ///< The activity LED, for the SD card and the eMMC.
   /// Circle's own options in `cmdline.txt`; its `loglevel` sets the logger's
   /// level.
   CKernelOptions m_KernelOptions;
@@ -388,11 +433,15 @@ private:
   /// at 60 C.
   CCPUThrottle m_CpuThrottle;
   CScheduler m_Scheduler;                   ///< Circle's tasks.
-  /// The card's storage, the SD card or a Compute Module's eMMC, once
-  /// `OpenCard()` found it; none before and if it found none.
+  /// The SD card or a Compute Module's eMMC, once `OpenStorage()` opened
+  /// one; none before, when neither opened, and when the USB drive mounted
+  /// before either was tried.
   std::optional<CEMMCDevice> m_Emmc;
-  FATFS m_FileSystem{};                     ///< Its file system.
+  FATFS m_FileSystem{};                     ///< The card's file system.
   CUSBHCIDevice m_Usb;                      ///< USB, with plug and play.
+  /// How USB's start went: none until `StartUsb()` first runs, then `true`
+  /// if it started and `false` if it didn't.
+  std::optional<bool> m_UsbStarted;
   CConsole m_Console;                       ///< stdio.
   Core1Beat m_Core1Beat;                    ///< What core 1 reports to core 0.
   PiCoreMeters m_Meters;                    ///< What each core keeps of the time it waits.

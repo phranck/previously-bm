@@ -26,6 +26,8 @@
 
 #include <circle/bcmpropertytags.h>
 #include <circle/bcmwatchdog.h>
+#include <circle/devicetreeblob.h>
+#include <circle/machineinfo.h>
 #include <circle/screen.h>
 #include <circle/startup.h>
 #include <circle/synchronize.h>
@@ -41,6 +43,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -74,6 +77,32 @@ constexpr const char *kEmmcName = "eMMC";
 /// The log's name for an SD card as the card's storage: `"SD card"`
 /// (`Kernel::OpenCard()`).
 constexpr const char *kSdCardName = "SD card";
+/// The log's name for a USB stick or SSD as the card's storage:
+/// `"USB drive"` (`Kernel::OpenCard()`).
+constexpr const char *kUsbDriveName = "USB drive";
+/// Circle's name for the first USB mass storage device, a block device:
+/// `"umsd1"` (`lib/usb/usbmassdevice.cpp`), the device Circle's
+/// `addon/fatfs/diskio.cpp` reads for the volume `card::kUsbVolume`.
+constexpr const char *kUsbDriveDevice = "umsd1";
+/// The device tree's node where the bootloader says how the Pi started:
+/// `"/chosen/bootloader"` (Raspberry Pi documentation, "Device Trees,
+/// overlays, and parameters", `/chosen/bootloader`).
+constexpr const char *kBootloaderNode = "/chosen/bootloader";
+/// Its property for the medium the Pi started from: `"boot-mode"`, one
+/// 32-bit word holding a `BOOT_ORDER` value, such as `card::kBootModeUsbMsd`.
+constexpr const char *kBootModeProperty = "boot-mode";
+/// What a failed start names when the board's own storage comes first and
+/// none of the card's storage opens: `"the SD card"`.
+constexpr std::string_view kSdCardStep = "the SD card";
+/// What it names when the board's own storage comes first and a storage
+/// opens without a file system FatFs mounts: `"the SD card's file system"`.
+constexpr std::string_view kSdCardFileSystemStep = "the SD card's file system";
+/// What it names after a start from USB when none of the card's storage
+/// opens: `"the USB drive"`.
+constexpr std::string_view kUsbDriveStep = "the USB drive";
+/// What it names after a start from USB when a storage opens without a
+/// file system FatFs mounts: `"the USB drive's file system"`.
+constexpr std::string_view kUsbDriveFileSystemStep = "the USB drive's file system";
 /// The logger's text is copied to a new log file in pieces of this size:
 /// `512` bytes, a buffer on the stack, until the logger has none left.
 constexpr std::size_t kLogCopyBytes = 512;
@@ -105,6 +134,47 @@ constexpr std::string_view kScreenPrefix = "Previously: ";
 /// The screen's size for Circle's text output: `0` by `0`, the display's own
 /// (`CScreenDevice`).
 constexpr unsigned kDisplayOwnSize = 0;
+
+/**
+ * @brief The medium the Pi started from, as the bootloader put it into the
+ *        device tree it hands the kernel.
+ * @return `boot-mode` of `/chosen/bootloader`, a `BOOT_ORDER` value such as
+ *         `card::kBootModeSdCard` or `card::kBootModeUsbMsd`; `std::nullopt`
+ *         without a device tree, without the node or the property, or with
+ *         a property that is not one 32-bit word.
+ */
+std::optional<std::uint32_t> BootMode() {
+  const CDeviceTreeBlob *tree = CMachineInfo::Get()->GetDTB();
+  if (tree == nullptr) {
+    return std::nullopt;
+  }
+  const TDeviceTreeNode *node = tree->FindNode(kBootloaderNode);
+  if (node == nullptr) {
+    return std::nullopt;
+  }
+  const TDeviceTreeProperty *property = tree->FindProperty(node, kBootModeProperty);
+  if (property == nullptr || tree->GetPropertyValueLength(property) != sizeof(std::uint32_t)) {
+    return std::nullopt;
+  }
+  return tree->GetPropertyValueWord(property, 0);
+}
+
+/**
+ * @brief The log's name for a storage of the card.
+ * @param device The storage.
+ * @return `kEmmcName`, `kUsbDriveName` or `kSdCardName`.
+ */
+const char *StorageName(card::Device device) {
+  switch (device) {
+  case card::Device::EmbeddedMmc:
+    return kEmmcName;
+  case card::Device::UsbDrive:
+    return kUsbDriveName;
+  case card::Device::SdCard:
+    break;
+  }
+  return kSdCardName;
+}
 
 }  // namespace
 
@@ -212,7 +282,7 @@ bool Kernel::Start() {
   StartNetwork(m_Settings);
   StartAdminServer(m_Settings, m_Meters, m_Av.Sound());
   m_Log.Flush();
-  if (!m_Usb.Initialize()) {
+  if (!StartUsb()) {
     return StartFailed("USB");
   }
   m_Log.Flush();
@@ -237,26 +307,63 @@ bool Kernel::StartLog() {
   return true;
 }
 
-bool Kernel::OpenCard() {
-  for (const card::Device device : card::DevicesToTry(prvsly_which_board())) {
-    const bool embedded = device == card::Device::EmbeddedMmc;
-    m_Emmc.emplace(&m_Interrupt, &m_Timer, &m_ActLed,
-                   embedded ? CEMMCDevice::EmbeddedMMC : CEMMCDevice::SDCardOnBoard);
-    if (m_Emmc->Initialize()) {
-      LogLine(kKernelLogSource, LogNotice) << "Card on the " << (embedded ? kEmmcName : kSdCardName);
-      return true;
-    }
-    m_Emmc.reset();
+bool Kernel::StartUsb() {
+  if (!m_UsbStarted.has_value()) {
+    m_UsbStarted = m_Usb.Initialize() != FALSE;
   }
+  return *m_UsbStarted;
+}
+
+bool Kernel::OpenStorage(card::Device device) {
+  if (device == card::Device::UsbDrive) {
+    return StartUsb() && m_DeviceNames.GetDevice(kUsbDriveDevice, TRUE) != nullptr;
+  }
+  if (m_Emmc.has_value()) {
+    // Circle's CEMMCDevice keeps its name emmc1 after it goes, so a second one would be found under the first's name.
+    return false;
+  }
+  const bool embedded = device == card::Device::EmbeddedMmc;
+  m_Emmc.emplace(&m_Interrupt, &m_Timer, &m_ActLed, embedded ? CEMMCDevice::EmbeddedMMC : CEMMCDevice::SDCardOnBoard);
+  if (m_Emmc->Initialize()) {
+    return true;
+  }
+  m_Emmc.reset();
   return false;
 }
 
-bool Kernel::StartCard() {
-  if (!OpenCard()) {
-    return StartFailed("the SD card");
+Kernel::CardOpening Kernel::OpenCard(std::span<const card::Device> devices) {
+  CardOpening opening = CardOpening::NoStorage;
+  for (const card::Device device : devices) {
+    if (!OpenStorage(device)) {
+      continue;
+    }
+    if (card::Mount(m_FileSystem, device) == card::Result::Ok) {
+      LogLine(kKernelLogSource, LogNotice) << "Card on the " << StorageName(device);
+      return CardOpening::Mounted;
+    }
+    LogLine(kKernelLogSource, LogWarning) << "No file system on the " << StorageName(device);
+    opening = CardOpening::NoFileSystem;
   }
-  if (card::Mount(m_FileSystem) != card::Result::Ok) {
-    return StartFailed("the SD card's file system");
+  return opening;
+}
+
+bool Kernel::StartCard() {
+  const std::optional<std::uint32_t> boot_mode = BootMode();
+  if (boot_mode.has_value()) {
+    LogLine(kKernelLogSource, LogNotice) << "Boot mode " << *boot_mode;
+  } else {
+    LogLine(kKernelLogSource, LogNotice) << "No boot mode in the device tree";
+  }
+  // DevicesToTry() never gives an empty list.
+  const std::span<const card::Device> devices = card::DevicesToTry(prvsly_which_board(), boot_mode);
+  const bool usb_first = devices.front() == card::Device::UsbDrive;
+  switch (OpenCard(devices)) {
+  case CardOpening::NoStorage:
+    return StartFailed(usb_first ? kUsbDriveStep : kSdCardStep);
+  case CardOpening::NoFileSystem:
+    return StartFailed(usb_first ? kUsbDriveFileSystemStep : kSdCardFileSystemStep);
+  case CardOpening::Mounted:
+    break;
   }
   m_Settings.Load(kSettingsFile);
   const int configured = m_Settings.Integer(PRVSLY_SETTING_SCSI_LED_GPIO, PRVSLY_SETTING_SCSI_LED_GPIO_DEFAULT);

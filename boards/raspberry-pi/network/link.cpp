@@ -137,11 +137,11 @@ struct Link {
   Medium medium = Medium::None;
   /// How far it got; `NetworkState::Off` at the start.
   std::atomic<NetworkState> state{NetworkState::Off};
-  /// The firmware folder with its volume, `"SD:/firmware/"`; Circle keeps
-  /// the pointer.
+  /// The firmware folder with the card's volume (`card::Volume()`), as
+  /// `"SD:/firmware/"` or `"USB:/firmware/"`; Circle keeps the pointer.
   std::array<char, card::kPathBytes> firmware_path{};
-  /// The Wi-Fi settings with their volume, `"SD:/wpa_supplicant.conf"`,
-  /// likewise.
+  /// The Wi-Fi settings with the card's volume, as
+  /// `"SD:/wpa_supplicant.conf"`; Circle keeps the pointer likewise.
   std::array<char, card::kPathBytes> wpa_path{};
 };
 

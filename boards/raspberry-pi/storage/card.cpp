@@ -1,6 +1,6 @@
 /**
  * @file card.cpp
- * @brief The SD card's files and folders: see `card.hpp`.
+ * @brief The card's files and folders: see `card.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -18,6 +18,10 @@ namespace {
 /// `1`, so `Mount()` reports a card FatFs can't read as the Pi starts.
 /// `0` would mount it at the first file opened.
 constexpr BYTE kMountNow = 1;
+/// `f_mount()`'s option that only registers or unregisters the volume:
+/// `0`. `Mount()` unregisters a volume that failed to mount with it, since
+/// FatFs keeps the state registered for it after a failed mount.
+constexpr BYTE kMountLater = 0;
 /// Bytes in a KB, for the card's space: `1024`.
 constexpr std::uint64_t kBytesPerKb = 1024;
 /// FatFs's first two entries of the allocation table, which are no
@@ -27,6 +31,12 @@ constexpr DWORD kReservedClusters = 2;
 constexpr std::string_view kSelf = ".";
 /// The name a folder lists for its parent: `".."`, left out as `kSelf` is.
 constexpr std::string_view kParent = "..";
+
+/// The card's volume, which `Volume()` answers: `kSdVolume` by default,
+/// set by `Mount()` to the volume of the storage it is given. `Mount()`
+/// writes it on core 0 before the other cores start, and nothing writes it
+/// afterwards, so either core reads it without a lock.
+const char *s_pVolume = kSdVolume;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one card's, see above
 
 /**
  * @brief FatFs's mode bits, combined as unsigned: FatFs's flags are int macros.
@@ -119,10 +129,18 @@ void ToEntry(const FILINFO &info, Entry &entry) {
 
 }  // namespace
 
-Result Mount(FATFS &file_system) {
+Result Mount(FATFS &file_system, Device device) {
+  s_pVolume = VolumeOf(device);
   const FatPath root{std::string_view{}};
-  return ResultOf(f_mount(&file_system, root.CString(), kMountNow));
+  const Result result = ResultOf(f_mount(&file_system, root.CString(), kMountNow));
+  if (result != Result::Ok) {
+    static_cast<void>(f_mount(nullptr, root.CString(), kMountLater));  // Unregistering a registered volume can't fail.
+    return result;
+  }
+  return ResultOf(f_chdrive(root.CString()));
 }
+
+const char *Volume() { return s_pVolume; }
 
 File::~File() {
   if (m_bOpen) {
@@ -272,6 +290,6 @@ Result FreeSpace(Space &space) {
   return Result::Ok;
 }
 
-std::size_t VolumePath(std::string_view path, std::span<char> out) { return prvsly::VolumePath(kVolume, path, out); }
+std::size_t VolumePath(std::string_view path, std::span<char> out) { return prvsly::VolumePath(s_pVolume, path, out); }
 
 }  // namespace prvsly::card

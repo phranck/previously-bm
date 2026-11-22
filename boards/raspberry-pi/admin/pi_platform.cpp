@@ -66,9 +66,9 @@ std::string_view PiPlatform::Hostname() const {
 std::string_view PiPlatform::Version() const { return PRVSLY_VERSION; }
 
 bool PiPlatform::ConfigReadable() const {
-  // The path carries the card's volume, `SD:`; the card's calls add it themselves.
+  // A `root` setting may name the card's volume, as in `SD:/next`; the card's calls add it themselves.
   std::string_view path{m_ConfigPath.data()};
-  const std::string_view volume = card::kVolume;
+  const std::string_view volume = card::Volume();
   if (path.starts_with(volume) && path.substr(volume.size()).starts_with(':')) {
     path.remove_prefix(volume.size() + 1);
   }

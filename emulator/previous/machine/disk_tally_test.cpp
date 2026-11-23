@@ -33,11 +33,11 @@ constexpr std::uint32_t kPageBytes = 4096;
 void TestReadsAndWritesApart() {
   const char *name = "reads and writes apart";
   DiskTally tally;
-  tally.FileBegins(FileAccess::Read, kSectorBytes, 10.0);
+  tally.FileBegins({.access = FileAccess::Read, .bytes = kSectorBytes, .began = 10.0});
   Check(tally.FileEnds(10.25) == 0.25, name, "an end gives the access's seconds");
-  tally.FileBegins(FileAccess::Write, kPageBytes, 11.0);
+  tally.FileBegins({.access = FileAccess::Write, .bytes = kPageBytes, .began = 11.0});
   static_cast<void>(tally.FileEnds(11.5));
-  tally.FileBegins(FileAccess::Read, kSectorBytes, 12.0);
+  tally.FileBegins({.access = FileAccess::Read, .bytes = kSectorBytes, .began = 12.0});
   static_cast<void>(tally.FileEnds(12.5));
   const DiskTotals totals = tally.Totals();
   Check(totals.file_reads == 2 && totals.file_read_bytes == 2 * kSectorBytes, name, "two reads with their bytes");
@@ -53,7 +53,7 @@ void TestRoundedOnceOverTheSum() {
   constexpr int kReads = 3;
   constexpr double kReadSeconds = 0.0000015;
   for (int read = 0; read < kReads; ++read) {
-    tally.FileBegins(FileAccess::Read, kSectorBytes, 0.0);
+    tally.FileBegins({.access = FileAccess::Read, .bytes = kSectorBytes, .began = 0.0});
     static_cast<void>(tally.FileEnds(kReadSeconds));
   }
   Check(tally.Totals().file_read_microseconds == 4, name, "4.5 microseconds summed give 4");
@@ -62,7 +62,7 @@ void TestRoundedOnceOverTheSum() {
 void TestEndBeforeBegin() {
   const char *name = "end before begin";
   DiskTally tally;
-  tally.FileBegins(FileAccess::Write, kSectorBytes, 5.0);
+  tally.FileBegins({.access = FileAccess::Write, .bytes = kSectorBytes, .began = 5.0});
   Check(tally.FileEnds(4.0) == 0.0, name, "an end before its begin takes no time");
   const DiskTotals totals = tally.Totals();
   Check(totals.file_writes == 1 && totals.file_write_microseconds == 0, name, "and still counts");

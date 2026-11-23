@@ -41,6 +41,19 @@ enum class FileAccess : std::uint8_t {
 };
 
 /**
+ * @brief A file access as it begins: its way, its bytes and its time, named
+ *        apart so a caller cannot give one for another.
+ */
+struct FileAccessBegun {
+  /// Which way it goes; `FileAccess::Read` by default.
+  FileAccess access = FileAccess::Read;
+  /// The bytes it is asked for, any; `0` by default.
+  std::uint32_t bytes = 0;
+  /// When it began, in seconds (`prvsly_time()`); `0` by default.
+  double began = 0.0;
+};
+
+/**
  * @brief The disk work since the machine started, as one speed reading
  *        carries it.
  *
@@ -84,11 +97,9 @@ class DiskTally {
 public:
   /**
    * @brief A file access begins.
-   * @param access Which way it goes.
-   * @param bytes The bytes it is asked for, any.
-   * @param now The time, in seconds (`prvsly_time()`).
+   * @param begun Its way, its bytes and when it began.
    */
-  void FileBegins(FileAccess access, std::uint32_t bytes, double now);
+  void FileBegins(const FileAccessBegun &begun);
 
   /**
    * @brief The access `FileBegins()` began has ended, and counts.
@@ -114,12 +125,9 @@ public:
   [[nodiscard]] DiskTotals Totals() const;
 
 private:
-  /// The way the open access goes; `FileAccess::Read` at the start.
-  FileAccess m_Access = FileAccess::Read;
-  /// The bytes the open access is asked for; `0` at the start.
-  std::uint32_t m_Bytes = 0;
-  /// When the open access began, in seconds; `0` at the start.
-  double m_Began = 0.0;
+  /// The open access, as `FileBegins()` was given it; a read of `0` bytes
+  /// at `0` seconds at the start.
+  FileAccessBegun m_Open{};
   /// The reads that have ended; `0` at the start.
   std::uint64_t m_Reads = 0;
   /// Their bytes; `0` at the start.

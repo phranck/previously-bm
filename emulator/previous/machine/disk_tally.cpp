@@ -24,21 +24,19 @@ std::uint64_t MicrosecondsOf(double seconds) {
   return seconds > 0.0 ? static_cast<std::uint64_t>(seconds * kMicrosecondsPerSecond) : 0;
 }
 
-void DiskTally::FileBegins(FileAccess access, std::uint32_t bytes, double now) {
-  m_Access = access;
-  m_Bytes = bytes;
-  m_Began = now;
+void DiskTally::FileBegins(const FileAccessBegun &begun) {
+  m_Open = begun;
 }
 
 double DiskTally::FileEnds(double now) {
-  const double seconds = now > m_Began ? now - m_Began : 0.0;
-  if (m_Access == FileAccess::Read) {
+  const double seconds = now > m_Open.began ? now - m_Open.began : 0.0;
+  if (m_Open.access == FileAccess::Read) {
     ++m_Reads;
-    m_ReadBytes += m_Bytes;
+    m_ReadBytes += m_Open.bytes;
     m_ReadSeconds += seconds;
   } else {
     ++m_Writes;
-    m_WriteBytes += m_Bytes;
+    m_WriteBytes += m_Open.bytes;
     m_WriteSeconds += seconds;
   }
   return seconds;

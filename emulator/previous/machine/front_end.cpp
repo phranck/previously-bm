@@ -548,7 +548,7 @@ void WaitForKey() {
  */
 void DiskBegins(prvsly::profiler::Mark mark, prvsly::machine::FileAccess access, std::uint32_t bytes) {
   prvsly::profiler::MarkBegin(mark, 0);
-  s_Front.disk.FileBegins(access, bytes, prvsly_time());
+  s_Front.disk.FileBegins({.access = access, .bytes = bytes, .began = prvsly_time()});
 }
 
 /**

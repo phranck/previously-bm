@@ -41,6 +41,7 @@
 #include "core/text/text_line.hpp"
 #include "emulator/previous/host/prefix.h"
 #include "emulator/previous/input/next_input.h"
+#include "emulator/previous/machine/disk_tally.hpp"
 #include "emulator/previous/machine/front_calls.h"
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
@@ -175,10 +176,11 @@ struct Front {
   /// The start the disk was last looked for at
   /// (`prvsly::machine::AskForStartDisk()`); none at the start.
   prvsly::machine::StartWatch starts{};
-  /// When the read or write of a disk image under way began
-  /// (`DiskBegins()`), in seconds; `0` at the start. Reads and writes never
-  /// overlap, so one time serves both.
-  double disk_began = 0.0;
+  /// The NeXT's disk work since the machine started: each read and write of
+  /// a disk image as `DiskBegins()` and `DiskEnds()` tell it, and each SCSI
+  /// wait Previous's model gives (`host_scsi_time_modeled()`); all `0` at
+  /// the start.
+  prvsly::machine::DiskTally disk{};
 };
 
 /// The front end.
@@ -536,24 +538,27 @@ void WaitForKey() {
 }
 
 /**
- * @brief A read or write of one of the NeXT's disk images begins: its time is
- *        taken for `DiskEnds()`, and a test build's profiler records the step.
+ * @brief A read or write of one of the NeXT's disk images begins: the tally
+ *        takes its time, way and bytes for `DiskEnds()`, and a test build's
+ *        profiler records the step.
  * @param mark `prvsly::profiler::Mark::FileRead` or
  *        `prvsly::profiler::Mark::FileWrite`.
+ * @param access The way that goes with @p mark.
+ * @param bytes The bytes it is asked for, any.
  */
-void DiskBegins(prvsly::profiler::Mark mark) {
+void DiskBegins(prvsly::profiler::Mark mark, prvsly::machine::FileAccess access, std::uint32_t bytes) {
   prvsly::profiler::MarkBegin(mark, 0);
-  s_Front.disk_began = prvsly_time();
+  s_Front.disk.FileBegins(access, bytes, prvsly_time());
 }
 
 /**
- * @brief The read or write `DiskBegins()` began has ended: its time goes to
- *        the speed report's disk share (`PRVSLY_PROFILE_DISK`), and a test
- *        build's profiler ends the step.
+ * @brief The read or write `DiskBegins()` began has ended: the tally counts
+ *        it, its time goes to the speed report's disk share
+ *        (`PRVSLY_PROFILE_DISK`), and a test build's profiler ends the step.
  * @param mark The step `DiskBegins()` was given.
  */
 void DiskEnds(prvsly::profiler::Mark mark) {
-  prvsly_profile_add(PRVSLY_PROFILE_DISK, prvsly_time() - s_Front.disk_began);
+  prvsly_profile_add(PRVSLY_PROFILE_DISK, s_Front.disk.FileEnds(prvsly_time()));
   prvsly::profiler::MarkEnd(mark, 0);
 }
 
@@ -592,6 +597,8 @@ bool WriteFilesOut() {
   const profiler::Step files{profiler::Mark::FileSync};
   return next::SynchronizeFiles(s_Front.sync);
 }
+
+DiskTotals ReadDiskTotals() { return s_Front.disk.Totals(); }
 
 bool PowerPanelShown() { return ContainsPart(NextPicture(), kScreenParts.power_panel_title); }
 
@@ -709,11 +716,15 @@ void prvsly_next_idle() {
   prvsly::machine::PublishSettingsIfChanged();
 }
 
-void host_file_write_begin(void) { DiskBegins(prvsly::profiler::Mark::FileWrite); }
+void host_file_write_begin(uint32_t size) {
+  DiskBegins(prvsly::profiler::Mark::FileWrite, prvsly::machine::FileAccess::Write, size);
+}
 
 void host_file_write_end(void) { DiskEnds(prvsly::profiler::Mark::FileWrite); }
 
-void host_file_read_begin(void) { DiskBegins(prvsly::profiler::Mark::FileRead); }
+void host_file_read_begin(uint32_t size) {
+  DiskBegins(prvsly::profiler::Mark::FileRead, prvsly::machine::FileAccess::Read, size);
+}
 
 void host_file_read_end(void) { DiskEnds(prvsly::profiler::Mark::FileRead); }
 
@@ -722,6 +733,8 @@ void host_scsi_write_begin(void) { prvsly::profiler::MarkBegin(prvsly::profiler:
 
 void host_scsi_write_end(void) { prvsly::profiler::MarkEnd(prvsly::profiler::Mark::ScsiWrite, 0); }
 #endif
+
+void host_scsi_time_modeled(int64_t microseconds) { s_Front.disk.ScsiTimeModeled(microseconds); }
 
 void host_file_written(uint32_t size) {
   s_Front.sync.Written(prvsly_time(), size);

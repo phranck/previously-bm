@@ -14,10 +14,11 @@
  * the Pi.
  *
  * It also declares the calls Previous's `File_Read` and `File_Write` make
- * around each read and write of a disk image, which the front end times
- * (`host_file_read_begin()`), the ones `scsi_write_sector` makes around its
- * test-build profiler step, the one to the front end after each write to a
- * file of the NeXT's (`host_file_written()`), the one its `memory_init` and
+ * around each read and write of a disk image, which the front end times and
+ * counts (`host_file_read_begin()`), the ones `scsi_write_sector` makes around
+ * its test-build profiler step, the one `SCSIdisk_Time` makes with each wait
+ * it models for the NeXT's disk (`host_scsi_time_modeled()`), the one to the
+ * front end after each write to a file of the NeXT's (`host_file_written()`), the one its `memory_init` and
  * `memory_uninit` make with the size of the NeXT's RAM
  * (`host_ram_allocated()`), and the call that reads the NeXT's Ethernet chip
  * for the admin (`prvsly_ethernet_read()`).
@@ -71,11 +72,15 @@ FILE *prvsly_temporary_file(void);
  * images through, and `host_file_read_end()` after it, whether the read
  * succeeded or failed (`patches/previous/file_read_profile.diff`). The front
  * end adds the time between the two to the speed report's `disk` share
- * (`PRVSLY_PROFILE_DISK` in `emulator/previous/profile/profile.h`), and a test
+ * (`PRVSLY_PROFILE_DISK` in `emulator/previous/profile/profile.h`), counts the
+ * read with its bytes and time in the speed reading's disk totals
+ * (`DiskTally` in `emulator/previous/machine/disk_tally.hpp`), and a test
  * build's profiler records it as a `File read` step. The emulator's thread
  * calls it, and reads never overlap.
+ *
+ * @param size The bytes `File_Read()` is asked to read, any.
  */
-void host_file_read_begin(void);
+void host_file_read_begin(uint32_t size);
 /** @brief The read that `host_file_read_begin()` began has ended, whether it
  *         succeeded or failed; the emulator's thread calls it. */
 void host_file_read_end(void);
@@ -87,12 +92,14 @@ void host_file_read_end(void);
  * recording of the NeXT's sound their files (`grab.c`), and
  * `host_file_write_end()` after them, whether they succeeded or failed
  * (`patches/previous/file_written_hook.diff`). The front end adds the time
- * between the two to the speed report's `disk` share, and a test build's
- * profiler records it as a `File write` step, as for a read
- * (`host_file_read_begin()`). The emulator's thread calls it, and writes never
- * overlap each other or a read.
+ * between the two to the speed report's `disk` share, counts the write in the
+ * disk totals, and a test build's profiler records it as a `File write` step,
+ * as for a read (`host_file_read_begin()`). The emulator's thread calls it,
+ * and writes never overlap each other or a read.
+ *
+ * @param size The bytes `File_Write()` is asked to write, any.
  */
-void host_file_write_begin(void);
+void host_file_write_begin(uint32_t size);
 /** @brief The write that `host_file_write_begin()` began has ended, whether
  *         it succeeded or failed; the emulator's thread calls it. */
 void host_file_write_end(void);
@@ -108,6 +115,23 @@ static inline void host_scsi_write_begin(void) {}
 /** @brief Leaves a SCSI block write without a profiler step in a build that has none. */
 static inline void host_scsi_write_end(void) {}
 #endif
+
+/**
+ * @brief Notes the wait Previous's SCSI model gives the NeXT for one transfer
+ *        of its disk.
+ *
+ * Previous's `SCSIdisk_Time()` (`scsi.c`) calls it with each wait it hands
+ * out, as the patch `patches/previous/scsi_time_modeled.diff` has it. Its
+ * only caller, `esp_transfer_info()` (`esp.c`), gives that wait to
+ * `CycInt_AddTimeEvent()`: in cycle time the NeXT waits as long, in variable
+ * time (`bRealtime`) Previous waits `100` µs instead. The front end adds it to
+ * the speed reading's disk totals (`DiskTally` in
+ * `emulator/previous/machine/disk_tally.hpp`). The emulator's thread calls it.
+ *
+ * @param microseconds The wait, in microseconds of the NeXT's time: the seek
+ *        and the sectors Previous's model gives the transfer, at least `100`.
+ */
+void host_scsi_time_modeled(int64_t microseconds);
 
 /**
  * @brief Notes that Previous wrote to one of the NeXT's files.

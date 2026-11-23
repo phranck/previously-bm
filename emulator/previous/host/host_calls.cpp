@@ -64,7 +64,10 @@ constexpr int kHeld = 1;
 /// `host_get_counter()` gives the time in them and
 /// `host_get_counter_frequency()` gives this, by which Previous's timing
 /// turns counts into microseconds; at `1000000` it takes them as they are
-/// (`Timing_Reset` in `timing.c`).
+/// (`Timing_Reset` in `timing.c`). The disk totals turn seconds into
+/// microseconds by the same factor (`kMicrosecondsPerSecond` in
+/// `emulator/previous/machine/disk_tally.cpp`, which sits above this module
+/// and so keeps a copy).
 constexpr std::uint64_t kMicrosecondsPerSecond = 1000000;
 /// The longest part of a sleep one `prvsly_sleep_us()` is given: 1 s, as
 /// `1000000` microseconds. `prvsly_sleep_us()` takes an `unsigned`, which a

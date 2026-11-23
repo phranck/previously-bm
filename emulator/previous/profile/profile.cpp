@@ -46,7 +46,19 @@ public:
   void Add(int entry, double seconds) {
     if (Known(entry)) {
       prvsly::At(std::span{m_Seconds}, static_cast<std::size_t>(entry)) += seconds;
+      prvsly::At(std::span{m_Totals}, static_cast<std::size_t>(entry)) += seconds;
     }
+  }
+
+  /**
+   * @brief All the time added to an entry since the start, which `Take()`
+   *        leaves as it is.
+   * @param entry The entry's value in its enum, any.
+   * @return The time, in seconds, from `0` up; `0` for an entry below `0` or
+   *         from `Count` up.
+   */
+  [[nodiscard]] double Total(int entry) const {
+    return Known(entry) ? prvsly::At(std::span{m_Totals}, static_cast<std::size_t>(entry)) : 0.0;
   }
 
   /**
@@ -89,6 +101,9 @@ private:
   /// The time spent on each entry since it was last taken, in seconds, from
   /// `0` up; each starts at `0`.
   std::array<double, Count> m_Seconds{};
+  /// All the time spent on each entry since the start, in seconds, from `0`
+  /// up; each starts at `0`, and nothing takes it.
+  std::array<double, Count> m_Totals{};
 };
 
 /// The time spent on each kind, with the log's word for each, in the order of
@@ -111,6 +126,8 @@ extern "C" {
 void prvsly_profile_add(enum prvsly_profile_kind kind, double seconds) { s_Kinds.Add(kind, seconds); }
 
 double prvsly_profile_take(enum prvsly_profile_kind kind) { return s_Kinds.Take(kind); }
+
+double prvsly_profile_total(enum prvsly_profile_kind kind) { return s_Kinds.Total(kind); }
 
 const char *prvsly_profile_name(enum prvsly_profile_kind kind) { return s_Kinds.Name(kind); }
 

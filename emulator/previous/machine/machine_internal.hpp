@@ -17,6 +17,7 @@
 #ifndef PRVSLY_EMULATOR_PREVIOUS_MACHINE_MACHINE_INTERNAL_HPP_
 #define PRVSLY_EMULATOR_PREVIOUS_MACHINE_MACHINE_INTERNAL_HPP_
 
+#include "emulator/previous/machine/disk_tally.hpp"
 #include "emulator/previous/machine/front_calls.h"
 #include "emulator/previous/machine/machine_rules.hpp"
 #include "emulator/previous/machine/state.hpp"
@@ -274,9 +275,19 @@ bool DimensionRequested();
  *         (`i860_cpu_device::kMegahertz`), and the NeXT's network: the frames
  *         between its Ethernet chip and SLiRP (`prvsly_next_network_read()`)
  *         and the chip (`prvsly_ethernet_read()`), which are that thread's
- *         too.
+ *         too, the NeXT's disk work since the machine started
+ *         (`ReadDiskTotals()`), and each profile kind's time since then
+ *         (`prvsly_profile_total()`).
  */
 SpeedReading ReadSpeed();
+
+/**
+ * @brief The NeXT's disk work since the machine started, as the front end
+ *        adds it up (`front_end.cpp`); the emulator's thread alone reads it.
+ * @return The reads and writes of its disk images and the SCSI waits
+ *         Previous's model gave (`DiskTally::Totals()` in `disk_tally.hpp`).
+ */
+DiskTotals ReadDiskTotals();
 
 /**
  * @brief Publishes the NeXT's settings and its display for the admin

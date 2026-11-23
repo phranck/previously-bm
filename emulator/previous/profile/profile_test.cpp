@@ -3,8 +3,9 @@
 //
 // Tests where the emulator's time goes (emulator/previous/profile/profile.h):
 // time added up per kind is taken once and then starts from 0, a kind out
-// of range is ignored, and each kind has the log's word; and the same for
-// the parts of showing the frames, which are counted apart from the kinds.
+// of range is ignored, a total keeps what was taken, and each kind has the
+// log's word; and the same, totals apart, for the parts of showing the
+// frames, which are counted apart from the kinds.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -36,6 +37,17 @@ void TestOutOfRange() {
   prvsly_profile_add(PRVSLY_PROFILE_KINDS, 1.0);
   Check(prvsly_profile_take(PRVSLY_PROFILE_KINDS) == 0.0, name, "a kind out of range is ignored");
   Check(std::string_view{prvsly_profile_name(PRVSLY_PROFILE_KINDS)}.empty(), name, "and has no word");
+}
+
+void TestTotals() {
+  const char *name = "totals";
+  const double before = prvsly_profile_total(PRVSLY_PROFILE_NETWORK);
+  prvsly_profile_add(PRVSLY_PROFILE_NETWORK, 0.25);
+  static_cast<void>(prvsly_profile_take(PRVSLY_PROFILE_NETWORK));
+  prvsly_profile_add(PRVSLY_PROFILE_NETWORK, 0.5);
+  Check(prvsly_profile_total(PRVSLY_PROFILE_NETWORK) - before == 0.75, name, "a total keeps what a take took");
+  Check(prvsly_profile_take(PRVSLY_PROFILE_NETWORK) == 0.5, name, "and the take only what came since");
+  Check(prvsly_profile_total(PRVSLY_PROFILE_KINDS) == 0.0, name, "a kind out of range has no total");
 }
 
 void TestNames() {
@@ -87,6 +99,7 @@ void TestFramePartNames() {
 int main() {
   TestAddAndTake();
   TestOutOfRange();
+  TestTotals();
   TestNames();
   TestFrameParts();
   TestFramePartsOutOfRange();

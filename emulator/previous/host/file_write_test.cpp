@@ -26,6 +26,8 @@ std::size_t s_HostWrites = 0;
 std::uint32_t s_HostBytes = 0;
 std::size_t s_WriteBegins = 0;
 std::size_t s_WriteEnds = 0;
+/// The bytes the last begin was given; `0` before the first.
+std::uint32_t s_BeginBytes = 0;
 bool s_WriteFails = false;
 bool s_FlushFails = false;
 
@@ -42,7 +44,10 @@ int PrvslyTestFlush(FILE *file) {
   return s_FlushFails ? EOF : std::fflush(file);
 }
 
-void host_file_write_begin(void) { ++s_WriteBegins; }
+void host_file_write_begin(std::uint32_t size) {
+  ++s_WriteBegins;
+  s_BeginBytes = size;
+}
 
 void host_file_write_end(void) { ++s_WriteEnds; }
 
@@ -63,6 +68,7 @@ void TestFileWriteFlushesItsOwnCommand() {
   Check(s_FlushCalls == 1 && s_HostWrites == 1 && s_HostBytes == sizeof data, kName,
         "the command flushes its stream before reporting success");
   Check(s_WriteBegins == 1 && s_WriteEnds == 1, kName, "the successful write is one profiler step");
+  Check(s_BeginBytes == sizeof data, kName, "and its begin is told the bytes asked for");
   std::rewind(file);
   std::uint8_t read[sizeof data]{};
   Check(std::fread(read, 1, sizeof read, file) == sizeof read && std::equal(std::begin(data), std::end(data), std::begin(read)),
@@ -102,6 +108,7 @@ void TestAWriteFailureCompletesItsStep() {
   Check(s_HostWrites == writes_before, kName, "and no write is reported to the front end");
   Check(s_WriteBegins == begins_before + 1 && s_WriteEnds == ends_before + 1, kName,
         "the failed write completes its profiler step");
+  Check(s_BeginBytes == sizeof data, kName, "and its begin is told the bytes asked for");
   s_WriteFails = false;
   Check(File_Write(data, sizeof data, 0, file), kName, "a later write succeeds");
   std::fclose(file);

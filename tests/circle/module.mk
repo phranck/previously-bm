@@ -48,7 +48,7 @@ CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 CIRCLE_EXTRA_WARNINGS :=
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
 CIRCLE_WARNINGS := -Wall -Werror $(CIRCLE_EXTRA_WARNINGS)
-CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_receive_window_test tests/circle/cputhrottle_fan_pin_test
+CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_receive_window_test tests/circle/tcp_half_close_test tests/circle/cputhrottle_fan_pin_test
 
 # The counter tests use Circle's real timer.h, not the monotonic timer stub
 # used by the TCP tests. The other stand-ins provide only what timer.cpp needs
@@ -317,8 +317,8 @@ $(CIRCLE_TCP_TESTS): $(OUT)/tests/circle/%: tests/circle/%.cpp $(CIRCLE_TCP_OBJE
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_TCP_OBJECTS)
 
-# The socket test runs the real socket.cpp on the transport layer and TCP
-# connections of the TCP test, with the network subsystem and the scheduler
+# The socket tests run the real socket.cpp on the transport layer and TCP
+# connections of the TCP tests, with the network subsystem and the scheduler
 # of stubs/socket_host.cpp, which counts the yields.
 CIRCLE_SOCKET_HEADERS := tests/circle/stubs/socket_host.hpp $(CIRCLE_TCP_TEST_HEADERS)
 CIRCLE_SOCKET_OBJECTS := $(OUT)/tests/circle/socket_host.o $(OUT)/tests/circle/socket.o $(CIRCLE_TCP_OBJECTS)
@@ -327,7 +327,9 @@ $(OUT)/tests/circle/socket_host.o: tests/circle/stubs/socket_host.cpp $(CIRCLE_C
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -c -o $@ $<
 
-$(OUT)/tests/circle/socket_send_yield_test: tests/circle/socket_send_yield_test.cpp $(CIRCLE_SOCKET_OBJECTS) $(CIRCLE_SOCKET_HEADERS)
+CIRCLE_SOCKET_TESTS := $(OUT)/tests/circle/socket_send_yield_test $(OUT)/tests/circle/tcp_half_close_test
+
+$(CIRCLE_SOCKET_TESTS): $(OUT)/tests/circle/%: tests/circle/%.cpp $(CIRCLE_SOCKET_OBJECTS) $(CIRCLE_SOCKET_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_SOCKET_OBJECTS)
 

@@ -249,6 +249,8 @@ int prvsly_tcp_send(int connection, const void *buffer, unsigned size) {
   return prvsly::desktop::TcpSend(connection, std::span<const std::byte>{static_cast<const std::byte *>(buffer), size});
 }
 
+void prvsly_tcp_shutdown(int connection) { prvsly::desktop::TcpShutdown(connection); }
+
 void prvsly_tcp_close(int connection) { prvsly::desktop::CloseSocket(connection); }
 
 int prvsly_udp_open(void) { return prvsly::desktop::UdpOpen(); }

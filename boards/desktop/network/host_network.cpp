@@ -151,6 +151,12 @@ int TcpSend(int connection, std::span<const std::byte> data) {
   return Moved(send(connection, data.data(), data.size(), kSendFlags));
 }
 
+void TcpShutdown(int connection) {
+  if (connection >= 0) {
+    static_cast<void>(shutdown(connection, SHUT_WR));  // a broken connection shows at the next TcpReceive()
+  }
+}
+
 void CloseSocket(int socket) {
   if (socket >= 0) {
     static_cast<void>(close(socket));  // nothing is left to do about a socket that fails to close

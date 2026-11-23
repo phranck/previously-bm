@@ -2,8 +2,9 @@
  * @file tcp_wire.hpp
  * @brief The peer's end of the wire in the TCP tests of Circle's integration.
  *
- * The TCP tests, `tests/circle/tcp_repeated_syn_test.cpp` and
- * `tests/circle/tcp_receive_window_test.cpp`, and the socket test,
+ * The TCP tests, `tests/circle/tcp_repeated_syn_test.cpp`,
+ * `tests/circle/tcp_receive_window_test.cpp` and
+ * `tests/circle/tcp_half_close_test.cpp`, and the socket test,
  * `tests/circle/socket_send_yield_test.cpp`, run Circle's real TCP code
  * against the fake network layer of `stubs/circle/net/networklayer.h`. This
  * header builds the segments a peer puts on the wire and reads the segments

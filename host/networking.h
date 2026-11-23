@@ -255,6 +255,22 @@ int prvsly_tcp_recv(int connection, void *buffer, unsigned size);
 int prvsly_tcp_send(int connection, const void *buffer, unsigned size);
 
 /**
+ * @brief Ends a TCP connection's sending, and keeps it for receiving.
+ *
+ * The other end gets a FIN after what was sent before, and reads to its
+ * end; it may go on sending until it closes too, and `prvsly_tcp_recv()`
+ * takes that. The socket table calls it when the NeXT ends a connection's
+ * sending with `shutdown()`, as SLiRP does once a program on the NeXT has
+ * closed its socket (`sofcantsendmore()` in Previous's
+ * `src/slirp/socket.c`). A connection that is closed or broken meanwhile
+ * shows that at the next `prvsly_tcp_recv()`.
+ *
+ * @param connection A connection `prvsly_tcp_connect()` gave. Any other
+ *        number is left alone, and a second call does nothing.
+ */
+void prvsly_tcp_shutdown(int connection);
+
+/**
  * @brief Closes a TCP connection.
  *
  * The socket table closes one when the NeXT closes its socket, when it

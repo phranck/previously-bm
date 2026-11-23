@@ -2,12 +2,12 @@
  * @file socket_host.hpp
  * @brief Circle's `CSocket` on the host, for the socket test of `tests/circle/`.
  *
- * The socket test, `tests/circle/socket_send_yield_test.cpp`, runs
+ * The socket tests, `tests/circle/socket_send_yield_test.cpp` and `tests/circle/tcp_half_close_test.cpp`, run
  * Circle's real `lib/net/socket.cpp` on the transport layer and TCP connections of `tests/circle/tcp_network.hpp`.
  * `socket.cpp` reaches that transport layer and the network's configuration through `CNetSubSystem`, and gives the
  * other tasks a turn through `CScheduler::Yield()`. Circle's own sources of both need the whole network stack and its
  * tasks, so `socket_host.cpp` defines the member functions `socket.cpp` calls in their place, and counts the yields.
- * The test links it (`CIRCLE_SOCKET_OBJECTS` in `tests/circle/module.mk`).
+ * The tests link it (`CIRCLE_SOCKET_OBJECTS` in `tests/circle/module.mk`).
  *
  * Only calls that Circle's `develop` branch has are made here, so a test built on this header also builds from the
  * Circle commit before the change it checks (`tests/circle/red_run.py`).

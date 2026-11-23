@@ -211,6 +211,16 @@ int prvsly_tcp_send(int connection, const void *buffer, unsigned size) {
   });
 }
 
+void prvsly_tcp_shutdown(int connection) {
+  prvsly::CallOnCore0([&] {
+    TcpConnection *open = OpenConnection(connection);
+    if (open != nullptr) {
+      // A connection broken meanwhile shows at the next prvsly_tcp_recv().
+      static_cast<void>(open->socket->ShutdownSend());
+    }
+  });
+}
+
 void prvsly_tcp_close(int connection) {
   prvsly::CallOnCore0([&] {
     TcpConnection *open = OpenConnection(connection);

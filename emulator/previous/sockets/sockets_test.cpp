@@ -7,7 +7,8 @@
 // and the background runs when the test says so. A ring of bytes wraps
 // and fills; datagrams to 127.0.0.1 reach the socket bound to their port;
 // a TCP connection on 127.0.0.1 carries both ways and ends; a connection
-// out is made in the background, then carries and ends, or is refused, or
+// out is made in the background, then carries, ends its sending and still
+// reads the answer, and ends, or is refused, or
 // finds no such host; one closed while connecting is freed once done; a
 // datagram out goes and its answer comes; files still reach the C library;
 // and the name is the machine's. And at their limits: a descriptor that is
@@ -63,6 +64,7 @@ struct Network {
   std::string inbox;                       ///< What the server sends back.
   bool server_closed = false;              ///< Whether the server has ended the connection.
   bool connection_closed = false;          ///< Whether the machine's connection was closed.
+  bool connection_shut = false;            ///< Whether the machine's connection ended its sending.
   std::vector<std::uint8_t> sent_datagram; ///< The last datagram out.
   std::uint16_t sent_port = 0;             ///< Its port.
   std::string answer;                      ///< A datagram waiting to come back.
@@ -271,6 +273,28 @@ void TestOutsideTcp() {
   prvsly_socket_close(client);
 }
 
+/** @brief `shutdown()` of a connection out ends the machine's sending, and the answer still comes. */
+void TestOutsideTcpShutdown() {
+  const char *name = "outside TCP shutdown";
+  s_Network = Network{};
+  const int client = prvsly_socket(AF_INET, SOCK_STREAM, 0);
+  const sockaddr_in server = Address(kServer, kEchoPort);
+  Connect(client, server);
+  RunBackground();
+  (void)Ready(client, true);  // select() takes up what the background finished
+  prvsly_socket_send(client, "ask", 3, 0);
+  Check(prvsly_socket_shutdown(client, SHUT_RD) == 0 && !s_Network.connection_shut, name, "shutdown(SHUT_RD) changes nothing");
+  Check(prvsly_socket_shutdown(client, SHUT_WR) == 0 && s_Network.connection_shut, name,
+        "shutdown(SHUT_WR) ends the sending of the machine's connection");
+  Check(Refused(prvsly_socket_send(client, "x", 1, 0), EPIPE), name, "a send afterwards: EPIPE");
+  std::array<char, 64> buffer{};
+  Check(Text(buffer, prvsly_socket_recv(client, buffer.data(), buffer.size(), 0)) == "ASK" && !s_Network.connection_closed,
+        name, "and the answer still comes");
+  s_Network.server_closed = true;
+  Check(prvsly_socket_recv(client, buffer.data(), buffer.size(), 0) == 0, name, "until the server's end");
+  prvsly_socket_close(client);
+}
+
 void TestClosedWhileConnecting() {
   const char *name = "closed while connecting";
   s_Network = Network{};
@@ -453,6 +477,7 @@ void TestLoopbackTcpLimits() {
   Check(prvsly_socket_shutdown(asking, SHUT_WR) == 0 && Ready(server, false) &&
             prvsly_socket_recv(server, buffer.data(), buffer.size(), 0) == 0,
         name, "shutdown(SHUT_WR): the other end reads to its end");
+  Check(Refused(prvsly_socket_send(asking, "x", 1, 0), EPIPE), name, "and the end that shut it sends no more: EPIPE");
   sockaddr_in from{};
   socklen_t from_length = sizeof from;
   Check(Ready(server, true) && prvsly_socket_send(server, "answer", 6, 0) == 6 &&
@@ -598,6 +623,10 @@ int prvsly_tcp_send(int /*connection*/, const void *buffer, unsigned size) {
   return static_cast<int>(size);
 }
 
+void prvsly_tcp_shutdown(int /*connection*/) {
+  s_Network.connection_shut = true;
+}
+
 void prvsly_tcp_close(int /*connection*/) {
   s_Network.connection_closed = true;
 }
@@ -646,6 +675,7 @@ int main() {
   TestLoopbackUdp();
   TestLoopbackTcp();
   TestOutsideTcp();
+  TestOutsideTcpShutdown();
   TestClosedWhileConnecting();
   TestOutsideUdp();
   TestFilesAndOptions();

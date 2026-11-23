@@ -297,6 +297,9 @@ SocketResult SocketTable::SendStream(Socket &socket, std::span<const std::uint8_
     default:
       return Fail(socket.state == State::kClosed ? EPIPE : ENOTCONN);
   }
+  if (socket.sending_ended) {
+    return Fail(EPIPE);
+  }
   if (data.empty()) {
     return Ok();
   }
@@ -440,8 +443,16 @@ SocketResult SocketTable::Shutdown(std::size_t socket, bool sending) {
   if (found == nullptr) {
     return Fail(EBADF);
   }
-  if (found->loopback && found->peer != kNone && sending) {
-    At(std::span{m_Sockets}, static_cast<std::size_t>(found->peer)).peer_gone = true;
+  if (!sending || found->kind != SocketKind::kStream || found->state != State::kConnected || found->sending_ended) {
+    return Ok();
+  }
+  found->sending_ended = true;
+  if (found->loopback) {
+    if (found->peer != kNone) {
+      At(std::span{m_Sockets}, static_cast<std::size_t>(found->peer)).peer_gone = true;
+    }
+  } else {
+    prvsly_tcp_shutdown(found->tcp);
   }
   return Ok();
 }

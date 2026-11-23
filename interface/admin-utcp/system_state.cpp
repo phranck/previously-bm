@@ -11,6 +11,7 @@
 #include "core/next/next_dialog.hpp"
 #include "core/next/next_screen.hpp"
 #include "emulator/previous/machine/next_machine.h"
+#include "emulator/previous/profile/profile.h"
 
 #include <array>
 #include <bit>
@@ -84,13 +85,64 @@ void WriteClock(json::Writer &body, std::uint64_t cycles, int megahertz) {
 }
 
 /**
+ * @brief Writes one total as a JSON integer.
+ * @param body The writer, inside an object.
+ * @param key The total's key.
+ * @param value The total, which a 64-bit signed integer holds for centuries
+ *        of microseconds and far more bytes than a disk image has.
+ */
+void WriteTotal(json::Writer &body, std::string_view key, std::uint64_t value) {
+  body.Key(key);
+  body.Integer(static_cast<std::int64_t>(value));
+}
+
+/**
+ * @brief Writes the disk work since the machine started (`machine::DiskTotals`)
+ *        as `{"file_reads":N,"file_read_bytes":N,"file_read_microseconds":N,
+ *        "file_writes":N,"file_write_bytes":N,"file_write_microseconds":N,
+ *        "scsi_transfers":N,"scsi_modeled_microseconds":N}`.
+ * @param body The writer after a key.
+ * @param disk The totals.
+ */
+void WriteDisk(json::Writer &body, const machine::DiskTotals &disk) {
+  body.BeginObject();
+  WriteTotal(body, "file_reads", disk.file_reads);
+  WriteTotal(body, "file_read_bytes", disk.file_read_bytes);
+  WriteTotal(body, "file_read_microseconds", disk.file_read_microseconds);
+  WriteTotal(body, "file_writes", disk.file_writes);
+  WriteTotal(body, "file_write_bytes", disk.file_write_bytes);
+  WriteTotal(body, "file_write_microseconds", disk.file_write_microseconds);
+  WriteTotal(body, "scsi_transfers", disk.scsi_transfers);
+  WriteTotal(body, "scsi_modeled_microseconds", disk.scsi_modeled_microseconds);
+  body.EndObject();
+}
+
+/**
+ * @brief Writes the time the speed report counts per kind since the machine
+ *        started, as an object keyed by the log's word for each kind
+ *        (`prvsly_profile_name()`), each in microseconds.
+ * @param body The writer after a key.
+ * @param totals The totals, by `prvsly_profile_kind`.
+ */
+void WriteProfile(json::Writer &body, const std::array<std::uint64_t, PRVSLY_PROFILE_KINDS> &totals) {
+  body.BeginObject();
+  for (std::size_t kind = 0; kind < totals.size(); ++kind) {
+    WriteTotal(body, prvsly_profile_name(static_cast<enum prvsly_profile_kind>(kind)), totals.at(kind));
+  }
+  body.EndObject();
+}
+
+/**
  * @brief Writes a reading of the speed's counters, or `null` without one.
  *
  * The object is `{"uptime_microseconds":T,"m68k":{"cycles":N,"megahertz":M},
- * "i860":{"cycles":N,"megahertz":M}}`, with `"i860":null` while no
- * NeXTdimension is active. Between two of them a client works out the NeXT's
- * speed and the i860's share as the log's speed line does
- * (`SharesBetween()` in `emulator/previous/machine/machine_rules.hpp`).
+ * "i860":{"cycles":N,"megahertz":M},"disk":{...},"profile_microseconds":{...}}`,
+ * with `"i860":null` while no NeXTdimension is active, `disk` as `WriteDisk()`
+ * and `profile_microseconds` as `WriteProfile()` writes them. Between two of
+ * them a client works out the NeXT's speed and the i860's share as the log's
+ * speed line does (`SharesBetween()` in
+ * `emulator/previous/machine/machine_rules.hpp`), and the exact disk work and
+ * report shares in between by subtracting the totals.
  *
  * @param body The writer after a key.
  *
@@ -112,6 +164,10 @@ void WriteSpeed(json::Writer &body, const std::optional<machine::SpeedReading> &
   } else {
     body.Null();
   }
+  body.Key("disk");
+  WriteDisk(body, speed->disk);
+  body.Key("profile_microseconds");
+  WriteProfile(body, speed->profile_microseconds);
   body.EndObject();
 }
 

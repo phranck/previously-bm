@@ -495,20 +495,55 @@ void TestSpeedAndMenu() {
                                  .m68k_megahertz = kMegahertz,
                                  .i860_cycles = std::nullopt,
                                  .i860_megahertz = kMegahertz});
-  Check(rig.Get(kStatePath).reply.body.find(time + R"(,"m68k":)" + ClockText(kM68kCycles) + R"(,"i860":null})") != std::string::npos, kName,
+  Check(rig.Get(kStatePath).reply.body.find(time + R"(,"m68k":)" + ClockText(kM68kCycles) + R"(,"i860":null,"disk":)") != std::string::npos, kName,
         "a reading without a NeXTdimension gives the m68k's counter and null for the i860");
   prvsly::machine::PublishSpeed({.uptime_microseconds = kReadingMicroseconds,
                                  .m68k_cycles = kM68kCycles,
                                  .m68k_megahertz = kMegahertz,
                                  .i860_cycles = kI860Cycles,
                                  .i860_megahertz = kMegahertz});
-  Check(rig.Get(kStatePath).reply.body.find(time + R"(,"m68k":)" + ClockText(kM68kCycles) + R"(,"i860":)" + ClockText(kI860Cycles) + "}") !=
+  Check(rig.Get(kStatePath).reply.body.find(time + R"(,"m68k":)" + ClockText(kM68kCycles) + R"(,"i860":)" + ClockText(kI860Cycles) + R"(,"disk":)") !=
             std::string::npos,
         kName, "a reading with one gives the i860's counter and clock as well");
   prvsly::machine::SetMenuShown(true);
   Check(rig.Get(kStatePath).reply.body.find(R"("menu":true)") != std::string::npos, kName, "the F12 menu that shows is structured");
   prvsly::machine::SetMenuShown(false);
   Check(rig.Get(kStatePath).reply.body.find(R"("menu":false)") != std::string::npos, kName, "and so is the menu once it closed");
+}
+
+/**
+ * @brief The state gives the disk work and the speed report's time per kind
+ *        since the machine started, each total under its own key, after the
+ *        i860 and in microseconds.
+ */
+void TestDiskAndProfileTotals() {
+  SystemRig rig;
+  /// Distinct totals, so a key written with another's value fails.
+  constexpr prvsly::machine::DiskTotals kDisk{.file_reads = 11,
+                                              .file_read_bytes = 12,
+                                              .file_read_microseconds = 13,
+                                              .file_writes = 14,
+                                              .file_write_bytes = 15,
+                                              .file_write_microseconds = 16,
+                                              .scsi_transfers = 17,
+                                              .scsi_modeled_microseconds = 18};
+  prvsly::machine::SpeedReading reading{.uptime_microseconds = kReadingMicroseconds,
+                                        .m68k_cycles = kM68kCycles,
+                                        .m68k_megahertz = kMegahertz,
+                                        .i860_megahertz = kMegahertz,
+                                        .disk = kDisk};
+  /// The first kind's total; each kind after it one more.
+  constexpr std::uint64_t kFirstKindMicroseconds = 21;
+  for (std::size_t kind = 0; kind < reading.profile_microseconds.size(); ++kind) {
+    reading.profile_microseconds.at(kind) = kFirstKindMicroseconds + kind;
+  }
+  prvsly::machine::PublishSpeed(reading);
+  Check(rig.Get(kStatePath).reply.body.find(
+            R"("i860":null,"disk":{"file_reads":11,"file_read_bytes":12,"file_read_microseconds":13,"file_writes":14,)"
+            R"("file_write_bytes":15,"file_write_microseconds":16,"scsi_transfers":17,"scsi_modeled_microseconds":18},)"
+            R"("profile_microseconds":{"frames":21,"network":22,"sound":23,"files":24,"disk":25,"sleeping":26}},"network":)") !=
+            std::string::npos,
+        kName, "every disk total and every kind's time is written under its own key, the kinds by the log's words");
 }
 
 /**
@@ -581,7 +616,7 @@ void TestNetworkState() {
                            R"("receiver_mode":)" + std::to_string(kTurboReceiverMode) + R"(,"reset":0,"receive_buffer_bytes":)" +
                            std::to_string(kAnswerBytes) + R"(,"transmit_buffer_bytes":0}},"menu":)";
   const std::string body = rig.Get(kStatePath).reply.body;
-  Check(body.find(R"(,"i860":null},)" + slirp + chip) != std::string::npos, kName,
+  Check(body.find(R"("sleeping":0}},)" + slirp + chip) != std::string::npos, kName,
         "the network follows the speed: SLiRP's frames each way, the queue and the drops, and the chip's connection by name, "
         "whether it receives, its registers and its buffers' bytes");
   PublishNetwork(TestNetwork(kNoConnection));
@@ -1317,6 +1352,7 @@ int main() {
   TestScreenState();
   TestDisplayState();
   TestSpeedAndMenu();
+  TestDiskAndProfileTotals();
   TestNotificationsState();
   TestNetworkState();
   TestDimensionState();

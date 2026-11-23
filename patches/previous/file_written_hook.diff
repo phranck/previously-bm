@@ -4,7 +4,7 @@ index 71db447..3fb03f3 100644
 +++ b/src/file.c
 @@ -817,17 +817,30 @@ bool File_Write(uint8_t *data, uint32_t size, off_t offset, FILE *fp)
  {
-+	host_file_write_begin();
++	host_file_write_begin(size);
 +	bool written = false;
 +
  	if (!fp || !data)

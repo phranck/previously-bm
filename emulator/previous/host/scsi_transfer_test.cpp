@@ -13,7 +13,9 @@
 // disk is ejected. The blocks of a read command come from one read of the
 // image's unbuffered stream, or from runs that follow each other where they
 // do not fit in `SCSI_READ_RUN_BYTES`
-// (patches/previous/scsi_read_whole_command.diff).
+// (patches/previous/scsi_read_whole_command.diff). Each wait the model gives
+// a transfer reaches `host_scsi_time_modeled()` as `SCSIdisk_Time()` returns
+// it (patches/previous/scsi_time_modeled.diff).
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -128,6 +130,16 @@ constexpr uint8_t kReadSix = 0x08;
 std::size_t s_ScsiWriteBegins = 0;
 /// The write-step ends so far.
 std::size_t s_ScsiWriteEnds = 0;
+/// The waits `host_scsi_time_modeled()` was given so far.
+std::size_t s_ScsiTimesModeled = 0;
+/// The last wait it was given, in microseconds; `0` before the first.
+int64_t s_LastTimeModeled = 0;
+/// A wait the model gives a long transfer: `20700` µs, above the floor.
+constexpr int64_t kLongWait = 20700;
+/// A wait below the floor: `5` µs.
+constexpr int64_t kShortWait = 5;
+/// The least wait `SCSIdisk_Time()` gives: `100` µs.
+constexpr int64_t kLeastWait = 100;
 
 }  // namespace
 
@@ -138,6 +150,15 @@ void host_scsi_write_begin(void) { ++s_ScsiWriteBegins; }
 
 /** Marks the end of a SCSI write in this test. */
 void host_scsi_write_end(void) { ++s_ScsiWriteEnds; }
+
+/**
+ * Records a wait the SCSI model gave in this test.
+ * @param microseconds The wait, as `SCSIdisk_Time()` returns it.
+ */
+void host_scsi_time_modeled(int64_t microseconds) {
+  ++s_ScsiTimesModeled;
+  s_LastTimeModeled = microseconds;
+}
 
 }  // extern "C"
 
@@ -524,6 +545,20 @@ void TestAReadOverTheEnd() {
   Check(scsi_buffer.data[kSenseInfoLastByte] == kDiskBlocks, name, "and that block");
 }
 
+/**
+ * @brief Each wait `SCSIdisk_Time()` returns reaches `host_scsi_time_modeled()`
+ *        once and as returned, the floor of `kLeastWait` included.
+ */
+void TestModeledWaitsReachTheHook() {
+  const char *name = "modeled waits";
+  const std::size_t before = s_ScsiTimesModeled;
+  scsi_buffer.time = kLongWait;
+  Check(SCSIdisk_Time() == kLongWait && s_LastTimeModeled == kLongWait, name, "a long wait reaches the hook as returned");
+  scsi_buffer.time = kShortWait;
+  Check(SCSIdisk_Time() == kLeastWait && s_LastTimeModeled == kLeastWait, name, "a short one as the floor it returns");
+  Check(s_ScsiTimesModeled == before + 2, name, "each once");
+}
+
 }  // namespace
 
 int main() {
@@ -542,5 +577,6 @@ int main() {
   TestALongReadIsReadInRuns();
   TestEachReadCommandReadsAnew();
   TestAReadOverTheEnd();
+  TestModeledWaitsReachTheHook();
   return prvsly::test::Finish();
 }

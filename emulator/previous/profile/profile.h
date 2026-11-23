@@ -9,8 +9,10 @@
  * those seconds, as `"frames 12%"`. What showing the frames spends its time
  * on is added up part by part as well (`prvsly_frame_part`), and logged after
  * the kinds, as `"(frames: copy 8% overlay 0% capture 0% tasks 2% log 1%
- * picture 1%)"`. Only the emulator's thread calls these, so the sums are
- * plain numbers.
+ * picture 1%)"`. Beside the sums the report takes, each kind keeps its
+ * total since the start, which nothing resets, so a test reads the exact time
+ * between two of the admin's speed readings (`prvsly_profile_total()`). Only
+ * the emulator's thread calls these, so the sums are plain numbers.
  *
  * This header is C, for the emulator's C as much as its C++.
  *
@@ -62,7 +64,8 @@ enum prvsly_profile_kind {
 	/** How many kinds there are: `6`. No kind of its own: it and anything
 	    above it, or below `0`, is out of range. `prvsly_profile_add()`
 	    adds nothing for such a kind, `prvsly_profile_take()` gives `0` and
-	    `prvsly_profile_name()` gives `""`. */
+	    `prvsly_profile_name()` gives `""`, and `prvsly_profile_total()`
+	    gives `0`. */
 	PRVSLY_PROFILE_KINDS
 };
 
@@ -82,6 +85,19 @@ void prvsly_profile_add(enum prvsly_profile_kind kind, double seconds);
  * @return The time, in seconds, from `0` up; `0` for a kind out of range.
  */
 double prvsly_profile_take(enum prvsly_profile_kind kind);
+
+/**
+ * @brief All the time spent on something since the start, which
+ *        `prvsly_profile_take()` leaves as it is.
+ *
+ * Each speed reading carries the totals (`SpeedReading::profile_microseconds`
+ * in `emulator/previous/machine/state.hpp`).
+ *
+ * @param kind What it went to, `PRVSLY_PROFILE_FRAMES` to
+ *        `PRVSLY_PROFILE_SLEEP`.
+ * @return The time, in seconds, from `0` up; `0` for a kind out of range.
+ */
+double prvsly_profile_total(enum prvsly_profile_kind kind);
 
 /**
  * @brief The word the log names a kind by.

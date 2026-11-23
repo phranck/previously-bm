@@ -24,6 +24,7 @@
  */
 
 #include "core/concurrency/turn.hpp"
+#include "core/memory/span_at.hpp"
 #include "core/next/next_dialog.hpp"
 #include "core/storage/shared_files.hpp"
 #include "core/text/copy_text.hpp"
@@ -31,17 +32,20 @@
 #include "emulator/previous/dimension/i860.hpp"
 #include "emulator/previous/host/ethernet_reading.h"
 #include "emulator/previous/input/next_input.h"
+#include "emulator/previous/machine/disk_tally.hpp"
 #include "emulator/previous/machine/machine_internal.hpp"
 #include "emulator/previous/machine/machine_rules.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/state.hpp"
 #include "emulator/previous/network/next_network.h"
+#include "emulator/previous/profile/profile.h"
 #include "host/clock.h"
 #include "host/log.h"
 #include "host/profiler.hpp"
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <span>
@@ -215,6 +219,11 @@ SpeedReading ReadSpeed() {
                        .i860_faults = i860_cpu_device::ActiveFaults()};
   prvsly_next_network_read(&reading.network.slirp);
   prvsly_ethernet_read(&reading.network.chip);
+  reading.disk = ReadDiskTotals();
+  for (std::size_t kind = 0; kind < reading.profile_microseconds.size(); ++kind) {
+    At(std::span{reading.profile_microseconds}, kind) =
+        MicrosecondsOf(prvsly_profile_total(static_cast<enum prvsly_profile_kind>(kind)));
+  }
   return reading;
 }
 

@@ -24,10 +24,13 @@
 #include "core/next/next_screen.hpp"
 #include "emulator/dimension/i860_faults.hpp"
 #include "emulator/previous/host/ethernet_reading.h"
+#include "emulator/previous/machine/disk_tally.hpp"
 #include "emulator/previous/machine/front_calls.h"
 #include "emulator/previous/machine/next_settings.hpp"
 #include "emulator/previous/network/next_network.h"
+#include "emulator/previous/profile/profile.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 
@@ -96,6 +99,16 @@ struct SpeedReading {
   /// The NeXT's network at the reading; as `NetworkReading` has it by
   /// default.
   NetworkReading network{};
+  /// The NeXT's disk work since the machine started (`DiskTally` in
+  /// `disk_tally.hpp`), which nothing resets, so the work between two
+  /// readings is their difference; every total `0` by default.
+  DiskTotals disk{};
+  /// The time each kind of the profile took since the machine started
+  /// (`prvsly_profile_total()`), in microseconds rounded down
+  /// (`MicrosecondsOf()`), indexed by `prvsly_profile_kind` from
+  /// `PRVSLY_PROFILE_FRAMES` to `PRVSLY_PROFILE_SLEEP`; every entry `0` by
+  /// default.
+  std::array<std::uint64_t, PRVSLY_PROFILE_KINDS> profile_microseconds{};
 };
 
 /**

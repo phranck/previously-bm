@@ -2,7 +2,8 @@
  * @file tcp_network.hpp
  * @brief Circle's transport layer with its clients' view of the wire.
  *
- * The TCP test, `tests/circle/tcp_repeated_syn_test.cpp`, and the socket test,
+ * The TCP tests, `tests/circle/tcp_repeated_syn_test.cpp` and
+ * `tests/circle/tcp_receive_window_test.cpp`, and the socket test,
  * `tests/circle/socket_send_yield_test.cpp`, run Circle's real
  * `CTransportLayer` and TCP connections (`lib/net/transportlayer.cpp`,
  * `lib/net/tcpconnection.cpp`) against the fake network layer of
@@ -64,9 +65,17 @@ class Network {
   /// @param flags The segment's flags, `tcp_wire::kFlag...` ored.
   /// @param sequence The segment's sequence number.
   /// @param acknowledgment The segment's acknowledgment number; `0` when `tcp_wire::kFlagAck` is not set.
+  /// @param data The data after the header; default none.
   /// @return The segments the Pi sent in answer, in the order it sent them.
-  std::vector<tcp_wire::Segment> ClientSends(u16 client_port, u16 flags, u32 sequence, u32 acknowledgment) {
-    m_Wire.Deliver(client_port, m_Port, flags, sequence, acknowledgment);
+  std::vector<tcp_wire::Segment> ClientSends(u16 client_port, u16 flags, u32 sequence, u32 acknowledgment,
+                                             const std::vector<u8> &data = {}) {
+    m_Wire.Deliver(client_port, m_Port, flags, sequence, acknowledgment, data);
+    return Pass();
+  }
+
+  /// @brief Gives the transport layer a pass without a new segment, as the network task does between two.
+  /// @return The segments the Pi sent in the pass, in the order it sent them.
+  std::vector<tcp_wire::Segment> Pass() {
     m_Transport.Process();
     return m_Wire.TakeSent();
   }

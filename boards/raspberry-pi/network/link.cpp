@@ -73,7 +73,11 @@ constexpr unsigned kScanMs = 4000;
 /// looks a scan, each followed by a wait that lets Circle's tasks run.
 constexpr unsigned kScanStepMs = 100;
 /// The receive window every TCP connection of the stack offers, in segments
-/// of 1460 bytes: `44`, which is 64,240 bytes. A window can't be larger
+/// of 1460 bytes: `44`, which is 64,240 bytes. It is the largest window a
+/// connection offers: the window shrinks by the data its reader has not taken
+/// yet (`CTCPConnection::Receive()` in Circle's `lib/net/tcpconnection.cpp`),
+/// so a reader slower than its peer holds the peer to one window of data that
+/// waits. A window can't be larger
 /// without window scaling, which Circle's TCP doesn't offer, and
 /// `CTCPConnection::SetReceiveWindow()` takes from `1` up to this many;
 /// Circle's own default is `10`, 14,600 bytes. Circle's tasks run on core 0

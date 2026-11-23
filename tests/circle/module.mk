@@ -48,7 +48,7 @@ CIRCLE_FATFS_OBJECTS := $(OUT)/tests/circle/ff.o $(OUT)/tests/circle/ffunicode.o
 CIRCLE_EXTRA_WARNINGS :=
 # The warnings Circle's own files build with: Circle's -Wall, each one an error.
 CIRCLE_WARNINGS := -Wall -Werror $(CIRCLE_EXTRA_WARNINGS)
-CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/cputhrottle_fan_pin_test
+CUSTOM_TESTS += tests/circle/timer_counter_wrap_test tests/circle/heap_large_blocks_test tests/circle/fatfs_read_ahead_test tests/circle/fatfs_cluster_map_test tests/circle/socket_send_yield_test tests/circle/dhcp_domain_name_test tests/circle/tcp_repeated_syn_test tests/circle/tcp_receive_window_test tests/circle/cputhrottle_fan_pin_test
 
 # The counter tests use Circle's real timer.h, not the monotonic timer stub
 # used by the TCP tests. The other stand-ins provide only what timer.cpp needs
@@ -285,7 +285,7 @@ $(OUT)/tests/circle/dhcp_domain_name_test: tests/circle/dhcp_domain_name_test.cp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_DHCP_OBJECTS)
 
-# The TCP test runs Circle's transport layer and TCP connections, with the
+# The TCP tests run Circle's transport layer and TCP connections, with the
 # packets of a fake network layer (stubs/circle/net/networklayer.h), which
 # tests/circle/tcp_wire.hpp puts on the wire and reads back.
 CIRCLE_TCP_NET_NAMES := transportlayer tcpconnection udpconnection netconnection netbuffer netbufferqueue netqueue \
@@ -311,7 +311,9 @@ $(OUT)/tests/circle/tcp/lib/%.o: $(CIRCLE_COPY)/.copied $(CIRCLE_STUB_HEADERS)
 CIRCLE_TCP_TEST_HEADERS := tests/circle/tcp_wire.hpp tests/circle/tcp_network.hpp core/testing/check.hpp \
                            $(CIRCLE_STUB_HEADERS)
 
-$(OUT)/tests/circle/tcp_repeated_syn_test: tests/circle/tcp_repeated_syn_test.cpp $(CIRCLE_TCP_OBJECTS) $(CIRCLE_TCP_TEST_HEADERS)
+CIRCLE_TCP_TESTS := $(OUT)/tests/circle/tcp_repeated_syn_test $(OUT)/tests/circle/tcp_receive_window_test
+
+$(CIRCLE_TCP_TESTS): $(OUT)/tests/circle/%: tests/circle/%.cpp $(CIRCLE_TCP_OBJECTS) $(CIRCLE_TCP_TEST_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PRVSLY_SANITIZER_FLAGS) $(CIRCLE_TEST_FLAGS) -o $@ $< $(CIRCLE_TCP_OBJECTS)
 

@@ -2,7 +2,8 @@
  * @file tcp_wire.hpp
  * @brief The peer's end of the wire in the TCP tests of Circle's integration.
  *
- * The TCP test, `tests/circle/tcp_repeated_syn_test.cpp`, and the socket test,
+ * The TCP tests, `tests/circle/tcp_repeated_syn_test.cpp` and
+ * `tests/circle/tcp_receive_window_test.cpp`, and the socket test,
  * `tests/circle/socket_send_yield_test.cpp`, run Circle's real TCP code
  * against the fake network layer of `stubs/circle/net/networklayer.h`. This
  * header builds the segments a peer puts on the wire and reads the segments
@@ -87,6 +88,7 @@ struct Segment {
   u32 sequence = 0;        ///< Its sequence number; default `0`.
   u32 acknowledgment = 0;  ///< Its acknowledgment number; default `0`.
   u32 data_length = 0;     ///< The bytes of data after its header; default `0`.
+  u16 window = 0;          ///< The receive window it advertises, in bytes; default `0`.
 };
 
 /// @brief The fixed addresses of the tests.
@@ -133,14 +135,16 @@ class Wire {
   /// @brief Puts a segment from the peer to the Pi on the wire.
   ///
   /// A SYN carries the MSS option `kPeerMss`, as a client's SYN does; every
-  /// segment advertises `kPeerWindow` and carries no data.
+  /// segment advertises `kPeerWindow`.
   /// @param source_port The peer's port.
   /// @param destination_port The Pi's port.
   /// @param flags The segment's flags, `kFlag...` ored.
   /// @param sequence The segment's sequence number.
   /// @param acknowledgment The segment's acknowledgment number; `0` when
   /// `kFlagAck` is not set.
-  void Deliver(u16 source_port, u16 destination_port, u16 flags, u32 sequence, u32 acknowledgment) {
+  /// @param data The data after the header; default none.
+  void Deliver(u16 source_port, u16 destination_port, u16 flags, u32 sequence, u32 acknowledgment,
+               const std::vector<u8> &data = {}) {
     const bool has_mss = (flags & kFlagSyn) != 0;
     const unsigned words = has_mss ? kHeaderWordsWithMss : kHeaderWords;
     WireHeader header;
@@ -159,6 +163,7 @@ class Wire {
     const CIPAddress peer = Peer();
     const CIPAddress own(m_Addresses.own.data());
     std::memcpy(segment.data(), &header, header_length);
+    segment.insert(segment.end(), data.begin(), data.end());
     CChecksumCalculator checksum(peer, own, IPPROTO_TCP);
     header.checksum = checksum.Calculate(segment.data(), static_cast<unsigned>(segment.size()));
     std::memcpy(segment.data() + offsetof(WireHeader, checksum), &header.checksum, sizeof header.checksum);
@@ -174,7 +179,8 @@ class Wire {
       std::memcpy(&header, sent.bytes.data(), sizeof header);
       const unsigned header_length = ((header.offset_flags >> kDataOffsetShift) & kDataOffsetMask) * kWordBytes;
       segments.push_back({static_cast<u16>(header.offset_flags & kFlagsRead), Swap32(header.sequence),
-                          Swap32(header.acknowledgment), static_cast<u32>(sent.bytes.size() - header_length)});
+                          Swap32(header.acknowledgment), static_cast<u32>(sent.bytes.size() - header_length),
+                          Swap16(header.window)});
     }
     return segments;
   }

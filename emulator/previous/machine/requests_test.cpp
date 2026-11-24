@@ -22,6 +22,7 @@
 #include "core/testing/check.hpp"
 #include "core/text/copy_text.hpp"
 #include "emulator/previous/input/next_input.h"
+#include "host/admin.h"
 #include "host/clock.h"
 #include "host/log.h"
 #include "host/system.h"
@@ -57,6 +58,25 @@ std::vector<int> s_Keys;
 /// The SCSI drives set (`NoteSettingsChanged()`, which only a drive request
 /// calls); `0` at the start.
 unsigned s_DrivesSet = 0;
+/// How often the admin's start count was reset (`prvsly_admin_reset_starts()`);
+/// `0` at the start.
+unsigned s_StartResets = 0;
+/// What `prvsly_admin_reset_starts()` answers: `1`, the default, once the
+/// card holds `starts=0`; `0` for a card that refused.
+int s_StartResetAnswer = 1;
+/// Whether the Pi was restarted or switched off without the start count reset
+/// just before; `false` at the start.
+bool s_PowerWithoutReset = false;
+
+/**
+ * @brief Notes a restart or a switching off of the Pi, and whether the start
+ *        count was reset for it first.
+ * @param power The count the transition adds to, `s_Reboots` or `s_PowerOffs`.
+ */
+void NotePower(unsigned &power) {
+  ++power;
+  s_PowerWithoutReset = s_PowerWithoutReset || s_StartResets != s_Reboots + s_PowerOffs;
+}
 
 /// The drive requests the admin's thread posts while the emulator's thread
 /// takes them up: `2000`.
@@ -72,6 +92,10 @@ constexpr unsigned kRestartEvery = 100;
 /// The NeXTdimension's largest memory, 64 MB: `3`, its place in the F12
 /// slider's 4, 16, 32 and 64 MB.
 constexpr std::size_t kLargestDimensionMemory = 3;
+/// The Pi restarts asked one after another from the F12 menu: `3`, one more
+/// than the admin's starts without proof that hold it off
+/// (`admin::kStartsLimit`).
+constexpr unsigned kRestartsInARow = 3;
 /// The NeXTdimension ROM a change names: `"/roms/ND_step1_v43.BIN"`.
 constexpr std::string_view kDimensionRom = "/roms/ND_step1_v43.BIN";
 
@@ -361,16 +385,45 @@ void TestPowerWaitsForTheFilesToSynchronize() {
   const unsigned power_offs = s_PowerOffs;
   const unsigned reboots = s_Reboots;
   const unsigned sync_calls = s_SyncCalls;
+  const unsigned resets = s_StartResets;
   s_SyncSucceeds = false;
   prvsly_next_request_power(PRVSLY_POWER_OFF);
   prvsly::machine::HandleRequests();
-  prvsly::test::Check(s_SyncCalls == sync_calls + 1 && s_PowerOffs == power_offs && s_Reboots == reboots, kName,
-                      "a sync failure takes a controlled path with no power transition");
+  prvsly::test::Check(s_SyncCalls == sync_calls + 1 && s_PowerOffs == power_offs && s_Reboots == reboots && s_StartResets == resets, kName,
+                      "a sync failure takes a controlled path with no power transition, and the start count stays");
   s_SyncSucceeds = true;
   prvsly_next_request_power(PRVSLY_POWER_RESTART);
   prvsly::machine::HandleRequests();
   prvsly::test::Check(s_SyncCalls == sync_calls + 2 && s_PowerOffs == power_offs && s_Reboots == reboots + 1, kName,
                       "a successful retry allows the requested transition");
+}
+
+/**
+ * @brief Every clean restart or switching off of the Pi resets the admin's
+ *        start count first, whoever asked for it, so restarts in a row from
+ *        the F12 menu never hold the admin off; a card that refuses the reset
+ *        does not keep the Pi on.
+ *
+ * The F12 menu's Restart Previously and the admin's restart both ask with
+ * `prvsly_next_request_power()`, and every test before this one has restarted
+ * or switched off the Pi in every way the emulator does it.
+ */
+void TestEveryPiPowerResetsTheStartsFirst() {
+  prvsly::test::Check(s_Reboots + s_PowerOffs > 0 && !s_PowerWithoutReset && s_StartResets == s_Reboots + s_PowerOffs, kName,
+                      "every restart and switching off of the Pi resets the admin's start count just before it");
+  s_Running = false;
+  for (unsigned restart = 0; restart < kRestartsInARow; ++restart) {
+    prvsly_next_request_power(PRVSLY_POWER_RESTART);
+    prvsly::machine::HandleRequests();
+  }
+  prvsly::test::Check(!s_PowerWithoutReset && s_StartResets == s_Reboots + s_PowerOffs, kName,
+                      "restarts in a row from the F12 menu each reset the count");
+  const unsigned reboots = s_Reboots;
+  s_StartResetAnswer = 0;
+  prvsly_next_request_power(PRVSLY_POWER_RESTART);
+  prvsly::machine::HandleRequests();
+  s_StartResetAnswer = 1;
+  prvsly::test::Check(s_Reboots == reboots + 1, kName, "a card that refuses the reset still lets the Pi restart");
 }
 
 /**
@@ -472,8 +525,12 @@ extern "C" {
 
 double prvsly_time() { return s_Now; }
 void prvsly_log(const char *) {}
-void prvsly_reboot() { ++s_Reboots; }
-void prvsly_power_off() { ++s_PowerOffs; }
+void prvsly_reboot() { NotePower(s_Reboots); }
+void prvsly_power_off() { NotePower(s_PowerOffs); }
+int prvsly_admin_reset_starts() {
+  ++s_StartResets;
+  return s_StartResetAnswer;
+}
 void prvsly_next_press_power_key() { ++s_PowerKeys; }
 void prvsly_next_tap_key(int usage) { s_Keys.push_back(usage); }
 void prvsly_next_settings_begin() {}
@@ -494,6 +551,7 @@ int main() {
   TestKioskPowerKeyWaitsForTheTick();
   TestDimensionGoesThroughTheSettingsPath();
   TestPowerWaitsForTheFilesToSynchronize();
+  TestEveryPiPowerResetsTheStartsFirst();
   TestRequestsAcrossThreads();
   return prvsly::test::Finish();
 }

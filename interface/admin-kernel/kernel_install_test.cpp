@@ -361,7 +361,7 @@ void TestTheFolderEmptyWithThePrefixNamedIsNotRestarted() {
   };
   CardStartCheck check(card);
   prvsly::admin::Rig rig;
-  rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, nullptr, &check);
+  rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, &check);
   const std::string cookie = prvsly::admin::CookieOf(rig.OpenSession());
   const prvsly::admin::RigSent reboot = prvsly::admin::SendThrough(rig, prvsly::admin::RigPost("/api/reboot", {}, cookie));
   Check(reboot.reply.status == 409 && !reboot.power.has_value() && reboot.reply.body.find(prvsly::admin::kReasonKernelNotStartable) != std::string::npos, kName,

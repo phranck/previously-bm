@@ -8,8 +8,10 @@
  * `kProofSeconds` that counts like a start (`StartProof`). A count at
  * `kStartsLimit` means the admin took the kernel down at its last starts or at
  * their first requests, and the kernel then starts without it, so the emulator
- * runs again. The admin is the Pi's only web server, so it is never off for good: a
- * restart the admin asks for clears the count first (`Frame::Power()`), and a
+ * runs again. The admin is the Pi's only web server, so it is never off for good:
+ * every restart and switching off of the Pi that Previously does itself, which
+ * the admin, the F12 menu, the kiosk or the power button asks for, clears the
+ * count first (`Power()` in `emulator/previous/machine/requests.cpp`), and a
  * boot with the admin left off clears it once it has run `kProofSeconds`
  * (`OffBootProven()`). The decision and the file's text are pure, so
  * `start_guard_test.cpp` tests them on the host; reading and writing the file
@@ -128,12 +130,13 @@ public:
  * @brief Sets the admin free again: writes `starts=` and `kStartsAfterProof`, `0`, to the count's file.
  *
  * The one function that writes that count. `StartProof` calls it as a span
- * is proven, the frame before every restart the admin asks for
- * (`Frame::Power()`), since that ends the boot cleanly, a boot with the admin
- * left off once `OffBootProven()` (`AdminOffTask`), and the F12 menu as it closes after its
- * Administration panel turned the web UI on (`prvsly_admin_reset_starts()` in
- * `boards/raspberry-pi/admin/starts_file.cpp`), so the next start brings an
- * admin back that the counter kept off.
+ * is proven, a boot with the admin left off once `OffBootProven()`
+ * (`AdminOffTask`), and, through `prvsly_admin_reset_starts()` in
+ * `boards/raspberry-pi/admin/starts_file.cpp`, the emulator before every
+ * restart and switching off of the Pi (`Power()` in
+ * `emulator/previous/machine/requests.cpp`), since that ends the boot cleanly,
+ * and the F12 menu as it closes after its Administration panel turned the web
+ * UI on, so the next start brings an admin back that the counter kept off.
  *
  * @param file The count's file; on the Pi `CardStartsFile` in `boards/raspberry-pi/admin/starts_file.hpp`.
  * @return `true` once the file holds the count of none; `false` if it could not be written.

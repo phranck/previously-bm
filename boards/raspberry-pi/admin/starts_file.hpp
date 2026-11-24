@@ -7,11 +7,13 @@
  * replaced whole (`boards/raspberry-pi/storage/replaced_file.hpp`).
  * `admin::ResetAdminStarts()` over `CardStartsFile` is what writes `starts=0`,
  * which sets the admin free again, as switching the web UI on in the F12
- * menu's Administration panel does. The menu reads it through
- * `prvsly_admin_starts()` and resets it through `prvsly_admin_reset_starts()`
- * (`host/admin.h`), which `starts_file.cpp` answers with `ReadAdminStarts()`
- * and that reset. `WriteAdminStarts()` writes the count a start raises, and
- * `admin::StartProof` over `CardStartsFile` the counts of the admin's spans.
+ * menu's Administration panel does, and as the emulator does before every
+ * restart and switching off of the Pi. The menu reads it through
+ * `prvsly_admin_starts()`, and both reset it through
+ * `prvsly_admin_reset_starts()` (`host/admin.h`), which `starts_file.cpp`
+ * answers with `ReadAdminStarts()` and that reset. `WriteAdminStarts()` writes
+ * the count a start raises, and `admin::StartProof` over `CardStartsFile` the
+ * counts of the admin's spans.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

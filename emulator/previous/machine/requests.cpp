@@ -35,6 +35,7 @@
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
 #include "emulator/previous/machine/state.hpp"
+#include "host/admin.h"
 #include "host/clock.h"
 #include "host/log.h"
 #include "host/system.h"
@@ -68,6 +69,9 @@ static_assert(kOffAtPi != kNoPower && kOffAtPi != PRVSLY_POWER_RESTART && kOffAt
 /// What the log says when the Pi restarts at once, before `Power()`'s own
 /// line; `tests/desktop/run.py` reads it.
 constexpr const char *kRestartAtOnceLine = "the Pi restarts at once, without the NeXT switching itself off";
+/// What the log says when the card refuses to reset the admin's start count
+/// before the Pi goes down, so the admin may stay off at the next start.
+constexpr const char *kStartsKeptLine = "the admin's start count could not be reset, so the admin may stay off at the next start";
 /// A disk image's path, with its NUL: as many bytes as the SCSI disk's
 /// `szImageName` it is copied into, Previous's `FILENAME_MAX` (`1024` on
 /// the Pi's newlib and on the desktop), which holds every path on the card
@@ -401,7 +405,15 @@ void SetDimension(const prvsly::machine::DimensionChange &change) {
 /**
  * @brief Restarts or switches off the Pi, the NeXT's files written out first.
  *
- * The log hears `"the Pi switches off"` or `"the Pi restarts"`.
+ * Every restart and switching off of the Pi ends here, whether the admin, the
+ * F12 menu, the kiosk or the power button asked for it, so it is where a boot
+ * ends cleanly: the admin's start count is reset (`prvsly_admin_reset_starts()`),
+ * and restarts in a row never count as starts the admin did not survive
+ * (`interface/admin-frame/start_guard.hpp`). A card that refuses the reset
+ * leaves the count as a crash would, and the Pi goes down either way.
+ *
+ * The log hears `"the Pi switches off"` or `"the Pi restarts"`, and before it
+ * `kStartsKeptLine` when the reset is refused.
  *
  * @param off `true` to switch off (`prvsly_power_off()`), `false` to restart
  *        (`prvsly_reboot()`).
@@ -410,6 +422,9 @@ void Power(bool off) {
   if (!prvsly::machine::WriteFilesOut()) {
     prvsly_log("the Pi stays on because the NeXT's files could not be synchronized");
     return;
+  }
+  if (prvsly_admin_reset_starts() == 0) {
+    prvsly_log(kStartsKeptLine);
   }
   prvsly_log(off ? "the Pi switches off" : "the Pi restarts");
   if (off) {

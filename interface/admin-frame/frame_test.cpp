@@ -440,6 +440,18 @@ void TestRestartsTheAdminAsksForLeaveItOn() {
   Check(starts.Boot() && rig.platform.Powered().size() == 3, kName, "so restarts in a row never switch the admin off, and each still reaches the machine");
 }
 
+void TestTheFirstRequestIsCountedBeforeItIsAnswered() {
+  Rig rig;
+  prvsly::admin::MemoryStartsFile starts;
+  starts.Boot();
+  prvsly::admin::StartProof proof(starts, 0);
+  static_cast<void>(proof.Step(prvsly::admin::kProofSeconds));
+  rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, &starts, nullptr, &proof);
+  RigRequest health;
+  health.target = "/api/health";
+  Check(Send(rig, health).status == 200 && starts.written == "starts=1\n", kName, "the first request after a proven start is counted like a start");
+}
+
 /** @brief A check of the kernel the firmware would start, whose answer a test sets. */
 class FixedStartCheck final : public prvsly::admin::StartCheck {
 public:
@@ -705,6 +717,7 @@ int main() {
   TestAMachineWithNowhereToKeepAPassword();
   TestAPasswordThatCannotBeWritten();
   TestRestartsTheAdminAsksForLeaveItOn();
+  TestTheFirstRequestIsCountedBeforeItIsAnswered();
   TestARestartIsRefusedWithoutAKernelThatStarts();
   TestRoutesOfAnotherSetAreServed();
   TestARouteThatNeedsASession();

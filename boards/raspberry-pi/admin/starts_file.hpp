@@ -10,7 +10,8 @@
  * menu's Administration panel does. The menu reads it through
  * `prvsly_admin_starts()` and resets it through `prvsly_admin_reset_starts()`
  * (`host/admin.h`), which `starts_file.cpp` answers with `ReadAdminStarts()`
- * and that reset. `WriteAdminStarts()` writes the count a start raises.
+ * and that reset. `WriteAdminStarts()` writes the count a start raises, and
+ * `admin::StartProof` over `CardStartsFile` the counts of the admin's spans.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -24,7 +25,7 @@
 
 namespace prvsly {
 
-/** @brief The counter file on the card, as `admin::ResetAdminStarts()` writes it. */
+/** @brief The counter file on the card, as `admin::WriteStarts()` writes it. */
 class CardStartsFile final : public admin::StartsFile {
 public:
   /**

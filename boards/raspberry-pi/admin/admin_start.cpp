@@ -53,7 +53,7 @@ void StartAdminServer(CardSettings &settings, const PiCoreMeters &meters, Pi4Sou
   }
   // The task registers itself with Circle's scheduler and lives until the Pi goes down; this pointer is the scheduler's owner-by-proxy and keeps the task reachable.
   static AdminTask *task = nullptr;
-  task = new (std::nothrow) AdminTask(*network, meters, sound);  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
+  task = new (std::nothrow) AdminTask(*network, meters, sound, starts);  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
   if (task == nullptr) {
     LogLine(kAdminLogSource, LogError) << "Cannot start the HTTP admin's task";
   }

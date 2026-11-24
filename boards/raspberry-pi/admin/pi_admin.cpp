@@ -26,7 +26,7 @@ void YieldToTasks() { CScheduler::Get()->Yield(); }
 
 }  // namespace
 
-PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound)
+PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound, unsigned starts_read)
     : m_Password(m_File, m_Workspace.Bytes(), YieldToTasks),
       m_Files(admin::BuiltFiles()),
       m_FolderParts{&m_Disks},
@@ -53,7 +53,8 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System},
 #endif
       m_Capabilities(m_RouteSets),
-      m_Frame(m_Platform, m_Workspace.Bytes().empty() ? nullptr : &m_Password, m_Sessions, m_Attempts, m_RouteSets, &m_StartsFile, &m_KernelStore),
+      m_Proof(m_StartsFile, starts_read),
+      m_Frame(m_Platform, m_Workspace.Bytes().empty() ? nullptr : &m_Password, m_Sessions, m_Attempts, m_RouteSets, &m_StartsFile, &m_KernelStore, &m_Proof),
       m_Listener(network),
       m_Server(m_Frame, m_Log, m_Listener) {
   if (!HasPassword()) {

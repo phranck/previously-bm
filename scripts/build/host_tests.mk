@@ -100,6 +100,7 @@ test: $(PROGRAMS)
 	@python3 tests/pi/profiler_steps_test.py
 	@python3 tests/pi/profiler_summary_test.py
 	@python3 tests/pi/profiler_test.py
+	@python3 tests/pi/nextagent_test.py
 	@python3 tests/desktop/run_test.py
 	@python3 scripts/gates/depends_test.py
 	@python3 scripts/gates/evidence_test.py

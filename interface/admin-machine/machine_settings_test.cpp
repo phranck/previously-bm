@@ -108,10 +108,10 @@ void TestSystem() {
               Value(settings, "System", "nSCSI") == "TRUE";
     }
     clock_chip = clock_chip && Value(settings, "System", "nRTC") == (entry.machine.turbo ? "TRUE" : "FALSE");
-    bus_chip = bus_chip && Value(settings, "System", "bNBIC") == (entry.machine.kind == admin::kNextStation ? "FALSE" : "TRUE");
+    bus_chip = bus_chip && Value(settings, "System", "bNBIC") == (entry.machine.kind == admin::MachineType::kNextStation ? "FALSE" : "TRUE");
     const std::string wanted = entry.machine.mhz == admin::kNitroMhz ? "40" : entry.machine.turbo ? "33" : "25";
     clock = clock && Value(settings, "System", "nCpuFreq") == wanted && (entry.machine.mhz != admin::kNitroMhz || entry.machine.turbo);
-    colour = colour && (Value(settings, "System", "bColor") != "TRUE" || entry.machine.kind == admin::kNextStation);
+    colour = colour && (Value(settings, "System", "bColor") != "TRUE" || entry.machine.kind == admin::MachineType::kNextStation);
   }
   Check(later, kName, "everything after it is a 68040 with the unit on the chip");
   Check(clock_chip && Value(Of("nextstation-color"), "System", "nRTC") == "FALSE", kName,
@@ -242,7 +242,7 @@ void TestLookups() {
 
 void TestDescribe() {
   const admin::MachineDescription station = admin::Describe(Of("nextstation-turbo-color"));
-  Check(station.kind == admin::kNextStation && station.model == "NeXTstation" && station.enclosure == "station" && station.turbo &&
+  Check(station.kind == admin::MachineType::kNextStation && station.model == "NeXTstation" && station.enclosure == "station" && station.turbo &&
             station.colour && !station.nitro && !station.dimension && station.cpu == "68040" && station.mhz == 33 &&
             station.memory_mb == 128 && station.banks == admin::Banks{32, 32, 32, 32} && station.rtc == "MCCS1850" &&
             station.scsi == "NCR53C90A" && !station.nbic,
@@ -258,7 +258,7 @@ void TestDescribe() {
   Settings level;
   prvsly::AddSetting(level, "System", "nCpuLevel", "3");
   const admin::MachineDescription sparse = admin::Describe(level);
-  Check(sparse.cpu == "68030" && sparse.kind == admin::kNextCube && sparse.model == "NeXTcube" && sparse.mhz == 25 &&
+  Check(sparse.cpu == "68030" && sparse.kind == admin::MachineType::kNextCube && sparse.model == "NeXTcube" && sparse.mhz == 25 &&
             sparse.memory_mb == 0 && sparse.rtc == "MC68HC68T1" && sparse.scsi == "NCR53C90" && !sparse.nbic,
         kName, "the processor is the one the level stands for, and what is not written reads as the Python admin reads it");
   Settings odd;
@@ -267,8 +267,21 @@ void TestDescribe() {
   prvsly::AddSetting(odd, "Memory", "nMemoryBankSize0", "9223372036854775807");
   prvsly::AddSetting(odd, "Memory", "nMemoryBankSize1", "1");
   const admin::MachineDescription unknown = admin::Describe(odd);
-  Check(unknown.model == "?" && unknown.enclosure == "cube" && unknown.cpu == "68040" && unknown.memory_mb == INT64_MAX, kName,
-        "an unknown type and level have a model and a processor, and a sum past 64 bits stops at the largest");
+  Check(unknown.kind == admin::MachineType::kUnknown && unknown.model == "?" && unknown.enclosure == "cube" && unknown.cpu == "68040" &&
+            unknown.memory_mb == INT64_MAX,
+        kName, "an unknown type and level have a model and a processor, and a sum past 64 bits stops at the largest");
+  Settings negative;
+  prvsly::AddSetting(negative, "System", "nMachineType", "-9");
+  const admin::MachineDescription negative_type = admin::Describe(negative);
+  Check(negative_type.kind == admin::MachineType::kUnknown && negative_type.model == "?" && negative_type.enclosure == "cube", kName,
+        "a negative machine type stays unknown and keeps the cube fallback");
+  Check(admin::Describe(Of("next-computer")).kind == admin::MachineType::kNextComputer &&
+            admin::Describe(Of("nextcube")).kind == admin::MachineType::kNextCube &&
+            admin::Describe(Of("nextstation")).kind == admin::MachineType::kNextStation,
+        kName, "all three machine types survive their configuration round trip");
+  Machine unknown_output = Cube();
+  unknown_output.kind = admin::MachineType::kUnknown;
+  Check(Value(Of(unknown_output), "System", "nMachineType") == "-1", kName, "an unknown machine type has an explicit configuration representation");
   Check(admin::Describe(Settings{}).cpu == "68010", kName, "a file with no level reads level 1, as the Python admin does");
   Settings mixed;
   prvsly::AddSetting(mixed, "System", "bTurbo", "TRUE");

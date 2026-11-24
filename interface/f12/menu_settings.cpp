@@ -178,22 +178,23 @@ void ShowText(MenuValues &values, Setting setting, std::string_view text) {
 
 /**
  * @brief The board of a machine type as `previous.cfg` holds it.
- * @param kind `nMachineType`, as the admin reads it (`admin::Describe()`).
- * @return The NeXT Computer's for `admin::kNextComputer`, the NeXTcube's for
- *         `admin::kNextCube`, the NeXTstation's for `admin::kNextStation`;
- *         none for any other number.
+ * @param kind The machine type, as the admin reads it (`admin::Describe()`).
+ * @return The NeXT Computer's for `admin::MachineType::kNextComputer`, the
+ *         NeXTcube's for `admin::MachineType::kNextCube`, the NeXTstation's for
+ *         `admin::MachineType::kNextStation`; none for `admin::MachineType::kUnknown`.
  */
-std::optional<next::Model> ModelOfKind(std::int64_t kind) {
+std::optional<next::Model> ModelOfKind(admin::MachineType kind) {
   switch (kind) {
-    case admin::kNextComputer:
+    case admin::MachineType::kNextComputer:
       return next::Model::Cube030;
-    case admin::kNextCube:
+    case admin::MachineType::kNextCube:
       return next::Model::Cube040;
-    case admin::kNextStation:
+    case admin::MachineType::kNextStation:
       return next::Model::Station;
-    default:
+    case admin::MachineType::kUnknown:
       return std::nullopt;
   }
+  return std::nullopt;
 }
 
 /**

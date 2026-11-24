@@ -54,7 +54,7 @@ circle-stdlib is a submodule in `third_party/circle-stdlib`, fetched from `https
 
 A fix to Circle gets its own branch from `develop` and a review pull request in `phranck/circle`, and it reaches the integration branch as a `git cherry-pick -x` of that commit. [ADR 0009](adr/0009-every-change-to-circle-meets-one-hardening-bar.md) says what a fix has to meet.
 
-A scheduled task compares both forks with their upstreams once a week and files an issue when one is ahead: the fork's `develop` with `rsta2/circle`'s `develop`, and circle-stdlib's `issue/179-circle-fork` with `smuehlst/circle-stdlib`'s `master`, the branch it is based on. The update then goes in this order:
+A scheduled task carries the update itself once a week. It compares the integration branch `issue/179-integration` with `rsta2/circle`'s `develop`, and circle-stdlib's `issue/179-circle-fork` with `smuehlst/circle-stdlib`'s `master`, the branch it is based on. When either is behind, the task files an issue or updates the open one, runs the steps below, and merges into `main` once the complete gate is green. At a conflict that is not mechanical, or at a red gate, it stops and says on the issue where it stopped. The steps go in this order:
 
 1. Fast-forward the fork's `develop` to `rsta2/circle`'s `develop`.
 2. Rebase the integration branch onto it. A change that upstream now holds is dropped, and every other one is checked for whether it is still needed.

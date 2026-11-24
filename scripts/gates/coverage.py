@@ -78,16 +78,25 @@ def sources():
 
 
 def run_tests():
-    """Builds and runs the instrumented host tests; returns their programs."""
-    subprocess.run(HOST_TESTS + ["all", "-j%d" % (os.cpu_count() or 2)], check=True)
+    """Builds and runs the instrumented host tests, one job per core, each
+    program writing its profile into PROFILES under its process's number;
+    returns their programs. Raises subprocess.CalledProcessError where a
+    build or a program fails, once the make's output, which names it, is
+    printed."""
+    jobs = "-j%d" % (os.cpu_count() or 2)
+    subprocess.run(HOST_TESTS + ["all", jobs], check=True)
     programs = subprocess.run(HOST_TESTS + ["print-programs"], check=True, capture_output=True,
                               text=True).stdout.split()
     shutil.rmtree(PROFILES, ignore_errors=True)
     os.makedirs(PROFILES)
-    for program in programs:
-        environment = dict(os.environ, LLVM_PROFILE_FILE=os.path.join(PROFILES, "%p.profraw"))
-        subprocess.run([os.path.join(ROOT, program)], cwd=ROOT, env=environment, check=True,
-                       stdout=subprocess.DEVNULL)
+    environment = dict(os.environ, LLVM_PROFILE_FILE=os.path.join(PROFILES, "%p.profraw"))
+    # The make prints a line a program, which the report leaves out unless
+    # one fails.
+    ran = subprocess.run(HOST_TESTS + ["run-programs", jobs], cwd=ROOT, env=environment, capture_output=True,
+                         text=True)
+    if ran.returncode != 0:
+        print(ran.stdout + ran.stderr, end="")
+        ran.check_returncode()
     profiles = [os.path.join(PROFILES, name) for name in os.listdir(PROFILES)]
     subprocess.run(tool("llvm-profdata") + ["merge", "-sparse", "-o", MERGED] + profiles, check=True)
     return programs

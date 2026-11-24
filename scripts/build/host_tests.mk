@@ -4,9 +4,12 @@
 # bar's flags and sanitizers (scripts/gates/bar.mk) and the tree's root on
 # the include path, then the tests of the test loops and of the gate.
 #
-#   make -f scripts/build/host_tests.mk [test] [COVERAGE=1]
+#   make -f scripts/build/host_tests.mk -jN [test] [COVERAGE=1]
 #
 # Run from the tree's root, where module.mk files name their paths from.
+# Each test builds and runs as a target of its own, so -jN builds and runs
+# N at once; the Makefile's make test gives it one job per core
+# (scripts/build/jobs.mk).
 # A module.mk says, for each test it lists, which sources it is built from
 # (<test>.sources), where it needs others, which sanitizers
 # (<test>.sanitizers, "thread" for ThreadSanitizer), and what else its
@@ -16,7 +19,7 @@
 # COVERAGE=1 builds them instrumented for clang's source-based coverage
 # into build/host-coverage/, for scripts/gates/coverage.py, which asks
 # for the programs (print-programs) and the modules' and tests' sources
-# (print-sources).
+# (print-sources), and runs the programs (run-programs).
 #
 
 include scripts/gates/bar.mk
@@ -70,67 +73,66 @@ sanitizers = $(if $(filter thread,$($(1).sanitizers)),$(THREAD_SANITIZER_FLAGS),
 define test_rule
 $(OUT)/$(1): $($(1).sources) $$(HEADERS)
 	@mkdir -p $$(dir $$@)
-	$$(CXX) $$(CXXFLAGS) $(call sanitizers,$(1)) $($(1).flags) -o $$@ $($(1).sources)
+	@echo "  CXX   $$@"
+	@$$(CXX) $$(CXXFLAGS) $(call sanitizers,$(1)) $($(1).flags) -o $$@ $($(1).sources)
 endef
 $(foreach test,$(TESTS),$(eval $(call test_rule,$(test))))
 
 # The standalone core's implementation includes this decoder directly.
 $(OUT)/emulator/dimension/i860_test: third_party/mame-i860/i860dec.hxx
 
-.PHONY: all test print-programs print-sources
+# The tests of the test loops, the gates and the build, each a Python
+# script run from the tree's root.
+PYTHON_TESTS := tests/pi/testloop_test.py tests/pi/pilock_test.py tests/pi/dialogwatch_test.py tests/pi/events_test.py \
+	tests/pi/reboot_response_test.py tests/pi/screens_test.py tests/pi/checks_test.py tests/pi/profiler_recording_test.py \
+	tests/pi/profiler_symbols_test.py tests/pi/profiler_stacks_test.py tests/pi/perfetto_trace_test.py \
+	tests/pi/profiler_trace_test.py tests/pi/profiler_steps_test.py tests/pi/profiler_summary_test.py tests/pi/profiler_test.py \
+	tests/pi/nextagent_test.py tests/desktop/run_test.py scripts/gates/depends_test.py scripts/gates/evidence_test.py \
+	scripts/gates/circle_options_test.py scripts/gates/scheduler_callers_test.py scripts/gates/undocumented_values_test.py \
+	tests/circle/irq_stub_test.py tests/circle/red_run_test.py scripts/build/pinned_test.py scripts/build/fetch_firmware_test.py \
+	scripts/build/fetch_previous_test.py scripts/build/docs_logo_test.py scripts/build/docs_icons_test.py \
+	scripts/build/docs_fonts_test.py scripts/build/docs_test.py scripts/build/docs_html_test.py \
+	scripts/build/previous_sources_test.py scripts/build/previous_patches_test.py scripts/build/kit_tokens_test.py \
+	scripts/build/screen_parts_test.py scripts/build/kit_edges_test.py scripts/build/kit_pictures_test.py \
+	scripts/build/boot_photos_test.py scripts/build/svg_pictures_test.py scripts/build/kit_faces_test.py \
+	scripts/build/admin_files_test.py scripts/build/dimension_rom_test.py scripts/build/version_test.py \
+	scripts/build/release_inputs_test.py scripts/build/check_card_test.py
+
+# One target a test, which runs it, so make runs as many at once as it has
+# jobs, each program as soon as it is built. run/PROGRAM runs a program,
+# python/SCRIPT a Python test. Each run writes what the test prints into
+# $(LOGS)/, by the test's path below $(OUT)/ or the script's, and the
+# recipe prints PASS and that name, or FAIL, the name and that output, so the output of tests that run at once never
+# mixes. The targets are phony: each test runs every time.
+LOGS := $(OUT)/logs
+PROGRAM_RUNS := $(addprefix run/,$(PROGRAMS))
+PYTHON_RUNS := $(addprefix python/,$(PYTHON_TESTS))
+
+# $(call run_logged,NAME,COMMAND) runs COMMAND with its output in NAME's
+# log, and reports it as the comment above says.
+run_logged = mkdir -p $(dir $(LOGS)/$(1)) && \
+	if $(2) > $(LOGS)/$(1).log 2>&1; then echo "  PASS  $(1)"; \
+	else status=$$?; echo "  FAIL  $(1) (exit $$status)"; cat $(LOGS)/$(1).log; exit 1; fi
+
+.PHONY: all test depends run-programs print-programs print-sources $(PROGRAM_RUNS) $(PYTHON_RUNS)
 all: $(PROGRAMS)
 
-# The gate, every program, then the Python tests; the first failure stops
-# it.
-test: $(PROGRAMS)
+$(PROGRAM_RUNS): run/%: %
+	@$(call run_logged,$(patsubst $(OUT)/%,%,$*),"$*")
+
+$(PYTHON_RUNS): python/%:
+	@$(call run_logged,$*,python3 $*)
+
+depends:
 	@python3 scripts/gates/depends.py
-	@for program in $(PROGRAMS); do "$$program" || exit 1; done
-	@python3 tests/pi/testloop_test.py
-	@python3 tests/pi/pilock_test.py
-	@python3 tests/pi/dialogwatch_test.py
-	@python3 tests/pi/events_test.py
-	@python3 tests/pi/reboot_response_test.py
-	@python3 tests/pi/screens_test.py
-	@python3 tests/pi/checks_test.py
-	@python3 tests/pi/profiler_recording_test.py
-	@python3 tests/pi/profiler_symbols_test.py
-	@python3 tests/pi/profiler_stacks_test.py
-	@python3 tests/pi/perfetto_trace_test.py
-	@python3 tests/pi/profiler_trace_test.py
-	@python3 tests/pi/profiler_steps_test.py
-	@python3 tests/pi/profiler_summary_test.py
-	@python3 tests/pi/profiler_test.py
-	@python3 tests/pi/nextagent_test.py
-	@python3 tests/desktop/run_test.py
-	@python3 scripts/gates/depends_test.py
-	@python3 scripts/gates/evidence_test.py
-	@python3 scripts/gates/circle_options_test.py
-	@python3 scripts/gates/scheduler_callers_test.py
-	@python3 scripts/gates/undocumented_values_test.py
-	@python3 tests/circle/irq_stub_test.py
-	@python3 tests/circle/red_run_test.py
-	@python3 scripts/build/pinned_test.py
-	@python3 scripts/build/fetch_firmware_test.py
-	@python3 scripts/build/fetch_previous_test.py
-	@python3 scripts/build/docs_logo_test.py
-	@python3 scripts/build/docs_icons_test.py
-	@python3 scripts/build/docs_fonts_test.py
-	@python3 scripts/build/docs_test.py
-	@python3 scripts/build/docs_html_test.py
-	@python3 scripts/build/previous_sources_test.py
-	@python3 scripts/build/previous_patches_test.py
-	@python3 scripts/build/kit_tokens_test.py
-	@python3 scripts/build/screen_parts_test.py
-	@python3 scripts/build/kit_edges_test.py
-	@python3 scripts/build/kit_pictures_test.py
-	@python3 scripts/build/boot_photos_test.py
-	@python3 scripts/build/svg_pictures_test.py
-	@python3 scripts/build/kit_faces_test.py
-	@python3 scripts/build/admin_files_test.py
-	@python3 scripts/build/dimension_rom_test.py
-	@python3 scripts/build/version_test.py
-	@python3 scripts/build/release_inputs_test.py
-	@python3 scripts/build/check_card_test.py
+
+# Every program, for scripts/gates/coverage.py, which gives them where to
+# write their profiles.
+run-programs: $(PROGRAM_RUNS)
+
+# The gate, every program and the Python tests; the first failure stops it,
+# once the tests already running have ended.
+test: depends $(PROGRAM_RUNS) $(PYTHON_RUNS)
 
 # The test programs, for scripts/gates/coverage.py.
 print-programs:

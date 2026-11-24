@@ -6,6 +6,8 @@
 flake8==7.5.0
 pytest==9.2.0
 pytest-timeout==2.4.0
+# Runs the tests on every core at once (`make test`'s `-n`).
+pytest-xdist==3.8.0
 # For measuring/, which reads the pictures of a measured boot. The service
 # never imports it.
 pillow==13.0.0

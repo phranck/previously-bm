@@ -17,12 +17,16 @@
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/network/link.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
+#include "boards/raspberry-pi/storage/card_devices.hpp"
 #include "core/settings/settings.h"
+#include "core/text/text_line.hpp"
 #include "host/log.h"
+#include "host/system.h"
 #include "interface/admin-board/live_readings.hpp"
 
 #include <circle/bcmpropertytags.h>
 #include <circle/bcmwatchdog.h>
+#include <circle/screen.h>
 #include <circle/startup.h>
 #include <circle/synchronize.h>
 #include <circle_glue.h>
@@ -64,6 +68,12 @@ constexpr unsigned kSerialGpio14 = 0;
 /// `cmdline.txt`: `"/previously.cfg"`, `PRVSLY_SETTINGS_FILE` in the card's
 /// root. `StartCard()` loads it, and its saves go there.
 constexpr const char *kSettingsFile = "/" PRVSLY_SETTINGS_FILE;
+/// The log's name for a Compute Module's eMMC as the card's storage:
+/// `"eMMC"` (`Kernel::OpenCard()`).
+constexpr const char *kEmmcName = "eMMC";
+/// The log's name for an SD card as the card's storage: `"SD card"`
+/// (`Kernel::OpenCard()`).
+constexpr const char *kSdCardName = "SD card";
 /// The logger's text is copied to a new log file in pieces of this size:
 /// `512` bytes, a buffer on the stack, until the logger has none left.
 constexpr std::size_t kLogCopyBytes = 512;
@@ -87,19 +97,31 @@ constexpr unsigned kFanPin = 45;
 constexpr unsigned kFanPin = 0;
 #endif
 
-/**
- * @brief Logs that a step of the start failed: `"Cannot start "` and the
- *        step, as an error.
- * @param step What failed, such as `"the timer"`, `"the SD card"`,
- *        `"stdio"`, `"USB"` or `"the cores"`.
- * @return `false`, for the start to return.
- */
-bool StartFailed(std::string_view step) {
-  LogLine(kKernelLogSource, LogError) << "Cannot start " << step;
-  return false;
-}
+/// What a failed start says before the step that failed: `"Cannot start "`.
+constexpr std::string_view kCannotStart = "Cannot start ";
+/// What the screen says before that: `"Previously: "`, so the person at the
+/// Pi knows which program speaks.
+constexpr std::string_view kScreenPrefix = "Previously: ";
+/// The screen's size for Circle's text output: `0` by `0`, the display's own
+/// (`CScreenDevice`).
+constexpr unsigned kDisplayOwnSize = 0;
 
 }  // namespace
+
+bool Kernel::StartFailed(std::string_view step) {
+  LogLine(kKernelLogSource, LogError) << kCannotStart << step;
+  if (!m_bPictureStarted) {
+    // Circle's text output takes the firmware's framebuffer, which nothing
+    // holds yet; without a display it fails and the screen stays dark.
+    static CScreenDevice screen(kDisplayOwnSize, kDisplayOwnSize);
+    if (screen.Initialize()) {
+      TextLine line;
+      line << kScreenPrefix << kCannotStart << step << '\n';
+      static_cast<void>(screen.Write(line.View().data(), line.View().size()));
+    }
+  }
+  return false;
+}
 
 Kernel *Kernel::s_pThis = nullptr;
 
@@ -164,7 +186,6 @@ Kernel::Kernel()
       m_Timer(&m_Interrupt),
       m_Logger(m_KernelOptions.GetLogLevel(), &m_Timer),
       m_CpuThrottle(CPUSpeedMaximum, kFanPin),
-      m_Emmc(&m_Interrupt, &m_Timer, &m_ActLed),
       m_Usb(&m_Interrupt, &m_Timer, TRUE),
       m_Console(&m_Serial, &m_Log),
       m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers, m_SpareTask),
@@ -197,6 +218,7 @@ bool Kernel::Start() {
   m_Log.Flush();
   // Without a display the Pi runs headless, so the display stops no start.
   m_Av.Initialize(m_Interrupt);
+  m_bPictureStarted = true;
   f12::SetLiveBoardSource(m_BoardSource);
 #if PRVSLY_TEST_API
   // The profiler's handler is connected before the other cores start and enable its interrupt.
@@ -215,8 +237,22 @@ bool Kernel::StartLog() {
   return true;
 }
 
+bool Kernel::OpenCard() {
+  for (const card::Device device : card::DevicesToTry(prvsly_which_board())) {
+    const bool embedded = device == card::Device::EmbeddedMmc;
+    m_Emmc.emplace(&m_Interrupt, &m_Timer, &m_ActLed,
+                   embedded ? CEMMCDevice::EmbeddedMMC : CEMMCDevice::SDCardOnBoard);
+    if (m_Emmc->Initialize()) {
+      LogLine(kKernelLogSource, LogNotice) << "Card on the " << (embedded ? kEmmcName : kSdCardName);
+      return true;
+    }
+    m_Emmc.reset();
+  }
+  return false;
+}
+
 bool Kernel::StartCard() {
-  if (!m_Emmc.Initialize()) {
+  if (!OpenCard()) {
     return StartFailed("the SD card");
   }
   if (card::Mount(m_FileSystem) != card::Result::Ok) {

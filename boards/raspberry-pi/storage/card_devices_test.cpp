@@ -96,13 +96,32 @@ void TestOtherBoards() {
   }
 }
 
+/** @brief A storage and the FatFs volume the test expects it to be. */
+struct ExpectedVolume {
+  /// The storage `VolumeOf()` is asked about; `Device::SdCard` until set.
+  Device device{Device::SdCard};
+  /// The volume it must answer; `nullptr` until set.
+  const char *volume{nullptr};
+  /// What the check reports when the answer differs; `nullptr` until set.
+  const char *what{nullptr};
+};
+
+/// Every storage with its volume. The test walks this table in a loop, so
+/// `VolumeOf()` runs at run time, where the coverage gate counts it, and not
+/// only in the compiler's constant evaluation.
+constexpr ExpectedVolume kExpectedVolumes[] = {
+    {Device::SdCard, "SD", "the SD card is volume SD"},
+    {Device::EmbeddedMmc, "SD", "the eMMC is volume SD"},
+    {Device::UsbDrive, "USB", "the USB drive is volume USB"},
+};
+
 /** @brief The SD card and the eMMC are volume `SD`, the USB drive volume `USB`. */
 void TestVolumes() {
-  Check(std::strcmp(VolumeOf(Device::SdCard), kSdVolume) == 0 && std::strcmp(kSdVolume, "SD") == 0, kName,
-        "the SD card is volume SD");
-  Check(std::strcmp(VolumeOf(Device::EmbeddedMmc), kSdVolume) == 0, kName, "the eMMC is volume SD");
-  Check(std::strcmp(VolumeOf(Device::UsbDrive), kUsbVolume) == 0 && std::strcmp(kUsbVolume, "USB") == 0, kName,
-        "the USB drive is volume USB");
+  Check(std::strcmp(kSdVolume, "SD") == 0 && std::strcmp(kUsbVolume, "USB") == 0, kName,
+        "the volumes are named SD and USB");
+  for (const ExpectedVolume &expected : kExpectedVolumes) {
+    Check(std::strcmp(VolumeOf(expected.device), expected.volume) == 0, kName, expected.what);
+  }
 }
 
 }  // namespace

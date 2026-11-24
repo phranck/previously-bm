@@ -46,8 +46,9 @@
  *  limit (`interface/admin-frame/start_guard.hpp`). `starts=0` sets the admin
  *  free again; `admin::ResetAdminStarts()` writes it once the admin has run
  *  `admin::kProofSeconds`, and again once its first request has
- *  (`admin::StartProof`), before every restart the admin asks for, and at a
- *  boot whose admin was left off once it has run `admin::kProofSeconds`. */
+ *  (`admin::StartProof`), before every restart and switching off of the Pi
+ *  that Previously does itself, and at a boot whose admin was left off once
+ *  it has run `admin::kProofSeconds`. */
 #define PRVSLY_ADMIN_STARTS_FILE "previously-admin.starts"
 
 /** @name Logging: where the log goes.

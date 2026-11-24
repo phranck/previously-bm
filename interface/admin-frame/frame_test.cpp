@@ -428,25 +428,13 @@ void TestAPasswordThatCannotBeWritten() {
   Check(rig.password.Matches(kThePassword) && rig.sessions.Holds(session, kNow), kName, "the old password stands and nobody was signed out");
 }
 
-void TestRestartsTheAdminAsksForLeaveItOn() {
-  Rig rig;
-  prvsly::admin::MemoryStartsFile starts;
-  prvsly::admin::Frame frame(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, &starts);
-  for (int boot = 0; boot < 3; ++boot) {
-    Check(starts.Boot(), kName, "the admin starts at this boot");
-    frame.Power(boot % 2 == 0 ? prvsly::admin::PowerAction::kRestart : prvsly::admin::PowerAction::kRestartAtOnce);
-    Check(starts.written == "starts=0\n", kName, "a restart the admin asks for ends the boot cleanly: the count is cleared before it");
-  }
-  Check(starts.Boot() && rig.platform.Powered().size() == 3, kName, "so restarts in a row never switch the admin off, and each still reaches the machine");
-}
-
 void TestTheFirstRequestIsCountedBeforeItIsAnswered() {
   Rig rig;
   prvsly::admin::MemoryStartsFile starts;
   starts.Boot();
   prvsly::admin::StartProof proof(starts, 0);
   static_cast<void>(proof.Step(prvsly::admin::kProofSeconds));
-  rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, &starts, nullptr, &proof);
+  rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, nullptr, &proof);
   RigRequest health;
   health.target = "/api/health";
   Check(Send(rig, health).status == 200 && starts.written == "starts=1\n", kName, "the first request after a proven start is counted like a start");
@@ -471,7 +459,7 @@ void TestARestartIsRefusedWithoutAKernelThatStarts() {
   const std::unique_ptr<prvsly::admin::StartCheck> owner = std::move(made);  // Ends through the interface, as an owner of any check would end it, and after the frame.
   Rig rig;
   check.startable = false;
-  rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, nullptr, &check);
+  rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, rig.route_sets, &check);
   const std::string session = rig.OpenSession();
   const RigSent refused = SendThrough(rig, RigPost("/api/reboot", {}, CookieOf(session)));
   Check(refused.reply.status == 409 && TextOf(refused.reply.body, "reason") == prvsly::admin::kReasonKernelNotStartable && !refused.power.has_value() && check.asked == 1, kName,
@@ -716,7 +704,6 @@ int main() {
   TestARandomnessThatFailsLaterChangesNothing();
   TestAMachineWithNowhereToKeepAPassword();
   TestAPasswordThatCannotBeWritten();
-  TestRestartsTheAdminAsksForLeaveItOn();
   TestTheFirstRequestIsCountedBeforeItIsAnswered();
   TestARestartIsRefusedWithoutAKernelThatStarts();
   TestRoutesOfAnotherSetAreServed();

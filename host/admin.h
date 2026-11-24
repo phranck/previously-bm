@@ -8,7 +8,9 @@
  * (`interface/admin-frame/start_guard.hpp`). The Administration panel shows
  * the web UI switched off while the count keeps the admin off
  * (`admin::HeldOffByStarts()`), and switching the web UI on resets the count
- * (`AdminStartsToReset()` in `interface/f12/menu_settings.hpp`). The Pi
+ * (`AdminStartsToReset()` in `interface/f12/menu_settings.hpp`). The emulator
+ * resets it as well before every restart and switching off of the Pi
+ * (`Power()` in `emulator/previous/machine/requests.cpp`). The Pi
  * answers both with the admin's own reading of the file and its one reset,
  * `admin::ResetAdminStarts()` (`boards/raspberry-pi/admin/starts_file.hpp`),
  * which replaces the file whole, so a power cut leaves the old count or the

@@ -1401,7 +1401,7 @@ class PowerOffTest(QuickWaits):
         self.assertIn("did not switch itself off after Return within", self.failure())
 
 
-# What NetworkTest's stand-in for checks.saved_log() says, as the clause a failure of the network check ends with.
+# What NetworkTest's stand-in for checks.saved_evidence() says, as the clause a failure of the network check ends with.
 KEPT_LOG_CLAUSE = "the Pi's log since its start in /kept/log.txt"
 
 
@@ -1416,13 +1416,13 @@ class NetworkTest(QuickWaits):
         self.kept = []
         for module, name, value in ((testloop, "log_since_start", self.next_log),
                                     (checks, "NETWORK_LINES_WAIT_SECONDS", QUICK_SECONDS),
-                                    (checks, "saved_log", self.keep_log)):
+                                    (checks, "saved_evidence", self.keep_log)):
             patched = unittest.mock.patch.object(module, name, value)
             patched.start()
             self.addCleanup(patched.stop)
 
     def keep_log(self, host, name):
-        """Stands in for checks.saved_log(): notes HOST and NAME in KEPT and says where the log would be kept."""
+        """Stands in for checks.saved_evidence(): notes HOST and NAME in KEPT and says where the log would be kept."""
         self.kept.append((host, name))
         return KEPT_LOG_CLAUSE
 
@@ -1488,6 +1488,7 @@ class KernelTest(QuickWaits):
         self.folder = folder.name
         logs = tempfile.TemporaryDirectory()
         self.addCleanup(logs.cleanup)
+        self.logs_folder = logs.name
         self.calls = []
         for module, name, value in (
                 (testloop, "status", lambda host: {"model": PI_MODEL, "commit": KERNEL_COMMIT}),
@@ -1602,6 +1603,45 @@ class KernelTest(QuickWaits):
         for clause in ("did not start on", "did not run with its Workspace shown", "the Pi's log since its start in",
                        "started again", "no check ran"):
             self.assertIn(clause, errors)
+
+    def kept_evidence(self):
+        """The names of the files kept in the folders of the test's logs, sorted."""
+        return sorted(name for folder, _, names in os.walk(self.logs_folder) for name in names)
+
+    def test_a_start_that_does_not_come_to_rest_keeps_the_state_and_the_log_before_the_next_starts_again(self):
+        self.restart({"commit": KERNEL_COMMIT})
+        kept_when_started = []
+
+        def starts_again(host, who):
+            kept_when_started.extend(self.kept_evidence())
+            return SWITCH_ON_SECONDS
+
+        def hangs(host, who):
+            raise checks.CheckFailed("the NeXT did not run with its Workspace shown within 900 s")
+
+        with unittest.mock.patch.object(checks, "wait_for_workspace", hangs), \
+                unittest.mock.patch.object(checks, "start_next", starts_again), \
+                unittest.mock.patch.object(testloop, "system_state", return_value=next_state()):
+            self.failed_main(self.kernel(LOADED_KERNEL))
+        self.assertEqual(len(kept_when_started), 2, kept_when_started)
+        self.assertTrue(kept_when_started[0].endswith(checks.LOG_FILE_FORMAT % ""), kept_when_started)
+        self.assertTrue(kept_when_started[1].endswith(checks.STATE_FILE_FORMAT % ""), kept_when_started)
+
+    def test_a_start_whose_admin_does_not_answer_keeps_the_log_and_says_what_is_missing(self):
+        self.restart({"commit": KERNEL_COMMIT})
+
+        def hangs(host, who):
+            raise checks.CheckFailed("the NeXT did not run with its Workspace shown within 900 s")
+
+        silent = testloop.NoAnswer("%s does not answer" % PI)
+        with unittest.mock.patch.object(checks, "wait_for_workspace", hangs), \
+                unittest.mock.patch.object(testloop, "system_state", side_effect=silent):
+            returned, errors = self.failed_main(self.kernel(LOADED_KERNEL))
+        self.assertEqual(returned, checks.EXIT_FAILED)
+        self.assertIn(checks.STATE_UNREADABLE_FORMAT % silent, errors)
+        self.assertIn("the Pi's log since its start in", errors)
+        self.assertEqual(len(self.kept_evidence()), 1)
+        self.assertTrue(self.kept_evidence()[0].endswith(checks.LOG_FILE_FORMAT % ""))
 
     def test_a_shutdown_that_fails_keeps_the_log_brings_the_next_back_and_runs_no_check(self):
         def no_panel(host, who):
@@ -1735,21 +1775,54 @@ class RecoveryTest(QuickWaits):
             clause = checks.recovered(PI, SESSION)
         self.assertEqual(clause, "the NeXT could not be brought back to its Workspace: %s" % failure)
 
-    def test_the_log_is_kept_in_a_file_the_clause_names(self):
-        with unittest.mock.patch.object(testloop, "log_since_start", return_value=YIELD_LOG):
-            clause = checks.saved_log(PI, "start")
+    def kept_files(self):
+        """The files saved_evidence() kept in the test's folder, by the end of their names: `-log.txt` and
+        `-system-state.json`, each as its path, and the folder's name."""
         (kept,) = os.listdir(self.folder)
         self.assertTrue(kept.startswith(checks.FOLDER_PREFIX_FORMAT % "start"), kept)
-        path = os.path.join(self.folder, kept, checks.LOG_FILE)
-        self.assertEqual(clause, "the Pi's log since its start in %s" % path)
-        with open(path, encoding="utf-8") as log_file:
-            self.assertEqual(log_file.read(), YIELD_LOG)
+        return kept, {name: os.path.join(self.folder, kept, name) for name in os.listdir(os.path.join(self.folder, kept))}
 
-    def test_a_log_that_cannot_be_read_says_why_and_leaves_no_folder(self):
+    def test_the_log_and_the_state_are_kept_in_files_the_clause_names(self):
+        state = next_state()
+        with unittest.mock.patch.object(testloop, "log_since_start", return_value=YIELD_LOG), \
+                unittest.mock.patch.object(testloop, "system_state", return_value=state):
+            clause = checks.saved_evidence(PI, "start")
+        _, files = self.kept_files()
+        (log_path,) = [path for name, path in files.items() if name.endswith(checks.LOG_FILE_FORMAT % "")]
+        (state_path,) = [path for name, path in files.items() if name.endswith(checks.STATE_FILE_FORMAT % "")]
+        for path in (log_path, state_path):
+            self.assertRegex(os.path.basename(path), r"^%s-\d{8}T\d{6}Z-" % PI)
+        self.assertEqual(clause, "its system state in %s and the Pi's log since its start in %s" % (state_path, log_path))
+        with open(log_path, encoding="utf-8") as log_file:
+            self.assertEqual(log_file.read(), YIELD_LOG)
+        with open(state_path, encoding="utf-8") as state_file:
+            self.assertEqual(json.load(state_file), state)
+
+    def test_a_log_that_cannot_be_read_says_why_and_the_state_is_still_kept(self):
         unreadable = testloop.TestLoopError(LOG_UNREADABLE)
-        with unittest.mock.patch.object(testloop, "log_since_start", side_effect=unreadable):
-            clause = checks.saved_log(PI, "start")
-        self.assertEqual(clause, checks.LOG_UNREADABLE_FORMAT % LOG_UNREADABLE)
+        with unittest.mock.patch.object(testloop, "log_since_start", side_effect=unreadable), \
+                unittest.mock.patch.object(testloop, "system_state", return_value=next_state()):
+            clause = checks.saved_evidence(PI, "start")
+        _, files = self.kept_files()
+        self.assertEqual(len(files), 1)
+        self.assertTrue(clause.endswith(" and " + checks.LOG_UNREADABLE_FORMAT % LOG_UNREADABLE), clause)
+
+    def test_a_state_that_cannot_be_read_says_why_and_the_log_is_still_kept(self):
+        unreadable = testloop.NoAnswer("%s does not answer" % PI)
+        with unittest.mock.patch.object(testloop, "log_since_start", return_value=YIELD_LOG), \
+                unittest.mock.patch.object(testloop, "system_state", side_effect=unreadable):
+            clause = checks.saved_evidence(PI, "start")
+        _, files = self.kept_files()
+        self.assertEqual(len(files), 1)
+        self.assertTrue(clause.endswith(" and " + checks.STATE_UNREADABLE_FORMAT % unreadable), clause)
+
+    def test_nothing_that_can_be_read_leaves_no_folder(self):
+        unreadable = testloop.TestLoopError(LOG_UNREADABLE)
+        with unittest.mock.patch.object(testloop, "log_since_start", side_effect=unreadable), \
+                unittest.mock.patch.object(testloop, "system_state", side_effect=unreadable):
+            clause = checks.saved_evidence(PI, "start")
+        self.assertEqual(clause, "%s and %s" % (checks.STATE_UNREADABLE_FORMAT % LOG_UNREADABLE,
+                                                 checks.LOG_UNREADABLE_FORMAT % LOG_UNREADABLE))
         self.assertEqual(os.listdir(self.folder), [])
 
 

@@ -132,6 +132,7 @@ command line.
 
 import collections
 import contextlib
+import datetime
 import json
 import math
 import os
@@ -431,10 +432,19 @@ CLOCK_MISSING = "its clock is not set from NTP"
 # only`. The line begins with the call, such as `Yield`, `usSleep` or `Wait for a set event`, followed by the core and
 # the return address; the scheduler logs the first call from each return address.
 SCHEDULER_LOG_MARK = ", tasks run on core 0 only"
-# What a failure says where the Pi's log could not be read, with the reason (first_scheduler_call(), saved_log()).
+# What a failure says where the Pi's log could not be read, with the reason (first_scheduler_call(), saved_evidence()).
 LOG_UNREADABLE_FORMAT = "the Pi's log could not be read: %s"
-# The file in saved_log()'s folder that keeps the Pi's log since its start.
-LOG_FILE = "log.txt"
+# What a failure says where the Pi's structured state could not be read, with the reason (saved_evidence()).
+STATE_UNREADABLE_FORMAT = "the Pi's system state could not be read: %s"
+# The files in saved_evidence()'s folder, with the Pi's name and the UTC time of the incident (EVIDENCE_TIME_FORMAT):
+# the Pi's log since its start, and its structured state (GET /api/test/system-state), as read before the Pi or the NeXT
+# is started again.
+LOG_FILE_FORMAT = "%s-log.txt"
+STATE_FILE_FORMAT = "%s-system-state.json"
+# How the UTC time of an incident reads in those names: `20261123T105532Z`.
+EVIDENCE_TIME_FORMAT = "%Y%m%dT%H%M%SZ"
+# How far the structured state is indented where it is saved: `2`.
+STATE_FILE_INDENT = 2
 # How the name of a folder that keeps a check's files begins, with the name of the check or step: `checks-drag-` for
 # the pictures of the drag check, `checks-start-` for the log of a start that failed.
 FOLDER_PREFIX_FORMAT = "checks-%s-"
@@ -484,10 +494,10 @@ STEP_QUIET = "quiet"
 # running the kernel: `16`, about twice the slower of next4 and next5. A test kernel of 7.0 MB took 2.6 s on next4 and
 # 7.9 and 8.4 s on next5 as one request (2026-11-17), and 30 to 36 s as the 214 pieces the admin took before.
 UPLOAD_SECONDS_MAX = 16
-# The name of a start, as the folder that keeps the Pi's log after a start that failed names it (saved_log()):
+# The name of a start, as the folder that keeps the Pi's log after a start that failed names it (saved_evidence()):
 # `start`.
 START_STEP = "start"
-# The name of the network check, as the folder that keeps the Pi's log after it failed names it (saved_log()):
+# The name of the network check, as the folder that keeps the Pi's log after it failed names it (saved_evidence()):
 # `network`.
 NETWORK_STEP = "network"
 # The name of the tone check, as the folder that keeps its pictures names it (FOLDER_PREFIX_FORMAT): `tone`.
@@ -1901,26 +1911,46 @@ def wait_for_network_lines(host):
 def check_network(host):
     """The log since HOST's start holds the line that says the Pi answers to its name and the line that says its clock
     is set from NTP (wait_for_network_lines()). After a start of a series (--starts) it tells whether the network
-    came up in that start. Where a line is missing, the failure also says where HOST's log since its start is kept
-    (saved_log()), so the start can be read after the Pi has started again."""
+    came up in that start. Where a line is missing, the failure also says where HOST's system state and log since its start are kept
+    (saved_evidence()), so the start can be read after the Pi has started again."""
     try:
         wait_for_network_lines(host)
     except CheckFailed as failure:
-        raise CheckFailed("%s; %s" % (failure, saved_log(host, NETWORK_STEP))) from failure
+        raise CheckFailed("%s; %s" % (failure, saved_evidence(host, NETWORK_STEP))) from failure
     return "answers to its name and its clock is set from NTP"
 
 
-def saved_log(host, name):
-    """Keeps HOST's log since its start (testloop.log_since_start()) in LOG_FILE of a new folder named after the check
-    or step NAME (FOLDER_PREFIX_FORMAT), and says where, as a clause of a failure's message. Says why where the log
-    could not be read (LOG_UNREADABLE_FORMAT), and makes no folder then."""
+def saved_evidence(host, name):
+    """Keeps what HOST shows of a start that is given up, before anything is started again: its structured state
+    (testloop.system_state(), STATE_FILE_FORMAT) and its log since its start (testloop.log_since_start(),
+    LOG_FILE_FORMAT), in a new folder named after the check or step NAME (FOLDER_PREFIX_FORMAT), with HOST's name and
+    the UTC time of the incident in their names (EVIDENCE_TIME_FORMAT). Says where, as a clause of a failure's message. Says why where the
+    state (STATE_UNREADABLE_FORMAT) or the log (LOG_UNREADABLE_FORMAT) could not be read, and keeps the other. Makes no
+    folder where neither could be read."""
+    stamp = "%s-%s" % (testloop.split_port(host)[0],
+                       datetime.datetime.now(datetime.timezone.utc).strftime(EVIDENCE_TIME_FORMAT))
+    unreadable = []
+    saved = []
+    try:
+        state = json.dumps(testloop.system_state(host), indent=STATE_FILE_INDENT)
+    except (testloop.TestLoopError, ValueError) as failure:
+        unreadable.append(STATE_UNREADABLE_FORMAT % failure)
+    else:
+        saved.append((STATE_FILE_FORMAT, state, "its system state in %s"))
     try:
         log = testloop.log_since_start(host)
     except testloop.TestLoopError as failure:
-        return LOG_UNREADABLE_FORMAT % failure
-    path = os.path.join(tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % name), LOG_FILE)
-    testloop.save(path, log.encode("utf-8"))
-    return "the Pi's log since its start in %s" % path
+        unreadable.append(LOG_UNREADABLE_FORMAT % failure)
+    else:
+        saved.append((LOG_FILE_FORMAT, log, "the Pi's log since its start in %s"))
+    kept = []
+    if saved:
+        folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % name)
+        for file_format, content, clause in saved:
+            path = os.path.join(folder, file_format % stamp)
+            testloop.save(path, content.encode("utf-8"))
+            kept.append(clause % path)
+    return " and ".join(kept + unreadable)
 
 
 def recovered(host, who):
@@ -1939,10 +1969,10 @@ def recovered(host, who):
 
 def after_failed_start(host, who, name, failure):
     """What the failure FAILURE, a testloop.TestLoopError, of the check or step NAME that shut NeXTSTEP down on HOST or
-    started the NeXT there says: its own message, where HOST's log since its start is kept (saved_log()), and how the
+    started the NeXT there says: its own message, where HOST's system state and log since its start are kept (saved_evidence()), and how the
     NeXT came back to its Workspace for WHO's lease (recovered()). The log is read first, so it holds the failed start
     and not the NeXT's start afterwards."""
-    return "%s; %s; %s" % (failure, saved_log(host, name), recovered(host, who))
+    return "%s; %s; %s" % (failure, saved_evidence(host, name), recovered(host, who))
 
 
 def put_kernel(host, kernel, who, quiet):
@@ -1988,11 +2018,11 @@ def restart_pi(host, who, commit, quiet, kernel=None):
     with their seconds, as (STEP_ name, seconds) in their order, STEP_UPLOAD only with KERNEL and STEP_QUIET only where
     QUIET.
 
-    Raises CheckFailed, after keeping HOST's log since its start and bringing the NeXT back to its Workspace
+    Raises CheckFailed, after keeping HOST's system state and log since its start and bringing the NeXT back to its Workspace
     (after_failed_start()), where NeXTSTEP does not shut down from its Power panel, where the kernel does not go onto
     the card, where the Pi does not come back once NeXTSTEP is shut down or comes back with another kernel than
-    COMMIT's, and where the NeXT does not run with its Workspace (wait_for_workspace()). Raises what wait_for_quiet()
-    raises."""
+    COMMIT's, and where the NeXT does not run with its Workspace (wait_for_workspace()). Raises CheckFailed with the evidence kept
+    (saved_evidence()) where wait_for_quiet() raises it."""
     steps = []
     since = time.monotonic()
     note("NeXTSTEP on %s shuts down from its Power panel" % host)
@@ -2028,7 +2058,10 @@ def restart_pi(host, who, commit, quiet, kernel=None):
     if quiet:
         extend_lease(host, who)
         note("NeXTSTEP on %s comes to rest" % host)
-        wait_for_quiet(host)
+        try:
+            wait_for_quiet(host)
+        except CheckFailed as failure:
+            raise CheckFailed("%s; %s" % (failure, saved_evidence(host, START_STEP))) from failure
         took(steps, STEP_QUIET, since)
     return steps
 
@@ -2080,7 +2113,7 @@ def lease_kept(host, who):
 
 def run_check(host, who, name):
     """Runs the check NAME on HOST for WHO. Returns whether it held and the text of its line. Where a check of
-    SESSION_CHECKS fails, the text also says where HOST's log since its start is kept and how the NeXT came back to its
+    SESSION_CHECKS fails, the text also says where HOST's system state and log since its start are kept and how the NeXT came back to its
     Workspace (after_failed_start()), so a series of starts that ends with it leaves the Pi on its Workspace."""
     extend_lease(host, who)
     try:

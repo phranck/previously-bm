@@ -296,7 +296,7 @@ void TestTheTreeOfFiles() {
   Check(second != std::string::npos && first != std::string::npos && second < first && tree->Has(R"("kind":"backup","system":"nextstep-3.3","bytes":4)"), kName,
         "the copies under Backups, newest first");
   Check(!tree->Has("_3.dd.new") && !tree->Has("notes.txt"), kName, "a copy cut short and a file that is no disc are not listed");
-  Check(tree->Has(R"({"id":"developer.iso","name":"developer","icon":"scsi","path":"/Discs/developer.iso","kind":"disc","slot":4,"iso":false,"bytes":4})"), kName,
+  Check(tree->Has(R"({"id":"developer.iso","name":"developer","icon":"cdrom","path":"/Discs/developer.iso","kind":"disc","slot":4,"iso":false,"bytes":4})"), kName,
         "the disc, and the drive it is in");
 }
 

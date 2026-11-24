@@ -148,6 +148,13 @@ public:
   [[nodiscard]] unsigned BackBuffer() const { return m_Frames.BackBuffer(); }
 
   /**
+   * @brief The flips since the last call, by the refreshes since the flip
+   *        before each, which starts the count anew.
+   * @return The sums (`Frames::TakeFlipCounts()`); none before `Attach()`.
+   */
+  prvsly::FlipCounts TakeFlipCounts() { return m_Frames.TakeFlipCounts(); }
+
+  /**
    * @brief Switches to the video mode a request asks for, if it can.
    *
    * The mode `RequestedMode()` gives for the request's size and frame rate.

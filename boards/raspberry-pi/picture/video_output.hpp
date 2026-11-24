@@ -170,6 +170,14 @@ public:
   [[nodiscard]] bool FrameReady() const;
 
   /**
+   * @brief How the HVS's flips fell on its refreshes since the last call,
+   *        which starts the count anew; core 1.
+   * @return The sums (`av::KmsScreen::TakeFlipCounts()`); all `0` in the
+   *         framebuffer and without a display.
+   */
+  [[nodiscard]] prvsly::FlipCounts TakeFlipCounts() { return m_Kms ? m_Kms->TakeFlipCounts() : prvsly::FlipCounts{}; }
+
+  /**
    * @brief The screen's size, for the emulator; core 1.
    * @return The mode's size on the HVS, else the display's as the firmware
    *         reported it at the start; `0` by `0` without a framebuffer, so

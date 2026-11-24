@@ -170,6 +170,16 @@ struct prvsly_show_times {
 	double log;
 	/** Showing the frame, from `0` up. */
 	double picture;
+	/** The kernel's display driver's flips one refresh after the flip
+	    before, each a new frame on the screen (`prvsly::FlipCounts` in
+	    `core/picture/flip_pace.hpp`), from `0` up; `0` without it. */
+	uint32_t flips_next;
+	/** Its flips in the same refresh as the flip before, a frame the
+	    screen never showed, from `0` up; `0` without it. */
+	uint32_t flips_same;
+	/** Its flips two or more refreshes after the flip before, so a refresh
+	    showed the old frame again, from `0` up; `0` without it. */
+	uint32_t flips_later;
 };
 
 /**

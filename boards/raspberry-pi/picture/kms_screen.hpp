@@ -112,6 +112,13 @@ public:
   /** @brief Shows a black screen, before halting, and forgets what was drawn. */
   void Blank();
 
+  /**
+   * @brief The flips since the last call, by the refreshes since the flip
+   *        before each, which starts the count anew.
+   * @return The sums (`kms::Frames::TakeFlipCounts()`).
+   */
+  prvsly::FlipCounts TakeFlipCounts() { return m_Display.TakeFlipCounts(); }
+
   /** @brief Gives the screen back to the firmware. */
   void Release() { m_Display.Release(); }
 

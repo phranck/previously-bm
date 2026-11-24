@@ -32,8 +32,6 @@ bool StartAdmin(bool setting_on, unsigned starts) { return setting_on && starts 
 
 bool HeldOffByStarts(bool setting_on, unsigned starts) { return setting_on && !StartAdmin(setting_on, starts); }
 
-bool ProofReached(std::uint64_t answered, double seconds_up) { return answered > 0 && seconds_up >= kProofSeconds; }
-
 bool OffBootProven(double seconds_up) { return seconds_up >= kProofSeconds; }
 
 unsigned StartsAfterStart(unsigned starts) { return starts == std::numeric_limits<unsigned>::max() ? starts : starts + 1; }
@@ -63,10 +61,44 @@ std::string_view StartsText(unsigned starts, std::span<char> out) {
   return writer.Failed() ? std::string_view{} : writer.Written();
 }
 
-bool ResetAdminStarts(StartsFile &file) {
+bool WriteStarts(StartsFile &file, unsigned starts) {
   std::array<char, kStartsTextBytesMax> text{};
-  const std::string_view line = StartsText(kStartsAfterProof, text);
+  const std::string_view line = StartsText(starts, text);
   return !line.empty() && file.Replace(line);
+}
+
+bool ResetAdminStarts(StartsFile &file) { return WriteStarts(file, kStartsAfterProof); }
+
+bool StartProof::Arrives() {
+  if (m_bRequested) {
+    return true;
+  }
+  m_bRequested = true;
+  // During the start's span its count, already on the card, stands for the request as well.
+  return !m_bStartProven || WriteStarts(*m_pFile, StartsAfterStart(m_nStartsRead));
+}
+
+SpanStep StartProof::Step(double seconds_up) {
+  if (m_bRequestProven) {
+    return SpanStep::kNothing;
+  }
+  if (m_bRequested) {
+    if (!m_RequestSince) {
+      m_RequestSince = seconds_up;
+    }
+    // A request's span never begins before the start's, so its end proves the start as well.
+    if (seconds_up - *m_RequestSince < kProofSeconds) {
+      return SpanStep::kNothing;
+    }
+    m_bStartProven = true;
+    m_bRequestProven = true;
+    return ResetAdminStarts(*m_pFile) ? SpanStep::kRequestProven : SpanStep::kCountNotWritten;
+  }
+  if (m_bStartProven || seconds_up < kProofSeconds) {
+    return SpanStep::kNothing;
+  }
+  m_bStartProven = true;
+  return ResetAdminStarts(*m_pFile) ? SpanStep::kStartProven : SpanStep::kCountNotWritten;
 }
 
 }  // namespace prvsly::admin

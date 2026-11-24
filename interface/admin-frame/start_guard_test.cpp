@@ -26,9 +26,10 @@ using prvsly::admin::OffBootProven;
 using prvsly::admin::kProofSeconds;
 using prvsly::admin::kStartsLimit;
 using prvsly::admin::kStartsTextBytesMax;
-using prvsly::admin::ProofReached;
 using prvsly::admin::ResetAdminStarts;
+using prvsly::admin::SpanStep;
 using prvsly::admin::StartAdmin;
+using prvsly::admin::StartProof;
 using prvsly::admin::StartsAfterStart;
 using prvsly::admin::StartsRead;
 using prvsly::admin::StartsText;
@@ -38,7 +39,6 @@ constexpr const char *kName = "start guard";
 constexpr unsigned kBelowTheLimit = kStartsLimit - 1;
 constexpr unsigned kFarAboveTheLimit = 4000;
 constexpr unsigned kLargest = std::numeric_limits<unsigned>::max();
-constexpr std::uint64_t kManyAnswers = 1000;
 constexpr std::string_view kLargestText = "starts=4294967295\n";
 constexpr std::string_view kBeyondLargestText = "starts=4294967296";
 
@@ -60,11 +60,102 @@ void TestHeldOffByTheCount() {
   Check(!HeldOffByStarts(false, kStartsLimit), kName, "the setting off keeps the admin off, not the count");
 }
 
-void TestProof() {
-  Check(!ProofReached(0, kProofSeconds), kName, "a long run without an answer proves nothing");
-  Check(!ProofReached(1, kProofSeconds - 1.0), kName, "an answer before the time is up proves nothing");
-  Check(ProofReached(1, kProofSeconds), kName, "an answer and the full time prove the admin");
-  Check(ProofReached(kManyAnswers, kProofSeconds + 1.0), kName, "more of both prove it as well");
+/// When a request arrives in the tests that have it come after the start's span: `400` seconds after the start.
+constexpr double kLateRequestSeconds = kProofSeconds + 100.0;
+/// When a request arrives in the tests that have it come during the start's span: `10` seconds after the start.
+constexpr double kEarlyRequestSeconds = 10.0;
+/// A second short of a span's end.
+constexpr double kSecondShort = 1.0;
+/// The time between the steps of a run in `RunUntilThePlug()`: `1` second.
+constexpr double kStepSeconds = 1.0;
+
+/**
+ * @brief Boots @p file as the kernel does and runs the admin until @p seconds_up, with a request at @p request_at if there is one, then ends the run at the plug.
+ * @return Whether the admin started at that boot.
+ */
+bool RunUntilThePlug(MemoryStartsFile &file, double seconds_up, std::optional<double> request_at = std::nullopt) {
+  const unsigned read = file.Read();
+  if (!file.Boot()) {
+    return false;
+  }
+  StartProof proof(file, read);
+  bool asked = false;
+  for (double now = 0.0; now <= seconds_up; now += kStepSeconds) {
+    if (request_at && !asked && now >= *request_at) {
+      asked = true;
+      static_cast<void>(proof.Arrives());
+    }
+    static_cast<void>(proof.Step(now));
+  }
+  return true;
+}
+
+void TestAStartNobodyAsksIsProven() {
+  MemoryStartsFile file;
+  file.Boot();
+  StartProof proof(file, 0);
+  Check(proof.Step(kProofSeconds - kSecondShort) == SpanStep::kNothing && file.written == "starts=1\n", kName, "before its time is up a start stays counted");
+  Check(proof.Step(kProofSeconds) == SpanStep::kStartProven && file.written == "starts=0\n", kName, "a start nobody asks anything is proven once the admin has run its time");
+  MemoryStartsFile plugged;
+  bool every = true;
+  for (unsigned run = 0; run <= kStartsLimit; ++run) {
+    every = RunUntilThePlug(plugged, kProofSeconds) && every;
+  }
+  Check(every && plugged.Boot(), kName, "so starts ended at the plug without any request keep the admin at every start");
+}
+
+void TestALateFirstRequestOpensASpan() {
+  MemoryStartsFile file;
+  file.written = "starts=1\n";
+  const unsigned read = file.Read();
+  file.Boot();
+  StartProof proof(file, read);
+  static_cast<void>(proof.Step(kProofSeconds));
+  Check(file.written == "starts=0\n", kName, "the start is proven first");
+  Check(proof.Arrives() && file.written == "starts=2\n", kName, "the first request after it counts like a start, on the count read at the start");
+  Check(proof.Arrives() && file.written == "starts=2\n", kName, "a second request counts nothing");
+  static_cast<void>(proof.Step(kLateRequestSeconds));
+  Check(proof.Step(kLateRequestSeconds + kProofSeconds - kSecondShort) == SpanStep::kNothing && file.written == "starts=2\n", kName, "before the request's time is up the count stays");
+  Check(proof.Step(kLateRequestSeconds + kProofSeconds) == SpanStep::kRequestProven && file.written == "starts=0\n", kName, "once it is up the count goes back to none");
+}
+
+void TestAnEarlyFirstRequestKeepsTheStartsCount() {
+  MemoryStartsFile file;
+  file.Boot();
+  StartProof proof(file, 0);
+  static_cast<void>(proof.Step(kEarlyRequestSeconds));
+  Check(proof.Arrives() && file.written == "starts=1\n", kName, "a request during the start's span writes nothing, the start's count stands for it");
+  static_cast<void>(proof.Step(kEarlyRequestSeconds));
+  Check(proof.Step(kProofSeconds) == SpanStep::kNothing && file.written == "starts=1\n", kName, "and the start is not proven while the request's span runs");
+  Check(proof.Step(kEarlyRequestSeconds + kProofSeconds) == SpanStep::kRequestProven && file.written == "starts=0\n", kName, "the end of the request's span proves both");
+}
+
+void TestAnAdminThatFailsStillStaysOff() {
+  MemoryStartsFile at_start;
+  Check(RunUntilThePlug(at_start, kProofSeconds - kSecondShort) && RunUntilThePlug(at_start, kProofSeconds - kSecondShort) && !at_start.Boot(), kName,
+        "two starts the admin did not survive leave it off");
+  MemoryStartsFile at_late_request;
+  Check(RunUntilThePlug(at_late_request, kLateRequestSeconds, kLateRequestSeconds) && RunUntilThePlug(at_late_request, kLateRequestSeconds, kLateRequestSeconds) &&
+            !at_late_request.Boot(),
+        kName, "so do two starts whose first request after the start's span took the kernel down");
+  MemoryStartsFile at_early_request;
+  Check(RunUntilThePlug(at_early_request, kEarlyRequestSeconds, kEarlyRequestSeconds) &&
+            RunUntilThePlug(at_early_request, kProofSeconds + kEarlyRequestSeconds - kSecondShort, kEarlyRequestSeconds) && !at_early_request.Boot(),
+        kName, "and two whose first request during the start's span did");
+  MemoryStartsFile between;
+  Check(RunUntilThePlug(between, kLateRequestSeconds, kLateRequestSeconds) && RunUntilThePlug(between, kProofSeconds) &&
+            RunUntilThePlug(between, kLateRequestSeconds, kLateRequestSeconds) && between.Boot(),
+        kName, "a proven start between two such starts breaks the row");
+}
+
+void TestAProofThatCannotBeWritten() {
+  MemoryStartsFile file;
+  file.Boot();
+  StartProof proof(file, 0);
+  file.refuses = true;
+  Check(proof.Step(kProofSeconds) == SpanStep::kCountNotWritten, kName, "a proof the card refuses is reported");
+  Check(proof.Step(kProofSeconds + kStepSeconds) == SpanStep::kNothing, kName, "and not tried again");
+  Check(!proof.Arrives(), kName, "a first request's count the card refuses is reported");
 }
 
 void TestTheCountAfterAStart() {
@@ -134,7 +225,11 @@ void TestTheFileText() {
 int main() {
   TestTheDecision();
   TestHeldOffByTheCount();
-  TestProof();
+  TestAStartNobodyAsksIsProven();
+  TestALateFirstRequestOpensASpan();
+  TestAnEarlyFirstRequestKeepsTheStartsCount();
+  TestAnAdminThatFailsStillStaysOff();
+  TestAProofThatCannotBeWritten();
   TestTheCountAfterAStart();
   TestTheLimitIsReachedByStartsWithoutProof();
   TestReadingAFile();

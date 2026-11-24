@@ -6,8 +6,9 @@
  * `StartNetwork()` (`Kernel::Start` in `boards/raspberry-pi/kernel/pi_kernel.cpp`).
  * The admin runs as a Circle task and is the Pi's only web server. Its start is
  * counted on the card before it begins (`PRVSLY_ADMIN_STARTS_FILE`), the count
- * goes back to none once the admin has run `admin::kProofSeconds` after
- * answering a request, and a count at `admin::kStartsLimit` keeps the admin off
+ * goes back to none once the admin has run `admin::kProofSeconds`, its first
+ * request counts like a start until it has run that long again
+ * (`admin::StartProof`), and a count at `admin::kStartsLimit` keeps the admin off
  * (`interface/admin-frame/start_guard.hpp`). A boot whose admin is left off that
  * way runs `AdminOffTask`, which clears the count once the Pi has run
  * `admin::kProofSeconds`, so the next boot starts the admin again.

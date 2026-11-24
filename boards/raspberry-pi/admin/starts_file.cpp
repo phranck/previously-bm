@@ -39,10 +39,8 @@ unsigned ReadAdminStarts() {
 bool CardStartsFile::Replace(std::string_view text) { return card::WriteReplaced(kStartsPath, text); }
 
 bool WriteAdminStarts(unsigned starts) {
-  std::array<char, admin::kStartsTextBytesMax> text{};
-  const std::string_view line = admin::StartsText(starts, text);
   CardStartsFile file;
-  return !line.empty() && file.Replace(line);
+  return admin::WriteStarts(file, starts);
 }
 
 }  // namespace prvsly

@@ -44,9 +44,10 @@
 /** The HTTP admin's start counter file: `"previously-admin.starts"`, in the
  *  card's root. It holds `starts=N`; the admin stays off once `N` reaches the
  *  limit (`interface/admin-frame/start_guard.hpp`). `starts=0` sets the admin
- *  free again; `admin::ResetAdminStarts()` writes it before every restart the
- *  admin asks for, and at a boot whose admin was left off once it has run
- *  `admin::kProofSeconds`. */
+ *  free again; `admin::ResetAdminStarts()` writes it once the admin has run
+ *  `admin::kProofSeconds`, and again once its first request has
+ *  (`admin::StartProof`), before every restart the admin asks for, and at a
+ *  boot whose admin was left off once it has run `admin::kProofSeconds`. */
 #define PRVSLY_ADMIN_STARTS_FILE "previously-admin.starts"
 
 /** @name Logging: where the log goes.

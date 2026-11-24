@@ -59,13 +59,15 @@ public:
    *        are copied, so they outlive the frame. None by default.
    * @param starts The start counter's file, which `Power()` clears before a restart or a power-off; `nullptr`, the default, for a machine without one. It outlives the frame.
    * @param start_check Asked before a route's restart or power-off goes ahead; `false` refuses it with `409` and `kReasonKernelNotStartable`. `nullptr`, the default, for a machine that asks nothing. It outlives the frame.
+   * @param proof The spans of this run, told of every request before it is answered (`StartProof::Arrives()`); `nullptr`, the default, for a machine that counts no starts. It outlives the frame.
    */
   Frame(Platform &platform, Password *password, Sessions &sessions, Attempts &attempts, std::span<Routes *const> routes = {}, StartsFile *starts = nullptr,
-        StartCheck *start_check = nullptr)
-      : m_pPlatform(&platform), m_Access(platform, password, sessions, attempts), m_Routes(routes), m_pStarts(starts), m_pStartCheck(start_check) {}
+        StartCheck *start_check = nullptr, StartProof *proof = nullptr)
+      : m_pPlatform(&platform), m_Access(platform, password, sessions, attempts), m_Routes(routes), m_pStarts(starts), m_pStartCheck(start_check),
+        m_pProof(proof) {}
 
   /**
-   * @brief Answers a request.
+   * @brief Answers a request; the first one is counted like a start before anything else is done with it (`StartProof`).
    * @param request The request, its body read unless it follows unread (`BodyFollows()`).
    * @param answer Where the answer goes; empty when called. A route that takes a body that follows leaves the answer to a sink (`Answer::TakeBody()`).
    */
@@ -149,6 +151,7 @@ private:
   std::uint64_t m_nHandled = 0;  ///< The requests answered so far; `0` at the start.
   StartsFile *m_pStarts;         ///< The start counter's file, from the constructor; `nullptr` for none.
   StartCheck *m_pStartCheck;     ///< What is asked before a restart, from the constructor; `nullptr` for nothing.
+  StartProof *m_pProof;          ///< The spans of this run, from the constructor; `nullptr` for none.
 };
 
 }  // namespace prvsly::admin

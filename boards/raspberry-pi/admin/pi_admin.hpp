@@ -88,8 +88,9 @@ public:
    * @param network Circle's network, which is up; it outlives the admin.
    * @param meters What the cores keep of the time they wait, which the admin shows as their load; they outlive the admin.
    * @param sound The Pi's sound, whose output playing the status tells; it outlives the admin.
+   * @param starts_read The count of starts the kernel read as it started the admin (`ReadAdminStarts()`), for the spans that prove this run (`admin::StartProof`).
    */
-  PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound);
+  PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound, unsigned starts_read);
   PiAdmin(const PiAdmin &) = delete;
   PiAdmin &operator=(const PiAdmin &) = delete;
   PiAdmin(PiAdmin &&) = delete;
@@ -128,6 +129,13 @@ public:
    * @return The count since it was made, any answer counted whatever its status; `0` at the start.
    */
   [[nodiscard]] std::uint64_t Handled() const { return m_Frame.Handled(); }
+
+  /**
+   * @brief Tells this run's spans the time, so a proven one writes its count (`admin::StartProof::Step()`).
+   * @param seconds_up How many seconds the admin has run, from `0` up.
+   * @return Which span ended at this step, if any, and whether the card took its count.
+   */
+  [[nodiscard]] admin::SpanStep ProofStep(double seconds_up) { return m_Proof.Step(seconds_up); }
 
   /**
    * @brief Whether the admin has a password to check.
@@ -201,6 +209,7 @@ private:
   /// What the sets offer the page, the status's last part and a member of the setup: made after the sets, so its span is of an array that is there, while the status's parts and the disks hold its address from before and read it only at a request.
   admin::Capabilities m_Capabilities;
   CardStartsFile m_StartsFile;                 ///< The start counter on the card, which the frame clears before a restart it asks for.
+  admin::StartProof m_Proof;                   ///< This run's spans, which write the start counter as they open and are proven.
   admin::Frame m_Frame;                        ///< Decides about the requests.
   CircleListener m_Listener;                   ///< The listening socket.
   admin::Server m_Server;                      ///< Moves the bytes between the sockets and the connections.

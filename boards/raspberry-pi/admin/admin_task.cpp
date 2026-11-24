@@ -29,8 +29,33 @@
 
 namespace prvsly {
 
-AdminTask::AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound)
-    : CTask(kAdminTaskStackBytes), m_pNetwork(&network), m_pMeters(&meters), m_pSound(&sound) {
+namespace {
+
+/**
+ * @brief Logs a span of the admin that ended (`admin::StartProof::Step()`), and nothing at a step where none did.
+ * @param step What the step did.
+ */
+void LogSpanStep(admin::SpanStep step) {
+  const unsigned seconds = static_cast<unsigned>(admin::kProofSeconds);
+  switch (step) {
+    case admin::SpanStep::kNothing:
+      break;
+    case admin::SpanStep::kStartProven:
+      LogLine(kAdminLogSource, LogNotice) << "The admin ran " << seconds << " s: this start no longer counts";
+      break;
+    case admin::SpanStep::kRequestProven:
+      LogLine(kAdminLogSource, LogNotice) << "The admin ran " << seconds << " s after its first request: the count of starts is none";
+      break;
+    case admin::SpanStep::kCountNotWritten:
+      LogLine(kAdminLogSource, LogWarning) << "Cannot reset the count of starts";
+      break;
+  }
+}
+
+}  // namespace
+
+AdminTask::AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound, unsigned starts_read)
+    : CTask(kAdminTaskStackBytes), m_pNetwork(&network), m_pMeters(&meters), m_pSound(&sound), m_nStartsRead(starts_read) {
   SetName("admin");
 }
 
@@ -38,7 +63,7 @@ void AdminTask::Run() {
   while (!m_pNetwork->IsRunning()) {
     CScheduler::Get()->Sleep(kAdminNetworkWaitSeconds);
   }
-  const std::unique_ptr<PiAdmin> machine{new (std::nothrow) PiAdmin(*m_pNetwork, *m_pMeters, *m_pSound)};
+  const std::unique_ptr<PiAdmin> machine{new (std::nothrow) PiAdmin(*m_pNetwork, *m_pMeters, *m_pSound, m_nStartsRead)};
   if (!machine) {
     LogLine(kAdminLogSource, LogError) << "No memory for the HTTP admin";
     return;
@@ -55,7 +80,6 @@ void AdminTask::Run() {
   admin::PublishPasswordRequestAvailability(true);
 
   const ClockTicks started = ClockNow();
-  bool proven = false;
   PublishClaimCode(machine->ClaimCode());
   double code_published = Seconds(started);
   for (;;) {
@@ -68,14 +92,7 @@ void AdminTask::Run() {
       PublishClaimCode(machine->ClaimCode());
       code_published = Seconds(now);
     }
-    if (!proven && admin::ProofReached(machine->Handled(), Seconds(now - started))) {
-      // Once, whether or not the write works: a count that stays is only what a restart leaves anyway.
-      proven = true;
-      CardStartsFile starts_file;
-      if (!admin::ResetAdminStarts(starts_file)) {
-        LogLine(kAdminLogSource, LogWarning) << "Cannot reset the count of starts";
-      }
-    }
+    LogSpanStep(machine->ProofStep(Seconds(now - started)));
     if (machine->Sending() || machine->Receiving()) {
       // A step sends one piece of a large body and reads what has arrived of one, so the next step comes as soon as the other tasks have had their turn: a pause after every step would slow the body by that pause times its steps.
       CScheduler::Get()->Yield();

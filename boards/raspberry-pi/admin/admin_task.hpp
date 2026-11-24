@@ -41,8 +41,9 @@ public:
    * @param network Circle's network; it outlives the task.
    * @param meters What the cores keep of the time they wait; they outlive the task.
    * @param sound The Pi's sound, whose output playing the status tells; it outlives the task.
+   * @param starts_read The count of starts the kernel read as it started the admin (`ReadAdminStarts()`).
    */
-  AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound);
+  AdminTask(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &sound, unsigned starts_read);
 
   /**
    * @brief The task's work: waits until the network has its address, makes the admin, listens on the first of `kAdminPorts` that takes it, and steps the admin for ever: every `kAdminStepMilliseconds`, or after a yield to the other tasks while the next piece of an answer waits (`PiAdmin::Sending()`) or a client's bytes arrive (`PiAdmin::Receiving()`).
@@ -52,9 +53,11 @@ public:
    * for one waiting request before each step (`PiAdmin::SetPassword()`), in
    * this task, so the password and the sessions never leave it.
    *
-   * After the admin has answered a request and run `admin::kProofSeconds`, it
-   * writes the count of starts back to `admin::kStartsAfterProof`. It returns, with
-   * the reason logged, if neither port can be listened on.
+   * At every step it tells the admin's spans the time (`PiAdmin::ProofStep()`),
+   * so the count of starts goes back to `admin::kStartsAfterProof` once the
+   * admin has run `admin::kProofSeconds`, and again once its first request has
+   * (`admin::StartProof`). It returns, with the reason logged, if neither port
+   * can be listened on.
    */
   void Run() override;
 
@@ -62,6 +65,7 @@ private:
   CNetSubSystem *m_pNetwork;      ///< Circle's network, from the constructor; never null.
   const PiCoreMeters *m_pMeters;  ///< What the cores keep of the time they wait, from the constructor; never null.
   Pi4Sound *m_pSound = nullptr;   ///< The Pi's sound, from the constructor; `nullptr` only before the constructor sets it.
+  unsigned m_nStartsRead = 0;     ///< The count of starts read at this start, from the constructor; `0` only before the constructor sets it.
 };
 
 /// The task's stack while the admin is left off: `0x4000` bytes, 16 KiB, for a sleep and one write of the counter file.

@@ -133,6 +133,10 @@ void Frame::Tick(double now) {
 
 void Frame::Handle(const Request &request, Answer &answer) {
   ++m_nHandled;
+  if (m_pProof != nullptr) {
+    // A count the card refuses leaves this request uncounted; the request is answered either way.
+    static_cast<void>(m_pProof->Arrives());
+  }
   const http::RequestHead &head = *request.head;
   const bool body_follows = BodyFollows(head);
   if (body_follows) {

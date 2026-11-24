@@ -1,15 +1,18 @@
 /**
  * @file card.hpp
- * @brief The SD card's files and folders on the Pi, through FatFs.
+ * @brief The card's files and folders on the Pi, through FatFs.
  *
- * For the kernel's own files (the settings, the log), the network's look at
- * its Wi-Fi files (`boards/raspberry-pi/network/link.cpp`) and the admin's
- * card stores (`boards/raspberry-pi/admin*`). A path here is a path on the
- * card, from its root (`"/disks/a.img"`); the card's volume (`kVolume`) is
- * added here, which is the one place that names it. The emulator's files go
- * through the C library (circle-newlib) instead. FatFs is built with
- * `FF_FS_REENTRANT`, so these calls are safe on either core; each waits
- * while the other core is in FatFs.
+ * The card is the medium the Pi started from: its SD card, a Compute
+ * Module's eMMC, or a USB stick or SSD (`card_devices.hpp`). This is for the
+ * kernel's own files (the settings, the log), the network's look at its
+ * Wi-Fi files (`boards/raspberry-pi/network/link.cpp`) and the admin's card
+ * stores (`boards/raspberry-pi/admin*`). A path here is a path on the card,
+ * from its root (`"/disks/a.img"`); the card's volume (`Volume()`) is added
+ * here, which is the one place that names it. The emulator's files go
+ * through the C library (circle-newlib), whose paths carry no volume and so
+ * reach FatFs's current drive, which `Mount()` sets to the card. FatFs is
+ * built with `FF_FS_REENTRANT`, so these calls are safe on either core; each
+ * waits while the other core is in FatFs.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -17,6 +20,7 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_STORAGE_CARD_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_STORAGE_CARD_HPP_
 
+#include "boards/raspberry-pi/storage/card_devices.hpp"
 #include "core/storage/fat_stamp.hpp"
 
 #include <fatfs/ff.h>
@@ -29,10 +33,6 @@
 
 namespace prvsly::card {
 
-/// The card's volume, as FatFs names it in a path: `"SD"`, as in
-/// `"SD:/previously.cfg"`. Every call here puts it in front of its path
-/// (`VolumePath()`), and the network hands Circle's Wi-Fi its files with it.
-inline constexpr const char *kVolume = "SD";
 /// The longest name of a file or folder: `255` characters, FatFs's long
 /// file names. `Entry::name` holds that many and a NUL.
 inline constexpr std::size_t kNameLengthMax = 255;
@@ -101,18 +101,36 @@ struct Space {
 };
 
 /**
- * @brief Mounts the card's volume now rather than on first use; core 0, at
- *        start, once the card's device is up.
+ * @brief Mounts a storage's volume as the card, now rather than on first
+ *        use; core 0, at start, once the storage's device is up and before
+ *        the other cores run.
  *
- * The kernel mounts it before it reads the settings (`Kernel::StartCard` in
- * `boards/raspberry-pi/kernel/pi_kernel.cpp`), and stops its start with
- * `"Cannot start the SD card's file system"` if it can't.
+ * The kernel tries each storage `DevicesToTry()` names until one mounts
+ * (`Kernel::OpenCard` in `boards/raspberry-pi/kernel/pi_kernel.cpp`), before
+ * it reads the settings, and stops its start if none does. From then on
+ * every call here, and every path of the C library without a volume, reaches
+ * that storage's volume.
  *
  * @param file_system FatFs's state for the volume, which lives as long as
- *        the Pi runs.
+ *        the Pi runs. A failed mount leaves it unregistered, so the next
+ *        storage can take it.
+ * @param device The storage; its volume (`VolumeOf()`) becomes `Volume()`
+ *        and FatFs's current drive.
  * @return `Result::Ok`, or why not.
  */
-Result Mount(FATFS &file_system);
+Result Mount(FATFS &file_system, Device device);
+
+/**
+ * @brief The card's volume, as FatFs names it in a path, as in
+ *        `"USB:/previously.cfg"`.
+ *
+ * Every call here puts it in front of its path (`VolumePath()`), and the
+ * network hands Circle's Wi-Fi its files with it.
+ *
+ * @return The volume of the storage `Mount()` was last given: `kSdVolume`
+ *         or `kUsbVolume`; `kSdVolume` before the first `Mount()`.
+ */
+const char *Volume();
 
 /** @brief A file on the card; closed when it goes. */
 class File {
@@ -277,7 +295,7 @@ Result FreeSpace(Space &space);
 
 /**
  * @brief A path on the card as FatFs names it, with the card's volume:
- *        `"SD:"` and the path.
+ *        `Volume()`, a `:` and the path, as in `"SD:/disks/a.img"`.
  * @param path The path on the card, from its root; empty for its root.
  * @param out Where the name and its NUL go, any size; every call here passes
  *        `kPathBytes`.

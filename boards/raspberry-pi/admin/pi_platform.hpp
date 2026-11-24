@@ -48,7 +48,7 @@ public:
 
   /**
    * @brief Where the emulator's configuration is.
-   * @return `PRVSLY_NEXT_CONFIG_FILE` in the `root` setting's folder, with the card's volume, such as `SD:/previous.cfg`, as it was when the platform was made; empty if that path does not fit `card::kPathBytes`.
+   * @return `PRVSLY_NEXT_CONFIG_FILE` in the `root` setting's folder, such as `/previous.cfg` with the default root, or `SD:/next/previous.cfg` with a root that names a volume, as it was when the platform was made; empty if that path does not fit `card::kPathBytes`.
    */
   [[nodiscard]] std::string_view ConfigPath() const override { return m_ConfigPath.data(); }
 

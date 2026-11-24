@@ -171,7 +171,9 @@ $(OUT)/tests/circle/cputhrottle_fan_pin_test: tests/circle/cputhrottle_fan_pin_t
 # stand-ins of tests/circle/memory_stubs/, which come before the other stubs.
 # memory64.cpp sets the MMU's registers with AArch64 instructions, so the
 # test builds only on an AArch64 host; there it runs without the MMU, and
-# nothing of that code runs.
+# nothing of that code runs. Circle's develop holds the 64-bit sizes itself;
+# its unittest/memory-sizes checks neither the boards' options, nor the high
+# heap's start, nor GetMemSize(), which the admin reports, so this test stays.
 CIRCLE_MEMORY_FLAGS := -Itests/circle/memory_stubs $(CIRCLE_TEST_FLAGS)
 CIRCLE_MEMORY_HEADERS := $(wildcard tests/circle/memory_stubs/circle/*.h)
 CIRCLE_MEMORY_OBJECTS := $(OUT)/tests/circle/memory64.o $(CIRCLE_ASSERT_OBJECT)

@@ -342,6 +342,7 @@ export const de = {
   "ask.board.reboot": "Den Raspberry Pi neu starten?",
   "ask.board.poweroff": "Den Raspberry Pi ausschalten?",
   "ask.board.order": "NeXTSTEP wird zuerst über den Ausschalter heruntergefahren. Der Pi wartet darauf, weil ein Neustart unter einem laufenden Emulator dasselbe anrichtet wie das Abschalten mitten im Schreiben.",
+  "ask.board.poweroff-no-return": "Der Pi bleibt aus, bis die Stromversorgung getrennt und wiederhergestellt wird. Der Admin ist bis dahin nicht erreichbar.",
   "ask.board.loss": "Nicht gespeicherte Arbeit in laufenden Programmen geht dabei verloren.",
 
   /* --- the board underneath --------------------------------------------- */

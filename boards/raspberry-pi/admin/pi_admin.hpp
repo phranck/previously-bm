@@ -208,7 +208,7 @@ private:
   std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the files, the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's, the dimension ROM's, the kernel's, discovery, UTCP, the test loop's.
   /// What the sets offer the page, the status's last part and a member of the setup: made after the sets, so its span is of an array that is there, while the status's parts and the disks hold its address from before and read it only at a request.
   admin::Capabilities m_Capabilities;
-  CardStartsFile m_StartsFile;                 ///< The start counter on the card, which the frame clears before a restart it asks for.
+  CardStartsFile m_StartsFile;                 ///< The start counter on the card, which `m_Proof` writes.
   admin::StartProof m_Proof;                   ///< This run's spans, which write the start counter as they open and are proven.
   admin::Frame m_Frame;                        ///< Decides about the requests.
   CircleListener m_Listener;                   ///< The listening socket.

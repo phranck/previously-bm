@@ -54,7 +54,7 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
 #endif
       m_Capabilities(m_RouteSets),
       m_Proof(m_StartsFile, starts_read),
-      m_Frame(m_Platform, m_Workspace.Bytes().empty() ? nullptr : &m_Password, m_Sessions, m_Attempts, m_RouteSets, &m_StartsFile, &m_KernelStore, &m_Proof),
+      m_Frame(m_Platform, m_Workspace.Bytes().empty() ? nullptr : &m_Password, m_Sessions, m_Attempts, m_RouteSets, &m_KernelStore, &m_Proof),
       m_Listener(network),
       m_Server(m_Frame, m_Log, m_Listener) {
   if (!HasPassword()) {

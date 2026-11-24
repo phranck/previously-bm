@@ -118,12 +118,7 @@ bool Frame::RouteTakesBody(http::Method method, std::string_view path) const {
 
 bool Frame::Serves(http::Method method, std::string_view path) const { return OwnRouteOf(method, path) != OwnRoute::kNone || IsRegistered(m_Routes, method, path); }
 
-void Frame::Power(PowerAction action) {
-  if (m_pStarts != nullptr) {
-    static_cast<void>(ResetAdminStarts(*m_pStarts));  // A count that stays is what a crash would leave; the restart goes ahead either way.
-  }
-  m_pPlatform->Power(action);
-}
+void Frame::Power(PowerAction action) { m_pPlatform->Power(action); }
 
 void Frame::Tick(double now) {
   for (Routes *routes : m_Routes) {

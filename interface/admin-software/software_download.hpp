@@ -134,15 +134,24 @@ public:
 
   /**
    * @brief Downloads the image `Start()` started, and keeps it where it is whole; nothing where no download runs.
+   *
+   * The download stays marked running, without an outcome, until `Finish()`,
+   * so the task that runs it can log the report first: a new download asked
+   * for while that log line is written is refused as `download.busy` rather
+   * than finding the task still busy and running in the admin's own task.
    * @param transport The board's DNS and TLS.
    * @return What the board logs of it: the host, the last status and the outcome, never a body.
    */
   DownloadReport Run(fetch::Transport &transport);
 
+  /** @brief Ends the download `Run()` ran: marks it no longer running and gives it its outcome; nothing where none ran. */
+  void Finish();
+
 private:
   DiscStore *m_pStore;                    ///< Where the images land; never null.
   std::optional<DownloadState> m_State{};  ///< The download running or last run; none at the start.
   SoftwareEntry m_Entry{};                 ///< The entry of the download running or last run; the default entry at the start.
+  std::optional<DownloadTold> m_Ended{};   ///< How the download `Run()` ran ended, until `Finish()` publishes it; none by default.
 };
 
 }  // namespace prvsly::admin

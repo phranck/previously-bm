@@ -460,6 +460,8 @@ void SoftwareRoutes::AnswerDownload(const json::Value &body, Answer &answer) {
 void SoftwareRoutes::Download() {
   const DownloadReport report = m_Downloads.Run(DownloadTransport());
   Log("Software download from " + report.host + ": status " + std::to_string(report.status) + ", " + std::string{report.outcome});
+  // Last, after the log line that may yield, and nothing between this and the job's end does, so a new download is never begun on a runner still busy with this one.
+  m_Downloads.Finish();
 }
 
 void SoftwareRoutes::WriteListing(json::Writer &body, const SoftwareOverlay &overlay) {

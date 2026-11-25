@@ -262,9 +262,16 @@ DownloadReport SoftwareDownloads::Run(fetch::Transport &transport) {
     }
   }
   report.outcome = outcome.reason;
-  m_State->running = false;
-  m_State->outcome = std::move(outcome);
+  m_Ended = std::move(outcome);
   return report;
+}
+
+void SoftwareDownloads::Finish() {
+  if (m_State && m_State->running && m_Ended) {
+    m_State->running = false;
+    m_State->outcome = std::move(m_Ended);
+    m_Ended.reset();
+  }
 }
 
 }  // namespace prvsly::admin

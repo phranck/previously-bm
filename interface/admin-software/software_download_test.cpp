@@ -190,6 +190,7 @@ std::optional<DownloadTold> Downloaded(MemoryDiscStore &store, MemoryTransport &
     return std::nullopt;
   }
   static_cast<void>(downloads.Run(transport));
+  downloads.Finish();
   return downloads.State() ? downloads.State()->outcome : std::nullopt;
 }
 
@@ -209,6 +210,12 @@ void TestADiscLandsUnderItsIdentifier() {
   const DownloadTold said = downloads.Start(AnEntry());
   Check(ToldText(said) == R"({"reason":"download.started","name":"NeXTSTEP 3.3 Developer"})", kName, "a disc's download starts");
   const prvsly::admin::DownloadReport report = downloads.Run(transport);
+  SoftwareEntry another = AnEntry();
+  another.identifier = "another-disc";
+  Check(downloads.State() && downloads.State()->running && !downloads.State()->outcome &&
+            downloads.Start(another).reason == prvsly::admin::kReasonDownloadBusy,
+        kName, "until it is finished, the download still runs and a second one is busy");
+  downloads.Finish();
   Check(store.Names() == std::vector<std::string>{std::string{kImageName}} && KeptText(store, kImageName) == Body(), kName,
         "the image lands under its entry's identifier, whole");
   Check(StateText(downloads.State()) == R"({"entry":"nextstep-3.3-developer","done":16384,"of":16384,"running":false,)"
@@ -253,6 +260,7 @@ void TestAnAnswerThatRunsOn() {
     SoftwareDownloads downloads(*RoomyStore(store));
     static_cast<void>(downloads.Start(AnEntry()));
     static_cast<void>(downloads.Run(transport));
+    downloads.Finish();
     const std::optional<DownloadState> &state = downloads.State();
     Check(store.Names().empty(), kName, "an answer that runs on is not kept");
     Check(state && state->outcome && state->outcome->got == Body().size() + 1 && state->done <= Body().size(), kName,

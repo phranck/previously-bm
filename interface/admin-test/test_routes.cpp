@@ -9,6 +9,7 @@
 
 #include "core/numbers/whole_number.hpp"
 #include "core/profiler/recording.hpp"
+#include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-http/query.hpp"
 #include "interface/admin-http/request_head.hpp"
@@ -34,6 +35,7 @@ constexpr std::string_view kPathMouse = "/api/test/mouse";    ///< `POST`: the m
 constexpr std::string_view kPathCard = "/api/test/card";      ///< `POST`: the test card.
 constexpr std::string_view kPathRemoveWifi = "/api/test/remove-wifi";  ///< `POST`: removes the Wi-Fi file.
 constexpr std::string_view kPathRemoveDisc = "/api/test/remove-disc";  ///< `POST`: deletes a downloaded CD image.
+constexpr std::string_view kPathRemoveSystem = "/api/test/remove-system";  ///< `POST`: deletes the disk a fetch of a system wrote.
 constexpr std::string_view kPathLog = "/api/test/log";        ///< `GET`: the log.
 constexpr std::string_view kPathClaimCode = "/api/test/claim-code";  ///< `GET`: the claim code the screen shows.
 constexpr std::string_view kPathProfileStart = "/api/test/profile-start";  ///< `POST`: starts a profile.
@@ -41,7 +43,7 @@ constexpr std::string_view kPathProfileStop = "/api/test/profile-stop";    ///< 
 constexpr std::string_view kPathProfile = "/api/test/profile";             ///< `GET`: the stopped recording.
 constexpr std::string_view kPathFirmwareConfig = "/api/test/firmware-config";  ///< `GET`: the card's `config.txt`; `POST`: replaces it.
 constexpr std::string_view kKeyCode = "code";                 ///< The key of the claim code in its answer.
-constexpr std::string_view kKeyName = "name";                 ///< The key of the image's file name, in the query of a removal of a disc.
+constexpr std::string_view kKeyName = "name";                 ///< The key of what a removal removes, in its query: the image's file name for a disc, the system's identifier for a system.
 constexpr std::string_view kKeyPeriodUs = "period_us";        ///< The key of the time between two samples, in the query of a start and in a stop's answer.
 constexpr std::string_view kKeySecondsHeld = "seconds_held";  ///< The key of the seconds a stopped recording holds, in a stop's answer.
 constexpr std::string_view kKeyBytes = "bytes";               ///< The key of a stopped recording's size, in a stop's answer.
@@ -76,6 +78,16 @@ constexpr std::string_view kReasonRemoveDiscName = "test.remove-disc-name";
 constexpr std::string_view kReasonNoDisc = "test.no-disc";
 /// The reason of a disc the card would not delete: answered `503`.
 constexpr std::string_view kReasonDiscNotRemoved = "test.disc-not-removed";
+/// The reason of a removal of a system with a body, or with a query of another parameter than one `name`: answered `400`.
+constexpr std::string_view kReasonRemoveSystemQuery = "test.remove-system-query";
+/// The reason of a name that is no known system's identifier (`FindSystem()`): answered `400`.
+constexpr std::string_view kReasonRemoveSystemName = "test.remove-system-name";
+/// The reason of a removal of a system whose fetched disk the card does not hold: answered `404`.
+constexpr std::string_view kReasonNoSystem = "test.no-system";
+/// The reason of a removal of a system whose disk is in one of the NeXT's drives: answered `409`.
+constexpr std::string_view kReasonSystemInADrive = "test.system-in-a-drive";
+/// The reason of a system's disk the card would not delete: answered `503`.
+constexpr std::string_view kReasonSystemNotRemoved = "test.system-not-removed";
 /// The reason of a request of the profile's routes with a body, which none of them takes: answered `400`.
 constexpr std::string_view kReasonProfileBody = "test.profile-body";
 /// The reason of a query the route does not take, any at all for a stop and a download: answered `400`.
@@ -176,6 +188,20 @@ bool RefusedForQuery(const Request &request, Answer &answer, std::string_view re
 }
 
 /**
+ * @brief The name a removal asks for: the query's one `name`, decoded as a form writes it (`http::FormDecoded()`).
+ * @param request The request.
+ * @return The decoded name; `std::nullopt` for a request with a body, or with a query of another parameter than one `name`.
+ */
+std::optional<std::string> NameAsked(const Request &request) {
+  const std::string_view query = request.head->query;
+  const std::optional<std::string_view> value = query.find(kParameterSeparator) == std::string_view::npos ? http::QueryValue(query, kKeyName) : std::nullopt;
+  if (!request.body.empty() || !value) {
+    return std::nullopt;
+  }
+  return http::FormDecoded(*value);
+}
+
+/**
  * @brief Whether a name names a file in the Discs folder and nothing outside it.
  * @param name The name, decoded from the query.
  * @return `true` unless it is empty, holds one of `kPathSeparators`, or holds `kParentStep`.
@@ -219,7 +245,7 @@ RouteAccess TestRoutes::AccessOf(http::Method method, std::string_view path) con
     return RouteAccess::kPublic;
   }
   const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig);
-  const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemoveDisc ||
+  const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemoveDisc || path == kPathRemoveSystem ||
                                                          path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig);
   return is_get || is_post ? RouteAccess::kSession : RouteAccess::kNone;
 }
@@ -390,19 +416,17 @@ void TestRoutes::ReplaceFirmwareConfig(const Request &request, Answer &answer) {
 }
 
 void TestRoutes::RemoveDisc(const Request &request, Answer &answer) {
-  const std::string_view query = request.head->query;
-  const std::optional<std::string_view> value = query.find(kParameterSeparator) == std::string_view::npos ? http::QueryValue(query, kKeyName) : std::nullopt;
-  if (!request.body.empty() || !value) {
+  const std::optional<std::string> name = NameAsked(request);
+  if (!name) {
     answer.Refuse(http::kStatusBadRequest, kReasonRemoveDiscQuery);
     return;
   }
   // The separators are looked for in the decoded name, so `%2F` is one as much as `/`.
-  const std::string name = http::FormDecoded(*value);
-  if (!IsDiscName(name)) {
+  if (!IsDiscName(*name)) {
     answer.Refuse(http::kStatusBadRequest, kReasonRemoveDiscName);
     return;
   }
-  switch (m_pMachine->RemoveDisc(name)) {
+  switch (m_pMachine->RemoveDisc(*name)) {
     case DiscRemoval::kRemoved:
       answer.Succeed();
       break;
@@ -411,6 +435,33 @@ void TestRoutes::RemoveDisc(const Request &request, Answer &answer) {
       break;
     case DiscRemoval::kFailed:
       answer.Refuse(http::kStatusUnavailable, kReasonDiscNotRemoved);
+      break;
+  }
+}
+
+void TestRoutes::RemoveSystem(const Request &request, Answer &answer) {
+  const std::optional<std::string> name = NameAsked(request);
+  if (!name) {
+    answer.Refuse(http::kStatusBadRequest, kReasonRemoveSystemQuery);
+    return;
+  }
+  const KnownSystem *system = FindSystem(*name);
+  if (system == nullptr) {
+    answer.Refuse(http::kStatusBadRequest, kReasonRemoveSystemName);
+    return;
+  }
+  switch (m_pMachine->RemoveSystem(*system)) {
+    case SystemRemoval::kRemoved:
+      answer.Succeed();
+      break;
+    case SystemRemoval::kAbsent:
+      answer.Refuse(http::kStatusNotFound, kReasonNoSystem);
+      break;
+    case SystemRemoval::kInADrive:
+      answer.Refuse(http::kStatusConflict, kReasonSystemInADrive);
+      break;
+    case SystemRemoval::kFailed:
+      answer.Refuse(http::kStatusUnavailable, kReasonSystemNotRemoved);
       break;
   }
 }
@@ -432,6 +483,8 @@ void TestRoutes::Handle(const Request &request, Answer &answer) {
     Respond(m_pMachine->RemoveWifi(), answer);
   } else if (path == kPathRemoveDisc) {
     RemoveDisc(request, answer);
+  } else if (path == kPathRemoveSystem) {
+    RemoveSystem(request, answer);
   } else if (path == kPathProfileStart) {
     StartProfile(request, answer);
   } else if (path == kPathProfileStop) {

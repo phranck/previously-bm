@@ -1,6 +1,6 @@
 /**
  * @file test_routes.hpp
- * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file and of a downloaded CD image, the firmware settings read and replaced, and a profile started, stopped and handed over.
+ * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of a downloaded CD image and of a fetched system's disk, the firmware settings read and replaced, and a profile started, stopped and handed over.
  *
  * They let anyone signed in operate NeXTSTEP, so a release never has them
  * (`docs/adr/0007`). Every route needs a session; the
@@ -17,6 +17,7 @@
  * | `POST /api/test/card?show`            | The test card (`TestMachine::Card()`).                 |
  * | `POST /api/test/remove-wifi`          | Removes the Wi-Fi file (`TestMachine::RemoveWifi()`).  |
  * | `POST /api/test/remove-disc?name`     | Deletes a downloaded CD image (`TestMachine::RemoveDisc()`). |
+ * | `POST /api/test/remove-system?name`   | Deletes the disk a fetch of a system wrote (`TestMachine::RemoveSystem()`). |
  * | `GET /api/test/log`                   | The log as plain text (`TestMachine::OpenLog()`).      |
  * | `GET /api/test/claim-code`            | `{"code":"..."}`, the claim code the screen shows (`TestMachine::ClaimCode()`); without a session. |
  * | `GET /api/test/firmware-config`       | The card's `config.txt` as plain text (`TestMachine::OpenFirmwareConfig()`). |
@@ -59,6 +60,20 @@
  * | `400`  | `test.remove-disc-name`   | An empty name, one with `/` or `\`, and one with `..`.         |
  * | `404`  | `test.no-disc`            | A name the folder holds no file of.                            |
  * | `503`  | `test.disc-not-removed`   | A file the card would not delete.                              |
+ *
+ * A removal of a system deletes the disk a fetch of it wrote,
+ * `/disks/<identifier>.dd` (`NamedDiskPath()`), so a check that fetched a
+ * system leaves the card as it found it. The admin of a release has no route
+ * that deletes a system. `name` is the system's identifier, such as
+ * `nextstep-2.2`, decoded as for a disc. The refusals:
+ *
+ * | Status | Reason                      | When                                                         |
+ * |--------|-----------------------------|--------------------------------------------------------------|
+ * | `400`  | `test.remove-system-query`  | A body, or a query of another parameter than one `name`.     |
+ * | `400`  | `test.remove-system-name`   | A name that is no known system's identifier (`FindSystem()`). |
+ * | `404`  | `test.no-system`            | A system whose fetched disk the card does not hold.          |
+ * | `409`  | `test.system-in-a-drive`    | A disk in one of the NeXT's drives, which stays.             |
+ * | `503`  | `test.system-not-removed`   | A disk the card would not delete.                            |
  *
  * A new `config.txt` is the request's body, at most `kConfigBytesMax` bytes,
  * with the layout a kernel install needs (`CardConfigReady()` in
@@ -145,6 +160,13 @@ private:
    * @param answer Where the answer goes: `{"ok":true}` once the image is gone, or a refusal of the file's table.
    */
   void RemoveDisc(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/test/remove-system?name`.
+   * @param request The request, whose query is one `name` and which has no body.
+   * @param answer Where the answer goes: `{"ok":true}` once the disk is gone, or a refusal of the file's table.
+   */
+  void RemoveSystem(const Request &request, Answer &answer);
 
   /**
    * @brief Answers `GET /api/test/screen`.

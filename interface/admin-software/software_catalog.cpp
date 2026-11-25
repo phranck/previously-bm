@@ -14,16 +14,20 @@
 #include "core/text/utf8.hpp"
 #include "interface/admin-crypto/sha256.hpp"
 #include "interface/admin-disks/known_systems.hpp"
+#include "interface/admin-fetch/web_address.hpp"
 #include "interface/admin-json/json_text.hpp"
 #include "interface/admin-json/json_values.hpp"
+#include "interface/admin-software/archive_hosts.hpp"
 #include "interface/admin-software/software_reasons.hpp"
-#include "interface/admin-software/web_address.hpp"
 
 #include <algorithm>
 #include <memory>
 #include <utility>
 
 namespace prvsly::admin {
+
+using fetch::ReadWebAddress;
+using fetch::WebAddress;
 
 namespace {
 

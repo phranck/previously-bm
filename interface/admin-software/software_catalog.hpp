@@ -219,7 +219,7 @@ struct SoftwareChange {
  * @brief Which fields of an entry break their rule, as the Python admin's `software.problems()`.
  *
  * The rules are those of `software.py`, read with stricter addresses
- * (`ReadWebAddress()`): an identifier of `kIdentifierCharactersMax`, a name
+ * (`fetch::ReadWebAddress()`): an identifier of `kIdentifierCharactersMax`, a name
  * of one line, a description, a group, a version that is empty or one line,
  * one to `kKnownSystems.size()` known systems, an address, a size above `0`
  * and at most `kSoftwareBytesMax`, an algorithm and a digest of its digits, a
@@ -243,7 +243,7 @@ struct SoftwareChange {
 /**
  * @brief The host an entry is downloaded from, which the Info window shows as where it comes from.
  * @param entry The entry.
- * @return The host of its address in lowercase; empty where the address is no address `ReadWebAddress()` takes.
+ * @return The host of its address in lowercase; empty where the address is no address `fetch::ReadWebAddress()` takes.
  */
 [[nodiscard]] std::string SourceOf(const SoftwareEntry &entry);
 

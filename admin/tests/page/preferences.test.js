@@ -45,14 +45,14 @@ test("the module up before a reload is up after it", async () => {
 
   assert.equal(chosenModule(), "updates");
   assert.equal(document.getElementById("updates-page").hidden, false);
-  assert.equal(document.getElementById("languages").hidden, true);
+  assert.equal(document.getElementById("languages-page").hidden, true);
 });
 
 for (const name of ["printing", "toString"]) test(`a kept ${name}, which is no module, starts on Localization`, async () => {
   await loaded(JSON.stringify(name));
 
   assert.equal(chosenModule(), "localization");
-  assert.equal(document.getElementById("languages").hidden, false);
+  assert.equal(document.getElementById("languages-page").hidden, false);
   /* The markup starts on Localization as well, but without its name, which
      only showing the module writes. */
   assert.notEqual(document.getElementById("module-name").textContent.trim(), "");

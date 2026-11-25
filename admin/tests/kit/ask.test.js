@@ -195,12 +195,14 @@ test("Return while an input method is still composing answers nothing", async ()
   assert.equal(await answer, null);
 });
 
-/** @returns {any} A panel on the desk, asking for a password. */
-function asking(field = true) {
+/** @returns {Promise<any>} A panel on the desk, asking for a password once the
+ *  question stands. */
+async function asking(field = true) {
   const panel = /** @type {any} */ (lay("<nx-ask></nx-ask>"));
   const question = { name: "Password", text: ["Type it."], confirm: "Set", cancel: "Cancel" };
   if (field) panel.askFor({ ...question, secret: true });
   else panel.ask(question);
+  await opened();
   return panel;
 }
 
@@ -219,14 +221,14 @@ function pressOn(element) {
   return event;
 }
 
-test("the field has the focus the moment the panel asks", () => {
-  const panel = asking();
+test("the field has the focus the moment the panel asks", async () => {
+  const panel = await asking();
 
   assert.equal(fieldHasTheFocus(panel), true);
 });
 
-test("a press on the panel's text leaves the focus in the field", () => {
-  const panel = asking();
+test("a press on the panel's text leaves the focus in the field", async () => {
+  const panel = await asking();
 
   const event = pressOn(panel.parts.lines);
 
@@ -234,14 +236,14 @@ test("a press on the panel's text leaves the focus in the field", () => {
   assert.equal(fieldHasTheFocus(panel), true);
 });
 
-test("a press on a button is the button's", () => {
-  const panel = asking();
+test("a press on a button is the button's", async () => {
+  const panel = await asking();
 
   assert.equal(pressOn(panel.parts.safe).defaultPrevented, false);
 });
 
-test("coming back to the window puts the focus back into the field", () => {
-  const panel = asking();
+test("coming back to the window puts the focus back into the field", async () => {
+  const panel = await asking();
   panel.parts.entry.blur();
 
   dispatchEvent(new Event("focus"));
@@ -249,8 +251,8 @@ test("coming back to the window puts the focus back into the field", () => {
   assert.equal(fieldHasTheFocus(panel), true);
 });
 
-test("a panel without a field keeps nothing", () => {
-  const panel = asking(false);
+test("a panel without a field keeps nothing", async () => {
+  const panel = await asking(false);
 
   assert.equal(pressOn(panel.parts.lines).defaultPrevented, false);
 });

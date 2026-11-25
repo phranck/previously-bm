@@ -181,6 +181,11 @@ $(OBJS): | $(PREVIOUS_HEADERS_MADE)
 # not zlib's.
 $(OBJ)/core/png/%.o: CPPFLAGS += -isystem $(ZLIB)
 
+# The disk systems' archives are read with the LZMA SDK's decoder and checked
+# with zlib's CRC-32, both in Previous's library; their headers are included
+# as a system's for the same reason (interface/admin-setup/).
+$(OBJ)/interface/admin-setup/%.o: CPPFLAGS += $(LZMA_SDK_INCLUDE) -isystem $(ZLIB)
+
 # The menu's drawing includes stb_truetype's header as a system's, so its
 # code is held to its own standard and not the bar's (interface/nextstep/truetype.cpp).
 $(OBJ)/interface/nextstep/%.o: CPPFLAGS += -isystem third_party/stb

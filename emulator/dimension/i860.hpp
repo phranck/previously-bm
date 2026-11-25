@@ -181,8 +181,19 @@ public:
   /** @brief Restores the reset state, including CS8 execution. */
   void Reset();
 
-  /** @brief Executes one aligned 64-bit instruction pair, including trap and interrupt handling. */
+  /** @brief Executes one aligned 64-bit instruction pair, including trap and interrupt handling: `RunCycles(1)`. */
   void RunCycle();
+
+  /**
+   * @brief Executes `count` aligned 64-bit instruction pairs in a row, as many calls of `RunCycle()` would.
+   *
+   * The pause is looked at once, before the first pair: a paused core executes none. Only the thread that runs the
+   * core pauses it between batches (`Pause()`), so this answers as a test before each pair would. Every pair counts
+   * (`CyclesRun()`) as it executes.
+   *
+   * @param count How many pairs: `0` or less executes none.
+   */
+  void RunCycles(int count);
 
   /** @brief Changes the external interrupt level. @param active Whether INT is asserted. */
   void SetExternalInterrupt(bool active);
@@ -450,6 +461,8 @@ private:
   void SetDirbase(std::uint32_t value);
   /** @brief Advances the execution-side DIM state at a pair boundary. Every cycle calls it, so it is inline in the core's source. */
   inline void DimSwitch();
+  /** @brief Executes one aligned 64-bit instruction pair of a running core and counts it, with its traps and the external interrupt. `RunCycles()` calls it for each pair, so it is inline in the core's source. */
+  inline void StepPair();
   /** @brief Enters the trap vector and saves the architectural state. @param savepc The PC to save in FIR unless a delay slot has its own. */
   void HandleTrap(std::uint32_t savepc);
   /** @brief Restores the execution-side DIM state when `bri` returns. */
@@ -800,6 +813,8 @@ private:
    *        `I860Fault::kUnknownInstruction` (`RaiseFault()`) and makes the trap pending (`TRAP_NORMAL`).
    */
   void unrecog_opcode();
+  /** @brief Executes an instruction whose primary opcode the i860 lacks: the instruction trap (`unrecog_opcode()`), for the empty entries of `decode_tbl`. @param insn The instruction word, which it does not read. */
+  void insn_unknown(std::uint32_t insn);
   /** @brief Executes `ld.c csrc2,idest`, which copies a control register into an integer register. The first `ld.c` of `fir` after a trap gives the address the trap saved, and every other gives the `ld.c`'s own address and stores it in `fir` (`m_fir_gets_trap_addr`). A register number above that of `epsr` warns on standard error and does nothing. @param insn The instruction word. */
   void insn_ld_ctrl(std::uint32_t insn);
   /** @brief Executes `st.c isrc1,csrc2`, which writes an integer register into a control register and counts as an effect (`Effects()`). It leaves `fir` alone and keeps the bits of `psr`, `epsr` and `fsr` that `m_cregs` names. A write of `dirbase` empties the translation cache (`SetDirbase()`), and one with ITI set also empties the instruction cache and clears ITI in `isrc1` itself. A register number above that of `epsr` warns on standard error and does nothing. @param insn The instruction word. */
@@ -951,9 +966,9 @@ private:
   /** @brief Executes `faddz` and `pfaddz`, which are `insn_faddp()` for 16-bit depth values: `m_merge` gathers the high 16 bits of each 32-bit half of the sum. @param insn The instruction word. */
   void insn_faddz(std::uint32_t insn);
   /**
-   * @brief Executes one instruction through `decode_tbl`, or through `decode_escape()` for what that table leaves, unless
-   *        the fetch of its pair trapped (`m_exiting_ifetch`). Every instruction comes through it, so it is inline in the
-   *        decoder.
+   * @brief Executes one instruction through its entry in `decode_tbl`, unless the fetch of its pair trapped
+   *        (`m_exiting_ifetch`). Every entry executes something, so this is one load and one call. Every instruction
+   *        comes through it, so it is inline in the decoder.
    * @param insn The instruction word.
    */
   inline void decode_exec(std::uint32_t insn);
@@ -1063,14 +1078,31 @@ private:
    */
   double get_fval_from_optype_d(std::uint32_t insn, int optype);
 
-  /** @brief A pointer to one MAME instruction implementation. */
+  /** @brief A pointer to one MAME instruction implementation, a member of the core. */
   typedef void (NdI860::*insn_func)(std::uint32_t);
+  /**
+   * @brief A plain function that executes one instruction on a core: what a decode table holds.
+   *
+   * A plain pointer is called with one load and one branch, where a pointer to a member also has to be adjusted and
+   * tested for a virtual function first. Every instruction is called through one (`decode_exec()`).
+   */
+  typedef void (*insn_exec_func)(NdI860 &core, std::uint32_t insn);
+  /**
+   * @brief Calls the member `Implementation` on `core`: the plain function a decode table holds for it.
+   * @tparam Implementation The instruction's implementation.
+   * @param core The core that executes it.
+   * @param insn The instruction word.
+   */
+  template <insn_func Implementation>
+  static void Execute(NdI860 &core, std::uint32_t insn) {
+    (core.*Implementation)(insn);
+  }
   /** @brief One decode table entry. */
   struct decode_tbl_t {
-    insn_func insn_exec;  ///< The instruction implementation.
-    char flags;           ///< Whether decoding is complete or continues into another table.
+    insn_exec_func insn_exec;  ///< What executes the instruction (`Execute()`), or `nullptr` in a second-level table for a code the i860 lacks.
+    char flags;                ///< `DEC_DECODED` where `insn_exec` is the instruction's own implementation, `DEC_MORE` where it decodes on into a second-level table (`decode_escape()`), and `0` for a code the i860 lacks.
   };
-  /// The first decode table, with an entry for each value of an instruction's six primary opcode bits: its implementation with `DEC_DECODED`, `DEC_MORE` for the floating-point and the core escape formats, which `decode_escape()` decodes on, or no entry for an opcode the i860 lacks, which takes the instruction trap.
+  /// The first decode table, with an entry for each value of an instruction's six primary opcode bits, each of which executes something: the instruction's implementation with `DEC_DECODED`, `decode_escape()` with `DEC_MORE` for the floating-point and the core escape formats, and the instruction trap (`insn_unknown()`) with `0` for an opcode the i860 lacks.
   static const decode_tbl_t decode_tbl[64];
   /// The core escape format's table, by the instruction's low three bits: `calli` and `intovr` have an entry, and `lock`, `unlock` and the codes the i860 lacks have none and take the instruction trap.
   static const decode_tbl_t core_esc_decode_tbl[8];

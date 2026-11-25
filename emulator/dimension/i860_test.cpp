@@ -1240,6 +1240,40 @@ void TestCycleCount() {
   Check(core.CyclesRun() == 3, kName, "the count goes on after a reset");
 }
 
+/** @brief Checks that a batch of cycles executes and counts as many single cycles would, and nothing on a paused core. */
+void TestBatchedCycles() {
+  /// How many pairs the program holds before the illegal instruction that ends it: `3`.
+  constexpr int kPairs = 3;
+  /// The bytes of one pair: `8`.
+  constexpr std::uint32_t kPairBytes = 8;
+  Memory memory;
+  for (std::uint32_t slot = 0; slot < 2 * kPairs; ++slot) {
+    memory.Instruction(kResetPc + (slot * 4), AddImmediate(1, 1, 1));
+  }
+  memory.Instruction(kResetPc + (kPairs * kPairBytes), kIllegalInstruction);
+  NdI860 single{memory};
+  NdI860 batched{memory};
+  single.WriteInteger(1, 0);
+  batched.WriteInteger(1, 0);
+  for (int cycle = 0; cycle < kPairs; ++cycle) {
+    single.RunCycle();
+  }
+  batched.RunCycles(kPairs);
+  Check(batched.CyclesRun() == kPairs && batched.Pc() == single.Pc() && batched.Pc() == kResetPc + (kPairs * kPairBytes) &&
+            batched.ReadInteger(1) == single.ReadInteger(1) && batched.ReadInteger(1) == 2 * kPairs,
+        kName, "a batch executes and counts each pair as single cycles do");
+  batched.RunCycles(0);
+  Check(batched.CyclesRun() == kPairs, kName, "an empty batch executes nothing");
+  batched.Pause(true);
+  batched.RunCycles(kPairs);
+  Check(batched.CyclesRun() == kPairs && batched.Pc() == kResetPc + (kPairs * kPairBytes), kName, "a paused core executes no pair of a batch");
+  batched.Pause(false);
+  single.RunCycle();
+  batched.RunCycles(1);
+  Check(batched.CyclesRun() == kPairs + 1 && batched.Pc() == single.Pc() && batched.Pc() == kResetPc, kName,
+        "a batch takes a trap where a single cycle does");
+}
+
 /** @brief Enters DIM through D bits and checks a delayed call with two delay instructions. */
 void TestDualAndDelayedCall() {
   Memory branch;
@@ -2642,6 +2676,7 @@ int main() {
   TestVideoPages();
   TestResetAndArithmetic();
   TestCycleCount();
+  TestBatchedCycles();
   TestDualAndDelayedCall();
   TestDataEndiannessAndWidths();
   TestWideFloatingPointLayout();

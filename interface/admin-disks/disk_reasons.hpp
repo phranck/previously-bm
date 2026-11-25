@@ -43,11 +43,13 @@ inline constexpr std::string_view kReasonDiscWasAlreadyIn = "disc.was-already-in
 inline constexpr std::string_view kReasonDiscEjected = "disc.ejected";
 /// The drive held nothing already: `disc.was-already-out`, with `machine`.
 inline constexpr std::string_view kReasonDiscWasAlreadyOut = "disc.was-already-out";
-/// A copy is under way: `setup.asked`, with the job as `job`.
+/// A copy or a fetch is under way: `setup.asked`, with the job as `job`.
 inline constexpr std::string_view kReasonSetupAsked = "setup.asked";
+/// `POST /api/setup` named a job the admin does not take: `setup.no-such-job`. Answered `409`.
+inline constexpr std::string_view kReasonNoSuchJob = "setup.no-such-job";
 /// The request named a system there is none of: `setup.no-such-system`. Answered `409`.
 inline constexpr std::string_view kReasonNoSuchSystem = "setup.no-such-system";
-/// A copy is under way already: `setup.one-at-a-time`. Answered `409`.
+/// A copy or a fetch is under way already: `setup.one-at-a-time`. Answered `409`.
 inline constexpr std::string_view kReasonOneAtATime = "setup.one-at-a-time";
 /// The drives' last request has not been taken up yet: `setup.request-refused`. Answered `409`.
 inline constexpr std::string_view kReasonRequestRefused = "setup.request-refused";

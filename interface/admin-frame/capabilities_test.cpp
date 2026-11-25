@@ -1,6 +1,6 @@
 /**
  * @file capabilities_test.cpp
- * @brief Tests what the admin says it offers the page (`capabilities.hpp`): a capability is on exactly where a set of routes registers its route, and the status says so through the frame.
+ * @brief Tests what the admin says it offers the page (`capabilities.hpp`): a capability is on exactly where a set of routes registers its route, the setup's names the jobs that set takes, and the status says so through the frame.
  *
  * The sets are the frame rig's (`frame_rig.hpp`), which has neither route, as
  * no set of this tree has, and a set built here that registers the routes a
@@ -46,12 +46,15 @@ using prvsly::test::Check;
 constexpr const char *kName = "capabilities";
 constexpr std::string_view kKeyCapabilities = "capabilities";  ///< The member the status answers them as.
 constexpr std::string_view kKeyTerminal = "terminal";          ///< Whether the admin has a terminal.
-constexpr std::string_view kKeySetup = "setup";                ///< Whether it takes the Installer's requests.
+constexpr std::string_view kKeySetup = "setup";                ///< The jobs the Installer may ask for.
 constexpr std::string_view kPathStatus = "/api/status";        ///< Where the status is read.
 constexpr std::size_t kMachineSlot = 1;                        ///< Where the rig's sets hold the machine's routes.
 constexpr std::size_t kSpareSlot = 2;                          ///< Where they hold the stream's, which a test may replace.
 constexpr int kStatusNotFound = 404;                           ///< What the frame answers a route no set has.
 constexpr int kStatusOk = 200;                                 ///< What a `ListedRoutes` answers a route it has.
+constexpr std::size_t kJobBytesMax = 32;                       ///< The longest job name `SetupIn()` reads.
+constexpr std::array<std::string_view, 1> kFetchOnly{"fetch"};                ///< The jobs of a set that takes only a system's fetch, as the disks' does.
+constexpr std::array<std::string_view, 2> kFetchAndForget{"fetch", "forget"}; ///< The jobs of a set that takes two.
 
 /** @brief A route a `ListedRoutes` has: its method and its path. */
 struct ListedRoute {
@@ -65,8 +68,9 @@ public:
   /**
    * @brief A set of routes.
    * @param routes The routes it has; neither the span nor the routes are copied, so they outlive the set.
+   * @param jobs The jobs its `POST /api/setup` takes; none by default. Not copied either.
    */
-  explicit ListedRoutes(std::span<const ListedRoute> routes) : m_Routes(routes) {}
+  explicit ListedRoutes(std::span<const ListedRoute> routes, std::span<const std::string_view> jobs = {}) : m_Routes(routes), m_Jobs(jobs) {}
 
   /**
    * @brief Whether the set has a route.
@@ -89,27 +93,61 @@ public:
     answer.Succeed();
   }
 
+  /**
+   * @brief The jobs the set was given.
+   * @return Them; empty by default.
+   */
+  [[nodiscard]] std::span<const std::string_view> SetupJobs() const override { return m_Jobs; }
+
 private:
-  std::span<const ListedRoute> m_Routes;  ///< The routes the set has.
+  std::span<const ListedRoute> m_Routes;     ///< The routes the set has.
+  std::span<const std::string_view> m_Jobs;  ///< The jobs its `POST /api/setup` takes.
 };
 
 /**
- * @brief One capability as a status's body says it.
+ * @brief Whether a status's body says the admin has a terminal.
  * @param body The body, JSON.
- * @param name The capability's member, `kKeyTerminal` or `kKeySetup`.
- * @return Its value; none where the body is no JSON, or has no `capabilities` object or no such boolean in it.
+ * @return The boolean `terminal` of its `capabilities`; none where the body is no JSON, or has no `capabilities` object or no such boolean in it.
  */
-std::optional<bool> CapabilityIn(const std::string &body, std::string_view name) {
+std::optional<bool> TerminalIn(const std::string &body) {
   prvsly::json::Document document;
   if (!document.Parse(body)) {
     return std::nullopt;
   }
   const std::optional<prvsly::json::Value> capabilities = document.Root().Member(kKeyCapabilities);
-  const std::optional<prvsly::json::Value> member = capabilities ? capabilities->Member(name) : std::nullopt;
+  const std::optional<prvsly::json::Value> member = capabilities ? capabilities->Member(kKeyTerminal) : std::nullopt;
   if (!member || (member->GetKind() != prvsly::json::Kind::kTrue && member->GetKind() != prvsly::json::Kind::kFalse)) {
     return std::nullopt;
   }
   return member->GetKind() == prvsly::json::Kind::kTrue;
+}
+
+/**
+ * @brief The jobs a status's body says the Installer may ask for.
+ * @param body The body, JSON.
+ * @return The array `setup` of its `capabilities`, each job joined by `,`, such as `fetch` or an empty text for `[]`; none where the body is no JSON, has no `capabilities` object, or its `setup` is no array of strings.
+ */
+std::optional<std::string> SetupIn(const std::string &body) {
+  prvsly::json::Document document;
+  if (!document.Parse(body)) {
+    return std::nullopt;
+  }
+  const std::optional<prvsly::json::Value> capabilities = document.Root().Member(kKeyCapabilities);
+  const std::optional<prvsly::json::Value> member = capabilities ? capabilities->Member(kKeySetup) : std::nullopt;
+  if (!member || member->GetKind() != prvsly::json::Kind::kArray) {
+    return std::nullopt;
+  }
+  std::string jobs;
+  std::array<char, kJobBytesMax> text{};
+  for (std::size_t index = 0; index < member->Size(); ++index) {
+    const std::optional<prvsly::json::Value> job = member->At(index);
+    const std::optional<std::size_t> length = job ? job->Text(text) : std::nullopt;
+    if (!length) {
+      return std::nullopt;
+    }
+    jobs += (index == 0 ? "" : ",") + std::string(text.data(), *length);
+  }
+  return jobs;
 }
 
 /**
@@ -139,7 +177,7 @@ RigRequest SignedInGet(std::string_view target, const std::string &session) {
 
 void TestNoSetOfThisTreeHasEitherRoute() {
   const Capabilities none({});
-  Check(!none.Terminal() && !none.Setup(), kName, "an admin without sets offers neither");
+  Check(!none.Terminal() && !none.Setup() && none.SetupJobs().empty(), kName, "an admin without sets offers neither");
   Rig rig;
   const Capabilities rigs(rig.route_sets);
   Check(!rigs.Terminal() && !rigs.Setup(), kName, "nor does one whose sets have neither route");
@@ -147,18 +185,23 @@ void TestNoSetOfThisTreeHasEitherRoute() {
 
 void TestOnlyTheRouteItselfTurnsACapabilityOn() {
   constexpr std::array<ListedRoute, 2> kOtherMethods{{{.method = Method::kPost, .path = kPathTerminal}, {.method = Method::kGet, .path = kPathSetup}}};
-  ListedRoutes other_methods(kOtherMethods);
+  ListedRoutes other_methods(kOtherMethods, kFetchAndForget);
   std::array<Routes *, 1> others{&other_methods};
   const Capabilities wrong(others);
-  Check(!wrong.Terminal() && !wrong.Setup(), kName, "a POST of the terminal and a GET of the setup, which the disks have, turn nothing on");
+  Check(!wrong.Terminal() && !wrong.Setup(), kName, "a POST of the terminal and a GET of the setup, which the disks have, turn nothing on, whatever jobs the set names");
   constexpr std::array<ListedRoute, 1> kTerminal{{{.method = Method::kGet, .path = kPathTerminal}}};
   constexpr std::array<ListedRoute, 1> kSetup{{{.method = Method::kPost, .path = kPathSetup}}};
   ListedRoutes terminal(kTerminal);
-  ListedRoutes setup(kSetup);
+  ListedRoutes setup_without_jobs(kSetup);
+  ListedRoutes setup(kSetup, kFetchOnly);
   std::array<Routes *, 2> one{&other_methods, &terminal};
   Check(Capabilities(one).Terminal() && !Capabilities(one).Setup(), kName, "a GET of the terminal in any set turns the terminal on, and only it");
+  std::array<Routes *, 2> empty{&terminal, &setup_without_jobs};
+  Check(!Capabilities(empty).Setup(), kName, "a POST of the setup that takes no job offers none");
   std::array<Routes *, 3> both{&other_methods, &terminal, &setup};
-  Check(Capabilities(both).Terminal() && Capabilities(both).Setup(), kName, "and a POST of the setup turns the setup on");
+  const Capabilities with_both(both);
+  Check(with_both.Terminal() && with_both.Setup() && with_both.SetupJobs().size() == 1 && with_both.SetupJobs().front() == "fetch", kName,
+        "and a POST of the setup offers the jobs its set takes, and only those");
 }
 
 void TestTheStatusSaysWhatTheFrameServes() {
@@ -169,16 +212,16 @@ void TestTheStatusSaysWhatTheFrameServes() {
   rig.route_sets.at(kMachineSlot) = &machine;
   const std::string session = rig.OpenSession();
   const Reply unsupported = Send(rig, SignedInGet(kPathStatus, session));
-  Check(unsupported.status == kStatusOk && CapabilityIn(unsupported.body, kKeyTerminal) == false && CapabilityIn(unsupported.body, kKeySetup) == false, kName,
-        "the status of an admin without the routes says it offers neither");
+  Check(unsupported.status == kStatusOk && TerminalIn(unsupported.body) == false && SetupIn(unsupported.body) == std::string(), kName,
+        "the status of an admin without the routes says it has no terminal and takes no job");
   Check(Send(rig, SignedInGet(kPathTerminal, session)).status == kStatusNotFound && Send(rig, RigPost(kPathSetup, "{}", CookieOf(session))).status == kStatusNotFound, kName,
         "and the frame has neither route");
   constexpr std::array<ListedRoute, 2> kBoth{{{.method = Method::kGet, .path = kPathTerminal}, {.method = Method::kPost, .path = kPathSetup}}};
-  ListedRoutes registered(kBoth);
+  ListedRoutes registered(kBoth, kFetchAndForget);
   rig.route_sets.at(kSpareSlot) = &registered;
   const Reply supported = Send(rig, SignedInGet(kPathStatus, session));
-  Check(CapabilityIn(supported.body, kKeyTerminal) == true && CapabilityIn(supported.body, kKeySetup) == true, kName,
-        "a set registered after the capabilities were made turns both on at the next status");
+  Check(TerminalIn(supported.body) == true && SetupIn(supported.body) == std::string("fetch,forget"), kName,
+        "a set registered after the capabilities were made turns the terminal on and names its jobs at the next status");
   Check(Send(rig, SignedInGet(kPathTerminal, session)).status == kStatusOk && Send(rig, RigPost(kPathSetup, "{}", CookieOf(session))).status == kStatusOk, kName,
         "and the frame serves both routes it says it has");
 }

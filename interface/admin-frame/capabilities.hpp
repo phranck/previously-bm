@@ -7,12 +7,15 @@
  * it says it has them (`admin/interface/app/capabilities.js`). Nothing here is
  * written down by hand: each capability is whether one of the admin's sets of
  * routes has the route it stands on (`IsRegistered()`), so a set that comes to
- * register that route turns its capability on with no other change.
+ * register that route turns its capability on with no other change. The
+ * setup's member is the list of jobs that set's route takes
+ * (`Routes::SetupJobs()`), so the page offers a button for each of them and
+ * for no other.
  *
  * | Member     | Route               | What the page offers with it                                      |
  * |------------|---------------------|-------------------------------------------------------------------|
  * | `terminal` | `GET /api/terminal` | The Terminal, whose login opens a shell session on a WebSocket.   |
- * | `setup`    | `POST /api/setup`   | The Installer's install, update and remove of the emulator, and its fetch and forget of a system. |
+ * | `setup`    | `POST /api/setup`   | The Installer's button for each job named, such as `fetch` for a system's Download; `[]` without the route. |
  *
  * As a `StatusPart` the object writes `capabilities` into `GET /api/status` and
  * every answer that carries the status. `GET /api/setup` and the outcomes that
@@ -37,7 +40,7 @@ namespace prvsly::admin {
 /// The route a shell session is opened on, a `GET` that a WebSocket handshake upgrades: `"/api/terminal"`. A set that registers it turns `terminal` on.
 inline constexpr std::string_view kPathTerminal = "/api/terminal";
 
-/// The Installer's route: `"/api/setup"`. Its `GET` reads what is on the card (`DiskRoutes`), and a set that registers its `POST`, which asks for something to be installed or removed, turns `setup` on.
+/// The Installer's route: `"/api/setup"`. Its `GET` reads what is on the card (`DiskRoutes`), and a set that registers its `POST`, which asks for something to be installed or removed, names the jobs `setup` lists.
 inline constexpr std::string_view kPathSetup = "/api/setup";
 
 /** @brief Whether the admin has a terminal and takes the Installer's requests, read from its sets of routes at every question. */
@@ -56,13 +59,19 @@ public:
   [[nodiscard]] bool Terminal() const;
 
   /**
-   * @brief Whether the admin takes the Installer's requests.
-   * @return `true` if any set has `POST kPathSetup`; `false` otherwise, which is the case of every set in this tree, whose `DiskRoutes` has the `GET` alone.
+   * @brief The jobs the Installer may ask for.
+   * @return The `Routes::SetupJobs()` of the first set that has `POST kPathSetup`; empty where no set has it, as for `DiskRoutes` given no `SystemFetcher`.
    */
-  [[nodiscard]] bool Setup() const;
+  [[nodiscard]] std::span<const std::string_view> SetupJobs() const;
 
   /**
-   * @brief Writes `capabilities` and its object, `{"terminal": Terminal(), "setup": Setup()}`, as a member of an object that is open.
+   * @brief Whether the admin takes any of the Installer's requests.
+   * @return `true` where `SetupJobs()` names one or more; `false` otherwise.
+   */
+  [[nodiscard]] bool Setup() const { return !SetupJobs().empty(); }
+
+  /**
+   * @brief Writes `capabilities` and its object, `{"terminal": Terminal(), "setup": [SetupJobs()...]}`, as a member of an object that is open.
    * @param body The writer, inside the object; it is left there.
    */
   void WriteMember(json::Writer &body) const;

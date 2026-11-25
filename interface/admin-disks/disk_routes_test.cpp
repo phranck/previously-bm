@@ -18,6 +18,7 @@
 #include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-disks/memory_disk_store.hpp"
 #include "interface/admin-disks/release_test_disk.hpp"
+#include "interface/admin-disks/system_fetcher.hpp"
 #include "interface/admin-frame/fixed_platform.hpp"
 #include "interface/admin-frame/json_bodies.hpp"
 #include "interface/admin-frame/folder_part.hpp"
@@ -35,6 +36,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -44,6 +46,9 @@ using prvsly::admin::ConfigurationRoutes;
 using prvsly::admin::DiskRoutes;
 using prvsly::admin::FixedPlatform;
 using prvsly::admin::FolderPart;
+using prvsly::admin::JobRecord;
+using prvsly::admin::KnownSystem;
+using prvsly::admin::SystemFetcher;
 using prvsly::admin::MachineRoutes;
 using prvsly::admin::MemoryDiskStore;
 using prvsly::admin::MemoryMachineStore;
@@ -72,7 +77,40 @@ constexpr std::string_view kMovedDisk = "/disks/OS42_2GB.dd";
 constexpr double kNow = 50.0;
 constexpr int kTicksMax = 100;
 /// What the setup says the rig's two sets offer: no terminal, and no `POST /api/setup`, since the disks have its `GET` alone.
-constexpr std::string_view kNeitherCapability = R"("capabilities":{"terminal":false,"setup":false})";
+constexpr std::string_view kNeitherCapability = R"("capabilities":{"terminal":false,"setup":[]})";
+/// What it says with a fetcher: no terminal, and the one job `fetch`.
+constexpr std::string_view kFetchCapability = R"("capabilities":{"terminal":false,"setup":["fetch"]})";
+/// The ticks a test fetch runs for before it ends.
+constexpr int kFetchTicks = 3;
+
+/** @brief A fetch that writes nothing: it records what it was asked and ends after `kFetchTicks` ticks. */
+class TestFetcher final : public SystemFetcher {
+public:
+  [[nodiscard]] bool Running() const override { return m_Record.running; }
+  [[nodiscard]] const JobRecord *Record() const override { return m_Started ? &m_Record : nullptr; }
+
+  void Start(const KnownSystem *system, std::int64_t started_at, double now, prvsly::next::CardFolder &scratch) override {
+    static_cast<void>(now);
+    static_cast<void>(scratch);
+    m_Started = true;
+    m_Record = JobRecord{.job = prvsly::admin::kJobFetch, .system = system, .step = "system", .started_at = started_at, .running = true};
+    systems.push_back(system);
+    m_TicksLeft = kFetchTicks;
+  }
+
+  void Tick(double now) override {
+    if (m_Record.running && --m_TicksLeft == 0) {
+      m_Record.Succeed(now);
+    }
+  }
+
+  std::vector<const KnownSystem *> systems;  ///< The system of each `Start()`, in order; empty by default.
+
+private:
+  JobRecord m_Record;     ///< The record of the last fetch; no job by default.
+  bool m_Started = false; ///< Whether `Start()` was called; `false` by default.
+  int m_TicksLeft = 0;    ///< The ticks until the fetch ends; `0` by default.
+};
 
 /** @brief An answer, its status, its reason and its whole body. */
 struct Served {
@@ -136,10 +174,16 @@ struct Served {
 
 /** @brief The routes, their machine, their platform and its status, the routes that answer the tree of files with theirs, and what the two sets offer. */
 struct Rig {
+  /**
+   * @brief A rig whose routes have a fetcher or none.
+   * @param fetcher The fetch `POST /api/setup` starts; `nullptr` by default, for routes without that route.
+   */
+  explicit Rig(SystemFetcher *fetcher = nullptr) : routes{store, platform, status, capabilities, fetcher} {}
+
   MemoryDiskStore store;                         ///< The card and the drives.
   FixedPlatform platform;                        ///< The machine's facts.
   MachineRoutes status{platform};                ///< The machine's whole status: its facts alone, as no part is added.
-  DiskRoutes routes{store, platform, status, capabilities};  ///< The routes, which read `capabilities` only at a request.
+  DiskRoutes routes;                             ///< The routes, which read `capabilities` only at a request.
   MemoryMachineStore machines;                   ///< Where the tree's routes find `previous.cfg` and the saved configurations: neither, so Machines holds System alone.
   std::array<FolderPart *, 1> folders{&routes};  ///< The tree's parts: the routes alone.
   ConfigurationRoutes files{machines, folders};  ///< The routes that answer `GET /api/files`.
@@ -406,6 +450,42 @@ void TestOneCopyAtATime() {
   Check(during->Has(R"("finished_at":null)") && finished->Has(R"("do":"restore")") && finished->Has(R"("ok":true)"), kName, "and its record is read through the setup");
 }
 
+void TestTheFetchOfASystem() {
+  TestFetcher fetcher;
+  Rig rig(&fetcher);
+  rig.Fill();
+  rig.store.slots.at(0).inserted = false;
+  Check(rig.routes.AccessOf(Method::kPost, "/api/setup") == RouteAccess::kSession && rig.capabilities.Setup(), kName,
+        "with a fetcher the setup's POST needs a session, and the admin takes installation requests");
+  Check(rig.Serve(Method::kGet, "/api/setup")->Has(kFetchCapability), kName, "and the setup names fetch as the one job it takes");
+  Check(rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch","more":1})")->status == prvsly::http::kStatusBadRequest, kName, "a key it does not take is unreadable");
+  constexpr std::array<std::string_view, 4> kNoJobs{R"({"do":"install","system":"nextstep-3.3"})", R"({"do":"remove"})", R"({"do":1})", R"({"system":"nextstep-3.3"})"};
+  for (const std::string_view body : kNoJobs) {
+    Check(rig.Serve(Method::kPost, "/api/setup", body)->Outcome(409, "setup.no-such-job"), kName, "a job it does not take, or none, is no such job");
+  }
+  Check(rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch","system":"nextstep-9.9"})")->Outcome(409, "setup.no-such-system") &&
+            rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch","system":"../x"})")->Outcome(409, "setup.no-such-system"),
+        kName, "a system there is none of is refused");
+  Check(fetcher.systems.empty(), kName, "and nothing refused starts a fetch");
+  const auto taken = rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch","system":"nextstep-2.2"})");
+  Check(taken->Outcome(200, "setup.asked") && taken->Text("job") == "fetch" && taken->Has(R"("progress":{"do":"fetch","system":"nextstep-2.2")") &&
+            taken->Has(kFetchCapability),
+        kName, "a fetch is taken, and the setup with its record rides along");
+  Check(fetcher.systems.size() == 1 && fetcher.systems.front() == prvsly::admin::FindSystem("nextstep-2.2"), kName, "for the system the request named");
+  Check(rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch","system":"nextstep-3.0"})")->Outcome(409, "setup.one-at-a-time") &&
+            rig.Serve(Method::kPost, "/api/disk/backup", R"({"system":"nextstep-3.3"})")->Outcome(409, "setup.one-at-a-time"),
+        kName, "while it runs neither a second fetch nor a copy is taken");
+  rig.RunTheCopy();
+  Check(!fetcher.Running() && rig.Serve(Method::kGet, "/api/setup")->Has(R"("ok":true)"), kName, "the routes' tick moves the fetch on until it ends");
+  Check(rig.Serve(Method::kPost, "/api/disk/backup", R"({"system":"nextstep-3.3"})")->Outcome(200, "setup.asked"), kName, "then a copy is taken");
+  Check(rig.Serve(Method::kGet, "/api/setup")->Has(R"("progress":{"do":"back-up")"), kName, "and its record, the later, is the setup's progress");
+  Check(rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch"})")->Outcome(409, "setup.one-at-a-time"), kName, "and while the copy runs no fetch is taken");
+  rig.RunTheCopy();
+  Check(rig.Serve(Method::kPost, "/api/setup", R"({"do":"fetch"})")->Outcome(200, "setup.asked") && fetcher.systems.size() == 2 && fetcher.systems.back() == nullptr,
+        kName, "a fetch that names no system is the fetcher's to record as such");
+  Check(rig.Serve(Method::kGet, "/api/setup")->Has(R"("progress":{"do":"fetch")"), kName, "and the newer fetch is the progress again");
+}
+
 void TestEveryKeptBodyHeld() {
   Rig rig;
   for (std::size_t body = 0; body < prvsly::admin::kJsonBodiesMax; ++body) {
@@ -433,6 +513,7 @@ int main() {
   TestTheSystemTheMachineBoots();
   TestTheSystemADiskHoldsWhateverItsName();
   TestOneCopyAtATime();
+  TestTheFetchOfASystem();
   TestEveryKeptBodyHeld();
   return prvsly::test::Finish();
 }

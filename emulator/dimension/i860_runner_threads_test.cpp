@@ -100,7 +100,7 @@ constexpr int kBatchesToRest = 2;
 constexpr int kBatchesToRestAfterEffect = 3;
 /// By how many cycles a grant falls short of two batches in the test of a rest that begins in debt: `4`.
 constexpr int kCyclesShort = 4;
-/// The cycles of each grant that measures a rest's span: four batches, `64`, which divides every span of these tests.
+/// The cycles of each grant that measures a rest's span: four batches, `256`, which divides every span of these tests.
 constexpr int kSpanGrant = 4 * kRunnerBatchCycles;
 /// The batches after which the fingerprint of the board's waiting i860 comes round in the test of a longer loop: `3`.
 constexpr int kLongLoopBatches = 3;
@@ -108,8 +108,9 @@ constexpr int kLongLoopBatches = 3;
 constexpr int kRaceGrants = 20000;
 /// Every how many waits of the emulator's thread one ends without a wake where `ThreadCore::spurious_wakes` says so: `2`, every second.
 constexpr long kSpuriousWaitEvery = 2;
-/// The cycles of a call of `RunHere()` in its test: `100`, six batches and a rest of four cycles, as a slice of the m68k grants about.
-constexpr int kHereCycles = 100;
+/// The cycles of a call of `RunHere()` in its test: six batches and a rest of four cycles, `388`, so that a call runs
+/// whole batches and a part of one.
+constexpr int kHereCycles = (6 * kRunnerBatchCycles) + 4;
 
 /** @brief A wake that stays set for the next wait, as the Pi's event does for a core that was not waiting yet. */
 class Event {

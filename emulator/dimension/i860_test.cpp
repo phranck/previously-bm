@@ -3086,7 +3086,7 @@ void TestTranslatedBlocksAfterRefill() {
 /**
  * @brief Checks that `NdI860::RunBatches()` runs batches as `RunCycles()` runs them one at a time, going on after a
  *        batch with an effect, with translated blocks that cross such a batch end and with the decoded pairs alone, for
- *        calls of 1, 3 and 8 batches of 16 cycles.
+ *        calls of 1, 3 and 8 batches of the runner's cycles (`kRunnerBatchCycles`).
  *
  * `TranslatedProgram()` stores in every round, so a call of it goes on after each batch. `RefilledProgram()` counts in
  * a loop without an effect, so a call of it stops after the first batch, except around its one store and refill.
@@ -3094,8 +3094,8 @@ void TestTranslatedBlocksAfterRefill() {
 void TestBatchesInOneCall() {
   /// How many cycles each run executes: `4000`, as in `TestTranslatedBlocks()`.
   constexpr int kCycles = 4000;
-  /// The cycles of a batch: `16`, the runner's.
-  constexpr int kBatchCycles = 16;
+  /// The cycles of a batch: the runner's, `kRunnerBatchCycles`.
+  constexpr int kBatchCycles = prvsly::dimension::kRunnerBatchCycles;
   /// A program and its core, as `TranslatedProgram()` and `RefilledProgram()` build them.
   using Program = std::unique_ptr<NdI860> (*)(Memory &, bool);
   const std::array<std::pair<Program, const char *>, 2> programs{{

@@ -17,7 +17,9 @@
  * (`CardSoftwareStore`), and download its CD images into the Discs folder
  * (`CardDiscStore`); a lookup and a download each run in a task of their own
  * over a connection of their own (`JobTask`, `PiTransport`). The routes about the disks
- * stand on the card and the emulator's drives (`CardDiskStore`). The routes
+ * stand on the card and the emulator's drives (`CardDiskStore`), and fetch a
+ * disk system from archive.org onto the card (`admin::SystemFetch`), in a task
+ * and over a connection of its own as well. The routes
  * that download and upload the files of the list keep them on the card
  * (`CardListedFileStore`). The route that installs a new kernel keeps it on
  * the card where the firmware of this board loads it from (`CardKernelStore`).
@@ -71,6 +73,7 @@
 #include "interface/admin-listed-files/dimension_rom_routes.hpp"
 #include "interface/admin-listed-files/listed_file_routes.hpp"
 #include "interface/admin-machine/configuration_routes.hpp"
+#include "interface/admin-setup/system_fetch.hpp"
 #include "interface/admin-software/software_routes.hpp"
 
 #include "interface/admin-utcp/catalog_routes.hpp"
@@ -211,7 +214,11 @@ private:
   admin::PiRoutes m_Pi;                        ///< How the board is doing and what is worth saying about it.
   admin::ActivityRoutes m_Activity;            ///< What Activity Monitor draws, once and as a stream.
   CardDiskStore m_DiskStore;                   ///< The card and the NeXT's drives, as the disk routes use them.
-  admin::DiskRoutes m_Disks;                   ///< The routes about the disks, and the tree's folders about the card.
+  PiTransport m_SystemTransport;               ///< The connection a disk system's archive is fetched over, one of its own beside the software's two.
+  /// The task the fetches of a disk system's archive run in, which the scheduler owns from its constructor on; `nullptr` if the heap had no room for it, and then each fetch runs inside its request.
+  JobTask *m_pSystemFetches = nullptr;
+  admin::SystemFetch m_SystemFetch;            ///< The fetch of a disk system onto the card, which the disk routes start for `POST /api/setup` and so offer as the job `fetch`.
+  admin::DiskRoutes m_Disks;                  ///< The routes about the disks, and the tree's folders about the card.
   CardListedFileStore m_ListedStore;           ///< The files of the list, on the card.
   admin::ListedFileRoutes m_Listed;            ///< The download and the upload of the files of the list.
   admin::JsonBodies m_RomBodies;                      ///< The NeXTdimension ROM's metadata responses.

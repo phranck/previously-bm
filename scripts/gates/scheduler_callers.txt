@@ -103,6 +103,19 @@ prvsly::EvaluateOnCore0<int, prvsly::ScanWifi(std::span<prvsly::AccessPoint, 184
 prvsly::EvaluateOnCore0<int, prvsly_run_in_background::{lambda()#1}>(prvsly_run_in_background::{lambda()#1})::{lambda(void*)#1}::_FUN(void*)
 prvsly::EvaluateOnCore0<int, prvsly_tcp_connect::{lambda()#1}>(prvsly_tcp_connect::{lambda()#1})::{lambda(void*)#1}::_FUN(void*)
 
+# The HTTPS client's functions behind pointers. `fetch::Fetch()` calls the
+# transport's virtual methods, among them `Resolve()`, and mbed TLS calls the
+# transport's receive callback (`mbedtls_ssl_set_bio()`) and the mutex
+# functions circle-mbedtls registers (`mbedtls_threading_set_alt()` in
+# `src/circle-mbedtls/threadingmodule.cpp` of circle-stdlib). The admin runs a
+# fetch in its job task only (`boards/raspberry-pi/https/pi_transport.cpp`).
+CircleMbedTLS::CThreadingModule::mutex_free(void**)
+CircleMbedTLS::CThreadingModule::mutex_init(void**)
+CircleMbedTLS::CThreadingModule::mutex_lock(void**)
+CircleMbedTLS::CThreadingModule::mutex_unlock(void**)
+prvsly::PiTransport::ReceiveCallback(void*, unsigned char*, unsigned long, unsigned int)
+prvsly::PiTransport::Resolve(std::basic_string_view<char, std::char_traits<char> >)
+
 # Functions a task or core 0 is given to wait with. `YieldToTasks()` goes to
 # the admin's password and to its routes for the emulator only, which run in
 # the admin's tasks (`boards/raspberry-pi/admin/pi_admin.cpp`).

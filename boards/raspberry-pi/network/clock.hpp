@@ -44,6 +44,17 @@ bool SetTimeZone(int minutes_east);
  */
 void StartClock(CNetSubSystem *network);
 
+/**
+ * @brief Whether the time has come from NTP since the Pi started.
+ *
+ * The HTTPS client checks a certificate's dates against the time, so it
+ * begins no fetch before this (`boards/raspberry-pi/https`).
+ *
+ * @return `true` once the task `StartClock()` starts has set the time once;
+ *         `false` before, which is the start, and without a network.
+ */
+[[nodiscard]] bool ClockSet();
+
 }  // namespace prvsly
 
 #endif  // PRVSLY_BOARDS_RASPBERRY_PI_NETWORK_CLOCK_HPP_

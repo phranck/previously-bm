@@ -54,7 +54,7 @@ struct TPropertyTagGencmd {
 } PACKED;
 
 // The admin's readings hold every core of the Pi, so `Cores()` leaves none out.
-static_assert(kPiCores == admin::kCoresMax, "the admin's readings hold exactly the cores Circle starts");
+static_assert(kPiCores <= admin::kCoresMax, "the admin's readings hold every core Circle starts");
 
 /**
  * @brief Ticks of the system clock as seconds.

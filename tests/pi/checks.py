@@ -609,9 +609,11 @@ ADDED_ORIGIN = "added"
 # (kDiscsTreePrefix and kDiscImageSuffix in interface/admin-software/software_download.hpp).
 DISCS_TREE_PREFIX = "/Discs/"
 DISC_IMAGE_SUFFIX = ".iso"
-# The least speed a download is given time for, in bytes a second: `262144`, 256 KiB/s, well below what a Pi's
-# network gives, so the deadline catches a download that stalls and never one that merely runs slowly.
-DOWNLOAD_BYTES_PER_SECOND_LEAST = 262144
+# The least speed a download is given time for, in bytes a second: `131072`, 128 KiB/s. archive.org sets the speed,
+# and next5 receives about 180 KB/s from it, so the deadline catches a download that crawls and never one that runs at
+# archive.org's pace. A download that stalls the admin gives up itself (kDownloadSilenceSeconds). The admin cannot
+# cancel a download, so one that outlives this deadline still writes its image after the check has restored the card.
+DOWNLOAD_BYTES_PER_SECOND_LEAST = 131072
 # The seconds a download is given beyond its size at that speed: `120`, twice the silence after which the admin gives a
 # download up itself (kDownloadSilenceSeconds, `60`), so its own outcome comes before this deadline does.
 DOWNLOAD_WAIT_SLACK_SECONDS = 120

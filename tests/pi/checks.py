@@ -5,13 +5,15 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, tone, admin-password, restart, address, arm-boost and
-software-download run only where they are named: network is for a start
-(--starts), tone plays two tones through the Pi's sound, admin-password changes
-the admin's password for a while, restart takes several minutes, address
-changes the settings file and starts the Pi three times, arm-boost changes
-config.txt and starts the Pi twice, and software-download fetches a CD image
-from archive.org, several hundred MB, and deletes it again.
+order. network, tone, admin-password, restart, address, arm-boost,
+software-download and system-fetch run only where they are named: network is
+for a start (--starts), tone plays two tones through the Pi's sound,
+admin-password changes the admin's password for a while, restart takes several
+minutes, address changes the settings file and starts the Pi three times,
+arm-boost changes config.txt and starts the Pi twice, software-download fetches
+a CD image from archive.org, several hundred MB, and deletes it again, and
+system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
+from it, and deletes it again.
 
     network    the log since the Pi's start holding the line that says the Pi
                answers to its name and the line that says its clock is set
@@ -67,6 +69,15 @@ from archive.org, several hundred MB, and deletes it again.
                entries are then taken out and the catalog and previous.cfg
                compared with how they were, and the image downloaded deleted
                through the test build's route, also where a step failed
+    system-fetch
+               the admin's setup: the smallest disk system not on the card
+               fetched from archive.org and unpacked, which has to end ok
+               with its disk on the card, and the NeXT shut down and started
+               from it, which has to show its Workspace; previous.cfg is then
+               written back, the Pi restarted to its Workspace and the disk
+               deleted through the test build's route, also where a step
+               failed; it changes nothing where a job runs or the card has
+               too little room
     scheduler  the yields, sleeps and waits for a set event Circle's
                scheduler took from a core other than 0 since the Pi started,
                which have to be none, with the first of them as the Pi's log
@@ -172,12 +183,12 @@ import kernel_build  # scripts/build, on the path testloop.py puts it on: a test
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "drag", "load", "window", "restart", "address",
-              "arm-boost", "software-download", "scheduler")
-# The checks that run where none is named: all but network, tone, admin-password, restart, address, arm-boost and
-# software-download. tone plays sound on the Pi, admin-password changes the admin's password for a while, address
-# changes the settings file and starts the Pi three times, arm-boost changes config.txt and starts the Pi twice, and
-# software-download fetches a CD image of several hundred MB from archive.org, so each runs only where somebody asks for
-# it.
+              "arm-boost", "software-download", "system-fetch", "scheduler")
+# The checks that run where none is named: all but network, tone, admin-password, restart, address, arm-boost,
+# software-download and system-fetch. tone plays sound on the Pi, admin-password changes the admin's password for a
+# while, address changes the settings file and starts the Pi three times, arm-boost changes config.txt and starts the Pi
+# twice, software-download fetches a CD image of several hundred MB from archive.org, and system-fetch fetches a disk
+# system from there and starts the NeXT from it, so each runs only where somebody asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -621,6 +632,43 @@ DOWNLOAD_WAIT_SLACK_SECONDS = 120
 DOWNLOAD_NOTE_EVERY_SECONDS = 60
 # The bytes of a MB, as the check's line counts an image's size: `1000000`.
 BYTES_PER_MB = 1000000
+
+# The setup routes (interface/admin-disks/disk_routes.hpp): GET answers the systems, the room and the job under way,
+# POST starts a fetch; and the route that has the NeXT boot a system's disk.
+SETUP_ROUTE = "/api/setup"
+BOOT_DISK_ROUTE = "/api/disk"
+# The test build's route that deletes the disk a fetch of a system wrote, the system's identifier in its query under
+# REMOVE_SYSTEM_NAME_KEY, and the reason it refuses one whose disk the card does not hold
+# (interface/admin-test/test_routes.hpp).
+REMOVE_SYSTEM_ROUTE = "/api/test/remove-system"
+REMOVE_SYSTEM_NAME_KEY = "name"
+REASON_NO_SYSTEM = "test.no-system"
+# The members of the setup's requests and answers (setup_fields.cpp, job_record.hpp, disk_routes.cpp): the job asked
+# for and its system, a system's disk on the card, its unpacked size and whether it is booted, the room needed and left, the job's record, what the
+# admin offers and whether that holds the setup, a record's end and failure, a step's part, and the disk to boot.
+DO_MEMBER = "do"
+SYSTEM_MEMBER = "system"
+HERE_MEMBER = "here"
+UNPACKED_MEMBER = "unpacked"
+BOOTING_MEMBER = "booting"
+NEEDS_MEMBER = "needs"
+ROOM_MEMBER = "room"
+PROGRESS_MEMBER = "progress"
+CAPABILITIES_MEMBER = "capabilities"
+SETUP_CAPABILITY = "setup"
+FINISHED_AT_MEMBER = "finished_at"
+FAILED_MEMBER = "failed"
+PART_MEMBER = "part"
+DISK_MEMBER = "disk"
+# The job POST SETUP_ROUTE takes, and the reasons the setup and the disk route give (kJobFetch in system_fetcher.hpp,
+# disk_reasons.hpp): a job taken, a disk the NeXT boots from its next start, and one it boots already.
+FETCH_JOB = "fetch"
+SETUP_ASKED = "setup.asked"
+DISK_BOOTING = "disk.booting"
+DISK_WAS_ALREADY_SET = "disk.was-already-set"
+# The least speed an unpacked disk is given time for as it is written to the card, in bytes a second: `2097152`, 2 MiB/s.
+# The deadline only has to end a fetch that hangs, so the speed is set low.
+UNPACK_BYTES_PER_SECOND_LEAST = 2097152
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -2003,8 +2051,8 @@ def software_listing(host):
     return json.loads(testloop.request(host, SOFTWARE_ROUTE))
 
 
-def post_software(host, path, body, answer_seconds=None, timeout=None):
-    """Posts BODY, a dict, as JSON to the software route PATH on HOST once, and returns the answer as a dict. Raises
+def post_json(host, path, body, answer_seconds=None, timeout=None):
+    """Posts BODY, a dict, as JSON to the route PATH on HOST once, and returns the answer as a dict. Raises
     testloop.Refused where the admin refuses it, with the reason it names."""
     return json.loads(testloop.request(host, path, json.dumps(body).encode("utf-8"), "POST", timeout=timeout,
                                        answer_seconds=answer_seconds))
@@ -2196,7 +2244,7 @@ def disc_to_download(host, listing, fields):
     values[SYSTEMS_MEMBER] = [booted]
     for member in (VERSION_MEMBER, DESCRIPTION_MEMBER, COVER_MEMBER):
         values.setdefault(member, "")
-    after = post_software(host, SOFTWARE_ROUTE, {ENTRY_MEMBER: values, REPLACING_MEMBER: None})
+    after = post_json(host, SOFTWARE_ROUTE, {ENTRY_MEMBER: values, REPLACING_MEMBER: None})
     added = added_since(listing, after)
     entry = next((listed for listed in after[ENTRIES_MEMBER] if added and listed[IDENTIFIER_MEMBER] == added[0]), None)
     if entry is None:
@@ -2221,7 +2269,7 @@ def software_restored(host, listing, config, downloaded):
         same = removed
     try:
         for identifier in added_since(listing, software_listing(host)):
-            post_software(host, SOFTWARE_REMOVE_ROUTE, {ENTRY_MEMBER: identifier})
+            post_json(host, SOFTWARE_REMOVE_ROUTE, {ENTRY_MEMBER: identifier})
             clauses.append("the added entry %s was taken out" % identifier)
         difference = catalog_difference(catalog_of(listing), catalog_of(software_listing(host)))
     except testloop.TestLoopError as failure:
@@ -2257,7 +2305,7 @@ def downloaded_disc(host, who, listing, fields):
     identifier = entry[IDENTIFIER_MEMBER]
     size = entry[SIZE_MEMBER]
     note("%s, %d bytes%s, downloads on %s" % (identifier, size, " (added)" if added else "", host))
-    started = post_software(host, SOFTWARE_DOWNLOAD_ROUTE, {ENTRY_MEMBER: identifier})
+    started = post_json(host, SOFTWARE_DOWNLOAD_ROUTE, {ENTRY_MEMBER: identifier})
     if started.get(REASON_MEMBER) != DOWNLOAD_STARTED:
         raise CheckFailed("the download of %s answered %s rather than %s"
                           % (identifier, started.get(REASON_MEMBER), DOWNLOAD_STARTED))
@@ -2299,7 +2347,7 @@ def check_software_download(host, who):
     downloaded = None
     try:
         note("%s looks up %s" % (host, LOOKUP_ADDRESS))
-        answer = post_software(host, SOFTWARE_LOOKUP_ROUTE, {ADDRESS_MEMBER: LOOKUP_ADDRESS},
+        answer = post_json(host, SOFTWARE_LOOKUP_ROUTE, {ADDRESS_MEMBER: LOOKUP_ADDRESS},
                                answer_seconds=LOOKUP_ANSWER_SECONDS, timeout=LOOKUP_ANSWER_SECONDS)
         problems = (lookup_problems(answer, LOOKUP_ADDRESS)
                     or lookup_against_catalog(answer[FIELDS_MEMBER], listing[ENTRIES_MEMBER]))
@@ -2320,6 +2368,212 @@ def check_software_download(host, who):
     clauses, same = software_restored(host, listing, config, downloaded)
     wait_for_workspace(host, who)
     text = "%s; %s; %s; the NeXT shows its Workspace" % (looked_up, download, "; ".join(clauses))
+    if not same:
+        raise CheckFailed("not everything is as it was: %s" % text)
+    return text
+
+
+def setup_state(host):
+    """HOST's setup as GET SETUP_ROUTE answers it, a dict: the systems, the room needed and left, the job under way or
+    last run, and what the admin offers."""
+    return json.loads(testloop.request(host, SETUP_ROUTE))
+
+
+def system_in(setup, identifier):
+    """The entry of the system IDENTIFIER in SETUP, an answer of SETUP_ROUTE; None where it lists no such system."""
+    return next((system for system in setup[SYSTEMS_MEMBER] if system[IDENTIFIER_MEMBER] == identifier), None)
+
+
+def system_to_fetch(systems):
+    """The system among SYSTEMS, the systems of an answer of SETUP_ROUTE, whose disk is not on the card and whose
+    archive weighs the least; the first of them in the answer's order where two weigh the same, and None where every
+    disk is on the card."""
+    missing = [system for system in systems if not system[HERE_MEMBER]]
+    return min(missing, key=lambda system: system[SIZE_MEMBER]) if missing else None
+
+
+def job_running(progress):
+    """Whether PROGRESS, the job's record of an answer of SETUP_ROUTE, says a job runs: a record that has not ended
+    (FINISHED_AT_MEMBER); False for none."""
+    return isinstance(progress, dict) and progress.get(FINISHED_AT_MEMBER) is None
+
+
+def fetch_outcome(progress, identifier):
+    """The record PROGRESS, of an answer of SETUP_ROUTE, once it says the fetch of IDENTIFIER ended; None while it runs,
+    and where PROGRESS is no fetch of IDENTIFIER, as before the admin has taken it."""
+    if (not isinstance(progress, dict) or progress.get(DO_MEMBER) != FETCH_JOB
+            or progress.get(SYSTEM_MEMBER) != identifier or job_running(progress)):
+        return None
+    return progress
+
+
+def fetch_wait_seconds(system):
+    """The seconds a fetch of SYSTEM, an entry of an answer of SETUP_ROUTE, is waited for: its archive's size as a
+    download is given time for (download_wait_seconds()), and its unpacked disk at UNPACK_BYTES_PER_SECOND_LEAST,
+    rounded up."""
+    return download_wait_seconds(system[SIZE_MEMBER]) + math.ceil(
+        system[UNPACKED_MEMBER] / UNPACK_BYTES_PER_SECOND_LEAST)
+
+
+def wait_for_fetch(host, who, system):
+    """Waits for the fetch of SYSTEM, an entry of an answer of SETUP_ROUTE, on HOST to end, asking SETUP_ROUTE every
+    testloop.POLL_SECONDS for at most fetch_wait_seconds() and keeping WHO's lease meanwhile (lease_kept()), and returns
+    the job's record (fetch_outcome()) and the seconds it took. Notes the step's part every DOWNLOAD_NOTE_EVERY_SECONDS.
+    Raises CheckFailed where it has not ended by then."""
+    identifier = system[IDENTIFIER_MEMBER]
+    seconds = fetch_wait_seconds(system)
+    started = time.monotonic()
+    noted = started
+    with lease_kept(host, who):
+        while True:
+            progress = setup_state(host).get(PROGRESS_MEMBER)
+            outcome = fetch_outcome(progress, identifier)
+            now = time.monotonic()
+            if outcome is not None:
+                return outcome, now - started
+            if now - started >= seconds:
+                raise CheckFailed("the fetch of %s did not end within %d s: %s" % (identifier, seconds, progress))
+            if now - noted >= DOWNLOAD_NOTE_EVERY_SECONDS:
+                note("%s: %s" % (identifier, (progress or {}).get(PART_MEMBER)))
+                noted = now
+            time.sleep(testloop.POLL_SECONDS)
+
+
+def system_removed(host, identifier):
+    """Deletes the disk the fetch of the system IDENTIFIER wrote on HOST (REMOVE_SYSTEM_ROUTE) and says how that went, as
+    a clause, and whether GET SETUP_ROUTE then says its disk is no longer on the card. A refusal with REASON_NO_SYSTEM
+    counts as removed, as a removal sent again after its answer was lost finds the disk gone; the setup decides."""
+    query = urllib.parse.urlencode({REMOVE_SYSTEM_NAME_KEY: identifier})
+    try:
+        try:
+            testloop.request(host, "%s?%s" % (REMOVE_SYSTEM_ROUTE, query), b"", "POST", repeatable=True)
+        except testloop.Refused as refused:
+            if refused.reason != REASON_NO_SYSTEM:
+                raise
+        system = system_in(setup_state(host), identifier)
+    except testloop.TestLoopError as failure:
+        return "the disk of %s could not be removed: %s" % (identifier, failure), False
+    if system is None or system[HERE_MEMBER]:
+        return "the disk of %s is still on the card" % identifier, False
+    return "the disk of %s was removed" % identifier, True
+
+
+def fetched_system_restored(host, who, identifier, config, commit):
+    """Puts HOST back as the system-fetch check found it, for WHO's lease, and says how that went, as a list of clauses,
+    and whether everything is as it was.
+
+    IDENTIFIER is the system the check fetched, CONFIG the bytes of EMULATOR_CONFIG_ROUTE from before, and COMMIT the
+    kernel HOST runs. Where previous.cfg differs from CONFIG, as once the NeXT was asked to boot the fetched disk, the
+    NeXT is switched off first: NeXTSTEP is shut down from its Power panel where the Workspace shows (power_off()), and a
+    NeXT that runs without it is left to the Pi's restart. previous.cfg is then written back and the Pi restarted into
+    COMMIT (testloop.restart()), as the emulator holds the disk it boots in memory and reads previous.cfg at the Pi's
+    start, and the NeXT has to show its Workspace (wait_for_workspace()). The fetched disk is deleted last
+    (system_removed()), once no drive holds it, and previous.cfg read back."""
+    clauses = []
+    same = True
+    try:
+        if testloop.request(host, EMULATOR_CONFIG_ROUTE) != config:
+            state = testloop.system_state(host)
+            if workspace_shown(state):
+                power_off(host, who)
+                clauses.append("NeXTSTEP on the fetched disk was shut down")
+            elif testloop.next_running(state):
+                clauses.append("the NeXT ran without its Workspace and stopped with the Pi's restart")
+            testloop.request(host, EMULATOR_CONFIG_ROUTE, config, "POST", repeatable=True)
+            extend_lease(host, who)
+            testloop.restart(host, commit)
+            wait_for_workspace(host, who)
+            clauses.append("previous.cfg was written back and the Pi restarted to its Workspace")
+    except testloop.TestLoopError as failure:
+        clauses.append("previous.cfg could not be put back: %s" % failure)
+        same = False
+    clause, removed = system_removed(host, identifier)
+    clauses.append(clause)
+    same = same and removed
+    try:
+        written_back = testloop.request(host, EMULATOR_CONFIG_ROUTE) == config
+    except testloop.TestLoopError as failure:
+        clauses.append("previous.cfg could not be read back: %s" % failure)
+        return clauses, False
+    clauses.append("previous.cfg is as it was" if written_back else "previous.cfg still differs")
+    return clauses, same and written_back
+
+
+def fetched_and_started(host, who, system):
+    """Fetches SYSTEM, an entry of an answer of SETUP_ROUTE, on HOST for WHO's lease and starts the NeXT from its disk,
+    and returns a clause that names both.
+
+    The fetch is asked for (SETUP_ROUTE, FETCH_JOB), which has to answer SETUP_ASKED, and waited for (wait_for_fetch()).
+    Its record has to end `ok`, and the setup has to say the disk is on the card. NeXTSTEP is then shut down from its
+    Power panel (power_off()), the disk route asked to boot the disk (BOOT_DISK_ROUTE), which has to answer
+    DISK_BOOTING, and the NeXT started (start_next()), which has to show its Workspace, and the setup has to say the NeXT
+    boots that disk. Raises CheckFailed where one of these does not hold."""
+    identifier = system[IDENTIFIER_MEMBER]
+    note("%s, %d bytes to fetch and %d to unpack, on %s" % (identifier, system[SIZE_MEMBER], system[UNPACKED_MEMBER],
+                                                          host))
+    asked = post_json(host, SETUP_ROUTE, {DO_MEMBER: FETCH_JOB, SYSTEM_MEMBER: identifier})
+    if asked.get(REASON_MEMBER) != SETUP_ASKED:
+        raise CheckFailed("the fetch of %s answered %s rather than %s"
+                          % (identifier, asked.get(REASON_MEMBER), SETUP_ASKED))
+    record, fetch_seconds = wait_for_fetch(host, who, system)
+    if record.get(OK_MEMBER) is not True:
+        raise CheckFailed("the fetch of %s ended after %d s with %s" % (identifier, fetch_seconds,
+                                                                        record.get(FAILED_MEMBER)))
+    if not system_in(setup_state(host), identifier)[HERE_MEMBER]:
+        raise CheckFailed("the fetch of %s ended ok, but the setup says its disk is not on the card" % identifier)
+    note("NeXTSTEP on %s shuts down, and the NeXT boots %s" % (host, identifier))
+    power_off(host, who)
+    booted = post_json(host, BOOT_DISK_ROUTE, {DISK_MEMBER: identifier})
+    if booted.get(REASON_MEMBER) != DISK_BOOTING:
+        raise CheckFailed("the disk route answered %s rather than %s for %s"
+                          % (booted.get(REASON_MEMBER), DISK_BOOTING, identifier))
+    start_seconds = start_next(host, who)
+    if not system_in(setup_state(host), identifier)[BOOTING_MEMBER]:
+        raise CheckFailed("the NeXT showed a Workspace, but the setup says it does not boot %s" % identifier)
+    return "%s fetched and unpacked in %d s, %.0f MB, and its Workspace %d s after the NeXT started" % (
+        identifier, fetch_seconds, system[SIZE_MEMBER] / BYTES_PER_MB, start_seconds)
+
+
+def check_system_fetch(host, who):
+    """The admin fetches a disk system from archive.org and the NeXT starts from it, and the Pi is as it was afterwards.
+
+    The check waits for the Workspace (wait_for_workspace()), and changes nothing where the admin offers no setup
+    (SETUP_CAPABILITY), where a job runs, where every system's disk is on the card, or where the card has less room than
+    the setup needs (NEEDS_MEMBER). It keeps previous.cfg (EMULATOR_CONFIG_ROUTE), fetches the smallest system not on
+    the card (system_to_fetch()) and starts the NeXT from it (fetched_and_started()). Then previous.cfg is put back, the
+    Pi restarted and the disk deleted (fetched_system_restored()), and the NeXT has to show its Workspace. The line
+    names the fetch, the start and the restore.
+
+    Where a step fails, the Pi is put back the same way before the failure is raised, and run_check() brings the NeXT
+    back to its Workspace. An error of any other kind is raised as it is once the Pi is put back."""
+    wait_for_workspace(host, who)
+    setup = setup_state(host)
+    if setup.get(CAPABILITIES_MEMBER, {}).get(SETUP_CAPABILITY) is not True:
+        raise CheckFailed("the admin offers no setup (%s); nothing changed" % setup.get(CAPABILITIES_MEMBER))
+    if job_running(setup.get(PROGRESS_MEMBER)):
+        raise CheckFailed("a job runs already: %s; nothing changed" % setup[PROGRESS_MEMBER])
+    system = system_to_fetch(setup[SYSTEMS_MEMBER])
+    if system is None:
+        raise CheckFailed("every system's disk is on the card already; nothing changed")
+    room = setup.get(ROOM_MEMBER)
+    if not isinstance(room, int) or room < setup[NEEDS_MEMBER]:
+        raise CheckFailed("the card has %s bytes free, and the setup needs %d; nothing changed"
+                          % (room, setup[NEEDS_MEMBER]))
+    config = testloop.request(host, EMULATOR_CONFIG_ROUTE)
+    commit = testloop.status(host).get("commit")
+    identifier = system[IDENTIFIER_MEMBER]
+    try:
+        started = fetched_and_started(host, who, system)
+    except testloop.TestLoopError as failure:
+        restored = fetched_system_restored(host, who, identifier, config, commit)[0]
+        raise CheckFailed("%s; %s" % (failure, "; ".join(restored))) from failure
+    except Exception:
+        # A fault of the check itself still leaves the Pi with the disk it booted and without the fetched one.
+        fetched_system_restored(host, who, identifier, config, commit)
+        raise
+    clauses, same = fetched_system_restored(host, who, identifier, config, commit)
+    wait_for_workspace(host, who)
+    text = "%s; %s; the NeXT shows its Workspace" % (started, "; ".join(clauses))
     if not same:
         raise CheckFailed("not everything is as it was: %s" % text)
     return text
@@ -2566,7 +2820,7 @@ CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "t
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).
 SESSION_CHECKS = {"restart": check_restart, "address": check_address, "arm-boost": check_arm_boost,
-                  "software-download": check_software_download}
+                  "software-download": check_software_download, "system-fetch": check_system_fetch}
 
 
 def chosen_checks(names):

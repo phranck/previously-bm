@@ -76,6 +76,39 @@ inline constexpr std::string_view kReasonLookupUnreachable = "lookup.unreachable
 /// archive.org's answer is no item's metadata, or longer than `kLookupAnswerBytesMax`: answered `409`.
 inline constexpr std::string_view kReasonLookupUnreadable = "lookup.unreadable";
 
+/// A download began: answered `200` with `name`.
+inline constexpr std::string_view kReasonDownloadStarted = "download.started";
+
+/// No entry of the catalog has the identifier the request gave: answered `409`.
+inline constexpr std::string_view kReasonDownloadNoSuchEntry = "download.no-such-entry";
+
+/// The entry is no CD image: answered `409` with `name`.
+inline constexpr std::string_view kReasonDownloadNotADisc = "download.not-a-disc";
+
+/// The entry's address is no https address, or the address or a redirect reached a host it may not: answered `409` with `name`, and a download's outcome.
+inline constexpr std::string_view kReasonDownloadNotAllowed = "download.not-allowed";
+
+/// The entry's image is downloaded already: answered `409` with `name`.
+inline constexpr std::string_view kReasonDownloadAlreadyThere = "download.already-there";
+
+/// The card has less room than the entry's size: answered `409` with `name`, `size` and `free`.
+inline constexpr std::string_view kReasonDownloadNoRoom = "download.no-room";
+
+/// A download runs already: answered `409` with `name`, the entry it downloads.
+inline constexpr std::string_view kReasonDownloadBusy = "download.busy";
+
+/// A download's outcome: the image is whole and kept, with `name`.
+inline constexpr std::string_view kReasonDownloadFinished = "download.finished";
+
+/// A download's outcome: the answer was not the entry's size, with `name`, `size` and `got`.
+inline constexpr std::string_view kReasonDownloadWrongSize = "download.wrong-size";
+
+/// A download's outcome: the answer was not the entry's digest, with `name`.
+inline constexpr std::string_view kReasonDownloadWrongDigest = "download.wrong-digest";
+
+/// A download's outcome: the host could not be asked, answered with an error, or the card could not write the image, with `name`.
+inline constexpr std::string_view kReasonDownloadFailed = "download.failed";
+
 }  // namespace prvsly::admin
 
 #endif  // PRVSLY_INTERFACE_ADMIN_SOFTWARE_SOFTWARE_REASONS_HPP_

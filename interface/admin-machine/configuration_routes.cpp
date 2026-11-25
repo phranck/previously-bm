@@ -81,14 +81,9 @@ constexpr std::string_view kKeySystem = "system";                              /
 constexpr std::string_view kKeySetUp = "set_up";                               ///< In `ready`: all three together.
 
 // The tree, as the Python admin's `files.tree()` writes it.
-constexpr std::string_view kKeyIcon = "icon";          ///< A folder's icon.
 constexpr std::string_view kKeyPath = "path";          ///< Where a folder or an entry is.
-constexpr std::string_view kKeyKind = "kind";          ///< What sort of thing a folder or an entry is.
-constexpr std::string_view kKeyWritable = "writable";  ///< Whether a folder's entries may be changed.
-constexpr std::string_view kKeyEntries = "entries";    ///< What a folder holds.
 constexpr std::string_view kKeyId = "id";              ///< An entry's identifier.
 constexpr std::string_view kKeySet = "set";            ///< Which set a machine belongs to.
-constexpr std::string_view kKindFolder = "folder";     ///< The `kind` of a folder.
 constexpr std::string_view kKindMachine = "machine";   ///< The `kind` of a machine, written over its machine type.
 constexpr std::string_view kRootName = "Previously";   ///< The root's name, Python's `ROOT`.
 constexpr std::string_view kRootPath = "/";            ///< The root's path.
@@ -255,44 +250,6 @@ void WriteSavedValues(json::Writer &body, const SavedChange &change, const std::
   }
 }
 
-/** @brief The members a folder of the tree is named by, before its entries. */
-struct FolderHead {
-  std::string_view name{};  ///< The folder's name as the viewer shows it; empty by default.
-  std::string_view icon{};  ///< The name of its picture; empty by default.
-  std::string_view path{};  ///< Its path from the root; empty by default.
-};
-
-/**
- * @brief Writes a folder's members up to its entries, and opens them.
- * @param writer A writer at a value's place.
- * @param head The folder's name, icon and path.
- * @param writable Whether its entries may be changed.
- */
-void OpenFolder(json::Writer &writer, const FolderHead &head, bool writable) {
-  writer.BeginObject();
-  writer.Key(kKeyName);
-  writer.String(head.name);
-  writer.Key(kKeyIcon);
-  writer.String(head.icon);
-  writer.Key(kKeyPath);
-  writer.String(head.path);
-  writer.Key(kKeyKind);
-  writer.String(kKindFolder);
-  writer.Key(kKeyWritable);
-  writer.Bool(writable);
-  writer.Key(kKeyEntries);
-  writer.BeginArray();
-}
-
-/**
- * @brief Closes a folder `OpenFolder()` opened.
- * @param writer The writer.
- */
-void CloseFolder(json::Writer &writer) {
-  writer.EndArray();
-  writer.EndObject();
-}
-
 /** @brief One machine as an entry of the tree. */
 struct Entry {
   std::string_view identifier{};  ///< What it is named by; empty by default.
@@ -326,31 +283,35 @@ void WriteEntry(json::Writer &writer, const SettledMachine &machine, const Entry
 }
 
 /**
- * @brief Writes the tree: the root, holding the parts' folders and then Machines, holding System and, where there is a saved configuration, User.
+ * @brief Writes the tree: the root, holding the first parts' folders, then Machines, holding System and, where there is a saved configuration, User, then the other parts' folders.
  * @param writer A writer at a value's place.
  * @param saved The saved configurations; none where they cannot be read.
  * @param folders The parts whose folders come before Machines, in order; none for Machines alone.
+ * @param after The parts whose folders come after Machines, in order; none for nothing after it.
  */
-void WriteTree(json::Writer &writer, std::span<const SavedMachine> saved, std::span<FolderPart *const> folders) {
-  OpenFolder(writer, {kRootName, kHomeIcon, kRootPath}, true);
+void WriteTree(json::Writer &writer, std::span<const SavedMachine> saved, std::span<FolderPart *const> folders, std::span<FolderPart *const> after) {
+  OpenTreeFolder(writer, {.name = kRootName, .path = kRootPath, .icon = kHomeIcon, .writable = true});
   for (FolderPart *part : folders) {
     part->WriteFolders(writer);
   }
-  OpenFolder(writer, {kMachinesName, kFolderIcon, kMachinesPath}, true);
-  OpenFolder(writer, {kSystemName, kFolderIcon, kSystemPath}, false);
+  OpenTreeFolder(writer, {.name = kMachinesName, .path = kMachinesPath, .icon = kFolderIcon, .writable = true});
+  OpenTreeFolder(writer, {.name = kSystemName, .path = kSystemPath, .icon = kFolderIcon, .writable = false});
   for (const CatalogueMachine &machine : kCatalogue) {
     WriteEntry(writer, Settle(machine.machine), {.identifier = machine.identifier, .name = machine.name, .folder = kSystemPath, .set = kSetSystem});
   }
-  CloseFolder(writer);
+  CloseTreeFolder(writer);
   if (!saved.empty()) {
-    OpenFolder(writer, {kUserName, kFolderIcon, kUserPath}, true);
+    OpenTreeFolder(writer, {.name = kUserName, .path = kUserPath, .icon = kFolderIcon, .writable = true});
     for (const SavedMachine &machine : saved) {
       WriteEntry(writer, machine.machine, {.identifier = machine.name, .name = machine.name, .folder = kUserPath, .set = kSetUser});
     }
-    CloseFolder(writer);
+    CloseTreeFolder(writer);
   }
-  CloseFolder(writer);
-  CloseFolder(writer);
+  CloseTreeFolder(writer);
+  for (FolderPart *part : after) {
+    part->WriteFolders(writer);
+  }
+  CloseTreeFolder(writer);
 }
 
 /**
@@ -573,14 +534,19 @@ void ConfigurationRoutes::AnswerSettled(std::string_view query, Answer &answer) 
 
 void ConfigurationRoutes::AnswerFiles(Answer &answer) {
   const SavedList saved = ReadSaved(*m_pStore);
-  m_Draft.assign(kTreeBytesMax + (m_Folders.size() * kFolderPartBytesMax), '\0');
-  json::Writer writer(m_Draft);
-  WriteTree(writer, saved.machines.value_or(std::vector<SavedMachine>{}), m_Folders);
-  if (writer.Failed()) {
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
+  const std::vector<SavedMachine> machines = saved.machines.value_or(std::vector<SavedMachine>{});
+  std::size_t written = 0;
+  for (std::size_t room = kTreeBytesMax + ((m_Folders.size() + m_After.size()) * kFolderPartBytesMax); written == 0; room *= 2) {
+    if (room > kTreeRoomMax) {
+      answer.Refuse(http::kStatusServerError, kReasonServerError);
+      return;
+    }
+    m_Draft.assign(room, '\0');
+    json::Writer writer(m_Draft);
+    WriteTree(writer, machines, m_Folders, m_After);
+    written = writer.Failed() ? 0 : writer.Written().size();
   }
-  m_Draft.resize(writer.Written().size());
+  m_Draft.resize(written);
   const Tree &newest = At(std::span<const Tree>{m_Trees}, m_nNewest);
   if (!newest.made || newest.json != m_Draft) {
     // A tree a connection may still be sending stays as it is; the new one

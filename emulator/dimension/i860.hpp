@@ -181,14 +181,37 @@ public:
   /** @brief Restores the reset state, including CS8 execution. */
   void Reset();
 
-  /** @brief Executes one aligned 64-bit instruction pair, including trap and interrupt handling. */
+  /** @brief Executes one aligned 64-bit instruction pair, including trap and interrupt handling: `RunCycles(1)`. */
   void RunCycle();
+
+  /**
+   * @brief Executes `count` aligned 64-bit instruction pairs in a row, as many calls of `RunCycle()` would.
+   *
+   * The pause is looked at once, before the first pair: a paused core executes none. Only the thread that runs the
+   * core pauses it between batches (`Pause()`), so this answers as a test before each pair would. Every pair counts
+   * (`CyclesRun()`) as it executes.
+   *
+   * A pair the instruction cache holds whose two instructions are plain (`IsPlainInstruction()`) executes from its
+   * decoded form (`m_DecodedPairs`) while the dual-instruction mode is off, unless the external interrupt is asserted
+   * at the batch's start or `UseDecodedPairs()` turned that off. The same thread changes the interrupt between
+   * batches only (`SetExternalInterrupt()`), so it holds for the whole batch.
+   *
+   * @param count How many pairs: `0` or less executes none.
+   */
+  void RunCycles(int count);
 
   /** @brief Changes the external interrupt level. @param active Whether INT is asserted. */
   void SetExternalInterrupt(bool active);
 
   /** @brief Stops or resumes instruction execution. @param paused Whether execution is paused. */
   void Pause(bool paused) { m_Halted.store(paused, std::memory_order_relaxed); }
+
+  /**
+   * @brief Lets `RunCycles()` execute plain pairs from their decoded form (`StepPair<true>()`), or every pair the
+   *        general way, for a test that compares the two. The core behaves the same either way, only slower without.
+   * @param enabled Whether plain pairs take the decoded form, as they do from construction on.
+   */
+  void UseDecodedPairs(bool enabled) { m_UseDecodedPairs = enabled; }
 
   /** @brief Whether execution is paused; any thread may ask while another runs the core. @return `true` while paused. */
   [[nodiscard]] bool IsHalted() const { return m_Halted.load(std::memory_order_relaxed); }
@@ -383,6 +406,12 @@ private:
   static constexpr std::size_t kInstructionCacheEntries = 512;
   /// An instruction cache entry's address while it holds no pair: `0xffffffff`, which is no pair's address, as a pair's low three bits are clear.
   static constexpr std::uint32_t kNoInstructionPair = 0xffffffffU;
+  /// The bits of an instruction that hold its primary opcode: the top six, `0xfc000000`.
+  static constexpr std::uint32_t kPrimaryOpcodeMask = 0xfc000000U;
+  /// The primary opcode bits of every floating-point and graphics instruction, the floating-point escape format: `0x48000000`. `SkipFloatingInstruction()` skips such an instruction while PSR.KNF is set.
+  static constexpr std::uint32_t kFloatingFormat = 0x48000000U;
+  /// The dual-instruction mode's no-op, `d.fnop`: `0xb0000200`, which keeps the mode on where it is on (`MarkDualInstruction()`).
+  static constexpr std::uint32_t kDualNop = 0xb0000200U;
   /// The address the i860 starts at after a reset and enters at every trap: `0xffffff00`, the last 256 bytes of its address space. `reset_i860()` and `HandleTrap()` set `m_pc` to it.
   static constexpr std::uint32_t kTrapVector = 0xffffff00U;
   /// The bits of a shift count the i860 uses: the low five, `0x1f`, as section 7.8 of Intel's i860 Programmer's Reference Manual takes shift counts modulo 32. `insn_shl()`, `insn_shr()`, `insn_shra()` and their constant forms mask their count with it, so no count of 32 or more and no negative constant reaches the C++ shift.
@@ -450,6 +479,37 @@ private:
   void SetDirbase(std::uint32_t value);
   /** @brief Advances the execution-side DIM state at a pair boundary. Every cycle calls it, so it is inline in the core's source. */
   inline void DimSwitch();
+  /**
+   * @brief Executes one aligned 64-bit instruction pair of a running core and counts it, with its traps and the
+   *        external interrupt. `RunCycles()` calls it for each pair, so it is inline in the core's source.
+   *
+   * Both forms execute the pair alike. The plain form takes the pair and its handlers from the instruction cache and
+   * `m_DecodedPairs` and leaves out what cannot change anything for it: `MarkDualInstruction()` and
+   * `SkipFloatingInstruction()`, which leave a plain pair's instructions alone (`IsPlainInstruction()`), the look up in
+   * the decode table, and the external interrupt.
+   *
+   * @tparam kPlainPair `true` where the caller has found the pair at `index` in the instruction cache, its entry in
+   *         `m_DecodedPairs` plain, the dual-instruction mode off with no instruction asking for it, and the external
+   *         interrupt low for the whole batch (`RunCycles()`); `false` for every other pair, which is fetched here.
+   * @param index The pair's entry in the instruction cache (`InstructionCacheIndex()`); the general form ignores it.
+   */
+  template <bool kPlainPair>
+  inline void StepPair(std::size_t index);
+  /**
+   * @brief Names the instruction cache entry of an aligned pair, by bits 3 to 11 of its virtual address. Every cycle
+   *        calls it, so it is inline in the core's source.
+   * @param vaddr The pair's virtual address, its low three bits clear.
+   * @return The entry, from `0` to `kInstructionCacheEntries - 1`.
+   */
+  [[nodiscard]] static inline std::size_t InstructionCacheIndex(std::uint32_t vaddr);
+  /**
+   * @brief Whether an instruction leaves the dual-instruction mode and PSR.KNF alone in every state of the core, so that
+   *        neither `MarkDualInstruction()` nor `SkipFloatingInstruction()` changes anything for it.
+   * @param insn The instruction word.
+   * @return `false` for a floating-point or graphics instruction (`kFloatingFormat`) and for `d.fnop` (`kDualNop`),
+   *         `true` for every other.
+   */
+  [[nodiscard]] static bool IsPlainInstruction(std::uint32_t insn);
   /** @brief Enters the trap vector and saves the architectural state. @param savepc The PC to save in FIR unless a delay slot has its own. */
   void HandleTrap(std::uint32_t savepc);
   /** @brief Restores the execution-side DIM state when `bri` returns. */
@@ -800,6 +860,8 @@ private:
    *        `I860Fault::kUnknownInstruction` (`RaiseFault()`) and makes the trap pending (`TRAP_NORMAL`).
    */
   void unrecog_opcode();
+  /** @brief Executes an instruction whose primary opcode the i860 lacks: the instruction trap (`unrecog_opcode()`), for the empty entries of `decode_tbl`. @param insn The instruction word, which it does not read. */
+  void insn_unknown(std::uint32_t insn);
   /** @brief Executes `ld.c csrc2,idest`, which copies a control register into an integer register. The first `ld.c` of `fir` after a trap gives the address the trap saved, and every other gives the `ld.c`'s own address and stores it in `fir` (`m_fir_gets_trap_addr`). A register number above that of `epsr` warns on standard error and does nothing. @param insn The instruction word. */
   void insn_ld_ctrl(std::uint32_t insn);
   /** @brief Executes `st.c isrc1,csrc2`, which writes an integer register into a control register and counts as an effect (`Effects()`). It leaves `fir` alone and keeps the bits of `psr`, `epsr` and `fsr` that `m_cregs` names. A write of `dirbase` empties the translation cache (`SetDirbase()`), and one with ITI set also empties the instruction cache and clears ITI in `isrc1` itself. A register number above that of `epsr` warns on standard error and does nothing. @param insn The instruction word. */
@@ -951,9 +1013,9 @@ private:
   /** @brief Executes `faddz` and `pfaddz`, which are `insn_faddp()` for 16-bit depth values: `m_merge` gathers the high 16 bits of each 32-bit half of the sum. @param insn The instruction word. */
   void insn_faddz(std::uint32_t insn);
   /**
-   * @brief Executes one instruction through `decode_tbl`, or through `decode_escape()` for what that table leaves, unless
-   *        the fetch of its pair trapped (`m_exiting_ifetch`). Every instruction comes through it, so it is inline in the
-   *        decoder.
+   * @brief Executes one instruction through its entry in `decode_tbl`, unless the fetch of its pair trapped
+   *        (`m_exiting_ifetch`). Every entry executes something, so this is one load and one call. Every instruction
+   *        comes through it, so it is inline in the decoder.
    * @param insn The instruction word.
    */
   inline void decode_exec(std::uint32_t insn);
@@ -1063,19 +1125,62 @@ private:
    */
   double get_fval_from_optype_d(std::uint32_t insn, int optype);
 
-  /** @brief A pointer to one MAME instruction implementation. */
+  /** @brief A pointer to one MAME instruction implementation, a member of the core. */
   typedef void (NdI860::*insn_func)(std::uint32_t);
+  /**
+   * @brief A plain function that executes one instruction on a core: what a decode table holds.
+   *
+   * A plain pointer is called with one load and one branch, where a pointer to a member also has to be adjusted and
+   * tested for a virtual function first. Every instruction is called through one (`decode_exec()`).
+   */
+  typedef void (*insn_exec_func)(NdI860 &core, std::uint32_t insn);
+  /**
+   * @brief Calls the member `Implementation` on `core`: the plain function a decode table holds for it.
+   * @tparam Implementation The instruction's implementation.
+   * @param core The core that executes it.
+   * @param insn The instruction word.
+   */
+  template <insn_func Implementation>
+  static void Execute(NdI860 &core, std::uint32_t insn) {
+    (core.*Implementation)(insn);
+  }
   /** @brief One decode table entry. */
   struct decode_tbl_t {
-    insn_func insn_exec;  ///< The instruction implementation.
-    char flags;           ///< Whether decoding is complete or continues into another table.
+    insn_exec_func insn_exec;  ///< What executes the instruction (`Execute()`), or `nullptr` in a second-level table for a code the i860 lacks.
+    char flags;                ///< `DEC_DECODED` where `insn_exec` is the instruction's own implementation, `DEC_MORE` where it decodes on into a second-level table (`decode_escape()`), and `0` for a code the i860 lacks.
   };
-  /// The first decode table, with an entry for each value of an instruction's six primary opcode bits: its implementation with `DEC_DECODED`, `DEC_MORE` for the floating-point and the core escape formats, which `decode_escape()` decodes on, or no entry for an opcode the i860 lacks, which takes the instruction trap.
+  /// The first decode table, with an entry for each value of an instruction's six primary opcode bits, each of which executes something: the instruction's implementation with `DEC_DECODED`, `decode_escape()` with `DEC_MORE` for the floating-point and the core escape formats, and the instruction trap (`insn_unknown()`) with `0` for an opcode the i860 lacks.
   static const decode_tbl_t decode_tbl[64];
   /// The core escape format's table, by the instruction's low three bits: `calli` and `intovr` have an entry, and `lock`, `unlock` and the codes the i860 lacks have none and take the instruction trap.
   static const decode_tbl_t core_esc_decode_tbl[8];
   /// The floating-point escape format's table, by the instruction's low seven bits, its extended opcode: the floating-point and graphics instructions, and no entry for a code the i860 lacks, which takes the instruction trap.
   static const decode_tbl_t fp_decode_tbl[128];
+  /**
+   * @brief What executes an instruction: its entry in `decode_tbl`, by its primary opcode. `decode_exec()` and
+   *        `fetch_pair()` call it, so it is inline in the decoder.
+   * @param insn The instruction word.
+   * @return The entry's function, which is never `nullptr`.
+   */
+  [[nodiscard]] static inline insn_exec_func PrimaryHandler(std::uint32_t insn);
+  /**
+   * @brief One instruction cache entry's pair, decoded: what executes each of its instructions, and whether the pair
+   *        may take `StepPair()`'s plain form.
+   *
+   * `fetch_pair()` decodes the pair into the entry of `m_DecodedPairs` beside the one it fills in the instruction
+   * cache, so an entry holds the decoding of exactly the pair the instruction cache holds at its index, and only while
+   * `m_InstructionCacheAddress` names a pair there. A store over code therefore leaves both as they are, and the core
+   * goes on executing what it fetched, as it does from the instruction cache alone, until a write of `dirbase` with
+   * ITI empties the cache or the entry is fetched anew.
+   */
+  struct DecodedPair {
+    insn_exec_func low = nullptr;   ///< What executes the instruction at the lower address (`decode_tbl`); `nullptr` while the entry holds no pair.
+    insn_exec_func high = nullptr;  ///< What executes the instruction at the higher address; `nullptr` while the entry holds no pair.
+    bool plain = false;             ///< Whether both instructions are plain (`IsPlainInstruction()`), so the pair may take `StepPair<true>()`; `false` while the entry holds no pair.
+  };
+  /// The decoded pairs, one beside each instruction cache entry (`DecodedPair`); every entry holds none at the start.
+  std::array<DecodedPair, kInstructionCacheEntries> m_DecodedPairs{};
+  /// Whether `RunCycles()` lets plain pairs take their decoded form (`UseDecodedPairs()`): `true` from construction, and `Reset()` leaves it as it is.
+  bool m_UseDecodedPairs = true;
   // NOLINTEND(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-magic-numbers,cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-type-union-access,cppcoreguidelines-use-default-member-init,cppcoreguidelines-use-enum-class,cert-int09-c)
 };
 

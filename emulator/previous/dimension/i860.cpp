@@ -477,12 +477,7 @@ bool i860_cpu_device::RunnerBoard::MessageWaits() { return m_pDevice->m_bMessage
 
 bool i860_cpu_device::RunnerBoard::Halted() { return m_pDevice->m_Core.IsHalted(); }
 
-void i860_cpu_device::RunnerBoard::RunCycles(int cycles) {
-  prvsly::dimension::NdI860 &core = m_pDevice->m_Core;
-  for (int cycle = 0; cycle < cycles; ++cycle) {
-    core.RunCycle();
-  }
-}
+void i860_cpu_device::RunnerBoard::RunCycles(int cycles) { m_pDevice->m_Core.RunCycles(cycles); }
 
 std::uint64_t i860_cpu_device::RunnerBoard::Effects() { return m_pDevice->m_Core.Effects(); }
 

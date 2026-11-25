@@ -283,12 +283,25 @@ void NdI860::set_fregval_d (int fr, double d)
 #define SET_FSR_AO(val)  (m_cregs[CR_FSR] = (m_cregs[CR_FSR] & ~(1 << 14)) | (((val) & 1) << 14))
 
 
+/* What executes `insn': its entry in the first decode table, by its six
+   primary opcode bits.  */
+inline NdI860::insn_exec_func NdI860::PrimaryHandler (uint32_t insn)
+{
+	return decode_tbl[(insn >> 26) & 0x3f].insn_exec;
+}
+
+/* The instruction cache entry of the aligned pair at `vaddr'.  */
+inline std::size_t NdI860::InstructionCacheIndex (uint32_t vaddr)
+{
+	return (vaddr >> 3) & (kInstructionCacheEntries - 1);
+}
+
 /* Fetch an aligned instruction pair the cache does not hold, and keep it
-   there unless its page traps.  */
+   there, decoded beside it (DecodedPair), unless its page traps.  */
 uint64_t NdI860::fetch_pair (uint32_t pc)
 {
 	const uint32_t vaddr = pc & ~7U;
-	const std::size_t index = (vaddr >> 3) & (kInstructionCacheEntries - 1);
+	const std::size_t index = InstructionCacheIndex (vaddr);
 	uint32_t paddr = vaddr;
 
 	/* A pair from the bus changes what the cache holds, which is an
@@ -322,6 +335,13 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 	}
 	m_InstructionCacheAddress[index] = vaddr;
 	m_InstructionCache[index] = pair;
+
+	const uint32_t low = static_cast<uint32_t>(pair);
+	const uint32_t high = static_cast<uint32_t>(pair >> 32);
+	m_DecodedPairs[index] = DecodedPair{
+		PrimaryHandler (low),
+		PrimaryHandler (high),
+		IsPlainInstruction (low) && IsPlainInstruction (high)};
 	return pair;
 }
 
@@ -331,7 +351,7 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 inline uint64_t NdI860::ifetch64 (uint32_t pc)
 {
 	const uint32_t vaddr = pc & ~7U;
-	const std::size_t index = (vaddr >> 3) & (kInstructionCacheEntries - 1);
+	const std::size_t index = InstructionCacheIndex (vaddr);
 	if (m_InstructionCacheAddress[index] != vaddr)
 		return fetch_pair (pc);
 	return m_InstructionCache[index];
@@ -4426,70 +4446,70 @@ const NdI860::decode_tbl_t NdI860::decode_tbl[64] = {
 	/* A slight bit of decoding for loads and stores is done in the
 	   execution routines (operand size and addressing mode), which
 	   is why their respective entries are identical.  */
-	{ &NdI860::insn_ldx,         DEC_DECODED}, /* ld.b isrc1(isrc2),idest.  */
-	{ &NdI860::insn_ldx,         DEC_DECODED}, /* ld.b #const(isrc2),idest.  */
-	{ &NdI860::insn_ixfr,        DEC_DECODED}, /* ixfr isrc1ni,fdest.  */
-	{ &NdI860::insn_stx,         DEC_DECODED}, /* st.b isrc1ni,#const(isrc2).  */
-	{ &NdI860::insn_ldx,         DEC_DECODED}, /* ld.{s,l} isrc1(isrc2),idest.  */
-	{ &NdI860::insn_ldx,         DEC_DECODED}, /* ld.{s,l} #const(isrc2),idest.  */
-	{ nullptr,                0},
-	{ &NdI860::insn_stx,         DEC_DECODED}, /* st.{s,l} isrc1ni,#const(isrc2),idest.*/
-	{ &NdI860::insn_fldy,        DEC_DECODED}, /* fld.{l,d,q} isrc1(isrc2)[++],fdest. */
-	{ &NdI860::insn_fldy,        DEC_DECODED}, /* fld.{l,d,q} #const(isrc2)[++],fdest. */
-	{ &NdI860::insn_fsty,        DEC_DECODED}, /* fst.{l,d,q} fdest,isrc1(isrc2)[++] */
-	{ &NdI860::insn_fsty,        DEC_DECODED}, /* fst.{l,d,q} fdest,#const(isrc2)[++] */
-	{ &NdI860::insn_ld_ctrl,     DEC_DECODED}, /* ld.c csrc2,idest.  */
-	{ &NdI860::insn_flush,       DEC_DECODED}, /* flush #const(isrc2) (or autoinc).  */
-	{ &NdI860::insn_st_ctrl,     DEC_DECODED}, /* st.c isrc1,csrc2.  */
-	{ &NdI860::insn_pstd,        DEC_DECODED}, /* pst.d fdest,#const(isrc2)[++].  */
-	{ &NdI860::insn_bri,         DEC_DECODED}, /* bri isrc1ni.  */
-	{ &NdI860::insn_trap,        DEC_DECODED}, /* trap isrc1ni,isrc2,idest.   */
-	{ nullptr,                DEC_MORE}, /* FP ESCAPE FORMAT, more decode.  */
-	{ nullptr,                DEC_MORE}, /* CORE ESCAPE FORMAT, more decode.  */
-	{ &NdI860::insn_btne,        DEC_DECODED}, /* btne isrc1,isrc2,sbroff.  */
-	{ &NdI860::insn_btne_imm,    DEC_DECODED}, /* btne #const,isrc2,sbroff.  */
-	{ &NdI860::insn_bte,         DEC_DECODED}, /* bte isrc1,isrc2,sbroff.  */
-	{ &NdI860::insn_bte_imm,     DEC_DECODED}, /* bte #const5,isrc2,idest.  */
-	{ &NdI860::insn_fldy,        DEC_DECODED}, /* pfld.{l,d,q} isrc1(isrc2)[++],fdest.*/
-	{ &NdI860::insn_fldy,        DEC_DECODED}, /* pfld.{l,d,q} #const(isrc2)[++],fdest.*/
-	{ &NdI860::insn_br,          DEC_DECODED}, /* br lbroff.  */
-	{ &NdI860::insn_call,        DEC_DECODED}, /* call lbroff .  */
-	{ &NdI860::insn_bc,          DEC_DECODED}, /* bc lbroff.  */
-	{ &NdI860::insn_bct,         DEC_DECODED}, /* bc.t lbroff.  */
-	{ &NdI860::insn_bnc,         DEC_DECODED}, /* bnc lbroff.  */
-	{ &NdI860::insn_bnct,        DEC_DECODED}, /* bnc.t lbroff.  */
-	{ &NdI860::insn_addu,        DEC_DECODED}, /* addu isrc1,isrc2,idest.  */
-	{ &NdI860::insn_addu_imm,    DEC_DECODED}, /* addu #const,isrc2,idest.  */
-	{ &NdI860::insn_subu,        DEC_DECODED}, /* subu isrc1,isrc2,idest.  */
-	{ &NdI860::insn_subu_imm,    DEC_DECODED}, /* subu #const,isrc2,idest.  */
-	{ &NdI860::insn_adds,        DEC_DECODED}, /* adds isrc1,isrc2,idest.  */
-	{ &NdI860::insn_adds_imm,    DEC_DECODED}, /* adds #const,isrc2,idest.  */
-	{ &NdI860::insn_subs,        DEC_DECODED}, /* subs isrc1,isrc2,idest.  */
-	{ &NdI860::insn_subs_imm,    DEC_DECODED}, /* subs #const,isrc2,idest.  */
-	{ &NdI860::insn_shl,         DEC_DECODED}, /* shl isrc1,isrc2,idest.  */
-	{ &NdI860::insn_shl_imm,     DEC_DECODED}, /* shl #const,isrc2,idest.  */
-	{ &NdI860::insn_shr,         DEC_DECODED}, /* shr isrc1,isrc2,idest.  */
-	{ &NdI860::insn_shr_imm,     DEC_DECODED}, /* shr #const,isrc2,idest.  */
-	{ &NdI860::insn_shrd,        DEC_DECODED}, /* shrd isrc1ni,isrc2,idest.  */
-	{ &NdI860::insn_bla,         DEC_DECODED}, /* bla isrc1ni,isrc2,sbroff.  */
-	{ &NdI860::insn_shra,        DEC_DECODED}, /* shra isrc1,isrc2,idest.  */
-	{ &NdI860::insn_shra_imm,    DEC_DECODED}, /* shra #const,isrc2,idest.  */
-	{ &NdI860::insn_and,         DEC_DECODED}, /* and isrc1,isrc2,idest.  */
-	{ &NdI860::insn_and_imm,     DEC_DECODED}, /* and #const,isrc2,idest.  */
-	{ nullptr,                0},
-	{ &NdI860::insn_andh_imm,    DEC_DECODED}, /* andh #const,isrc2,idest.  */
-	{ &NdI860::insn_andnot,      DEC_DECODED}, /* andnot isrc1,isrc2,idest.  */
-	{ &NdI860::insn_andnot_imm,  DEC_DECODED}, /* andnot #const,isrc2,idest.  */
-	{ nullptr,                0},
-	{ &NdI860::insn_andnoth_imm, DEC_DECODED}, /* andnoth #const,isrc2,idest.  */
-	{ &NdI860::insn_or,          DEC_DECODED}, /* or isrc1,isrc2,idest.  */
-	{ &NdI860::insn_or_imm,      DEC_DECODED}, /* or #const,isrc2,idest.  */
-	{ nullptr,                0},
-	{ &NdI860::insn_orh_imm,     DEC_DECODED}, /* orh #const,isrc2,idest.  */
-	{ &NdI860::insn_xor,         DEC_DECODED}, /* xor isrc1,isrc2,idest.  */
-	{ &NdI860::insn_xor_imm,     DEC_DECODED}, /* xor #const,isrc2,idest.  */
-	{ nullptr,                0},
-	{ &NdI860::insn_xorh_imm,    DEC_DECODED}, /* xorh #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_ldx>, DEC_DECODED}, /* ld.b isrc1(isrc2),idest.  */
+	{ &NdI860::Execute<&NdI860::insn_ldx>, DEC_DECODED}, /* ld.b #const(isrc2),idest.  */
+	{ &NdI860::Execute<&NdI860::insn_ixfr>, DEC_DECODED}, /* ixfr isrc1ni,fdest.  */
+	{ &NdI860::Execute<&NdI860::insn_stx>, DEC_DECODED}, /* st.b isrc1ni,#const(isrc2).  */
+	{ &NdI860::Execute<&NdI860::insn_ldx>, DEC_DECODED}, /* ld.{s,l} isrc1(isrc2),idest.  */
+	{ &NdI860::Execute<&NdI860::insn_ldx>, DEC_DECODED}, /* ld.{s,l} #const(isrc2),idest.  */
+	{ &NdI860::Execute<&NdI860::insn_unknown>, 0},
+	{ &NdI860::Execute<&NdI860::insn_stx>, DEC_DECODED}, /* st.{s,l} isrc1ni,#const(isrc2),idest.*/
+	{ &NdI860::Execute<&NdI860::insn_fldy>, DEC_DECODED}, /* fld.{l,d,q} isrc1(isrc2)[++],fdest. */
+	{ &NdI860::Execute<&NdI860::insn_fldy>, DEC_DECODED}, /* fld.{l,d,q} #const(isrc2)[++],fdest. */
+	{ &NdI860::Execute<&NdI860::insn_fsty>, DEC_DECODED}, /* fst.{l,d,q} fdest,isrc1(isrc2)[++] */
+	{ &NdI860::Execute<&NdI860::insn_fsty>, DEC_DECODED}, /* fst.{l,d,q} fdest,#const(isrc2)[++] */
+	{ &NdI860::Execute<&NdI860::insn_ld_ctrl>, DEC_DECODED}, /* ld.c csrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_flush>, DEC_DECODED}, /* flush #const(isrc2) (or autoinc).  */
+	{ &NdI860::Execute<&NdI860::insn_st_ctrl>, DEC_DECODED}, /* st.c isrc1,csrc2.  */
+	{ &NdI860::Execute<&NdI860::insn_pstd>, DEC_DECODED}, /* pst.d fdest,#const(isrc2)[++].  */
+	{ &NdI860::Execute<&NdI860::insn_bri>, DEC_DECODED}, /* bri isrc1ni.  */
+	{ &NdI860::Execute<&NdI860::insn_trap>, DEC_DECODED}, /* trap isrc1ni,isrc2,idest.   */
+	{ &NdI860::Execute<&NdI860::decode_escape>, DEC_MORE}, /* FP ESCAPE FORMAT, more decode.  */
+	{ &NdI860::Execute<&NdI860::decode_escape>, DEC_MORE}, /* CORE ESCAPE FORMAT, more decode.  */
+	{ &NdI860::Execute<&NdI860::insn_btne>, DEC_DECODED}, /* btne isrc1,isrc2,sbroff.  */
+	{ &NdI860::Execute<&NdI860::insn_btne_imm>, DEC_DECODED}, /* btne #const,isrc2,sbroff.  */
+	{ &NdI860::Execute<&NdI860::insn_bte>, DEC_DECODED}, /* bte isrc1,isrc2,sbroff.  */
+	{ &NdI860::Execute<&NdI860::insn_bte_imm>, DEC_DECODED}, /* bte #const5,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_fldy>, DEC_DECODED}, /* pfld.{l,d,q} isrc1(isrc2)[++],fdest.*/
+	{ &NdI860::Execute<&NdI860::insn_fldy>, DEC_DECODED}, /* pfld.{l,d,q} #const(isrc2)[++],fdest.*/
+	{ &NdI860::Execute<&NdI860::insn_br>, DEC_DECODED}, /* br lbroff.  */
+	{ &NdI860::Execute<&NdI860::insn_call>, DEC_DECODED}, /* call lbroff .  */
+	{ &NdI860::Execute<&NdI860::insn_bc>, DEC_DECODED}, /* bc lbroff.  */
+	{ &NdI860::Execute<&NdI860::insn_bct>, DEC_DECODED}, /* bc.t lbroff.  */
+	{ &NdI860::Execute<&NdI860::insn_bnc>, DEC_DECODED}, /* bnc lbroff.  */
+	{ &NdI860::Execute<&NdI860::insn_bnct>, DEC_DECODED}, /* bnc.t lbroff.  */
+	{ &NdI860::Execute<&NdI860::insn_addu>, DEC_DECODED}, /* addu isrc1,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_addu_imm>, DEC_DECODED}, /* addu #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_subu>, DEC_DECODED}, /* subu isrc1,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_subu_imm>, DEC_DECODED}, /* subu #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_adds>, DEC_DECODED}, /* adds isrc1,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_adds_imm>, DEC_DECODED}, /* adds #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_subs>, DEC_DECODED}, /* subs isrc1,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_subs_imm>, DEC_DECODED}, /* subs #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_shl>, DEC_DECODED}, /* shl isrc1,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_shl_imm>, DEC_DECODED}, /* shl #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_shr>, DEC_DECODED}, /* shr isrc1,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_shr_imm>, DEC_DECODED}, /* shr #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_shrd>, DEC_DECODED}, /* shrd isrc1ni,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_bla>, DEC_DECODED}, /* bla isrc1ni,isrc2,sbroff.  */
+	{ &NdI860::Execute<&NdI860::insn_shra>, DEC_DECODED}, /* shra isrc1,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_shra_imm>, DEC_DECODED}, /* shra #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_and>, DEC_DECODED}, /* and isrc1,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_and_imm>, DEC_DECODED}, /* and #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_unknown>, 0},
+	{ &NdI860::Execute<&NdI860::insn_andh_imm>, DEC_DECODED}, /* andh #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_andnot>, DEC_DECODED}, /* andnot isrc1,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_andnot_imm>, DEC_DECODED}, /* andnot #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_unknown>, 0},
+	{ &NdI860::Execute<&NdI860::insn_andnoth_imm>, DEC_DECODED}, /* andnoth #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_or>, DEC_DECODED}, /* or isrc1,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_or_imm>, DEC_DECODED}, /* or #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_unknown>, 0},
+	{ &NdI860::Execute<&NdI860::insn_orh_imm>, DEC_DECODED}, /* orh #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_xor>, DEC_DECODED}, /* xor isrc1,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_xor_imm>, DEC_DECODED}, /* xor #const,isrc2,idest.  */
+	{ &NdI860::Execute<&NdI860::insn_unknown>, 0},
+	{ &NdI860::Execute<&NdI860::insn_xorh_imm>, DEC_DECODED}, /* xorh #const,isrc2,idest.  */
 };
 
 
@@ -4497,9 +4517,9 @@ const NdI860::decode_tbl_t NdI860::decode_tbl[64] = {
 const NdI860::decode_tbl_t NdI860::core_esc_decode_tbl[8] = {
 	{ nullptr,                0},
 	{ nullptr,                0}, /* lock  (FIXME: unimplemented).  */
-	{ &NdI860::insn_calli,       DEC_DECODED}, /* calli isrc1ni.                 */
+	{ &NdI860::Execute<&NdI860::insn_calli>, DEC_DECODED}, /* calli isrc1ni.                 */
 	{ nullptr,                0},
-	{ &NdI860::insn_intovr,      DEC_DECODED}, /* intovr.                        */
+	{ &NdI860::Execute<&NdI860::insn_intovr>, DEC_DECODED}, /* intovr.                        */
 	{ nullptr,                0},
 	{ nullptr,                0},
 	{ nullptr,                0}, /* unlock (FIXME: unimplemented). */
@@ -4513,43 +4533,43 @@ const NdI860::decode_tbl_t NdI860::fp_decode_tbl[128] = {
 	   ([p]ipelined, [d]ual, [s]ource prec., [r]esult prec.).
 	   For some operations, I defer decoding the P,S,R bits to the
 	   emulation routine for them.  */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x00 pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x01 pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x02 pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x03 pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x04 pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x05 pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x06 pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x07 pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x08 pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x09 pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x0A pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x0B pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x0C pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x0D pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x0E pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x0F pf[m]am */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x10 pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x11 pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x12 pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x13 pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x14 pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x15 pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x16 pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x17 pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x18 pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x19 pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x1A pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x1B pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x1C pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x1D pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x1E pf[m]sm */
-	{ &NdI860::insn_dualop,      DEC_DECODED}, /* 0x1F pf[m]sm */
-	{ &NdI860::insn_fmul,        DEC_DECODED}, /* 0x20 [p]fmul */
-	{ &NdI860::insn_fmlow,       DEC_DECODED}, /* 0x21 fmlow.dd */
-	{ &NdI860::insn_frcp,        DEC_DECODED}, /* 0x22 frcp.{ss,sd,dd} */
-	{ &NdI860::insn_frsqr,       DEC_DECODED}, /* 0x23 frsqr.{ss,sd,dd} */
-	{ &NdI860::insn_fmul,        DEC_DECODED}, /* 0x24 pfmul3.dd */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x00 pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x01 pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x02 pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x03 pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x04 pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x05 pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x06 pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x07 pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x08 pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x09 pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x0A pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x0B pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x0C pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x0D pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x0E pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x0F pf[m]am */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x10 pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x11 pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x12 pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x13 pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x14 pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x15 pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x16 pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x17 pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x18 pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x19 pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x1A pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x1B pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x1C pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x1D pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x1E pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_dualop>, DEC_DECODED}, /* 0x1F pf[m]sm */
+	{ &NdI860::Execute<&NdI860::insn_fmul>, DEC_DECODED}, /* 0x20 [p]fmul */
+	{ &NdI860::Execute<&NdI860::insn_fmlow>, DEC_DECODED}, /* 0x21 fmlow.dd */
+	{ &NdI860::Execute<&NdI860::insn_frcp>, DEC_DECODED}, /* 0x22 frcp.{ss,sd,dd} */
+	{ &NdI860::Execute<&NdI860::insn_frsqr>, DEC_DECODED}, /* 0x23 frsqr.{ss,sd,dd} */
+	{ &NdI860::Execute<&NdI860::insn_fmul>, DEC_DECODED}, /* 0x24 pfmul3.dd */
 	{ nullptr,                0}, /* 0x25 */
 	{ nullptr,                0}, /* 0x26 */
 	{ nullptr,                0}, /* 0x27 */
@@ -4561,23 +4581,23 @@ const NdI860::decode_tbl_t NdI860::fp_decode_tbl[128] = {
 	{ nullptr,                0}, /* 0x2D */
 	{ nullptr,                0}, /* 0x2E */
 	{ nullptr,                0}, /* 0x2F */
-	{ &NdI860::insn_fadd_sub,    DEC_DECODED}, /* 0x30, [p]fadd.{ss,sd,dd} */
-	{ &NdI860::insn_fadd_sub,    DEC_DECODED}, /* 0x31, [p]fsub.{ss,sd,dd} */
-	{ &NdI860::insn_fix,          DEC_DECODED}, /* 0x32, [p]fix.{ss,sd,dd} */
-	{ &NdI860::insn_famov,       DEC_DECODED}, /* 0x33, [p]famov.{ss,sd,ds,dd} */
-	{ &NdI860::insn_fcmp,        DEC_DECODED}, /* 0x34, pf{gt,le}.{ss,dd} */
-	{ &NdI860::insn_fcmp,        DEC_DECODED}, /* 0x35, pfeq.{ss,dd} */
+	{ &NdI860::Execute<&NdI860::insn_fadd_sub>, DEC_DECODED}, /* 0x30, [p]fadd.{ss,sd,dd} */
+	{ &NdI860::Execute<&NdI860::insn_fadd_sub>, DEC_DECODED}, /* 0x31, [p]fsub.{ss,sd,dd} */
+	{ &NdI860::Execute<&NdI860::insn_fix>, DEC_DECODED}, /* 0x32, [p]fix.{ss,sd,dd} */
+	{ &NdI860::Execute<&NdI860::insn_famov>, DEC_DECODED}, /* 0x33, [p]famov.{ss,sd,ds,dd} */
+	{ &NdI860::Execute<&NdI860::insn_fcmp>, DEC_DECODED}, /* 0x34, pf{gt,le}.{ss,dd} */
+	{ &NdI860::Execute<&NdI860::insn_fcmp>, DEC_DECODED}, /* 0x35, pfeq.{ss,dd} */
 	{ nullptr,                0}, /* 0x36 */
 	{ nullptr,                0}, /* 0x37 */
 	{ nullptr,                0}, /* 0x38 */
 	{ nullptr,                0}, /* 0x39 */
-	{ &NdI860::insn_ftrunc,      DEC_DECODED}, /* 0x3A, [p]ftrunc.{ss,sd,dd} */
+	{ &NdI860::Execute<&NdI860::insn_ftrunc>, DEC_DECODED}, /* 0x3A, [p]ftrunc.{ss,sd,dd} */
 	{ nullptr,                0}, /* 0x3B */
 	{ nullptr,                0}, /* 0x3C */
 	{ nullptr,                0}, /* 0x3D */
 	{ nullptr,                0}, /* 0x3E */
 	{ nullptr,                0}, /* 0x3F */
-	{ &NdI860::insn_fxfr,        DEC_DECODED}, /* 0x40, fxfr */
+	{ &NdI860::Execute<&NdI860::insn_fxfr>, DEC_DECODED}, /* 0x40, fxfr */
 	{ nullptr,                0}, /* 0x41 */
 	{ nullptr,                0}, /* 0x42 */
 	{ nullptr,                0}, /* 0x43 */
@@ -4586,29 +4606,29 @@ const NdI860::decode_tbl_t NdI860::fp_decode_tbl[128] = {
 	{ nullptr,                0}, /* 0x46 */
 	{ nullptr,                0}, /* 0x47 */
 	{ nullptr,                0}, /* 0x48 */
-	{ &NdI860::insn_fiadd_sub,   DEC_DECODED}, /* 0x49, [p]fiadd.{ss,dd} */
+	{ &NdI860::Execute<&NdI860::insn_fiadd_sub>, DEC_DECODED}, /* 0x49, [p]fiadd.{ss,dd} */
 	{ nullptr,                0}, /* 0x4A */
 	{ nullptr,                0}, /* 0x4B */
 	{ nullptr,                0}, /* 0x4C */
-	{ &NdI860::insn_fiadd_sub,   DEC_DECODED}, /* 0x4D, [p]fisub.{ss,dd} */
+	{ &NdI860::Execute<&NdI860::insn_fiadd_sub>, DEC_DECODED}, /* 0x4D, [p]fisub.{ss,dd} */
 	{ nullptr,                0}, /* 0x4E */
 	{ nullptr,                0}, /* 0x4F */
-	{ &NdI860::insn_faddp,       DEC_DECODED}, /* 0x50, [p]faddp */
-	{ &NdI860::insn_faddz,       DEC_DECODED}, /* 0x51, [p]faddz */
+	{ &NdI860::Execute<&NdI860::insn_faddp>, DEC_DECODED}, /* 0x50, [p]faddp */
+	{ &NdI860::Execute<&NdI860::insn_faddz>, DEC_DECODED}, /* 0x51, [p]faddz */
 	{ nullptr,                0}, /* 0x52 */
 	{ nullptr,                0}, /* 0x53 */
 	{ nullptr,                0}, /* 0x54 */
 	{ nullptr,                0}, /* 0x55 */
 	{ nullptr,                0}, /* 0x56 */
-	{ &NdI860::insn_fzchk,       DEC_DECODED}, /* 0x57, [p]fzchkl */
+	{ &NdI860::Execute<&NdI860::insn_fzchk>, DEC_DECODED}, /* 0x57, [p]fzchkl */
 	{ nullptr,                0}, /* 0x58 */
 	{ nullptr,                0}, /* 0x59 */
-	{ &NdI860::insn_form,        DEC_DECODED}, /* 0x5A, [p]form.dd */
+	{ &NdI860::Execute<&NdI860::insn_form>, DEC_DECODED}, /* 0x5A, [p]form.dd */
 	{ nullptr,                0}, /* 0x5B */
 	{ nullptr,                0}, /* 0x5C */
 	{ nullptr,                0}, /* 0x5D */
 	{ nullptr,                0}, /* 0x5E */
-	{ &NdI860::insn_fzchk,       DEC_DECODED}, /* 0x5F, [p]fzchks */
+	{ &NdI860::Execute<&NdI860::insn_fzchk>, DEC_DECODED}, /* 0x5F, [p]fzchks */
 	{ nullptr,                0}, /* 0x60 */
 	{ nullptr,                0}, /* 0x61 */
 	{ nullptr,                0}, /* 0x62 */
@@ -4665,7 +4685,7 @@ void NdI860::decode_escape (uint32_t insn)
 				/* A floating-point or graphics instruction is an
 				   effect (Effects()).  */
 				CountEffect ();
-				(this->*fp_decode_tbl[insn & 0x7f].insn_exec)(insn);
+				fp_decode_tbl[insn & 0x7f].insn_exec (*this, insn);
 				unrecognized = 0;
 			}
 		}
@@ -4678,7 +4698,7 @@ void NdI860::decode_escape (uint32_t insn)
 			char esc_flags = core_esc_decode_tbl[esc_code].flags;
 			if (esc_flags & DEC_DECODED)
 			{
-				(this->*core_esc_decode_tbl[esc_code].insn_exec)(insn);
+				core_esc_decode_tbl[esc_code].insn_exec (*this, insn);
 				unrecognized = 0;
 			}
 		}
@@ -4689,9 +4709,17 @@ void NdI860::decode_escape (uint32_t insn)
 }
 
 
+/* An opcode the i860 lacks takes the instruction trap.  */
+void NdI860::insn_unknown (uint32_t)
+{
+	unrecog_opcode ();
+}
+
+
 /*
- * Main decoder driver.  Every instruction comes through here, so only
- * the first-level table's own instructions are decoded inline.
+ * Main decoder driver.  Every instruction comes through here, and every
+ * entry of the first-level table executes something, so this is one
+ * load and one call.
  *  insn = instruction at the current PC to execute.
  */
 inline void NdI860::decode_exec (uint32_t insn)
@@ -4699,11 +4727,7 @@ inline void NdI860::decode_exec (uint32_t insn)
 	if (m_exiting_ifetch)
 		return;
 
-	const decode_tbl_t &entry = decode_tbl[(insn >> 26) & 0x3f];
-	if (entry.flags & DEC_DECODED)
-		(this->*entry.insn_exec)(insn);
-	else
-		decode_escape (insn);
+	PrimaryHandler (insn) (*this, insn);
 }
 
 
@@ -4843,11 +4867,9 @@ void NdI860::ReturnFromTrap ()
 /* MAME execution hook for i860 emulator. */
 /*=================================================================*/
 
-void NdI860::RunCycle()
+template <bool kPlainPair>
+inline void NdI860::StepPair (std::size_t index)
 {
-	if (m_Halted.load (std::memory_order_relaxed))
-		return;
-
 	/* Only this thread writes the count, so it needs no atomic add.  */
 	m_CyclesRun.store (m_CyclesRun.load (std::memory_order_relaxed) + 1, std::memory_order_relaxed);
 
@@ -4855,16 +4877,26 @@ void NdI860::RunCycle()
 	m_DimCcValid = false;
 	uint32_t savepc = m_pc;
 	const bool starts_high = (m_pc & 4) != 0;
-	const uint64_t pair = ifetch64 (m_pc);
+	/* A plain pair is in the cache, so it is read there without a fetch.
+	   Its handlers are taken before the first instruction executes, as
+	   the pair itself is: a write of dirbase with ITI in the low slot
+	   leaves the high slot to execute what was fetched.  */
+	const uint64_t pair = kPlainPair ? m_InstructionCache[index] : ifetch64 (m_pc);
+	const DecodedPair decoded = kPlainPair ? m_DecodedPairs[index] : DecodedPair{};
 	/* Kept for the snapshot of a fault this or a later cycle takes (TakeSnapshot()).  */
 	RecordPair (savepc, pair);
 	const uint32_t first_insn = starts_high ? static_cast<uint32_t>(pair >> 32) : static_cast<uint32_t>(pair);
 
 	if (!(m_pc & 4))
 	{
-		MarkDualInstruction (first_insn);
-		if (!SkipFloatingInstruction (first_insn))
-			decode_exec (first_insn);
+		if constexpr (kPlainPair)
+			decoded.low (*this, first_insn);
+		else
+		{
+			MarkDualInstruction (first_insn);
+			if (!SkipFloatingInstruction (first_insn))
+				decode_exec (first_insn);
+		}
 
 		if (m_pending_trap)
 		{
@@ -4883,7 +4915,9 @@ void NdI860::RunCycle()
 		if (m_Dim == DualMode::None)
 			savepc = m_pc;
 		const uint32_t high_insn = static_cast<uint32_t>(pair >> 32);
-		if (!SkipFloatingInstruction (high_insn))
+		if constexpr (kPlainPair)
+			decoded.high (*this, high_insn);
+		else if (!SkipFloatingInstruction (high_insn))
 			decode_exec (high_insn);
 
 		if (m_pending_trap)
@@ -4905,13 +4939,46 @@ done:
 	if (!(m_pc & 4))
 		DimSwitch ();
 
-	if (m_ExternalInterrupt && GET_PSR_IM ())
+	/* Only the external interrupt sets TRAP_WAS_EXTERNAL, and a plain
+	   pair runs only in a batch with the interrupt low.  */
+	if constexpr (!kPlainPair)
 	{
-		SET_PSR_IN (1);
-		m_pending_trap |= TRAP_WAS_EXTERNAL;
+		if (m_ExternalInterrupt && GET_PSR_IM ())
+		{
+			SET_PSR_IN (1);
+			m_pending_trap |= TRAP_WAS_EXTERNAL;
+		}
+		if (m_pending_trap & TRAP_WAS_EXTERNAL)
+			HandleTrap (m_pc);
 	}
-	if (m_pending_trap & TRAP_WAS_EXTERNAL)
-		HandleTrap (m_pc);
+}
+
+void NdI860::RunCycles (int count)
+{
+	/* Only the thread that runs the core pauses it, and never within a
+	   batch, so one look before the first pair answers for all.  */
+	if (m_Halted.load (std::memory_order_relaxed))
+		return;
+
+	/* The same thread changes the external interrupt between batches
+	   (SetExternalInterrupt()), so it holds for the whole batch.  While it
+	   is asserted every pair looks at it, and no pair is plain.  */
+	const bool plain_allowed = m_UseDecodedPairs && !m_ExternalInterrupt;
+	for (int cycle = 0; cycle < count; ++cycle)
+	{
+		const uint32_t vaddr = m_pc & ~7U;
+		const std::size_t index = InstructionCacheIndex (vaddr);
+		if (plain_allowed && m_InstructionCacheAddress[index] == vaddr && m_DecodedPairs[index].plain
+			&& m_Dim == DualMode::None && !m_DimOp)
+			StepPair<true> (index);
+		else
+			StepPair<false> (index);
+	}
+}
+
+void NdI860::RunCycle()
+{
+	RunCycles (1);
 }
 
 #endif // MAME_CPU_I860_I860DEC_HXX

@@ -28,8 +28,6 @@
 #include "boards/raspberry-pi/circle/headers.hpp"
 #include "interface/admin-fetch/fetch.hpp"
 
-#include <mbedtls/ssl.h>
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -37,6 +35,11 @@
 #include <optional>
 #include <span>
 #include <string_view>
+
+/// mbed TLS's session configuration, declared only, so a module that holds a transport (`boards/raspberry-pi/admin`) compiles without mbed TLS's headers; `pi_transport.cpp` includes `<mbedtls/ssl.h>`.
+struct mbedtls_ssl_config;
+/// mbed TLS's session, declared only, as `mbedtls_ssl_config` is.
+struct mbedtls_ssl_context;
 
 namespace prvsly {
 

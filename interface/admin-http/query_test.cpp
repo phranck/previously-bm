@@ -42,6 +42,21 @@ void TestDecoding() {
   Check(FormDecoded("%00") == std::string(1, '\0'), kName, "and an escaped nul is a byte like any other");
 }
 
+/** @brief A path's escapes, read and written as Python's `unquote()` and `quote()` read and write them. */
+void TestPathEscapes() {
+  using prvsly::http::PercentDecoded;
+  using prvsly::http::PercentEncoded;
+  Check(PercentDecoded("a+b%28c%29") == "a+b(c)" && PercentDecoded("%e2%82%ac") == "\xe2\x82\xac", kName,
+        "a path's plus stays a plus, and its escapes are their bytes");
+  Check(PercentDecoded("100%") == "100%" && PercentDecoded("%G1") == "%G1", kName, "a path's lone percent sign stays as it is");
+  Check(PercentEncoded("NeXTSTEP CD Folio_thumb.jpg") == "NeXTSTEP%20CD%20Folio_thumb.jpg" &&
+            PercentEncoded("1neb  front_thumb.jpg") == "1neb%20%20front_thumb.jpg",
+        kName, "a space is written %20");
+  Check(PercentEncoded("a/b~c+d(e)\xC3\xA9") == "a/b~c%2Bd%28e%29%C3%A9", kName,
+        "a slash and a tilde stay, every other mark and every byte past ASCII is escaped in upper case");
+  Check(PercentDecoded(PercentEncoded("x y%z")) == "x y%z", kName, "what is written reads back");
+}
+
 void TestTexts() {
   std::array<char, kTextRoom> out{};
   const auto text = [&out](std::string_view query, std::string_view key) -> std::optional<std::string_view> {
@@ -61,6 +76,7 @@ void TestTexts() {
 int main() {
   TestKeys();
   TestDecoding();
+  TestPathEscapes();
   TestTexts();
   return prvsly::test::Finish();
 }

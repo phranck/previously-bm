@@ -1,7 +1,7 @@
 # interface/admin-fetch: The https addresses the admin may fetch, the hosts and IPv4 addresses a fetch may reach, the HTTP response read as it arrives, and the HTTPS client that fetches from allowed hosts only.
 
 MODULES += interface/admin-fetch
-interface/admin-fetch.interface := interface/admin-fetch/web_address.hpp interface/admin-fetch/allowed_hosts.hpp interface/admin-fetch/response_reader.hpp interface/admin-fetch/fetch.hpp
+interface/admin-fetch.interface := interface/admin-fetch/web_address.hpp interface/admin-fetch/allowed_hosts.hpp interface/admin-fetch/response_reader.hpp interface/admin-fetch/fetch.hpp interface/admin-fetch/memory_transport.hpp
 interface/admin-fetch.sources := interface/admin-fetch/web_address.cpp interface/admin-fetch/allowed_hosts.cpp interface/admin-fetch/response_reader.cpp interface/admin-fetch/fetch.cpp
 interface/admin-fetch.depends := core/numbers core/text interface/admin-http
 interface/admin-fetch.test_depends := core/testing

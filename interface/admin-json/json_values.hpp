@@ -32,8 +32,7 @@ namespace prvsly::json {
   if (!value || value->GetKind() != Kind::kString) {
     return std::nullopt;
   }
-  // A string's text takes no more bytes than it does written.
-  std::string text(kStringBytesMax, '\0');
+  std::string text(value->WrittenBytes(), '\0');
   const std::optional<std::size_t> length = value->Text(text);
   if (!length) {
     return std::nullopt;

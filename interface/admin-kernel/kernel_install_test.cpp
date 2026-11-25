@@ -15,6 +15,7 @@
  */
 
 #include "core/testing/check.hpp"
+#include "core/testing/file_text.hpp"
 #include "interface/admin-crypto/sha256.hpp"
 #include "interface/admin-frame/frame_rig.hpp"
 #include "interface/admin-frame/reasons.hpp"
@@ -23,8 +24,6 @@
 #include "interface/admin-kernel/prefix_switch.hpp"
 
 #include <algorithm>
-#include <fstream>
-#include <iterator>
 #include <map>
 #include <optional>
 #include <span>
@@ -48,6 +47,7 @@ using prvsly::admin::PrefixSwitch;
 using prvsly::admin::PutKernelInPlace;
 using prvsly::admin::TargetSlot;
 using prvsly::crypto::Sha256Digest;
+using prvsly::test::FileText;
 using prvsly::test::Check;
 
 constexpr const char *kName = "kernel install";
@@ -67,16 +67,6 @@ constexpr std::string_view kNew = "the new kernel";          ///< The kernel the
 constexpr std::string_view kNext = "the next kernel";        ///< The kernel of the install after that one.
 constexpr int kPowerStays = 1000;  ///< A step count larger than any install takes, so the power stays on.
 constexpr int kStepsTried = 8;     ///< The power cuts tried, after `0` to `kStepsTried` steps; more than any install takes.
-
-/**
- * @brief A file's whole text.
- * @param path Its path from the tree's root.
- * @return Its bytes; empty if it cannot be read.
- */
-std::string FileText(const char *path) {
-  std::ifstream file(path, std::ios::binary);
-  return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
 
 /**
  * @brief The digest of a text.

@@ -1,6 +1,6 @@
 /**
  * @file query.hpp
- * @brief How a request's query is read: the value of a key as it is written, and a value as a browser encoded it, decoded into a text or into a buffer.
+ * @brief How a request's query is read: the value of a key as it is written, and a value as a browser encoded it, decoded into a text or into a buffer; and a web address's path escaped and unescaped.
  *
  * The test endpoints and the admin's routes read their parameters here, so a
  * key is found the same way everywhere. Pure, so `query_test.cpp` tests it on
@@ -41,6 +41,25 @@ namespace prvsly::http {
  * @return The decoded bytes, which need not be UTF-8.
  */
 [[nodiscard]] std::string FormDecoded(std::string_view text);
+
+/**
+ * @brief A part of a web address decoded as Python's `urllib.parse.unquote()` decodes it.
+ *
+ * As `FormDecoded()`, except that a `+` stays a `+`, since only a form writes
+ * a space that way. Bytes that are no UTF-8 stay as they are, where Python
+ * turns them into U+FFFD.
+ *
+ * @param text A path or one of its steps, as written in the address.
+ * @return The decoded bytes, which need not be UTF-8.
+ */
+[[nodiscard]] std::string PercentDecoded(std::string_view text);
+
+/**
+ * @brief A text written into a web address's path as Python's `urllib.parse.quote()` writes it with its default `safe="/"`.
+ * @param text Any bytes, UTF-8 for a name.
+ * @return @p text with every byte but the ASCII letters and digits and `_`, `.`, `-`, `~` and `/` written as `%XX`, in upper case hex.
+ */
+[[nodiscard]] std::string PercentEncoded(std::string_view text);
 
 /**
  * @brief The value of a key in a query as the text it stands for, decoded as `FormDecoded()` decodes it, into a buffer.

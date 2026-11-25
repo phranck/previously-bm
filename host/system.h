@@ -51,7 +51,8 @@ void prvsly_live_readings_tick(void);
  * @return On the Pi the name Circle reads from the firmware, such as
  *         `"Raspberry Pi 5 Model B"` (`CMachineInfo::GetMachineName`), with
  *         the Compute Modules named `"Raspberry Pi CM4"` and the like
- *         (`prvsly::admin::ShownBoardName()`), or `"Raspberry Pi"` where it
+ *         (`prvsly::ShownBoardName()` in
+ *         `boards/raspberry-pi/kernel/shown_board_name.hpp`), or `"Raspberry Pi"` where it
  *         has none; `"Desktop simulator"` in the
  *         desktop simulator. Valid as long as the machine runs.
  */

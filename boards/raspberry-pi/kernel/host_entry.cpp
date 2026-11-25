@@ -32,12 +32,12 @@
 #include "boards/raspberry-pi/kernel/idle_wait.hpp"
 #include "boards/raspberry-pi/kernel/pi_kernel.hpp"
 #include "boards/raspberry-pi/kernel/log_source.hpp"
+#include "boards/raspberry-pi/kernel/shown_board_name.hpp"
 #include "boards/raspberry-pi/network/link.hpp"
 #include "boards/raspberry-pi/network/name.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "core/memory/span_at.hpp"
 #include "core/sound/sound_state.hpp"
-#include "interface/admin-board/board_name.hpp"
 #include "interface/admin-board/live_readings.hpp"
 #include "interface/test-api/testapi.hpp"
 #include "core/text/copy_text.hpp"
@@ -339,7 +339,7 @@ int prvsly_wifi_scan(struct prvsly_wifi_network *aps, int max) {
 
 const char *prvsly_board_name(void) {
   const char *name = CMachineInfo::Get()->GetMachineName();
-  return name != nullptr ? prvsly::admin::ShownBoardName(name) : kUnnamedBoard;
+  return name != nullptr ? prvsly::ShownBoardName(name) : kUnnamedBoard;
 }
 
 enum prvsly_board prvsly_which_board(void) {

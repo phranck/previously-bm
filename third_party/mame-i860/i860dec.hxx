@@ -283,12 +283,25 @@ void NdI860::set_fregval_d (int fr, double d)
 #define SET_FSR_AO(val)  (m_cregs[CR_FSR] = (m_cregs[CR_FSR] & ~(1 << 14)) | (((val) & 1) << 14))
 
 
+/* What executes `insn': its entry in the first decode table, by its six
+   primary opcode bits.  */
+inline NdI860::insn_exec_func NdI860::PrimaryHandler (uint32_t insn)
+{
+	return decode_tbl[(insn >> 26) & 0x3f].insn_exec;
+}
+
+/* The instruction cache entry of the aligned pair at `vaddr'.  */
+inline std::size_t NdI860::InstructionCacheIndex (uint32_t vaddr)
+{
+	return (vaddr >> 3) & (kInstructionCacheEntries - 1);
+}
+
 /* Fetch an aligned instruction pair the cache does not hold, and keep it
-   there unless its page traps.  */
+   there, decoded beside it (DecodedPair), unless its page traps.  */
 uint64_t NdI860::fetch_pair (uint32_t pc)
 {
 	const uint32_t vaddr = pc & ~7U;
-	const std::size_t index = (vaddr >> 3) & (kInstructionCacheEntries - 1);
+	const std::size_t index = InstructionCacheIndex (vaddr);
 	uint32_t paddr = vaddr;
 
 	/* A pair from the bus changes what the cache holds, which is an
@@ -322,6 +335,13 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 	}
 	m_InstructionCacheAddress[index] = vaddr;
 	m_InstructionCache[index] = pair;
+
+	const uint32_t low = static_cast<uint32_t>(pair);
+	const uint32_t high = static_cast<uint32_t>(pair >> 32);
+	m_DecodedPairs[index] = DecodedPair{
+		PrimaryHandler (low),
+		PrimaryHandler (high),
+		IsPlainInstruction (low) && IsPlainInstruction (high)};
 	return pair;
 }
 
@@ -331,7 +351,7 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 inline uint64_t NdI860::ifetch64 (uint32_t pc)
 {
 	const uint32_t vaddr = pc & ~7U;
-	const std::size_t index = (vaddr >> 3) & (kInstructionCacheEntries - 1);
+	const std::size_t index = InstructionCacheIndex (vaddr);
 	if (m_InstructionCacheAddress[index] != vaddr)
 		return fetch_pair (pc);
 	return m_InstructionCache[index];
@@ -4707,7 +4727,7 @@ inline void NdI860::decode_exec (uint32_t insn)
 	if (m_exiting_ifetch)
 		return;
 
-	decode_tbl[(insn >> 26) & 0x3f].insn_exec (*this, insn);
+	PrimaryHandler (insn) (*this, insn);
 }
 
 
@@ -4847,7 +4867,8 @@ void NdI860::ReturnFromTrap ()
 /* MAME execution hook for i860 emulator. */
 /*=================================================================*/
 
-inline void NdI860::StepPair()
+template <bool kPlainPair>
+inline void NdI860::StepPair (std::size_t index)
 {
 	/* Only this thread writes the count, so it needs no atomic add.  */
 	m_CyclesRun.store (m_CyclesRun.load (std::memory_order_relaxed) + 1, std::memory_order_relaxed);
@@ -4856,16 +4877,26 @@ inline void NdI860::StepPair()
 	m_DimCcValid = false;
 	uint32_t savepc = m_pc;
 	const bool starts_high = (m_pc & 4) != 0;
-	const uint64_t pair = ifetch64 (m_pc);
+	/* A plain pair is in the cache, so it is read there without a fetch.
+	   Its handlers are taken before the first instruction executes, as
+	   the pair itself is: a write of dirbase with ITI in the low slot
+	   leaves the high slot to execute what was fetched.  */
+	const uint64_t pair = kPlainPair ? m_InstructionCache[index] : ifetch64 (m_pc);
+	const DecodedPair decoded = kPlainPair ? m_DecodedPairs[index] : DecodedPair{};
 	/* Kept for the snapshot of a fault this or a later cycle takes (TakeSnapshot()).  */
 	RecordPair (savepc, pair);
 	const uint32_t first_insn = starts_high ? static_cast<uint32_t>(pair >> 32) : static_cast<uint32_t>(pair);
 
 	if (!(m_pc & 4))
 	{
-		MarkDualInstruction (first_insn);
-		if (!SkipFloatingInstruction (first_insn))
-			decode_exec (first_insn);
+		if constexpr (kPlainPair)
+			decoded.low (*this, first_insn);
+		else
+		{
+			MarkDualInstruction (first_insn);
+			if (!SkipFloatingInstruction (first_insn))
+				decode_exec (first_insn);
+		}
 
 		if (m_pending_trap)
 		{
@@ -4884,7 +4915,9 @@ inline void NdI860::StepPair()
 		if (m_Dim == DualMode::None)
 			savepc = m_pc;
 		const uint32_t high_insn = static_cast<uint32_t>(pair >> 32);
-		if (!SkipFloatingInstruction (high_insn))
+		if constexpr (kPlainPair)
+			decoded.high (*this, high_insn);
+		else if (!SkipFloatingInstruction (high_insn))
 			decode_exec (high_insn);
 
 		if (m_pending_trap)
@@ -4906,13 +4939,18 @@ done:
 	if (!(m_pc & 4))
 		DimSwitch ();
 
-	if (m_ExternalInterrupt && GET_PSR_IM ())
+	/* Only the external interrupt sets TRAP_WAS_EXTERNAL, and a plain
+	   pair runs only in a batch with the interrupt low.  */
+	if constexpr (!kPlainPair)
 	{
-		SET_PSR_IN (1);
-		m_pending_trap |= TRAP_WAS_EXTERNAL;
+		if (m_ExternalInterrupt && GET_PSR_IM ())
+		{
+			SET_PSR_IN (1);
+			m_pending_trap |= TRAP_WAS_EXTERNAL;
+		}
+		if (m_pending_trap & TRAP_WAS_EXTERNAL)
+			HandleTrap (m_pc);
 	}
-	if (m_pending_trap & TRAP_WAS_EXTERNAL)
-		HandleTrap (m_pc);
 }
 
 void NdI860::RunCycles (int count)
@@ -4922,8 +4960,20 @@ void NdI860::RunCycles (int count)
 	if (m_Halted.load (std::memory_order_relaxed))
 		return;
 
+	/* The same thread changes the external interrupt between batches
+	   (SetExternalInterrupt()), so it holds for the whole batch.  While it
+	   is asserted every pair looks at it, and no pair is plain.  */
+	const bool plain_allowed = m_UseDecodedPairs && !m_ExternalInterrupt;
 	for (int cycle = 0; cycle < count; ++cycle)
-		StepPair ();
+	{
+		const uint32_t vaddr = m_pc & ~7U;
+		const std::size_t index = InstructionCacheIndex (vaddr);
+		if (plain_allowed && m_InstructionCacheAddress[index] == vaddr && m_DecodedPairs[index].plain
+			&& m_Dim == DualMode::None && !m_DimOp)
+			StepPair<true> (index);
+		else
+			StepPair<false> (index);
+	}
 }
 
 void NdI860::RunCycle()

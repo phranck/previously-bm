@@ -9,10 +9,13 @@
 #include "core/text/text_bytes.hpp"
 
 #include <array>
+#include <cstddef>
+#include <span>
 
 namespace {
 
 using prvsly::BytesOfText;
+using prvsly::CharsOfBytes;
 using prvsly::TextOfBytes;
 using prvsly::test::Check;
 
@@ -26,6 +29,11 @@ void TestViews() {
   Check(BytesOfText("").empty() && TextOfBytes({}).empty(), kName, "nothing is nothing");
   const std::array<std::uint8_t, 3> raw{0x00, 0x80, 0xff};
   Check(TextOfBytes(raw).size() == 3 && static_cast<unsigned char>(TextOfBytes(raw)[2]) == 0xff, kName, "bytes that are no text stay what they are");
+  std::array<std::byte, 2> filled{};
+  const std::span<char> chars = CharsOfBytes(filled);
+  chars[1] = 'q';
+  Check(chars.size() == 2 && static_cast<void *>(chars.data()) == static_cast<void *>(filled.data()) && filled[1] == std::byte{'q'}, kName,
+        "characters written into bytes are those bytes");
 }
 
 }  // namespace

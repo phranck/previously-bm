@@ -129,7 +129,7 @@ These environment variables change how the simulator runs:
 
 ## On the Pi itself
 
-The Pi has no debugger and no strace, but it keeps a log. With `enable_logging=file` added to the line in `cmdline.txt`, Previously writes `previously.log` into the root of the SD card. It also writes to the serial port, GPIO14 TX and GPIO15 RX at 115200 baud, for a USB serial adapter. The serial port goes on working when the SD card does not.
+The Pi has no debugger and no strace, but it keeps a log. With `enable_logging=file` added to the line in `cmdline.txt`, Previously writes `previously.log` into the root of the SD card. With `enable_logging=uart` instead, it writes the log to the serial port, GPIO14 TX and GPIO15 RX at 115200 baud, for a USB serial adapter, and not to the card. The serial port goes on working when the SD card does not.
 
 The log shows:
 

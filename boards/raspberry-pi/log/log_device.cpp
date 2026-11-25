@@ -6,6 +6,7 @@
  */
 
 #include "boards/raspberry-pi/log/log_device.hpp"
+#include "boards/raspberry-pi/log/log_route.hpp"
 
 #include "core/text/text_line.hpp"
 #include "core/concurrency/turn.hpp"
@@ -80,11 +81,11 @@ bool LogDevice::SetDestination(int destination) {
 }
 
 int LogDevice::Write(const void *buffer, size_t count) {
-  const int destination = GetDestination();
-  if (destination == PRVSLY_LOG_UART || destination == PRVSLY_LOG_FILE) {
+  const LogRoute route = RouteFor(GetDestination());
+  if (route.serial) {
     m_pSerial->Write(buffer, count);
   }
-  if (destination == PRVSLY_LOG_FILE) {
+  if (route.file) {
     WriteFile(std::span<const char>(static_cast<const char *>(buffer), count));
   }
   return static_cast<int>(std::min(count, static_cast<size_t>(std::numeric_limits<int>::max())));

@@ -36,8 +36,8 @@ namespace prvsly::admin {
 /// The largest dictionary a block may ask for: `67108864` bytes, 64 MiB, which NeXTSTEP 3.3's archive asks for; the others ask for 16 MiB.
 inline constexpr std::uint32_t kDictionaryBytesMax = std::uint32_t{64} * 1024 * 1024;
 
-/// The most bytes one call of `DiskUnpacker::Unpack()` decodes: `262144`, 256 KiB, which a Pi 4 decodes in a few milliseconds.
-inline constexpr std::size_t kUnpackBytesPerStep = std::size_t{256} * 1024;
+/// The most bytes one call of `DiskUnpacker::Unpack()` decodes: `32768`, 32 KiB. The call holds the admin's task while the card takes the bytes, and the card takes about 0.87 MiB a second (next5), so a step holds it for about 37 ms and the admin goes on answering; the decoding itself is a twentieth of that.
+inline constexpr std::size_t kUnpackBytesPerStep = std::size_t{32} * 1024;
 
 /** @brief Where the disk's bytes go as they are unpacked. */
 class DiskWriter {

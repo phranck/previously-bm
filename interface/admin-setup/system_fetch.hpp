@@ -17,7 +17,8 @@
  *
  * The disk is then found in the archive's headers (`FindDisk()`) and
  * unpacked in the admin's own task, a step of the server at a time
- * (`Routes::Tick()`), since decoding is work for the core rather than a wait.
+ * (`Routes::Tick()`), each step at most `kUnpackBytesPerStep` of the disk, so
+ * the admin answers between two of the card's writes.
  * It is written as `/disks/<identifier>.dd.new`, its CRC is checked against
  * the archive's (`DiskUnpacker`), and only then does it take the name
  * `/disks/<identifier>.dd`. The archive is removed once the disk is whole,

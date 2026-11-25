@@ -32,6 +32,7 @@ using prvsly::admin::DiskUnpacker;
 using prvsly::admin::DiskWriter;
 using prvsly::admin::FindDisk;
 using prvsly::admin::kDictionaryBytesMax;
+using prvsly::admin::kUnpackBytesPerStep;
 using prvsly::admin::UnpackProgress;
 using prvsly::admin::UnpackStep;
 using prvsly::admin::test::kSmallDiskBytes;
@@ -64,6 +65,7 @@ public:
       return false;
     }
     m_Bytes.insert(m_Bytes.end(), bytes.begin(), bytes.end());
+    m_nLargestWrite = std::max(m_nLargestWrite, bytes.size());
     return true;
   }
 
@@ -73,8 +75,15 @@ public:
    */
   [[nodiscard]] const std::vector<std::uint8_t> &Bytes() const { return m_Bytes; }
 
+  /**
+   * @brief The most bytes one write was given.
+   * @return From `0`, none written, upwards.
+   */
+  [[nodiscard]] std::size_t LargestWrite() const { return m_nLargestWrite; }
+
 private:
   std::vector<std::uint8_t> m_Bytes; ///< What was written; empty at the start.
+  std::size_t m_nLargestWrite = 0;   ///< The most bytes one write was given; `0` at the start.
   bool m_bRefuse = false;            ///< Whether every write is refused; `false` by default.
 };
 
@@ -149,6 +158,18 @@ void TestPieces() {
 }
 
 /**
+ * @brief The whole packed stream at once still comes out at most `kUnpackBytesPerStep` a call, so a step of the admin writes no more than that to the card.
+ */
+void TestStepBound() {
+  const std::vector<std::uint8_t> archive = ReadTestFile(kSmallSystem);
+  const DiskInArchive disk = SmallDisk(archive);
+  MemoryWriter writer;
+  Check(UnpackInPieces(archive, disk, static_cast<std::size_t>(disk.pack_bytes), writer) == UnpackStep::kDone, "step bound", "the unpacking is done");
+  Check(kUnpackBytesPerStep < kSmallDiskBytes, "step bound", "the disk takes more than one step");
+  Check(writer.LargestWrite() <= kUnpackBytesPerStep, "step bound", "no call writes more than a step");
+}
+
+/**
  * @brief A changed byte of the packed stream is noticed.
  */
 void TestBrokenStream() {
@@ -209,6 +230,7 @@ void TestNotBegun() {
 
 int main() {
   TestPieces();
+  TestStepBound();
   TestBrokenStream();
   TestShortStream();
   TestRefusingWriter();

@@ -411,6 +411,10 @@ private:
    * present entry, or clears its accessed or dirty bit, and does not write `dirbase` afterwards keeps the old
    * translation for the kinds of access already allowed, where a walk on every access would follow the change at
    * once.
+   *
+   * With translation off the cache holds physical pages instead (`get_physical_page()`): each entry a page as itself,
+   * with no kind of access allowed, so that it answers only the page's host memory. Turning translation on or off
+   * writes `dirbase`, which empties the cache, so the two kinds of entry never meet.
    */
   struct Translation {
     std::uint32_t page = kNoTranslation;  ///< The virtual page's address, its low twelve bits clear, or `kNoTranslation` while the entry holds none.
@@ -440,7 +444,7 @@ private:
    * @return The kind, from `0` to `7`: bit 0 set for a store, bit 1 in user mode, bit 2 for a store under EPSR.WP.
    */
   [[nodiscard]] inline std::uint32_t TranslationKind(bool store) const;
-  /** @brief Empties the translation cache, so the next access to every page walks the page tables. */
+  /** @brief Empties the translation cache, so the next access to every page walks the page tables, or with translation off asks the bus for the page again. */
   void InvalidateTranslationCache();
   /** @brief Writes `dirbase` and empties the translation cache, whose entries hold for one value of it. @param value The register's new value. */
   void SetDirbase(std::uint32_t value);
@@ -707,7 +711,7 @@ private:
   std::array<std::uint64_t, kInstructionCacheEntries> m_InstructionCache;
   /// Each instruction cache entry's virtual address, or `kNoInstructionPair` while it holds none. Every entry holds none from construction on, as the constructor's `Reset()` empties the cache, and again after every `InvalidateInstructionCache()`, which a reset and a write of `dirbase` with ITI set call.
   std::array<std::uint32_t, kInstructionCacheEntries> m_InstructionCacheAddress;
-  std::array<Translation, kTranslationEntries> m_TranslationCache{};  ///< The walked pages, each at the index its virtual page number's low ten bits give; every entry empty at the start.
+  std::array<Translation, kTranslationEntries> m_TranslationCache{};  ///< The walked pages with translation on, and the physical pages with it off (`Translation`), each at the index its page number's low ten bits give; every entry empty at the start.
   /// The board's memory, which the constructor's `bus` names and which outlives the core; never `nullptr`.
   Bus *m_pBus;
   /// MAME's address space calls, which forward to `m_pBus` with EPSR.BE as the byte order, and through which the decoder reaches every address the bus offers no page for in place.
@@ -755,7 +759,8 @@ private:
    * @brief Stores an integer of 1, 2 or 4 bytes, as `st.b`, `st.s` and `st.l` do, which counts as an effect (`Effects()`).
    *
    * With translation on (DIRBASE.ATE) the address goes through `get_address_translation()`, and a store the page tables
-   * refuse sets `m_exiting_readmem` to `kIntegerStoreFault` and writes nothing. A store whose address, rounded down to its
+   * refuse sets `m_exiting_readmem` to `kIntegerStoreFault` and writes nothing. With translation off the page comes from
+   * `get_physical_page()`. A store whose address, rounded down to its
    * width, matches `db` while PSR.BW is set takes a data access trap instead. An aligned store to a page the bus offers in
    * place is written there, followed by `Bus::VideoStored()` for video memory, and every other store goes through
    * `m_Program`.
@@ -991,6 +996,15 @@ private:
    */
   inline std::uint32_t get_address_translation(std::uint32_t vaddr, int is_dataref, int is_write, HostPage &host);
   /**
+   * @brief Gives a physical page's host memory with translation off, from the translation cache, which asks the bus
+   *        (`OfferedPage()`) only for a page it does not hold, as `Translation` says. Every load and store with
+   *        translation off calls it, so it is inline.
+   * @param paddr The physical address.
+   * @param host Set to the page's host memory and its layout where the bus offers the page in place, and to no memory
+   *        where it does not.
+   */
+  inline void get_physical_page(std::uint32_t paddr, HostPage &host);
+  /**
    * @brief Walks the page tables for an access the translation cache does not answer, which counts as an effect
    *        (`Effects()`), and keeps in the cache what the walk allows: a refused access drops the page's entry, and one
    *        that finds another physical page starts the entry anew.
@@ -1021,7 +1035,8 @@ private:
    * @brief Loads an integer of 1, 2 or 4 bytes, as `ld.b`, `ld.s` and `ld.l` do.
    *
    * With translation on (DIRBASE.ATE) the address goes through `get_address_translation()`, and a load the page tables
-   * refuse sets `m_exiting_readmem` to `kIntegerLoadFault`. A load whose address, rounded down to its width, matches `db`
+   * refuse sets `m_exiting_readmem` to `kIntegerLoadFault`. With translation off the page comes from
+   * `get_physical_page()`. A load whose address, rounded down to its width, matches `db`
    * while PSR.BR is set takes a data access trap. An aligned load from a page the bus offers in place is read there, and
    * every other load goes through `m_Program`, which counts as an effect (`Effects()`) where the bus offers no page there.
    *

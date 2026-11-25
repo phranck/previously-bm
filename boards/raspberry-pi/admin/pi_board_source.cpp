@@ -97,8 +97,8 @@ std::optional<double> PiBoardSource::SupplyVolts() const {
     return std::nullopt;
   }
   // The answer ends at its terminating zero, or at the end of the text where the firmware cut it short.
-  const char *text = std::begin(tag.Text);
-  const char *end = std::find(text, std::end(tag.Text), '\0');
+  const char *text = std::cbegin(tag.Text);
+  const char *end = std::find(text, std::cend(tag.Text), '\0');
   return admin::SupplyVoltsFromAnswer(std::string_view(text, static_cast<std::size_t>(end - text)));
 }
 

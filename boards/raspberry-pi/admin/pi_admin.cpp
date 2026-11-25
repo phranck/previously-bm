@@ -30,7 +30,9 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
     : m_Password(m_File, m_Workspace.Bytes(), YieldToTasks),
       m_Files(admin::BuiltFiles()),
       m_FolderParts{&m_Disks},
-      m_Configuration(m_MachineStore, m_FolderParts, &m_Disks),
+      m_Software(m_SoftwareStore, &m_Disks),
+      m_AfterParts{&m_Software},
+      m_Configuration(m_MachineStore, m_FolderParts, &m_Disks, m_AfterParts),
       m_StatusParts{&m_EmulatorRoutes, &m_Configuration, &m_Capabilities},
       m_Machine(m_Platform, m_StatusParts),
       m_pJobs(new (std::nothrow) JobTask),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
@@ -48,9 +50,9 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_Test(PublishedClaimCode),
 #endif
 #if PRVSLY_TEST_API
-      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System, &m_Test.Routes()},
+      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System, &m_Test.Routes()},
 #else
-      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System},
+      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System},
 #endif
       m_Capabilities(m_RouteSets),
       m_Proof(m_StartsFile, starts_read),

@@ -169,6 +169,22 @@ class GateTest(unittest.TestCase):
         self.append("boards/pi/kernel/kernel.cpp", '#include "view.hpp"\n')
         self.assertOnly("boards/pi/kernel/kernel.cpp: #include \"view.hpp\" doesn't name the file from the tree's root")
 
+    def test_circle_header_above_the_boards(self):
+        self.append("core/text/text.cpp", "#include <circle/timer.h>\n")
+        self.assertOnly("core/text/text.cpp: includes <circle/timer.h>, a header of Circle, which only boards and tests may include")
+
+    def test_circle_header_outside_the_modules(self):
+        self.append("src/main.cpp", "#  include <circle/sysconfig.h>\n")
+        self.assertOnly("src/main.cpp: includes <circle/sysconfig.h>, a header of Circle, which only boards and tests may include")
+
+    def test_circle_header_in_a_test_of_circle(self):
+        self.write("tests/circle/module.mk", (
+            "MODULES += tests/circle\ntests/circle.sources :=\ntests/circle.depends :=\n"
+            "tests/circle.test_depends := core/testing\ntests/circle.tests :=\n"
+            "ifdef HOST_TESTS\nCUSTOM_TESTS += tests/circle/heap_test\nendif\n"))
+        self.write("tests/circle/heap_test.cpp", '#include "core/testing/check.hpp"\n#include <circle/alloc.h>\n')
+        self.assertEqual(self.problems(), [])
+
     def test_code_in_no_module(self):
         self.write("core/loose/loose.hpp", "int Loose();\n")
         self.assertOnly("core/loose: code in no module")

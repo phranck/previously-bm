@@ -16,6 +16,8 @@ Reads the tree it sits in and fails, naming each problem, when
   that its "depends" doesn't name, or "depends" names one they don't
   include; and the same for its tests and "test_depends";
 - a module depends on a layer above its own (LAYERS);
+- a file outside the boards and the tests includes one of Circle's headers
+  (<circle/...>, CIRCLE_LAYERS);
 - the modules depend on each other in a circle;
 - code under a module root sits in no module.
 
@@ -62,6 +64,14 @@ SKIPPED = {"third_party", "build", "build-sanitize", "out"}
 SOURCE_SUFFIX = ".cpp"
 TEST_SUFFIX = "_test.cpp"
 INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
+# An include of one of Circle's own headers, in angle brackets: the kernel
+# build hands every file Circle's include path (scripts/build/kernel.mk), so
+# only this gate keeps Circle in the layers that may know it.
+CIRCLE_INCLUDE = re.compile(r"^\s*#\s*include\s*<(circle/[^>]+)>", re.M)
+# The layers whose files may include Circle's headers: the boards, which
+# wrap Circle for the layers above, and the tests of Circle's own code
+# (tests/circle).
+CIRCLE_LAYERS = ("boards", "tests")
 ASSIGNMENT = re.compile(r"^([\w./+-]+)\s*(?:\+=|:=|=)\s*(.*)$")
 # A module.mk's first line: the module's name and what it holds.
 SUMMARY = re.compile(r"^#\s*([\w./-]+):\s*(.+)$")
@@ -268,6 +278,19 @@ def check_interfaces(root, modules, problems):
                 problems.append("%s: includes %s, which %s keeps private" % (path, name, theirs))
 
 
+def check_circle_includes(root, problems):
+    """Reports every include of one of Circle's headers from a file outside
+    the CIRCLE_LAYERS, whether in a module or outside them all."""
+    for path in code_files(root):
+        if layer(path) in CIRCLE_LAYERS:
+            continue
+        with open(os.path.join(root, path), encoding="utf-8", errors="replace") as source:
+            text = source.read()
+        for name in CIRCLE_INCLUDE.findall(text):
+            problems.append("%s: includes <%s>, a header of Circle, which only %s may include"
+                            % (path, name, " and ".join(CIRCLE_LAYERS)))
+
+
 def check_orphans(root, roots, modules, problems):
     """Reports code under one of the module roots ROOTS that belongs to no
     module."""
@@ -298,6 +321,7 @@ def check(root):
     check_layers(modules, problems)
     check_circles(modules, problems)
     check_interfaces(root, modules, problems)
+    check_circle_includes(root, problems)
     check_orphans(root, roots, modules, problems)
     return problems, len(modules)
 
@@ -310,7 +334,8 @@ def main():
     if problems:
         return 1
     print("Dependencies: each of the %d modules includes what its %s declares, nothing above its layer,"
-          " and no other module's private header." % (count, MODULE_FILE))
+          " and no other module's private header; only %s include Circle's headers."
+          % (count, MODULE_FILE, " and ".join(CIRCLE_LAYERS)))
     return 0
 
 

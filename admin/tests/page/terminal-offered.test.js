@@ -52,10 +52,10 @@ function statusWith(capabilities) {
 }
 
 /** What the kernel's admin answers: no terminal, and no installer requests. */
-const NATIVE = statusWith({ terminal: false, setup: false });
+const NATIVE = statusWith({ terminal: false, setup: [] });
 
 /** What the Python service answers: both. */
-const PYTHON = statusWith({ terminal: true, setup: true });
+const PYTHON = statusWith({ terminal: true, setup: ["install", "update", "remove", "fetch", "forget"] });
 
 /** What the status says now, which each test sets. */
 let status = NATIVE;

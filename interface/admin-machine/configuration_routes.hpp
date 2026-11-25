@@ -48,12 +48,6 @@ namespace prvsly::admin {
 /// What the status says where `previous.cfg` is not there or cannot be read: `"no such file"`, as the Python admin's `config.NotReadable` begins.
 inline constexpr std::string_view kDetailNoSuchFile = "no such file";
 
-/// The `detail` of an answer about a file that could not be read: `"cannot read"`, as the Python admin's begins.
-inline constexpr std::string_view kDetailCannotRead = "cannot read";
-
-/// The `detail` of an answer about a file that could not be written: `"cannot write"`, as the Python admin's begins.
-inline constexpr std::string_view kDetailCannotWrite = "cannot write";
-
 /// The most bytes the Machines tree takes as JSON: `131072`. The eleven of the catalogue take 6494, and `kSavedMachinesMax` saved ones with the longest names in four-byte characters about 69000 more. The tree's room starts at this and `kFolderPartBytesMax` for each part.
 inline constexpr std::size_t kTreeBytesMax = std::size_t{128} * 1024;
 

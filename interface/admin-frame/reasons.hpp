@@ -115,6 +115,12 @@ inline constexpr std::string_view kReasonMachineSetForNextStart = "machine.set-f
 /// `previous.cfg` could not be read or written, so it is as it was: answered `409`.
 inline constexpr std::string_view kReasonFileNotReadable = "file.not-readable";
 
+/// The `detail` of an answer about a file the admin keeps that could not be read: `"cannot read"`, as the Python admin's begins. The saved configurations (`ConfigurationRoutes`) and the software catalog (`SoftwareRoutes`) answer it.
+inline constexpr std::string_view kDetailCannotRead = "cannot read";
+
+/// The `detail` of an answer about a file the admin keeps that could not be written: `"cannot write"`, as the Python admin's begins. Answered by the same routes as `kDetailCannotRead`.
+inline constexpr std::string_view kDetailCannotWrite = "cannot write";
+
 /**
  * The machine has nowhere to look for a newer build, so no release is known and none can be installed: answered `200` by `GET /api/update` and `GET /api/updates` (`MachineRoutes`), beside the members the page reads, so the page says it once instead of asking again.
  *

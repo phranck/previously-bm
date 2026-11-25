@@ -3,8 +3,9 @@
  * @brief The NeXTdimension's i860 on a core of its own: the loop that core
  *        runs, and how the emulator's thread paces, pauses and stops it.
  *
- * The loop takes the board's messages, runs `kRunnerBatchCycles` cycles while
- * it has cycles to run, and waits on its core when it has none or the i860 is
+ * The loop takes the board's messages where one waits, runs rounds of up to
+ * `kRunnerRoundBatches` batches of `kRunnerBatchCycles` cycles while it has
+ * cycles to run, and waits on its core when it has none or the i860 is
  * halted. The emulator's thread grants it cycles as the m68k runs
  * (`Grant()`), as many as the i860's clock gives it in that time.
  *
@@ -56,10 +57,21 @@
 
 namespace prvsly::dimension {
 
-/// The cycles the loop runs between two looks at the messages, the pause and
-/// its cycles left: `16`, as Previous's i860 thread does. A pause is answered
-/// after this many cycles at most.
+/// The cycles the loop runs between two questions whether the i860 only
+/// waits (`I860Rest::OnlyWaits()`): `16`, as Previous's i860 thread runs
+/// between two looks at its messages. The history of rests counts in these
+/// batches (`kRestHistory`).
 inline constexpr int kRunnerBatchCycles = 16;
+
+/// The most batches the loop runs in a round, between two looks at the
+/// messages, the pause and its cycles left: `8`, `128` cycles, 4 microseconds
+/// of the i860's clock. A round runs as many batches as its cycles left ask
+/// for, one at least. A pause is answered, and a message taken, after this
+/// many batches at most. The work around a single batch took 18 % of the
+/// i860's core on a Pi 4 in the NeXTdimension ROM's memory test; more
+/// batches to a round spare more of it, and keep a message and a grant that
+/// waits that much longer.
+inline constexpr int kRunnerRoundBatches = 8;
 
 /** @brief The i860's loop on a core of its own, and the emulator thread's hold on it. */
 class I860Runner {
@@ -150,7 +162,7 @@ public:
   /**
    * @brief Pauses the loop, or lets it go on.
    * @param paused `true` returns once the loop is parked, after at most
-   *        `kRunnerBatchCycles` more cycles, and it then runs no cycle and
+   *        `kRunnerRoundBatches` more batches, and it then runs no cycle and
    *        takes no message until `false`. A rest ends with it. While the
    *        loop is not started, `true` only makes it begin parked.
    */
@@ -222,6 +234,21 @@ private:
   static void RunOnCore(void *context);
   /** @brief The loop, until `Stop()`. */
   void Run();
+  /**
+   * @brief Takes the board's messages where one waits (`Board::MessageWaits()`); the thread that runs the i860.
+   * @return `true` where one waited and the messages were taken; `false` where none waited, and nothing was taken.
+   */
+  bool TakeWaitingMessages();
+  /**
+   * @brief One round of the loop on its core: whole batches, each followed by the question whether the i860 only
+   *        waits, then the cycles run counted off the budget and a grant that waits answered (`AnswerGrant()`).
+   * @param budget The cycles granted and not run as the round begins, above `0`. The round runs
+   *        `ceil(budget / kRunnerBatchCycles)` batches, at most `kRunnerRoundBatches`, and fewer where a batch finds
+   *        the i860 only waiting.
+   * @return `true` where the last batch found the i860 only waiting, and it is to rest (`RestOnCore()`); `false`
+   *         otherwise.
+   */
+  [[nodiscard]] bool RunRound(int budget);
   /**
    * @brief After a batch: whether the i860 is to rest now; the thread that runs it.
    * @return `true` where the i860 only waits (`I860Rest::OnlyWaits()`) and no message waits for it, which would end the rest at once.

@@ -368,6 +368,22 @@ void TestBudget() {
   Check(rig.runner.Rested() == 0 && !rig.runner.Resting(), kName, "an i860 that works never rests");
 }
 
+void TestMessagesOnlyWhenSent() {
+  Rig rig;
+  static_cast<void>(rig.runner.Start());
+  rig.Refill(kTenBatches);
+  const bool used = rig.UsedUp();
+  rig.runner.Pause(true);
+  Check(used && rig.board.cycles == kTenBatches && rig.board.messages == 0, kName, "a loop with no message for its i860 runs its cycles and never takes the messages");
+  rig.board.message.store(true);
+  rig.runner.Pause(false);
+  rig.Refill(kTenBatches);
+  const bool took = rig.Took(1);
+  const bool used_again = rig.UsedUp();
+  rig.runner.Stop();
+  Check(took && used_again && rig.board.messages == 1, kName, "a message sent is taken once, at the next round");
+}
+
 void TestPause() {
   Rig rig;
   static_cast<void>(rig.runner.Start());
@@ -376,6 +392,7 @@ void TestPause() {
   rig.runner.Pause(true);
   const long cycles = rig.board.cycles;
   const long messages = rig.board.messages;
+  rig.board.message.store(true);
   std::this_thread::sleep_for(kWhilePaused);
   Check(runs && rig.board.cycles == cycles && rig.board.messages == messages, kName,
         "paused while it runs, the loop runs no cycle and takes no message");
@@ -384,9 +401,10 @@ void TestPause() {
   const int left = rig.runner.Outstanding();
   rig.runner.Pause(false);
   const bool runs_on = rig.Runs(left);
+  const bool took = rig.Took(1);
   rig.runner.Pause(true);
   const long cycles_later = rig.board.cycles;
-  Check(runs_on && cycles_later > cycles && rig.board.messages > messages, kName, "let go on, it takes its messages and runs on");
+  Check(runs_on && took && cycles_later > cycles && rig.board.messages > messages, kName, "let go on, it takes the message that waited and runs on");
   rig.runner.Stop();
   Check(rig.board.cycles == cycles_later, kName, "stopped while parked, it ran nothing more");
 }
@@ -411,11 +429,12 @@ void TestRefills() {
 void TestHalted() {
   Rig rig;
   rig.board.halted.store(true);
+  rig.board.message.store(true);
   static_cast<void>(rig.runner.Start());
   rig.Refill(kTenBatches);
   const bool used = rig.UsedUp();
   rig.runner.Pause(true);
-  Check(used && rig.board.cycles == 0 && rig.board.messages > 0, kName, "a halted i860 takes its messages, runs nothing and uses its cycles up");
+  Check(used && rig.board.cycles == 0 && rig.board.taken.load() == 1, kName, "a halted i860 takes its messages, runs nothing and uses its cycles up");
   Check(rig.runner.Rested() == 0, kName, "and the cycles it uses up are not rested");
   rig.board.halted.store(false);
   rig.runner.Pause(false);
@@ -785,15 +804,19 @@ void TestRestRaces() {
 void TestHere() {
   Rig rig;
   rig.runner.RunHere(kHereCycles);
-  Check(rig.board.cycles == kHereCycles && rig.board.messages == 1, kName, "on the calling thread a round takes the messages and runs its cycles");
-  rig.board.halted.store(true);
+  Check(rig.board.cycles == kHereCycles && rig.board.messages == 0, kName, "on the calling thread a round with no message runs its cycles and takes no message");
+  rig.board.message.store(true);
   rig.runner.RunHere(kHereCycles);
-  Check(rig.board.cycles == kHereCycles && rig.board.messages == 2 && rig.runner.Rested() == 0, kName, "a halted i860 takes its messages there and runs nothing");
+  Check(rig.board.cycles == 2 * kHereCycles && rig.board.messages == 1 && rig.board.taken.load() == 1, kName, "a round with a message takes it and runs its cycles");
+  rig.board.halted.store(true);
+  rig.board.message.store(true);
+  rig.runner.RunHere(kHereCycles);
+  Check(rig.board.cycles == 2 * kHereCycles && rig.board.taken.load() == 2 && rig.runner.Rested() == 0, kName, "a halted i860 takes its messages there and runs nothing");
   rig.board.halted.store(false);
 
   rig.board.works.store(false);
   rig.runner.RunHere(kHereCycles);
-  const long ran = kHereCycles + (static_cast<long>(kBatchesToRest) * kRunnerBatchCycles);
+  const long ran = (2 * kHereCycles) + (static_cast<long>(kBatchesToRest) * kRunnerBatchCycles);
   const std::uint64_t taken_over = static_cast<std::uint64_t>(kHereCycles) - (static_cast<std::uint64_t>(kBatchesToRest) * kRunnerBatchCycles);
   Check(rig.runner.Resting() && rig.board.cycles == ran && rig.runner.Rested() == taken_over, kName,
         "an i860 that only waits rests there too, and its rest takes over the cycles of the call it has not run");
@@ -809,12 +832,12 @@ void TestHere() {
   Check(rig.runner.Resting() && rig.board.cycles == ran + (static_cast<long>(kBatchesToRest) * kRunnerBatchCycles), kName, "the call after it runs until the i860 is found waiting again");
   rig.board.message.store(true);
   rig.runner.RunHere(kHereCycles);
-  Check(!rig.runner.Resting() && rig.board.taken.load() == 1 && rig.board.cycles == ran + (static_cast<long>(kBatchesToRest) * kRunnerBatchCycles), kName,
+  Check(!rig.runner.Resting() && rig.board.taken.load() == 3 && rig.board.cycles == ran + (static_cast<long>(kBatchesToRest) * kRunnerBatchCycles), kName,
         "a message ends the rest with the call that takes it, which runs no cycle");
   rig.board.message.store(true);
   rig.board.works.store(true);
   rig.runner.RunHere(kHereCycles);
-  Check(rig.board.taken.load() == 2 && rig.board.cycles == ran + (static_cast<long>(kBatchesToRest) * kRunnerBatchCycles) + kHereCycles, kName,
+  Check(rig.board.taken.load() == 4 && rig.board.cycles == ran + (static_cast<long>(kBatchesToRest) * kRunnerBatchCycles) + kHereCycles, kName,
         "and the call after it runs its cycles");
 }
 
@@ -822,6 +845,7 @@ void TestHere() {
 
 int main() {
   TestBudget();
+  TestMessagesOnlyWhenSent();
   TestPause();
   TestRefills();
   TestHalted();

@@ -8,6 +8,7 @@ import { byId, menuEntry, show, targetName, theMenu, theWindow } from "./page.js
 import { askPanel, askPanelFor, linesOf } from "./panels.js";
 import { openPictureMenu } from "./preview.js";
 import { Saved, tell } from "./service.js";
+import { canDownload, downloadTheEntry } from "./software.js";
 import { endOperation, lastStatus, refresh, setBusy } from "./status.js";
 import { Needs, allowed, may } from "./system.js";
 import { catalogue, drawMachines, find, goTo, keepOnShelf, offerTheShelf, open, root,
@@ -219,10 +220,11 @@ function notYet(name) {
  * @returns {boolean} Whether this menu was the one for it. A picture that
  *   is not on the shelf has a menu of its own (`openPictureMenu()`).
  *
- * A machine gets the whole menu. Everything gets the entry for the shelf,
- * and an application the one for the dock, so the menu offers what carrying
- * the thing onto the shelf, into the dock or into the Config Editor does,
- * which is the keyboard's way to all three.
+ * A machine gets the whole menu. A disk, a copy, a disc and a CD image of the
+ * software catalog get the entries that are about them. Everything gets the
+ * entry for the shelf, and an application the one for the dock, so the menu
+ * offers what carrying the thing onto the shelf, into the dock or into the
+ * Config Editor does, which is the keyboard's way to all three.
  */
 function openMachineMenu(thing, x, y) {
   const where = thing.getAttribute("value") ?? "";
@@ -232,7 +234,12 @@ function openMachineMenu(thing, x, y) {
   const found = find(root, where);
   const disk = found?.kind === "disk" ? found : null;
   const copy = found?.kind === "backup" ? found : null;
-  const disc = found?.kind === "disc" ? found : null;
+  const software = found?.kind === "software" ? found : null;
+  /* A CD image of the catalog that has been downloaded stands in Discs, and
+     offers there what a disc offers, so its entry here offers the same. */
+  const downloaded = software?.disc ? find(root, software.disc) : null;
+  const disc = found?.kind === "disc" ? found
+    : downloaded?.kind === "disc" ? downloaded : null;
   const onShelf = Boolean(thing.closest(".keep"));
   if (!found || (found.kind === "picture" && !onShelf)) return false;
 
@@ -250,6 +257,7 @@ function openMachineMenu(thing, x, y) {
   const backup = menuEntry(menu, "backup");
   const restore = menuEntry(menu, "restore");
   const media = menuEntry(menu, "disc");
+  const download = menuEntry(menu, "download");
   const docking = menuEntry(menu, "dock");
   const shelf = menuEntry(menu, "shelf");
 
@@ -295,6 +303,18 @@ function openMachineMenu(thing, x, y) {
       if (media.hasAttribute("disabled")) return;
       menu.close();
       useTheDisc(disc);
+    };
+  }
+  /* A CD image of the catalog until it is downloaded, after which the entry
+     above offers it as a disc. Greyed while it may not start, such as while
+     another download runs. */
+  download.hidden = software?.package.kind !== "disc" || Boolean(disc);
+  if (software) {
+    download.toggleAttribute("disabled", !may(Needs.Contact) || !canDownload(software.id));
+    download.onclick = () => {
+      if (download.hasAttribute("disabled")) return;
+      menu.close();
+      downloadTheEntry(software.id, "machine-note");
     };
   }
 

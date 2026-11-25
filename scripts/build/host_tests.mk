@@ -14,7 +14,8 @@
 # (<test>.sources), where it needs others, which sanitizers
 # (<test>.sanitizers, "thread" for ThreadSanitizer), and what else its
 # compiler is given (<test>.flags), such as the folders of a vendored
-# project's headers.
+# project's headers, and which vendored C sources it links
+# (<test>.c_sources), each compiled once into $(OUT)/ with the C compiler.
 #
 # COVERAGE=1 builds them instrumented for clang's source-based coverage
 # into build/host-coverage/, for scripts/gates/coverage.py, which asks
@@ -31,6 +32,7 @@ else
 OUT := build/host
 endif
 CXX ?= c++
+CC ?= cc
 # The root for the project's own includes, with -iquote, so only quoted
 # includes look there.
 CXXFLAGS := -O1 -g $(PRVSLY_CXX_STANDARD) $(PRVSLY_BAR_WARNINGS) -iquote .
@@ -54,6 +56,7 @@ endif
 # included.
 include scripts/build/previous_flags.mk
 include scripts/build/previous_patches.mk
+include scripts/build/lzma_sdk.mk
 include scripts/build/modules.mk
 # The kit's headers, which interface/nextstep/'s tests include.
 include scripts/build/kit.mk
@@ -70,13 +73,24 @@ HEADERS := $(foreach module,$(MODULES),$(wildcard $(module)/*.hpp $(module)/*.h)
 # UndefinedBehaviorSanitizer unless it names others.
 sanitizers = $(if $(filter thread,$($(1).sanitizers)),$(THREAD_SANITIZER_FLAGS),$(PRVSLY_SANITIZER_FLAGS))
 
+# The objects of the vendored C sources TEST links (<test>.c_sources).
+c_objects = $(addprefix $(OUT)/,$($(1).c_sources:.c=.o))
+
 define test_rule
-$(OUT)/$(1): $($(1).sources) $$(HEADERS)
+$(OUT)/$(1): $($(1).sources) $(call c_objects,$(1)) $$(HEADERS)
 	@mkdir -p $$(dir $$@)
 	@echo "  CXX   $$@"
-	@$$(CXX) $$(CXXFLAGS) $(call sanitizers,$(1)) $($(1).flags) -o $$@ $($(1).sources)
+	@$$(CXX) $$(CXXFLAGS) $(call sanitizers,$(1)) $($(1).flags) -o $$@ $($(1).sources) $(call c_objects,$(1))
 endef
 $(foreach test,$(TESTS),$(eval $(call test_rule,$(test))))
+
+# A vendored C source, kept as its project has it, so compiled without the
+# bar's warnings (LZMA_SDK_CFLAGS, scripts/build/lzma_sdk.mk) and with the
+# sanitizers every test has unless it names others.
+$(OUT)/third_party/%.o: third_party/%.c
+	@mkdir -p $(dir $@)
+	@echo "  CC    $@"
+	@$(CC) -O1 -g $(LZMA_SDK_CFLAGS) $(PRVSLY_SANITIZER_FLAGS) -c -o $@ $<
 
 # The standalone core's implementation includes this decoder directly.
 $(OUT)/emulator/dimension/i860_test: third_party/mame-i860/i860dec.hxx

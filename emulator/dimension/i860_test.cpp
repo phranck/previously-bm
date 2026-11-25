@@ -2998,6 +2998,89 @@ void TestTranslatedBlocks() {
   }
 }
 
+/// The bytes after which the instruction cache's entries repeat: `4096`, its 512 entries of one pair each, so code
+/// this far apart fills the same entry.
+constexpr std::uint32_t kInstructionCacheBytes = 4096;
+/// The address of the code `RefilledProgram()` runs to refill the entries of its loop: `kRamCode` plus two caches.
+constexpr std::uint32_t kAliasCode = kRamCode + (2 * kInstructionCacheBytes);
+/// The offset in the loop of `RefilledProgram()` of the instruction it overwrites: `0x08`, the second entry it fills.
+constexpr std::uint32_t kRefilledOffset = 0x08;
+
+/**
+ * @brief Builds the program `TestTranslatedBlocksAfterRefill()` runs and a core to run it, with translated blocks or
+ *        without.
+ *
+ * The reset vector branches to `kRamCode`, where a loop counts in `r5` and adds to `r11` at `kRefilledOffset` until
+ * `r5` equals the limit in `r6`, often enough for the loop to run as a block. It then overwrites that instruction with
+ * one that adds to `r12`, which the cache keeps from the fetch, and branches to `kAliasCode`, whose pairs fill the
+ * loop's entries anew. Back in the loop, which runs from then on as `r5` passes the limit, the fetch finds the new
+ * instruction, so only a block dropped on the refill adds to `r12` as the interpreter does.
+ *
+ * @param memory The memory, empty; the program is written into it.
+ * @param translated Whether plain pairs run as translated blocks (`NdI860::UseTranslation()`).
+ * @return The core, reset, with CS8 off and the program's registers set.
+ */
+std::unique_ptr<NdI860> RefilledProgram(Memory &memory, bool translated) {
+  /// The rounds of the loop before the refill: `20`, more than `kTranslateAfterCycles`.
+  constexpr std::uint32_t kRoundsBeforeRefill = 20;
+  memory.Instruction(kResetPc, BranchIndirect(2));
+  memory.Instruction(kResetPc + 4, kNoOperation);
+  const std::array<std::uint32_t, 9> loop{
+      AddImmediate(1, 5, 5),           // 0x00
+      kNoOperation,                    // 0x04
+      AddImmediate(1, 11, 11),         // 0x08, kRefilledOffset
+      kNoOperation,                    // 0x0c
+      BranchIfNotEqual(5, 6, -5),      // 0x10, to 0x00
+      kNoOperation,                    // 0x14
+      StoreLong(7, 8),                 // 0x18, overwrites the instruction at 0x08 after its fetch
+      BranchIndirect(3),               // 0x1c, to kAliasCode
+      kNoOperation,                    // 0x20, the delay slot
+  };
+  for (std::size_t index = 0; index < loop.size(); ++index) {
+    PutRamInstruction(memory, kRamCode + static_cast<std::uint32_t>(index * 4), loop.at(index));
+  }
+  const std::array<std::uint32_t, 6> alias{kNoOperation, kNoOperation, kNoOperation, kNoOperation, BranchIndirect(2), kNoOperation};
+  for (std::size_t index = 0; index < alias.size(); ++index) {
+    PutRamInstruction(memory, kAliasCode + static_cast<std::uint32_t>(index * 4), alias.at(index));
+  }
+  auto core = std::make_unique<NdI860>(memory);
+  core->UseTranslation(translated);
+  core->WriteControl(Control::Dirbase, 0);
+  core->WriteInteger(2, kRamCode);
+  core->WriteInteger(3, kAliasCode);
+  core->WriteInteger(5, 0);
+  core->WriteInteger(6, kRoundsBeforeRefill);
+  core->WriteInteger(7, AddImmediate(1, 12, 12));
+  core->WriteInteger(8, kRamCode + kRefilledOffset);
+  core->WriteInteger(11, 0);
+  core->WriteInteger(12, 0);
+  return core;
+}
+
+/**
+ * @brief Checks that a refill of an instruction cache entry a block covers drops the block, so the loop runs the new
+ *        instruction as the decoded pairs do, after every batch of 1, 7 and 32 cycles.
+ */
+void TestTranslatedBlocksAfterRefill() {
+  /// How many cycles each run executes: `600`, the rounds before the refill and many after it.
+  constexpr int kCycles = 600;
+  for (const int batch : {1, 7, 32}) {
+    Memory reference_memory;
+    Memory translated_memory;
+    const auto reference = RefilledProgram(reference_memory, false);
+    const auto translated = RefilledProgram(translated_memory, true);
+    bool same = true;
+    for (int number = 0; number * batch < kCycles && same; ++number) {
+      reference->RunCycles(batch);
+      translated->RunCycles(batch);
+      same = SameRun(*reference, reference_memory, *translated, translated_memory);
+    }
+    const std::string where = "in batches of " + std::to_string(batch);
+    Check(same && translated->ReadInteger(12) > 0 && translated->TranslatedBlocks() > 1, kName,
+          ("a block is dropped when the entries it covers are filled anew, and the loop runs the new instruction, " + where).c_str());
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -3017,6 +3100,7 @@ int main() {
   TestBatchedCycles();
   TestDecodedPairs();
   TestTranslatedBlocks();
+  TestTranslatedBlocksAfterRefill();
   TestDualAndDelayedCall();
   TestDataEndiannessAndWidths();
   TestWideFloatingPointLayout();

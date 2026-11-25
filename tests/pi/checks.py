@@ -666,9 +666,9 @@ FETCH_JOB = "fetch"
 SETUP_ASKED = "setup.asked"
 DISK_BOOTING = "disk.booting"
 DISK_WAS_ALREADY_SET = "disk.was-already-set"
-# The least speed an unpacked disk is given time for as it is written to the card, in bytes a second: `2097152`, 2 MiB/s.
-# The deadline only has to end a fetch that hangs, so the speed is set low.
-UNPACK_BYTES_PER_SECOND_LEAST = 2097152
+# The least speed an unpacked disk is given time for as it is written to the card, in bytes a second: `524288`,
+# 512 KiB/s. next5's card takes about 0.87 MiB a second, and the deadline only has to end a fetch that hangs.
+UNPACK_BYTES_PER_SECOND_LEAST = 524288
 
 
 class CheckFailed(testloop.TestLoopError):

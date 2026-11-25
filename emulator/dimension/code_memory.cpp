@@ -47,8 +47,10 @@ void CodeMemory::Written(const std::uint32_t *first, std::size_t count) {
 
 namespace {
 
+/// The alignment of the code memory: `64` bytes, a cache line of the Cortex-A72 and A76, so no line holds code and data.
+constexpr std::size_t kCodeMemoryAlignment = 64;
 /// The code memory, in a section `circle.ld` places below `_etext`, where every page is writable and executable.
-alignas(64) std::uint32_t g_CodeWords[kCodeMemoryBytes / sizeof(std::uint32_t)] __attribute__((section(".text.i860_translations")));  // NOLINT(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables): the linker places a plain array, and translated code changes it.
+alignas(kCodeMemoryAlignment) std::uint32_t g_CodeWords[kCodeMemoryBytes / sizeof(std::uint32_t)] __attribute__((section(".text.i860_translations")));  // NOLINT(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables): the linker places a plain array, and translated code changes it.
 /// Whether a `CodeMemory` owns `g_CodeWords`: `false` until the first is constructed, and again once it is destroyed.
 std::atomic<bool> g_CodeWordsTaken{false};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): it guards the one buffer above.
 
@@ -67,7 +69,7 @@ constexpr std::uint64_t kCtrWordBytes = 4;
 
 CodeMemory::CodeMemory() {
   if (!g_CodeWordsTaken.exchange(true)) {
-    m_pWords = g_CodeWords;
+    m_pWords = &g_CodeWords[0];
   }
 }
 

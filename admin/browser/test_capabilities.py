@@ -150,7 +150,8 @@ class Backend:
 
         @param route - The route `page.route()` hands over.
         """
-        if route.request.method == "POST" and urllib.parse.urlparse(route.request.url).path == SETUP_ROUTE:
+        path = urllib.parse.urlparse(route.request.url).path
+        if route.request.method == "POST" and path == SETUP_ROUTE:
             self.asked_to_set_up.append(route.request.post_data_json)
             return route.fulfill(json=FETCH_TAKEN)
         if route.request.method != "GET":

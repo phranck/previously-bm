@@ -18,7 +18,7 @@ DesktopAdmin::DesktopAdmin(std::string config_path, admin::LogSink &log, admin::
       m_Workspace(crypto::ScryptWorkspaceBytes(cost)),
       m_Password(m_File, m_Workspace, nullptr, cost),
       m_FolderParts{&m_Disks},
-      m_Software(m_SoftwareStore, &m_Disks),
+      m_Software(m_SoftwareStore, m_DiscStore, &m_Disks, {.log = &log}),
       m_AfterParts{&m_Software},
       m_Configuration(m_MachineStore, m_FolderParts, &m_Disks, m_AfterParts),
       m_StatusParts{&m_EmulatorRoutes, &m_Configuration, &m_Capabilities},

@@ -120,6 +120,15 @@ APPLICATIONS = 7
 SOFTWARE_PATH = "/api/software"
 SOFTWARE_POSTS = (SOFTWARE_PATH, "/api/software/remove", "/api/software/restore")
 SOFTWARE_COVER_PATH = "/api/software/cover"
+# The lookup of an archive.org address and the download of an entry's CD image into the Discs folder.
+SOFTWARE_LOOKUP_PATH = "/api/software/lookup"
+SOFTWARE_DOWNLOAD_PATH = "/api/software/download"
+# What the lookup is sent, which is no address, so it fetches nothing.
+NOT_AN_ADDRESS = "not an address"
+# The members of every answer that carries the catalog, in the order the admin writes them.
+SOFTWARE_LISTING = ["booted", "groups", "systems", "entries", "removed", "download", "room"]
+# Where the tree says a downloaded image stands.
+DISCS_FOLDER = "/Discs/"
 # The groups of the catalog, in the order it lists them (`kSoftwareGroups` in `interface/admin-software/software_catalog.hpp`).
 SOFTWARE_GROUPS = ("developer", "tools", "applications", "games")
 # The entry the catalog ships, which is listed or, where somebody removed it, among the removed.
@@ -581,7 +590,7 @@ def case_the_configuration_routes_answer_and_change_nothing(machine):
 def case_the_software_catalog_needs_a_session(machine):
     for path in (SOFTWARE_PATH, SOFTWARE_COVER_PATH + "?entry=" + SHIPPED_SOFTWARE):
         refused(machine.call("GET", path), 403, "password.required")
-    for path in SOFTWARE_POSTS:
+    for path in SOFTWARE_POSTS + (SOFTWARE_LOOKUP_PATH, SOFTWARE_DOWNLOAD_PATH):
         refused(machine.call("POST", path, body={}), 403, "password.required")
 
 
@@ -590,14 +599,16 @@ def case_the_software_catalog_is_listed(machine):
     expect(answer.status == 200 and answer.field("content-type") == "application/json; charset=utf-8", "status %d, type %r" % (answer.status, answer.field("content-type")))
     expect(answer.field("cache-control") == "no-store", "cache control %r" % answer.field("cache-control"))
     catalog = answer.json()
-    expect(list(catalog) == ["booted", "groups", "systems", "entries", "removed"], "the catalog has the members %s" % list(catalog))
+    expect(list(catalog) == SOFTWARE_LISTING, "the catalog has the members %s" % list(catalog))
+    expect(null_or(lambda download: isinstance(download, dict), catalog["download"]), "download %r" % (catalog["download"],))
+    expect(null_or(whole, catalog["room"]), "room %r" % (catalog["room"],))
     expect(null_or(text, catalog["booted"]), "booted %r" % (catalog["booted"],))
     expect([group["identifier"] for group in catalog["groups"]] == list(SOFTWARE_GROUPS), "groups %r" % catalog["groups"])
     expect(len(catalog["systems"]) == SYSTEMS, "systems %r" % catalog["systems"])
     entries = catalog["entries"] + catalog["removed"]
     expect(any(entry["identifier"] == SHIPPED_SOFTWARE for entry in entries), "the shipped entry is neither listed nor removed")
     for entry in catalog["entries"]:
-        expect(entry["origin"] in ("shipped", "added") and entry["group"] in SOFTWARE_GROUPS, "entry %r" % entry)
+        expect(entry["origin"] in ("shipped", "added") and entry["group"] in SOFTWARE_GROUPS and boolean(entry["downloaded"]), "entry %r" % entry)
         expect(entry["picture"] is None or entry["picture"].startswith(SOFTWARE_COVER_PATH + "?entry=" + entry["identifier"] + "&v="), "picture %r" % entry["picture"])
 
 
@@ -613,7 +624,19 @@ def case_a_change_to_the_software_catalog_that_cannot_be_is_refused(machine):
         refused(answer, 409, reason if readable else "software.not-readable")
         if readable:
             expect(answer.json()["asked"] == NO_SUCH_SOFTWARE, "asked %r" % answer.json().get("asked"))
-        expect(all(member in answer.json() for member in ("booted", "groups", "systems", "entries", "removed")), "the catalog does not ride along: %s" % answer.body)
+        expect(all(member in answer.json() for member in SOFTWARE_LISTING), "the catalog does not ride along: %s" % answer.body)
+
+
+def case_a_lookup_of_no_address_fetches_nothing(machine):
+    refused(machine.call("POST", SOFTWARE_LOOKUP_PATH, session=machine.session, body=b"not json"), 400, "request.unreadable")
+    refused(machine.call("POST", SOFTWARE_LOOKUP_PATH, session=machine.session, body={"address": NOT_AN_ADDRESS}), 409, "lookup.not-an-address")
+
+
+def case_a_download_of_no_entry_is_refused(machine):
+    refused(machine.call("POST", SOFTWARE_DOWNLOAD_PATH, session=machine.session, body=b"not json"), 400, "request.unreadable")
+    answer = machine.call("POST", SOFTWARE_DOWNLOAD_PATH, session=machine.session, body={"entry": NO_SUCH_SOFTWARE})
+    refused(answer, 409, "download.no-such-entry")
+    expect(all(member in answer.json() for member in SOFTWARE_LISTING), "the catalog does not ride along: %s" % answer.body)
 
 
 def case_a_cover_of_no_entry_is_not_found(machine):
@@ -634,6 +657,7 @@ def case_the_software_folder_follows_the_machines(machine):
         for entry in group["entries"]:
             expect(entry["kind"] == "software" and entry["path"] == group["path"] + "/" + entry["id"] and entry["icon"] in ("cdrom", "defaultIcon"), "entry %r" % entry)
             expect(entry["package"]["identifier"] == entry["id"] and entry["bytes"] == entry["package"]["size"], "package %r" % entry["package"])
+            expect(null_or(lambda disc: disc.startswith(DISCS_FOLDER), entry["disc"]), "disc %r" % (entry["disc"],))
 
 
 # -- signing in and out ---------------------------------------------------------

@@ -30,12 +30,15 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
     : m_Password(m_File, m_Workspace.Bytes(), YieldToTasks),
       m_Files(admin::BuiltFiles()),
       m_FolderParts{&m_Disks},
-      m_Software(m_SoftwareStore, &m_Disks),
+      m_pLookups(new (std::nothrow) JobTask(kLookupTaskName)),    // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
+      m_pDownloads(new (std::nothrow) JobTask(kDownloadTaskName)),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
+      m_Software(m_SoftwareStore, m_DiscStore, &m_Disks,
+                 {.lookup_transport = &m_LookupTransport, .download_transport = &m_DownloadTransport, .lookup_runner = m_pLookups, .download_runner = m_pDownloads, .log = &m_Log}),
       m_AfterParts{&m_Software},
       m_Configuration(m_MachineStore, m_FolderParts, &m_Disks, m_AfterParts),
       m_StatusParts{&m_EmulatorRoutes, &m_Configuration, &m_Capabilities},
       m_Machine(m_Platform, m_StatusParts),
-      m_pJobs(new (std::nothrow) JobTask),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
+      m_pJobs(new (std::nothrow) JobTask(kJobTaskName)),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
       m_EmulatorRoutes(m_Emulator, m_Pictures, m_Machine, YieldToTasks, m_pJobs),
       m_Board(meters, sound),
       m_Pi(m_Platform, m_Board),
@@ -64,6 +67,9 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
   }
   if (m_pJobs == nullptr) {
     LogLine(kAdminLogSource, LogWarning) << "No memory for the task of the long jobs: a stop or a restart holds every other request until it ends";
+  }
+  if (m_pLookups == nullptr || m_pDownloads == nullptr) {
+    LogLine(kAdminLogSource, LogWarning) << "No memory for the tasks of the software lookups and downloads: each holds every other request until it ends";
   }
 }
 

@@ -38,7 +38,19 @@ The important paths are:
 
 The Software folder in the File Viewer lists what the catalog offers for the system that boots. Double clicking an entry opens an Info window that says what it is. The Software module of Preferences adds, edits, removes, and restores entries, and an archive.org address dropped on its package list fills in a new entry. `interface/app/software.js` holds all of it, and `interface/app/covers.js` cuts each entry's cover in the page, once, from the thumbnail the backend hands out.
 
-The backend in `interface/admin-software` answers `GET` and `POST /api/software`, `POST /api/software/remove`, `POST /api/software/restore` and `GET /api/software/cover`, and adds the `/Software` folder to `GET /api/files` after Machines. Every one of these routes needs the password. On the Pi the changes to the catalog are kept in `previously-software.json` and the covers in `previously-covers`, both at the card's root. `POST /api/software/lookup` and the fetching of covers are not answered yet, so a dropped address fills in nothing and a cover shows only once the card keeps it.
+The backend in `interface/admin-software` answers these routes, and adds the `/Software` folder to `GET /api/files` after Machines. Every one of them needs the password. On the Pi the changes to the catalog are kept in `previously-software.json` and the covers in `previously-covers`, both at the card's root. The fetching of covers is not answered yet, so a cover shows only once the card keeps it.
+
+| Route | What it does |
+|---|---|
+| `GET /api/software` | Lists the catalog, whether each entry's CD image is downloaded, the download running or last run, and the room left for images. |
+| `POST /api/software` | Adds or edits an entry. |
+| `POST /api/software/remove` | Removes an entry. |
+| `POST /api/software/restore` | Restores a shipped entry that was removed. |
+| `GET /api/software/cover` | Hands out an entry's cover. |
+| `POST /api/software/lookup` | Reads an archive.org address's metadata and answers the entry it describes. |
+| `POST /api/software/download` | Starts the download of an entry's CD image into the Discs folder and answers at once. |
+
+A lookup and a download each run on the Pi in a task of their own, so the admin answers other requests meanwhile. One lookup runs at a time, and a second one is answered with 503 until the first is answered. A download is written as `<identifier>.iso.part` in `/disks/discs` on the card, checked against the size and the digest archive.org lists, and only then named `<identifier>.iso`. In the tree its entry then names the image as `/Discs/<identifier>.iso`. The desktop admin reaches no network, so its lookup answers `lookup.unreachable` and its download ends `download.failed`.
 
 ## Native backend
 

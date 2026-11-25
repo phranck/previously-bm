@@ -9,7 +9,8 @@
  * escape and every unknown opcode) or writes a control register (`st.c`), and before the first pair that is not in
  * the cache or not plain.
  *
- * Each cycle does what `StepPair<true>()` does: it stops the block where the batch has no cycle left, counts itself in
+ * Each cycle does what `StepPair<true>()` does: it stops the block where the batch has no cycle left and the batch
+ * end does not go on (`NdI860::RunBatches()`), counts itself in
  * `m_CyclesRun`, writes its entry in `m_PairHistory` and executes its instructions. The integer instructions the
  * NeXTdimension ROM's memory test runs most (`addu`, `subu`, `subs`, `shl`, `and`, `or`, `orh`, with and without a
  * constant) and its branches that take no delay slot (`bte`, `btne`, `bc`, `bnc`) are translated inline. Every other
@@ -63,14 +64,16 @@ public:
    *
    * The caller has found what `NdI860::StepPair<true>()` needs for the cycle at the PC: its pair in the instruction
    * cache at `index` and plain, the dual-instruction mode off with no instruction asking for it, and the external
-   * interrupt low for the batch.
+   * interrupt low for every batch of the call, and `m_PairsRecorded` below `m_BatchEnd`.
+   *
+   * The block runs until `m_BatchEnd`. Where it reaches a batch end after an effect (`m_BatchStartEffects` below
+   * `m_Effects`) and before `m_RoundEnd`, it moves the batch on as `NdI860::RunBatches()` does and goes on.
    *
    * @param core The core.
    * @param index The PC's instruction cache entry.
-   * @param cycles The cycles the batch has left, above `0`.
-   * @return The cycles the block ran, from `1` to `cycles`; `0` where none ran, and then the caller runs the cycle.
+   * @return `true` where a block ran one cycle or more; `false` where none ran, and then the caller runs the cycle.
    */
-  int Run(NdI860 &core, std::size_t index, int cycles);
+  bool Run(NdI860 &core, std::size_t index);
 
   /** @brief Drops every block: the instruction cache was emptied. The code memory is written again only at the next translation. */
   void Drop();
@@ -108,7 +111,7 @@ private:
     I860Pair *history = nullptr;           ///< `x21`: `m_PairHistory`.
     std::uint64_t cycles_offset = 0;       ///< `x22`: `m_CyclesRun - m_PairsRecorded` at the start, which both advance alike.
     std::uint32_t *raised_faults = nullptr;  ///< `x23`: `m_RaisedFaults`.
-    std::uint64_t limit = 0;               ///< `x24`: the value of `m_PairsRecorded` at which the batch has no cycle left.
+    std::uint64_t limit = 0;               ///< `x24`: `m_BatchEnd`, the value of `m_PairsRecorded` at which the batch has no cycle left; a batch end that goes on moves it.
     std::uint64_t pairs = 0;               ///< `x25`: `m_PairsRecorded`, which the code counts in the register and stores before each call and at the end.
     const std::uint8_t *dropped = nullptr;  ///< `x26`: `m_Dropped`.
     std::size_t *pairs_recorded = nullptr;  ///< `x27`: `m_PairsRecorded`.

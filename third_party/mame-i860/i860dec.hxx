@@ -4965,19 +4965,14 @@ done:
 	}
 }
 
-void NdI860::RunCycles (int count)
+void NdI860::RunToBatchEnd ()
 {
-	/* Only the thread that runs the core pauses it, and never within a
-	   batch, so one look before the first pair answers for all.  */
-	if (m_Halted.load (std::memory_order_relaxed))
-		return;
-
-	/* The same thread changes the external interrupt between batches
-	   (SetExternalInterrupt()), so it holds for the whole batch.  While it
-	   is asserted every pair looks at it, and no pair is plain.  */
+	/* The same thread changes the external interrupt between calls of
+	   RunCycles() and RunBatches() (SetExternalInterrupt()), so it holds for
+	   every batch of one.  While it is asserted every pair looks at it, and
+	   no pair is plain.  */
 	const bool plain_allowed = m_UseDecodedPairs && !m_ExternalInterrupt;
-	int cycle = 0;
-	while (cycle < count)
+	while (m_PairsRecorded < m_BatchEnd)
 	{
 		const uint32_t vaddr = m_pc & ~7U;
 		const std::size_t index = InstructionCacheIndex (vaddr);
@@ -4986,21 +4981,48 @@ void NdI860::RunCycles (int count)
 		{
 			/* A translated block runs as many plain cycles as it can, and
 			   none where there is no block yet.  */
-			if (m_UseTranslation)
-			{
-				const int ran = m_Translator->Run (*this, index, count - cycle);
-				if (ran > 0)
-				{
-					cycle += ran;
-					continue;
-				}
-			}
+			if (m_UseTranslation && m_Translator->Run (*this, index))
+				continue;
 			StepPair<true> (index);
 		}
 		else
 			StepPair<false> (index);
-		++cycle;
 	}
+}
+
+void NdI860::RunCycles (int count)
+{
+	/* Only the thread that runs the core pauses it, and never within a
+	   batch, so one look before the first pair answers for all.  */
+	if (count <= 0 || m_Halted.load (std::memory_order_relaxed))
+		return;
+	/* One batch, which a block never moves on from.  */
+	m_BatchEnd = m_PairsRecorded + static_cast<std::size_t> (count);
+	m_RoundEnd = m_BatchEnd;
+	m_BatchStartEffects = m_Effects;
+	RunToBatchEnd ();
+}
+
+int NdI860::RunBatches (int batches, int batch_cycles)
+{
+	m_BatchStartEffects = m_Effects;
+	if (m_Halted.load (std::memory_order_relaxed))
+		return 1;
+	const std::size_t start = m_PairsRecorded;
+	m_BatchCycles = static_cast<std::size_t> (batch_cycles);
+	m_BatchEnd = start + m_BatchCycles;
+	m_RoundEnd = start + (static_cast<std::size_t> (batches) * m_BatchCycles);
+	for (;;)
+	{
+		RunToBatchEnd ();
+		/* A block that ended at a batch end has looked at it already, and
+		   this finds the same answer.  */
+		if (m_BatchEnd >= m_RoundEnd || m_Effects == m_BatchStartEffects)
+			break;
+		m_BatchStartEffects = m_Effects;
+		m_BatchEnd += m_BatchCycles;
+	}
+	return static_cast<int> ((m_BatchEnd - start) / m_BatchCycles);
 }
 
 void NdI860::RunCycle()

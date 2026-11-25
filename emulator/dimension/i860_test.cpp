@@ -18,11 +18,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -3081,6 +3083,71 @@ void TestTranslatedBlocksAfterRefill() {
   }
 }
 
+/**
+ * @brief Checks that `NdI860::RunBatches()` runs batches as `RunCycles()` runs them one at a time, going on after a
+ *        batch with an effect, with translated blocks that cross such a batch end and with the decoded pairs alone, for
+ *        calls of 1, 3 and 8 batches of 16 cycles.
+ *
+ * `TranslatedProgram()` stores in every round, so a call of it goes on after each batch. `RefilledProgram()` counts in
+ * a loop without an effect, so a call of it stops after the first batch, except around its one store and refill.
+ */
+void TestBatchesInOneCall() {
+  /// How many cycles each run executes: `4000`, as in `TestTranslatedBlocks()`.
+  constexpr int kCycles = 4000;
+  /// The cycles of a batch: `16`, the runner's.
+  constexpr int kBatchCycles = 16;
+  /// A program and its core, as `TranslatedProgram()` and `RefilledProgram()` build them.
+  using Program = std::unique_ptr<NdI860> (*)(Memory &, bool);
+  const std::array<std::pair<Program, const char *>, 2> programs{{
+      {&TranslatedProgram, "the program that stores in every round"},
+      {&RefilledProgram, "the loop without an effect"},
+  }};
+  for (const auto &[program, name] : programs) {
+   for (const bool translated : {false, true}) {
+    for (const int batches : {1, 3, 8}) {
+      Memory reference_memory;
+      Memory batched_memory;
+      const auto reference = program(reference_memory, false);
+      const auto batched = program(batched_memory, translated);
+      bool same = true;
+      bool went_on = false;
+      bool stopped = false;
+      int failed_at = -1;
+      for (int cycles = 0; cycles < kCycles && same;) {
+        // The rule the runner's default `RunBatches()` follows, one batch at a call.
+        int reference_ran = 0;
+        std::uint64_t last_start = 0;
+        for (;;) {
+          last_start = reference->Effects();
+          reference->RunCycles(kBatchCycles);
+          ++reference_ran;
+          if (reference_ran == batches || reference->Effects() == last_start) {
+            break;
+          }
+        }
+        const int ran = batched->RunBatches(batches, kBatchCycles);
+        went_on = went_on || ran > 1;
+        stopped = stopped || (ran < batches);
+        same = ran == reference_ran && batched->LastBatchEffects() == last_start && batched->Effects() == reference->Effects() &&
+               SameRun(*reference, reference_memory, *batched, batched_memory) && reference->Fingerprint() == batched->Fingerprint();
+        if (!same) {
+          failed_at = cycles;
+        }
+        cycles += ran * kBatchCycles;
+      }
+      const std::string where = std::string(name) + (translated ? " with translated blocks, " : " with the decoded pairs, ") + "in calls of " +
+                                std::to_string(batches) + " batches" + (failed_at < 0 ? "" : ", first apart after cycle " + std::to_string(failed_at));
+      Check(same, kName, ("batches in one call run as batch by batch, " + where).c_str());
+      if (batches > 1) {
+        const bool stores = program == &TranslatedProgram;
+        Check((stores ? went_on : stopped) && (!translated || batched->TranslatedBlocks() > 0), kName,
+              ((stores ? "a call goes on after a batch with an effect, " : "a call stops after a batch without an effect, ") + where).c_str());
+      }
+    }
+   }
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -3101,6 +3168,7 @@ int main() {
   TestDecodedPairs();
   TestTranslatedBlocks();
   TestTranslatedBlocksAfterRefill();
+  TestBatchesInOneCall();
   TestDualAndDelayedCall();
   TestDataEndiannessAndWidths();
   TestWideFloatingPointLayout();

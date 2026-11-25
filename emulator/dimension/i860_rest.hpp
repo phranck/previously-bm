@@ -93,9 +93,7 @@ public:
   template <typename FingerprintFunction>
   [[nodiscard]] bool OnlyWaits(std::uint64_t effects, FingerprintFunction fingerprint) {
     if (effects != m_Effects) {
-      m_Effects = effects;
-      m_Remembered = 0;
-      m_bEffectSinceRest = true;
+      Effected(effects);
       return false;
     }
     const I860Fingerprint now = fingerprint();
@@ -111,6 +109,23 @@ public:
     m_Next = (m_Next + 1) % kRestHistory;
     m_Remembered = std::min(m_Remembered + 1, kRestHistory);
     return false;
+  }
+
+  /**
+   * @brief Notes batches that each had an effect, as `OnlyWaits()` notes one; the i860's thread.
+   *
+   * After batches that each had an effect of its own, `OnlyWaits()` has
+   * remembered nothing and holds the effects at the last one's end. Whoever
+   * ran such batches in one call (`NdI860::RunBatches()`) calls this with the
+   * effects at the start of the batch after them, and `OnlyWaits()` for that
+   * batch alone, which leaves everything as batch by batch.
+   *
+   * @param effects The i860's effects at the start of the batch that follows.
+   */
+  void Effected(std::uint64_t effects) {
+    m_Effects = effects;
+    m_Remembered = 0;
+    m_bEffectSinceRest = true;
   }
 
   /**

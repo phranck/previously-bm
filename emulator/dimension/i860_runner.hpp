@@ -97,6 +97,35 @@ public:
     [[nodiscard]] virtual bool Halted() = 0;
     /** @brief Runs cycles of the i860, one batch at a call, so that the board runs them without a call of the runner for each. @param cycles The cycles, above `0`. */
     virtual void RunCycles(int cycles) = 0;
+
+    /** @brief What `RunBatches()` ran. */
+    struct BatchRun {
+      int batches = 1;                     ///< The batches of `kRunnerBatchCycles` run, from `1` up; `1` by default.
+      std::uint64_t last_start_effects = 0;  ///< `Effects()` at the start of the last of them; `0` by default.
+    };
+
+    /**
+     * @brief Runs batches of `kRunnerBatchCycles` cycles, the next one at once where the last had an effect of its own,
+     *        as `I860Rest::OnlyWaits()` then gives `false` without looking further.
+     *
+     * The default runs each batch through `RunCycles()`. A board whose core runs the batches itself overrides it
+     * (`NdI860::RunBatches()`).
+     *
+     * @param batches The most batches, above `0`.
+     * @return The batches run, the first always, and the effects at the last one's start.
+     */
+    virtual BatchRun RunBatches(int batches) {
+      BatchRun run{.batches = 0};
+      for (;;) {
+        run.last_start_effects = Effects();
+        RunCycles(kRunnerBatchCycles);
+        ++run.batches;
+        if (run.batches == batches || Effects() == run.last_start_effects) {
+          return run;
+        }
+      }
+    }
+
     /** @brief How often the i860 has done something its fingerprint does not show (`NdI860::Effects()`). @return The count, which only grows. */
     [[nodiscard]] virtual std::uint64_t Effects() = 0;
     /** @brief The i860's fingerprint between two cycles (`NdI860::Fingerprint()`). @return It; equal to an earlier one where the i860 is as it was while `Effects()` stood still. */

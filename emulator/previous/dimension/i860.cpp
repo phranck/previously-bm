@@ -479,6 +479,11 @@ bool i860_cpu_device::RunnerBoard::Halted() { return m_pDevice->m_Core.IsHalted(
 
 void i860_cpu_device::RunnerBoard::RunCycles(int cycles) { m_pDevice->m_Core.RunCycles(cycles); }
 
+prvsly::dimension::I860Runner::Board::BatchRun i860_cpu_device::RunnerBoard::RunBatches(int batches) {
+  const int ran = m_pDevice->m_Core.RunBatches(batches, prvsly::dimension::kRunnerBatchCycles);
+  return {.batches = ran, .last_start_effects = m_pDevice->m_Core.LastBatchEffects()};
+}
+
 std::uint64_t i860_cpu_device::RunnerBoard::Effects() { return m_pDevice->m_Core.Effects(); }
 
 prvsly::dimension::I860Fingerprint i860_cpu_device::RunnerBoard::Fingerprint() { return m_pDevice->m_Core.Fingerprint(); }

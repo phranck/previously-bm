@@ -41,6 +41,7 @@ public:
   int disc_requests = 0;                                  ///< How often `RequestDisc()` was taken; `0` by default.
   int listings = 0;                                       ///< How often `List()` was asked, as each asks the card on the Pi; `0` by default.
   int file_lookups = 0;                                   ///< How often `FileBytes()` was asked, as each looks for a name on the card on the Pi; `0` by default.
+  int reads = 0;                                          ///< How often `ReadAt()` was asked, as each opens a file and seeks in it on the Pi; `0` by default.
 
   /**
    * @brief Puts a file on the card, its folders with it.
@@ -104,6 +105,7 @@ public:
    * @return `false` for no file or one too short.
    */
   bool ReadAt(std::string_view path, std::uint64_t offset, std::span<char> out) override {
+    ++reads;
     const auto found = files.find(path);
     if (found == files.end() || offset > found->second.size() || found->second.size() - offset < out.size()) {
       return false;

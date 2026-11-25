@@ -41,9 +41,11 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_DISKS_DISK_ROUTES_HPP_
 #define PRVSLY_INTERFACE_ADMIN_DISKS_DISK_ROUTES_HPP_
 
+#include "core/next/next_images.hpp"
 #include "interface/admin-disks/card_layout.hpp"
 #include "interface/admin-disks/copy_job.hpp"
 #include "interface/admin-disks/disk_store.hpp"
+#include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-frame/capabilities.hpp"
 #include "interface/admin-frame/folder_part.hpp"
 #include "interface/admin-frame/installed_systems.hpp"
@@ -105,7 +107,7 @@ public:
   [[nodiscard]] bool AnySystemHere() override;
 
   /**
-   * @brief The system the machine boots, whatever its disk is named: the one of `kKnownSystems` whose release the version file of the first drive's disk names (`BootingImage()`, `SystemOnDisk()`), or else the one whose disk by name (`DiskOf()`) that image is.
+   * @brief The system the machine boots, whatever its disk is named: the one of `kKnownSystems` whose release the version file of the first drive's disk names (`BootingImage()`, `SystemOnBootDisk()`), or else the one whose disk by name (`DiskOf()`) that image is.
    * @return Its identifier, from `kKnownSystems`; none if no drive holds a disk, or the disk is no known system's by either.
    */
   [[nodiscard]] std::optional<std::string_view> BootedSystem() override;
@@ -196,6 +198,20 @@ private:
   };
 
   /**
+   * @brief The system whose release the version file of the disk the machine boots names (`SystemOnDisk()`), read once for each image.
+   *
+   * Each read of the image opens it and seeks in it on the card, which for a
+   * file deep in a large image walks its chain of clusters, so the answer is
+   * kept for the image it was read from and read again only for another one.
+   * While a copy runs (`CopyState::kRunning`) the disk may be written, so it
+   * is read every time and nothing is kept.
+   *
+   * @param booting The image of the first drive that holds a disk (`BootingImage()`); not empty.
+   * @return The system; `nullptr` if the disk names no known system's release.
+   */
+  [[nodiscard]] const KnownSystem *SystemOnBootDisk(std::string_view booting);
+
+  /**
    * @brief Answers `GET /api/setup`.
    * @param answer Where the answer goes.
    */
@@ -262,6 +278,8 @@ private:
   CopyJob m_Job;                ///< The copy under way, or the last one.
   JsonBodies m_Bodies;          ///< The bodies the answers are written into.
   Listings m_Listings;          ///< Where an answer lists the card's folders.
+  next::ImagePath m_ReadImage{};  ///< The image `m_pReadSystem` was read from; empty by default, and while nothing is kept.
+  const KnownSystem *m_pReadSystem = nullptr;  ///< The system the version file of `m_ReadImage` names; `nullptr` by default, and for a disk that names none.
 };
 
 }  // namespace prvsly::admin

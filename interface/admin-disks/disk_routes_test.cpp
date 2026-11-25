@@ -403,6 +403,8 @@ void TestTheSystemADiskHoldsWhateverItsName() {
   rig.store.slots.at(0) = {.device = prvsly::next::ScsiDevice::HardDisk, .inserted = true, .write_protected = false, .image = {}};
   rig.store.slots.at(0).image.Set(kCopiedDisk);
   Check(rig.routes.BootedSystem() == "nextstep-3.3", kName, "a disk under a name of the user's is the system its version file names");
+  const int reads = rig.store.reads;
+  Check(rig.routes.BootedSystem() == "nextstep-3.3" && rig.store.reads == reads, kName, "and its disk is read once, not at every ask");
   rig.store.Put(kMovedDisk, NextDiskHolding(kVersion42));
   rig.store.slots.at(0).image.Set(kMovedDisk);
   Check(rig.routes.BootedSystem() == "openstep-4.2", kName, "and so is one moved out of its archive's folder");

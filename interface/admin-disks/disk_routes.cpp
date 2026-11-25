@@ -189,7 +189,7 @@ std::optional<std::string_view> DiskRoutes::BootedSystem() {
   if (booting.empty()) {
     return std::nullopt;
   }
-  if (const KnownSystem *held = SystemOnDisk(*m_pStore, booting)) {
+  if (const KnownSystem *held = SystemOnBootDisk(booting)) {
     return held->identifier;
   }
   for (const KnownSystem &system : kKnownSystems) {
@@ -199,6 +199,17 @@ std::optional<std::string_view> DiskRoutes::BootedSystem() {
     }
   }
   return std::nullopt;
+}
+
+const KnownSystem *DiskRoutes::SystemOnBootDisk(std::string_view booting) {
+  const bool copying = m_Job.State() == CopyState::kRunning;
+  if (copying || m_ReadImage.View() != booting) {
+    m_pReadSystem = SystemOnDisk(*m_pStore, booting);
+    if (copying || !m_ReadImage.Set(booting)) {
+      m_ReadImage.Clear();
+    }
+  }
+  return m_pReadSystem;
 }
 
 void DiskRoutes::ShowSetup(Answer &answer) {

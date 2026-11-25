@@ -13,6 +13,8 @@ Previously is free software under the GNU General Public License version 3, whos
   libgloss.txt           libgloss, which ties newlib to the machine it runs on.
   GCC-Runtime.txt        The GCC runtime the kernels are linked with, from the Arm GNU Toolchain 15.2.rel1, with the GCC Runtime Library Exception 3.1.
   GPL-2.0.txt            The GNU General Public License version 2, which Previous is under.
+  mbedtls.txt            Mbed TLS, which secures the admin's connections to archive.org, under the Apache License 2.0 or the GPL version 2 or later.
+  MPL-2.0.txt            The Mozilla Public License 2.0, which Mozilla's root certificates are under. The kernels trust them for those connections; their source is third_party/ca-certificates/cacert.pem in Previously's source, as curl publishes it at https://curl.se/docs/caextract.html.
 
 The Raspberry Pi's firmware and the Wi-Fi firmware come with licenses of their own: LICENCE.broadcom and COPYING.linux in the card's root, and the files in the firmware folder.
 

@@ -72,19 +72,20 @@ constexpr std::uint32_t RotateLeft(std::uint32_t word, unsigned bits) { return (
 /**
  * @brief The function of one stage, FIPS 180-4 section 4.1.1.
  * @param stage From `0` to `3`.
- * @param b The working word `b`.
- * @param c The working word `c`.
- * @param d The working word `d`.
+ * @param working The five working words `a` to `e`; the function reads `b`, `c` and `d`.
  * @return Ch for `kStageChoose`, Maj for `kStageMajority`, and Parity for the other two.
  */
-constexpr std::uint32_t StageFunction(std::size_t stage, std::uint32_t b, std::uint32_t c, std::uint32_t d) {
+constexpr std::uint32_t StageFunction(std::size_t stage, const std::array<std::uint32_t, kSha1StateWords> &working) {
+  const std::uint32_t word_b = working.at(kB);
+  const std::uint32_t word_c = working.at(kC);
+  const std::uint32_t word_d = working.at(kD);
   if (stage == kStageChoose) {
-    return (b & c) ^ (~b & d);
+    return (word_b & word_c) ^ (~word_b & word_d);
   }
   if (stage == kStageMajority) {
-    return (b & c) ^ (b & d) ^ (c & d);
+    return (word_b & word_c) ^ (word_b & word_d) ^ (word_c & word_d);
   }
-  return b ^ c ^ d;
+  return word_b ^ word_c ^ word_d;
 }
 
 }  // namespace
@@ -107,7 +108,7 @@ void Sha1::Compress(std::span<const std::uint8_t, kSha1BlockBytes> block) {
   for (std::size_t round = 0; round < kRounds; ++round) {
     const std::size_t stage = round / kStageRounds;
     const std::uint32_t made = RotateLeft(working.at(kA), kRotationA) +
-                               StageFunction(stage, working.at(kB), working.at(kC), working.at(kD)) + working.at(kE) +
+                               StageFunction(stage, working) + working.at(kE) +
                                kStageConstants.at(stage) + schedule.at(round);
     working.at(kE) = working.at(kD);
     working.at(kD) = working.at(kC);

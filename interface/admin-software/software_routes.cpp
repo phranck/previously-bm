@@ -303,7 +303,7 @@ void SoftwareRoutes::AnswerChange(std::string_view path, const json::Value &body
     said.reason = change.reason;
     said.name = std::move(change.name);
     said.fields = change.fields;
-    if (change.done) {
+    if (change.done && change.overlay) {
       const std::optional<std::string> text = SerializeOverlay(*change.overlay);
       if (!text || !m_pStore->ReplaceCatalog(*text)) {
         said = {.reason = kReasonSoftwareCouldNotWrite, .detail = kDetailCannotWrite};

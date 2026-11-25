@@ -361,6 +361,9 @@ std::optional<SoftwareEntry> ReadStored(const json::Value &value, std::string_vi
   return std::move(read.entry);
 }
 
+/// The bytes of the NeXTSTEP 3.3 Developer disc on archive.org: `403111936`, as that item's metadata gives them.
+constexpr std::int64_t kDeveloperDiscBytes = 403111936;
+
 }  // namespace
 
 std::vector<SoftwareEntry> ShippedSoftware() {
@@ -374,7 +377,7 @@ std::vector<SoftwareEntry> ShippedSoftware() {
           .version = "3.3",
           .systems = {"nextstep-3.3"},
           .address = "https://archive.org/download/NeXTSTEP33CISC/NeXTSTEP_3.3_Developer.iso",
-          .size = 403111936,
+          .size = kDeveloperDiscBytes,
           .algorithm = "sha1",
           .digest = "268c66059c3c48df3bb4d2498785f2459bfa73cd",
           .kind = std::string{kKindDisc},
@@ -599,8 +602,12 @@ ParsedOverlay ParseOverlay(std::string_view text) {
     overlay.removed.push_back(std::move(*identifier));
   }
   for (std::size_t position = 0; position < entries->Size(); ++position) {
+    const std::optional<json::Value> stored = entries->At(position);
+    if (!stored) {
+      return {.detail = kDetailNotACatalog};
+    }
     std::string_view detail;
-    std::optional<SoftwareEntry> entry = ReadStored(*entries->At(position), detail);
+    std::optional<SoftwareEntry> entry = ReadStored(*stored, detail);
     // Two entries of one identifier would each be read as the other.
     if (entry && FindEntry(overlay.entries, entry->identifier) != nullptr) {
       detail = kDetailEntryBroken;
@@ -718,8 +725,11 @@ SoftwareChange SaveSoftware(const SoftwareOverlay &overlay, const std::optional<
 
 SoftwareChange RemoveSoftware(const SoftwareOverlay &overlay, const std::optional<json::Value> &identifier) {
   const std::optional<std::string> asked = json::TextOf(identifier);
+  if (!asked) {
+    return Refused(kReasonSoftwareNoSuch);
+  }
   const std::vector<ListedSoftware> listed = MergedSoftware(overlay);
-  const SoftwareEntry *found = asked ? FindListedSoftware(listed, *asked) : nullptr;
+  const SoftwareEntry *found = FindListedSoftware(listed, *asked);
   if (found == nullptr) {
     return Refused(kReasonSoftwareNoSuch);
   }
@@ -733,8 +743,11 @@ SoftwareChange RemoveSoftware(const SoftwareOverlay &overlay, const std::optiona
 
 SoftwareChange RestoreSoftware(const SoftwareOverlay &overlay, const std::optional<json::Value> &identifier) {
   const std::optional<std::string> asked = json::TextOf(identifier);
+  if (!asked) {
+    return Refused(kReasonSoftwareNotShipped);
+  }
   const std::vector<SoftwareEntry> shipped = ShippedSoftware();
-  const SoftwareEntry *original = asked ? FindEntry(shipped, *asked) : nullptr;
+  const SoftwareEntry *original = FindEntry(shipped, *asked);
   if (original == nullptr) {
     return Refused(kReasonSoftwareNotShipped);
   }

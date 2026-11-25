@@ -63,7 +63,7 @@ SavedRead NotReadable(std::string_view detail) { return {.machines = std::nullop
  *         no string.
  */
 std::string NameOf(const std::optional<json::Value> &name) {
-  const std::optional<std::string> text = TextOf(name);
+  const std::optional<std::string> text = json::TextOf(name);
   return text ? std::string(TrimmedText(*text, kPythonBlanks)) : std::string{};
 }
 
@@ -75,7 +75,7 @@ std::string NameOf(const std::optional<json::Value> &name) {
  *         `null`, anything that is no string, and a name nothing has.
  */
 std::optional<std::size_t> PlaceOf(std::span<const SavedMachine> machines, const std::optional<json::Value> &identifier) {
-  const std::optional<std::string> name = TextOf(identifier);
+  const std::optional<std::string> name = json::TextOf(identifier);
   if (!name) {
     return std::nullopt;
   }

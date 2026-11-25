@@ -40,7 +40,7 @@ struct TextRoom {
  * @return `true` once the value fits a room of at most `room.most` bytes; `false` if it fits none, or the writer was misused.
  */
 template <typename WriteValue>
-[[nodiscard]] bool WriteGrowingText(std::string &text, const TextRoom &room, WriteValue &&write_value) {
+[[nodiscard]] bool WriteGrowingText(std::string &text, const TextRoom &room, const WriteValue &write_value) {
   for (std::size_t size = room.start; size != 0 && size <= room.most; size *= kRoomGrowth) {
     text.assign(size, '\0');
     Writer writer(text, room.indent);

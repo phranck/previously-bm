@@ -252,16 +252,21 @@ void WriteEntry(json::Writer &writer, const SettledMachine &machine, const Entry
   writer.EndObject();
 }
 
+/** @brief The parts of the tree besides Machines, named apart so the two lists cannot change places. */
+struct TreeParts {
+  std::span<FolderPart *const> before{};  ///< The parts whose folders come before Machines, in order; none by default.
+  std::span<FolderPart *const> after{};   ///< The parts whose folders come after Machines, in order; none by default.
+};
+
 /**
  * @brief Writes the tree: the root, holding the first parts' folders, then Machines, holding System and, where there is a saved configuration, User, then the other parts' folders.
  * @param writer A writer at a value's place.
  * @param saved The saved configurations; none where they cannot be read.
- * @param folders The parts whose folders come before Machines, in order; none for Machines alone.
- * @param after The parts whose folders come after Machines, in order; none for nothing after it.
+ * @param parts The parts before and after Machines.
  */
-void WriteTree(json::Writer &writer, std::span<const SavedMachine> saved, std::span<FolderPart *const> folders, std::span<FolderPart *const> after) {
+void WriteTree(json::Writer &writer, std::span<const SavedMachine> saved, const TreeParts &parts) {
   OpenTreeFolder(writer, {.name = kRootName, .path = kRootPath, .icon = kHomeIcon, .writable = true});
-  for (FolderPart *part : folders) {
+  for (FolderPart *part : parts.before) {
     part->WriteFolders(writer);
   }
   OpenTreeFolder(writer, {.name = kMachinesName, .path = kMachinesPath, .icon = kFolderIcon, .writable = true});
@@ -278,7 +283,7 @@ void WriteTree(json::Writer &writer, std::span<const SavedMachine> saved, std::s
     CloseTreeFolder(writer);
   }
   CloseTreeFolder(writer);
-  for (FolderPart *part : after) {
+  for (FolderPart *part : parts.after) {
     part->WriteFolders(writer);
   }
   CloseTreeFolder(writer);
@@ -506,7 +511,7 @@ void ConfigurationRoutes::AnswerFiles(Answer &answer) {
   const SavedList saved = ReadSaved(*m_pStore);
   const std::vector<SavedMachine> machines = saved.machines.value_or(std::vector<SavedMachine>{});
   const json::TextRoom room{.start = kTreeBytesMax + ((m_Folders.size() + m_After.size()) * kFolderPartBytesMax), .most = kTreeRoomMax};
-  if (!json::WriteGrowingText(m_Draft, room, [&](json::Writer &writer) { WriteTree(writer, machines, m_Folders, m_After); })) {
+  if (!json::WriteGrowingText(m_Draft, room, [&](json::Writer &writer) { WriteTree(writer, machines, {.before = m_Folders, .after = m_After}); })) {
     answer.Refuse(http::kStatusServerError, kReasonServerError);
     return;
   }
@@ -554,7 +559,7 @@ void ConfigurationRoutes::AnswerSavedChange(std::string_view path, const json::V
 
 void ConfigurationRoutes::AnswerMachine(const json::Value &body, Answer &answer) {
   const std::optional<json::Value> asked = body.Member(kKeyMachine);
-  const std::optional<std::string> identifier = TextOf(asked);
+  const std::optional<std::string> identifier = json::TextOf(asked);
   const CatalogueMachine *catalogue = identifier ? FindMachine(*identifier) : nullptr;
   std::optional<SettledMachine> chosen;
   std::string name;

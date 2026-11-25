@@ -52,9 +52,6 @@ namespace prvsly::admin {
  */
 [[nodiscard]] std::int64_t WholeOf(const std::optional<json::Value> &value, std::int64_t fallback);
 
-/// A JSON string's text, `json::TextOf()` (`interface/admin-json/json_values.hpp`), which every admin module reads strings with.
-using json::TextOf;
-
 /**
  * @brief A machine from its values, as the Python admin's `as_machine()`
  *        reads them, before `Settle()`.

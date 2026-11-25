@@ -45,6 +45,7 @@
 #include "interface/admin-disks/card_layout.hpp"
 #include "interface/admin-disks/copy_job.hpp"
 #include "interface/admin-disks/disk_store.hpp"
+#include "interface/admin-disks/job_record.hpp"
 #include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-frame/capabilities.hpp"
 #include "interface/admin-frame/folder_part.hpp"
@@ -212,6 +213,12 @@ private:
   [[nodiscard]] const KnownSystem *SystemOnBootDisk(std::string_view booting);
 
   /**
+   * @brief The record `GET /api/setup` answers as `progress`.
+   * @return The record of the job under way or of the last one; `nullptr` before the first.
+   */
+  [[nodiscard]] const JobRecord *LastRecord() const;
+
+  /**
    * @brief Answers `GET /api/setup`.
    * @param answer Where the answer goes.
    */
@@ -276,6 +283,7 @@ private:
   const StatusPart *m_pStatus;  ///< The machine's whole status; never null.
   const Capabilities *m_pCapabilities;  ///< What the admin's routes offer; never null.
   CopyJob m_Job;                ///< The copy under way, or the last one.
+  JobStarts m_Starts;           ///< The clock every job's start is told by.
   JsonBodies m_Bodies;          ///< The bodies the answers are written into.
   Listings m_Listings;          ///< Where an answer lists the card's folders.
   next::ImagePath m_ReadImage{};  ///< The image `m_pReadSystem` was read from; empty by default, and while nothing is kept.

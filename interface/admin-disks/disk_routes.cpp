@@ -212,6 +212,8 @@ const KnownSystem *DiskRoutes::SystemOnBootDisk(std::string_view booting) {
   return m_pReadSystem;
 }
 
+const JobRecord *DiskRoutes::LastRecord() const { return m_Job.State() == CopyState::kNone ? nullptr : &m_Job.Record(); }
+
 void DiskRoutes::ShowSetup(Answer &answer) {
   JsonBody *body = TakeBody(answer);
   if (body == nullptr) {
@@ -219,7 +221,7 @@ void DiskRoutes::ShowSetup(Answer &answer) {
   }
   json::Writer &out = body->Begin();
   out.BeginObject();
-  WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), m_Job, m_pPlatform->Version(), m_Listings.systems, *m_pCapabilities);
+  WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), LastRecord(), m_pPlatform->Version(), m_Listings.systems, *m_pCapabilities);
   out.EndObject();
   Send(*body, http::kStatusOk, {}, answer);
 }
@@ -260,7 +262,7 @@ void DiskRoutes::Respond(bool ok, const Told &told, Tail tail, Answer &answer) {
     out.String(*told.job);
   }
   if (tail == Tail::kSetup) {
-    WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), m_Job, m_pPlatform->Version(), m_Listings.systems, *m_pCapabilities);
+    WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), LastRecord(), m_pPlatform->Version(), m_Listings.systems, *m_pCapabilities);
   } else {
     m_pStatus->WriteStatus(out);
   }
@@ -381,7 +383,7 @@ void DiskRoutes::Copy(CopyKind kind, const Request &request, Answer &answer) {
     return;
   }
   const SentName backup_sent(document, kKeyBackup);
-  m_Job.Start(kind, system, backup_sent.View(), request.now, m_Listings.systems);
+  m_Job.Start(kind, system, backup_sent.View(), m_Starts.Next(request.now), request.now, m_Listings.systems);
   Respond(true, Told::Of(kReasonSetupAsked).Job(restoring ? kJobRestore : kJobBackUp), Tail::kSetup, answer);
 }
 

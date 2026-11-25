@@ -124,6 +124,8 @@ constexpr std::uint32_t kEpsrOfBit = 24;
 constexpr std::uintptr_t kLargestWordOffset = 16380;
 /// The largest offset a `strb` reaches: `4095`.
 constexpr std::uintptr_t kLargestByteOffset = 4095;
+/// The largest offset a `ldr x` or `str x` reaches: `32760`.
+constexpr std::uintptr_t kLargestDoubleOffset = 32760;
 /// The bits of `m_PairsRecorded` that name the place in `m_PairHistory`: `6`, as the ring holds `kI860PairHistory`.
 constexpr std::uint32_t kHistoryIndexBits = static_cast<std::uint32_t>(std::countr_zero(kI860PairHistory));
 static_assert(sizeof(I860Pair) == 3 * sizeof(std::uint32_t), "the code finds a history entry at three words per place");
@@ -252,6 +254,11 @@ struct Layout {
   std::uint32_t pc_updated = 0;       ///< `m_pc_updated`.
   std::uint32_t pending_trap = 0;     ///< `m_pending_trap`.
   std::uint32_t dim_cc_valid = 0;     ///< `m_DimCcValid`, a byte.
+  std::uint32_t effects = 0;          ///< `m_Effects`, a double word.
+  std::uint32_t batch_start = 0;      ///< `m_BatchStartEffects`, a double word.
+  std::uint32_t batch_end = 0;        ///< `m_BatchEnd`, a double word.
+  std::uint32_t round_end = 0;        ///< `m_RoundEnd`, a double word.
+  std::uint32_t batch_cycles = 0;     ///< `m_BatchCycles`, a double word.
 };
 
 /** @brief One instruction of a cycle. */
@@ -311,6 +318,11 @@ public:
       CallCycleEnds(next);
     }
     m_Code->Branch(m_Epilogue);
+    // The batch end stubs come before the exits, as each adds the exit it leaves through to `m_Exits`.
+    for (const auto &[index, label] : m_BatchEnds) {
+      m_Code->Bind(label);
+      WriteBatchEnd(index);
+    }
     for (const auto &[pc, label] : m_Exits) {
       m_Code->Bind(label);
       StorePc(pc);
@@ -405,7 +417,9 @@ private:
     const Cycle &cycle = m_Cycles->at(index);
     m_Code->Bind(m_CycleLabels.at(index));
     m_Code->Compare64(kPairs, kLimit);
-    m_Code->BranchIf(A64Condition::kHigherOrSame, ExitTo(cycle.start));
+    const A64Label batch_end = m_Code->NewLabel();
+    m_BatchEnds.emplace_back(index, batch_end);
+    m_Code->BranchIf(A64Condition::kHigherOrSame, batch_end);
     if (m_Calls) {
       m_Code->LoadByte(kFirst, kDropped, 0);
       m_Code->BranchIfNotZero32(kFirst, ExitTo(cycle.start));
@@ -435,6 +449,28 @@ private:
           break;
       }
     }
+  }
+
+  /**
+   * @brief Writes the stub a cycle reaches where the batch has no cycle left: as `NdI860::RunBatches()` does, it moves
+   *        the batch on where the batch had an effect and the round has a batch left, and goes on at the cycle;
+   *        otherwise it leaves the block with `m_pc` at the cycle's start.
+   * @param index The cycle's place in the block.
+   */
+  void WriteBatchEnd(std::size_t index) {
+    const A64Label leave = ExitTo(m_Cycles->at(index).start);
+    m_Code->LoadDouble(kFirst, kFields, m_Layout.effects);
+    m_Code->LoadDouble(kSecond, kFields, m_Layout.batch_start);
+    m_Code->Compare64(kFirst, kSecond);
+    m_Code->BranchIf(A64Condition::kEqual, leave);
+    m_Code->LoadDouble(kSecond, kFields, m_Layout.round_end);
+    m_Code->Compare64(kLimit, kSecond);
+    m_Code->BranchIf(A64Condition::kHigherOrSame, leave);
+    m_Code->StoreDouble(kFirst, kFields, m_Layout.batch_start);
+    m_Code->LoadDouble(kSecond, kFields, m_Layout.batch_cycles);
+    m_Code->AddRegister64(kLimit, kLimit, kSecond);
+    m_Code->StoreDouble(kLimit, kFields, m_Layout.batch_end);
+    m_Code->Branch(m_CycleLabels.at(index));
   }
 
   /** @brief The offset of an integer register from `m_iregs`. @param word The instruction. @param shift Where its number lies. @return The offset. */
@@ -598,29 +634,30 @@ private:
   std::vector<A64Label> m_CycleLabels;                       ///< Each cycle's label; none until `Write()`.
   std::vector<std::pair<std::uint32_t, A64Label>> m_Exits;   ///< The stubs that leave with `m_pc` at a PC; none until a branch or a cycle asks.
   std::vector<std::pair<std::uint32_t, A64Label>> m_Ends;    ///< The stubs that end an instruction's cycle in `NdI860::TranslatedCycleEnds()`; none until a call asks.
+  std::vector<std::pair<std::size_t, A64Label>> m_BatchEnds;  ///< Each cycle's place and the label of its batch end stub (`WriteBatchEnd()`); none until `WriteCycle()`.
 };
 
 static_assert(sizeof(std::uintptr_t) == sizeof(std::uint64_t), "the code holds addresses in x registers");
 
 }  // namespace
 
-int I860Translator::Run(NdI860 &core, std::size_t index, int cycles) {  // NOLINT(bugprone-easily-swappable-parameters): the entry, then the batch's cycles, as `NdI860::RunCycles()` has them.
+bool I860Translator::Run(NdI860 &core, std::size_t index) {
   if (!Available()) {
-    return 0;
+    return false;
   }
   const std::size_t key = (index * 2) + ((core.m_pc / kInstructionBytes) & 1U);
   if (m_Blocks.at(key).pc != core.m_pc) {
     std::uint8_t &heat = m_Heat.at(key);
     if (heat == kNeverTranslated) {
-      return 0;
+      return false;
     }
     ++heat;
     if (heat < kTranslateAfterCycles) {
-      return 0;
+      return false;
     }
     if (!Translate(core, key)) {
       m_Heat.at(key) = kNeverTranslated;
-      return 0;
+      return false;
     }
   }
   const std::size_t before = core.m_PairsRecorded;
@@ -630,7 +667,7 @@ int I860Translator::Run(NdI860 &core, std::size_t index, int cycles) {  // NOLIN
       .history = core.m_PairHistory.data(),
       .cycles_offset = core.m_CyclesRun.load(std::memory_order_relaxed) - before,
       .raised_faults = &core.m_RaisedFaults,
-      .limit = before + static_cast<std::uint64_t>(cycles),
+      .limit = core.m_BatchEnd,
       .pairs = before,
       .dropped = &m_Dropped,
       .pairs_recorded = &core.m_PairsRecorded,
@@ -641,7 +678,7 @@ int I860Translator::Run(NdI860 &core, std::size_t index, int cycles) {  // NOLIN
   // The code memory holds the block's code, which takes the context's address as its one argument.
   const auto block = reinterpret_cast<void (*)(const Context *)>(m_Blocks.at(key).code);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   block(&context);
-  return static_cast<int>(core.m_PairsRecorded - before);
+  return core.m_PairsRecorded != before;
 }
 
 void I860Translator::Drop() {
@@ -661,6 +698,13 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
     reachable = reachable && bytes <= largest;
     return static_cast<std::uint32_t>(bytes);
   };
+  // A `ldr x` or `str x` also needs its offset in whole double words.
+  const auto double_offset = [&offset, &reachable](const void *field) {
+    const std::uint32_t bytes = offset(field, kLargestDoubleOffset);
+    reachable = reachable && bytes % sizeof(std::uint64_t) == 0;
+    return bytes;
+  };
+  static_assert(sizeof(core.m_BatchEnd) == sizeof(std::uint64_t) && sizeof(core.m_Effects) == sizeof(std::uint64_t), "the code reaches the batch fields as double words");
   const Layout layout{
       .psr = offset(&core.m_cregs[NdI860::CR_PSR], kLargestWordOffset),
       .epsr = offset(&core.m_cregs[NdI860::CR_EPSR], kLargestWordOffset),
@@ -670,6 +714,11 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
       .pc_updated = offset(&core.m_pc_updated, kLargestWordOffset),
       .pending_trap = offset(&core.m_pending_trap, kLargestWordOffset),
       .dim_cc_valid = offset(&core.m_DimCcValid, kLargestByteOffset),
+      .effects = double_offset(&core.m_Effects),
+      .batch_start = double_offset(&core.m_BatchStartEffects),
+      .batch_end = double_offset(&core.m_BatchEnd),
+      .round_end = double_offset(&core.m_RoundEnd),
+      .batch_cycles = double_offset(&core.m_BatchCycles),
   };
   if (!reachable) {
     return false;

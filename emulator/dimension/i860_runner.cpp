@@ -176,13 +176,19 @@ bool I860Runner::TakeWaitingMessages() {
 bool I860Runner::RunRound(int budget) {
   // Whole batches, as many as the budget asks for and one at least, up to a round's. Each batch ends with the
   // question whether the i860 only waits, which finds its loop at the batches' ends (`kRestHistory`). Only the budget
-  // and a grant that waits are settled once for the round.
+  // and a grant that waits are settled once for the round. The board runs a batch after one with an effect at once,
+  // and the rest notes those batches as `RestsNow()` would have, so only the last of each call is asked about.
   const int batches = std::clamp((budget + kRunnerBatchCycles - 1) / kRunnerBatchCycles, 1, kRunnerRoundBatches);
+  int left = batches;
   int ran = 0;
   bool rests = false;
-  for (int batch = 0; batch < batches && !rests; ++batch) {
-    m_pBoard->RunCycles(kRunnerBatchCycles);
-    ran += kRunnerBatchCycles;
+  while (left > 0 && !rests) {
+    const Board::BatchRun run = m_pBoard->RunBatches(left);
+    ran += run.batches * kRunnerBatchCycles;
+    left -= run.batches;
+    if (run.batches > 1) {
+      m_Rest.Effected(run.last_start_effects);
+    }
     rests = RestsNow();
   }
   m_Budget.fetch_sub(ran);

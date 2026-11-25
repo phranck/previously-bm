@@ -7,6 +7,8 @@
 
 #include "emulator/dimension/i860.hpp"
 
+#include "emulator/dimension/i860_translator.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -50,10 +52,18 @@ NdI860::NdI860(Bus &bus)
       m_InstructionCacheAddress{},
       m_pBus(&bus),
       m_Program(*this),
+      m_Translator(std::make_unique<I860Translator>()),
       m_Halted(false),
-      m_ExternalInterrupt(false) {
+      m_ExternalInterrupt(false),
+      m_UseTranslation(m_Translator->Available()) {
   Reset();
 }
+
+NdI860::~NdI860() = default;
+
+void NdI860::UseTranslation(bool enabled) { m_UseTranslation = enabled && m_Translator->Available(); }
+
+std::uint64_t NdI860::TranslatedBlocks() const { return m_Translator->Translated(); }
 
 void NdI860::Reset() {
   // A reset leaves nothing as it was, the registers `Fingerprint()` does not cover among it.
@@ -191,6 +201,7 @@ void NdI860::SetConditionCode(std::uint32_t value) {
 void NdI860::InvalidateInstructionCache() {
   m_InstructionCache.fill(0);
   m_InstructionCacheAddress.fill(kNoInstructionPair);
+  m_Translator->Drop();
 }
 
 inline std::uint32_t NdI860::TranslationKind(bool store) const {

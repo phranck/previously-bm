@@ -216,20 +216,6 @@ std::int64_t WholeOf(const std::optional<json::Value> &value, std::int64_t fallb
   return fallback;
 }
 
-std::optional<std::string> TextOf(const std::optional<json::Value> &value) {
-  if (!value || value->GetKind() != json::Kind::kString) {
-    return std::nullopt;
-  }
-  // A string's text takes no more bytes than it does written.
-  std::string text(json::kStringBytesMax, '\0');
-  const std::optional<std::size_t> length = value->Text(text);
-  if (!length) {
-    return std::nullopt;
-  }
-  text.resize(*length);
-  return text;
-}
-
 Machine MachineFromValues(const std::optional<json::Value> &values) {
   const std::optional<json::Value> mhz = MemberOf(values, kMhzKey);
   const std::optional<json::Value> dimensions = MemberOf(values, kDimensionsKey);

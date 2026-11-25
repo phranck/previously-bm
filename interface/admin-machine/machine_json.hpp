@@ -20,6 +20,7 @@
 #define PRVSLY_INTERFACE_ADMIN_MACHINE_MACHINE_JSON_HPP_
 
 #include "interface/admin-json/json_reader.hpp"
+#include "interface/admin-json/json_values.hpp"
 #include "interface/admin-json/json_writer.hpp"
 #include "interface/admin-machine/machine_catalogue.hpp"
 #include "interface/admin-machine/machine_editor.hpp"
@@ -51,13 +52,8 @@ namespace prvsly::admin {
  */
 [[nodiscard]] std::int64_t WholeOf(const std::optional<json::Value> &value, std::int64_t fallback);
 
-/**
- * @brief A JSON string's text.
- * @param value Any value, `std::nullopt` for a member that is not there.
- * @return The text, its escapes resolved; `std::nullopt` for anything that is
- *         no string.
- */
-[[nodiscard]] std::optional<std::string> TextOf(const std::optional<json::Value> &value);
+/// A JSON string's text, `json::TextOf()` (`interface/admin-json/json_values.hpp`), which every admin module reads strings with.
+using json::TextOf;
 
 /**
  * @brief A machine from its values, as the Python admin's `as_machine()`

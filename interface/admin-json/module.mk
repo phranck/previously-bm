@@ -1,7 +1,7 @@
 # interface/admin-json: The strict JSON reader the admin's request bodies go through, and the writer its answers are made with.
 
 MODULES += interface/admin-json
-interface/admin-json.interface := interface/admin-json/json_reader.hpp interface/admin-json/json_writer.hpp
+interface/admin-json.interface := interface/admin-json/json_reader.hpp interface/admin-json/json_text.hpp interface/admin-json/json_values.hpp interface/admin-json/json_writer.hpp
 interface/admin-json.sources := interface/admin-json/json_reader.cpp interface/admin-json/json_writer.cpp
 interface/admin-json.depends := core/memory core/numbers core/text
 interface/admin-json.test_depends := core/testing

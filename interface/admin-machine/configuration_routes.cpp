@@ -10,6 +10,8 @@
 #include "core/memory/span_at.hpp"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-http/query.hpp"
+#include "interface/admin-json/json_text.hpp"
+#include "interface/admin-json/json_values.hpp"
 #include "interface/admin-machine/machine_catalogue.hpp"
 #include "interface/admin-machine/machine_editor.hpp"
 #include "interface/admin-machine/machine_json.hpp"
@@ -157,38 +159,6 @@ std::optional<std::string> Chosen(std::string_view query, std::string_view key) 
 std::optional<std::string_view> ViewOf(const std::optional<std::string> &text) { return text ? std::optional<std::string_view>{*text} : std::nullopt; }
 
 /**
- * @brief Writes a value a request sent, handed back as the Python admin hands it back.
- *
- * `null`, `true`, `false`, a whole number and a string come back as they
- * were sent, and none as `null`. An array, an object and a number with a
- * fraction or an exponent come back as `null`, since a name or an
- * identifier is none of them.
- *
- * @param writer A writer at a value's place.
- * @param value What the request sent, none for nothing.
- */
-void WriteAsked(json::Writer &writer, const std::optional<json::Value> &value) {
-  if (!value) {
-    writer.Null();
-    return;
-  }
-  const json::Kind kind = value->GetKind();
-  if (kind == json::Kind::kTrue || kind == json::Kind::kFalse) {
-    writer.Bool(kind == json::Kind::kTrue);
-    return;
-  }
-  if (const std::optional<std::int64_t> number = value->Integer()) {
-    writer.Integer(*number);
-    return;
-  }
-  if (const std::optional<std::string> text = TextOf(value)) {
-    writer.String(*text);
-    return;
-  }
-  writer.Null();
-}
-
-/**
  * @brief Opens an outcome's answer: its status, `ok` and `reason`.
  *
  * The caller writes the values the reason carries and closes the object.
@@ -246,7 +216,7 @@ void WriteSavedValues(json::Writer &body, const SavedChange &change, const std::
     body.Integer(static_cast<std::int64_t>(kLongestName));
   } else if (change.reason == kReasonSavedNoSuch) {
     body.Key(kKeyAsked);
-    WriteAsked(body, asked);
+    json::WriteEchoed(body, asked);
   }
 }
 
@@ -535,18 +505,11 @@ void ConfigurationRoutes::AnswerSettled(std::string_view query, Answer &answer) 
 void ConfigurationRoutes::AnswerFiles(Answer &answer) {
   const SavedList saved = ReadSaved(*m_pStore);
   const std::vector<SavedMachine> machines = saved.machines.value_or(std::vector<SavedMachine>{});
-  std::size_t written = 0;
-  for (std::size_t room = kTreeBytesMax + ((m_Folders.size() + m_After.size()) * kFolderPartBytesMax); written == 0; room *= 2) {
-    if (room > kTreeRoomMax) {
-      answer.Refuse(http::kStatusServerError, kReasonServerError);
-      return;
-    }
-    m_Draft.assign(room, '\0');
-    json::Writer writer(m_Draft);
-    WriteTree(writer, machines, m_Folders, m_After);
-    written = writer.Failed() ? 0 : writer.Written().size();
+  const json::TextRoom room{.start = kTreeBytesMax + ((m_Folders.size() + m_After.size()) * kFolderPartBytesMax), .most = kTreeRoomMax};
+  if (!json::WriteGrowingText(m_Draft, room, [&](json::Writer &writer) { WriteTree(writer, machines, m_Folders, m_After); })) {
+    answer.Refuse(http::kStatusServerError, kReasonServerError);
+    return;
   }
-  m_Draft.resize(written);
   const Tree &newest = At(std::span<const Tree>{m_Trees}, m_nNewest);
   if (!newest.made || newest.json != m_Draft) {
     // A tree a connection may still be sending stays as it is; the new one
@@ -619,7 +582,7 @@ void ConfigurationRoutes::AnswerMachine(const json::Value &body, Answer &answer)
   if (!chosen) {
     json::Writer &out = OpenOutcome(answer, false, kReasonMachineNoSuch);
     out.Key(kKeyAsked);
-    WriteAsked(out, asked);
+    json::WriteEchoed(out, asked);
     WriteConfiguration(out, *m_pStore);
     out.EndObject();
     return;

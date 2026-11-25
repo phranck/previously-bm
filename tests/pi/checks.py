@@ -1102,8 +1102,9 @@ def crop(ppm, box):
 
 def screen_only(ppm):
     """The part of the screenshot PPM left of the dock, which the checks compare: all of a picture no wider than the
-    dock's first column, as the F12 menu's picture of 800 by 600 pixels (kPictureWidth and kPictureHeight in
-    interface/f12/menu_layout.hpp), which has no dock."""
+    dock's first column. The F12 menu's picture, from 800 by 600 to 1120 by 832 pixels (MenuArea() in
+    interface/f12/menu_area.hpp), has no dock, and right of that column it shows only its desk: its menu and panels
+    stand at its left, and an attention panel moved to its middle ends before it."""
     width, height, _ = screens.picture(ppm)
     return crop(ppm, (0, 0, min(width, DOCK_LEFT), height))
 

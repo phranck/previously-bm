@@ -86,8 +86,8 @@ class Canvas {
 public:
   /**
    * @brief A canvas over a buffer's pixels.
-   * @param pixels The pixels, row after row, at least `pitch` times
-   *        `height` of them.
+   * @param pixels The pixels, row after row: `pitch` for each row but the
+   *        last, and `width` for the last, at least.
    * @param shape The size drawn into and the pitch. A shape that the
    *        pixels can't hold, or one with a side below `1` or a pitch below
    *        its width, makes an empty canvas, which draws nothing.
@@ -137,6 +137,18 @@ public:
    *         which draws nothing outside either.
    */
   [[nodiscard]] Canvas Clipped(const Rect &clip) const;
+
+  /**
+   * @brief The same picture seen from another corner, as the F12 menu draws a
+   *        question laid out in its mockup's picture into a larger one.
+   * @param corner Where the new canvas's `0`, `0` lies in this one, from `0`,
+   *        `0` up and inside it.
+   * @return A canvas over the same pixels whose column and row `0` are this
+   *         one's @p corner, which draws only where this one does; an empty
+   *         canvas for a @p corner left of or above this one's `0`, `0` or
+   *         outside it.
+   */
+  [[nodiscard]] Canvas Shifted(Point corner) const;
 
 private:
   /**

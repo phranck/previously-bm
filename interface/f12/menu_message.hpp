@@ -24,6 +24,7 @@
 #define PRVSLY_INTERFACE_F12_MENU_MESSAGE_HPP_
 
 #include "emulator/previous/machine/front_calls.h"
+#include "interface/f12/menu_area.hpp"
 #include "interface/f12/menu_layout.hpp"
 #include "interface/f12/menu_picture.hpp"
 #include "interface/f12/menu_structure.hpp"
@@ -115,11 +116,13 @@ public:
 
   /**
    * @brief Takes one click.
-   * @param tip The pixel the pointer's tip is on.
+   * @param area The picture's size, from `MenuArea()`; the message stands in
+   *        it moved by `AttentionOffset()`, as `DrawMessagePicture()` draws it.
+   * @param tip The pixel the pointer's tip is on, in the picture.
    * @return The answer of the button it lands on (`QuestionButtonsOf()`);
    *         nothing beside them. The ring stays where it is.
    */
-  [[nodiscard]] Reply Click(nextstep::Point tip) const;
+  [[nodiscard]] Reply Click(MenuSize area, nextstep::Point tip) const;
 
   /**
    * @brief Whether the ring is on the acting button.

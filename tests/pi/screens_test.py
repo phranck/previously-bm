@@ -34,6 +34,13 @@ NO_START_DISK_RECORDING = "next4-2026-11-06-no-start-disk.ppm.gz"
 POWER_PANEL = "power_panel"
 WORKSPACE = "workspace"
 NO_START_DISK = "no_start_disk"
+# The F12 menu's picture on next4's display of 1024 by 600, and how far it
+# moves an attention panel from the mockup's place: half the 224 columns more,
+# and no rows, as it is no taller (AttentionOffset() in
+# interface/f12/menu_area.hpp).
+WIDE_WIDTH = 1024
+WIDE_HEIGHT = 600
+WIDE_OFFSET = (112, 0)
 
 
 class PowerPanelTest(unittest.TestCase):
@@ -75,6 +82,25 @@ class NoStartDiskTest(unittest.TestCase):
         for name in (MONOCHROME_WORKSPACE, TURBOCOLOR_WORKSPACE):
             with self.subTest(recording=name):
                 self.assertFalse(screens.shows(recording(name), NO_START_DISK))
+
+    def test_the_panel_is_found_where_a_wider_picture_centers_it(self):
+        recorded = recording(NO_START_DISK_RECORDING)
+        right, down = screens.attention_offset(WIDE_WIDTH, WIDE_HEIGHT)
+        self.assertEqual((right, down), WIDE_OFFSET)
+        self.assertTrue(screens.shows(moved_into(recorded, WIDE_WIDTH, WIDE_HEIGHT, right, down), NO_START_DISK))
+        self.assertFalse(screens.shows(moved_into(recorded, WIDE_WIDTH, WIDE_HEIGHT, 0, 0), NO_START_DISK))
+
+
+def moved_into(ppm, width, height, right, down):
+    """The binary PPM PPM, its left top RIGHT and DOWN into a black picture of WIDTH by HEIGHT, as a binary PPM; what
+    of it falls outside is left out."""
+    from_width, from_height, pixels = screens.picture(ppm)
+    rows = [bytearray(width * screens.BYTES_PER_PIXEL) for _ in range(height)]
+    for row in range(min(from_height, height - down)):
+        span = min(from_width, width - right) * screens.BYTES_PER_PIXEL
+        start = row * from_width * screens.BYTES_PER_PIXEL
+        rows[row + down][right * screens.BYTES_PER_PIXEL:right * screens.BYTES_PER_PIXEL + span] = pixels[start:start + span]
+    return b"P6\n%d %d\n255\n" % (width, height) + b"".join(bytes(row) for row in rows)
 
 
 if __name__ == "__main__":

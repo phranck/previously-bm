@@ -827,8 +827,23 @@ QuestionButtons QuestionButtonsOf(const PanelLayout &layout, const Question &que
           .acting = {.left = right - acting, .top = top, .width = acting, .height = nextstep::ButtonHeight()}};
 }
 
+namespace {
+
+/**
+ * @brief The picture as a question, a chooser or a message is drawn into:
+ *        their layouts are measured in the mockup's picture, so its corner
+ *        moves by `AttentionOffset()`.
+ * @param canvas The whole picture.
+ * @return The same picture, its `0`, `0` where the mockup's would stand.
+ */
+nextstep::Canvas AttentionCanvas(const nextstep::Canvas &canvas) {
+  return canvas.Shifted(AttentionOffset({.width = canvas.Width(), .height = canvas.Height()}));
+}
+
+}  // namespace
+
 void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const MenuValues &values, const MenuTexts &texts) {
-  canvas.Fill({.left = 0, .top = 0, .width = kPictureWidth, .height = kPictureHeight}, Color565(kit::kDesktop));
+  canvas.Fill({.left = 0, .top = 0, .width = canvas.Width(), .height = canvas.Height()}, Color565(kit::kDesktop));
 
   std::array<nextstep::MenuEntry, kEntryCount> entries{};
   const std::span<const Entry> listed = Entries();
@@ -850,22 +865,24 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
       DrawPart(canvas, scene, part);
     }
   }
+  nextstep::Canvas attention = AttentionCanvas(canvas);
   if (const std::optional<Action> asking = input.Asking()) {
     if (const std::optional<Question> question = QuestionFor(*asking)) {
-      DrawQuestion(canvas, QuestionLayout(*asking), *question, input.ActingFocused());
+      DrawQuestion(attention, QuestionLayout(*asking), *question, input.ActingFocused());
     }
   }
   // New Blank Disk... has closed as it writes, and its panel stays up
   // showing how far.
   const std::optional<Action> choosing = texts.writing.empty() ? input.Choosing() : std::optional<Action>{Action::NewBlankDisk};
   if (choosing) {
-    DrawChooser(canvas, scene, *choosing);
+    DrawChooser(attention, scene, *choosing);
   }
 }
 
 void DrawMessagePicture(nextstep::Canvas &canvas, const PanelLayout &layout, const Question &message, bool acting_focused) {
-  canvas.Fill({.left = 0, .top = 0, .width = kPictureWidth, .height = kPictureHeight}, Color565(kit::kDesktop));
-  DrawQuestion(canvas, layout, message, acting_focused);
+  canvas.Fill({.left = 0, .top = 0, .width = canvas.Width(), .height = canvas.Height()}, Color565(kit::kDesktop));
+  nextstep::Canvas attention = AttentionCanvas(canvas);
+  DrawQuestion(attention, layout, message, acting_focused);
 }
 
 }  // namespace prvsly::f12

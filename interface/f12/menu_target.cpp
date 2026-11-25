@@ -236,12 +236,14 @@ Target DragTargetAt(const MenuInput &input, const MenuValues &values, nextstep::
   return {};
 }
 
-Target TargetAt(const MenuInput &input, const MenuValues &values, nextstep::Point pixel) {
+Target TargetAt(const MenuInput &input, const MenuValues &values, MenuSize area, nextstep::Point pixel) {
+  const nextstep::Point offset = AttentionOffset(area);
+  const nextstep::Point in_mockup{.column = pixel.column - offset.column, .row = pixel.row - offset.row};
   if (const std::optional<Action> asking = input.Asking()) {
-    return QuestionTarget(*asking, pixel);
+    return QuestionTarget(*asking, in_mockup);
   }
   if (const std::optional<Action> choosing = input.Choosing()) {
-    return ChooserTarget(input, *choosing, pixel);
+    return ChooserTarget(input, *choosing, in_mockup);
   }
   const std::span<const Box> entries = MenuEntryBoxes();
   for (std::size_t entry = 0; entry < entries.size(); ++entry) {

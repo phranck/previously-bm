@@ -112,7 +112,7 @@ printf '1200 shot monitor.ppm\n1210 key 0x45 1\n1212 key 0x45 0\n1240 shot menu.
     PRVSLY_CMDLINE="root=." ../desktop/previously-sim
 ```
 
-Once `make desktop` has built the simulator, this saves the ROM monitor at frame 1200, presses F12 (USB HID usage 0x45), and saves the F12 menu's 800 by 600 picture at frame 1240. `boards/desktop/script/script_line.hpp` lists every command, and `tests/desktop/run.py` holds many examples.
+Once `make desktop` has built the simulator, this saves the ROM monitor at frame 1200, presses F12 (USB HID usage 0x45), and saves the F12 menu's picture at frame 1240, which is 1120 by 720 for the simulator's display of 1280 by 720. `boards/desktop/script/script_line.hpp` lists every command, and `tests/desktop/run.py` holds many examples.
 
 These environment variables change how the simulator runs:
 

@@ -22,8 +22,9 @@ namespace prvsly::f12 {
 
 namespace {
 
-/// The picture's pixels: `800` by `600`.
-constexpr std::size_t kPicturePixels = static_cast<std::size_t>(kPictureWidth) * kPictureHeight;
+/// The pixels kept for the picture: as many as its largest area,
+/// `kAreaWidthMax` by `kAreaHeightMax`, holds.
+constexpr std::size_t kPicturePixels = static_cast<std::size_t>(kAreaWidthMax) * kAreaHeightMax;
 /// `prvsly_picture_show()`'s wait for the display's next refresh: `1`.
 constexpr int kWaitForRefresh = 1;
 /// The left mouse button's bit in what `prvsly_mouse_read()` gives: bit `0`.
@@ -42,12 +43,34 @@ std::span<std::uint16_t> FrontPicture::Pixels() {
 }
 
 nextstep::Canvas FrontPicture::Canvas() {
-  return {Pixels(), {.width = kPictureWidth, .height = kPictureHeight, .pitch = kPictureWidth}};
+  const std::span<std::uint16_t> pixels = Pixels();
+  if (pixels.empty()) {
+    return {pixels, {}};
+  }
+  int width = 0;
+  int height = 0;
+  prvsly_display_size(&width, &height);
+  const MenuSize area = MenuArea({.width = width, .height = height});
+  if (area.width != m_Area.width || area.height != m_Area.height) {
+    m_Area = area;
+    m_Pointer.SetArea(area);
+    // The display changed size while the picture shows, as after another
+    // resolution: it is shown again at its new size.
+    if (m_bShown) {
+      Replace();
+    }
+  }
+  return {pixels.first(static_cast<std::size_t>(area.width) * static_cast<std::size_t>(area.height)),
+          {.width = area.width, .height = area.height, .pitch = area.width}};
+}
+
+void FrontPicture::Replace() {
+  // The desk's purple round the picture, so the screen shows no black beside it.
+  prvsly_picture_replace(Pixels().data(), m_Area.width, m_Area.height, nextstep::Color565(kit::kDesktop));
 }
 
 void FrontPicture::Show() {
-  const std::span<std::uint16_t> pixels = Pixels();
-  if (pixels.empty()) {
+  if (Pixels().empty()) {
     return;
   }
   // What the mouse did before was the NeXT's or the other picture's: its
@@ -56,13 +79,21 @@ void FrontPicture::Show() {
   int down = 0;
   int buttons = 0;
   m_Button.Reset(prvsly_mouse_read(&right, &down, &buttons) != 0 && (static_cast<unsigned>(buttons) & kLeftButton) != 0);
-  // The desk's purple round the picture, so the screen shows no black beside it.
-  prvsly_picture_replace(pixels.data(), kPictureWidth, kPictureHeight, nextstep::Color565(kit::kDesktop));
+  Replace();
+  m_bShown = true;
 }
 
-void FrontPicture::Hide() { prvsly_picture_replace(nullptr, 0, 0, 0); }
+void FrontPicture::Hide() {
+  prvsly_picture_replace(nullptr, 0, 0, 0);
+  m_bShown = false;
+}
 
-void FrontPicture::DrawPointer() { m_Pointer.Draw(Pixels()); }
+void FrontPicture::DrawPointer() { m_Pointer.Draw(AreaPixels()); }
+
+std::span<std::uint16_t> FrontPicture::AreaPixels() {
+  const std::span<std::uint16_t> pixels = Pixels();
+  return pixels.empty() ? pixels : pixels.first(static_cast<std::size_t>(m_Area.width) * static_cast<std::size_t>(m_Area.height));
+}
 
 MouseStep FrontPicture::TakeMouse() {
   int right = 0;
@@ -73,7 +104,7 @@ MouseStep FrontPicture::TakeMouse() {
   }
   const bool moved = right != 0 || down != 0;
   if (moved) {
-    const std::span<std::uint16_t> pixels = Pixels();
+    const std::span<std::uint16_t> pixels = AreaPixels();
     m_Pointer.Erase(pixels);
     m_Pointer.MoveBy(right, down);
     m_Pointer.Draw(pixels);

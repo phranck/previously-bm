@@ -1,6 +1,7 @@
 /**
  * @file menu_picture.hpp
- * @brief The F12 menu drawn into its 800 by 600 picture.
+ * @brief The F12 menu drawn into its picture, from 800 by 600 to 1120 by
+ *        832 (`menu_area.hpp`).
  *
  * The kit's desk, the menu at the upper left with its lit entry, the panel
  * open beside it with every control as the values have it and the keyboard's
@@ -18,6 +19,7 @@
 #define PRVSLY_INTERFACE_F12_MENU_PICTURE_HPP_
 
 #include "host/system.h"
+#include "interface/f12/menu_area.hpp"
 #include "interface/f12/menu_input.hpp"
 #include "interface/f12/menu_layout.hpp"
 #include "interface/f12/menu_structure.hpp"
@@ -145,8 +147,10 @@ std::size_t PanelListRowsInView(PanelId panel, Setting setting);
 
 /**
  * @brief Draws the menu as it stands.
- * @param canvas The picture, `kPictureWidth` by `kPictureHeight`; a larger
- *        one is drawn into at its top left.
+ * @param canvas The picture, as large as `MenuArea()` makes it, at least
+ *        `kPictureWidth` by `kPictureHeight`: the desk fills it, the menu and
+ *        its panel stand at its top left, and a question or a chooser stands
+ *        moved by `AttentionOffset()`.
  * @param input Where the focus is: the lit entry, the open panel, the
  *        focused control, the question asked.
  * @param values What each control shows.
@@ -158,8 +162,9 @@ void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const Men
  * @brief Draws a message why the NeXT stopped: the kit's desk alone, without
  *        the menu, and the attention panel over it, as the mockup has it
  *        (`docs/f12-mockup/desk.html`).
- * @param canvas The picture, `kPictureWidth` by `kPictureHeight`; a larger
- *        one is drawn into at its top left.
+ * @param canvas The picture, as large as `MenuArea()` makes it, at least
+ *        `kPictureWidth` by `kPictureHeight`: the desk fills it, and the
+ *        attention panel stands moved by `AttentionOffset()`.
  * @param layout Where its parts stand (`MessageLayout()` in
  *        `menu_layout.hpp`).
  * @param message What it says and offers (`MessageFor()` in

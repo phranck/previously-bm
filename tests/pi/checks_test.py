@@ -131,8 +131,8 @@ EVERY_UPLOAD_IS_SLOW = -1
 # A tone's length below any time a picture can take, so even the stand-in's instant picture comes too late: `-1`.
 EVERY_PICTURE_IS_LATE = -1
 
-# The F12 menu's picture, as a screenshot gives it while the menu shows: `800` by `600` pixels (kPictureWidth and
-# kPictureHeight in interface/f12/menu_layout.hpp).
+# The F12 menu's picture at its smallest, the mockup's, as a screenshot gives it while the menu shows: `800` by `600`
+# pixels (kPictureWidth and kPictureHeight in interface/f12/menu_layout.hpp).
 MENU_PICTURE_WIDTH = 800
 MENU_PICTURE_HEIGHT = 600
 # Lines of the Pi's log as the kernel writes them: a tone played the NeXT's way and one played straight to the output

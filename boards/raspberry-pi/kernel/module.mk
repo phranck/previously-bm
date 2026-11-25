@@ -2,10 +2,11 @@
 
 MODULES += boards/raspberry-pi/kernel
 boards/raspberry-pi/kernel.interface := boards/raspberry-pi/kernel/host_av.hpp boards/raspberry-pi/kernel/idle_wait.hpp boards/raspberry-pi/kernel/pi_kernel.hpp boards/raspberry-pi/kernel/log_source.hpp boards/raspberry-pi/kernel/pi5_power_button.hpp
-boards/raspberry-pi/kernel.sources := boards/raspberry-pi/kernel/host_av.cpp boards/raspberry-pi/kernel/host_av_pi4.cpp boards/raspberry-pi/kernel/host_entry.cpp boards/raspberry-pi/kernel/background_task.cpp boards/raspberry-pi/kernel/pi_kernel.cpp boards/raspberry-pi/kernel/boot.cpp boards/raspberry-pi/kernel/exit.cpp
+boards/raspberry-pi/kernel.sources := boards/raspberry-pi/kernel/host_av.cpp boards/raspberry-pi/kernel/host_av_pi4.cpp boards/raspberry-pi/kernel/host_entry.cpp boards/raspberry-pi/kernel/background_task.cpp boards/raspberry-pi/kernel/pi_kernel.cpp boards/raspberry-pi/kernel/boot.cpp boards/raspberry-pi/kernel/exit.cpp boards/raspberry-pi/kernel/shown_board_name.cpp
 boards/raspberry-pi/kernel.depends := boards/raspberry-pi/admin boards/raspberry-pi/circle boards/raspberry-pi/gpio boards/raspberry-pi/input boards/raspberry-pi/log boards/raspberry-pi/network boards/raspberry-pi/picture boards/raspberry-pi/profiler boards/raspberry-pi/settings boards/raspberry-pi/sound boards/raspberry-pi/storage core/concurrency core/memory core/picture core/screenshot core/settings core/sound core/text core/watch host emulator/previous/machine interface/admin-access interface/admin-board interface/test-api
 boards/raspberry-pi/kernel.test_depends := core/testing
-boards/raspberry-pi/kernel.tests := boards/raspberry-pi/kernel/exit_test
+boards/raspberry-pi/kernel.tests := boards/raspberry-pi/kernel/exit_test boards/raspberry-pi/kernel/shown_board_name_test
+boards/raspberry-pi/kernel/shown_board_name_test.sources := boards/raspberry-pi/kernel/shown_board_name_test.cpp boards/raspberry-pi/kernel/shown_board_name.cpp
 # exit() with Circle's logger and halt() as stand-ins. macOS's C library has no fcloseall(), so the test names it
 # prvsly_test_fcloseall(), which tests/circle/exit_stubs/circle/startup.h declares and the test defines.
 boards/raspberry-pi/kernel/exit_test.sources := boards/raspberry-pi/kernel/exit_test.cpp boards/raspberry-pi/kernel/exit.cpp boards/raspberry-pi/log/log.cpp core/text/text_line.cpp

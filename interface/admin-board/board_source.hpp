@@ -27,8 +27,8 @@ namespace prvsly::admin {
 /**
  * The most cores the admin holds readings of: `4`, one for each of the
  * readings `LiveId::Core0` to `LiveId::Core3` of the F12 menu. A board with
- * fewer reports fewer; the Pi's board layer checks at compile time that the
- * cores Circle starts fit (`boards/raspberry-pi/admin/pi_board_source.cpp`).
+ * fewer reports fewer; the Pi's board layer checks at compile time that its
+ * cores fit (`boards/raspberry-pi/admin/pi_board_source.cpp`).
  */
 inline constexpr std::size_t kCoresMax = 4;
 

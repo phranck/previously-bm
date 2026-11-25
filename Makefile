@@ -27,6 +27,9 @@
 # PRVSLY_TEST_API=1 on the command line builds test kernels, whose admin
 # lets tests/pi/testloop.py see the screen and type (interface/admin-test).
 #
+# Each build and test run takes one job per core; PRVSLY_JOBS=N on the
+# command line takes N (scripts/build/jobs.mk).
+#
 # The first build of a board makes its libraries (scripts/build/libraries.mk)
 # and fetches the toolchain (scripts/build/toolchain.mk); later ones build
 # only what changed.
@@ -36,6 +39,7 @@ include scripts/build/toolchain.mk
 include scripts/build/libraries.mk
 include scripts/build/kit.mk
 include scripts/build/admin_kit.mk
+include scripts/build/jobs.mk
 
 # Every recipe and sub-make runs with the toolchain first on the PATH,
 # which Circle's Rules.mk asks for its libraries while it is read.
@@ -50,18 +54,18 @@ all: $(PRVSLY_BOARDS)
 # $(call prvsly_board_rules,BOARD) builds a board's kernel.
 define prvsly_board_rules
 $(1): $(call prvsly_libraries,$(1)) $(PRVSLY_TOOLCHAIN_GCC)
-	@$$(MAKE) --no-print-directory -f scripts/build/kernel.mk BOARD=$(1)
+	@$$(MAKE) --no-print-directory $$(PRVSLY_SUBMAKE_JOBS) -f scripts/build/kernel.mk BOARD=$(1)
 endef
 $(foreach board,$(PRVSLY_BOARDS),$(eval $(call prvsly_board_rules,$(board))))
 
 # The desktop simulator, for the computer the build runs on.
 desktop:
-	@$(MAKE) --no-print-directory -f scripts/build/desktop.mk
+	@$(MAKE) --no-print-directory $(PRVSLY_SUBMAKE_JOBS) -f scripts/build/desktop.mk
 
 # The host tests, then the desktop simulator's (tests/desktop/run.py), which
 # need the NeXT's ROMs in the folder PRVSLY_ROMS names.
 test:
-	@$(MAKE) --no-print-directory -f scripts/build/host_tests.mk test
+	@$(MAKE) --no-print-directory $(PRVSLY_SUBMAKE_JOBS) -f scripts/build/host_tests.mk test
 	@$(MAKE) --no-print-directory kit-test
 	@if [ -n "$$PRVSLY_ROMS" ]; then tests/desktop/run.py; else \
 		echo "PRVSLY_ROMS is not set: the desktop simulator's tests are left out."; fi
@@ -102,7 +106,7 @@ prvsly_card_place = $(lastword $(subst =, ,$(1)))
 
 card: test
 	$(if $(filter 1,$(PRVSLY_TEST_API)),$(error A card never has a test build; run make card without PRVSLY_TEST_API=1))
-	@$(MAKE) --no-print-directory $(PRVSLY_BOARDS) PRVSLY_TEST_API=0
+	@$(MAKE) --no-print-directory $(PRVSLY_SUBMAKE_JOBS) $(PRVSLY_BOARDS) PRVSLY_TEST_API=0
 	@echo "  CARD  $(PRVSLY_CARD)"
 	@rm -rf $(PRVSLY_CARD) && mkdir -p $(PRVSLY_CARD)/disks $(PRVSLY_CARD)/roms $(PRVSLY_CARD)/licenses
 	@python3 scripts/build/fetch_firmware.py $(PRVSLY_CARD)

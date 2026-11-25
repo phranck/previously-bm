@@ -23,7 +23,8 @@ UndefinedBehaviorSanitizer (scripts/build/desktop.mk), unless
 PRVSLY_SANITIZE=0. A report from either fails the test it came from.
 
 Each test is a scenario of the coverage gate's declarations
-(scripts/gates/coverage_exempt.txt). A run ends by writing its artifact,
+(scripts/gates/coverage_exempt.txt). The scenarios run at once, and each
+one's lines are printed together, in their order. A run ends by writing its artifact,
 build/evidence/desktop.json (scripts/gates/evidence.py): the commit the
 simulator was built from, whether every check held, the scenarios whose
 checks all held, and the content of each source declared for the simulator.
@@ -31,6 +32,7 @@ checks all held, and the content of each source declared for the simulator.
 Only Python's standard library is needed (docs/adr/0008).
 """
 
+import concurrent.futures
 import mmap
 import os
 import re
@@ -313,17 +315,27 @@ def sound_frames(log):
 
 
 class Results:
-    """The checks' results, printed as they come."""
+    """The checks' results and what a scenario says between them: printed as
+    they come, or kept in LINES, a list, where one is given, for a scenario
+    that runs beside others (run_scenarios())."""
 
-    def __init__(self):
+    def __init__(self, lines=None):
         self.failed = 0
+        self.lines = lines
+
+    def say(self, text):
+        """Prints TEXT, a line, or keeps it in the lines."""
+        if self.lines is None:
+            print(text)
+        else:
+            self.lines.append(text)
 
     def check(self, ok, test, what):
         """Reports one check of TEST: WHAT held if OK."""
         if ok:
-            print("PASS  %s: %s" % (test, what))
+            self.say("PASS  %s: %s" % (test, what))
         else:
-            print("FAIL  %s: %s (see %s)" % (test, what, os.path.relpath(os.path.join(OUT, test), ROOT)))
+            self.say("FAIL  %s: %s (see %s)" % (test, what, os.path.relpath(os.path.join(OUT, test), ROOT)))
             self.failed += 1
         return ok
 
@@ -453,7 +465,7 @@ def collect_roms(folder, into):
 def test_machines(simulator, results):
     """The NeXT Computer (68030), the NeXTstation (68040, ROM 2.x) and the
     NeXTstation Turbo Color (ROM 3.x) start to their ROM monitors."""
-    print("The NeXT Computer (68030) starts to its ROM monitor")
+    results.say("The NeXT Computer (68030) starts to its ROM monitor")
     boot = simulator.run("boot", "900 shot a.ppm\n1800 shot b.ppm\n1801 quit\n")
     results.check(boot.logged(r"Loading ROM from .*roms/"), "boot", "a ROM found in roms/")
     results.check(boot.logged(r"CPU=68030, FPU=68882, MMU=68030"), "boot", "a 68030 with its FPU and MMU")
@@ -470,7 +482,7 @@ def test_machines(simulator, results):
     results.check(boot.logged(r"Loading ROM from .*roms/") and os.stat(boot.path("previous.cfg")).st_mtime_ns == saved,
                   "boot", "a second start leaves previous.cfg alone")
 
-    print("The NeXTstation (68040, ROM 2.x) and NeXTstation Turbo Color (ROM 3.x)")
+    results.say("The NeXTstation (68040, ROM 2.x) and NeXTstation Turbo Color (ROM 3.x)")
     station = simulator.run("station", "1800 shot a.ppm\n1801 quit\n", STATION)
     results.check(station.logged(r"CPU=68040, FPU=68040, MMU=68040"), "station", "a 68040")
     results.check(station.logged(r"Loading ROM from .*roms/.*2"), "station", "the 2.x ROM")
@@ -492,7 +504,7 @@ def test_missing_disk(simulator, results):
     empty, and the start saves that in previous.cfg, though it changes nothing
     else in it. The first start of the card has the image and saves the file;
     the second has not."""
-    print("A disk image that is not there is left out of previous.cfg")
+    results.say("A disk image that is not there is left out of previous.cfg")
     name = "missingdisk"
     image = stub_disk(name)
     rom = next(entry for entry in sorted(os.listdir(simulator.roms))
@@ -516,7 +528,7 @@ def test_written_meanwhile(simulator, results):
     writes what Previous changed itself. The same card started again saves
     nothing at its start, so the first save of that run keeps a machine
     written then."""
-    print("A machine written into previous.cfg while the NeXT runs stays there through Previous's next save")
+    results.say("A machine written into previous.cfg while the NeXT runs stays there through Previous's next save")
     name = "writtenmeanwhile"
     image = stub_disk(name)
     script = "%d run %s\n%d quit\n" % (REQUEST_FRAME, image, REQUEST_FRAME + MONITOR_FRAMES)
@@ -551,7 +563,7 @@ def test_written_meanwhile(simulator, results):
 def test_refresh_rate(simulator, results):
     """A refresh rate of 0 or below keeps the default, 60 Hz: the clock
     divides by it."""
-    print("A refresh rate of 0 or below keeps 60 Hz")
+    results.say("A refresh rate of 0 or below keeps 60 Hz")
     for rate in ("0", "-60"):
         name = "refresh" + rate
         run = simulator.run(name, "900 shot a.ppm\n901 quit\n", environment={"PRVSLY_SIM_REFRESH": rate})
@@ -560,7 +572,7 @@ def test_refresh_rate(simulator, results):
 
 def test_keyboard(simulator, results):
     """Typing at the ROM monitor, slowly and fast, on either keyboard."""
-    print("Typing at the ROM monitor")
+    results.say("Typing at the ROM monitor")
     typing = simulator.run("typing", "1200 shot before.ppm\n1210 type help\n" + key(USAGE_RETURN, 1260) +
                            "1500 shot after.ppm\n1501 quit\n")
     results.check(typing.read("before.ppm") != typing.read("after.ppm"), "typing", "before and after differ")
@@ -580,7 +592,7 @@ def test_keyboard(simulator, results):
 
 def test_menu(simulator, results):
     """The F12 menu, and the settings it saves."""
-    print("The F12 menu")
+    results.say("The F12 menu")
     menu = simulator.run("menu", "1200 shot before.ppm\n" + key(USAGE_F12, 1210) + "1230 shot menu.ppm\n" +
                          key(USAGE_ESCAPE, 1240) + "1260 shot after.ppm\n1261 quit\n")
     results.check(screens.shows(menu.read("menu.ppm"), "f12_menu") and picture_size(menu.read("menu.ppm")) == F12_PICTURE,
@@ -593,7 +605,7 @@ def test_menu(simulator, results):
                   len(START_LINE.findall(restart.log())) == ONE_ASKED_STARTS, "menurestart",
                   "the menu's Restart NeXT asks for a start, and the NeXT starts once for it")
 
-    print("The F12 menu's settings")
+    results.say("The F12 menu's settings")
     # The Machine panel's mouse speed, the right arrow to its last: Fastest.
     mouse = simulator.run("mouse", menu_keys(600, ENTRY_MACHINE, [USAGE_TAB] * TABS_TO_MOUSE_SPEED +
                                              [USAGE_RIGHT] * MOUSE_SPEEDS) + "800 quit\n")
@@ -632,7 +644,7 @@ def test_no_start_disk(simulator, results):
     the F12 menu's No Start Disk message says so before the NeXT starts, and
     its Start NeXT, which Space presses as the keyboard's ring starts on it,
     starts the NeXT as it is set."""
-    print("No Start Disk before a NeXT starts from a disk no drive holds")
+    results.say("No Start Disk before a NeXT starts from a disk no drive holds")
     name = "nostartdisk"
     run = simulator.run(name, "%d shot message.ppm\n" % NO_START_DISK_SHOT_FRAME + key(USAGE_SPACE, NO_START_DISK_ANSWER_FRAME) +
                         "%d shot started.ppm\n%d quit\n" % (MONITOR_FRAMES, MONITOR_FRAMES + 1), NO_START_DISK_SYSTEM)
@@ -651,7 +663,7 @@ def test_f12_settings(simulator, results):
     and the Pi follows, the new machine saved in previous.cfg for the next
     start. Restart NeXT switches the NeXT off and on once, as the new
     machine."""
-    print("A machine chosen in the F12 menu waits until the NeXT has switched itself off")
+    results.say("A machine chosen in the F12 menu waits until the NeXT has switched itself off")
     quit_line = "%d quit\n" % (REQUEST_FRAME + MONITOR_FRAMES)
     answer = key(USAGE_Y, ANSWER_FRAME)
     name = "f12close"
@@ -686,7 +698,7 @@ def test_f12_settings(simulator, results):
 def test_network(simulator, results):
     """Started from the network: the ROM asks for its address (BOOTP), which
     SLiRP answers, and loads its boot file over TFTP."""
-    print("The network (SLiRP)")
+    results.say("The network (SLiRP)")
     netboot = simulator.run("netboot", "3000 shot a.ppm\n3001 quit\n",
                             "nMachineType = 0\n[Boot]\nnBootDevice = 2\n[Ethernet]\nbEthernetConnected = TRUE\n")
     results.check(netboot.logged(r"SLiRP started"), "netboot", "SLiRP starts")
@@ -696,12 +708,12 @@ def test_network(simulator, results):
 
 def test_halt(simulator, results):
     """A CPU that halts stops, and waits."""
-    print("A CPU that halts stops, and waits")
+    results.say("A CPU that halts stops, and waits")
     halt = simulator.run("halt", "600 quit\n", HALTING_SYSTEM)
     results.check(halt.logged(r"CPU halted"), "halt", "the CPU halted")
     results.check(len(re.findall(r"CPU halted", halt.log())) <= 2, "halt", "it halted once, and waited")
 
-    print("A NeXT that waits, stopped, starts once, whether Return on CPU Halted's Restart NeXT, the web UI or the menu's"
+    results.say("A NeXT that waits, stopped, starts once, whether Return on CPU Halted's Restart NeXT, the web UI or the menu's"
           " Restart NeXT starts it")
     for name, start in (("haltkey", key(USAGE_RETURN, HALTED_START_FRAME)),
                         ("haltrequest", "%d webui coldstart\n" % HALTED_START_FRAME),
@@ -712,7 +724,7 @@ def test_halt(simulator, results):
                       "the CPU halted, the NeXT started once, and the CPU halted again (%d ROM loads, %d timing resets)"
                       % starts)
 
-    print("A NeXT that waits, stopped, starts once from a disk image the web UI asks for, or for a menu setting that needs it")
+    results.say("A NeXT that waits, stopped, starts once from a disk image the web UI asks for, or for a menu setting that needs it")
     name = "haltstartfrom"
     run = simulator.run(name, "%d run %s\n%d quit\n" % (HALTED_START_FRAME, stub_disk(name), HALTED_QUIT_FRAME),
                         HALTING_SYSTEM)
@@ -736,7 +748,7 @@ def test_sound(simulator, results):
     NeXT's way, must be two seconds at 48 kHz, 96000 frames, neither
     stretched (lower) nor squeezed (higher). With a buffer too small for the
     HDMI's transfers it came out stretched."""
-    print("Sound at the NeXT's pitch over the Pi 5's HDMI (48 kHz, 32 ms at a time)")
+    results.say("Sound at the NeXT's pitch over the Pi 5's HDMI (48 kHz, 32 ms at a time)")
     # Tab past the volume and the output to Play NeXT Tone, and Space plays it
     # while the menu stays open.
     script = (menu_keys(300, ENTRY_SOUND, [USAGE_TAB] * TABS_TO_NEXT_TONE, close=False) +
@@ -755,11 +767,11 @@ def test_requests(simulator, results):
     power key, the ROM monitor asks itself, and the Pi follows only once the
     NeXT has switched itself off; the admin's restart at once never asks the
     NeXT."""
-    print("No ROM")
+    results.say("No ROM")
     norom = simulator.run("norom", "120 quit\n", with_roms=False)
     results.check(norom.logged(r"No ROM for the NeXT Computer"), "norom", "says there is no ROM")
 
-    print("Web UI requests")
+    results.say("Web UI requests")
     reboot = simulator.run("reboot", "%d webui reboot\n" % REQUEST_FRAME + key(USAGE_Y, ANSWER_FRAME) + "1400 quit\n")
     results.check(in_order(reboot.log(), [r"the NeXT is asked to switch itself off, and then the Pi restarts",
                                           POWER_DOWN_LINE, r"the Pi restarts"]), "reboot",
@@ -779,13 +791,13 @@ def test_requests(simulator, results):
                   len(START_LINE.findall(start_from.log())) == ONE_ASKED_STARTS, name,
                   "a start from a disk image while the NeXT runs starts it once")
 
-    print("The power key (Pi 400: Fn+F10) shuts down")
+    results.say("The power key (Pi 400: Fn+F10) shuts down")
     power = simulator.run("powerkey", key(USAGE_POWER, REQUEST_FRAME) + key(USAGE_Y, ANSWER_FRAME) + "1400 quit\n")
     results.check(in_order(power.log(), [r"the NeXT is asked to switch itself off, and then the Pi switches off",
                                          POWER_DOWN_LINE, r"the Pi switches off"]), "powerkey",
                   "the power key asks the NeXT, and powers off once it has switched itself off")
 
-    print("The NeXT started again %d times in one run" % COLD_STARTS)
+    results.say("The NeXT started again %d times in one run" % COLD_STARTS)
     # Previous frees and allocates the NeXT's memory each time.
     starts = [MONITOR_FRAMES + COLD_START_FRAMES * start for start in range(COLD_STARTS)]
     end = starts[-1] + MONITOR_FRAMES
@@ -804,7 +816,7 @@ def test_workspace(simulator, results, image):
     """NeXTSTEP starts from a copy of IMAGE to the Workspace, is switched off
     as a person does, with the power key and Return on its Power panel, and
     a key starts it again to the Workspace."""
-    print("NeXTSTEP starts from a disk to the Workspace, switches off and starts again (PRVSLY_DISK)")
+    results.say("NeXTSTEP starts from a disk to the Workspace, switches off and starts again (PRVSLY_DISK)")
     name = "workspace"
     disks = os.path.join(OUT, name, "disks")
     os.makedirs(disks)
@@ -855,15 +867,29 @@ WORKSPACE_SCENARIO = "workspace"
 
 
 def run_scenarios(simulator, results, scenarios):
-    """Runs each of SCENARIOS, (name, test) pairs, with SIMULATOR and
-    RESULTS, in their order. Returns the names of those whose every check
-    held."""
+    """Runs SCENARIOS, (name, test) pairs, with SIMULATOR, all at once: each
+    runs its simulators one after the other in folders no other scenario
+    uses, and the simulator, which never listens on a port in a run, waits
+    for its script's frames, not for the clock. Each scenario keeps its lines
+    in Results of its own, which RESULTS then says in SCENARIOS' order, each
+    scenario's as soon as it and those before it have ended, and counts the
+    failed checks of. Returns the names of the scenarios whose every check
+    held, in that order."""
+    def run(scenario):
+        """Runs SCENARIO and returns its name and its Results."""
+        name, test = scenario
+        own = Results([])
+        test(simulator, own)
+        return name, own
+
     passed = []
-    for name, test in scenarios:
-        failed_before = results.failed
-        test(simulator, results)
-        if results.failed == failed_before:
-            passed.append(name)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(len(scenarios), 1)) as pool:
+        for name, own in pool.map(run, scenarios):
+            for line in own.lines:
+                results.say(line)
+            results.failed += own.failed
+            if own.failed == 0:
+                passed.append(name)
     return passed
 
 

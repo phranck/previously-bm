@@ -14,6 +14,10 @@ PYTHON_VERSION := $(shell cat ../.python-version)
 # How pytest reports, `-q` by default. `PYTEST_FLAGS="-v --durations=5"` names
 # every test and times the five slowest.
 PYTEST_FLAGS ?= -q
+# PRVSLY_JOBS, one per core unless the command line says otherwise
+# (../scripts/build/jobs.mk), is how many processes pytest-xdist runs the
+# tests in at once.
+include ../scripts/build/jobs.mk
 OXLINT ?= node_modules/.bin/oxlint
 TSC ?= node_modules/.bin/tsc
 
@@ -67,7 +71,7 @@ run:
 	$(PYTHON) -m previously
 
 test: python-version test-dom
-	$(PYTHON) -m pytest tests $(PYTEST_FLAGS)
+	$(PYTHON) -m pytest tests -n $(PRVSLY_JOBS) $(PYTEST_FLAGS)
 
 # The kit's elements and the page's own modules, run in Node against happy-dom
 # with the kit's own stylesheet on the page. What a part does to the markup it

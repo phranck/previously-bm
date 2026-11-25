@@ -67,6 +67,8 @@ If `ccache` is on `PATH`, single-source compilations use it for the Arm kernels,
 
 `PRVSLY_TEST_API=1` on the command line builds test kernels, as `tests/pi/testloop.py` uses them (below).
 
+Every command builds and tests with one job per core of the computer, without a `-j` on the command line. `PRVSLY_JOBS=N` runs N jobs instead, and `PRVSLY_JOBS=1` runs one thing at a time (`scripts/build/jobs.mk`). The same number goes to the boards' libraries, the kernels, the desktop simulator, the host tests and their runs, the coverage gate's runs, and the admin's tests through pytest-xdist. A `make -jN` of your own takes over, and every make below it shares its N jobs. Each step prints one line. A host test that passes prints `PASS` and its name, and one that fails prints `FAIL`, its name and then its output, so the lines of tests that run at once never mix. Each test's output is kept in `build/host/logs/`. GNU Make 4 and later also keep each target's output together (`--output-sync=target`), and Xcode's GNU Make 3.81 does without.
+
 ## Building an SD card
 
 ```bash

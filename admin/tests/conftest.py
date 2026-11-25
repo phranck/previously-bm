@@ -7,8 +7,11 @@ what this helper is for.
 """
 
 import json
+import os
 import pathlib
 import re
+import socket
+import sys
 
 import pytest
 
@@ -26,10 +29,53 @@ FORK_WITH_THREADS = re.compile(r"This process .*is multi-threaded")
 #: test)" for a fork outside one.
 forks_with_threads = []
 
-#: The run's one terminal helper, forked while pytest imports this file,
-#: which is before any test has started a thread. The service forks its own
-#: in the same place, before its first thread (`previously/__main__.py`).
-TERMINAL_HELPER = terminal.Helper()
+#: The admin folder, from which the terminal helper's interpreter imports
+#: `previously`.
+ADMIN = pathlib.Path(__file__).resolve().parent.parent
+
+#: What the terminal helper's interpreter runs: it imports `previously` from
+#: the folder its first argument names and serves the socket whose descriptor
+#: its second argument names.
+HELPER_PROGRAM = """
+import socket, sys
+sys.path.insert(0, sys.argv[1])
+from previously import terminal
+terminal._help(socket.socket(fileno=int(sys.argv[2])))
+"""
+
+
+class SpawnedHelper(terminal.Helper):
+    """A terminal helper started in an interpreter of its own.
+
+    The service forks its helper before its first thread
+    (`previously/__main__.py`). A test process may have threads before this
+    file is imported, such as pytest-xdist's in each of its workers, and the
+    child of a fork would run Python beside a lock another thread held. A
+    spawned interpreter runs no Python of this process, so it starts the same
+    way however many threads this process has. Everything after the start is
+    `terminal.Helper`'s own.
+    """
+
+    def __init__(self):
+        """Spawns the helper and waits for its channel to become ready.
+
+        @raises OSError where the socketpair, the spawn or the handshake fails.
+        """
+        parent, child = socket.socketpair()
+        try:
+            child.set_inheritable(True)
+            pid = os.posix_spawn(sys.executable, [sys.executable, "-c", HELPER_PROGRAM, str(ADMIN),
+                                                  str(child.fileno())], os.environ)
+        except BaseException:
+            parent.close()
+            raise
+        finally:
+            child.close()
+        self._attach(pid, parent)
+
+
+#: The run's one terminal helper, started while pytest imports this file.
+TERMINAL_HELPER = SpawnedHelper()
 
 
 def pytest_warning_recorded(warning_message, nodeid):
@@ -82,7 +128,7 @@ def terminal_helper():
 #: Where the interface is written, which is not where it is served from. The
 #: tests read the sources, because that is what somebody edits; what ships is
 #: built out of them and is held to them by test_web.py.
-INTERFACE = pathlib.Path(__file__).resolve().parent.parent / "interface"
+INTERFACE = ADMIN / "interface"
 
 #: Every language the interface speaks, by the name of its catalog, English
 #: first because it is the one the others are measured against.

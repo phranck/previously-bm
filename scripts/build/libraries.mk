@@ -94,13 +94,13 @@ $(call prvsly_stdlib,$(1))/.configured: $(call prvsly_stdlib,$(1))/.copied $(PRV
 
 $(call prvsly_stdlib,$(1))/.built: $(call prvsly_stdlib,$(1))/.configured | $(prvsly_makeinfo_stub)
 	@echo "  BUILD circle-stdlib for the $(1)"
-	@PATH="$(prvsly_makeinfo_path)$$$$PATH" $$(MAKE) -C $(call prvsly_stdlib,$(1)) > $(call prvsly_stdlib,$(1))/build.log 2>&1 || \
+	@PATH="$(prvsly_makeinfo_path)$$$$PATH" $$(MAKE) $$(PRVSLY_SUBMAKE_JOBS) -C $(call prvsly_stdlib,$(1)) > $(call prvsly_stdlib,$(1))/build.log 2>&1 || \
 		{ tail -30 $(call prvsly_stdlib,$(1))/build.log; exit 1; }
 	@for addon in $(prvsly_addons); do \
-		$$(MAKE) -C $(call prvsly_stdlib,$(1))/libs/circle/addon/$$$$addon >> $(call prvsly_stdlib,$(1))/build.log 2>&1 || \
+		$$(MAKE) $$(PRVSLY_SUBMAKE_JOBS) -C $(call prvsly_stdlib,$(1))/libs/circle/addon/$$$$addon >> $(call prvsly_stdlib,$(1))/build.log 2>&1 || \
 			{ tail -30 $(call prvsly_stdlib,$(1))/build.log; exit 1; }; \
 	done
-	@$$(MAKE) -C $(call prvsly_stdlib,$(1))/libs/circle/addon/$(prvsly_wpa_supplicant) \
+	@$$(MAKE) $$(PRVSLY_SUBMAKE_JOBS) -C $(call prvsly_stdlib,$(1))/libs/circle/addon/$(prvsly_wpa_supplicant) \
 		-f Makefile.circle >> $(call prvsly_stdlib,$(1))/build.log 2>&1 || { tail -30 $(call prvsly_stdlib,$(1))/build.log; exit 1; }
 	$(if $(filter pi4,$(1)),@$$(MAKE) -C $(call prvsly_stdlib,$(1))/libs/circle/boot armstub64 \
 		>> $(call prvsly_stdlib,$(1))/build.log 2>&1 || { tail -30 $(call prvsly_stdlib,$(1))/build.log; exit 1; })

@@ -2,9 +2,10 @@
 """Tests of run.py's helpers: a key's script lines, the keys of a menu's
 path, the F12 menu's keys to a panel, the size and the white pixels of a
 screenshot, the sound frames of the "audio" lines, a line of previous.cfg in
-its section, the count of failed checks, the scenarios a run passes, which
-the coverage gate's declarations name, and the simulator's build without
-the outer make's variables.
+its section, the count of failed checks, the scenarios a run passes, all
+run at once with their lines in order, which the coverage gate's
+declarations name, and the simulator's build without the outer make's
+variables.
 
     python3 tests/desktop/run_test.py
 
@@ -16,6 +17,7 @@ import io
 import os
 import re
 import subprocess
+import threading
 import unittest
 import unittest.mock
 
@@ -23,6 +25,10 @@ import run
 
 # A screenshot of three pixels: white, black, white.
 PPM = b"P6\n3 1\n255\n" + bytes((255, 255, 255, 0, 0, 0, 255, 255, 255))
+# How long a scenario of the test of scenarios that run at once waits for
+# the other, in seconds: long past the moment a scenario that runs beside it
+# takes, so only scenarios run one after the other fail it.
+SCENARIO_WAIT_SECONDS = 10
 
 
 class HelpersTest(unittest.TestCase):
@@ -88,8 +94,8 @@ class HelpersTest(unittest.TestCase):
         self.assertIn("FAIL  boot: broken", output.getvalue())
 
     def test_a_scenario_passes_only_where_each_of_its_checks_held(self):
-        """The scenarios run in their order, and only those without a failed
-        check are passed, though one before them failed."""
+        """Every scenario runs, and only those without a failed check are
+        passed, though one before them failed; the failed check is counted."""
         ran = []
 
         def scenario(name, holds):
@@ -100,8 +106,31 @@ class HelpersTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             passed = run.run_scenarios(None, results, [scenario("first", True), scenario("second", False),
                                                        scenario("third", True)])
-        self.assertEqual(ran, ["first", "second", "third"])
+        self.assertEqual(sorted(ran), ["first", "second", "third"])
         self.assertEqual(passed, ["first", "third"])
+        self.assertEqual(results.failed, 1)
+
+    def test_scenarios_run_at_once_and_say_their_lines_in_order(self):
+        """The first scenario waits until the second has run, which only
+        scenarios that run at once get past, and its lines still come first,
+        each scenario's together."""
+        second_ran = threading.Event()
+
+        def first(simulator, results):
+            """Says a line, waits for the second, and checks it ran."""
+            results.say("first begins")
+            results.check(second_ran.wait(timeout=SCENARIO_WAIT_SECONDS), "first", "the second ran meanwhile")
+
+        def second(simulator, results):
+            """Says a line and lets the first go on."""
+            results.say("second")
+            second_ran.set()
+
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            passed = run.run_scenarios(None, run.Results(), [("first", first), ("second", second)])
+        self.assertEqual(passed, ["first", "second"])
+        self.assertEqual(output.getvalue().splitlines(),
+                         ["first begins", "PASS  first: the second ran meanwhile", "second"])
 
     def test_the_simulator_is_built_without_the_outer_makes_variables(self):
         """make test runs run.py, whose make of the simulator would otherwise

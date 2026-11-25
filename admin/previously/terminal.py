@@ -113,9 +113,6 @@ class Helper:
         @raises OSError where the socketpair, fork or handshake fails. No
           server thread exists yet, so the child can safely run Python.
         """
-        self.lock = threading.Lock()
-        self.pid = None
-        self.connection = None
         parent, child = socket.socketpair()
         try:
             pid = os.fork()
@@ -130,10 +127,22 @@ class Helper:
             finally:
                 os._exit(0)
         child.close()
+        self._attach(pid, parent)
+
+    def _attach(self, pid, connection):
+        """Takes over a helper that has started and waits until it is ready.
+
+        @param pid - The helper's process id, which `close()` reaps.
+        @param connection - This side of the helper's socketpair, which this
+          object owns from here on and closes in `close()`.
+        @raises OSError where the helper does not answer with HELPER_READY,
+          after it has been closed and reaped.
+        """
+        self.lock = threading.Lock()
         self.pid = pid
-        self.connection = parent
+        self.connection = connection
         try:
-            if parent.recv(1) != HELPER_READY:
+            if connection.recv(1) != HELPER_READY:
                 raise OSError("terminal helper did not become ready")
         except BaseException:
             self.close()

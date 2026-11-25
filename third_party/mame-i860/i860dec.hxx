@@ -562,6 +562,24 @@ inline uint32_t NdI860::get_address_translation (uint32_t vaddr, int is_dataref,
 }
 
 
+/* Give a physical page's host memory with translation off, through the
+   translation cache, whose entries then each hold a page as itself (see
+   NdI860::Translation).  Every load and store with translation off comes
+   through here, so it is inline.
+     paddr: the physical address.
+     host:  set to the page's host memory and its layout where the bus
+            offers the page in place (OfferedPage()), and to no memory
+            where it does not.  */
+inline void NdI860::get_physical_page (uint32_t paddr, HostPage &host)
+{
+	const uint32_t page = paddr & ~kPageOffsetMask;
+	Translation &entry = m_TranslationCache[(paddr >> kPageShift) & (kTranslationEntries - 1)];
+	if (entry.page != page)
+		entry = Translation{page, page, 0, OfferedPage (page)};
+	host = entry.host;
+}
+
+
 /* The four bytes at `bytes' as one word, the first of them its most
    significant.  */
 static inline uint32_t get_word_msb_first (const uint8_t *bytes)
@@ -861,6 +879,8 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
 		}
 		addr = phys;
 	}
+	else
+		get_physical_page (addr, host);
 
 	/* First check for match to db register (before read).  */
 	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BR ())
@@ -881,8 +901,9 @@ uint32_t NdI860::readmemi_emu (uint32_t addr, int size)
 	}
 
 	/* What the bus reads is an effect (Effects()), unless the bus offers
-	   it in place all the same, as it does with translation off.  */
-	if (!OfferedPage (addr).bytes)
+	   it in place all the same, as for a load not aligned to its
+	   width.  */
+	if (!host.bytes)
 		CountEffect ();
 
 	/* Now do the actual read.  */
@@ -945,6 +966,8 @@ void NdI860::writememi_emu (uint32_t addr, int size, uint32_t data)
 		}
 		addr = phys;
 	}
+	else
+		get_physical_page (addr, host);
 
 	/* First check for match to db register (before write).  */
 	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BW ())
@@ -1011,6 +1034,8 @@ void NdI860::fp_readmem_emu (uint32_t addr, int size, uint8_t *dest)
 		}
 		addr = phys;
 	}
+	else
+		get_physical_page (addr, host);
 
 	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BR ())
 	{
@@ -1065,6 +1090,8 @@ void NdI860::fp_writemem_emu (uint32_t addr, int size, uint8_t *data, uint32_t w
 		}
 		addr = phys;
 	}
+	else
+		get_physical_page (addr, host);
 
 	if (((addr & ~(size - 1)) == m_cregs[CR_DB]) && GET_PSR_BW ())
 	{

@@ -1079,6 +1079,67 @@ std::vector<std::uint32_t> Bytes(std::uint32_t first, std::uint32_t bytes) {
 }
 
 /**
+ * @brief Checks that, with translation off, loads and stores of plain RAM and video memory the bus offers in place make
+ *        no call for their data, and end alike with a core whose every access is a call of the bus.
+ */
+void TestPhysicalPagesWithoutTranslation() {
+  constexpr std::uint32_t kValue = 0x11223344;
+  constexpr std::uint32_t kStored = 0xa1b2c3d4;
+  constexpr std::uint64_t kDouble = 0x0102030405060708ULL;
+  constexpr std::uint32_t kStoreOffset = 8;
+  constexpr std::uint32_t kDoubleOffset = 16;
+  constexpr std::uint32_t kVideoOffset = 8;
+  constexpr std::uint32_t kWordBytes = 4;
+  constexpr std::uint32_t kLoaded = 3;
+  struct Outcome {
+    std::uint32_t loaded = 0;                ///< What the load put into `r3`.
+    std::array<std::uint32_t, 3> words{};    ///< The stored word and the two words of the stored double.
+    std::vector<std::string> calls;          ///< Every call the core made of the bus.
+    std::vector<std::uint32_t> video_marks;  ///< The bytes of video memory the bus was told of.
+  };
+  const auto run = [&](bool in_place) {
+    Memory memory;
+    memory.plain = in_place;
+    memory.video_in_place = in_place;
+    memory.SetEntry(kFirstFrame, kValue);
+    memory.Instruction(kResetPc, LoadLong(0, 2, kLoaded));
+    memory.Instruction(kResetPc + kWordBytes, StoreLong(5, 6));
+    memory.Instruction(kResetPc + (2 * kWordBytes), StoreDouble(0, 7, 8));
+    memory.Instruction(kResetPc + (3 * kWordBytes), StoreLong(5, 10));
+    NdI860 core{memory};
+    // Clears CS8 as well, so that each cycle runs a pair of instructions fetched in one 64-bit read.
+    core.WriteControl(Control::Dirbase, 0);
+    core.WriteInteger(2, kFirstFrame);
+    core.WriteInteger(5, kStored);
+    core.WriteInteger(6, kFirstFrame + kStoreOffset);
+    core.WriteInteger(7, kFirstFrame + kDoubleOffset);
+    core.WriteInteger(10, kVideoBase + kVideoOffset);
+    core.WriteFloat64Bits(8, kDouble);
+    memory.calls.clear();
+    core.RunCycle();
+    core.RunCycle();
+    return Outcome{.loaded = core.ReadInteger(kLoaded),
+                   .words = {memory.Entry(kFirstFrame + kStoreOffset), memory.Entry(kFirstFrame + kDoubleOffset),
+                             memory.Entry(kFirstFrame + kDoubleOffset + kWordBytes)},
+                   .calls = memory.calls,
+                   .video_marks = memory.video_marks};
+  };
+  const Outcome in_place = run(true);
+  const Outcome calls = run(false);
+  Check(in_place.loaded == kValue && calls.loaded == kValue, kName, "without translation, a load from RAM reads the same in place and through the calls");
+  Check(in_place.words == calls.words && in_place.words.at(0) == kStored, kName,
+        "without translation, stores to RAM write the same in place and through the calls");
+  const auto made = [](const Outcome &outcome, const std::string &call) { return std::ranges::count(outcome.calls, call) != 0; };
+  Check(!made(in_place, "R32:" + std::to_string(kFirstFrame)) && made(calls, "R32:" + std::to_string(kFirstFrame)), kName,
+        "without translation, a load from plain RAM makes no call");
+  Check(!made(in_place, "W32:" + std::to_string(kFirstFrame + kStoreOffset)) && !made(in_place, "W64:" + std::to_string(kFirstFrame + kDoubleOffset)),
+        kName, "without translation, stores to plain RAM make no call");
+  Check(!made(in_place, "W32:" + std::to_string(kVideoBase + kVideoOffset)) && !in_place.video_marks.empty() &&
+            in_place.video_marks == calls.video_marks,
+        kName, "without translation, a store to video memory in place makes no call and names the bytes the calls name");
+}
+
+/**
  * @brief Checks that loads and stores of a page the bus offers as video memory make no call for their data, find and
  *        put each byte where video memory keeps it, and name exactly the bytes a store wrote, and that a store across its
  *        size still goes through the bus.
@@ -2577,6 +2638,7 @@ int main() {
   TestVideoPagesAgainstCalls();
   TestInPlaceAgainstCalls();
   TestPlainPages();
+  TestPhysicalPagesWithoutTranslation();
   TestVideoPages();
   TestResetAndArithmetic();
   TestCycleCount();

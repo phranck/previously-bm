@@ -160,21 +160,22 @@ I860Faults NdI860::Faults() const {
 }
 
 void NdI860::MarkDualInstruction(std::uint32_t insn) {
-  constexpr std::uint32_t kNopDual = 0xb0000200U;
-  constexpr std::uint32_t kDualMask = 0xfc000200U;
-  constexpr std::uint32_t kFloatingDual = 0x48000200U;
-  if (insn == kNopDual) {
+  /// The D bit of a floating-point instruction, which asks for the dual-instruction mode: bit 9, `0x200`.
+  constexpr std::uint32_t kDualBit = 1U << 9;
+  if (insn == kDualNop) {
     m_DimOp = m_Dim != DualMode::None;
-  } else if ((insn & kDualMask) == kFloatingDual) {
+  } else if ((insn & (kPrimaryOpcodeMask | kDualBit)) == (kFloatingFormat | kDualBit)) {
     m_DimOp = true;
   }
 }
 
+bool NdI860::IsPlainInstruction(std::uint32_t insn) {
+  return (insn & kPrimaryOpcodeMask) != kFloatingFormat && insn != kDualNop;
+}
+
 bool NdI860::SkipFloatingInstruction(std::uint32_t insn) {
-  constexpr std::uint32_t kPrimaryMask = 0xfc000000U;
-  constexpr std::uint32_t kFloating = 0x48000000U;
   constexpr std::uint32_t kPsrKnf = 1U << 15;
-  if ((insn & kPrimaryMask) == kFloating && (m_cregs[CR_PSR] & kPsrKnf) != 0 && !m_FpOpSkipped) {
+  if ((insn & kPrimaryOpcodeMask) == kFloatingFormat && (m_cregs[CR_PSR] & kPsrKnf) != 0 && !m_FpOpSkipped) {
     m_FpOpSkipped = true;
     return true;
   }

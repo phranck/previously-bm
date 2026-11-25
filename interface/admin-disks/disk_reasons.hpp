@@ -63,6 +63,14 @@ inline constexpr std::string_view kReasonNoRoom = "setup.no-room";
 inline constexpr std::string_view kReasonNoSuchCopy = "setup.no-such-copy";
 /// The copy could not be written whole: `setup.cannot-copy`, with `name`, in the record.
 inline constexpr std::string_view kReasonCannotCopy = "setup.cannot-copy";
+/// The system's archive could not be fetched or written to the card: `setup.cannot-fetch`, with `name`, in the record.
+inline constexpr std::string_view kReasonCannotFetch = "setup.cannot-fetch";
+/// The archive arrived with another size or digest than the table of systems names: `setup.not-what-was-expected`, with `name`, in the record.
+inline constexpr std::string_view kReasonNotWhatWasExpected = "setup.not-what-was-expected";
+/// The archive's disk could not be unpacked or written whole: `setup.cannot-unpack`, with `name`, in the record.
+inline constexpr std::string_view kReasonCannotUnpack = "setup.cannot-unpack";
+/// The archive holds no disk, or more than one: `setup.no-disk-in-the-archive`, with `name`, in the record.
+inline constexpr std::string_view kReasonNoDiskInTheArchive = "setup.no-disk-in-the-archive";
 
 }  // namespace prvsly::admin
 

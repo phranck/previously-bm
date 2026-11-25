@@ -5,9 +5,9 @@
  * A request names a system by its identifier, and the identifier is looked up
  * here, so nothing a request sends reaches the card but what this table
  * names. The table is the Python admin's (`admin/previously/systems.py` in
- * phranck/previously), without the addresses and digests a download needs,
- * which this module does not do. Pure, so `known_systems_test.cpp` tests it
- * on the host.
+ * phranck/previously), with the item and digest a fetch of each archive
+ * needs; `interface/admin-setup` makes the address and does the fetch. Pure,
+ * so `known_systems_test.cpp` tests it on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -26,17 +26,19 @@ struct KnownSystem {
   std::string_view identifier{};   ///< What a request names it by, such as `nextstep-3.3`; empty by default.
   std::string_view name{};         ///< What it is called, such as `NeXTSTEP 3.3`; empty by default.
   std::string_view archive{};      ///< The archive it comes in, such as `Nextstep 3.3 HD Image With Previous.7z`; empty by default.
+  std::string_view item{};         ///< What archive.org calls the item that holds the archive, such as `nextstep-3.3-hd-image-with-previous.-7z`, which with `archive` makes the address; empty by default.
   std::uint64_t archive_bytes = 0; ///< The archive's size in bytes, which `GET /api/setup` answers as `size`; `0` by default.
+  std::string_view digest{};       ///< The archive's SHA-1 as 40 lowercase hex digits, as archive.org's metadata of the item gives it on 28 September 2026; a fetch that arrives as anything else is refused; empty by default.
 };
 
 /// Every system there is, oldest first, as `GET /api/setup` lists them.
 inline constexpr std::array<KnownSystem, 6> kKnownSystems{{
-    {.identifier = "nextstep-2.2", .name = "NeXTSTEP 2.2", .archive = "Nextstep 2.2 HD Image With Previous.7z", .archive_bytes = 23459626},
-    {.identifier = "nextstep-3.0", .name = "NeXTSTEP 3.0", .archive = "Nextstep 3.0 HD Image With Previous.7z", .archive_bytes = 25500729},
-    {.identifier = "nextstep-3.2", .name = "NeXTSTEP 3.2", .archive = "Nextstep 3.2 HD Image With Previous.7z", .archive_bytes = 39160503},
-    {.identifier = "nextstep-3.3", .name = "NeXTSTEP 3.3", .archive = "Nextstep 3.3 HD Image With Previous.7z", .archive_bytes = 60508875},
-    {.identifier = "openstep-4.0", .name = "OPENSTEP 4.0", .archive = "Openstep 4.0 HD Image With Previous.7z", .archive_bytes = 74558432},
-    {.identifier = "openstep-4.2", .name = "OPENSTEP 4.2", .archive = "Openstep 4.2 HD Image With Previous.7z", .archive_bytes = 75010299},
+    {.identifier = "nextstep-2.2", .name = "NeXTSTEP 2.2", .archive = "Nextstep 2.2 HD Image With Previous.7z", .item = "nextstep-2.2-hd-image-with-previous.-7z", .archive_bytes = 23459626, .digest = "08bfba677ba7752a84ca9278a2fb3a6e2e7143de"},
+    {.identifier = "nextstep-3.0", .name = "NeXTSTEP 3.0", .archive = "Nextstep 3.0 HD Image With Previous.7z", .item = "nextstep-3.0-hd-image-with-previous.-7z", .archive_bytes = 25500729, .digest = "bbdc5d1b2c5a7b4c36ebb04875c409a102fc76db"},
+    {.identifier = "nextstep-3.2", .name = "NeXTSTEP 3.2", .archive = "Nextstep 3.2 HD Image With Previous.7z", .item = "nextstep-3.2-hd-image-with-previous.-7z", .archive_bytes = 39160503, .digest = "c1eb7db454707c134f5351115c9a4d53058f4813"},
+    {.identifier = "nextstep-3.3", .name = "NeXTSTEP 3.3", .archive = "Nextstep 3.3 HD Image With Previous.7z", .item = "nextstep-3.3-hd-image-with-previous.-7z", .archive_bytes = 60508875, .digest = "504f587e140de5a907de40dc3c0b3a8419d3b026"},
+    {.identifier = "openstep-4.0", .name = "OPENSTEP 4.0", .archive = "Openstep 4.0 HD Image With Previous.7z", .item = "openstep-4.0-hd-image-with-previous.-7z", .archive_bytes = 74558432, .digest = "0521fd7e2e3954757699efd2e96d3f6895532fd1"},
+    {.identifier = "openstep-4.2", .name = "OPENSTEP 4.2", .archive = "Openstep 4.2 HD Image With Previous.7z", .item = "openstep-4.2-hd-image-with-previous.-7z", .archive_bytes = 75010299, .digest = "580f900a630ea2b5e4b38ed652582b749705f21c"},
 }};
 
 /// The system a machine that has just been set up boots: `nextstep-3.3`, the last release NeXT made for its own hardware.

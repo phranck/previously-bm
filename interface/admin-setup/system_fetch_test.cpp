@@ -1,0 +1,343 @@
+/**
+ * @file system_fetch_test.cpp
+ * @brief Tests the fetch of a system (`system_fetch.hpp`) with the small archive of `testdata/`, a card in memory and archive.org answered from memory.
+ *
+ * This file is part of Previously. See LICENSE for licensing details.
+ */
+
+#include "core/testing/check.hpp"
+#include "core/text/hex_text.hpp"
+#include "interface/admin-crypto/sha1.hpp"
+#include "interface/admin-disks/disk_reasons.hpp"
+#include "interface/admin-disks/memory_disk_store.hpp"
+#include "interface/admin-fetch/memory_transport.hpp"
+#include "interface/admin-setup/archive_files_test.hpp"
+#include "interface/admin-setup/system_fetch.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+using prvsly::admin::JobRecord;
+using prvsly::admin::KnownSystem;
+using prvsly::admin::MemoryDiskStore;
+using prvsly::admin::SystemFetch;
+using prvsly::admin::SystemFetching;
+using prvsly::fetch::MemoryTransport;
+using prvsly::test::Check;
+
+/// The name the checks report under.
+constexpr const char *kName = "system fetch";
+
+/// Where the test system's archive is asked for: its item and its name, each a path segment.
+constexpr std::string_view kAddress = "https://archive.org/download/test%20item/Test%20System.7z";
+
+/// Where the test system's disk lies once whole.
+constexpr std::string_view kDiskPath = "/disks/test-system.dd";
+
+/// Where its archive lies while it is on the card.
+constexpr std::string_view kArchivePath = "/disks/test-system.7z.new";
+
+/// Where its disk lies while it is unpacked.
+constexpr std::string_view kWritingPath = "/disks/test-system.dd.new";
+
+/// The time the tests start a fetch at.
+constexpr double kNow = 100.0;
+
+/// When the record of each says it starts.
+constexpr std::int64_t kStartedAt = 100;
+
+/// More steps of the server than unpacking the small archive takes.
+constexpr int kMostTicks = 10000;
+
+/// A byte of the small archive's packed stream, which a test changes so the disk unpacks wrong: past the signature header.
+constexpr std::size_t kPackedByte = 100;
+
+/**
+ * @brief The SHA-1 of bytes in hexadecimal, as the table of systems names it.
+ * @param bytes The bytes.
+ * @return The 40 digits.
+ */
+std::string HexDigest(std::span<const std::uint8_t> bytes) {
+  prvsly::crypto::Sha1 digest;
+  digest.Update(bytes);
+  const prvsly::crypto::Sha1Digest finished = digest.Finish();
+  std::string digits(finished.size() * prvsly::kHexDigitsPerByte, '\0');
+  static_cast<void>(prvsly::WriteHex(finished, digits));
+  return digits;
+}
+
+/** @brief A system of the test's own whose archive is the bytes a test serves, its digest kept beside its row. It stays where it is made, since the row points into it. */
+class TestSystem {
+public:
+  /**
+   * @brief The system of an archive.
+   * @param archive The archive's bytes, whose size and digest the row names.
+   */
+  explicit TestSystem(const std::string &archive)
+      : digest(HexDigest({reinterpret_cast<const std::uint8_t *>(archive.data()), archive.size()})),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the archive's bytes as bytes
+        row{.identifier = "test-system", .name = "Test System", .archive = "Test System.7z", .item = "test item", .archive_bytes = archive.size(), .digest = digest} {}
+  TestSystem(const TestSystem &) = delete;
+  TestSystem &operator=(const TestSystem &) = delete;
+  TestSystem(TestSystem &&) = delete;
+  TestSystem &operator=(TestSystem &&) = delete;
+  ~TestSystem() = default;
+
+  std::string digest;  ///< The archive's SHA-1 in hexadecimal, which a test may change in place.
+  KnownSystem row;     ///< The row, which names `digest`.
+};
+
+/**
+ * @brief The small archive of `testdata/` as text, as the store and the transport hold it.
+ * @return Its bytes.
+ */
+std::string SmallArchive() {
+  const std::vector<std::uint8_t> bytes = prvsly::admin::test::ReadTestFile(prvsly::admin::test::kSmallSystem);
+  return {bytes.begin(), bytes.end()};
+}
+
+/** @brief The lines a fetch logs. */
+class TestLog final : public prvsly::admin::LogSink {
+public:
+  void Write(std::string_view line) override { lines.emplace_back(line); }
+
+  std::vector<std::string> lines{};  ///< The lines, in order; none at the start.
+};
+
+/** @brief A runner that takes a job and runs it only when the test says. */
+class LaterRunner final : public prvsly::admin::JobRunner {
+public:
+  bool Begin(prvsly::admin::Job &job) override {
+    taken = &job;
+    return true;
+  }
+
+  prvsly::admin::Job *taken = nullptr;  ///< The job taken; none at the start.
+};
+
+/** @brief A card with room, archive.org serving an archive, and the fetch between them. */
+struct Bench {
+  MemoryDiskStore store;          ///< The card, with room.
+  MemoryTransport transport;      ///< archive.org.
+  TestLog log;                    ///< The log.
+  prvsly::next::CardFolder scratch;  ///< Where the card's folders are listed.
+  SystemFetch fetch{store, SystemFetching{.transport = &transport, .runner = nullptr, .log = &log, .smallest_disk_bytes = 1}};  ///< The fetch.
+
+  /** @brief A card with room for a system. */
+  Bench() { store.free_bytes = prvsly::admin::kRoomBytes; }
+
+  /**
+   * @brief Starts a fetch and moves it on until it ends.
+   * @param system The system.
+   * @return Its record.
+   */
+  const JobRecord &Run(const KnownSystem *system) {
+    fetch.Start(system, kStartedAt, kNow, scratch);
+    for (int tick = 0; tick < kMostTicks && fetch.Running(); ++tick) {
+      fetch.Tick(kNow);
+    }
+    return *fetch.Record();
+  }
+
+  /**
+   * @brief Whether nothing of a fetch is on the card.
+   * @return `true` without the archive, the disk being written and the disk.
+   */
+  [[nodiscard]] bool NothingLeft() const { return !store.files.contains(kArchivePath) && !store.files.contains(kWritingPath) && !store.files.contains(kDiskPath); }
+};
+
+/**
+ * @brief Whether a disk is the small archive's, byte for byte.
+ * @param disk The disk's bytes.
+ * @return `true` if it is.
+ */
+bool IsSmallDisk(const std::string &disk) {
+  if (disk.size() != prvsly::admin::test::kSmallDiskBytes) {
+    return false;
+  }
+  for (std::size_t offset = 0; offset < disk.size(); ++offset) {
+    if (static_cast<std::uint8_t>(disk[offset]) != prvsly::admin::test::SmallDiskByte(offset)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** @brief Checks that a fetch asks archive.org for the archive, unpacks its disk under the system's name, and leaves nothing else. */
+void TestASystemIsFetchedAndUnpacked() {
+  const std::string archive = SmallArchive();
+  const TestSystem system(archive);
+  Bench bench;
+  bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
+  bench.store.Put("/disks/nextstep-3.3.7z.new", "left behind");
+  bench.store.Put("/disks/nextstep-3.3.dd.new", "left behind");
+  const JobRecord &record = bench.Run(&system.row);
+  Check(record.ok && !record.running && record.changed && !record.undone, kName, "the fetch goes through and wrote to the card");
+  Check(bench.transport.asked == std::vector<std::string>{std::string{kAddress}}, kName, "archive.org is asked once, for the item and the archive as path segments");
+  Check(bench.store.files.contains(kDiskPath) && IsSmallDisk(bench.store.files.at(std::string{kDiskPath})), kName, "the disk is the archive's, byte for byte, under the system's name");
+  Check(!bench.store.files.contains(kArchivePath) && !bench.store.files.contains(kWritingPath), kName, "the archive and the unfinished disk are gone");
+  Check(!bench.store.files.contains("/disks/nextstep-3.3.7z.new") && !bench.store.files.contains("/disks/nextstep-3.3.dd.new"), kName, "what earlier fetches left behind is removed");
+  Check(record.part_done == prvsly::admin::test::kSmallDiskBytes && record.part_of == prvsly::admin::test::kSmallDiskBytes, kName, "the record counts the disk's bytes");
+  Check(bench.log.lines == std::vector<std::string>{"System fetch of test-system from archive.org: status 200, fetched"}, kName, "the fetch logs the host, the status and that it was taken");
+}
+
+/** @brief Checks the fetches that end before archive.org is asked. */
+void TestWhatEndsBeforeTheWebIsAsked() {
+  const TestSystem system(SmallArchive());
+  {
+    Bench bench;
+    bench.store.Put(kDiskPath, "a disk");
+    const JobRecord &record = bench.Run(&system.row);
+    Check(record.ok && !record.changed && bench.transport.asked.empty(), kName, "a system whose disk is here goes through with nothing asked or changed");
+  }
+  {
+    Bench bench;
+    const JobRecord &record = bench.Run(nullptr);
+    Check(!record.ok && record.failure.reason == prvsly::admin::kReasonNoSystemNamed, kName, "a fetch without a system fails as naming none");
+  }
+  {
+    Bench bench;
+    bench.store.free_bytes = prvsly::admin::kRoomBytes - 1;
+    const JobRecord &record = bench.Run(&system.row);
+    Check(!record.ok && record.failure.reason == prvsly::admin::kReasonNoRoom && record.failure.needed == prvsly::admin::kRoomBytes && bench.transport.asked.empty(), kName,
+          "a card with too little room is refused before archive.org is asked");
+  }
+}
+
+/**
+ * @brief Runs a fetch that fails and checks why, and that nothing of it stays.
+ * @param bench The bench, set up to fail.
+ * @param system The system.
+ * @param reason The reason the record names.
+ * @param what What the check says.
+ */
+void CheckFails(Bench &bench, const KnownSystem &system, std::string_view reason, const char *what) {
+  const JobRecord &record = bench.Run(&system);
+  Check(!record.ok && !record.running && record.failure.reason == reason && record.failure.with_name, kName, what);
+  Check(bench.NothingLeft(), kName, "a fetch that failed leaves nothing on the card");
+}
+
+/** @brief Checks the fetches that fail at archive.org or with what it sends. */
+void TestWhatFailsAtTheWeb() {
+  const std::string archive = SmallArchive();
+  const TestSystem system(archive);
+  {
+    Bench bench;
+    bench.transport.answers[std::string{kAddress}] = prvsly::fetch::StatusResponse(404);
+    CheckFails(bench, system.row, prvsly::admin::kReasonCannotFetch, "an archive archive.org does not have cannot be fetched");
+    Check(bench.log.lines == std::vector<std::string>{"System fetch of test-system from archive.org: status 404, setup.cannot-fetch"}, kName, "the log names the status and the reason");
+  }
+  {
+    Bench bench;
+    bench.transport.ready = false;
+    CheckFails(bench, system.row, prvsly::admin::kReasonCannotFetch, "a fetch without a network cannot fetch");
+  }
+  {
+    MemoryDiskStore store;
+    store.free_bytes = prvsly::admin::kRoomBytes;
+    prvsly::next::CardFolder scratch;
+    SystemFetch fetch{store};
+    fetch.Start(&system.row, kStartedAt, kNow, scratch);
+    fetch.Tick(kNow);
+    Check(!fetch.Running() && fetch.Record()->failure.reason == prvsly::admin::kReasonCannotFetch, kName, "a fetch given no transport cannot fetch");
+  }
+  {
+    Bench bench;
+    TestSystem other(archive);
+    other.digest.front() = other.digest.front() == '0' ? '1' : '0';
+    bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
+    CheckFails(bench, other.row, prvsly::admin::kReasonNotWhatWasExpected, "an archive with another digest is refused");
+  }
+  {
+    Bench bench;
+    TestSystem shorter(archive);
+    shorter.row.archive_bytes = archive.size() - 1;
+    bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
+    CheckFails(bench, shorter.row, prvsly::admin::kReasonNotWhatWasExpected, "an archive longer than the table names is refused");
+  }
+  {
+    Bench bench;
+    TestSystem longer(archive);
+    longer.row.archive_bytes = archive.size() + 1;
+    bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
+    CheckFails(bench, longer.row, prvsly::admin::kReasonNotWhatWasExpected, "an archive shorter than the table names is refused");
+  }
+  {
+    Bench bench;
+    bench.store.write_fails_after = 1;
+    bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
+    CheckFails(bench, system.row, prvsly::admin::kReasonCannotFetch, "an archive the card does not take cannot be fetched");
+  }
+}
+
+/** @brief Checks the fetches that fail while the disk is unpacked. */
+void TestWhatFailsWhileUnpacking() {
+  const std::string archive = SmallArchive();
+  {
+    Bench bench;
+    const TestSystem system(archive);
+    bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
+    bench.store.write_fails_after = archive.size() + 1;
+    CheckFails(bench, system.row, prvsly::admin::kReasonCannotUnpack, "a disk the card does not take cannot be unpacked");
+  }
+  {
+    std::string broken = archive;
+    broken[kPackedByte] = static_cast<char>(~broken[kPackedByte]);
+    const TestSystem system(broken);
+    Bench bench;
+    bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(broken);
+    CheckFails(bench, system.row, prvsly::admin::kReasonCannotUnpack, "a disk that unpacks wrong is refused");
+  }
+  {
+    const TestSystem system(archive);
+    MemoryDiskStore store;
+    store.free_bytes = prvsly::admin::kRoomBytes;
+    MemoryTransport transport;
+    transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
+    prvsly::next::CardFolder scratch;
+    SystemFetch fetch{store, SystemFetching{.transport = &transport, .runner = nullptr, .log = nullptr, .smallest_disk_bytes = prvsly::admin::test::kSmallDiskBytes + 1}};
+    fetch.Start(&system.row, kStartedAt, kNow, scratch);
+    fetch.Tick(kNow);
+    Check(!fetch.Running() && fetch.Record()->failure.reason == prvsly::admin::kReasonNoDiskInTheArchive && store.files.empty(), kName,
+          "an archive without a file large enough to be the disk holds no disk, and nothing stays");
+  }
+}
+
+/** @brief Checks that a fetch in a runner is running until the runner has fetched and the server has unpacked. */
+void TestAFetchRunsInTheRunner() {
+  const std::string archive = SmallArchive();
+  const TestSystem system(archive);
+  MemoryDiskStore store;
+  store.free_bytes = prvsly::admin::kRoomBytes;
+  MemoryTransport transport;
+  transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
+  LaterRunner runner;
+  prvsly::next::CardFolder scratch;
+  SystemFetch fetch{store, SystemFetching{.transport = &transport, .runner = &runner, .log = nullptr, .smallest_disk_bytes = 1}};
+  fetch.Start(&system.row, kStartedAt, kNow, scratch);
+  fetch.Tick(kNow);
+  Check(runner.taken == &fetch && fetch.Running() && transport.asked.empty(), kName, "the runner takes the fetch, and a step of the server leaves it waiting");
+  Check(fetch.Record()->doing == "fetching" && fetch.Record()->part_of == archive.size(), kName, "the record says it fetches the archive's bytes");
+  runner.taken->Work();
+  Check(fetch.Running() && transport.asked.size() == 1, kName, "the fetch runs on once the archive is here");
+  for (int tick = 0; tick < kMostTicks && fetch.Running(); ++tick) {
+    fetch.Tick(kNow);
+  }
+  Check(fetch.Record()->ok && store.files.contains(kDiskPath), kName, "the server's steps unpack the disk");
+}
+
+}  // namespace
+
+int main() {
+  TestASystemIsFetchedAndUnpacked();
+  TestWhatEndsBeforeTheWebIsAsked();
+  TestWhatFailsAtTheWeb();
+  TestWhatFailsWhileUnpacking();
+  TestAFetchRunsInTheRunner();
+  return prvsly::test::Finish();
+}

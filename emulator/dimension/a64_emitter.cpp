@@ -20,6 +20,8 @@ constexpr std::uint32_t kStoreWord = 0xB9000000U;
 constexpr std::uint32_t kLoadByte = 0x39400000U;
 /// `strb wt, [xn, #imm]` with the offset `0`, unscaled.
 constexpr std::uint32_t kStoreByte = 0x39000000U;
+/// `ldr wt, [xn, wm, uxtw]`, an unscaled register offset zero-extended from a word.
+constexpr std::uint32_t kLoadWordIndexed = 0xB8604800U;
 /// `ldr xt, [xn, #imm]` with the offset `0`; the offset, divided by `8`, goes into bits 10 to 21.
 constexpr std::uint32_t kLoadDouble = 0xF9400000U;
 /// `str xt, [xn, #imm]` with the offset `0`, scaled as `kLoadDouble`.
@@ -46,8 +48,8 @@ constexpr std::uint32_t kMoveKeep64 = 0xF2800000U;
 constexpr std::uint32_t kMoveRegister64 = 0xAA0003E0U;
 /// `add xd, xn, #imm12`; the immediate goes into bits 10 to 21.
 constexpr std::uint32_t kAddImmediate64 = 0x91000000U;
-/// `add xd, xn, xm`.
-constexpr std::uint32_t kAddRegister64 = 0x8B000000U;
+/// `add xd, xn, xm, lsl #shift`; the shift goes into bits 10 to 15.
+constexpr std::uint32_t kAddShifted64 = 0x8B000000U;
 /// `sub xd, xn, xm`.
 constexpr std::uint32_t kSubtractRegister64 = 0xCB000000U;
 /// `add xd, xn, wm, uxtw #shift`; the shift goes into bits 10 to 12.
@@ -66,6 +68,12 @@ constexpr std::uint32_t kCompare64 = 0xEB00001FU;
 constexpr std::uint32_t kAndSetFlags32 = 0x6A000000U;
 /// `orr wd, wn, wm`.
 constexpr std::uint32_t kOr32 = 0x2A000000U;
+/// `eor wd, wn, wm, lsl #shift`; the shift goes into bits 10 to 15.
+constexpr std::uint32_t kExclusiveOrShifted32 = 0x4A000000U;
+/// `ubfm wd, wn, #immr, #imms`, of which `ubfx` is the form with `immr = lsb` and `imms = lsb + width - 1`.
+constexpr std::uint32_t kUnsignedBitFieldMove32 = 0x53000000U;
+/// `rev wd, wn`.
+constexpr std::uint32_t kReverseBytes32 = 0x5AC00800U;
 /// `lslv wd, wn, wm`.
 constexpr std::uint32_t kShiftLeftVariable32 = 0x1AC02000U;
 /// `and wd, wn, #bitmask` with `N`, `immr` and `imms` all `0`; `immr` goes into bits 16 to 21 and `imms` into 10 to 15.
@@ -82,6 +90,8 @@ constexpr std::uint32_t kBranch = 0x14000000U;
 constexpr std::uint32_t kBranchIf = 0x54000000U;
 /// `cbnz wt, label`; the offset in words goes into bits 5 to 23.
 constexpr std::uint32_t kBranchIfNotZero32 = 0x35000000U;
+/// `cbz xt, label`, laid out as `kBranchIfNotZero32`.
+constexpr std::uint32_t kBranchIfZero64 = 0xB4000000U;
 /// `blr xn`.
 constexpr std::uint32_t kCallRegister = 0xD63F0000U;
 /// `ret`, which returns through `x30`.
@@ -196,6 +206,10 @@ void A64Emitter::LoadByte(A64Register target, A64Register base, std::uint32_t of
   Word(kLoadByte | (offset << kImm12Shift) | Registers(target, base, 0));
 }
 
+void A64Emitter::LoadWordIndexed(A64Register target, A64Register base, A64Register index) {
+  Word(kLoadWordIndexed | Registers(target, base, index));
+}
+
 void A64Emitter::LoadDouble(A64Register target, A64Register base, std::uint32_t offset) {
   Word(kLoadDouble | ((offset / kDoubleBytes) << kImm12Shift) | Registers(target, base, 0));
 }
@@ -253,7 +267,11 @@ void A64Emitter::AddImmediate64(A64Register target, A64Register source, std::uin
 }
 
 void A64Emitter::AddRegister64(A64Register target, A64Register first, A64Register second) {
-  Word(kAddRegister64 | Registers(target, first, second));
+  AddShifted64(target, first, second, 0);
+}
+
+void A64Emitter::AddShifted64(A64Register target, A64Register first, A64Register second, std::uint32_t shift) {
+  Word(kAddShifted64 | (shift << kImm6Shift) | Registers(target, first, second));
 }
 
 void A64Emitter::SubtractRegister64(A64Register target, A64Register first, A64Register second) {
@@ -288,6 +306,16 @@ void A64Emitter::AndSetFlags32(A64Register target, A64Register first, A64Registe
 
 void A64Emitter::Or32(A64Register target, A64Register first, A64Register second) { Word(kOr32 | Registers(target, first, second)); }
 
+void A64Emitter::ExclusiveOrShifted32(A64Register target, A64Register first, A64Register second, std::uint32_t shift) {
+  Word(kExclusiveOrShifted32 | (shift << kImm6Shift) | Registers(target, first, second));
+}
+
+void A64Emitter::ExtractBits32(A64Register target, A64Register source, std::uint32_t lsb, std::uint32_t width) {
+  Word(kUnsignedBitFieldMove32 | (lsb << kImmrShift) | ((lsb + width - 1) << kImm6Shift) | Registers(target, source, 0));
+}
+
+void A64Emitter::ReverseBytes32(A64Register target, A64Register source) { Word(kReverseBytes32 | Registers(target, source, 0)); }
+
 void A64Emitter::ShiftLeftVariable32(A64Register target, A64Register value, A64Register amount) {
   Word(kShiftLeftVariable32 | Registers(target, value, amount));
 }
@@ -298,9 +326,13 @@ void A64Emitter::KeepLowBits32(A64Register target, A64Register source, std::uint
 }
 
 void A64Emitter::TestBit32(A64Register source, std::uint32_t bit) {  // NOLINT(bugprone-easily-swappable-parameters): the register, then the bit, as `tst` orders them.
-  // One set bit, rotated right by `immr` from bit 0 to bit `bit`.
-  const std::uint32_t rotation = (kWordBits - bit) % kWordBits;
-  Word(kTestImmediate32 | (rotation << kImmrShift) | (source << kRnShift));
+  TestBits32(source, bit, 1);
+}
+
+void A64Emitter::TestBits32(A64Register source, std::uint32_t first, std::uint32_t count) {
+  // A run of `count` ones from bit 0, rotated right by `immr` so that it starts at bit `first`.
+  const std::uint32_t rotation = (kWordBits - first) % kWordBits;
+  Word(kTestImmediate32 | (rotation << kImmrShift) | ((count - 1) << kImm6Shift) | (source << kRnShift));
 }
 
 void A64Emitter::InsertBit32(A64Register target, A64Register source, std::uint32_t bit) {  // NOLINT(bugprone-easily-swappable-parameters): the target, the source, then the bit, as `bfi` orders them.
@@ -322,6 +354,8 @@ void A64Emitter::Branch(A64Label label) { BranchTo(kBranch, label); }
 void A64Emitter::BranchIf(A64Condition condition, A64Label label) { BranchTo(kBranchIf | static_cast<std::uint32_t>(condition), label); }
 
 void A64Emitter::BranchIfNotZero32(A64Register source, A64Label label) { BranchTo(kBranchIfNotZero32 | source, label); }
+
+void A64Emitter::BranchIfZero64(A64Register source, A64Label label) { BranchTo(kBranchIfZero64 | source, label); }
 
 void A64Emitter::CallRegister(A64Register target) { Word(kCallRegister | (target << kRnShift)); }
 

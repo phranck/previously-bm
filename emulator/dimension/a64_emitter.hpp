@@ -83,6 +83,8 @@ public:
   void StoreByte(A64Register source, A64Register base, std::uint32_t offset);
   /** @brief `ldrb wt, [xn, #offset]`. @param target The register loaded. @param base The base. @param offset Below `4096`. */
   void LoadByte(A64Register target, A64Register base, std::uint32_t offset);
+  /** @brief `ldr wt, [xn, wm, uxtw]`, a word from a base plus a zero-extended byte offset. @param target The register loaded. @param base The base. @param index The offset in bytes, unscaled. */
+  void LoadWordIndexed(A64Register target, A64Register base, A64Register index);
   /** @brief `ldr xt, [xn, #offset]`. @param target The register loaded. @param base The base. @param offset A multiple of `8` below `32768`. */
   void LoadDouble(A64Register target, A64Register base, std::uint32_t offset);
   /** @brief `str xt, [xn, #offset]`. @param source The register stored. @param base The base. @param offset A multiple of `8` below `32768`. */
@@ -109,6 +111,8 @@ public:
   void AddImmediate64(A64Register target, A64Register source, std::uint32_t value);
   /** @brief `add xd, xn, xm`. @param target The register written. @param first The first operand. @param second The second. */
   void AddRegister64(A64Register target, A64Register first, A64Register second);
+  /** @brief `add xd, xn, xm, lsl #shift`. @param target The register written. @param first The first operand. @param second The second, shifted. @param shift `0` to `63`. */
+  void AddShifted64(A64Register target, A64Register first, A64Register second, std::uint32_t shift);
   /** @brief `sub xd, xn, xm`. @param target The register written. @param first The first operand. @param second The second. */
   void SubtractRegister64(A64Register target, A64Register first, A64Register second);
   /** @brief `add xd, xn, wm, uxtw #shift`. @param target The register written. @param base The 64-bit operand. @param index The 32-bit one, zero-extended. @param shift `0` to `4`. */
@@ -127,12 +131,26 @@ public:
   void AndSetFlags32(A64Register target, A64Register first, A64Register second);
   /** @brief `orr wd, wn, wm`. @param target The register written. @param first The first operand. @param second The second. */
   void Or32(A64Register target, A64Register first, A64Register second);
+  /** @brief `eor wd, wn, wm, lsl #shift`. @param target The register written. @param first The first operand. @param second The second, shifted. @param shift `0` to `31`. */
+  void ExclusiveOrShifted32(A64Register target, A64Register first, A64Register second, std::uint32_t shift);
+  /** @brief `ubfx wd, wn, #lsb, #width`, which takes `width` bits from bit `lsb` down to bit `0`. @param target The register written. @param source The register read. @param lsb `0` to `31`. @param width `1` to `32 - lsb`. */
+  void ExtractBits32(A64Register target, A64Register source, std::uint32_t lsb, std::uint32_t width);
+  /** @brief `rev wd, wn`, which reverses the four bytes. @param target The register written. @param source The register read. */
+  void ReverseBytes32(A64Register target, A64Register source);
   /** @brief `lslv wd, wn, wm`, a shift by `wm` modulo `32`. @param target The register written. @param value The value shifted. @param amount The amount. */
   void ShiftLeftVariable32(A64Register target, A64Register value, A64Register amount);
   /** @brief `and wd, wn, #(2^bits - 1)`, which keeps the low bits. @param target The register written. @param source The register read. @param bits `1` to `31`. */
   void KeepLowBits32(A64Register target, A64Register source, std::uint32_t bits);
   /** @brief `tst wn, #(1 << bit)`, which sets Z where the bit is clear. @param source The register tested. @param bit `0` to `31`. */
   void TestBit32(A64Register source, std::uint32_t bit);
+  /**
+   * @brief `tst wn, #mask`, where the mask is a run of `count` ones from bit `first` up, wrapping past bit `31` to bit
+   *        `0`; it sets Z where every bit of the run is clear.
+   * @param source The register tested.
+   * @param first The run's lowest bit, `0` to `31`.
+   * @param count The run's length, `1` to `31`.
+   */
+  void TestBits32(A64Register source, std::uint32_t first, std::uint32_t count);
   /** @brief `bfi wd, wn, #bit, #1`, which writes bit `0` of `wn` into bit `bit` of `wd`. @param target The register changed. @param source The register whose bit `0` is taken. @param bit `0` to `31`. */
   void InsertBit32(A64Register target, A64Register source, std::uint32_t bit);
   /** @brief `cset wd, cond`: `1` where the condition holds, `0` otherwise. @param target The register written. @param condition The condition. */
@@ -144,6 +162,8 @@ public:
   void BranchIf(A64Condition condition, A64Label label);
   /** @brief `cbnz wt, label`. @param source The register tested. @param label The label, within a mebibyte. */
   void BranchIfNotZero32(A64Register source, A64Label label);
+  /** @brief `cbz xt, label`. @param source The register tested. @param label The label, within a mebibyte. */
+  void BranchIfZero64(A64Register source, A64Label label);
   /** @brief `blr xn`. @param target The register that holds the function's address. */
   void CallRegister(A64Register target);
   /** @brief `ret`. */

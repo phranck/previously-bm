@@ -68,13 +68,19 @@ void TestInstructions() {
   emitter.SetIf32(14, A64Condition::kOverflow);    // cset w14, vs
   emitter.CallRegister(16);                        // blr x16
   emitter.Return();                                // ret
+  emitter.LoadWordIndexed(11, 15, 14);             // ldr w11, [x15, w14, uxtw]
+  emitter.AddShifted64(13, 13, 10, 5);             // add x13, x13, x10, lsl #5
+  emitter.ExclusiveOrShifted32(14, 14, 16, 2);     // eor w14, w14, w16, lsl #2
+  emitter.ExtractBits32(10, 9, 12, 10);            // ubfx w10, w9, #12, #10
+  emitter.ReverseBytes32(11, 11);                  // rev w11, w11
+  emitter.TestBits32(14, 12, 22);                  // tst w14, #0xfffff003
   emitter.Finish();
   const std::vector<std::uint32_t> expected{
       0xb9407e89, 0xb93ffe8b, 0x393ffe8c, 0x3940034d, 0xf9400816, 0xf9000379, 0x29012aa9, 0xa94153f3, 0xa90573fb,
       0xa9ba7bfd, 0xa8c67bfd, 0x52824689, 0x72b579a9, 0xd28acf10, 0xf2a24690, 0xf2d7ddf0, 0xf2fbd5b0, 0xaa1303e0,
       0x910003fd, 0x91000739, 0x8b140269, 0xcb1b0396, 0x8b2b52aa, 0x0b0a412b, 0x2b0a012b, 0x6b0a012b, 0x6b0a013f,
       0x713ffd9f, 0xeb18033f, 0x6a0a012b, 0x2a0a012b, 0x1ac9214b, 0x12001129, 0x721a019f, 0x331a01ac, 0x1a9f37ed,
-      0x1a9f77ee, 0xd63f0200, 0xd65f03c0,
+      0x1a9f77ee, 0xd63f0200, 0xd65f03c0, 0xb86e49eb, 0x8b0a15ad, 0x4a1009ce, 0x530c552a, 0x5ac0096b, 0x721455df,
   };
   const std::vector<std::uint32_t> written(words.begin(), words.begin() + static_cast<std::ptrdiff_t>(emitter.Size()));
   Check(!emitter.Overflowed() && written == expected, kName, "every load, store, move, arithmetic instruction and call is the assembler's word");
@@ -90,10 +96,11 @@ void TestBranches() {
   emitter.Branch(forward);                                  // b fwd
   emitter.BranchIf(A64Condition::kNotEqual, start);         // b.ne start
   emitter.BranchIfNotZero32(9, start);                      // cbnz w9, start
+  emitter.BranchIfZero64(15, start);                        // cbz x15, start
   emitter.Bind(forward);
   emitter.BranchIf(A64Condition::kHigherOrSame, forward);   // fwd: b.hs fwd
   emitter.Finish();
-  const std::vector<std::uint32_t> expected{0x14000003, 0x54ffffe1, 0x35ffffc9, 0x54000002};
+  const std::vector<std::uint32_t> expected{0x14000004, 0x54ffffe1, 0x35ffffc9, 0xb4ffffaf, 0x54000002};
   const std::vector<std::uint32_t> written(words.begin(), words.begin() + static_cast<std::ptrdiff_t>(emitter.Size()));
   Check(!emitter.Overflowed() && written == expected, kName, "branches reach labels bound before and after them");
 }

@@ -183,7 +183,9 @@ void TestASystemIsFetchedAndUnpacked() {
   Check(!bench.store.files.contains(kArchivePath) && !bench.store.files.contains(kWritingPath), kName, "the archive and the unfinished disk are gone");
   Check(!bench.store.files.contains("/disks/nextstep-3.3.7z.new") && !bench.store.files.contains("/disks/nextstep-3.3.dd.new"), kName, "what earlier fetches left behind is removed");
   Check(record.part_done == prvsly::admin::test::kSmallDiskBytes && record.part_of == prvsly::admin::test::kSmallDiskBytes, kName, "the record counts the disk's bytes");
-  Check(bench.log.lines == std::vector<std::string>{"System fetch of test-system from archive.org: status 200, fetched"}, kName, "the fetch logs the host, the status and that it was taken");
+  const std::string bytes = std::to_string(archive.size());
+  Check(bench.log.lines == std::vector<std::string>{"System fetch of test-system from archive.org: status 200, done after " + bytes + " of " + bytes + " bytes, on the card, fetched"}, kName,
+        "the fetch logs the host, the status, how it ended, the bytes and that it was taken");
 }
 
 /** @brief Checks the fetches that end before archive.org is asked. */
@@ -230,7 +232,8 @@ void TestWhatFailsAtTheWeb() {
     Bench bench;
     bench.transport.answers[std::string{kAddress}] = prvsly::fetch::StatusResponse(404);
     CheckFails(bench, system.row, prvsly::admin::kReasonCannotFetch, "an archive archive.org does not have cannot be fetched");
-    Check(bench.log.lines == std::vector<std::string>{"System fetch of test-system from archive.org: status 404, setup.cannot-fetch"}, kName, "the log names the status and the reason");
+    Check(bench.log.lines == std::vector<std::string>{"System fetch of test-system from archive.org: status 404, status after 0 of " + std::to_string(archive.size()) + " bytes, on the card, setup.cannot-fetch"},
+          kName, "the log names the status, how it ended and the reason");
   }
   {
     Bench bench;
@@ -272,6 +275,7 @@ void TestWhatFailsAtTheWeb() {
     bench.store.write_fails_after = 1;
     bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
     CheckFails(bench, system.row, prvsly::admin::kReasonCannotFetch, "an archive the card does not take cannot be fetched");
+    Check(bench.log.lines.size() == 1 && bench.log.lines.front().ends_with(" bytes, not on the card, setup.cannot-fetch"), kName, "the log says the card did not take the archive");
   }
 }
 

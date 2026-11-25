@@ -263,6 +263,30 @@ Hop Ask(Transport &transport, const FetchRequest &request, const WebAddress &add
 
 }  // namespace
 
+std::string_view OutcomeName(FetchOutcome outcome) {
+  switch (outcome) {
+    case FetchOutcome::kDone:
+      return "done";
+    case FetchOutcome::kNotAllowed:
+      return "not allowed";
+    case FetchOutcome::kNotReady:
+      return "not ready";
+    case FetchOutcome::kUnreachable:
+      return "unreachable";
+    case FetchOutcome::kStatus:
+      return "status";
+    case FetchOutcome::kUnreadable:
+      return "unreadable";
+    case FetchOutcome::kTooLong:
+      return "too long";
+    case FetchOutcome::kStopped:
+      return "stopped";
+    case FetchOutcome::kRedirectLoop:
+      return "redirect loop";
+  }
+  return "unreadable";
+}
+
 FetchResult Fetch(Transport &transport, const FetchRequest &request, BodySink &sink) {
   LimitedSink limited(sink, request.most_bytes);
   std::string address(request.address);

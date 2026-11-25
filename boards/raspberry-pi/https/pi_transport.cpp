@@ -209,6 +209,8 @@ std::optional<std::size_t> PiTransport::Receive(std::span<std::uint8_t> into) {
       return 0;
     }
     if (!Again(read)) {
+      // The log names the code in decimal: `MBEDTLS_ERR_SSL_TIMEOUT` (`-26624`) is silence, `MBEDTLS_ERR_NET_CONN_RESET` (`-80`) a connection the server ended or reset.
+      LogLine(kHttpsLogSource, LogWarning) << "The TLS session ended without close_notify: " << read;
       return std::nullopt;
     }
   }

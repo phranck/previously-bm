@@ -38,6 +38,7 @@ using prvsly::fetch::Ipv4Address;
 using prvsly::fetch::kHttpsPort;
 using prvsly::fetch::kRedirectsMax;
 using prvsly::fetch::NoTransport;
+using prvsly::fetch::OutcomeName;
 using prvsly::fetch::Transport;
 using prvsly::test::Check;
 
@@ -314,9 +315,23 @@ void TestNoTransportFetchesNothing() {
   transport.Close();
 }
 
+/** @brief Checks that every outcome has a name of its own for the log. */
+void TestOutcomesHaveNames() {
+  const std::array outcomes{FetchOutcome::kDone,       FetchOutcome::kNotAllowed, FetchOutcome::kNotReady, FetchOutcome::kUnreachable,  FetchOutcome::kStatus,
+                            FetchOutcome::kUnreadable, FetchOutcome::kTooLong,    FetchOutcome::kStopped,  FetchOutcome::kRedirectLoop};
+  std::vector<std::string_view> names;
+  for (const FetchOutcome outcome : outcomes) {
+    names.push_back(OutcomeName(outcome));
+  }
+  std::ranges::sort(names);
+  Check(std::ranges::adjacent_find(names) == names.end() && std::ranges::none_of(names, [](std::string_view name) { return name.empty(); }), kName, "each outcome has a name, and no two share one");
+  Check(OutcomeName(FetchOutcome::kUnreachable) == "unreachable", kName, "an outcome is named after its enumerator");
+}
+
 }  // namespace
 
 int main() {
+  TestOutcomesHaveNames();
   TestARefusedAddressAsksNothing();
   TestAnAllowedAddressIsFetched();
   TestRedirectsGoOnlyToAllowedHosts();

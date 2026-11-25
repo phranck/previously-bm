@@ -26,6 +26,9 @@ constexpr std::string_view kStepSystem = "system";          ///< The one step of
 constexpr std::string_view kDoingFetching = "fetching";     ///< What the step does while the archive arrives, which the page says as `installer.doing.fetching`.
 constexpr std::string_view kDoingUnpacking = "unpacking";   ///< What it does while the disk is unpacked, `installer.doing.unpacking`.
 constexpr std::string_view kLogFetched = "fetched";         ///< What the log line says of an archive that was taken.
+constexpr std::string_view kLogNoFile = "no file";          ///< What the log line says ended the fetch where the archive's file did not open, so nothing was asked.
+constexpr std::string_view kLogStored = "on the card";      ///< What the log line says where every byte that arrived was written and the file closed.
+constexpr std::string_view kLogNotStored = "not on the card";  ///< What it says where the card took less, the file did not close, or it never opened.
 
 /**
  * @brief Bytes as the characters the store reads and writes.
@@ -227,7 +230,9 @@ void SystemFetch::Work() {
   const KnownSystem &system = *m_Record.system;
   fetch::Transport &transport = m_Fetching.transport != nullptr ? *m_Fetching.transport : m_NoTransport;
   JobFailure failure = JobFailure::OfSystem(kReasonCannotFetch);
-  int status = 0;
+  fetch::FetchResult result{};
+  std::string_view ended = kLogNoFile;
+  bool stored = false;
   if (m_pStore->OpenTarget(m_Archive.View())) {
     m_Record.changed = true;
     crypto::Sha1 digest;
@@ -237,19 +242,21 @@ void SystemFetch::Work() {
                                       .accept = {},
                                       .most_bytes = system.archive_bytes,
                                       .silence_seconds = kSystemFetchSilenceSeconds};
-    const fetch::FetchResult result = fetch::Fetch(transport, request, sink);
-    status = result.status;
+    result = fetch::Fetch(transport, request, sink);
     const bool flushed = sink.Flush();
     const bool closed = m_pStore->CloseCopy();
     const bool whole = result.outcome == fetch::FetchOutcome::kDone;
+    ended = fetch::OutcomeName(result.outcome);
+    stored = flushed && closed;
     if (result.outcome == fetch::FetchOutcome::kTooLong || (whole && (result.bytes != system.archive_bytes || !HasDigest(digest, system.digest)))) {
       failure = JobFailure::OfSystem(kReasonNotWhatWasExpected);
-    } else if (whole && flushed && closed) {
+    } else if (whole && stored) {
       failure = JobFailure{};
     }
   }
   TextLine line;
-  line << "System fetch of " << system.identifier << " from archive.org: status " << status << ", " << (failure.reason.empty() ? kLogFetched : failure.reason);
+  line << "System fetch of " << system.identifier << " from archive.org: status " << result.status << ", " << ended << " after " << result.bytes << " of " << system.archive_bytes
+       << " bytes, " << (stored ? kLogStored : kLogNotStored) << ", " << (failure.reason.empty() ? kLogFetched : failure.reason);
   Log(line.View());
   m_Fetched = failure;
   m_Phase = Phase::kFetched;

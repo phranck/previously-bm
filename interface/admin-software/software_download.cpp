@@ -12,7 +12,7 @@
 #include "interface/admin-crypto/sha256.hpp"
 #include "interface/admin-fetch/web_address.hpp"
 #include "interface/admin-frame/answer.hpp"
-#include "interface/admin-software/archive_hosts.hpp"
+#include "interface/admin-fetch/archive_hosts.hpp"
 #include "interface/admin-software/software_reasons.hpp"
 
 #include <algorithm>
@@ -120,7 +120,7 @@ private:
 /** @brief The hosts a download may reach. */
 struct DownloadHosts {
   bool allowed = false;                   ///< Whether the address is an https address at all; `false` by default.
-  bool archive = false;                   ///< Whether it is on archive.org, which allows `kArchiveHosts`; `false` by default.
+  bool archive = false;                   ///< Whether it is on archive.org, which allows `fetch::kArchiveHosts`; `false` by default.
   std::array<fetch::AllowedHost, 1> own{};  ///< Its own host alone, for any other address; empty by default.
   std::string host{};                     ///< The host's name, which `own` views; empty by default.
 };
@@ -137,7 +137,7 @@ DownloadHosts HostsFor(std::string_view address) {
     return hosts;
   }
   hosts.allowed = true;
-  hosts.archive = IsArchiveHost(parts->host);
+  hosts.archive = fetch::IsArchiveHost(parts->host);
   hosts.host = std::move(parts->host);
   return hosts;
 }
@@ -235,7 +235,7 @@ DownloadReport SoftwareDownloads::Run(fetch::Transport &transport) {
   const std::string written = kept + std::string{kPartSuffix};
   DownloadHosts hosts = HostsFor(m_Entry.address);
   hosts.own.front() = fetch::AllowedHost{.name = hosts.host, .below = false};
-  const std::span<const fetch::AllowedHost> allowed = hosts.archive ? std::span<const fetch::AllowedHost>{kArchiveHosts} : std::span<const fetch::AllowedHost>{hosts.own};
+  const std::span<const fetch::AllowedHost> allowed = hosts.archive ? std::span<const fetch::AllowedHost>{fetch::kArchiveHosts} : std::span<const fetch::AllowedHost>{hosts.own};
 
   DownloadTold outcome = Told(kReasonDownloadFailed, m_Entry);
   DownloadReport report{.host = hosts.host, .status = 0, .outcome = {}};

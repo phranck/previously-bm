@@ -17,7 +17,7 @@
 #include "interface/admin-http/query.hpp"
 #include "interface/admin-json/json_reader.hpp"
 #include "interface/admin-json/json_values.hpp"
-#include "interface/admin-software/archive_hosts.hpp"
+#include "interface/admin-fetch/archive_hosts.hpp"
 #include "interface/admin-software/plain_text.hpp"
 #include "interface/admin-software/software_catalog.hpp"
 #include "interface/admin-software/software_covers.hpp"
@@ -191,7 +191,7 @@ struct Fetched {
 Fetched FetchFromArchive(fetch::Transport &transport, std::string_view address, std::uint64_t most_bytes) {
   KeptBody sink;
   const fetch::FetchRequest request{
-      .address = address, .hosts = kArchiveHosts, .accept = kLookupAccept, .most_bytes = most_bytes, .silence_seconds = kLookupSilenceSeconds};
+      .address = address, .hosts = fetch::kArchiveHosts, .accept = kLookupAccept, .most_bytes = most_bytes, .silence_seconds = kLookupSilenceSeconds};
   Fetched fetched{.result = fetch::Fetch(transport, request, sink)};
   fetched.body = std::move(sink.bytes);
   return fetched;

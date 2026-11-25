@@ -10,7 +10,7 @@
  * is matched against the item's own list rather than used as given, so
  * nothing typed into the address reaches a request but the item's
  * identifier. Every request goes through `fetch::Fetch()` to the archive's
- * hosts only (`kArchiveHosts`) and carries no cookie and no credential.
+ * hosts only (`fetch::kArchiveHosts`) and carries no cookie and no credential.
  *
  * The metadata is read with the admin's strict JSON reader, which refuses a
  * duplicate key, more than `json::kDepthMax` levels and more than

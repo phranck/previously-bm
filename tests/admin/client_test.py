@@ -380,7 +380,7 @@ def case_the_pi_says_how_the_board_is_doing(machine):
     pi = answer.json()
     expect_members(pi, (("version", text), ("model", lambda v: null_or(text, v)), ("board", lambda v: v is None or v in BOARDS), ("uptime_seconds", whole),
                         ("temperature_c", lambda v: null_or(number, v)), ("temperature_limit_c", whole), ("throttling", lambda v: True),
-                        ("emulator", lambda v: True), ("crashes", lambda v: v is None), ("sound", lambda v: True), ("disk", lambda v: True),
+                        ("supply_v", lambda v: null_or(number, v)), ("emulator", lambda v: True), ("crashes", lambda v: v is None), ("sound", lambda v: True), ("disk", lambda v: True),
                         ("memory", lambda v: True)), "the board")
     if pi["sound"] is not None:
         expect_members(pi["sound"], (("output", lambda v: v in SOUND_OUTPUTS), ("name", text)), "sound")

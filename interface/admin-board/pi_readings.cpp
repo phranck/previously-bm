@@ -27,6 +27,7 @@ constexpr std::string_view kKeyThrottling = "throttling";                ///< Th
 constexpr std::string_view kKeyRaw = "raw";                              ///< In the throttling: the firmware's bits as a number.
 constexpr std::string_view kKeyNow = "now";                              ///< In the throttling: the causes that are happening now.
 constexpr std::string_view kKeySinceBoot = "since_boot";                 ///< In the throttling: the causes that have happened since the board started.
+constexpr std::string_view kKeySupply = "supply_v";                      ///< The member that gives the supply voltage; `null` where the board cannot measure it.
 constexpr std::string_view kKeyCrashes = "crashes";                      ///< The member that would give how often the emulator ended badly; always `null` here.
 constexpr std::string_view kKeySound = "sound";                          ///< The member that gives the sound output playing; `null` where the board has no sound to tell.
 constexpr std::string_view kKeyOutput = "output";                        ///< In the sound: which output plays, one of `kOutputUsb`, `kOutputHdmi`, `kOutputJack` and `kOutputNone`.
@@ -196,6 +197,7 @@ PiReadings ReadPi(const Platform &platform, const BoardSource &board) {
           .uptime_seconds = facts.uptime_seconds,
           .temperature_celsius = board.TemperatureCelsius(),
           .throttled = board.Throttled(),
+          .supply_volts = board.SupplyVolts(),
           .emulator = board.Emulator(),
           .disk = board.Disk(),
           .memory = board.Memory(),
@@ -221,6 +223,12 @@ void WritePi(json::Writer &body, const PiReadings &readings) {
   body.Key(kKeyTemperatureLimit);
   body.Integer(kTemperatureLimitCelsius);
   WriteThrottling(body, readings.throttled);
+  body.Key(kKeySupply);
+  if (readings.supply_volts) {
+    body.Decimal(*readings.supply_volts, kSupplyPlaces);
+  } else {
+    body.Null();
+  }
   WriteEmulator(body, readings.emulator);
   body.Key(kKeyCrashes);
   body.Null();

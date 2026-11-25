@@ -373,6 +373,18 @@ void TestAlreadyThere() {
   Check(again.Start(AnEntry()).reason == prvsly::admin::kReasonDownloadAlreadyThere, kName, "an image already there is not downloaded again");
 }
 
+/** @brief An image removed from the store no longer counts as downloaded, so it can be downloaded again, as a test build's `POST /api/test/remove-disc` relies on. */
+void TestARemovedImageCanComeAgain() {
+  MemoryDiscStore store;
+  MemoryTransport transport;
+  transport.answers[std::string{kAddress}] = OkResponse(Body());
+  static_cast<void>(Downloaded(*RoomyStore(store), transport, AnEntry()));
+  Check(store.Remove(kImageName) == prvsly::admin::DiscRemoval::kRemoved && store.Names().empty(), kName, "a kept image is removed");
+  Check(store.Remove(kImageName) == prvsly::admin::DiscRemoval::kAbsent, kName, "an image that is not there is absent");
+  SoftwareDownloads again(store);
+  Check(!again.Downloaded(AnEntry()) && again.Start(AnEntry()).reason == prvsly::admin::kReasonDownloadStarted, kName, "a removed image can be downloaded again");
+}
+
 /** @brief `test_one_download_runs_at_a_time`. */
 void TestOneAtATime() {
   MemoryDiscStore store;
@@ -429,6 +441,7 @@ int main() {
   TestTheHostsItMayReach();
   TestRefusedBeforeAsking();
   TestAlreadyThere();
+  TestARemovedImageCanComeAgain();
   TestOneAtATime();
   TestNoRoom();
   TestLeftoversAreCleared();

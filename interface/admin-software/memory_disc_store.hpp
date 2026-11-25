@@ -105,14 +105,9 @@ public:
   /**
    * @brief Deletes a file.
    * @param name Its name.
-   * @return `kFailed` where `fail_remove` is set; `kRemoved` where a file of that name was kept; `kAbsent` otherwise.
+   * @return `kRemoved` where a file of that name was kept; `kAbsent` otherwise.
    */
-  [[nodiscard]] DiscRemoval Remove(std::string_view name) override {
-    if (fail_remove) {
-      return DiscRemoval::kFailed;
-    }
-    return files.erase(std::string{name}) > 0 ? DiscRemoval::kRemoved : DiscRemoval::kAbsent;
-  }
+  [[nodiscard]] DiscRemoval Remove(std::string_view name) override { return files.erase(std::string{name}) > 0 ? DiscRemoval::kRemoved : DiscRemoval::kAbsent; }
 
   /**
    * @brief The names of the files kept.
@@ -130,7 +125,6 @@ public:
   std::optional<std::uint64_t> room{};                                     ///< What `Room()` says; none by default, which cannot be told.
   bool fail_begin = false;                                                 ///< Whether `Begin()` fails; `false` by default.
   bool fail_write = false;                                                 ///< Whether `Write()` fails; `false` by default.
-  bool fail_remove = false;                                                ///< Whether `Remove()` fails; `false` by default.
 
 private:
   std::string m_Open{};  ///< The name of the file open; empty where none is, and at the start.

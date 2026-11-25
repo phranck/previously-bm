@@ -64,8 +64,8 @@
 #define PRVSLY_LOGGING_OFF "off"
 /** The serial port: `"uart"`. */
 #define PRVSLY_LOGGING_UART "uart"
-/** The serial port and the file `/previously.log` on the SD card: `"file"`.
- *  The file starts with what was logged since the Pi started
+/** The file `/previously.log` on the SD card, and not the serial port:
+ *  `"file"`. The file starts with what was logged since the Pi started
  *  (`Kernel::SetLogDestination`). */
 #define PRVSLY_LOGGING_FILE "file"
 /** Without the setting: `PRVSLY_LOGGING_OFF`. */

@@ -198,8 +198,8 @@ public:
    * @brief Changes where the log goes, as `StartConsole()` reads it from
    *        `enable_logging`.
    * @param destination `PRVSLY_LOG_OFF`, `0`, nowhere; `PRVSLY_LOG_UART`, `1`,
-   *        the serial port; `PRVSLY_LOG_FILE`, `2`, the serial port and
-   *        `/previously.log`. Any other value changes nothing. Switching to
+   *        the serial port; `PRVSLY_LOG_FILE`, `2`, `/previously.log`
+   *        only. Any other value changes nothing. Switching to
    *        the file copies what Circle's logger held since the Pi started
    *        into it, once, `512` bytes at a time (`kLogCopyBytes`).
    * @return `true` once the log goes there; `false` for any other value, or
@@ -368,9 +368,9 @@ private:
   /**
    * @brief Sends the log where the settings say, and starts stdio on it.
    *
-   * Until here the log went to the serial port: `enable_logging=file` adds
-   * the file, `uart` leaves it, and any other value, the default `off`
-   * among them, turns it off.
+   * Until here the log went to the serial port: `enable_logging=file` sends
+   * it to the file instead, `uart` leaves it, and any other value, the
+   * default `off` among them, turns it off.
    *
    * @return `false` if stdio didn't start, which is logged.
    */

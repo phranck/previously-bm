@@ -36,7 +36,7 @@ extern "C" {
  *  Pi starts, until the kernel has read `enable_logging`, and with
  *  `enable_logging=uart` after that. */
 #define PRVSLY_LOG_UART 1
-/** The serial port and the file `/previously.log` on the SD card
+/** The file `/previously.log` on the SD card, and not the serial port
  *  (`kLogFilePath` in `boards/raspberry-pi/log/log_device.hpp`): `2`, for
  *  `enable_logging=file`. As the log turns to it, the file takes what
  *  Circle's logger has held since the Pi started

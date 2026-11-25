@@ -16,13 +16,45 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_DISKS_DISK_RELEASE_HPP_
 #define PRVSLY_INTERFACE_ADMIN_DISKS_DISK_RELEASE_HPP_
 
+#include "core/next/next_ufs.hpp"
 #include "interface/admin-disks/disk_store.hpp"
 #include "interface/admin-disks/known_systems.hpp"
 
 #include <cstddef>
+#include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace prvsly::admin {
+
+/** @brief A disk image on the card, read through the store and never written, as `next::FindNextFile()` reads one. */
+class CardImage final : public next::ImageStorage {
+public:
+  /**
+   * @brief The image at a path.
+   * @param store The card; it outlives the image.
+   * @param path The image's path; it outlives the image.
+   */
+  CardImage(DiskStore &store, std::string_view path) : m_pStore(&store), m_Path(path) {}
+
+  /**
+   * @brief Reads bytes of the image with a handle of its own (`DiskStore::ReadAt()`).
+   * @param offset Where they start.
+   * @param out Where they go.
+   * @return `true` once @p out is filled; `false` if the image ends before that or cannot be read.
+   */
+  [[nodiscard]] bool Read(std::uint64_t offset, std::span<std::byte> out) override;
+
+  /**
+   * @brief Refuses every write, because the admin only looks into the image.
+   * @return `false`, and the image is left as it is.
+   */
+  [[nodiscard]] bool Write(std::uint64_t /*offset*/, std::span<const std::byte> /*data*/) override;
+
+private:
+  DiskStore *m_pStore;      ///< The card; never null.
+  std::string_view m_Path;  ///< The image's path.
+};
 
 /// The file whose first line names a NeXT disk's release:
 /// `/usr/lib/NextStep/software_version`, the same on every release the table

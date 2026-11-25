@@ -470,7 +470,11 @@ public:
   /** @brief Whether a system is there. @return What `here` holds. */
   [[nodiscard]] bool AnySystemHere() override { return here; }
 
-  bool here = false;  ///< Whether a system's disk is on the machine; `false` by default.
+  /** @brief The system booted, which the status does not read. @return What `booted` holds. */
+  [[nodiscard]] std::optional<std::string_view> BootedSystem() override { return booted; }
+
+  bool here = false;                           ///< Whether a system's disk is on the machine; `false` by default.
+  std::optional<std::string_view> booted;      ///< The system the machine boots; none by default.
 };
 
 /// When the test's `previous.cfg` was written: `1790000000`, seconds since 1970 UTC, a moment in 2026.

@@ -341,6 +341,21 @@ void TestWhetherASystemIsOnTheCard() {
   Check(crowded.routes.AnySystemHere(), kName, "a system past what one listing holds is found by its name");
 }
 
+void TestTheSystemTheMachineBoots() {
+  Rig empty;
+  Check(!empty.routes.BootedSystem(), kName, "a machine whose drives hold no disk boots no system");
+  Rig rig;
+  rig.Fill();
+  Check(rig.routes.BootedSystem() == "nextstep-3.3", kName, "the disk of the first drive is a known system's, which is the one booted");
+  rig.store.slots.at(0).image.Set(kDisk42);
+  Check(rig.routes.BootedSystem() == "openstep-4.2", kName, "and so is one in its archive's folder");
+  rig.store.Put(kOtherDisk, "blank");
+  rig.store.slots.at(0).image.Set(kOtherDisk);
+  Check(!rig.routes.BootedSystem(), kName, "a disk that is no known system's boots none");
+  rig.store.slots.at(0).inserted = false;
+  Check(!rig.routes.BootedSystem(), kName, "nor does a drive that holds nothing");
+}
+
 void TestOneCopyAtATime() {
   Rig rig;
   rig.Fill();
@@ -386,6 +401,7 @@ int main() {
   TestTheTreeOfFiles();
   TestTheStateOfTheSystems();
   TestWhetherASystemIsOnTheCard();
+  TestTheSystemTheMachineBoots();
   TestOneCopyAtATime();
   TestEveryKeptBodyHeld();
   return prvsly::test::Finish();

@@ -104,6 +104,12 @@ public:
    */
   [[nodiscard]] bool AnySystemHere() override;
 
+  /**
+   * @brief The system the machine boots: the one of `kKnownSystems` whose disk (`DiskOf()`) is the image of the first drive that holds a disk (`BootingImage()`), as `GET /api/setup` answers `booted` for each (`setup_fields.cpp`).
+   * @return Its identifier, from `kKnownSystems`; none if no drive holds a disk, or the disk is no known system's.
+   */
+  [[nodiscard]] std::optional<std::string_view> BootedSystem() override;
+
 private:
   /** @brief What an outcome says: its reason and the values it names. */
   struct Told {

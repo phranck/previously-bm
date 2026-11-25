@@ -182,6 +182,21 @@ void DiskRoutes::WriteFolders(json::Writer &entries) { WriteFileFolders(entries,
 
 bool DiskRoutes::AnySystemHere() { return AnySystemOnCard(*m_pStore, m_Listings); }
 
+std::optional<std::string_view> DiskRoutes::BootedSystem() {
+  const Slots slots = m_pStore->ReadSlots();
+  const std::string_view booting = BootingImage(slots);
+  if (booting.empty()) {
+    return std::nullopt;
+  }
+  for (const KnownSystem &system : kKnownSystems) {
+    const std::optional<TextLine> disk = DiskOf(*m_pStore, system, m_Listings.systems);
+    if (disk && disk->View() == booting) {
+      return system.identifier;
+    }
+  }
+  return std::nullopt;
+}
+
 void DiskRoutes::ShowSetup(Answer &answer) {
   JsonBody *body = TakeBody(answer);
   if (body == nullptr) {

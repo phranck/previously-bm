@@ -10,6 +10,7 @@
 #include "core/memory/span_at.hpp"
 #include "interface/admin-disks/card_layout.hpp"
 #include "interface/admin-disks/card_name.hpp"
+#include "interface/admin-disks/disk_release.hpp"
 #include "interface/admin-disks/disk_reasons.hpp"
 #include "interface/admin-disks/files_tree.hpp"
 #include "interface/admin-disks/known_systems.hpp"
@@ -187,6 +188,9 @@ std::optional<std::string_view> DiskRoutes::BootedSystem() {
   const std::string_view booting = BootingImage(slots);
   if (booting.empty()) {
     return std::nullopt;
+  }
+  if (const KnownSystem *held = SystemOnDisk(*m_pStore, booting)) {
+    return held->identifier;
   }
   for (const KnownSystem &system : kKnownSystems) {
     const std::optional<TextLine> disk = DiskOf(*m_pStore, system, m_Listings.systems);

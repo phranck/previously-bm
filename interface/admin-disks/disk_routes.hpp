@@ -105,8 +105,8 @@ public:
   [[nodiscard]] bool AnySystemHere() override;
 
   /**
-   * @brief The system the machine boots: the one of `kKnownSystems` whose disk (`DiskOf()`) is the image of the first drive that holds a disk (`BootingImage()`), as `GET /api/setup` answers `booted` for each (`setup_fields.cpp`).
-   * @return Its identifier, from `kKnownSystems`; none if no drive holds a disk, or the disk is no known system's.
+   * @brief The system the machine boots, whatever its disk is named: the one of `kKnownSystems` whose release the version file of the first drive's disk names (`BootingImage()`, `SystemOnDisk()`), or else the one whose disk by name (`DiskOf()`) that image is.
+   * @return Its identifier, from `kKnownSystems`; none if no drive holds a disk, or the disk is no known system's by either.
    */
   [[nodiscard]] std::optional<std::string_view> BootedSystem() override;
 

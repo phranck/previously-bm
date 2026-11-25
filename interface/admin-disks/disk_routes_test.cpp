@@ -12,6 +12,7 @@
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
+#include "core/next/memory_next_image.hpp"
 #include "core/next/next_folder.hpp"
 #include "core/testing/check.hpp"
 #include "interface/admin-disks/disk_routes.hpp"
@@ -61,10 +62,50 @@ constexpr std::string_view kDisk42 = "/disks/Openstep 4.2 HD Image With Previous
 constexpr std::string_view kDisc = "/disks/discs/developer.iso";
 /// A disk on the card that is no known system's: `/disks/blank.dd`.
 constexpr std::string_view kOtherDisk = "/disks/blank.dd";
+/// A disk copied onto the card under a name of the user's: `/disks/nextstep-3.3.img`, as the test Pis boot it.
+constexpr std::string_view kCopiedDisk = "/disks/nextstep-3.3.img";
+/// A disk taken out of its archive's folder and put into the disks folder as it is: `/disks/OS42_2GB.dd`.
+constexpr std::string_view kMovedDisk = "/disks/OS42_2GB.dd";
+/// What `/usr/lib/NextStep/software_version` holds on NeXTSTEP 3.3's disk.
+constexpr std::string_view kVersion33 = "3.3\nLightning9I\n";
+/// What it holds on OPENSTEP 4.2's disk.
+constexpr std::string_view kVersion42 = "OPENSTEP 4.2 for Mach\nLantern5V\n";
 constexpr double kNow = 50.0;
 constexpr int kTicksMax = 100;
 /// What the setup says the rig's two sets offer: no terminal, and no `POST /api/setup`, since the disks have its `GET` alone.
 constexpr std::string_view kNeitherCapability = R"("capabilities":{"terminal":false,"setup":false})";
+
+/**
+ * @brief A NeXT disk image whose root holds `/usr/lib/NextStep/software_version`.
+ * @param version What the file holds.
+ * @return The image's bytes.
+ */
+std::string NextDiskHolding(std::string_view version) {
+  using prvsly::next::kTestDirectoryBytes;
+  using prvsly::next::kTestDirectoryMode;
+  using prvsly::next::kTestRootInode;
+  constexpr std::uint32_t kUsrInode = 3;
+  constexpr std::uint32_t kLibInode = 4;
+  constexpr std::uint32_t kNextStepInode = 5;
+  constexpr std::uint32_t kVersionInode = 6;
+  constexpr std::uint32_t kRootFragment = 32;
+  constexpr std::uint32_t kUsrFragment = 33;
+  constexpr std::uint32_t kLibFragment = 34;
+  constexpr std::uint32_t kNextStepFragment = 35;
+  constexpr std::uint32_t kVersionFragment = 40;
+  prvsly::next::MemoryNextImage image;
+  prvsly::next::PutTestLabelAndSuperblock(image);
+  prvsly::next::PutTestInode(image, kTestRootInode, kTestDirectoryMode, kTestDirectoryBytes, kRootFragment);
+  prvsly::next::PutTestDirectory(image, kRootFragment, {{kTestRootInode, "."}, {kTestRootInode, ".."}, {kUsrInode, "usr"}});
+  prvsly::next::PutTestInode(image, kUsrInode, kTestDirectoryMode, kTestDirectoryBytes, kUsrFragment);
+  prvsly::next::PutTestDirectory(image, kUsrFragment, {{kUsrInode, "."}, {kTestRootInode, ".."}, {kLibInode, "lib"}});
+  prvsly::next::PutTestInode(image, kLibInode, kTestDirectoryMode, kTestDirectoryBytes, kLibFragment);
+  prvsly::next::PutTestDirectory(image, kLibFragment, {{kLibInode, "."}, {kUsrInode, ".."}, {kNextStepInode, "NextStep"}});
+  prvsly::next::PutTestInode(image, kNextStepInode, kTestDirectoryMode, kTestDirectoryBytes, kNextStepFragment);
+  prvsly::next::PutTestDirectory(image, kNextStepFragment, {{kNextStepInode, "."}, {kLibInode, ".."}, {kVersionInode, "software_version"}});
+  prvsly::next::PutTestFile(image, kVersionInode, kVersionFragment, version);
+  return image.Text();
+}
 
 /** @brief An answer, its status, its reason and its whole body. */
 struct Served {
@@ -356,6 +397,25 @@ void TestTheSystemTheMachineBoots() {
   Check(!rig.routes.BootedSystem(), kName, "nor does a drive that holds nothing");
 }
 
+void TestTheSystemADiskHoldsWhateverItsName() {
+  Rig rig;
+  rig.store.Put(kCopiedDisk, NextDiskHolding(kVersion33));
+  rig.store.slots.at(0) = {.device = prvsly::next::ScsiDevice::HardDisk, .inserted = true, .write_protected = false, .image = {}};
+  rig.store.slots.at(0).image.Set(kCopiedDisk);
+  Check(rig.routes.BootedSystem() == "nextstep-3.3", kName, "a disk under a name of the user's is the system its version file names");
+  rig.store.Put(kMovedDisk, NextDiskHolding(kVersion42));
+  rig.store.slots.at(0).image.Set(kMovedDisk);
+  Check(rig.routes.BootedSystem() == "openstep-4.2", kName, "and so is one moved out of its archive's folder");
+  rig.store.Put(kDisk33, NextDiskHolding(kVersion42));
+  rig.store.slots.at(0).image.Set(kDisk33);
+  Check(rig.routes.BootedSystem() == "openstep-4.2", kName, "what the disk holds counts before its name");
+  rig.store.Put(kOtherDisk, NextDiskHolding("5.0\n"));
+  rig.store.slots.at(0).image.Set(kOtherDisk);
+  Check(!rig.routes.BootedSystem(), kName, "a disk whose release is no known system's boots none");
+  const auto files = rig.Serve(Method::kGet, "/api/files");
+  Check(files->status == 200, kName, "and the tree of files is still answered");
+}
+
 void TestOneCopyAtATime() {
   Rig rig;
   rig.Fill();
@@ -402,6 +462,7 @@ int main() {
   TestTheStateOfTheSystems();
   TestWhetherASystemIsOnTheCard();
   TestTheSystemTheMachineBoots();
+  TestTheSystemADiskHoldsWhateverItsName();
   TestOneCopyAtATime();
   TestEveryKeptBodyHeld();
   return prvsly::test::Finish();

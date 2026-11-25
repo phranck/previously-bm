@@ -1191,7 +1191,7 @@ class StandInSetupAdmin:
                         setup_system(LARGER_SYSTEM, 3 * FETCHED_SIZE), setup_system(FETCHED_SYSTEM, FETCHED_SIZE)]
         self.room = 10 * FETCHED_UNPACKED
         self.needs = FETCHED_UNPACKED
-        self.capabilities = {"terminal": True, "setup": True}
+        self.capabilities = {"terminal": False, "setup": [checks.FETCH_JOB]}
         self.progress = None
         self.asked = False
         self.ok = True
@@ -1322,10 +1322,10 @@ class SystemFetchCheckTest(unittest.TestCase):
         self.assertEqual(self.admin.requests, [])
 
     def test_an_admin_without_the_setup_changes_nothing(self):
-        self.admin.capabilities = {"terminal": True, "setup": False}
+        self.admin.capabilities = {"terminal": False, "setup": []}
         with self.assertRaises(checks.CheckFailed) as raised:
             checks.check_system_fetch(PI, SESSION)
-        self.assertIn("offers no setup", str(raised.exception))
+        self.assertIn("takes no fetch", str(raised.exception))
         self.assertEqual(self.admin.requests, [])
 
     def test_a_card_that_holds_every_system_changes_nothing(self):

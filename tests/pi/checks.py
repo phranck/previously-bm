@@ -645,7 +645,7 @@ REMOVE_SYSTEM_NAME_KEY = "name"
 REASON_NO_SYSTEM = "test.no-system"
 # The members of the setup's requests and answers (setup_fields.cpp, job_record.hpp, disk_routes.cpp): the job asked
 # for and its system, a system's disk on the card, its unpacked size and whether it is booted, the room needed and left, the job's record, what the
-# admin offers and whether that holds the setup, a record's end and failure, a step's part, and the disk to boot.
+# admin offers and the setup jobs it takes, a record's end and failure, a step's part, and the disk to boot.
 DO_MEMBER = "do"
 SYSTEM_MEMBER = "system"
 HERE_MEMBER = "here"
@@ -2537,8 +2537,8 @@ def fetched_and_started(host, who, system):
 def check_system_fetch(host, who):
     """The admin fetches a disk system from archive.org and the NeXT starts from it, and the Pi is as it was afterwards.
 
-    The check waits for the Workspace (wait_for_workspace()), and changes nothing where the admin offers no setup
-    (SETUP_CAPABILITY), where a job runs, where every system's disk is on the card, or where the card has less room than
+    The check waits for the Workspace (wait_for_workspace()), and changes nothing where the admin's setup takes no
+    FETCH_JOB (SETUP_CAPABILITY, the list of jobs it takes), where a job runs, where every system's disk is on the card, or where the card has less room than
     the setup needs (NEEDS_MEMBER). It keeps previous.cfg (EMULATOR_CONFIG_ROUTE), fetches the smallest system not on
     the card (system_to_fetch()) and starts the NeXT from it (fetched_and_started()). Then previous.cfg is put back, the
     Pi restarted and the disk deleted (fetched_system_restored()), and the NeXT has to show its Workspace. The line
@@ -2548,8 +2548,8 @@ def check_system_fetch(host, who):
     back to its Workspace. An error of any other kind is raised as it is once the Pi is put back."""
     wait_for_workspace(host, who)
     setup = setup_state(host)
-    if setup.get(CAPABILITIES_MEMBER, {}).get(SETUP_CAPABILITY) is not True:
-        raise CheckFailed("the admin offers no setup (%s); nothing changed" % setup.get(CAPABILITIES_MEMBER))
+    if FETCH_JOB not in setup.get(CAPABILITIES_MEMBER, {}).get(SETUP_CAPABILITY, []):
+        raise CheckFailed("the admin takes no %s (%s); nothing changed" % (FETCH_JOB, setup.get(CAPABILITIES_MEMBER)))
     if job_running(setup.get(PROGRESS_MEMBER)):
         raise CheckFailed("a job runs already: %s; nothing changed" % setup[PROGRESS_MEMBER])
     system = system_to_fetch(setup[SYSTEMS_MEMBER])

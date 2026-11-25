@@ -21,6 +21,7 @@
 #include "interface/admin-software/software_reasons.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <memory>
 #include <utility>
 

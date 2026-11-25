@@ -26,6 +26,9 @@ namespace prvsly::http {
 /// The status of an answer that worked: `200`.
 inline constexpr int kStatusOk = 200;
 
+/// The status of an answer without content, which has no body: `204`. The HTTPS client (`interface/admin-fetch/response_reader.hpp`) reads no body after it.
+inline constexpr int kStatusNoContent = 204;
+
 /// The status of a file the browser already holds, answered without the file: `304`.
 inline constexpr int kStatusNotModified = 304;
 

@@ -8,7 +8,9 @@ admin-password check's keys, the passwords it draws, its steps through the
 F12 menu and over HTTP and the Pi's own password set back after each of them
 that fails, the arm-boost check's reading and turning of config.txt's boost
 line, its reading of the ARM's clock from the log, and its config.txt put back
-after a step that fails, waiting on the
+after a step that fails, the software-download check's reading of the catalog,
+the lookup's answer, the download's state and the tree, and its catalog and
+previous.cfg put back after a step that fails, waiting on the
 stream of state events for the NeXT and
 for what NeXTSTEP shows, waiting for NeXTSTEP to be quiet, shutting NeXTSTEP
 down from its Power panel, switching the NeXT on, keeping the lease through a
@@ -41,6 +43,7 @@ import tempfile
 import time
 import unittest
 import unittest.mock
+import urllib.parse
 
 import checks
 import events
@@ -850,6 +853,280 @@ class ArmBoostCheckTest(unittest.TestCase):
             checks.check_arm_boost(PI, SESSION)
         turned.assert_not_called()
         self.assertIn("nothing changed", str(raised.exception))
+
+
+# The digest of the catalog's disc in the software-download tests: 40 lowercase hexadecimal digits.
+DISC_DIGEST = "268c6605" + "0" * 32
+# The size of that disc in bytes, the shipped Developer CD's: `403111936`.
+DISC_SIZE = 403111936
+# The identifier of that disc in the catalog.
+DISC_IDENTIFIER = "nextstep-3.3-developer"
+# The identifier of a smaller disc beside it.
+SMALL_DISC_IDENTIFIER = "small-disc"
+# The size of the smaller disc in bytes: `1000`.
+SMALL_DISC_SIZE = 1000
+# The system the stand-in Pi boots.
+BOOTED_SYSTEM = "nextstep-3.3"
+# The group of every entry of the stand-in catalog.
+SOFTWARE_GROUP = "operating-systems"
+# What the stand-in Pi's previous.cfg holds.
+EMULATOR_CONFIG = b"[System]\nnMachineType = 3\n"
+
+
+def catalog_entry(identifier, size, kind=checks.DISC_KIND, downloaded=False, address=checks.LOOKUP_ADDRESS):
+    """An entry of an answer of checks.SOFTWARE_ROUTE: IDENTIFIER of SIZE bytes and KIND at ADDRESS, shipped, with
+    DISC_DIGEST, and DOWNLOADED."""
+    return {"identifier": identifier, "name": identifier, "description": "", "group": SOFTWARE_GROUP, "version": "",
+            "systems": [BOOTED_SYSTEM], "address": address, "size": size, "algorithm": checks.SHA1_ALGORITHM,
+            "digest": DISC_DIGEST, "kind": kind, "cover": "", "origin": "shipped", "downloaded": downloaded}
+
+
+def lookup_answer(size=DISC_SIZE, digest=DISC_DIGEST, reason=checks.LOOKUP_FOUND):
+    """An answer of checks.SOFTWARE_LOOKUP_ROUTE to checks.LOOKUP_ADDRESS with REASON, SIZE and DIGEST."""
+    return {"ok": reason == checks.LOOKUP_FOUND, "reason": reason,
+            "fields": {"name": "NeXTSTEP 3.3 Developer", "address": checks.LOOKUP_ADDRESS, "kind": checks.DISC_KIND,
+                       "algorithm": checks.SHA1_ALGORITHM, "size": size, "digest": digest},
+            "page": "https://archive.org/details/NeXTSTEP33CISC"}
+
+
+class SoftwareHelpersTest(unittest.TestCase):
+    """The software-download check's reading of the catalog, the lookup's answer, the download's state and the tree."""
+
+    def test_the_smallest_disc_not_downloaded_is_taken(self):
+        entries = [catalog_entry(DISC_IDENTIFIER, DISC_SIZE), catalog_entry(SMALL_DISC_IDENTIFIER, SMALL_DISC_SIZE),
+                   catalog_entry("downloaded", 1, downloaded=True), catalog_entry("a-file", 1, kind="file")]
+        self.assertEqual(checks.smallest_disc(entries)["identifier"], SMALL_DISC_IDENTIFIER)
+
+    def test_no_disc_left_is_none(self):
+        self.assertIsNone(checks.smallest_disc([catalog_entry(DISC_IDENTIFIER, DISC_SIZE, downloaded=True)]))
+
+    def test_a_found_lookup_holds(self):
+        self.assertEqual(checks.lookup_problems(lookup_answer(), checks.LOOKUP_ADDRESS), [])
+
+    def test_a_lookup_that_found_nothing_says_its_reason(self):
+        self.assertEqual(checks.lookup_problems(lookup_answer(reason="lookup.choose"), checks.LOOKUP_ADDRESS),
+                         ["the lookup answered lookup.choose rather than lookup.found"])
+
+    def test_a_lookup_with_a_short_digest_and_no_size_fails(self):
+        answer = lookup_answer(size=0, digest="268c")
+        self.assertEqual(checks.lookup_problems(answer, checks.LOOKUP_ADDRESS),
+                         ["its size is 0", "its digest is 268c"])
+
+    def test_a_lookup_is_held_against_the_catalog_of_its_address(self):
+        entries = [catalog_entry(DISC_IDENTIFIER, DISC_SIZE)]
+        self.assertEqual(checks.lookup_against_catalog(lookup_answer()["fields"], entries), [])
+        self.assertEqual(checks.lookup_against_catalog(lookup_answer(size=1)["fields"], entries),
+                         ["its size is 1, the catalog's 403111936"])
+
+    def test_a_lookup_of_an_address_the_catalog_lacks_has_nothing_to_differ(self):
+        entries = [catalog_entry(DISC_IDENTIFIER, DISC_SIZE, address="https://archive.org/download/other/other.iso")]
+        self.assertEqual(checks.lookup_against_catalog(lookup_answer(size=1)["fields"], entries), [])
+
+    def test_a_download_has_an_outcome_only_once_it_ended(self):
+        outcome = {"reason": checks.DOWNLOAD_FINISHED, "name": DISC_IDENTIFIER}
+        ended = {"entry": DISC_IDENTIFIER, "done": DISC_SIZE, "of": DISC_SIZE, "running": False, "outcome": outcome}
+        self.assertEqual(checks.download_outcome(ended, DISC_IDENTIFIER), outcome)
+        self.assertIsNone(checks.download_outcome(dict(ended, running=True, outcome=None), DISC_IDENTIFIER))
+        self.assertIsNone(checks.download_outcome(ended, SMALL_DISC_IDENTIFIER))
+        self.assertIsNone(checks.download_outcome(None, DISC_IDENTIFIER))
+
+    def test_a_download_is_waited_for_at_the_least_speed_and_the_slack(self):
+        self.assertEqual(checks.download_wait_seconds(checks.DOWNLOAD_BYTES_PER_SECOND_LEAST + 1),
+                         2 + checks.DOWNLOAD_WAIT_SLACK_SECONDS)
+
+    def test_the_tree_shows_an_image_at_any_depth(self):
+        path = checks.disc_image_path(DISC_IDENTIFIER)
+        tree = {"entries": [{"path": "/Disks", "entries": []},
+                            {"path": "/Discs", "entries": [{"path": path, "kind": "disc", "bytes": DISC_SIZE}]}]}
+        self.assertEqual(path, "/Discs/nextstep-3.3-developer.iso")
+        self.assertEqual(checks.tree_bytes(tree, path), DISC_SIZE)
+        self.assertIsNone(checks.tree_bytes(tree, checks.disc_image_path(SMALL_DISC_IDENTIFIER)))
+
+    def test_the_catalog_compares_without_what_is_downloaded(self):
+        before = {"entries": [catalog_entry(DISC_IDENTIFIER, DISC_SIZE)], "removed": []}
+        after = {"entries": [catalog_entry(DISC_IDENTIFIER, DISC_SIZE, downloaded=True)], "removed": []}
+        self.assertEqual(checks.catalog_difference(checks.catalog_of(before), checks.catalog_of(after)), "")
+
+    def test_the_catalog_names_what_came_went_and_changed(self):
+        before = {"entries": [catalog_entry(DISC_IDENTIFIER, DISC_SIZE), catalog_entry("gone", 1)], "removed": []}
+        after = {"entries": [catalog_entry(DISC_IDENTIFIER, 1), catalog_entry("new", 1)],
+                 "removed": [{"identifier": "gone"}]}
+        self.assertEqual(checks.catalog_difference(checks.catalog_of(before), checks.catalog_of(after)),
+                         "added new; gone gone; changed nextstep-3.3-developer; removed ['gone'] rather than []")
+
+
+class StandInSoftwareAdmin:
+    """The admin's software routes, its tree and previous.cfg as testloop.request() answers them, for the
+    software-download check: a catalog of ENTRIES, a lookup that answers LOOKUP, a download that ends with OUTCOME at
+    the first ask after the check started it (STARTED), a tree that shows each image downloaded with TREE_BYTES, or its
+    size where that is None, and a removal of an image that answers REMOVAL_STATUS where it is set. REQUESTS notes each
+    POST by its route."""
+
+    def __init__(self, entries):
+        """A Pi whose catalog lists ENTRIES and that boots BOOTED_SYSTEM."""
+        self.entries = entries
+        self.lookup = lookup_answer()
+        self.outcome = checks.DOWNLOAD_FINISHED
+        self.tree_bytes = None
+        self.config = EMULATOR_CONFIG
+        self.download = None
+        self.started = False
+        self.removal_status = None
+        self.requests = []
+
+    def listing(self):
+        """The answer of checks.SOFTWARE_ROUTE."""
+        return {"booted": BOOTED_SYSTEM, "groups": [{"identifier": SOFTWARE_GROUP, "name": "Operating Systems"}],
+                "systems": [], "entries": self.entries, "removed": [], "download": self.download, "room": None}
+
+    def remove_disc(self, path):
+        """The answer of checks.REMOVE_DISC_ROUTE at PATH: the entry whose image the query names is no longer
+        downloaded, or a refusal of REMOVAL_STATUS, or of checks.REASON_NO_DISC where no downloaded entry has that
+        image."""
+        name = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)[checks.REMOVE_DISC_NAME_KEY][0]
+        if self.removal_status is not None:
+            raise testloop.Refused("POST", path, self.removal_status, json.dumps({"reason": "test.disc-not-removed"}))
+        if not any(entry["downloaded"] and checks.disc_file_name(entry["identifier"]) == name for entry in self.entries):
+            raise testloop.Refused("POST", path, 404, json.dumps({"reason": checks.REASON_NO_DISC}))
+        self.entries = [dict(entry, downloaded=False) if checks.disc_file_name(entry["identifier"]) == name else entry
+                        for entry in self.entries]
+        return json.dumps({"ok": True}).encode()
+
+    def answer(self, host, path, data=None, method="GET", timeout=None, repeatable=None, answer_seconds=None):
+        """testloop.request(): the body PATH answers, raising testloop.Refused where the admin refuses."""
+        if method == "POST":
+            self.requests.append(path)
+        if path == checks.EMULATOR_CONFIG_ROUTE:
+            if method == "POST":
+                self.config = data
+            return self.config
+        if path == checks.FILES_ROUTE:
+            images = [{"path": checks.disc_image_path(entry["identifier"]), "kind": "disc",
+                       "bytes": entry["size"] if self.tree_bytes is None else self.tree_bytes}
+                      for entry in self.entries if entry["downloaded"]]
+            return json.dumps({"entries": [{"path": "/Discs", "entries": images}]}).encode()
+        if path == checks.SOFTWARE_LOOKUP_ROUTE:
+            return json.dumps(self.lookup).encode()
+        if path.startswith(checks.REMOVE_DISC_ROUTE + "?"):
+            return self.remove_disc(path)
+        body = json.loads(data) if data else None
+        if path == checks.SOFTWARE_DOWNLOAD_ROUTE:
+            entry = next(entry for entry in self.entries if entry["identifier"] == body["entry"])
+            self.download = {"entry": entry["identifier"], "done": 0, "of": entry["size"], "running": True,
+                             "outcome": None}
+            self.started = True
+            return json.dumps({"reason": checks.DOWNLOAD_STARTED}).encode()
+        if path == checks.SOFTWARE_REMOVE_ROUTE:
+            self.entries = [entry for entry in self.entries if entry["identifier"] != body["entry"]]
+            return json.dumps(dict(self.listing(), ok=True)).encode()
+        if path == checks.SOFTWARE_ROUTE and method == "POST":
+            added = dict(body["entry"], identifier="added-disc", origin="added", downloaded=False)
+            self.entries = self.entries + [added]
+            return json.dumps(dict(self.listing(), ok=True)).encode()
+        if self.started and self.download["running"]:
+            self.download = dict(self.download, done=self.download["of"], running=False,
+                                 outcome={"reason": self.outcome})
+            if self.outcome == checks.DOWNLOAD_FINISHED:
+                identifier = self.download["entry"]
+                self.entries = [dict(entry, downloaded=True) if entry["identifier"] == identifier else entry
+                                for entry in self.entries]
+        return json.dumps(self.listing()).encode()
+
+
+class SoftwareDownloadCheckTest(unittest.TestCase):
+    """The software-download check looks up, downloads, and puts the catalog and previous.cfg back, also where a step
+    fails. The admin is played by StandInSoftwareAdmin, and the Workspace, the lease and the notes by stand-ins."""
+
+    def setUp(self):
+        self.admin = StandInSoftwareAdmin([catalog_entry(DISC_IDENTIFIER, DISC_SIZE),
+                                           catalog_entry(SMALL_DISC_IDENTIFIER, SMALL_DISC_SIZE)])
+        self.workspaces = []
+        for module, name, value in ((testloop, "request", self.admin.answer),
+                                    (checks, "wait_for_workspace", lambda host, who: self.workspaces.append(host)),
+                                    (checks, "lease_kept", lambda host, who: contextlib.nullcontext()),
+                                    (checks, "note", lambda text: None)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def test_the_smallest_disc_downloads_and_everything_is_as_it_was(self):
+        text = checks.check_software_download(PI, SESSION)
+        self.assertIn("small-disc, 0 MB in 0 s, download.finished, size and digest checked by the admin, "
+                      "at /Discs/small-disc.iso with 1000 bytes", text)
+        self.assertIn("/Discs/small-disc.iso was removed", text)
+        self.assertIn("the catalog is as it was; previous.cfg is as it was", text)
+        self.assertIn(checks.REMOVE_DISC_ROUTE + "?name=small-disc.iso", self.admin.requests)
+        self.assertEqual(self.workspaces, [PI, PI])
+
+    def test_a_catalog_without_a_disc_downloads_the_looked_up_one_and_takes_it_out(self):
+        self.admin.entries = [catalog_entry(DISC_IDENTIFIER, DISC_SIZE, downloaded=True)]
+        text = checks.check_software_download(PI, SESSION)
+        self.assertIn("added-disc (added)", text)
+        self.assertIn("the added entry added-disc was taken out", text)
+        self.assertEqual([entry["identifier"] for entry in self.admin.entries], [DISC_IDENTIFIER])
+
+    def test_a_download_that_does_not_finish_fails_and_names_no_image(self):
+        self.admin.outcome = "download.wrong-digest"
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_software_download(PI, SESSION)
+        self.assertIn("download.wrong-digest", str(raised.exception))
+        self.assertNotIn("removed", str(raised.exception))
+        self.assertFalse(any(path.startswith(checks.REMOVE_DISC_ROUTE) for path in self.admin.requests))
+        self.assertIn("the catalog is as it was", str(raised.exception))
+
+    def test_an_image_of_another_size_in_the_tree_fails_and_names_it(self):
+        self.admin.tree_bytes = 1
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_software_download(PI, SESSION)
+        self.assertIn("with 1 bytes rather than 1000", str(raised.exception))
+        self.assertIn("/Discs/small-disc.iso was removed", str(raised.exception))
+        self.assertFalse(any(entry["downloaded"] for entry in self.admin.entries))
+
+    def test_an_image_the_card_will_not_delete_fails_the_check(self):
+        self.admin.removal_status = 503
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_software_download(PI, SESSION)
+        self.assertIn("/Discs/small-disc.iso could not be removed", str(raised.exception))
+        self.assertIn("not everything is as it was", str(raised.exception))
+
+    def test_an_image_already_gone_counts_as_removed_once_the_tree_shows_none(self):
+        clause, removed = checks.disc_removed(PI, SMALL_DISC_IDENTIFIER)
+        self.assertEqual(clause, "/Discs/small-disc.iso was removed")
+        self.assertTrue(removed)
+
+    def test_a_lookup_that_differs_from_the_catalog_downloads_nothing(self):
+        self.admin.lookup = lookup_answer(size=1)
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_software_download(PI, SESSION)
+        self.assertIn("its size is 1", str(raised.exception))
+        self.assertNotIn(checks.SOFTWARE_DOWNLOAD_ROUTE, self.admin.requests)
+
+    def test_a_changed_previous_cfg_is_written_back_after_a_failure(self):
+        self.admin.lookup = lookup_answer(reason="lookup.unreachable")
+        original = testloop.request
+
+        def changing(host, path, *arguments, **options):
+            """testloop.request(), with previous.cfg changed by the lookup."""
+            if path == checks.SOFTWARE_LOOKUP_ROUTE:
+                self.admin.config = b"changed"
+            return original(host, path, *arguments, **options)
+
+        with unittest.mock.patch.object(testloop, "request", changing), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_software_download(PI, SESSION)
+        self.assertIn("previous.cfg was written back", str(raised.exception))
+        self.assertEqual(self.admin.config, EMULATOR_CONFIG)
+
+    def test_a_download_that_runs_already_changes_nothing(self):
+        self.admin.download = {"entry": DISC_IDENTIFIER, "done": 0, "of": DISC_SIZE, "running": True, "outcome": None}
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_software_download(PI, SESSION)
+        self.assertIn("nothing changed", str(raised.exception))
+        self.assertEqual(self.admin.requests, [])
+
+    def test_it_runs_with_the_session_only_where_named(self):
+        self.assertIs(checks.SESSION_CHECKS["software-download"], checks.check_software_download)
+        self.assertNotIn("software-download", checks.DEFAULT_CHECKS)
 
 
 class AdminPasswordKeysTest(unittest.TestCase):

@@ -5,12 +5,13 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, tone, admin-password, restart, address and arm-boost run only
-where they are named: network is for a start (--starts), tone plays two tones
-through the Pi's sound, admin-password changes the admin's password for a
-while, restart takes several minutes, address changes the settings file and
-starts the Pi three times, and arm-boost changes config.txt and starts the Pi
-twice.
+order. network, tone, admin-password, restart, address, arm-boost and
+software-download run only where they are named: network is for a start
+(--starts), tone plays two tones through the Pi's sound, admin-password changes
+the admin's password for a while, restart takes several minutes, address
+changes the settings file and starts the Pi three times, arm-boost changes
+config.txt and starts the Pi twice, and software-download fetches a CD image
+from archive.org, several hundred MB, and deletes it again.
 
     network    the log since the Pi's start holding the line that says the Pi
                answers to its name and the line that says its clock is set
@@ -55,6 +56,17 @@ twice.
                again; the ARM's clock logged at each start, whose highest has
                to lie lower with arm_boost=0; config.txt is put back where a
                step failed; it needs a board that boosts
+    software-download
+               the admin's software routes: archive.org's NeXTSTEP 3.3
+               Developer CD looked up, whose answer has to name it with the
+               catalog's size and digest, and the smallest disc of the
+               catalog not on the card yet downloaded, or the looked-up one
+               added and downloaded where there is none, which has to end
+               with download.finished, the admin's own check of its size and
+               digest, and show in the Discs folder with its size; added
+               entries are then taken out and the catalog and previous.cfg
+               compared with how they were, and the image downloaded deleted
+               through the test build's route, also where a step failed
     scheduler  the yields, sleeps and waits for a set event Circle's
                scheduler took from a core other than 0 since the Pi started,
                which have to be none, with the first of them as the Pi's log
@@ -147,6 +159,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 
 import events
@@ -159,11 +172,12 @@ import kernel_build  # scripts/build, on the path testloop.py puts it on: a test
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "drag", "load", "window", "restart", "address",
-              "arm-boost", "scheduler")
-# The checks that run where none is named: all but network, tone, admin-password, restart, address and arm-boost. tone
-# plays sound on the Pi, admin-password changes the admin's password for a while, address changes the settings file and
-# starts the Pi three times, and arm-boost changes config.txt and starts the Pi twice, so each runs only where somebody
-# asks for it.
+              "arm-boost", "software-download", "scheduler")
+# The checks that run where none is named: all but network, tone, admin-password, restart, address, arm-boost and
+# software-download. tone plays sound on the Pi, admin-password changes the admin's password for a while, address
+# changes the settings file and starts the Pi three times, arm-boost changes config.txt and starts the Pi twice, and
+# software-download fetches a CD image of several hundred MB from archive.org, so each runs only where somebody asks for
+# it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -516,6 +530,95 @@ BOOST_LINE_FORMAT = "arm_boost=%s"
 CPU_CLOCK_LINE = re.compile(r"CPU clock (\d+) MHz \((\d+) to (\d+) MHz\)")
 # The ARM's clock in MHz as the kernel logs it at a start: now, lowest and highest.
 Clock = collections.namedtuple("Clock", "now lowest highest")
+
+# The software routes (kPathSoftware and the paths beside it in interface/admin-software/software_routes.cpp): the
+# catalog, a lookup, a download and taking an entry out, and the File Viewer's tree (`/api/files`), whose Discs folder
+# shows a downloaded image.
+SOFTWARE_ROUTE = "/api/software"
+SOFTWARE_LOOKUP_ROUTE = "/api/software/lookup"
+SOFTWARE_DOWNLOAD_ROUTE = "/api/software/download"
+SOFTWARE_REMOVE_ROUTE = "/api/software/remove"
+FILES_ROUTE = "/api/files"
+# The machine configuration, Previous's `previous.cfg`, as a listed file (kEntryEmulatorConfig in
+# interface/admin-listed-files/listed_files.hpp): GET reads it, POST writes it.
+EMULATOR_CONFIG_ROUTE = "/api/file/emulator-config"
+# The test build's route that deletes a file of the Discs folder, the image's file name in its query under
+# REMOVE_DISC_NAME_KEY (interface/admin-test/test_routes.hpp), and the reason it refuses one the folder does not hold.
+REMOVE_DISC_ROUTE = "/api/test/remove-disc"
+REMOVE_DISC_NAME_KEY = "name"
+REASON_NO_DISC = "test.no-disc"
+# The archive.org address the software-download check looks up: the file of the one shipped entry, the NeXTSTEP 3.3
+# Developer CD (ShippedSoftware() in interface/admin-software/software_catalog.cpp), so the answer can be held against
+# the catalog's own size and digest.
+LOOKUP_ADDRESS = "https://archive.org/download/NeXTSTEP33CISC/NeXTSTEP_3.3_Developer.iso"
+# The seconds a lookup's answer may take, and a read of it may wait: `90`. The admin answers once archive.org has
+# answered the metadata and the cover, and each may stay silent for kLookupSilenceSeconds, `20`
+# (interface/admin-software/software_lookup.hpp), so testloop's HTTP_TIMEOUT_SECONDS would end the wait too early.
+LOOKUP_ANSWER_SECONDS = 90
+# The members of the software routes' requests and answers (answers.d.ts): `entry`, `address`, `entries`, `removed`,
+# `download`, `fields`, `reason`, `ok`, `identifier`, `kind`, `size`, `digest`, `algorithm`, `downloaded`,
+# `origin`, `done`, `of`, `running` and `outcome`.
+ENTRY_MEMBER = "entry"
+ADDRESS_MEMBER = "address"
+ENTRIES_MEMBER = "entries"
+REMOVED_MEMBER = "removed"
+DOWNLOAD_MEMBER = "download"
+FIELDS_MEMBER = "fields"
+REASON_MEMBER = "reason"
+OK_MEMBER = "ok"
+IDENTIFIER_MEMBER = "identifier"
+KIND_MEMBER = "kind"
+SIZE_MEMBER = "size"
+DIGEST_MEMBER = "digest"
+ALGORITHM_MEMBER = "algorithm"
+DOWNLOADED_MEMBER = "downloaded"
+ORIGIN_MEMBER = "origin"
+DONE_MEMBER = "done"
+OF_MEMBER = "of"
+RUNNING_MEMBER = "running"
+OUTCOME_MEMBER = "outcome"
+# The members the catalog's listing and an entry to save have beside those (WriteListing() in software_routes.cpp and
+# SoftwareEntry in software_catalog.hpp): the system the machine boots, the groups, an entry's group, systems, version,
+# description and cover, and the identifier a save writes over, `null` to add an entry.
+BOOTED_MEMBER = "booted"
+GROUPS_MEMBER = "groups"
+GROUP_MEMBER = "group"
+SYSTEMS_MEMBER = "systems"
+VERSION_MEMBER = "version"
+DESCRIPTION_MEMBER = "description"
+COVER_MEMBER = "cover"
+REPLACING_MEMBER = "replacing"
+# The members of an entry of the File Viewer's tree (files_tree.cpp): `path` and `bytes`.
+PATH_MEMBER = "path"
+BYTES_MEMBER = "bytes"
+# The kind of an entry whose file is a CD image, in the catalog and in the tree: `disc` (kKindDisc).
+DISC_KIND = "disc"
+# The digest a lookup answers, which archive.org states for every file: `sha1`, with SHA1_DIGITS lowercase hexadecimal
+# digits, `40` (kDigestAlgorithms in software_catalog.hpp).
+SHA1_ALGORITHM = "sha1"
+SHA1_DIGITS = 40
+SHA1_DIGIT = re.compile(r"^[0-9a-f]{%d}$" % SHA1_DIGITS)
+# The reasons the software routes give (interface/admin-software/software_reasons.hpp): a lookup that found one file,
+# a download that started, and one that ended whole, its size and digest the entry's.
+LOOKUP_FOUND = "lookup.found"
+DOWNLOAD_STARTED = "download.started"
+DOWNLOAD_FINISHED = "download.finished"
+# The origin of an entry added on the machine (kOriginNames in software_routes.cpp): `added`.
+ADDED_ORIGIN = "added"
+# Where a downloaded image stands in the tree, before its name, and its suffix after the entry's identifier
+# (kDiscsTreePrefix and kDiscImageSuffix in interface/admin-software/software_download.hpp).
+DISCS_TREE_PREFIX = "/Discs/"
+DISC_IMAGE_SUFFIX = ".iso"
+# The least speed a download is given time for, in bytes a second: `262144`, 256 KiB/s, well below what a Pi's
+# network gives, so the deadline catches a download that stalls and never one that merely runs slowly.
+DOWNLOAD_BYTES_PER_SECOND_LEAST = 262144
+# The seconds a download is given beyond its size at that speed: `120`, twice the silence after which the admin gives a
+# download up itself (kDownloadSilenceSeconds, `60`), so its own outcome comes before this deadline does.
+DOWNLOAD_WAIT_SLACK_SECONDS = 120
+# How often a running download's progress is noted (note()), in seconds: `60`.
+DOWNLOAD_NOTE_EVERY_SECONDS = 60
+# The bytes of a MB, as the check's line counts an image's size: `1000000`.
+BYTES_PER_MB = 1000000
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -1892,6 +1995,334 @@ def check_arm_boost(host, who):
     return text
 
 
+def software_listing(host):
+    """HOST's software catalog as GET SOFTWARE_ROUTE answers it, a dict: the entries, the shipped entries removed, the
+    download running or last run, and the room left for images."""
+    return json.loads(testloop.request(host, SOFTWARE_ROUTE))
+
+
+def post_software(host, path, body, answer_seconds=None, timeout=None):
+    """Posts BODY, a dict, as JSON to the software route PATH on HOST once, and returns the answer as a dict. Raises
+    testloop.Refused where the admin refuses it, with the reason it names."""
+    return json.loads(testloop.request(host, path, json.dumps(body).encode("utf-8"), "POST", timeout=timeout,
+                                       answer_seconds=answer_seconds))
+
+
+def catalog_of(listing):
+    """What LISTING, an answer of SOFTWARE_ROUTE, says the catalog holds, for comparing the catalog before and after the
+    check: each entry by its identifier without DOWNLOADED_MEMBER, which tells the Discs folder rather than the catalog,
+    and the identifiers of the shipped entries removed, in their order."""
+    entries = {entry[IDENTIFIER_MEMBER]: {key: value for key, value in entry.items() if key != DOWNLOADED_MEMBER}
+               for entry in listing[ENTRIES_MEMBER]}
+    return entries, [entry[IDENTIFIER_MEMBER] for entry in listing[REMOVED_MEMBER]]
+
+
+def catalog_difference(before, after):
+    """What differs between two catalogs of catalog_of(), BEFORE and AFTER, as a clause: the identifiers of the entries
+    that came, went or changed, and the removed entries where they differ; empty where the two are the same."""
+    entries_before, removed_before = before
+    entries_after, removed_after = after
+    parts = []
+    for clause, identifiers in (("added", sorted(set(entries_after) - set(entries_before))),
+                                ("gone", sorted(set(entries_before) - set(entries_after))),
+                                ("changed", sorted(identifier for identifier in set(entries_before) & set(entries_after)
+                                                   if entries_before[identifier] != entries_after[identifier]))):
+        if identifiers:
+            parts.append("%s %s" % (clause, ", ".join(identifiers)))
+    if removed_before != removed_after:
+        parts.append("removed %s rather than %s" % (removed_after, removed_before))
+    return "; ".join(parts)
+
+
+def smallest_disc(entries):
+    """The entry among ENTRIES, the entries of an answer of SOFTWARE_ROUTE, whose kind is DISC_KIND, whose image is not
+    downloaded yet, and which weighs the least; the first of them in the catalog's order where two weigh the same, and
+    None where there is none."""
+    discs = [entry for entry in entries if entry[KIND_MEMBER] == DISC_KIND and not entry[DOWNLOADED_MEMBER]]
+    return min(discs, key=lambda entry: entry[SIZE_MEMBER]) if discs else None
+
+
+def lookup_problems(answer, address):
+    """What is wrong with ANSWER, the answer of SOFTWARE_LOOKUP_ROUTE to ADDRESS, a file's address on archive.org, as a
+    list of clauses, none for an answer that holds: it has to be `ok` with LOOKUP_FOUND, and its fields have to name
+    ADDRESS, the kind DISC_KIND, SHA1_ALGORITHM, a size above `0` and a digest of SHA1_DIGITS lowercase hexadecimal
+    digits, as a CD image's entry needs them."""
+    if answer.get(OK_MEMBER) is not True or answer.get(REASON_MEMBER) != LOOKUP_FOUND:
+        return ["the lookup answered %s rather than %s" % (answer.get(REASON_MEMBER), LOOKUP_FOUND)]
+    fields = answer.get(FIELDS_MEMBER, {})
+    problems = []
+    for member, expected in ((ADDRESS_MEMBER, address), (KIND_MEMBER, DISC_KIND), (ALGORITHM_MEMBER, SHA1_ALGORITHM)):
+        if fields.get(member) != expected:
+            problems.append("its %s is %s rather than %s" % (member, fields.get(member), expected))
+    size = fields.get(SIZE_MEMBER)
+    if not isinstance(size, int) or size <= 0:
+        problems.append("its size is %s" % size)
+    if not isinstance(fields.get(DIGEST_MEMBER), str) or not SHA1_DIGIT.match(fields[DIGEST_MEMBER]):
+        problems.append("its digest is %s" % fields.get(DIGEST_MEMBER))
+    return problems
+
+
+def lookup_against_catalog(fields, entries):
+    """What differs between FIELDS, the fields a lookup answered, and the entry among ENTRIES that has the same address,
+    as a list of clauses about the size and the digest: none where they agree, and none where no entry has that
+    address, as then the catalog has nothing to hold them against."""
+    same = [entry for entry in entries if entry[ADDRESS_MEMBER] == fields.get(ADDRESS_MEMBER)]
+    if not same:
+        return []
+    return ["its %s is %s, the catalog's %s" % (member, fields.get(member), same[0][member])
+            for member in (SIZE_MEMBER, DIGEST_MEMBER) if fields.get(member) != same[0][member]]
+
+
+def download_outcome(state, identifier):
+    """How the download of IDENTIFIER ended, as STATE, DOWNLOAD_MEMBER of an answer of SOFTWARE_ROUTE, says it: the
+    outcome, a dict with its reason, once the download of that entry no longer runs; None while it runs, and where STATE
+    is no download of IDENTIFIER, as before the admin has taken it."""
+    if not isinstance(state, dict) or state.get(ENTRY_MEMBER) != identifier or state.get(RUNNING_MEMBER):
+        return None
+    return state.get(OUTCOME_MEMBER)
+
+
+def download_wait_seconds(size):
+    """The seconds a download of SIZE bytes is waited for: its size at DOWNLOAD_BYTES_PER_SECOND_LEAST, rounded up, and
+    DOWNLOAD_WAIT_SLACK_SECONDS."""
+    return math.ceil(size / DOWNLOAD_BYTES_PER_SECOND_LEAST) + DOWNLOAD_WAIT_SLACK_SECONDS
+
+
+def disc_file_name(identifier):
+    """The file name of the image of the entry IDENTIFIER in the Discs folder: the identifier and DISC_IMAGE_SUFFIX."""
+    return identifier + DISC_IMAGE_SUFFIX
+
+
+def disc_image_path(identifier):
+    """Where the image of the entry IDENTIFIER stands in the File Viewer's tree once downloaded: DISCS_TREE_PREFIX and
+    its file name (disc_file_name())."""
+    return DISCS_TREE_PREFIX + disc_file_name(identifier)
+
+
+def tree_bytes(tree, path):
+    """The bytes the entry of the File Viewer's TREE, an answer of FILES_ROUTE, at PATH takes on the card, found at any
+    depth of the tree's folders; None where the tree has no entry at PATH."""
+    if isinstance(tree, dict):
+        if tree.get(PATH_MEMBER) == path and BYTES_MEMBER in tree:
+            return tree[BYTES_MEMBER]
+        children = tree.values()
+    elif isinstance(tree, list):
+        children = tree
+    else:
+        return None
+    for child in children:
+        found = tree_bytes(child, path)
+        if found is not None:
+            return found
+    return None
+
+
+def wait_for_download(host, who, identifier, size):
+    """Waits for the download of IDENTIFIER, SIZE bytes, on HOST to end, asking SOFTWARE_ROUTE every
+    testloop.POLL_SECONDS for at most download_wait_seconds() and keeping WHO's lease meanwhile (lease_kept()), and
+    returns its outcome (download_outcome()) and the seconds it took. Notes its progress every
+    DOWNLOAD_NOTE_EVERY_SECONDS. Raises CheckFailed where it has not ended by then."""
+    seconds = download_wait_seconds(size)
+    started = time.monotonic()
+    noted = started
+    with lease_kept(host, who):
+        while True:
+            state = software_listing(host).get(DOWNLOAD_MEMBER)
+            outcome = download_outcome(state, identifier)
+            now = time.monotonic()
+            if outcome is not None:
+                return outcome, now - started
+            if now - started >= seconds:
+                raise CheckFailed("the download of %s did not end within %d s: %s" % (identifier, seconds, state))
+            if now - noted >= DOWNLOAD_NOTE_EVERY_SECONDS:
+                note("%s: %s of %s bytes" % (identifier, (state or {}).get(DONE_MEMBER), (state or {}).get(OF_MEMBER)))
+                noted = now
+            time.sleep(testloop.POLL_SECONDS)
+
+
+def added_since(before, after):
+    """The identifiers of the entries that AFTER, an answer of SOFTWARE_ROUTE, lists as added (ADDED_ORIGIN) and BEFORE,
+    one from earlier, does not list, in the catalog's order."""
+    known = {entry[IDENTIFIER_MEMBER] for entry in before[ENTRIES_MEMBER]}
+    return [entry[IDENTIFIER_MEMBER] for entry in after[ENTRIES_MEMBER]
+            if entry[ORIGIN_MEMBER] == ADDED_ORIGIN and entry[IDENTIFIER_MEMBER] not in known]
+
+
+class DownloadFailed(CheckFailed):
+    """A step after a download's end that does not hold, with the identifier of the entry whose image may be on the
+    card."""
+
+    def __init__(self, identifier, message):
+        """The failure MESSAGE about the image of the entry IDENTIFIER."""
+        super().__init__(message)
+        self.identifier = identifier
+
+
+def disc_removed(host, identifier):
+    """Deletes the image of the entry IDENTIFIER from HOST's Discs folder (REMOVE_DISC_ROUTE) and says how that went, as
+    a clause, and whether the File Viewer's tree (FILES_ROUTE) then shows it no more. A refusal with REASON_NO_DISC
+    counts as removed, as a removal sent again after its answer was lost finds the file gone; the tree decides."""
+    path = disc_image_path(identifier)
+    query = urllib.parse.urlencode({REMOVE_DISC_NAME_KEY: disc_file_name(identifier)})
+    try:
+        try:
+            testloop.request(host, "%s?%s" % (REMOVE_DISC_ROUTE, query), b"", "POST", repeatable=True)
+        except testloop.Refused as refused:
+            if refused.reason != REASON_NO_DISC:
+                raise
+        shown = tree_bytes(json.loads(testloop.request(host, FILES_ROUTE)), path)
+    except testloop.TestLoopError as failure:
+        return "%s could not be removed: %s" % (path, failure), False
+    if shown is not None:
+        return "%s still shows in the tree with %s bytes" % (path, shown), False
+    return "%s was removed" % path, True
+
+
+def disc_to_download(host, listing, fields):
+    """The entry the software-download check downloads on HOST, and whether the check added it: the smallest disc of
+    LISTING, the catalog as it was (smallest_disc()), where it has one whose image is not downloaded yet, or else the
+    entry FIELDS, what the lookup answered, describe, saved into the catalog (SOFTWARE_ROUTE) for the system HOST boots
+    and the first group. Raises CheckFailed where there is neither."""
+    entry = smallest_disc(listing[ENTRIES_MEMBER])
+    if entry is not None:
+        return entry, False
+    booted = listing.get(BOOTED_MEMBER)
+    if booted is None:
+        raise CheckFailed("the catalog has no disc to download, and the Pi boots no system an entry could name")
+    values = dict(fields)
+    values[GROUP_MEMBER] = listing[GROUPS_MEMBER][0][IDENTIFIER_MEMBER]
+    values[SYSTEMS_MEMBER] = [booted]
+    for member in (VERSION_MEMBER, DESCRIPTION_MEMBER, COVER_MEMBER):
+        values.setdefault(member, "")
+    after = post_software(host, SOFTWARE_ROUTE, {ENTRY_MEMBER: values, REPLACING_MEMBER: None})
+    added = added_since(listing, after)
+    entry = next((listed for listed in after[ENTRIES_MEMBER] if added and listed[IDENTIFIER_MEMBER] == added[0]), None)
+    if entry is None:
+        raise CheckFailed("the entry the lookup answered was not added: %s" % after.get(REASON_MEMBER))
+    return entry, True
+
+
+def software_restored(host, listing, config, downloaded):
+    """Puts HOST's catalog and machine configuration back as the software-download check found them, and says how that
+    went, as a list of clauses, and whether both are as they were.
+
+    LISTING is the catalog's listing from before (software_listing()), CONFIG the bytes of EMULATOR_CONFIG_ROUTE from
+    before, and DOWNLOADED the identifier of the entry whose image the check downloaded, or None. That image is deleted
+    first (disc_removed()), which the first clause says. Every entry added since LISTING (added_since()) is then taken
+    out (SOFTWARE_REMOVE_ROUTE), and the catalog compared with LISTING (catalog_difference()), whose downloaded flags
+    are as before once the image is gone. The configuration is written back where it differs, and read back."""
+    clauses = []
+    same = True
+    if downloaded is not None:
+        clause, removed = disc_removed(host, downloaded)
+        clauses.append(clause)
+        same = removed
+    try:
+        for identifier in added_since(listing, software_listing(host)):
+            post_software(host, SOFTWARE_REMOVE_ROUTE, {ENTRY_MEMBER: identifier})
+            clauses.append("the added entry %s was taken out" % identifier)
+        difference = catalog_difference(catalog_of(listing), catalog_of(software_listing(host)))
+    except testloop.TestLoopError as failure:
+        clauses.append("the catalog could not be put back: %s" % failure)
+        same = False
+    else:
+        clauses.append("the catalog differs: %s" % difference if difference else "the catalog is as it was")
+        same = same and not difference
+    try:
+        if testloop.request(host, EMULATOR_CONFIG_ROUTE) != config:
+            testloop.request(host, EMULATOR_CONFIG_ROUTE, config, "POST", repeatable=True)
+            written_back = testloop.request(host, EMULATOR_CONFIG_ROUTE) == config
+            clauses.append("previous.cfg was written back%s" % ("" if written_back else " and still differs"))
+            same = same and written_back
+        else:
+            clauses.append("previous.cfg is as it was")
+    except testloop.TestLoopError as failure:
+        clauses.append("previous.cfg could not be compared or written back: %s" % failure)
+        same = False
+    return clauses, same
+
+
+def downloaded_disc(host, who, listing, fields):
+    """Downloads a disc on HOST for WHO's lease, as the software-download check does it after its lookup, and returns the
+    entry's identifier and a clause that names it: the entry disc_to_download() picks from LISTING, the catalog as it was, or adds from FIELDS,
+    the lookup's answer, started (SOFTWARE_DOWNLOAD_ROUTE) and waited for (wait_for_download()). Its outcome has to be
+    DOWNLOAD_FINISHED, which the admin gives only to an image whose size and digest are the entry's
+    (SoftwareDownloads::Run() in software_download.cpp); no route reads an image's bytes back, so the digest is not
+    computed here. The File Viewer's tree (FILES_ROUTE) then has to show the image at disc_image_path() with the entry's
+    size, and the catalog has to say it is downloaded. Raises CheckFailed where one of these does not hold, a
+    DownloadFailed with the identifier where the image may be on the card."""
+    entry, added = disc_to_download(host, listing, fields)
+    identifier = entry[IDENTIFIER_MEMBER]
+    size = entry[SIZE_MEMBER]
+    note("%s, %d bytes%s, downloads on %s" % (identifier, size, " (added)" if added else "", host))
+    started = post_software(host, SOFTWARE_DOWNLOAD_ROUTE, {ENTRY_MEMBER: identifier})
+    if started.get(REASON_MEMBER) != DOWNLOAD_STARTED:
+        raise CheckFailed("the download of %s answered %s rather than %s"
+                          % (identifier, started.get(REASON_MEMBER), DOWNLOAD_STARTED))
+    outcome, seconds = wait_for_download(host, who, identifier, size)
+    path = disc_image_path(identifier)
+    if outcome.get(REASON_MEMBER) != DOWNLOAD_FINISHED:
+        # The admin keeps no image of a download that did not finish (SoftwareDownloads::Run()), so none is named.
+        raise CheckFailed("the download of %s ended with %s after %d s" % (identifier, outcome, seconds))
+    bytes_shown = tree_bytes(json.loads(testloop.request(host, FILES_ROUTE)), path)
+    if bytes_shown != size:
+        raise DownloadFailed(identifier, "the tree shows %s with %s bytes rather than %d" % (path, bytes_shown, size))
+    listed = next((listed for listed in software_listing(host)[ENTRIES_MEMBER]
+                   if listed[IDENTIFIER_MEMBER] == identifier), None)
+    if listed is None or not listed[DOWNLOADED_MEMBER]:
+        raise DownloadFailed(identifier, "the catalog does not say %s is downloaded" % identifier)
+    return identifier, "%s%s, %.0f MB in %d s, %s, size and digest checked by the admin, at %s with %d bytes" % (
+        identifier, " (added)" if added else "", size / BYTES_PER_MB, seconds, DOWNLOAD_FINISHED, path, bytes_shown)
+
+
+def check_software_download(host, who):
+    """The admin looks up an archive.org file and downloads a disc, and the catalog and the configuration are as they
+    were afterwards.
+
+    The check waits for the Workspace (wait_for_workspace()), refuses to start beside a download that runs, and keeps
+    the catalog's listing and previous.cfg (EMULATOR_CONFIG_ROUTE). It looks up LOOKUP_ADDRESS (SOFTWARE_LOOKUP_ROUTE),
+    whose answer has to hold (lookup_problems()) and agree with the catalog's entry of that address
+    (lookup_against_catalog()), and downloads a disc (downloaded_disc()). Then the catalog and the configuration are put
+    back and compared, and the image deleted (software_restored()), and the NeXT has to show its Workspace. The line
+    names the lookup, the download and the restore.
+
+    Where a step fails, the image is deleted and both are put back before the failure is raised, and run_check() brings the NeXT back to its
+    Workspace. An error of any other kind is raised as it is once both are put back."""
+    wait_for_workspace(host, who)
+    listing = software_listing(host)
+    running = listing.get(DOWNLOAD_MEMBER)
+    if isinstance(running, dict) and running.get(RUNNING_MEMBER):
+        raise CheckFailed("a download of %s runs already; nothing changed" % running.get(ENTRY_MEMBER))
+    config = testloop.request(host, EMULATOR_CONFIG_ROUTE)
+    downloaded = None
+    try:
+        note("%s looks up %s" % (host, LOOKUP_ADDRESS))
+        answer = post_software(host, SOFTWARE_LOOKUP_ROUTE, {ADDRESS_MEMBER: LOOKUP_ADDRESS},
+                               answer_seconds=LOOKUP_ANSWER_SECONDS, timeout=LOOKUP_ANSWER_SECONDS)
+        problems = (lookup_problems(answer, LOOKUP_ADDRESS)
+                    or lookup_against_catalog(answer[FIELDS_MEMBER], listing[ENTRIES_MEMBER]))
+        if problems:
+            raise CheckFailed("the lookup of %s: %s" % (LOOKUP_ADDRESS, "; ".join(problems)))
+        fields = answer[FIELDS_MEMBER]
+        looked_up = "lookup %s, %d bytes, %s %s" % (LOOKUP_FOUND, fields[SIZE_MEMBER], fields[ALGORITHM_MEMBER],
+                                                   fields[DIGEST_MEMBER])
+        downloaded, download = downloaded_disc(host, who, listing, fields)
+    except testloop.TestLoopError as failure:
+        image = failure.identifier if isinstance(failure, DownloadFailed) else None
+        raise CheckFailed("%s; %s" % (failure, "; ".join(software_restored(host, listing, config, image)[0]))) \
+            from failure
+    except Exception:
+        # A fault of the check itself still leaves the Pi with the catalog and the configuration it had.
+        software_restored(host, listing, config, downloaded)
+        raise
+    clauses, same = software_restored(host, listing, config, downloaded)
+    wait_for_workspace(host, who)
+    text = "%s; %s; %s; the NeXT shows its Workspace" % (looked_up, download, "; ".join(clauses))
+    if not same:
+        raise CheckFailed("not everything is as it was: %s" % text)
+    return text
+
+
 def wait_for_network_lines(host):
     """Waits until HOST's log since its start (testloop.log_since_start()) holds the line that says the Pi answers to
     its name (NAME_LINE_PATTERN) and the line that says its clock is set from NTP (CLOCK_LINE_MARK), asking every
@@ -2132,7 +2563,8 @@ CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "t
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).
-SESSION_CHECKS = {"restart": check_restart, "address": check_address, "arm-boost": check_arm_boost}
+SESSION_CHECKS = {"restart": check_restart, "address": check_address, "arm-boost": check_arm_boost,
+                  "software-download": check_software_download}
 
 
 def chosen_checks(names):

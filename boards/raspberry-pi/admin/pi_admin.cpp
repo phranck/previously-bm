@@ -50,7 +50,7 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_Catalog(m_Frame),
       m_System(m_Platform, m_Emulator),
 #if PRVSLY_TEST_API
-      m_Test(PublishedClaimCode),
+      m_Test(PublishedClaimCode, m_DiscStore),
 #endif
 #if PRVSLY_TEST_API
       m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System, &m_Test.Routes()},

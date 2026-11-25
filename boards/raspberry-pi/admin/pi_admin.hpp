@@ -221,7 +221,7 @@ private:
   admin::CatalogRoutes m_Catalog;              ///< The OpenAPI and UTCP discovery documents, in every build, which list what `m_Frame` serves, so a release lists none of the test loop's operations.
   admin::SystemRoutes m_System;                ///< The structured UTCP state and control endpoint, in every build.
 #if PRVSLY_TEST_API
-  PiTestRoutes m_Test;                         ///< The test loop's routes: the screen, the keys, the mouse, the test card and the log; only a test build has them.
+  PiTestRoutes m_Test;                         ///< The test loop's routes: the screen, the keys, the mouse, the test card, the log and the removal of a downloaded CD image from `m_DiscStore`; only a test build has them.
 #endif
   /// How many sets of routes the frame is asked after its own: `14` in a test build, `13` in a release, which leaves out only the test loop's.
   static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 14 : 13;

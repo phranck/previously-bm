@@ -77,6 +77,13 @@ public:
    */
   void ClearEnding(std::string_view suffix) override;
 
+  /**
+   * @brief Deletes one file of the folder through `card::Remove()`.
+   * @param name Its file name.
+   * @return `kRemoved` once it is gone; `kAbsent` where the card finds no file of that name; `kFailed` for a name whose path does not fit `card::kPathBytes`, and for any other result of the card.
+   */
+  [[nodiscard]] admin::DiscRemoval Remove(std::string_view name) override;
+
 private:
   card::File m_File{};  ///< The image being written; closed while none is, and at the start.
 };

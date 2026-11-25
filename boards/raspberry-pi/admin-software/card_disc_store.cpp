@@ -136,4 +136,16 @@ void CardDiscStore::ClearEnding(std::string_view suffix) {
   }
 }
 
+admin::DiscRemoval CardDiscStore::Remove(std::string_view name) {
+  const std::optional<TextLine> path = DiscPath(name);
+  if (!path) {
+    return admin::DiscRemoval::kFailed;
+  }
+  const card::Result removed = card::Remove(path->View());
+  if (removed == card::Result::Ok) {
+    return admin::DiscRemoval::kRemoved;
+  }
+  return removed == card::Result::NotFound ? admin::DiscRemoval::kAbsent : admin::DiscRemoval::kFailed;
+}
+
 }  // namespace prvsly

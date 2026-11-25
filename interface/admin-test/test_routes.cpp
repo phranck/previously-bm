@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace prvsly::admin {
@@ -32,6 +33,7 @@ constexpr std::string_view kPathKey = "/api/test/key";        ///< `POST`: a key
 constexpr std::string_view kPathMouse = "/api/test/mouse";    ///< `POST`: the mouse.
 constexpr std::string_view kPathCard = "/api/test/card";      ///< `POST`: the test card.
 constexpr std::string_view kPathRemoveWifi = "/api/test/remove-wifi";  ///< `POST`: removes the Wi-Fi file.
+constexpr std::string_view kPathRemoveDisc = "/api/test/remove-disc";  ///< `POST`: deletes a downloaded CD image.
 constexpr std::string_view kPathLog = "/api/test/log";        ///< `GET`: the log.
 constexpr std::string_view kPathClaimCode = "/api/test/claim-code";  ///< `GET`: the claim code the screen shows.
 constexpr std::string_view kPathProfileStart = "/api/test/profile-start";  ///< `POST`: starts a profile.
@@ -39,6 +41,7 @@ constexpr std::string_view kPathProfileStop = "/api/test/profile-stop";    ///< 
 constexpr std::string_view kPathProfile = "/api/test/profile";             ///< `GET`: the stopped recording.
 constexpr std::string_view kPathFirmwareConfig = "/api/test/firmware-config";  ///< `GET`: the card's `config.txt`; `POST`: replaces it.
 constexpr std::string_view kKeyCode = "code";                 ///< The key of the claim code in its answer.
+constexpr std::string_view kKeyName = "name";                 ///< The key of the image's file name, in the query of a removal of a disc.
 constexpr std::string_view kKeyPeriodUs = "period_us";        ///< The key of the time between two samples, in the query of a start and in a stop's answer.
 constexpr std::string_view kKeySecondsHeld = "seconds_held";  ///< The key of the seconds a stopped recording holds, in a stop's answer.
 constexpr std::string_view kKeyBytes = "bytes";               ///< The key of a stopped recording's size, in a stop's answer.
@@ -52,6 +55,10 @@ constexpr std::string_view kTypeProfile = "application/octet-stream";  ///< The 
 
 /// What stands between two parameters of a query: `&`. The profile's routes take one parameter at most.
 constexpr char kParameterSeparator = '&';
+/// The characters that separate the steps of a path, on the card and in any other system: `/` and `\`. A disc's name holds neither, so it names a file in the Discs folder and nothing outside it.
+constexpr std::string_view kPathSeparators = "/\\";
+/// The step that leads to a folder's parent: `..`. A disc's name holds none.
+constexpr std::string_view kParentStep = "..";
 /// The most digits a `period_us` is written with: `6`, as many as `profiler::kPeriodMaxUs` has.
 constexpr std::size_t kPeriodDigitsMax = 6;
 /// The places after the point of `seconds_held`: `3`, down to a millisecond.
@@ -61,6 +68,14 @@ constexpr unsigned kSecondsHeldPlaces = 3;
 constexpr std::string_view kReasonNoClaimCode = "test.no-claim-code";
 /// The reason of a log that cannot be read: answered `503`.
 constexpr std::string_view kReasonLogUnreadable = "test.log-unreadable";
+/// The reason of a removal of a disc with a body, or with a query of another parameter than one `name`: answered `400`.
+constexpr std::string_view kReasonRemoveDiscQuery = "test.remove-disc-query";
+/// The reason of a disc's name that is empty, holds a path separator, or holds `..`: answered `400`.
+constexpr std::string_view kReasonRemoveDiscName = "test.remove-disc-name";
+/// The reason of a removal of a disc the folder does not hold: answered `404`.
+constexpr std::string_view kReasonNoDisc = "test.no-disc";
+/// The reason of a disc the card would not delete: answered `503`.
+constexpr std::string_view kReasonDiscNotRemoved = "test.disc-not-removed";
 /// The reason of a request of the profile's routes with a body, which none of them takes: answered `400`.
 constexpr std::string_view kReasonProfileBody = "test.profile-body";
 /// The reason of a query the route does not take, any at all for a stop and a download: answered `400`.
@@ -161,6 +176,15 @@ bool RefusedForQuery(const Request &request, Answer &answer, std::string_view re
 }
 
 /**
+ * @brief Whether a name names a file in the Discs folder and nothing outside it.
+ * @param name The name, decoded from the query.
+ * @return `true` unless it is empty, holds one of `kPathSeparators`, or holds `kParentStep`.
+ */
+bool IsDiscName(std::string_view name) {
+  return !name.empty() && name.find_first_of(kPathSeparators) == std::string_view::npos && name.find(kParentStep) == std::string_view::npos;
+}
+
+/**
  * @brief Writes what a stop answers.
  * @param stopped The stopped recording's figures.
  * @param body Where they go: `period_us`, `seconds_held` with `kSecondsHeldPlaces` places, `bytes`, and `cores` with one object of `bytes_written` and `records_overwritten` for each core the machine has.
@@ -195,7 +219,7 @@ RouteAccess TestRoutes::AccessOf(http::Method method, std::string_view path) con
     return RouteAccess::kPublic;
   }
   const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig);
-  const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi ||
+  const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemoveDisc ||
                                                          path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig);
   return is_get || is_post ? RouteAccess::kSession : RouteAccess::kNone;
 }
@@ -365,6 +389,32 @@ void TestRoutes::ReplaceFirmwareConfig(const Request &request, Answer &answer) {
   Respond(m_pMachine->ReplaceFirmwareConfig(request.body), answer);
 }
 
+void TestRoutes::RemoveDisc(const Request &request, Answer &answer) {
+  const std::string_view query = request.head->query;
+  const std::optional<std::string_view> value = query.find(kParameterSeparator) == std::string_view::npos ? http::QueryValue(query, kKeyName) : std::nullopt;
+  if (!request.body.empty() || !value) {
+    answer.Refuse(http::kStatusBadRequest, kReasonRemoveDiscQuery);
+    return;
+  }
+  // The separators are looked for in the decoded name, so `%2F` is one as much as `/`.
+  const std::string name = http::FormDecoded(*value);
+  if (!IsDiscName(name)) {
+    answer.Refuse(http::kStatusBadRequest, kReasonRemoveDiscName);
+    return;
+  }
+  switch (m_pMachine->RemoveDisc(name)) {
+    case DiscRemoval::kRemoved:
+      answer.Succeed();
+      break;
+    case DiscRemoval::kAbsent:
+      answer.Refuse(http::kStatusNotFound, kReasonNoDisc);
+      break;
+    case DiscRemoval::kFailed:
+      answer.Refuse(http::kStatusUnavailable, kReasonDiscNotRemoved);
+      break;
+  }
+}
+
 void TestRoutes::Handle(const Request &request, Answer &answer) {
   const std::string_view path = request.head->path;
   const std::string_view query = request.head->query;
@@ -380,6 +430,8 @@ void TestRoutes::Handle(const Request &request, Answer &answer) {
     Respond(m_pMachine->Card(query), answer);
   } else if (path == kPathRemoveWifi) {
     Respond(m_pMachine->RemoveWifi(), answer);
+  } else if (path == kPathRemoveDisc) {
+    RemoveDisc(request, answer);
   } else if (path == kPathProfileStart) {
     StartProfile(request, answer);
   } else if (path == kPathProfileStop) {

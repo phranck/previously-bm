@@ -1,6 +1,6 @@
 /**
  * @file test_routes.hpp
- * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, the firmware settings read and replaced, and a profile started, stopped and handed over.
+ * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file and of a downloaded CD image, the firmware settings read and replaced, and a profile started, stopped and handed over.
  *
  * They let anyone signed in operate NeXTSTEP, so a release never has them
  * (`docs/adr/0007`). Every route needs a session; the
@@ -16,6 +16,7 @@
  * | `POST /api/test/mouse?dx&dy&buttons`  | The mouse (`TestMachine::Mouse()`).                    |
  * | `POST /api/test/card?show`            | The test card (`TestMachine::Card()`).                 |
  * | `POST /api/test/remove-wifi`          | Removes the Wi-Fi file (`TestMachine::RemoveWifi()`).  |
+ * | `POST /api/test/remove-disc?name`     | Deletes a downloaded CD image (`TestMachine::RemoveDisc()`). |
  * | `GET /api/test/log`                   | The log as plain text (`TestMachine::OpenLog()`).      |
  * | `GET /api/test/claim-code`            | `{"code":"..."}`, the claim code the screen shows (`TestMachine::ClaimCode()`); without a session. |
  * | `GET /api/test/firmware-config`       | The card's `config.txt` as plain text (`TestMachine::OpenFirmwareConfig()`). |
@@ -46,6 +47,18 @@
  * | `503`  | `test.profile-no-memory`     | A start the machine has no memory for.                       |
  * | `503`  | `test.profile-core-silent`   | A start or a stop that a core did not answer.                |
  * | `503`  | `kReasonBodiesBusy`          | A download while another goes out.                           |
+ *
+ * A removal of a disc deletes one file of the folder the software catalog
+ * downloads its CD images into, `/disks/discs` on the Pi, so a check leaves
+ * no image it downloaded. `name` is the file's name, decoded as a form
+ * writes it (`http::FormDecoded()`). The refusals:
+ *
+ * | Status | Reason                    | When                                                           |
+ * |--------|---------------------------|----------------------------------------------------------------|
+ * | `400`  | `test.remove-disc-query`  | A body, or a query of another parameter than one `name`.       |
+ * | `400`  | `test.remove-disc-name`   | An empty name, one with `/` or `\`, and one with `..`.         |
+ * | `404`  | `test.no-disc`            | A name the folder holds no file of.                            |
+ * | `503`  | `test.disc-not-removed`   | A file the card would not delete.                              |
  *
  * A new `config.txt` is the request's body, at most `kConfigBytesMax` bytes,
  * with the layout a kernel install needs (`CardConfigReady()` in
@@ -125,6 +138,13 @@ private:
    * @param answer Where the answer goes.
    */
   static void Respond(const TestApiReply &reply, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/test/remove-disc?name`.
+   * @param request The request, whose query is one `name` and which has no body.
+   * @param answer Where the answer goes: `{"ok":true}` once the image is gone, or a refusal of the file's table.
+   */
+  void RemoveDisc(const Request &request, Answer &answer);
 
   /**
    * @brief Answers `GET /api/test/screen`.

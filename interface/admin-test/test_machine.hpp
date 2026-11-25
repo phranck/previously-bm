@@ -1,6 +1,6 @@
 /**
  * @file test_machine.hpp
- * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, read and replace the firmware settings, and record a profile.
+ * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file and a downloaded CD image, read and replace the firmware settings, and record a profile.
  *
  * The routes of a test build (`test_routes.hpp`) ask the machine through this
  * and know nothing of the emulator, so `test_routes_test.cpp` tests them on
@@ -14,6 +14,7 @@
 
 #include "core/profiler/recording_bytes.hpp"
 #include "interface/admin-frame/body_leases.hpp"
+#include "interface/admin-software/disc_store.hpp"
 #include "interface/test-api/test_reply.hpp"
 
 #include <array>
@@ -105,6 +106,13 @@ public:
    * @return A `200` reply once the file is gone, also when it was already absent; otherwise the refusal.
    */
   [[nodiscard]] virtual TestApiReply RemoveWifi() = 0;
+
+  /**
+   * @brief Deletes a CD image from the folder the software catalog downloads into (`DiscStore::Remove()`), so a check leaves no image behind.
+   * @param name The image's file name, which the route has checked: not empty, with no path separator and no `..`.
+   * @return What came of it.
+   */
+  [[nodiscard]] virtual DiscRemoval RemoveDisc(std::string_view name) = 0;
 
   /**
    * @brief The log as it is now, in a body of its own that no other answer is given while its connection reads it.

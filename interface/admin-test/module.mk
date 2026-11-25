@@ -1,9 +1,9 @@
-# interface/admin-test: The routes only a test build of the admin has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, the firmware settings read and replaced, and a profile started, stopped and handed over.
+# interface/admin-test: The routes only a test build of the admin has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file and of a downloaded CD image, the firmware settings read and replaced, and a profile started, stopped and handed over.
 
 MODULES += interface/admin-test
 interface/admin-test.interface := interface/admin-test/test_machine.hpp interface/admin-test/test_routes.hpp
 interface/admin-test.sources := interface/admin-test/test_routes.cpp
-interface/admin-test.depends := core/numbers core/profiler interface/admin-frame interface/admin-http interface/admin-kernel interface/test-api
+interface/admin-test.depends := core/numbers core/profiler interface/admin-frame interface/admin-http interface/admin-kernel interface/admin-software interface/test-api
 interface/admin-test.test_api := 1
 interface/admin-test.test_depends := core/testing
 interface/admin-test.tests := interface/admin-test/test_routes_test

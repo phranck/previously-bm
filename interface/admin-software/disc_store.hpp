@@ -20,6 +20,13 @@
 
 namespace prvsly::admin {
 
+/** @brief What came of deleting a file of the folder (`DiscStore::Remove()`). */
+enum class DiscRemoval : std::uint8_t {
+  kRemoved,  ///< The file was there and is gone.
+  kAbsent,   ///< No file of that name was there, and nothing changed.
+  kFailed,   ///< The file is there and the store would not delete it, or the name makes no path.
+};
+
 /** @brief The folder downloaded CD images land in, and the one image being written. */
 class DiscStore {
 public:
@@ -76,6 +83,13 @@ public:
    * @param suffix The suffix, such as `.part`.
    */
   virtual void ClearEnding(std::string_view suffix) = 0;
+
+  /**
+   * @brief Deletes one file of the folder: what the test loop asks for, so a check leaves no image it downloaded (`TestRoutes` in `interface/admin-test/test_routes.hpp`).
+   * @param name Its file name, which the caller has checked names a file in the folder and nothing outside it.
+   * @return What came of it.
+   */
+  [[nodiscard]] virtual DiscRemoval Remove(std::string_view name) = 0;
 };
 
 }  // namespace prvsly::admin

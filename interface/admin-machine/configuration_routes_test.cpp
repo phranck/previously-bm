@@ -14,6 +14,7 @@
 
 #include "core/testing/check.hpp"
 #include "interface/admin-frame/connection.hpp"
+#include "interface/admin-frame/fixed_systems.hpp"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-machine/configuration_routes.hpp"
 #include "interface/admin-machine/machine_catalogue.hpp"
@@ -34,6 +35,7 @@ namespace {
 
 using prvsly::admin::Answer;
 using prvsly::admin::ConfigurationRoutes;
+using prvsly::admin::FixedSystems;
 using prvsly::admin::MemoryMachineStore;
 using prvsly::admin::Request;
 using prvsly::admin::RouteAccess;
@@ -463,15 +465,6 @@ void TestTheStatus() {
   rig.store.MakeUnreadable(StoredFile::kSavedMachines);
   Check(StatusOf(rig.routes).ends_with(R"("catalogue":null})" + TailOf(true)), kName, "a saved file that cannot be read leaves the catalogue alone to match");
 }
-
-/** @brief A machine whose systems a test sets. */
-class FixedSystems final : public prvsly::admin::InstalledSystems {
-public:
-  /** @brief Whether a system is there. @return What `here` holds. */
-  [[nodiscard]] bool AnySystemHere() override { return here; }
-
-  bool here = false;  ///< Whether a system's disk is on the machine; `false` by default.
-};
 
 /// When the test's `previous.cfg` was written: `1790000000`, seconds since 1970 UTC, a moment in 2026.
 constexpr std::int64_t kWrittenAt = 1'790'000'000;

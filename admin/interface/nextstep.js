@@ -249,6 +249,21 @@ function showArt(el, name) {
   el.style.backgroundImage = "var(--" + name + ")";
 }
 
+
+/**
+ * Puts a picture from an address where an icon would be, whole and centered.
+ * @param {HTMLElement} el - What carries it.
+ * @param {string} address - Where the picture is: a path on this host or a
+ *   data address.
+ *
+ * Written as a CSS string, so a quote or a backslash in the address is a
+ * character of it rather than the end of it.
+ */
+function showPicture(el, address) {
+  el.style.backgroundImage = "url(" + JSON.stringify(address) + ")";
+  el.classList.add("picture");
+}
+
 /**
  * Runs a pointer gesture and reports the result when it ends.
  * @template Start
@@ -3216,7 +3231,9 @@ class NxShelf extends HTMLElement {
 
 /**
  * One thing on a shelf: a picture with a name under it.
- * @attr icon - Which picture it carries.
+ * @attr icon - Which picture it carries, by the name showArt knows.
+ * @attr picture - The address of a picture of its own, such as a cover, shown
+ *   whole in place of the icon.
  * @attr label - The name under it.
  * @attr chosen - Draw it selected.
  * @attr value - What it hands over when it is used. Without one it cannot be
@@ -3250,6 +3267,7 @@ class NxThing extends HTMLElement {
 
     this.append(slot, name);
     this.art = art;
+    this.drawPicture();
 
     if (this.hasAttribute("value")) this.carry();
     this.attributeChangedCallback();
@@ -3257,15 +3275,38 @@ class NxThing extends HTMLElement {
 
   /** The attributes whose changes `attributeChangedCallback()` hears:
    *  `disabled`, which takes the drag handle with it and which
-   *  `aria-disabled` repeats, and `chosen`, which `aria-selected` repeats. */
-  static get observedAttributes() { return ["disabled", "chosen"]; }
+   *  `aria-disabled` repeats, `chosen`, which `aria-selected` repeats, and
+   *  `picture`, whose arrival later replaces the icon. */
+  static get observedAttributes() { return ["disabled", "chosen", "picture"]; }
 
-  /** Says whether it is grayed and whether it is chosen, and lets it be lifted
-   *  only while it can be used, each time the page changes either. */
-  attributeChangedCallback() {
+  /**
+   * Says whether it is grayed and whether it is chosen, and lets it be lifted
+   * only while it can be used, each time the page changes either.
+   * @param {string} [name] - Which attribute changed. Without one, all of
+   *   them are read, as the first time.
+   */
+  attributeChangedCallback(name) {
     this.setAttribute("aria-disabled", String(this.hasAttribute("disabled")));
     this.setAttribute("aria-selected", String(this.hasAttribute("chosen")));
-    if (this.ready) this.draggable = this.canBeUsed;
+    if (!this.ready) return;
+    if (name === "picture") this.drawPicture();
+    else this.draggable = this.canBeUsed;
+  }
+
+  /**
+   * Shows the picture the thing carries in place of its icon, or the icon
+   * where it carries none. The icon stays what the thing flies as, and what
+   * stands while the picture is on its way.
+   */
+  drawPicture() {
+    if (!this.art) return;
+    const picture = this.getAttribute("picture");
+    if (picture) {
+      showPicture(this.art, picture);
+    } else {
+      this.art.classList.remove("picture");
+      showArt(this.art, this.getAttribute("icon") ?? "");
+    }
   }
 
   /** @returns {string} What this thing hands over when it is used, which is
@@ -3312,7 +3353,7 @@ class NxThing extends HTMLElement {
   /** @param {string} icon - Swap the picture without rebuilding the thing. */
   set icon(icon) {
     this.setAttribute("icon", icon);
-    if (this.art) showArt(this.art, icon);
+    this.drawPicture();
   }
 }
 
@@ -3456,9 +3497,32 @@ class NxAsk extends HTMLElement {
     /* The mark says Return will press the button, so it has to stop saying so
        the moment Return would not. In a browser that is the document losing
        focus, which is this desk's version of the panel not being the key
-       window. */
-    /** @type {() => void} */
-    this.focusChanged = () => this.markTheReturnKey();
+       window. The window coming back is also where typing goes back to the
+       field: an address dropped from another window brings the panel up
+       while this one is behind. */
+    /** @type {(event: Event) => void} */
+    this.focusChanged = (event) => {
+      this.markTheReturnKey();
+      if (event.type === "focus" && this.asksForSomething()) this.parts.entry.focus();
+    };
+
+    /* While the panel asks for something typed, the field is where typing
+       goes, whatever else in the panel is pressed. A press on its text or its
+       frame would otherwise take the focus off the field, and that press is
+       the one somebody makes to bring this window forward. A button and the
+       field itself keep their own press. */
+    this.addEventListener("mousedown", (event) => {
+      if (!this.asksForSomething()) return;
+      if (event.target instanceof Element && event.target.closest("input, button")) return;
+      event.preventDefault();
+      this.parts.entry.focus();
+    });
+  }
+
+  /** @returns {boolean} Whether the panel is up and asking for something
+   *  typed. */
+  asksForSomething() {
+    return this.hasAttribute("data-open") && !this.parts.entry.hidden;
   }
 
   /**
@@ -3777,6 +3841,8 @@ const VIEWER_BAND_NAMES = Object.freeze({
  * @typedef {object} ViewerEntry
  * @property {string} [label] - The name under it.
  * @property {string} [icon] - Which picture, by the name showArt knows.
+ * @property {string} [picture] - The address of a picture of its own, shown in
+ *   place of the icon.
  * @property {string} [value] - What choosing it hands over. Left out, it hands
  *   nothing over.
  * @property {boolean} [folder] - In the contents, that it has more inside.
@@ -3968,6 +4034,7 @@ class NxViewer extends HTMLElement {
   thing(entry) {
     const thing = document.createElement("nx-thing");
     thing.setAttribute("icon", entry.icon ?? "");
+    if (entry.picture) thing.setAttribute("picture", entry.picture);
     thing.setAttribute("label", entry.label ?? "");
     if (entry.value !== undefined) thing.setAttribute("value", entry.value);
     thing.toggleAttribute("dockable", Boolean(entry.dockable));
@@ -4821,6 +4888,7 @@ export {
   roveThrough,
   setDeskScale,
   showArt,
+  showPicture,
   standOnItem,
   stepAlong,
   stepAlongARow,

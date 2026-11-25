@@ -6,9 +6,9 @@ desktop (`boards/desktop/admin/admin_server_test`, which starts one and runs
 this) and against the admin on a Raspberry Pi. They are the cases of the
 password and session routes, of the connection handling and of the routes
 about the disks in `admin/tests/test_server.py`, as a client sees them, and
-the configuration routes' reads and refusals, which change nothing on the
-machine. The cases about the disks name nothing the card holds, so they
-change nothing on a Pi either.
+the configuration routes' and the software catalog's reads and refusals,
+which change nothing on the machine. The cases about the disks name nothing
+the card holds, so they change nothing on a Pi either.
 
 The machine behind the address has no password yet: the cases claim it first,
 with the claim code the machine shows on its screen, which `--claim-code` hands
@@ -116,6 +116,16 @@ CAPABILITY_ROUTES = (("terminal", "GET", "/api/terminal"), ("setup", "POST", "/a
 NO_SUCH_JOB = {"do": "no-such-job"}
 # The applications the tree of files holds under /Apps.
 APPLICATIONS = 7
+# The software catalog's routes: the listing and the save, the changes that read a body, and the cover.
+SOFTWARE_PATH = "/api/software"
+SOFTWARE_POSTS = (SOFTWARE_PATH, "/api/software/remove", "/api/software/restore")
+SOFTWARE_COVER_PATH = "/api/software/cover"
+# The groups of the catalog, in the order it lists them (`kSoftwareGroups` in `interface/admin-software/software_catalog.hpp`).
+SOFTWARE_GROUPS = ("developer", "tools", "applications", "games")
+# The entry the catalog ships, which is listed or, where somebody removed it, among the removed.
+SHIPPED_SOFTWARE = "nextstep-3.3-developer"
+# An identifier the catalog has no entry for, so the cases about the catalog change nothing on a Pi.
+NO_SUCH_SOFTWARE = "no-such-software"
 
 
 class Failure(Exception):
@@ -560,6 +570,70 @@ def case_the_configuration_routes_answer_and_change_nothing(machine):
     unknown = machine.call("POST", "/api/machine", session=machine.session, body={"machine": "no-such-machine"})
     refused(unknown, 409, "machine.no-such")
     expect(unknown.json()["asked"] == "no-such-machine", "asked %r" % unknown.json().get("asked"))
+
+
+# -- the software catalog -------------------------------------------------------
+#
+# Reads and refusals only: every change names an entry the catalog does not have or is no entry, so on a Pi the cases
+# leave the catalog's file and its covers as they found them.
+
+
+def case_the_software_catalog_needs_a_session(machine):
+    for path in (SOFTWARE_PATH, SOFTWARE_COVER_PATH + "?entry=" + SHIPPED_SOFTWARE):
+        refused(machine.call("GET", path), 403, "password.required")
+    for path in SOFTWARE_POSTS:
+        refused(machine.call("POST", path, body={}), 403, "password.required")
+
+
+def case_the_software_catalog_is_listed(machine):
+    answer = machine.call("GET", SOFTWARE_PATH, session=machine.session)
+    expect(answer.status == 200 and answer.field("content-type") == "application/json; charset=utf-8", "status %d, type %r" % (answer.status, answer.field("content-type")))
+    expect(answer.field("cache-control") == "no-store", "cache control %r" % answer.field("cache-control"))
+    catalog = answer.json()
+    expect(list(catalog) == ["booted", "groups", "systems", "entries", "removed"], "the catalog has the members %s" % list(catalog))
+    expect(null_or(text, catalog["booted"]), "booted %r" % (catalog["booted"],))
+    expect([group["identifier"] for group in catalog["groups"]] == list(SOFTWARE_GROUPS), "groups %r" % catalog["groups"])
+    expect(len(catalog["systems"]) == SYSTEMS, "systems %r" % catalog["systems"])
+    entries = catalog["entries"] + catalog["removed"]
+    expect(any(entry["identifier"] == SHIPPED_SOFTWARE for entry in entries), "the shipped entry is neither listed nor removed")
+    for entry in catalog["entries"]:
+        expect(entry["origin"] in ("shipped", "added") and entry["group"] in SOFTWARE_GROUPS, "entry %r" % entry)
+        expect(entry["picture"] is None or entry["picture"].startswith(SOFTWARE_COVER_PATH + "?entry=" + entry["identifier"] + "&v="), "picture %r" % entry["picture"])
+
+
+def case_a_change_to_the_software_catalog_that_cannot_be_is_refused(machine):
+    for path in SOFTWARE_POSTS:
+        refused(machine.call("POST", path, session=machine.session, body=b"not json"), 400, "request.unreadable")
+    unread = machine.call("POST", SOFTWARE_PATH, session=machine.session, body={"entry": {"name": "No such software"}})
+    readable = unread.json().get("reason") != "software.not-readable"
+    if readable:
+        refused(unread, 409, "software.not-an-entry")
+    for path, reason in (("/api/software/remove", "software.no-such"), ("/api/software/restore", "software.not-shipped")):
+        answer = machine.call("POST", path, session=machine.session, body={"entry": NO_SUCH_SOFTWARE})
+        refused(answer, 409, reason if readable else "software.not-readable")
+        if readable:
+            expect(answer.json()["asked"] == NO_SUCH_SOFTWARE, "asked %r" % answer.json().get("asked"))
+        expect(all(member in answer.json() for member in ("booted", "groups", "systems", "entries", "removed")), "the catalog does not ride along: %s" % answer.body)
+
+
+def case_a_cover_of_no_entry_is_not_found(machine):
+    for query in ("", "?entry=" + NO_SUCH_SOFTWARE, "?entry=..%2Fpreviously.password"):
+        refused(machine.call("GET", SOFTWARE_COVER_PATH + query, session=machine.session), 404, "request.not-found")
+
+
+def case_the_software_folder_follows_the_machines(machine):
+    tree = machine.call("GET", "/api/files", session=machine.session).json()
+    names = [entry["name"] for entry in tree["entries"]]
+    if "Software" not in names:
+        return
+    expect(names.index("Software") == names.index("Machines") + 1, "Software does not follow Machines: %s" % names)
+    software = tree["entries"][names.index("Software")]
+    expect((software["path"], software["kind"]) == ("/Software", "folder") and software["entries"], "the Software folder is %r" % software)
+    for group in software["entries"]:
+        expect(group["kind"] == "folder" and group["path"] == "/Software/" + group["name"], "group %r" % group)
+        for entry in group["entries"]:
+            expect(entry["kind"] == "software" and entry["path"] == group["path"] + "/" + entry["id"] and entry["icon"] in ("cdrom", "defaultIcon"), "entry %r" % entry)
+            expect(entry["package"]["identifier"] == entry["id"] and entry["bytes"] == entry["package"]["size"], "package %r" % entry["package"])
 
 
 # -- signing in and out ---------------------------------------------------------

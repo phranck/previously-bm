@@ -185,7 +185,7 @@ bool Truthy(const std::optional<json::Value> &value) {
     case json::Kind::kNumber:
       return value->Integer().value_or(kTrueNumber) != 0;
     case json::Kind::kString:
-      return TextOf(value).value_or(std::string{}).size() > 0;
+      return json::TextOf(value).value_or(std::string{}).size() > 0;
     case json::Kind::kArray:
     case json::Kind::kObject:
       return value->Size() > 0;
@@ -205,7 +205,7 @@ std::int64_t WholeOf(const std::optional<json::Value> &value, std::int64_t fallb
     case json::Kind::kFalse:
       return kNothing;
     case json::Kind::kString: {
-      const std::optional<std::string> text = TextOf(value);
+      const std::optional<std::string> text = json::TextOf(value);
       return text ? WholeOr(*text, fallback) : fallback;
     }
     case json::Kind::kNull:
@@ -216,26 +216,12 @@ std::int64_t WholeOf(const std::optional<json::Value> &value, std::int64_t fallb
   return fallback;
 }
 
-std::optional<std::string> TextOf(const std::optional<json::Value> &value) {
-  if (!value || value->GetKind() != json::Kind::kString) {
-    return std::nullopt;
-  }
-  // A string's text takes no more bytes than it does written.
-  std::string text(json::kStringBytesMax, '\0');
-  const std::optional<std::size_t> length = value->Text(text);
-  if (!length) {
-    return std::nullopt;
-  }
-  text.resize(*length);
-  return text;
-}
-
 Machine MachineFromValues(const std::optional<json::Value> &values) {
   const std::optional<json::Value> mhz = MemberOf(values, kMhzKey);
   const std::optional<json::Value> dimensions = MemberOf(values, kDimensionsKey);
   const std::optional<json::Value> socket = MemberOf(values, kSocketKey);
-  const std::optional<std::string> dsp = TextOf(MemberOf(values, kDspKey));
-  const std::optional<std::string> socket_name = TextOf(socket);
+  const std::optional<std::string> dsp = json::TextOf(MemberOf(values, kDspKey));
+  const std::optional<std::string> socket_name = json::TextOf(socket);
   Machine machine{
       .kind = MachineTypeFrom(WholeOf(MemberOf(values, kKindKey), MachineTypeNumber(MachineType::kNextCube))),
       .turbo = Truthy(MemberOf(values, kTurboKey)),

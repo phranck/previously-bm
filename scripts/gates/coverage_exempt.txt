@@ -37,6 +37,7 @@ boards/raspberry-pi/admin-disks/card_disk_store.cpp     pi   deploy      the adm
 boards/raspberry-pi/admin-emulator/card_pictures.cpp    pi   deploy      the admin's pictures on the card, through Circle's FatFs
 boards/raspberry-pi/admin-emulator/pi_emulator.cpp      pi   workspace   the admin's view of the emulator on the Pi's cores
 boards/raspberry-pi/admin-machine/card_machine_store.cpp pi  deploy      the admin's machines on the card, through Circle's FatFs
+boards/raspberry-pi/admin-software/card_software_store.cpp pi deploy     the admin's software catalog and its covers on the card, through Circle's FatFs
 boards/raspberry-pi/admin-test/pi_test_machine.cpp      pi   workspace   the test build's machine for the admin's test routes, on the Pi's cores
 boards/raspberry-pi/admin-test/pi_test_routes.cpp       pi   workspace   the test build's routes on Circle's network, which the Workspace's screenshots take
 boards/raspberry-pi/admin/admin_start.cpp               pi   deploy      the admin started as a Circle task

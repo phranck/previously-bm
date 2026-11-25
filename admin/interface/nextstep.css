@@ -108,6 +108,11 @@
      on 29 September 2026, and the palest of pinks reads as a mark on a gray
      desk without reading as a warning. */
   --notice: #ffe8fb;
+  /* What a place carries while something dragged over it would land there.
+     A pale lime green, a shade stronger than the pink because it stands on a
+     white list rather than on the gray desk. phranck's choice on the mockup
+     of #750, 27 October 2026. */
+  --receiving: #e2f7c8;
 
   --icon: 48px;          /* what NeXTSTEP drew an icon at, and these are those */
   --tile: 128px;         /* the tile an icon and its name sit on, measured off
@@ -456,6 +461,14 @@ body {
   background-position: center;
   background-repeat: no-repeat;
   image-rendering: pixelated;
+}
+
+/* A picture of a thing's own, such as a cover, held whole inside the square an
+   icon takes. It is a photograph made smaller rather than a bitmap at its own
+   size, so it is smoothed. */
+.art.picture {
+  background-size: contain;
+  image-rendering: auto;
 }
 
 /* A rectangle on its way from one place to another, which is how the desk
@@ -1416,10 +1429,11 @@ nx-ask .lines p:last-child { margin: 0; }
    the color of the sentence it stands in rather than taking one of its own. */
 nx-ask .lines a { color: inherit; }
 
-/* The question's field spans the panel, under the words. */
-nx-ask .entry {
-  width: 100%;
+/* The question's field is the kit's text field from field.css, under the words,
+   in the monospaced face, because what it takes is a name or a password. */
+nx-ask input.entry {
   margin-top: 10px;
+  font: var(--text-size) var(--mono);
 }
 
 /* The button Return presses carries the Return-key symbol, to the right of its
@@ -1842,18 +1856,29 @@ label.two-state:has(input:disabled) { color: var(--dark); }
 
 /* --- a text field -------------------------------------------------------- */
 
-/* The line a panel takes an answer on, which is a name or a password. NeXT's
-   text fields are white, sunken and one line tall, and its edge is the one
-   every sunken surface on the desk is drawn with. */
-input.entry {
-  font: var(--text-size) var(--mono);
+/* A place to type: white, sunken and one line tall, as the Controls chapter
+   makes one, and its edge is the one every sunken surface on the desk is drawn
+   with. It spans the box it stands in and can stand in any window. A field of
+   several lines is the same field taller, and nobody drags it to another size.
+   Disabled greys the text and leaves the white as it is. The attention panel
+   sets its own line in the monospaced face. */
+input.entry,
+textarea.entry {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  font: var(--text-size) var(--font);
   color: var(--black);
   background: var(--white);
   padding: var(--field-pad-block) var(--field-pad-inline);
   border: var(--edge-border) solid;
   border-image: var(--sunken);
 }
-input.entry:focus { outline: var(--focus-ring) solid var(--black); outline-offset: var(--focus-gap); }
+textarea.entry { resize: none; line-height: 1.3; }
+input.entry:disabled,
+textarea.entry:disabled { color: var(--dark); }
+input.entry:focus,
+textarea.entry:focus { outline: var(--focus-ring) solid var(--black); outline-offset: var(--focus-gap); }
 
 /* --- a titled group ------------------------------------------------------ */
 

@@ -11,7 +11,9 @@
  * because a desktop has no firmware, card or cores of a Pi to read, and the
  * Pi's code behind `BoardSource` is the only code that reads them.
  * The disk routes stand on a card in memory that starts empty
- * (`admin::MemoryDiskStore`), as the desktop has no card.
+ * (`admin::MemoryDiskStore`), as the desktop has no card. The software
+ * catalog's changes and covers are kept in memory as well
+ * (`admin::MemorySoftwareStore`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -46,6 +48,8 @@
 #include "interface/admin-listed-files/memory_listed_file_store.hpp"
 #include "interface/admin-machine/configuration_routes.hpp"
 #include "interface/admin-machine/memory_machine_store.hpp"
+#include "interface/admin-software/memory_software_store.hpp"
+#include "interface/admin-software/software_routes.hpp"
 
 #include <array>
 #include <atomic>
@@ -108,11 +112,16 @@ private:
   /// How many parts the tree of files holds before Machines: `1`, the disks'.
   static constexpr std::size_t kFolderPartCount = 1;
   std::array<admin::FolderPart *, kFolderPartCount> m_FolderParts;  ///< What the tree of files holds before Machines: the disks' folders.
+  admin::MemorySoftwareStore m_SoftwareStore;  ///< The software catalog's file of changes and its covers: in memory, neither there at the start.
+  admin::SoftwareRoutes m_Software;         ///< The software catalog, its covers, and the tree's Software folder for the system the disks say the machine boots.
+  /// How many parts the tree of files holds after Machines: `1`, the software catalog's.
+  static constexpr std::size_t kAfterPartCount = 1;
+  std::array<admin::FolderPart *, kAfterPartCount> m_AfterParts;  ///< What the tree of files holds after Machines: the Software folder.
   admin::ConfigurationRoutes m_Configuration;  ///< The routes of the machine's configuration, the tree of files, and what the status says the machine is set to, its file and whether it is set up, which asks the disks whether a system is on the card.
   /// How many parts the status adds to the machine's facts: `3`, the emulator's, the configuration's and the capabilities.
   static constexpr std::size_t kStatusPartCount = 3;
-  /// How many sets of routes the frame is asked after its own: `8`, including the listed files and the dimension ROM.
-  static constexpr std::size_t kRouteSetCount = 8;
+  /// How many sets of routes the frame is asked after its own: `9`, including the software catalog, the listed files and the dimension ROM.
+  static constexpr std::size_t kRouteSetCount = 9;
   std::array<const admin::StatusPart *, kStatusPartCount> m_StatusParts;  ///< What the status adds to the machine's facts: the emulator's, the configuration's, then what the routes offer.
   admin::MachineRoutes m_Machine;           ///< The status and the reboot.
   admin::EmulatorRoutes m_EmulatorRoutes;   ///< Starting and stopping the NeXT, and the pictures of its screen.
@@ -125,7 +134,7 @@ private:
   admin::ListedFileRoutes m_Listed;         ///< The listed files' download and upload.
   admin::JsonBodies m_RomBodies;                     ///< The NeXTdimension ROM's metadata responses.
   admin::DimensionRomRoutes m_DimensionRom; ///< The NeXTdimension ROM's provenance and installation.
-  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's and the dimension ROM's.
+  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the machine's, the configuration's, the software catalog's, the NeXT's, the board's, the activity's, the disks', the list's and the dimension ROM's.
   /// What the sets offer the page, the status's last part and a member of the setup: made after the sets, so its span is of an array that is there, while the status's parts and the disks hold its address from before and read it only at a request.
   admin::Capabilities m_Capabilities;
   admin::Frame m_Frame;                     ///< Decides about the requests.

@@ -84,6 +84,9 @@ nx-window[name="preferences"] .module-row {
 /* NetInstallHelper's open package with the globe, which NeXT drew for
    software arriving over the network. */
 .module[value="updates"] .art { background-image: var(--Updates); }
+/* The Installer's open package with the arrow, which NeXT drew for putting
+   software on a machine. */
+.module[value="software"] .art { background-image: var(--Installer); }
 
 /* The chosen module's own name, as Preferences itself called it. */
 .module-name {
@@ -135,14 +138,31 @@ nx-terminal .xterm-viewport::-webkit-scrollbar {
 
 /* --- the pages of the Preferences window -------------------------------- */
 
-/* The one child of the scroller, holding whichever module's panel is up. */
-.module-panel { min-height: 100%; }
+/* What stands under the module row, holding whichever module's page is up and
+   taking the rest of the window. Nothing in it scrolls but a list, which
+   carries a scroller of its own. */
+.module-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 
-/* One module's own page inside it. Named for the module rather than `panel`,
-   which is the name the kit's own attention panel already carries: a bare rule
-   for that one reaches inside `nx-ask` and moves its title bar off the frame.
-   `tests/test_kit.py` holds this interface to naming nothing the kit builds. */
-.module-page { padding: 10px; }
+/* One module's own page inside it, on the window's own edge as the module row
+   is, so a group stands nine points from the frame on every side. Named for
+   the module rather than `panel`, which is the name the kit's own attention
+   panel already carries: a bare rule for that one reaches inside `nx-ask` and
+   moves its title bar off the frame. `tests/test_kit.py` holds this interface
+   to naming nothing the kit builds. */
+.module-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The languages fill the page, as the one list Localization holds. */
+nx-scroller.languages { flex: 1 1 auto; min-height: 0; }
 
 /* A page of several titled groups, one under the other with the air the
    Keyboard module leaves between its own. */
@@ -152,6 +172,106 @@ nx-terminal .xterm-viewport::-webkit-scrollbar {
   align-content: start;
 }
 .module-page.groups .group > label.two-state { margin: 3px 0; }
+
+/* The software catalog: six rows high, so one entry still reads as a list,
+   and the rows are the Installer's, with the mark column kept for whether a
+   package is on the card. */
+nx-scroller.packages { flex: 0 0 auto; height: calc(var(--row) * 6 + 2px); }
+
+/* While an address is dragged over the list, the list says it will take it:
+   in the receiving green, with a dashed black edge two wide, six on and six
+   off, running against the clock. The edge is four gradients, one along each
+   side, and running is their positions moving: the top to the left, the left
+   down, the foot to the right and the right up. Standing still where the
+   system asks for less motion. phranck's choice on the mockup of #750. */
+nx-scroller.packages[droppable] .options {
+  background-color: var(--receiving);
+  background-image:
+    linear-gradient(90deg, var(--black) 50%, transparent 50%),
+    linear-gradient(90deg, var(--black) 50%, transparent 50%),
+    linear-gradient(0deg, var(--black) 50%, transparent 50%),
+    linear-gradient(0deg, var(--black) 50%, transparent 50%);
+  background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+  background-size: 12px 2px, 12px 2px, 2px 12px, 2px 12px;
+  background-position: 0 0, 0 100%, 0 0, 100% 0;
+  animation: receiving 0.9s linear infinite;
+}
+@keyframes receiving {
+  to { background-position: -12px 0, 12px 100%, 0 12px, 100% -12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  nx-scroller.packages[droppable] .options { animation: none; }
+}
+
+/* A row of the package list carries the entry's cover, or the icon of its
+   kind, as a square as tall as the row allows, between the mark column and
+   the name. */
+#software-list .system { grid-template-columns: max-content max-content 1fr max-content; }
+.software-cover { width: 18px; height: 18px; background-size: contain; }
+
+/* The picture's column of the Software Entry window: a square the cover
+   fills whole, and the switch that takes it off under it, at the column's
+   left edge and in ordinary type rather than a label's bold. Without a cover
+   the icon of the entry's kind stands in the middle at twice the size it was
+   drawn for, because a whole multiple keeps every pixel of the bitmap square,
+   and twice fills the square nearly as the cover does. */
+.software-side {
+  display: grid;
+  align-content: start;
+  gap: var(--reading-gap);
+}
+.software-side nx-portrait {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  align-content: center;
+  overflow: hidden;
+}
+/* Laid over the whole inside of the square rather than sized in the grid,
+   where a height in percent finds nothing to be a percentage of. */
+.software-side nx-portrait .icon { width: 96px; height: 96px; }
+.software-side nx-portrait .art.picture {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  background-size: cover;
+}
+.software-side label.two-state { justify-self: start; font-weight: normal; }
+
+/* A shipped entry removed here, still listed so it can be brought back, in
+   the gray a disabled menu entry wears: it is here and not for now. */
+.system.gone:not([chosen]) { color: var(--dark); }
+
+/* A row whose first button does something of another kind than the rest
+   stands that one apart at the left: Restore, which undoes what Remove, Edit
+   and Add do, and View Origin, which leaves the form for a page elsewhere
+   rather than doing anything to the entry. Hidden, it takes no room, and the
+   others stand at the right as in any row. */
+.buttons.parted > :first-child { margin-right: auto; }
+
+/* The form an entry is edited in: the labels right aligned in a column of
+   their own, as every reading is, and each field to the right of its label,
+   level with the first line of what it holds. Nothing in it is cut off, so
+   a field's focus ring stands whole. */
+.software-form { overflow: visible; }
+.software-form nx-row { grid-template-columns: 96px 1fr; align-items: start; }
+.software-form nx-row > label { padding-top: 3px; }
+.software-form nx-popup { justify-self: start; }
+
+/* A field that cannot be left empty carries a star after its label, which
+   is what a form says that with everywhere. Written by the stylesheet rather
+   than into the words, so every language marks it the same way. */
+.software-form label.required::after { content: " *"; }
+
+/* Choices of the same kind side by side, two to a row, with their words
+   beside them as every switch in this interface has. */
+.software-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; padding-top: 2px; }
+.software-choices label.two-state { font-weight: normal; text-align: left; }
+
+/* The digest and its algorithm on one line, the field taking what the pop-up
+   list leaves. */
+.software-pair { display: grid; grid-template-columns: 1fr max-content; gap: 8px; align-items: center; }
 
 /* The manual choice with the button that acts on it standing to its right,
    on the same line, so the button reads as belonging to that choice. */

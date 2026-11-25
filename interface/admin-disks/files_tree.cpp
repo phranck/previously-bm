@@ -10,6 +10,7 @@
 #include "core/memory/span_at.hpp"
 #include "interface/admin-disks/card_layout.hpp"
 #include "interface/admin-disks/known_systems.hpp"
+#include "interface/admin-frame/folder_part.hpp"
 
 #include <algorithm>
 #include <array>
@@ -52,22 +53,13 @@ constexpr std::string_view kFolderIcon = "folder";    ///< What a folder wears.
 constexpr std::string_view kDiskIcon = "winchester";  ///< What a disk and a copy of one wear: NeXTSTEP's hard disk.
 constexpr std::string_view kDiscIcon = "cdrom";       ///< What a disc wears: the compact disc NeXTSTEP 3.3 keeps in its CD file system's bundle, `/usr/filesystems/CDROM.fs`.
 
-/** @brief A folder of the tree, as its object opens. */
-struct Place {
-  std::string_view name{};  ///< What it is called, which no language translates; empty by default.
-  std::string_view path{};  ///< Where it stands in the tree; empty by default.
-  std::string_view icon{};  ///< What it wears; empty by default.
-  bool writable = true;     ///< Whether its entries may be changed; `true` by default, and for every folder here.
-};
+constexpr TreeFolder kApps{.name = "Apps", .path = kAppsPath, .icon = kFolderIcon, .writable = true};                         ///< The folder of the applications.
+constexpr TreeFolder kDisks{.name = "Disks", .path = kDisksTreePath, .icon = kFolderIcon, .writable = true};                  ///< The folder of the disks.
+constexpr TreeFolder kBackups{.name = "Backups", .path = kBackupsTreePath, .icon = kFolderIcon, .writable = true};            ///< The folder of the copies, inside it.
+constexpr TreeFolder kDiscs{.name = "Discs", .path = kDiscsTreePath, .icon = kFolderIcon, .writable = true};                  ///< The folder of the discs.
+constexpr TreeFolder kDocuments{.name = "Documents", .path = "/Documents", .icon = kFolderIcon, .writable = true};            ///< The folder of the documents.
+constexpr TreeFolder kPictures{.name = "Pictures", .path = "/Documents/Pictures", .icon = kFolderIcon, .writable = true};     ///< The folder of the screenshots, inside it.
 
-constexpr Place kApps{.name = "Apps", .path = kAppsPath, .icon = kFolderIcon, .writable = true};                         ///< The folder of the applications.
-constexpr Place kDisks{.name = "Disks", .path = kDisksTreePath, .icon = kFolderIcon, .writable = true};                  ///< The folder of the disks.
-constexpr Place kBackups{.name = "Backups", .path = kBackupsTreePath, .icon = kFolderIcon, .writable = true};            ///< The folder of the copies, inside it.
-constexpr Place kDiscs{.name = "Discs", .path = kDiscsTreePath, .icon = kFolderIcon, .writable = true};                  ///< The folder of the discs.
-constexpr Place kDocuments{.name = "Documents", .path = "/Documents", .icon = kFolderIcon, .writable = true};            ///< The folder of the documents.
-constexpr Place kPictures{.name = "Pictures", .path = "/Documents/Pictures", .icon = kFolderIcon, .writable = true};     ///< The folder of the screenshots, inside it.
-
-constexpr std::string_view kKindFolder = "folder";            ///< The kind of a folder.
 constexpr std::string_view kKindApplication = "application";  ///< The kind of an application.
 constexpr std::string_view kKindDisk = "disk";                ///< The kind of a disk.
 constexpr std::string_view kKindBackup = "backup";            ///< The kind of a copy.
@@ -81,8 +73,6 @@ constexpr std::string_view kKeyPath = "path";          ///< Where it stands in t
 constexpr std::string_view kKeyKind = "kind";          ///< What it is.
 constexpr std::string_view kKeyOpens = "opens";        ///< The window an application opens.
 constexpr std::string_view kKeyVersion = "version";    ///< An application's version.
-constexpr std::string_view kKeyWritable = "writable";  ///< Whether a folder's entries may be changed.
-constexpr std::string_view kKeyEntries = "entries";    ///< What a folder holds.
 constexpr std::string_view kKeyBooting = "booting";    ///< Whether the machine boots a disk.
 constexpr std::string_view kKeyBytes = "bytes";        ///< What an entry takes on the card.
 constexpr std::string_view kKeySystem = "system";      ///< The system a copy is of, or `null`.
@@ -91,36 +81,6 @@ constexpr std::string_view kKeyIso = "iso";            ///< Whether a disc says 
 
 constexpr char kStemDot = '.';  ///< What starts the suffix a disc's shown name leaves off: `'.'`.
 constexpr char kSpace = ' ';    ///< What stands between a copy's system and its number in its shown name: `' '`.
-
-/**
- * @brief Opens a folder's object, up to its entries.
- * @param out The writer.
- * @param place The folder.
- */
-void BeginFolder(json::Writer &out, const Place &place) {
-  out.BeginObject();
-  out.Key(kKeyName);
-  out.String(place.name);
-  out.Key(kKeyIcon);
-  out.String(place.icon);
-  out.Key(kKeyPath);
-  out.String(place.path);
-  out.Key(kKeyKind);
-  out.String(kKindFolder);
-  out.Key(kKeyWritable);
-  out.Bool(place.writable);
-  out.Key(kKeyEntries);
-  out.BeginArray();
-}
-
-/**
- * @brief Closes a folder's object.
- * @param out The writer.
- */
-void EndFolder(json::Writer &out) {
-  out.EndArray();
-  out.EndObject();
-}
 
 /**
  * @brief Writes a file's bytes, `0` where it cannot be read.
@@ -138,7 +98,7 @@ void WriteBytes(json::Writer &out, DiskStore &store, std::string_view path) {
  * @param out The writer.
  */
 void WriteApps(json::Writer &out) {
-  BeginFolder(out, kApps);
+  OpenTreeFolder(out, kApps);
   for (const Application &application : kApplications) {
     const std::optional<TextLine> path = PathIn(kAppsPath, application.name);
     out.BeginObject();
@@ -158,7 +118,7 @@ void WriteApps(json::Writer &out) {
     out.String(application.version);
     out.EndObject();
   }
-  EndFolder(out);
+  CloseTreeFolder(out);
 }
 
 /**
@@ -245,7 +205,7 @@ void WriteDisks(json::Writer &out, DiskStore &store, const Slots &slots, Listing
       continue;
     }
     if (!opened) {
-      BeginFolder(out, kDisks);
+      OpenTreeFolder(out, kDisks);
       opened = true;
     }
     out.BeginObject();
@@ -266,15 +226,15 @@ void WriteDisks(json::Writer &out, DiskStore &store, const Slots &slots, Listing
   }
   if (copies) {
     if (!opened) {
-      BeginFolder(out, kDisks);
+      OpenTreeFolder(out, kDisks);
       opened = true;
     }
-    BeginFolder(out, kBackups);
+    OpenTreeFolder(out, kBackups);
     WriteBackups(out, store, listing);
-    EndFolder(out);
+    CloseTreeFolder(out);
   }
   if (opened) {
-    EndFolder(out);
+    CloseTreeFolder(out);
   }
 }
 
@@ -311,7 +271,7 @@ void WriteDiscs(json::Writer &out, DiskStore &store, const Slots &slots, next::C
       continue;
     }
     if (!opened) {
-      BeginFolder(out, kDiscs);
+      OpenTreeFolder(out, kDiscs);
       opened = true;
     }
     out.BeginObject();
@@ -337,7 +297,7 @@ void WriteDiscs(json::Writer &out, DiskStore &store, const Slots &slots, next::C
     out.EndObject();
   }
   if (opened) {
-    EndFolder(out);
+    CloseTreeFolder(out);
   }
 }
 
@@ -347,10 +307,10 @@ void WriteFileFolders(json::Writer &out, DiskStore &store, const Slots &slots, L
   WriteApps(out);
   WriteDisks(out, store, slots, listings);
   WriteDiscs(out, store, slots, listings.folder);
-  BeginFolder(out, kDocuments);
-  BeginFolder(out, kPictures);
-  EndFolder(out);
-  EndFolder(out);
+  OpenTreeFolder(out, kDocuments);
+  OpenTreeFolder(out, kPictures);
+  CloseTreeFolder(out);
+  CloseTreeFolder(out);
 }
 
 }  // namespace prvsly::admin

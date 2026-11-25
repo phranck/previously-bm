@@ -12,7 +12,9 @@
  * stops, restarts and switchings off run in a task of their own (`JobTask`),
  * so the admin answers meanwhile. The
  * routes of the machine's configuration keep `previous.cfg` and the saved
- * configurations on the card (`CardMachineStore`). The routes about the disks
+ * configurations on the card (`CardMachineStore`). The routes of the software
+ * catalog keep its file of changes and its covers on the card
+ * (`CardSoftwareStore`). The routes about the disks
  * stand on the card and the emulator's drives (`CardDiskStore`). The routes
  * that download and upload the files of the list keep them on the card
  * (`CardListedFileStore`). The route that installs a new kernel keeps it on
@@ -32,6 +34,7 @@
 #include "boards/raspberry-pi/admin-emulator/card_pictures.hpp"
 #include "boards/raspberry-pi/admin-emulator/pi_emulator.hpp"
 #include "boards/raspberry-pi/admin-machine/card_machine_store.hpp"
+#include "boards/raspberry-pi/admin-software/card_software_store.hpp"
 #include "boards/raspberry-pi/admin/card_kernel_store.hpp"
 #include "boards/raspberry-pi/admin/card_listed_file_store.hpp"
 #include "boards/raspberry-pi/admin/card_password_file.hpp"
@@ -64,6 +67,7 @@
 #include "interface/admin-listed-files/dimension_rom_routes.hpp"
 #include "interface/admin-listed-files/listed_file_routes.hpp"
 #include "interface/admin-machine/configuration_routes.hpp"
+#include "interface/admin-software/software_routes.hpp"
 
 #include "interface/admin-utcp/catalog_routes.hpp"
 #include "interface/admin-utcp/system_routes.hpp"
@@ -179,6 +183,11 @@ private:
   /// How many parts the tree of files holds before Machines: `1`, the disks'.
   static constexpr std::size_t kFolderPartCount = 1;
   std::array<admin::FolderPart *, kFolderPartCount> m_FolderParts;  ///< What the tree of files holds before Machines: the disks' folders.
+  CardSoftwareStore m_SoftwareStore;           ///< The software catalog's file of changes and its covers, on the card.
+  admin::SoftwareRoutes m_Software;            ///< The software catalog, its covers, and the tree's Software folder for the system the disks say the machine boots.
+  /// How many parts the tree of files holds after Machines: `1`, the software catalog's.
+  static constexpr std::size_t kAfterPartCount = 1;
+  std::array<admin::FolderPart *, kAfterPartCount> m_AfterParts;  ///< What the tree of files holds after Machines: the Software folder.
   admin::ConfigurationRoutes m_Configuration;  ///< The machine's configuration: the settled view, the tree of files, the saved ones, and the status's configuration, its file and whether the Pi is set up, which asks the disks whether a system is on the card.
   /// How many parts the status adds to the machine's facts: `3`, the emulator's, the configuration's and the capabilities.
   static constexpr std::size_t kStatusPartCount = 3;
@@ -203,9 +212,9 @@ private:
 #if PRVSLY_TEST_API
   PiTestRoutes m_Test;                         ///< The test loop's routes: the screen, the keys, the mouse, the test card and the log; only a test build has them.
 #endif
-  /// How many sets of routes the frame is asked after its own: `13` in a test build, `12` in a release, which leaves out only the test loop's.
-  static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 13 : 12;
-  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the files, the machine's, the configuration's, the NeXT's, the board's, the activity's, the disks', the list's, the dimension ROM's, the kernel's, discovery, UTCP, the test loop's.
+  /// How many sets of routes the frame is asked after its own: `14` in a test build, `13` in a release, which leaves out only the test loop's.
+  static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 14 : 13;
+  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the files, the machine's, the configuration's, the software catalog's, the NeXT's, the board's, the activity's, the disks', the list's, the dimension ROM's, the kernel's, discovery, UTCP, the test loop's.
   /// What the sets offer the page, the status's last part and a member of the setup: made after the sets, so its span is of an array that is there, while the status's parts and the disks hold its address from before and read it only at a request.
   admin::Capabilities m_Capabilities;
   CardStartsFile m_StartsFile;                 ///< The start counter on the card, which `m_Proof` writes.

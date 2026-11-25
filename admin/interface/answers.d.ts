@@ -133,6 +133,46 @@ export interface ToldValues {
   /** `detail` is the OSError's text. */
   "saved.could-not-write": { detail: string };
 
+  // software.save, remove and restore
+  "software.kept": { name: string };
+  "software.removed": { name: string };
+  "software.restored": { name: string };
+  /** `fields` names the fields that break their rules, out of
+   *  software.FIELDS, in that order. */
+  "software.refused": { fields: string[] };
+  "software.not-an-entry": {};
+  "software.name-taken": { name: string };
+  /** `asked` is the posted `replacing` or `entry`, handed back. */
+  "software.no-such": { asked: JsonValue };
+  "software.not-shipped": { asked: JsonValue };
+  /** `detail` is the text of software.NotReadable. */
+  "software.not-readable": { detail: string };
+  /** `detail` is the OSError's text. */
+  "software.could-not-write": { detail: string };
+
+  // lookup.look_up
+  /** `fields` are the entry's fields the address filled, out of
+   *  software.FIELDS; each one only where it passed its rule. */
+  /** `picture` is the cover's thumbnail as a data address, where `fields`
+   *  carries a cover. */
+  "lookup.found": {
+    fields: Partial<Omit<SoftwarePackage, "identifier" | "for" | "source" | "picture" | "page">>;
+    /** The item's page on archive.org, which View Origin opens. */
+    page: string;
+    picture?: string;
+  };
+  /** `files` are the files of the item worth having, to choose one from. */
+  "lookup.choose": { files: LookupFile[] };
+  "lookup.not-an-address": {};
+  "lookup.no-adapter": { host: string };
+  "lookup.not-an-item": {};
+  "lookup.no-such-item": { item: string };
+  "lookup.no-such-file": { file: string };
+  "lookup.nothing-to-offer": { item: string };
+  /** `detail` is the error's text. */
+  "lookup.unreachable": { detail: string };
+  "lookup.unreadable": {};
+
   // setup.Refused and setup._said_of
   /** `command` is the program's name, `seconds` the limit. */
   "setup.took-too-long": { command: string; seconds: number };
@@ -612,6 +652,59 @@ export type MachineEntry = Omit<MachineDescription, "kind"> & {
   configuration: SavedConfiguration;
 };
 
+/** One entry of the software catalog, from software.described. Name, version
+ *  and description are the catalog's own and are shown as they are. */
+export interface SoftwarePackage {
+  /** What a request names it by, such as "nextstep-3.3-developer". */
+  identifier: string;
+  name: string;
+  description: string;
+  /** One of software.GROUPS, such as "developer". */
+  group: string;
+  version: string;
+  /** The identifiers of the systems it runs on, out of systems.CATALOGUE. */
+  systems: string[];
+  /** The names of those systems, in the same order. */
+  for: string[];
+  /** Where it is downloaded from, an https address. */
+  address: string;
+  /** The file's size in bytes. */
+  size: number;
+  /** "sha1" or "sha256", as software.DIGEST_DIGITS. */
+  algorithm: string;
+  /** The file's digest in lowercase hexadecimal. */
+  digest: string;
+  /** "disc" for a CD image and "file" for anything else, as software.KINDS. */
+  kind: string;
+  /** The host of `address`, which the Info window shows as where it comes
+   *  from. */
+  source: string;
+  /** The address of archive.org's thumbnail of its cover, or "" for none. */
+  cover: string;
+  /** The archive.org page of the item it came from, which View Origin
+   *  opens. Read from `address` by software.page_of, so it is "" for an
+   *  address that is no download from archive.org. */
+  page: string;
+  /** Where the page gets that cover from the Pi, with a stamp of its address,
+   *  or null where it has none, from software.picture_of. */
+  picture: string | null;
+}
+
+/** A piece of software the catalog offers for the booted system, from
+ *  files._software. Nothing of it is on the card. */
+export interface SoftwareEntry {
+  /** The entry's identifier. */
+  id: string;
+  name: string;
+  /** "cdrom" for a CD image, and "defaultIcon" for anything else. */
+  icon: string;
+  path: string;
+  kind: "software";
+  /** What it weighs once downloaded. */
+  bytes: number;
+  package: SoftwarePackage;
+}
+
 /** Anything the tree can hold. */
 export type TreeEntry =
   | Folder<TreeEntry>
@@ -620,7 +713,8 @@ export type TreeEntry =
   | BackupEntry
   | DiscEntry
   | PictureEntry
-  | MachineEntry;
+  | MachineEntry
+  | SoftwareEntry;
 
 /* -- GET routes ------------------------------------------------------------ */
 
@@ -782,7 +876,8 @@ export interface ActivityAnswer {
 }
 
 /** GET /api/files, from files.tree: the root folder, which holds Apps, Disks
- *  where there is one, Discs where there is one, Documents and Machines. */
+ *  where there is one, Discs where there is one, Documents, Machines, and
+ *  Software where the catalog offers anything for the booted system. */
 export type FilesAnswer = Folder<TreeEntry>;
 
 /** The bundled NeXTdimension ROM, whether its file is on the card or not. */
@@ -846,6 +941,32 @@ export interface SetupAnswer {
    *  Python service, which offers both. */
   capabilities?: Capabilities;
 }
+
+/** GET /api/software, from Handler._software. */
+export interface SoftwareAnswer {
+  /** The identifier of the system the machine boots, or null where it boots
+   *  none of those on the card. */
+  booted: string | null;
+  /** Every group, in the order the Software folder lists them, with the name
+   *  of its folder. */
+  groups: { identifier: string; name: string }[];
+  /** Every system an entry can be for, in systems.CATALOGUE's order. */
+  systems: { identifier: string; name: string }[];
+  /** Every entry of the catalog as this Pi lists it, whatever system it is
+   *  for: the shipped ones as changed here, then those added here. */
+  entries: SoftwareListed[];
+  /** The shipped entries removed here, as shipped, which can be brought
+   *  back. */
+  removed: SoftwarePackage[];
+}
+
+/** One entry of /api/software, which says how it came to be on this Pi, from
+ *  software.origins. */
+export type SoftwareListed = SoftwarePackage & {
+  /** "shipped" as it came with the package, "changed" where a shipped entry
+   *  was edited here, "added" where it was added here. */
+  origin: "shipped" | "changed" | "added";
+};
 
 /** GET /api/update, from Handler._update. */
 export interface UpdateAnswer {
@@ -1059,6 +1180,60 @@ export type UpdateRequestAnswer =
   | (Outcome<"setup.asked", "setup.one-at-a-time" | "setup.request-refused"> & UpdateAnswer)
   | Refusal;
 
+/** POST /api/software, from Handler._keep_software, with /api/software's body
+ *  beside the outcome. */
+export type SoftwareSaveAnswer =
+  | (Outcome<
+      "software.kept",
+      | "software.not-readable"
+      | "software.not-an-entry"
+      | "software.no-such"
+      | "software.refused"
+      | "software.name-taken"
+      | "software.could-not-write"
+    > &
+      SoftwareAnswer)
+  | Refusal;
+
+/** POST /api/software/remove, from Handler._change_software. */
+export type SoftwareRemoveAnswer =
+  | (Outcome<"software.removed", "software.not-readable" | "software.no-such" | "software.could-not-write"> &
+      SoftwareAnswer)
+  | Refusal;
+
+/** POST /api/software/restore, from Handler._change_software. */
+export type SoftwareRestoreAnswer =
+  | (Outcome<"software.restored", "software.not-readable" | "software.not-shipped" | "software.could-not-write"> &
+      SoftwareAnswer)
+  | Refusal;
+
+/** One file of an archive.org item, as the choice of file shows it, from
+ *  lookup.ArchiveOrg._offer. */
+export interface LookupFile {
+  name: string;
+  /** In bytes, or null where archive.org states none that passes. */
+  size: number | null;
+  /** "disc" for a CD image and "file" for anything else. */
+  kind: string;
+  /** Where the file is downloaded from, which is what is looked up next. */
+  address: string;
+}
+
+/** POST /api/software/lookup, from Handler._look_up_software. */
+export type LookupAnswer =
+  | Outcome<
+      "lookup.found" | "lookup.choose",
+      | "lookup.not-an-address"
+      | "lookup.no-adapter"
+      | "lookup.not-an-item"
+      | "lookup.no-such-item"
+      | "lookup.no-such-file"
+      | "lookup.nothing-to-offer"
+      | "lookup.unreachable"
+      | "lookup.unreadable"
+    >
+  | Refusal;
+
 /** POST /api/picture/delete, from Handler._delete_picture: 200 with true where
  *  the picture went, 404 with false otherwise. */
 export type PictureDeleteAnswer = { ok: boolean } | Refusal;
@@ -1086,6 +1261,7 @@ export interface GetAnswers {
   "/api/machine/settled": SettledAnswer;
   "/api/session": SessionAnswer;
   "/api/setup": SetupAnswer;
+  "/api/software": SoftwareAnswer;
   "/api/update": UpdateReading;
   "/api/update/notes": ReleaseNotesAnswer;
   "/api/notifications": NotificationsAnswer;
@@ -1112,6 +1288,10 @@ export interface PostAnswers {
   "/api/setup": SetupRequestAnswer;
   "/api/update": UpdateRequestAnswer;
   "/api/picture/delete": PictureDeleteAnswer;
+  "/api/software": SoftwareSaveAnswer;
+  "/api/software/remove": SoftwareRemoveAnswer;
+  "/api/software/restore": SoftwareRestoreAnswer;
+  "/api/software/lookup": LookupAnswer;
   "/api/updates": UpdatesChosenAnswer;
   "/api/updates/look": UpdatesChosenAnswer;
 }

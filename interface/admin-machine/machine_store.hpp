@@ -11,6 +11,7 @@
 #define PRVSLY_INTERFACE_ADMIN_MACHINE_MACHINE_STORE_HPP_
 
 #include "core/storage/shared_files.hpp"
+#include "interface/admin-frame/read_outcome.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -27,13 +28,6 @@ inline constexpr std::size_t kStoredBytesMax = std::size_t{64} * 1024;
 enum class StoredFile : std::uint8_t {
   kEmulatorConfig,  ///< The emulator's `previous.cfg`, which Previous reads when the NeXT starts.
   kSavedMachines,   ///< The configurations somebody saved, which only the admin reads.
-};
-
-/** @brief What a read of a stored file found. */
-enum class ReadOutcome : std::uint8_t {
-  kFound,   ///< The file was read whole into the text.
-  kAbsent,  ///< There is no such file, which is not an error: the text is left as it was.
-  kFailed,  ///< The file is there and could not be read whole, so the text is left as it was.
 };
 
 /** @brief The place the two files are kept. */

@@ -130,10 +130,11 @@ nx-ask .lines p:last-child { margin: 0; }
    the color of the sentence it stands in rather than taking one of its own. */
 nx-ask .lines a { color: inherit; }
 
-/* The question's field spans the panel, under the words. */
-nx-ask .entry {
-  width: 100%;
+/* The question's field is the kit's text field from field.css, under the words,
+   in the monospaced face, because what it takes is a name or a password. */
+nx-ask input.entry {
   margin-top: 10px;
+  font: var(--text-size) var(--mono);
 }
 
 /* The button Return presses carries the Return-key symbol, to the right of its

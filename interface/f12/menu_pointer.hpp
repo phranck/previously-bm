@@ -1,7 +1,8 @@
 /**
  * @file menu_pointer.hpp
  * @brief The F12 menu's pointer: NeXTSTEP's own arrow, moved by the mouse
- *        inside the menu's picture and drawn over it.
+ *        inside the menu's picture, whatever size `MenuArea()` gives it, and
+ *        drawn over it.
  *
  * The arrow is the one NeXTSTEP 3.3 draws, cut pixel for pixel out of its
  * screen on a Raspberry Pi 5 on October 31, 2026: 11 by 16, black with a
@@ -17,6 +18,7 @@
 #ifndef PRVSLY_INTERFACE_F12_MENU_POINTER_HPP_
 #define PRVSLY_INTERFACE_F12_MENU_POINTER_HPP_
 
+#include "interface/f12/menu_area.hpp"
 #include "interface/f12/menu_layout.hpp"
 #include "interface/nextstep/canvas.hpp"
 
@@ -70,6 +72,14 @@ private:
 class Pointer {
 public:
   /**
+   * @brief Takes the size of the picture the arrow moves in. A size other
+   *        than the one before puts the tip at the new picture's middle and
+   *        forgets the arrow drawn, as that picture is drawn anew.
+   * @param area The picture's size, from `MenuArea()` (`menu_area.hpp`).
+   */
+  void SetArea(MenuSize area);
+
+  /**
    * @brief Puts the tip at a pixel.
    * @param tip The pixel, any; one outside the picture is taken to its
    *        nearest edge.
@@ -93,7 +103,7 @@ public:
    * @brief Draws the arrow at the tip over the menu's picture, keeping the
    *        pixels it covers. After the picture is drawn anew, the arrow is
    *        drawn again with this, without `Erase()`.
-   * @param picture The picture, `kPictureWidth` by `kPictureHeight` pixels,
+   * @param picture The picture, as large as the size `SetArea()` gave,
    *        row after row; its part under the arrow outside it is left out.
    */
   void Draw(std::span<std::uint16_t> picture);
@@ -106,6 +116,25 @@ public:
   void Erase(std::span<std::uint16_t> picture);
 
 private:
+  /**
+   * @brief The index of a pixel of the picture.
+   * @param column Its column, inside the picture.
+   * @param row Its row, inside the picture.
+   * @return Its place in the picture's pixels.
+   */
+  [[nodiscard]] std::size_t PixelIndex(int column, int row) const;
+
+  /**
+   * @brief Whether a pixel lies in the picture.
+   * @param column Its column.
+   * @param row Its row.
+   * @return `true` inside the picture.
+   */
+  [[nodiscard]] bool InPicture(int column, int row) const;
+
+  /// The picture's size; the mockup's `kPictureWidth` by `kPictureHeight`
+  /// until `SetArea()` gives another.
+  MenuSize m_Area{.width = kPictureWidth, .height = kPictureHeight};
   /// The tip, in the picture; its middle at the start.
   nextstep::Point m_Tip{.column = kPictureWidth / 2, .row = kPictureHeight / 2};
   /// Where the arrow's top left was drawn; the picture's corner at the start.

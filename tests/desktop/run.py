@@ -79,9 +79,11 @@ MOUSE_SPEEDS = 5  # the Machine panel's mouse speeds: the right arrow this often
 # (kDefaultHardDiskBlank in core/next/next_blanks.hpp), to its first, 105 MB.
 UPS_TO_SMALLEST_BLANK = 5
 # The F12 menu's and its messages' picture, as a screenshot's size line
-# gives it while either is shown (kPictureWidth and kPictureHeight in
-# interface/f12/menu_layout.hpp), and the NeXT's own screen's.
-F12_PICTURE = b"800 600"
+# gives it while either is shown: MenuArea() in interface/f12/menu_area.hpp
+# for the simulator's display of 1280 by 720 (prvsly_display_size() in
+# host/picture.h), the whole scale 1 and the width held to 1120; and the
+# NeXT's own screen's.
+F12_PICTURE = b"1120 720"
 NEXT_PICTURE = b"1120 832"
 PPM_SIZE_LINE = 1  # the line of a binary PPM's header that gives its size
 
@@ -596,7 +598,7 @@ def test_menu(simulator, results):
     menu = simulator.run("menu", "1200 shot before.ppm\n" + key(USAGE_F12, 1210) + "1230 shot menu.ppm\n" +
                          key(USAGE_ESCAPE, 1240) + "1260 shot after.ppm\n1261 quit\n")
     results.check(screens.shows(menu.read("menu.ppm"), "f12_menu") and picture_size(menu.read("menu.ppm")) == F12_PICTURE,
-                  "menu", "F12 shows the F12 menu in its 800 by 600 picture")
+                  "menu", "F12 shows the F12 menu in its picture of 1120 by 720, the simulator's display at a whole scale")
     results.check(menu.read("before.ppm") == menu.read("after.ppm"), "menu", "Escape takes it away again")
     # Restart NeXT, which asks first: Tab to its Restart, and Space presses it.
     restart = simulator.run("menurestart", menu_keys(REQUEST_FRAME, ENTRY_RESTART_NEXT, [USAGE_TAB, USAGE_SPACE], close=False) +
@@ -649,7 +651,7 @@ def test_no_start_disk(simulator, results):
     run = simulator.run(name, "%d shot message.ppm\n" % NO_START_DISK_SHOT_FRAME + key(USAGE_SPACE, NO_START_DISK_ANSWER_FRAME) +
                         "%d shot started.ppm\n%d quit\n" % (MONITOR_FRAMES, MONITOR_FRAMES + 1), NO_START_DISK_SYSTEM)
     results.check(run.logged(NO_START_DISK_LINE) and picture_size(run.read("message.ppm")) == F12_PICTURE, name,
-                  "the log says no drive holds the disk, and the message stands in the 800 by 600 picture")
+                  "the log says no drive holds the disk, and the message stands in the menu's picture of 1120 by 720")
     results.check(picture_size(run.read("started.ppm")) == NEXT_PICTURE and len(NO_START_DISK_LINE.findall(run.log())) == 1,
                   name, "Start NeXT starts the NeXT, whose screen shows again, and asks no more")
 

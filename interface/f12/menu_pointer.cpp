@@ -45,26 +45,25 @@ constexpr std::array<std::string_view, kArrowHeight> kArrow{
 /// Where a click counts in the arrow: its first black pixel, `1` in and
 /// `1` down from its top left.
 constexpr nextstep::Point kHotSpot{.column = 1, .row = 1};
-
-/**
- * @brief The index of a pixel of the picture.
- * @param column Its column, inside the picture.
- * @param row Its row, inside the picture.
- * @return Its place in the picture's pixels.
- */
-std::size_t PixelIndex(int column, int row) {
-  return (static_cast<std::size_t>(row) * kPictureWidth) + static_cast<std::size_t>(column);
-}
-
-/**
- * @brief Whether a pixel lies in the picture.
- * @param column Its column.
- * @param row Its row.
- * @return `true` inside the picture.
- */
-bool InPicture(int column, int row) { return column >= 0 && column < kPictureWidth && row >= 0 && row < kPictureHeight; }
+/// What a side is divided by for its middle: `2`.
+constexpr int kHalves = 2;
 
 }  // namespace
+
+std::size_t Pointer::PixelIndex(int column, int row) const {
+  return (static_cast<std::size_t>(row) * static_cast<std::size_t>(m_Area.width)) + static_cast<std::size_t>(column);
+}
+
+bool Pointer::InPicture(int column, int row) const { return column >= 0 && column < m_Area.width && row >= 0 && row < m_Area.height; }
+
+void Pointer::SetArea(MenuSize area) {
+  if (area.width == m_Area.width && area.height == m_Area.height) {
+    return;
+  }
+  m_Area = area;
+  m_Tip = {.column = area.width / kHalves, .row = area.height / kHalves};
+  m_bDrawn = false;
+}
 
 ButtonStep LeftButton::Take(bool down, bool moved) {
   const bool was = m_bDown;
@@ -79,7 +78,7 @@ ButtonStep LeftButton::Take(bool down, bool moved) {
 }
 
 void Pointer::MoveTo(nextstep::Point tip) {
-  m_Tip = {.column = std::clamp(tip.column, 0, kPictureWidth - 1), .row = std::clamp(tip.row, 0, kPictureHeight - 1)};
+  m_Tip = {.column = std::clamp(tip.column, 0, m_Area.width - 1), .row = std::clamp(tip.row, 0, m_Area.height - 1)};
 }
 
 void Pointer::MoveBy(int right, int down) { MoveTo({.column = m_Tip.column + right, .row = m_Tip.row + down}); }

@@ -50,7 +50,8 @@ namespace prvsly::f12 {
  * the request; the note under New Password says how the request stands,
  * asked each round (`prvsly_admin_password_poll()`).
  *
- * The menu's 800 by 600 picture takes the NeXT's place on the display
+ * The menu's picture, the display divided by a whole scale and from 800 by
+ * 600 to 1120 by 832 (`menu_area.hpp`), takes the NeXT's place on the display
  * (`prvsly_picture_replace()` in `host/picture.h`) and is drawn again after
  * each key or click that moves the focus or changes a value. NeXTSTEP's
  * arrow follows the mouse over it (`menu_pointer.hpp`), and a press of the

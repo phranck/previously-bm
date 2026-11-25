@@ -1,6 +1,8 @@
 /**
  * @file menu_layout.hpp
- * @brief Where every part of the F12 menu stands in its 800 by 600 picture.
+ * @brief Where every part of the F12 menu stands in the mockup's 800 by 600
+ *        picture. A larger picture keeps the menu and its panels there and
+ *        moves the attention panels (`AttentionOffset()` in `menu_area.hpp`).
  *
  * The places are the approved mockup's as WebKit lays it out with the kit
  * (`docs/f12-mockup/layout.json`, measured by

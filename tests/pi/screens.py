@@ -17,6 +17,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import sys
 
 # The known parts of the screen, beside this file.
@@ -27,6 +28,13 @@ RECORDINGS_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "re
 
 # The bytes of one pixel in a binary PPM: red, green and blue, one byte each.
 BYTES_PER_PIXEL = 3
+# The repository's root, two folders above this file.
+REPOSITORY = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# The headers that say where the F12 menu's attention panels stand in its picture.
+MENU_AREA_HEADER = os.path.join(REPOSITORY, "interface", "f12", "menu_area.hpp")
+MENU_LAYOUT_HEADER = os.path.join(REPOSITORY, "interface", "f12", "menu_layout.hpp")
+# A whole-number constant of a C++ header: its name and its value.
+CONSTANT = re.compile(r"constexpr int (k\w+) = (\d+);")
 
 
 def load_screens():
@@ -86,12 +94,34 @@ def region_anywhere(ppm, template, region, sha1):
             return True
 
 
+def header_constants(path):
+    """The `constexpr int kName = value;` constants of the C++ header PATH, by name."""
+    with open(path, encoding="utf-8") as header:
+        return {name: int(value) for name, value in CONSTANT.findall(header.read())}
+
+
+def attention_offset(width, height):
+    """How far the F12 menu's picture of WIDTH by HEIGHT moves an attention panel from where the mockup's picture
+    puts it, as (right, down): AttentionOffset() in interface/f12/menu_area.hpp, its constants read from there and
+    from menu_layout.hpp, so the two cannot differ but in the formula, which is the header's."""
+    constants = {**header_constants(MENU_LAYOUT_HEADER), **header_constants(MENU_AREA_HEADER)}
+    return ((width - constants["kPictureWidth"]) // constants["kAttentionSideParts"],
+            (height - constants["kPictureHeight"]) // constants["kAttentionTopParts"])
+
+
 def shows(ppm, name):
-    """True if the screenshot PPM shows the screens.json entry NAME."""
+    """True if the screenshot PPM shows the screens.json entry NAME. An entry with attention true stands in the F12
+    menu's picture where an attention panel stands, its region measured in the mockup's 800 by 600 picture and
+    moved by attention_offset() for the screenshot's size."""
     screen = load_screens()[name]
     if screen.get("anywhere"):
         return region_anywhere(ppm, recording(screen["template"]),screen["region"], screen["sha1"])
-    return region_sha1(ppm, screen["region"]) == screen["sha1"]
+    region = screen["region"]
+    if screen.get("attention"):
+        width, height, _ = picture(ppm)
+        right, down = attention_offset(width, height)
+        region = [region[0] + right, region[1] + down, region[2] + right, region[3] + down]
+    return region_sha1(ppm, region) == screen["sha1"]
 
 
 def main(arguments):

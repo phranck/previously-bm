@@ -21,13 +21,16 @@ namespace {
  * @param pixels The buffer's pixels.
  * @param shape The shape.
  * @return `true` if both sides are `1` or more, the pitch is at least the
- *         width, and the buffer holds `pitch` times `height` pixels.
+ *         width, and the buffer holds `pitch` pixels for each row but the
+ *         last and `width` for the last.
  */
 bool Fits(std::span<const std::uint16_t> pixels, CanvasShape shape) {
   if (shape.width <= 0 || shape.height <= 0 || shape.pitch < shape.width) {
     return false;
   }
-  return pixels.size() / static_cast<std::size_t>(shape.pitch) >= static_cast<std::size_t>(shape.height);
+  const std::size_t rows_before_last = static_cast<std::size_t>(shape.height) - 1;
+  return pixels.size() >= static_cast<std::size_t>(shape.width) &&
+         (pixels.size() - static_cast<std::size_t>(shape.width)) / static_cast<std::size_t>(shape.pitch) >= rows_before_last;
 }
 
 /**
@@ -105,6 +108,21 @@ Canvas Canvas::Clipped(const Rect &clip) const {
   Canvas narrower = *this;
   narrower.m_Clip = Overlap(m_Clip, clip);
   return narrower;
+}
+
+Canvas Canvas::Shifted(Point corner) const {
+  if (corner.column < 0 || corner.row < 0 || corner.column >= m_Shape.width || corner.row >= m_Shape.height) {
+    return {{}, {}};
+  }
+  const std::size_t first = (static_cast<std::size_t>(corner.row) * static_cast<std::size_t>(m_Shape.pitch)) +
+                            static_cast<std::size_t>(corner.column);
+  Canvas moved{m_Pixels.subspan(first),
+               {.width = m_Shape.width - corner.column, .height = m_Shape.height - corner.row, .pitch = m_Shape.pitch}};
+  moved.m_Clip = Overlap(moved.m_Clip, {.left = m_Clip.left - corner.column,
+                                        .top = m_Clip.top - corner.row,
+                                        .width = m_Clip.width,
+                                        .height = m_Clip.height});
+  return moved;
 }
 
 }  // namespace prvsly::nextstep

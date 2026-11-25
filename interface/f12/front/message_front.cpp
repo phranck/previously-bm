@@ -170,7 +170,7 @@ Reply RunMessage(const Message &message) {
     Round round = TakeKeys(message, input);
     if (round.next < Next::Again) {
       if (const std::optional<nextstep::Point> tip = picture.TakeClick()) {
-        const Reply reply = input.Click(*tip);
+        const Reply reply = input.Click(picture.Area(), *tip);
         round = Stronger(round, {.next = Answer(reply, message), .reply = reply});
       }
     }
@@ -186,7 +186,7 @@ Reply RunMessage(const Message &message) {
     }
     FrontPicture::Present();
   }
-  FrontPicture::Hide();
+  picture.Hide();
   return ended;
 }
 

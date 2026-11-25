@@ -74,12 +74,14 @@ Reply MessageInput::Key(unsigned usage) {
   }
 }
 
-Reply MessageInput::Click(nextstep::Point tip) const {
+Reply MessageInput::Click(MenuSize area, nextstep::Point tip) const {
   const QuestionButtons buttons = QuestionButtonsOf(m_pMessage->layout, m_pMessage->panel);
-  if (Contains(buttons.safe, tip)) {
+  const nextstep::Point offset = AttentionOffset(area);
+  const nextstep::Point in_mockup{.column = tip.column - offset.column, .row = tip.row - offset.row};
+  if (Contains(buttons.safe, in_mockup)) {
     return m_pMessage->safe;
   }
-  if (Contains(buttons.acting, tip)) {
+  if (Contains(buttons.acting, in_mockup)) {
     return m_pMessage->acting;
   }
   return Reply::None;

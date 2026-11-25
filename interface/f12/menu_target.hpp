@@ -13,6 +13,7 @@
 #ifndef PRVSLY_INTERFACE_F12_MENU_TARGET_HPP_
 #define PRVSLY_INTERFACE_F12_MENU_TARGET_HPP_
 
+#include "interface/f12/menu_area.hpp"
 #include "interface/f12/menu_input.hpp"
 #include "interface/f12/menu_values.hpp"
 #include "interface/nextstep/canvas.hpp"
@@ -28,14 +29,17 @@ namespace prvsly::f12 {
  * option, a switch, a slider with the step nearest the pixel, the figure
  * beside it, a cell, a list's row, an entry, the time zone, a button. A
  * label, a reading, a group's groove, a note and the portrait are nothing.
+ * A question and a chooser stand moved by `AttentionOffset()` in a picture
+ * larger than the mockup's, as `DrawMenuPicture()` draws them.
  *
  * @param input Where the focus is: the panel open, the question asked.
  * @param values The values: the drive chosen, the resolution choice, the
  *        rows of a list.
+ * @param area The picture's size, from `MenuArea()`.
  * @param pixel The pixel, in the picture's columns and rows.
  * @return What it lands on; `Target::Kind::None` for nothing.
  */
-Target TargetAt(const MenuInput &input, const MenuValues &values, nextstep::Point pixel);
+Target TargetAt(const MenuInput &input, const MenuValues &values, MenuSize area, nextstep::Point pixel);
 
 /**
  * @brief Where the pointer is while a slider is dragged: the dragged slider

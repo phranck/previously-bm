@@ -2,8 +2,8 @@
 // nextstep_test.cpp
 //
 // Tests drawing in Previously's NeXTSTEP look (interface/nextstep/): a
-// canvas keeps every write inside its picture and refuses a shape its
-// buffer can't hold, the kit's four edges are laid round a box pixel
+// canvas keeps every write inside its picture, also seen from another
+// corner, and refuses a shape its buffer can't hold, the kit's four edges are laid round a box pixel
 // for pixel as the admin lays their pictures, the corners and the clear
 // pixels included, and none round a box too small for them, and a
 // paragraph wraps between its words as a browser wraps it.
@@ -79,6 +79,26 @@ void TestCanvas() {
   std::array<std::uint16_t, 4> few{};
   Canvas small{few, {.width = 3, .height = 2, .pitch = 3}};
   Check(small.Width() == 0 && small.Height() == 0, kName, "a shape the buffer can't hold is an empty canvas");
+}
+
+void TestShifted() {
+  Picture picture;
+  Canvas moved = picture.canvas.Shifted({.column = 3, .row = 2});
+  moved.Set({.column = 0, .row = 0}, kBlack);
+  moved.Fill({.left = 5, .top = 4, .width = 9, .height = 9}, kWhite);
+  Check(moved.Width() == kWidth - 3 && moved.Height() == kHeight - 2 && picture.At(3, 2) == kBlack, kName,
+        "a shifted canvas draws its 0, 0 at the corner it was shifted to");
+  Check(std::ranges::count(picture.pixels, kWhite) == 4 && picture.At(8, 6) == kWhite && picture.At(9, 7) == kWhite, kName,
+        "and keeps its writes inside the picture, cut at its right and bottom");
+  Canvas clipped = picture.canvas.Clipped({.left = 4, .top = 0, .width = 2, .height = kHeight}).Shifted({.column = 3, .row = 0});
+  clipped.Fill({.left = -3, .top = 0, .width = kWidth, .height = 1}, kDark);
+  Check(std::ranges::count(picture.pixels, kDark) == 2 && picture.At(4, 0) == kDark && picture.At(5, 0) == kDark, kName,
+        "a clip stays where it was in the picture");
+  Check(picture.canvas.Shifted({.column = -1, .row = 0}).Width() == 0 && picture.canvas.Shifted({.column = kWidth, .row = 0}).Width() == 0,
+        kName, "a corner outside the picture gives an empty canvas");
+  std::array<std::uint16_t, (2 * kWidth) + 3> rows{};
+  Canvas tight{rows, {.width = 3, .height = 3, .pitch = kWidth}};
+  Check(tight.Width() == 3, kName, "a buffer that ends with its last row's pixels holds the shape");
 }
 
 void TestRaised() {
@@ -264,6 +284,7 @@ void TestBlend() {
 
 int main() {
   TestCanvas();
+  TestShifted();
   TestRaised();
   TestSunkenAndGroove();
   TestSlot();

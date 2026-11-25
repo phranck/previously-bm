@@ -33,6 +33,11 @@ using prvsly::test::Check;
 constexpr const char *kName = "f12 menu message";
 /// A reason Previous stopped for, longer than the mockup's sample.
 constexpr std::string_view kWhy = "No ROM for the NeXT Computer: /roms/Rev_1.0_v41.BIN is not there";
+/// The mockup's picture, which the messages' layouts are measured in.
+constexpr f12::MenuSize kMockup{.width = f12::kPictureWidth, .height = f12::kPictureHeight};
+/// A picture of `1024` by `600`, as on next4's display, where a message
+/// stands centered across.
+constexpr f12::MenuSize kWide{.width = 1024, .height = 600};
 
 void TestWords() {
   const f12::Message off = f12::MessageFor(PRVSLY_STOP_SWITCHED_OFF, {});
@@ -71,8 +76,8 @@ void TestNoStartDisk() {
         kName, "all missing-disk messages offer the same next step without predicting a ROM's response");
   const f12::MessageInput input(scsi);
   const f12::QuestionButtons buttons = f12::QuestionButtonsOf(f12::NoStartDiskLayout(PRVSLY_START_DISK_SCSI), scsi.panel);
-  Check(input.Click(f12::testing::Middle(buttons.safe)) == Reply::SwitchOn &&
-            input.Click(f12::testing::Middle(buttons.acting)) == Reply::DisksPanel,
+  Check(input.Click(kMockup, f12::testing::Middle(buttons.safe)) == Reply::SwitchOn &&
+            input.Click(kMockup, f12::testing::Middle(buttons.acting)) == Reply::DisksPanel,
         kName, "a click on Start NeXT or Previously Menu... answers as it does");
 }
 
@@ -97,11 +102,16 @@ void TestClicks() {
   const f12::Message message = f12::MessageFor(PRVSLY_STOP_HALTED, {});
   const f12::MessageInput input(message);
   const f12::QuestionButtons buttons = f12::QuestionButtonsOf(f12::MessageLayout(PRVSLY_STOP_HALTED), message.panel);
-  Check(input.Click(f12::testing::Middle(buttons.safe)) == Reply::MachinePanel &&
-            input.Click(f12::testing::Middle(buttons.acting)) == Reply::SwitchOn,
+  Check(input.Click(kMockup, f12::testing::Middle(buttons.safe)) == Reply::MachinePanel &&
+            input.Click(kMockup, f12::testing::Middle(buttons.acting)) == Reply::SwitchOn,
         kName, "a click on a button answers as it does");
-  Check(input.Click({.column = buttons.safe.left - 1, .row = buttons.safe.top}) == Reply::None && !input.ActingFocused(), kName,
+  Check(input.Click(kMockup, {.column = buttons.safe.left - 1, .row = buttons.safe.top}) == Reply::None && !input.ActingFocused(), kName,
         "a click beside them answers nothing, and the ring stays");
+  const prvsly::nextstep::Point offset = f12::AttentionOffset(kWide);
+  const prvsly::nextstep::Point safe = f12::testing::Middle(buttons.safe);
+  Check(input.Click(kWide, {.column = safe.column + offset.column, .row = safe.row + offset.row}) == Reply::MachinePanel &&
+            input.Click(kWide, safe) == Reply::None,
+        kName, "in a wider picture a button answers where the message stands, centered, and not where the mockup put it");
 }
 
 }  // namespace

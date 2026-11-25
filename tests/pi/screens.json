@@ -1,5 +1,5 @@
 {
-  "about": "Parts of NeXTSTEP 3.3's screen that tell what it shows, as the SHA-1 of their pixels in a screenshot (core/screenshot/screenshot.h). region is left, top, right, bottom, right and bottom excluded. template names the gzip-compressed recording the region's pixels are taken from: the kernel looks for them on the NeXT's screen (scripts/build/screen_parts.py), and with anywhere true they are found at any position.",
+  "about": "Parts of NeXTSTEP 3.3's screen that tell what it shows, as the SHA-1 of their pixels in a screenshot (core/screenshot/screenshot.h). region is left, top, right, bottom, right and bottom excluded. template names the gzip-compressed recording the region's pixels are taken from: the kernel looks for them on the NeXT's screen (scripts/build/screen_parts.py), and with anywhere true they are found at any position. With attention true the region is measured in the F12 menu's mockup picture of 800 by 600 and moves with the attention panels in a larger one (screens.py).",
   "workspace": {
     "about": "The Workspace menu's title bar, there once the Workspace is up, without the three rightmost pixel columns that differ between monochrome and color.",
     "region": [0, 0, 93, 20],
@@ -14,22 +14,24 @@
     "anywhere": true
   },
   "switched_off": {
-    "about": "The title of the Switched Off panel that Previously shows once the NeXT has switched itself off, on Previously's 800 by 600 picture. Measured on November 2, 2026 on a Raspberry Pi 4 (next4.fritz.box).",
+    "about": "The title of the Switched Off panel that Previously shows once the NeXT has switched itself off, measured in the F12 menu's mockup picture of 800 by 600. Measured on November 2, 2026 on a Raspberry Pi 4 (next4.fritz.box).",
     "region": [262, 110, 356, 132],
-    "sha1": "b1aa79bfd3ddc1cb786b97a8510b62e86981e6de"
+    "sha1": "b1aa79bfd3ddc1cb786b97a8510b62e86981e6de",
+    "attention": true
   },
   "no_start_disk": {
-    "about": "The title of Previously's No Start Disk panel on its 800 by 600 picture. This is a visual reference only; dialogwatch uses the structured dialog state instead. Measured on November 6, 2026 on a Raspberry Pi 4 (next4.fritz.box).",
+    "about": "The title of Previously's No Start Disk panel, measured in the F12 menu's mockup picture of 800 by 600. This is a visual reference only; dialogwatch uses the structured dialog state instead. Measured on November 6, 2026 on a Raspberry Pi 4 (next4.fritz.box).",
     "region": [262, 110, 356, 132],
-    "sha1": "2832f34ea59cd00f5e0856d114e9bbfcaaa0c5f6"
+    "sha1": "2832f34ea59cd00f5e0856d114e9bbfcaaa0c5f6",
+    "attention": true
   },
   "f12_menu": {
-    "about": "The title bar of the F12 menu's own menu, whose 800 by 600 picture a screenshot shows in place of the NeXT's while it is open (interface/f12/menu_run.hpp). The same with any entry lit and any panel open. Measured on October 31, 2026 on a Raspberry Pi 4.",
+    "about": "The title bar of the F12 menu's own menu, at the top left of the picture a screenshot shows in place of the NeXT's while it is open, whatever its size (interface/f12/menu_run.hpp). The same with any entry lit and any panel open. Measured on October 31, 2026 on a Raspberry Pi 4.",
     "region": [8, 8, 156, 29],
     "sha1": "1ae545232cfa594365ae4993d630c996848c08d8"
   },
   "admin_password_mismatch": {
-    "about": "The note under New Password in the F12 menu's Administration panel once Set Password... was answered yes with two entries that differ: Passwords do not match. Its box in docs/f12-mockup/layout.json, on the menu's 800 by 600 picture. Measured on November 20, 2026 on a Raspberry Pi 4 (next4).",
+    "about": "The note under New Password in the F12 menu's Administration panel once Set Password... was answered yes with two entries that differ: Passwords do not match. Its box in docs/f12-mockup/layout.json, which stands at the same place in every size of the menu's picture. Measured on November 20, 2026 on a Raspberry Pi 4 (next4).",
     "region": [502, 82, 771, 98],
     "sha1": "40ce8e5892807ec2e29133a133f6965a075fa930"
   },

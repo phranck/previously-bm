@@ -12,7 +12,8 @@
 // and the models the chosen one doesn't come in disabled, the keyboard's
 // ring round a button and the time zone, a reading cut where its field ends, the drawing
 // of the board in the Info panel's portrait, Choose ROM...'s panel with the
-// card's ROMs and the machine's picture, and a message on the desk alone.
+// card's ROMs and the machine's picture, a message on the desk alone, and
+// the picture at every size the menu's area takes, up to 1120 by 832.
 // Each check but the portrait's compares two pictures that differ in one
 // value, so it holds whatever the kit's parts look like; the portrait's
 // compares it with the drawing.
@@ -774,6 +775,67 @@ void TestMessage() {
         "and its ring moves from the safe button to the acting one");
 }
 
+/**
+ * @brief Draws the menu into a picture of a size, as `MenuArea()` gives it.
+ * @param area The picture's size.
+ * @param input Where the focus is.
+ * @param values What the controls show.
+ * @return The picture, `area.width` pixels a row.
+ */
+Picture DrawIn(f12::MenuSize area, const f12::MenuInput &input, const f12::MenuValues &values) {
+  Picture pixels(static_cast<std::size_t>(area.width) * static_cast<std::size_t>(area.height));
+  prvsly::nextstep::Canvas canvas(pixels, {.width = area.width, .height = area.height, .pitch = area.width});
+  f12::DrawMenuPicture(canvas, input, values, {});
+  return pixels;
+}
+
+/**
+ * @brief One pixel of a picture of a size.
+ * @param picture The picture.
+ * @param area Its size.
+ * @param pixel The pixel's place.
+ * @return The pixel.
+ */
+std::uint16_t PixelIn(const Picture &picture, f12::MenuSize area, prvsly::nextstep::Point pixel) {
+  return picture.at((static_cast<std::size_t>(pixel.row) * static_cast<std::size_t>(area.width)) + static_cast<std::size_t>(pixel.column));
+}
+
+/** @brief At every size the menu's area takes, the desk fills the picture, the menu stays at the top left, and a question stands whole at its offset. */
+void TestAreas() {
+  // The mockup's, next4's display's, a display of 2560 by 1440 at the scale
+  // 2, and the largest, as issue #129's table has them.
+  constexpr std::array<f12::MenuSize, 4> kAreas{{{.width = f12::kPictureWidth, .height = f12::kPictureHeight},
+                                                 {.width = 1024, .height = f12::kPictureHeight},
+                                                 {.width = f12::kAreaWidthMax, .height = 720},
+                                                 {.width = f12::kAreaWidthMax, .height = f12::kAreaHeightMax}}};
+  const std::uint16_t desk = prvsly::nextstep::Color565(kit::kDesktop);
+  const f12::Box menu = f12::MenuFrame();
+  const prvsly::nextstep::Point in_menu{.column = static_cast<int>(menu.left) + 2, .row = static_cast<int>(menu.top) + 2};
+  const f12::Box frame = f12::QuestionLayout(f12::Action::RestartNext).frame;
+  const prvsly::nextstep::Point in_frame{.column = static_cast<int>(frame.left) + 2, .row = static_cast<int>(frame.top) + 2};
+  f12::MenuValues values;
+  f12::MenuInput mockup_input(values);
+  mockup_input.Open();
+  const Picture mockup = DrawIn(kAreas[0], mockup_input, values);
+  for (const f12::MenuSize area : kAreas) {
+    f12::MenuInput input(values);
+    input.Open();
+    const Picture plain = DrawIn(area, input, values);
+    OpenEntry(input, kRestartNext);
+    const Picture asking = DrawIn(area, input, values);
+    const prvsly::nextstep::Point offset = f12::AttentionOffset(area);
+    const prvsly::nextstep::Point moved{.column = in_frame.column + offset.column, .row = in_frame.row + offset.row};
+    const bool whole = frame.left + static_cast<float>(offset.column) >= 0.0F && frame.top + static_cast<float>(offset.row) >= 0.0F &&
+                       frame.left + frame.width + static_cast<float>(offset.column) <= static_cast<float>(area.width) &&
+                       frame.top + frame.height + static_cast<float>(offset.row) <= static_cast<float>(area.height);
+    Check(PixelIn(plain, area, {.column = area.width - 1, .row = area.height - 1}) == desk &&
+              PixelIn(plain, area, in_menu) == PixelIn(mockup, kAreas[0], in_menu),
+          kName, "the desk fills the picture to its corner, and the menu stands at its top left as in the mockup");
+    Check(whole && PixelIn(asking, area, moved) != PixelIn(plain, area, moved), kName,
+          "the question stands whole inside the picture, moved by its offset");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -798,5 +860,6 @@ int main() {
   TestLongReading();
   TestBoard();
   TestMessage();
+  TestAreas();
   return prvsly::test::Finish();
 }

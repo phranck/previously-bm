@@ -5,7 +5,8 @@
 // arrow drawn with its tip's black pixel where a click counts and its yellow
 // edge round it, the picture under it put back when it is erased, and the
 // tip kept inside the picture however far the mouse moves, its arrow cut
-// at the picture's edge.
+// at the picture's edge, in the mockup's picture and in the largest the
+// menu's area takes.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -89,6 +90,22 @@ void TestEdges() {
   Check(picture.pixels == before, kName, "and drawn and erased in the corners, the picture is as it was");
 }
 
+void TestLargerArea() {
+  constexpr f12::MenuSize kLargest{.width = f12::kAreaWidthMax, .height = f12::kAreaHeightMax};
+  f12::Pointer pointer;
+  pointer.SetArea(kLargest);
+  Check(pointer.Tip().column == kLargest.width / 2 && pointer.Tip().row == kLargest.height / 2, kName,
+        "a picture of another size puts the tip at its middle");
+  pointer.MoveBy(10000, 10000);
+  Check(pointer.Tip().column == kLargest.width - 1 && pointer.Tip().row == kLargest.height - 1, kName,
+        "and the tip reaches that picture's bottom right");
+  std::vector<std::uint16_t> pixels(static_cast<std::size_t>(kLargest.width) * static_cast<std::size_t>(kLargest.height), Color565(kit::kLight));
+  pointer.Draw(pixels);
+  Check(pixels.back() == Color565(kit::kBlack), kName, "where its arrow is drawn, row after row of that width");
+  pointer.SetArea(kLargest);
+  Check(pointer.Tip().column == kLargest.width - 1, kName, "the same size again leaves the tip where it is");
+}
+
 void TestButton() {
   f12::LeftButton button;
   Check(button.Take(false, true) == f12::ButtonStep::None && button.Take(false, false) == f12::ButtonStep::None, kName,
@@ -112,5 +129,6 @@ int main() {
   TestButton();
   TestArrow();
   TestEdges();
+  TestLargerArea();
   return prvsly::test::Finish();
 }

@@ -668,7 +668,7 @@ Next TakeMouse() {
   const MouseStep mouse = ThePicture().TakeMouse();
   switch (mouse.step) {
     case ButtonStep::Pressed:
-      return NextOf(s_Menu.input.Click(TargetAt(s_Menu.input, s_Menu.values, mouse.tip)));
+      return NextOf(s_Menu.input.Click(TargetAt(s_Menu.input, s_Menu.values, ThePicture().Area(), mouse.tip)));
     case ButtonStep::Dragged:
       return NextOf(s_Menu.input.Drag(DragTargetAt(s_Menu.input, s_Menu.values, mouse.tip)));
     case ButtonStep::Released:
@@ -801,7 +801,7 @@ void RunMenu(std::optional<PanelId> panel) {
     }
     FrontPicture::Present();
   }
-  FrontPicture::Hide();
+  picture.Hide();
   machine::SetMenuShown(false);
   Finish();
 }

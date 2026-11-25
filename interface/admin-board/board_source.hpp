@@ -1,6 +1,6 @@
 /**
  * @file board_source.hpp
- * @brief What the admin asks of the board it runs on to tell how it is doing: its temperature and power, its memory, its card, how busy its cores are, what the emulator costs and which sound output plays.
+ * @brief What the admin asks of the board it runs on to tell how it is doing: its temperature, power and supply voltage, its memory, its card, how busy its cores are, what the emulator costs and which sound output plays.
  *
  * The board answers from its hardware (the Pi's firmware and counters), a test
  * or the desktop simulator from values it sets (`fixed_board.hpp`). A reading
@@ -106,6 +106,12 @@ public:
    * @return The firmware's bits as the Raspberry Pi documentation names them: bits `0` to `3` for now (under-voltage, frequency capped, throttled, temperature limit) and bits `16` to `19` for the same since the board started. None where the board cannot be asked.
    */
   [[nodiscard]] virtual std::optional<std::uint32_t> Throttled() const = 0;
+
+  /**
+   * @brief The voltage the board is supplied with.
+   * @return Volts, as a Raspberry Pi 5's PMIC measures them (`supply_voltage.hpp`); none on a board that cannot measure it, such as the Pi 4.
+   */
+  [[nodiscard]] virtual std::optional<double> SupplyVolts() const = 0;
 
   /**
    * @brief The memory.

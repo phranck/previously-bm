@@ -46,6 +46,12 @@ public:
   [[nodiscard]] std::optional<std::uint32_t> Throttled() const override { return m_Throttled; }
 
   /**
+   * @brief The supply voltage.
+   * @return What `SetSupplyVolts()` set; `kQuietSupplyVolts` by default.
+   */
+  [[nodiscard]] std::optional<double> SupplyVolts() const override { return m_SupplyVolts; }
+
+  /**
    * @brief The memory.
    * @return What `SetMemory()` set; `kQuietMemory` by default.
    */
@@ -89,6 +95,9 @@ public:
   /** @brief Sets the power and heat bits. @param bits The firmware's bits (see `BoardSource::Throttled()`), or none. */
   void SetThrottled(std::optional<std::uint32_t> bits) { m_Throttled = bits; }
 
+  /** @brief Sets the supply voltage. @param volts Volts, or none for a board that cannot measure it, such as the Pi 4. */
+  void SetSupplyVolts(std::optional<double> volts) { m_SupplyVolts = volts; }
+
   /** @brief Sets the memory. @param memory Its total and what is available, or none. */
   void SetMemory(std::optional<MemoryReading> memory) { m_Memory = memory; }
 
@@ -112,6 +121,7 @@ public:
 
 private:
   static constexpr double kQuietTemperature = 52.1;  ///< The temperature of a quiet board: `52.1` degrees Celsius.
+  static constexpr double kQuietSupplyVolts = 5.06;  ///< The supply of a quiet Pi 5: `5.06` volts.
   static constexpr std::uint32_t kQuietTotalMb = 8192;       ///< The memory of the quiet board: `8192` megabytes.
   static constexpr std::uint32_t kQuietAvailableMb = 7000;   ///< What is available of it: `7000` megabytes.
   static constexpr std::uint32_t kQuietCardMb = 30000;       ///< The size of its card: `30000` megabytes.
@@ -122,6 +132,7 @@ private:
   prvsly_board m_Board = PRVSLY_BOARD_PI5;                         ///< Which board; a Pi 5 by default.
   std::optional<double> m_Temperature = kQuietTemperature;         ///< The temperature; `kQuietTemperature` by default.
   std::optional<std::uint32_t> m_Throttled = 0;                    ///< The power and heat bits; `0` by default.
+  std::optional<double> m_SupplyVolts = kQuietSupplyVolts;         ///< The supply voltage; `kQuietSupplyVolts` by default.
   std::optional<MemoryReading> m_Memory = kQuietMemory;            ///< The memory; `kQuietMemory` by default.
   std::optional<DiskReading> m_Disk = kQuietDisk;                  ///< The card; `kQuietDisk` by default.
   std::array<CoreTime, kCoresMax> m_Cores{};                       ///< The cores' times; all `0` by default.

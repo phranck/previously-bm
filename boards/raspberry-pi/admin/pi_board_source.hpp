@@ -1,9 +1,9 @@
 /**
  * @file pi_board_source.hpp
- * @brief The Pi as the board under the admin: its firmware's temperature and power bits, its memory, its card, how busy its cores are, what the emulator costs and which sound output plays.
+ * @brief The Pi as the board under the admin: its firmware's temperature, power bits and supply voltage, its memory, its card, how busy its cores are, what the emulator costs and which sound output plays.
  *
  * Every reading comes from the hardware when it is asked for: the firmware's
- * mailbox for the temperature and the power bits, Circle's memory system for
+ * mailbox for the temperature, the power bits and the supply voltage, Circle's memory system for
  * the memory, FatFs for the card, the cores' meters
  * (`core/idle/core_meters.hpp`), which the cores keep as they wait, and the
  * emulator for the NeXT's RAM (`emulator/previous/machine/next_machine.h`).
@@ -55,6 +55,12 @@ public:
    * @return The word of `PROPTAG_GET_THROTTLED`; none if the firmware does not answer.
    */
   [[nodiscard]] std::optional<std::uint32_t> Throttled() const override;
+
+  /**
+   * @brief The supply voltage, from the firmware's answer to `vcgencmd pmic_read_adc EXT5V_V` (`admin::kSupplyVoltageCommand`).
+   * @return Volts as the Pi 5's PMIC measures them; none on a board without that PMIC, such as the Pi 4, whose firmware does not know the command, and none if the firmware does not answer.
+   */
+  [[nodiscard]] std::optional<double> SupplyVolts() const override;
 
   /**
    * @brief The memory.

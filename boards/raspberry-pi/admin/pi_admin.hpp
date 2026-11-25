@@ -187,7 +187,7 @@ private:
   /// The task the stops, restarts and switchings off of the Pi run in, which the scheduler owns from its constructor on; `nullptr` if the heap had no room for it, and then each runs inside its request.
   JobTask *m_pJobs = nullptr;
   admin::EmulatorRoutes m_EmulatorRoutes;      ///< Starting and stopping the NeXT, and the pictures of its screen.
-  PiBoardSource m_Board;                       ///< The Pi's temperature, power, memory, card, cores, emulator and sound, for the two sets below.
+  PiBoardSource m_Board;                       ///< The Pi's temperature, power, supply voltage, memory, card, cores, emulator and sound, for the two sets below.
   admin::PiRoutes m_Pi;                        ///< How the board is doing and what is worth saying about it.
   admin::ActivityRoutes m_Activity;            ///< What Activity Monitor draws, once and as a stream.
   CardDiskStore m_DiskStore;                   ///< The card and the NeXT's drives, as the disk routes use them.

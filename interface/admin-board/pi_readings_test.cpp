@@ -1,6 +1,6 @@
 /**
  * @file pi_readings_test.cpp
- * @brief Tests what `GET /api/pi` tells (`pi_readings.hpp`): the whole answer, the temperature, the words for power and heat, the emulator, the card, the sound output playing, and every reading that cannot be had.
+ * @brief Tests what `GET /api/pi` tells (`pi_readings.hpp`): the whole answer, the temperature, the words for power and heat, the supply voltage, the emulator, the card, the sound output playing, and every reading that cannot be had.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -41,6 +41,7 @@ constexpr std::size_t kBufferBytes = 1024;
 // What the readings of the full answer are.
 constexpr std::uint32_t kUptimeSeconds = 3600;
 constexpr double kTemperature = 52.1;
+constexpr double kSupplyVolts = 5.0652;
 constexpr std::uint32_t kUnderVoltageAndThrottledNowAndBefore = 0x50005;
 constexpr std::uint32_t kBothSinceBootOnly = 0x50000;
 constexpr std::uint32_t kEveryBitNamed = 0xF000F;
@@ -75,6 +76,7 @@ PiReadings Everything() {
           .uptime_seconds = kUptimeSeconds,
           .temperature_celsius = kTemperature,
           .throttled = kUnderVoltageAndThrottledNowAndBefore,
+          .supply_volts = kSupplyVolts,
           .emulator = EmulatorReading{.busy_seconds = kEmulatorBusy, .uptime_seconds = kEmulatorUptime, .memory_mb = std::nullopt},
           .disk = DiskReading{.total_mb = kCardMb, .free_mb = kCardFreeMb},
           .memory = MemoryReading{.total_mb = kMemoryMb, .available_mb = kMemoryAvailableMb},
@@ -95,7 +97,7 @@ bool Says(const PiReadings &readings, const std::string &piece) { return Answer(
 void TestTheWholeAnswer() {
   Check(Answer(Everything()) ==
             R"({"version":"1.4.0","model":"Raspberry Pi 5 Model B Rev 1.0","board":"pi5","uptime_seconds":3600,"temperature_c":52.1,"temperature_limit_c":80,)"
-            R"("throttling":{"raw":327685,"now":["under-voltage","throttled"],"since_boot":["under-voltage","throttled"]},)"
+            R"("throttling":{"raw":327685,"now":["under-voltage","throttled"],"since_boot":["under-voltage","throttled"]},"supply_v":5.065,)"
             R"("emulator":{"uptime_seconds":100,"cpu_percent":90.0,"memory_mb":null},"crashes":null,"sound":{"output":"usb","name":"USB Audio Device"},)"
             R"("disk":{"free_mb":20000,"total_mb":30000,"used_percent":33},"memory":{"total_mb":8192,"available_mb":7000}})",
         kName, "the answer has the members of the Python service's, in its order");
@@ -122,6 +124,13 @@ void TestTheTemperatureComesOutAsANumber() {
   Check(Says(readings, R"("temperature_c":52.1,"temperature_limit_c":80)"), kName, "the temperature has one place after the point, and the limit travels with it");
   readings.temperature_celsius = std::nullopt;
   Check(Says(readings, R"("temperature_c":null,"temperature_limit_c":80)"), kName, "a board that cannot read it has no temperature, and the limit is still sent");
+}
+
+void TestTheSupplyVoltageIsInVoltsOrNull() {
+  PiReadings readings = Everything();
+  Check(Says(readings, R"("supply_v":5.065,"emulator":)"), kName, "a Pi 5's supply voltage is in volts, to the millivolt, after the throttling");
+  readings.supply_volts = std::nullopt;
+  Check(Says(readings, R"(},"supply_v":null,"emulator":)"), kName, "a board that cannot measure it, such as the Pi 4, has none");
 }
 
 void TestAQuietBoardReportsNothing() {
@@ -187,7 +196,7 @@ void TestTheMemoryAndTheBoardAreNullWhenUnknown() {
 void TestABoardThatTellsNothingAnswersEveryMember() {
   PiReadings nothing;
   Check(Answer(nothing) ==
-            R"({"version":"","model":null,"board":null,"uptime_seconds":0,"temperature_c":null,"temperature_limit_c":80,"throttling":null,)"
+            R"({"version":"","model":null,"board":null,"uptime_seconds":0,"temperature_c":null,"temperature_limit_c":80,"throttling":null,"supply_v":null,)"
             R"("emulator":null,"crashes":null,"sound":null,"disk":null,"memory":null})",
         kName, "a board that tells nothing still answers every member, and the kernel has no record of crashes to report");
 }
@@ -203,20 +212,23 @@ void TestReadingTakesEveryReadingFromTheMachineAndTheBoard() {
   board.SetBoard(PRVSLY_BOARD_CM4);
   board.SetTemperature(kTemperature);
   board.SetThrottled(kBothSinceBootOnly);
+  board.SetSupplyVolts(kSupplyVolts);
   board.SetEmulator(EmulatorReading{.busy_seconds = 1.0, .uptime_seconds = 2, .memory_mb = 3});
   board.SetSound(Playing(SoundPort::Usb, kBox));
   const PiReadings readings = ReadPi(platform, board);
   Check(readings.version == "1.2.3-test" && readings.model == "Test Machine" && readings.uptime_seconds == 42, kName, "the version, the model and the uptime come from the machine");
-  Check(readings.board == PRVSLY_BOARD_CM4 && readings.temperature_celsius == kTemperature && readings.throttled == kBothSinceBootOnly, kName,
-        "the board, its temperature and its power bits come from the board");
+  Check(readings.board == PRVSLY_BOARD_CM4 && readings.temperature_celsius == kTemperature && readings.throttled == kBothSinceBootOnly &&
+            readings.supply_volts == kSupplyVolts,
+        kName, "the board, its temperature, its power bits and its supply voltage come from the board");
   Check(readings.emulator && readings.emulator->uptime_seconds == 2 && readings.disk && readings.memory, kName, "and so do the emulator, the card and the memory");
   Check(readings.sound && readings.sound->port == SoundPort::Usb && readings.sound->name.View() == kBox, kName, "and the sound output playing");
   board.SetDisk(std::nullopt);
   board.SetMemory(std::nullopt);
   board.SetEmulator(std::nullopt);
   board.SetSound(std::nullopt);
+  board.SetSupplyVolts(std::nullopt);
   const PiReadings blank = ReadPi(platform, board);
-  Check(!blank.emulator && !blank.disk && !blank.memory && !blank.sound, kName, "a reading the board cannot take stays none");
+  Check(!blank.emulator && !blank.disk && !blank.memory && !blank.sound && !blank.supply_volts, kName, "a reading the board cannot take stays none");
 }
 
 }  // namespace
@@ -224,6 +236,7 @@ void TestReadingTakesEveryReadingFromTheMachineAndTheBoard() {
 int main() {
   TestTheWholeAnswer();
   TestTheTemperatureComesOutAsANumber();
+  TestTheSupplyVoltageIsInVoltsOrNull();
   TestAQuietBoardReportsNothing();
   TestWhatThisMachineActuallySaid();
   TestSomethingHappeningNowIsKeptApartFromSomethingThatDid();

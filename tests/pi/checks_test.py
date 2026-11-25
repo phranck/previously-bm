@@ -1197,6 +1197,7 @@ class StandInSetupAdmin:
         self.ok = True
         self.config = EMULATOR_CONFIG
         self.removal_status = None
+        self.asks_to_end = 1
         self.requests = []
 
     def system(self, identifier):
@@ -1204,8 +1205,11 @@ class StandInSetupAdmin:
         return next(system for system in self.systems if system["identifier"] == identifier)
 
     def setup(self):
-        """The answer of checks.SETUP_ROUTE, which ends the fetch the check asked for: its disk on the card where OK is set."""
-        if self.asked and self.progress["finished_at"] is None:
+        """The answer of checks.SETUP_ROUTE, which ends the fetch the check asked for at its ASKS_TO_END-th ask after it,
+        never where that is None: its disk on the card where OK is set."""
+        if self.asked and self.progress["finished_at"] is None and self.asks_to_end is not None:
+            self.asks_to_end -= 1
+        if self.asked and self.progress["finished_at"] is None and self.asks_to_end == 0:
             self.progress = dict(self.progress, finished_at=2, ok=self.ok,
                                  failed=None if self.ok else {"step": "download", "reason": "setup.download-failed"})
             if self.ok:
@@ -1306,6 +1310,26 @@ class SystemFetchCheckTest(unittest.TestCase):
         self.assertIn("the disk of nextstep-2.2 could not be removed", str(raised.exception))
         self.assertIn("not everything is as it was", str(raised.exception))
         self.assertEqual(self.admin.config, EMULATOR_CONFIG)
+
+    def test_a_fetch_past_its_deadline_is_waited_for_before_its_disk_is_removed(self):
+        self.admin.asks_to_end = 2
+        with unittest.mock.patch.object(checks, "fetch_wait_seconds", lambda system: 0), \
+                unittest.mock.patch.object(checks.time, "sleep", lambda seconds: None):
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.check_system_fetch(PI, SESSION)
+        self.assertIn("did not end within 0 s", str(raised.exception))
+        self.assertIn("the disk of nextstep-2.2 was removed; previous.cfg is as it was", str(raised.exception))
+        self.assertFalse(self.admin.system(FETCHED_SYSTEM)["here"])
+
+    def test_a_fetch_that_never_ends_leaves_its_disk_and_fails_the_check(self):
+        self.admin.asks_to_end = None
+        with unittest.mock.patch.object(checks, "fetch_wait_seconds", lambda system: 0), \
+                unittest.mock.patch.object(checks.time, "sleep", lambda seconds: None):
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.check_system_fetch(PI, SESSION)
+        self.assertIn("the fetch of nextstep-2.2 did not end, so its disk was not removed", str(raised.exception))
+        self.assertNotIn("was removed", str(raised.exception))
+        self.assertFalse(any(request.startswith(checks.REMOVE_SYSTEM_ROUTE) for request in self.admin.requests))
 
     def test_a_job_that_runs_already_changes_nothing(self):
         self.admin.progress = {"do": "fetch", "system": LARGER_SYSTEM, "finished_at": None}

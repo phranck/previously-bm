@@ -2439,6 +2439,24 @@ def wait_for_fetch(host, who, system):
             time.sleep(testloop.POLL_SECONDS)
 
 
+def fetch_stopped(host, who, system):
+    """Waits for a fetch of SYSTEM, an entry of an answer of SETUP_ROUTE, that still runs on HOST to end, asking
+    SETUP_ROUTE every testloop.POLL_SECONDS for at most fetch_wait_seconds() and keeping WHO's lease meanwhile
+    (lease_kept()), and says whether none runs any more. A fetch that runs renames its disk into place once it is
+    whole, so a disk deleted before that comes back."""
+    identifier = system[IDENTIFIER_MEMBER]
+    deadline = time.monotonic() + fetch_wait_seconds(system)
+    with lease_kept(host, who):
+        while True:
+            progress = setup_state(host).get(PROGRESS_MEMBER)
+            if not (isinstance(progress, dict) and progress.get(DO_MEMBER) == FETCH_JOB
+                    and progress.get(SYSTEM_MEMBER) == identifier and job_running(progress)):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(testloop.POLL_SECONDS)
+
+
 def system_removed(host, identifier):
     """Deletes the disk the fetch of the system IDENTIFIER wrote on HOST (REMOVE_SYSTEM_ROUTE) and says how that went, as
     a clause, and whether GET SETUP_ROUTE then says its disk is no longer on the card. A refusal with REASON_NO_SYSTEM
@@ -2458,17 +2476,19 @@ def system_removed(host, identifier):
     return "the disk of %s was removed" % identifier, True
 
 
-def fetched_system_restored(host, who, identifier, config, commit):
+def fetched_system_restored(host, who, system, config, commit):
     """Puts HOST back as the system-fetch check found it, for WHO's lease, and says how that went, as a list of clauses,
     and whether everything is as it was.
 
-    IDENTIFIER is the system the check fetched, CONFIG the bytes of EMULATOR_CONFIG_ROUTE from before, and COMMIT the
+    SYSTEM is the entry of SETUP_ROUTE the check fetched, CONFIG the bytes of EMULATOR_CONFIG_ROUTE from before, and COMMIT the
     kernel HOST runs. Where previous.cfg differs from CONFIG, as once the NeXT was asked to boot the fetched disk, the
     NeXT is switched off first: NeXTSTEP is shut down from its Power panel where the Workspace shows (power_off()), and a
     NeXT that runs without it is left to the Pi's restart. previous.cfg is then written back and the Pi restarted into
     COMMIT (testloop.restart()), as the emulator holds the disk it boots in memory and reads previous.cfg at the Pi's
     start, and the NeXT has to show its Workspace (wait_for_workspace()). The fetched disk is deleted last
-    (system_removed()), once no drive holds it, and previous.cfg read back."""
+    (system_removed()), once no drive holds it and the fetch no longer runs (fetch_stopped()), and previous.cfg read
+    back. A fetch that does not end leaves its disk, and the Pi is then not as it was."""
+    identifier = system[IDENTIFIER_MEMBER]
     clauses = []
     same = True
     try:
@@ -2487,9 +2507,18 @@ def fetched_system_restored(host, who, identifier, config, commit):
     except testloop.TestLoopError as failure:
         clauses.append("previous.cfg could not be put back: %s" % failure)
         same = False
-    clause, removed = system_removed(host, identifier)
-    clauses.append(clause)
-    same = same and removed
+    try:
+        stopped = fetch_stopped(host, who, system)
+    except testloop.TestLoopError as failure:
+        clauses.append("whether the fetch of %s still runs could not be asked: %s" % (identifier, failure))
+        stopped = False
+    if stopped:
+        clause, removed = system_removed(host, identifier)
+        clauses.append(clause)
+        same = same and removed
+    else:
+        clauses.append("the fetch of %s did not end, so its disk was not removed" % identifier)
+        same = False
     try:
         written_back = testloop.request(host, EMULATOR_CONFIG_ROUTE) == config
     except testloop.TestLoopError as failure:
@@ -2561,17 +2590,16 @@ def check_system_fetch(host, who):
                           % (room, setup[NEEDS_MEMBER]))
     config = testloop.request(host, EMULATOR_CONFIG_ROUTE)
     commit = testloop.status(host).get("commit")
-    identifier = system[IDENTIFIER_MEMBER]
     try:
         started = fetched_and_started(host, who, system)
     except testloop.TestLoopError as failure:
-        restored = fetched_system_restored(host, who, identifier, config, commit)[0]
+        restored = fetched_system_restored(host, who, system, config, commit)[0]
         raise CheckFailed("%s; %s" % (failure, "; ".join(restored))) from failure
     except Exception:
         # A fault of the check itself still leaves the Pi with the disk it booted and without the fetched one.
-        fetched_system_restored(host, who, identifier, config, commit)
+        fetched_system_restored(host, who, system, config, commit)
         raise
-    clauses, same = fetched_system_restored(host, who, identifier, config, commit)
+    clauses, same = fetched_system_restored(host, who, system, config, commit)
     wait_for_workspace(host, who)
     text = "%s; %s; the NeXT shows its Workspace" % (started, "; ".join(clauses))
     if not same:

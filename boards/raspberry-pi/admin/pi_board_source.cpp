@@ -18,9 +18,9 @@
 #include <circle/memory.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
-#include <iterator>
 #include <optional>
 #include <string_view>
 
@@ -50,7 +50,7 @@ constexpr u32 kGencmdSucceeded = 0;
 struct TPropertyTagGencmd {
   TPropertyTag Tag;                         ///< The tag's header, which `CBcmPropertyTags::GetTag()` fills.
   u32 nError;                               ///< The firmware's error word; `kGencmdSucceeded` for a command it ran.
-  char Text[kGencmdTextBytes];              ///< The command, terminated by a zero, and afterwards the answer.
+  std::array<char, kGencmdTextBytes> Text;  ///< The command, terminated by a zero, and afterwards the answer.
 } PACKED;
 
 // The admin's readings hold every core of the Pi, so `Cores()` leaves none out.
@@ -91,15 +91,14 @@ std::optional<std::uint32_t> PiBoardSource::Throttled() const {
 std::optional<double> PiBoardSource::SupplyVolts() const {
   CBcmPropertyTags tags;
   TPropertyTagGencmd tag{};
-  static_assert(admin::kSupplyVoltageCommand.size() < sizeof tag.Text, "the command and its terminating zero fit the tag");
-  std::copy(admin::kSupplyVoltageCommand.begin(), admin::kSupplyVoltageCommand.end(), std::begin(tag.Text));
+  static_assert(admin::kSupplyVoltageCommand.size() < kGencmdTextBytes, "the command and its terminating zero fit the tag");
+  std::copy(admin::kSupplyVoltageCommand.begin(), admin::kSupplyVoltageCommand.end(), tag.Text.begin());
   if (!tags.GetTag(kTagGencmdResult, &tag, sizeof tag, kGencmdRequestBytes) || tag.nError != kGencmdSucceeded) {
     return std::nullopt;
   }
   // The answer ends at its terminating zero, or at the end of the text where the firmware cut it short.
-  const char *text = std::cbegin(tag.Text);
-  const char *end = std::find(text, std::cend(tag.Text), '\0');
-  return admin::SupplyVoltsFromAnswer(std::string_view(text, static_cast<std::size_t>(end - text)));
+  const auto end = std::find(tag.Text.cbegin(), tag.Text.cend(), '\0');
+  return admin::SupplyVoltsFromAnswer(std::string_view(tag.Text.data(), static_cast<std::size_t>(end - tag.Text.cbegin())));
 }
 
 std::optional<admin::MemoryReading> PiBoardSource::Memory() const {

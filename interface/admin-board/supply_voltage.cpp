@@ -7,6 +7,7 @@
 
 #include "interface/admin-board/supply_voltage.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string_view>
@@ -45,25 +46,40 @@ constexpr bool IsDigit(char character) { return character >= '0' && character <=
 constexpr double DigitValue(char digit) { return static_cast<double>(digit - '0'); }
 
 /**
+ * @brief The decimal digits a text begins with.
+ * @param text The text.
+ * @return The front of @p text up to its first character that is no digit; empty where @p text begins with none.
+ */
+std::string_view LeadingDigits(std::string_view text) {
+  const auto end = std::find_if_not(text.begin(), text.end(), IsDigit);
+  return text.substr(0, static_cast<std::size_t>(end - text.begin()));
+}
+
+/**
  * @brief A decimal number followed by `kVolts`, read from the start of a text.
  * @param text The text after `kReadingValue`.
  * @return The number; none where @p text does not begin with at least one digit, an optional `kDecimalPoint` with more digits, and `kVolts`.
  */
 std::optional<double> VoltsAtStart(std::string_view text) {
-  std::size_t at = 0;
+  const std::string_view whole = LeadingDigits(text);
+  text.remove_prefix(whole.size());
   double volts = 0.0;
-  std::size_t digits = 0;
-  for (; at < text.size() && IsDigit(text[at]); ++at, ++digits) {
-    volts = volts * kDecimalBase + DigitValue(text[at]);
+  for (const char digit : whole) {
+    volts = volts * kDecimalBase + DigitValue(digit);
   }
-  if (at < text.size() && text[at] == kDecimalPoint) {
+  std::size_t digits = whole.size();
+  if (text.starts_with(kDecimalPoint)) {
+    text.remove_prefix(sizeof kDecimalPoint);
+    const std::string_view fraction = LeadingDigits(text);
+    text.remove_prefix(fraction.size());
     double place = 1.0;
-    for (++at; at < text.size() && IsDigit(text[at]); ++at, ++digits) {
+    for (const char digit : fraction) {
       place /= kDecimalBase;
-      volts += DigitValue(text[at]) * place;
+      volts += DigitValue(digit) * place;
     }
+    digits += fraction.size();
   }
-  if (digits == 0 || at >= text.size() || text[at] != kVolts) {
+  if (digits == 0 || !text.starts_with(kVolts)) {
     return std::nullopt;
   }
   return volts;
@@ -77,14 +93,12 @@ std::optional<double> SupplyVoltsFromAnswer(std::string_view answer) {
     return std::nullopt;
   }
   // The channel's number stands between the two, and nothing else does.
-  std::size_t at = start + kReadingStart.size();
-  while (at < answer.size() && IsDigit(answer[at])) {
-    ++at;
-  }
-  if (answer.substr(at, kReadingValue.size()) != kReadingValue) {
+  std::string_view rest = answer.substr(start + kReadingStart.size());
+  rest.remove_prefix(LeadingDigits(rest).size());
+  if (!rest.starts_with(kReadingValue)) {
     return std::nullopt;
   }
-  return VoltsAtStart(answer.substr(at + kReadingValue.size()));
+  return VoltsAtStart(rest.substr(kReadingValue.size()));
 }
 
 }  // namespace prvsly::admin

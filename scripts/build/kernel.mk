@@ -186,6 +186,11 @@ $(OBJ)/core/png/%.o: CPPFLAGS += -isystem $(ZLIB)
 # as a system's for the same reason (interface/admin-setup/).
 $(OBJ)/interface/admin-setup/%.o: CPPFLAGS += $(LZMA_SDK_INCLUDE) -isystem $(ZLIB)
 
+# The Pi's admin holds a system fetch, whose unpacker keeps the decoder's
+# state (interface/admin-setup/disk_unpacker.hpp), so its files include the
+# LZMA SDK's header too.
+$(OBJ)/boards/raspberry-pi/admin/%.o: CPPFLAGS += $(LZMA_SDK_INCLUDE)
+
 # The menu's drawing includes stb_truetype's header as a system's, so its
 # code is held to its own standard and not the bar's (interface/nextstep/truetype.cpp).
 $(OBJ)/interface/nextstep/%.o: CPPFLAGS += -isystem third_party/stb

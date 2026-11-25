@@ -7,7 +7,9 @@
 
 #include "core/testing/check.hpp"
 #include "core/text/hex_text.hpp"
+#include "core/text/text_line.hpp"
 #include "interface/admin-crypto/sha1.hpp"
+#include "interface/admin-disks/copy_job.hpp"
 #include "interface/admin-disks/disk_reasons.hpp"
 #include "interface/admin-disks/memory_disk_store.hpp"
 #include "interface/admin-fetch/memory_transport.hpp"
@@ -54,6 +56,12 @@ constexpr std::int64_t kStartedAt = 100;
 
 /// More steps of the server than unpacking the small archive takes.
 constexpr int kMostTicks = 10000;
+
+/// The steps of the server after which a fetch of the small archive seeks its disk's packed stream: `1`, the step that reads the headers.
+constexpr int kTicksToSeek = 1;
+
+/// The steps after which it unpacks the disk: `2`, as one step reads the `32` bytes ahead of the packed stream.
+constexpr int kTicksToUnpack = 2;
 
 /// A byte of the small archive's packed stream, which a test changes so the disk unpacks wrong: past the signature header.
 constexpr std::size_t kPackedByte = 100;
@@ -224,6 +232,16 @@ void CheckFails(Bench &bench, const KnownSystem &system, std::string_view reason
   Check(bench.NothingLeft(), kName, "a fetch that failed leaves nothing on the card");
 }
 
+/** @brief Checks that a system whose paths on the card would be longer than a path holds is refused before archive.org is asked. */
+void TestASystemWithTooLongPathsIsRefused() {
+  TestSystem system(SmallArchive());
+  const std::string identifier(prvsly::TextLine::kLengthMax, 'x');
+  system.row.identifier = identifier;
+  Bench bench;
+  CheckFails(bench, system.row, prvsly::admin::kReasonCannotFetch, "a system whose paths do not fit a path cannot be fetched");
+  Check(bench.transport.asked.empty(), kName, "archive.org is not asked for it");
+}
+
 /** @brief Checks the fetches that fail at archive.org or with what it sends. */
 void TestWhatFailsAtTheWeb() {
   const std::string archive = SmallArchive();
@@ -277,6 +295,35 @@ void TestWhatFailsAtTheWeb() {
     CheckFails(bench, system.row, prvsly::admin::kReasonCannotFetch, "an archive the card does not take cannot be fetched");
     Check(bench.log.lines.size() == 1 && bench.log.lines.front().ends_with(" bytes, not on the card, setup.cannot-fetch"), kName, "the log says the card did not take the archive");
   }
+  {
+    // More than a piece, so the card refuses a whole piece while the archive still arrives.
+    const std::string large(prvsly::admin::kCopyPieceBytes + 1, 'x');
+    const TestSystem big(large);
+    Bench bench;
+    bench.store.write_fails_after = 1;
+    bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(large);
+    CheckFails(bench, big.row, prvsly::admin::kReasonCannotFetch, "an archive the card refuses a piece of while it arrives cannot be fetched");
+  }
+}
+
+/**
+ * @brief Runs a fetch some steps of the server into unpacking, takes the archive from the card, and checks that the next step fails and leaves nothing.
+ * @param ticks The steps before the archive is taken: `1` leaves the fetch seeking the disk's packed stream, `2` unpacking it.
+ * @param what What the check says.
+ */
+void CheckArchiveLostAfter(int ticks, const char *what) {
+  const std::string archive = SmallArchive();
+  const TestSystem system(archive);
+  Bench bench;
+  bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
+  bench.fetch.Start(&system.row, kStartedAt, kNow, bench.scratch);
+  for (int tick = 0; tick < ticks; ++tick) {
+    bench.fetch.Tick(kNow);
+  }
+  static_cast<void>(bench.store.Remove(kArchivePath));
+  bench.fetch.Tick(kNow);
+  Check(!bench.fetch.Running() && bench.fetch.Record()->failure.reason == prvsly::admin::kReasonCannotUnpack, kName, what);
+  Check(bench.NothingLeft(), kName, "a fetch that failed leaves nothing on the card");
 }
 
 /** @brief Checks the fetches that fail while the disk is unpacked. */
@@ -310,6 +357,27 @@ void TestWhatFailsWhileUnpacking() {
     Check(!fetch.Running() && fetch.Record()->failure.reason == prvsly::admin::kReasonNoDiskInTheArchive && store.files.empty(), kName,
           "an archive without a file large enough to be the disk holds no disk, and nothing stays");
   }
+  {
+    const std::string text = "no 7z archive";
+    const TestSystem system(text);
+    Bench bench;
+    bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(text);
+    CheckFails(bench, system.row, prvsly::admin::kReasonCannotUnpack, "an archive that is no 7z archive cannot be unpacked");
+  }
+  CheckArchiveLostAfter(kTicksToSeek, "an archive gone while the disk's packed stream is sought cannot be unpacked");
+  CheckArchiveLostAfter(kTicksToUnpack, "an archive gone while the disk is unpacked cannot be unpacked");
+  {
+    const TestSystem system(archive);
+    Bench bench;
+    bench.transport.answers[std::string{kAddress}] = prvsly::fetch::OkResponse(archive);
+    bench.fetch.Start(&system.row, kStartedAt, kNow, bench.scratch);
+    bench.store.close_fails = true;
+    for (int tick = 0; tick < kMostTicks && bench.fetch.Running(); ++tick) {
+      bench.fetch.Tick(kNow);
+    }
+    Check(!bench.fetch.Running() && bench.fetch.Record()->failure.reason == prvsly::admin::kReasonCannotUnpack && bench.NothingLeft(), kName,
+          "a disk the card does not close cannot be unpacked, and nothing stays");
+  }
 }
 
 /** @brief Checks that a fetch in a runner is running until the runner has fetched and the server has unpacked. */
@@ -323,6 +391,8 @@ void TestAFetchRunsInTheRunner() {
   LaterRunner runner;
   prvsly::next::CardFolder scratch;
   SystemFetch fetch{store, SystemFetching{.transport = &transport, .runner = &runner, .log = nullptr, .smallest_disk_bytes = 1}};
+  fetch.Tick(kNow);
+  Check(!fetch.Running() && fetch.Record() == nullptr, kName, "a step of the server before any fetch does nothing");
   fetch.Start(&system.row, kStartedAt, kNow, scratch);
   fetch.Tick(kNow);
   Check(runner.taken == &fetch && fetch.Running() && transport.asked.empty(), kName, "the runner takes the fetch, and a step of the server leaves it waiting");
@@ -333,6 +403,8 @@ void TestAFetchRunsInTheRunner() {
     fetch.Tick(kNow);
   }
   Check(fetch.Record()->ok && store.files.contains(kDiskPath), kName, "the server's steps unpack the disk");
+  runner.taken->Work();
+  Check(fetch.Record()->ok && transport.asked.size() == 1, kName, "the runner's call once the fetch is over fetches nothing");
 }
 
 }  // namespace
@@ -340,6 +412,7 @@ void TestAFetchRunsInTheRunner() {
 int main() {
   TestASystemIsFetchedAndUnpacked();
   TestWhatEndsBeforeTheWebIsAsked();
+  TestASystemWithTooLongPathsIsRefused();
   TestWhatFailsAtTheWeb();
   TestWhatFailsWhileUnpacking();
   TestAFetchRunsInTheRunner();

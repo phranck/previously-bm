@@ -251,13 +251,13 @@ private:
 };
 
 /**
- * @brief Reads a little-endian word of the signature header.
- * @param bytes The signature header.
+ * @brief Reads a little-endian word: one of the signature header, or a unit of a file's name.
+ * @param bytes What holds the word: the signature header, or the unit's bytes.
  * @param at Where the word starts.
- * @param width Its bytes: `kWordBytes` or `kLongBytes`.
+ * @param width Its bytes: `kWordBytes` or `kLongBytes` in the signature header, `kNameUnitBytes` in a name.
  * @return The word.
  */
-std::uint64_t LittleEndian(std::span<const std::uint8_t> bytes, std::size_t at, std::size_t width) {
+std::uint64_t LittleEndian(std::span<const std::uint8_t> bytes, std::size_t at, std::size_t width) {  // NOLINT(bugprone-easily-swappable-parameters): an offset, then a width, as the format lists a field
   std::uint64_t value = 0;
   for (std::size_t index = 0; index < width; ++index) {
     value |= std::uint64_t{At(bytes, at + index)} << (kBitsPerByte * index);
@@ -589,7 +589,7 @@ void ReadNames(HeaderReader &reader, Files &files) {
       if (bytes.empty()) {
         return;
       }
-      const auto unit = static_cast<std::uint16_t>(At(bytes, 0) | (At(bytes, 1) << kBitsPerByte));
+      const auto unit = static_cast<std::uint16_t>(LittleEndian(bytes, 0, kNameUnitBytes));
       if (unit == 0) {
         break;
       }
@@ -655,7 +655,7 @@ void ReadHeader(HeaderReader &reader, Parsed &parsed) {
  * @param disk Where the offset and size go.
  * @return `true` if the packed stream lies inside the archive.
  */
-bool PlacePackedStream(const Streams &streams, std::size_t folder, std::uint64_t archive_bytes, DiskInArchive &disk) {
+bool PlacePackedStream(const Streams &streams, std::size_t folder, std::uint64_t archive_bytes, DiskInArchive &disk) {  // NOLINT(bugprone-easily-swappable-parameters): an index into the streams, then a size of the archive
   std::size_t first = 0;
   for (const Folder &before : std::span{streams.folders}.first(folder)) {
     first += before.packed_streams;
@@ -681,7 +681,7 @@ bool PlacePackedStream(const Streams &streams, std::size_t folder, std::uint64_t
  * @param smallest_bytes The least a disk has.
  * @return The disk, or why there is none.
  */
-ArchiveDisk LocateDisk(const Parsed &parsed, std::uint64_t archive_bytes, std::uint64_t smallest_bytes) {
+ArchiveDisk LocateDisk(const Parsed &parsed, std::uint64_t archive_bytes, std::uint64_t smallest_bytes) {  // NOLINT(bugprone-easily-swappable-parameters): the archive's size, then the least a disk has, of different meaning
   const Streams &main = parsed.main;
   std::array<std::size_t, kFilesMax> stream_folder{};
   std::array<std::uint64_t, kFilesMax> stream_skip{};

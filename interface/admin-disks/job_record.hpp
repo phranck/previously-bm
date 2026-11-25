@@ -61,7 +61,7 @@ struct JobFailure {
    * @param needed The bytes the job needs.
    * @return The failure, `with_name` and `with_room`.
    */
-  [[nodiscard]] static JobFailure OfRoom(std::string_view reason, std::uint64_t free, std::uint64_t needed) {
+  [[nodiscard]] static JobFailure OfRoom(std::string_view reason, std::uint64_t free, std::uint64_t needed) {  // NOLINT(bugprone-easily-swappable-parameters): the free bytes, then the bytes needed, as the record names them
     JobFailure failure = OfSystem(reason);
     failure.with_room = true;
     failure.free = free;

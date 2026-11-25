@@ -95,7 +95,7 @@ JobFailure CopyJob::Prepare(std::string_view backup, next::CardFolder &scratch) 
   return JobFailure{};
 }
 
-void CopyJob::Start(CopyKind kind, const KnownSystem *system, std::string_view backup, std::int64_t started_at, double now, next::CardFolder &scratch) {
+void CopyJob::Start(CopyKind kind, const KnownSystem *system, std::string_view backup, std::int64_t started_at, double now, next::CardFolder &scratch) {  // NOLINT(bugprone-easily-swappable-parameters): the record's start in whole seconds, then the clock's time
   const bool restoring = kind == CopyKind::kRestore;
   m_Record = JobRecord::Begun(restoring ? kJobRestore : kJobBackUp, system, restoring ? kStepPutBack : kStepCopy, started_at);
   m_Record.doing = kDoingCopying;

@@ -81,14 +81,14 @@ UnpackProgress DiskUnpacker::Unpack(std::span<const std::uint8_t> packed, DiskWr
   const SRes result = LzmaDec_DecodeToDic(&m_Decoder, limit, input.data(), &taken, LZMA_FINISH_ANY, &status);
   m_nTaken += taken;
   const std::span<const std::uint8_t> decoded = m_Dictionary.Span().subspan(start, m_Decoder.dicPos - start);
-  if (result != SZ_OK) {
-    m_Step = UnpackStep::kBroken;
-  } else if (!TakeDecoded(decoded, writer)) {
+  const bool decoded_ok = result == SZ_OK;  // Whether the decoder read its input without an error.
+  // The stream ended, or the whole of it is taken and nothing more comes out; before the disk is complete, it is broken.
+  const bool stream_spent = status == LZMA_STATUS_FINISHED_WITH_MARK || (decoded.empty() && taken == 0 && m_nTaken == m_Disk.pack_bytes);
+  if (decoded_ok && !TakeDecoded(decoded, writer)) {
     m_Step = UnpackStep::kWriteFailed;
-  } else if (m_nWritten == m_Disk.disk_bytes) {
+  } else if (decoded_ok && m_nWritten == m_Disk.disk_bytes) {
     m_Step = m_nCrc == m_Disk.disk_crc ? UnpackStep::kDone : UnpackStep::kBroken;
-  } else if (status == LZMA_STATUS_FINISHED_WITH_MARK || (decoded.empty() && taken == 0 && m_nTaken == m_Disk.pack_bytes)) {
-    // The stream ended, or the whole of it is taken and nothing more comes out, before the disk is complete.
+  } else if (!decoded_ok || stream_spent) {
     m_Step = UnpackStep::kBroken;
   }
   return {.step = m_Step, .taken = taken};

@@ -20,14 +20,14 @@ namespace {
  * @param bytes What it asks for, any number.
  * @return The memory, uninitialized; `nullptr` if the heap has not that much free.
  */
-void *AllocateForLzma(ISzAllocPtr /*allocator*/, std::size_t bytes) { return ::operator new(bytes, std::nothrow); }
+void *AllocateForLzma([[maybe_unused]] ISzAllocPtr allocator, std::size_t bytes) { return ::operator new(bytes, std::nothrow); }
 
 /**
  * @brief Frees memory `AllocateForLzma()` gave the decoder.
  * @param allocator The allocator the decoder was given, unused.
  * @param address The memory; `nullptr`, which the decoder passes for nothing allocated, frees nothing.
  */
-void FreeForLzma(ISzAllocPtr /*allocator*/, void *address) { ::operator delete(address); }
+void FreeForLzma([[maybe_unused]] ISzAllocPtr allocator, void *address) { ::operator delete(address); }
 
 }  // namespace
 

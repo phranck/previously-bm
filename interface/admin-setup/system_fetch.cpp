@@ -182,7 +182,7 @@ void SystemFetch::RemoveLeftovers() {
   m_pStore->Remove(m_Writing.View());
 }
 
-void SystemFetch::Start(const KnownSystem *system, std::int64_t started_at, double now, next::CardFolder &scratch) {
+void SystemFetch::Start(const KnownSystem *system, std::int64_t started_at, double now, next::CardFolder &scratch) {  // NOLINT(bugprone-easily-swappable-parameters): the record's start in whole seconds, then the clock's time
   m_Record = JobRecord::Begun(kJobFetch, system, kStepSystem, started_at);
   m_Phase = Phase::kIdle;
   m_Fetched = JobFailure{};

@@ -60,10 +60,8 @@ struct FetchPaths {
 std::optional<FetchPaths> PathsOf(const KnownSystem &system) {
   TextLine archive_name;
   archive_name << system.identifier << kArchiveSuffix;
-  TextLine disk_name;
-  disk_name << system.identifier << kDiskSuffix;
   const std::optional<TextLine> archive_whole = PathIn(kDisksPath, archive_name.View());
-  const std::optional<TextLine> disk = PathIn(kDisksPath, disk_name.View());
+  const std::optional<TextLine> disk = NamedDiskPath(system);
   const std::optional<TextLine> archive = archive_whole ? UnfinishedPath(archive_whole->View()) : std::nullopt;
   const std::optional<TextLine> writing = disk ? UnfinishedPath(disk->View()) : std::nullopt;
   if (!archive || !writing) {

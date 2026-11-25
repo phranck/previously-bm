@@ -11,6 +11,8 @@
 #include "core/testing/check.hpp"
 #include "core/text/text_bytes.hpp"
 #include "interface/admin-fetch/fetch.hpp"
+#include "interface/admin-fetch/no_transport.hpp"
+#include "interface/admin-fetch/web_address.hpp"
 
 #include <algorithm>
 #include <array>
@@ -33,7 +35,9 @@ using prvsly::fetch::FetchOutcome;
 using prvsly::fetch::FetchRequest;
 using prvsly::fetch::FetchResult;
 using prvsly::fetch::Ipv4Address;
+using prvsly::fetch::kHttpsPort;
 using prvsly::fetch::kRedirectsMax;
+using prvsly::fetch::NoTransport;
 using prvsly::fetch::Transport;
 using prvsly::test::Check;
 
@@ -299,6 +303,17 @@ void TestResponsesEndTheFetch() {
   Check(Fetch(stopped, RequestFor("https://github.com/x"), stopping_sink).outcome == FetchOutcome::kStopped, kName, "a sink that asks to stop stops the fetch");
 }
 
+/** @brief Checks that the desktop's transport fetches nothing, and that each of its calls fails. */
+void TestNoTransportFetchesNothing() {
+  NoTransport transport;
+  KeptBody sink;
+  Check(Fetch(transport, RequestFor("https://github.com/x"), sink).outcome == FetchOutcome::kNotReady && sink.body.empty(), kName, "a fetch through no transport is not ready");
+  std::array<std::uint8_t, 1> byte{};
+  Check(!transport.Resolve("github.com") && !transport.Open(kPublic, "github.com", kHttpsPort, kSilenceSeconds) && !transport.Send(byte) && !transport.Receive(byte), kName,
+        "no transport resolves, opens, sends or receives anything");
+  transport.Close();
+}
+
 }  // namespace
 
 int main() {
@@ -308,5 +323,6 @@ int main() {
   TestRedirectsEnd();
   TestTheNetworkFails();
   TestResponsesEndTheFetch();
+  TestNoTransportFetchesNothing();
   return prvsly::test::Finish();
 }

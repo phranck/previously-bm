@@ -38,7 +38,7 @@ The important paths are:
 
 The Software folder in the File Viewer lists what the catalog offers for the system that boots. Double clicking an entry opens an Info window that says what it is. The Software module of Preferences adds, edits, removes, and restores entries, and an archive.org address dropped on its package list fills in a new entry. `interface/app/software.js` holds all of it, and `interface/app/covers.js` cuts each entry's cover in the page, once, from the thumbnail the backend hands out.
 
-The backend answers `GET` and `POST /api/software`, `POST /api/software/remove`, `POST /api/software/restore`, `POST /api/software/lookup`, `GET /api/software/cover`, and the `/Software` folder in `GET /api/files`. The catalog is a setting of the Pi, so changing it needs the password.
+The backend in `interface/admin-software` answers `GET` and `POST /api/software`, `POST /api/software/remove`, `POST /api/software/restore` and `GET /api/software/cover`, and adds the `/Software` folder to `GET /api/files` after Machines. Every one of these routes needs the password. On the Pi the changes to the catalog are kept in `previously-software.json` and the covers in `previously-covers`, both at the card's root. `POST /api/software/lookup` and the fetching of covers are not answered yet, so a dropped address fills in nothing and a cover shows only once the card keeps it.
 
 ## Native backend
 
@@ -47,6 +47,7 @@ The bare-metal admin lives in `interface/admin-*`. Its main areas are:
 - `admin-frame`, `admin-http`, and `admin-json`: HTTP connections, requests, responses, streams, and JSON.
 - `admin-access` and `admin-crypto`: the initial claim code, passwords, sessions, and password hashing.
 - `admin-machine`: machine configurations and saved configurations.
+- `admin-software`: the software catalog, its covers, and the Software folder.
 - `admin-disks` and `admin-listed-files`: disks, backups, and permitted file downloads and uploads.
 - `admin-emulator`: emulator state and screenshots.
 - `admin-kernel`: verified kernel upload and installation.

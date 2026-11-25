@@ -91,6 +91,10 @@ function showBoard(id, answer) {
  *  frequency management gives for them. */
 const HEAT = ["frequency-capped", "throttled", "temperature-limit"];
 
+/** The places after the point the supply voltage is shown with: hundredths
+ *  of a volt, such as `5.06 V`. */
+const SUPPLY_PLACES = 2;
+
 /** The one name that is about the power supply. */
 const POWER = ["under-voltage"];
 
@@ -134,13 +138,19 @@ function drawPi(pi) {
   const degrees = temperature === null ? NOTHING : `${temperature.toFixed(1)} °C`;
   const heat = happened(pi.throttling, HEAT);
   showState("pi-temp", temperature !== null && temperature < pi.temperature_limit_c && !heat,
-    heat ? t("pi.temperature.and", { temperature: degrees, what: heat }) : degrees);
+    heat ? t("pi.reading.and", { reading: degrees, what: heat }) : degrees);
 
+  /* A Pi 5 measures the voltage it is supplied with and a Pi 4 cannot, so the
+     voltage stands in front of the state only where there is one. The Linux
+     service sends no voltage at all. */
   if (!pi.throttling) {
     showState("pi-power", true, NOTHING);
   } else {
     const power = happened(pi.throttling, POWER);
-    showState("pi-power", !power, power ?? t("pi.power.fine"));
+    const state = power ?? t("pi.power.fine");
+    showState("pi-power", !power, typeof pi.supply_v === "number"
+      ? t("pi.reading.and", { reading: `${pi.supply_v.toFixed(SUPPLY_PLACES)} V`, what: state })
+      : state);
   }
 
   show("pi-emulator", costOf(pi.emulator));

@@ -713,6 +713,11 @@ export interface PiAnswer {
     now: string[];
     since_boot: string[];
   } | null;
+  /** The voltage the board is supplied with, in volts, as a Raspberry Pi 5's
+   *  PMIC measures it (`vcgencmd pmic_read_adc EXT5V_V`). Null on a board
+   *  that cannot measure it, such as the Pi 4, and absent from the Linux
+   *  service, which does not read it. */
+  supply_v?: number | null;
   /** From `ps`, null where the emulator is not running. */
   emulator: {
     uptime_seconds: number;

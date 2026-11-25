@@ -2794,6 +2794,210 @@ void TestRestEndToEnd() {
                       "the rest's span ends it: the program has seen the word and ended within one longest rest");
 }
 
+/// The primary opcode of `addu isrc1,isrc2,idest`: `0x20`; the constant form of each of these opcodes is the one above it.
+constexpr std::uint32_t kOpcodeAddUnsigned = 0x20;
+/// The primary opcode of `subu isrc1,isrc2,idest`: `0x22`.
+constexpr std::uint32_t kOpcodeSubtractUnsigned = 0x22;
+/// The primary opcode of `subs isrc1,isrc2,idest`: `0x26`.
+constexpr std::uint32_t kOpcodeSubtractSigned = 0x26;
+/// The primary opcode of `shl isrc1,isrc2,idest`: `0x28`.
+constexpr std::uint32_t kOpcodeShiftLeft = 0x28;
+/// The primary opcode of `and isrc1,isrc2,idest`: `0x30`.
+constexpr std::uint32_t kOpcodeAnd = 0x30;
+/// The primary opcode of `or isrc1,isrc2,idest`: `0x38`.
+constexpr std::uint32_t kOpcodeOr = 0x38;
+/// The bit position of the primary opcode in an instruction word: `26`.
+constexpr std::uint32_t kOpcodeShift = 26;
+
+/**
+ * @brief Encodes an integer instruction on two registers, `isrc1,isrc2,idest`.
+ * @param opcode Its primary opcode, such as `kOpcodeSubtractSigned`.
+ * @param source1 The first source register.
+ * @param source2 The second source register.
+ * @param destination The register that gets the result.
+ * @return The instruction word.
+ */
+constexpr std::uint32_t Integer(std::uint32_t opcode, std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
+  return (opcode << kOpcodeShift) | (source2 << 21) | (destination << 16) | (source1 << 11);
+}
+
+/**
+ * @brief Encodes the constant form of an integer instruction, `#const,isrc2,idest`.
+ * @param opcode The primary opcode of its register form, such as `kOpcodeAnd`; the constant form is the one above.
+ * @param constant The 16-bit constant, which `addu`, `subu`, `subs` and `shl` sign-extend and `and` and `or` do not.
+ * @param source2 The source register.
+ * @param destination The register that gets the result.
+ * @return The instruction word.
+ */
+constexpr std::uint32_t IntegerConstant(std::uint32_t opcode, std::uint16_t constant, std::uint32_t source2, std::uint32_t destination) {
+  return ((opcode + 1) << kOpcodeShift) | (source2 << 21) | (destination << 16) | constant;
+}
+
+/** @brief Encodes `bnc lbroff`. */
+constexpr std::uint32_t BranchIfNoCondition(std::int32_t offset) { return 0x78000000U | (static_cast<std::uint32_t>(offset) & 0x03ffffffU); }
+
+/** @brief Encodes `bte #const5,isrc2,sbroff`, the offset in instructions from the one after the branch. */
+constexpr std::uint32_t BranchIfEqualConstant(std::uint32_t constant, std::uint32_t source2, std::int32_t offset) {
+  return 0x5c000000U | (source2 << 21) | (constant << 11) | SplitOffset(offset);
+}
+
+/** @brief Encodes `btne #const5,isrc2,sbroff`, the offset in instructions from the one after the branch. */
+constexpr std::uint32_t BranchIfNotEqualConstant(std::uint32_t constant, std::uint32_t source2, std::int32_t offset) {
+  return 0x54000000U | (source2 << 21) | (constant << 11) | SplitOffset(offset);
+}
+
+/// The offset in the program of `TranslatedProgram()` of the instruction it overwrites: `0x54`.
+constexpr std::uint32_t kTranslatedPatchedOffset = 0x54;
+
+/**
+ * @brief Builds the program `TestTranslatedBlocks()` runs and a core to run it, with translated blocks or without.
+ *
+ * The reset vector branches to `kRamCode`, and so does every trap. Each round counts in `r5` and runs every
+ * instruction the translator writes inline, each with registers and constants that change from round to round:
+ * `addu`, `subu`, `subs`, `shl`, `and`, `or` and `orh`, with and without a constant, a result into `r0`, and shifts by
+ * `r5`, which passes `31`. Its branches take both ways as the values change: `bc` and `bnc` from the low slot into the
+ * high slot of a later pair, `bte` and `btne` with a register and with a constant, from both slots. It stores and loads
+ * its count, which calls the handlers, and overwrites the instruction at `kTranslatedPatchedOffset`, which adds to
+ * `r11`, with a load into `r12`. Once `r5` reaches the limit in `r6` it empties the instruction cache with ITI, raises
+ * the limit by three and starts again; at `r5` equal to `r13` it takes the instruction trap.
+ *
+ * @param memory The memory, empty; the program is written into it.
+ * @param translated Whether plain pairs run as translated blocks (`NdI860::UseTranslation()`).
+ * @return The core, reset, with CS8 off and the program's registers set.
+ */
+std::unique_ptr<NdI860> TranslatedProgram(Memory &memory, bool translated) {
+  /// The `r5` at which the program takes the instruction trap: `39`, a limit `r6` reaches in steps of three, after many rounds have run as blocks.
+  constexpr std::uint32_t kTrapCount = 39;
+  /// The displacement `-4` as `ld.l` encodes it, which reaches the count the round stored before advancing `r4`.
+  constexpr std::uint16_t kPreviousWord = 0xfffc;
+  /// The value `r20` starts from: `0x9e3779b9`, whose bits make the sums carry in some rounds and not in others.
+  constexpr std::uint32_t kSeed = 0x9e3779b9U;
+  /// The value `r22` starts from: `0x12345678`.
+  constexpr std::uint32_t kSecondSeed = 0x12345678U;
+  memory.Instruction(kResetPc, BranchIndirect(2));
+  memory.Instruction(kResetPc + 4, kNoOperation);
+  const std::array<std::uint32_t, 33> program{
+      AddImmediate(1, 5, 5),                                           // 0x00
+      Integer(kOpcodeSubtractSigned, 5, 6, 0),                         // 0x04, only CC
+      Integer(kOpcodeShiftLeft, 5, 20, 21),                            // 0x08, by r5, past 31
+      Integer(kOpcodeAddUnsigned, 21, 20, 20),                         // 0x0c, CC is the carry
+      BranchIfCondition(2),                                            // 0x10, to the high slot at 0x1c
+      Integer(kOpcodeOr, 20, 22, 22),                                  // 0x14
+      Integer(kOpcodeSubtractUnsigned, 20, 22, 24),                    // 0x18
+      IntegerConstant(kOpcodeAnd, 0x10, 20, 23),                       // 0x1c, CC where the bit is clear
+      BranchIfNoCondition(2),                                          // 0x20, to the high slot at 0x2c
+      OrHigh(0x1234, 24, 24),                                          // 0x24
+      IntegerConstant(kOpcodeSubtractUnsigned, 7, 25, 26),             // 0x28
+      IntegerConstant(kOpcodeSubtractSigned, 0xfffb, 24, 25),          // 0x2c, the constant -5
+      AddImmediate(0xffff, 26, 27),                                    // 0x30, the constant -1
+      Integer(kOpcodeAnd, 27, 20, 28),                                 // 0x34
+      OrImmediate(0x5a5a, 28, 29),                                     // 0x38
+      IntegerConstant(kOpcodeShiftLeft, 3, 29, 30),                    // 0x3c
+      StoreLong(5, 4),                                                 // 0x40
+      LoadLong(0, 4, 10),                                              // 0x44
+      AddImmediate(4, 4, 4),                                           // 0x48
+      IntegerConstant(kOpcodeAnd, 3, 5, 14),                           // 0x4c
+      BranchIfNotEqualConstant(1, 14, 2),                              // 0x50, to 0x5c
+      AddImmediate(1, 11, 11),                                         // 0x54, kTranslatedPatchedOffset
+      BranchIfEqualConstant(2, 14, 1),                                 // 0x58, to 0x60
+      StoreLong(7, 8),                                                 // 0x5c, overwrites the instruction at 0x54
+      BranchIfNotEqual(5, 6, -25),                                     // 0x60, to 0x00
+      kNoOperation,                                                    // 0x64
+      StoreControl(9, static_cast<std::uint32_t>(Control::Dirbase)),   // 0x68
+      BranchIfEqual(5, 13, 4),                                         // 0x6c, to 0x80
+      AddImmediate(3, 6, 6),                                           // 0x70
+      Branch(-30),                                                     // 0x74, to 0x00
+      kNoOperation,                                                    // 0x78, the delay slot
+      kNoOperation,                                                    // 0x7c
+      kIllegalInstruction,                                             // 0x80
+  };
+  for (std::size_t index = 0; index < program.size(); ++index) {
+    PutRamInstruction(memory, kRamCode + static_cast<std::uint32_t>(index * 4), program.at(index));
+  }
+  auto core = std::make_unique<NdI860>(memory);
+  core->UseTranslation(translated);
+  core->WriteControl(Control::Dirbase, 0);
+  core->WriteInteger(2, kRamCode);
+  core->WriteInteger(4, kRamData);
+  core->WriteInteger(5, 0);
+  core->WriteInteger(6, 3);
+  core->WriteInteger(7, LoadLongAt(kPreviousWord, 4, 12));
+  core->WriteInteger(8, kRamCode + kTranslatedPatchedOffset);
+  core->WriteInteger(9, kDirbaseInvalidate);
+  core->WriteInteger(11, 0);
+  core->WriteInteger(12, 0);
+  core->WriteInteger(13, kTrapCount);
+  core->WriteInteger(20, kSeed);
+  core->WriteInteger(22, kSecondSeed);
+  return core;
+}
+
+/**
+ * @brief Whether two snapshots, each taken after the same step, are alike: both absent, or both there with the same
+ *        fault, registers and history of cycles.
+ */
+bool SameSnapshot(const std::optional<I860Snapshot> &reference, const std::optional<I860Snapshot> &translated) {
+  if (reference.has_value() != translated.has_value()) {
+    return false;
+  }
+  if (!reference.has_value()) {
+    return true;
+  }
+  bool same = reference->fault == translated->fault && reference->fir == translated->fir && reference->psr == translated->psr &&
+              reference->cycle == translated->cycle && reference->registers == translated->registers;
+  for (std::size_t index = 0; index < kI860PairHistory; ++index) {
+    const auto &one = reference->pairs.at(index);
+    const auto &other = translated->pairs.at(index);
+    same = same && one.address == other.address && one.low == other.low && one.high == other.high;
+  }
+  return same;
+}
+
+/**
+ * @brief Checks that translated blocks leave the core and its memory as the decoded pairs do, after every batch of
+ *        1, 7, 16 and 64 cycles, with plain RAM in place and without, and with one interrupt between blocks.
+ */
+void TestTranslatedBlocks() {
+  /// How many cycles each run executes: `4000`, enough for many rounds as blocks, several ITIs, the trap and the interrupt.
+  constexpr int kCycles = 4000;
+  /// The cycle in whose batch the interrupt line is high, the one batch where it is: `1500`, after blocks have run.
+  constexpr int kInterruptCycle = 1500;
+  for (const bool plain : {false, true}) {
+    for (const int batch : {1, 7, 16, 64}) {
+      Memory reference_memory;
+      Memory translated_memory;
+      reference_memory.plain = plain;
+      translated_memory.plain = plain;
+      const auto reference = TranslatedProgram(reference_memory, false);
+      const auto translated = TranslatedProgram(translated_memory, true);
+      reference->WriteControl(Control::Psr, kPsrInterruptMode);
+      translated->WriteControl(Control::Psr, kPsrInterruptMode);
+      bool same = true;
+      int failed_at = -1;
+      for (int number = 0; number * batch < kCycles && same; ++number) {
+        const bool interrupt = number == kInterruptCycle / batch;
+        reference->SetExternalInterrupt(interrupt);
+        translated->SetExternalInterrupt(interrupt);
+        reference->RunCycles(batch);
+        translated->RunCycles(batch);
+        same = SameRun(*reference, reference_memory, *translated, translated_memory) && reference->Fingerprint() == translated->Fingerprint() &&
+               SameSnapshot(reference->TakeSnapshot(), translated->TakeSnapshot());
+        if (!same) {
+          failed_at = number * batch;
+        }
+      }
+      const std::string where = std::string(plain ? "with plain RAM in place, " : "with every access a call, ") + "in batches of " + std::to_string(batch) +
+                                (failed_at < 0 ? "" : ", first apart after cycle " + std::to_string(failed_at));
+      const std::string alike = "translated blocks leave the core and the memory as the decoded pairs do, " + where;
+      Check(same, kName, alike.c_str());
+      const std::string ran = "blocks were translated and ran the overwritten instruction until ITI, the new one after it, and the trap, " + where;
+      Check(translated->TranslatedBlocks() > 0 && reference->TranslatedBlocks() == 0 && translated->ReadInteger(11) > 0 && translated->ReadInteger(12) > 0 &&
+                translated->Faults().counts != I860Faults{}.counts,
+            kName, ran.c_str());
+    }
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -2812,6 +3016,7 @@ int main() {
   TestCycleCount();
   TestBatchedCycles();
   TestDecodedPairs();
+  TestTranslatedBlocks();
   TestDualAndDelayedCall();
   TestDataEndiannessAndWidths();
   TestWideFloatingPointLayout();

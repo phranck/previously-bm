@@ -171,11 +171,18 @@ class GateTest(unittest.TestCase):
 
     def test_circle_header_above_the_boards(self):
         self.append("core/text/text.cpp", "#include <circle/timer.h>\n")
-        self.assertOnly("core/text/text.cpp: includes <circle/timer.h>, a header of Circle, which only boards and tests may include")
+        self.assertOnly("core/text/text.cpp: includes <circle/timer.h>, a header of Circle or mbed TLS, which only boards and tests may include")
+
+    def test_mbedtls_header_above_the_boards(self):
+        self.append("core/text/text.cpp", "#include <mbedtls/ssl.h>\n#include <circle-mbedtls/tlssocket.h>\n")
+        self.assertEqual(self.problems(), [
+            "core/text/text.cpp: includes <mbedtls/ssl.h>, a header of Circle or mbed TLS, which only boards and tests may include",
+            "core/text/text.cpp: includes <circle-mbedtls/tlssocket.h>, a header of Circle or mbed TLS, which only boards and tests may include",
+        ])
 
     def test_circle_header_outside_the_modules(self):
         self.append("src/main.cpp", "#  include <circle/sysconfig.h>\n")
-        self.assertOnly("src/main.cpp: includes <circle/sysconfig.h>, a header of Circle, which only boards and tests may include")
+        self.assertOnly("src/main.cpp: includes <circle/sysconfig.h>, a header of Circle or mbed TLS, which only boards and tests may include")
 
     def test_circle_header_in_a_test_of_circle(self):
         self.write("tests/circle/module.mk", (

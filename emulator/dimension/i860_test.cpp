@@ -1274,6 +1274,140 @@ void TestBatchedCycles() {
         "a batch takes a trap where a single cycle does");
 }
 
+/** @brief The physical address of the program `TestDecodedPairs()` runs from RAM: `0x8000`. */
+constexpr std::uint32_t kRamCode = 0x8000;
+/** @brief The physical address of the words that program stores and loads: `0x9000`. */
+constexpr std::uint32_t kRamData = 0x9000;
+/** @brief The offset in that program of the instruction it overwrites: `0x20`. */
+constexpr std::uint32_t kPatchedOffset = 0x20;
+
+/**
+ * @brief Writes an instruction into RAM where a fetch with CS8 off finds it, which is where a little-endian `st.l` to
+ *        its address puts it: the word at the address with bit 2 flipped.
+ * @param memory The memory.
+ * @param address The instruction's address.
+ * @param instruction The instruction word.
+ */
+void PutRamInstruction(Memory &memory, std::uint32_t address, std::uint32_t instruction) { memory.SetWord(address ^ 4U, instruction); }
+
+/**
+ * @brief Builds the program `TestDecodedPairs()` runs and a core to run it, with plain pairs from their decoded form or
+ *        without.
+ *
+ * The reset vector branches to `kRamCode`, and so does every trap. Each round counts in `r5`, stores and loads the
+ * count, passes a pair with a floating-point add, which is never plain, and overwrites the instruction at
+ * `kPatchedOffset`, which adds to `r11`, with a load of the count into `r12`. The two have different primary opcodes, so
+ * a decoded pair that outlives its refetch runs the wrong handler. Once `r5` reaches the limit in `r6` it empties the instruction
+ * cache with ITI, raises the limit by three and starts again; at `r5` equal to `r13` it takes the instruction trap.
+ *
+ * @param memory The memory, empty; the program is written into it.
+ * @param decoded Whether plain pairs take their decoded form (`NdI860::UseDecodedPairs()`).
+ * @return The core, reset, with CS8 off and the program's registers set.
+ */
+std::unique_ptr<NdI860> DecodedPairsProgram(Memory &memory, bool decoded) {
+  /// `dirbase` with ITI set and translation and CS8 off: `0x20`.
+  constexpr std::uint32_t kInvalidate = kDirbaseInvalidate;
+  /// The `r5` at which the program takes the instruction trap: `9`.
+  constexpr std::uint32_t kTrapCount = 9;
+  /// The displacement `-4` as `ld.l` encodes it, which reaches the count the round stored before advancing `r4`.
+  constexpr std::uint16_t kPreviousWord = 0xfffc;
+  memory.Instruction(kResetPc, BranchIndirect(2));
+  memory.Instruction(kResetPc + 4, kNoOperation);
+  const std::array<std::uint32_t, 19> program{
+      AddImmediate(1, 5, 5),                                   // 0x00
+      StoreLong(5, 4),                                         // 0x04
+      LoadLong(0, 4, 10),                                      // 0x08
+      AddImmediate(4, 4, 4),                                   // 0x0c
+      kFloatingAdd,                                            // 0x10
+      kNoOperation,                                            // 0x14
+      kNoOperation,                                            // 0x18
+      kNoOperation,                                            // 0x1c
+      AddImmediate(1, 11, 11),                                 // 0x20, kPatchedOffset
+      StoreLong(7, 8),                                         // 0x24, overwrites the instruction at 0x20 after its fetch
+      BranchIfNotEqual(5, 6, -11),                             // 0x28, to 0x00
+      kNoOperation,                                            // 0x2c
+      StoreControl(9, static_cast<std::uint32_t>(Control::Dirbase)),  // 0x30
+      BranchIfEqual(5, 13, 4),                                 // 0x34, to 0x48
+      AddImmediate(3, 6, 6),                                   // 0x38
+      Branch(-16),                                             // 0x3c, to 0x00
+      kNoOperation,                                            // 0x40, the delay slot
+      kNoOperation,                                            // 0x44
+      kIllegalInstruction,                                     // 0x48
+  };
+  for (std::size_t index = 0; index < program.size(); ++index) {
+    PutRamInstruction(memory, kRamCode + static_cast<std::uint32_t>(index * 4), program.at(index));
+  }
+  auto core = std::make_unique<NdI860>(memory);
+  core->UseDecodedPairs(decoded);
+  core->WriteControl(Control::Dirbase, 0);
+  core->WriteInteger(2, kRamCode);
+  core->WriteInteger(4, kRamData);
+  core->WriteInteger(5, 0);
+  core->WriteInteger(6, 3);
+  core->WriteInteger(7, LoadLongAt(kPreviousWord, 4, 12));
+  core->WriteInteger(8, kRamCode + kPatchedOffset);
+  core->WriteInteger(9, kInvalidate);
+  core->WriteInteger(11, 0);
+  core->WriteInteger(12, 0);
+  core->WriteInteger(13, kTrapCount);
+  return core;
+}
+
+/**
+ * @brief Whether two cores and their memories are where each other is: the program counter, every integer register,
+ *        the control registers, the counts of cycles, effects and faults, the memory and every call on it.
+ */
+bool SameRun(const NdI860 &reference, const Memory &reference_memory, const NdI860 &decoded, const Memory &decoded_memory) {
+  bool same = reference.Pc() == decoded.Pc() && reference.CyclesRun() == decoded.CyclesRun() && reference.Effects() == decoded.Effects() &&
+              reference.Faults().counts == decoded.Faults().counts && reference_memory.ram == decoded_memory.ram &&
+              reference_memory.calls == decoded_memory.calls;
+  for (std::size_t index = 0; index < 32; ++index) {
+    same = same && reference.ReadInteger(index) == decoded.ReadInteger(index);
+  }
+  for (const Control control : {Control::Psr, Control::Epsr, Control::Fir, Control::Dirbase, Control::Fsr}) {
+    same = same && reference.ReadControl(control) == decoded.ReadControl(control);
+  }
+  return same;
+}
+
+/** @brief Checks that pairs from their decoded form execute as the general way does, pair by pair and in batches, with self-modifying code and traps. */
+void TestDecodedPairs() {
+  /// How many pairs each run executes: `600`, enough for several rounds of ITI and traps.
+  constexpr int kPairs = 600;
+  /// The size of each batch in the batched run: `7`, which no round of the program divides.
+  constexpr int kBatch = 7;
+  {
+    Memory reference_memory;
+    Memory decoded_memory;
+    const auto reference = DecodedPairsProgram(reference_memory, false);
+    const auto decoded = DecodedPairsProgram(decoded_memory, true);
+    bool same = true;
+    for (int pair = 0; pair < kPairs && same; ++pair) {
+      reference->RunCycle();
+      decoded->RunCycle();
+      same = SameRun(*reference, reference_memory, *decoded, decoded_memory);
+    }
+    Check(same, kName, "every pair from its decoded form leaves the core and the memory as the general way does");
+    Check(decoded->ReadInteger(11) > 0 && decoded->ReadInteger(12) > 0 && decoded->Faults().counts != I860Faults{}.counts, kName,
+          "the overwritten instruction runs as fetched until ITI, the new one after it, and the program traps");
+  }
+  {
+    Memory reference_memory;
+    Memory decoded_memory;
+    const auto reference = DecodedPairsProgram(reference_memory, false);
+    const auto decoded = DecodedPairsProgram(decoded_memory, true);
+    bool same = true;
+    for (int batch = 0; batch < kPairs / kBatch && same; ++batch) {
+      for (int pair = 0; pair < kBatch; ++pair) {
+        reference->RunCycle();
+      }
+      decoded->RunCycles(kBatch);
+      same = SameRun(*reference, reference_memory, *decoded, decoded_memory);
+    }
+    Check(same, kName, "a batch of decoded pairs leaves the core and the memory as single pairs the general way do");
+  }
+}
+
 /** @brief Enters DIM through D bits and checks a delayed call with two delay instructions. */
 void TestDualAndDelayedCall() {
   Memory branch;
@@ -2677,6 +2811,7 @@ int main() {
   TestResetAndArithmetic();
   TestCycleCount();
   TestBatchedCycles();
+  TestDecodedPairs();
   TestDualAndDelayedCall();
   TestDataEndiannessAndWidths();
   TestWideFloatingPointLayout();

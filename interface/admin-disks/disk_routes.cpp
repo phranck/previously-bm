@@ -10,6 +10,7 @@
 #include "core/memory/span_at.hpp"
 #include "interface/admin-disks/card_layout.hpp"
 #include "interface/admin-disks/card_name.hpp"
+#include "interface/admin-disks/disk_release.hpp"
 #include "interface/admin-disks/disk_reasons.hpp"
 #include "interface/admin-disks/files_tree.hpp"
 #include "interface/admin-disks/known_systems.hpp"
@@ -188,6 +189,9 @@ std::optional<std::string_view> DiskRoutes::BootedSystem() {
   if (booting.empty()) {
     return std::nullopt;
   }
+  if (const KnownSystem *held = SystemOnBootDisk(booting)) {
+    return held->identifier;
+  }
   for (const KnownSystem &system : kKnownSystems) {
     const std::optional<TextLine> disk = DiskOf(*m_pStore, system, m_Listings.systems);
     if (disk && disk->View() == booting) {
@@ -195,6 +199,17 @@ std::optional<std::string_view> DiskRoutes::BootedSystem() {
     }
   }
   return std::nullopt;
+}
+
+const KnownSystem *DiskRoutes::SystemOnBootDisk(std::string_view booting) {
+  const bool copying = m_Job.State() == CopyState::kRunning;
+  if (copying || m_ReadImage.View() != booting) {
+    m_pReadSystem = SystemOnDisk(*m_pStore, booting);
+    if (copying || !m_ReadImage.Set(booting)) {
+      m_ReadImage.Clear();
+    }
+  }
+  return m_pReadSystem;
 }
 
 void DiskRoutes::ShowSetup(Answer &answer) {

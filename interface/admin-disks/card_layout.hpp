@@ -7,8 +7,10 @@
  * `/disks/backups` and the discs in `/disks/discs`, as the Python admin keeps
  * them beside each other. A system's disk is `/disks/<identifier>.dd`, or the
  * first large file in the folder its archive unpacks into, which is where the
- * archive leaves it. Every path here is built from these folders and from the
- * table of systems, or from a name the card listed, so a name a request sends
+ * archive leaves it. That is where the setup looks for a system's disk; the
+ * system the machine boots is read from inside its disk, whatever the disk is
+ * named (`disk_release.hpp`). Every path here is built from these folders and
+ * from the table of systems, or from a name the card listed, so a name a request sends
  * is matched against a listing and never joined into a path. Pure but for
  * the store it is given, so `disk_routes_test.cpp` tests it on the host with
  * one in memory.

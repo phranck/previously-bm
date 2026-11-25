@@ -32,6 +32,26 @@ void TestTheTableNamesSixSystems() {
   Check(prvsly::admin::kRoomBytes == 2512774400ULL, kName, "a system needs its disk and the margin");
 }
 
+void TestAReleaseNamesItsSystem() {
+  using prvsly::admin::FindSystemOfRelease;
+  using prvsly::admin::kKnownSystems;
+  using prvsly::admin::ReleaseOf;
+  Check(ReleaseOf(*FindSystem("nextstep-3.3")) == "3.3" && ReleaseOf(*FindSystem("openstep-4.2")) == "4.2", kName, "a system's release is what its identifier holds after the dash");
+  bool unique = true;
+  for (const prvsly::admin::KnownSystem &system : kKnownSystems) {
+    unique = unique && FindSystemOfRelease(ReleaseOf(system)) == &system;
+  }
+  Check(unique, kName, "every release number finds its own system");
+  // The first lines of /usr/lib/NextStep/software_version on the NeXTSTEP 3.3 and the OPENSTEP 4.2 disk.
+  Check(FindSystemOfRelease("3.3\nLightning9I\n") == FindSystem("nextstep-3.3"), kName, "NeXTSTEP 3.3's version file names it");
+  Check(FindSystemOfRelease("OPENSTEP 4.2 for Mach\nLantern5V\n") == FindSystem("openstep-4.2"), kName, "OPENSTEP 4.2's version file names it");
+  Check(FindSystemOfRelease("") == nullptr && FindSystemOfRelease("5.0\n") == nullptr && FindSystemOfRelease("33\n") == nullptr, kName,
+        "a line that names no release names no system");
+  Check(FindSystemOfRelease("1.0\n3.3\n") == nullptr, kName, "only the first line counts");
+  Check(FindSystemOfRelease("3.3.1\n") == nullptr && FindSystemOfRelease("v3.3\n") == nullptr, kName, "a word counts only whole");
+  Check(FindSystemOfRelease("  3.3  ") == FindSystem("nextstep-3.3"), kName, "spaces around the word are left out");
+}
+
 void TestTheNameRule() {
   Check(IsCardName("nextstep-3.3_2.dd") && IsCardName("A") && IsCardName(std::string(prvsly::admin::kCardNameBytesMax, 'a')), kName, "letters, digits, dot, underscore and dash, up to 64");
   Check(!IsCardName("") && !IsCardName(std::string(prvsly::admin::kCardNameBytesMax + 1, 'a')), kName, "none and more than 64 are refused");
@@ -70,6 +90,7 @@ void TestADiskIsFoundWhereEitherWayPutsIt() {
 
 int main() {
   TestTheTableNamesSixSystems();
+  TestAReleaseNamesItsSystem();
   TestTheNameRule();
   TestWhatTheCardsNamesSay();
   TestADiskIsFoundWhereEitherWayPutsIt();

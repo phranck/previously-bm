@@ -17,6 +17,7 @@
 #include "interface/admin-disks/disk_routes.hpp"
 #include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-disks/memory_disk_store.hpp"
+#include "interface/admin-disks/release_test_disk.hpp"
 #include "interface/admin-frame/fixed_platform.hpp"
 #include "interface/admin-frame/json_bodies.hpp"
 #include "interface/admin-frame/folder_part.hpp"
@@ -46,9 +47,12 @@ using prvsly::admin::FolderPart;
 using prvsly::admin::MachineRoutes;
 using prvsly::admin::MemoryDiskStore;
 using prvsly::admin::MemoryMachineStore;
+using prvsly::admin::NextDiskHolding;
 using prvsly::admin::Request;
 using prvsly::admin::RouteAccess;
 using prvsly::admin::Routes;
+using prvsly::admin::kTestVersion33;
+using prvsly::admin::kTestVersion42;
 using prvsly::http::Method;
 using prvsly::json::Document;
 using prvsly::test::Check;
@@ -61,6 +65,10 @@ constexpr std::string_view kDisk42 = "/disks/Openstep 4.2 HD Image With Previous
 constexpr std::string_view kDisc = "/disks/discs/developer.iso";
 /// A disk on the card that is no known system's: `/disks/blank.dd`.
 constexpr std::string_view kOtherDisk = "/disks/blank.dd";
+/// A disk copied onto the card under a name of the user's: `/disks/nextstep-3.3.img`, as the test Pis boot it.
+constexpr std::string_view kCopiedDisk = "/disks/nextstep-3.3.img";
+/// A disk taken out of its archive's folder and put into the disks folder as it is: `/disks/OS42_2GB.dd`.
+constexpr std::string_view kMovedDisk = "/disks/OS42_2GB.dd";
 constexpr double kNow = 50.0;
 constexpr int kTicksMax = 100;
 /// What the setup says the rig's two sets offer: no terminal, and no `POST /api/setup`, since the disks have its `GET` alone.
@@ -356,6 +364,27 @@ void TestTheSystemTheMachineBoots() {
   Check(!rig.routes.BootedSystem(), kName, "nor does a drive that holds nothing");
 }
 
+void TestTheSystemADiskHoldsWhateverItsName() {
+  Rig rig;
+  rig.store.Put(kCopiedDisk, NextDiskHolding(kTestVersion33));
+  rig.store.slots.at(0) = {.device = prvsly::next::ScsiDevice::HardDisk, .inserted = true, .write_protected = false, .image = {}};
+  rig.store.slots.at(0).image.Set(kCopiedDisk);
+  Check(rig.routes.BootedSystem() == "nextstep-3.3", kName, "a disk under a name of the user's is the system its version file names");
+  const int reads = rig.store.reads;
+  Check(rig.routes.BootedSystem() == "nextstep-3.3" && rig.store.reads == reads, kName, "and its disk is read once, not at every ask");
+  rig.store.Put(kMovedDisk, NextDiskHolding(kTestVersion42));
+  rig.store.slots.at(0).image.Set(kMovedDisk);
+  Check(rig.routes.BootedSystem() == "openstep-4.2", kName, "and so is one moved out of its archive's folder");
+  rig.store.Put(kDisk33, NextDiskHolding(kTestVersion42));
+  rig.store.slots.at(0).image.Set(kDisk33);
+  Check(rig.routes.BootedSystem() == "openstep-4.2", kName, "what the disk holds counts before its name");
+  rig.store.Put(kOtherDisk, NextDiskHolding("5.0\n"));
+  rig.store.slots.at(0).image.Set(kOtherDisk);
+  Check(!rig.routes.BootedSystem(), kName, "a disk whose release is no known system's boots none");
+  const auto files = rig.Serve(Method::kGet, "/api/files");
+  Check(files->status == 200, kName, "and the tree of files is still answered");
+}
+
 void TestOneCopyAtATime() {
   Rig rig;
   rig.Fill();
@@ -402,6 +431,7 @@ int main() {
   TestTheStateOfTheSystems();
   TestWhetherASystemIsOnTheCard();
   TestTheSystemTheMachineBoots();
+  TestTheSystemADiskHoldsWhateverItsName();
   TestOneCopyAtATime();
   TestEveryKeptBodyHeld();
   return prvsly::test::Finish();

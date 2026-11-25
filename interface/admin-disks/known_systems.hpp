@@ -67,6 +67,34 @@ inline constexpr std::string_view kArchiveSuffix = ".7z";
  */
 [[nodiscard]] const KnownSystem *FindSystem(std::string_view identifier);
 
+/// What separates a system's identifier from its release number: `'-'`, as in `nextstep-3.3`.
+inline constexpr char kReleaseMark = '-';
+
+/// What separates the words of the line a disk names its release in: `' '`.
+inline constexpr char kReleaseWordMark = ' ';
+
+/// What ends that line: `'\n'`.
+inline constexpr char kReleaseLineEnd = '\n';
+
+/**
+ * @brief A system's release number: what its identifier holds after `kReleaseMark`.
+ * @param system The system.
+ * @return The number, such as `3.3` for `nextstep-3.3` and `4.2` for `openstep-4.2`.
+ */
+[[nodiscard]] std::string_view ReleaseOf(const KnownSystem &system);
+
+/**
+ * @brief The system whose release the version file of a disk names (`kVersionFilePath` in `disk_release.hpp`).
+ *
+ * Only the first line counts, up to `kReleaseLineEnd`. One of its words,
+ * between `kReleaseWordMark`s, is a system's release number, whole: NeXTSTEP
+ * 3.3 writes `3.3`, and OPENSTEP 4.2 writes `OPENSTEP 4.2 for Mach`.
+ *
+ * @param text The file's text, or its start; any text.
+ * @return The system of the first word that is a release number; `nullptr` if no word is, also for an empty text.
+ */
+[[nodiscard]] const KnownSystem *FindSystemOfRelease(std::string_view text);
+
 /**
  * @brief The folder a system's archive unpacks into as it comes: the archive's name without `kArchiveSuffix`.
  * @param system The system.

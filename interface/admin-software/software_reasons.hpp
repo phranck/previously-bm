@@ -46,6 +46,36 @@ inline constexpr std::string_view kReasonSoftwareNotReadable = "software.not-rea
 /// The file of changes could not be written, or would be larger than the admin keeps: answered `409` with `detail`.
 inline constexpr std::string_view kReasonSoftwareCouldNotWrite = "software.could-not-write";
 
+/// An address names a file of an archive.org item, or an item with one file worth having: answered `200` with `fields`, `page`, and `picture` where `fields` has a cover.
+inline constexpr std::string_view kReasonLookupFound = "lookup.found";
+
+/// An address names an item with several files worth having: answered `200` with `files` to choose one from.
+inline constexpr std::string_view kReasonLookupChoose = "lookup.choose";
+
+/// What was sent is no https address with a host, or longer than `kAddressBytesMax`: answered `409`.
+inline constexpr std::string_view kReasonLookupNotAnAddress = "lookup.not-an-address";
+
+/// The address is on a host no adapter reads, which is any host but `archive.org` and `www.archive.org`: answered `409` with `host`.
+inline constexpr std::string_view kReasonLookupNoAdapter = "lookup.no-adapter";
+
+/// The address names no archive.org item, `/details/<item>` or `/download/<item>`: answered `409`.
+inline constexpr std::string_view kReasonLookupNotAnItem = "lookup.not-an-item";
+
+/// archive.org holds no such item: answered `409` with `item`.
+inline constexpr std::string_view kReasonLookupNoSuchItem = "lookup.no-such-item";
+
+/// The item holds no file worth having by the name the address gives: answered `409` with `file`.
+inline constexpr std::string_view kReasonLookupNoSuchFile = "lookup.no-such-file";
+
+/// The item holds no file worth having at all: answered `409` with `item`.
+inline constexpr std::string_view kReasonLookupNothingToOffer = "lookup.nothing-to-offer";
+
+/// archive.org could not be asked, or answered with an error: answered `409` with `detail`.
+inline constexpr std::string_view kReasonLookupUnreachable = "lookup.unreachable";
+
+/// archive.org's answer is no item's metadata, or longer than `kLookupAnswerBytesMax`: answered `409`.
+inline constexpr std::string_view kReasonLookupUnreadable = "lookup.unreadable";
+
 }  // namespace prvsly::admin
 
 #endif  // PRVSLY_INTERFACE_ADMIN_SOFTWARE_SOFTWARE_REASONS_HPP_

@@ -1,6 +1,6 @@
 /**
  * @file web_address_test.cpp
- * @brief Tests which texts are addresses the admin may download from (`web_address.hpp`), and which hosts are archive.org.
+ * @brief Tests which texts are addresses the admin may fetch (`web_address.hpp`), and their host, port, path and request target.
  *
  * The addresses refused are those the Python admin's `test_software.py`
  * refuses as an entry's address, and those the stricter reading refuses on
@@ -10,30 +10,46 @@
  */
 
 #include "core/testing/check.hpp"
-#include "interface/admin-software/web_address.hpp"
+#include "interface/admin-fetch/web_address.hpp"
 
 #include <optional>
 #include <string_view>
 
 namespace {
 
-using prvsly::admin::IsArchiveHost;
-using prvsly::admin::ReadWebAddress;
-using prvsly::admin::WebAddress;
+using prvsly::fetch::kHttpsPort;
+using prvsly::fetch::ReadWebAddress;
+using prvsly::fetch::WebAddress;
 using prvsly::test::Check;
 
+/// The name the checks report under.
 constexpr const char *kName = "web address";
 
-void TestAnAddressIsReadIntoItsHostAndPath() {
+/// A port an address names: `8443`.
+constexpr std::uint16_t kOtherPort = 8443;
+
+/// The highest port: `65535`.
+constexpr std::uint16_t kHighestPort = 65535;
+
+/** @brief Checks that an address gives its host, port, path and target. */
+void TestAnAddressIsReadIntoItsParts() {
   const std::optional<WebAddress> address = ReadWebAddress("https://Archive.ORG/download/NeXTSTEP33CISC/NeXTSTEP%20CD%20Folio_thumb.jpg?x=1#top");
   Check(address && address->host == "archive.org" && address->path == "/download/NeXTSTEP33CISC/NeXTSTEP%20CD%20Folio_thumb.jpg", kName,
         "an address gives its host in lowercase and its path up to the query");
+  Check(address && address->port == kHttpsPort, kName, "an address without a port names HTTPS's own");
+  Check(address && address->target == "/download/NeXTSTEP33CISC/NeXTSTEP%20CD%20Folio_thumb.jpg?x=1", kName, "the target is the path and the query, without the fragment");
   const std::optional<WebAddress> scheme = ReadWebAddress("HTTPS://example.org:8443");
-  Check(scheme && scheme->host == "example.org" && scheme->path.empty(), kName, "the scheme is read in any case, and a port and no path are taken");
+  Check(scheme && scheme->host == "example.org" && scheme->path.empty() && scheme->port == kOtherPort && scheme->target == "/", kName,
+        "the scheme is read in any case, a port is taken, and no path asks for /");
   const std::optional<WebAddress> query = ReadWebAddress("https://example.org?x=/y");
-  Check(query && query->host == "example.org" && query->path.empty(), kName, "a query straight after the host is no path");
+  Check(query && query->host == "example.org" && query->path.empty() && query->target == "/?x=/y", kName, "a query straight after the host is no path, and the target puts / before it");
+  const std::optional<WebAddress> fragment = ReadWebAddress("https://example.org/a#b?c");
+  Check(fragment && fragment->path == "/a" && fragment->target == "/a", kName, "everything after a fragment's # is cut");
+  const std::optional<WebAddress> highest = ReadWebAddress("https://example.org:65535/");
+  Check(highest && highest->port == kHighestPort, kName, "the highest port is taken");
 }
 
+/** @brief Checks that texts which are no https address with a host of its own are refused. */
 void TestWhatIsNoAddressIsRefused() {
   for (const std::string_view text : {
            "http://archive.org/download/x/y.iso",
@@ -45,6 +61,8 @@ void TestWhatIsNoAddressIsRefused() {
            "https://",
            "https:///x",
            "https://example.org:/x",
+           "https://example.org:0/x",
+           "https://example.org:65536/x",
            "https://example.org:123456/x",
            "https://example.org:8a/x",
            "https://exa_mple.org/x",
@@ -59,18 +77,10 @@ void TestWhatIsNoAddressIsRefused() {
   }
 }
 
-void TestArchiveHosts() {
-  Check(IsArchiveHost("archive.org") && IsArchiveHost("ia800.us.archive.org"), kName, "archive.org and the hosts below it are the archive");
-  for (const std::string_view host : {"archive.org.example.com", "notarchive.org", "example.org", "org", ""}) {
-    Check(!IsArchiveHost(host), kName, "no other host is");
-  }
-}
-
 }  // namespace
 
 int main() {
-  TestAnAddressIsReadIntoItsHostAndPath();
+  TestAnAddressIsReadIntoItsParts();
   TestWhatIsNoAddressIsRefused();
-  TestArchiveHosts();
   return prvsly::test::Finish();
 }

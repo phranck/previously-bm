@@ -38,6 +38,7 @@ namespace {
 using prvsly::TestApiReply;
 using prvsly::TestApiScreenshot;
 using prvsly::admin::Answer;
+using prvsly::admin::DiscRemoval;
 using prvsly::admin::ProfileOpen;
 using prvsly::admin::ProfileStart;
 using prvsly::admin::ProfileStop;
@@ -67,6 +68,7 @@ public:
   TestApiReply mouse_reply{};                                   ///< What `Mouse()` gives; `200` by default.
   TestApiReply card_reply{};                                    ///< What `Card()` gives; `200` by default.
   TestApiReply wifi_reply{};                                    ///< What `RemoveWifi()` gives; `200` by default.
+  DiscRemoval disc_outcome = DiscRemoval::kRemoved;             ///< What `RemoveDisc()` gives; `kRemoved` by default.
   bool log_readable = true;                                     ///< Whether `OpenLog()` gives the log; `true` by default.
   bool config_readable = true;                                  ///< Whether `OpenFirmwareConfig()` gives the file; `true` by default.
   TestApiReply config_reply{};                                  ///< What `ReplaceFirmwareConfig()` gives; `200` by default.
@@ -120,6 +122,12 @@ public:
   TestApiReply RemoveWifi() override {
     asked = "remove-wifi";
     return wifi_reply;
+  }
+
+  /** @brief Removes a downloaded CD image. @param name Its file name. @return `disc_outcome`. */
+  DiscRemoval RemoveDisc(std::string_view name) override {
+    asked = "remove-disc:" + std::string(name);
+    return disc_outcome;
   }
 
   /**
@@ -462,6 +470,35 @@ bool RefusedByMachine(Rig &rig, Method method, std::string_view target, int stat
   return served.answer.Status() == status && served.answer.Reason() == reason && served.answer.Source() == nullptr;
 }
 
+void TestRemovingADisc() {
+  Rig rig;
+  const std::string path = "/api/test/remove-disc";
+  Check(rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kNone, kName,
+        "removing a disc is for a session, with POST only");
+  Served removed;
+  Serve(rig.routes, Method::kPost, path + "?name=nextstep-3.3-developer.iso", {}, removed);
+  Check(removed.answer.Status() == 200 && removed.Has("{\"ok\":true}") && rig.machine.asked == "remove-disc:nextstep-3.3-developer.iso", kName,
+        "a file name goes to the machine as it is, and its removal is answered ok");
+  Served decoded;
+  Serve(rig.routes, Method::kPost, path + "?name=my+disc%2B1.iso", {}, decoded);
+  Check(decoded.answer.Status() == 200 && rig.machine.asked == "remove-disc:my disc+1.iso", kName, "the name is decoded as a form writes it");
+  const std::array<std::string_view, 6> outside{"name=", "name=discs/a.iso", "name=..%2Fa.iso", "name=a%5Cb.iso", "name=..", "name=a..iso"};
+  for (const std::string_view query : outside) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.remove-disc-name"), kName,
+          "an empty name, one with a path separator, written plain or encoded, and one with .. are refused, and the machine never hears of them");
+  }
+  const std::array<std::string_view, 3> other_queries{"file=a.iso", "name=a.iso&name=b.iso", "id=1&name=a.iso"};
+  for (const std::string_view query : other_queries) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.remove-disc-query"), kName, "another key and a second parameter are refused");
+  }
+  Check(RefusedUnasked(rig, Method::kPost, path, {}, 400, "test.remove-disc-query"), kName, "a removal without a name is refused");
+  Check(RefusedUnasked(rig, Method::kPost, path + "?name=a.iso", "{}", 400, "test.remove-disc-query"), kName, "a removal with a body is refused");
+  rig.machine.disc_outcome = DiscRemoval::kAbsent;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=missing.iso", 404, "test.no-disc"), kName, "a file the folder does not hold is not found");
+  rig.machine.disc_outcome = DiscRemoval::kFailed;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=a.iso", 503, "test.disc-not-removed"), kName, "a file the card would not delete says so");
+}
+
 void TestReadingTheFirmwareSettings() {
   Rig rig;
   const std::string path = "/api/test/firmware-config";
@@ -678,6 +715,7 @@ int main() {
   TestTheScreen();
   TestKeysTheMouseAndTheCard();
   TestRemovingWifi();
+  TestRemovingADisc();
   TestReadingTheFirmwareSettings();
   TestReplacingTheFirmwareSettings();
   TestTheLog();

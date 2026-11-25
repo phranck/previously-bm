@@ -38,6 +38,14 @@ Previously uses the [circle-stdlib project](https://github.com/smuehlst/circle-s
 
 See [`third_party/circle-stdlib/`](https://github.com/smuehlst/circle-stdlib/tree/v21) for the version used by Previously and its accompanying copyright and license information. newlib's notices are in [`card/licenses/newlib.txt`](../card/licenses/newlib.txt) and [`card/licenses/libgloss.txt`](../card/licenses/libgloss.txt).
 
+## Mbed TLS
+
+The admin's connections to archive.org use [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 2.28.10, the version circle-stdlib v21 pins in its `libs/mbedtls` submodule, with circle-stdlib's `circle-mbedtls` modules that tie it to Circle. It is under the Apache License 2.0 or the GNU General Public License version 2 or later, as its `LICENSE` offers, and that file is in [`card/licenses/mbedtls.txt`](../card/licenses/mbedtls.txt).
+
+## Mozilla's Root Certificates
+
+The kernels trust the root certificates of Mozilla's CA program for those connections, in the form curl publishes them at [curl.se/docs/caextract.html](https://curl.se/docs/caextract.html). They are kept unchanged as [`third_party/ca-certificates/cacert.pem`](../third_party/ca-certificates/), whose README names the version, under the Mozilla Public License 2.0, which is in [`card/licenses/MPL-2.0.txt`](../card/licenses/MPL-2.0.txt).
+
 ## GCC Runtime
 
 Previously links runtime code from the [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) 15.2.rel1 (GCC), under the GNU General Public License version 3 with the GCC Runtime Library Exception 3.1. The toolchain's GCC license section is in [`card/licenses/GCC-Runtime.txt`](../card/licenses/GCC-Runtime.txt).

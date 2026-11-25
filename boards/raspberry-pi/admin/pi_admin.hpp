@@ -14,7 +14,9 @@
  * routes of the machine's configuration keep `previous.cfg` and the saved
  * configurations on the card (`CardMachineStore`). The routes of the software
  * catalog keep its file of changes and its covers on the card
- * (`CardSoftwareStore`). The routes about the disks
+ * (`CardSoftwareStore`), and download its CD images into the Discs folder
+ * (`CardDiscStore`); a lookup and a download each run in a task of their own
+ * over a connection of their own (`JobTask`, `PiTransport`). The routes about the disks
  * stand on the card and the emulator's drives (`CardDiskStore`). The routes
  * that download and upload the files of the list keep them on the card
  * (`CardListedFileStore`). The route that installs a new kernel keeps it on
@@ -34,6 +36,7 @@
 #include "boards/raspberry-pi/admin-emulator/card_pictures.hpp"
 #include "boards/raspberry-pi/admin-emulator/pi_emulator.hpp"
 #include "boards/raspberry-pi/admin-machine/card_machine_store.hpp"
+#include "boards/raspberry-pi/admin-software/card_disc_store.hpp"
 #include "boards/raspberry-pi/admin-software/card_software_store.hpp"
 #include "boards/raspberry-pi/admin/card_kernel_store.hpp"
 #include "boards/raspberry-pi/admin/card_listed_file_store.hpp"
@@ -47,6 +50,7 @@
 #include "boards/raspberry-pi/admin/starts_file.hpp"
 #include "boards/raspberry-pi/circle/headers.hpp"
 #include "boards/raspberry-pi/circle/pi_cores.hpp"
+#include "boards/raspberry-pi/https/pi_transport.hpp"
 #include "prvsly_test_api.h"
 #include "interface/admin-access/attempts.hpp"
 #include "interface/admin-access/password.hpp"
@@ -184,7 +188,14 @@ private:
   static constexpr std::size_t kFolderPartCount = 1;
   std::array<admin::FolderPart *, kFolderPartCount> m_FolderParts;  ///< What the tree of files holds before Machines: the disks' folders.
   CardSoftwareStore m_SoftwareStore;           ///< The software catalog's file of changes and its covers, on the card.
-  admin::SoftwareRoutes m_Software;            ///< The software catalog, its covers, and the tree's Software folder for the system the disks say the machine boots.
+  CardDiscStore m_DiscStore;                   ///< The Discs folder on the card the catalog's CD images are downloaded into.
+  PiTransport m_LookupTransport;               ///< The connection a software lookup fetches over, one of its own, as a transport holds one connection at a time.
+  PiTransport m_DownloadTransport;             ///< The connection a download fetches over.
+  /// The task the software lookups run in, which the scheduler owns from its constructor on; `nullptr` if the heap had no room for it, and then each runs inside its request.
+  JobTask *m_pLookups = nullptr;
+  /// The task the downloads of CD images run in, which the scheduler owns from its constructor on; `nullptr` if the heap had no room for it, and then each runs inside its request.
+  JobTask *m_pDownloads = nullptr;
+  admin::SoftwareRoutes m_Software;            ///< The software catalog, its covers, its lookup and downloads, and the tree's Software folder for the system the disks say the machine boots.
   /// How many parts the tree of files holds after Machines: `1`, the software catalog's.
   static constexpr std::size_t kAfterPartCount = 1;
   std::array<admin::FolderPart *, kAfterPartCount> m_AfterParts;  ///< What the tree of files holds after Machines: the Software folder.
@@ -210,7 +221,7 @@ private:
   admin::CatalogRoutes m_Catalog;              ///< The OpenAPI and UTCP discovery documents, in every build, which list what `m_Frame` serves, so a release lists none of the test loop's operations.
   admin::SystemRoutes m_System;                ///< The structured UTCP state and control endpoint, in every build.
 #if PRVSLY_TEST_API
-  PiTestRoutes m_Test;                         ///< The test loop's routes: the screen, the keys, the mouse, the test card and the log; only a test build has them.
+  PiTestRoutes m_Test;                         ///< The test loop's routes: the screen, the keys, the mouse, the test card, the log and the removal of a downloaded CD image from `m_DiscStore`; only a test build has them.
 #endif
   /// How many sets of routes the frame is asked after its own: `14` in a test build, `13` in a release, which leaves out only the test loop's.
   static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 14 : 13;

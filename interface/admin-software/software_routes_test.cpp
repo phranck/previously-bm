@@ -1,24 +1,32 @@
 /**
  * @file software_routes_test.cpp
- * @brief Tests the routes of the software catalog (`software_routes.hpp`): which routes exist, the listing, the changes and their refusals, the covers, and the Software folder of the File Viewer's tree.
+ * @brief Tests the routes of the software catalog (`software_routes.hpp`): which routes exist, the listing, the changes and their refusals, the covers, the lookup, the download, and the Software folder of the File Viewer's tree.
  *
  * Each test hands a request to the routes as the frame would, with an answer
  * buffer of the size the connection gives one, reads the body lent to the
  * answer, and gives it back as the connection does once it is sent. The store
- * is `MemorySoftwareStore`, and the system the machine boots comes from
- * `FixedSystems`. The JSON expected is what the Python admin's `_software()`,
- * `_keep_software()`, `_change_software()` and `files._software_folder()`
- * write, without the members that belong to the downloads, and with the cover's
- * stamp of `CoverStamp()`.
+ * is `MemorySoftwareStore`, the images land in a `MemoryDiscStore`, the web is
+ * a `MemoryTransport`, and the system the machine boots comes from
+ * `FixedSystems`. A `Rig` runs lookups and downloads inside their requests, as
+ * the desktop does; a `HeldRig` runs them where a test says, as the Pi's job
+ * tasks run them later. The JSON expected is what the Python admin's
+ * `_software()`, `_keep_software()`, `_change_software()`,
+ * `_look_up_software()`, `_download_software()` and
+ * `files._software_folder()` write, with the cover's stamp of `CoverStamp()`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
 #include "core/testing/check.hpp"
+#include "core/text/hex_text.hpp"
+#include "interface/admin-crypto/sha256.hpp"
+#include "interface/admin-fetch/memory_transport.hpp"
 #include "interface/admin-frame/connection.hpp"
 #include "interface/admin-frame/fixed_systems.hpp"
+#include "interface/admin-frame/job_runner.hpp"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-json/json_writer.hpp"
+#include "interface/admin-software/memory_disc_store.hpp"
 #include "interface/admin-software/memory_software_store.hpp"
 #include "interface/admin-software/software_catalog.hpp"
 #include "interface/admin-software/software_covers.hpp"
@@ -37,10 +45,13 @@ namespace {
 
 using prvsly::admin::Answer;
 using prvsly::admin::FixedSystems;
+using prvsly::admin::MemoryDiscStore;
 using prvsly::admin::MemorySoftwareStore;
 using prvsly::admin::Request;
 using prvsly::admin::RouteAccess;
 using prvsly::admin::SoftwareRoutes;
+using prvsly::fetch::MemoryTransport;
+using prvsly::fetch::OkResponse;
 using prvsly::http::Method;
 using prvsly::test::Check;
 
@@ -66,6 +77,9 @@ constexpr std::string_view kDeveloperSent =
     R"("systems":["nextstep-3.3"],"address":"https://archive.org/download/NeXTSTEP33CISC/NeXTSTEP_3.3_Developer.iso","size":403111936,"algorithm":"sha1",)"
     R"("digest":"268c66059c3c48df3bb4d2498785f2459bfa73cd","kind":"disc","cover":"https://archive.org/download/NeXTSTEP33CISC/NeXTSTEP%20CD%20Folio_thumb.jpg"})";
 
+/// How a listing ends where nothing was downloaded and the room cannot be told, after `removed`.
+constexpr std::string_view kNoDownload = R"(,"download":null,"room":null)";
+
 /// The first bytes of a JPEG picture, enough for `CoverKind()`.
 constexpr std::array<std::uint8_t, 4> kJpeg{0xff, 0xd8, 0xff, 0xe0};
 
@@ -87,7 +101,8 @@ std::string DescribedDeveloper() {
  * @return The listing's members after `booted`, then the end of the object.
  */
 std::string ShippedListing(std::string_view booted) {
-  return R"("booted":)" + std::string(booted) + "," + std::string(kPythonGroupsAndSystems) + R"("entries":[)" + DescribedDeveloper() + R"(,"origin":"shipped"}],"removed":[]})";
+  return R"("booted":)" + std::string(booted) + "," + std::string(kPythonGroupsAndSystems) + R"("entries":[)" + DescribedDeveloper() + R"(,"origin":"shipped","downloaded":false}],"removed":[])" +
+         std::string(kNoDownload) + "}";
 }
 
 /** @brief An answer, its JSON buffer, and the body read from it. */
@@ -109,11 +124,65 @@ struct Served {
   }
 };
 
-/** @brief The routes, their store, and the machine's systems. */
+/** @brief A log that keeps its lines. */
+class KeptLog final : public prvsly::admin::LogSink {
+public:
+  /**
+   * @brief Keeps a line.
+   * @param line The line.
+   */
+  void Write(std::string_view line) override { lines.emplace_back(line); }
+
+  std::vector<std::string> lines{};  ///< The lines, in order; none at the start.
+};
+
+/** @brief A runner that takes a job and runs it only when a test says so, as the Pi's job task runs it later. */
+class HeldRunner final : public prvsly::admin::JobRunner {
+public:
+  /**
+   * @brief Takes a job, where none is held.
+   * @param job The job.
+   * @return `true` where it is taken; `false` while another is held.
+   */
+  [[nodiscard]] bool Begin(prvsly::admin::Job &job) override {
+    if (held != nullptr) {
+      return false;
+    }
+    held = &job;
+    return true;
+  }
+
+  /** @brief Runs the job held, whole, and lets it go. */
+  void RunHeld() {
+    if (held != nullptr) {
+      held->Work();
+      held = nullptr;
+    }
+  }
+
+  prvsly::admin::Job *held = nullptr;  ///< The job taken and not run yet; `nullptr` while none is.
+};
+
+/** @brief The routes, their stores, the machine's systems, and a transport and log of their own; the lookups and downloads run inside their requests. */
 struct Rig {
-  MemorySoftwareStore store;                ///< Where the file of changes and the covers are.
-  FixedSystems systems;                     ///< Which system the machine boots; none at the start.
-  SoftwareRoutes routes{store, &systems};   ///< The routes.
+  MemorySoftwareStore store;    ///< Where the file of changes and the covers are.
+  MemoryDiscStore discs;        ///< Where downloaded images land; empty, with room that cannot be told, at the start.
+  FixedSystems systems;         ///< Which system the machine boots; none at the start.
+  MemoryTransport transport;    ///< What the web answers; nothing at the start.
+  KeptLog log;                  ///< The lines the routes log.
+  SoftwareRoutes routes{store, discs, &systems, {.lookup_transport = &transport, .download_transport = &transport, .log = &log}};  ///< The routes.
+};
+
+/** @brief A rig whose lookups and downloads run later, each in a runner a test runs. */
+struct HeldRig {
+  MemorySoftwareStore store;    ///< Where the file of changes and the covers are.
+  MemoryDiscStore discs;        ///< Where downloaded images land.
+  FixedSystems systems;         ///< Which system the machine boots; none at the start.
+  MemoryTransport transport;    ///< What the web answers; nothing at the start.
+  HeldRunner lookups;           ///< Where a lookup runs.
+  HeldRunner downloads;         ///< Where a download runs.
+  SoftwareRoutes routes{store, discs, &systems,
+                        {.lookup_transport = &transport, .download_transport = &transport, .lookup_runner = &lookups, .download_runner = &downloads, .log = nullptr}};  ///< The routes.
 };
 
 /**
@@ -141,19 +210,11 @@ enum class Sent : std::uint8_t {
 };
 
 /**
- * @brief Gives a request to the routes.
- * @param rig The routes.
- * @param method The method.
- * @param target The path and a query.
- * @param body The body.
- * @param served What it was answered with.
+ * @brief Reads the body of an answer, and gives what was lent back as a connection does.
+ * @param served The answer.
  * @param sent Whether the body lent is given back once read; `kGivenBack` by default.
  */
-void Serve(Rig &rig, Method method, std::string_view target, std::string_view body, Served &served, Sent sent = Sent::kGivenBack) {
-  const std::string raw = std::string(prvsly::http::MethodName(method)) + " " + std::string(target) + " HTTP/1.1\r\nHost: localhost:8810\r\n\r\n";
-  prvsly::http::RequestHead head;
-  Check(prvsly::http::ParseRequestHead(raw, head).state == prvsly::http::HeadState::kComplete, kName, "the test's own request is a head the parser reads");
-  rig.routes.Handle(Request{.head = &head, .body = body, .source = 0, .now = 0.0}, served.answer);
+void ReadServed(Served &served, Sent sent = Sent::kGivenBack) {
   const prvsly::admin::BodySource *source = served.answer.Source();
   served.json = source != nullptr ? WholeOf(*source) : std::string(served.answer.Body().Written());
   if (source != nullptr && sent == Sent::kGivenBack) {
@@ -163,13 +224,34 @@ void Serve(Rig &rig, Method method, std::string_view target, std::string_view bo
 }
 
 /**
+ * @brief Gives a request to the routes.
+ * @param rig The routes, a `Rig` or a `HeldRig`.
+ * @param method The method.
+ * @param target The path and a query.
+ * @param body The body.
+ * @param served What it was answered with.
+ * @param sent Whether the body lent is given back once read; `kGivenBack` by default.
+ */
+template <typename AnyRig>
+void Serve(AnyRig &rig, Method method, std::string_view target, std::string_view body, Served &served, Sent sent = Sent::kGivenBack) {
+  const std::string raw = std::string(prvsly::http::MethodName(method)) + " " + std::string(target) + " HTTP/1.1\r\nHost: localhost:8810\r\n\r\n";
+  prvsly::http::RequestHead head;
+  Check(prvsly::http::ParseRequestHead(raw, head).state == prvsly::http::HeadState::kComplete, kName, "the test's own request is a head the parser reads");
+  rig.routes.Handle(Request{.head = &head, .body = body, .source = 0, .now = 0.0}, served.answer);
+  ReadServed(served, sent);
+}
+
+/**
  * @brief Posts a body.
  * @param rig The routes.
  * @param path The path.
  * @param body The body.
  * @param served What it was answered with.
  */
-void Post(Rig &rig, std::string_view path, std::string_view body, Served &served) { Serve(rig, Method::kPost, path, body, served); }
+template <typename AnyRig>
+void Post(AnyRig &rig, std::string_view path, std::string_view body, Served &served) {
+  Serve(rig, Method::kPost, path, body, served);
+}
 
 /**
  * @brief A request to save, as the browser sends it.
@@ -201,10 +283,10 @@ void TestWhichRoutesExist() {
   for (const std::string_view path : {"/api/software", "/api/software/cover"}) {
     Check(rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kSession, kName, "what is read needs a session");
   }
-  for (const std::string_view path : {"/api/software", "/api/software/remove", "/api/software/restore"}) {
+  for (const std::string_view path : {"/api/software", "/api/software/remove", "/api/software/restore", "/api/software/lookup", "/api/software/download"}) {
     Check(rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession, kName, "what changes something needs a session, with POST");
   }
-  for (const std::string_view path : {"/api/software/remove", "/api/software/restore"}) {
+  for (const std::string_view path : {"/api/software/remove", "/api/software/restore", "/api/software/lookup", "/api/software/download"}) {
     Check(rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kNone, kName, "and with POST only");
   }
   Check(rig.routes.AccessOf(Method::kPost, "/api/software/cover") == RouteAccess::kNone, kName, "a cover is only read");
@@ -240,7 +322,7 @@ void TestChangingTheCatalog() {
   Served added;
   Post(rig, "/api/software", SaveBody(kEmacs), added);
   Check(added.answer.Status() == 200 && added.json.starts_with(R"({"ok":true,"reason":"software.kept","name":"Emacs","booted":null,)") &&
-            added.Has(R"("identifier":"emacs","name":"Emacs",)") && added.Has(R"("for":["NeXTSTEP 3.3","OPENSTEP 4.2"],"source":"example.org","picture":null,"page":"","origin":"added"}],"removed":[]})"),
+            added.Has(R"("identifier":"emacs","name":"Emacs",)") && added.Has(R"("for":["NeXTSTEP 3.3","OPENSTEP 4.2"],"source":"example.org","picture":null,"page":"","origin":"added","downloaded":false}],"removed":[],"download":null,"room":null})"),
         kName, "an entry is added, and the answer is the catalog as it stands then");
   Check(rig.store.Replaces() == 1 && rig.store.Text() && rig.store.Text()->find("\"identifier\": \"emacs\"") != std::string::npos, kName, "and the file holds it");
 
@@ -253,12 +335,12 @@ void TestChangingTheCatalog() {
   Served removed;
   Post(rig, "/api/software/remove", R"({"entry":"nextstep-3.3-developer"})", removed);
   Check(removed.answer.Status() == 200 && removed.json.starts_with(R"({"ok":true,"reason":"software.removed","name":"NeXTSTEP 3.3 Developer",)") &&
-            removed.json.ends_with(R"("removed":[)" + DescribedDeveloper() + "}]}") && !removed.Has(R"("origin":"shipped")"),
+            removed.json.ends_with(R"("removed":[)" + DescribedDeveloper() + "}]" + std::string(kNoDownload) + "}") && !removed.Has(R"("origin":"shipped")"),
         kName, "a shipped entry is removed, and listed among the removed");
   Served restored;
   Post(rig, "/api/software/restore", R"({"entry":"nextstep-3.3-developer"})", restored);
   Check(restored.answer.Status() == 200 && restored.json.starts_with(R"({"ok":true,"reason":"software.restored","name":"NeXTSTEP 3.3 Developer",)") &&
-            restored.Has(DescribedDeveloper() + R"(,"origin":"shipped"})") && restored.json.ends_with(R"("removed":[]})"),
+            restored.Has(DescribedDeveloper() + R"(,"origin":"shipped","downloaded":false})") && restored.json.ends_with(R"("removed":[])" + std::string(kNoDownload) + "}"),
         kName, "and brought back as shipped");
 
   Served changed;
@@ -329,14 +411,14 @@ void TestAFileThatCannotBeReadOrWritten() {
 
 void TestUnreadableBodies() {
   Rig rig;
-  for (const std::string_view path : {"/api/software", "/api/software/remove", "/api/software/restore"}) {
+  for (const std::string_view path : {"/api/software", "/api/software/remove", "/api/software/restore", "/api/software/lookup", "/api/software/download"}) {
     for (const std::string_view body : {"not json", "[1]", "\"text\"", "{\"a\":"}) {
       Served served;
       Post(rig, path, body, served);
       Check(served.answer.Status() == 400 && served.answer.Reason() == prvsly::admin::kReasonUnreadable, kName, "a body that is no JSON object is unreadable");
     }
   }
-  Check(rig.store.Replaces() == 0, kName, "and changes nothing");
+  Check(rig.store.Replaces() == 0 && rig.transport.asked.empty() && rig.discs.Names().empty(), kName, "and changes nothing, asks nothing, and downloads nothing");
 }
 
 void TestBodiesStillBeingSent() {
@@ -443,7 +525,7 @@ void TestTheSoftwareFolder() {
   rig.systems.booted = kBooted;
   const std::string developer = R"({"id":"nextstep-3.3-developer","name":"NeXTSTEP 3.3 Developer","icon":"cdrom","path":"/Software/Developer/nextstep-3.3-developer","kind":"software",)"
                                 R"("bytes":403111936,"package":)" +
-                                DescribedDeveloper() + "}}";
+                                DescribedDeveloper() + R"(},"disc":null})";
   const std::string software = R"({"name":"Software","icon":"folder","path":"/Software","kind":"folder","writable":true,"entries":[)";
   const std::string developer_folder = R"({"name":"Developer","icon":"folder","path":"/Software/Developer","kind":"folder","writable":true,"entries":[)";
   const std::string tools_folder = R"({"name":"Tools","icon":"folder","path":"/Software/Tools","kind":"folder","writable":true,"entries":[)";
@@ -455,13 +537,167 @@ void TestTheSoftwareFolder() {
   const std::string emacs_head = R"({"id":"emacs","name":"Emacs","icon":"defaultIcon","path":"/Software/Tools/emacs","kind":"software","bytes":4000000,"package":{"identifier":"emacs",)";
   const std::string both = FoldersOf(rig.routes);
   Check(both.starts_with("[" + software + developer_folder + developer + "]}," + tools_folder + emacs_head) && both.ends_with(R"("origin")") == false &&
-            both.ends_with(R"("page":""}}]}]}])"),
+            both.ends_with(R"("page":""},"disc":null}]}]}])"),
         kName, "an added file stands in its group's folder after Developer, with the icon of a file");
   rig.systems.booted = "openstep-4.2";
   Check(FoldersOf(rig.routes).starts_with("[" + software + tools_folder + emacs_head), kName, "and is offered to every system it names, alone where it is alone");
   rig.store.Put("{ not json");
   rig.systems.booted = kBooted;
   Check(FoldersOf(rig.routes) == "[" + software + developer_folder + developer + "]}]}]", kName, "a file that cannot be read offers the shipped list");
+
+  rig.discs.files["nextstep-3.3-developer.iso"] = {};
+  Check(FoldersOf(rig.routes).ends_with(R"(},"disc":"/Discs/nextstep-3.3-developer.iso"}]}]}])"), kName, "a downloaded image is named where it stands in the Discs folder");
+}
+
+/// The image the download tests fetch: a few bytes, as the catalog's rules let an entry weigh as little as that.
+constexpr std::string_view kDemoImage = "NeXT CD image";
+
+/// Where `kDemoImage` is fetched from.
+constexpr std::string_view kDemoAddress = "https://example.org/image.iso";
+
+/// What the image of the entry `DemoDisc()` describes is kept as in the Discs folder.
+constexpr std::string_view kDemoImageName = "demo-disc.iso";
+
+/**
+ * @brief The SHA-256 of a text, in lowercase hexadecimal.
+ * @param text Any text.
+ * @return Its digest's digits.
+ */
+std::string Sha256Of(std::string_view text) {
+  prvsly::crypto::Sha256 hash;
+  hash.Update({reinterpret_cast<const std::uint8_t *>(text.data()), text.size()});  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): a text's bytes
+  const auto digest = hash.Finish();
+  std::string digits(digest.size() * prvsly::kHexDigitsPerByte, '\0');
+  static_cast<void>(prvsly::WriteHex(digest, digits));
+  return digits;
+}
+
+/**
+ * @brief A CD image entry, `kDemoImage` at `kDemoAddress`, as the browser sends it to be added.
+ * @return The entry's fields, an object.
+ */
+std::string DemoDisc() {
+  return R"({"name":"Demo Disc","description":"A disc.","group":"applications","version":"1","systems":["nextstep-3.3"],"address":")" + std::string{kDemoAddress} +
+         R"(","size":)" + std::to_string(kDemoImage.size()) + R"(,"algorithm":"sha256","digest":")" + Sha256Of(kDemoImage) + R"(","kind":"disc","cover":""})";
+}
+
+void TestAListingWithAnImage() {
+  Rig rig;
+  rig.discs.files["nextstep-3.3-developer.iso"] = {};
+  rig.discs.room = 1000;
+  Served served;
+  Serve(rig, Method::kGet, "/api/software", {}, served);
+  Check(served.answer.Status() == 200 && served.Has(R"("origin":"shipped","downloaded":true})") && served.json.ends_with(R"("removed":[],"download":null,"room":1000})"), kName,
+        "an entry whose image is in the Discs folder is downloaded, and the free bytes are said");
+}
+
+void TestALookup() {
+  Rig rig;
+  Served refused;
+  Post(rig, "/api/software/lookup", R"({"address":"not an address"})", refused);
+  Check(refused.answer.Status() == 409 && refused.answer.Reason() == "lookup.not-an-address" && refused.json == R"({"ok":false,"reason":"lookup.not-an-address"})", kName,
+        "a lookup runs inside its request where nothing runs it later, and answers with its reason alone");
+  Check(rig.log.lines == std::vector<std::string>{"Software lookup at archive.org: lookup.not-an-address"} && rig.transport.asked.empty(), kName,
+        "the log names the host and the outcome, and nothing is asked");
+
+  HeldRig held;
+  held.transport.answers["https://archive.org/metadata/nothing-here"] = OkResponse("{}");
+  Served waiting;
+  Post(held, "/api/software/lookup", R"({"address":"https://archive.org/details/nothing-here"})", waiting);
+  Check(waiting.answer.Late() != nullptr && !held.routes.Ready() && held.lookups.held != nullptr && held.transport.asked.empty(), kName,
+        "a lookup run later leaves its request waiting");
+  Served second;
+  Post(held, "/api/software/lookup", R"({"address":"https://archive.org/details/nothing-here"})", second);
+  Check(second.answer.Status() == 503 && second.answer.Reason() == prvsly::admin::kReasonBodiesBusy, kName, "a second lookup waits until the first is answered");
+  held.lookups.RunHeld();
+  Check(held.routes.Ready() && held.transport.asked == std::vector<std::string>{"https://archive.org/metadata/nothing-here"}, kName,
+        "the lookup asks archive.org about the item, and is then ready");
+  held.routes.Write(waiting.answer);
+  ReadServed(waiting);
+  Check(waiting.answer.Status() == 409 && waiting.json == R"({"ok":false,"reason":"lookup.no-such-item","item":"nothing-here"})", kName,
+        "the waiting request gets the lookup's answer");
+  Served third;
+  Post(held, "/api/software/lookup", "{}", third);
+  Check(third.answer.Late() != nullptr, kName, "once answered, the next lookup is taken");
+  held.routes.Dropped();
+  held.lookups.RunHeld();
+}
+
+void TestDownloadRefusals() {
+  Rig rig;
+  Served added;
+  Post(rig, "/api/software", SaveBody(kEmacs), added);
+  /** @brief A request to download, and the start of its answer. */
+  struct Refused {
+    std::string_view body;  ///< What is posted.
+    std::string_view head;  ///< How the answer starts, up to the catalog.
+  };
+  const std::array<Refused, 4> refused{{
+      {R"({"entry":"nothing"})", R"({"ok":false,"reason":"download.no-such-entry","booted":)"},
+      {"{}", R"({"ok":false,"reason":"download.no-such-entry","booted":)"},
+      {R"({"entry":["emacs"]})", R"({"ok":false,"reason":"download.no-such-entry","booted":)"},
+      {R"({"entry":"emacs"})", R"({"ok":false,"reason":"download.not-a-disc","name":"Emacs","booted":)"},
+  }};
+  for (const Refused &request : refused) {
+    Served served;
+    Post(rig, "/api/software/download", request.body, served);
+    Check(served.answer.Status() == 409 && served.json.starts_with(request.head) && served.json.ends_with(std::string{kNoDownload} + "}") &&
+              served.answer.Reason() == served.json.substr(std::string_view(R"({"ok":false,"reason":")").size(), served.answer.Reason().size()),
+          kName, "what cannot be downloaded is refused with its reason, and the catalog as it stands");
+  }
+  Check(rig.transport.asked.empty() && rig.discs.Names().empty() && rig.log.lines.empty(), kName, "and nothing is asked, kept or logged");
+
+  Served added_disc;
+  Post(rig, "/api/software", SaveBody(DemoDisc()), added_disc);
+  rig.discs.room = kDemoImage.size() - 1;
+  Served no_room;
+  Post(rig, "/api/software/download", R"({"entry":"demo-disc"})", no_room);
+  Check(no_room.answer.Status() == 409 &&
+            no_room.json.starts_with(R"({"ok":false,"reason":"download.no-room","name":"Demo Disc","size":)" + std::to_string(kDemoImage.size()) + R"(,"free":)" +
+                                     std::to_string(kDemoImage.size() - 1) + R"(,"booted":)"),
+        kName, "a card without room is refused with the size and the free bytes");
+}
+
+void TestADownload() {
+  Rig rig;
+  rig.transport.answers[std::string{kDemoAddress}] = OkResponse(kDemoImage);
+  Served added;
+  Post(rig, "/api/software", SaveBody(DemoDisc()), added);
+  Served started;
+  Post(rig, "/api/software/download", R"({"entry":"demo-disc"})", started);
+  const std::string size = std::to_string(kDemoImage.size());
+  Check(added.answer.Status() == 200 && started.answer.Status() == 200 && started.json.starts_with(R"({"ok":true,"reason":"download.started","name":"Demo Disc","booted":)"), kName,
+        "a disc's download starts");
+  Check(started.json.ends_with(R"("download":{"entry":"demo-disc","done":)" + size + R"(,"of":)" + size +
+                               R"(,"running":false,"outcome":{"reason":"download.finished","name":"Demo Disc"}},"room":null})") &&
+            started.Has(R"("origin":"added","downloaded":true})"),
+        kName, "run inside its request, it has finished by the answer, which lists the entry as downloaded");
+  Check(rig.discs.Names() == std::vector<std::string>{std::string{kDemoImageName}} && rig.transport.asked == std::vector<std::string>{std::string{kDemoAddress}}, kName,
+        "the image lands under its entry's identifier, from the catalog's address");
+  Check(rig.log.lines == std::vector<std::string>{"Software download from example.org: status 200, download.finished"}, kName, "the log names the host, the status and the outcome");
+  Served again;
+  Post(rig, "/api/software/download", R"({"entry":"demo-disc"})", again);
+  Check(again.answer.Status() == 409 && again.json.starts_with(R"({"ok":false,"reason":"download.already-there","name":"Demo Disc",)"), kName,
+        "an image already there is not downloaded again");
+
+  HeldRig held;
+  held.transport.answers[std::string{kDemoAddress}] = OkResponse(kDemoImage);
+  Served held_added;
+  Post(held, "/api/software", SaveBody(DemoDisc()), held_added);
+  Served running;
+  Post(held, "/api/software/download", R"({"entry":"demo-disc"})", running);
+  Check(running.answer.Status() == 200 && running.answer.Late() == nullptr &&
+            running.json.ends_with(R"("download":{"entry":"demo-disc","done":0,"of":)" + size + R"(,"running":true,"outcome":null},"room":null})"),
+        kName, "a download run later answers at once that it runs");
+  Served busy;
+  Post(held, "/api/software/download", R"({"entry":"nextstep-3.3-developer"})", busy);
+  Check(busy.answer.Status() == 409 && busy.json.starts_with(R"({"ok":false,"reason":"download.busy","name":"Demo Disc",)"), kName,
+        "a second download is refused with the name of the one that runs");
+  held.downloads.RunHeld();
+  Served listing;
+  Serve(held, Method::kGet, "/api/software", {}, listing);
+  Check(listing.Has(R"("outcome":{"reason":"download.finished","name":"Demo Disc"}})") && held.discs.Names() == std::vector<std::string>{std::string{kDemoImageName}}, kName,
+        "the listing says how it ended");
 }
 
 }  // namespace
@@ -477,5 +713,9 @@ int main() {
   TestCovers();
   TestForgettingCovers();
   TestTheSoftwareFolder();
+  TestAListingWithAnImage();
+  TestALookup();
+  TestDownloadRefusals();
+  TestADownload();
   return prvsly::test::Finish();
 }

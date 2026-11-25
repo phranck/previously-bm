@@ -1,6 +1,6 @@
 /**
  * @file pi_test_machine.hpp
- * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi and firmware settings files on the card, and the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`).
+ * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi and firmware settings files on the card, the downloaded CD images, and the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -12,6 +12,7 @@
 #include "core/profiler/recording_bytes.hpp"
 #include "interface/admin-access/claim_code.hpp"
 #include "interface/admin-frame/body_leases.hpp"
+#include "interface/admin-software/disc_store.hpp"
 #include "interface/admin-test/test_machine.hpp"
 #include "interface/test-api/test_reply.hpp"
 
@@ -33,8 +34,9 @@ public:
   /**
    * @brief The Pi, as the test routes drive it.
    * @param claim_code Where the claim code the Pi shows is read, never null; the admin passes `PublishedClaimCode()` (`boards/raspberry-pi/admin/shown_claim_code.hpp`), which this module cannot name since the admin's module holds this one.
+   * @param discs The folder the software catalog downloads its CD images into, the admin's own (`CardDiscStore`); it outlives the machine.
    */
-  explicit PiTestMachine(ClaimCodeSource claim_code) : m_ClaimCode(claim_code) {}
+  PiTestMachine(ClaimCodeSource claim_code, admin::DiscStore &discs) : m_ClaimCode(claim_code), m_pDiscs(&discs) {}
 
   /**
    * @brief The NeXT's screen.
@@ -68,6 +70,13 @@ public:
    * @return A `200` reply once the file is gone, also when it was already absent; `503 test.wifi-not-removed` for another card result.
    */
   [[nodiscard]] TestApiReply RemoveWifi() override;
+
+  /**
+   * @brief Deletes a CD image from the Discs folder, through the store the constructor was given.
+   * @param name The image's file name, as the route checked it.
+   * @return What `admin::DiscStore::Remove()` gives.
+   */
+  [[nodiscard]] admin::DiscRemoval RemoveDisc(std::string_view name) override;
 
   /**
    * @brief The log file as it is now, in a body of its own that no other answer is given while its connection reads it.
@@ -127,6 +136,7 @@ private:
 
   Bodies m_Bodies;  ///< The log's and the firmware settings' bodies lent to answers; none lent at the start.
   ClaimCodeSource m_ClaimCode;  ///< Where the claim code is read, from the constructor; never null.
+  admin::DiscStore *m_pDiscs;   ///< The Discs folder, from the constructor; never null.
   std::array<char, admin::kClaimCodeDigits> m_ShownCode{};  ///< The claim code `ClaimCode()` read last, which its answer views; all `0` bytes at the start.
 };
 

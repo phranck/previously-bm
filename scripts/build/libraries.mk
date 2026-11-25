@@ -8,7 +8,9 @@
 # submodules the build needs, so the working tree is never patched. The
 # copy gets patches/circle-newlib/, is configured for
 # the board with Circle's options (scripts/build/circle_options.mk), and
-# built with the addons the kernel links.
+# built with the addons the kernel links and with mbed TLS, configured as
+# circle-stdlib configures it and as
+# boards/raspberry-pi/https/include/prvsly_mbedtls_config.h changes it.
 #
 # A stamp file marks each step done: .copied, .configured and .built in
 # the copy. A new revision of a submodule, a patch added, changed or taken
@@ -23,7 +25,7 @@
 PRVSLY_BOARDS := pi4 pi5
 prvsly_stdlib_sources := third_party/circle-stdlib
 # The submodules circle-stdlib's configure and build read.
-prvsly_stdlib_submodules := libs/circle libs/circle-newlib libs/circle/addon/wlan/hostap
+prvsly_stdlib_submodules := libs/circle libs/circle-newlib libs/circle/addon/wlan/hostap libs/mbedtls
 prvsly_circle_newlib_patches := $(sort $(wildcard patches/circle-newlib/*.diff))
 # The addons the kernel links besides those circle-stdlib builds: the
 # card's file system and Wi-Fi.
@@ -32,6 +34,12 @@ prvsly_wpa_supplicant := wlan/hostap/wpa_supplicant
 # configure's own size for the kernel image, in megabytes: the emulator
 # and its tables need more than Circle's default.
 prvsly_kernel_max_mb := 48
+# mbed TLS's configuration, which circle-stdlib's Makefile hands to the
+# library's build as its MBED_DEFINE.
+include scripts/build/mbedtls.mk
+# The folders the library's build reads headers from, as circle-stdlib's
+# Makefile names them from libs/mbedtls/library, and Previously's after them.
+prvsly_mbedtls_include := -I../../../include -I../../circle/include -I$(CURDIR)/$(dir $(PRVSLY_MBEDTLS_USER_CONFIG))
 
 include scripts/build/circle_options.mk
 
@@ -72,7 +80,7 @@ build/$(1)/stdlib-inputs: FORCE
 	@echo '$(prvsly_stdlib_inputs)' > $$@.new
 	@cmp -s $$@.new $$@ && rm -f $$@.new || mv $$@.new $$@
 
-$(call prvsly_stdlib,$(1))/.copied: build/$(1)/stdlib-inputs $(prvsly_circle_newlib_patches)
+$(call prvsly_stdlib,$(1))/.copied: build/$(1)/stdlib-inputs $(prvsly_circle_newlib_patches) $(PRVSLY_MBEDTLS_USER_CONFIG) $(PRVSLY_MBEDTLS_FILES)
 	@echo "  COPY  circle-stdlib for the $(1)"
 	@rm -rf $(call prvsly_stdlib,$(1)) && mkdir -p $(call prvsly_stdlib,$(1))
 	@git -C $(prvsly_stdlib_sources) archive HEAD | tar -x -C $(call prvsly_stdlib,$(1))
@@ -102,6 +110,9 @@ $(call prvsly_stdlib,$(1))/.built: $(call prvsly_stdlib,$(1))/.configured | $(pr
 	done
 	@$$(MAKE) $$(PRVSLY_SUBMAKE_JOBS) -C $(call prvsly_stdlib,$(1))/libs/circle/addon/$(prvsly_wpa_supplicant) \
 		-f Makefile.circle >> $(call prvsly_stdlib,$(1))/build.log 2>&1 || { tail -30 $(call prvsly_stdlib,$(1))/build.log; exit 1; }
+	@$$(MAKE) -C $(call prvsly_stdlib,$(1)) mbedtls AR=$(PRVSLY_TOOLCHAIN_TARGET)-ar MBEDTLS_INCLUDE="$(prvsly_mbedtls_include)" \
+		MBED_DEFINE="$(PRVSLY_MBEDTLS_FLAGS)" >> $(call prvsly_stdlib,$(1))/build.log 2>&1 || \
+		{ tail -30 $(call prvsly_stdlib,$(1))/build.log; exit 1; }
 	$(if $(filter pi4,$(1)),@$$(MAKE) -C $(call prvsly_stdlib,$(1))/libs/circle/boot armstub64 \
 		>> $(call prvsly_stdlib,$(1))/build.log 2>&1 || { tail -30 $(call prvsly_stdlib,$(1))/build.log; exit 1; })
 	@touch $$@

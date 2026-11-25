@@ -17,7 +17,8 @@ Reads the tree it sits in and fails, naming each problem, when
   include; and the same for its tests and "test_depends";
 - a module depends on a layer above its own (LAYERS);
 - a file outside the boards and the tests includes one of Circle's headers
-  (<circle/...>, CIRCLE_LAYERS);
+  or mbed TLS's (<circle/...>, <circle-mbedtls/...>, <mbedtls/...>,
+  CIRCLE_LAYERS);
 - the modules depend on each other in a circle;
 - code under a module root sits in no module.
 
@@ -64,10 +65,11 @@ SKIPPED = {"third_party", "build", "build-sanitize", "out"}
 SOURCE_SUFFIX = ".cpp"
 TEST_SUFFIX = "_test.cpp"
 INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
-# An include of one of Circle's own headers, in angle brackets: the kernel
-# build hands every file Circle's include path (scripts/build/kernel.mk), so
-# only this gate keeps Circle in the layers that may know it.
-CIRCLE_INCLUDE = re.compile(r"^\s*#\s*include\s*<(circle/[^>]+)>", re.M)
+# An include of one of Circle's own headers, or of mbed TLS's and the glue
+# circle-stdlib puts between the two, in angle brackets: the kernel build
+# hands every file their include paths (scripts/build/kernel.mk), so only
+# this gate keeps them in the layers that may know Circle.
+CIRCLE_INCLUDE = re.compile(r"^\s*#\s*include\s*<((?:circle|circle-mbedtls|mbedtls)/[^>]+)>", re.M)
 # The layers whose files may include Circle's headers: the boards, which
 # wrap Circle for the layers above, and the tests of Circle's own code
 # (tests/circle).
@@ -287,7 +289,7 @@ def check_circle_includes(root, problems):
         with open(os.path.join(root, path), encoding="utf-8", errors="replace") as source:
             text = source.read()
         for name in CIRCLE_INCLUDE.findall(text):
-            problems.append("%s: includes <%s>, a header of Circle, which only %s may include"
+            problems.append("%s: includes <%s>, a header of Circle or mbed TLS, which only %s may include"
                             % (path, name, " and ".join(CIRCLE_LAYERS)))
 
 
@@ -334,7 +336,7 @@ def main():
     if problems:
         return 1
     print("Dependencies: each of the %d modules includes what its %s declares, nothing above its layer,"
-          " and no other module's private header; only %s include Circle's headers."
+          " and no other module's private header; only %s include Circle's and mbed TLS's headers."
           % (count, MODULE_FILE, " and ".join(CIRCLE_LAYERS)))
     return 0
 

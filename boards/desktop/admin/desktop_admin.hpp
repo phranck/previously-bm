@@ -13,7 +13,9 @@
  * The disk routes stand on a card in memory that starts empty
  * (`admin::MemoryDiskStore`), as the desktop has no card. The software
  * catalog's changes and covers are kept in memory as well
- * (`admin::MemorySoftwareStore`).
+ * (`admin::MemorySoftwareStore`), and so are the CD images it downloads
+ * (`admin::MemoryDiscStore`). The desktop reaches no network, so a lookup
+ * answers `lookup.unreachable` and a download ends `download.failed`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -48,6 +50,7 @@
 #include "interface/admin-listed-files/memory_listed_file_store.hpp"
 #include "interface/admin-machine/configuration_routes.hpp"
 #include "interface/admin-machine/memory_machine_store.hpp"
+#include "interface/admin-software/memory_disc_store.hpp"
 #include "interface/admin-software/memory_software_store.hpp"
 #include "interface/admin-software/software_routes.hpp"
 
@@ -113,7 +116,8 @@ private:
   static constexpr std::size_t kFolderPartCount = 1;
   std::array<admin::FolderPart *, kFolderPartCount> m_FolderParts;  ///< What the tree of files holds before Machines: the disks' folders.
   admin::MemorySoftwareStore m_SoftwareStore;  ///< The software catalog's file of changes and its covers: in memory, neither there at the start.
-  admin::SoftwareRoutes m_Software;         ///< The software catalog, its covers, and the tree's Software folder for the system the disks say the machine boots.
+  admin::MemoryDiscStore m_DiscStore;       ///< The Discs folder the catalog's CD images land in: in memory, empty at the start, with room that cannot be told.
+  admin::SoftwareRoutes m_Software;         ///< The software catalog, its covers, its lookup and downloads, which reach no network here, and the tree's Software folder for the system the disks say the machine boots.
   /// How many parts the tree of files holds after Machines: `1`, the software catalog's.
   static constexpr std::size_t kAfterPartCount = 1;
   std::array<admin::FolderPart *, kAfterPartCount> m_AfterParts;  ///< What the tree of files holds after Machines: the Software folder.

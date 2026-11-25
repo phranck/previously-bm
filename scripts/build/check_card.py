@@ -46,6 +46,7 @@ REQUIRED = [
     "licenses/README.txt", "licenses/previous.txt", "licenses/slirp.txt", "licenses/zlib.txt",
     "licenses/GPL-2.0.txt", "licenses/newlib.txt", "licenses/libgloss.txt",
     "licenses/GCC-Runtime.txt", "licenses/stb_truetype.txt", "licenses/GUST-FONT-LICENSE.txt", "licenses/mame-i860.txt",
+    "licenses/mbedtls.txt", "licenses/MPL-2.0.txt",
     "disks/README.txt", "roms/README.txt", "roms/ND_step1_v43.BIN",
 ]
 
@@ -58,6 +59,7 @@ DIMENSION_ROM_SHA256 = "46dea61c6c5278ad324c7a804a792f163e79bdf5a2ecc3c02d058f2d
 COPIED_NOTICES = {
     "licenses/newlib.txt": "third_party/circle-stdlib/libs/circle-newlib/COPYING.NEWLIB",
     "licenses/libgloss.txt": "third_party/circle-stdlib/libs/circle-newlib/COPYING.LIBGLOSS",
+    "licenses/mbedtls.txt": "third_party/circle-stdlib/libs/mbedtls/LICENSE",
 }
 
 # config.txt's prefix line, on (os_prefix=kernel/) or off (#os_prefix=kernel),

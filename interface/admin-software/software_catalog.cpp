@@ -14,16 +14,21 @@
 #include "core/text/utf8.hpp"
 #include "interface/admin-crypto/sha256.hpp"
 #include "interface/admin-disks/known_systems.hpp"
+#include "interface/admin-fetch/web_address.hpp"
 #include "interface/admin-json/json_text.hpp"
 #include "interface/admin-json/json_values.hpp"
+#include "interface/admin-software/archive_hosts.hpp"
 #include "interface/admin-software/software_reasons.hpp"
-#include "interface/admin-software/web_address.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <memory>
 #include <utility>
 
 namespace prvsly::admin {
+
+using fetch::ReadWebAddress;
+using fetch::WebAddress;
 
 namespace {
 
@@ -68,14 +73,8 @@ constexpr std::string_view kArchiveItemMarks = "._-";
 /// The most characters of an archive.org item's name: `100`, as the Python admin's `ARCHIVE_ITEM`.
 constexpr std::size_t kArchiveItemCharactersMax = 100;
 
-/// The step of an archive.org path that downloads a file: `"download"`, as in `/download/<item>/<file>`.
-constexpr std::string_view kArchiveDownloadStep = "download";
-
 /// The steps a download path of archive.org has at least: `4`, the empty one before the first `/`, `download`, the item and the file.
 constexpr std::size_t kArchiveDownloadSteps = 4;
-
-/// Where an archive.org item is described, before its name: `"https://archive.org/details/"`.
-constexpr std::string_view kArchivePagePrefix = "https://archive.org/details/";
 
 /// Between the steps of a path: `'/'`.
 constexpr char kPathStep = '/';
@@ -116,13 +115,6 @@ using FileDocument = json::DocumentOf<kFileNodesMax>;
  * @return Its place, `0` to `kSoftwareFieldCount - 1`.
  */
 std::size_t IndexOf(SoftwareField field) { return static_cast<std::size_t>(field); }
-
-/**
- * @brief The name of a field.
- * @param field The field.
- * @return Its name in `kSoftwareFieldNames`.
- */
-std::string_view NameOf(SoftwareField field) { return At(std::span<const std::string_view>{kSoftwareFieldNames}, IndexOf(field)); }
 
 /**
  * @brief Whether a character is an ASCII digit.
@@ -206,28 +198,6 @@ bool IsOnTheArchive(std::string_view text) {
   }
   const std::optional<WebAddress> address = ReadWebAddress(text);
   return address.has_value() && IsArchiveHost(address->host);
-}
-
-/**
- * @brief Whether a text is a digest of so many lowercase hexadecimal digits.
- * @param text Any text.
- * @param digits How many digits.
- * @return `true` for exactly @p digits of `0` to `9` and `a` to `f`.
- */
-bool IsLowerHex(std::string_view text, std::size_t digits) {
-  return text.size() == digits && std::ranges::all_of(text, [](char character) { return IsDigit(character) || (character >= 'a' && character <= 'f'); });
-}
-
-/**
- * @brief Whether a text is an archive.org item's name, as the Python admin's `ARCHIVE_ITEM`.
- * @param text Any text.
- * @return `true` for a letter or digit, then up to `kArchiveItemCharactersMax - 1` letters, digits and `kArchiveItemMarks`.
- */
-bool IsArchiveItem(std::string_view text) {
-  if (text.empty() || text.size() > kArchiveItemCharactersMax || !IsAlphanumeric(text.front())) {
-    return false;
-  }
-  return std::ranges::all_of(text, [](char character) { return IsAlphanumeric(character) || kArchiveItemMarks.find(character) != std::string_view::npos; });
 }
 
 /**
@@ -365,6 +335,19 @@ std::optional<SoftwareEntry> ReadStored(const json::Value &value, std::string_vi
 constexpr std::int64_t kDeveloperDiscBytes = 403111936;
 
 }  // namespace
+
+std::string_view NameOf(SoftwareField field) { return At(std::span<const std::string_view>{kSoftwareFieldNames}, IndexOf(field)); }
+
+bool IsLowerHex(std::string_view text, std::size_t digits) {
+  return text.size() == digits && std::ranges::all_of(text, [](char character) { return IsDigit(character) || (character >= 'a' && character <= 'f'); });
+}
+
+bool IsArchiveItem(std::string_view text) {
+  if (text.empty() || text.size() > kArchiveItemCharactersMax || !IsAlphanumeric(text.front())) {
+    return false;
+  }
+  return std::ranges::all_of(text, [](char character) { return IsAlphanumeric(character) || kArchiveItemMarks.find(character) != std::string_view::npos; });
+}
 
 std::vector<SoftwareEntry> ShippedSoftware() {
   // Measured on 27 October 2026 from the item's own metadata on archive.org, as the Python admin's `CATALOGUE`.

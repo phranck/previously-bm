@@ -47,12 +47,17 @@ include scripts/build/modules.mk
 include scripts/build/kit.mk
 # The admin's interface, as one source.
 include scripts/build/admin_files.mk
+# The root certificates the HTTPS client trusts, as one source.
+include scripts/build/ca_bundle.mk
+# mbed TLS's configuration, as the library is built with it.
+include scripts/build/mbedtls.mk
 # $(call module_built,MODULE): MODULE if this build has it, or nothing.
 module_built = $(if $(and $(if $($(1).desktop),,yes),$(if $($(1).raspi),$(filter $(RASPPI),$($(1).raspi)),yes),$(if $($(1).test_api),$(filter 1,$(PRVSLY_TEST_API)),yes)),$(1))
 BUILT_MODULES = $(foreach module,$(MODULES),$(call module_built,$(module)))
 
-# The kernel's sources: the admin's interface, and the modules'.
-SOURCE_OBJS = $(PRVSLY_ADMIN_FILES_SOURCE:.cpp=.o) \
+# The kernel's sources: the admin's interface, the root certificates, and
+# the modules'.
+SOURCE_OBJS = $(PRVSLY_ADMIN_FILES_SOURCE:.cpp=.o) $(PRVSLY_CA_BUNDLE_SOURCE:.cpp=.o) \
               $(patsubst %.cpp,%.o,$(foreach module,$(BUILT_MODULES),$($(module).sources)))
 OBJS = $(addprefix $(OBJ)/,$(SOURCE_OBJS))
 
@@ -189,6 +194,12 @@ $(OBJ)/emulator/previous/%.o: CPPFLAGS += $(subst -I ,-isystem ,$(PREVIOUS_INCLU
 # The structured admin state also reads the NeXTdimension's board interface.
 $(OBJ)/interface/admin-utcp/%.o: CPPFLAGS += $(subst -I ,-isystem ,$(PREVIOUS_INCLUDES))
 
+# The HTTPS client includes mbed TLS's headers and circle-stdlib's as a
+# system's, so the bar holds our code and not theirs, configured as the
+# library is built (scripts/build/libraries.mk).
+$(OBJ)/boards/raspberry-pi/https/%.o: CPPFLAGS += -isystem $(STDLIB)/include -isystem $(STDLIB)/libs/mbedtls/include \
+	-I $(dir $(PRVSLY_MBEDTLS_USER_CONFIG)) $(PRVSLY_MBEDTLS_FLAGS)
+
 # Previous's log on the Pi reads its log types and its log level.
 $(OBJ)/boards/raspberry-pi/posix/previous_log.o: CPPFLAGS += $(subst -I ,-isystem ,$(PREVIOUS_INCLUDES))
 
@@ -198,10 +209,14 @@ $(TARGET).img: $(PREVIOUS_LIB)
 # each needs only those after it. newlib's are in circle-stdlib's copy, and
 # each of Circle's is named by its folder in Circle and its name.
 PRVSLY_NEWLIB_LIBRARIES := m c circlenewlib
+# mbed TLS and circle-stdlib's modules for it, in the copy; they need
+# newlib's and Circle's.
+PRVSLY_MBEDTLS_LIBRARIES := src/circle-mbedtls/libcircle-mbedtls.a libs/mbedtls/library/libmbedtls.a \
+                            libs/mbedtls/library/libmbedx509.a libs/mbedtls/library/libmbedcrypto.a
 PRVSLY_CIRCLE_LIBRARIES := addon/SDCard/sdcard lib/usb/usb lib/input/input addon/fatfs/fatfs lib/fs/fs lib/net/net \
                            addon/wlan/hostap/wpa_supplicant/wpa_supplicant addon/wlan/wlan lib/sound/sound \
                            lib/sched/sched lib/circle
-LIBS := $(PREVIOUS_LIB) $(foreach library,$(PRVSLY_NEWLIB_LIBRARIES),$(CIRCLE_STDLIB_INSTALL_DIR)/lib/lib$(library).a) \
+LIBS := $(PREVIOUS_LIB) $(addprefix $(STDLIB)/,$(PRVSLY_MBEDTLS_LIBRARIES)) $(foreach library,$(PRVSLY_NEWLIB_LIBRARIES),$(CIRCLE_STDLIB_INSTALL_DIR)/lib/lib$(library).a) \
         $(foreach library,$(PRVSLY_CIRCLE_LIBRARIES),$(CIRCLEHOME)/$(dir $(library))lib$(notdir $(library)).a)
 
 # The gate over who can reach Circle's scheduler reads the listing Circle's

@@ -11,14 +11,7 @@
 
 namespace prvsly {
 
-namespace {
-
-/// The task's name in Circle's list of tasks: `"admin-jobs"`.
-constexpr const char *kJobTaskName = "admin-jobs";
-
-}  // namespace
-
-JobTask::JobTask() : CTask(kJobTaskStackBytes) { SetName(kJobTaskName); }
+JobTask::JobTask(const char *name) : CTask(kJobTaskStackBytes) { SetName(name); }
 
 bool JobTask::Begin(admin::Job &job) {
   if (m_pJob != nullptr) {

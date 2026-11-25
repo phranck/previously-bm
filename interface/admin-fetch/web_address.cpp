@@ -1,16 +1,20 @@
 /**
  * @file web_address.cpp
- * @brief Whether a text is an address the admin may download from: see `web_address.hpp`.
+ * @brief Whether a text is an https address the admin may fetch: see `web_address.hpp`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
-#include "interface/admin-software/web_address.hpp"
+#include "interface/admin-fetch/web_address.hpp"
+
+#include "core/numbers/whole_number.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
+#include <utility>
 
-namespace prvsly::admin {
+namespace prvsly::fetch {
 
 namespace {
 
@@ -20,8 +24,14 @@ constexpr std::string_view kSchemeEnd = "://";
 /// The characters that end the host and its port: the path's `/`, the query's `?` and the fragment's `#`.
 constexpr std::string_view kAuthorityEnds = "/?#";
 
-/// The characters that end the path: the query's `?` and the fragment's `#`.
-constexpr std::string_view kPathEnds = "?#";
+/// The character that ends the request target: the fragment's `#`, which a request never carries.
+constexpr char kFragmentStart = '#';
+
+/// The character that starts the query: `'?'`.
+constexpr char kQueryStart = '?';
+
+/// The target of an address whose path is empty: `"/"`.
+constexpr std::string_view kRootPath = "/";
 
 /// What stands between the host and its port: `':'`.
 constexpr char kPortSeparator = ':';
@@ -85,11 +95,20 @@ bool IsHostName(std::string_view host) {
 }
 
 /**
- * @brief Whether a port is one `ReadWebAddress()` takes.
+ * @brief Reads a port.
  * @param port The port as written, after its `:`.
- * @return `true` for one to `kPortDigitsMax` digits.
+ * @return The port for one to `kPortDigitsMax` digits from `1` to `65535`; none for anything else.
  */
-bool IsPort(std::string_view port) { return !port.empty() && port.size() <= kPortDigitsMax && std::ranges::all_of(port, IsDigit); }
+std::optional<std::uint16_t> ReadPort(std::string_view port) {
+  if (port.empty() || port.size() > kPortDigitsMax || !std::ranges::all_of(port, IsDigit)) {
+    return std::nullopt;
+  }
+  const std::optional<unsigned> number = WholeNumber<unsigned>(port);
+  if (!number || *number == 0 || *number > std::numeric_limits<std::uint16_t>::max()) {
+    return std::nullopt;
+  }
+  return static_cast<std::uint16_t>(*number);
+}
 
 }  // namespace
 
@@ -104,25 +123,24 @@ std::optional<WebAddress> ReadWebAddress(std::string_view text) {
   const std::string_view rest = text.substr(scheme_end + kSchemeEnd.size());
   const std::size_t authority_end = std::min(rest.find_first_of(kAuthorityEnds), rest.size());
   std::string_view host = rest.substr(0, authority_end);
+  std::uint16_t port = kHttpsPort;
   if (const std::size_t colon = host.find(kPortSeparator); colon != std::string_view::npos) {
-    if (!IsPort(host.substr(colon + 1))) {
+    const std::optional<std::uint16_t> read = ReadPort(host.substr(colon + 1));
+    if (!read) {
       return std::nullopt;
     }
+    port = *read;
     host = host.substr(0, colon);
   }
   if (!IsHostName(host)) {
     return std::nullopt;
   }
-  std::string_view path = rest.substr(authority_end);
-  path = path.substr(0, std::min(path.find_first_of(kPathEnds), path.size()));
-  return WebAddress{.host = LowerCase(host), .path = path};
+  std::string_view after_host = rest.substr(authority_end);
+  after_host = after_host.substr(0, std::min(after_host.find(kFragmentStart), after_host.size()));
+  const std::string_view path = after_host.substr(0, std::min(after_host.find(kQueryStart), after_host.size()));
+  std::string target(path.empty() ? kRootPath : path);
+  target.append(after_host.substr(path.size()));
+  return WebAddress{.host = LowerCase(host), .port = port, .path = path, .target = std::move(target)};
 }
 
-bool IsArchiveHost(std::string_view host) {
-  if (host == kArchiveHost) {
-    return true;
-  }
-  return host.size() > kArchiveHost.size() && host.ends_with(kArchiveHost) && host.at(host.size() - kArchiveHost.size() - 1) == kHostDot;
-}
-
-}  // namespace prvsly::admin
+}  // namespace prvsly::fetch

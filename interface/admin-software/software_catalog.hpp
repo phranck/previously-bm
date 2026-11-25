@@ -59,6 +59,13 @@ inline constexpr std::array<std::string_view, kSoftwareFieldCount> kSoftwareFiel
     "identifier", "name", "description", "group", "version", "systems", "address", "size", "algorithm", "digest", "kind", "cover",
 };
 
+/**
+ * @brief The name of a field, as JSON carries it.
+ * @param field The field.
+ * @return Its name in `kSoftwareFieldNames`.
+ */
+[[nodiscard]] std::string_view NameOf(SoftwareField field);
+
 /// Which fields of an entry a rule finds wrong, one bit for each `SoftwareField`; none set by default.
 using SoftwareFields = std::bitset<kSoftwareFieldCount>;
 
@@ -111,6 +118,18 @@ inline constexpr std::size_t kAddressBytesMax = 2048;
 
 /// The most bytes an entry may say it weighs: `1000000000`, more than any CD holds.
 inline constexpr std::int64_t kSoftwareBytesMax = 1'000'000'000;
+
+/// The step of an archive.org path that downloads a file: `"download"`, as in `/download/<item>/<file>`.
+inline constexpr std::string_view kArchiveDownloadStep = "download";
+
+/// The step of an archive.org path that describes an item: `"details"`, as in `/details/<item>`.
+inline constexpr std::string_view kArchiveDetailsStep = "details";
+
+/// Where an archive.org item is described, before its name: `"https://archive.org/details/"`, as the Python admin's `ARCHIVE_PAGE`.
+inline constexpr std::string_view kArchivePagePrefix = "https://archive.org/details/";
+
+/// Where an archive.org item's files are downloaded, before the item's name: `"https://archive.org/download/"`.
+inline constexpr std::string_view kArchiveDownloadPrefix = "https://archive.org/download/";
 
 /// Where the page asks for an entry's cover: `"/api/software/cover"`.
 inline constexpr std::string_view kCoverRoute = "/api/software/cover";
@@ -219,7 +238,7 @@ struct SoftwareChange {
  * @brief Which fields of an entry break their rule, as the Python admin's `software.problems()`.
  *
  * The rules are those of `software.py`, read with stricter addresses
- * (`ReadWebAddress()`): an identifier of `kIdentifierCharactersMax`, a name
+ * (`fetch::ReadWebAddress()`): an identifier of `kIdentifierCharactersMax`, a name
  * of one line, a description, a group, a version that is empty or one line,
  * one to `kKnownSystems.size()` known systems, an address, a size above `0`
  * and at most `kSoftwareBytesMax`, an algorithm and a digest of its digits, a
@@ -243,9 +262,24 @@ struct SoftwareChange {
 /**
  * @brief The host an entry is downloaded from, which the Info window shows as where it comes from.
  * @param entry The entry.
- * @return The host of its address in lowercase; empty where the address is no address `ReadWebAddress()` takes.
+ * @return The host of its address in lowercase; empty where the address is no address `fetch::ReadWebAddress()` takes.
  */
 [[nodiscard]] std::string SourceOf(const SoftwareEntry &entry);
+
+/**
+ * @brief Whether a text is a digest of so many lowercase hexadecimal digits.
+ * @param text Any text.
+ * @param digits How many digits: a `DigestAlgorithm`'s `digits`.
+ * @return `true` for exactly @p digits of `0` to `9` and `a` to `f`; `false` for anything else.
+ */
+[[nodiscard]] bool IsLowerHex(std::string_view text, std::size_t digits);
+
+/**
+ * @brief Whether a text is an archive.org item's name, as the Python admin's `ARCHIVE_ITEM`.
+ * @param text Any text.
+ * @return `true` for a letter or digit, then up to `99` letters, digits, `.`, `_` and `-`; `false` for anything else and for an empty text.
+ */
+[[nodiscard]] bool IsArchiveItem(std::string_view text);
 
 /**
  * @brief The archive.org page of the item a file is downloaded from, as the Python admin's `page_of()`.

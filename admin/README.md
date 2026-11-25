@@ -34,6 +34,12 @@ The important paths are:
 | `tsconfig.json` | Strict checking of JavaScript and its documentation comments. |
 | `.oxlintrc.json` | The interface lint rules. |
 
+## Software
+
+The Software folder in the File Viewer lists what the catalog offers for the system that boots. Double clicking an entry opens an Info window that says what it is. The Software module of Preferences adds, edits, removes, and restores entries, and an archive.org address dropped on its package list fills in a new entry. `interface/app/software.js` holds all of it, and `interface/app/covers.js` cuts each entry's cover in the page, once, from the thumbnail the backend hands out.
+
+The backend answers `GET` and `POST /api/software`, `POST /api/software/remove`, `POST /api/software/restore`, `POST /api/software/lookup`, `GET /api/software/cover`, and the `/Software` folder in `GET /api/files`. The catalog is a setting of the Pi, so changing it needs the password.
+
 ## Native backend
 
 The bare-metal admin lives in `interface/admin-*`. Its main areas are:

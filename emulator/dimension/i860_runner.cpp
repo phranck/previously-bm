@@ -102,9 +102,7 @@ void I860Runner::AnswerGrant() {
 }
 
 void I860Runner::RunHere(int cycles) {
-  // Asked before the messages are taken, which leaves none waiting.
-  const bool message_waited = m_pBoard->MessageWaits();
-  m_pBoard->TakeMessages();
+  const bool message_waited = TakeWaitingMessages();
   if (m_Rest.Resting()) {
     const bool span_passed = m_Rest.Pass(cycles);
     if (span_passed || message_waited) {
@@ -141,7 +139,7 @@ void I860Runner::Run() {
       m_pCore->Wait();
       continue;
     }
-    m_pBoard->TakeMessages();
+    static_cast<void>(TakeWaitingMessages());
     // A halted i860 uses its cycles up without running, and looks at its messages again at the next grant. The
     // round ends here even where a grant came after the cycles were used up: the next round uses that one up too.
     const bool halted = m_pBoard->Halted();
@@ -149,7 +147,8 @@ void I860Runner::Run() {
       m_Budget.store(0);
       AnswerGrant();
     }
-    if (halted || m_Budget.load() <= 0) {
+    const int budget = halted ? 0 : m_Budget.load();
+    if (budget <= 0) {
       m_bWaiting.store(true);
       // Tested again now that the flag is set: a grant that came before the flag sent no wake.
       if (m_Budget.load() <= 0 && !m_bStop.load() && m_State.load() == State::Run) {
@@ -158,13 +157,37 @@ void I860Runner::Run() {
       m_bWaiting.store(false);
       continue;
     }
-    m_pBoard->RunCycles(kRunnerBatchCycles);
-    m_Budget.fetch_sub(kRunnerBatchCycles);
-    AnswerGrant();
-    if (RestsNow()) {
+    if (RunRound(budget)) {
       RestOnCore();
     }
   }
+}
+
+bool I860Runner::TakeWaitingMessages() {
+  // `MessageWaits()` never says `false` while one waits, so a round that finds none has nothing to take, and the board
+  // is spared the exchange of its port that taking costs.
+  if (!m_pBoard->MessageWaits()) {
+    return false;
+  }
+  m_pBoard->TakeMessages();
+  return true;
+}
+
+bool I860Runner::RunRound(int budget) {
+  // Whole batches, as many as the budget asks for and one at least, up to a round's. Each batch ends with the
+  // question whether the i860 only waits, which finds its loop at the batches' ends (`kRestHistory`). Only the budget
+  // and a grant that waits are settled once for the round.
+  const int batches = std::clamp((budget + kRunnerBatchCycles - 1) / kRunnerBatchCycles, 1, kRunnerRoundBatches);
+  int ran = 0;
+  bool rests = false;
+  for (int batch = 0; batch < batches && !rests; ++batch) {
+    m_pBoard->RunCycles(kRunnerBatchCycles);
+    ran += kRunnerBatchCycles;
+    rests = RestsNow();
+  }
+  m_Budget.fetch_sub(ran);
+  AnswerGrant();
+  return rests;
 }
 
 bool I860Runner::RestsNow() {

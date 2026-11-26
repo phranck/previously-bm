@@ -7,6 +7,7 @@
 
 #include "boards/raspberry-pi/kernel/host_av.hpp"
 
+#include "boards/raspberry-pi/storage/card.hpp"
 #include "core/screenshot/screen_capture.hpp"
 #include "interface/test-api/testapi.hpp"
 
@@ -19,6 +20,11 @@ void HostAv::Present(bool wait_vsync) {
   if (const std::optional<prvsly_replacement> change = prvsly::TestApiCardChange()) {
     SetReplacement(*change);
   }
+  // A hold of the card the test loop asked for, taken between two frames, where the emulator holds no lock of the card
+  // (`card::HoldIfRequested()`). Previous sleeps only while it runs ahead of real time (`Timing_Sync()` in
+  // `third_party/previous/src/timing.c`), which in real-time mode it rarely does, so its waits can be seconds
+  // apart, while a frame comes many times a second.
+  prvsly::card::HoldIfRequested();
 #endif
   // The admin's and the test build's pictures of the screen, copied between two frames.
   prvsly::TheScreenCapture().Present();

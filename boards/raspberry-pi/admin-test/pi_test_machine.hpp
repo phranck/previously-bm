@@ -133,7 +133,7 @@ public:
   [[nodiscard]] admin::ProfileOpen OpenProfile(profiler::RecordingBytes &recording) override;
 
   /**
-   * @brief Asks the emulator's core to hold the card's lock (`card::RequestHold()`), which it takes at its next wait in `prvsly_sleep_us()`.
+   * @brief Asks the emulator's core to hold the card's lock (`card::RequestHold()`), which it takes at its next frame in `HostAv::Present()`.
    * @param ms How long, as the route checked it.
    * @return What `card::RequestHold()` gives: `false` while an earlier hold is not taken yet.
    */

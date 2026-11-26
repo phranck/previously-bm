@@ -176,7 +176,7 @@ public:
   /**
    * @brief Asks the emulator's core to hold the card for a while, as a long read of a disk image holds it, so the test loop can check that the machine keeps serving its network meanwhile.
    * @param ms How long, from `kCardHoldMsMin` to `kCardHoldMsMax` milliseconds, which the route has checked.
-   * @return `true` once the hold is asked for, which the emulator's core takes at its next wait; `false` while an earlier one is not taken yet, and then nothing changes.
+   * @return `true` once the hold is asked for, which the emulator's core takes at its next frame; `false` while an earlier one is not taken yet, and then nothing changes.
    */
   [[nodiscard]] virtual bool HoldCard(std::uint32_t ms) = 0;
 };

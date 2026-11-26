@@ -316,8 +316,8 @@ std::size_t VolumePath(std::string_view path, std::span<char> out);
  *        a test build's, any core.
  *
  * The test loop checks with it that core 0 keeps serving the network while core 1 holds the card
- * (`POST /api/test/card-hold` in `interface/admin-test/test_routes.hpp`). Core 1 takes the hold at its next wait
- * (`HoldIfRequested()`), which comes within a frame while the emulator runs.
+ * (`POST /api/test/card-hold` in `interface/admin-test/test_routes.hpp`). Core 1 takes the hold at its next frame
+ * (`HoldIfRequested()`).
  *
  * @param ms How long in milliseconds, not `0`; the route keeps it from `admin::kCardHoldMsMin` to
  *        `admin::kCardHoldMsMax` (`interface/admin-test/test_machine.hpp`).
@@ -327,8 +327,8 @@ bool RequestHold(std::uint32_t ms);
 
 /**
  * @brief Takes the hold `RequestHold()` asked for, if one waits: takes FatFs's lock of the card's volume, waits the
- *        asked time without giving it up, and gives it back; core 1, in each of its waits (`prvsly_sleep_us()` in
- *        `boards/raspberry-pi/kernel/host_entry.cpp`).
+ *        asked time without giving it up, and gives it back; core 1, between two frames (`HostAv::Present()` in
+ *        `boards/raspberry-pi/kernel/host_av.cpp`).
  */
 void HoldIfRequested();
 #endif

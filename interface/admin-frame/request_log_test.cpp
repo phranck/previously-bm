@@ -10,16 +10,21 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 
 namespace {
 
+using prvsly::admin::kCutCauseBytesMax;
+using prvsly::admin::kCutLineBytesMax;
 using prvsly::admin::kLogLineBytesMax;
 using prvsly::admin::kLogNoRoute;
 using prvsly::admin::kLogRouteBytesMax;
 using prvsly::admin::LogEntry;
 using prvsly::admin::ShouldLog;
+using prvsly::admin::WriteCutLine;
 using prvsly::admin::WriteLogLine;
 using prvsly::http::Method;
 using prvsly::test::Check;
@@ -28,6 +33,8 @@ constexpr const char *kName = "request log";
 constexpr prvsly::admin::SourceAddress kSource = 0xC0A80114;  // 192.168.1.20
 constexpr std::size_t kLongRoute = 200;
 constexpr std::size_t kLongReason = 64;
+constexpr std::uint64_t kCutSent = 524288;    // the bytes of an answer that went, in the cut line's example
+constexpr std::uint64_t kCutTotal = 1048576;  // the bytes that answer has
 
 /** @brief The line for an entry. @param entry What happened. @return The line; empty if it did not fit. */
 std::string Line(const LogEntry &entry) {
@@ -71,6 +78,23 @@ void TestALongRouteIsCut() {
         "a route of exactly the most bytes is not cut");
 }
 
+void TestTheCutLine() {
+  std::array<char, kCutLineBytesMax> out{};
+  const LogEntry answer{.source = kSource, .method = Method::kGet, .path = "/api/test/log", .status = 200, .reason = {}};
+  const std::size_t size = WriteCutLine({.answer = answer, .sent = kCutSent, .total = kCutTotal, .cause = "the send broke"}, out);
+  Check(std::string(out.data(), size) == "192.168.1.20 GET /api/test/log 200 cut short after 524288 of 1048576 bytes: the send broke", kName,
+        "the line for an answer cut short is the request's line, then how many of its bytes went and why it ended");
+  const std::string route(kLongRoute, '\x01');
+  const std::string cause(kLongReason + kLongReason, 'c');
+  const std::size_t worst = WriteCutLine({.answer = {.source = 0xFFFFFFFF, .method = Method::kPost, .path = route, .status = 503, .reason = std::string(kLongReason, 'r')},
+                                          .sent = std::numeric_limits<std::uint64_t>::max(),
+                                          .total = std::numeric_limits<std::uint64_t>::max(),
+                                          .cause = cause},
+                                         out);
+  Check(worst > 0 && std::string_view(out.data(), worst).ends_with(": " + std::string(kCutCauseBytesMax, 'c')), kName,
+        "the longest cut line fits the buffer made for it, with its cause cut at the most bytes");
+}
+
 void TestTheWorstLineFits() {
   const std::string route(kLongRoute, '\x01');
   const std::string reason(kLongReason, 'r');
@@ -87,6 +111,7 @@ int main() {
   TestTheLine();
   TestARequestCannotWriteALineOfItsOwn();
   TestALongRouteIsCut();
+  TestTheCutLine();
   TestTheWorstLineFits();
   return prvsly::test::Finish();
 }

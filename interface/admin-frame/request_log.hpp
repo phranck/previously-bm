@@ -1,6 +1,6 @@
 /**
  * @file request_log.hpp
- * @brief The one line the admin logs for a request.
+ * @brief The one line the admin logs for a request, and the line for an answer that was cut short.
  *
  * The log is a file on the card that anyone holding the card can read, and a
  * request must not be able to write a line of its own into it. So a line holds
@@ -19,6 +19,7 @@
 #include "interface/admin-http/request_head.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string_view>
 
@@ -42,6 +43,23 @@ struct LogEntry {
   std::string_view reason;                     ///< The reason of a refusal, at most 64 bytes; empty for none and by default.
 };
 
+/// The most bytes of the cause in the line for an answer cut short: `64`. A longer cause is cut.
+inline constexpr std::size_t kCutCauseBytesMax = 64;
+
+/// The bytes the line for an answer cut short adds to the line of its request: `160`, which holds the words around the two counts, the counts of up to 20 digits each, and a cause of up to `kCutCauseBytesMax` bytes.
+inline constexpr std::size_t kCutTailBytesMax = 160;
+
+/// The buffer the line for an answer cut short always fits: `800` bytes, `kLogLineBytesMax` and `kCutTailBytesMax`.
+inline constexpr std::size_t kCutLineBytesMax = kLogLineBytesMax + kCutTailBytesMax;
+
+/** @brief What the log says about an answer that ended before all of it was sent. */
+struct CutEntry {
+  LogEntry answer;          ///< The request and the status of its answer, with no reason; a default entry by default.
+  std::uint64_t sent = 0;   ///< The bytes of the answer that were sent, head and body; `0` by default.
+  std::uint64_t total = 0;  ///< The bytes the answer has, head and body, as its head promised them; `0` by default.
+  std::string_view cause;   ///< Why it ended, at most `kCutCauseBytesMax` bytes; empty by default.
+};
+
 /**
  * @brief Whether a request is worth a line.
  * @param path The request's route.
@@ -57,6 +75,16 @@ struct LogEntry {
  * @return The bytes written; `0` if they do not fit @p out.
  */
 [[nodiscard]] std::size_t WriteLogLine(const LogEntry &entry, std::span<char> out);
+
+/**
+ * @brief Writes the line for an answer cut short, without a line end: the request's line (`WriteLogLine()`), then `cut short after <sent> of <total> bytes: <cause>`.
+ * @param entry What happened.
+ * @param out Where the line goes, `kCutLineBytesMax` bytes or more.
+ * @return The bytes written; `0` if they do not fit @p out.
+ *
+ * It is written for every route, a file that was served included, since an answer cut short is a failure (`ShouldLog()`).
+ */
+[[nodiscard]] std::size_t WriteCutLine(const CutEntry &entry, std::span<char> out);
 
 }  // namespace prvsly::admin
 

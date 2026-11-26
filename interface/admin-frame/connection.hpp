@@ -31,7 +31,10 @@
  *
  * A connection ends after an answer that says so (`Connection: close`, a
  * refused head, a body that follows its head), after `kRequestsMax` requests,
- * or when a deadline passes.
+ * or when a deadline passes. An answer that ends before all of it is out,
+ * because the peer took none of it for `kWriteSeconds`, the send broke, or
+ * its body's source gave out, gets a line in the log that says how many of
+ * its bytes went (`ReportCut()`).
  *
  * An answer that opens an `EventStream` is the last one: after its head the
  * connection streams. It drops what the browser sends, has no deadline while
@@ -112,6 +115,17 @@ struct RequestDeadlines {
 
 /// The seconds the peer may leave an answer unreceived without taking any of it: `10`.
 inline constexpr double kWriteSeconds = 10.0;
+
+/// The cause in the line for an answer cut short (`Connection::ReportCut()`) when the peer took none of it for `kWriteSeconds`: `the client took nothing within the write deadline`.
+inline constexpr std::string_view kCutByDeadline = "the client took nothing within the write deadline";
+
+/// The cause in the line for an answer cut short when the socket reported the send as broken: `the send broke`.
+inline constexpr std::string_view kCutBySend = "the send broke";
+
+/// The cause in the line for an answer cut short when its body's source gave no more bytes before its size (`BodySource::Read()`): `the body could not be read on`.
+inline constexpr std::string_view kCutBySource = "the body could not be read on";
+
+static_assert(kCutByDeadline.size() <= kCutCauseBytesMax && kCutBySend.size() <= kCutCauseBytesMax && kCutBySource.size() <= kCutCauseBytesMax, "every cause is written whole");
 
 /// The seconds a stream may wait for its next event: without end (`infinity`), since an event comes when it is due and not when the browser asks.
 inline constexpr double kNoDeadline = std::numeric_limits<double>::infinity();
@@ -239,6 +253,17 @@ public:
    */
   [[nodiscard]] ConnectionState State() const { return m_State; }
 
+  /**
+   * @brief Logs that the answer being sent ends before all of it is out, with how much of it went (`WriteCutLine()`).
+   * @param cause Why it ends: `kCutByDeadline`, `kCutBySend` or `kCutBySource`.
+   *
+   * Writes nothing while no answer is being sent, once all of it is out, and
+   * for a stream, whose events carry no length. The server calls it before it
+   * closes a connection whose deadline passed or whose send broke; the
+   * connection calls it when the body's source gives out.
+   */
+  void ReportCut(std::string_view cause) const;
+
 private:
   /**
    * @brief Answers the requests the buffer holds, one at a time, until one is incomplete, an answer waits to be sent, or an answer waits for a job.
@@ -310,6 +335,12 @@ private:
   const BodySource *m_pSource = nullptr;           ///< The body still to be read into the wire; `nullptr` when the answer has none or it is read whole.
   EventStream *m_pStream = nullptr;                ///< The stream an answer opened, which the connection streams from to its end; `nullptr` until one does, which is the default.
   std::size_t m_nSourceRead = 0;                   ///< How many bytes of the source are read into the wire so far; `0` by default.
+  std::uint64_t m_nAnswerBytes = 0;                ///< The bytes of the answer last delivered, head and body, as its head promised them; `0` before the first, which is the default. `ReportCut()` reads it.
+  std::uint64_t m_nAnswerSent = 0;                 ///< How many of them are sent; `0` by default. Once it reaches `m_nAnswerBytes` the answer is out and `ReportCut()` writes nothing.
+  std::array<char, kLogRouteBytesMax + 1> m_AnswerRoute{};  ///< The start of the route of the request that answer answers, one byte longer than a line keeps, so a longer route is still written cut; zeros by default.
+  std::size_t m_nAnswerRoute = 0;                  ///< How many bytes of it are kept; `0` by default.
+  http::Method m_AnswerMethod = http::Method::kGet;  ///< The method of that request; `kGet` by default.
+  int m_nAnswerStatus = 0;                         ///< The status of that answer; `0` by default.
   LateAnswer *m_pLate = nullptr;                   ///< The late answer the kept request waits for; `nullptr` while none waits, which is the default.
   std::size_t m_nLateBytes = 0;                    ///< The bytes of the kept request, head and body, at the start of the receive buffer; `0` while none is kept, which is the default.
   bool m_bLateCloses = false;                      ///< Whether the connection ends after the late answer, as the request or the frame asked before the answer was left to the job; `false` by default.

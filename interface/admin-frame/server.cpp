@@ -92,6 +92,7 @@ void Server::ServeSlot(std::size_t slot, double now) {
   }
   const SendResult sent = SendPending(client, now);
   if (sent == SendResult::kBroken) {
+    connection.ReportCut(kCutBySend);
     Abandon(slot, kPowerWithoutAnswerLine);
     return;
   }
@@ -104,7 +105,10 @@ void Server::ServeSlot(std::size_t slot, double now) {
     client.linger_until = now + kPowerPeerSeconds;
   } else if (connection.Done()) {
     Finish(slot);
-  } else if ((client.peer_gone && connection.Pending().empty()) || connection.Expired(now)) {
+  } else if (connection.Expired(now)) {
+    connection.ReportCut(kCutByDeadline);
+    Abandon(slot, kPowerWithoutAnswerLine);
+  } else if (client.peer_gone && connection.Pending().empty()) {
     Abandon(slot, kPowerWithoutAnswerLine);
   }
 }

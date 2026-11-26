@@ -135,7 +135,9 @@ private:
    * @param now The time in seconds.
    *
    * A streaming connection whose peer is still there takes its next event that
-   * is due (`Connection::Pump()`) before the server sends.
+   * is due (`Connection::Pump()`) before the server sends. A connection that
+   * ends because its send broke or its deadline passed first logs how much of
+   * the answer it was sending went out (`Connection::ReportCut()`).
    */
   void ServeSlot(std::size_t slot, double now);
 

@@ -34,6 +34,9 @@ using prvsly::admin::EventText;
 using prvsly::admin::IsTheBigBody;
 using prvsly::admin::kConnectionSlots;
 using prvsly::admin::kConnectionsPerSource;
+using prvsly::admin::kCutByDeadline;
+using prvsly::admin::kCutBySend;
+using prvsly::admin::kCutBySource;
 using prvsly::admin::kIdleSeconds;
 using prvsly::admin::kNoHandle;
 using prvsly::admin::kPowerPeerSeconds;
@@ -95,6 +98,15 @@ public:
   [[nodiscard]] std::optional<LoggedLine> Find(std::string_view text) const {
     const auto found = std::find_if(m_Lines.begin(), m_Lines.end(), [text](const LoggedLine &line) { return line.text == text; });
     return found == m_Lines.end() ? std::nullopt : std::optional<LoggedLine>(*found);
+  }
+
+  /**
+   * @brief How many lines hold TEXT.
+   * @param text What is looked for in each line.
+   * @return The lines that hold it; `0` if none does.
+   */
+  [[nodiscard]] std::size_t Holding(std::string_view text) const {
+    return static_cast<std::size_t>(std::count_if(m_Lines.begin(), m_Lines.end(), [text](const LoggedLine &line) { return line.text.find(text) != std::string::npos; }));
   }
 
 private:
@@ -275,6 +287,59 @@ void TestASocketThatTakesNothingEndsAtTheWriteDeadline() {
   Check(!client.destroyed && client.outgoing.empty(), kName, "an answer that waits is let wait for the socket");
   bench.server.Serve(kStart + kWriteSeconds + kStep);
   Check(client.destroyed && !client.finished, kName, "and the connection is closed at its write deadline, without a polite end");
+}
+
+/**
+ * @brief The log's line for the rig's big body cut short, up to its count of bytes sent.
+ * @return `10.0.0.7 GET /files/big 200 cut short after `.
+ */
+std::string BigCutStart() { return "10.0.0.7 GET " + std::string(prvsly::admin::kRigPathBig) + " 200 cut short after "; }
+
+void TestAnAnswerCutAtTheWriteDeadlineIsLogged() {
+  Script client{.incoming = GetBig(), .send_limit = kFewBytes};
+  Bench bench;
+  bench.stack.Connect(client);
+  bench.server.Accept(kStart);
+  bench.Settle(kStart);
+  Check(bench.log.Holding("cut short") == 0, kName, "an answer that waits for its socket is not logged as cut");
+  bench.server.Serve(kStart + kWriteSeconds + kStep);
+  Check(client.destroyed, kName, "a body the socket stops taking ends at the write deadline");
+  Check(bench.log.Holding(BigCutStart() + std::to_string(kFewBytes) + " of ") == 1 && bench.log.Holding(std::string(" bytes: ") + std::string(kCutByDeadline)) == 1, kName,
+        "and the log says once how many of its bytes went, and that the client took nothing within the deadline");
+}
+
+void TestAnAnswerCutByABrokenSendIsLogged() {
+  Script client{.incoming = GetBig(), .send_limit = kFewBytes};
+  Bench bench;
+  bench.stack.Connect(client);
+  bench.server.Accept(kStart);
+  bench.Settle(kStart);
+  client.send_fails = true;
+  bench.server.Serve(kStart + kStep);
+  Check(client.destroyed && bench.log.Holding(BigCutStart() + std::to_string(kFewBytes) + " of ") == 1 && bench.log.Holding(kCutBySend) == 1, kName,
+        "a body whose send breaks is logged with how many of its bytes went, and that the send broke");
+  Check(bench.log.Holding(kCutByDeadline) == 0, kName, "and not as cut by the deadline");
+}
+
+void TestAnAnswerWhoseSourceGivesOutIsLogged() {
+  Script client{.incoming = "GET " + std::string(prvsly::admin::kRigPathBroken) + " HTTP/1.1\r\nHost: localhost:8810\r\n\r\n"};
+  Bench bench;
+  bench.stack.Connect(client);
+  bench.server.Accept(kStart);
+  bench.Settle(kStart);
+  Check(client.destroyed && bench.log.Holding(" 200 cut short after ") == 1 && bench.log.Holding(kCutBySource) == 1, kName,
+        "a body whose source gives out before its size is logged as cut, with the cause");
+}
+
+void TestAWholeAnswerIsNotLoggedAsCut() {
+  Script client{.incoming = GetBig()};
+  Bench bench;
+  bench.stack.Connect(client);
+  bench.server.Accept(kStart);
+  bench.Settle(kStart);
+  Check(IsTheBigBody(ReadReply(client.outgoing).body), kName, "a body the socket takes goes out whole");
+  bench.server.Serve(kStart + kLongAfter);
+  Check(client.destroyed && bench.log.Holding("cut short") == 0, kName, "and is not logged as cut, nor when its connection ends at the idle deadline after it");
 }
 
 void TestAClosingAnswerFinishesTheClient() {
@@ -494,6 +559,10 @@ int main() {
   TestAStepReadsAtMostOneBufferFromAClient();
   TestALargeBodyLeavesTheOtherClientsTheirTurn();
   TestASocketThatTakesNothingEndsAtTheWriteDeadline();
+  TestAnAnswerCutAtTheWriteDeadlineIsLogged();
+  TestAnAnswerCutByABrokenSendIsLogged();
+  TestAnAnswerWhoseSourceGivesOutIsLogged();
+  TestAWholeAnswerIsNotLoggedAsCut();
   TestAClosingAnswerFinishesTheClient();
   TestAClientThatHangsUpStillGetsTheAnswer();
   TestASocketThatFailsIsClosed();

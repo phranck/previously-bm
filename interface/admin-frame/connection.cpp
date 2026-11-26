@@ -97,6 +97,7 @@ std::span<const char> Connection::Pending() const { return std::span<const char>
 
 void Connection::Sent(std::size_t count, double now) {  // NOLINT(bugprone-easily-swappable-parameters): a count and a time
   m_nSent += count;
+  m_nAnswerSent += count;
   if (m_nSent < m_nWire) {
     m_dDeadline = now + kWriteSeconds;
     return;
@@ -124,6 +125,18 @@ bool Connection::Done() const { return m_bEnding && m_nWire == 0; }
 
 bool Connection::Expired(double now) const { return !Done() && now > m_dDeadline; }
 
+void Connection::ReportCut(std::string_view cause) const {
+  if (m_pStream != nullptr || m_nAnswerSent >= m_nAnswerBytes) {
+    return;
+  }
+  std::array<char, kCutLineBytesMax> line{};
+  const LogEntry answer{.source = m_Source, .method = m_AnswerMethod, .path = {m_AnswerRoute.data(), m_nAnswerRoute}, .status = m_nAnswerStatus, .reason = {}};
+  const std::size_t size = WriteCutLine({.answer = answer, .sent = m_nAnswerSent, .total = m_nAnswerBytes, .cause = cause}, line);
+  if (size > 0) {
+    m_pLog->Write({line.data(), size});
+  }
+}
+
 void Connection::Enter(ConnectionState state, double seconds, double now) {
   m_State = state;
   m_dDeadline = now + seconds;
@@ -149,6 +162,7 @@ void Connection::TopUp() {
     DropSource();
   } else if (read == 0) {
     // The source cannot read on, so the length the head promised is never met: the client is told by the connection ending.
+    ReportCut(kCutBySource);
     DropSource();
     m_bEnding = true;
   }
@@ -164,8 +178,13 @@ void Connection::Deliver(const Answer &answer, const http::RequestHead &head, bo
     // No head went out, so nothing of the body will: it goes back at once.
     DropSource();
   }
-  TopUp();
   const std::string_view path = readable ? head.path : kLogNoRoute;
+  m_nAnswerBytes = m_nWire + (m_pSource != nullptr ? m_pSource->Size() : 0);
+  m_nAnswerSent = 0;
+  m_nAnswerRoute = std::min(path.size(), m_AnswerRoute.size());
+  std::copy_n(path.begin(), m_nAnswerRoute, m_AnswerRoute.begin());
+  m_AnswerMethod = head.method;
+  m_nAnswerStatus = answer.Status();
   if (ShouldLog(path, answer.Status())) {
     std::array<char, kLogLineBytesMax> line{};
     const std::size_t size = WriteLogLine({.source = m_Source, .method = head.method, .path = path, .status = answer.Status(), .reason = answer.Reason()}, line);
@@ -173,6 +192,8 @@ void Connection::Deliver(const Answer &answer, const http::RequestHead &head, bo
       m_pLog->Write({line.data(), size});
     }
   }
+  // After the request's line, so a source that gives out at once is logged as cut after it.
+  TopUp();
   ++m_nRequests;
   m_pStream = answer.Stream();
   // A stream's head says the connection closes, which it does when the stream ends and not after the head.

@@ -269,7 +269,7 @@ std::string SaveBody(std::string_view entry, std::string_view replacing = {}) {
  * @return The array's JSON.
  */
 std::string FoldersOf(SoftwareRoutes &routes) {
-  std::vector<char> buffer(prvsly::admin::kSoftwareAnswerRoomStart);
+  std::vector<char> buffer(prvsly::admin::kJsonBodyRoomStart);
   prvsly::json::Writer writer(buffer);
   writer.BeginArray();
   routes.WriteFolders(writer);

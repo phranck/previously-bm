@@ -17,7 +17,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <string>
 #include <string_view>
 
 namespace prvsly::admin {
@@ -90,43 +89,6 @@ public:
 
 private:
   std::span<const std::uint8_t> m_Bytes;  ///< The bytes of the body; empty by default.
-};
-
-/**
- * @brief A body that is text the program keeps, such as an answer larger than the answer's own buffer.
- *
- * It reads the text where it stands at each piece, so the text must not
- * change while an answer is read from it.
- */
-class TextBody : public BodySource {
-public:
-  /**
-   * @brief A body over a text.
-   * @param text The text; it outlives the body.
-   */
-  explicit TextBody(const std::string &text) : m_pText(&text) {}
-
-  /**
-   * @brief How many bytes the body has.
-   * @return The size of the text now.
-   */
-  [[nodiscard]] std::size_t Size() const override { return m_pText->size(); }
-
-  /**
-   * @brief Copies a piece of the text.
-   * @param offset Where the piece starts.
-   * @param out Where the piece goes.
-   * @return The bytes copied; `0` if @p offset is not inside the text.
-   */
-  [[nodiscard]] std::size_t Read(std::size_t offset, std::span<char> out) const override {
-    if (offset >= m_pText->size()) {
-      return 0;
-    }
-    return m_pText->copy(out.data(), out.size(), offset);
-  }
-
-private:
-  const std::string *m_pText;  ///< The text; never null.
 };
 
 /**

@@ -681,7 +681,6 @@ void CheckOpenApiCatalogOf(Build build) {
   prvsly::json::Writer writer(probe);
   prvsly::admin::WriteOpenApi(writer, *rig.rig.frame);
   Check(!writer.Failed(), kName, "the OpenAPI writer succeeds with a large destination");
-  Check(writer.Written().size() <= prvsly::admin::kJsonBodyBytesMax, kName, "the OpenAPI document of each build fits a kept body");
   const RigSent sent = rig.Get(kOpenApiPath);
   CheckJsonHeaders(sent);
   Check(sent.reply.body.size() > prvsly::admin::kAnswerBodyBytesMax, kName, "the complete OpenAPI document uses a kept body");

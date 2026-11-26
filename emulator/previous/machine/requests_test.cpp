@@ -149,12 +149,16 @@ void TestRequestedRestartAnswersAndWaits() {
 void TestOtherRequestsKeepTheirOrder() {
   prvsly_next_request_start_from(nullptr);
   prvsly::test::Check(prvsly_next_pending_requests() == 0, kName, "a null start path queues nothing");
+  ConfigureParams.SCSI.target[0] = SCSIDISK{.nDeviceType = SD_CD, .bDiskInserted = false, .bWriteProtected = true};
   prvsly_next_request_start_from("first.img");
   prvsly_next_request_start_from("ignored.img");
   prvsly::test::Check(prvsly_next_pending_requests() != 0, kName, "a start from an image is pending");
   prvsly::machine::HandleRequests();
   prvsly::test::Check(std::string_view(ConfigureParams.SCSI.target[0].szImageName) == "first.img", kName,
                       "the first queued disk starts the NeXT");
+  prvsly::test::Check(ConfigureParams.SCSI.target[0].nDeviceType == SD_HARDDISK && ConfigureParams.SCSI.target[0].bDiskInserted &&
+                          ConfigureParams.SCSI.target[0].bWriteProtected && ConfigureParams.Boot.nBootDevice == BOOT_SCSI,
+                      kName, "it goes in as an inserted hard disk that keeps its protection, and the NeXT boots from SCSI");
   prvsly::test::Check(prvsly_next_request_drive(7, PRVSLY_DRIVE_HARD_DISK, "bad.img", 1) == 0 &&
                       prvsly_next_request_drive(0, 99, "bad.img", 1) == 0, kName, "invalid drives are refused");
   prvsly::test::Check(prvsly_next_request_drive(0, PRVSLY_DRIVE_HARD_DISK, nullptr, 1) == 1 &&

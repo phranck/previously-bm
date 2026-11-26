@@ -794,7 +794,7 @@ DOWNLOAD_FINISHED = "download.finished"
 # The origin of an entry added on the machine (kOriginNames in software_routes.cpp): `added`.
 ADDED_ORIGIN = "added"
 # Where a downloaded image stands in the tree, before its name, and its suffix after the entry's identifier
-# (kDiscsTreePrefix and kDiscImageSuffix in interface/admin-software/software_download.hpp).
+# (kTreeDiscsPath and kTreePathStep in interface/admin-frame/folder_part.hpp, kDiscImageSuffix in interface/admin-software/software_download.hpp).
 DISCS_TREE_PREFIX = "/Discs/"
 DISC_IMAGE_SUFFIX = ".iso"
 # The least speed a download is given time for, in bytes a second: `131072`, 128 KiB/s. archive.org sets the speed,

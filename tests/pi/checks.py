@@ -5,10 +5,11 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, tone, admin-password, restart, address, utcp, arm-boost,
-software-download and system-fetch run only where they are named: network is
-for a start (--starts), tone plays two tones through the Pi's sound,
-admin-password changes the admin's password for a while, restart takes several
+order. network, tone, admin-password, menu-keys, restart, address, utcp,
+arm-boost, software-download and system-fetch run only where they are named:
+network is for a start (--starts), tone plays two tones through the Pi's sound,
+admin-password changes the admin's password for a while, menu-keys changes and
+saves a value of each panel of the F12 menu for a while, restart takes several
 minutes, address changes the settings file and starts the Pi three times, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
 arm-boost changes config.txt and starts the Pi twice, software-download fetches
@@ -36,6 +37,17 @@ from it, and deletes it again.
                changed.", ends the session from before, refuses the Pi's own
                password and signs in; the Pi's own password is then set back
                over HTTP, also where a step failed
+    menu-keys  every entry of the F12 menu with the keyboard alone: a value
+               of each panel, Disks, Machine, Startup, Display, Sound, Network
+               and Administration, changed with Tab, Shift-Tab, Space and the
+               arrows, read back from the settings file or previous.cfg, and
+               turned back the same way, or the floppy's Write Protected seen
+               turning in the picture where no floppy drive is connected;
+               Info and the questions of Restart NeXT, Restart Previously and
+               Power Off shown with Return and left with Escape, and Hide
+               closing the menu, with the Pi and the NeXT not started again;
+               both files are then put back where a save wrote them otherwise,
+               also where a step failed
     drag       a File Viewer clicked to the front and dragged by its title
                bar, compared pixel for pixel with itself before the drag, and
                dragged back to where it was, with where it came back to
@@ -130,10 +142,11 @@ NeXT that runs with the Workspace as the active application. A stream that
 cannot be opened, as after the Pi's restart, is opened again until the wait's
 time is up. While a wait runs, the lease is extended every
 LEASE_EXTEND_EVERY_SECONDS, so a wait as long as the lease ends with its
-result before tests/pi/pilock.py run stops the command. The menu, tone and
-admin-password checks wait on the same stream for the F12 menu to show and to
-close (MENU_MEMBER), which takes a few minutes at most and extends no lease.
-The tone, admin-password, drag and load checks look at screenshots.
+result before tests/pi/pilock.py run stops the command. The menu, tone,
+admin-password and menu-keys checks wait on the same stream for the F12 menu to
+show and to close (MENU_MEMBER), which takes a few minutes at most and extends
+no lease. The tone, admin-password, menu-keys, drag and load checks look at
+screenshots.
 
 Each check's line begins with HOST, the commit of the kernel the Pi runs and
 the check's name. The drag and load checks need the Workspace with a File Viewer
@@ -190,14 +203,15 @@ import kernel_build  # scripts/build, on the path testloop.py puts it on: a test
 
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
-ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "drag", "load", "window", "restart", "address",
-              "utcp", "arm-boost", "software-download", "system-fetch", "scheduler")
-# The checks that run where none is named: all but network, tone, admin-password, restart, address, utcp, arm-boost,
-# software-download and system-fetch. tone plays sound on the Pi, admin-password changes the admin's password for a
-# while, address changes the settings file and starts the Pi three times, utcp turns the UTCP routes off for a while,
-# arm-boost changes config.txt and starts the Pi twice, software-download fetches a CD image of several hundred MB
-# from archive.org, and system-fetch fetches a disk system from there and starts the NeXT from it, so each runs only
-# where somebody asks for it.
+ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "restart",
+              "address", "utcp", "arm-boost", "software-download", "system-fetch", "scheduler")
+# The checks that run where none is named: all but network, tone, admin-password, menu-keys, restart, address, utcp,
+# arm-boost, software-download and system-fetch. tone plays sound on the Pi, admin-password changes the admin's password
+# for a while, menu-keys changes and saves a value of each panel of the F12 menu for a while, address changes the
+# settings file and starts the Pi three times, utcp turns the UTCP routes off for a while, arm-boost changes config.txt
+# and starts the Pi twice, software-download fetches a CD image of several hundred MB from archive.org, and
+# system-fetch fetches a disk system from there and starts the NeXT from it, so each runs only where somebody asks for
+# it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -247,6 +261,12 @@ ADMIN_NOTIFICATIONS_MEMBER = "admin"
 # The admin's route of the settings file, previously.cfg: GET downloads it and POST replaces it (kEntrySettings in
 # interface/admin-listed-files/listed_files.hpp). The kernel reads it as it starts.
 SETTINGS_ROUTE = "/api/file/settings"
+# The machine configuration, Previous's `previous.cfg`, as a listed file (kEntryEmulatorConfig in
+# interface/admin-listed-files/listed_files.hpp): GET reads it, POST writes it.
+EMULATOR_CONFIG_ROUTE = "/api/file/emulator-config"
+# The two files by the names a check's line gives them: the settings file and the machine configuration.
+SETTINGS_NAME = "previously.cfg"
+EMULATOR_CONFIG_NAME = "previous.cfg"
 # The reason every UTCP route gives while the `utcp` setting is off (kReasonUtcpUnavailable in
 # interface/admin-utcp/json_response.hpp): `utcp.unavailable`.
 UTCP_UNAVAILABLE_REASON = "utcp.unavailable"
@@ -402,6 +422,86 @@ MENU_WAIT_SECONDS = 120
 # out of the menu (MenuInput::PanelKey() and MenuInput::MenuKey() in interface/f12/menu_input.cpp). F12 opens the menu
 # with a panel or alone, never with a question or a chooser in front (MenuInput::Open() there).
 ESCAPES_TO_CLOSE = 2
+# A key pressed with Shift held, by its USB HID usage, among the keys press_keys() presses.
+Shifted = collections.namedtuple("Shifted", "usage")
+# Shift-Tab, which takes the F12 menu's focus to the control before, and from a panel's first control to its last, as
+# Tab wraps at either end (MenuInput::ControlKey() in interface/f12/menu_input.cpp).
+SHIFT_TAB = Shifted(testloop.USAGE_TAB)
+
+# A value the menu-keys check changes in one of the F12 menu's panels with the keyboard alone, and turns back: the
+# panel's title, its entry (testloop.ENTRY_DISKS and the like), the keys from the panel's first control, where it opens
+# with the focus, to the control or through its press, the route of the file the menu saves it to as it closes
+# (SETTINGS_ROUTE or EMULATOR_CONFIG_ROUTE), the file's section that holds it, None for the settings file, which has
+# none, its key there, whether an arrow steps it (MenuValue.arrows): True for a slider or a stepper, which the check
+# steps by STEP_KEYS, and False where KEYS turn a switch themselves, and the (section, key) of previous.cfg that has to
+# read CONFIG_TRUE for the file to keep the value, or None, the default, for a value the file always keeps.
+MenuValue = collections.namedtuple("MenuValue", "panel entry keys route section key arrows kept_with", defaults=(None,))
+# How previous.cfg writes a switch that is on.
+CONFIG_TRUE = "TRUE"
+# The floppy drive's connection in previous.cfg. A drive that is not connected keeps no write protection, as the menu
+# writes it with Previous's own dialogs' rule (WriteDrive() in emulator/previous/machine/next_settings.cpp), so the
+# menu-keys check sees its switch turn in the picture there (check_switch_shows()).
+FLOPPY_CONNECTED = ("Floppy", "bDriveConnected0")
+# The Downs that take the Disks panel's list to its last row, Floppy Drive, from whichever row it opens on: `9`, one
+# fewer than its rows (kDrives in interface/f12/menu_structure.cpp), as a Down on the last row changes nothing.
+DOWNS_TO_FLOPPY_DRIVE = 9
+# The Tabs from the Disks panel's list to Write Protected with Floppy Drive chosen: past Drive Connected, `2`. The
+# drive's Disk is a reading, and its kind's radio buttons show for a SCSI drive alone (kDriveControls there).
+TABS_TO_WRITE_PROTECTED = 2
+# The Shift-Tabs from the Machine panel's first control back to Swap Command and Alternate where the switch ARM at 1800
+# MHz shows, and to the memory slider before it where the switch does not: `5`, past the ARM's switch where it shows,
+# Variable Speed, Ethernet Connected and the mouse's speed (kMachineGroups there). Space, Tab, Space then turns Swap
+# Command and Alternate on either board: Space turns it and lands its Tab on the mouse's slider, where Space does
+# nothing; or Space does nothing on the memory slider and Tab and Space turn it.
+SHIFT_TABS_TO_SWAP = 5
+# The Tabs from the Network panel's first control, its connection, to its Time Zone: `1`, as the address above them is
+# a reading (kNetworkGroups there).
+TABS_TO_TIME_ZONE = 1
+# The Tabs from the Administration panel's first control, Activate Web UI, to Show Address at Start: `1`
+# (kRemoteControl there).
+TABS_TO_SHOW_ADDRESS = 1
+# The values the menu-keys check changes, one a panel that holds a value, in the menu's order. Each is one whose change
+# the menu puts into effect at once or after a restart without restarting anything itself (Effect in
+# interface/f12/menu_structure.cpp), the floppy's Write Protected included (Effect::RestartsNextForHardDisk). The Startup
+# panel's is its last control, Duration, which only a shown boot screen enables (Enabled::BootScreenOn); its switch
+# Custom Boot-Screen is not turned, as the menu writes PRVSLY_SWITCH_ON for a setting that reads `animated` or `still`
+# (core/settings/settings.h), which the way back would not give back.
+MENU_VALUES = (
+    MenuValue("Disks", testloop.ENTRY_DISKS,
+              (testloop.USAGE_DOWN,) * DOWNS_TO_FLOPPY_DRIVE + (testloop.USAGE_TAB,) * TABS_TO_WRITE_PROTECTED
+              + (testloop.USAGE_SPACE,), EMULATOR_CONFIG_ROUTE, "Floppy", "bWriteProtected0", False, FLOPPY_CONNECTED),
+    MenuValue("Machine", testloop.ENTRY_MACHINE,
+              (SHIFT_TAB,) * SHIFT_TABS_TO_SWAP + (testloop.USAGE_SPACE, testloop.USAGE_TAB, testloop.USAGE_SPACE),
+              EMULATOR_CONFIG_ROUTE, "Keyboard", "bSwapCmdAlt", False),
+    MenuValue("Startup", testloop.ENTRY_STARTUP, (SHIFT_TAB,), SETTINGS_ROUTE, None, "boot_screen_seconds", True),
+    MenuValue("Display", testloop.ENTRY_DISPLAY, (), SETTINGS_ROUTE, None, "scale", True),
+    MenuValue("Sound", testloop.ENTRY_SOUND, (), SETTINGS_ROUTE, None, "volume", True),
+    MenuValue("Network", testloop.ENTRY_NETWORK, (testloop.USAGE_TAB,) * TABS_TO_TIME_ZONE, SETTINGS_ROUTE, None,
+              "timezone", True),
+    MenuValue("Administration", testloop.ENTRY_ADMINISTRATION,
+              (testloop.USAGE_TAB,) * TABS_TO_SHOW_ADDRESS + (testloop.USAGE_SPACE,), SETTINGS_ROUTE, None,
+              ADDRESS_SETTING, False),
+)
+# The arrows that step a slider or a stepper, in the order the check tries them: Up, a step to the value before, and
+# Down, a step to the next (MenuInput::ControlKey() in interface/f12/menu_input.cpp). A step past either end changes
+# nothing, so where Up does not change the value, Down does; the way back is the other arrow.
+STEP_KEYS = (testloop.USAGE_UP, testloop.USAGE_DOWN)
+BACK_KEYS = {testloop.USAGE_UP: testloop.USAGE_DOWN, testloop.USAGE_DOWN: testloop.USAGE_UP}
+# How long the menu-keys check waits for the file to hold a changed value after the menu closed, in seconds: `5`. The
+# menu saves its files after the state says it closed (RunMenu() and Finish() in interface/f12/front/menu_front.cpp),
+# which on next4 was done within the first two readings (2026-11-26). A step that changed nothing waits it out once.
+SAVE_WAIT_SECONDS = 5
+# How often that wait reads the file, in seconds: `0.5`.
+SAVE_POLL_SECONDS = 0.5
+# What opens a section's line in previous.cfg, such as `[Floppy]`, and closes it.
+SECTION_OPEN = "["
+SECTION_CLOSE = "]"
+# The entries the menu-keys check answers with Escape, which answers their question Cancel (MenuInput::QuestionKey() in
+# interface/f12/menu_input.cpp), so nothing restarts and nothing powers off.
+QUESTION_ENTRIES = (testloop.ENTRY_RESTART_NEXT, testloop.ENTRY_RESTART_PREVIOUSLY, testloop.ENTRY_POWER_OFF)
+# How long the menu-keys check waits for the menu's picture to change or to come back, in seconds: `60`, as a
+# screenshot of a slow NeXT takes up to a minute (#205).
+PICTURE_WAIT_SECONDS = 60
 
 # One of the Sound panel's buttons the tone check presses: its label, as the panel shows it (kSoundButtons in
 # interface/f12/menu_structure.cpp), the Tabs from the panel's first control to it, and whether it plays the tone the
@@ -573,9 +673,6 @@ SOFTWARE_LOOKUP_ROUTE = "/api/software/lookup"
 SOFTWARE_DOWNLOAD_ROUTE = "/api/software/download"
 SOFTWARE_REMOVE_ROUTE = "/api/software/remove"
 FILES_ROUTE = "/api/files"
-# The machine configuration, Previous's `previous.cfg`, as a listed file (kEntryEmulatorConfig in
-# interface/admin-listed-files/listed_files.hpp): GET reads it, POST writes it.
-EMULATOR_CONFIG_ROUTE = "/api/file/emulator-config"
 # The test build's route that deletes a file of the Discs folder, the image's file name in its query under
 # REMOVE_DISC_NAME_KEY (interface/admin-test/test_routes.hpp), and the reason it refuses one the folder does not hold.
 REMOVE_DISC_ROUTE = "/api/test/remove-disc"
@@ -1004,7 +1101,7 @@ def close_menu(host):
 
 
 def menu_closed(host):
-    """Closes the F12 menu on HOST after a step of the tone check that failed, where the structured state says it shows
+    """Closes the F12 menu on HOST after a step of a check that failed, where the structured state says it shows
     (close_menu()), and says how that went, as a clause of the failure's message."""
     try:
         if not menu_shown(testloop.system_state(host)):
@@ -1019,23 +1116,21 @@ def keys_to_tone(tabs, focus=None):
     """The keys, as USB HID usages in the order they are pressed, that give the focus to the Sound panel's control TABS
     Tabs from the panel's first control.
 
-    From the F12 menu shown alone with no entry lit, where FOCUS is None, the default: the Downs to its entry Sound...
-    (testloop.downs_to(), testloop.ENTRY_SOUND), Return, which opens the panel with the focus on its first control
-    (MenuInput::OpenLit() in interface/f12/menu_input.cpp), and TABS Tabs. From the panel with the focus FOCUS Tabs from
-    its first control, not more than TABS: the Tabs between the two."""
+    From the F12 menu shown alone with no entry lit, where FOCUS is None, the default: the keys that open its entry
+    Sound... with the focus on the panel's first control (testloop.keys_to_open(), testloop.ENTRY_SOUND), and TABS
+    Tabs. From the panel with the focus FOCUS Tabs from its first control, not more than TABS: the Tabs between the
+    two."""
     if focus is None:
-        return ([testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_SOUND) + [testloop.USAGE_RETURN]
-                + [testloop.USAGE_TAB] * tabs)
+        return testloop.keys_to_open(testloop.ENTRY_SOUND) + [testloop.USAGE_TAB] * tabs
     return [testloop.USAGE_TAB] * (tabs - focus)
 
 
 def keys_to_new_password():
     """The keys, as USB HID usages in the order they are pressed, that give the focus to the Administration panel's
-    entry New Password from the F12 menu shown alone with no entry lit: the Downs to its entry Administration...
-    (testloop.downs_to(), testloop.ENTRY_ADMINISTRATION), Return, which opens the panel with the focus on its first
-    control (MenuInput::OpenLit() in interface/f12/menu_input.cpp), and testloop.TABS_TO_NEW_PASSWORD Tabs."""
-    return ([testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_ADMINISTRATION) + [testloop.USAGE_RETURN]
-            + [testloop.USAGE_TAB] * testloop.TABS_TO_NEW_PASSWORD)
+    entry New Password from the F12 menu shown alone with no entry lit: the keys that open its entry
+    Administration... with the focus on the panel's first control (testloop.keys_to_open(),
+    testloop.ENTRY_ADMINISTRATION), and testloop.TABS_TO_NEW_PASSWORD Tabs."""
+    return testloop.keys_to_open(testloop.ENTRY_ADMINISTRATION) + [testloop.USAGE_TAB] * testloop.TABS_TO_NEW_PASSWORD
 
 
 def keys_to_set_password(typed, repeated):
@@ -1051,9 +1146,13 @@ def keys_to_set_password(typed, repeated):
 
 
 def press_keys(host, usages):
-    """Presses the keys USAGES, USB HID usages, on HOST one after the other (testloop.key())."""
+    """Presses the keys USAGES on HOST one after the other: each a USB HID usage, pressed alone (testloop.key()), or a
+    Shifted one, pressed with Shift held (testloop.key_with_shift())."""
     for usage in usages:
-        testloop.key(host, usage)
+        if isinstance(usage, Shifted):
+            testloop.key_with_shift(host, usage.usage)
+        else:
+            testloop.key(host, usage)
 
 
 def open_menu_with_pointer_home(host):
@@ -1704,6 +1803,264 @@ def check_admin_password(host):
             "signed in; %s" % restored)
 
 
+def file_values(text):
+    """The values in TEXT, the bytes of the settings file (SETTINGS_ROUTE) or of previous.cfg (EMULATOR_CONFIG_ROUTE),
+    by (section, key): each line that holds SETTING_SEPARATOR, `KEY=VALUE` or `KEY = VALUE`, gives its key and its value
+    without the spaces around them, under the section of the last line `[SECTION]` before it (SECTION_OPEN,
+    SECTION_CLOSE), or None before any, as in the settings file, which has none. A key a section holds twice keeps its
+    last value."""
+    separator = SETTING_SEPARATOR.decode("ascii")
+    values = {}
+    section = None
+    for line in text.decode("utf-8", "replace").splitlines():
+        stripped = line.strip()
+        if stripped.startswith(SECTION_OPEN) and stripped.endswith(SECTION_CLOSE):
+            section = stripped[len(SECTION_OPEN):-len(SECTION_CLOSE)]
+        elif separator in stripped:
+            key, _, value = stripped.partition(separator)
+            values[(section, key.strip())] = value.strip()
+    return values
+
+
+def value_name(section, key):
+    """KEY of SECTION (file_values()) as a check's line names it: `[Floppy] bWriteProtected0`, or `volume` without a
+    section."""
+    return key if section is None else "%s%s%s %s" % (SECTION_OPEN, section, SECTION_CLOSE, key)
+
+
+def differing(first, second, leaving):
+    """The names (value_name()) of the keys, in order, whose values differ between FIRST and SECOND, two results of
+    file_values(), a key that only one of them holds included, and LEAVING, a (section, key), left out."""
+    keys = (set(first) | set(second)) - {leaving}
+    return sorted(value_name(*key) for key in keys if first.get(key) != second.get(key))
+
+
+def saved_values(host, value, before):
+    """The values of the file VALUE's menu saves on HOST (MenuValue.route, file_values()) once its key holds something
+    other than in BEFORE, the file's values before the menu opened. The file is read every SAVE_POLL_SECONDS, as the
+    menu saves it after the state says it closed, and a reading counts only where it holds the key and the reading
+    before it was the same, as a reading while the file is written gives part of it. Returns None where no reading
+    counts after SAVE_WAIT_SECONDS."""
+    target = (value.section, value.key)
+    deadline = time.monotonic() + SAVE_WAIT_SECONDS
+    previous = None
+    while True:
+        text = testloop.request(host, value.route)
+        values = file_values(text)
+        if text == previous and target in values and values[target] != before.get(target):
+            return values
+        if time.monotonic() >= deadline:
+            return None
+        previous = text
+        time.sleep(SAVE_POLL_SECONDS)
+
+
+def turn_value(host, value, arrow):
+    """Opens the F12 menu on HOST alone (open_menu_alone()), opens VALUE's panel with the focus on its first control
+    (testloop.keys_to_open()), presses VALUE's keys and then ARROW where it is not None, and closes the menu with F12
+    (close_menu()), which saves what changed."""
+    open_menu_alone(host)
+    press_keys(host, testloop.keys_to_open(value.entry) + list(value.keys) + ([] if arrow is None else [arrow]))
+    close_menu(host)
+
+
+def change_value(host, value, before):
+    """Changes VALUE, a MenuValue, on HOST with the keyboard alone (turn_value()), from BEFORE, the values of its file
+    (file_values()). A switch is turned by its keys. A slider or a stepper is stepped by each of STEP_KEYS in turn until
+    one changes it, as a step past its end changes nothing. Returns the arrow that changed it, None for a switch, and
+    the file's values after (saved_values()). Raises CheckFailed where nothing changed it."""
+    for arrow in STEP_KEYS if value.arrows else (None,):
+        turn_value(host, value, arrow)
+        after = saved_values(host, value, before)
+        if after is not None:
+            return arrow, after
+    raise CheckFailed("the %s panel's keys left %s at %s" % (value.panel, value_name(value.section, value.key),
+                                                             before.get((value.section, value.key))))
+
+
+def check_value(host, value):
+    """VALUE, a MenuValue, changed with the keyboard alone (change_value()) and turned back the same way: a switch by
+    the same keys, a slider or a stepper by the other arrow (BACK_KEYS). Returns the part of the menu-keys line that
+    says so, `Sound: volume 100 to 90 and back`, or `Startup: boot_screen_seconds unset to 3 and back to 5` for a key
+    the file did not hold before, followed by the other keys the first save wrote, which the way back
+    kept, such as `, the save also wrote [Dimension] bI860Thread`, as Previous writes the i860's thread from the Pi's
+    cores whatever the file said (Configuration_Apply() in third_party/previous/src/configuration.c).
+
+    Raises CheckFailed where the way back does not change the key, where it gives the key a value other than before,
+    and where it changes any other key, which is a control the keys reached that they should not have. A key the file
+    did not hold before only has to change on the way back."""
+    target = (value.section, value.key)
+    name = value_name(*target)
+    before = file_values(testloop.request(host, value.route))
+    arrow, changed = change_value(host, value, before)
+    turn_value(host, value, BACK_KEYS.get(arrow))
+    restored = saved_values(host, value, changed)
+    if restored is None:
+        raise CheckFailed("the %s panel's keys turned %s to %s, and the way back left it there"
+                          % (value.panel, name, changed.get(target)))
+    if target in before and restored.get(target) != before[target]:
+        raise CheckFailed("the %s panel's keys turned %s from %s to %s, and the way back to %s"
+                          % (value.panel, name, before[target], changed.get(target), restored.get(target)))
+    others = differing(changed, restored, target)
+    if others:
+        raise CheckFailed("the way back in the %s panel also changed %s" % (value.panel, ", ".join(others)))
+    if target in before:
+        text = "%s: %s %s to %s and back" % (value.panel, name, before[target], changed.get(target))
+    else:
+        text = "%s: %s unset to %s and back to %s" % (value.panel, name, changed.get(target), restored.get(target))
+    written = differing(before, changed, target)
+    return text + (", the save also wrote %s" % ", ".join(written) if written else "")
+
+
+def steady_picture(host):
+    """HOST's screenshot once two taken one after the other are the same (testloop.screenshot()), so that the F12 menu
+    has drawn what its keys changed. Raises CheckFailed where none are within PICTURE_WAIT_SECONDS."""
+    deadline = time.monotonic() + PICTURE_WAIT_SECONDS
+    picture = testloop.screenshot(host)
+    while time.monotonic() < deadline:
+        again = testloop.screenshot(host)
+        if again == picture:
+            return picture
+        picture = again
+    raise CheckFailed("the F12 menu's picture kept changing for %d s" % PICTURE_WAIT_SECONDS)
+
+
+def changed_picture(host, before, what):
+    """Waits until HOST's screenshot (testloop.screenshot()) differs from BEFORE. Raises CheckFailed, which says that
+    WHAT did not show, where it still does not after PICTURE_WAIT_SECONDS."""
+    deadline = time.monotonic() + PICTURE_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        if testloop.screenshot(host) != before:
+            return
+    raise CheckFailed("%s did not show within %d s" % (what, PICTURE_WAIT_SECONDS))
+
+
+def check_entry_shows(host, entry):
+    """The F12 menu's entry ENTRY (testloop.ENTRY_INFO or one of QUESTION_ENTRIES) on HOST shows its panel or its
+    question at Return and is left with Escape. The menu is opened alone (open_menu_alone()), the entry lit
+    (testloop.downs_to()), and the picture taken once it is steady (steady_picture()). Return has to change it
+    (changed_picture()). Escape goes back from the panel to the menu and answers a question Cancel
+    (MenuInput::PanelKey() and MenuInput::QuestionKey() in interface/f12/menu_input.cpp), after which the steady picture
+    has to be the one with the entry lit again. F12 closes the menu (close_menu()). Raises CheckFailed where a picture
+    does not change or does not come back."""
+    open_menu_alone(host)
+    press_keys(host, [testloop.USAGE_DOWN] * testloop.downs_to(entry))
+    lit = steady_picture(host)
+    testloop.key(host, testloop.USAGE_RETURN)
+    changed_picture(host, lit, "entry %d's panel or question" % entry)
+    testloop.key(host, testloop.USAGE_ESCAPE)
+    if steady_picture(host) != lit:
+        raise CheckFailed("Escape from entry %d's panel or question did not bring the menu back with it lit" % entry)
+    close_menu(host)
+
+
+def check_switch_shows(host, value):
+    """VALUE, a MenuValue of a switch whose file does not keep it on HOST (MenuValue.kept_with), turned on and off with
+    the keyboard alone in the F12 menu's picture: the menu is opened alone (open_menu_alone()), VALUE's panel opened
+    (testloop.keys_to_open()), and VALUE's keys pressed up to the last, Space, which turns the switch. Space has to
+    change the steady picture (steady_picture(), changed_picture()), and Space again has to bring it back. F12 closes
+    the menu (close_menu()). Returns the part of the menu-keys line that says so, and raises CheckFailed where a picture
+    does not change or does not come back."""
+    open_menu_alone(host)
+    press_keys(host, testloop.keys_to_open(value.entry) + list(value.keys[:-1]))
+    before = steady_picture(host)
+    testloop.key(host, value.keys[-1])
+    changed_picture(host, before, "the %s panel's switch %s" % (value.panel, value_name(value.section, value.key)))
+    testloop.key(host, value.keys[-1])
+    if steady_picture(host) != before:
+        raise CheckFailed("the %s panel's switch %s did not turn back in the picture"
+                          % (value.panel, value_name(value.section, value.key)))
+    close_menu(host)
+    return "%s: %s turned on and off in the picture, as %s is not %s" % (
+        value.panel, value_name(value.section, value.key), value_name(*value.kept_with), CONFIG_TRUE)
+
+
+def check_menu_value(host, value, config):
+    """VALUE, a MenuValue, changed and turned back with the keyboard alone on HOST: read back from its file
+    (check_value()) where CONFIG, the values of previous.cfg before (file_values()), keeps it, and in the picture
+    (check_switch_shows()) where its MenuValue.kept_with is not CONFIG_TRUE there. Returns that part of the menu-keys
+    line."""
+    if value.kept_with is not None and config.get(value.kept_with) != CONFIG_TRUE:
+        return check_switch_shows(host, value)
+    return check_value(host, value)
+
+
+def hide_menu(host):
+    """The F12 menu's entry Hide on HOST closes the menu at Return: the menu is opened alone (open_menu_alone()), Hide
+    opened (testloop.keys_to_open(), testloop.ENTRY_HIDE), and the state events have to say the menu no longer shows
+    (wait_for_menu())."""
+    open_menu_alone(host)
+    press_keys(host, testloop.keys_to_open(testloop.ENTRY_HIDE))
+    wait_for_menu(host, False)
+
+
+def require_no_restart(host, boot, starts):
+    """Raises CheckFailed where HOST started again since its status named BOOT (testloop.status()), where its NeXT
+    started again since the structured state counted STARTS (testloop.STARTS_MEMBER), or where the NeXT does not run, as
+    after a question of the menu-keys check that was answered yes."""
+    if testloop.status(host).get("boot") != boot:
+        raise CheckFailed("the Pi started again")
+    state = testloop.system_state(host)
+    now = state.get(testloop.PREVIOUS_MEMBER, {}).get(testloop.STARTS_MEMBER)
+    if now != starts or not testloop.next_running(state):
+        raise CheckFailed("the NeXT started %s times rather than %s, running %s"
+                          % (now, starts, testloop.next_running(state)))
+
+
+def file_put_back(host, route, original, name):
+    """Writes ORIGINAL, the bytes of HOST's file at ROUTE from before a check, back where the file differs, and reads it
+    back. Returns a clause that names the file NAME and says how that went, and whether the file is as it was."""
+    try:
+        if testloop.request(host, route) == original:
+            return "%s is as it was" % name, True
+        testloop.request(host, route, original, "POST", repeatable=True)
+        written_back = testloop.request(host, route) == original
+    except testloop.TestLoopError as failure:
+        return "%s could not be compared or written back: %s" % (name, failure), False
+    return "%s was written back%s" % (name, "" if written_back else " and still differs"), written_back
+
+
+def menu_files_put_back(host, originals):
+    """Puts HOST's settings file and previous.cfg back as ORIGINALS, their bytes by route, holds them (file_put_back()),
+    and says how that went, as one clause. The kernel keeps the values in memory, which the way back gave their values
+    from before, so the files need no restart."""
+    names = {SETTINGS_ROUTE: SETTINGS_NAME, EMULATOR_CONFIG_ROUTE: EMULATOR_CONFIG_NAME}
+    return ", ".join(file_put_back(host, route, original, names[route])[0] for route, original in originals.items())
+
+
+def check_menu_keys(host):
+    """Every entry of the F12 menu reached with the keyboard alone, as interface/f12/menu_input.hpp promises.
+
+    The NeXT has to run in NeXTSTEP with no dialog of Previous's and no menu showing (require_nextstep_without_menu()),
+    and the settings file and previous.cfg are kept. Each of MENU_VALUES is changed and turned back with keys, and read
+    back from its file or seen in the picture where the file does not keep it (check_menu_value()). Info and each of QUESTION_ENTRIES show their panel or question at Return and
+    are left with Escape (check_entry_shows()), and Hide closes the menu (hide_menu()). The Pi and the NeXT must not
+    have started again since (require_no_restart()). The two files are then put back where the saves wrote them
+    otherwise (menu_files_put_back()), also where a step failed, which the failure then says together with how the
+    menu was closed (menu_closed()). An error of any other kind is raised as it is once both are done."""
+    require_nextstep_without_menu(host)
+    originals = {route: testloop.request(host, route) for route in (SETTINGS_ROUTE, EMULATOR_CONFIG_ROUTE)}
+    boot = testloop.status(host).get("boot")
+    starts = testloop.system_state(host).get(testloop.PREVIOUS_MEMBER, {}).get(testloop.STARTS_MEMBER)
+    try:
+        config = file_values(originals[EMULATOR_CONFIG_ROUTE])
+        parts = [check_menu_value(host, value, config) for value in MENU_VALUES]
+        for entry in (testloop.ENTRY_INFO,) + QUESTION_ENTRIES:
+            check_entry_shows(host, entry)
+        hide_menu(host)
+        require_no_restart(host, boot, starts)
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s; %s; %s" % (failure, menu_closed(host), menu_files_put_back(host, originals))) \
+            from failure
+    except Exception:
+        # A fault of the check itself still leaves the Pi with its menu closed and its files as they were.
+        menu_closed(host)
+        menu_files_put_back(host, originals)
+        raise
+    return "%s; Info and the questions of Restart NeXT, Restart Previously and Power Off shown and left with Escape, " \
+           "Hide closed the menu; %s" % ("; ".join(parts), menu_files_put_back(host, originals))
+
+
 def check_drag(host):
     """A File Viewer dragged by its title bar is the same window pixel for pixel, and is dragged back to where it was.
 
@@ -2091,15 +2448,13 @@ def turn_arm_boost(host):
     line (WriteArmBoost() in interface/f12/front/menu_front.cpp).
 
     The NeXT has to run in NeXTSTEP with no dialog of Previous's and no menu showing (require_nextstep_without_menu()).
-    The menu is opened alone (open_menu_alone()), the Downs to its entry Machine... (testloop.downs_to(),
-    testloop.ENTRY_MACHINE) and Return open the panel with the focus on its first control, Shift-Tab takes the focus
+    The menu is opened alone (open_menu_alone()), the keys to its entry Machine... (testloop.keys_to_open(),
+    testloop.ENTRY_MACHINE) open the panel with the focus on its first control, Shift-Tab takes the focus
     back to its last one, which is the switch, as Tab wraps at either end and the switch ends the panel's last group
     (kRunning in interface/f12/menu_structure.cpp), and Space turns it. F12 closes the menu (close_menu())."""
     require_nextstep_without_menu(host)
     open_menu_alone(host)
-    press_keys(host, [testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_MACHINE) + [testloop.USAGE_RETURN])
-    testloop.key_with_shift(host, testloop.USAGE_TAB)
-    testloop.key(host, testloop.USAGE_SPACE)
+    press_keys(host, testloop.keys_to_open(testloop.ENTRY_MACHINE) + [SHIFT_TAB, testloop.USAGE_SPACE])
     close_menu(host)
 
 
@@ -2395,18 +2750,9 @@ def software_restored(host, listing, config, downloaded):
     else:
         clauses.append("the catalog differs: %s" % difference if difference else "the catalog is as it was")
         same = same and not difference
-    try:
-        if testloop.request(host, EMULATOR_CONFIG_ROUTE) != config:
-            testloop.request(host, EMULATOR_CONFIG_ROUTE, config, "POST", repeatable=True)
-            written_back = testloop.request(host, EMULATOR_CONFIG_ROUTE) == config
-            clauses.append("previous.cfg was written back%s" % ("" if written_back else " and still differs"))
-            same = same and written_back
-        else:
-            clauses.append("previous.cfg is as it was")
-    except testloop.TestLoopError as failure:
-        clauses.append("previous.cfg could not be compared or written back: %s" % failure)
-        same = False
-    return clauses, same
+    clause, written_back = file_put_back(host, EMULATOR_CONFIG_ROUTE, config, EMULATOR_CONFIG_NAME)
+    clauses.append(clause)
+    return clauses, same and written_back
 
 
 def downloaded_disc(host, who, listing, fields):
@@ -2970,7 +3316,7 @@ def run_check(host, who, name):
 
 # The checks that need only the Pi, by their name on the command line.
 CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "tone": check_tone,
-          "admin-password": check_admin_password, "drag": check_drag, "load": check_load, "window": check_window,
+          "admin-password": check_admin_password, "menu-keys": check_menu_keys, "drag": check_drag, "load": check_load, "window": check_window,
           "scheduler": check_scheduler}
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it

@@ -6,7 +6,8 @@ the log, its reading of the output in use from the log and of the tone's
 length from its header, and its decision whether a tone held, the
 admin-password check's keys, the passwords it draws, its steps through the
 F12 menu and over HTTP and the Pi's own password set back after each of them
-that fails, the arm-boost check's reading and turning of config.txt's boost
+that fails, the menu-keys check's reading of the settings file and previous.cfg, its turns of a value and back,
+and both files put back after a step that fails, the arm-boost check's reading and turning of config.txt's boost
 line, its reading of the ARM's clock from the log, and its config.txt put back
 after a step that fails, the software-download check's reading of the catalog,
 the lookup's answer, the download's state and the tree, and its catalog and
@@ -1717,6 +1718,249 @@ class AdminPasswordCheckTest(MenuWaits):
                     checks.check_admin_password(PI)
                 pressed.assert_not_called()
             self.assertEqual(self.password, ORIGINAL_PASSWORD)
+
+
+# The F12 menu's values MenuKeysTest turns: the Sound panel's Volume, a slider in the settings file, and the Machine
+# panel's Swap, a switch in previous.cfg (checks.MENU_VALUES).
+VOLUME = next(value for value in checks.MENU_VALUES if value.key == "volume")
+SWAP = next(value for value in checks.MENU_VALUES if value.key == "bSwapCmdAlt")
+# The settings file and previous.cfg as MenuKeysTest's stand-in Pi holds them before a turn, and the lines a turn
+# changes: the volume at its lowest end and one step up, Swap off and on, and the i860's thread, which Previous writes
+# as the Pi's cores say at every save of previous.cfg.
+SETTINGS_TEXT = b"scale=100\nvolume=0\n"
+VOLUME_LOWEST = b"volume=0"
+VOLUME_STEPPED = b"volume=10"
+CONFIG_TEXT = b"[Dimension]\nbI860Thread = FALSE\n\n[Keyboard]\nbSwapCmdAlt = FALSE\n"
+SWAP_OFF = b"bSwapCmdAlt = FALSE"
+SWAP_ON = b"bSwapCmdAlt = TRUE"
+I860_SINGLE = b"bI860Thread = FALSE"
+I860_THREAD = b"bI860Thread = TRUE"
+# A line of the settings file the Volume slider does not own, and what a wrong way back makes of it.
+SCALE_LINE = b"scale=100"
+SCALE_CHANGED = b"scale=90"
+
+
+class StandInMenuFiles:
+    """The settings file and previous.cfg of a Pi as testloop.request() reads and writes them, and the F12 menu's keys
+    as checks.turn_value() presses them. FILES holds each file's bytes by its route; a GET gives them, and a POST
+    writes them and is noted in POSTED. Each turn is noted in TURNS by its arrow and handed to TURN, which changes
+    FILES as the menu's save would, with the number of the turn. Each GET first gives the next of PARTS where a turn
+    left some, as a reading while Previous writes the file."""
+
+    def __init__(self, files, turn=None):
+        self.files = dict(files)
+        self.turn = turn
+        self.turns = []
+        self.posted = []
+        self.parts = []
+
+    def request(self, host, path, data=None, method="GET", timeout=None, repeatable=None):
+        """Answers one request for PATH on HOST."""
+        if method == "POST":
+            self.files[path] = bytes(data)
+            self.posted.append(path)
+            return b""
+        return self.parts.pop(0) if self.parts else self.files[path]
+
+    def turn_value(self, host, value, arrow):
+        """Turns VALUE by ARROW, None for a switch."""
+        self.turns.append(arrow)
+        self.turn(self, value, arrow, len(self.turns))
+
+    def change(self, route, old, new):
+        """Replaces OLD by NEW in the file at ROUTE."""
+        self.files[route] = self.files[route].replace(old, new)
+
+
+def slider_turn(files, value, arrow, number):
+    """The Volume slider at its lowest end: Up changes nothing, Down steps it up, and Up after that steps it back."""
+    if arrow == testloop.USAGE_DOWN:
+        files.change(checks.SETTINGS_ROUTE, VOLUME_LOWEST, VOLUME_STEPPED)
+    elif VOLUME_STEPPED in files.files[checks.SETTINGS_ROUTE]:
+        files.change(checks.SETTINGS_ROUTE, VOLUME_STEPPED, VOLUME_LOWEST)
+
+
+def switch_turn(files, value, arrow, number):
+    """The Swap switch turned over at each turn, with the i860's thread written as the Pi's cores say at each save."""
+    text = files.files[checks.EMULATOR_CONFIG_ROUTE]
+    files.change(checks.EMULATOR_CONFIG_ROUTE, *((SWAP_OFF, SWAP_ON) if SWAP_OFF in text else (SWAP_ON, SWAP_OFF)))
+    files.change(checks.EMULATOR_CONFIG_ROUTE, I860_SINGLE, I860_THREAD)
+
+
+class MenuKeysTest(unittest.TestCase):
+    """The menu-keys check reads its files by section and key, turns each value with the keys and back, and puts both
+    files back after it, also where a step failed."""
+
+    def setUp(self):
+        for name, value in (("SAVE_WAIT_SECONDS", QUICK_SECONDS), ("SAVE_POLL_SECONDS", QUICK_POLL_SECONDS)):
+            quick = unittest.mock.patch.object(checks, name, value)
+            quick.start()
+            self.addCleanup(quick.stop)
+
+    def stand_in(self, turn=None):
+        """A StandInMenuFiles holding SETTINGS_TEXT and CONFIG_TEXT whose turns TURN makes, which answers
+        testloop.request() and checks.turn_value() for the rest of the test."""
+        files = StandInMenuFiles({checks.SETTINGS_ROUTE: SETTINGS_TEXT, checks.EMULATOR_CONFIG_ROUTE: CONFIG_TEXT},
+                                 turn)
+        for module, name, stand_in in ((testloop, "request", files.request), (checks, "turn_value", files.turn_value)):
+            patched = unittest.mock.patch.object(module, name, stand_in)
+            patched.start()
+            self.addCleanup(patched.stop)
+        return files
+
+    def test_the_files_are_read_by_section_and_key(self):
+        text = b"top = 1\n[Floppy]\nbWriteProtected0 = TRUE\nno value here\n[Keyboard]\nbSwapCmdAlt=FALSE\n" \
+               b"bSwapCmdAlt = TRUE\n"
+        self.assertEqual(checks.file_values(text), {(None, "top"): "1", ("Floppy", "bWriteProtected0"): "TRUE",
+                                                    ("Keyboard", "bSwapCmdAlt"): "TRUE"})
+        self.assertEqual(checks.value_name("Floppy", "bWriteProtected0"), "[Floppy] bWriteProtected0")
+        self.assertEqual(checks.value_name(None, "volume"), "volume")
+
+    def test_a_shifted_key_is_pressed_with_shift_held(self):
+        with unittest.mock.patch.object(testloop, "key") as pressed, \
+                unittest.mock.patch.object(testloop, "key_with_shift") as shifted:
+            checks.press_keys(PI, [testloop.USAGE_DOWN, checks.SHIFT_TAB, testloop.USAGE_SPACE])
+        self.assertEqual([call.args[1] for call in pressed.call_args_list], [testloop.USAGE_DOWN, testloop.USAGE_SPACE])
+        self.assertEqual([call.args[1] for call in shifted.call_args_list], [testloop.USAGE_TAB])
+
+    def test_an_entry_opens_with_the_downs_that_light_it_and_return(self):
+        self.assertEqual(testloop.keys_to_open(testloop.ENTRY_SOUND),
+                         [testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_SOUND) + [testloop.USAGE_RETURN])
+
+    def test_a_slider_at_its_end_is_stepped_the_other_way_and_back(self):
+        files = self.stand_in(slider_turn)
+        self.assertEqual(checks.check_value(PI, VOLUME), "Sound: volume 0 to 10 and back")
+        self.assertEqual(files.turns, [testloop.USAGE_UP, testloop.USAGE_DOWN, testloop.USAGE_UP])
+        self.assertEqual(files.files[checks.SETTINGS_ROUTE], SETTINGS_TEXT)
+
+    def test_a_switch_is_turned_twice_and_what_the_save_also_wrote_is_named(self):
+        files = self.stand_in(switch_turn)
+        self.assertEqual(checks.check_value(PI, SWAP), "Machine: [Keyboard] bSwapCmdAlt FALSE to TRUE and back, "
+                                                       "the save also wrote [Dimension] bI860Thread")
+        self.assertEqual(files.turns, [None, None])
+
+    def test_a_key_the_file_did_not_hold_is_named_unset_with_the_value_it_came_back_to(self):
+        # As on next5, whose settings file held no timezone before the check (2026-11-26).
+        def turn(files, value, arrow, number):
+            files.files[checks.SETTINGS_ROUTE] = SETTINGS_TEXT + (b"timezone=-60\n" if number == 1 else b"timezone=0\n")
+        self.stand_in(turn)
+        timezone = next(value for value in checks.MENU_VALUES if value.key == "timezone")
+        self.assertEqual(checks.check_value(PI, timezone), "Network: timezone unset to -60 and back to 0")
+
+    def test_a_reading_of_part_of_the_file_is_not_taken(self):
+        # As on next4, where a reading while Previous wrote previous.cfg held its first lines only.
+        def turn(files, value, arrow, number):
+            switch_turn(files, value, arrow, number)
+            files.parts.append(CONFIG_TEXT[:len(CONFIG_TEXT) // 2])
+        self.stand_in(turn)
+        self.assertEqual(checks.check_value(PI, SWAP), "Machine: [Keyboard] bSwapCmdAlt FALSE to TRUE and back, "
+                                                       "the save also wrote [Dimension] bI860Thread")
+
+    def test_a_value_the_keys_do_not_change_fails(self):
+        self.stand_in(lambda files, value, arrow, number: None)
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_value(PI, VOLUME)
+        self.assertIn("left volume at 0", str(raised.exception))
+
+    def test_a_way_back_that_changes_another_key_fails(self):
+        def turn(files, value, arrow, number):
+            slider_turn(files, value, arrow, number)
+            if number == 3:
+                files.change(checks.SETTINGS_ROUTE, SCALE_LINE, SCALE_CHANGED)
+        self.stand_in(turn)
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_value(PI, VOLUME)
+        self.assertIn("also changed scale", str(raised.exception))
+
+    def test_a_way_back_to_another_value_fails(self):
+        def turn(files, value, arrow, number):
+            if arrow == testloop.USAGE_DOWN:
+                files.change(checks.SETTINGS_ROUTE, VOLUME_LOWEST, VOLUME_STEPPED)
+            elif number == 3:
+                files.change(checks.SETTINGS_ROUTE, VOLUME_STEPPED, b"volume=20")
+        self.stand_in(turn)
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_value(PI, VOLUME)
+        self.assertIn("from 0 to 10, and the way back to 20", str(raised.exception))
+
+    def test_write_protection_is_seen_in_the_picture_where_the_floppy_drive_is_not_connected(self):
+        # As on next5 and next500, whose previous.cfg says bDriveConnected0 = FALSE (2026-11-26).
+        floppy = next(value for value in checks.MENU_VALUES if value.kept_with is not None)
+        with unittest.mock.patch.object(checks, "check_value", return_value="file") as by_file, \
+                unittest.mock.patch.object(checks, "check_switch_shows", return_value="picture") as by_picture:
+            self.assertEqual(checks.check_menu_value(PI, floppy, {checks.FLOPPY_CONNECTED: "FALSE"}), "picture")
+            self.assertEqual(checks.check_menu_value(PI, floppy, {}), "picture")
+            self.assertEqual(checks.check_menu_value(PI, floppy, {checks.FLOPPY_CONNECTED: checks.CONFIG_TRUE}), "file")
+            self.assertEqual(checks.check_menu_value(PI, SWAP, {}), "file")
+        by_picture.assert_called_with(PI, floppy)
+        by_file.assert_called_with(PI, SWAP)
+
+    def switch_in_picture(self, shots):
+        """checks.check_switch_shows() on the floppy's MenuValue, with SHOTS as the screenshots in turn and the menu's
+        opening, keys and closing stood in. Returns its result and the keys pressed one by one."""
+        floppy = next(value for value in checks.MENU_VALUES if value.kept_with is not None)
+        with unittest.mock.patch.object(testloop, "screenshot", side_effect=shots), \
+                unittest.mock.patch.object(testloop, "key") as pressed, \
+                unittest.mock.patch.object(checks, "open_menu_alone"), \
+                unittest.mock.patch.object(checks, "press_keys"), \
+                unittest.mock.patch.object(checks, "close_menu"):
+            result = checks.check_switch_shows(PI, floppy)
+        return result, [call.args[1] for call in pressed.call_args_list]
+
+    def test_a_switch_turns_on_and_off_in_the_picture(self):
+        result, pressed = self.switch_in_picture([b"off", b"off", b"on", b"off", b"off"])
+        self.assertEqual(pressed, [testloop.USAGE_SPACE, testloop.USAGE_SPACE])
+        self.assertEqual(result, "Disks: [Floppy] bWriteProtected0 turned on and off in the picture, as "
+                                 "[Floppy] bDriveConnected0 is not TRUE")
+
+    def test_a_switch_that_does_not_turn_back_in_the_picture_fails(self):
+        with self.assertRaisesRegex(checks.CheckFailed, "did not turn back in the picture"):
+            self.switch_in_picture([b"off", b"off", b"on", b"on", b"on"])
+
+    def test_a_file_is_written_back_only_where_it_differs(self):
+        files = self.stand_in()
+        self.assertEqual(checks.file_put_back(PI, checks.SETTINGS_ROUTE, SETTINGS_TEXT, checks.SETTINGS_NAME),
+                         ("previously.cfg is as it was", True))
+        files.change(checks.EMULATOR_CONFIG_ROUTE, I860_SINGLE, I860_THREAD)
+        self.assertEqual(checks.file_put_back(PI, checks.EMULATOR_CONFIG_ROUTE, CONFIG_TEXT,
+                                              checks.EMULATOR_CONFIG_NAME), ("previous.cfg was written back", True))
+        self.assertEqual(files.posted, [checks.EMULATOR_CONFIG_ROUTE])
+        self.assertEqual(files.files[checks.EMULATOR_CONFIG_ROUTE], CONFIG_TEXT)
+
+    def test_the_files_are_put_back_where_a_step_fails(self):
+        files = self.stand_in()
+        originals = dict(files.files)
+
+        def failing(host, value, config):
+            files.change(checks.EMULATOR_CONFIG_ROUTE, I860_SINGLE, I860_THREAD)
+            raise checks.CheckFailed("the Disks panel's keys left the floppy")
+        with unittest.mock.patch.object(checks, "require_nextstep_without_menu"), \
+                unittest.mock.patch.object(testloop, "status", return_value={}), \
+                unittest.mock.patch.object(testloop, "system_state", return_value=next_state()), \
+                unittest.mock.patch.object(checks, "menu_closed", return_value=MENU_CLOSED), \
+                unittest.mock.patch.object(checks, "check_menu_value", failing), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_menu_keys(PI)
+        self.assertEqual(str(raised.exception), "the Disks panel's keys left the floppy; %s; previously.cfg is as it "
+                                                "was, previous.cfg was written back" % MENU_CLOSED)
+        self.assertEqual(files.files, originals)
+
+    def test_a_fault_of_the_check_puts_the_files_back_and_is_raised_as_it_is(self):
+        files = self.stand_in()
+
+        def faulty(host, value, config):
+            files.change(checks.SETTINGS_ROUTE, VOLUME_LOWEST, VOLUME_STEPPED)
+            raise KeyError(CHECK_FAULT)
+        with unittest.mock.patch.object(checks, "require_nextstep_without_menu"), \
+                unittest.mock.patch.object(testloop, "status", return_value={}), \
+                unittest.mock.patch.object(testloop, "system_state", return_value=next_state()), \
+                unittest.mock.patch.object(checks, "menu_closed", return_value=MENU_CLOSED) as closed, \
+                unittest.mock.patch.object(checks, "check_menu_value", faulty), \
+                self.assertRaises(KeyError):
+            checks.check_menu_keys(PI)
+        closed.assert_called_once()
+        self.assertEqual(files.posted, [checks.SETTINGS_ROUTE])
+        self.assertEqual(files.files[checks.SETTINGS_ROUTE], SETTINGS_TEXT)
 
 
 class SchedulerTest(QuickWaits):

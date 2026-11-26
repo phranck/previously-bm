@@ -22,6 +22,7 @@ import unittest
 import unittest.mock
 
 import run
+from testloop import USAGE_DOWN  # (tests/pi, on the path run.py gives it: the key the menu's walk presses)
 
 # A screenshot of three pixels: white, black, white.
 PPM = b"P6\n3 1\n255\n" + bytes((255, 255, 255, 0, 0, 0, 255, 255, 255))
@@ -40,7 +41,7 @@ class HelpersTest(unittest.TestCase):
 
     def test_keys(self):
         """The keys of a path, one after the other."""
-        self.assertEqual(run.keys([(run.USAGE_DOWN, 10), (run.USAGE_RETURN, 20)]),
+        self.assertEqual(run.keys([(USAGE_DOWN, 10), (run.USAGE_RETURN, 20)]),
                          "10 key 81 1\n12 key 81 0\n20 key 40 1\n22 key 40 0\n")
 
     def test_menu_keys(self):
@@ -49,11 +50,11 @@ class HelpersTest(unittest.TestCase):
         after the one before."""
         step = run.MENU_KEY_FRAMES
         self.assertEqual(run.menu_keys(100, run.ENTRY_DISKS, [run.USAGE_TAB]),
-                         run.keys([(run.USAGE_F12, 100), (run.USAGE_DOWN, 100 + step), (run.USAGE_DOWN, 100 + 2 * step),
+                         run.keys([(run.USAGE_F12, 100), (USAGE_DOWN, 100 + step), (USAGE_DOWN, 100 + 2 * step),
                                    (run.USAGE_RETURN, 100 + 3 * step), (run.USAGE_TAB, 100 + 4 * step),
                                    (run.USAGE_F12, 100 + 5 * step)]))
         self.assertEqual(run.menu_keys(100, 0, [], close=False),
-                         run.keys([(run.USAGE_F12, 100), (run.USAGE_DOWN, 100 + step), (run.USAGE_RETURN, 100 + 2 * step)]))
+                         run.keys([(run.USAGE_F12, 100), (USAGE_DOWN, 100 + step), (run.USAGE_RETURN, 100 + 2 * step)]))
 
     def test_picture_size(self):
         """A screenshot's size line, and none for one cut off before it."""

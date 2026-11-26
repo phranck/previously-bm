@@ -118,17 +118,23 @@ USAGE_ONE = 0x1E
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
 DIGITS_ROW = "1234567890"
 
-# The F12 menu's entries the tests open, by their place from the top
-# (kEntries in interface/f12/menu_structure.cpp, which
-# test_the_entries_are_the_menus in testloop_test.py compares them with). A
-# menu opened with no entry lit lights Info at the first Down (downs_to()),
-# and Return opens the entry lit.
+# The F12 menu's entries, by their place from the top (kEntries in
+# interface/f12/menu_structure.cpp, which test_the_entries_are_the_menus in
+# testloop_test.py compares them with). A menu opened with no entry lit
+# lights Info at the first Down (downs_to()), and Return opens the entry lit
+# (keys_to_open()).
+ENTRY_INFO = 0
 ENTRY_DISKS = 1
 ENTRY_MACHINE = 2
 ENTRY_STARTUP = 3
+ENTRY_DISPLAY = 4
 ENTRY_SOUND = 5
+ENTRY_NETWORK = 6
 ENTRY_ADMINISTRATION = 7
 ENTRY_RESTART_NEXT = 8
+ENTRY_RESTART_PREVIOUSLY = 9
+ENTRY_POWER_OFF = 10
+ENTRY_HIDE = 11
 # The Tabs from the Administration panel's first control, Activate Web UI, to
 # its entry New Password, in the order Tab walks the panel's controls
 # (FocusableOf() in interface/f12/menu_input.cpp, kRemoteControl and
@@ -853,6 +859,16 @@ def downs_to(entry):
     interface/f12/menu_input.cpp): one more than its place, as the first
     lights Info (MenuInput::MenuKey() there)."""
     return entry + 1
+
+
+def keys_to_open(entry):
+    """The keys, as USB HID usages in the order they are pressed, that open
+    the F12 menu's entry ENTRY (ENTRY_DISKS and the like) in a menu opened
+    with no entry lit: the Downs that light it (downs_to()) and Return, which
+    opens a panel with the focus on its first control (MenuInput::OpenLit()
+    in interface/f12/menu_input.cpp), asks the question of an entry that
+    restarts or powers off, and closes the menu for Hide."""
+    return [USAGE_DOWN] * downs_to(entry) + [USAGE_RETURN]
 
 
 def typing_usages(text):

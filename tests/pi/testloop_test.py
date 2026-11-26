@@ -124,9 +124,11 @@ ENTRIES_START = "constexpr std::array kEntries{"
 ENTRIES_END = "};"
 ENTRY_LABEL = r'Entry\{\.label = "([^"]+)"'
 # Each of testloop's entries by its name, with the label the menu shows for it.
-ENTRY_LABELS = (("ENTRY_DISKS", "Disks..."), ("ENTRY_MACHINE", "Machine..."), ("ENTRY_STARTUP", "Startup..."),
-                ("ENTRY_SOUND", "Sound..."), ("ENTRY_ADMINISTRATION", "Administration..."),
-                ("ENTRY_RESTART_NEXT", "Restart NeXT"))
+ENTRY_LABELS = (("ENTRY_INFO", "Info..."), ("ENTRY_DISKS", "Disks..."), ("ENTRY_MACHINE", "Machine..."),
+                ("ENTRY_STARTUP", "Startup..."), ("ENTRY_DISPLAY", "Display..."), ("ENTRY_SOUND", "Sound..."),
+                ("ENTRY_NETWORK", "Network..."), ("ENTRY_ADMINISTRATION", "Administration..."),
+                ("ENTRY_RESTART_NEXT", "Restart NeXT"), ("ENTRY_RESTART_PREVIOUSLY", "Restart Previously"),
+                ("ENTRY_POWER_OFF", "Power Off"), ("ENTRY_HIDE", "Hide"))
 # The admin password the password tests give the stand-in admin in place of PASSWORD.
 NEW_PASSWORD = "a new test password"
 # The admin's route that installs a kernel sent as the body of one request,

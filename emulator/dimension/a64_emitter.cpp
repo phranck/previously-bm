@@ -155,6 +155,15 @@ constexpr std::uint32_t Registers(A64Register target, A64Register first, A64Regi
 
 }  // namespace
 
+void A64Emitter::Restart(std::uint32_t *words, std::size_t capacity) {
+  m_pWords = words;
+  m_Capacity = capacity;
+  m_Size = 0;
+  m_Overflowed = false;
+  m_Labels.clear();
+  m_Fixups.clear();
+}
+
 A64Label A64Emitter::NewLabel() {
   m_Labels.push_back(kUnbound);
   return A64Label{.id = m_Labels.size() - 1};

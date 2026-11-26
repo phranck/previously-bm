@@ -126,11 +126,34 @@ void TestOverflow() {
   Check(unbound.Overflowed(), kName, "a label left unbound marks the code overflowed");
 }
 
+/** @brief Checks that an emitter started again forgets the words, the labels, the branches and the overflow of its last use. */
+void TestRestart() {
+  /// The capacity of the buffer the first use overflows: `1` word.
+  constexpr std::size_t kTiny = 1;
+  std::array<std::uint32_t, kTiny> tiny{};
+  A64Emitter emitter{tiny.data(), tiny.size()};
+  emitter.Branch(emitter.NewLabel());
+  emitter.Return();
+  emitter.Finish();
+  std::array<std::uint32_t, kCapacity> words{};
+  emitter.Restart(words.data(), words.size());
+  const bool empty = !emitter.Overflowed() && emitter.Size() == 0;
+  const auto label = emitter.NewLabel();
+  emitter.Bind(label);
+  emitter.BranchIf(A64Condition::kNotEqual, label);  // b.ne .
+  emitter.Finish();
+  const std::vector<std::uint32_t> expected{0x54000001};
+  const std::vector<std::uint32_t> written(words.begin(), words.begin() + static_cast<std::ptrdiff_t>(emitter.Size()));
+  Check(empty && label.id == 0 && !emitter.Overflowed() && written == expected, kName,
+        "an emitter started again writes as a new one, with its labels counted from the first");
+}
+
 }  // namespace
 
 int main() {
   TestInstructions();
   TestBranches();
   TestOverflow();
+  TestRestart();
   return prvsly::test::Finish();
 }

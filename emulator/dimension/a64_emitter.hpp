@@ -60,6 +60,17 @@ public:
    */
   A64Emitter(std::uint32_t *words, std::size_t capacity) : m_pWords(words), m_Capacity(capacity) {}
 
+  /**
+   * @brief Starts again at the start of another buffer, with no word, no label and no branch, as a new emitter would.
+   *
+   * The lists of labels and branches keep the storage they have grown, so an emitter used for one block after another
+   * allocates only while a block needs more labels than any before it.
+   *
+   * @param words The buffer; it outlives this use of the emitter, and nothing else writes it meanwhile.
+   * @param capacity How many words it holds.
+   */
+  void Restart(std::uint32_t *words, std::size_t capacity);
+
   /** @brief How many words have been appended. @return The count, also past the capacity, where nothing was written. */
   [[nodiscard]] std::size_t Size() const { return m_Size; }
   /** @brief Whether an instruction did not fit or a label stayed unbound at `Finish()`. @return `true` then, and the code is not to run. */
@@ -182,8 +193,8 @@ private:
   /** @brief Appends a branch word and notes that it names `label`. @param word The branch with its offset `0`. @param label The label. */
   void BranchTo(std::uint32_t word, A64Label label);
 
-  std::uint32_t *m_pWords;              ///< The buffer; never `nullptr` where the capacity is above `0`.
-  std::size_t m_Capacity;               ///< How many words the buffer holds.
+  std::uint32_t *m_pWords = nullptr;    ///< The buffer; never `nullptr` where the capacity is above `0`; the constructor and `Restart()` set it.
+  std::size_t m_Capacity = 0;           ///< How many words the buffer holds; the constructor and `Restart()` set it.
   std::size_t m_Size = 0;               ///< How many words have been appended; `0` at the start.
   bool m_Overflowed = false;            ///< Whether a word did not fit or a label stayed unbound; `false` at the start.
   std::vector<std::size_t> m_Labels;    ///< Each label's word index, or `kUnbound`; none at the start.

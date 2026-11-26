@@ -40,7 +40,7 @@ float LaidOutWidth(std::span<const MenuEntry> entries) {
   for (const MenuEntry &entry : entries) {
     widest = std::max(widest, TextWidth(entry.text, kEntryStyle) + TextWidth(entry.key, kKeyStyle));
   }
-  const auto around = static_cast<float>(kSides * (kit::kEntryInset + kit::kFrameLine));
+  const auto around = static_cast<float>(kit::kEntryInsetStart + kit::kEntryInsetEnd + (kSides * kit::kFrameLine));
   return std::max(static_cast<float>(kit::kMenuWidthMin), widest + around);
 }
 
@@ -69,9 +69,9 @@ std::uint32_t WordsColor(EntryState state) {
  */
 void DrawTitleBar(Canvas &canvas, const Rect &bar, std::string_view title) {
   canvas.Fill(bar, Color565(kit::kBlack));
-  const auto room = static_cast<float>(bar.width - (kSides * kit::kEntryInset));
+  const auto room = static_cast<float>(bar.width - kit::kEntryInsetStart - kit::kEntryInsetEnd);
   const std::size_t fitting = FittingBytes(title, kTitleStyle, room);
-  const TextOrigin origin{.column = static_cast<float>(bar.left + kit::kEntryInset),
+  const TextOrigin origin{.column = static_cast<float>(bar.left + kit::kEntryInsetStart),
                           .row = BaselineRow({.top = static_cast<float>(bar.top), .height = kit::kRow}, kTitleStyle)};
   const float drawn = DrawText(canvas, origin, title.substr(0, fitting), kTitleStyle);
   if (fitting < title.size()) {
@@ -114,9 +114,9 @@ void DrawEntry(Canvas &canvas, const EntryPlace &place, const MenuEntry &entry) 
   const TextStyle words{.weight = kEntryStyle.weight, .size = kEntryStyle.size, .color = color};
   const TextStyle key{.weight = kKeyStyle.weight, .size = kKeyStyle.size, .color = color};
   const int baseline = BaselineRow({.top = line_top, .height = kit::kLine}, words);
-  DrawText(canvas, {.column = static_cast<float>(row.left + kit::kEntryInset), .row = baseline}, entry.text, words);
+  DrawText(canvas, {.column = static_cast<float>(row.left + kit::kEntryInsetStart), .row = baseline}, entry.text, words);
   if (!entry.key.empty()) {
-    const float column = place.right - static_cast<float>(kit::kEntryInset) - TextWidth(entry.key, key);
+    const float column = place.right - static_cast<float>(kit::kEntryInsetEnd) - TextWidth(entry.key, key);
     DrawText(canvas, {.column = column, .row = BaselineRow({.top = line_top, .height = kit::kLine}, key)}, entry.key, key);
   }
 }

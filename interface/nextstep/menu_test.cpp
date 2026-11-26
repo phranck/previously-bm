@@ -70,7 +70,7 @@ void TestSize() {
                                             {.text = "Ethernet Connected"}}};
   Check(MenuWidth(kWorkspace) == kit::kMenuWidthMin && MenuHeight(kWorkspace) == 82, kName,
         "short entries keep the least width, and three entries and the title are 82 rows with the frame");
-  Check(MenuWidth(kWide) == 209, kName, "a wide entry's words and shortcut make it 209, as WebKit's 209.344 drawn");
+  Check(MenuWidth(kWide) == 206, kName, "a wide entry's words and shortcut make it 206, as WebKit's 206.344 drawn");
 }
 
 void TestRows() {
@@ -99,17 +99,17 @@ void TestText() {
   const int first = title + kit::kRow;
   const prvsly::nextstep::testing::Ink caption = screen.InkIn({.left = inner, .top = title, .width = kit::kMenuWidthMin - 2, .height = kit::kRow},
                                            Color565(kit::kBlack), Color565(kit::kWhite));
-  Check(caption.top == title + kTitleCapitalTop && caption.bottom == title + kTitleCapitalBottom && caption.left >= inner + kit::kEntryInset,
+  Check(caption.top == title + kTitleCapitalTop && caption.bottom == title + kTitleCapitalBottom && caption.left >= inner + kit::kEntryInsetStart,
         kName, "the title stands on the row WebKit sets it on, its inset in");
   const prvsly::nextstep::testing::Ink words = screen.InkIn({.left = inner, .top = first + 1, .width = 60, .height = kit::kRow - 3},
                                          Color565(kit::kLight), Color565(kit::kBlack));
-  Check(words.top == first + kEntryCapitalTop && words.bottom == first + kEntryCapitalBottom && words.left >= inner + kit::kEntryInset,
+  Check(words.top == first + kEntryCapitalTop && words.bottom == first + kEntryCapitalBottom && words.left >= inner + kit::kEntryInsetStart,
         kName, "an entry's words stand where WebKit sets them");
   const int second = first + kit::kRow;
   const int inner_right = kLeft + kit::kMenuWidthMin - kit::kFrameLine;
   const prvsly::nextstep::testing::Ink key = screen.InkIn({.left = inner_right - 20, .top = second + 1, .width = 20, .height = kit::kRow - 3},
                                        Color565(kit::kLight), Color565(kit::kBlack));
-  Check(key.right < inner_right - kit::kEntryInset && key.right >= inner_right - kit::kEntryInset - 2, kName,
+  Check(key.right < inner_right - kit::kEntryInsetEnd && key.right >= inner_right - kit::kEntryInsetEnd - 2, kName,
         "a shortcut stands at the right, its inset in");
 }
 
@@ -120,7 +120,9 @@ void TestStates() {
   const int first = kTop + kit::kFrameLine + kit::kRow;
   const prvsly::nextstep::testing::Ink lit = screen.InkIn({.left = inner, .top = first + 1, .width = 60, .height = kit::kRow - 3},
                                        Color565(kit::kBlack), Color565(kit::kWhite));
-  Check(screen.At(inner + 100, first + 5) == Color565(kit::kBlack) && lit.top == first + kEntryCapitalTop, kName,
+  // The lit row's last column inside the frame, clear of its words.
+  const int inner_last = inner + kit::kMenuWidthMin - (2 * kit::kFrameLine) - 1;
+  Check(screen.At(inner_last, first + 5) == Color565(kit::kBlack) && lit.top == first + kEntryCapitalTop, kName,
         "a lit entry is white words on black");
   const prvsly::nextstep::testing::Ink disabled = screen.InkIn({.left = inner, .top = first + kit::kRow + 1, .width = 60, .height = kit::kRow - 3},
                                           Color565(kit::kLight), Color565(kit::kDark));
@@ -136,8 +138,8 @@ void TestLongTitle() {
   const int title = kTop + kit::kFrameLine;
   const prvsly::nextstep::testing::Ink caption = screen.InkIn({.left = inner, .top = title, .width = kit::kMenuWidthMin - 2, .height = kit::kRow},
                                            Color565(kit::kBlack), Color565(kit::kWhite));
-  Check(caption.right < kLeft + kit::kMenuWidthMin - kit::kFrameLine - kit::kEntryInset &&
-            caption.right > kLeft + kit::kMenuWidthMin - kit::kFrameLine - (2 * kit::kEntryInset) - 4,
+  Check(caption.right < kLeft + kit::kMenuWidthMin - kit::kFrameLine - kit::kEntryInsetEnd &&
+            caption.right > kLeft + kit::kMenuWidthMin - kit::kFrameLine - kit::kEntryInsetEnd - kit::kEntryInsetStart - 4,
         kName, "a title too long for the bar is cut short with an ellipsis, inside its inset");
 }
 

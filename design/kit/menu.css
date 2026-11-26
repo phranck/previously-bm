@@ -6,12 +6,11 @@
 nx-menu {
   position: absolute;
   display: block;
-  /* As wide as its longest entry, and never narrower than the original's own
-     menu (--menu-width-min). NeXTSTEP's menus were the width of what was in
-     them: the Workspace's holds ten entries and Preferences' five, and
-     neither wraps. An entry that wraps writes its second line over the next
-     one, which is what a fixed width does the first time a wording runs
-     long. */
+  /* As wide as its longest entry with NeXTSTEP's margins, and never narrower
+     than the Workspace menu (--menu-width-min). NeXTSTEP's menus are the
+     width of what is in them, so none wraps. An entry that wraps writes its
+     second line over the next one, which is what a fixed width does the first
+     time a wording runs long. */
   min-width: var(--menu-width-min);
   width: max-content;
   z-index: 60;
@@ -24,7 +23,7 @@ nx-menu-item {
   height: var(--row);
   display: flex;
   align-items: center;
-  padding: 0 var(--entry-inset);
+  padding: 0 var(--entry-inset-end) 0 var(--entry-inset-start);
 }
 
 nx-menu .title {
@@ -41,7 +40,7 @@ nx-menu .title {
   text-overflow: ellipsis;
   display: block;
   line-height: var(--row);
-  padding: 0 var(--entry-inset);
+  padding: 0 var(--entry-inset-end) 0 var(--entry-inset-start);
   /* And it has no say in how wide the menu is. A title is the name of a
      thing, which can be any length, while the entries are what the menu is
      for. Zero takes it out of the width the entries decide, and the minimum

@@ -3663,14 +3663,22 @@ class CardHoldTest(unittest.TestCase):
         with self.assertRaises(testloop.Refused):
             checks.taken_hold(PI)
 
+    # The address PI answers at in check(), a second one its name resolves to: `10.0.0.104` on the admin's port.
+    ANSWERING_ADDRESS = ("10.0.0.104", testloop.DEFAULT_ADMIN_PORT)
+
     def check(self, replies):
-        """check_card_hold() where every hold is TEST_HOLD, its read waited TAKEN_READ_SECONDS, and ping printed
-        REPLIES."""
+        """check_card_hold() where PI answers at ANSWERING_ADDRESS, every hold is TEST_HOLD, its read waited
+        TAKEN_READ_SECONDS, and ping printed REPLIES. The stand-in for Pinger is kept in self.pinger_class."""
         pinger = unittest.mock.MagicMock()
         pinger.__enter__.return_value.wait_for.return_value = replies
-        with unittest.mock.patch.object(checks, "Pinger", return_value=pinger), \
+        with unittest.mock.patch.object(checks, "Pinger", return_value=pinger) as self.pinger_class, \
+                unittest.mock.patch.object(testloop, "answering_address", return_value=self.ANSWERING_ADDRESS), \
                 unittest.mock.patch.object(checks, "taken_hold", return_value=(TEST_HOLD, TAKEN_READ_SECONDS)):
             return checks.check_card_hold(PI)
+
+    def test_ping_goes_to_the_address_the_admin_answers_at(self):
+        self.check(ping_series())
+        self.pinger_class.assert_called_once_with(self.ANSWERING_ADDRESS[0])
 
     def test_replies_that_keep_coming_hold_and_give_the_line(self):
         self.assertEqual(self.check(ping_series(longest=LONGEST_TRIP)),

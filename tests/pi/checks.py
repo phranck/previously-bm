@@ -2457,12 +2457,13 @@ def check_card_hold(host):
     """HOST pinged from the Mac every PING_INTERVAL_SECONDS (Pinger) while its emulator core holds the card
     CARD_HOLD_ROUNDS times for CARD_HOLD_MS (taken_hold()): over the holds, the longest gap between two replies has to
     stay under REPLY_GAP_MS_MAX and no ping may be lost (hold_pings()). The pings go through PING_PROGRAM, and the
-    requests through testloop's. The line gives the holds, how long the reads waited, the longest gap, the longest
+    requests through testloop's. Ping takes the address the admin answers at (testloop.answering_address()), because a
+    name that resolves to several addresses leaves ping on the first, which need not answer. The line gives the holds, how long the reads waited, the longest gap, the longest
     round trip and the pings lost: `5 holds of 2000 ms, read waited 2.01 to 2.04 s, longest reply gap 12 ms, longest
     RTT 9 ms, 0 lost`. Raises CheckFailed with that text where the gap or a loss does not hold, and where a hold is not
     taken or ping does not answer."""
     holds, waits = [], []
-    with Pinger(testloop.split_port(host)[0]) as pinger:
+    with Pinger(testloop.answering_address(host)[0]) as pinger:
         pinger.wait_for(bool, "%s answered no ping" % host)
         for _ in range(CARD_HOLD_ROUNDS):
             hold, waited = taken_hold(host)

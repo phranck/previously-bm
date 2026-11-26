@@ -162,6 +162,12 @@ TONE_LINES = {True: NEXT_TONE_LINE, False: TEST_TONE_LINE}
 # header does not give.
 TONE_LENGTH_DEFINITION = "inline constexpr unsigned kToneSeconds = %d;\n"
 HEADER_TONE_SECONDS = 7
+# The kiosk's age after which a NeXT counts as started, and NeXTSTEP's wait to switch itself off, as their headers
+# define them (interface/admin-emulator/kiosk.hpp, core/next/next_shutdown.hpp), and the numbers the tests write.
+KIOSK_DEFINITION = "inline constexpr std::uint32_t kBootedAfterSeconds = %d;\n"
+SHUTDOWN_DEFINITION = "  static constexpr double kWaitSeconds = %.1f;\n"
+HEADER_BOOTED_AFTER_SECONDS = 90
+HEADER_SHUTDOWN_SECONDS = 45.5
 # What ToneHeldTest gives require_tone_held(): a tone's length, a picture's seconds after Space within it and how far a
 # late one lies past it, the pixels the pointer changed, and a folder for the pictures, which the failures name. The
 # pixels and their box are those the check by hand on next5 found on 2026-11-18 (#163).
@@ -618,10 +624,7 @@ class ToneLogTest(unittest.TestCase):
     def test_the_length_is_the_one_the_header_defines(self):
         self.assertGreater(checks.tone_seconds(), 0)
         with tempfile.TemporaryDirectory() as root:
-            header = os.path.join(root, checks.TONE_HEADER)
-            os.makedirs(os.path.dirname(header))
-            with open(header, "w", encoding="utf-8") as header_file:
-                header_file.write(TONE_LENGTH_DEFINITION % HEADER_TONE_SECONDS)
+            write_header(root, checks.TONE_HEADER, TONE_LENGTH_DEFINITION % HEADER_TONE_SECONDS)
             self.assertEqual(checks.tone_seconds(root), HEADER_TONE_SECONDS)
 
     def test_a_header_that_is_missing_or_defines_no_length_fails(self):
@@ -629,12 +632,45 @@ class ToneLogTest(unittest.TestCase):
             with self.assertRaises(checks.CheckFailed) as raised:
                 checks.tone_seconds(root)
             self.assertIn("could not be read", str(raised.exception))
-            header = os.path.join(root, checks.TONE_HEADER)
-            os.makedirs(os.path.dirname(header))
-            with open(header, "w", encoding="utf-8") as header_file:
-                header_file.write(log_text(OTHER_LINE))
+            write_header(root, checks.TONE_HEADER, log_text(OTHER_LINE))
             with self.assertRaises(checks.CheckFailed) as raised:
                 checks.tone_seconds(root)
+            self.assertIn("does not define", str(raised.exception))
+
+
+def write_header(root, header, text):
+    """Writes TEXT as HEADER under ROOT, its folders made first."""
+    path = os.path.join(root, header)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as header_file:
+        header_file.write(text)
+
+
+class HeaderNumberTest(unittest.TestCase):
+    """The numbers header_number() and power_off_answer_seconds() read from a tree's headers."""
+
+    def test_an_unsigned_and_a_double_are_read(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_header(root, checks.KIOSK_HEADER, KIOSK_DEFINITION % HEADER_BOOTED_AFTER_SECONDS)
+            write_header(root, checks.NEXT_SHUTDOWN_HEADER, SHUTDOWN_DEFINITION % HEADER_SHUTDOWN_SECONDS)
+            self.assertEqual(checks.header_number(checks.KIOSK_HEADER, checks.BOOTED_AFTER_NAME, root),
+                             HEADER_BOOTED_AFTER_SECONDS)
+            self.assertEqual(checks.header_number(checks.NEXT_SHUTDOWN_HEADER, checks.SHUTDOWN_WAIT_NAME, root),
+                             HEADER_SHUTDOWN_SECONDS)
+
+    def test_the_poweroff_wait_is_both_numbers_and_the_margin(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_header(root, checks.KIOSK_HEADER, KIOSK_DEFINITION % HEADER_BOOTED_AFTER_SECONDS)
+            write_header(root, checks.NEXT_SHUTDOWN_HEADER, SHUTDOWN_DEFINITION % HEADER_SHUTDOWN_SECONDS)
+            self.assertEqual(checks.power_off_answer_seconds(root), HEADER_BOOTED_AFTER_SECONDS
+                             + HEADER_SHUTDOWN_SECONDS + checks.POWER_OFF_ANSWER_MARGIN_SECONDS)
+
+    def test_a_name_that_only_begins_the_same_is_not_read(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_header(root, checks.KIOSK_HEADER, KIOSK_DEFINITION.replace(
+                checks.BOOTED_AFTER_NAME, checks.BOOTED_AFTER_NAME + "Max") % HEADER_BOOTED_AFTER_SECONDS)
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.header_number(checks.KIOSK_HEADER, checks.BOOTED_AFTER_NAME, root)
             self.assertIn("does not define", str(raised.exception))
 
 
@@ -2299,8 +2335,9 @@ class StandInPowerPi:
     and goes silent. A Pi that RESTARTS answers again with BOOT_AFTER_POWER_OFF after SILENT_ASKS_BEFORE_RESTART
     silent asks; any other answers with RESTORED_BOOT only once the check asked for its power to be restored by hand
     (checks.note() with POWER_RESTORE_REQUEST_FORMAT), and stays silent for RESTORED_BOOT None. Its log is LOG's lines.
-    STEPS lists the routes asked, the reads of the log and the wait for the Workspace in order, and RESTORE_ASKED
-    whether the hand step was asked for."""
+    STEPS lists the routes asked, the reads of the log and the wait for the Workspace in order, RESTORE_ASKED whether
+    the hand step was asked for, and ANSWER_SECONDS how long the poweroff request was given for its answer, None before
+    it."""
 
     def __init__(self, answer=None, restarts=False, restored_boot=BOOT_AFTER_POWER_OFF, log=None, state=None):
         self.answer = POWER_OFF_ANSWER if answer is None else answer
@@ -2312,6 +2349,7 @@ class StandInPowerPi:
         self.restore_asked = False
         self.status_asks = 0
         self.silent_asks = 0
+        self.answer_seconds = None
 
     def request(self, host, path, data=None, method="GET", timeout=None, repeatable=None, answer_seconds=None):
         """testloop.request(): the structured state, the status and the poweroff answer."""
@@ -2321,6 +2359,7 @@ class StandInPowerPi:
         if path == testloop.STATUS_ROUTE:
             return json.dumps({checks.BOOT_MEMBER: BOOT_BEFORE_POWER_OFF}).encode("utf-8")
         if path == checks.POWER_OFF_ROUTE:
+            self.answer_seconds = answer_seconds
             return json.dumps(self.answer).encode("utf-8")
         raise AssertionError("an unexpected request for %s" % path)
 
@@ -2388,6 +2427,13 @@ class PowerOffCheckTest(QuickWaits):
         self.assertTrue(pi.restore_asked)
         self.assertEqual(pi.steps, [testloop.SYSTEM_STATE_ROUTE, testloop.STATUS_ROUTE, checks.POWER_OFF_ROUTE,
                                     LOG_READ_STEP, WORKSPACE_WAIT])
+
+    def test_the_answer_may_take_the_kiosks_wait_for_a_young_next_and_the_shutdown(self):
+        pi = StandInPowerPi()
+        self.run_check(pi)
+        booted_after = checks.header_number(checks.KIOSK_HEADER, checks.BOOTED_AFTER_NAME)
+        shutdown = checks.header_number(checks.NEXT_SHUTDOWN_HEADER, checks.SHUTDOWN_WAIT_NAME)
+        self.assertGreater(pi.answer_seconds, booted_after + shutdown)
 
     def test_no_request_is_sent_without_the_workspace(self):
         pi = StandInPowerPi(state=POWER_PANEL)

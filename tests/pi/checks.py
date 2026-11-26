@@ -439,10 +439,19 @@ POWER_OFF_ACTION = "poweroff"
 ACTION_MEMBER = "action"
 # The member of the admin's status that names the Pi's boot, a new one at every start (testloop.wait_for_new_boot()).
 BOOT_MEMBER = "boot"
-# How long the poweroff request may take to be answered, and the longest a read of it may wait, in seconds: `150`. The
-# admin answers only once NeXTSTEP has shut down, which it has up to `120` for (NextShutdown::kWaitSeconds in
-# core/next/next_shutdown.hpp), and sends nothing before.
-POWER_OFF_ANSWER_SECONDS = 150
+# The headers the poweroff check reads its answer's wait from, relative to the repository's root
+# (power_off_answer_seconds()). The admin answers the poweroff request only once NeXTSTEP has shut down, and sends
+# nothing before (Kiosk::Stop() in interface/admin-emulator/kiosk.cpp). Before the power key it waits for a NeXT younger
+# than kBootedAfterSeconds in KIOSK_HEADER until its screen stands still, which a blinking text cursor on the Workspace
+# never lets happen. After the key NeXTSTEP has kWaitSeconds in NEXT_SHUTDOWN_HEADER to switch itself off, which the
+# kiosk takes as its kShutdownSeconds.
+KIOSK_HEADER = os.path.join("interface", "admin-emulator", "kiosk.hpp")
+BOOTED_AFTER_NAME = "kBootedAfterSeconds"
+NEXT_SHUTDOWN_HEADER = os.path.join("core", "next", "next_shutdown.hpp")
+SHUTDOWN_WAIT_NAME = "kWaitSeconds"
+# What the poweroff request's wait adds to those two, in seconds: `30`, for the screenshots the kiosk takes between its
+# looks at the screen, the Power panel it answers every few seconds, and the answer's way to the check.
+POWER_OFF_ANSWER_MARGIN_SECONDS = 30
 # How long the Pi may still answer after the poweroff answer, in seconds: `30`. The admin acts once the client has
 # closed its end (Server::Linger() in interface/admin-frame/server.cpp), and the kernel writes its log out before it
 # switches the Pi off (Kernel::PowerOff() in boards/raspberry-pi/kernel/pi_kernel.cpp).
@@ -561,11 +570,15 @@ TONES = (Tone("Play NeXT Tone", testloop.TABS_TO_NEXT_TONE, True),
 # menu keeps its pointer inside its picture (Pointer::MoveTo() in interface/f12/menu_pointer.cpp), so the picture's
 # right edge never stops the move to the right.
 TONE_MOVE_UNITS = 120
-# The header that defines the tone's length in seconds, relative to the repository's root, and how it defines it:
-# `inline constexpr unsigned kToneSeconds = SECONDS;` (emulator/previous/sound/test_tone.hpp). tone_seconds() reads it,
-# so the tone check gives a tone as long as a kernel built from this tree plays it.
+# The header that defines the tone's length in seconds, relative to the repository's root, and the constant's name
+# there (emulator/previous/sound/test_tone.hpp). tone_seconds() reads it, so the tone check gives a tone as long as a
+# kernel built from this tree plays it.
 TONE_HEADER = os.path.join("emulator", "previous", "sound", "test_tone.hpp")
-TONE_SECONDS_DEFINITION = re.compile(r"inline constexpr unsigned kToneSeconds = (\d+);")
+TONE_SECONDS_NAME = "kToneSeconds"
+# How a header defines a number the checks read (header_number()), with the constant's name in place of `%s`:
+# `constexpr`, its type, the name and the number, such as `inline constexpr unsigned kToneSeconds = 3;` or `static
+# constexpr double kWaitSeconds = 120.0;`. Group 1 is the number.
+HEADER_NUMBER_FORMAT = r"\bconstexpr\s+[\w:]+\s+%s\s*=\s*(\d+(?:\.\d+)?)\s*;"
 # The line the sound logs as a tone begins, after the kernel's source name, with the rate the tone is made at, and with
 # ` (the NeXT's way)` for Play NeXT Tone (prvsly_next_sound_test_tone() in emulator/previous/sound/sound_calls.cpp):
 # `prvsly: sound: test tone, 440 Hz at 48000 Hz`. Group 1 is the rate, and group 2 the NeXT's way, None without it.
@@ -1581,21 +1594,38 @@ def bring_back(host, folder, bar, ratios, moved_from):
         drag(host, *return_units(remaining, ratios))
 
 
+# The numbers a kernel built from this tree has.
+
+def header_number(header, name, root=testloop.ROOT):
+    """The number the constant NAME has as HEADER under ROOT, the repository's root by default, defines it
+    (HEADER_NUMBER_FORMAT), as a float. Raises CheckFailed where the header cannot be read or does not define NAME so."""
+    path = os.path.join(root, header)
+    definition = re.compile(HEADER_NUMBER_FORMAT % re.escape(name))
+    try:
+        with open(path, encoding="utf-8") as text:
+            found = definition.search(text.read())
+    except OSError as error:
+        raise CheckFailed("%s could not be read from %s: %s" % (name, path, error)) from error
+    if found is None:
+        raise CheckFailed("%s does not define %s as `%s`" % (path, name, definition.pattern))
+    return float(found.group(1))
+
+
+def power_off_answer_seconds(root=testloop.ROOT):
+    """How long the poweroff request may take to be answered, and the longest a read of it may wait, in seconds: the
+    kiosk's wait for a NeXT younger than BOOTED_AFTER_NAME, NeXTSTEP's SHUTDOWN_WAIT_NAME to switch itself off, both
+    from their headers under ROOT (header_number()), and POWER_OFF_ANSWER_MARGIN_SECONDS. Raises CheckFailed where a
+    header does not define its number."""
+    return (header_number(KIOSK_HEADER, BOOTED_AFTER_NAME, root)
+            + header_number(NEXT_SHUTDOWN_HEADER, SHUTDOWN_WAIT_NAME, root) + POWER_OFF_ANSWER_MARGIN_SECONDS)
+
+
 # The tones of the F12 menu's Sound panel.
 
 def tone_seconds(root=testloop.ROOT):
-    """How long a tone plays, in whole seconds: kToneSeconds as TONE_HEADER under ROOT, the repository's root by
-    default, defines it (TONE_SECONDS_DEFINITION). Raises CheckFailed where the header cannot be read or does not define
-    it so."""
-    path = os.path.join(root, TONE_HEADER)
-    try:
-        with open(path, encoding="utf-8") as header:
-            found = TONE_SECONDS_DEFINITION.search(header.read())
-    except OSError as error:
-        raise CheckFailed("the tone's length could not be read from %s: %s" % (path, error)) from error
-    if found is None:
-        raise CheckFailed("%s does not define the tone's length as `%s`" % (path, TONE_SECONDS_DEFINITION.pattern))
-    return int(found.group(1))
+    """How long a tone plays, in whole seconds: TONE_SECONDS_NAME as TONE_HEADER under ROOT, the repository's root by
+    default, defines it (header_number()). Raises CheckFailed where the header cannot be read or does not define it."""
+    return int(header_number(TONE_HEADER, TONE_SECONDS_NAME, root))
 
 
 def tone_lines(log, next_way):
@@ -2388,9 +2418,10 @@ def check_poweroff(host, who):
     if not workspace_shown(testloop.system_state(host)):
         raise CheckFailed("the Workspace is not on the screen")
     boot_before = testloop.status(host).get(BOOT_MEMBER)
+    answer_seconds = power_off_answer_seconds()
     sent = time.monotonic()
-    body = testloop.request(host, POWER_OFF_ROUTE, b"", "POST", timeout=POWER_OFF_ANSWER_SECONDS, repeatable=False,
-                            answer_seconds=POWER_OFF_ANSWER_SECONDS)
+    body = testloop.request(host, POWER_OFF_ROUTE, b"", "POST", timeout=answer_seconds, repeatable=False,
+                            answer_seconds=answer_seconds)
     answered = time.monotonic() - sent
     if not accepted_power_off(body):
         raise CheckFailed("the poweroff answer does not say the Pi switches off: %s"

@@ -525,6 +525,9 @@ START_STEP = "start"
 # The name of the network check, as the folder that keeps the Pi's log after it failed names it (saved_evidence()):
 # `network`.
 NETWORK_STEP = "network"
+# The name of the system-fetch check, as the folder that keeps the Pi's log of a failed start from the fetched disk
+# names it (saved_evidence()): `system-fetch`.
+SYSTEM_FETCH_STEP = "system-fetch"
 # The name of the tone check, as the folder that keeps its pictures names it (FOLDER_PREFIX_FORMAT): `tone`.
 TONE_STEP = "tone"
 
@@ -673,6 +676,11 @@ UNPACK_BYTES_PER_SECOND_LEAST = 524288
 
 class CheckFailed(testloop.TestLoopError):
     """A check whose result does not hold, with what it found."""
+
+
+class EvidenceKept(CheckFailed):
+    """A check that failed after it kept the Pi's state and log itself (saved_evidence()) and then changed the Pi, so
+    its message says where they are, and after_failed_start() keeps none of the changed Pi beside them."""
 
 
 def note(text):
@@ -2573,8 +2581,9 @@ def check_system_fetch(host, who):
     Pi restarted and the disk deleted (fetched_system_restored()), and the NeXT has to show its Workspace. The line
     names the fetch, the start and the restore.
 
-    Where a step fails, the Pi is put back the same way before the failure is raised, and run_check() brings the NeXT
-    back to its Workspace. An error of any other kind is raised as it is once the Pi is put back."""
+    Where a step fails, the Pi's state and log are kept as the failure left them (saved_evidence()), the Pi is put back
+    the same way, and the failure is raised as EvidenceKept, naming where they are; run_check() brings the NeXT back to
+    its Workspace. An error of any other kind is raised as it is once the Pi is put back."""
     wait_for_workspace(host, who)
     setup = setup_state(host)
     if FETCH_JOB not in setup.get(CAPABILITIES_MEMBER, {}).get(SETUP_CAPABILITY, []):
@@ -2593,8 +2602,10 @@ def check_system_fetch(host, who):
     try:
         started = fetched_and_started(host, who, system)
     except testloop.TestLoopError as failure:
+        # The restore restarts the Pi into the disk it booted before, so what the NeXT did on the fetched disk is kept first.
+        evidence = saved_evidence(host, SYSTEM_FETCH_STEP)
         restored = fetched_system_restored(host, who, system, config, commit)[0]
-        raise CheckFailed("%s; %s" % (failure, "; ".join(restored))) from failure
+        raise EvidenceKept("%s; %s; %s" % (failure, evidence, "; ".join(restored))) from failure
     except Exception:
         # A fault of the check itself still leaves the Pi with the disk it booted and without the fetched one.
         fetched_system_restored(host, who, system, config, commit)
@@ -2687,7 +2698,10 @@ def after_failed_start(host, who, name, failure):
     """What the failure FAILURE, a testloop.TestLoopError, of the check or step NAME that shut NeXTSTEP down on HOST or
     started the NeXT there says: its own message, where HOST's system state and log since its start are kept (saved_evidence()), and how the
     NeXT came back to its Workspace for WHO's lease (recovered()). The log is read first, so it holds the failed start
-    and not the NeXT's start afterwards."""
+    and not the NeXT's start afterwards. An EvidenceKept failure names the state and log it kept before it changed the
+    Pi, so none are kept again."""
+    if isinstance(failure, EvidenceKept):
+        return "%s; %s" % (failure, recovered(host, who))
     return "%s; %s; %s" % (failure, saved_evidence(host, name), recovered(host, who))
 
 

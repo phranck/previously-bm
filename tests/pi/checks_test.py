@@ -1303,6 +1303,30 @@ class SystemFetchCheckTest(unittest.TestCase):
         self.assertNotIn(checks.BOOT_DISK_ROUTE, self.admin.requests)
         self.assertNotIn("restart %s" % PI_COMMIT, self.steps)
 
+    def test_a_start_that_fails_keeps_the_state_of_the_fetched_disk_before_the_pi_is_put_back(self):
+        kept = []
+
+        def keep(host, name):
+            """Stands in for checks.saved_evidence(): notes NAME and the previous.cfg the Pi holds at that moment."""
+            kept.append((name, self.admin.config))
+            return "kept"
+
+        def fail_to_start(host, who):
+            """Stands in for checks.start_next(): the NeXT never shows its Workspace."""
+            raise checks.CheckFailed("no Workspace")
+
+        with unittest.mock.patch.object(checks, "saved_evidence", keep), \
+                unittest.mock.patch.object(checks, "start_next", fail_to_start):
+            with self.assertRaises(checks.EvidenceKept) as raised:
+                checks.check_system_fetch(PI, SESSION)
+            self.assertEqual(kept, [(checks.SYSTEM_FETCH_STEP, BOOTING_CONFIG)])
+            self.assertIn("no Workspace; kept; ", str(raised.exception))
+            self.assertEqual(self.admin.config, EMULATOR_CONFIG)
+            with unittest.mock.patch.object(checks, "recovered", lambda host, who: "back"):
+                self.assertEqual(checks.after_failed_start(PI, SESSION, "system-fetch", raised.exception),
+                                 "%s; back" % raised.exception)
+            self.assertEqual(len(kept), 1)
+
     def test_a_disk_the_card_will_not_delete_fails_the_check(self):
         self.admin.removal_status = 503
         with self.assertRaises(checks.CheckFailed) as raised:

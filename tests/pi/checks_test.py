@@ -2492,6 +2492,205 @@ class AcceptedPowerOffTest(unittest.TestCase):
                 self.assertFalse(checks.accepted_power_off(body))
 
 
+# The count a stand-in Pi of StartGuardCheckTest's limit leaves the admin off at, and the seconds its boot with the
+# admin off runs: `2` and `0`, so a stand-in's silence of any length is long enough.
+GUARD_LIMIT = 2
+GUARD_PROOF_SECONDS = 0
+# What StartGuardCheckTest's stand-ins note among the steps besides the routes: a wait for a new boot.
+NEW_BOOT_WAIT = "new boot"
+# The silent asks a stand-in Pi of StartGuardCheckTest answers None to in its boot with the admin off: `3`.
+OFF_BOOT_SILENT_ASKS = 3
+# A start's banner (testloop.START_BANNER_MARK) in a stand-in Pi's log.
+GUARD_BANNER = logged("prvsly", "Previously 0.9.0 (abc1234, test build)")
+# What the start-guard check looks for in a boot with the admin left off after GUARD_LIMIT starts, in order, and the
+# lines that boot logs, which hold them.
+OFF_BOOT_TEXTS = [checks.ADMIN_LEFT_OFF_FORMAT % GUARD_LIMIT, checks.OFF_BOOT_CLEARED_FORMAT % GUARD_PROOF_SECONDS,
+                  checks.OFF_BOOT_RESTART_LINE]
+OFF_BOOT_LINES = [logged("admin", OFF_BOOT_TEXTS[0] + "; it starts again at the next boot"),
+                  logged("admin", OFF_BOOT_TEXTS[1] + ": it starts again at the next boot"),
+                  logged("admin", OFF_BOOT_TEXTS[2])]
+
+
+def guard_log(off_boot_lines):
+    """A Pi's log of a boot with the admin off whose lines are OFF_BOOT_LINES, between the banners of the boot before it
+    and the boot after it, as one text with a line end after every line."""
+    return "\n".join([GUARD_BANNER, logged("admin", "HTTP admin listening on port 8810"), GUARD_BANNER]
+                     + off_boot_lines + [GUARD_BANNER]) + "\n"
+
+
+class StandInGuardPi:
+    """A Pi as the start-guard check meets it: the structured state says STATE, its status names the boot it runs, and
+    the restart that keeps the count answers COUNTS in turn, each restart one boot further. Once it answered a count at
+    GUARD_LIMIT or above, its status answers None OFF_BOOT_SILENT_ASKS times and then the boot after the off boot,
+    AFTER_OFF_BOOT, which stays None for none. Its current log is LOG and its older log OLDER. STEPS lists the routes
+    asked and the waits in order."""
+
+    def __init__(self, counts=(0, 1, 2), state=None, log=None, older="", after_off_boot="boot-after-off"):
+        self.counts = list(counts)
+        self.state = WORKSPACE if state is None else state
+        self.log = guard_log(OFF_BOOT_LINES) if log is None else log
+        self.older = older
+        self.after_off_boot = after_off_boot
+        self.boot = 0
+        self.off = False
+        self.silent_asks = 0
+        self.steps = []
+
+    def request(self, host, path, data=None, method="GET", timeout=None, repeatable=None, answer_seconds=None):
+        """testloop.request(): the structured state, the status, and the next count of COUNTS for the restart."""
+        self.steps.append(path)
+        if path == testloop.SYSTEM_STATE_ROUTE:
+            return json.dumps(self.state).encode("utf-8")
+        if path == testloop.STATUS_ROUTE:
+            return json.dumps({checks.BOOT_MEMBER: "boot-%d" % self.boot}).encode("utf-8")
+        if path == checks.KEEPING_STARTS_ROUTE:
+            if repeatable is not False:
+                raise AssertionError("the restart that keeps the count is sent as repeatable")
+            starts = self.counts.pop(0)
+            self.off = isinstance(starts, int) and starts >= GUARD_LIMIT
+            return json.dumps({checks.STARTS_MEMBER: starts}).encode("utf-8")
+        raise AssertionError("an unexpected request for %s" % path)
+
+    def wait_for_new_boot(self, host, boot_before):
+        """testloop.wait_for_new_boot(): the Pi's next boot, noted among the steps."""
+        if boot_before != "boot-%d" % self.boot:
+            raise AssertionError("the wait for a new boot names %s, not the boot before the restart" % boot_before)
+        self.steps.append(NEW_BOOT_WAIT)
+        self.boot += 1
+
+    def status_once(self, host):
+        """testloop.status_once(): None for OFF_BOOT_SILENT_ASKS asks of the off boot, then AFTER_OFF_BOOT."""
+        if not self.off:
+            raise AssertionError("the status is asked once at a time before the boot with the admin off")
+        self.silent_asks += 1
+        if self.silent_asks <= OFF_BOOT_SILENT_ASKS or self.after_off_boot is None:
+            return None
+        return {checks.BOOT_MEMBER: self.after_off_boot}
+
+    def read_log(self, host):
+        """testloop.read_log(): LOG."""
+        self.steps.append(LOG_READ_STEP)
+        return self.log
+
+    def read_older_log(self, host):
+        """testloop.read_older_log(): OLDER."""
+        return self.older
+
+    def wait_for_workspace(self, host, who):
+        """checks.wait_for_workspace(): noted among the steps."""
+        self.steps.append(WORKSPACE_WAIT)
+
+
+class StartGuardCheckTest(QuickWaits):
+    """The start-guard check against a StandInGuardPi, with its limit GUARD_LIMIT, its off boot GUARD_PROOF_SECONDS
+    long, and its wait for the off boot shortened to QUICK_SECONDS."""
+
+    def setUp(self):
+        super().setUp()
+        for module, name, value in ((checks, "start_guard_numbers", lambda: (GUARD_LIMIT, GUARD_PROOF_SECONDS)),
+                                    (checks, "power_off_answer_seconds", lambda: 0),
+                                    (testloop, "RESTART_WAIT_SECONDS", QUICK_SECONDS)):
+            quick = unittest.mock.patch.object(module, name, value)
+            quick.start()
+            self.addCleanup(quick.stop)
+
+    def run_check(self, pi):
+        """check_start_guard() on PI, a StandInGuardPi, for SESSION; returns its line."""
+        with contextlib.ExitStack() as stack:
+            for module, name in ((testloop, "request"), (testloop, "status_once"), (testloop, "read_log"),
+                                 (testloop, "read_older_log"), (testloop, "wait_for_new_boot"),
+                                 (checks, "wait_for_workspace")):
+                stack.enter_context(unittest.mock.patch.object(module, name, getattr(pi, name)))
+            stack.enter_context(unittest.mock.patch.object(testloop, "system_state",
+                                                           lambda host: json.loads(pi.request(
+                                                               host, testloop.SYSTEM_STATE_ROUTE))))
+            stack.enter_context(unittest.mock.patch.object(testloop, "status",
+                                                           lambda host: json.loads(pi.request(
+                                                               host, testloop.STATUS_ROUTE))))
+            return checks.check_start_guard(PI, SESSION)
+
+    def failure(self, pi):
+        """The message check_start_guard() fails with on PI."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.run_check(pi)
+        return str(raised.exception)
+
+    def test_counts_up_to_the_limit_then_an_off_boot_then_the_workspace_hold(self):
+        pi = StandInGuardPi()
+        line = self.run_check(pi)
+        self.assertIn("the count kept at 0, 1, 2 through 3 restarts", line)
+        self.assertIn("left off after 2 starts", line)
+        restart = [testloop.STATUS_ROUTE, checks.KEEPING_STARTS_ROUTE]
+        self.assertEqual(pi.steps, [testloop.SYSTEM_STATE_ROUTE] + restart + [NEW_BOOT_WAIT, WORKSPACE_WAIT]
+                         + restart + [NEW_BOOT_WAIT, WORKSPACE_WAIT] + restart + [LOG_READ_STEP, WORKSPACE_WAIT])
+
+    def test_a_pi_whose_count_starts_at_one_needs_one_restart_less(self):
+        line = self.run_check(StandInGuardPi(counts=(1, 2)))
+        self.assertIn("the count kept at 1, 2 through 2 restarts", line)
+
+    def test_no_restart_is_asked_for_without_the_workspace(self):
+        pi = StandInGuardPi(state=POWER_PANEL)
+        self.assertEqual(self.failure(pi), "the Workspace is not on the screen")
+        self.assertEqual(pi.steps, [testloop.SYSTEM_STATE_ROUTE])
+
+    def test_a_count_that_went_back_to_none_before_a_restart_fails_at_once(self):
+        pi = StandInGuardPi(counts=(0, 1, 1))
+        self.assertIn("was 1 at the boot after a restart that kept 1, not 2", self.failure(pi))
+        self.assertEqual(pi.steps.count(checks.KEEPING_STARTS_ROUTE), 3)
+        self.assertEqual(pi.silent_asks, 0)
+
+    def test_an_answer_without_a_count_fails(self):
+        pi = StandInGuardPi(counts=("two",))
+        self.assertIn("answered no count", self.failure(pi))
+
+    def test_a_pi_that_answers_again_too_soon_fails(self):
+        pi = StandInGuardPi()
+        with unittest.mock.patch.object(checks, "start_guard_numbers", lambda: (GUARD_LIMIT, 3600)):
+            self.assertIn("so its admin was not left off", self.failure(pi))
+        self.assertNotIn(LOG_READ_STEP, pi.steps)
+
+    def test_a_pi_that_does_not_come_back_fails_at_the_deadline(self):
+        pi = StandInGuardPi(after_off_boot=None)
+        self.assertIn("did not answer with a new boot within", self.failure(pi))
+        self.assertNotIn(LOG_READ_STEP, pi.steps)
+
+    def test_a_log_without_a_line_of_the_off_boot_fails_and_names_it(self):
+        for missing in range(len(OFF_BOOT_LINES)):
+            with self.subTest(missing=missing):
+                lines = OFF_BOOT_LINES[:missing] + OFF_BOOT_LINES[missing + 1:]
+                pi = StandInGuardPi(log=guard_log(lines))
+                self.assertIn("does not hold %r" % OFF_BOOT_TEXTS[missing], self.failure(pi))
+                self.assertEqual(pi.steps[-1], LOG_READ_STEP)
+
+    def test_the_off_boot_is_read_across_both_logs(self):
+        whole = guard_log(OFF_BOOT_LINES)
+        cut = whole.index(OFF_BOOT_LINES[1])
+        self.run_check(StandInGuardPi(log=whole[cut:], older=whole[:cut]))
+
+
+class PreviousStartTextTest(unittest.TestCase):
+    """The text of the start before the last that previous_start_text() finds in the two logs."""
+
+    def test_the_lines_between_the_last_two_banners(self):
+        self.assertEqual(checks.previous_start_text(guard_log(["a", "b"]), ""), "%s\na\nb\n" % GUARD_BANNER)
+
+    def test_fewer_than_two_banners_fail(self):
+        for current, older in (("", ""), (GUARD_BANNER + "\nx\n", "")):
+            with self.subTest(current=current):
+                with self.assertRaises(checks.CheckFailed):
+                    checks.previous_start_text(current, older)
+
+
+class StartGuardNumbersTest(unittest.TestCase):
+    """The start guard's numbers as this tree's header defines them."""
+
+    def test_the_limit_is_a_count_and_the_proof_is_seconds(self):
+        limit, proof = checks.start_guard_numbers()
+        self.assertIsInstance(limit, int)
+        self.assertGreater(limit, 0)
+        self.assertGreater(proof, 0)
+
+
 # What NetworkTest's stand-in for checks.saved_evidence() says, as the clause a failure of the network check ends with.
 KEPT_LOG_CLAUSE = "the Pi's log since its start in /kept/log.txt"
 

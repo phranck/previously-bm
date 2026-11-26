@@ -7,7 +7,7 @@ after each start of a series where one is asked for.
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
 order. network, tone, admin-password, menu-keys, card-hold, listed-files,
 machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch,
-admin-client and poweroff run only where they are named:
+admin-client, poweroff and start-guard run only where they are named:
 network is for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
 saves a value of each panel of the F12 menu for a while, card-hold has the
@@ -20,9 +20,10 @@ arm-boost changes config.txt and starts the Pi twice, software-download fetches
 a CD image from archive.org, several hundred MB, and deletes it again,
 system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
 from it, and deletes it again, admin-client removes the admin's password, starts
-the NeXT again and locks this Mac out of the admin for five minutes, and
-poweroff switches the Pi off, which somebody at the Pi has to switch on again by
-hand.
+the NeXT again and locks this Mac out of the admin for five minutes, poweroff
+switches the Pi off, which somebody at the Pi has to switch on again by hand,
+and start-guard starts the Pi up to four times and leaves its admin off for five
+minutes.
 
     network    the log since the Pi's start holding the line that says the Pi
                answers to its name and the line that says its clock is set
@@ -142,6 +143,16 @@ hand.
                power by hand, which it waits two hours for, its log has to
                show that the client took the answer before the kernel
                switched the Pi off, and the Workspace has to show again
+    start-guard
+               the admin's start counter on a test build: the Pi restarted
+               with the count kept, each time from its Workspace, until the
+               count reaches kStartsLimit, the count one higher at every
+               restart; the Pi then has to stay silent for kProofSeconds or
+               longer, as its admin is left off, and answer again with a new
+               boot, its log of that boot has to say that the admin was left
+               off, that the count was cleared after kProofSeconds and that
+               the test build restarted the Pi, and the Workspace has to show
+               again
     scheduler  the yields, sleeps and waits for a set event Circle's
                scheduler took from a core other than 0 since the Pi started,
                which have to be none, with the first of them as the Pi's log
@@ -256,18 +267,19 @@ import client_test  # noqa: E402 - importable only once the line above has put t
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
               "listed-files", "machine-roms", "restart", "address", "utcp", "arm-boost", "software-download",
-              "system-fetch", "admin-client", "poweroff", "scheduler")
+              "system-fetch", "admin-client", "poweroff", "start-guard", "scheduler")
 # The checks that run where none is named: all but network, tone, admin-password, menu-keys, card-hold, listed-files,
-# machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch, admin-client and poweroff. tone
-# plays sound on the Pi, admin-password changes the admin's password for a while, menu-keys changes and saves a value
-# of each panel of the F12 menu for a while, card-hold has the emulator's core hold the card for seconds while it pings
-# the Pi, listed-files rewrites the files the admin uploads and puts them back, machine-roms changes the machine in
-# previous.cfg and puts the file back, address changes the settings file and starts the Pi three times, utcp turns the
-# UTCP routes off for a while, arm-boost changes config.txt and starts the Pi twice, software-download fetches a CD
-# image of several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from
-# it, admin-client removes the admin's password, starts the NeXT again and locks this Mac out of the admin for five
-# minutes, and poweroff switches the Pi off until its power is restored by hand, so each runs only where somebody asks
-# for it.
+# machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch, admin-client, poweroff and
+# start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while, menu-keys changes
+# and saves a value of each panel of the F12 menu for a while, card-hold has the emulator's core hold the card for
+# seconds while it pings the Pi, listed-files rewrites the files the admin uploads and puts them back, machine-roms
+# changes the machine in previous.cfg and puts the file back, address changes the settings file and starts the Pi three
+# times, utcp turns the UTCP routes off for a while, arm-boost changes config.txt and starts the Pi twice,
+# software-download fetches a CD image of several hundred MB from archive.org, system-fetch fetches a disk system from
+# there and starts the NeXT from it, admin-client removes the admin's password, starts the NeXT again and locks this
+# Mac out of the admin for five minutes, poweroff switches the Pi off until its power is restored by hand, and
+# start-guard starts the Pi up to four times and leaves its admin off for five minutes, so each runs only where
+# somebody asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -513,6 +525,25 @@ POWER_RESTORE_WAIT_SECONDS = 7200
 # What the poweroff check asks of whoever comes by the Pi, with the Pi's name.
 POWER_RESTORE_REQUEST_FORMAT = ("%s is switched off: restore its power by hand, a Pi 4 B's plug pulled and plugged "
                                 "again, a Pi 5's or Pi 500's power button or key pressed")
+
+# The start-guard check's route, a test build's session route with no body that answers the admin's count of starts in
+# STARTS_MEMBER and restarts the Pi as testloop.REBOOT_ROUTE does, NeXTSTEP shut down first, with the count kept
+# through the restart (kPathRestartKeepingStarts and kKeyStarts in interface/admin-test/test_routes.cpp).
+KEEPING_STARTS_ROUTE = "/api/test/restart-keeping-starts"
+STARTS_MEMBER = "starts"
+# The header that defines the start guard's numbers, relative to the repository's root, and their names
+# (start_guard_numbers()): the count at which the kernel leaves the admin off, and the seconds after which a boot with
+# the admin off clears it.
+START_GUARD_HEADER = os.path.join("interface", "admin-frame", "start_guard.hpp")
+STARTS_LIMIT_NAME = "kStartsLimit"
+PROOF_SECONDS_NAME = "kProofSeconds"
+# The lines a boot with the admin left off logs, in order: the kernel's as it leaves the admin off, with the count it
+# read (StartAdminServer() in boards/raspberry-pi/admin/admin_start.cpp), and AdminOffTask's once it cleared the count
+# after kProofSeconds, with those seconds, and as a test build restarts the Pi (AdminOffTask::Run() in
+# boards/raspberry-pi/admin/admin_task.cpp).
+ADMIN_LEFT_OFF_FORMAT = "Left off after %d starts that did not last"
+OFF_BOOT_CLEARED_FORMAT = "The Pi ran %d s with the admin off"
+OFF_BOOT_RESTART_LINE = "A test build restarts the Pi, so its admin answers again"
 # The kernel's line just before it switches the Pi off (Kernel::PowerOff() in boards/raspberry-pi/kernel/pi_kernel.cpp).
 POWERING_OFF_MESSAGE = "Powering off"
 # How long the menu and tone checks wait for the F12 menu to show and to close, in seconds: `120`.
@@ -2970,6 +3001,130 @@ def check_poweroff(host, who):
                time.monotonic() - started))
 
 
+def start_guard_numbers(root=testloop.ROOT):
+    """The start guard's numbers as START_GUARD_HEADER under ROOT, the repository's root by default, defines them
+    (header_number()): the count of starts at which the kernel leaves the admin off (STARTS_LIMIT_NAME), as an int, and
+    the seconds after which a boot with the admin off clears it (PROOF_SECONDS_NAME). Raises CheckFailed where the
+    header does not define one of them."""
+    return (int(header_number(START_GUARD_HEADER, STARTS_LIMIT_NAME, root)),
+            header_number(START_GUARD_HEADER, PROOF_SECONDS_NAME, root))
+
+
+def restart_keeping_starts(host):
+    """Asks HOST's admin to restart the Pi with its count of starts kept (KEEPING_STARTS_ROUTE) and returns the count it
+    answers, which the next boot reads. The request is sent once, as a second one would restart the Pi again. Raises
+    CheckFailed where the answer holds no count, and testloop.Refused where the admin refuses the request, as a
+    release's admin, which has no such route, does."""
+    body = testloop.request(host, KEEPING_STARTS_ROUTE, b"", "POST", repeatable=False)
+    try:
+        starts = json.loads(body).get(STARTS_MEMBER)
+    except (ValueError, TypeError, AttributeError):
+        starts = None
+    if not isinstance(starts, int) or isinstance(starts, bool):
+        raise CheckFailed("the restart that keeps the count of starts answered no count: %s"
+                          % body.decode("utf-8", "replace"))
+    return starts
+
+
+def previous_start_text(current, older):
+    """The text of the start before the last in the logs CURRENT, the file the kernel writes now, and OLDER, the file
+    before it ("" for none): from the line of its banner (testloop.START_BANNER_MARK) up to the line of the last
+    start's banner. The kernel renames a full log and begins an empty one, so the two are read as one text, OLDER
+    first. Raises CheckFailed where they hold the banners of fewer than two starts."""
+    text = older + current
+    last = text.rfind(testloop.START_BANNER_MARK)
+    before = text.rfind(testloop.START_BANNER_MARK, 0, last) if last >= 0 else -1
+    if before < 0:
+        raise CheckFailed('the logs do not hold the banners of two starts ("%s")' % testloop.START_BANNER_MARK)
+    return text[text.rfind("\n", 0, before) + 1:text.rfind("\n", 0, last) + 1]
+
+
+def wait_through_off_boot(host, boot_before, proof_seconds):
+    """Waits until HOST answers its status (testloop.status_once()) with a boot other than BOOT_BEFORE, the boot that
+    asked for the restart into a boot with the admin off, asked every testloop.STATUS_POLL_SECONDS, and returns the
+    seconds it was silent before. It answers with BOOT_BEFORE while NeXTSTEP shuts down, and such an answer starts the
+    silence anew. The wait takes PROOF_SECONDS, the off boot's run until it clears the count, and twice the longest a
+    shutdown of NeXTSTEP takes (power_off_answer_seconds()), one before the restart into the off boot and one before
+    the off boot's own restart, and testloop.RESTART_WAIT_SECONDS for the Pi to answer after that.
+
+    Raises CheckFailed where HOST answers with a new boot after fewer than PROOF_SECONDS silent, as a Pi whose admin was
+    not left off does, and where it does not answer with a new boot within the wait."""
+    started = time.monotonic()
+    deadline = started + proof_seconds + 2 * power_off_answer_seconds() + testloop.RESTART_WAIT_SECONDS
+    silent_since = None
+    while time.monotonic() < deadline:
+        answer = testloop.status_once(host)
+        now = time.monotonic()
+        if answer is None:
+            silent_since = now if silent_since is None else silent_since
+        elif answer.get(BOOT_MEMBER) == boot_before:
+            silent_since = None
+        else:
+            silent = 0 if silent_since is None else now - silent_since
+            if silent < proof_seconds:
+                raise CheckFailed("%s answered again with boot %s after %d s silent, fewer than the %d s a boot with "
+                                  "the admin off runs, so its admin was not left off"
+                                  % (host, answer.get(BOOT_MEMBER), silent, proof_seconds))
+            return silent
+        time.sleep(testloop.STATUS_POLL_SECONDS)
+    raise CheckFailed("%s did not answer with a new boot within %d s of the restart into a boot with the admin off"
+                      % (host, deadline - started))
+
+
+def require_off_boot_log(host, starts, proof_seconds):
+    """Raises CheckFailed unless HOST's log of the start before the last (previous_start_text() over
+    testloop.read_log() and testloop.read_older_log()) holds, in this order, the kernel's line that it left the admin
+    off after STARTS starts (ADMIN_LEFT_OFF_FORMAT), AdminOffTask's line that it cleared the count after PROOF_SECONDS
+    (OFF_BOOT_CLEARED_FORMAT), and its line that the test build restarts the Pi (OFF_BOOT_RESTART_LINE). The failure
+    names the first line that is missing."""
+    text = previous_start_text(testloop.read_log(host), testloop.read_older_log(host))
+    position = 0
+    for line in (ADMIN_LEFT_OFF_FORMAT % starts, OFF_BOOT_CLEARED_FORMAT % proof_seconds, OFF_BOOT_RESTART_LINE):
+        found = text.find(line, position)
+        if found < 0:
+            raise CheckFailed("the log of the boot with the admin off does not hold %r after the lines before it"
+                              % line)
+        position = found + len(line)
+
+
+def check_start_guard(host, who):
+    """The admin's start counter (START_GUARD_HEADER) on a test build, with the NeXT at its Workspace: the Pi restarted
+    with the count kept (restart_keeping_starts()), each time from its Workspace (wait_for_workspace()), until the count
+    answered reaches the limit (start_guard_numbers()), each count one higher than the one before, as each boot counts
+    its start; the Pi then silent for the seconds a boot with the admin off runs before it clears the count, and
+    answering again with a new boot (wait_through_off_boot()); its log of the off boot (require_off_boot_log()); and the
+    Workspace again. A count that is not one higher means a boot ran long enough to prove itself before its restart.
+    Every wait but the last keeps WHO's lease, and the count is none again at the end.
+
+    Raises CheckFailed before the first restart where the structured state does not say the NeXT runs with its
+    Workspace (workspace_shown()), and where any step does not hold."""
+    if not workspace_shown(testloop.system_state(host)):
+        raise CheckFailed("the Workspace is not on the screen")
+    limit, proof_seconds = start_guard_numbers()
+    counts = []
+    with lease_kept(host, who):
+        while True:
+            boot_before = testloop.status(host).get(BOOT_MEMBER)
+            starts = restart_keeping_starts(host)
+            if counts and starts != counts[-1] + 1:
+                raise CheckFailed("the count of starts was %d at the boot after a restart that kept %d, not %d, so a "
+                                  "boot ran %d s and proved itself before its restart"
+                                  % (starts, counts[-1], counts[-1] + 1, proof_seconds))
+            counts.append(starts)
+            if starts >= limit:
+                break
+            testloop.wait_for_new_boot(host, boot_before)
+            wait_for_workspace(host, who)
+        silent = wait_through_off_boot(host, boot_before, proof_seconds)
+    require_off_boot_log(host, starts, proof_seconds)
+    started = time.monotonic()
+    wait_for_workspace(host, who)
+    return ("the count kept at %s through %d restarts, the admin left off at the boot after, silent %d s, the log shows "
+            "it left off after %d starts, the count cleared after %d s and the Pi restarted, Workspace %d s after the "
+            "Pi answered again" % (", ".join(str(count) for count in counts), len(counts), silent, starts,
+                                   proof_seconds, time.monotonic() - started))
+
+
 def with_setting(text, key, value):
     """TEXT, the bytes of the settings file (SETTINGS_ROUTE), with KEY set to VALUE: every line that sets KEY left out,
     as ReadSettingsFile() in core/settings/settings_table.cpp reads a line, its key without the spaces and tabs around
@@ -4202,7 +4357,7 @@ CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "t
 SESSION_CHECKS = {"restart": check_restart, "address": check_address, "utcp": check_utcp,
                   "arm-boost": check_arm_boost, "software-download": check_software_download,
                   "system-fetch": check_system_fetch, "admin-client": check_admin_client,
-                  "poweroff": check_poweroff}
+                  "poweroff": check_poweroff, "start-guard": check_start_guard}
 
 
 def chosen_checks(names):

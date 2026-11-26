@@ -47,6 +47,7 @@ import itertools
 import json
 import math
 import os
+import re
 import shutil
 import socket
 import tempfile
@@ -113,6 +114,23 @@ LATE_SECONDS = 1.0
 PI = "next4"
 SESSION = "checks-test-session"
 PI_MODEL = "Raspberry Pi 4"
+# Models the status names: one with a fan connector, and two without one whose names start as one with it does
+# (testloop.FAN_CONNECTOR_MODELS).
+FAN_MODEL = "Raspberry Pi 5"
+NO_FAN_MODEL = "Raspberry Pi 500"
+NO_FAN_LITE_MODEL = "Raspberry Pi CM5 Lite"
+# What a stand-in for the menu check's Cooling panel says, as the end of the check's line.
+COOLING_CLAUSE = "no Cooling... on a %s" % PI_MODEL
+# The header that defines the settings, and the fan's macros there with the value checks.py gives each.
+SETTINGS_HEADER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "settings", "settings.h")
+FAN_DEFINITIONS = (("PRVSLY_SETTING_FAN", '"%s"' % checks.FAN_SETTING),
+                   ("PRVSLY_FAN_INTERVAL", '"%s"' % checks.FAN_INTERVAL),
+                   ("PRVSLY_FAN_CONTINUOUS", '"%s"' % checks.FAN_CONTINUOUS),
+                   ("PRVSLY_SETTING_FAN_ON_TEMP", '"%s"' % checks.FAN_ON_TEMP_SETTING),
+                   ("PRVSLY_FAN_ON_TEMP_MIN", str(checks.FAN_ON_TEMP_MIN)),
+                   ("PRVSLY_FAN_ON_TEMP_MAX", str(checks.FAN_ON_TEMP_MAX)),
+                   ("PRVSLY_FAN_ON_TEMP_STEP", str(checks.FAN_ON_TEMP_STEP)),
+                   ("PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT", str(checks.FAN_ON_TEMP_DEFAULT)))
 # The kernel's file the Pi 4 loads, and one it does not, as a scratch series named one.
 LOADED_KERNEL = "previously-pi4.img"
 UNLOADED_KERNEL = "div2.img"
@@ -577,10 +595,11 @@ class MenuTest(MenuWaits):
     def test_the_check_opens_and_closes_the_menu_with_one_f12_each(self):
         self.admin([next_state(), next_state(menu=True), next_state(menu=False)])
         with unittest.mock.patch.object(testloop, "key") as pressed, \
-                unittest.mock.patch.object(checks, "read_cores", return_value=[0.0, 100.0]):
+                unittest.mock.patch.object(checks, "read_cores", return_value=[0.0, 100.0]), \
+                unittest.mock.patch.object(checks, "cooling_text", return_value=COOLING_CLAUSE):
             text = checks.check_menu(PI)
         self.assertEqual([call.args[1] for call in pressed.call_args_list], [testloop.USAGE_F12] * 2)
-        self.assertEqual(text, "open: cores 0.0 100.0; closed: cores 0.0 100.0")
+        self.assertEqual(text, "open: cores 0.0 100.0; closed: cores 0.0 100.0; %s" % COOLING_CLAUSE)
 
     def test_the_check_presses_nothing_where_the_next_does_not_run_in_nextstep(self):
         for state in (next_state(menu=True), SWITCHED_OFF):
@@ -589,6 +608,130 @@ class MenuTest(MenuWaits):
                 with self.assertRaises(checks.CheckFailed):
                     checks.check_menu(PI)
                 pressed.assert_not_called()
+
+
+class FanSettingsTest(unittest.TestCase):
+    """The menu check reads the fan's settings from the settings file as the Cooling panel shows them, turns them one
+    step, and knows the keys between two of them; its settings and values are the ones settings.h defines."""
+
+    def test_no_settings_are_the_defaults(self):
+        self.assertEqual(checks.shown_fan(b"# Previously\r\nadmin=1\r\n"),
+                         checks.Fan(checks.FAN_INTERVAL, checks.FAN_ON_TEMP_DEFAULT))
+
+    def test_the_file_s_settings_are_shown_at_the_nearer_step(self):
+        cases = {b"fan=continuous\r\nfan_on_temp=75\r\n": checks.Fan(checks.FAN_CONTINUOUS, 75),
+                 b" fan = continuous \nfan_on_temp=62\n": checks.Fan(checks.FAN_CONTINUOUS, 60),
+                 b"fan=interval\r\nfan_on_temp=63": checks.Fan(checks.FAN_INTERVAL, 65),
+                 b"fan=fast\r\nfan_on_temp=85\r\n": checks.Fan(checks.FAN_INTERVAL, checks.FAN_ON_TEMP_DEFAULT),
+                 b"fan_on_temp=+70\r\n": checks.Fan(checks.FAN_INTERVAL, checks.FAN_ON_TEMP_DEFAULT),
+                 b"fan=continuous\r\n#fan=interval\r\nfan=interval\r\nfan=continuous\r\n":
+                     checks.Fan(checks.FAN_CONTINUOUS, checks.FAN_ON_TEMP_DEFAULT)}
+        for text, fan in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(checks.shown_fan(text), fan)
+
+    def test_a_turn_takes_the_other_mode_and_the_next_temperature(self):
+        self.assertEqual(checks.turned_fan(checks.Fan(checks.FAN_INTERVAL, 60)), checks.Fan(checks.FAN_CONTINUOUS, 65))
+        self.assertEqual(checks.turned_fan(checks.Fan(checks.FAN_CONTINUOUS, checks.FAN_ON_TEMP_MAX)),
+                         checks.Fan(checks.FAN_INTERVAL, checks.FAN_ON_TEMP_MAX - checks.FAN_ON_TEMP_STEP))
+
+    def test_the_keys_choose_the_mode_tab_to_the_slider_and_step_it(self):
+        interval, continuous = checks.Fan(checks.FAN_INTERVAL, 60), checks.Fan(checks.FAN_CONTINUOUS, 70)
+        self.assertEqual(checks.keys_to_fan(interval, continuous),
+                         [testloop.USAGE_DOWN, testloop.USAGE_TAB, testloop.USAGE_RIGHT, testloop.USAGE_RIGHT])
+        self.assertEqual(checks.keys_to_fan(continuous, interval),
+                         [testloop.USAGE_UP, testloop.USAGE_TAB, testloop.USAGE_LEFT, testloop.USAGE_LEFT])
+
+    def test_the_keys_to_cooling_go_up_from_hide_and_open_it(self):
+        self.assertEqual(checks.keys_to_cooling(),
+                         [testloop.USAGE_UP] * testloop.UPS_TO_COOLING + [testloop.USAGE_RETURN])
+
+    def test_the_settings_are_the_headers(self):
+        with open(SETTINGS_HEADER, encoding="utf-8") as header:
+            text = header.read()
+        for macro, value in FAN_DEFINITIONS:
+            with self.subTest(macro=macro):
+                found = re.search(r"#define %s (\S+)" % macro, text)
+                self.assertIsNotNone(found, "%s is defined in %s" % (macro, SETTINGS_HEADER))
+                self.assertEqual(found.group(1), value)
+
+
+class CoolingTest(unittest.TestCase):
+    """The menu check's Cooling panel: turned one step and back on a board with a fan connector, left alone on any
+    other, and the Pi's own settings file put back in every case. The Pi is played by stand-ins: turn_fan() returns the
+    next of TURNED, and the settings route returns ORIGINAL."""
+
+    ORIGINAL = b"admin=1\r\n"
+    TURNED = b"admin=1\r\nfan=continuous\r\nfan_on_temp=65\r\n"
+    BACK = b"admin=1\r\nfan=interval\r\nfan_on_temp=60\r\n"
+
+    def setUp(self):
+        self.calls = []
+        self.model = FAN_MODEL
+        self.files = [self.TURNED, self.BACK]
+
+        def request(host, path, data=None, method="GET", **options):
+            self.calls.append((method, path, data))
+            return b"{}" if method == "POST" else self.ORIGINAL
+
+        def turn_fan(host, usages):
+            self.calls.append(("turn", usages))
+            turned = self.files.pop(0)
+            if isinstance(turned, Exception):
+                raise turned
+            return turned
+
+        for module, name, value in (
+                (testloop, "request", request),
+                (testloop, "status", lambda host: {"model": self.model}),
+                (checks, "turn_fan", turn_fan),
+                (checks, "menu_closed", lambda host: "the F12 menu was closed"),
+                (checks, "note", lambda text: None)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def turns(self):
+        """The keys of each turn, in their order."""
+        return [call[1] for call in self.calls if call[0] == "turn"]
+
+    def test_a_fan_board_turns_the_settings_one_step_and_back(self):
+        text = checks.cooling_text(PI)
+        self.assertEqual(text, "Cooling... on a %s set fan=continuous fan_on_temp=65 and fan=interval fan_on_temp=60 "
+                               "again" % FAN_MODEL)
+        default, turned = checks.Fan(checks.FAN_INTERVAL, 60), checks.Fan(checks.FAN_CONTINUOUS, 65)
+        self.assertEqual(self.turns(), [checks.keys_to_fan(default, turned), checks.keys_to_fan(turned, default)])
+        self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
+
+    def test_a_setting_the_file_does_not_say_fails_and_the_file_goes_back(self):
+        self.files = [self.BACK, self.BACK]
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.cooling_text(PI)
+        self.assertIn("rather than fan=continuous fan_on_temp=65", str(raised.exception))
+        self.assertIn("the F12 menu was closed", str(raised.exception))
+        self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
+
+    def test_a_step_that_fails_closes_the_menu_and_the_file_goes_back(self):
+        self.files = [testloop.TestLoopError("the F12 menu did not close")]
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.cooling_text(PI)
+        self.assertIn("did not close; the F12 menu was closed", str(raised.exception))
+        self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
+
+    def test_a_board_without_a_fan_connector_keeps_the_mode(self):
+        for model in (NO_FAN_MODEL, NO_FAN_LITE_MODEL):
+            self.model, self.files, self.calls = model, [self.ORIGINAL], []
+            with self.subTest(model=model):
+                self.assertEqual(checks.cooling_text(PI), "no Cooling... on a %s" % model)
+                self.assertEqual(self.turns(), [[testloop.USAGE_DOWN]])
+                self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
+
+    def test_a_board_without_a_fan_connector_whose_mode_turns_fails(self):
+        self.model, self.files = NO_FAN_MODEL, [self.TURNED]
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.cooling_text(PI)
+        self.assertIn("has no fan connector", str(raised.exception))
+        self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
 
 
 class ToneKeysTest(unittest.TestCase):

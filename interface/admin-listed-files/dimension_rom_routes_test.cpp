@@ -136,16 +136,15 @@ void TestBusyAndAccess() {
   for (prvsly::admin::ListedFileBody &body : held) {
     body.opened.body->Release();
   }
-  std::array<prvsly::admin::JsonBody *, prvsly::admin::kJsonBodiesMax> json_held{};
-  for (prvsly::admin::JsonBody *&body : json_held) {
-    body = rig.bodies.Take();
-    static_cast<void>(body->Begin());
+  std::array<prvsly::admin::JsonBodies::Lease *, prvsly::admin::kJsonBodiesMax> json_held{};
+  for (prvsly::admin::JsonBodies::Lease *&lease : json_held) {
+    lease = rig.bodies.Take();
   }
   const RigSent json_busy = rig.Get(kMetadata);
   Check(json_busy.reply.status == 503 && ReasonOf(json_busy) == prvsly::admin::kReasonBodiesBusy && json_busy.source_body.empty(),
         kName, "with every JSON body lent, metadata is 503");
-  for (prvsly::admin::JsonBody *body : json_held) {
-    body->Release();
+  for (const prvsly::admin::JsonBodies::Lease *lease : json_held) {
+    lease->Release();
   }
 }
 

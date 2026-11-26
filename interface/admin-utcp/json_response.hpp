@@ -1,6 +1,6 @@
 /**
  * @file json_response.hpp
- * @brief Shared gate, no-input validation and kept JSON responses for the UTCP route sets.
+ * @brief Shared gate and no-input validation for the UTCP route sets, which send their JSON through `SendJson()` (`interface/admin-frame/json_bodies.hpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -46,31 +46,6 @@ inline constexpr std::string_view kReasonUtcpUnavailable = "utcp.unavailable";
  * @return Whether both are empty.
  */
 [[nodiscard]] inline bool NoInput(const Request &request) { return request.head->query.empty() && request.body.empty(); }
-
-/**
- * @brief Sends one direct JSON value through a kept body.
- *
- * @tparam WriteValue The callback type.
- * @param answer The answer.
- * @param bodies The available bodies.
- * @param write_value Writes the JSON value.
- */
-template <typename WriteValue>
-void SendJson(Answer &answer, JsonBodies &bodies, WriteValue write_value) {
-  JsonBody *kept = bodies.Take();
-  if (kept == nullptr) {
-    answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
-    return;
-  }
-  json::Writer &body = kept->Begin();
-  write_value(body);
-  if (!kept->Finish()) {
-    kept->Release();
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
-  answer.SetSource(*kept, kJsonContentType);
-}
 
 }  // namespace prvsly::admin
 

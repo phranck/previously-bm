@@ -1,16 +1,16 @@
 /**
  * @file json_bodies.hpp
- * @brief JSON bodies too large for an answer's own buffer, written by a route into bodies it keeps and handed to the answer as a `BodySource`.
+ * @brief JSON answers too large for an answer's own buffer, written into bodies a set of routes lends (`BodyLeases`) and handed to the answer as a `BodySource`.
  *
  * An answer's own body holds `kAnswerBodyBytesMax` bytes, and the tree of the
- * card or the state of the disks is more. A connection reads a body source
- * piece by piece while other connections are served in between, so a body
- * must stay as it is until its answer is out. A set of routes therefore keeps
- * a few bodies, and a request takes one that is not held: one never taken, or
- * one its connection gave back (`BodySource::Release()`) because it was read
- * whole, could not be read on, or the connection ended. A body that goes out
- * slowly is held for as long as it takes. Pure, so `json_bodies_test.cpp`
- * tests it on the host.
+ * card, the state of the disks or the software catalog is more. A connection
+ * reads a body source piece by piece while other connections are served in
+ * between, so a body must stay as it is until its answer is out. A set of
+ * routes therefore lends its bodies (`BodyLeases`): a request takes one that
+ * no answer holds, writes its JSON into it in a room that doubles while the
+ * value does not fit (`json::WriteGrowingText()`), and the connection gives it
+ * back when it is done with it. Pure, so `json_bodies_test.cpp` tests it on
+ * the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -18,50 +18,59 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_FRAME_JSON_BODIES_HPP_
 #define PRVSLY_INTERFACE_ADMIN_FRAME_JSON_BODIES_HPP_
 
+#include "interface/admin-frame/answer.hpp"
+#include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-frame/body_source.hpp"
+#include "interface/admin-frame/reasons.hpp"
+#include "interface/admin-http/response_head.hpp"
+#include "interface/admin-json/json_text.hpp"
 #include "interface/admin-json/json_writer.hpp"
 
-#include <array>
 #include <cstddef>
-#include <optional>
 #include <span>
+#include <string>
 
 namespace prvsly::admin {
 
-/// The bytes of one kept JSON body: `65536`. A route whose body grows past it answers `500`.
-inline constexpr std::size_t kJsonBodyBytesMax = std::size_t{64} * 1024;
+/// The room a JSON answer is first written into: `65536` bytes, which doubles while the answer does not fit.
+inline constexpr std::size_t kJsonBodyRoomStart = std::size_t{64} * 1024;
 
-/// How many bodies one set of routes keeps: `4`. A request finding all of them held is answered `503` with `kReasonBodiesBusy`.
+/// The most room a JSON answer is given: `8388608` bytes. An answer that does not fit is `500` with `kReasonServerError`.
+inline constexpr std::size_t kJsonBodyRoomMost = std::size_t{8} * 1024 * 1024;
+
+/// The room `SendJson()` and `SendJsonIn()` write an answer into unless the caller names another: from `kJsonBodyRoomStart` up to `kJsonBodyRoomMost`, on one line.
+inline constexpr json::TextRoom kJsonBodyRoom{.start = kJsonBodyRoomStart, .most = kJsonBodyRoomMost};
+
+/// How many bodies one set of routes lends at once: `4`. A request finding all of them lent is answered `503` with `kReasonBodiesBusy`.
 inline constexpr std::size_t kJsonBodiesMax = 4;
 
-/** @brief One kept JSON body. */
+/**
+ * @brief One JSON answer, kept as text.
+ *
+ * Its text keeps the room of the largest answer it held, so a body lent again
+ * and again allocates only when a larger answer comes.
+ */
 class JsonBody final : public BodySource {
 public:
   JsonBody() = default;
 
   /**
-   * @brief Takes the body for a new answer: what it held goes, and it is held until `Release()`.
-   * @return The writer of the new body, valid until the body is taken again.
+   * @brief Writes a new answer over what the body held.
+   * @tparam WriteValue Something callable with a `json::Writer &` at a value's place, which writes the whole value each time it is called.
+   * @param room The room to start with and the most room (`json::WriteGrowingText()`).
+   * @param write_value Writes the value, once for each room tried.
+   * @return `true` once the value fits; `false` if it fits no room up to `room.most` or the writer was misused, and then the body is empty.
    */
-  [[nodiscard]] json::Writer &Begin();
-
-  /**
-   * @brief Ends the body written since `Begin()`.
-   * @return `true` if it is whole JSON; `false` if the writer ran out of room or was misused, and then the body is empty.
-   */
-  [[nodiscard]] bool Finish();
-
-  /**
-   * @brief Whether a request may take the body.
-   * @return `true` if it was never taken or was given back since `Begin()`; `false` while an answer holds it, however long that takes.
-   */
-  [[nodiscard]] bool Free() const { return !m_bTaken; }
+  template <typename WriteValue>
+  [[nodiscard]] bool Write(const json::TextRoom &room, const WriteValue &write_value) {
+    return json::WriteGrowingText(m_Text, room, write_value);
+  }
 
   /**
    * @brief How many bytes the body has.
-   * @return The bytes of the body `Finish()` ended; `0` before.
+   * @return The bytes of the answer `Write()` wrote; `0` at the start and after a `Write()` that failed.
    */
-  [[nodiscard]] std::size_t Size() const override { return m_nSize; }
+  [[nodiscard]] std::size_t Size() const override { return m_Text.size(); }
 
   /**
    * @brief Copies a piece of the body.
@@ -71,29 +80,55 @@ public:
    */
   [[nodiscard]] std::size_t Read(std::size_t offset, std::span<char> out) const override;
 
-  /** @brief Gives the body back, so the next request may take it: the connection calls it when it is done, and a route that took it and hands it to no answer calls it as well. */
-  void Release() const override { m_bTaken = false; }
-
 private:
-  std::array<char, kJsonBodyBytesMax> m_Bytes{};  ///< The body; all `0` at the start.
-  std::optional<json::Writer> m_Writer;           ///< The writer since `Begin()`; none at the start.
-  std::size_t m_nSize = 0;                        ///< The bytes of the ended body; `0` at the start.
-  // Giving the body back changes nothing a reader of it sees, so `Release()` stays `const`, as `BodySource` has it.
-  mutable bool m_bTaken = false;                  ///< Whether an answer holds the body; `false` at the start.
+  std::string m_Text{};  ///< The answer; empty at the start.
 };
 
-/** @brief The bodies one set of routes keeps. */
-class JsonBodies {
-public:
-  /**
-   * @brief A body that is free, for the caller to begin at once (`JsonBody::Begin()`), which holds it.
-   * @return The body; `nullptr` if every one is held.
-   */
-  [[nodiscard]] JsonBody *Take();
+/// The JSON bodies one set of routes lends, `kJsonBodiesMax` of them.
+using JsonBodies = BodyLeases<JsonBody, kJsonBodiesMax>;
 
-private:
-  std::array<JsonBody, kJsonBodiesMax> m_Bodies{};  ///< The bodies; none taken at the start.
-};
+/**
+ * @brief Writes a JSON answer into a body already lent to it and hands the body to the answer.
+ *
+ * The answer's status and reason stay as the caller set them; where the value
+ * does not fit, the body is given back and the answer is `500` with
+ * `kReasonServerError` instead.
+ *
+ * @tparam Lease A `BodyLeases<JsonBody, Count>::Lease`.
+ * @tparam WriteValue Something callable with a `json::Writer &` at a value's place, which writes the whole value each time it is called.
+ * @param lease The body, taken for this answer.
+ * @param answer Where the answer goes.
+ * @param write_value Writes the value.
+ * @param room The room to write it into; `kJsonBodyRoom` by default.
+ */
+template <typename Lease, typename WriteValue>
+void SendJsonIn(Lease &lease, Answer &answer, const WriteValue &write_value, const json::TextRoom &room = kJsonBodyRoom) {
+  if (!lease.Held().Write(room, write_value)) {
+    lease.Release();  // no answer reads it, so no connection gives it back
+    answer.Refuse(http::kStatusServerError, kReasonServerError);
+    return;
+  }
+  answer.SetSource(lease, kJsonContentType);
+}
+
+/**
+ * @brief Sends one JSON value through a body lent to the answer.
+ * @tparam Count How many bodies @p bodies lends.
+ * @tparam WriteValue Something callable with a `json::Writer &` at a value's place, which writes the whole value each time it is called.
+ * @param answer Where the answer goes: `503` with `kReasonBodiesBusy` where every body is lent, otherwise as `SendJsonIn()` has it.
+ * @param bodies The bodies to lend.
+ * @param write_value Writes the value.
+ * @param room The room to write it into; `kJsonBodyRoom` by default.
+ */
+template <std::size_t Count, typename WriteValue>
+void SendJson(Answer &answer, BodyLeases<JsonBody, Count> &bodies, const WriteValue &write_value, const json::TextRoom &room = kJsonBodyRoom) {
+  typename BodyLeases<JsonBody, Count>::Lease *lease = bodies.Take();
+  if (lease == nullptr) {
+    answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
+    return;
+  }
+  SendJsonIn(*lease, answer, write_value, room);
+}
 
 }  // namespace prvsly::admin
 

@@ -11,7 +11,6 @@
 #include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-http/query.hpp"
-#include "interface/admin-json/json_text.hpp"
 #include "interface/admin-json/json_values.hpp"
 #include "interface/admin-software/software_covers.hpp"
 #include "interface/admin-software/software_reasons.hpp"
@@ -187,24 +186,13 @@ void SoftwareRoutes::Handle(const Request &request, Answer &answer) {
     AnswerChange(path, document.Root(), answer);
     return;
   }
-  BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease *lease = m_Bodies.Take();
-  if (lease == nullptr) {
-    answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
-    return;
-  }
   const StoredOverlay stored = ReadOverlay();
   const SoftwareOverlay overlay = stored.overlay.value_or(SoftwareOverlay{});
-  const json::TextRoom room{.start = kSoftwareAnswerRoomStart, .most = kSoftwareAnswerRoomMax};
-  if (!json::WriteGrowingText(m_Draft, room, [&](json::Writer &body) {
-        body.BeginObject();
-        WriteListing(body, overlay);
-        body.EndObject();
-      })) {
-    lease->Release();
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
-  SendDraft(*lease, answer);
+  SendJson(answer, m_Bodies, [&](json::Writer &body) {
+    body.BeginObject();
+    WriteListing(body, overlay);
+    body.EndObject();
+  });
 }
 
 void SoftwareRoutes::WriteFolders(json::Writer &entries) {
@@ -257,7 +245,7 @@ SoftwareRoutes::StoredOverlay SoftwareRoutes::ReadOverlay() {
 std::optional<std::string_view> SoftwareRoutes::Booted() { return m_pSystems != nullptr ? m_pSystems->BootedSystem() : std::nullopt; }
 
 void SoftwareRoutes::AnswerChange(std::string_view path, const json::Value &body, Answer &answer) {
-  BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease *lease = m_Bodies.Take();
+  JsonBodies::Lease *lease = m_Bodies.Take();
   if (lease == nullptr) {
     answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
     return;
@@ -303,26 +291,20 @@ void SoftwareRoutes::AnswerChange(std::string_view path, const json::Value &body
       }
     }
   }
-  const json::TextRoom room{.start = kSoftwareAnswerRoomStart, .most = kSoftwareAnswerRoomMax};
-  if (!json::WriteGrowingText(m_Draft, room, [&](json::Writer &out) {
-        out.BeginObject();
-        out.Key(kAnswerKeyOk);
-        out.Bool(said.done);
-        out.Key(kAnswerKeyReason);
-        out.String(said.reason);
-        WriteSaid(out, said);
-        WriteListing(out, listed);
-        out.EndObject();
-      })) {
-    lease->Release();
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
   answer.SetStatus(said.done ? http::kStatusOk : http::kStatusConflict);
   if (!said.done) {
     answer.NameReason(said.reason);
   }
-  SendDraft(*lease, answer);
+  SendJsonIn(*lease, answer, [&](json::Writer &out) {
+    out.BeginObject();
+    out.Key(kAnswerKeyOk);
+    out.Bool(said.done);
+    out.Key(kAnswerKeyReason);
+    out.String(said.reason);
+    WriteSaid(out, said);
+    WriteListing(out, listed);
+    out.EndObject();
+  });
 }
 
 void SoftwareRoutes::AnswerCover(std::string_view query, Answer &answer) {
@@ -335,7 +317,7 @@ void SoftwareRoutes::AnswerCover(std::string_view query, Answer &answer) {
     answer.Refuse(http::kStatusNotFound, kReasonNotFound);
     return;
   }
-  BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease *lease = m_Bodies.Take();
+  BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease *lease = m_Covers.Take();
   if (lease == nullptr) {
     answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
     return;
@@ -392,23 +374,12 @@ void SoftwareRoutes::AnswerLookup(const json::Value &body, Answer &answer) {
 }
 
 void SoftwareRoutes::SendLookup(Answer &answer) {
-  BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease *lease = m_Bodies.Take();
-  if (lease == nullptr) {
-    answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
-    return;
-  }
-  const json::TextRoom room{.start = kSoftwareAnswerRoomStart, .most = kSoftwareAnswerRoomMax};
-  if (!json::WriteGrowingText(m_Draft, room, [this](json::Writer &out) { WriteLookupAnswer(out, m_LookupResult); })) {
-    lease->Release();
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
   const bool found = LookupFound(m_LookupResult);
   answer.SetStatus(found ? http::kStatusOk : http::kStatusConflict);
   if (!found) {
     answer.NameReason(m_LookupResult.reason);
   }
-  SendDraft(*lease, answer);
+  SendJson(answer, m_Bodies, [this](json::Writer &out) { WriteLookupAnswer(out, m_LookupResult); });
 }
 
 void SoftwareRoutes::LookUp() {
@@ -418,7 +389,7 @@ void SoftwareRoutes::LookUp() {
 }
 
 void SoftwareRoutes::AnswerDownload(const json::Value &body, Answer &answer) {
-  BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease *lease = m_Bodies.Take();
+  JsonBodies::Lease *lease = m_Bodies.Take();
   if (lease == nullptr) {
     answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
     return;
@@ -433,24 +404,18 @@ void SoftwareRoutes::AnswerDownload(const json::Value &body, Answer &answer) {
   if (started && (m_Fetching.download_runner == nullptr || !m_Fetching.download_runner->Begin(m_DownloadJob))) {
     Download();
   }
-  const json::TextRoom room{.start = kSoftwareAnswerRoomStart, .most = kSoftwareAnswerRoomMax};
-  if (!json::WriteGrowingText(m_Draft, room, [&](json::Writer &out) {
-        out.BeginObject();
-        out.Key(kAnswerKeyOk);
-        out.Bool(started);
-        WriteDownloadTold(out, told);
-        WriteListing(out, overlay);
-        out.EndObject();
-      })) {
-    lease->Release();
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
   answer.SetStatus(started ? http::kStatusOk : http::kStatusConflict);
   if (!started) {
     answer.NameReason(told.reason);
   }
-  SendDraft(*lease, answer);
+  SendJsonIn(*lease, answer, [&](json::Writer &out) {
+    out.BeginObject();
+    out.Key(kAnswerKeyOk);
+    out.Bool(started);
+    WriteDownloadTold(out, told);
+    WriteListing(out, overlay);
+    out.EndObject();
+  });
 }
 
 void SoftwareRoutes::Download() {
@@ -518,15 +483,6 @@ void SoftwareRoutes::Log(std::string_view line) const {
   if (m_Fetching.log != nullptr) {
     m_Fetching.log->Write(line);
   }
-}
-
-void SoftwareRoutes::SendDraft(BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease &lease, Answer &answer) {
-  if (!lease.Held().Assign(std::string_view{m_Draft})) {
-    lease.Release();
-    answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
-    return;
-  }
-  answer.SetSource(lease, kJsonContentType);
 }
 
 }  // namespace prvsly::admin

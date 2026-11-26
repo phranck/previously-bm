@@ -164,27 +164,6 @@ void DiskRoutes::Handle(const Request &request, Answer &answer) {
   }
 }
 
-JsonBody *DiskRoutes::TakeBody(Answer &answer) {
-  JsonBody *body = m_Bodies.Take();
-  if (body == nullptr) {
-    answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
-  }
-  return body;
-}
-
-void DiskRoutes::Send(JsonBody &body, int status, std::string_view reason, Answer &answer) {
-  if (!body.Finish()) {
-    body.Release();  // no answer reads it, so no connection gives it back
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
-  answer.SetStatus(status);
-  if (!reason.empty()) {
-    answer.NameReason(reason);
-  }
-  answer.SetSource(body, kJsonContentType);
-}
-
 void DiskRoutes::WriteFolders(json::Writer &entries) { WriteFileFolders(entries, *m_pStore, m_pStore->ReadSlots(), m_Listings); }
 
 bool DiskRoutes::AnySystemHere() { return AnySystemOnCard(*m_pStore, m_Listings); }
@@ -239,59 +218,55 @@ const JobRecord *DiskRoutes::LastRecord() const {
 bool DiskRoutes::Busy() const { return m_Job.State() == CopyState::kRunning || (m_pFetcher != nullptr && m_pFetcher->Running()); }
 
 void DiskRoutes::ShowSetup(Answer &answer) {
-  JsonBody *body = TakeBody(answer);
-  if (body == nullptr) {
-    return;
-  }
-  json::Writer &out = body->Begin();
-  out.BeginObject();
-  WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), LastRecord(), m_pPlatform->Version(), m_Listings.systems, *m_pCapabilities);
-  out.EndObject();
-  Send(*body, http::kStatusOk, {}, answer);
+  SendJson(answer, m_Bodies, [this](json::Writer &out) {
+    out.BeginObject();
+    WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), LastRecord(), m_pPlatform->Version(), m_Listings.systems, *m_pCapabilities);
+    out.EndObject();
+  });
 }
 
 void DiskRoutes::Respond(bool ok, const Told &told, Tail tail, Answer &answer) {
-  JsonBody *body = TakeBody(answer);
-  if (body == nullptr) {
-    return;
+  answer.SetStatus(ok ? http::kStatusOk : http::kStatusConflict);
+  if (!ok) {
+    answer.NameReason(told.reason);
   }
-  json::Writer &out = body->Begin();
-  out.BeginObject();
-  out.Key(kAnswerKeyOk);
-  out.Bool(ok);
-  out.Key(kAnswerKeyReason);
-  out.String(told.reason);
-  if (told.with_asked) {
-    out.Key(kKeyAsked);
-    if (told.asked) {
-      out.String(*told.asked);
-    } else {
-      out.Null();
+  SendJson(answer, m_Bodies, [&](json::Writer &out) {
+    out.BeginObject();
+    out.Key(kAnswerKeyOk);
+    out.Bool(ok);
+    out.Key(kAnswerKeyReason);
+    out.String(told.reason);
+    if (told.with_asked) {
+      out.Key(kKeyAsked);
+      if (told.asked) {
+        out.String(*told.asked);
+      } else {
+        out.Null();
+      }
     }
-  }
-  if (told.name) {
-    out.Key(kKeyName);
-    out.String(*told.name);
-  }
-  if (told.machine) {
-    out.Key(kKeyMachine);
-    out.String(*told.machine);
-  }
-  if (told.lines) {
-    out.Key(kKeyLines);
-    out.Integer(*told.lines);
-  }
-  if (told.job) {
-    out.Key(kKeyJob);
-    out.String(*told.job);
-  }
-  if (tail == Tail::kSetup) {
-    WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), LastRecord(), m_pPlatform->Version(), m_Listings.systems, *m_pCapabilities);
-  } else {
-    m_pStatus->WriteStatus(out);
-  }
-  out.EndObject();
-  Send(*body, ok ? http::kStatusOk : http::kStatusConflict, ok ? std::string_view{} : told.reason, answer);
+    if (told.name) {
+      out.Key(kKeyName);
+      out.String(*told.name);
+    }
+    if (told.machine) {
+      out.Key(kKeyMachine);
+      out.String(*told.machine);
+    }
+    if (told.lines) {
+      out.Key(kKeyLines);
+      out.Integer(*told.lines);
+    }
+    if (told.job) {
+      out.Key(kKeyJob);
+      out.String(*told.job);
+    }
+    if (tail == Tail::kSetup) {
+      WriteSetupFields(out, *m_pStore, m_pStore->ReadSlots(), LastRecord(), m_pPlatform->Version(), m_Listings.systems, *m_pCapabilities);
+    } else {
+      m_pStatus->WriteStatus(out);
+    }
+    out.EndObject();
+  });
 }
 
 void DiskRoutes::BootDisk(const Request &request, Answer &answer) {

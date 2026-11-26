@@ -801,23 +801,31 @@ void TestJsonResponse() {
   if (source != nullptr) {
     source->Release();
   }
-  std::array<prvsly::admin::JsonBody *, prvsly::admin::kJsonBodiesMax> held{};
-  for (prvsly::admin::JsonBody *&body : held) {
-    body = bodies.Take();
-    Check(body != nullptr, kName, "a response body can be held");
-    static_cast<void>(body->Begin());
+  std::array<prvsly::admin::JsonBodies::Lease *, prvsly::admin::kJsonBodiesMax> held{};
+  for (prvsly::admin::JsonBodies::Lease *&lease : held) {
+    lease = bodies.Take();
+    Check(lease != nullptr, kName, "a response body can be held");
   }
   prvsly::admin::Answer busy{buffer};
   prvsly::admin::SendJson(busy, bodies, write);
   Check(busy.Status() == 503 && busy.Reason() == prvsly::admin::kReasonBodiesBusy, kName, "no free response body reports busy");
-  for (prvsly::admin::JsonBody *body : held) {
-    body->Release();
+  for (const prvsly::admin::JsonBodies::Lease *lease : held) {
+    lease->Release();
   }
-  text.assign(prvsly::admin::kJsonBodyBytesMax, 'x');
+  text.assign(prvsly::admin::kJsonBodyRoomStart, 'x');
+  prvsly::admin::Answer large{buffer};
+  prvsly::admin::SendJson(large, bodies, write);
+  const prvsly::admin::BodySource *large_source = large.Source();
+  Check(large.Status() == 200 && large_source != nullptr && large_source->Size() > prvsly::admin::kJsonBodyRoomStart, kName,
+        "a response larger than the room it starts with goes out whole");
+  if (large_source != nullptr) {
+    large_source->Release();
+  }
+  constexpr prvsly::json::TextRoom kSmallRoom{.start = 16, .most = 64};  // smaller than the text, so no room fits it
   prvsly::admin::Answer failed{buffer};
-  prvsly::admin::SendJson(failed, bodies, write);
-  Check(failed.Status() == 500 && failed.Reason() == prvsly::admin::kReasonServerError, kName, "a response that does not fit reports a server error");
-  Check(bodies.Take() != nullptr, kName, "the failed response releases its body");
+  prvsly::admin::SendJson(failed, bodies, write, kSmallRoom);
+  Check(failed.Status() == 500 && failed.Reason() == prvsly::admin::kReasonServerError, kName, "a response that fits no room reports a server error");
+  Check(bodies.LentCount() == 0, kName, "the failed response releases its body");
 }
 
 /**
@@ -1091,7 +1099,7 @@ void TestHdmiDisplays() {
   rig.platform.SetHdmiDisplays(0);
   Check(rig.NextLook().find(R"("hdmi_displays":[]})") != std::string::npos && rig.NextLook().empty(), kStreamName,
         "and both unplugged are one event again");
-  std::array<char, prvsly::admin::kJsonBodyBytesMax> room{};
+  std::array<char, prvsly::admin::kJsonBodyRoomStart> room{};
   prvsly::json::Writer body(room);
   rig.platform.SetHdmiDisplays(kHdmi1);
   prvsly::admin::WriteSystemState(body, prvsly::admin::ReadSystemState(rig.platform, rig.emulator));

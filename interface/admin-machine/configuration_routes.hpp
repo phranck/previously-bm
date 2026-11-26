@@ -27,20 +27,19 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_MACHINE_CONFIGURATION_ROUTES_HPP_
 #define PRVSLY_INTERFACE_ADMIN_MACHINE_CONFIGURATION_ROUTES_HPP_
 
-#include "interface/admin-frame/body_source.hpp"
+#include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-frame/connection_table.hpp"
 #include "interface/admin-frame/folder_part.hpp"
 #include "interface/admin-frame/installed_systems.hpp"
+#include "interface/admin-frame/json_bodies.hpp"
 #include "interface/admin-frame/routes.hpp"
 #include "interface/admin-frame/status_part.hpp"
 #include "interface/admin-json/json_reader.hpp"
 #include "interface/admin-json/json_writer.hpp"
 #include "interface/admin-machine/machine_store.hpp"
 
-#include <array>
 #include <cstddef>
 #include <span>
-#include <string>
 #include <string_view>
 
 namespace prvsly::admin {
@@ -54,7 +53,7 @@ inline constexpr std::size_t kTreeBytesMax = std::size_t{128} * 1024;
 /// The most room the tree is given: `8388608` bytes. The room doubles from its start while the tree does not fit, because a part such as the software catalog has no small bound, and a tree that does not fit this either is answered `500`.
 inline constexpr std::size_t kTreeRoomMax = std::size_t{8} * 1024 * 1024;
 
-/// How many trees the routes keep while a connection may still be sending one: `kConnectionSlots`, `16`. A tree is kept anew only when its text differs from the newest, so one still being sent is overwritten only after as many changes.
+/// How many trees the routes lend at once: `kConnectionSlots`, `16`, one for each connection, so a request never finds every tree lent. A tree stays as it is until its connection gives it back.
 inline constexpr std::size_t kTreesKept = kConnectionSlots;
 
 /** @brief The routes of the machine's configuration, over a store. */
@@ -119,13 +118,6 @@ public:
   void WriteStatus(json::Writer &body) const override;
 
 private:
-  /** @brief One tree as JSON, and the body it is sent as. */
-  struct Tree {
-    std::string json{};   ///< The tree; empty until it is made.
-    TextBody body{json};  ///< `json`, as the body of an answer.
-    bool made = false;    ///< Whether the tree was made; `false` until it is.
-  };
-
   /**
    * @brief Answers `GET /api/machine/settled`.
    * @param query The request's query.
@@ -134,13 +126,13 @@ private:
   static void AnswerSettled(std::string_view query, Answer &answer);
 
   /**
-   * @brief Answers `GET /api/files` with the tree made now, or with the one kept from before where the two are the same text.
+   * @brief Answers `GET /api/files` with the tree made now, through a body lent to the answer (`SendJson()`).
    *
    * The tree is written whole for every request, because a part's folders
    * change with what it shows, such as the card, which the saved file does
    * not say.
    *
-   * @param answer Where the answer goes.
+   * @param answer Where the answer goes; `500` with `kReasonServerError` where the tree does not fit `kTreeRoomMax`.
    */
   void AnswerFiles(Answer &answer);
 
@@ -163,9 +155,7 @@ private:
   std::span<FolderPart *const> m_Folders;    ///< The parts whose folders come before Machines; none by default.
   InstalledSystems *m_pSystems;              ///< Whether a system's disk is on the machine; `nullptr` by default, which answers that none is.
   std::span<FolderPart *const> m_After;      ///< The parts whose folders come after Machines; none by default.
-  std::array<Tree, kTreesKept> m_Trees{};    ///< The trees made, the newest at `m_nNewest`; none made at the start.
-  std::size_t m_nNewest = 0;                 ///< The place of the newest tree in `m_Trees`; `0` at the start.
-  std::string m_Draft{};                     ///< Where a tree is written before it is compared with the newest; empty at the start.
+  BodyLeases<JsonBody, kTreesKept> m_Trees{};  ///< The bodies the trees are written into; none lent at the start.
 };
 
 }  // namespace prvsly::admin

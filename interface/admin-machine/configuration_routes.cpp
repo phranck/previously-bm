@@ -507,21 +507,7 @@ void ConfigurationRoutes::AnswerFiles(Answer &answer) {
   const SavedList saved = ReadSaved(*m_pStore);
   const std::vector<SavedMachine> machines = saved.machines.value_or(std::vector<SavedMachine>{});
   const json::TextRoom room{.start = kTreeBytesMax + ((m_Folders.size() + m_After.size()) * kFolderPartBytesMax), .most = kTreeRoomMax};
-  if (!json::WriteGrowingText(m_Draft, room, [&](json::Writer &writer) { WriteTree(writer, machines, {.before = m_Folders, .after = m_After}); })) {
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
-  const Tree &newest = At(std::span<const Tree>{m_Trees}, m_nNewest);
-  if (!newest.made || newest.json != m_Draft) {
-    // A tree a connection may still be sending stays as it is; the new one
-    // takes the place of the oldest. The swap keeps each `std::string` where
-    // it is, so the `TextBody` over it stays valid.
-    m_nNewest = newest.made ? (m_nNewest + 1) % kTreesKept : m_nNewest;
-    Tree &tree = At(std::span<Tree>{m_Trees}, m_nNewest);
-    tree.json.swap(m_Draft);
-    tree.made = true;
-  }
-  answer.SetSource(At(std::span<const Tree>{m_Trees}, m_nNewest).body, kJsonContentType);
+  SendJson(answer, m_Trees, [&](json::Writer &writer) { WriteTree(writer, machines, {.before = m_Folders, .after = m_After}); }, room);
 }
 
 void ConfigurationRoutes::AnswerSavedChange(std::string_view path, const json::Value &body, Answer &answer) {

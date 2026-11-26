@@ -35,6 +35,19 @@ constexpr std::string_view kRomSourceUrl = "https://previous.nextcommunity.net/r
 constexpr std::string_view kRomSha256 = "46dea61c6c5278ad324c7a804a792f163e79bdf5a2ecc3c02d058f2d1605cb92";
 /// The ROM's download route.
 constexpr std::string_view kRomDownload = "/api/file/dimension-rom";
+/// What the metadata calls the ROM.
+constexpr std::string_view kRomName = "NeXTdimension ROM";
+
+// The members of the metadata, as the page reads them.
+constexpr std::string_view kKeyName = "name";              ///< What the ROM is called.
+constexpr std::string_view kKeyFile = "file";              ///< Its file name on the card.
+constexpr std::string_view kKeyPath = "path";              ///< Its path from the card's root.
+constexpr std::string_view kKeyBytes = "bytes";            ///< How many bytes the pinned image has.
+constexpr std::string_view kKeySha256 = "sha256";          ///< The pinned image's digest.
+constexpr std::string_view kKeySource = "source";          ///< The release that supplies it.
+constexpr std::string_view kKeySourceUrl = "source_url";   ///< The archive that holds it.
+constexpr std::string_view kKeyDownload = "download";      ///< Where the ROM is downloaded from the admin.
+constexpr std::string_view kKeyPresent = "present";        ///< Whether the ROM is on the card.
 
 }  // namespace
 
@@ -53,38 +66,28 @@ void DimensionRomRoutes::Show(Answer &answer) {
   if (present) {
     file.opened.body->Release();
   }
-  JsonBody *body = m_pBodies->Take();
-  if (body == nullptr) {
-    answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
-    return;
-  }
-  json::Writer &out = body->Begin();
-  out.BeginObject();
-  out.Key("name");
-  out.String("NeXTdimension ROM");
-  out.Key("file");
-  out.String(kRomFile);
-  out.Key("path");
-  out.String(kRomPath);
-  out.Key("bytes");
-  out.Integer(static_cast<std::int64_t>(kDimensionRomBytes));
-  out.Key("sha256");
-  out.String(kRomSha256);
-  out.Key("source");
-  out.String(kRomSource);
-  out.Key("source_url");
-  out.String(kRomSourceUrl);
-  out.Key("download");
-  out.String(kRomDownload);
-  out.Key("present");
-  out.Bool(present);
-  out.EndObject();
-  if (!body->Finish()) {
-    body->Release();
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
-  answer.SetSource(*body, kJsonContentType);
+  SendJson(answer, *m_pBodies, [present](json::Writer &out) {
+    out.BeginObject();
+    out.Key(kKeyName);
+    out.String(kRomName);
+    out.Key(kKeyFile);
+    out.String(kRomFile);
+    out.Key(kKeyPath);
+    out.String(kRomPath);
+    out.Key(kKeyBytes);
+    out.Integer(static_cast<std::int64_t>(kDimensionRomBytes));
+    out.Key(kKeySha256);
+    out.String(kRomSha256);
+    out.Key(kKeySource);
+    out.String(kRomSource);
+    out.Key(kKeySourceUrl);
+    out.String(kRomSourceUrl);
+    out.Key(kKeyDownload);
+    out.String(kRomDownload);
+    out.Key(kKeyPresent);
+    out.Bool(present);
+    out.EndObject();
+  });
 }
 
 void DimensionRomRoutes::Handle(const Request &request, Answer &answer) {

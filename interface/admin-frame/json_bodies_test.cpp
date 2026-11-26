@@ -1,6 +1,6 @@
 /**
  * @file json_bodies_test.cpp
- * @brief Tests the kept JSON bodies (`json_bodies.hpp`): a body reads back what was written, a body is held until its connection gives it back, however long that takes, and a body that does not fit is refused.
+ * @brief Tests the lent JSON bodies (`json_bodies.hpp`): a body reads back what was written, a body grows past the room it starts with, a body is held until its connection gives it back, however long that takes, and a body that fits no room is refused.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -16,20 +16,28 @@
 namespace {
 
 using prvsly::admin::JsonBodies;
-using prvsly::admin::JsonBody;
 using prvsly::admin::kJsonBodiesMax;
-using prvsly::admin::kJsonBodyBytesMax;
+using prvsly::admin::kJsonBodyRoom;
+using prvsly::admin::kJsonBodyRoomStart;
 using prvsly::test::Check;
 
 constexpr const char *kName = "json bodies";
+
+/// How many bytes `ReadAll()` reads at a time: `4`, fewer than any body here, so every body is read in several pieces.
 constexpr std::size_t kPieceBytes = 4;
+
+/// The quotes a JSON string adds around its text: `2`.
+constexpr std::size_t kQuoteBytes = 2;
+
+/// A small room, so a value that fits none of its sizes is quick to write: from `16` bytes up to `64`.
+constexpr prvsly::json::TextRoom kSmallRoom{.start = 16, .most = 64};
 
 /**
  * @brief Reads a body whole, in pieces.
  * @param body The body.
  * @return Its bytes.
  */
-std::string ReadAll(const JsonBody &body) {
+std::string ReadAll(const prvsly::admin::BodySource &body) {
   std::string read;
   std::array<char, kPieceBytes> piece{};
   while (read.size() < body.Size()) {
@@ -44,24 +52,33 @@ std::string ReadAll(const JsonBody &body) {
 
 void TestABodyReadsBackWhatWasWritten() {
   JsonBodies bodies;
-  JsonBody *body = bodies.Take();
-  Check(body != nullptr, kName, "a fresh set has a free body");
-  prvsly::json::Writer &writer = body->Begin();
-  writer.BeginObject();
-  writer.Key("ok");
-  writer.Bool(true);
-  writer.EndObject();
-  Check(body->Finish() && body->Size() == std::string_view("{\"ok\":true}").size(), kName, "the body ends as the JSON written");
-  Check(ReadAll(*body) == "{\"ok\":true}", kName, "and reads back in pieces");
+  JsonBodies::Lease *lease = bodies.Take();
+  Check(lease != nullptr, kName, "a fresh set has a free body");
+  const bool written = lease->Held().Write(kJsonBodyRoom, [](prvsly::json::Writer &writer) {
+    writer.BeginObject();
+    writer.Key("ok");
+    writer.Bool(true);
+    writer.EndObject();
+  });
+  Check(written && lease->Size() == std::string_view("{\"ok\":true}").size(), kName, "the body ends as the JSON written");
+  Check(ReadAll(*lease) == "{\"ok\":true}", kName, "and reads back in pieces");
+}
+
+void TestABodyGrowsPastTheRoomItStartsWith() {
+  JsonBodies bodies;
+  JsonBodies::Lease *lease = bodies.Take();
+  const std::string text(kJsonBodyRoomStart, 'x');
+  const bool written = lease->Held().Write(kJsonBodyRoom, [&text](prvsly::json::Writer &writer) { writer.String(text); });
+  Check(written && lease->Size() == text.size() + kQuoteBytes, kName, "a value larger than the room it starts with fits once the room has grown");
+  Check(ReadAll(*lease) == "\"" + text + "\"", kName, "and reads back whole");
 }
 
 void TestABodyIsHeldUntilItsConnectionGivesItBack() {
   JsonBodies bodies;
-  std::array<JsonBody *, kJsonBodiesMax> taken{};
-  for (JsonBody *&body : taken) {
-    body = bodies.Take();
-    body->Begin().Null();
-    Check(body->Finish(), kName, "each body ends");
+  std::array<JsonBodies::Lease *, kJsonBodiesMax> taken{};
+  for (JsonBodies::Lease *&lease : taken) {
+    lease = bodies.Take();
+    Check(lease->Held().Write(kJsonBodyRoom, [](prvsly::json::Writer &writer) { writer.Null(); }), kName, "each body ends");
   }
   Check(bodies.Take() == nullptr, kName, "with every body held, none is free");
   static_cast<void>(ReadAll(*taken.front()));
@@ -72,32 +89,31 @@ void TestABodyIsHeldUntilItsConnectionGivesItBack() {
 
 void TestABodyGoingOutSlowlyIsHeldAsLongAsItTakes() {
   JsonBodies bodies;
-  std::array<JsonBody *, kJsonBodiesMax> taken{};
-  for (JsonBody *&body : taken) {
-    body = bodies.Take();
-    body->Begin().String("a body sent piece by piece");
-    Check(body->Finish(), kName, "each body ends");
+  std::array<JsonBodies::Lease *, kJsonBodiesMax> taken{};
+  for (JsonBodies::Lease *&lease : taken) {
+    lease = bodies.Take();
+    Check(lease->Held().Write(kJsonBodyRoom, [](prvsly::json::Writer &writer) { writer.String("a body sent piece by piece"); }), kName, "each body ends");
   }
   std::array<char, 1> first{};
   Check(taken.front()->Read(0, first) == 1, kName, "the first body's answer has begun to go out");
   Check(bodies.Take() == nullptr, kName, "and while its connection still sends it, no request takes it, however long it takes");
 }
 
-void TestABodyThatDoesNotFitIsRefused() {
+void TestABodyThatFitsNoRoomIsRefused() {
   JsonBodies bodies;
-  JsonBody *body = bodies.Take();
-  prvsly::json::Writer &writer = body->Begin();
-  const std::string text(kJsonBodyBytesMax, 'x');
-  writer.String(text);
-  Check(!body->Finish() && body->Size() == 0, kName, "a body larger than the room fails and holds nothing");
+  JsonBodies::Lease *lease = bodies.Take();
+  const std::string text(kSmallRoom.most, 'x');
+  const bool written = lease->Held().Write(kSmallRoom, [&text](prvsly::json::Writer &writer) { writer.String(text); });
+  Check(!written && lease->Size() == 0, kName, "a body larger than the most room fails and holds nothing");
 }
 
 }  // namespace
 
 int main() {
   TestABodyReadsBackWhatWasWritten();
+  TestABodyGrowsPastTheRoomItStartsWith();
   TestABodyIsHeldUntilItsConnectionGivesItBack();
   TestABodyGoingOutSlowlyIsHeldAsLongAsItTakes();
-  TestABodyThatDoesNotFitIsRefused();
+  TestABodyThatFitsNoRoomIsRefused();
   return prvsly::test::Finish();
 }

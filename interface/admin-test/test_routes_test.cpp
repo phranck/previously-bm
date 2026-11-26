@@ -86,6 +86,8 @@ public:
                          .core_count = 2};
   ProfileOpen open_outcome = ProfileOpen::kOpened;              ///< What `OpenProfile()` gives; `kOpened` by default.
   std::uint32_t period_asked = 0;                               ///< The period of the last `StartProfile()`; `0` before the first.
+  bool hold_taken = true;                                       ///< What `HoldCard()` gives; `true` by default, `false` as while an earlier hold is not taken yet.
+  std::uint32_t hold_asked = 0;                                 ///< The milliseconds of the last `HoldCard()`; `0` before the first.
   std::string asked;                                            ///< The last call as `name:query`; empty at the start.
 
   /**
@@ -200,6 +202,13 @@ public:
     asked = "profile-start";
     period_asked = period_us;
     return start_outcome;
+  }
+
+  /** @brief Asks for a hold of the card. @param ms How long, kept in `hold_asked`. @return `hold_taken`. */
+  bool HoldCard(std::uint32_t ms) override {
+    asked = "card-hold";
+    hold_asked = ms;
+    return hold_taken;
   }
 
   /** @brief Stops the profile. @return `stopped`. */
@@ -326,7 +335,7 @@ void Serve(TestRoutes &routes, Method method, std::string_view target, std::stri
 void TestWhichRoutesExist() {
   Rig rig;
   const std::array<std::string_view, 3> reads{"/api/test/screen", "/api/test/log", "/api/test/profile"};
-  const std::array<std::string_view, 5> writes{"/api/test/key", "/api/test/mouse", "/api/test/card", "/api/test/profile-start", "/api/test/profile-stop"};
+  const std::array<std::string_view, 6> writes{"/api/test/key", "/api/test/mouse", "/api/test/card", "/api/test/profile-start", "/api/test/profile-stop", "/api/test/card-hold"};
   for (const std::string_view path : reads) {
     Check(rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kNone, kName,
           "what is read is for a session, with GET only");
@@ -667,6 +676,33 @@ void TestDownloadingAProfile() {
   Check(again.answer.Status() == 200 && again.answer.Source() != nullptr, kName, "a download the machine refused holds no body back from the next one");
 }
 
+void TestHoldingTheCard() {
+  Rig rig;
+  const std::string hold = "/api/test/card-hold";
+  const std::array<std::pair<std::string_view, std::uint32_t>, 4> lengths{
+      {{"250", 250}, {"1", prvsly::admin::kCardHoldMsMin}, {"2000", prvsly::admin::kCardHoldMsMax}, {"0001", prvsly::admin::kCardHoldMsMin}}};
+  for (const auto &[text, ms] : lengths) {
+    Served held;
+    Serve(rig.routes, Method::kPost, hold + "?ms=" + std::string(text), {}, held);
+    Check(held.answer.Status() == 200 && held.Has("{\"ok\":true}") && rig.machine.asked == "card-hold" && rig.machine.hold_asked == ms, kName,
+          "a hold from the shortest to the longest, in up to four digits, goes to the machine and is answered ok");
+  }
+  const std::array<std::string_view, 10> not_lengths{"ms", "ms=", "ms=0", "ms=2001", "ms=00001", "ms=-5", "ms=+5", "ms=0x10", "ms=1.5", "ms=%35"};
+  for (const std::string_view query : not_lengths) {
+    Check(RefusedUnasked(rig, Method::kPost, hold + "?" + std::string(query), {}, 400, "test.card-hold-ms"), kName,
+          "a length that is not one to four decimal digits of a number in the range is refused, and the card is not held");
+  }
+  const std::array<std::string_view, 4> other_queries{"Ms=5", "period_us=5", "ms=5&ms=6", "id=1&ms=5"};
+  for (const std::string_view query : other_queries) {
+    Check(RefusedUnasked(rig, Method::kPost, hold + "?" + std::string(query), {}, 400, "test.card-hold-query"), kName,
+          "another key and a second parameter are refused, and the card is not held");
+  }
+  Check(RefusedUnasked(rig, Method::kPost, hold, {}, 400, "test.card-hold-query"), kName, "a hold without a length is refused");
+  Check(RefusedUnasked(rig, Method::kPost, hold + "?ms=5", "{}", 400, "test.card-hold-query"), kName, "a hold with a body is refused");
+  rig.machine.hold_taken = false;
+  Check(RefusedByMachine(rig, Method::kPost, hold + "?ms=5", 409, "test.card-hold-pending"), kName, "a hold while the one before is not taken yet is a conflict");
+}
+
 /** @brief The test routes behind the frame and a session, so two connections can ask them at once. */
 struct FramedRig {
   prvsly::admin::Rig rig;             ///< The frame and everything behind it.
@@ -754,6 +790,7 @@ int main() {
   TestRemovingASystem();
   TestReadingTheFirmwareSettings();
   TestReplacingTheFirmwareSettings();
+  TestHoldingTheCard();
   TestTheLog();
   TestEveryBodyLentIsBusy();
   TestTheClaimCodeOnTheScreen();

@@ -8,6 +8,7 @@
 #include "boards/raspberry-pi/kernel/pi_kernel.hpp"
 
 #include "boards/raspberry-pi/admin/admin_start.hpp"
+#include "boards/raspberry-pi/circle/card_core_call.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/circle/core0_call.hpp"
 #include "boards/raspberry-pi/circle/core_event.hpp"
@@ -196,8 +197,9 @@ bool Kernel::StartFailed(std::string_view step) {
 
 Kernel *Kernel::s_pThis = nullptr;
 
-EmulatorCores::EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers, CoreTask &spare)
-    : CMultiCoreSupport(memory), m_pBeat(&beat), m_pMeters(&meters), m_pWorkers(&workers), m_pSpare(&spare) {}
+EmulatorCores::EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers,
+                             const CoreTasks &tasks)
+    : CMultiCoreSupport(memory), m_pBeat(&beat), m_pMeters(&meters), m_pWorkers(&workers), m_Tasks(tasks) {}
 
 void EmulatorCores::Launch() {
   m_bLaunch.store(true, std::memory_order_release);
@@ -239,7 +241,13 @@ void EmulatorCores::Run(unsigned nCore) {
   for (;;) {
     // The spare core's function keeps the core until it returns, and the
     // queue's jobs are the other workers' meanwhile.
-    if (nCore == kSpareCore && m_pSpare->RunIfGiven()) {
+    if (nCore == kSpareCore && m_Tasks.spare->RunIfGiven()) {
+      continue;
+    }
+    // Core 0 yields to its scheduler while core 3 runs its card call, and
+    // waits for interrupts between, so the IPI wakes it to look.
+    if (nCore == kCardCore && m_Tasks.card->RunIfGiven()) {
+      SendIPI(kKernelCore, kCore0CallIpi);
       continue;
     }
     m_pWorkers->RunAll();
@@ -259,7 +267,7 @@ Kernel::Kernel()
       m_CpuThrottle(CPUSpeedMaximum, kFanPin),
       m_Usb(&m_Interrupt, &m_Timer, TRUE),
       m_Console(&m_Serial, &m_Log),
-      m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers, m_SpareTask),
+      m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers, {.spare = &m_SpareTask, .card = &m_CardTask}),
       m_Av(m_Settings, m_Log, m_Core1Beat, m_Workers, m_Meters),
       m_BoardSource(m_Meters, m_Av.Sound()) {
   s_pThis = this;
@@ -408,6 +416,7 @@ void Kernel::Run() {
   m_Log.Flush();
   m_bStarting.store(false, std::memory_order_release);
   m_Cores.Launch();
+  m_bCardCoreOpen.store(true, std::memory_order_release);
 
   // Interrupts keep being handled on core 0, between the looks below.
   Core1Watch watch;
@@ -450,14 +459,25 @@ void Kernel::RunCore0(CoreTask::Function function, void *context) {
     function(context);
     return;
   }
-  while (!m_Core0Task.Give(function, context)) {
-  }
-  CMultiCoreSupport::SendIPI(kKernelCore, kCore0CallIpi);
-  while (m_Core0Task.Busy()) {
-    const IdleWait wait(m_Meters, kEmulatorCore);
-    WaitForEvent();
-  }
+  // Core 0 sends the event once a call returned, which also ends the wait for a free task.
+  m_Core0Task.HandOver(
+      function, context, [] { CMultiCoreSupport::SendIPI(kKernelCore, kCore0CallIpi); },
+      [this] {
+        const IdleWait wait(m_Meters, kEmulatorCore);
+        WaitForEvent();
+      });
 }
+
+void Kernel::RunCardCall(CoreTask::Function function, void *context) {
+  if (CMultiCoreSupport::ThisCore() != kKernelCore || !m_bCardCoreOpen.load(std::memory_order_acquire)) {
+    function(context);
+    return;
+  }
+  // Core 3 waits for the workers' event; core 0's other tasks run while it waits.
+  m_CardTask.HandOver(function, context, [] { WakeWaitingCores(); }, [this] { m_pCardWait(); });
+}
+
+void Kernel::YieldForCardCall() { CScheduler::Get()->Yield(); }
 
 void Kernel::ReportCore1(const WatchEvent &event) {
   switch (event.kind) {
@@ -472,9 +492,8 @@ void Kernel::ReportCore1(const WatchEvent &event) {
     // The line is on the serial port now, and reaches the file once core 1
     // moves again. Core 0 never writes the file itself: core 1 may be stuck
     // inside FatFs with the card's volume locked, reading the NeXT's disk,
-    // and the lock spins (Circle's addon/fatfs/ffsystem.cpp:78, a
-    // CGenericLock built without NO_BUSY_WAIT), which would stop USB and
-    // the Pi 5's power button with core 0.
+    // and this loop would wait in its card call (`RunCardCall()`) until core
+    // 1 lets go, with USB's plug and play and the Pi 5's power button.
     break;
   }
 }
@@ -516,6 +535,8 @@ void Kernel::PowerOff() {
 void Kernel::PanicHandler() {
   Kernel *kernel = Kernel::Get();
   if (kernel != nullptr) {
+    // Core 3 may be halted already, so the log's card calls run where the panic is.
+    kernel->m_bCardCoreOpen.store(false, std::memory_order_release);
     kernel->m_Log.Flush();
   }
 }
@@ -540,6 +561,8 @@ bool Kernel::SetLogDestination(int destination) {
 }
 
 void RunOnCore0(CoreTask::Function function, void *context) { Kernel::Get()->RunCore0(function, context); }
+
+void RunOnCardCore(CoreTask::Function function, void *context) { Kernel::Get()->RunCardCall(function, context); }
 
 }  // namespace prvsly
 

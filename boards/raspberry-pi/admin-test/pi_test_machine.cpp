@@ -13,6 +13,7 @@
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "boards/raspberry-pi/profiler/sampler.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
+#include "boards/raspberry-pi/storage/card_hold.hpp"
 #include "boards/raspberry-pi/storage/replaced_file.hpp"
 #include "core/concurrency/turn.hpp"
 #include "core/profiler/recording.hpp"
@@ -187,5 +188,7 @@ admin::ProfileOpen PiTestMachine::OpenProfile(profiler::RecordingBytes &recordin
   // The asserts beside `kWordBytes` and the rings themselves make this a recording a header describes, so it is taken.
   return recording.Assign(header, runs) ? admin::ProfileOpen::kOpened : admin::ProfileOpen::kNone;
 }
+
+bool PiTestMachine::HoldCard(std::uint32_t ms) { return card::RequestHold(ms); }
 
 }  // namespace prvsly

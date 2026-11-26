@@ -5,12 +5,13 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, tone, admin-password, menu-keys, restart, address, utcp,
-arm-boost, software-download, system-fetch and poweroff run only where they
-are named:
+order. network, tone, admin-password, menu-keys, card-hold, restart, address,
+utcp, arm-boost, software-download, system-fetch and poweroff run only where
+they are named:
 network is for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
-saves a value of each panel of the F12 menu for a while, restart takes several
+saves a value of each panel of the F12 menu for a while, card-hold has the
+emulator's core hold the card for seconds at a time, restart takes several
 minutes, address changes the settings file and starts the Pi three times, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
 arm-boost changes config.txt and starts the Pi twice, software-download fetches
@@ -60,6 +61,12 @@ somebody at the Pi has to switch on again by hand.
     window     the window the admin offers a new TCP connection, which has to
                hold WINDOW_BYTES_MIN bytes or more, read from the Mac's side
                of the connection with macOS's TCP_CONNECTION_INFO
+    card-hold  the Pi pinged from the Mac every PING_INTERVAL_SECONDS while
+               the emulator's core holds the card CARD_HOLD_ROUNDS times for
+               CARD_HOLD_MS, each hold counted once a read of config.txt
+               right after it waited for most of it; the longest gap between
+               two replies over the holds has to stay under REPLY_GAP_MS_MAX,
+               with no ping lost
     restart    NeXTSTEP shut down from its Power panel and the NeXT switched
                on again, with the seconds each step took
     address    the admin's address at each start: with admin_address=1 in
@@ -213,11 +220,12 @@ import kernel_build  # scripts/build, on the path testloop.py puts it on: a test
 
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
-ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "restart",
-              "address", "utcp", "arm-boost", "software-download", "system-fetch", "poweroff", "scheduler")
-# The checks that run where none is named: all but network, tone, admin-password, menu-keys, restart, address, utcp,
-# arm-boost, software-download, system-fetch and poweroff. tone plays sound on the Pi, admin-password changes the admin's password
-# for a while, menu-keys changes and saves a value of each panel of the F12 menu for a while, address changes the
+ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
+              "restart", "address", "utcp", "arm-boost", "software-download", "system-fetch", "poweroff", "scheduler")
+# The checks that run where none is named: all but network, tone, admin-password, menu-keys, card-hold, restart,
+# address, utcp, arm-boost, software-download, system-fetch and poweroff. tone plays sound on the Pi, admin-password
+# changes the admin's password for a while, menu-keys changes and saves a value of each panel of the F12 menu for a
+# while, card-hold has the emulator's core hold the card for seconds while it pings the Pi, address changes the
 # settings file and starts the Pi three times, utcp turns the UTCP routes off for a while, arm-boost changes config.txt
 # and starts the Pi twice, software-download fetches a CD image of several hundred MB from archive.org, and
 # system-fetch fetches a disk system from there and starts the NeXT from it, and poweroff switches the Pi off until its
@@ -659,8 +667,8 @@ KERNEL_STARTS = 1
 NO_STARTS = 0
 # The checks that read NeXTSTEP's speed, the cores' load or its screen, which a NeXTSTEP still busy with its start
 # would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. network,
-# window and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the F12 menu's
-# picture, which shows in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
+# window, card-hold and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the F12
+# menu's picture, which shows in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
 # interface/f12/front/menu_front.cpp), and restart shuts NeXTSTEP down, so none of them waits.
 QUIET_CHECKS = ("cores", "menu", "drag", "load")
 # How long NeXTSTEP has to have run at full speed to count as quiet, in seconds: `20`. After its Workspace showed,
@@ -846,6 +854,71 @@ DISK_WAS_ALREADY_SET = "disk.was-already-set"
 # The least speed an unpacked disk is given time for as it is written to the card, in bytes a second: `524288`,
 # 512 KiB/s. next5's card takes about 0.87 MiB a second, and the deadline only has to end a fetch that hangs.
 UNPACK_BYTES_PER_SECOND_LEAST = 524288
+
+# The test build's route that has the emulator's core hold the card for a while, the milliseconds in its query under
+# CARD_HOLD_MS_KEY (`POST /api/test/card-hold?ms`, interface/admin-test/test_routes.hpp), and the reason it refuses a
+# hold while the emulator's core has not taken the one asked for before.
+CARD_HOLD_ROUTE = "/api/test/card-hold"
+CARD_HOLD_MS_KEY = "ms"
+REASON_CARD_HOLD_PENDING = "test.card-hold-pending"
+# The milliseconds each hold of the card-hold check lasts: `2000`, the most the route takes (kCardHoldMsMax in
+# interface/admin-test/test_machine.hpp), which stays below the three seconds after which the Pi reports the emulator's
+# core as stalled.
+CARD_HOLD_MS = 2000
+# The holds the card-hold check measures: `5`.
+CARD_HOLD_ROUNDS = 5
+# The least share of a hold that the read of config.txt right after it has to wait for the hold to count as taken:
+# `0.9`. The read waits on the card's lock until the hold ends, so a read that comes back sooner ran before the
+# emulator's core took the hold.
+CARD_HOLD_SHARE_MIN = 0.9
+# How often a hold is asked for before its round fails, where the read came back early or the route refused the hold as
+# pending: `5`.
+CARD_HOLD_TRIES = 5
+# How long the check waits before it asks again for a hold the route refused as pending, in seconds: `0.5`. The
+# emulator's core takes a hold the next time it looks at the card's requests.
+CARD_HOLD_PENDING_SECONDS = 0.5
+# The program that pings the Pi from the Mac during the card-hold check. Its replies show whether the Pi's network
+# stalls while the emulator's core holds the card.
+PING_PROGRAM = "/sbin/ping"
+# The seconds between two pings: `0.01`. macOS's ping(8) lets only the super-user give -i a value below 0.002 s, and
+# 10 ms resolves a gap well below REPLY_GAP_MS_MAX while a hold of CARD_HOLD_MS sends 200 pings.
+PING_INTERVAL_SECONDS = 0.01
+# ping's options: the interval between pings, addresses as numbers, and the time each reply arrived at the start of its
+# line (an Apple addition).
+PING_INTERVAL_OPTION = "-i"
+PING_NUMERIC_OPTION = "-n"
+PING_TIME_OPTION = "--apple-time"
+# A reply as ping prints it with PING_TIME_OPTION: `15:24:25.913731 64 bytes from 127.0.0.1: icmp_seq=0 ttl=64
+# time=0.067 ms`. Group 1 is the local time of day the reply arrived (PING_TIME_FORMAT), group 2 its sequence number,
+# group 3 its round trip in milliseconds.
+PING_REPLY_LINE = re.compile(r"^(\d{2}:\d{2}:\d{2}\.\d+) \d+ bytes from [^:]+: icmp_seq=(\d+) ttl=\d+ time=([\d.]+) ms")
+# How ping writes that time of day, for datetime.datetime.strptime().
+PING_TIME_FORMAT = "%H:%M:%S.%f"
+# How far a reply's time of day may lie before the one printed before it and still count as the same day: half a day.
+# A time further back is past midnight, so its reply arrived on the next day.
+PING_MIDNIGHT_SLACK = datetime.timedelta(hours=12)
+# How long the card-hold check waits for ping's first reply, and for a reply to a ping sent after the last hold, in
+# seconds: `10`.
+PING_REPLY_WAIT_SECONDS = 10
+# How often the check reads ping's output while it waits for a reply, in seconds: `0.05`.
+PING_POLL_SECONDS = 0.05
+# How long ping is given to end after it is told to, in seconds, before it is killed: `5`.
+PING_STOP_SECONDS = 5
+# The name of the card-hold check, as the file that keeps ping's output names it (FOLDER_PREFIX_FORMAT): `card-hold`.
+CARD_HOLD_STEP = "card-hold"
+# The longest gap between two replies to the pings, in milliseconds, that may span part of a hold: `500`. On next4 and
+# next5, a kernel whose core 0 makes its own card calls shows 1987 and 2023 ms, about CARD_HOLD_MS, and one that hands
+# them to core 3 shows 29 and 26 ms, so the bound lies far from both.
+REPLY_GAP_MS_MAX = 500
+# Milliseconds in a second: `1000`.
+MILLISECONDS_PER_SECOND = 1000
+# A reply to a ping: when it arrived, in seconds since the epoch on the Mac's clock, its sequence number, and its round
+# trip in milliseconds.
+PingReply = collections.namedtuple("PingReply", "received sequence milliseconds")
+# What the pings showed over the holds of the card-hold check: the longest gap between two replies that spans part of a
+# hold, and the longest round trip of a ping under way during a hold, both in milliseconds, the round trip None where no
+# ping was answered during a hold; and the pings sent during a hold that got no reply.
+HoldPings = collections.namedtuple("HoldPings", "gap_ms rtt_ms lost")
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -2236,6 +2309,179 @@ def check_window(host):
     return text
 
 
+def ping_replies(text, day):
+    """The replies ping printed in TEXT with PING_TIME_OPTION (PING_REPLY_LINE), in the order they arrived, as
+    PingReply. A reply's time of day is taken on DAY, the date ping started on, and on the day after for each line
+    whose time lies more than PING_MIDNIGHT_SLACK before the line before it, as ping went past midnight. Lines that are
+    no reply, such as ping's header, a timeout or its statistics, are left out, and so is a second reply to a sequence
+    number already answered."""
+    replies, answered, previous = [], set(), None
+    for line in text.splitlines():
+        found = PING_REPLY_LINE.match(line)
+        if found is None or int(found.group(2)) in answered:
+            continue
+        clock = datetime.datetime.strptime(found.group(1), PING_TIME_FORMAT).time()
+        received = datetime.datetime.combine(day, clock)
+        if previous is not None and received < previous - PING_MIDNIGHT_SLACK:
+            day += datetime.timedelta(days=1)
+            received = datetime.datetime.combine(day, clock)
+        previous = received
+        answered.add(int(found.group(2)))
+        replies.append(PingReply(received.timestamp(), int(found.group(2)), float(found.group(3))))
+    return replies
+
+
+def sent_at(reply):
+    """When the ping that REPLY answers was sent, in seconds since the epoch: its arrival less its round trip."""
+    return reply.received - reply.milliseconds / MILLISECONDS_PER_SECOND
+
+
+def hold_pings(replies, holds, interval):
+    """What REPLIES, a list of PingReply, show over HOLDS, a list of (start, end) in seconds since the epoch, for pings
+    sent every INTERVAL seconds, as HoldPings.
+
+    A gap between two replies in a row counts where it spans part of a hold,
+    and a hold that no reply comes before or after is bounded by its own
+    start or end, so a ping that stalls for the whole hold shows as a gap as
+    long as the hold. A round trip counts where its ping was under way during
+    a hold. A sequence number that no reply answers between two that are
+    answered is a lost ping, sent INTERVAL seconds after the one before it,
+    and counts where that falls inside a hold; pings after the last reply are
+    not known to be lost, and show as the gap up to the end of the hold."""
+    arrivals = sorted(reply.received for reply in replies)
+    gaps, trips, lost = [], [], 0
+    for start, end in holds:
+        bounded = list(arrivals)
+        if not bounded or bounded[0] > start:
+            bounded.insert(0, start)
+        if bounded[-1] < end:
+            bounded.append(end)
+        gaps += [later - earlier for earlier, later in zip(bounded, bounded[1:]) if later > start and earlier < end]
+        trips += [reply.milliseconds for reply in replies if sent_at(reply) <= end and reply.received >= start]
+    by_sequence = sorted(replies, key=lambda reply: reply.sequence)
+    for earlier, later in zip(by_sequence, by_sequence[1:]):
+        for missing in range(1, later.sequence - earlier.sequence):
+            sent = sent_at(earlier) + missing * interval
+            lost += any(start <= sent <= end for start, end in holds)
+    return HoldPings(max(gaps, default=0) * MILLISECONDS_PER_SECOND, max(trips, default=None), lost)
+
+
+class Pinger:
+    """PING_PROGRAM pinging a host every PING_INTERVAL_SECONDS in a process of its own, its output in a file of its
+    own, as a context manager: the process starts as the block begins and is terminated and reaped through its own
+    handle as the block ends, also where a step in it failed, and the file is removed."""
+
+    def __init__(self, hostname):
+        """A pinger of HOSTNAME, a name or an address without a port."""
+        self.hostname = hostname
+        self.process = None
+        self.path = None
+        self.day = None
+
+    def __enter__(self):
+        """Starts ping, with its output going to a new file of its own."""
+        descriptor, self.path = tempfile.mkstemp(prefix=FOLDER_PREFIX_FORMAT % CARD_HOLD_STEP)
+        self.day = datetime.date.today()
+        with os.fdopen(descriptor, "w") as output:
+            self.process = subprocess.Popen([PING_PROGRAM, PING_INTERVAL_OPTION, str(PING_INTERVAL_SECONDS),
+                                             PING_NUMERIC_OPTION, PING_TIME_OPTION, self.hostname],
+                                            stdout=output, stderr=subprocess.STDOUT)
+        return self
+
+    def __exit__(self, kind, error, trace):
+        """Terminates ping, kills it where it has not ended within PING_STOP_SECONDS, reaps it, and removes its file."""
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=PING_STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        os.remove(self.path)
+
+    def output(self):
+        """What ping has printed so far."""
+        with open(self.path, encoding="utf-8", errors="replace") as output:
+            return output.read()
+
+    def wait_for(self, condition, missing):
+        """The replies ping has printed so far (ping_replies()) once CONDITION holds for them, read every
+        PING_POLL_SECONDS. Raises CheckFailed with MISSING, what did not come, where PING_REPLY_WAIT_SECONDS pass first
+        or ping ends, with what it printed in the second case."""
+        deadline = time.monotonic() + PING_REPLY_WAIT_SECONDS
+        while True:
+            replies = ping_replies(self.output(), self.day)
+            if condition(replies):
+                return replies
+            if self.process.poll() is not None:
+                raise CheckFailed("%s: %s ended with %d: %s" % (missing, PING_PROGRAM, self.process.returncode,
+                                                                self.output().strip()))
+            if time.monotonic() > deadline:
+                raise CheckFailed("%s within %d s" % (missing, PING_REPLY_WAIT_SECONDS))
+            time.sleep(PING_POLL_SECONDS)
+
+
+def taken_hold(host):
+    """Has HOST's emulator core hold the card for CARD_HOLD_MS (CARD_HOLD_ROUTE) and reads config.txt at once
+    (testloop.firmware_config()), which reads it through FatFs on core 0 and so waits for the hold to end. A read that
+    waited less than CARD_HOLD_SHARE_MIN of the hold ran before the emulator's core took it, and a refusal of
+    REASON_CARD_HOLD_PENDING means the hold asked for before is not taken yet, after which the check waits
+    CARD_HOLD_PENDING_SECONDS; either way the hold is asked for again, CARD_HOLD_TRIES times in all. Returns the hold,
+    as (start, end) in seconds since the epoch from just before the request to the end of the read, and the seconds the
+    read waited. Raises CheckFailed where no try gave a hold that was taken, and passes any other refusal on."""
+    path = "%s?%s" % (CARD_HOLD_ROUTE, urllib.parse.urlencode({CARD_HOLD_MS_KEY: CARD_HOLD_MS}))
+    least = CARD_HOLD_SHARE_MIN * CARD_HOLD_MS / MILLISECONDS_PER_SECOND
+    early, pending = [], 0
+    for _ in range(CARD_HOLD_TRIES):
+        start = time.time()
+        try:
+            testloop.request(host, path, b"", "POST")
+        except testloop.Refused as refusal:
+            if refusal.reason != REASON_CARD_HOLD_PENDING:
+                raise
+            pending += 1
+            time.sleep(CARD_HOLD_PENDING_SECONDS)
+            continue
+        read = time.monotonic()
+        testloop.firmware_config(host)
+        waited = time.monotonic() - read
+        if waited >= least:
+            return (start, time.time()), waited
+        early.append(waited)
+    raise CheckFailed("the emulator's core took no hold of %d ms in %d tries: %d reads of config.txt came back after "
+                      "%s s, sooner than %.2f s, and %d holds were refused as pending" % (
+                          CARD_HOLD_MS, CARD_HOLD_TRIES, len(early), ", ".join("%.2f" % seconds for seconds in early),
+                          least, pending))
+
+
+def check_card_hold(host):
+    """HOST pinged from the Mac every PING_INTERVAL_SECONDS (Pinger) while its emulator core holds the card
+    CARD_HOLD_ROUNDS times for CARD_HOLD_MS (taken_hold()): over the holds, the longest gap between two replies has to
+    stay under REPLY_GAP_MS_MAX and no ping may be lost (hold_pings()). The pings go through PING_PROGRAM, and the
+    requests through testloop's. Ping takes the address the admin answers at (testloop.answering_address()), because a
+    name that resolves to several addresses leaves ping on the first, which need not answer. The line gives the holds, how long the reads waited, the longest gap, the longest
+    round trip and the pings lost: `5 holds of 2000 ms, read waited 2.01 to 2.04 s, longest reply gap 12 ms, longest
+    RTT 9 ms, 0 lost`. Raises CheckFailed with that text where the gap or a loss does not hold, and where a hold is not
+    taken or ping does not answer."""
+    holds, waits = [], []
+    with Pinger(testloop.answering_address(host)[0]) as pinger:
+        pinger.wait_for(bool, "%s answered no ping" % host)
+        for _ in range(CARD_HOLD_ROUNDS):
+            hold, waited = taken_hold(host)
+            holds.append(hold)
+            waits.append(waited)
+        last_end = holds[-1][1]
+        replies = pinger.wait_for(lambda replies: any(sent_at(reply) > last_end for reply in replies),
+                                  "%s answered no ping sent after the last hold" % host)
+    pings = hold_pings(replies, holds, PING_INTERVAL_SECONDS)
+    trip = "no reply" if pings.rtt_ms is None else "%d ms" % round(pings.rtt_ms)
+    text = "%d holds of %d ms, read waited %.2f to %.2f s, longest reply gap %d ms, longest RTT %s, %d lost" % (
+        len(holds), CARD_HOLD_MS, min(waits), max(waits), round(pings.gap_ms), trip, pings.lost)
+    if pings.gap_ms >= REPLY_GAP_MS_MAX or pings.lost:
+        raise CheckFailed("%s; the replies have to come less than %d ms apart with none lost while the emulator's core "
+                          "holds the card" % (text, REPLY_GAP_MS_MAX))
+    return text
+
+
 def first_scheduler_call(host):
     """What HOST's log since its start says of the first call Circle's scheduler took from a core other than 0, as a
     clause of the scheduler check's failure: the first line that holds SCHEDULER_LOG_MARK, in quotes, or that the log
@@ -3495,7 +3741,7 @@ def run_check(host, who, name):
 # The checks that need only the Pi, by their name on the command line.
 CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "tone": check_tone,
           "admin-password": check_admin_password, "menu-keys": check_menu_keys, "drag": check_drag, "load": check_load, "window": check_window,
-          "scheduler": check_scheduler}
+          "card-hold": check_card_hold, "scheduler": check_scheduler}
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).

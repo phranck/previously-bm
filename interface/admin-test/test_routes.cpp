@@ -42,9 +42,11 @@ constexpr std::string_view kPathProfileStart = "/api/test/profile-start";  ///< 
 constexpr std::string_view kPathProfileStop = "/api/test/profile-stop";    ///< `POST`: stops the profile.
 constexpr std::string_view kPathProfile = "/api/test/profile";             ///< `GET`: the stopped recording.
 constexpr std::string_view kPathFirmwareConfig = "/api/test/firmware-config";  ///< `GET`: the card's `config.txt`; `POST`: replaces it.
+constexpr std::string_view kPathCardHold = "/api/test/card-hold";          ///< `POST`: has the emulator's core hold the card.
 constexpr std::string_view kKeyCode = "code";                 ///< The key of the claim code in its answer.
 constexpr std::string_view kKeyName = "name";                 ///< The key of what a removal removes, in its query: the image's file name for a disc, the system's identifier for a system.
 constexpr std::string_view kKeyPeriodUs = "period_us";        ///< The key of the time between two samples, in the query of a start and in a stop's answer.
+constexpr std::string_view kKeyMs = "ms";                     ///< The key of how long the card is held, in the query of a hold.
 constexpr std::string_view kKeySecondsHeld = "seconds_held";  ///< The key of the seconds a stopped recording holds, in a stop's answer.
 constexpr std::string_view kKeyBytes = "bytes";               ///< The key of a stopped recording's size, in a stop's answer.
 constexpr std::string_view kKeyCores = "cores";               ///< The key of the cores' figures, in a stop's answer.
@@ -63,6 +65,8 @@ constexpr std::string_view kPathSeparators = "/\\";
 constexpr std::string_view kParentStep = "..";
 /// The most digits a `period_us` is written with: `6`, as many as `profiler::kPeriodMaxUs` has.
 constexpr std::size_t kPeriodDigitsMax = 6;
+/// The most digits an `ms` of a hold is written with: `4`, as many as `kCardHoldMsMax` has.
+constexpr std::size_t kCardHoldDigitsMax = 4;
 /// The places after the point of `seconds_held`: `3`, down to a millisecond.
 constexpr unsigned kSecondsHeldPlaces = 3;
 
@@ -114,6 +118,12 @@ constexpr std::string_view kReasonFirmwareConfigBody = "test.firmware-config-bod
 constexpr std::string_view kReasonFirmwareConfigNotReady = "test.firmware-config-not-ready";
 /// The reason of firmware settings the card cannot open: answered `503`.
 constexpr std::string_view kReasonFirmwareConfigUnreadable = "test.firmware-config-unreadable";
+/// The reason of a hold of the card with a body, or with a query of another parameter than one `ms`: answered `400`.
+constexpr std::string_view kReasonCardHoldQuery = "test.card-hold-query";
+/// The reason of an `ms` that is not one to `kCardHoldDigitsMax` decimal digits of a number from `kCardHoldMsMin` to `kCardHoldMsMax`: answered `400`.
+constexpr std::string_view kReasonCardHoldMs = "test.card-hold-ms";
+/// The reason of a hold while an earlier one is not taken yet: answered `409`.
+constexpr std::string_view kReasonCardHoldPending = "test.card-hold-pending";
 
 /** @brief What the query of a start asks for. */
 struct PeriodAsked {
@@ -121,20 +131,43 @@ struct PeriodAsked {
   std::string_view refusal{};                            ///< Why the query is refused with `400`: `kReasonProfileQuery` or `kReasonProfilePeriod`; empty by default, for a query the route takes.
 };
 
+/** @brief The numbers a value of a query may name, and how it may be written. */
+struct NumberRange {
+  std::size_t digits_max = 0;  ///< The most decimal digits the value may be written with: `kPeriodDigitsMax` for a `period_us`, `kCardHoldDigitsMax` for an `ms`; `0` by default, which no value meets.
+  std::uint32_t least = 0;     ///< The smallest number it may name: `profiler::kPeriodMinUs` for a `period_us`, `kCardHoldMsMin` for an `ms`; `0` by default.
+  std::uint32_t most = 0;      ///< The largest number it may name: `profiler::kPeriodMaxUs` for a `period_us`, `kCardHoldMsMax` for an `ms`; `0` by default.
+};
+
+/// What a `period_us` may be: up to `kPeriodDigitsMax` digits, from `profiler::kPeriodMinUs` to `profiler::kPeriodMaxUs`.
+constexpr NumberRange kPeriodRange{.digits_max = kPeriodDigitsMax, .least = profiler::kPeriodMinUs, .most = profiler::kPeriodMaxUs};
+/// What the `ms` of a hold may be: up to `kCardHoldDigitsMax` digits, from `kCardHoldMsMin` to `kCardHoldMsMax`.
+constexpr NumberRange kCardHoldRange{.digits_max = kCardHoldDigitsMax, .least = kCardHoldMsMin, .most = kCardHoldMsMax};
+
 /**
- * @brief The period a value of `period_us` names.
+ * @brief The number a value of a query names, in a range.
  * @param value The value, as it is written in the query.
- * @return The period in microseconds; `std::nullopt` unless @p value is one to `kPeriodDigitsMax` decimal digits and nothing else, of a number from `profiler::kPeriodMinUs` to `profiler::kPeriodMaxUs`.
+ * @param range What it may be: `kPeriodRange` for a `period_us`, `kCardHoldRange` for an `ms`.
+ * @return The number; `std::nullopt` unless @p value is one to `range.digits_max` decimal digits and nothing else, of a number from `range.least` to `range.most`.
  */
-std::optional<std::uint32_t> PeriodOf(std::string_view value) {
-  if (value.size() > kPeriodDigitsMax) {
+std::optional<std::uint32_t> NumberOf(std::string_view value, const NumberRange &range) {
+  if (value.size() > range.digits_max) {
     return std::nullopt;
   }
-  const std::optional<std::uint32_t> period = WholeNumber<std::uint32_t>(value);
-  if (!period || *period < profiler::kPeriodMinUs || *period > profiler::kPeriodMaxUs) {
+  const std::optional<std::uint32_t> number = WholeNumber<std::uint32_t>(value);
+  if (!number || *number < range.least || *number > range.most) {
     return std::nullopt;
   }
-  return period;
+  return number;
+}
+
+/**
+ * @brief The value of a query that is to hold one parameter alone.
+ * @param query The request's query; empty for none.
+ * @param key The parameter's key.
+ * @return Its value as it is written; `std::nullopt` for an empty query, one with a second parameter, and one of another key.
+ */
+std::optional<std::string_view> OnlyValue(std::string_view query, std::string_view key) {
+  return query.find(kParameterSeparator) == std::string_view::npos ? http::QueryValue(query, key) : std::nullopt;
 }
 
 /**
@@ -146,11 +179,11 @@ PeriodAsked PeriodAskedBy(std::string_view query) {
   if (query.empty()) {
     return {};
   }
-  const std::optional<std::string_view> value = query.find(kParameterSeparator) == std::string_view::npos ? http::QueryValue(query, kKeyPeriodUs) : std::nullopt;
+  const std::optional<std::string_view> value = OnlyValue(query, kKeyPeriodUs);
   if (!value) {
     return {.refusal = kReasonProfileQuery};
   }
-  const std::optional<std::uint32_t> period = PeriodOf(*value);
+  const std::optional<std::uint32_t> period = NumberOf(*value, kPeriodRange);
   if (!period) {
     return {.refusal = kReasonProfilePeriod};
   }
@@ -193,8 +226,7 @@ bool RefusedForQuery(const Request &request, Answer &answer, std::string_view re
  * @return The decoded name; `std::nullopt` for a request with a body, or with a query of another parameter than one `name`.
  */
 std::optional<std::string> NameAsked(const Request &request) {
-  const std::string_view query = request.head->query;
-  const std::optional<std::string_view> value = query.find(kParameterSeparator) == std::string_view::npos ? http::QueryValue(query, kKeyName) : std::nullopt;
+  const std::optional<std::string_view> value = OnlyValue(request.head->query, kKeyName);
   if (!request.body.empty() || !value) {
     return std::nullopt;
   }
@@ -246,7 +278,7 @@ RouteAccess TestRoutes::AccessOf(http::Method method, std::string_view path) con
   }
   const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig);
   const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemoveDisc || path == kPathRemoveSystem ||
-                                                         path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig);
+                                                         path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig || path == kPathCardHold);
   return is_get || is_post ? RouteAccess::kSession : RouteAccess::kNone;
 }
 
@@ -466,6 +498,24 @@ void TestRoutes::RemoveSystem(const Request &request, Answer &answer) {
   }
 }
 
+void TestRoutes::HoldCard(const Request &request, Answer &answer) {
+  const std::optional<std::string_view> value = OnlyValue(request.head->query, kKeyMs);
+  if (!request.body.empty() || !value) {
+    answer.Refuse(http::kStatusBadRequest, kReasonCardHoldQuery);
+    return;
+  }
+  const std::optional<std::uint32_t> ms = NumberOf(*value, kCardHoldRange);
+  if (!ms) {
+    answer.Refuse(http::kStatusBadRequest, kReasonCardHoldMs);
+    return;
+  }
+  if (!m_pMachine->HoldCard(*ms)) {
+    answer.Refuse(http::kStatusConflict, kReasonCardHoldPending);
+    return;
+  }
+  answer.Succeed();
+}
+
 void TestRoutes::Handle(const Request &request, Answer &answer) {
   const std::string_view path = request.head->path;
   const std::string_view query = request.head->query;
@@ -495,6 +545,8 @@ void TestRoutes::Handle(const Request &request, Answer &answer) {
     ReplaceFirmwareConfig(request, answer);
   } else if (path == kPathFirmwareConfig) {
     ShowFirmwareConfig(request, answer);
+  } else if (path == kPathCardHold) {
+    HoldCard(request, answer);
   } else {
     ShowLog(answer);
   }

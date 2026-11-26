@@ -60,6 +60,12 @@
 
 namespace prvsly {
 
+/** @brief The tasks two cores run before they take jobs from the work queue, each named for its core. */
+struct CoreTasks {
+  CoreTask *spare = nullptr;  ///< The function the emulator gives the spare core, `kSpareCore` (`host/spare_core.h`); `nullptr` by default, which `EmulatorCores` never takes.
+  CoreTask *card = nullptr;   ///< The card call core 0 gives the card's core, `kCardCore` (`Kernel::RunCardCall()`); `nullptr` by default, which `EmulatorCores` never takes.
+};
+
 /** @brief The cores besides core 0: core 1 runs the emulator, core 2 the function the emulator gives the spare core, and the others take jobs from the work queue. */
 class EmulatorCores : public CMultiCoreSupport {
 public:
@@ -69,9 +75,9 @@ public:
    * @param beat Core 1's beat, which core 0 watches.
    * @param meters What each core keeps of the time it waits.
    * @param workers The work queue the other cores take jobs from.
-   * @param spare The function the emulator gives the spare core (`host/spare_core.h`).
+   * @param tasks The spare core's and the card's core's tasks, neither `nullptr`; both live as long as the cores.
    */
-  EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers, CoreTask &spare);
+  EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers, const CoreTasks &tasks);
 
   /**
    * @brief Each core's work, from Circle once the cores are started
@@ -82,8 +88,10 @@ public:
    *        (`prvsly_next_main()`), and waits for interrupts for ever once it
    *        returns; every other core runs the queued jobs and waits for the
    *        event of the next post, for ever, and `2`, `kSpareCore`, first runs
-   *        the function the emulator gave it, if any, until that returns.
-   *        Every wait is told to the meters.
+   *        the function the emulator gave it, if any, until that returns,
+   *        while `3`, `kCardCore`, first runs core 0's card call, if any, and
+   *        wakes core 0 with an IPI once it returned. Every wait is told to
+   *        the meters.
    */
   void Run(unsigned nCore) override;
 
@@ -112,7 +120,7 @@ private:
   Core1Beat *m_pBeat;                  ///< Core 1's beat, from the constructor.
   PiCoreMeters *m_pMeters;             ///< The cores' meters, from the constructor.
   Workers *m_pWorkers;                 ///< The work queue, from the constructor; never null.
-  CoreTask *m_pSpare;                  ///< The spare core's function, from the constructor; never null.
+  CoreTasks m_Tasks;                   ///< The spare core's function and core 0's card call, from the constructor; neither null.
   /// Whether core 1 may start: `false` at the start, `true` from `Launch()`
   /// on.
   std::atomic<bool> m_bLaunch{false};
@@ -166,7 +174,8 @@ public:
    *        ever; core 0. `Reboot()` and `PowerOff()` end the kernel.
    *
    * It takes the USB keyboards and mouse plugged in, ends the start, so the
-   * log is no longer written to the card from core 0, and launches core 1.
+   * log is no longer written to the card from core 0, launches core 1, and
+   * from then on gives core 0's card calls to core 3 (`RunCardCall()`).
    * Then, between interrupts, it takes new USB devices, updates the SCSI
    * activity LED, watches core 1's beat and, on the Pi 5, the power button, whose press of 50 ms or more
    * logs `"Power button: Shut Down"` and asks the emulator to switch off,
@@ -275,6 +284,20 @@ public:
    * @param context What it gets, valid until the call returns.
    */
   void RunCore0(CoreTask::Function function, void *context);
+
+  /**
+   * @brief Runs one call into the card's file system, on core 3 for core 0 once the emulator runs.
+   *
+   * FatFs's volume lock spins while core 1 reads or writes a disk image, and core 0 must keep USB, the network
+   * and the Pi 5's power button going meanwhile. So from `Run()`'s launch on, until a panic, core 0 gives the call
+   * to `kCardCore`'s `CoreTask`, wakes the workers and yields to Circle's scheduler until it has returned; core 3's
+   * IPI wakes core 0 then. Every other core, and core 0 during the start and after a panic, runs it directly. No
+   * interrupt handler makes a card call.
+   *
+   * @param function The call, not null.
+   * @param context What it gets, valid until this returns.
+   */
+  void RunCardCall(CoreTask::Function function, void *context);
 
   /**
    * @brief The one kernel.
@@ -398,6 +421,15 @@ private:
   /** @brief Writes the log so far, with a panic's message, before the cores halt. */
   static void PanicHandler();
 
+  /**
+   * @brief Gives Circle's other tasks a turn while core 3 runs core 0's card call; core 0 only.
+   *
+   * `RunCardCall()` calls it through `m_pCardWait`, and only after it found itself on core 0, so the scheduler gate
+   * (`scripts/gates/scheduler_callers.py`) ends the card's chains at that pointer and reads this function as a top,
+   * which `scripts/gates/scheduler_callers.txt` lists with that reason.
+   */
+  static void YieldForCardCall();
+
   /// Reads `m_bStarting` and writes `m_Log` out.
   friend void ::FlushStartupLog();
 
@@ -451,6 +483,7 @@ private:
   /// One function core 1 gives to core 0's scheduler and network owner.
   CoreTask m_Core0Task;
   CoreTask m_SpareTask;                     ///< The function core 2 runs for the emulator; none at the start.
+  CoreTask m_CardTask;                      ///< Core 0's card call, which core 3 runs; none at the start.
   EmulatorCores m_Cores;                    ///< The other cores.
   HostAv m_Av;                              ///< The picture and sound.
   /// The real board behind the F12 live readings, registered before the
@@ -465,6 +498,14 @@ private:
   /// `false` from then on. Until then only core 0 runs, and may write the
   /// log file itself (`FlushStartupLog()`).
   std::atomic<bool> m_bStarting{true};
+  /// Whether core 0's card calls go to core 3 (`RunCardCall()`): `false`
+  /// during the start, `true` from `Run()`'s launch on, and `false` again
+  /// once a panic halts the cores (`PanicHandler()`).
+  std::atomic<bool> m_bCardCoreOpen{false};
+  /// How core 0 waits for its card call on core 3: always `YieldForCardCall()`. A card call on core 1 reaches
+  /// `RunCardCall()` too, and only this pointer keeps the scheduler gate from reading a way from core 1 into
+  /// Circle's scheduler that `RunCardCall()`'s look at the core never takes.
+  void (*m_pCardWait)() = YieldForCardCall;
   /// Whether `Start()` started the picture, which then holds the
   /// framebuffer: `false` until then, and `StartFailed()` writes to the
   /// screen only while it is.

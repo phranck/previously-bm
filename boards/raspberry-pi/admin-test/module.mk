@@ -1,4 +1,4 @@
-# boards/raspberry-pi/admin-test: The Pi's side of the admin's test routes: the emulator's screen, keys and mouse, the log, Wi-Fi and firmware settings files on the card, the downloaded CD images, a fetched system's disk, and the profiler's recording.
+# boards/raspberry-pi/admin-test: The Pi's side of the admin's test routes: the emulator's screen, keys and mouse, the log, Wi-Fi and firmware settings files on the card, the downloaded CD images, a fetched system's disk, the profiler's recording, and a hold of the card by the emulator's core.
 
 MODULES += boards/raspberry-pi/admin-test
 boards/raspberry-pi/admin-test.interface := boards/raspberry-pi/admin-test/pi_test_routes.hpp

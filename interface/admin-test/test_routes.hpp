@@ -1,6 +1,6 @@
 /**
  * @file test_routes.hpp
- * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of a downloaded CD image and of a fetched system's disk, the firmware settings read and replaced, and a profile started, stopped and handed over.
+ * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of a downloaded CD image and of a fetched system's disk, the firmware settings read and replaced, a profile started, stopped and handed over, and a hold of the card by the emulator's core.
  *
  * They let anyone signed in operate NeXTSTEP, so a release never has them
  * (`docs/adr/0007`). Every route needs a session; the
@@ -25,6 +25,7 @@
  * | `POST /api/test/profile-start?period_us` | Starts a profile, in place of a stopped one (`TestMachine::StartProfile()`). |
  * | `POST /api/test/profile-stop`         | Stops the profile and answers its figures (`TestMachine::StopProfile()`). |
  * | `GET /api/test/profile`               | The stopped recording as `application/octet-stream` (`TestMachine::OpenProfile()`). |
+ * | `POST /api/test/card-hold?ms`         | Has the emulator's core hold the card for `ms` milliseconds (`TestMachine::HoldCard()`). |
  *
  * `period_us` is the time between two samples of a core in microseconds: up
  * to six decimal digits, from `profiler::kPeriodMinUs` to
@@ -92,6 +93,18 @@
  * | `503`  | `test.firmware-config-unreadable`  | A `GET` of a file the card cannot open.                |
  * | `503`  | `kReasonBodiesBusy`                | A `GET` while every body of the machine is lent.       |
  * | `503`  | the machine's reason               | A file the card could not write; the old one stays.    |
+ *
+ * A hold of the card has the emulator's core take the card's lock at its next
+ * wait and keep it for `ms` milliseconds, as a long read of a disk image keeps
+ * it, so the test loop can check that the Pi answers on its network
+ * meanwhile. `ms` is one to four decimal digits, from `kCardHoldMsMin` to
+ * `kCardHoldMsMax`. The refusals:
+ *
+ * | Status | Reason                    | When                                                           |
+ * |--------|---------------------------|----------------------------------------------------------------|
+ * | `400`  | `test.card-hold-query`    | A body, or a query of another parameter than one `ms`.         |
+ * | `400`  | `test.card-hold-ms`       | An `ms` that is no such number.                                |
+ * | `409`  | `test.card-hold-pending`  | A hold while the emulator's core has not taken the one before. |
  *
  * Each screenshot and each log goes out in a body of its own, lent until its
  * connection is done with it (`BodyLeases`): a screenshot in one of
@@ -221,6 +234,13 @@ private:
    * @param answer Where the answer goes: `{"ok":true}` once the body is the file, or a refusal of the file's table.
    */
   void ReplaceFirmwareConfig(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/test/card-hold?ms`.
+   * @param request The request, whose query is one `ms` and which has no body.
+   * @param answer Where the answer goes: `{"ok":true}` once the hold is asked for, or a refusal of the file's table.
+   */
+  void HoldCard(const Request &request, Answer &answer);
 
   TestMachine *m_pMachine;               ///< What the routes drive; never null.
   BodyLeases<HeldBytesBody, kTestScreensLent> m_Screens;  ///< The screenshots still going out, each a copy of the capture's PPM; none lent at the start.

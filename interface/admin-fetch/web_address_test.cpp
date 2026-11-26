@@ -77,10 +77,24 @@ void TestWhatIsNoAddressIsRefused() {
   }
 }
 
+/** @brief Checks that a name becomes a path segment as `urllib.parse.quote()` writes it, and that the address it makes is one the admin may fetch. */
+void TestANameBecomesAPathSegment() {
+  using prvsly::fetch::PathSegment;
+  Check(PathSegment("Nextstep 3.3 HD Image With Previous.7z") == "Nextstep%203.3%20HD%20Image%20With%20Previous.7z", kName,
+        "a blank is %20, and letters, digits and dots stay");
+  Check(PathSegment("a-b_c~d") == "a-b_c~d", kName, "the other unreserved characters stay");
+  Check(PathSegment("a/b?c#d%e") == "a%2Fb%3Fc%23d%25e", kName, "a slash, a query, a fragment and a percent are written as bytes, uppercase");
+  Check(PathSegment("\xc3\xa4") == "%C3%A4", kName, "each byte outside ASCII is written on its own");
+  Check(PathSegment("").empty(), kName, "an empty name is an empty segment");
+  Check(ReadWebAddress("https://archive.org/download/x/" + PathSegment("Openstep 4.2 HD Image With Previous.7z")).has_value(), kName,
+        "an address made with a segment is one the admin may fetch");
+}
+
 }  // namespace
 
 int main() {
   TestAnAddressIsReadIntoItsParts();
   TestWhatIsNoAddressIsRefused();
+  TestANameBecomesAPathSegment();
   return prvsly::test::Finish();
 }

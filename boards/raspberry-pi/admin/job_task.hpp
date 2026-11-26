@@ -3,8 +3,9 @@
  * @brief The Circle task the admin's long jobs run in, so the admin's own task answers requests while one runs.
  *
  * A stop, a restart of the NeXT and a switching off of the Pi wait for
- * NeXTSTEP for up to minutes (`admin::KioskJob`), and a software lookup and
- * the download of a CD image wait for the network. Run in the admin's task,
+ * NeXTSTEP for up to minutes (`admin::KioskJob`), and a software lookup, the
+ * download of a CD image and the fetch of a disk system's archive wait for the
+ * network. Run in the admin's task,
  * each wait would hold every other request until it ended; here the job waits
  * in a task of its own (`SleepAsATask()`), one task for each kind of job, and
  * Circle's scheduler gives the admin's task its turns meanwhile. The two tasks and the emulator take turns
@@ -42,12 +43,15 @@ inline constexpr const char *kLookupTaskName = "admin-lookup";
 /// The name of the task the downloads of CD images run in: `"admin-download"`.
 inline constexpr const char *kDownloadTaskName = "admin-download";
 
+/// The name of the task the fetches of a disk system's archive run in: `"admin-systems"`.
+inline constexpr const char *kSystemFetchTaskName = "admin-systems";
+
 /** @brief Runs the admin's long jobs of one kind, one at a time, for as long as the Pi runs. */
 class JobTask final : public CTask, public admin::JobRunner {
 public:
   /**
    * @brief A task that registers itself with the scheduler, which runs it from then on; it has no job yet.
-   * @param name Its name in Circle's list of tasks: `kJobTaskName`, `kLookupTaskName` or `kDownloadTaskName`; it lives as long as the Pi runs.
+   * @param name Its name in Circle's list of tasks: `kJobTaskName`, `kLookupTaskName`, `kDownloadTaskName` or `kSystemFetchTaskName`; it lives as long as the Pi runs.
    */
   explicit JobTask(const char *name);
 

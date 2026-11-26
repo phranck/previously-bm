@@ -10,7 +10,9 @@ that fails, the arm-boost check's reading and turning of config.txt's boost
 line, its reading of the ARM's clock from the log, and its config.txt put back
 after a step that fails, the software-download check's reading of the catalog,
 the lookup's answer, the download's state and the tree, and its catalog and
-previous.cfg put back after a step that fails, waiting on the
+previous.cfg put back after a step that fails, the system-fetch check's choice
+of a system, its reading of the job's record and its deadline, and its
+previous.cfg and card put back after a step that fails, waiting on the
 stream of state events for the NeXT and
 for what NeXTSTEP shows, waiting for NeXTSTEP to be quiet, shutting NeXTSTEP
 down from its Power panel, switching the NeXT on, keeping the lease through a
@@ -1127,6 +1129,300 @@ class SoftwareDownloadCheckTest(unittest.TestCase):
     def test_it_runs_with_the_session_only_where_named(self):
         self.assertIs(checks.SESSION_CHECKS["software-download"], checks.check_software_download)
         self.assertNotIn("software-download", checks.DEFAULT_CHECKS)
+
+
+# The system the system-fetch check fetches in these tests, its archive's and its disk's bytes, and a larger one.
+FETCHED_SYSTEM = "nextstep-2.2"
+FETCHED_SIZE = 2000000
+FETCHED_UNPACKED = 8000000
+LARGER_SYSTEM = "nextstep-4.2"
+# What previous.cfg holds once the disk route was asked to boot FETCHED_SYSTEM.
+BOOTING_CONFIG = b"[System]\nnMachineType = 3\n[HardDisk]\nszImageName = /disks/nextstep-2.2.dd\n"
+# The kernel the Pi runs in these tests, which testloop.status() names.
+PI_COMMIT = "6a14553f"
+
+
+def setup_system(identifier, size, here=False):
+    """An entry of checks.SETUP_ROUTE's systems for IDENTIFIER, whose archive weighs SIZE bytes and whose disk four times
+    that, on the card where HERE is set."""
+    return {"identifier": identifier, "name": identifier, "size": size, "unpacked": 4 * size, "here": here,
+            "booting": False}
+
+
+class SystemHelpersTest(unittest.TestCase):
+    """The system-fetch check's choice of a system, its reading of the job's record and its deadline."""
+
+    def test_the_smallest_system_not_on_the_card_is_taken(self):
+        systems = [setup_system(LARGER_SYSTEM, 3 * FETCHED_SIZE), setup_system(FETCHED_SYSTEM, FETCHED_SIZE),
+                   setup_system(BOOTED_SYSTEM, 1, here=True)]
+        self.assertEqual(checks.system_to_fetch(systems)["identifier"], FETCHED_SYSTEM)
+
+    def test_every_system_on_the_card_is_none(self):
+        self.assertIsNone(checks.system_to_fetch([setup_system(BOOTED_SYSTEM, 1, here=True)]))
+
+    def test_a_fetch_has_an_outcome_only_once_it_ended(self):
+        ended = {"do": "fetch", "system": FETCHED_SYSTEM, "finished_at": 1, "ok": True}
+        self.assertEqual(checks.fetch_outcome(ended, FETCHED_SYSTEM), ended)
+        self.assertIsNone(checks.fetch_outcome(dict(ended, finished_at=None), FETCHED_SYSTEM))
+        self.assertIsNone(checks.fetch_outcome(ended, LARGER_SYSTEM))
+        self.assertIsNone(checks.fetch_outcome(dict(ended, do="install"), FETCHED_SYSTEM))
+        self.assertIsNone(checks.fetch_outcome(None, FETCHED_SYSTEM))
+
+    def test_a_job_runs_until_its_record_ends(self):
+        self.assertTrue(checks.job_running({"finished_at": None}))
+        self.assertFalse(checks.job_running({"finished_at": 1}))
+        self.assertFalse(checks.job_running(None))
+
+    def test_a_fetch_is_waited_for_as_a_download_and_an_unpack_at_the_least_speed(self):
+        system = {"size": checks.DOWNLOAD_BYTES_PER_SECOND_LEAST + 1,
+                  "unpacked": checks.UNPACK_BYTES_PER_SECOND_LEAST + 1}
+        self.assertEqual(checks.fetch_wait_seconds(system), 2 + checks.DOWNLOAD_WAIT_SLACK_SECONDS + 2)
+
+
+class StandInSetupAdmin:
+    """The admin's setup, disk route, previous.cfg and the test build's removal of a system's disk as
+    testloop.request() answers them, for the system-fetch check: SYSTEMS, a fetch that ends at the first ask after the
+    check asked for it with OK, or with FAILED where OK is false, a NeXT that boots the system previous.cfg names, and a
+    removal that answers REMOVAL_STATUS where it is set. The disk route only asks the emulator, so the fetched disk is
+    in previous.cfg once take_requests() plays the emulator's tick, and PENDING says it still waits. REQUESTS notes each
+    POST by its route."""
+
+    def __init__(self):
+        """A Pi that boots BOOTED_SYSTEM and whose card lacks FETCHED_SYSTEM and LARGER_SYSTEM, with room for both."""
+        self.systems = [setup_system(BOOTED_SYSTEM, FETCHED_SIZE, here=True),
+                        setup_system(LARGER_SYSTEM, 3 * FETCHED_SIZE), setup_system(FETCHED_SYSTEM, FETCHED_SIZE)]
+        self.room = 10 * FETCHED_UNPACKED
+        self.needs = FETCHED_UNPACKED
+        self.capabilities = {"terminal": False, "setup": [checks.FETCH_JOB]}
+        self.progress = None
+        self.asked = False
+        self.ok = True
+        self.config = EMULATOR_CONFIG
+        self.removal_status = None
+        self.asks_to_end = 1
+        self.requests = []
+        self.pending = False
+
+    def take_requests(self):
+        """The emulator's tick: a disk the disk route asked for goes into previous.cfg, and none waits any more."""
+        if self.pending:
+            self.config = BOOTING_CONFIG
+            self.pending = False
+
+    def system(self, identifier):
+        """The entry of SYSTEMS for IDENTIFIER."""
+        return next(system for system in self.systems if system["identifier"] == identifier)
+
+    def setup(self):
+        """The answer of checks.SETUP_ROUTE, which ends the fetch the check asked for at its ASKS_TO_END-th ask after it,
+        never where that is None: its disk on the card where OK is set."""
+        if self.asked and self.progress["finished_at"] is None and self.asks_to_end is not None:
+            self.asks_to_end -= 1
+        if self.asked and self.progress["finished_at"] is None and self.asks_to_end == 0:
+            self.progress = dict(self.progress, finished_at=2, ok=self.ok,
+                                 failed=None if self.ok else {"step": "download", "reason": "setup.download-failed"})
+            if self.ok:
+                self.systems = [dict(system, here=True) if system["identifier"] == self.progress["system"] else system
+                                for system in self.systems]
+        booting = FETCHED_SYSTEM if self.config == BOOTING_CONFIG else BOOTED_SYSTEM
+        systems = [dict(system, booting=system["identifier"] == booting) for system in self.systems]
+        return {"systems": systems, "default": BOOTED_SYSTEM, "emulator": "previous", "needs": self.needs,
+                "room": self.room, "progress": self.progress, "capabilities": self.capabilities}
+
+    def remove_system(self, path):
+        """The answer of checks.REMOVE_SYSTEM_ROUTE at PATH: the system the query names is no longer on the card, or a
+        refusal of REMOVAL_STATUS, of test.system-in-a-drive where the NeXT boots it, or of checks.REASON_NO_SYSTEM
+        where the card lacks it."""
+        name = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)[checks.REMOVE_SYSTEM_NAME_KEY][0]
+        if self.removal_status is not None:
+            raise testloop.Refused("POST", path, self.removal_status,
+                                   json.dumps({"reason": "test.system-not-removed"}))
+        if name == FETCHED_SYSTEM and self.config == BOOTING_CONFIG:
+            raise testloop.Refused("POST", path, 409, json.dumps({"reason": "test.system-in-a-drive"}))
+        if not self.system(name)["here"]:
+            raise testloop.Refused("POST", path, 404, json.dumps({"reason": checks.REASON_NO_SYSTEM}))
+        self.systems = [dict(system, here=False) if system["identifier"] == name else system
+                        for system in self.systems]
+        return json.dumps({"ok": True}).encode()
+
+    def answer(self, host, path, data=None, method="GET", timeout=None, repeatable=None, answer_seconds=None):
+        """testloop.request(): the body PATH answers, raising testloop.Refused where the admin refuses."""
+        if method == "POST":
+            self.requests.append(path)
+        if path == checks.EMULATOR_CONFIG_ROUTE:
+            if method == "POST":
+                self.config = data
+            return self.config
+        if path.startswith(checks.REMOVE_SYSTEM_ROUTE + "?"):
+            return self.remove_system(path)
+        if path == checks.BOOT_DISK_ROUTE:
+            self.pending = True
+            return json.dumps(dict(self.setup(), ok=True, reason=checks.DISK_BOOTING)).encode()
+        if path == checks.SETUP_ROUTE and method == "POST":
+            body = json.loads(data)
+            self.progress = {"do": body["do"], "system": body["system"], "started_at": 1, "finished_at": None,
+                             "ok": None, "part": {"done": 0, "of": FETCHED_SIZE}}
+            self.asked = True
+            return json.dumps({"ok": True, "reason": checks.SETUP_ASKED}).encode()
+        return json.dumps(self.setup()).encode()
+
+
+class SystemFetchCheckTest(unittest.TestCase):
+    """The system-fetch check fetches a system, starts the NeXT from it, and puts previous.cfg and the card back, also
+    where a step fails. The admin is played by StandInSetupAdmin, and the Workspace, the NeXT's power, the Pi's restart,
+    the lease and the notes by stand-ins."""
+
+    def setUp(self):
+        self.admin = StandInSetupAdmin()
+        self.steps = []
+        for module, name, value in (
+                (testloop, "request", self.admin.answer),
+                (testloop, "status", lambda host: {"commit": PI_COMMIT}),
+                (testloop, "system_state", lambda host: {}),
+                (testloop, "restart", lambda host, commit: self.steps.append("restart %s" % commit)),
+                (checks, "workspace_shown", lambda state: True),
+                (checks, "wait_for_workspace", lambda host, who: self.steps.append("workspace")),
+                (checks, "power_off", lambda host, who: self.steps.append("power off")),
+                (checks, "start_next", lambda host, who: self.steps.append("start") or 40),
+                (checks, "requests_taken", self.take_requests),
+                (checks, "extend_lease", lambda host, who: None),
+                (checks, "lease_kept", lambda host, who: contextlib.nullcontext()),
+                (checks, "note", lambda text: None)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def take_requests(self, host, who):
+        """Stands in for checks.requests_taken(): notes the wait, and the emulator takes what waits."""
+        self.steps.append("taken")
+        self.admin.take_requests()
+
+    def test_the_smallest_system_is_fetched_started_and_removed(self):
+        text = checks.check_system_fetch(PI, SESSION)
+        self.assertIn("nextstep-2.2 fetched and unpacked in 0 s, 2 MB, and its Workspace 40 s after the NeXT started",
+                      text)
+        self.assertIn("NeXTSTEP on the fetched disk was shut down", text)
+        self.assertIn("previous.cfg was written back and the Pi restarted to its Workspace", text)
+        self.assertIn("the disk of nextstep-2.2 was removed; previous.cfg is as it was", text)
+        self.assertEqual(self.admin.config, EMULATOR_CONFIG)
+        self.assertFalse(self.admin.system(FETCHED_SYSTEM)["here"])
+        self.assertEqual(self.steps, ["workspace", "power off", "taken", "start", "taken", "power off",
+                                      "restart %s" % PI_COMMIT, "workspace", "workspace"])
+
+    def test_a_disk_the_emulator_takes_late_is_waited_for_before_previous_cfg_is_put_back(self):
+        waits = []
+
+        def take_late(host, who):
+            """Stands in for checks.requests_taken(): the emulator takes the disk only at the second wait."""
+            waits.append(self.admin.pending)
+            if len(waits) == 1:
+                raise checks.CheckFailed("the emulator did not take the admin's request within 30 s")
+            self.admin.take_requests()
+
+        with unittest.mock.patch.object(checks, "requests_taken", take_late), \
+                unittest.mock.patch.object(checks, "saved_evidence", lambda host, name: "kept"):
+            with self.assertRaises(checks.EvidenceKept) as raised:
+                checks.check_system_fetch(PI, SESSION)
+        self.assertEqual(waits, [True, True])
+        self.assertNotIn("start", self.steps)
+        self.assertIn("previous.cfg was written back and the Pi restarted to its Workspace", str(raised.exception))
+        self.assertIn("previous.cfg is as it was", str(raised.exception))
+        self.assertFalse(self.admin.pending)
+        self.assertEqual(self.admin.config, EMULATOR_CONFIG)
+
+    def test_a_fetch_that_fails_names_its_failure_and_changes_nothing(self):
+        self.admin.ok = False
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_system_fetch(PI, SESSION)
+        self.assertIn("setup.download-failed", str(raised.exception))
+        self.assertIn("the disk of nextstep-2.2 was removed; previous.cfg is as it was", str(raised.exception))
+        self.assertNotIn(checks.BOOT_DISK_ROUTE, self.admin.requests)
+        self.assertNotIn("restart %s" % PI_COMMIT, self.steps)
+
+    def test_a_start_that_fails_keeps_the_state_of_the_fetched_disk_before_the_pi_is_put_back(self):
+        kept = []
+
+        def keep(host, name):
+            """Stands in for checks.saved_evidence(): notes NAME and the previous.cfg the Pi holds at that moment."""
+            kept.append((name, self.admin.config))
+            return "kept"
+
+        def fail_to_start(host, who):
+            """Stands in for checks.start_next(): the NeXT never shows its Workspace."""
+            raise checks.CheckFailed("no Workspace")
+
+        with unittest.mock.patch.object(checks, "saved_evidence", keep), \
+                unittest.mock.patch.object(checks, "start_next", fail_to_start):
+            with self.assertRaises(checks.EvidenceKept) as raised:
+                checks.check_system_fetch(PI, SESSION)
+            self.assertEqual(kept, [(checks.SYSTEM_FETCH_STEP, BOOTING_CONFIG)])
+            self.assertIn("no Workspace; kept; ", str(raised.exception))
+            self.assertEqual(self.admin.config, EMULATOR_CONFIG)
+            with unittest.mock.patch.object(checks, "recovered", lambda host, who: "back"):
+                self.assertEqual(checks.after_failed_start(PI, SESSION, "system-fetch", raised.exception),
+                                 "%s; back" % raised.exception)
+            self.assertEqual(len(kept), 1)
+
+    def test_a_disk_the_card_will_not_delete_fails_the_check(self):
+        self.admin.removal_status = 503
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_system_fetch(PI, SESSION)
+        self.assertIn("the disk of nextstep-2.2 could not be removed", str(raised.exception))
+        self.assertIn("not everything is as it was", str(raised.exception))
+        self.assertEqual(self.admin.config, EMULATOR_CONFIG)
+
+    def test_a_fetch_past_its_deadline_is_waited_for_before_its_disk_is_removed(self):
+        self.admin.asks_to_end = 2
+        with unittest.mock.patch.object(checks, "fetch_wait_seconds", lambda system: 0), \
+                unittest.mock.patch.object(checks.time, "sleep", lambda seconds: None):
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.check_system_fetch(PI, SESSION)
+        self.assertIn("did not end within 0 s", str(raised.exception))
+        self.assertIn("the disk of nextstep-2.2 was removed; previous.cfg is as it was", str(raised.exception))
+        self.assertFalse(self.admin.system(FETCHED_SYSTEM)["here"])
+
+    def test_a_fetch_that_never_ends_leaves_its_disk_and_fails_the_check(self):
+        self.admin.asks_to_end = None
+        with unittest.mock.patch.object(checks, "fetch_wait_seconds", lambda system: 0), \
+                unittest.mock.patch.object(checks.time, "sleep", lambda seconds: None):
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.check_system_fetch(PI, SESSION)
+        self.assertIn("the fetch of nextstep-2.2 did not end, so its disk was not removed", str(raised.exception))
+        self.assertNotIn("was removed", str(raised.exception))
+        self.assertFalse(any(request.startswith(checks.REMOVE_SYSTEM_ROUTE) for request in self.admin.requests))
+
+    def test_a_job_that_runs_already_changes_nothing(self):
+        self.admin.progress = {"do": "fetch", "system": LARGER_SYSTEM, "finished_at": None}
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_system_fetch(PI, SESSION)
+        self.assertIn("nothing changed", str(raised.exception))
+        self.assertEqual(self.admin.requests, [])
+
+    def test_a_card_with_too_little_room_changes_nothing(self):
+        self.admin.room = self.admin.needs - 1
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_system_fetch(PI, SESSION)
+        self.assertIn("nothing changed", str(raised.exception))
+        self.assertEqual(self.admin.requests, [])
+
+    def test_an_admin_without_the_setup_changes_nothing(self):
+        self.admin.capabilities = {"terminal": False, "setup": []}
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_system_fetch(PI, SESSION)
+        self.assertIn("takes no fetch", str(raised.exception))
+        self.assertEqual(self.admin.requests, [])
+
+    def test_a_card_that_holds_every_system_changes_nothing(self):
+        self.admin.systems = [dict(system, here=True) for system in self.admin.systems]
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_system_fetch(PI, SESSION)
+        self.assertIn("every system's disk is on the card already", str(raised.exception))
+        self.assertEqual(self.admin.requests, [])
+
+    def test_it_runs_with_the_session_only_where_named(self):
+        self.assertIs(checks.SESSION_CHECKS["system-fetch"], checks.check_system_fetch)
+        self.assertIn("system-fetch", checks.ALL_CHECKS)
+        self.assertNotIn("system-fetch", checks.DEFAULT_CHECKS)
 
 
 class AdminPasswordKeysTest(unittest.TestCase):

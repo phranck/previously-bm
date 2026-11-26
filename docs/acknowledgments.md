@@ -28,6 +28,10 @@ Previously incorporates [zlib](https://zlib.net/) 1.3.2 (the `third_party/zlib` 
 
 The menu's text is drawn by [stb_truetype](https://github.com/nothings/stb) v1.26 by Sean Barrett, from the stb repository's commit `003501f6d7a8668ce8b6d875e34dd97ad0d5d5b5`, kept unchanged as `third_party/stb/stb_truetype.h`, under the MIT license or in the public domain, as its notice offers. Its notice is in [`card/licenses/stb_truetype.txt`](../card/licenses/stb_truetype.txt).
 
+## LZMA SDK
+
+The admin unpacks the disk systems' 7z archives with the LZMA decoder of the [LZMA SDK](https://www.7-zip.org/sdk.html) 26.06 by Igor Pavlov. `LzmaDec.c` and the four headers it needs are kept unchanged in [`third_party/lzma-sdk/`](../third_party/lzma-sdk/), whose README names the archive they come from and its digest. The LZMA SDK is in the public domain, and its notice is in [`card/licenses/lzma-sdk.txt`](../card/licenses/lzma-sdk.txt).
+
 ## TeX Gyre Heros
 
 The menu's text is set in [TeX Gyre Heros](https://www.gust.org.pl/projects/e-foundry/tex-gyre/heros) 2.004, Regular and Bold, by GUST e-foundry (B. Jackowski and J. M. Nowacki), based on URW Nimbus Sans L, under the GUST Font License. The build takes the two OpenType files the admin ships, unchanged from GUST's release, out of `admin/web/fonts/`, and the kernels carry them. The license is in [`card/licenses/GUST-FONT-LICENSE.txt`](../card/licenses/GUST-FONT-LICENSE.txt).

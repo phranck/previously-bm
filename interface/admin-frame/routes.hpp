@@ -80,6 +80,12 @@ public:
    * does nothing unless the set says otherwise.
    */
   virtual void Tick(double now) { static_cast<void>(now); }
+
+  /**
+   * @brief The jobs the set's `POST /api/setup` takes, which `Capabilities` answers as `setup` and the Installer offers a button for each of.
+   * @return Their names, such as `fetch`, which the set's own reading of the request checks against; empty unless the set says otherwise, as for every set without that route.
+   */
+  [[nodiscard]] virtual std::span<const std::string_view> SetupJobs() const { return {}; }
 };
 
 /**

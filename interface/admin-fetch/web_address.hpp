@@ -47,6 +47,20 @@ struct WebAddress {
  */
 [[nodiscard]] std::optional<WebAddress> ReadWebAddress(std::string_view text);
 
+/// What starts a byte written as two hexadecimal digits in an address: `'%'`.
+inline constexpr char kPercentMark = '%';
+
+/**
+ * @brief A text as one segment of an address's path, as Python's `urllib.parse.quote()` writes a name without a `/`.
+ *
+ * The disk systems' archives are named with blanks, such as `Nextstep 3.3 HD
+ * Image With Previous.7z`, which an address may not hold (`ReadWebAddress()`).
+ *
+ * @param text Any text.
+ * @return It with every byte but RFC 3986's unreserved ones (letters, digits, `-`, `.`, `_` and `~`) written as `kPercentMark` and two uppercase hexadecimal digits, so a blank is `%20` and a `/` is `%2F`.
+ */
+[[nodiscard]] std::string PathSegment(std::string_view text);
+
 }  // namespace prvsly::fetch
 
 #endif  // PRVSLY_INTERFACE_ADMIN_FETCH_WEB_ADDRESS_HPP_

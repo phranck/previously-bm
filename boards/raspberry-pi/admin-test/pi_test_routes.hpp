@@ -10,6 +10,7 @@
 
 #include "boards/raspberry-pi/admin-test/pi_test_machine.hpp"
 #include "interface/admin-frame/routes.hpp"
+#include "interface/admin-disks/disk_store.hpp"
 #include "interface/admin-software/disc_store.hpp"
 #include "interface/admin-test/test_routes.hpp"
 
@@ -28,8 +29,9 @@ public:
    * @brief The routes over this Pi.
    * @param claim_code Where the claim code the Pi shows is read (`PiTestMachine::ClaimCodeSource`).
    * @param discs The folder the software catalog downloads its CD images into; it outlives the routes.
+   * @param disks The card and drives of the disk routes, where a fetch writes a system's disk; it outlives the routes.
    */
-  PiTestRoutes(PiTestMachine::ClaimCodeSource claim_code, admin::DiscStore &discs);
+  PiTestRoutes(PiTestMachine::ClaimCodeSource claim_code, admin::DiscStore &discs, admin::DiskStore &disks);
   PiTestRoutes(const PiTestRoutes &) = delete;
   PiTestRoutes &operator=(const PiTestRoutes &) = delete;
   PiTestRoutes(PiTestRoutes &&) = delete;

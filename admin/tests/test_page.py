@@ -267,11 +267,12 @@ def test_the_installer_holds_no_list_of_systems(page):
         assert system.identifier not in page, system.identifier
 
 
-#: What the Installer names as a job, which is one table in the page written
-#: out one entry per line, and marked `const` so the checker reads each value as
-#: the name it is rather than as any string.
+#: What the Installer names as a job, which is one table in the page
+#: (`SetupJob` in `app/capabilities.js`) written out one entry per line, and
+#: marked `const` so the checker reads each value as the name it is rather than
+#: as any string.
 A_JOB = re.compile(
-    r"^const Install = (?:/\*\* @type \{const\} \*/ \()?\{(.*?)^\}\)?;", re.M | re.S)
+    r"^const SetupJob = (?:/\*\* @type \{const\} \*/ \()?\{(.*?)^\}\)?;", re.M | re.S)
 
 
 def test_the_installer_asks_for_jobs_the_service_knows(page):

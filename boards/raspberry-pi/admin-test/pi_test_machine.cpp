@@ -86,6 +86,8 @@ TestApiReply PiTestMachine::RemoveWifi() {
 
 admin::DiscRemoval PiTestMachine::RemoveDisc(std::string_view name) { return m_pDiscs->Remove(name); }
 
+admin::SystemRemoval PiTestMachine::RemoveSystem(const admin::KnownSystem &system) { return admin::RemoveSystemDisk(*m_pDisks, system); }
+
 std::optional<std::string_view> PiTestMachine::ClaimCode() {
   const std::size_t length = m_ClaimCode(m_ShownCode);
   if (length == 0) {

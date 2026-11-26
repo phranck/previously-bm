@@ -143,4 +143,28 @@ std::optional<WebAddress> ReadWebAddress(std::string_view text) {
   return WebAddress{.host = LowerCase(host), .port = port, .path = path, .target = std::move(target)};
 }
 
+std::string PathSegment(std::string_view text) {
+  // The digits a byte is written in, uppercase as `quote()` writes them.
+  constexpr std::string_view kDigits = "0123456789ABCDEF";
+  // The bits of a byte's high half, which the first digit writes: `4`.
+  constexpr unsigned kHalfBits = 4;
+  // The bits of its low half, which the second digit writes: `0x0F`.
+  constexpr unsigned kLowHalf = 0x0FU;
+  // RFC 3986's unreserved characters beside the letters and digits, which stay as they are.
+  constexpr std::string_view kUnreservedMarks = "-._~";
+  std::string segment;
+  segment.reserve(text.size());
+  for (const char character : text) {
+    if (IsLetter(character) || IsDigit(character) || kUnreservedMarks.find(character) != std::string_view::npos) {
+      segment.push_back(character);
+      continue;
+    }
+    const auto byte = static_cast<unsigned char>(character);
+    segment.push_back(kPercentMark);
+    segment.push_back(kDigits.at(byte >> kHalfBits));
+    segment.push_back(kDigits.at(byte & kLowHalf));
+  }
+  return segment;
+}
+
 }  // namespace prvsly::fetch

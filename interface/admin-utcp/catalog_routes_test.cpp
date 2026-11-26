@@ -228,6 +228,12 @@ public:
     return prvsly::admin::DiscRemoval::kAbsent;
   }
 
+  /** @brief Removes no system's disk. @param system The system, which it does not read. @return `SystemRemoval::kAbsent`. */
+  [[nodiscard]] prvsly::admin::SystemRemoval RemoveSystem(const prvsly::admin::KnownSystem &system) override {
+    static_cast<void>(system);
+    return prvsly::admin::SystemRemoval::kAbsent;
+  }
+
   /** @brief Has no log. @return `BodyOpen::kAbsent`, the default of `OpenedBody`. */
   [[nodiscard]] prvsly::admin::OpenedBody OpenLog() override { return {}; }
 

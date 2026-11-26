@@ -18,7 +18,7 @@ import urllib.request
 import pytest
 
 from conftest import settings_for
-from previously import files, machines, saved, server
+from previously import files, machines, saved, server, setup
 from previously.password import COOKIE, Attempts, Password, Sessions
 
 #: What the machine in these tests has been given. Long enough to be a password
@@ -2157,7 +2157,7 @@ def test_the_status_and_the_setup_say_this_service_offers_both(service):
     for route in ("/api/status", server.SETUP_ROUTE):
         _, _, body = fetch(service + route)
 
-        assert json.loads(body)["capabilities"] == {"terminal": True, "setup": True}
+        assert json.loads(body)["capabilities"] == {"terminal": True, "setup": list(setup.JOBS)}
 
 
 def test_every_capability_offered_is_a_route_that_answers(service, tmp_path):
@@ -2169,7 +2169,7 @@ def test_every_capability_offered_is_a_route_that_answers(service, tmp_path):
         request = urllib.request.Request(service + route, data=body, method=method)
         sign(request)
 
-        assert (status_of(request) != 404) is server.CAPABILITIES[name], name
+        assert (status_of(request) != 404) is bool(server.CAPABILITIES[name]), name
     assert not (tmp_path / "setup").exists(), "a capability's check asked the helper for something"
 
 

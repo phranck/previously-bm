@@ -4,9 +4,10 @@
  * two of the things it can show stand on a route only some backends have: the
  * Terminal on GET /api/terminal, and the Installer's requests on POST
  * /api/setup. The member `capabilities` of /api/status and /api/setup says
- * which of the two this backend has, and nothing that needs one it lacks is
- * offered or asked for. Every other window, the Installer's list of systems
- * and its copies included, stands on routes both backends have.
+ * whether this backend has the Terminal, and which jobs its POST /api/setup
+ * takes, and nothing that needs what it lacks is offered or asked for. Every
+ * other window, the Installer's list of systems and its copies included,
+ * stands on routes both backends have.
  */
 
 /** @typedef {import("../answers.js").Capabilities} Capabilities */
@@ -22,8 +23,31 @@ const Capability = /** @type {const} */ ({
 
 /** One of Capability. @typedef {typeof Capability[keyof typeof Capability]} CapabilityName */
 
+/** What POST /api/setup may be asked to do, by the name the backend takes,
+ *  which is also the name `capabilities.setup` lists it by. The Python
+ *  service takes all five; the kernel's admin takes `fetch` alone. */
+const SetupJob = /** @type {const} */ ({
+  /** The emulator and everything around it, with a system where one is named. */
+  Emulator: "install",
+  /** The newest emulator in the archive. */
+  Newest: "update",
+  /** The emulator and everything around it, taken off again. */
+  Away: "remove",
+  /** A system's archive, fetched and unpacked onto the card. */
+  Fetch: "fetch",
+  /** A system's disk, taken off the card. */
+  Forget: "forget",
+});
+
+/** One of SetupJob. @typedef {typeof SetupJob[keyof typeof SetupJob]} SetupJobName */
+
+/** What the page keeps of an answer's `capabilities`: whether there is a
+ *  Terminal, and the jobs POST /api/setup takes, none where it has no such
+ *  route.
+ *  @typedef {{terminal: boolean, setup: string[]}} Heard */
+
 /**
- * What an answer without `capabilities` offers: both.
+ * What an answer without `capabilities` offers: the Terminal and every job.
  *
  * Only an older Python service answers without the member. The kernel's admin
  * serves the page it was built with, and every such admin writes the member
@@ -33,7 +57,7 @@ const Capability = /** @type {const} */ ({
  * the Terminal and the Installer away from it.
  * @type {Readonly<Capabilities>}
  */
-const WITHOUT_THE_MEMBER = Object.freeze({ terminal: true, setup: true });
+const WITHOUT_THE_MEMBER = Object.freeze({ terminal: true, setup: Object.values(SetupJob) });
 
 /** The windows that are offered only with a capability, by the `name` of the
  *  nx-window, with the capability each needs. A window not named here needs
@@ -44,7 +68,7 @@ const WINDOWS_NEEDING = Object.freeze({ terminal: Capability.Terminal });
 /** What the last answer said, or null before any has. While it is null
  *  nothing that needs a capability is offered, because nothing is known about
  *  a backend that has not answered yet.
- *  @type {Capabilities | null} */
+ *  @type {Heard | null} */
 let heard = null;
 
 /** Who is told when what is offered changes, in the order they asked.
@@ -55,8 +79,11 @@ const listeners = [];
  * Takes in what a status or a setup answered about the backend.
  * @param {{capabilities?: Capabilities}} answer - What /api/status or
  *   /api/setup answered, or an outcome that carries either. An answer without
- *   the member offers both (`WITHOUT_THE_MEMBER`), and a member that is not
- *   `true` inside the object is a capability the backend lacks.
+ *   the member offers everything (`WITHOUT_THE_MEMBER`). Inside the object a
+ *   `terminal` that is not `true` is a Terminal the backend lacks, and
+ *   `setup` is the list of jobs it takes; anything but a list of names in
+ *   it, `true` aside, which a service before the list answered for every
+ *   job, is no job at all.
  *
  * Every listener is told once the first answer is in, and again whenever an
  * answer says something different from the one before, as a backend that
@@ -64,21 +91,44 @@ const listeners = [];
  */
 function heardCapabilities(answer) {
   const said = answer.capabilities ?? WITHOUT_THE_MEMBER;
-  const now = { terminal: said.terminal === true, setup: said.setup === true };
-  const changed = heard === null
-    || heard.terminal !== now.terminal || heard.setup !== now.setup;
+  const now = { terminal: said.terminal === true, setup: jobsIn(said.setup) };
+  const changed = heard === null || heard.terminal !== now.terminal
+    || heard.setup.join(",") !== now.setup.join(",");
   heard = now;
   if (changed) for (const listener of listeners) listener();
 }
 
 /**
+ * The jobs a member `setup` names.
+ * @param {unknown} setup - What the member holds.
+ * @returns {string[]} Its names, for a list; every job for `true`; none for
+ *   anything else.
+ */
+function jobsIn(setup) {
+  if (setup === true) return Object.values(SetupJob);
+  return Array.isArray(setup) ? setup.filter((job) => typeof job === "string") : [];
+}
+
+/**
  * Whether the backend offers a capability, as far as the last answer said.
  * @param {CapabilityName} capability - One of Capability.
- * @returns {boolean} True only once an answer has said so; false before the
- *   first answer, and false where the backend lacks it.
+ * @returns {boolean} True only once an answer has said so, which for Setup is
+ *   any job named; false before the first answer, and false where the
+ *   backend lacks it.
  */
 function offers(capability) {
-  return heard?.[capability] === true;
+  if (heard === null) return false;
+  return capability === Capability.Setup ? heard.setup.length > 0 : heard.terminal;
+}
+
+/**
+ * Whether POST /api/setup takes a job, as far as the last answer said.
+ * @param {SetupJobName} job - One of SetupJob.
+ * @returns {boolean} True only once an answer has named it; false before the
+ *   first answer, and false for a job the backend does not take.
+ */
+function takes(job) {
+  return heard?.setup.includes(job) === true;
 }
 
 /**
@@ -114,9 +164,11 @@ function whenCapabilitiesChange(listener) {
 
 export {
   Capability,
+  SetupJob,
   WITHOUT_THE_MEMBER,
   heardCapabilities,
   offers,
+  takes,
   capabilitiesKnown,
   offersWindow,
   whenCapabilitiesChange,

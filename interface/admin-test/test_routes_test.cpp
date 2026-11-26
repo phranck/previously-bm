@@ -45,6 +45,7 @@ using prvsly::admin::ProfileStop;
 using prvsly::admin::ProfileStopped;
 using prvsly::admin::Request;
 using prvsly::admin::RouteAccess;
+using prvsly::admin::SystemRemoval;
 using prvsly::admin::TestMachine;
 using prvsly::admin::TestRoutes;
 using prvsly::http::Method;
@@ -69,6 +70,7 @@ public:
   TestApiReply card_reply{};                                    ///< What `Card()` gives; `200` by default.
   TestApiReply wifi_reply{};                                    ///< What `RemoveWifi()` gives; `200` by default.
   DiscRemoval disc_outcome = DiscRemoval::kRemoved;             ///< What `RemoveDisc()` gives; `kRemoved` by default.
+  SystemRemoval system_outcome = SystemRemoval::kRemoved;       ///< What `RemoveSystem()` gives; `kRemoved` by default.
   bool log_readable = true;                                     ///< Whether `OpenLog()` gives the log; `true` by default.
   bool config_readable = true;                                  ///< Whether `OpenFirmwareConfig()` gives the file; `true` by default.
   TestApiReply config_reply{};                                  ///< What `ReplaceFirmwareConfig()` gives; `200` by default.
@@ -128,6 +130,12 @@ public:
   DiscRemoval RemoveDisc(std::string_view name) override {
     asked = "remove-disc:" + std::string(name);
     return disc_outcome;
+  }
+
+  /** @brief Removes a fetched system's disk. @param system The system. @return `system_outcome`. */
+  SystemRemoval RemoveSystem(const prvsly::admin::KnownSystem &system) override {
+    asked = "remove-system:" + std::string(system.identifier);
+    return system_outcome;
   }
 
   /**
@@ -499,6 +507,33 @@ void TestRemovingADisc() {
   Check(RefusedByMachine(rig, Method::kPost, path + "?name=a.iso", 503, "test.disc-not-removed"), kName, "a file the card would not delete says so");
 }
 
+void TestRemovingASystem() {
+  Rig rig;
+  const std::string path = "/api/test/remove-system";
+  Check(rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kNone, kName,
+        "removing a system is for a session, with POST only");
+  Served removed;
+  Serve(rig.routes, Method::kPost, path + "?name=nextstep-2.2", {}, removed);
+  Check(removed.answer.Status() == 200 && removed.Has("{\"ok\":true}") && rig.machine.asked == "remove-system:nextstep-2.2", kName,
+        "a known system goes to the machine, and its removal is answered ok");
+  const std::array<std::string_view, 4> unknown{"name=", "name=nextstep-9.9", "name=..%2Fnextstep-2.2", "name=nextstep-2.2.dd"};
+  for (const std::string_view query : unknown) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.remove-system-name"), kName,
+          "a name that is no known system's identifier is refused, and the machine never hears of it");
+  }
+  const std::array<std::string_view, 2> other_queries{"system=nextstep-2.2", "name=nextstep-2.2&name=nextstep-3.3"};
+  for (const std::string_view query : other_queries) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.remove-system-query"), kName, "another key and a second parameter are refused");
+  }
+  Check(RefusedUnasked(rig, Method::kPost, path + "?name=nextstep-2.2", "{}", 400, "test.remove-system-query"), kName, "a removal with a body is refused");
+  rig.machine.system_outcome = SystemRemoval::kAbsent;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 404, "test.no-system"), kName, "a system whose disk the card does not hold is not found");
+  rig.machine.system_outcome = SystemRemoval::kInADrive;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 409, "test.system-in-a-drive"), kName, "a disk in a drive is a conflict");
+  rig.machine.system_outcome = SystemRemoval::kFailed;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 503, "test.system-not-removed"), kName, "a disk the card would not delete says so");
+}
+
 void TestReadingTheFirmwareSettings() {
   Rig rig;
   const std::string path = "/api/test/firmware-config";
@@ -716,6 +751,7 @@ int main() {
   TestKeysTheMouseAndTheCard();
   TestRemovingWifi();
   TestRemovingADisc();
+  TestRemovingASystem();
   TestReadingTheFirmwareSettings();
   TestReplacingTheFirmwareSettings();
   TestTheLog();

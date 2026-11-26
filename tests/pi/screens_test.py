@@ -31,6 +31,9 @@ TURBOCOLOR_WORKSPACE = "next4-2026-11-04-workspace.ppm.gz"
 # The Workspace of NeXTSTEP 2.2, fetched by the admin's setup, on next4.fritz.box, whose menu is a column narrower
 # than NeXTSTEP 3.3's. Recorded on November 26, 2026.
 NEXTSTEP_2_2_WORKSPACE = "next4-2026-11-26-nextstep-2.2-workspace.ppm.gz"
+# The Power panel of NeXTSTEP 2.2 on next4.fritz.box, in front of a Workspace whose menu stays at the top left, unlike
+# NeXTSTEP 3.3's. Recorded on November 26, 2026.
+NEXTSTEP_2_2_POWER_PANEL = "next4-2026-11-26-nextstep-2.2-power-panel.ppm.gz"
 # The No Start Disk panel on next4.fritz.box, recorded on November 6, 2026.
 NO_START_DISK_RECORDING = "next4-2026-11-06-no-start-disk.ppm.gz"
 # The screens.json entries of the Power panel, the Workspace and No Start Disk.
@@ -56,6 +59,12 @@ class PowerPanelTest(unittest.TestCase):
 
     def test_the_power_panel_is_found_wherever_nextstep_places_it(self):
         self.assertTrue(screens.shows(recording(MOVED_POWER_PANEL), POWER_PANEL))
+
+    def test_the_power_panel_of_nextstep_2_2_is_found(self):
+        # Its Workspace menu stays in front too, which is why ScreenOf() in
+        # emulator/previous/machine/shown_screen.hpp looks for the panel first.
+        self.assertTrue(screens.shows(recording(NEXTSTEP_2_2_POWER_PANEL), POWER_PANEL))
+        self.assertTrue(screens.shows(recording(NEXTSTEP_2_2_POWER_PANEL), WORKSPACE))
 
     def test_the_workspace_alone_is_no_power_panel(self):
         self.assertFalse(screens.shows(recording(MONOCHROME_WORKSPACE), POWER_PANEL))

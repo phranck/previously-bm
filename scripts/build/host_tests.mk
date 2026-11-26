@@ -101,7 +101,7 @@ PYTHON_TESTS := tests/pi/testloop_test.py tests/pi/pilock_test.py tests/pi/dialo
 	tests/pi/reboot_response_test.py tests/pi/screens_test.py tests/pi/checks_test.py tests/pi/profiler_recording_test.py \
 	tests/pi/profiler_symbols_test.py tests/pi/profiler_stacks_test.py tests/pi/perfetto_trace_test.py \
 	tests/pi/profiler_trace_test.py tests/pi/profiler_steps_test.py tests/pi/profiler_summary_test.py tests/pi/profiler_test.py \
-	tests/pi/nextagent_test.py tests/desktop/run_test.py tests/admin/client_test_test.py scripts/gates/depends_test.py scripts/gates/evidence_test.py \
+	tests/pi/nextagent_test.py tests/pi/terminal_client_test.py tests/desktop/run_test.py tests/admin/client_test_test.py scripts/gates/depends_test.py scripts/gates/evidence_test.py \
 	scripts/gates/circle_options_test.py scripts/gates/scheduler_callers_test.py scripts/gates/undocumented_values_test.py \
 	tests/circle/irq_stub_test.py tests/circle/red_run_test.py scripts/build/pinned_test.py scripts/build/fetch_firmware_test.py \
 	scripts/build/fetch_previous_test.py scripts/build/docs_logo_test.py scripts/build/docs_icons_test.py \

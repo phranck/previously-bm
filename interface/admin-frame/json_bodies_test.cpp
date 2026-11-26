@@ -1,6 +1,6 @@
 /**
  * @file json_bodies_test.cpp
- * @brief Tests the lent JSON bodies (`json_bodies.hpp`): a body reads back what was written, a body grows past the room it starts with, a body is held until its connection gives it back, however long that takes, and a body that fits no room is refused.
+ * @brief Tests the lent JSON bodies (`json_bodies.hpp`): a body reads back what was written, a body grows past the room it starts with, a read from the body's end on copies nothing, a body is held until its connection gives it back, however long that takes, and a body that fits no room is refused.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -73,6 +73,16 @@ void TestABodyGrowsPastTheRoomItStartsWith() {
   Check(ReadAll(*lease) == "\"" + text + "\"", kName, "and reads back whole");
 }
 
+void TestAReadFromTheEndOnCopiesNothing() {
+  JsonBodies bodies;
+  JsonBodies::Lease *lease = bodies.Take();
+  Check(lease->Held().Write(kJsonBodyRoom, [](prvsly::json::Writer &writer) { writer.Null(); }), kName, "the body ends");
+  std::array<char, kPieceBytes> piece{'a', 'b', 'c', 'd'};
+  Check(lease->Read(lease->Size(), piece) == 0, kName, "a read that starts at the body's end copies nothing");
+  Check(lease->Read(lease->Size() + 1, piece) == 0, kName, "nor does one that starts past it");
+  Check(std::string_view(piece.data(), piece.size()) == "abcd", kName, "and neither touches where the piece would go");
+}
+
 void TestABodyIsHeldUntilItsConnectionGivesItBack() {
   JsonBodies bodies;
   std::array<JsonBodies::Lease *, kJsonBodiesMax> taken{};
@@ -112,6 +122,7 @@ void TestABodyThatFitsNoRoomIsRefused() {
 int main() {
   TestABodyReadsBackWhatWasWritten();
   TestABodyGrowsPastTheRoomItStartsWith();
+  TestAReadFromTheEndOnCopiesNothing();
   TestABodyIsHeldUntilItsConnectionGivesItBack();
   TestABodyGoingOutSlowlyIsHeldAsLongAsItTakes();
   TestABodyThatFitsNoRoomIsRefused();

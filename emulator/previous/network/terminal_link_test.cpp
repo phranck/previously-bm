@@ -17,8 +17,6 @@
 #include "core/testing/check.hpp"
 #include "emulator/previous/network/terminal_link.hpp"
 #include "emulator/previous/sockets/socket_calls.h"
-#include "host/networking.h"
-#include "host/system.h"
 
 #include <sys/socket.h>
 #include <arpa/inet.h>
@@ -196,24 +194,6 @@ void TestEnds(int listener) {
 }
 
 }  // namespace
-
-// The socket table reaches the machine's network through these; the test's
-// connections all stay on 127.0.0.1, so none of them is ever made.
-extern "C" {
-
-const char *prvsly_network_name() { return "next5.local"; }
-int prvsly_tcp_connect(const char * /*host*/, const char * /*port*/) { return -1; }
-int prvsly_tcp_recv(int /*connection*/, void * /*buffer*/, unsigned /*size*/) { return -1; }
-int prvsly_tcp_send(int /*connection*/, const void * /*buffer*/, unsigned /*size*/) { return -1; }
-void prvsly_tcp_shutdown(int /*connection*/) {}
-void prvsly_tcp_close(int /*connection*/) {}
-int prvsly_udp_open() { return -1; }
-int prvsly_udp_send(int /*handle*/, uint32_t /*ip*/, unsigned /*port*/, const void * /*data*/, unsigned /*size*/) { return -1; }
-int prvsly_udp_recv(int /*handle*/, void * /*buffer*/, unsigned /*size*/, uint32_t * /*ip*/, unsigned * /*port*/) { return -1; }
-void prvsly_udp_close(int /*handle*/) {}
-int prvsly_run_in_background(void (* /*function*/)(void *argument), void * /*argument*/) { return 0; }
-
-}  // extern "C"
 
 int main() {
   const int listener = Listen();

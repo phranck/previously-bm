@@ -1,11 +1,13 @@
 /**
  * @file terminal_routes_test.cpp
- * @brief Tests the Terminal's route and channel (`terminal_routes.hpp`, `terminal_channel.hpp`) over a real connection and frame, with a link to the NeXT of the test's own, and that `Capabilities::Terminal()` follows the route.
+ * @brief Tests the Terminal's route and channel (`terminal_routes.hpp`, `terminal_channel.hpp`) over a real connection and frame, with a link to the NeXT of the test's own, that `Capabilities::Terminal()` follows the route, and that `EmulatorTerminalLink` (`terminal_link_port.hpp`) reaches the emulator's connection over the socket table.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
 
 #include "core/testing/check.hpp"
+#include "emulator/previous/network/terminal_link.hpp"
+#include "emulator/previous/sockets/socket_calls.h"
 #include "interface/admin-access/password_change.hpp"
 #include "interface/admin-frame/capabilities.hpp"
 #include "interface/admin-frame/connection.hpp"
@@ -18,7 +20,12 @@
 #include "interface/admin-terminal/terminal_link_port.hpp"
 #include "interface/admin-terminal/terminal_routes.hpp"
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -36,6 +43,7 @@ using prvsly::admin::CodeBytes;
 using prvsly::admin::CollectedLog;
 using prvsly::admin::Connection;
 using prvsly::admin::CookieOf;
+using prvsly::admin::EmulatorTerminalLink;
 using prvsly::admin::FeedBytes;
 using prvsly::admin::kPathTerminal;
 using prvsly::admin::kRigFrameBinary;
@@ -76,6 +84,7 @@ constexpr std::string_view kResize = R"({"resize":[30,100]})";               // 
 constexpr std::string_view kEcho = "me\r\n";                                 // the NeXT's echo of kTypedLogin, which ends its hidden part
 constexpr std::string_view kAnotherPassword = "another right password";     // the password the tests change kThePassword to
 constexpr double kADay = 86400.0;                                           // a day in seconds, longer than any limit a quiet session could meet
+constexpr std::size_t kReadBytes = 64;                                      // room for one read of the emulator's link, more than its tests send at once
 
 /** @brief A link to the NeXT's Telnet that the test drives. */
 class TestLink final : public TerminalLink {
@@ -432,6 +441,48 @@ void TestTheBrowserCloses() {
   Check(bench.log.lines.back() == "10.0.0.7 terminal ended by the browser" && bench.link.closes == 1, kName, "a close of the browser is logged as such, and closes the link");
 }
 
+/**
+ * @brief Opens the stand-in for SLiRP's forward to the NeXT's Telnet: a socket of the socket table listening on `prvsly::terminal::kTelnetForwardPort`.
+ * @return Its descriptor.
+ */
+int ListenAsTheNext() {
+  const int listener = prvsly_socket(AF_INET, SOCK_STREAM, 0);
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_port = htons(static_cast<std::uint16_t>(prvsly::terminal::kTelnetForwardPort));
+  address.sin_addr.s_addr = htonl(INADDR_ANY);
+  prvsly_socket_bind(listener, reinterpret_cast<const sockaddr *>(&address), sizeof address);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): BSD's calls take it so
+  prvsly_socket_listen(listener, 1);
+  return listener;
+}
+
+void TestTheEmulatorsLinkIsTheEmulators() {
+  const int listener = ListenAsTheNext();
+  EmulatorTerminalLink link;
+  Check(!link.Available(), kName, "before the network's first poll the emulator's link says no connection could be had");
+  prvsly::terminal::PollTerminalLink(true);
+  Check(link.Available() && link.State() == LinkState::kClosed, kName, "once SLiRP runs it says one could, and stands closed");
+  Check(link.Open() && link.State() == LinkState::kOpening && !link.Open(), kName, "it asks for a connection, opening until the poll answers, and refuses a second");
+  prvsly::terminal::PollTerminalLink(true);
+  const int next = prvsly_socket_accept(listener, nullptr, nullptr);
+  Check(link.State() == LinkState::kOpen && next >= 0, kName, "the poll connects it to the forward's port");
+  static_cast<void>(prvsly_socket_send(next, kLoginPrompt.data(), kLoginPrompt.size(), 0));
+  prvsly::terminal::PollTerminalLink(true);
+  std::array<char, kReadBytes> received{};
+  const std::size_t count = link.Receive(received);
+  Check(std::string_view(received.data(), count) == kLoginPrompt, kName, "what the NeXT sends reaches the admin through it");
+  Check(link.Send(kTypedLogin) == kTypedLogin.size(), kName, "it takes the admin's bytes");
+  prvsly::terminal::PollTerminalLink(true);
+  std::array<char, kReadBytes> sent{};
+  const ssize_t arrived = prvsly_socket_recv(next, sent.data(), sent.size(), 0);
+  Check(arrived >= 0 && std::string_view(sent.data(), static_cast<std::size_t>(arrived)) == kTypedLogin, kName, "and they reach the NeXT");
+  link.Close();
+  prvsly::terminal::PollTerminalLink(true);
+  Check(link.State() == LinkState::kClosed, kName, "its close is answered at the next poll");
+  prvsly_socket_close(next);
+  prvsly_socket_close(listener);
+}
+
 }  // namespace
 
 int main() {
@@ -452,5 +503,6 @@ int main() {
   TestSigningOutEnds();
   TestANewPasswordEnds();
   TestTheBrowserCloses();
+  TestTheEmulatorsLinkIsTheEmulators();
   return prvsly::test::Finish();
 }

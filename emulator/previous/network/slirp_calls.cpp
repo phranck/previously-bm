@@ -25,6 +25,7 @@
 #include "emulator/previous/network/frame_summary.hpp"
 #include "emulator/previous/network/rip_family.hpp"
 #include "emulator/previous/network/server_sockets.hpp"
+#include "emulator/previous/network/terminal_link.hpp"
 #include "emulator/previous/sockets/socket_calls.h"
 #include "host/log.h"
 #include "host/networking.h"
@@ -95,10 +96,12 @@ constexpr unsigned kLoggedFrames = 32;
 
 /// The ports forwarded, set up once as SLiRP first starts: `42320` and
 /// `42321` to FTP data and control, `20` and `21`, `42322` to SSH, `22`,
-/// `42323` to Telnet, `23`, and `42380` to HTTP, `80`. No use on the Pi,
-/// which has no way in, but harmless.
+/// `prvsly::terminal::kTelnetForwardPort` to Telnet, `23`, and `42380` to
+/// HTTP, `80`. The Pi has no way in from outside, so only Telnet's has a use
+/// there: the admin's Terminal connects to it from the machine itself
+/// (`terminal_link.hpp`).
 constexpr std::array kForwards{Forward{.machine_port = 42320, .next_port = 20}, Forward{.machine_port = 42321, .next_port = 21},
-                               Forward{.machine_port = 42322, .next_port = 22}, Forward{.machine_port = 42323, .next_port = 23},
+                               Forward{.machine_port = 42322, .next_port = 22}, Forward{.machine_port = prvsly::terminal::kTelnetForwardPort, .next_port = 23},
                                Forward{.machine_port = 42380, .next_port = 80}};
 
 /** @brief The NeXT's network; only the emulator's thread touches it. */
@@ -342,6 +345,7 @@ void enet_slirp_start(uint8_t *mac) {
 
 void prvsly_next_network_poll() {
   if (!s_Network.started) {
+    prvsly::terminal::PollTerminalLink(false);  // ends the admin's Terminal, and answers its close
     return;
   }
   TakeDnsServer();
@@ -354,6 +358,7 @@ void prvsly_next_network_poll() {
     slirp_select_poll(&readable, &writable, &errors);
   }
   prvsly::PollServerSockets();  // SLiRP may just have passed them requests
+  prvsly::terminal::PollTerminalLink(true);
   const std::uint64_t now = Timing_GetSaveTime();
   if (s_Network.rip_due == 0 || now + kRipSeconds < s_Network.rip_due) {
     s_Network.rip_due = now + kRipSeconds;  // the first time, or Previous's clock went back

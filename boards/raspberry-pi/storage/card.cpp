@@ -55,12 +55,28 @@ constexpr std::string_view kParent = "..";
 const char *s_pVolume = kSdVolume;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one card's, see above
 
 #if PRVSLY_TEST_API
-/// FatFs's state for the card's volume, which `Mount()` was last given and `HoldIfRequested()` locks; `nullptr`
-/// before the first `Mount()`. It is written as `s_pVolume` is, so every core reads it without a lock.
-FATFS *s_pFileSystem = nullptr;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one card's, see above
-/// The milliseconds of the hold `RequestHold()` asked for and `HoldIfRequested()` has not taken yet; `0`, the default,
-/// while none waits.
-std::atomic<std::uint32_t> s_nHoldMs{0};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): one hold for the one card
+/** @brief A test build's hold of the card: what `RequestHold()` asks for and `HoldIfRequested()` takes. */
+struct Hold {
+  /// FatFs's state for the card's volume, which `Mount()` was last given and `HoldIfRequested()` locks; `nullptr`
+  /// before the first `Mount()`. It is written as `s_pVolume` is, so every core reads it without a lock.
+  FATFS *file_system = nullptr;
+  /// The milliseconds of the hold `RequestHold()` asked for and `HoldIfRequested()` has not taken yet; `0`, the
+  /// default, while none waits.
+  std::atomic<std::uint32_t> ms{0};
+};
+
+/**
+ * @brief The one hold of the one card.
+ *
+ * `HoldIfRequested()` is called from the emulator's C code without a context, so the hold lives here, in this
+ * function alone.
+ *
+ * @return The hold, empty at the start.
+ */
+Hold &TheHold() {
+  static Hold hold;
+  return hold;
+}
 #endif
 
 /**
@@ -174,7 +190,7 @@ Result Mount(FATFS &file_system, Device device) {
     return result;
   }
 #if PRVSLY_TEST_API
-  s_pFileSystem = &file_system;
+  TheHold().file_system = &file_system;
 #endif
   return ResultOf(OnCardCore([&] { return f_chdrive(root.CString()); }));
 }
@@ -334,17 +350,18 @@ std::size_t VolumePath(std::string_view path, std::span<char> out) { return prvs
 #if PRVSLY_TEST_API
 bool RequestHold(std::uint32_t ms) {
   std::uint32_t none = 0;
-  return s_nHoldMs.compare_exchange_strong(none, ms, std::memory_order_acq_rel);
+  return TheHold().ms.compare_exchange_strong(none, ms, std::memory_order_acq_rel);
 }
 
 void HoldIfRequested() {
-  const std::uint32_t ms = s_nHoldMs.exchange(0, std::memory_order_acq_rel);
-  if (ms == 0 || s_pFileSystem == nullptr) {
+  Hold &hold = TheHold();
+  const std::uint32_t ms = hold.ms.exchange(0, std::memory_order_acq_rel);
+  if (ms == 0 || hold.file_system == nullptr) {
     return;
   }
   // The lock every FatFs call of the volume takes first (`lock_volume()` in FatFs's `ff.c`), by the number FatFs
   // gives it, so every other core's call of the card waits as it would for a long read.
-  const int volume = s_pFileSystem->ldrv;
+  const int volume = hold.file_system->ldrv;
   static_cast<void>(ff_mutex_take(volume));  // Circle's lock waits until it is free and always answers 1.
   CTimer::SimpleMsDelay(ms);
   ff_mutex_give(volume);

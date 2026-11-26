@@ -37,13 +37,13 @@ int FanOnTempFromSetting(int celsius) {
 
 FanLevel FanStartLevel(FanMode mode) { return mode == FanMode::Continuous ? FanLevel::Slow : FanLevel::Off; }
 
-FanLevel NextFanLevel(FanMode mode, int on_temp_c, int temperature_c, FanLevel previous) {
-  const int on_temp = FanOnTempFromSetting(on_temp_c);
+FanLevel NextFanLevel(const FanSetting &setting, int temperature_c, FanLevel previous) {
+  const int on_temp = FanOnTempFromSetting(setting.on_temp_c);
   if (temperature_c > on_temp) {
     return FanLevel::Full;
   }
   if (temperature_c <= on_temp - PRVSLY_FAN_HYSTERESIS_C || previous != FanLevel::Full) {
-    return FanStartLevel(mode);
+    return FanStartLevel(setting.mode);
   }
   return FanLevel::Full;
 }

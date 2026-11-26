@@ -6,11 +6,12 @@
  * The Pi's kernel looks at the SoC's temperature every `4` s on a board with
  * a fan connector (`prvsly_fan_connector()` in `host/system.h`), asks
  * `NextFanLevel()` for the fan's level and drives the fan with
- * `FanDuty()` (`Kernel::UpdateFan()` in
- * `boards/raspberry-pi/kernel/pi_kernel.cpp`). The levels and the duty
+ * `FanDuty()` (`Pi5Fan::Update()` in
+ * `boards/raspberry-pi/kernel/pi5_fan.cpp`). The levels and the duty
  * follow Raspberry Pi's Linux, whose device tree gives the Pi 5's fan the
  * cooling levels `0`, `75`, `125`, `175` and `250` of `255`
- * (`bcm2712-rpi-5-b.dts`, `cooling-levels`).
+ * (`arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b.dts:390` to `:400` of
+ * `rpi-6.12.y`, as issue #258 lists it).
  *
  * Pure computation, so the host tests (`core/cooling/cooling_test.cpp`)
  * cover it.
@@ -20,6 +21,8 @@
 
 #ifndef PRVSLY_CORE_COOLING_FAN_POLICY_HPP_
 #define PRVSLY_CORE_COOLING_FAN_POLICY_HPP_
+
+#include "core/settings/settings.h"
 
 #include <string_view>
 
@@ -46,10 +49,10 @@ enum class FanLevel {
 
 /// The slow level's share of the range, in Linux's cooling levels: `75`,
 /// the lowest level above `0` that Raspberry Pi's Linux gives the Pi 5's fan
-/// (`bcm2712-rpi-5-b.dts`, `cooling-levels`), about 29 % of the range.
+/// (see above), about 29 % of the range.
 inline constexpr unsigned kFanSlowLevel = 75;
-/// The level that stands for the whole range: `255`, Linux's `MAX_PWM` of
-/// `drivers/hwmon/pwm-fan.c`, against which the cooling levels count.
+/// The level that stands for the whole range: `255`, against which the
+/// device tree's cooling levels count.
 inline constexpr unsigned kFanLevelMax = 255;
 
 /**
@@ -81,6 +84,22 @@ inline constexpr unsigned kFanLevelMax = 255;
 [[nodiscard]] FanLevel FanStartLevel(FanMode mode);
 
 /**
+ * @brief The two settings a look at the temperature goes by, together, so
+ *        the switch-on temperature and the SoC's temperature can't trade
+ *        places in a call.
+ */
+struct FanSetting {
+  /// How the fan runs, the `fan` setting; `FanMode::Interval`,
+  /// `PRVSLY_SETTING_FAN_DEFAULT`, unless set.
+  FanMode mode = FanMode::Interval;
+  /// The `fan_on_temp` setting in whole degrees Celsius as
+  /// `SettingsStore::Integer()` reads it, any number, which
+  /// `FanOnTempFromSetting()` takes; `PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT`,
+  /// `60`, unless set.
+  int on_temp_c = PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT;
+};
+
+/**
  * @brief The fan's level after one look at the SoC's temperature.
  *
  * Above the switch-on temperature the fan runs at full speed. At or below it
@@ -89,16 +108,14 @@ inline constexpr unsigned kFanLevelMax = 255;
  * speed, and at the mode's low level otherwise, so a fan that ran slowly in
  * `FanMode::Continuous` stops there once the mode becomes `FanMode::Interval`.
  *
- * @param mode How the fan runs.
- * @param on_temp_c The `fan_on_temp` setting as `SettingsStore::Integer()`
- *        reads it, any number, which `FanOnTempFromSetting()` takes.
+ * @param setting How the fan runs and its switch-on temperature.
  * @param temperature_c The SoC's temperature in whole degrees Celsius, as
  *        `CCPUThrottle::GetTemperature()` gives it; any number.
  * @param previous The level before this look, `FanStartLevel()` at the
  *        first.
  * @return The new level.
  */
-[[nodiscard]] FanLevel NextFanLevel(FanMode mode, int on_temp_c, int temperature_c, FanLevel previous);
+[[nodiscard]] FanLevel NextFanLevel(const FanSetting &setting, int temperature_c, FanLevel previous);
 
 /**
  * @brief The PWM's duty for a level.

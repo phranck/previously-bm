@@ -9,7 +9,7 @@
  * (`Kernel::StartCard()` in `boards/raspberry-pi/kernel/pi_kernel.cpp`), and
  * the F12 menu stores the one it changes again whenever it changes it. The
  * kernel reads both at each look at the SoC's temperature, every `4` s
- * (`Kernel::UpdateFan()`), so a change takes effect at the next look.
+ * (`Pi5Fan::Update()` in `boards/raspberry-pi/kernel/pi5_fan.cpp`), so a change takes effect at the next look.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

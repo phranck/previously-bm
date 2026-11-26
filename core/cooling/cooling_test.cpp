@@ -56,14 +56,14 @@ void TestInterval() {
   const char *name = "fan interval";
   const FanLevel start = prvsly::FanStartLevel(FanMode::Interval);
   Check(start == FanLevel::Off, name, "off at the start");
-  Check(NextFanLevel(FanMode::Interval, kOnTemp, kOnTemp, start) == FanLevel::Off, name, "at 60 C still off");
-  Check(NextFanLevel(FanMode::Interval, kOnTemp, kOnTemp + 1, start) == FanLevel::Full, name, "above 60 C full");
-  Check(NextFanLevel(FanMode::Interval, kOnTemp, kOffTemp + 1, FanLevel::Full) == FanLevel::Full, name,
+  Check(NextFanLevel({FanMode::Interval, kOnTemp}, kOnTemp, start) == FanLevel::Off, name, "at 60 C still off");
+  Check(NextFanLevel({FanMode::Interval, kOnTemp}, kOnTemp + 1, start) == FanLevel::Full, name, "above 60 C full");
+  Check(NextFanLevel({FanMode::Interval, kOnTemp}, kOffTemp + 1, FanLevel::Full) == FanLevel::Full, name,
         "at 56 C after full: still full");
-  Check(NextFanLevel(FanMode::Interval, kOnTemp, kOffTemp + 1, FanLevel::Off) == FanLevel::Off, name,
+  Check(NextFanLevel({FanMode::Interval, kOnTemp}, kOffTemp + 1, FanLevel::Off) == FanLevel::Off, name,
         "at 56 C after off: still off");
-  Check(NextFanLevel(FanMode::Interval, kOnTemp, kOffTemp, FanLevel::Full) == FanLevel::Off, name, "at 55 C off");
-  Check(NextFanLevel(FanMode::Interval, kOnTemp, kOffTemp + 1, FanLevel::Slow) == FanLevel::Off, name,
+  Check(NextFanLevel({FanMode::Interval, kOnTemp}, kOffTemp, FanLevel::Full) == FanLevel::Off, name, "at 55 C off");
+  Check(NextFanLevel({FanMode::Interval, kOnTemp}, kOffTemp + 1, FanLevel::Slow) == FanLevel::Off, name,
         "slow from continuous mode stops in between");
 }
 
@@ -71,22 +71,22 @@ void TestContinuous() {
   const char *name = "fan continuous";
   const FanLevel start = prvsly::FanStartLevel(FanMode::Continuous);
   Check(start == FanLevel::Slow, name, "slow at the start");
-  Check(NextFanLevel(FanMode::Continuous, kOnTemp, kOnTemp, start) == FanLevel::Slow, name, "at 60 C still slow");
-  Check(NextFanLevel(FanMode::Continuous, kOnTemp, kOnTemp + 1, start) == FanLevel::Full, name, "above 60 C full");
-  Check(NextFanLevel(FanMode::Continuous, kOnTemp, kOffTemp + 1, FanLevel::Full) == FanLevel::Full, name,
+  Check(NextFanLevel({FanMode::Continuous, kOnTemp}, kOnTemp, start) == FanLevel::Slow, name, "at 60 C still slow");
+  Check(NextFanLevel({FanMode::Continuous, kOnTemp}, kOnTemp + 1, start) == FanLevel::Full, name, "above 60 C full");
+  Check(NextFanLevel({FanMode::Continuous, kOnTemp}, kOffTemp + 1, FanLevel::Full) == FanLevel::Full, name,
         "at 56 C after full: still full");
-  Check(NextFanLevel(FanMode::Continuous, kOnTemp, kOffTemp + 1, FanLevel::Slow) == FanLevel::Slow, name,
+  Check(NextFanLevel({FanMode::Continuous, kOnTemp}, kOffTemp + 1, FanLevel::Slow) == FanLevel::Slow, name,
         "at 56 C after slow: still slow");
-  Check(NextFanLevel(FanMode::Continuous, kOnTemp, kOffTemp, FanLevel::Full) == FanLevel::Slow, name, "at 55 C slow");
-  Check(NextFanLevel(FanMode::Continuous, kOnTemp, kOffTemp + 1, FanLevel::Off) == FanLevel::Slow, name,
+  Check(NextFanLevel({FanMode::Continuous, kOnTemp}, kOffTemp, FanLevel::Full) == FanLevel::Slow, name, "at 55 C slow");
+  Check(NextFanLevel({FanMode::Continuous, kOnTemp}, kOffTemp + 1, FanLevel::Off) == FanLevel::Slow, name,
         "off from interval mode runs slowly in between");
 }
 
 void TestBadOnTemp() {
   const char *name = "fan switch-on temperature";
-  Check(NextFanLevel(FanMode::Interval, PRVSLY_FAN_ON_TEMP_MAX + 1, kOnTemp + 1, FanLevel::Off) == FanLevel::Full, name,
-        "above 80 C the default, 60 C, switches on");
-  Check(NextFanLevel(FanMode::Interval, PRVSLY_FAN_ON_TEMP_MIN, PRVSLY_FAN_ON_TEMP_MIN + 1, FanLevel::Off) ==
+  Check(NextFanLevel({FanMode::Interval, PRVSLY_FAN_ON_TEMP_MAX + 1}, kOnTemp + 1, FanLevel::Off) == FanLevel::Full,
+        name, "above 80 C the default, 60 C, switches on");
+  Check(NextFanLevel({FanMode::Interval, PRVSLY_FAN_ON_TEMP_MIN}, PRVSLY_FAN_ON_TEMP_MIN + 1, FanLevel::Off) ==
             FanLevel::Full,
         name, "40 C switches on above 40 C");
 }

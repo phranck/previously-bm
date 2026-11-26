@@ -19,6 +19,8 @@
 #include "boards/raspberry-pi/network/link.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "boards/raspberry-pi/storage/card_devices.hpp"
+#include "core/cooling/fan_policy.hpp"
+#include "core/cooling/fan_settings.hpp"
 #include "core/settings/settings.h"
 #include "core/settings/utcp_open.hpp"
 #include "core/text/text_line.hpp"
@@ -115,18 +117,6 @@ constexpr unsigned kUartDrainMs = 100;
 /// with no data (Linux, `include/soc/bcm2835/raspberrypi-firmware.h`).
 /// `PowerOff()` sends it before the halt, as Linux does.
 constexpr u32 kTagNotifyReboot = 0x00030048;
-#if RASPPI >= 5
-/// The pin of the Pi 5's fan connector, where the Active Cooler and the case
-/// fan plug in: GPIO `45`, as Circle's `doc/cmdline.txt` names it for
-/// `gpiofanpin`. Circle's CPU throttle drives the fan on it, unless
-/// `gpiofanpin` in `cmdline.txt` names another pin, and `Kernel::Run()`
-/// lets it switch the fan by the SoC's temperature.
-constexpr unsigned kFanPin = 45;
-#else
-/// The Pi 4 has no fan connector: `0`, no fan pin of the kernel's own, so
-/// only `gpiofanpin` in `cmdline.txt` can name one.
-constexpr unsigned kFanPin = 0;
-#endif
 
 /// What a failed start says before the step that failed: `"Cannot start "`.
 constexpr std::string_view kCannotStart = "Cannot start ";
@@ -264,7 +254,7 @@ Kernel::Kernel()
       m_Log(&m_Serial),
       m_Timer(&m_Interrupt),
       m_Logger(m_KernelOptions.GetLogLevel(), &m_Timer),
-      m_CpuThrottle(CPUSpeedMaximum, kFanPin),
+      m_CpuThrottle(CPUSpeedMaximum),
       m_Usb(&m_Interrupt, &m_Timer, TRUE),
       m_Console(&m_Serial, &m_Log),
       m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers, {.spare = &m_SpareTask, .card = &m_CardTask}),
@@ -288,6 +278,7 @@ bool Kernel::Start() {
   if (!StartCard() || !StartConsole()) {
     return false;
   }
+  StartFans();
   StartNetwork(m_Settings);
   StartAdminServer(m_Settings, m_Meters, m_Av.Sound());
   m_Log.Flush();
@@ -378,6 +369,8 @@ bool Kernel::StartCard() {
   // What the admin reads on core 0 while core 1's F12 menu rewrites the settings.
   prvsly_next_settle_card_root();
   SetUtcpOpen(m_Settings.On(PRVSLY_SETTING_UTCP, PRVSLY_SETTING_UTCP_DEFAULT));
+  SetFanMode(FanModeFromSetting(m_Settings.Text(PRVSLY_SETTING_FAN, PRVSLY_SETTING_FAN_DEFAULT)));
+  SetFanOnTemp(m_Settings.Integer(PRVSLY_SETTING_FAN_ON_TEMP, PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT));
   const int configured = m_Settings.Integer(PRVSLY_SETTING_SCSI_LED_GPIO, PRVSLY_SETTING_SCSI_LED_GPIO_DEFAULT);
   if (const std::optional<unsigned> pin = ScsiLedPin(configured, FanPin{m_KernelOptions.GetGPIOFanPin()})) {
     static_cast<void>(m_ScsiActivity.Start(*pin));
@@ -386,6 +379,20 @@ bool Kernel::StartCard() {
     LogLine(kKernelLogSource, LogWarning) << "SCSI activity LED: GPIO " << configured << " is not available";
   }
   return true;
+}
+
+void Kernel::StartFans() {
+  const unsigned throttle_fan = m_KernelOptions.GetGPIOFanPin();
+  m_bThrottleSwitchesFan = throttle_fan != kNoFanPin;
+#if RASPPI >= 5
+  if (m_Fan.Start()) {
+    // The settings are stored, so the first look runs by them.
+    m_Fan.Update(m_CpuThrottle, ClockNow());
+  }
+  // The fan connector's pin is the PWM's once it starts, whatever Circle's
+  // CPU throttle set it to as it was constructed.
+  m_bThrottleSwitchesFan = m_bThrottleSwitchesFan && !m_Fan.Drives(throttle_fan);
+#endif
 }
 
 bool Kernel::StartConsole() {
@@ -434,11 +441,15 @@ void Kernel::Run() {
       // The person at the Pi pressed it, and answers NeXTSTEP's Power panel.
       prvsly_next_press_power();
     }
-    // Every 4 s the fan goes on above `socmaxtemp`, 60 C by default, and off
-    // 5 C below it; in between `Update()` returns at once. A failed
-    // temperature reading leaves the fan as it is until the next one.
-    static_cast<void>(m_CpuThrottle.Update());
+    m_Fan.Update(m_CpuThrottle, now);
 #endif
+    if (m_bThrottleSwitchesFan) {
+      // With a fan of its own, every 4 s it switches the fan on above
+      // `socmaxtemp` and off 5 C below it, and leaves the clock alone
+      // (Circle, `lib/cputhrottle.cpp:182` to `:208`); in between it returns
+      // at once.
+      static_cast<void>(m_CpuThrottle.Update());
+    }
     if (m_Core0Task.RunIfGiven()) {
       WakeWaitingCores();
     }

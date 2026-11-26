@@ -443,9 +443,10 @@
 /** @name The fan on a board with a fan connector, the Pi 5 and the CM5
  *  (`prvsly_fan_connector()` in `host/system.h`).
  *
- * The Pi reads both settings each time it looks at the SoC's temperature,
- * every `4` s, so a change in the F12 menu's Cooling panel takes effect at
- * once. */
+ * The board stores both as it starts and the F12 menu's Cooling panel
+ * stores each again as it changes it (`core/cooling/fan_settings.hpp`). The
+ * Pi reads what is stored each time it looks at the SoC's temperature,
+ * every `4` s, so a change takes effect at the next look. */
 /** @{ */
 /** The key of how the fan runs: `"fan"`, `PRVSLY_FAN_INTERVAL` or
  *  `PRVSLY_FAN_CONTINUOUS`. */

@@ -366,6 +366,11 @@ enum prvsly_board prvsly_which_board(void) {
   }
 }
 
+int prvsly_fan_connector(void) {
+  const enum prvsly_board board = prvsly_which_board();
+  return board == PRVSLY_BOARD_PI5 || board == PRVSLY_BOARD_CM5 ? 1 : 0;
+}
+
 void prvsly_cpu_status(unsigned *mhz, unsigned *celsius) {
   CCPUThrottle *throttle = CCPUThrottle::Get();
   *mhz = throttle != nullptr ? throttle->GetClockRate() / kHzPerMHz : 0;

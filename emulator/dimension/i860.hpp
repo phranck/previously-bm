@@ -22,10 +22,13 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <utility>
 
 namespace prvsly::dimension {
+
+class I860Translator;
 
 /**
  * @brief The i860 control registers, in their instruction encoding order.
@@ -177,6 +180,12 @@ public:
    * @param bus The board's memory; it outlives the core.
    */
   explicit NdI860(Bus &bus);
+  /** @brief Destroys the core with its translator (`I860Translator`), which the header only declares. */
+  ~NdI860();
+  NdI860(const NdI860 &) = delete;
+  NdI860 &operator=(const NdI860 &) = delete;
+  NdI860(NdI860 &&) = delete;
+  NdI860 &operator=(NdI860 &&) = delete;
 
   /** @brief Restores the reset state, including CS8 execution. */
   void Reset();
@@ -212,6 +221,17 @@ public:
    * @param enabled Whether plain pairs take the decoded form, as they do from construction on.
    */
   void UseDecodedPairs(bool enabled) { m_UseDecodedPairs = enabled; }
+
+  /**
+   * @brief Lets `RunCycles()` run plain pairs as translated AArch64 code (`I860Translator`), or from their decoded form
+   *        alone, for a test that compares the two. The core behaves the same either way.
+   * @param enabled Whether to translate. It takes effect only where the translator has code memory
+   *        (`I860Translator::Available()`), which is where it is on from construction; elsewhere it stays off.
+   */
+  void UseTranslation(bool enabled);
+
+  /** @brief How many blocks the translator has made since construction. @return The count, from `0` up; a test reads it. */
+  [[nodiscard]] std::uint64_t TranslatedBlocks() const;
 
   /** @brief Whether execution is paused; any thread may ask while another runs the core. @return `true` while paused. */
   [[nodiscard]] bool IsHalted() const { return m_Halted.load(std::memory_order_relaxed); }
@@ -343,6 +363,9 @@ public:
   void WriteFloat64Bits(std::size_t index, std::uint64_t value);
 
 private:
+  /// The translator reads the instruction cache, the decoded pairs and the fields a cycle changes, at their addresses.
+  friend class I860Translator;
+
   /**
    * @brief MAME's names for the control registers' indices in `m_cregs`, which its decoder and the `GET_` and `SET_`
    *        macros of `i860dec.hxx` use. Each is the value of its `Control`, so the two numberings are one.
@@ -496,12 +519,30 @@ private:
   template <bool kPlainPair>
   inline void StepPair(std::size_t index);
   /**
+   * @brief Ends a cycle as every form of `StepPair()` ends it: clears PSR.KNF where it made the core skip a
+   *        floating-point instruction, and moves the dual-instruction state on (`DimSwitch()`) where the next cycle
+   *        begins at a pair's low instruction. Every cycle calls it, so it is inline in the core's source.
+   */
+  inline void EndCycle();
+  /**
+   * @brief Ends a translated cycle (`I860Translator`) whose handler set a trap or the PC, or that ends its block, as
+   *        `StepPair<true>()` ends it: takes the pending trap, if any, and then `EndCycle()`.
+   * @param core The core.
+   * @param savepc The address of the instruction whose handler ran last, which a trap saves in `fir`.
+   * @param high Whether that instruction is a pair's high one, after whose trap `m_FpOpSkipped` is cleared in the
+   *        dual-instruction mode.
+   */
+  static void TranslatedCycleEnds(NdI860 &core, std::uint32_t savepc, bool high);
+  /**
    * @brief Names the instruction cache entry of an aligned pair, by bits 3 to 11 of its virtual address. Every cycle
-   *        calls it, so it is inline in the core's source.
+   *        and the translator call it.
    * @param vaddr The pair's virtual address, its low three bits clear.
    * @return The entry, from `0` to `kInstructionCacheEntries - 1`.
    */
-  [[nodiscard]] static inline std::size_t InstructionCacheIndex(std::uint32_t vaddr);
+  [[nodiscard]] static std::size_t InstructionCacheIndex(std::uint32_t vaddr) {
+    constexpr unsigned kPairShift = 3;
+    return (vaddr >> kPairShift) & (kInstructionCacheEntries - 1);
+  }
   /**
    * @brief Whether an instruction leaves the dual-instruction mode and PSR.KNF alone in every state of the core, so that
    *        neither `MarkDualInstruction()` nor `SkipFloatingInstruction()` changes anything for it.
@@ -776,6 +817,8 @@ private:
   Bus *m_pBus;
   /// MAME's address space calls, which forward to `m_pBus` with EPSR.BE as the byte order, and through which the decoder reaches every address the bus offers no page for in place.
   Program m_Program;
+  /// The translator of hot plain pairs into AArch64 code, made by the constructor; never `nullptr` after it. `fetch_pair()` and `InvalidateInstructionCache()` tell it when the instruction cache changes.
+  std::unique_ptr<I860Translator> m_Translator;
   /// Whether execution is paused: `false` from construction and every `Reset()`. The thread that runs the core and the
   /// one that pauses it write it, and any thread reads it (`IsHalted()`).
   std::atomic<bool> m_Halted;
@@ -1181,6 +1224,8 @@ private:
   std::array<DecodedPair, kInstructionCacheEntries> m_DecodedPairs{};
   /// Whether `RunCycles()` lets plain pairs take their decoded form (`UseDecodedPairs()`): `true` from construction, and `Reset()` leaves it as it is.
   bool m_UseDecodedPairs = true;
+  /// Whether `RunCycles()` runs plain pairs through `m_Translator` (`UseTranslation()`): `true` from construction where the translator has code memory, `false` elsewhere. `Reset()` leaves it as it is.
+  bool m_UseTranslation = false;
   // NOLINTEND(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-magic-numbers,cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-type-union-access,cppcoreguidelines-use-default-member-init,cppcoreguidelines-use-enum-class,cert-int09-c)
 };
 

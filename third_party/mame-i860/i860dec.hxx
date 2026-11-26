@@ -290,12 +290,6 @@ inline NdI860::insn_exec_func NdI860::PrimaryHandler (uint32_t insn)
 	return decode_tbl[(insn >> 26) & 0x3f].insn_exec;
 }
 
-/* The instruction cache entry of the aligned pair at `vaddr'.  */
-inline std::size_t NdI860::InstructionCacheIndex (uint32_t vaddr)
-{
-	return (vaddr >> 3) & (kInstructionCacheEntries - 1);
-}
-
 /* Fetch an aligned instruction pair the cache does not hold, and keep it
    there, decoded beside it (DecodedPair), unless its page traps.  */
 uint64_t NdI860::fetch_pair (uint32_t pc)
@@ -342,6 +336,8 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 		PrimaryHandler (low),
 		PrimaryHandler (high),
 		IsPlainInstruction (low) && IsPlainInstruction (high)};
+	/* A block translated over the old pair at this entry is wrong now.  */
+	m_Translator->Refilled (index);
 	return pair;
 }
 
@@ -4867,6 +4863,28 @@ void NdI860::ReturnFromTrap ()
 /* MAME execution hook for i860 emulator. */
 /*=================================================================*/
 
+inline void NdI860::EndCycle ()
+{
+	if (m_FpOpSkipped)
+	{
+		m_FpOpSkipped = false;
+		SET_PSR_KNF (0);
+	}
+	if (!(m_pc & 4))
+		DimSwitch ();
+}
+
+void NdI860::TranslatedCycleEnds (NdI860 &core, uint32_t savepc, bool high)
+{
+	if (core.m_pending_trap)
+	{
+		core.HandleTrap (savepc);
+		if (high && core.m_Dim != DualMode::None)
+			core.m_FpOpSkipped = false;
+	}
+	core.EndCycle ();
+}
+
 template <bool kPlainPair>
 inline void NdI860::StepPair (std::size_t index)
 {
@@ -4931,13 +4949,7 @@ inline void NdI860::StepPair (std::size_t index)
 	}
 
 done:
-	if (m_FpOpSkipped)
-	{
-		m_FpOpSkipped = false;
-		SET_PSR_KNF (0);
-	}
-	if (!(m_pc & 4))
-		DimSwitch ();
+	EndCycle ();
 
 	/* Only the external interrupt sets TRAP_WAS_EXTERNAL, and a plain
 	   pair runs only in a batch with the interrupt low.  */
@@ -4964,15 +4976,30 @@ void NdI860::RunCycles (int count)
 	   (SetExternalInterrupt()), so it holds for the whole batch.  While it
 	   is asserted every pair looks at it, and no pair is plain.  */
 	const bool plain_allowed = m_UseDecodedPairs && !m_ExternalInterrupt;
-	for (int cycle = 0; cycle < count; ++cycle)
+	int cycle = 0;
+	while (cycle < count)
 	{
 		const uint32_t vaddr = m_pc & ~7U;
 		const std::size_t index = InstructionCacheIndex (vaddr);
 		if (plain_allowed && m_InstructionCacheAddress[index] == vaddr && m_DecodedPairs[index].plain
 			&& m_Dim == DualMode::None && !m_DimOp)
+		{
+			/* A translated block runs as many plain cycles as it can, and
+			   none where there is no block yet.  */
+			if (m_UseTranslation)
+			{
+				const int ran = m_Translator->Run (*this, index, count - cycle);
+				if (ran > 0)
+				{
+					cycle += ran;
+					continue;
+				}
+			}
 			StepPair<true> (index);
+		}
 		else
 			StepPair<false> (index);
+		++cycle;
 	}
 }
 

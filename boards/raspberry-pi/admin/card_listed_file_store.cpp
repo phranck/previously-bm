@@ -64,6 +64,33 @@ static_assert(PathsAreAllowed(), "the list holds a path outside the root, the pa
  */
 std::string_view PathOf(admin::ListedFile file) { return kPaths.at(static_cast<std::size_t>(file)); }
 
+/**
+ * @brief Opens the file of the list a download reads.
+ *
+ * A file the admin replaces (`admin::ListedFileEntry::uploads`) is read in
+ * `card::ReadReplaced()`'s precedence, so a streamed answer never uses a new
+ * file early: its backup is the old file until the replacement has removed
+ * it, then the file itself, then the new file. A file the admin never
+ * replaces has neither, so only its own path is read. That matters for the
+ * log, whose backup name, `/previously.log.old`, is the older log
+ * (`kOlderLogFilePath`), which the backup precedence would serve in place of
+ * the running log.
+ *
+ * @param body The body to open the file in.
+ * @param file Which file.
+ * @return `true` if one of the file's names opened in @p body.
+ */
+bool OpenForDownload(CardFileBody &body, admin::ListedFile file) {
+  const std::string_view path = PathOf(file);
+  if (!admin::ListedFiles().at(static_cast<std::size_t>(file)).uploads) {
+    return body.Open(path);
+  }
+  const TextLine backup_path = card::BackupFilePath(path);
+  const TextLine new_path = card::NewFilePath(path);
+  return (!backup_path.View().empty() && body.Open(backup_path.View())) || body.Open(path) ||
+         (!new_path.View().empty() && body.Open(new_path.View()));
+}
+
 }  // namespace
 
 admin::ListedFileBody CardListedFileStore::Open(admin::ListedFile file) {
@@ -73,13 +100,7 @@ admin::ListedFileBody CardListedFileStore::Open(admin::ListedFile file) {
   if (lease == nullptr) {
     return {.opened = {.body = nullptr, .outcome = admin::BodyOpen::kBusy}, .file_name = name};
   }
-  CardFileBody &body = lease->Held();
-  // A backup is the old file until the replacement has removed it. The same
-  // precedence as ReadReplaced() keeps a streamed answer from using the new file early.
-  const TextLine backup_path = card::BackupFilePath(path);
-  const TextLine new_path = card::NewFilePath(path);
-  if ((!backup_path.View().empty() && body.Open(backup_path.View())) || body.Open(path) ||
-      (!new_path.View().empty() && body.Open(new_path.View()))) {
+  if (OpenForDownload(lease->Held(), file)) {
     return {.opened = {.body = lease, .outcome = admin::BodyOpen::kOpened}, .file_name = name};
   }
   lease->Release();  // no answer holds it, so the next request may take it

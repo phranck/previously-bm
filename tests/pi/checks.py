@@ -124,9 +124,9 @@ cannot be opened, as after the Pi's restart, is opened again until the wait's
 time is up. While a wait runs, the lease is extended every
 LEASE_EXTEND_EVERY_SECONDS, so a wait as long as the lease ends with its
 result before tests/pi/pilock.py run stops the command. The menu, tone and
-admin-password checks ask the structured state again every
-testloop.STATUS_POLL_SECONDS, as the events do not name the F12 menu. The
-tone, admin-password, drag and load checks look at screenshots.
+admin-password checks wait on the same stream for the F12 menu to show and to
+close (MENU_MEMBER), which takes a few minutes at most and extends no lease.
+The tone, admin-password, drag and load checks look at screenshots.
 
 Each check's line begins with HOST, the commit of the kernel the Pi runs and
 the check's name. The drag and load checks need the Workspace with a File Viewer
@@ -227,9 +227,10 @@ I860_MEMBER = "i860"
 # A clock's members: the cycles its CPU ran or kept, and the clock in MHz they are measured against.
 CYCLES_MEMBER = "cycles"
 MEGAHERTZ_MEMBER = "megahertz"
-# Whether the F12 menu shows, true or false. Previous's members, which say whether the NeXT runs, how often it
-# started and the dialog it waits in, are testloop's (testloop.PREVIOUS_MEMBER), as testloop.deploy() reads them too.
-MENU_MEMBER = "menu"
+# Whether the F12 menu shows, true or false, in the structured state and in each state event (events.MENU_MEMBER).
+# Previous's members, which say whether the NeXT runs, how often it started and the dialog it waits in, are testloop's
+# (testloop.PREVIOUS_MEMBER), as testloop.deploy() reads them too.
+MENU_MEMBER = events.MENU_MEMBER
 # The notifications posted since the Pi started, an object of counts by kind, and in it the admin's: its address at
 # the start and its claim code (WriteSystemState() in interface/admin-utcp/system_state.cpp, from
 # machine::NotificationsPosted() in emulator/previous/machine/state.hpp).
@@ -856,53 +857,43 @@ def speed_text(shares):
     return text if i860 is None else text + ", i860 %d%%" % percent(i860)
 
 
-# The F12 menu, from the structured state, and the NeXT and what NeXTSTEP shows, from the stream of state events.
+# The NeXT, what NeXTSTEP shows and the F12 menu, from the stream of state events.
 
-def poll_structured_state(host, holds, seconds, failure):
-    """Waits until HOST's structured state (testloop.system_state()) holds, as HOLDS, a function of the state, says,
-    asking it again every testloop.STATUS_POLL_SECONDS, and returns that state. It serves wait_for_menu(), as the F12
-    menu (MENU_MEMBER) is in the structured state and not in the state events that wait_on_state_stream() waits on.
-    Raises CheckFailed with FAILURE, what did not happen, and SECONDS after SECONDS."""
-    deadline = time.monotonic() + seconds
-    while True:
-        state = testloop.system_state(host)
-        if holds(state):
-            return state
-        if time.monotonic() >= deadline:
-            raise CheckFailed("%s within %d s" % (failure, seconds))
-        time.sleep(testloop.STATUS_POLL_SECONDS)
-
-
-def wait_on_state_stream(host, who, holds, seconds, failure):
+def wait_for_state_event(host, holds, seconds, failure):
     """Waits on HOST's stream of state events (events.wait_for_state()) for the first state for which HOLDS, a function
     of the state, is true, and returns that state. The stream sends the state at once when it opens, so a state that
-    holds already ends the wait at once. The state events say whether the NeXT runs and what NeXTSTEP shows, but not
-    whether the F12 menu shows, which poll_structured_state() waits for.
-
-    The wait keeps WHO's lease of HOST while it waits (lease_kept()), so it ends with its result before
-    tests/pi/pilock.py run stops the command, however long SECONDS is. It holds one stream for as long as it waits, as
-    the admin keeps few of them (kTestStreamsInAll in interface/admin-utcp/system_routes.hpp) and a stream given up in
-    between could go to another watcher.
+    holds already ends the wait at once. The state events say whether the NeXT runs, what NeXTSTEP shows and whether the
+    F12 menu shows. It holds one stream for as long as it waits, as the admin keeps few of them (kTestStreamsInAll in
+    interface/admin-utcp/system_routes.hpp) and a stream given up in between could go to another watcher. It does not
+    extend the lease, so a wait longer than a few minutes goes through wait_on_state_stream().
 
     A stream that cannot be opened (testloop.NoAnswer), as a Pi that just restarted resets some connections, is opened
     again every testloop.POLL_SECONDS until SECONDS are up. Each opening is given the time that is left in whole
     seconds, rounded up, so the wait ends within a second of SECONDS. Raises CheckFailed (STREAM_FAILURE_FORMAT) with
     FAILURE, what did not happen, SECONDS and the stream's own reason where no such state comes within SECONDS, where
     the stream ends before one does, and where it cannot be opened by then. A CheckFailed that HOLDS raises passes
-    through, and so does testloop.NoLease, which is no testloop.TestLoopError, from the stream and from the lease."""
+    through, and so does testloop.NoLease, which is no testloop.TestLoopError, from the stream."""
     deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return events.wait_for_state(host, holds, math.ceil(deadline - time.monotonic()))
+        except CheckFailed:
+            raise
+        except testloop.NoAnswer as unanswered:
+            if time.monotonic() + testloop.POLL_SECONDS >= deadline:
+                raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, unanswered)) from None
+            time.sleep(testloop.POLL_SECONDS)
+        except testloop.TestLoopError as ended:
+            raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, ended)) from None
+
+
+def wait_on_state_stream(host, who, holds, seconds, failure):
+    """Waits on HOST's stream of state events as wait_for_state_event() does, with HOLDS, SECONDS and FAILURE, and
+    keeps WHO's lease of HOST while it waits (lease_kept()), so it ends with its result before tests/pi/pilock.py run
+    stops the command, however long SECONDS is. Returns the state that holds, and raises what wait_for_state_event()
+    raises, and testloop.NoLease from the lease."""
     with lease_kept(host, who):
-        while True:
-            try:
-                return events.wait_for_state(host, holds, math.ceil(deadline - time.monotonic()))
-            except CheckFailed:
-                raise
-            except testloop.NoAnswer as unanswered:
-                if time.monotonic() + testloop.POLL_SECONDS >= deadline:
-                    raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, unanswered)) from None
-                time.sleep(testloop.POLL_SECONDS)
-            except testloop.TestLoopError as ended:
-                raise CheckFailed(STREAM_FAILURE_FORMAT % (failure, seconds, ended)) from None
+        return wait_for_state_event(host, holds, seconds, failure)
 
 
 def screen_shown(state):
@@ -944,20 +935,22 @@ def wait_for_workspace(host, who):
 
 
 def menu_shown(state):
-    """Whether the structured STATE says the F12 menu shows (MENU_MEMBER). Raises CheckFailed for a kernel whose state
-    does not say."""
+    """Whether STATE, the structured state or a state event's, says the F12 menu shows (MENU_MEMBER). Raises CheckFailed
+    for a kernel whose state does not say."""
     shown = state.get(MENU_MEMBER)
     if not isinstance(shown, bool):
-        raise CheckFailed("the structured state does not say whether the F12 menu shows: the kernel gives no %s"
+        raise CheckFailed("the NeXT's state does not say whether the F12 menu shows: the kernel gives no %s"
                           % MENU_MEMBER)
     return shown
 
 
 def wait_for_menu(host, shown, seconds=MENU_WAIT_SECONDS):
-    """Waits until HOST's structured state says the F12 menu shows, where SHOWN, or no longer shows, where not
-    (poll_structured_state()). Raises CheckFailed after SECONDS."""
-    poll_structured_state(host, lambda state: menu_shown(state) == shown, seconds,
-                          "the F12 menu did not show" if shown else "the F12 menu did not close")
+    """Waits on HOST's stream of state events until it says the F12 menu shows, where SHOWN, or no longer shows, where
+    not (wait_for_state_event()). Raises CheckFailed after SECONDS, and at once for a kernel whose events do not say
+    (menu_shown()). The wait does not extend the lease, as SECONDS is a few minutes at most and run_check() extends it
+    before each check."""
+    wait_for_state_event(host, lambda state: menu_shown(state) == shown, seconds,
+                         "the F12 menu did not show" if shown else "the F12 menu did not close")
 
 
 def require_nextstep_without_menu(host):
@@ -973,8 +966,8 @@ def require_nextstep_without_menu(host):
 
 
 def open_menu_alone(host):
-    """Opens the F12 menu on HOST alone, with no panel open and no entry lit, and returns once the structured state says
-    it shows (wait_for_menu()). The menu must not show before.
+    """Opens the F12 menu on HOST alone, with no panel open and no entry lit, and returns once the state events say it
+    shows (wait_for_menu()). The menu must not show before.
 
     F12 opens the menu as it was left: with the panel that was open as it closed, and its focus where it was, or alone
     with no entry lit (MenuInput::Open() in interface/f12/menu_input.cpp). So F12 opens it, ESCAPES_TO_CLOSE Escapes
@@ -993,7 +986,7 @@ def open_menu_alone(host):
 
 def close_menu(host):
     """Closes the F12 menu on HOST with F12, which closes it wherever its focus is (MenuInput::Key() in
-    interface/f12/menu_input.cpp), and waits until the structured state says it no longer shows (wait_for_menu()).
+    interface/f12/menu_input.cpp), and waits until the state events say it no longer shows (wait_for_menu()).
     Raises CheckFailed where it still shows after MENU_WAIT_SECONDS."""
     testloop.key(host, testloop.USAGE_F12)
     wait_for_menu(host, False)
@@ -1606,7 +1599,7 @@ def check_cores(host):
 
 def check_menu(host):
     """The cores' load with the F12 menu open and after it closed. F12 is pressed once to open the menu and once to
-    close it (close_menu()), and each time the structured state is asked until it says so (wait_for_menu()). The NeXT
+    close it (close_menu()), and each time the check waits until the state events say so (wait_for_menu()). The NeXT
     has to run with no dialog of Previous's and no menu showing before (require_nextstep_without_menu())."""
     require_nextstep_without_menu(host)
     testloop.key(host, testloop.USAGE_F12)

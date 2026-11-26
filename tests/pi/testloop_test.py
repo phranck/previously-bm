@@ -556,9 +556,9 @@ class RequestTest(Quick):
 
     def test_an_http_error_is_an_answer(self):
         with ResettingServer(resets=0, status=FORBIDDEN) as server:
-            with self.assertRaises(testloop.TestLoopError) as raised:
+            with self.assertRaises(testloop.Refused) as raised:
                 testloop.exchange(server.host, "/api/reboot", b"", "POST")
-            self.assertNotIsInstance(raised.exception, testloop.NoAnswer)
+            self.assertEqual(raised.exception.status, FORBIDDEN)
 
     def test_a_body_cut_short_is_repeated_like_a_reset(self):
         with TruncatingServer() as server:

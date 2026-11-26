@@ -413,12 +413,13 @@ class NoAnswer(TestLoopError):
 
 
 class Refused(TestLoopError):
-    """A request the admin answered with an HTTP error. REASON is the name
-    the admin gives it (interface/admin-frame/reasons.hpp), None where the
-    body names none."""
+    """A request the admin answered with an HTTP error. STATUS is the
+    answer's status code, such as `404`. REASON is the name the admin gives
+    it (interface/admin-frame/reasons.hpp), None where the body names none."""
 
     def __init__(self, method, path, status, body):
         super().__init__("%s %s: %d %s" % (method, path, status, body))
+        self.status = status
         try:
             self.reason = json.loads(body).get("reason")
         except (ValueError, AttributeError):

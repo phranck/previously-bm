@@ -4,8 +4,9 @@
  *
  * Each entry has its fixed path on the card, in the root or the `roms` folder.
  * A replacement keeps the old file as a backup until the new one is in place.
- * Downloads use `card::ReadReplaced()`'s precedence: backup, destination, then
- * the new file. A file is replaced through `card::WriteReplaced()`, the rule the
+ * Downloads of a file that takes uploads use `card::ReadReplaced()`'s
+ * precedence: backup, destination, then the new file. A file that takes none,
+ * such as the two logs, is read from its own path only. A file is replaced through `card::WriteReplaced()`, the rule the
  * settings file, the password file and the start counter use: the new bytes go
  * to the path with `".new"` first, and only a whole new file takes the old one's place.
  *
@@ -30,7 +31,7 @@ public:
   /**
    * @brief Opens a file of the list on the card, in a body of its own that no other answer is given while its connection reads it.
    * @param file Which file.
-   * @return A body over the file, or over its backup or new file in `card::ReadReplaced()`'s precedence, lent until its connection gives it back; `kAbsent` if none opens; `kBusy` if `admin::kBodiesPerConnection` bodies are lent. The name is the file's path without the root's `/`.
+   * @return A body over the file, or, for a file that takes uploads, over its backup or new file in `card::ReadReplaced()`'s precedence, lent until its connection gives it back; `kAbsent` if none opens; `kBusy` if `admin::kBodiesPerConnection` bodies are lent. The name is the file's path without the root's `/`.
    */
   [[nodiscard]] admin::ListedFileBody Open(admin::ListedFile file) override;
 

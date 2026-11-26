@@ -10,6 +10,7 @@
  */
 
 #include "boards/raspberry-pi/admin/card_listed_file_store.hpp"
+#include "boards/raspberry-pi/log/paths.hpp"
 #include "boards/raspberry-pi/storage/replaced_file.hpp"
 #include "core/testing/check.hpp"
 
@@ -478,6 +479,31 @@ void TestAdminDownloadUsesTheSameRecovery() {
   opened.opened.body->Release();
 }
 
+/** @brief Checks that each log is read from its own path, as the log's backup name is the older log's path. */
+void TestLogsAreReadFromTheirOwnPaths() {
+  constexpr std::string_view kRunningStart = "kernel: the running start\n";
+  constexpr std::string_view kStartBefore = "kernel: the start before\n";
+  constexpr std::string_view kNeverWritten = "kernel: never written\n";
+  FakeCard card;
+  card.files.emplace(prvsly::kLogFilePath, std::string(kRunningStart));
+  card.files.emplace(prvsly::kOlderLogFilePath, std::string(kStartBefore));
+  card.files.emplace(std::string(card::NewFilePath(prvsly::kLogFilePath).View()), std::string(kNeverWritten));
+  prvsly::CardListedFileStore store;
+  std::array<char, 64> bytes{};
+  const prvsly::admin::ListedFileBody log = store.Open(prvsly::admin::ListedFile::kLog);
+  std::size_t read = log.opened.body->Read(0, bytes);
+  Check(std::string_view{bytes.data(), read} == kRunningStart, kName, "the log is the running log, not the older log beside it");
+  log.opened.body->Release();
+  const prvsly::admin::ListedFileBody older = store.Open(prvsly::admin::ListedFile::kOlderLog);
+  read = older.opened.body->Read(0, bytes);
+  Check(std::string_view{bytes.data(), read} == kStartBefore, kName, "the older log is the older log");
+  older.opened.body->Release();
+  card.files.erase(prvsly::kLogFilePath);
+  const prvsly::admin::ListedFileBody absent = store.Open(prvsly::admin::ListedFile::kLog);
+  Check(absent.opened.outcome == prvsly::admin::BodyOpen::kAbsent, kName,
+        "a missing log is absent, rather than the older log or a new file");
+}
+
 void TestAdminDownloadStatesAndLeases() {
   FakeCard card;
   card.files.emplace(std::string(kPath), std::string(kNew));
@@ -623,6 +649,7 @@ int main() {
   TestIncompleteNewFileIsRemoved();
   TestConditionalReplacement();
   TestAdminDownloadUsesTheSameRecovery();
+  TestLogsAreReadFromTheirOwnPaths();
   TestAdminDownloadStatesAndLeases();
   TestCardBodyOffsetsAndRereads();
   TestSequentialReadsStayOnTheCurrentFile();

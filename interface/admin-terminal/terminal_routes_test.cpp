@@ -6,6 +6,7 @@
  */
 
 #include "core/testing/check.hpp"
+#include "interface/admin-access/password_change.hpp"
 #include "interface/admin-frame/capabilities.hpp"
 #include "interface/admin-frame/connection.hpp"
 #include "interface/admin-frame/frame_rig.hpp"
@@ -43,7 +44,7 @@ using prvsly::admin::kRigFrameText;
 using prvsly::admin::kRigNow;
 using prvsly::admin::kRigOwnPage;
 using prvsly::admin::kRigWebSocketKey;
-using prvsly::admin::kTerminalIdleSeconds;
+using prvsly::admin::kLoginPrompt;
 using prvsly::admin::kTerminalProtocol;
 using prvsly::admin::ReadReply;
 using prvsly::admin::Reply;
@@ -72,7 +73,9 @@ constexpr std::string_view kAskForSize = "\xff\xfd\x1f";                     // 
 constexpr std::string_view kTypedLogin{"me\r\0", 4};                         // kLogin as the channel types it, with a carriage return and its NUL
 constexpr TerminalSize kNewSize{.rows = 30, .columns = 100};                 // the size the tests' terminal is resized to
 constexpr std::string_view kResize = R"({"resize":[30,100]})";               // the page's resize to kNewSize
-constexpr double kSecond = 1.0;                                             // a moment before or after a deadline
+constexpr std::string_view kEcho = "me\r\n";                                 // the NeXT's echo of kTypedLogin, which ends its hidden part
+constexpr std::string_view kAnotherPassword = "another right password";     // the password the tests change kThePassword to
+constexpr double kADay = 86400.0;                                           // a day in seconds, longer than any limit a quiet session could meet
 
 /** @brief A link to the NeXT's Telnet that the test drives. */
 class TestLink final : public TerminalLink {
@@ -165,6 +168,16 @@ struct Bench {
   void OpenAndGreet() {
     (void)Open();
     Send(kRigFrameText, kGreeting);
+  }
+
+  /** @brief Opens the Terminal, greets it, and plays the NeXT's prompt and its echo of the name, so the page is shown the NeXT's text from then on; what reached the NeXT is cleared. */
+  void OpenAndSignIn() {
+    OpenAndGreet();
+    link.from_next = kLoginPrompt;
+    (void)Step();
+    link.from_next = kEcho;
+    (void)Step();
+    link.to_next.clear();
   }
 
   /**
@@ -288,15 +301,30 @@ void TestTheLoginIsTyped() {
   bench.OpenAndGreet();
   const std::string from_next = std::string(kAskForSize) + "\r\nNeXT\r\n\r\nlog";
   bench.link.from_next = from_next;
-  Check(bench.Step() == ServerFrame(kRigFrameBinary, "\r\nNeXT\r\n\r\nlog"), kName, "the NeXT's text goes to the page without its commands");
-  Check(bench.link.to_next == AnswersTo(kAskForSize), kName, "and the commands are answered, the size the greeting gave included");
+  (void)bench.Step();
+  Check(bench.link.to_next == AnswersTo(kAskForSize), kName, "the NeXT's commands are answered, the size the greeting gave included");
   bench.link.from_next = "in: ";
-  Check(bench.Step() == ServerFrame(kRigFrameBinary, "in: ") && bench.link.to_next == AnswersTo(kAskForSize) + std::string(kTypedLogin), kName,
-        "at the prompt, which may come in two reads, the name is typed with a carriage return");
-  bench.link.from_next = "Password:\r\nlogin: ";
+  (void)bench.Step();
+  Check(bench.link.to_next == AnswersTo(kAskForSize) + std::string(kTypedLogin), kName, "at the prompt, which may come in two reads, the name is typed with a carriage return");
+  bench.link.from_next = std::string(kEcho) + "Password:\r\nlogin: ";
   (void)bench.Step();
   Check(bench.link.to_next == AnswersTo(kAskForSize) + std::string(kTypedLogin), kName, "and only once");
   Check(!AnyLineHas(bench.log, kLogin), kName, "the name never reaches the log");
+}
+
+void TestTheGreetingAndTheEchoAreHidden() {
+  Bench bench;
+  bench.OpenAndGreet();
+  bench.link.from_next = std::string(kAskForSize) + "\r\n\r\nNeXT Mach (next) (ttyp0)\r\n\r\nlogin: ";
+  Check(bench.Step().empty(), kName, "the NeXT's greeting and its prompt are not shown, because the page asked for the name itself");
+  bench.link.from_next = "m";
+  Check(bench.Step().empty(), kName, "nor is the echoed name");
+  bench.link.from_next = "e\r";
+  Check(bench.Step().empty(), kName, "until its line has ended");
+  bench.link.from_next = "\nPass";
+  Check(bench.Step() == ServerFrame(kRigFrameBinary, "Pass"), kName, "what follows the line goes to the page");
+  bench.link.from_next = "word:";
+  Check(bench.Step() == ServerFrame(kRigFrameBinary, "word:"), kName, "and so does everything after it");
 }
 
 void TestAPromptInTheTextIsNoPrompt() {
@@ -348,7 +376,7 @@ void TestAResizeTellsTheNext() {
 
 void TestTheEndOfTheNextCloses() {
   Bench bench;
-  bench.OpenAndGreet();
+  bench.OpenAndSignIn();
   bench.link.state = LinkState::kEnded;
   bench.link.from_next = "logout\r\n";
   Check(bench.Step() == ServerFrame(kRigFrameBinary, "logout\r\n"), kName, "what the NeXT sent before its end still reaches the page");
@@ -361,18 +389,20 @@ void TestTheNextIsWaitedFor() {
   Bench bench;
   bench.link.opens_to = LinkState::kOpening;
   bench.OpenAndGreet();
-  bench.link.from_next = "x";
-  Check(bench.Step().empty(), kName, "while the link is opening the Terminal waits");
+  bench.link.from_next = kLoginPrompt;
+  (void)bench.Step();
+  Check(bench.link.to_next.empty() && bench.link.from_next == kLoginPrompt, kName, "while the link is opening the Terminal waits and reads nothing");
   bench.link.state = LinkState::kOpen;
-  Check(bench.Step() == ServerFrame(kRigFrameBinary, "x"), kName, "and reads once it is open");
+  (void)bench.Step();
+  Check(bench.link.to_next == kTypedLogin, kName, "and reads once it is open");
 }
 
-void TestAnIdleTerminalCloses() {
+void TestAQuietTerminalStaysOpen() {
   Bench bench;
-  bench.OpenAndGreet();
-  bench.Send(kRigFrameBinary, "a", kRigNow + kSecond);
-  Check(bench.Step(kRigNow + kSecond + kTerminalIdleSeconds - kSecond).empty(), kName, "a frame of the page keeps the Terminal open for its idle time");
-  Check(bench.Step(kRigNow + kSecond + kTerminalIdleSeconds) == ServerClose(prvsly::http::kCloseGoingAway), kName, "and without one it closes with 1001");
+  bench.OpenAndSignIn();
+  Check(bench.Step(kRigNow + kADay).empty() && !bench.line->Done(), kName, "a Terminal with no frame and no text for a day stays open");
+  bench.link.from_next = "x";
+  Check(bench.Step(kRigNow + kADay) == ServerFrame(kRigFrameBinary, "x"), kName, "and still shows what the NeXT sends");
 }
 
 void TestSigningOutEnds() {
@@ -383,6 +413,14 @@ void TestSigningOutEnds() {
   bench.rig.sessions.Forget(bench.session);
   bench.rig.frame->Tick(kRigNow);
   Check(bench.Step() == ServerClose(prvsly::http::kClosePolicy), kName, "once the session is gone the next step closes the Terminal with 1008");
+}
+
+void TestANewPasswordEnds() {
+  Bench bench;
+  bench.OpenAndSignIn();
+  Check(prvsly::admin::ChangePassword(bench.rig.password, bench.rig.sessions, bench.rig.platform, kAnotherPassword), kName, "the password changes");
+  bench.rig.frame->Tick(kRigNow);
+  Check(bench.Step() == ServerClose(prvsly::http::kClosePolicy), kName, "and the next step closes the Terminal with 1008, as a sign-out does");
 }
 
 void TestTheBrowserCloses() {
@@ -403,14 +441,16 @@ int main() {
   TestOneSessionAtATime();
   TestABrokenGreetingCloses();
   TestTheLoginIsTyped();
+  TestTheGreetingAndTheEchoAreHidden();
   TestAPromptInTheTextIsNoPrompt();
   TestKeystrokesReachTheNext();
   TestKeystrokesWaitForRoom();
   TestAResizeTellsTheNext();
   TestTheEndOfTheNextCloses();
   TestTheNextIsWaitedFor();
-  TestAnIdleTerminalCloses();
+  TestAQuietTerminalStaysOpen();
   TestSigningOutEnds();
+  TestANewPasswordEnds();
   TestTheBrowserCloses();
   return prvsly::test::Finish();
 }

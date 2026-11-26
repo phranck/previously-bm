@@ -40,7 +40,7 @@ void TerminalRoutes::Handle(const Request &request, Answer &answer) {
     return;
   }
   std::ranges::copy(*cookie, m_Session.begin());
-  m_Channel.Begin(request.source, request.now);
+  m_Channel.Begin(request.source);
   answer.OpenWebSocket(m_Channel, *accept, kTerminalProtocol);
 }
 

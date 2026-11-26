@@ -7,12 +7,14 @@
  * binary frames are keystrokes (`admin/interface/app/shell.js`). A frame
  * outside that, or a binary one before the first, ends the session with
  * `http::kCloseProtocolError`. Once the first frame is in, the channel reads
- * what the NeXT sends, takes Telnet's commands out (`TelnetFilter`) and
- * hands the text to the browser; the first time the NeXT's text ends in
- * `kLoginPrompt` it types the name with a carriage return, and the password
- * is the browser's to type. The session ends with `http::kCloseGoingAway`
- * once the NeXT ends the connection or SLiRP stops, and after
- * `kTerminalIdleSeconds` without a frame from the browser. Nothing the
+ * what the NeXT sends and takes Telnet's commands out (`TelnetFilter`). The
+ * first time the NeXT's text ends in `kLoginPrompt` it types the name with a
+ * carriage return, and the password is the browser's to type. The browser
+ * gets the NeXT's text from the end of the line that echoes the name on,
+ * because the page asked for the name itself, so the NeXT's greeting, its
+ * prompt and the echoed name would show the login twice. The session ends
+ * with `http::kCloseGoingAway` once the NeXT ends the connection or SLiRP
+ * stops, however long it has been quiet. Nothing the
  * session carries reaches the log: one line when it ends, with the source's
  * address and how it ended.
  *
@@ -40,9 +42,6 @@ namespace prvsly::admin {
 /// The subprotocol the page asks for and the route answers: `previously`.
 inline constexpr std::string_view kTerminalProtocol = "previously";
 
-/// The seconds a session stays open without a frame from the browser: `1800`, half an hour. Then it closes with `http::kCloseGoingAway`.
-inline constexpr double kTerminalIdleSeconds = 1800.0;
-
 /// The longest login name the first frame may carry: `32` characters, which every NeXTSTEP account name fits.
 inline constexpr std::size_t kTerminalLoginBytesMax = 32;
 
@@ -68,9 +67,8 @@ public:
   /**
    * @brief Starts a session for a browser whose handshake the route admitted, once the link has been asked to open.
    * @param source The browser's address, for the line at the end.
-   * @param now The time in seconds on the server's clock.
    */
-  void Begin(SourceAddress source, double now);
+  void Begin(SourceAddress source);
 
   /**
    * @brief Ends the session from the admin's side, as when its sign-in has ended; the connection closes after what it is sending.
@@ -82,18 +80,20 @@ public:
    * @brief Takes one of the browser's messages.
    * @param kind Text for the first frame and the resizes, binary for keystrokes.
    * @param payload The message's bytes.
-   * @param now The time in seconds on the server's clock.
    * @return `true` once taken; `false` while keystrokes from before still wait for room on the way to the NeXT.
+   *
+   * The channel's third parameter, the time, is not read, because a session has no time limit.
    */
-  [[nodiscard]] bool Take(http::WebSocketOpcode kind, std::span<const char> payload, double now) override;
+  [[nodiscard]] bool Take(http::WebSocketOpcode kind, std::span<const char> payload, double /*now*/) override;
 
   /**
    * @brief Writes what the NeXT has sent since, as text, and closes once the session is over.
-   * @param now The time in seconds on the server's clock.
    * @param out Room for one message, `http::kWebSocketBinaryBytesMax` bytes.
-   * @return The text, and the close code once the session ends: `http::kCloseGoingAway` after the NeXT's end, SLiRP's stop or `kTerminalIdleSeconds` without a frame, `http::kCloseProtocolError` after a frame outside the protocol, or the code `Close()` was given.
+   * @return The text, nothing until the line that echoes the name has ended, and the close code once the session ends: `http::kCloseGoingAway` after the NeXT's end or SLiRP's stop, `http::kCloseProtocolError` after a frame outside the protocol, or the code `Close()` was given.
+   *
+   * The channel's first parameter, the time, is not read, because a session has no time limit.
    */
-  [[nodiscard]] ChannelOutput Next(double now, std::span<char> out) override;
+  [[nodiscard]] ChannelOutput Next(double /*now*/, std::span<char> out) override;
 
   /** @brief Ends the session: asks the link to close, writes the line at the end, and frees the channel. */
   void Ended() override;
@@ -136,6 +136,13 @@ private:
   void WatchForPrompt(std::string_view text);
 
   /**
+   * @brief Keeps of the NeXT's text what the browser is shown: nothing up to and including the line that echoes the typed name, and everything after it.
+   * @param text The text just read; what is shown is moved to its start.
+   * @return How many of its bytes are shown.
+   */
+  [[nodiscard]] std::size_t Reveal(std::span<char> text);
+
+  /**
    * @brief Ends the session from the channel's side.
    * @param code The close code.
    * @return The output that closes with it.
@@ -148,9 +155,9 @@ private:
   bool m_bInUse = false;                                     ///< Whether a browser holds the channel; `false` at the start.
   bool m_bGreeted = false;                                   ///< Whether the first frame is in; `false` at the start and at each `Begin()`.
   bool m_bLoginTyped = false;                                ///< Whether the name has been typed; `false` at the start and at each `Begin()`.
+  bool m_bShowing = false;                                   ///< Whether the line that echoes the name has ended, so the browser is shown what follows; `false` at the start and at each `Begin()`.
   std::uint16_t m_nCloseCode = 0;                            ///< The code the session ends with; `0` while it goes on, which is the start.
   SourceAddress m_Source = 0;                                ///< The browser's address; `0` at the start.
-  double m_dLastFrame = 0.0;                                 ///< When the browser's last frame came, or `Begin()` if none has; `0` at the start.
   std::array<char, kTerminalLoginBytesMax> m_Login{};        ///< The name to type; empty at the start.
   std::size_t m_nLogin = 0;                                  ///< Its bytes, `1` to `kTerminalLoginBytesMax` once greeted; `0` at the start.
   std::array<char, kLoginPrompt.size()> m_Tail{};            ///< The last bytes of the NeXT's text, to find `kLoginPrompt` across reads; empty at the start.

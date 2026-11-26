@@ -38,6 +38,9 @@ constexpr std::size_t kSizeValues = 2;   ///< The numbers it holds.
 /// What follows the typed name: a carriage return and the `NUL` Telnet's NVT wants after it.
 constexpr std::string_view kLoginEnd{"\r\0", 2};
 
+/// The byte that ends the NeXT's echo of the typed name: the line feed of its `\r\n`.
+constexpr char kLineEnd = '\n';
+
 /// The longest line the session writes to the log: `64` bytes, an address and the words around a close code with room to spare.
 constexpr std::size_t kEndLineBytesMax = 64;
 
@@ -76,13 +79,13 @@ bool IsNameCharacter(char character) {
 
 }  // namespace
 
-void TerminalChannel::Begin(SourceAddress source, double now) {  // NOLINT(bugprone-easily-swappable-parameters): an address and a time
+void TerminalChannel::Begin(SourceAddress source) {
   m_bInUse = true;
   m_bGreeted = false;
   m_bLoginTyped = false;
+  m_bShowing = false;
   m_nCloseCode = 0;
   m_Source = source;
-  m_dLastFrame = now;
   m_nLogin = 0;
   m_nTail = 0;
   m_nPending = 0;
@@ -94,11 +97,10 @@ void TerminalChannel::Close(std::uint16_t code) {
   }
 }
 
-bool TerminalChannel::Take(http::WebSocketOpcode kind, std::span<const char> payload, double now) {
+bool TerminalChannel::Take(http::WebSocketOpcode kind, std::span<const char> payload, double /*now*/) {
   if (m_nCloseCode != 0) {
     return true;
   }
-  m_dLastFrame = now;
   const std::string_view text(payload.data(), payload.size());
   if (kind == http::WebSocketOpcode::kText) {
     if (!(m_bGreeted ? Resize(text) : Greet(text))) {
@@ -120,12 +122,9 @@ bool TerminalChannel::Take(http::WebSocketOpcode kind, std::span<const char> pay
   return true;
 }
 
-ChannelOutput TerminalChannel::Next(double now, std::span<char> out) {
+ChannelOutput TerminalChannel::Next(double /*now*/, std::span<char> out) {
   if (m_nCloseCode != 0) {
     return ChannelOutput{.bytes = 0, .close_code = m_nCloseCode};
-  }
-  if (now - m_dLastFrame >= kTerminalIdleSeconds) {
-    return CloseNow(http::kCloseGoingAway);
   }
   if (!m_bGreeted) {
     return {};
@@ -142,9 +141,9 @@ ChannelOutput TerminalChannel::Next(double now, std::span<char> out) {
   }
   const std::size_t written = m_Filter.FromNext(std::span<const char>(m_Raw).first(received), out);
   QueueReplies();
-  WatchForPrompt(std::string_view(out.data(), written));
+  const std::size_t shown = Reveal(out.first(written));
   Flush();
-  return ChannelOutput{.bytes = written, .close_code = 0};
+  return ChannelOutput{.bytes = shown, .close_code = 0};
 }
 
 void TerminalChannel::Ended() {
@@ -252,6 +251,25 @@ void TerminalChannel::WatchForPrompt(std::string_view text) {
   static_cast<void>(Queue(std::span<const char>(m_Login).first(m_nLogin)));
   static_cast<void>(Queue(kLoginEnd));
   m_bLoginTyped = true;
+}
+
+std::size_t TerminalChannel::Reveal(std::span<char> text) {
+  if (m_bShowing) {
+    return text.size();
+  }
+  if (!m_bLoginTyped) {
+    WatchForPrompt(std::string_view(text.data(), text.size()));
+    // The name is typed in this read at the earliest, and only after a prompt at its end, so nothing of it is shown.
+    return 0;
+  }
+  const auto line_end = std::ranges::find(text, kLineEnd);
+  if (line_end == text.end()) {
+    return 0;
+  }
+  const std::span<char> after = text.subspan(static_cast<std::size_t>(line_end - text.begin()) + 1);
+  std::ranges::copy(after, text.begin());
+  m_bShowing = true;
+  return after.size();
 }
 
 ChannelOutput TerminalChannel::CloseNow(std::uint16_t code) {

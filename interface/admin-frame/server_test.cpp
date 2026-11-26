@@ -76,6 +76,10 @@ constexpr double kLongAfter = 3600.0;                       // far past every de
 constexpr std::size_t kBrowserConnectionsPerHost = 6;       // what Chromium and Firefox open to one host for a page load, all at once
 /// The bytes a slow client acknowledges a step (`kStep`, a second): `3276`, so a whole wire takes twice the write deadline. A Pi on Wi-Fi carried 5 KB to 13 KB a second to the wifi check.
 constexpr std::size_t kSlowClientBytesPerStep = prvsly::admin::kWireBytesMax / static_cast<std::size_t>(2 * kWriteSeconds);
+/// The seconds between two steps of a Pi's admin while it sends: `0.01`, the turn of the other tasks that one yield costs there.
+constexpr double kSendingStep = 0.01;
+/// The calls the rig's big body may take beyond one a wire, before the pace knows how fast the client takes: `4`.
+constexpr std::size_t kRampCallsMax = 4;
 
 /** @brief A line of the log, and how many times the machine had acted on a power request when it was written. */
 struct LoggedLine {
@@ -125,6 +129,7 @@ struct Script {
   bool hangs_up = false;                ///< Whether the client closes its end once everything it sent is read; `false` by default.
   std::size_t queue_limit = kNoLimit;   ///< Whether the socket queues as Circle's does on a Pi: while fewer than this many bytes wait for the client's acknowledgement (`unacknowledged`), it takes a call's bytes whole, and otherwise none. No limit by default, and then the socket takes what `send_limit` and `kSendAtATime` allow.
   std::size_t unacknowledged = 0;       ///< The bytes the socket took that the client has not acknowledged, for a socket with a `queue_limit`; the test lowers it as the client acknowledges. `0` by default.
+  std::size_t sends = 0;                ///< The calls the server made to send, each of which costs a Pi's admin a turn of the other tasks; `0` by default.
   bool send_fails = false;              ///< Whether sending fails; `false` by default.
   bool finished = false;                ///< Whether the server ended the connection politely.
   bool destroyed = false;               ///< Whether the socket was closed.
@@ -154,6 +159,7 @@ public:
 
   /** @brief Takes what the script allows: with a `queue_limit`, the whole call while the client has acknowledged enough, as Circle's socket does. @param data What the server sends. @return What was taken, or broken. */
   [[nodiscard]] Transfer Send(std::span<const char> data) override {
+    ++m_pScript->sends;
     if (m_pScript->send_fails) {
       return {.bytes = 0, .broken = true};
     }
@@ -334,6 +340,22 @@ void TestASlowClientThatKeepsTakingIsNotCut() {
   Check(IsTheBigBody(ReadReply(client.outgoing).body) && !client.destroyed, kName,
         "a client that acknowledges the body more slowly than a wire in the write deadline, but some of it every second, gets it whole from a socket that queues as Circle's does");
   Check(bench.log.Holding("cut short") == 0, kName, "and the answer is not logged as cut");
+}
+
+void TestAFastClientGetsABodyInAboutACallAWire() {
+  Script client{.incoming = GetBig(), .queue_limit = prvsly::admin::kWireBytesMax};
+  Bench bench;
+  bench.stack.Connect(client);
+  bench.server.Accept(kStart);
+  double now = kStart;
+  while (!client.destroyed && !IsTheBigBody(ReadReply(client.outgoing).body) && now < kStart + kLongAfter) {
+    bench.server.Serve(now);
+    client.unacknowledged = 0;
+    now += kSendingStep;
+  }
+  const std::size_t wires = (client.outgoing.size() + prvsly::admin::kWireBytesMax - 1) / prvsly::admin::kWireBytesMax;
+  Check(IsTheBigBody(ReadReply(client.outgoing).body) && client.sends <= wires + kRampCallsMax, kName,
+        "a client that takes everything at once gets the body in about one call a wire, since every call costs a Pi's admin a turn of the other tasks");
 }
 
 void TestAnAnswerCutByABrokenSendIsLogged() {
@@ -589,6 +611,7 @@ int main() {
   TestASocketThatTakesNothingEndsAtTheWriteDeadline();
   TestAnAnswerCutAtTheWriteDeadlineIsLogged();
   TestASlowClientThatKeepsTakingIsNotCut();
+  TestAFastClientGetsABodyInAboutACallAWire();
   TestAnAnswerCutByABrokenSendIsLogged();
   TestAnAnswerWhoseSourceGivesOutIsLogged();
   TestAWholeAnswerIsNotLoggedAsCut();

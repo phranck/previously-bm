@@ -81,11 +81,11 @@ inline constexpr std::size_t kAnswerBodyBytesMax = 2048;
  *
  * `Answer::Write()` writes an answer into it, an event of a stream is written
  * into it, and a `BodySource` is read into it piece by piece. A step of the
- * server hands the socket what waits here, in calls of `kSendPieceBytes`
- * (`server.hpp`), so a large body takes one step per piece. The size is what a
- * Pi's TCP socket queues before it reports no room to send
- * (`TCP_CONFIG_TX_THRESHOLD` in Circle's `lib/net/tcpconnection.cpp`), so one
- * step gives the socket as much as it takes.
+ * server hands the socket what waits here, in calls a `SendPace` sizes
+ * (`send_pace.hpp`), so a large body takes one step per piece. The size is what
+ * a Pi's TCP socket queues before it reports no room to send
+ * (`kSocketQueueBytes` in `send_pace.hpp`), so one step gives the socket as much
+ * as it takes.
  */
 inline constexpr std::size_t kWireBytesMax = std::size_t{64} * 1024;
 

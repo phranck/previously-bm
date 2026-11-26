@@ -153,11 +153,16 @@ Server::SendResult Server::SendPending(Client &client, double now) {
   // every piece while its queue drains as fast as the LAN acknowledges. A loop
   // to the end of the body sends a screenshot of 2.8 MB in one step of 7.7 s,
   // and every other client waits that long for its answer and gives up. The
-  // wire goes to the socket in calls of `kSendPieceBytes`, so each piece the
-  // client acknowledges lets the next one in and moves the write deadline on.
+  // wire goes to the socket in calls the client's `SendPace` sizes, so the
+  // write deadline restarts as often as the client takes enough for one.
+  if (client.connection->Pending().empty()) {
+    client.pace.Rest();
+    return SendResult::kHeld;
+  }
+  client.pace.Step(now);
   std::size_t left = client.connection->Pending().size();
   while (left > 0) {
-    const Transfer sent = client.peer->Send(client.connection->Pending().first(std::min(left, kSendPieceBytes)));
+    const Transfer sent = client.peer->Send(client.connection->Pending().first(client.pace.Piece(left)));
     if (sent.broken) {
       return SendResult::kBroken;
     }
@@ -166,6 +171,7 @@ Server::SendResult Server::SendPending(Client &client, double now) {
     }
     const std::size_t taken = std::min(sent.bytes, left);
     left -= taken;
+    client.pace.Taken(taken);
     client.connection->Sent(taken, now);
   }
   return client.connection->Pending().empty() ? SendResult::kHeld : SendResult::kNextPiece;

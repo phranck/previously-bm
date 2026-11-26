@@ -265,6 +265,8 @@ private:
     [[nodiscard]] bool MessageWaits() override;
     [[nodiscard]] bool Halted() override;
     void RunCycles(int cycles) override;
+    /** @brief Runs the batches in the core, whose blocks cross a batch end after an effect (`NdI860::RunBatches()`). @param batches The most batches. @return What ran. */
+    BatchRun RunBatches(int batches) override;
     [[nodiscard]] std::uint64_t Effects() override;
     [[nodiscard]] prvsly::dimension::I860Fingerprint Fingerprint() override;
 

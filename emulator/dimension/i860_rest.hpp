@@ -49,18 +49,19 @@
 namespace prvsly::dimension {
 
 /// The batches whose ends `I860Rest` remembers: `8`. A loop of `L` cycles
-/// comes round at a batch's end every `L / gcd(L, 16)` batches of sixteen
-/// cycles, so eight ends find every loop of up to eight cycles, as the
-/// kernel's of two is, and the longer ones of 10, 12, 14, 16, 20, 24, 28,
-/// 32, 40, 48, 56, 64, 80, 96, 112 and 128. A longer history finds more
-/// loops, and costs one comparison more after each batch without an effect.
+/// comes round at a batch's end every `L / gcd(L, 64)` batches of the
+/// runner's 64 cycles (`kRunnerBatchCycles`), so eight ends find every loop
+/// of up to eight cycles, as the kernel's of two is, and every longer one
+/// for which that quotient is eight or less, such as those of 10, 12, 16,
+/// 24, 32, 64, 128 and 512 cycles. A longer history finds more loops, and
+/// costs one comparison more after each batch without an effect.
 inline constexpr std::size_t kRestHistory = 8;
 
 /// The span of a rest that follows an effect, in cycles: `1024`, 31
 /// microseconds of the i860's clock. A shorter one lets the i860 see sooner
 /// what the m68k wrote into its memory just after it began to wait, and runs
 /// the waiting loop more: after each span the i860 runs two batches or more
-/// to be found waiting again, which is 32 cycles for each 1024 it rests.
+/// to be found waiting again, which is 128 cycles for each 1024 it rests.
 inline constexpr int kRestFirstSpanCycles = 1024;
 
 /** @brief Says when an i860 only waits, and keeps its rest: the span, the cycles left of it, and all the cycles rested. */
@@ -93,9 +94,7 @@ public:
   template <typename FingerprintFunction>
   [[nodiscard]] bool OnlyWaits(std::uint64_t effects, FingerprintFunction fingerprint) {
     if (effects != m_Effects) {
-      m_Effects = effects;
-      m_Remembered = 0;
-      m_bEffectSinceRest = true;
+      Effected(effects);
       return false;
     }
     const I860Fingerprint now = fingerprint();
@@ -111,6 +110,23 @@ public:
     m_Next = (m_Next + 1) % kRestHistory;
     m_Remembered = std::min(m_Remembered + 1, kRestHistory);
     return false;
+  }
+
+  /**
+   * @brief Notes batches that each had an effect, as `OnlyWaits()` notes one; the i860's thread.
+   *
+   * After batches that each had an effect of its own, `OnlyWaits()` has
+   * remembered nothing and holds the effects at the last one's end. Whoever
+   * ran such batches in one call (`NdI860::RunBatches()`) calls this with the
+   * effects at the start of the batch after them, and `OnlyWaits()` for that
+   * batch alone, which leaves everything as batch by batch.
+   *
+   * @param effects The i860's effects at the start of the batch that follows.
+   */
+  void Effected(std::uint64_t effects) {
+    m_Effects = effects;
+    m_Remembered = 0;
+    m_bEffectSinceRest = true;
   }
 
   /**

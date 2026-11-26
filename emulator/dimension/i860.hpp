@@ -209,6 +209,23 @@ public:
    */
   void RunCycles(int count);
 
+  /**
+   * @brief Executes batches of `batch_cycles` pairs, as `RunCycles(batch_cycles)` does for each, and goes on to the
+   *        next batch only where the last one had an effect (`Effects()`) and fewer than `batches` have run.
+   *
+   * A batch with an effect is one after which `I860Rest::OnlyWaits()` only notes the new count, so its caller runs the
+   * next batch anyway. A translated block crosses such a batch end in its own code. A paused core executes none and
+   * counts one batch.
+   *
+   * @param batches The most batches, `1` or more.
+   * @param batch_cycles The pairs of each batch, `1` or more.
+   * @return The batches run, from `1` to `batches`. `LastBatchEffects()` then gives the effects at the last one's start.
+   */
+  int RunBatches(int batches, int batch_cycles);
+
+  /** @brief The effects (`Effects()`) at the start of the last batch `RunBatches()` ran. @return The count; `0` before the first call. */
+  [[nodiscard]] std::uint64_t LastBatchEffects() const { return m_BatchStartEffects; }
+
   /** @brief Changes the external interrupt level. @param active Whether INT is asserted. */
   void SetExternalInterrupt(bool active);
 
@@ -534,6 +551,12 @@ private:
    */
   static void TranslatedCycleEnds(NdI860 &core, std::uint32_t savepc, bool high);
   /**
+   * @brief Executes pairs until `m_PairsRecorded` reaches `m_BatchEnd`, each plain one from its translated block or
+   *        its decoded form and every other the general way, as `RunCycles()` describes. A block may move
+   *        `m_BatchEnd` on at a batch end (`RunBatches()`). The caller has looked at the pause.
+   */
+  void RunToBatchEnd();
+  /**
    * @brief Names the instruction cache entry of an aligned pair, by bits 3 to 11 of its virtual address. Every cycle
    *        and the translator call it.
    * @param vaddr The pair's virtual address, its low three bits clear.
@@ -661,9 +684,10 @@ private:
    * `0` by dropping every write to it. Each other register holds any 32-bit value. All are `0` from construction, and
    * `Reset()` (`reset_i860()`) sets `r0` to `0` and every other register to the pattern MAME writes for a value the i860
    * leaves undefined at reset. `ReadInteger()`, `WriteInteger()`, `Fingerprint()` and a fault's snapshot
-   * (`SnapshotFault()`) reach them from outside the decoder.
+   * (`SnapshotFault()`) reach them from outside the decoder. Translated code reaches the fields up to `m_BatchCycles`
+   * at offsets from here, so the array is aligned as a double word is.
    */
-  std::uint32_t m_iregs[32];
+  alignas(sizeof(std::uint64_t)) std::uint32_t m_iregs[32];
   /**
    * @brief The floating-point register file, `f0` to `f31`, four bytes each, in reverse order.
    *
@@ -808,6 +832,16 @@ private:
   bool m_DimCc;
   /// Whether `m_DimCc` holds for the pair executing: a compare in the dual-instruction mode sets it, and the start of every cycle, a delay slot (`ExecuteDelaySlot()`) and every trap clear it. While it is set, an integer instruction leaves PSR.CC as it is (`SetConditionCode()`). `false` from construction and every `Reset()`.
   bool m_DimCcValid;
+  /// The effects counted since construction (`Effects()`), from `0` up. Only the thread that runs the core reads and writes it.
+  std::uint64_t m_Effects = 0;
+  /// `m_Effects` at the start of the batch running, which a batch end compares with it (`RunBatches()`): `0` from construction.
+  std::uint64_t m_BatchStartEffects = 0;
+  /// The `m_PairsRecorded` at which the batch running has no cycle left: `0` from construction, and set by `RunCycles()` and `RunBatches()`.
+  std::size_t m_BatchEnd = 0;
+  /// The `m_PairsRecorded` at which the call running has no batch left: equal to `m_BatchEnd` in `RunCycles()`, `0` from construction.
+  std::size_t m_RoundEnd = 0;
+  /// The pairs of each batch of `RunBatches()`, by which a batch end moves `m_BatchEnd` on: `0` from construction, as no batch has run.
+  std::size_t m_BatchCycles = 0;
   /// The instruction cache: each entry an aligned pair, the instruction at the lower address in the low 32 bits, at the index bits 3 to 11 of its virtual address give (`ifetch64()`, `fetch_pair()`). An entry holds a pair only while `m_InstructionCacheAddress` names it. Every entry is `0` from construction and after every `InvalidateInstructionCache()`.
   std::array<std::uint64_t, kInstructionCacheEntries> m_InstructionCache;
   /// Each instruction cache entry's virtual address, or `kNoInstructionPair` while it holds none. Every entry holds none from construction on, as the constructor's `Reset()` empties the cache, and again after every `InvalidateInstructionCache()`, which a reset and a write of `dirbase` with ITI set call.
@@ -853,8 +887,6 @@ private:
   std::atomic<bool> m_SnapshotWaits{false};
   /// The instruction pairs executed since construction, from `0` up. Only the thread that runs the core writes it, so it adds with a plain load and store; another thread reads it for the log's speed line.
   std::atomic<std::uint64_t> m_CyclesRun{0};
-  /// The effects counted since construction (`Effects()`), from `0` up. Only the thread that runs the core reads and writes it.
-  std::uint64_t m_Effects = 0;
 
   /** @brief Sets the power-on state as MAME's decoder defines it, with which `Reset()` ends: `m_pc` at `kTrapVector`, the registers, the control registers and `KR`, `KI`, `T` and `MERGE` as their own comments say, translation off with CS8 on (`SetDirbase()`), and both caches empty. */
   void reset_i860();

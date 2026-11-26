@@ -177,7 +177,7 @@ nameserver 10.0.2.3
 
 The NeXT can open connections to the outside, but no other computer can open one to the NeXT.
 
-The web UI's *Terminal* is the one way in: it opens a shell on the NeXT in the browser. The admin connects to NeXTSTEP's Telnet server through SLiRP and passes on what is typed and what the NeXT answers. The Terminal is there only while the NeXT's Ethernet is plugged in, and only a browser signed in to the admin opens it. It asks for the user name first, and NeXTSTEP then asks for the password where the account has one. The shell is told the window's size, and again whenever the window is resized. One Terminal is open at a time, and `logout` ends it.
+The web UI's *Terminal* is the one way in: it opens a shell on the NeXT in the browser. The admin connects to NeXTSTEP's Telnet server through SLiRP and passes on what is typed and what the NeXT answers. The Terminal is there only while the NeXT's Ethernet is plugged in, and only a browser signed in to the admin opens it. It asks for the user name first, and NeXTSTEP then asks for the password where the account has one. The shell is told the window's size, and again whenever the window is resized. One Terminal is open at a time. `logout` ends it, and so does signing out of the admin or setting a new admin password, within a second. It has no time limit, however long it stays quiet.
 
 On the test Pis, a Raspberry Pi 4 Model B and a Raspberry Pi 5, the NeXT reaches this network as NeXTSTEP starts: packets pass both ways through SLiRP, and Previous's NetInfo and NFS servers run ([#48](https://git.layered.work/phranck/previously-bm/issues/48)).
 

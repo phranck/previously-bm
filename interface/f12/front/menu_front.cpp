@@ -25,6 +25,7 @@
 #include "emulator/previous/machine/state.hpp"
 #include "emulator/previous/sound/next_sound.h"
 #include "core/settings/settings.h"
+#include "core/settings/utcp_open.hpp"
 #include "host/admin.h"
 #include "host/clock.h"
 #include "host/input.h"
@@ -482,15 +483,17 @@ Next Act(Action action) {
  *        more of them.
  * @param name Its key (`core/settings/settings.h`).
  * @param value Its value.
+ * @return Whether it is set; `false` where the settings file takes no more.
  */
-void SetSetting(const char *name, const char *value) {
+bool SetSetting(const char *name, const char *value) {
   if (prvsly_setting_set(name, value) == 0) {
     TextLine line;
     line << "F12 menu: " << name << " cannot be set";
     prvsly_log(line.CString());
-    return;
+    return false;
   }
   s_Menu.settings_changed = true;
+  return true;
 }
 
 /**
@@ -517,7 +520,10 @@ void ApplyChange(Setting changed) {
       SetSetting(PRVSLY_SETTING_ADMIN_ADDRESS, values.On(changed) ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF);
       break;
     case Setting::Utcp:
-      SetSetting(PRVSLY_SETTING_UTCP, values.On(changed) ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF);
+      // The admin answers on its own core and reads the switch, never the setting.
+      if (SetSetting(PRVSLY_SETTING_UTCP, values.On(changed) ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF)) {
+        SetUtcpOpen(values.On(changed));
+      }
       break;
     case Setting::TimeZone: {
       TextLine minutes;

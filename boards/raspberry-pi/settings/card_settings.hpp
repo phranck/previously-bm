@@ -5,9 +5,15 @@
  *
  * The kernel constructs it before anything reads a setting, which reads the
  * command line, and calls `Load()` once the card is mounted. Until the
- * emulator starts only core 0 reads the settings (the kernel and the
- * network's start); from then on only core 1 reads and changes them (the
- * emulator and its menu). The two never overlap, so nothing here locks.
+ * emulator starts only core 0 reads the settings (the kernel, the network's
+ * start and the admin's start); from then on only core 1 reads and changes
+ * them (the emulator and its menu). The two never overlap, so nothing here
+ * locks. What the admin on core 0 needs of them afterwards the kernel takes
+ * before core 1 starts (`Kernel::StartCard()` in
+ * `boards/raspberry-pi/kernel/pi_kernel.cpp`): the `utcp` setting as a
+ * switch the menu stores again on each change (`core/settings/utcp_open.hpp`),
+ * and the card's `root` as a copy (`prvsly_next_settle_card_root()` in
+ * `emulator/previous/machine/next_machine.h`).
  * Which text is a setting and which wins is `core/settings`'s
  * (`settings_store.hpp`); here is where the Pi reads and writes them.
  *

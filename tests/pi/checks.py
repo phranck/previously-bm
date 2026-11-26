@@ -7,7 +7,7 @@ after each start of a series where one is asked for.
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
 order. network, tone, admin-password, menu-keys, card-hold, listed-files,
 machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch,
-admin-client, poweroff and start-guard run only where they are named:
+admin-client, kiosk-stop, poweroff and start-guard run only where they are named:
 network is for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
 saves a value of each panel of the F12 menu for a while, card-hold has the
@@ -20,10 +20,10 @@ arm-boost changes config.txt and starts the Pi twice, software-download fetches
 a CD image from archive.org, several hundred MB, and deletes it again,
 system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
 from it, and deletes it again, admin-client removes the admin's password, starts
-the NeXT again and locks this Mac out of the admin for five minutes, poweroff
-switches the Pi off, which somebody at the Pi has to switch on again by hand,
-and start-guard starts the Pi up to four times and leaves its admin off for five
-minutes.
+the NeXT again and locks this Mac out of the admin for five minutes, kiosk-stop
+shuts NeXTSTEP down and starts the NeXT twice, poweroff switches the Pi off,
+which somebody at the Pi has to switch on again by hand, and start-guard starts
+the Pi up to four times and leaves its admin off for five minutes.
 
     network    the log since the Pi's start holding the line that says the Pi
                answers to its name and the line that says its clock is set
@@ -136,6 +136,12 @@ minutes.
                of this Mac where the Pi has a password, also where a step
                failed, and has to sign in, and the NeXT has to show its
                Workspace
+    kiosk-stop the admin's POST /api/kiosk/restart, then, with the
+               Workspace back and a text cursor blinking on it, its POST
+               /api/kiosk/stop, which has to be answered before the NeXT is
+               kBootedAfterSeconds old, so the power key went in once the
+               Workspace showed; POST /api/kiosk/start then brings the
+               Workspace back, also where the stop failed
     poweroff   the admin's POST /api/pi/poweroff with the NeXT at its
                Workspace: the answer has to say that NeXTSTEP has gone and
                the Pi switches off, the Pi has to go silent and stay so for
@@ -267,19 +273,19 @@ import client_test  # noqa: E402 - importable only once the line above has put t
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
               "listed-files", "machine-roms", "restart", "address", "utcp", "arm-boost", "software-download",
-              "system-fetch", "admin-client", "poweroff", "start-guard", "scheduler")
+              "system-fetch", "admin-client", "kiosk-stop", "poweroff", "start-guard", "scheduler")
 # The checks that run where none is named: all but network, tone, admin-password, menu-keys, card-hold, listed-files,
-# machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch, admin-client, poweroff and
-# start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while, menu-keys changes
-# and saves a value of each panel of the F12 menu for a while, card-hold has the emulator's core hold the card for
-# seconds while it pings the Pi, listed-files rewrites the files the admin uploads and puts them back, machine-roms
+# machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch, admin-client, kiosk-stop, poweroff
+# and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while, menu-keys
+# changes and saves a value of each panel of the F12 menu for a while, card-hold has the emulator's core hold the card
+# for seconds while it pings the Pi, listed-files rewrites the files the admin uploads and puts them back, machine-roms
 # changes the machine in previous.cfg and puts the file back, address changes the settings file and starts the Pi three
 # times, utcp turns the UTCP routes off for a while, arm-boost changes config.txt and starts the Pi twice,
 # software-download fetches a CD image of several hundred MB from archive.org, system-fetch fetches a disk system from
 # there and starts the NeXT from it, admin-client removes the admin's password, starts the NeXT again and locks this
-# Mac out of the admin for five minutes, poweroff switches the Pi off until its power is restored by hand, and
-# start-guard starts the Pi up to four times and leaves its admin off for five minutes, so each runs only where
-# somebody asks for it.
+# Mac out of the admin for five minutes, kiosk-stop starts the NeXT twice, poweroff switches the Pi off until its power
+# is restored by hand, and start-guard starts the Pi up to four times and leaves its admin off for five minutes, so each
+# runs only where somebody asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -546,6 +552,26 @@ OFF_BOOT_CLEARED_FORMAT = "The Pi ran %d s with the admin off"
 OFF_BOOT_RESTART_LINE = "A test build restarts the Pi, so its admin answers again"
 # The kernel's line just before it switches the Pi off (Kernel::PowerOff() in boards/raspberry-pi/kernel/pi_kernel.cpp).
 POWERING_OFF_MESSAGE = "Powering off"
+# The kiosk-stop check's routes, session routes with no body (kPathRestart, kPathStop and kPathStart in
+# interface/admin-emulator/emulator_routes.cpp): the restart shuts NeXTSTEP down and lets the NeXT come back, the stop
+# shuts it down and holds the NeXT off, and the start lets it come back. Each answers `ok` true once it is done
+# (EmulatorRoutes::Report() there), and the first two wait as the poweroff route does (power_off_answer_seconds()).
+KIOSK_RESTART_ROUTE = "/api/kiosk/restart"
+KIOSK_STOP_ROUTE = "/api/kiosk/stop"
+KIOSK_START_ROUTE = "/api/kiosk/start"
+# The member of the admin's status that holds the NeXT's age in whole seconds since it was switched on, null while it
+# does not run (kKeyUptime in interface/admin-emulator/emulator_routes.cpp). The kiosk's wait for a young NeXT reads
+# the same age (Kiosk::WaitForAStillScreen() in interface/admin-emulator/kiosk.cpp).
+NEXT_AGE_MEMBER = "uptime_seconds"
+# The largest difference between two screenshots that counts as a blinking text cursor, in pixels: `2` wide and `20`
+# high. The Finder's search field that NeXTSTEP shows after a start on next4, next5 and next500 blinks a cursor of 1 by
+# 15 pixels (2026-11-26).
+CURSOR_WIDTH_MAX = 2
+CURSOR_HEIGHT_MAX = 20
+# How long blinking_cursor() looks for a blinking text cursor, in seconds: `5`, a screenshot every `0.5` s after the
+# first. The Finder's cursor changed within two of them on all three Pis.
+CURSOR_LOOK_SECONDS = 5
+CURSOR_LOOK_EVERY_SECONDS = 0.5
 # How long the menu and tone checks wait for the F12 menu to show and to close, in seconds: `120`.
 MENU_WAIT_SECONDS = 120
 # The Escapes that close the F12 menu wherever F12 opened it: `2`, the first from a panel to the menu and the second
@@ -3125,6 +3151,84 @@ def check_start_guard(host, who):
                                    proof_seconds, time.monotonic() - started))
 
 
+def kiosk_request(host, route, answer_seconds):
+    """Sends the kiosk's ROUTE (KIOSK_RESTART_ROUTE, KIOSK_STOP_ROUTE or KIOSK_START_ROUTE) to HOST once, with no body,
+    gives it ANSWER_SECONDS for its answer, and returns the seconds the answer took. Raises CheckFailed where the
+    answer does not say `ok` true, and quotes it."""
+    sent = time.monotonic()
+    body = testloop.request(host, route, b"", "POST", timeout=answer_seconds, repeatable=False,
+                            answer_seconds=answer_seconds)
+    took = time.monotonic() - sent
+    try:
+        answer = json.loads(body)
+    except (ValueError, TypeError):
+        answer = None
+    if not isinstance(answer, dict) or answer.get(OK_MEMBER) is not True:
+        raise CheckFailed("%s answered %s" % (route, body.decode("utf-8", "replace")))
+    return took
+
+
+def blinking_cursor(host, folder):
+    """Where a text cursor blinks on HOST's screen, as (left, top, right, bottom), or None where none does: a
+    screenshot compared with one taken every CURSOR_LOOK_EVERY_SECONDS after it for up to CURSOR_LOOK_SECONDS
+    (differences(), with the pictures and the difference in FOLDER), until the two differ in no more than
+    CURSOR_WIDTH_MAX by CURSOR_HEIGHT_MAX pixels. The pictures end left of the dock (screen_only()), whose clock
+    changes too."""
+    first = screen_only(testloop.screenshot(host))
+    deadline = time.monotonic() + CURSOR_LOOK_SECONDS
+    while time.monotonic() < deadline:
+        time.sleep(CURSOR_LOOK_EVERY_SECONDS)
+        _, box = differences(first, screen_only(testloop.screenshot(host)), folder)
+        if box is not None and box[2] - box[0] <= CURSOR_WIDTH_MAX and box[3] - box[1] <= CURSOR_HEIGHT_MAX:
+            return box
+    return None
+
+
+def check_kiosk_stop(host, who):
+    """The admin's stop (KIOSK_STOP_ROUTE) of a young NeXT whose Workspace shows with a text cursor blinking on it,
+    which never lets the screen stand still. The admin's restart (KIOSK_RESTART_ROUTE) makes the NeXT young, the check
+    waits for its Workspace and its cursor (blinking_cursor()), and the stop then has to be answered before the NeXT
+    is BOOTED_AFTER_NAME old (NEXT_AGE_MEMBER): the kiosk gave NeXTSTEP its power key once the Workspace showed. The
+    admin's start (KIOSK_START_ROUTE) then lets the NeXT come back to its Workspace, also where the stop failed. Every
+    wait keeps WHO's lease.
+
+    Raises CheckFailed before the restart where the structured state does not say the NeXT runs with its Workspace
+    (workspace_shown()), before the stop where no cursor blinks or the NeXT is not younger than BOOTED_AFTER_NAME, and
+    where any step does not hold."""
+    if not workspace_shown(testloop.system_state(host)):
+        raise CheckFailed("the Workspace is not on the screen")
+    answer_seconds = power_off_answer_seconds()
+    booted_after = header_number(KIOSK_HEADER, BOOTED_AFTER_NAME)
+    with lease_kept(host, who):
+        kiosk_request(host, KIOSK_RESTART_ROUTE, answer_seconds)
+    wait_for_workspace(host, who)
+    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % "kiosk-stop")
+    try:
+        cursor = blinking_cursor(host, folder)
+    finally:
+        shutil.rmtree(folder)
+    if cursor is None:
+        raise CheckFailed("no text cursor blinks on the Workspace within %d s, so the stop cannot show whether the "
+                          "kiosk waits for a still screen" % CURSOR_LOOK_SECONDS)
+    age = testloop.status(host).get(NEXT_AGE_MEMBER)
+    if not isinstance(age, int) or age >= booted_after:
+        raise CheckFailed("the NeXT is %s s old after the restart, not younger than %d s" % (age, booted_after))
+    try:
+        with lease_kept(host, who):
+            stopped = kiosk_request(host, KIOSK_STOP_ROUTE, answer_seconds)
+    finally:
+        started = time.monotonic()
+        kiosk_request(host, KIOSK_START_ROUTE, answer_seconds)
+        wait_for_workspace(host, who)
+    if age + stopped >= booted_after:
+        raise CheckFailed("the stop of a NeXT %d s old was answered after %d s, once it was %d s old, so the kiosk held "
+                          "the power key back as for a NeXT that starts, which it may for %d s"
+                          % (age, stopped, age + stopped, booted_after))
+    return ("a text cursor blinks at %d,%d on the Workspace of a NeXT %d s old, the stop answered after %d s, before "
+            "the NeXT was %d s old, Workspace %d s after the start"
+            % (cursor[0], cursor[1], age, stopped, booted_after, time.monotonic() - started))
+
+
 def with_setting(text, key, value):
     """TEXT, the bytes of the settings file (SETTINGS_ROUTE), with KEY set to VALUE: every line that sets KEY left out,
     as ReadSettingsFile() in core/settings/settings_table.cpp reads a line, its key without the spaces and tabs around
@@ -4357,7 +4461,7 @@ CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "t
 SESSION_CHECKS = {"restart": check_restart, "address": check_address, "utcp": check_utcp,
                   "arm-boost": check_arm_boost, "software-download": check_software_download,
                   "system-fetch": check_system_fetch, "admin-client": check_admin_client,
-                  "poweroff": check_poweroff, "start-guard": check_start_guard}
+                  "kiosk-stop": check_kiosk_stop, "poweroff": check_poweroff, "start-guard": check_start_guard}
 
 
 def chosen_checks(names):

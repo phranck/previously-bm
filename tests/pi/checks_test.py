@@ -2691,6 +2691,181 @@ class StartGuardNumbersTest(unittest.TestCase):
         self.assertGreater(proof, 0)
 
 
+class FakeClock:
+    """A clock for a test that moves only when told: NOW() is checks.time.monotonic(), SLEEP() checks.time.sleep(), and
+    ADVANCE() moves it on by the seconds given."""
+
+    def __init__(self):
+        self.seconds = 0.0
+
+    def now(self):
+        """The clock's time, in seconds."""
+        return self.seconds
+
+    def sleep(self, seconds):
+        """Moves the clock on by SECONDS, as the sleep it stands in for would."""
+        self.seconds += seconds
+
+    advance = sleep
+
+
+# The age StandInKioskPi's status gives for its NeXT after the restart, in seconds: `60`, well below the kiosk's
+# kBootedAfterSeconds, as the Workspace showed 47 to 61 s after a start on next4, next5 and next500 (2026-11-26).
+YOUNG_NEXT_SECONDS = 60
+# How long StandInKioskPi's stop takes on its clock where it gives the power key at once, in seconds: `20`, and where
+# it holds the key back until its NeXT is kBootedAfterSeconds old and then shuts down, in seconds: `140`.
+PROMPT_STOP_SECONDS = 20
+HELD_BACK_STOP_SECONDS = 140
+# The answer the admin gives a kiosk request once NeXTSTEP shut itself down (EmulatorRoutes::Report() in
+# interface/admin-emulator/emulator_routes.cpp, kReasonShutItselfDown in interface/admin-emulator/kiosk.hpp), and the
+# one a stop whose NeXTSTEP did not go in time gives (kReasonStillShuttingDown there).
+KIOSK_DONE = {checks.OK_MEMBER: True, checks.REASON_MEMBER: "guest.shut-itself-down"}
+KIOSK_TIMED_OUT = {checks.OK_MEMBER: False, checks.REASON_MEMBER: "guest.still-shutting-down"}
+# Where StandInKioskPi's text cursor blinks, as checks.blinking_cursor() gives it: 1 by 15 pixels.
+FINDER_CURSOR = (503, 383, 504, 398)
+
+
+class StandInKioskPi:
+    """A Pi as the kiosk-stop check meets it: the structured state is STATE, the admin's restart and start answer
+    KIOSK_DONE, its stop STOP_ANSWER after STOP_SECONDS on CLOCK, its status gives the NeXT's AGE, and its screen shows
+    CURSOR (checks.blinking_cursor()). STEPS lists the routes asked and the waits for the Workspace in order."""
+
+    def __init__(self, clock, state=None, age=YOUNG_NEXT_SECONDS, stop_seconds=PROMPT_STOP_SECONDS,
+                 stop_answer=None, cursor=FINDER_CURSOR):
+        self.clock = clock
+        self.state = WORKSPACE if state is None else state
+        self.age = age
+        self.stop_seconds = stop_seconds
+        self.stop_answer = KIOSK_DONE if stop_answer is None else stop_answer
+        self.cursor = cursor
+        self.steps = []
+
+    def request(self, host, path, data=None, method="GET", timeout=None, repeatable=None, answer_seconds=None):
+        """testloop.request(): the structured state, the status and the kiosk's three routes."""
+        self.steps.append(path)
+        if path == testloop.SYSTEM_STATE_ROUTE:
+            return json.dumps(self.state).encode("utf-8")
+        if path == testloop.STATUS_ROUTE:
+            return json.dumps({checks.NEXT_AGE_MEMBER: self.age}).encode("utf-8")
+        if path == checks.KIOSK_STOP_ROUTE:
+            self.clock.advance(self.stop_seconds)
+            return json.dumps(self.stop_answer).encode("utf-8")
+        if path in (checks.KIOSK_RESTART_ROUTE, checks.KIOSK_START_ROUTE):
+            return json.dumps(KIOSK_DONE).encode("utf-8")
+        raise AssertionError("an unexpected request for %s" % path)
+
+    def blinking_cursor(self, host, folder):
+        """checks.blinking_cursor(): CURSOR."""
+        return self.cursor
+
+    def wait_for_workspace(self, host, who):
+        """checks.wait_for_workspace(): noted among the steps."""
+        self.steps.append(WORKSPACE_WAIT)
+
+
+# The steps of a kiosk-stop check that gets to its stop: the state, the restart, the Workspace, the NeXT's age, the
+# stop, the start and the Workspace again.
+KIOSK_STOP_STEPS = [testloop.SYSTEM_STATE_ROUTE, checks.KIOSK_RESTART_ROUTE, WORKSPACE_WAIT, testloop.STATUS_ROUTE,
+                    checks.KIOSK_STOP_ROUTE, checks.KIOSK_START_ROUTE, WORKSPACE_WAIT]
+
+
+class KioskStopCheckTest(unittest.TestCase):
+    """The kiosk-stop check against a StandInKioskPi on a FakeClock."""
+
+    def run_check(self, pi):
+        """check_kiosk_stop() on PI, a StandInKioskPi, for SESSION; returns its line."""
+        with contextlib.ExitStack() as stack:
+            for module, name, value in ((testloop, "request", pi.request),
+                                        (checks, "blinking_cursor", pi.blinking_cursor),
+                                        (checks, "wait_for_workspace", pi.wait_for_workspace),
+                                        (checks, "lease_kept", lambda host, who: contextlib.nullcontext()),
+                                        (checks.time, "monotonic", pi.clock.now)):
+                stack.enter_context(unittest.mock.patch.object(module, name, value))
+            stack.enter_context(unittest.mock.patch.object(testloop, "system_state",
+                                                           lambda host: json.loads(pi.request(
+                                                               host, testloop.SYSTEM_STATE_ROUTE))))
+            stack.enter_context(unittest.mock.patch.object(testloop, "status",
+                                                           lambda host: json.loads(pi.request(
+                                                               host, testloop.STATUS_ROUTE))))
+            return checks.check_kiosk_stop(PI, SESSION)
+
+    def failure(self, pi):
+        """The message check_kiosk_stop() fails with on PI."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.run_check(pi)
+        return str(raised.exception)
+
+    def test_a_stop_that_gives_the_power_key_at_the_workspace_holds(self):
+        pi = StandInKioskPi(FakeClock())
+        line = self.run_check(pi)
+        self.assertIn("the stop answered after %d s" % PROMPT_STOP_SECONDS, line)
+        self.assertEqual(pi.steps, KIOSK_STOP_STEPS)
+
+    def test_a_stop_that_holds_the_power_key_back_fails_and_the_next_comes_back(self):
+        pi = StandInKioskPi(FakeClock(), stop_seconds=HELD_BACK_STOP_SECONDS)
+        self.assertIn("held the power key back", self.failure(pi))
+        self.assertEqual(pi.steps, KIOSK_STOP_STEPS)
+
+    def test_a_stop_that_does_not_finish_fails_with_its_answer_and_the_next_comes_back(self):
+        pi = StandInKioskPi(FakeClock(), stop_answer=KIOSK_TIMED_OUT)
+        self.assertIn(KIOSK_TIMED_OUT[checks.REASON_MEMBER], self.failure(pi))
+        self.assertEqual(pi.steps, KIOSK_STOP_STEPS)
+
+    def test_no_stop_is_sent_without_a_blinking_cursor(self):
+        pi = StandInKioskPi(FakeClock(), cursor=None)
+        self.assertIn("no text cursor blinks", self.failure(pi))
+        self.assertNotIn(checks.KIOSK_STOP_ROUTE, pi.steps)
+
+    def test_no_stop_is_sent_to_a_next_that_counts_as_started(self):
+        booted_after = int(checks.header_number(checks.KIOSK_HEADER, checks.BOOTED_AFTER_NAME))
+        pi = StandInKioskPi(FakeClock(), age=booted_after)
+        self.assertIn("not younger than %d s" % booted_after, self.failure(pi))
+        self.assertNotIn(checks.KIOSK_STOP_ROUTE, pi.steps)
+
+    def test_no_request_is_sent_without_the_workspace(self):
+        pi = StandInKioskPi(FakeClock(), state=POWER_PANEL)
+        self.assertEqual(self.failure(pi), "the Workspace is not on the screen")
+        self.assertEqual(pi.steps, [testloop.SYSTEM_STATE_ROUTE])
+
+
+# A difference between two screenshots as checks.differences() gives it where nothing changed, and where a window the
+# size of the File Viewer changed.
+NO_DIFFERENCE = (0, None)
+WINDOW_DIFFERENCE = (300000, (368, 154, 972, 755))
+
+
+class BlinkingCursorTest(unittest.TestCase):
+    """blinking_cursor() against screenshots whose differences are given in order, on a FakeClock."""
+
+    def cursor(self, found):
+        """What blinking_cursor() gives where checks.differences() gives FOUND in order, NO_DIFFERENCE after them, and
+        how many screenshots it took."""
+        clock = FakeClock()
+        answers = iter(found)
+        shots = []
+        with contextlib.ExitStack() as stack:
+            for module, name, value in (
+                    (testloop, "screenshot", lambda host: shots.append(host) or b""),
+                    (checks, "screen_only", lambda ppm: ppm),
+                    (checks, "differences", lambda first, second, folder, masks=(): next(answers, NO_DIFFERENCE)),
+                    (checks.time, "monotonic", clock.now), (checks.time, "sleep", clock.sleep)):
+                stack.enter_context(unittest.mock.patch.object(module, name, value))
+            return checks.blinking_cursor(PI, "/unused"), len(shots)
+
+    def test_a_cursor_sized_difference_is_the_cursor(self):
+        self.assertEqual(self.cursor([NO_DIFFERENCE, (15, FINDER_CURSOR)]), (FINDER_CURSOR, 3))
+
+    def test_a_larger_difference_is_no_cursor(self):
+        box, _ = self.cursor([WINDOW_DIFFERENCE, (15, FINDER_CURSOR)])
+        self.assertEqual(box, FINDER_CURSOR)
+        self.assertEqual(self.cursor([WINDOW_DIFFERENCE])[0], None)
+
+    def test_a_still_screen_has_no_cursor_after_the_look(self):
+        box, shots = self.cursor([])
+        self.assertIsNone(box)
+        self.assertEqual(shots, 1 + int(checks.CURSOR_LOOK_SECONDS / checks.CURSOR_LOOK_EVERY_SECONDS))
+
+
 # What NetworkTest's stand-in for checks.saved_evidence() says, as the clause a failure of the network check ends with.
 KEPT_LOG_CLAUSE = "the Pi's log since its start in /kept/log.txt"
 

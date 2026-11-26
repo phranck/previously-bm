@@ -465,6 +465,35 @@ void TestConditionalReplacement() {
         "an unavailable card reports a failed replacement");
 }
 
+/** @brief Checks that a removal leaves none of the three names a replacement uses, and reports a card that refuses one. */
+void TestRemoval() {
+  {
+    FakeCard card;
+    PutOldAndNew(card);
+    card.files.emplace(std::string(kBackupPath), "the backup");
+    Check(card::RemoveReplaced(kPath) && card.files.empty() && Read().absent, kName,
+          "a removal takes the backup, the file and the new file, so the next read finds the file absent");
+  }
+  {
+    FakeCard card;
+    Check(card::RemoveReplaced(kPath) && card.files.empty(), kName, "a file that is not there is removed already");
+  }
+  {
+    FakeCard card;
+    card.files.emplace(std::string(kNewPath), std::string(kNew));
+    Check(card::RemoveReplaced(kPath) && !card.Exists(kNewPath) && Read().absent, kName,
+          "a new file left alone by a cut-off replacement goes too, as the read would fall back to it");
+  }
+  {
+    FakeCard card;
+    PutOldAndNew(card);
+    card.failures["remove"] = {kNoFault, kBefore};
+    Check(!card::RemoveReplaced(kPath) && card.At(kPath) == kOld && card.Exists(kNewPath), kName,
+          "a refused removal reports failure and leaves the names it did not reach");
+  }
+  Check(!card::RemoveReplaced(kPath), kName, "an unavailable card reports a failed removal");
+}
+
 void TestAdminDownloadUsesTheSameRecovery() {
   FakeCard card;
   card.files.emplace(std::string(kPath), std::string(kNew));
@@ -664,6 +693,7 @@ int main() {
   TestPowerCutAtEveryWriteStep();
   TestIncompleteNewFileIsRemoved();
   TestConditionalReplacement();
+  TestRemoval();
   TestAdminDownloadUsesTheSameRecovery();
   TestLogsAreReadFromTheirOwnPaths();
   TestAdminDownloadStatesAndLeases();

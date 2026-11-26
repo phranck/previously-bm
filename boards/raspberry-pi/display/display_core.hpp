@@ -132,14 +132,26 @@ public:
   [[nodiscard]] bool BackBufferFree() const { return m_Frames.BackBufferFree(); }
 
   /**
-   * @brief Shows the frame drawn from the next frame on.
-   * @param wait_vsync `true` to wait until it is on screen.
+   * @brief Shows the frame drawn from the next frame on, and returns.
    * @param drawn The lines drawn into it: only those are written from the
    *        cache to memory; none by default.
    */
-  void EndFrame(bool wait_vsync, const LineRange &drawn = {}) {
-    m_Frames.End(wait_vsync, drawn, HvsAddress(m_Frames.Back()));
-  }
+  void EndFrame(const LineRange &drawn = {}) { m_Frames.End(drawn, HvsAddress(m_Frames.Back())); }
+
+  /**
+   * @brief The HVS channel's frame count (`Frames::FrameCount()`).
+   * @return From `0` to `hvs::FrameCountMask`; `0` before `Attach()`.
+   */
+  [[nodiscard]] unsigned FrameCount() const { return m_bAttached ? m_Frames.FrameCount() : 0; }
+
+  /**
+   * @brief Waits until a frame handed over at a frame count has had its
+   *        refresh (`Frames::WaitForRefresh()`).
+   * @param from `FrameCount()` as the frame was handed over.
+   * @return `true` once it had its refresh; `false` on a time out, and at
+   *         once before `Attach()`.
+   */
+  bool WaitForRefresh(unsigned from) const { return m_bAttached && m_Frames.WaitForRefresh(from); }
 
   /**
    * @brief Which buffer `BeginFrame()` gives next.

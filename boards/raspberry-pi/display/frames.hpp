@@ -8,9 +8,11 @@
  * the plane's address as its HVS reads it, and whether its HVS can show a
  * plane (`display_core.hpp`).
  *
- * The picture's worker waits without entering Circle's scheduler, which core 0 owns.
- * Each flip is counted by the refreshes since the flip before
- * (`prvsly::FlipPace`), which the front end logs.
+ * The picture's worker shows each frame and returns; a caller that waits
+ * for the frame's refresh waits for it itself (`WaitForRefresh()`). Neither
+ * wait enters Circle's scheduler, which core 0 owns. Each flip is counted by
+ * the refreshes since the flip before (`prvsly::FlipPace`), which the front
+ * end logs.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -24,6 +26,7 @@
 #include "boards/raspberry-pi/display/log_source.hpp"
 #include "core/picture/flip_pace.hpp"
 #include "core/picture/picture.hpp"
+#include "core/picture/refresh_wait.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "core/numbers/rounding.hpp"
 
@@ -110,8 +113,8 @@ public:
   /**
    * @brief The buffer to draw the next frame into.
    *
-   * Waits until it is off the screen, up to 100 ms (`kFrameTimeout`) and
-   * running Circle's tasks meanwhile. The first wait that times out logs
+   * Waits until it is off the screen, up to 100 ms (`kFrameTimeout`),
+   * holding the core. The first wait that times out logs
    * `"The HVS has stopped (display off?)"`; the frame is drawn anyway.
    *
    * @return Its pixels and pitch; no pixels if there is no picture.
@@ -149,16 +152,38 @@ public:
   }
 
   /**
-   * @brief Shows the back buffer from the next frame on, and draws the
-   *        other one next. Nothing without a picture, and the buffers don't
-   *        swap if the HVS can't show the plane.
-   * @param wait_vsync `true` to wait until it is on screen, up to 100 ms;
-   *        `false` returns at once, and the next `Begin()` waits instead.
+   * @brief The HVS channel's frame count, which moves on at each refresh.
+   * @return From `0` to `hvs::FrameCountMask`, and `0` again after it.
+   */
+  [[nodiscard]] unsigned FrameCount() const { return m_pHvs->FrameCount(); }
+
+  /**
+   * @brief Waits until a frame handed over at a frame count has had its
+   *        refresh (`prvsly::RefreshShown()`), up to 100 ms
+   *        (`kFrameTimeout`).
+   *
+   * The caller asks while no worker shows a frame, since it reads the
+   * flip's state. The wait polls the HVS's frame count, as the core has no
+   * event that would wake it at a refresh.
+   *
+   * @param from `FrameCount()` as the frame was handed over.
+   * @return `true` once it had its refresh; `false` on a time out, when the
+   *         HVS has stopped.
+   */
+  bool WaitForRefresh(unsigned from) const {
+    return WaitUntil([&] { return prvsly::RefreshShown(from, BackBufferFree(), FrameCount()); }, kFrameTimeout);
+  }
+
+  /**
+   * @brief Shows the back buffer from the next frame on, draws the other one
+   *        next, and returns; the next `Begin()` waits until the shown one
+   *        is on the screen. Nothing without a picture, and the buffers
+   *        don't swap if the HVS can't show the plane.
    * @param drawn The lines drawn into it: only those go from the cache to
    *        memory, cut at the source's last line.
    * @param address Where the HVS reads the back buffer.
    */
-  void End(bool wait_vsync, const LineRange &drawn, Address address) {
+  void End(const LineRange &drawn, Address address) {
     if (!m_bHavePicture) {
       return;
     }
@@ -179,9 +204,6 @@ public:
     m_nFlipCount = now;
     m_bFlipPending = true;
     m_Pace.Note(now);
-    if (wait_vsync && WaitForFlip(now)) {
-      m_bFlipPending = false;
-    }
     m_nBack = (m_nBack + 1) % kBuffers;
   }
 
@@ -285,11 +307,7 @@ private:
   }
 
   /**
-   * @brief Waits for the next frame, running Circle's tasks meanwhile.
-   *
-   * Circle's tasks (the network, Wi-Fi, the web UI) only run when core 1
-   * yields.
-   *
+   * @brief Waits for the next frame, holding the core (`WaitUntil()`).
    * @param from The frame count waited past, `0` to `63`.
    * @return `false` on a time out after 100 ms; `true` once the count moved.
    */

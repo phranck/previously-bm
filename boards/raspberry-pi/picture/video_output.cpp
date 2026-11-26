@@ -216,19 +216,35 @@ void Pi4Video::Present(bool wait_vsync) {
     return;
   }
   if (!m_bHaveFramebuffer) {
-    if (wait_vsync) {
-      WaitForClockRefresh();
-    }
     return;
   }
   AwaitPicture();
-  m_bWaitVsync = wait_vsync;
+  // On the HVS the worker shows the frame and returns, and core 1 waits for
+  // the refresh in AwaitRefresh(); the firmware's framebuffer waits on the
+  // worker.
+  m_bWaitVsync = wait_vsync && !m_Kms;
+  m_nRefreshFrom = m_Kms ? m_Kms->FrameCount() : 0;
   while (!m_pWorkers->Post(m_PictureJob)) {
   }
 }
 
+void Pi4Video::AwaitRefresh() {
+  if (m_Source.Empty()) {
+    return;
+  }
+  if (!m_bHaveFramebuffer) {
+    WaitForClockRefresh();
+    return;
+  }
+  // The job may drop m_Kms as it falls back to the framebuffer, so m_Kms is
+  // read once it is done.
+  AwaitPicture();
+  if (m_Kms) {
+    static_cast<void>(m_Kms->WaitForRefresh(m_nRefreshFrom));
+  }
+}
+
 void Pi4Video::WaitForClockRefresh() {
-  // Core 1 waits here, as it waits for a display's vertical blank.
   const std::uint64_t due = prvsly::NextClockRefresh(m_nClockRefresh, CTimer::GetClockTicks64(), kClockRefreshTicks);
   while (CTimer::GetClockTicks64() < due) {
   }
@@ -247,7 +263,7 @@ void Pi4Video::PresentOnWorker() {
     }
     // SetViewKms() may have fallen back to the framebuffer.
     if (m_Kms) {
-      PresentKms(m_bWaitVsync);
+      PresentKms();
       return;
     }
   }
@@ -259,14 +275,14 @@ void Pi4Video::PresentFramebuffer(bool wait_vsync) {
   m_Framebuffer.Flip(wait_vsync);
 }
 
-void Pi4Video::PresentKms(bool wait_vsync) {
+void Pi4Video::PresentKms() {
   const av::SourcePicture source = Source();
   // Nothing to draw or show when the screen already shows the view as it
-  // is; waits for the vertical blank are still waited for.
-  if (!wait_vsync && m_Kms->ShowsView(source)) {
+  // is; a wait for the refresh is waited for on core 1 all the same.
+  if (m_Kms->ShowsView(source)) {
     return;
   }
-  m_Kms->PresentView(source, wait_vsync);
+  m_Kms->PresentView(source);
 }
 
 bool Pi4Video::FrameReady() const { return m_PictureJob.Idle() && (!m_Kms || m_Kms->CanPresent()); }

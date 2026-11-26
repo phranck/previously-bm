@@ -67,7 +67,7 @@ std::string_view PathOf(admin::ListedFile file) { return kPaths.at(static_cast<s
 /**
  * @brief Opens the file of the list a download reads.
  *
- * A file the admin replaces (`admin::ListedFileEntry::uploads`) is read in
+ * A file the admin replaces (`admin::ListedFileEntry::replaced`) is read in
  * `card::ReadReplaced()`'s precedence, so a streamed answer never uses a new
  * file early: its backup is the old file until the replacement has removed
  * it, then the file itself, then the new file. A file the admin never
@@ -82,7 +82,7 @@ std::string_view PathOf(admin::ListedFile file) { return kPaths.at(static_cast<s
  */
 bool OpenForDownload(CardFileBody &body, admin::ListedFile file) {
   const std::string_view path = PathOf(file);
-  if (!admin::ListedFiles().at(static_cast<std::size_t>(file)).uploads) {
+  if (!admin::ListedFiles().at(static_cast<std::size_t>(file)).replaced) {
     return body.Open(path);
   }
   const TextLine backup_path = card::BackupFilePath(path);

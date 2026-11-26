@@ -115,9 +115,9 @@ void TestFailuresAndInput() {
   Check(refused.reply.status == 503 && ReasonOf(refused) == prvsly::admin::kReasonListedFileNotWritten && rig.store.files.at(ListedFile::kDimensionRom) == "keep this file",
         kName, "a failed installation leaves the old file alone");
   Check(rig.Post(kMetadata, "x").reply.status == 400 && rig.Get("/api/dimension-rom?x=1").reply.status == 400, kName, "a body or query is refused");
-  const std::string too_long(prvsly::admin::kDimensionRomBytes + 1, 'x');
-  Check(rig.Post(kDownload, too_long).reply.status == 413 && rig.store.files.at(ListedFile::kDimensionRom) == "keep this file", kName,
-        "an upload over the exact ROM size changes nothing");
+  const std::string whole_rom(prvsly::admin::kDimensionRomBytes, 'x');
+  Check(rig.Post(kDownload, whole_rom).reply.status == 413 && rig.store.files.at(ListedFile::kDimensionRom) == "keep this file", kName,
+        "an upload of a whole ROM is larger than a request carries and changes nothing, so only installation writes the ROM");
 }
 
 void TestBusyAndAccess() {

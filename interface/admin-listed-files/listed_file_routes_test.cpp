@@ -56,6 +56,8 @@ constexpr std::string_view kWifiRoute = "/api/file/wifi";
 constexpr std::string_view kLogRoute = "/api/file/log";
 constexpr std::string_view kOlderLogRoute = "/api/file/log-older";
 constexpr std::string_view kOlderLogText = "kernel: the boot before\n";
+constexpr std::string_view kDimensionRomRoute = "/api/file/dimension-rom";
+constexpr std::string_view kRomText = "a NeXTdimension ROM";  // stands in for the ROM's bytes
 constexpr std::string_view kOldSettings = "network=wifi\r\nadmin=1\r\n";
 constexpr std::string_view kNewSettings = "network=ethernet\r\nadmin=1\r\n";
 constexpr std::string_view kLogText = "kernel: Previously started\n";
@@ -203,6 +205,15 @@ void TestTheOlderLogIsDownloadedAndTakesNoUpload() {
         "an upload of the older log is 404 and the older log is as it was");
 }
 
+void TestTheDimensionRomIsDownloadedAndTakesNoUpload() {
+  ListedRig rig;
+  rig.store.files[ListedFile::kDimensionRom] = std::string(kRomText);
+  Check(rig.Get(kDimensionRomRoute).source_body == kRomText, kName, "the NeXTdimension ROM is downloaded");
+  const RigSent written = rig.Post(kDimensionRomRoute, kNewSettings);
+  Check(written.reply.status == 404 && rig.store.replaces == 0 && rig.store.files.at(ListedFile::kDimensionRom) == kRomText, kName,
+        "an upload of the ROM is 404, as a whole ROM is larger than a request carries, and the ROM is as it was");
+}
+
 void TestAnAbsentOlderLogIsNotFound() {
   ListedRig rig;
   const RigSent absent = rig.Get(kOlderLogRoute);
@@ -331,6 +342,7 @@ int main() {
   TestNothingOffTheListIsServedOrReplaced();
   TestTheLogTakesNoUpload();
   TestTheOlderLogIsDownloadedAndTakesNoUpload();
+  TestTheDimensionRomIsDownloadedAndTakesNoUpload();
   TestAnAbsentOlderLogIsNotFound();
   TestABodyOverTheCeilingIsTooLarge();
   TestAnEmptyBodyIsRefused();

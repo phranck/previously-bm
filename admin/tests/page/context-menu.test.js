@@ -64,7 +64,7 @@ wireMachines();
 
 /* A backend with a terminal, as the Python service is, so the Terminal is an
    application the tree offers. */
-heardCapabilities({ capabilities: { terminal: true, setup: true } });
+heardCapabilities({ capabilities: { terminal: true, setup: ["install", "update", "remove", "fetch", "forget"] } });
 
 /**
  * Has the viewer show a folder, as a reload that finds it kept does.

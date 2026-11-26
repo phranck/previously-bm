@@ -13,13 +13,20 @@ namespace {
 
 constexpr std::string_view kKeyCapabilities = "capabilities";  ///< The member the status and the setup answer the object as.
 constexpr std::string_view kKeyTerminal = "terminal";          ///< Whether the admin has a terminal.
-constexpr std::string_view kKeySetup = "setup";                ///< Whether the admin takes the Installer's requests.
+constexpr std::string_view kKeySetup = "setup";                ///< The jobs the Installer may ask for.
 
 }  // namespace
 
 bool Capabilities::Terminal() const { return IsRegistered(m_Sets, http::Method::kGet, kPathTerminal); }
 
-bool Capabilities::Setup() const { return IsRegistered(m_Sets, http::Method::kPost, kPathSetup); }
+std::span<const std::string_view> Capabilities::SetupJobs() const {
+  for (const Routes *routes : m_Sets) {
+    if (routes->AccessOf(http::Method::kPost, kPathSetup) != RouteAccess::kNone) {
+      return routes->SetupJobs();
+    }
+  }
+  return {};
+}
 
 void Capabilities::WriteMember(json::Writer &body) const {
   body.Key(kKeyCapabilities);
@@ -27,7 +34,11 @@ void Capabilities::WriteMember(json::Writer &body) const {
   body.Key(kKeyTerminal);
   body.Bool(Terminal());
   body.Key(kKeySetup);
-  body.Bool(Setup());
+  body.BeginArray();
+  for (const std::string_view job : SetupJobs()) {
+    body.String(job);
+  }
+  body.EndArray();
   body.EndObject();
 }
 

@@ -14,12 +14,17 @@ import pytest
 
 from conftest import ROUTES_FINISH, WINDOW, open_the_desk
 
-#: What the kernel's admin answers as `capabilities`: it registers neither
+#: What a kernel's admin answers as `capabilities` where it registers neither
 #: GET /api/terminal nor POST /api/setup.
-NATIVE = {"terminal": False, "setup": False}
+NATIVE = {"terminal": False, "setup": []}
 
-#: What the Python service answers: both.
-PYTHON = {"terminal": True, "setup": True}
+#: What the kernel's admin answers where its POST /api/setup takes the fetch
+#: of a system, which is the one job it takes (`DiskRoutes::SetupJobs()`).
+FETCHING = {"terminal": False, "setup": ["fetch"]}
+
+#: What the Python service answers: the Terminal, and every job the
+#: Installer asks for.
+PYTHON = {"terminal": True, "setup": ["install", "update", "remove", "fetch", "forget"]}
 
 #: The routes whose answers carry `capabilities`, as `page.route()` matches
 #: them.
@@ -75,6 +80,21 @@ INSTALLER_SAYS_OTHER = ("(text) => document.getElementById('installer-emulator-n
 #: Opens a window of the desk by its name.
 OPEN_WINDOW = "(name) => document.querySelector(`nx-window[name=${name}]`).open()"
 
+#: The system the Installer is asked to fetch, one the service's card lacks.
+FETCHED = "nextstep-2.2"
+
+#: What POST /api/setup answers in `Backend.answer()` to a fetch, so the test
+#: leaves no request for the helper: taken, as the kernel's admin answers it.
+FETCH_TAKEN = {"ok": True, "reason": "setup.asked", "job": "fetch"}
+
+#: Whether the panel is up, and its acting button.
+PANEL_UP = "() => document.getElementById('ask').hasAttribute('data-open')"
+PANEL_YES = '#ask [data-answer="yes"]'
+
+#: Whether a control is there and may be pressed. Takes its selector.
+PRESSABLE = ("(selector) => { const control = document.querySelector(selector);"
+             " return Boolean(control) && !control.hidden && !control.disabled; }")
+
 #: The ids of the Installer's request buttons that are there.
 BUTTONS_SHOWN = "(ids) => ids.filter((id) => !document.getElementById(id).hidden)"
 
@@ -113,19 +133,27 @@ class Backend:
       `NATIVE` to begin with.
     @ivar sockets - The address of every WebSocket the page opened.
     @ivar requests - Every request the page sent, as (method, path).
+    @ivar asked_to_set_up - The body of every POST /api/setup, none of which
+      reaches the service.
     """
 
     def __init__(self):
         self.capabilities = dict(NATIVE)
         self.sockets = []
         self.requests = []
+        self.asked_to_set_up = []
 
     def answer(self, route):
-        """Passes a reading through with `capabilities` written over, and
-        anything else as it is.
+        """Passes a reading through with `capabilities` written over, answers
+        POST /api/setup itself with `FETCH_TAKEN`, and passes anything else
+        through as it is.
 
         @param route - The route `page.route()` hands over.
         """
+        path = urllib.parse.urlparse(route.request.url).path
+        if route.request.method == "POST" and path == SETUP_ROUTE:
+            self.asked_to_set_up.append(route.request.post_data_json)
+            return route.fulfill(json=FETCH_TAKEN)
         if route.request.method != "GET":
             return route.continue_()
         answered = route.fetch()
@@ -195,6 +223,28 @@ def test_the_kernels_admin_gets_no_terminal_and_no_installer_requests(page, back
     assert backend.sockets == []
     assert backend.asked("POST", SETUP_ROUTE) == 0
     assert backend.asked("GET", TERMINAL_ROUTE) == 0
+
+
+def test_the_kernels_admin_that_fetches_offers_download_and_asks_for_the_fetch(page, backend):
+    """Download is the one button there, and pressing it, once the panel is
+    answered, sends the fetch of the system chosen, as `DiskRoutes` takes it
+    (`interface/admin-disks/disk_routes_test.cpp`)."""
+    backend.capabilities = dict(FETCHING)
+    page.reload()
+    page.evaluate(OPEN_WINDOW, "installer")
+    page.wait_for_function(ANY_BUTTON_SHOWN, arg=list(REQUEST_BUTTONS), timeout=WAIT_MS)
+    assert page.evaluate(BUTTONS_SHOWN, list(REQUEST_BUTTONS)) == ["installer-fetch"]
+
+    page.click("#installer-tabs >> text=%s" % SYSTEMS_TAB)
+    page.click('#installer-systems .system[value="%s"]' % FETCHED)
+    page.wait_for_function(PRESSABLE, arg="#installer-fetch", timeout=WAIT_MS)
+    page.click("#installer-fetch")
+    page.wait_for_function(PANEL_UP, timeout=WAIT_MS)
+    with page.expect_request(lambda request: request.method == "POST" and urllib.parse.urlparse(
+            request.url).path == SETUP_ROUTE, timeout=WAIT_MS):
+        page.click(PANEL_YES)
+
+    assert backend.asked_to_set_up == [{"do": "fetch", "system": FETCHED}]
 
 
 def test_the_python_service_gets_both(page, backend):

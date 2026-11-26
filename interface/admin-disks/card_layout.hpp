@@ -81,6 +81,13 @@ struct Listings {
 [[nodiscard]] std::optional<TextLine> UnfinishedPath(std::string_view path);
 
 /**
+ * @brief Where a system's disk lies under the system's own name: `/disks/<identifier>.dd`, the file a fetch writes and the first place `DiskOf()` looks.
+ * @param system The system.
+ * @return The path; none if it is longer than a `TextLine` holds.
+ */
+[[nodiscard]] std::optional<TextLine> NamedDiskPath(const KnownSystem &system);
+
+/**
  * @brief Where a system's disk is.
  * @param store The machine.
  * @param system The system.

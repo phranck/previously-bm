@@ -243,6 +243,10 @@ STARTS_MEMBER = "starts"
 DIALOG_MEMBER = "dialog"
 NO_DIALOG = "none"
 SWITCHED_OFF_DIALOG = "switched_off"
+# The member of Previous's state that says whether a request of the admin's waits for the emulator's next tick
+# (prvsly_next_pending_requests() in emulator/previous/machine/next_machine.h), such as the disk the NeXT boots: true
+# while one waits, and every native action under /api/test/ is refused with `previous_busy` until it is taken.
+PENDING_REQUESTS_MEMBER = "pending_requests"
 # The member of Previous's state that names what NeXTSTEP shows, in the
 # structured state and in every state event of tests/pi/events.py alike
 # (ScreenName() in core/next/next_screen.cpp): WORKSPACE_SCREEN where the
@@ -759,6 +763,12 @@ def next_running(state):
     """Whether the structured STATE says the NeXT runs, switched on
     (RUNNING_MEMBER)."""
     return state.get(PREVIOUS_MEMBER, {}).get(RUNNING_MEMBER) is True
+
+
+def requests_taken(state):
+    """Whether the structured STATE says no request of the admin's waits for the emulator (PENDING_REQUESTS_MEMBER),
+    so the settings it asked for are in previous.cfg and Previous takes a native action again."""
+    return state.get(PREVIOUS_MEMBER, {}).get(PENDING_REQUESTS_MEMBER) is False
 
 
 def nextstep_shut_down(host):

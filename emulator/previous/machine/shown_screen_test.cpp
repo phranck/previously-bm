@@ -2,8 +2,8 @@
  * @file shown_screen_test.cpp
  * @brief Tests which of the pictures a test waits for a picture shows
  *        (`shown_screen.hpp`): the Workspace by its title bar at the top
- *        left alone, the Power panel by its title anywhere, the Workspace
- *        before the panel, and neither for every other picture.
+ *        left alone, the Power panel by its title anywhere, the panel
+ *        before the Workspace, and neither for every other picture.
  *
  *   make -f scripts/build/host_tests.mk test
  *
@@ -137,7 +137,7 @@ void TestWorkspace(const Part &title_bar, const ScreenParts &parts) {
 }
 
 /**
- * @brief The Power panel is its title wherever it stands, and the Workspace is told before it.
+ * @brief The Power panel is its title wherever it stands, also in front of the Workspace.
  * @param title_bar The tests' Workspace title bar.
  * @param panel_title The tests' Power panel title.
  * @param parts The parts `ScreenOf()` is given: both of them.
@@ -150,7 +150,8 @@ void TestPowerPanel(const Part &title_bar, const Part &panel_title, const Screen
   Paste(corner, panel_title, kWidth - kPanelTitleWidth, kHeight - kPanelTitleHeight);
   Check(ScreenOf(AreaOf(corner), parts) == Screen::PowerPanel, kName, "and so is it in the bottom right corner");
   Paste(picture, title_bar, 0, 0);
-  Check(ScreenOf(AreaOf(picture), parts) == Screen::Workspace, kName, "a picture with both parts is the Workspace, which is looked for first");
+  Check(ScreenOf(AreaOf(picture), parts) == Screen::PowerPanel, kName,
+        "a picture with both parts is the Power panel, as NeXTSTEP 2.2 keeps the Workspace menu beside it");
 }
 
 /**

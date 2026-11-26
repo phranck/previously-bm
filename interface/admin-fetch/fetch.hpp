@@ -110,6 +110,13 @@ enum class FetchOutcome : std::uint8_t {
   kRedirectLoop,  ///< More than `kRedirectsMax` redirects.
 };
 
+/**
+ * @brief How a fetch ended, as a log line names it.
+ * @param outcome Any outcome.
+ * @return Its enumerator's name without the `k`, in lowercase words: `"done"`, `"not allowed"`, `"not ready"`, `"unreachable"`, `"status"`, `"unreadable"`, `"too long"`, `"stopped"` or `"redirect loop"`.
+ */
+[[nodiscard]] std::string_view OutcomeName(FetchOutcome outcome);
+
 /** @brief What one fetch gave. */
 struct FetchResult {
   FetchOutcome outcome = FetchOutcome::kDone;  ///< How it ended; `kDone` by default.

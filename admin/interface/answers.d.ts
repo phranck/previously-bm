@@ -371,19 +371,22 @@ export interface Readiness {
 
 /**
  * What the backend answering offers the page, from server.CAPABILITIES, which
- * is true for both, and from `Capabilities` in interface/admin-frame/ of the
- * kernel's admin, which reads each from the routes it registers and has
- * neither. The page offers the Terminal and the Installer's requests only
- * where these say so (interface/app/capabilities.js).
+ * has the Terminal and takes every job, and from `Capabilities` in
+ * interface/admin-frame/ of the kernel's admin, which reads each from the
+ * routes it registers: no Terminal, and `fetch` alone where its POST
+ * /api/setup is there. The page offers the Terminal and each of the
+ * Installer's requests only where these say so
+ * (interface/app/capabilities.js).
  */
 export interface Capabilities {
   /** Whether GET /api/terminal opens a shell session, which the Terminal
    *  needs. */
   terminal: boolean;
-  /** Whether POST /api/setup takes the Installer's requests: installing,
-   *  updating and removing the emulator, and fetching and removing a
-   *  system. */
-  setup: boolean;
+  /** The jobs POST /api/setup takes, each of which the Installer offers a
+   *  button for: `install`, `update` and `remove` for the emulator, `fetch`
+   *  and `forget` for a system, and the jobs started elsewhere, such as
+   *  `back-up`; empty where the backend has no such route. */
+  setup: string[];
 }
 
 /** One configuration in the shape the file of saved ones holds it and

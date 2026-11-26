@@ -46,7 +46,7 @@ watchWhatIsOffered();
 
 /* A backend with a terminal, as the Python service is, so the Terminal is an
    application the tree offers. */
-heardCapabilities({ capabilities: { terminal: true, setup: true } });
+heardCapabilities({ capabilities: { terminal: true, setup: ["install", "update", "remove", "fetch", "forget"] } });
 
 /**
  * Lays the page and lets the tree arrive, which is when the dock is drawn.
@@ -134,13 +134,13 @@ test("a docked application the backend stops offering leaves the dock, and comes
     bubbles: true, detail: { value: TERMINAL.path, slot: 4 },
   }));
 
-  heardCapabilities({ capabilities: { terminal: false, setup: true } });
+  heardCapabilities({ capabilities: { terminal: false, setup: ["install", "update", "remove", "fetch", "forget"] } });
 
   assert.ok(!tileFor(dock, TERMINAL.path), "the Terminal's tile stayed in the dock");
   assert.deepEqual(JSON.parse(localStorage.getItem(DOCKED_KEY)), [EDITOR.path, TERMINAL.path],
                    "the Terminal was taken out of the list as well");
 
-  heardCapabilities({ capabilities: { terminal: true, setup: true } });
+  heardCapabilities({ capabilities: { terminal: true, setup: ["install", "update", "remove", "fetch", "forget"] } });
 
   assert.equal(dock.slotOf(tileFor(dock, TERMINAL.path)), 4);
 });

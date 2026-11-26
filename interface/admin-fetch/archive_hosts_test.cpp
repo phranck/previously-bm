@@ -6,13 +6,13 @@
  */
 
 #include "core/testing/check.hpp"
-#include "interface/admin-software/archive_hosts.hpp"
+#include "interface/admin-fetch/archive_hosts.hpp"
 
 #include <string_view>
 
 namespace {
 
-using prvsly::admin::IsArchiveHost;
+using prvsly::fetch::IsArchiveHost;
 using prvsly::test::Check;
 
 /// The name the checks report under.

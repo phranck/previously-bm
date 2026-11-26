@@ -89,13 +89,14 @@ TERMINAL_ROUTE = "/api/terminal"
 SETUP_ROUTE = "/api/setup"
 
 #: What the shared interface may offer here, as the member `capabilities` of
-#: `/api/status` and `/api/setup` carries it: `terminal` for the Terminal on
-#: `TERMINAL_ROUTE`, and `setup` for the Installer's requests to the POST of
-#: `SETUP_ROUTE`. Both are True, because this service answers both routes on
-#: every machine it runs on. The kernel's admin answers the same member from
+#: `/api/status` and `/api/setup` carries it: `terminal`, True, for the
+#: Terminal on `TERMINAL_ROUTE`, and `setup`, the jobs the POST of
+#: `SETUP_ROUTE` takes, for which the Installer offers a button each. This
+#: service answers both routes on every machine it runs on, and its POST takes
+#: every job in `setup.JOBS`. The kernel's admin answers the same member from
 #: the routes it registers, `interface/admin-frame/capabilities.hpp`, and
 #: `tests/test_server.py` holds this one to the routes here.
-CAPABILITIES = {"terminal": True, "setup": True}
+CAPABILITIES = {"terminal": True, "setup": list(setup.JOBS)}
 
 #: Copying a disk and putting a copy back, by the job the privileged helper
 #: knows them as. Two gigabytes each way, so neither is done here: the request

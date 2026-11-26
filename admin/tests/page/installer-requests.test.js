@@ -1,20 +1,20 @@
 /**
- * The Installer on a backend that takes its requests and on one that does
- * not, as `capabilities.setup` in the setup and the status says it: the
- * kernel's admin answers false, and the Python service true.
+ * The Installer on a backend that takes all of its requests, some, or none,
+ * as `capabilities.setup` in the setup and the status lists them: the
+ * kernel's admin names `fetch` or nothing, and the Python service every job.
  *
- * Where nothing is taken, the five buttons that would POST /api/setup are not
- * there, the window says why, and nothing is sent even where a request is
- * asked for, while the list of systems and Activate, which starts a system
- * through POST /api/disk, stay. The tests run in order on one page with the
- * Installer open, because what the backend offers is the page's state.
+ * A button whose job is not named is not there, and nothing is sent for it
+ * even where it is asked for. Where nothing is taken the window says why,
+ * while the list of systems and Activate, which starts a system through POST
+ * /api/disk, stay. The tests run in order on one page with the Installer
+ * open, because what the backend offers is the page's state.
  */
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { answering, json, layThePage, never, settled } from "./page.js";
 
-/** The buttons that send POST /api/setup, by id. */
+/** The buttons that send POST /api/setup, by id, in the order of `SetupJob`. */
 const REQUEST_BUTTONS = [
   "installer-install", "installer-update", "installer-remove",
   "installer-fetch", "installer-forget",
@@ -22,7 +22,7 @@ const REQUEST_BUTTONS = [
 
 /**
  * A setup as GET /api/setup answers it.
- * @param {{terminal: boolean, setup: boolean} | undefined} capabilities - Its
+ * @param {{terminal: boolean, setup: string[]} | undefined} capabilities - Its
  *   member, or undefined for an older Python service, which names none.
  * @returns {object} The setup: the emulator here with something newer to
  *   install, one system on the card, nothing running.
@@ -44,7 +44,7 @@ function setupWith(capabilities) {
 
 /**
  * A status as GET /api/status answers it.
- * @param {{terminal: boolean, setup: boolean}} capabilities - Its member.
+ * @param {{terminal: boolean, setup: string[]}} capabilities - Its member.
  * @returns {object} The status: a machine that is set up and stopped.
  */
 function statusWith(capabilities) {
@@ -57,11 +57,14 @@ function statusWith(capabilities) {
   };
 }
 
-/** The member as the kernel's admin answers it. */
-const NONE = { terminal: false, setup: false };
+/** The member as a kernel's admin without the fetch of a system answers it. */
+const NONE = { terminal: false, setup: [] };
 
 /** The member as the Python service answers it. */
-const BOTH = { terminal: true, setup: true };
+const BOTH = { terminal: true, setup: ["install", "update", "remove", "fetch", "forget"] };
+
+/** The member as the kernel's admin answers it: the fetch of a system alone. */
+const FETCH_ONLY = { terminal: false, setup: ["fetch"] };
 
 /** What the setup and the status say now, which each test sets. */
 let setup = setupWith(NONE);
@@ -84,6 +87,7 @@ answering(async (route, options) => {
 
 layThePage();
 const installer = await import("../../interface/app/installer.js");
+const { SetupJob } = await import("../../interface/app/capabilities.js");
 const { refresh } = await import("../../interface/app/status.js");
 const { t } = await import("../../interface/strings.js");
 
@@ -111,7 +115,7 @@ test("on a backend that takes no requests, the five buttons are gone, the window
   assert.equal(document.getElementById("installer-activate")?.hidden, false, "Activate went with them");
   assert.equal(document.querySelectorAll("#installer-systems .system").length, 2, "the list of systems went with them");
 
-  await installer.askTheInstaller(installer.Install.Emulator);
+  await installer.askTheInstaller(SetupJob.Emulator);
   assert.deepEqual(posted, []);
 });
 
@@ -122,7 +126,7 @@ test("once the setup says requests are taken, the buttons are back and a request
   assert.deepEqual(requestButtonsShown(), REQUEST_BUTTONS);
   assert.notEqual(emulatorNote(), t("installer.no-requests"));
 
-  await installer.askTheInstaller(installer.Install.Newest);
+  await installer.askTheInstaller(SetupJob.Newest);
   assert.deepEqual(posted, [installer.SETUP]);
 });
 
@@ -133,8 +137,21 @@ test("a status that says requests are no longer taken takes the buttons away whi
 
   assert.deepEqual(requestButtonsShown(), []);
   assert.equal(emulatorNote(), t("installer.no-requests"));
-  await installer.askTheInstaller(installer.Install.Away);
+  await installer.askTheInstaller(SetupJob.Away);
   assert.deepEqual(posted, [installer.SETUP], "a request went to a backend that takes none");
+});
+
+test("on a backend that takes the fetch of a system alone, Download is the one button, and only its request is sent", async () => {
+  setup = setupWith(FETCH_ONLY);
+  await installer.refreshTheInstaller();
+
+  assert.deepEqual(requestButtonsShown(), ["installer-fetch"]);
+  assert.equal(emulatorNote(), "", "a line about an emulator button that is not there");
+
+  await installer.askTheInstaller(SetupJob.Emulator);
+  assert.deepEqual(posted, [installer.SETUP], "a job the backend does not name was sent");
+  await installer.askTheInstaller(SetupJob.Fetch, "openstep-4.2");
+  assert.deepEqual(posted, [installer.SETUP, installer.SETUP]);
 });
 
 test("a setup that names no capabilities, as an older Python service answers, takes requests", async () => {

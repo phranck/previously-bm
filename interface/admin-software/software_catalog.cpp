@@ -17,7 +17,7 @@
 #include "interface/admin-fetch/web_address.hpp"
 #include "interface/admin-json/json_text.hpp"
 #include "interface/admin-json/json_values.hpp"
-#include "interface/admin-software/archive_hosts.hpp"
+#include "interface/admin-fetch/archive_hosts.hpp"
 #include "interface/admin-software/software_reasons.hpp"
 
 #include <algorithm>
@@ -197,7 +197,7 @@ bool IsOnTheArchive(std::string_view text) {
     return false;
   }
   const std::optional<WebAddress> address = ReadWebAddress(text);
-  return address.has_value() && IsArchiveHost(address->host);
+  return address.has_value() && fetch::IsArchiveHost(address->host);
 }
 
 /**
@@ -470,7 +470,7 @@ std::string PageOf(std::string_view address) {
     return {};
   }
   const std::optional<WebAddress> read = ReadWebAddress(address);
-  if (!read || !IsArchiveHost(read->host)) {
+  if (!read || !fetch::IsArchiveHost(read->host)) {
     return {};
   }
   std::vector<std::string_view> steps;

@@ -43,14 +43,16 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_Board(meters, sound),
       m_Pi(m_Platform, m_Board),
       m_Activity(m_Platform, m_Board),
-      m_Disks(m_DiskStore, m_Platform, m_Machine, m_Capabilities),
+      m_pSystemFetches(new (std::nothrow) JobTask(kSystemFetchTaskName)),  // NOLINT(cppcoreguidelines-owning-memory): the scheduler owns the task from its constructor on
+      m_SystemFetch(m_DiskStore, {.transport = &m_SystemTransport, .runner = m_pSystemFetches, .log = &m_Log}),
+      m_Disks(m_DiskStore, m_Platform, m_Machine, m_Capabilities, &m_SystemFetch),
       m_Listed(m_ListedStore),
       m_DimensionRom(m_ListedStore, m_RomBodies),
       m_Kernel(m_KernelStore),
       m_Catalog(m_Frame),
       m_System(m_Platform, m_Emulator),
 #if PRVSLY_TEST_API
-      m_Test(PublishedClaimCode, m_DiscStore),
+      m_Test(PublishedClaimCode, m_DiscStore, m_DiskStore),
 #endif
 #if PRVSLY_TEST_API
       m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System, &m_Test.Routes()},
@@ -70,6 +72,9 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
   }
   if (m_pLookups == nullptr || m_pDownloads == nullptr) {
     LogLine(kAdminLogSource, LogWarning) << "No memory for the tasks of the software lookups and downloads: each holds every other request until it ends";
+  }
+  if (m_pSystemFetches == nullptr) {
+    LogLine(kAdminLogSource, LogWarning) << "No memory for the task of the system fetches: a fetch holds every other request until its archive is on the card";
   }
 }
 

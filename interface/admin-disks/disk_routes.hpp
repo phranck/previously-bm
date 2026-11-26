@@ -4,16 +4,21 @@
  *
  * | Route                     | Body                    | What it does                                                            |
  * |---------------------------|-------------------------|-------------------------------------------------------------------------|
- * | `GET /api/setup`          |                         | The systems, the room left, the copy under way and what the admin offers (`setup_fields.hpp`). |
+ * | `GET /api/setup`          |                         | The systems, the room left, the job under way and what the admin offers (`setup_fields.hpp`). |
+ * | `POST /api/setup`         | `{"do", "system"}`      | The system is fetched and unpacked onto the card, for `do` `fetch` (`system_fetcher.hpp`). |
  * | `POST /api/disk`          | `{"disk"}`              | The machine boots that system's disk.                                   |
  * | `POST /api/disc`          | `{"disc"}`              | The disc goes into the first free drive.                                |
  * | `POST /api/disc/eject`    | `{"slot"}`              | The disc comes out of that drive.                                       |
  * | `POST /api/disk/backup`   | `{"system"}`            | A copy of the system's disk is made (`copy_job.hpp`).                   |
  * | `POST /api/disk/restore`  | `{"system", "backup"}`  | The copy is put back over the system's disk.                            |
  *
- * The set has no `POST /api/setup`, so the setup's `capabilities` says that
- * the Installer may not ask for an installation (`Capabilities`), while the
- * copies stay its own.
+ * `POST /api/setup` is there only where the set is given a `SystemFetcher`,
+ * and it takes the one job `kJobFetch`, which the setup's `capabilities`
+ * names (`SetupJobs()`, `Capabilities`). Any other `do` is answered with
+ * `setup.no-such-job`. The copies have routes of their own, and the
+ * emulator's jobs have no place on a board whose emulator is its kernel.
+ * One job runs at a time, a copy or a fetch, and a second is answered with
+ * `setup.one-at-a-time`.
  *
  * Every route needs a session: the frame sees to it, and to the host, the
  * origin and the body's size, before the set is asked. A body holds the keys
@@ -45,7 +50,9 @@
 #include "interface/admin-disks/card_layout.hpp"
 #include "interface/admin-disks/copy_job.hpp"
 #include "interface/admin-disks/disk_store.hpp"
+#include "interface/admin-disks/job_record.hpp"
 #include "interface/admin-disks/known_systems.hpp"
+#include "interface/admin-disks/system_fetcher.hpp"
 #include "interface/admin-frame/capabilities.hpp"
 #include "interface/admin-frame/folder_part.hpp"
 #include "interface/admin-frame/installed_systems.hpp"
@@ -56,6 +63,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace prvsly::admin {
@@ -69,9 +77,10 @@ public:
    * @param platform The machine whose version the emulator has; it outlives the set.
    * @param status The machine's whole status, which the disk and disc routes' answers carry (`MachineRoutes`); it outlives the set.
    * @param capabilities What the admin's routes offer, which the setup's answers carry; it outlives the set, and is read only at a request, so it may be made after the set.
+   * @param fetcher The fetch of a system, which `POST /api/setup` starts; it outlives the set. `nullptr` by default, and then the set has no `POST /api/setup`.
    */
-  DiskRoutes(DiskStore &store, const Platform &platform, const StatusPart &status, const Capabilities &capabilities)
-      : m_pStore(&store), m_pPlatform(&platform), m_pStatus(&status), m_pCapabilities(&capabilities), m_Job(store) {}
+  DiskRoutes(DiskStore &store, const Platform &platform, const StatusPart &status, const Capabilities &capabilities, SystemFetcher *fetcher = nullptr)
+      : m_pStore(&store), m_pPlatform(&platform), m_pStatus(&status), m_pCapabilities(&capabilities), m_pFetcher(fetcher), m_Job(store) {}
 
   /**
    * @brief Which routes the set has.
@@ -89,10 +98,16 @@ public:
   void Handle(const Request &request, Answer &answer) override;
 
   /**
-   * @brief Moves a copy under way on (`CopyJob::Tick()`).
+   * @brief Moves the job under way on: a copy (`CopyJob::Tick()`) or a fetch (`SystemFetcher::Tick()`).
    * @param now The time in seconds on the server's clock.
    */
-  void Tick(double now) override { m_Job.Tick(now); }
+  void Tick(double now) override;
+
+  /**
+   * @brief The jobs `POST /api/setup` takes.
+   * @return `kJobFetch` where the set has a `SystemFetcher`; none otherwise.
+   */
+  [[nodiscard]] std::span<const std::string_view> SetupJobs() const override;
 
   /**
    * @brief Writes the folders about the card into the tree's root: Apps, Disks, Discs and Documents (`WriteFileFolders()`).
@@ -212,6 +227,25 @@ private:
   [[nodiscard]] const KnownSystem *SystemOnBootDisk(std::string_view booting);
 
   /**
+   * @brief The record `GET /api/setup` answers as `progress`.
+   * @return The record of the job under way or of the last one, the copy's or the fetch's, whichever started later (`JobStarts`); `nullptr` before the first.
+   */
+  [[nodiscard]] const JobRecord *LastRecord() const;
+
+  /**
+   * @brief Whether a job runs, a copy or a fetch.
+   * @return `true` while either does.
+   */
+  [[nodiscard]] bool Busy() const;
+
+  /**
+   * @brief Answers `POST /api/setup`.
+   * @param request The request.
+   * @param answer Where the answer goes.
+   */
+  void AskSetup(const Request &request, Answer &answer);
+
+  /**
    * @brief Answers `GET /api/setup`.
    * @param answer Where the answer goes.
    */
@@ -275,7 +309,9 @@ private:
   const Platform *m_pPlatform;  ///< The machine; never null.
   const StatusPart *m_pStatus;  ///< The machine's whole status; never null.
   const Capabilities *m_pCapabilities;  ///< What the admin's routes offer; never null.
+  SystemFetcher *m_pFetcher;    ///< The fetch of a system; `nullptr` for a set without `POST /api/setup`.
   CopyJob m_Job;                ///< The copy under way, or the last one.
+  JobStarts m_Starts;           ///< The clock every job's start is told by.
   JsonBodies m_Bodies;          ///< The bodies the answers are written into.
   Listings m_Listings;          ///< Where an answer lists the card's folders.
   next::ImagePath m_ReadImage{};  ///< The image `m_pReadSystem` was read from; empty by default, and while nothing is kept.

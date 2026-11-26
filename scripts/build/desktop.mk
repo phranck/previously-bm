@@ -104,6 +104,10 @@ $(OBJS): | $(PRVSLY_KIT_HEADERS) $(PREVIOUS_HEADERS_MADE)
 # kernel.mk gives it (interface/nextstep/truetype.cpp).
 $(OBJ)/interface/nextstep/%.o: MODULE_FLAGS += -isystem third_party/stb
 
+# The disk systems' archives are read with the LZMA SDK's decoder, whose
+# header is included as kernel.mk gives it (interface/admin-setup/).
+$(OBJ)/interface/admin-setup/%.o: MODULE_FLAGS += $(LZMA_SDK_INCLUDE)
+
 # The simulator gives the live page's server its page where the tree has it
 # (boards/desktop/live/module.mk).
 $(OBJ)/boards/desktop/simulator/simulator.o: MODULE_FLAGS += $(boards/desktop/live.page_flag)

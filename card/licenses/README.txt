@@ -7,6 +7,7 @@ Previously is free software under the GNU General Public License version 3, whos
   slirp.txt              SLiRP, which gives the NeXT its network, and Previous's network servers, under BSD and MIT licenses.
   zlib.txt               zlib, which reads zipped and gzipped disk images, under the zlib license.
   mame-i860.txt          MAME's i860 decoder by Jason Eckhardt, which the NeXTdimension's processor runs on, under the BSD 3-clause license.
+  lzma-sdk.txt           The LZMA SDK's decoder by Igor Pavlov, which unpacks the disk systems' 7z archives, in the public domain.
   stb_truetype.txt       stb_truetype, which draws the F12 menu's text, under the MIT license or in the public domain.
   GUST-FONT-LICENSE.txt  TeX Gyre Heros, the typeface of the F12 menu, under the GUST Font License.
   newlib.txt             newlib, the C and math library the kernels are linked with.

@@ -38,7 +38,7 @@ const { t } = await import("../../interface/strings.js");
 
 /* A backend with a terminal, as the Python service is, so the Terminal is one
    of the applications the menu knows. */
-heardCapabilities({ capabilities: { terminal: true, setup: true } });
+heardCapabilities({ capabilities: { terminal: true, setup: ["install", "update", "remove", "fetch", "forget"] } });
 
 /**
  * Lays the page, lets the tree arrive, and wires the menu to it.

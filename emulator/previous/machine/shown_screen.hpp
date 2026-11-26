@@ -40,19 +40,19 @@ struct ScreenParts {
  * @brief Which of the pictures a test waits for a picture of the NeXT's
  *        screen shows.
  *
- * The Workspace is looked for first, since that compares the title bar's
- * pixels at the top left alone, while the search for the panel reads the
- * whole picture. The order hides no panel: the recordings of the Power panel
- * show no Workspace menu (`test_the_power_panel_is_no_workspace` in
- * `tests/pi/screens_test.py`).
+ * The Power panel is looked for first, because NeXTSTEP 2.2 leaves the
+ * Workspace menu at the top left while its panel is in front
+ * (`test_the_power_panel_of_nextstep_2_2_is_found` in
+ * `tests/pi/screens_test.py`). The search for the panel reads the whole
+ * picture, so it runs every look, also while the Workspace is in front.
  *
  * @param picture The NeXT's picture.
  * @param parts The parts to look for.
- * @return `next::Screen::Workspace` where the top left corner of @p picture
- *         is `parts.workspace_title`, pixel for pixel; otherwise
- *         `next::Screen::PowerPanel` where `parts.power_panel_title` stands
- *         anywhere in it (`ContainsPart()`); `next::Screen::Other` where
- *         neither does, and for an empty picture.
+ * @return `next::Screen::PowerPanel` where `parts.power_panel_title` stands
+ *         anywhere in @p picture (`ContainsPart()`); otherwise
+ *         `next::Screen::Workspace` where its top left corner is
+ *         `parts.workspace_title`, pixel for pixel; `next::Screen::Other`
+ *         where neither does, and for an empty picture.
  */
 [[nodiscard]] next::Screen ScreenOf(const Rgb565Area &picture, const ScreenParts &parts);
 

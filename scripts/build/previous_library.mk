@@ -1,5 +1,6 @@
 #
-# Previous, its CPU core and zlib, built into $(B)/libprevious.a for a Pi's
+# Previous, its CPU core, zlib and the LZMA SDK's decoder
+# (scripts/build/lzma_sdk.mk), built into $(B)/libprevious.a for a Pi's
 # kernel (scripts/build/kernel.mk) and for the desktop simulator
 # (scripts/build/desktop.mk). Both include this after setting:
 #
@@ -38,6 +39,7 @@ include scripts/build/compiler_cache.mk
 include scripts/build/dependencies.mk
 include scripts/build/previous_flags.mk
 include scripts/build/previous_patches.mk
+include scripts/build/lzma_sdk.mk
 
 ZLIB := third_party/zlib
 PREVIOUS_GEN := $(B)/gen
@@ -127,12 +129,13 @@ PREVIOUS_CXX_FLAGS = $(PREVIOUS_BOARD_CXXFLAGS) $(PREVIOUS_CXXFLAGS) $(PREVIOUS_
 SLIRP_FLAGS = $(PREVIOUS_FLAGS) $(PREVIOUS_SLIRP_INCLUDES) $(PREVIOUS_SLIRP_CFLAGS) $(PREVIOUS_BOARD_SLIRP) -iquote . \
               -include $(SOCKET_REDIRECT)
 ZLIB_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(ZLIB_CFLAGS)
+LZMA_SDK_FLAGS = $(PREVIOUS_BOARD_CFLAGS) $(LZMA_SDK_CFLAGS)
 
 # The stamp every object depends on holds its flags and the patches the
 # library applies. A patch added or taken away changes which files are built
 # from the copy, and an object built from a copy before has nothing else
 # that tells it its source is now the export's.
-$(call prvsly_write_if_changed,$(PREVIOUS_FLAGS_STAMP),$(PREVIOUS_FLAGS) $(PREVIOUS_CXX_FLAGS) $(SLIRP_FLAGS) $(ZLIB_FLAGS) $(PREVIOUS_PATCHES))
+$(call prvsly_write_if_changed,$(PREVIOUS_FLAGS_STAMP),$(PREVIOUS_FLAGS) $(PREVIOUS_CXX_FLAGS) $(SLIRP_FLAGS) $(ZLIB_FLAGS) $(LZMA_SDK_FLAGS) $(PREVIOUS_PATCHES))
 
 # The rules below need the lists, which the first reading hasn't yet.
 ifneq ($(PREVIOUS_CPUGEN_SRCS),)
@@ -149,7 +152,8 @@ PREVIOUS_OBJS := $(addprefix $(B)/previous/,$(patsubst %.c,%.o,$(patsubst %.cpp,
                  $(addprefix $(B)/previous/debug/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_DEBUG_SRCS)))) \
                  $(addprefix $(B)/previous/slirp/,$(patsubst %.c,%.o,$(patsubst %.cpp,%.o,$(PREVIOUS_SLIRP_SRCS)))) \
                  $(addprefix $(B)/previous/dimension/,$(PREVIOUS_DIMENSION_SRCS:.cpp=.o)) \
-                 $(addprefix $(B)/zlib/,$(ZLIB_SRCS:.c=.o))
+                 $(addprefix $(B)/zlib/,$(ZLIB_SRCS:.c=.o)) \
+                 $(addprefix $(B)/lzma-sdk/,$(LZMA_SDK_SRCS:.c=.o))
 
 # The generators, built for this computer with its compiler.
 PREVIOUS_GENERATOR_FLAGS := -I $(PREVIOUS)/cpu -I $(PREVIOUS)/includes -I $(PRVSLY_PREVIOUS_INCLUDE)
@@ -247,6 +251,12 @@ $(B)/zlib/%.o: $(ZLIB)/%.c $(PREVIOUS_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	@echo "  CC    $<"
 	@$(call prvsly_compile,$(PREVIOUS_CC)) $(ZLIB_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
+	@$(PRVSLY_KEEP_DEPENDENCIES)
+
+$(B)/lzma-sdk/%.o: $(LZMA_SDK)/%.c $(PREVIOUS_FLAGS_STAMP)
+	@mkdir -p $(dir $@)
+	@echo "  CC    $<"
+	@$(call prvsly_compile,$(PREVIOUS_CC)) $(LZMA_SDK_FLAGS) $(PRVSLY_DEPENDENCY_FLAGS) -c -o $@ $<
 	@$(PRVSLY_KEEP_DEPENDENCIES)
 
 $(PREVIOUS_LIB): $(PREVIOUS_OBJS)

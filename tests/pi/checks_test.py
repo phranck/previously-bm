@@ -2975,6 +2975,111 @@ class AddressTest(unittest.TestCase):
         self.assertIs(checks.SESSION_CHECKS["address"], checks.check_address)
 
 
+class UtcpTest(unittest.TestCase):
+    """The utcp check turns the switch UTCP off and on in the F12 menu, reads the setup while it is off, and puts the
+    Pi's own settings file back."""
+
+    # The Pi's own settings file, which the check puts back.
+    ORIGINAL = b"volume=80\r\n"
+
+    def setUp(self):
+        """Stands in for the Pi: Space turns UTCP while self.turns is above 0, counting it down, and the structured
+        state is refused with UTCP_UNAVAILABLE_REASON while UTCP is off. Every key, request and start is recorded in
+        self.calls, the menu's steps pass, and no wait sleeps."""
+        self.calls = []
+        self.open = True
+        self.turns = 2
+
+        def key(host, usage):
+            self.calls.append(("key", usage))
+            if usage == testloop.USAGE_SPACE and self.turns > 0:
+                self.turns -= 1
+                self.open = not self.open
+
+        def system_state(host):
+            if not self.open:
+                raise testloop.Refused("GET", testloop.SYSTEM_STATE_ROUTE, 503,
+                                       json.dumps({"reason": checks.UTCP_UNAVAILABLE_REASON}))
+            return {}
+
+        def request(host, path, data=None, method="GET", **options):
+            self.calls.append((method, path, data, self.open))
+            if path == checks.SETUP_ROUTE:
+                return json.dumps({checks.SYSTEMS_MEMBER: [{}, {}]}).encode("utf-8")
+            return b"{}" if method == "POST" else self.ORIGINAL
+
+        for module, name, value in (
+                (testloop, "key", key),
+                (testloop, "system_state", system_state),
+                (testloop, "request", request),
+                (testloop, "status", lambda host: {"commit": KERNEL_COMMIT}),
+                (testloop, "shows", lambda host, name: True),
+                (testloop, "close_f12_menu", lambda host: self.calls.append(("closed",))),
+                (checks, "require_nextstep_without_menu", lambda host: None),
+                (checks, "open_menu_alone", lambda host: None),
+                (checks, "close_menu", lambda host: self.calls.append(("closed",))),
+                (checks, "restart_pi", lambda host, who, commit, quiet: self.calls.append(("start", commit))),
+                (checks, "note", lambda text: None),
+                (checks, "MENU_WAIT_SECONDS", 0),
+                (checks.time, "sleep", lambda seconds: None)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def keys(self):
+        """The keys pressed, in their order."""
+        return [call[1] for call in self.calls if call[0] == "key"]
+
+    def starts(self):
+        """The Pi's starts, by the commit each asked for."""
+        return [call for call in self.calls if call[0] == "start"]
+
+    def test_utcp_off_and_on_holds_and_the_file_goes_back_without_a_start(self):
+        held = checks.check_utcp(PI, SESSION)
+        self.assertIn("the setup answered then with 2 system(s)", held)
+        self.assertEqual(self.keys(), checks.keys_to_utcp() + [testloop.USAGE_SPACE] * 2)
+        self.assertIn(("GET", checks.SETUP_ROUTE, None, False), self.calls)
+        self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL, True))
+        self.assertEqual(self.starts(), [])
+
+    def test_the_keys_reach_the_third_control_of_the_administration_panel(self):
+        self.assertEqual(checks.keys_to_utcp()[-3:],
+                         [testloop.USAGE_RETURN, testloop.USAGE_TAB, testloop.USAGE_TAB])
+
+    def test_routes_that_still_answer_fail_and_the_pi_starts_again(self):
+        self.turns = 0
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_utcp(PI, SESSION)
+        self.assertIn("still answered", str(raised.exception))
+        self.assertIn("UTCP is on and the F12 menu closed", str(raised.exception))
+        self.assertEqual(self.calls[-2][:3], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
+        self.assertEqual(self.starts(), [("start", KERNEL_COMMIT)])
+
+    def test_a_switch_left_off_is_turned_on_again_before_the_file_goes_back(self):
+        self.turns = 1
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_utcp(PI, SESSION)
+        self.assertIn("did not answer again", str(raised.exception))
+        self.assertIn("UTCP could not be turned on again", str(raised.exception))
+        self.turns = 2
+        self.open = False
+        self.calls.clear()
+        self.assertEqual(checks.utcp_recovered(PI), "UTCP is on and the F12 menu closed")
+        self.assertEqual(self.keys(), [testloop.USAGE_SPACE])
+        self.assertTrue(self.open)
+
+    def test_another_refusal_is_not_utcp_off(self):
+        refusal = testloop.Refused("GET", testloop.SYSTEM_STATE_ROUTE, 403, json.dumps({"reason": "test.other"}))
+        with unittest.mock.patch.object(testloop, "system_state", side_effect=refusal), \
+                self.assertRaises(testloop.Refused):
+            checks.utcp_open(PI)
+
+    def test_the_utcp_check_runs_only_where_it_is_named_and_after_the_address_check(self):
+        self.assertNotIn("utcp", checks.chosen_checks([]))
+        self.assertEqual(checks.chosen_checks(["scheduler", "utcp", "address"]), ["address", "utcp", "scheduler"])
+        self.assertIs(checks.SESSION_CHECKS["utcp"], checks.check_utcp)
+
+
 class CommandTest(unittest.TestCase):
     """The command line chooses the checks, and nothing reaches a Pi without a session."""
 

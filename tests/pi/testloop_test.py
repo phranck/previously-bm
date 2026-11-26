@@ -16,8 +16,9 @@ the admin serves or does not have, of the card's config.txt read and replaced, o
 reaching a Pi, status aside, needs before it sends anything, of the names
 the other scripts take from testloop, which have to be defined in it, and of
 the keys' usages and the F12 menu's entries testloop names, which have to be
-the kernel's, and of a key pressed with Shift held, which lets Shift go also
-where the key fails.
+the kernel's, of a key pressed with Shift held, which lets Shift go also
+where the key fails, and of the run's screenshot, which goes into build/ of
+the tree wherever the run starts and makes build/ where it is missing.
 
     python3 tests/pi/testloop_test.py
 
@@ -1559,9 +1560,10 @@ class KernelValuesTest(unittest.TestCase):
                 self.assertEqual(labels[getattr(testloop, name)], label)
 
 
-class RunEvidenceTest(Quick):
-    """run writes its board's artifact for the coverage gate, with the
-    scenarios it passed, and as passed only where it got through."""
+class StandInRun(Quick):
+    """Runs the run command against stand-ins for the build, the deploy, the
+    Pi's screen and the evidence it records, for the tests of what a run
+    leaves behind."""
 
     # The commit the stand-in build is made from, and the content the
     # stand-in history has of a declared source.
@@ -1571,8 +1573,10 @@ class RunEvidenceTest(Quick):
     def recorded(self, workspace_shows=True, state=None):
         """What run records on a Pi 5 whose Workspace shows where
         WORKSPACE_SHOWS, and whose structured state is STATE ({} for None),
-        as the arguments of each call of evidence.record()."""
+        as the arguments of each call of evidence.record(). The paths it
+        saves the screenshot into go to self.screenshot_paths."""
         calls = []
+        self.screenshot_paths = []
 
         def wait(host, name, seconds):
             if not workspace_shows:
@@ -1583,7 +1587,7 @@ class RunEvidenceTest(Quick):
                      "build_test_kernel": lambda raspi: ("previously-pi5.img", self.COMMIT),
                      "deploy": lambda host, path, expected_git=None: {"commit": expected_git},
                      "wait_for_screen": wait, "system_state": lambda host: state or {},
-                     "save": lambda path, data: None}
+                     "save": lambda path, data: self.screenshot_paths.append(path)}
         with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
             for name, stand_in in stand_ins.items():
                 stack.enter_context(unittest.mock.patch.object(testloop, name, stand_in))
@@ -1596,6 +1600,11 @@ class RunEvidenceTest(Quick):
             except testloop.TestLoopError:
                 pass
         return calls
+
+
+class RunEvidenceTest(StandInRun):
+    """run writes its board's artifact for the coverage gate, with the
+    scenarios it passed, and as passed only where it got through."""
 
     def test_a_run_that_gets_through_passes_its_scenarios(self):
         self.assertEqual(self.recorded(), [("pi5", self.COMMIT, [testloop.SCENARIO_DEPLOY, testloop.SCENARIO_WORKSPACE],
@@ -1611,6 +1620,37 @@ class RunEvidenceTest(Quick):
         """The deploy held, and the run still failed, so it proves nothing."""
         self.assertEqual(self.recorded(workspace_shows=False),
                          [("pi5", self.COMMIT, [testloop.SCENARIO_DEPLOY], False, self.BLOBS, testloop.ROOT)])
+
+
+# The screenshot a run saves where it is given no file, as a path from the
+# tree's root (tests/pi/testloop.py's SCREENSHOT_FILE).
+DEFAULT_SCREENSHOT = os.path.join("build", "screen.ppm")
+# The bytes a test saves, and the folders below a temporary one that do not
+# exist yet, as the build/ of a tree that was never built.
+SAVED_BYTES = b"P6 screenshot"
+MISSING_FOLDERS = os.path.join("never", "built")
+
+
+class ScreenshotTest(StandInRun):
+    """A run given no file saves its screenshot into build/ of the tree,
+    whatever folder it starts in, and saving makes a folder that is missing."""
+
+    def test_a_run_given_no_file_saves_under_build_wherever_it_starts(self):
+        started_in = os.getcwd()
+        with tempfile.TemporaryDirectory() as elsewhere:
+            os.chdir(elsewhere)
+            try:
+                self.recorded()
+            finally:
+                os.chdir(started_in)
+        self.assertEqual(self.screenshot_paths, [os.path.join(testloop.ROOT, DEFAULT_SCREENSHOT)])
+
+    def test_saving_makes_a_missing_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, MISSING_FOLDERS, "screen.ppm")
+            testloop.save(path, SAVED_BYTES)
+            with open(path, "rb") as saved:
+                self.assertEqual(saved.read(), SAVED_BYTES)
 
 
 if __name__ == "__main__":

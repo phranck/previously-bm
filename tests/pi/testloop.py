@@ -169,6 +169,10 @@ BOARDS = {
 BOARD_PREFIX = "pi"
 # The folder of the tree that every build writes into (/build/ in .gitignore).
 BUILD_FOLDER = "build"
+# The file the run command saves the Workspace's screenshot into where it is
+# given none: build/screen.ppm of the tree, whatever folder the run starts in,
+# so the screenshot never lands in the tree's root or beside the caller.
+SCREENSHOT_FILE = os.path.join(ROOT, BUILD_FOLDER, "screen.ppm")
 # How a test build is made, as a refusal of a kernel that is not one names it.
 TEST_BUILD_COMMAND = "make pi4|pi5 PRVSLY_TEST_API=1"
 
@@ -1240,7 +1244,11 @@ def build_test_kernel(raspi):
 
 
 def save(path, data):
-    """Writes DATA to PATH."""
+    """Writes DATA to PATH, and first makes PATH's folder where it is missing,
+    such as build/ in a tree that was never built."""
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
     with open(path, "wb") as output:
         output.write(data)
 
@@ -1289,7 +1297,7 @@ def dimension_runs(state):
 def run_run(host, rest):
     """The run command: builds a test kernel for HOST's board, deploys it,
     waits for the Workspace and saves the screenshot into the file REST
-    names, or screen.ppm.
+    names, or SCREENSHOT_FILE.
 
     Once the kernel is built, the run writes its artifact for the coverage
     gate whether or not it gets through (evidence.record()): the scenarios it
@@ -1308,7 +1316,7 @@ def run_run(host, rest):
         passed.append(SCENARIO_WORKSPACE)
         if dimension_runs(system_state(host)):
             passed.append(SCENARIO_DIMENSION)
-        save(rest[0] if rest else "screen.ppm", ppm)
+        save(rest[0] if rest else SCREENSHOT_FILE, ppm)
     except BaseException:
         evidence.record(test, git, passed, False, built, ROOT)
         raise

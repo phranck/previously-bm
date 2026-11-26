@@ -6,8 +6,9 @@ after each start of a series where one is asked for.
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
 order. network, tone, admin-password, menu-keys, card-hold, listed-files,
-machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch,
-admin-client, kiosk-stop, poweroff and start-guard run only where they are named:
+machine-roms, restart, address, utcp, arm-boost, terminal, software-download,
+system-fetch, admin-client, kiosk-stop, poweroff and start-guard run only where
+they are named:
 network is for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
 saves a value of each panel of the F12 menu for a while, card-hold has the
@@ -16,7 +17,8 @@ files the admin uploads and puts them back, machine-roms changes the machine in
 previous.cfg and puts the file back, restart takes several
 minutes, address changes the settings file and starts the Pi three times, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
-arm-boost changes config.txt and starts the Pi twice, software-download fetches
+arm-boost changes config.txt and starts the Pi twice, terminal turns the NeXT's
+Ethernet in previous.cfg and starts the Pi twice, software-download fetches
 a CD image from archive.org, several hundred MB, and deletes it again,
 system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
 from it, and deletes it again, admin-client removes the admin's password, starts
@@ -106,6 +108,14 @@ the Pi up to four times and leaves its admin off for five minutes.
                again; the ARM's clock logged at each start, whose highest has
                to lie lower with arm_boost=0; config.txt is put back where a
                step failed; it needs a board that boosts
+    terminal   the admin's Terminal, a Telnet session to the NeXT over SLiRP,
+               with the NeXT's Ethernet as previous.cfg has it and then turned
+               the other way: with it on, another page's Terminal and a
+               second one at once are refused, and one signs in as me, runs a
+               command, reports its size before and after a resize, and closes
+               with 1001 on logout; with it off, the status offers none and
+               the route answers request.not-found; previous.cfg is then put
+               back and the Pi started with it, also where a step failed
     software-download
                the admin's software routes: archive.org's NeXTSTEP 3.3
                Developer CD looked up, whose answer has to name it with the
@@ -261,6 +271,7 @@ import events
 import pilock
 import reboot_response
 import screens
+import terminal_client
 import testloop
 
 import kernel_build  # scripts/build, on the path testloop.py puts it on: a test build told as check_card.py tells it
@@ -272,20 +283,22 @@ import client_test  # noqa: E402 - importable only once the line above has put t
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
-              "listed-files", "machine-roms", "restart", "address", "utcp", "arm-boost", "software-download",
-              "system-fetch", "admin-client", "kiosk-stop", "poweroff", "start-guard", "scheduler")
+              "listed-files", "machine-roms", "restart", "address", "utcp", "arm-boost", "terminal",
+              "software-download", "system-fetch", "admin-client", "kiosk-stop", "poweroff", "start-guard",
+              "scheduler")
 # The checks that run where none is named: all but network, tone, admin-password, menu-keys, card-hold, listed-files,
-# machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch, admin-client, kiosk-stop, poweroff
-# and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while, menu-keys
-# changes and saves a value of each panel of the F12 menu for a while, card-hold has the emulator's core hold the card
-# for seconds while it pings the Pi, listed-files rewrites the files the admin uploads and puts them back, machine-roms
-# changes the machine in previous.cfg and puts the file back, address changes the settings file and starts the Pi three
-# times, utcp turns the UTCP routes off for a while, arm-boost changes config.txt and starts the Pi twice,
-# software-download fetches a CD image of several hundred MB from archive.org, system-fetch fetches a disk system from
-# there and starts the NeXT from it, admin-client removes the admin's password, starts the NeXT again and locks this
-# Mac out of the admin for five minutes, kiosk-stop starts the NeXT twice, poweroff switches the Pi off until its power
-# is restored by hand, and start-guard starts the Pi up to four times and leaves its admin off for five minutes, so each
-# runs only where somebody asks for it.
+# machine-roms, restart, address, utcp, arm-boost, terminal, software-download, system-fetch, admin-client, kiosk-stop,
+# poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
+# menu-keys changes and saves a value of each panel of the F12 menu for a while, card-hold has the emulator's core hold
+# the card for seconds while it pings the Pi, listed-files rewrites the files the admin uploads and puts them back,
+# machine-roms changes the machine in previous.cfg and puts the file back, address changes the settings file and starts
+# the Pi three times, utcp turns the UTCP routes off for a while, arm-boost changes config.txt and starts the Pi twice,
+# terminal turns the NeXT's Ethernet in previous.cfg and starts the Pi twice, software-download fetches a CD image of
+# several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from it,
+# admin-client removes the admin's password, starts the NeXT again and locks this Mac out of the admin for five
+# minutes, kiosk-stop starts the NeXT twice, poweroff switches the Pi off until its power is restored by hand, and
+# start-guard starts the Pi up to four times and leaves its admin off for five minutes, so each runs only where
+# somebody asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -1079,6 +1092,60 @@ ROM_KEY_PREFIXES = (("ROM", "szRom"), ("Dimension", "szRomFileName"))
 # How the machine-roms check reads `previous.cfg`: `latin-1`, which takes every byte, so a byte that is not UTF-8
 # cannot stop the check.
 CONFIG_ENCODING = "latin-1"
+# The capability that says the admin has the Terminal's route, GET terminal_client.TERMINAL_PATH, as it has while the
+# NeXT's network runs on SLiRP (`Capabilities::Terminal()` in interface/admin-frame/capabilities.hpp): `terminal`.
+TERMINAL_CAPABILITY = "terminal"
+# previous.cfg's switch of the NeXT's Ethernet, which decides whether SLiRP runs (enet_slirp_start() in
+# emulator/previous/network/slirp_calls.cpp), and the two values Previous writes for it (cfgopts.c in
+# third_party/previous/src): `bEthernetConnected` in `[Ethernet]`, the only key of that name in the file
+# (configuration.c), `TRUE` or `FALSE`, which it reads in any case.
+ETHERNET_KEY = "bEthernetConnected"
+ETHERNET_ON = "TRUE"
+ETHERNET_OFF = "FALSE"
+# The switch's line in previous.cfg, as Previous writes it: `bEthernetConnected = TRUE`. Group 1 is what comes before
+# the value, group 2 the value.
+ETHERNET_LINE = re.compile(rb"^(%s\s*=\s*)(\w+)[ \t]*$" % ETHERNET_KEY.encode("ascii"), re.MULTILINE)
+# The user the terminal check signs in as: `me`, which the test Pis' NeXTSTEP signs in without a password, as next4
+# did on 2026-11-26.
+TERMINAL_LOGIN = "me"
+# The size the check's Terminal opens with, in rows and columns, and the one it is resized to: `24` by `80`, the size
+# NeXTSTEP's tty starts at, and `30` by `100`.
+TERMINAL_ROWS = 24
+TERMINAL_COLUMNS = 80
+TERMINAL_RESIZED_ROWS = 30
+TERMINAL_RESIZED_COLUMNS = 100
+# How the end of csh's prompt reads, `previous> ` on next4 (2026-11-26), the host's name before it: `> `. The banner
+# and the login prompt before it hold none.
+TERMINAL_PROMPT_END = b"> "
+# The command that has NeXTSTEP's tty say its size, and how it answers: `stty size`, `24 80` between two line ends.
+TERMINAL_SIZE_COMMAND = b"stty size\r"
+TERMINAL_SIZE_ANSWER = b"\r\n%d %d\r\n"
+# The command whose output says that the shell ran it, with a token of TERMINAL_TOKEN_BYTES random bytes: the quotes
+# keep the echo of the typed line from holding the answer, `prvsly-terminal-` and the token.
+TERMINAL_ECHO_COMMAND = b'echo "prvsly"-terminal-%s\r'
+TERMINAL_ECHO_ANSWER = b"prvsly-terminal-%s"
+TERMINAL_TOKEN_BYTES = 4
+# What ends the shell, after which the NeXT's end closes and the admin closes the Terminal with
+# TERMINAL_CLOSE_GOING_AWAY (kCloseGoingAway in interface/admin-http/websocket_frame.hpp): `logout`, `1001`.
+TERMINAL_LOGOUT = b"logout\r"
+TERMINAL_CLOSE_GOING_AWAY = 1001
+# The line the admin logs once a Terminal ended, after the client's address (kLogEnded in
+# interface/admin-terminal/terminal_channel.cpp): `terminal ended 1001`.
+TERMINAL_ENDED_LINE = "terminal ended %d"
+# The seconds the check gives the handshake, the login up to the prompt, a command's answer, the close after logout
+# and the log line after it: `10`, `60`, `10`, `15` and `10`. The prompt came within 20 s of the greeting on next4.
+TERMINAL_OPEN_SECONDS = 10
+TERMINAL_LOGIN_SECONDS = 60
+TERMINAL_ANSWER_SECONDS = 10
+TERMINAL_CLOSE_SECONDS = 15
+TERMINAL_LOG_SECONDS = 10
+# An Origin that is not the admin's own page, which the admin refuses a Terminal (FromThisPage() in
+# interface/admin-frame/origin.hpp, which interface/admin-frame/websocket_admission.hpp asks).
+FOREIGN_ORIGIN = "http://example.invalid"
+# The reasons the admin refuses a Terminal with (interface/admin-frame/reasons.hpp): another page's, a second at once,
+# and no route while SLiRP does not run, which is REASON_NOT_FOUND above.
+REASON_ANOTHER_ORIGIN = "request.another-origin"
+REASON_TOO_MANY_STREAMS = "stream.too-many"
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -3550,6 +3617,169 @@ def check_utcp(host, who):
             "answered again with UTCP on" % systems)
 
 
+def ethernet_connected(text):
+    """Whether TEXT, the bytes of previous.cfg, has the NeXT's Ethernet connected: True where its one switch line
+    (ETHERNET_LINE) says ETHERNET_ON in any case, as Previous reads it, and False for any other value. Raises CheckFailed
+    where TEXT has no such line or more than one, as the check could then not turn it."""
+    values = ETHERNET_LINE.findall(text)
+    if len(values) != 1:
+        raise CheckFailed("previous.cfg has %d lines %s rather than one" % (len(values), ETHERNET_KEY))
+    return values[0][1].decode("ascii").upper() == ETHERNET_ON
+
+
+def with_ethernet(text, connected):
+    """TEXT, the bytes of previous.cfg with one switch line (ethernet_connected()), with that line saying ETHERNET_ON
+    where CONNECTED and ETHERNET_OFF where not, and every other byte as it stood."""
+    ethernet_connected(text)
+    value = (ETHERNET_ON if connected else ETHERNET_OFF).encode("ascii")
+    return ETHERNET_LINE.sub(lambda line: line.group(1) + value, text, count=1)
+
+
+def terminal_offered(host):
+    """What HOST's status says of the Terminal (TERMINAL_CAPABILITY in CAPABILITIES_MEMBER): True or False, and None
+    where it says nothing."""
+    return testloop.status(host).get(CAPABILITIES_MEMBER, {}).get(TERMINAL_CAPABILITY)
+
+
+def terminal_opened(host, origin=None):
+    """A Terminal on HOST's admin (terminal_client.open_session()) with the lease's session cookie and ORIGIN, the
+    admin's own page where None, within TERMINAL_OPEN_SECONDS. Raises what open_session() raises."""
+    address, port = testloop.answering_address(host)
+    page = origin or "http://" + testloop.answering(host)
+    return terminal_client.open_session(address, port, testloop.session(host), page, TERMINAL_OPEN_SECONDS)
+
+
+def terminal_refusal(host, origin=None):
+    """The reason HOST's admin refuses a Terminal opened from ORIGIN with (terminal_opened()); None where it accepts
+    one, which is then closed at once."""
+    try:
+        terminal_opened(host, origin).close()
+    except testloop.Refused as refused:
+        return refused.reason
+    return None
+
+
+def refusal_text(reason):
+    """REASON, what terminal_refusal() returned, as a check's message names it: `accepted` for None, else `refused with`
+    and the reason."""
+    return "accepted" if reason is None else "refused with %s" % reason
+
+
+def wait_for_log_count(host, line, count, seconds):
+    """Waits until the log of HOST since its start (testloop.log_since_start()) holds LINE more than COUNT times, asking
+    every testloop.STATUS_POLL_SECONDS. Raises CheckFailed after SECONDS."""
+    deadline = time.monotonic() + seconds
+    while testloop.log_since_start(host).count(line) <= count:
+        if time.monotonic() >= deadline:
+            raise CheckFailed("the log logged no new %r within %d s" % (line, seconds))
+        time.sleep(testloop.STATUS_POLL_SECONDS)
+
+
+def no_terminal(host):
+    """Checks that HOST's admin, with the NeXT's Ethernet off and so no SLiRP, offers no Terminal: its status says
+    False, and a Terminal from its own page is refused with REASON_NOT_FOUND. Returns a clause saying so, and raises
+    CheckFailed where either does not hold."""
+    offered = terminal_offered(host)
+    if offered is not False:
+        raise CheckFailed("without Ethernet the status says %s %r rather than False" % (TERMINAL_CAPABILITY, offered))
+    reason = terminal_refusal(host)
+    if reason != REASON_NOT_FOUND:
+        raise CheckFailed("without Ethernet a Terminal was %s rather than refused with %s"
+                          % (refusal_text(reason), REASON_NOT_FOUND))
+    return "without Ethernet the admin offered no Terminal and refused one with %s" % REASON_NOT_FOUND
+
+
+def terminal_held(host):
+    """Checks HOST's Terminal with the NeXT's Ethernet on, so SLiRP runs. The status has to say True, and a Terminal from
+    FOREIGN_ORIGIN has to be refused with REASON_ANOTHER_ORIGIN. One from the admin's own page signs in as
+    TERMINAL_LOGIN at TERMINAL_ROWS by TERMINAL_COLUMNS and has to reach csh's prompt (TERMINAL_PROMPT_END) within
+    TERMINAL_LOGIN_SECONDS. While it is open, a second one has to be refused with REASON_TOO_MANY_STREAMS. The shell has
+    to run TERMINAL_ECHO_COMMAND with a random token, `stty size` has to report the size, and again after a resize to
+    TERMINAL_RESIZED_ROWS by TERMINAL_RESIZED_COLUMNS. `logout` has to close the Terminal with TERMINAL_CLOSE_GOING_AWAY,
+    and the admin has to log TERMINAL_ENDED_LINE once more than before. The session is closed from this side in any case.
+    Returns a clause saying what held, and raises CheckFailed or terminal_client.TerminalFault where a step does not."""
+    offered = terminal_offered(host)
+    if offered is not True:
+        raise CheckFailed("with Ethernet the status says %s %r rather than True" % (TERMINAL_CAPABILITY, offered))
+    reason = terminal_refusal(host, FOREIGN_ORIGIN)
+    if reason != REASON_ANOTHER_ORIGIN:
+        raise CheckFailed("a Terminal from %s was %s rather than refused with %s"
+                          % (FOREIGN_ORIGIN, refusal_text(reason), REASON_ANOTHER_ORIGIN))
+    ended = TERMINAL_ENDED_LINE % TERMINAL_CLOSE_GOING_AWAY
+    session = terminal_opened(host)
+    try:
+        session.greet(TERMINAL_LOGIN, TERMINAL_ROWS, TERMINAL_COLUMNS)
+        session.wait_for(TERMINAL_PROMPT_END, TERMINAL_LOGIN_SECONDS)
+        reason = terminal_refusal(host)
+        if reason != REASON_TOO_MANY_STREAMS:
+            raise CheckFailed("a second Terminal was %s rather than refused with %s"
+                              % (refusal_text(reason), REASON_TOO_MANY_STREAMS))
+        token = secrets.token_hex(TERMINAL_TOKEN_BYTES).encode("ascii")
+        session.keys(TERMINAL_ECHO_COMMAND % token)
+        session.wait_for(TERMINAL_ECHO_ANSWER % token, TERMINAL_ANSWER_SECONDS)
+        session.keys(TERMINAL_SIZE_COMMAND)
+        session.wait_for(TERMINAL_SIZE_ANSWER % (TERMINAL_ROWS, TERMINAL_COLUMNS), TERMINAL_ANSWER_SECONDS)
+        session.resize(TERMINAL_RESIZED_ROWS, TERMINAL_RESIZED_COLUMNS)
+        session.keys(TERMINAL_SIZE_COMMAND)
+        session.wait_for(TERMINAL_SIZE_ANSWER % (TERMINAL_RESIZED_ROWS, TERMINAL_RESIZED_COLUMNS),
+                         TERMINAL_ANSWER_SECONDS)
+        logged = testloop.log_since_start(host).count(ended)
+        session.keys(TERMINAL_LOGOUT)
+        code = session.wait_for_close(TERMINAL_CLOSE_SECONDS)
+    finally:
+        session.close()
+    if code != TERMINAL_CLOSE_GOING_AWAY:
+        raise CheckFailed("logout closed the Terminal with %d rather than %d" % (code, TERMINAL_CLOSE_GOING_AWAY))
+    wait_for_log_count(host, ended, logged, TERMINAL_LOG_SECONDS)
+    return ("with Ethernet the admin refused another page's Terminal and a second one, signed in as %s, ran a command, "
+            "reported %dx%d and %dx%d after the resize, and closed with %d on logout"
+            % (TERMINAL_LOGIN, TERMINAL_ROWS, TERMINAL_COLUMNS, TERMINAL_RESIZED_ROWS, TERMINAL_RESIZED_COLUMNS,
+               TERMINAL_CLOSE_GOING_AWAY))
+
+
+def terminal_state(host, connected):
+    """Checks HOST's Terminal as previous.cfg's Ethernet switch, CONNECTED, makes it: terminal_held() where on,
+    no_terminal() where off. Returns their clause."""
+    return terminal_held(host) if connected else no_terminal(host)
+
+
+def config_started(host, who, commit, config):
+    """Starts HOST with CONFIG, the bytes of previous.cfg, for WHO's lease. NeXTSTEP is shut down from its Power panel
+    where the Workspace shows (power_off()), since the emulator reads previous.cfg only at the Pi's start. CONFIG is then
+    written (EMULATOR_CONFIG_ROUTE), and the Pi restarted into COMMIT (testloop.restart()) until the Workspace shows
+    (wait_for_workspace())."""
+    if workspace_shown(testloop.system_state(host)):
+        power_off(host, who)
+    testloop.request(host, EMULATOR_CONFIG_ROUTE, config, "POST", repeatable=True)
+    extend_lease(host, who)
+    testloop.restart(host, commit)
+    wait_for_workspace(host, who)
+
+
+def check_terminal(host, who):
+    """The admin's Terminal, a Telnet session to the NeXT over SLiRP (GET terminal_client.TERMINAL_PATH), checked with
+    the NeXT's Ethernet as previous.cfg has it and then with the switch turned the other way (with_ethernet()). With it
+    on, the Terminal has to sign in and work (terminal_held()); with it off, the admin must offer none (no_terminal()).
+    previous.cfg is put back afterwards and the Pi started with it (config_started()), also where a step failed, and
+    read back. The NeXT has to show its Workspace at the start.
+
+    Raises CheckFailed where a step does not hold or previous.cfg reads back otherwise, and what the steps raise."""
+    commit = testloop.status(host).get("commit")
+    wait_for_workspace(host, who)
+    original = testloop.request(host, EMULATOR_CONFIG_ROUTE)
+    connected = ethernet_connected(original)
+    clauses = [terminal_state(host, connected)]
+    try:
+        config_started(host, who, commit, with_ethernet(original, not connected))
+        clauses.append(terminal_state(host, not connected))
+    finally:
+        note("previous.cfg of %s goes back" % host)
+        config_started(host, who, commit, original)
+        if testloop.request(host, EMULATOR_CONFIG_ROUTE) != original:
+            raise CheckFailed("previous.cfg reads back otherwise than before the check")
+    return "; ".join(clauses)
+
+
 def boost_value(text):
     """The value of the one boost line (BOOST_LINE) in TEXT, the bytes of config.txt as text: SETTING_ON or
     SETTING_OFF. Raises CheckFailed where TEXT has none or more than one, as the switch then turns nothing."""
@@ -4459,7 +4689,7 @@ CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "t
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).
 SESSION_CHECKS = {"restart": check_restart, "address": check_address, "utcp": check_utcp,
-                  "arm-boost": check_arm_boost, "software-download": check_software_download,
+                  "arm-boost": check_arm_boost, "terminal": check_terminal, "software-download": check_software_download,
                   "system-fetch": check_system_fetch, "admin-client": check_admin_client,
                   "kiosk-stop": check_kiosk_stop, "poweroff": check_poweroff, "start-guard": check_start_guard}
 

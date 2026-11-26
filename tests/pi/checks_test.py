@@ -59,6 +59,7 @@ import checks
 import events
 import pilock
 import screens
+import terminal_client
 import testloop
 from screens import recording
 
@@ -4671,6 +4672,253 @@ class CommandTest(unittest.TestCase):
             self.assertEqual(checks.main(["next4", checks.STARTS_OPTION, "0", testloop.WHO_OPTION, "me"]),
                              checks.EXIT_USAGE)
         sent.assert_not_called()
+
+
+# previous.cfg's [Ethernet] section as Previous writes it, with the NeXT's Ethernet connected and not, between two other
+# sections, as the terminal check reads and turns its one switch line.
+ETHERNET_ON_CONFIG = b"[Floppy]\nbDriveConnected = TRUE\n\n[Ethernet]\nbEthernetConnected = TRUE\nbTwistedPair = FALSE\n"
+ETHERNET_OFF_CONFIG = b"[Floppy]\nbDriveConnected = TRUE\n\n[Ethernet]\nbEthernetConnected = FALSE\nbTwistedPair = FALSE\n"
+
+
+class EthernetLineTest(unittest.TestCase):
+    """The terminal check reads and turns previous.cfg's one Ethernet switch line, and leaves every other byte alone."""
+
+    def test_the_one_line_says_whether_ethernet_is_connected_in_any_case(self):
+        self.assertTrue(checks.ethernet_connected(ETHERNET_ON_CONFIG))
+        self.assertFalse(checks.ethernet_connected(ETHERNET_OFF_CONFIG))
+        self.assertTrue(checks.ethernet_connected(b"[Ethernet]\nbEthernetConnected = true\n"))
+
+    def test_no_line_or_two_fail(self):
+        for text in (b"[Ethernet]\nbTwistedPair = FALSE\n", ETHERNET_ON_CONFIG + ETHERNET_OFF_CONFIG,
+                     b"[Ethernet]\n#bEthernetConnected = TRUE\n"):
+            with self.subTest(text=text), self.assertRaises(checks.CheckFailed):
+                checks.ethernet_connected(text)
+        with self.assertRaises(checks.CheckFailed):
+            checks.with_ethernet(b"[Ethernet]\n", True)
+
+    def test_turning_the_line_changes_only_the_line(self):
+        self.assertEqual(checks.with_ethernet(ETHERNET_ON_CONFIG, False), ETHERNET_OFF_CONFIG)
+        self.assertEqual(checks.with_ethernet(ETHERNET_OFF_CONFIG, True), ETHERNET_ON_CONFIG)
+        self.assertEqual(checks.with_ethernet(ETHERNET_ON_CONFIG, True), ETHERNET_ON_CONFIG)
+
+
+class FakeTerminal:
+    """A Terminal as terminal_client.TerminalSession offers it, with what the check sends noted in SENT and RESIZES.
+    Every wait_for() finds its text, unless it is MISSING, where it raises terminal_client.TerminalFault; logout
+    closes the session with CODE and has ON_LOGOUT called. CLOSED says whether close() was called."""
+
+    def __init__(self, code, on_logout, missing=None):
+        self.code = code
+        self.on_logout = on_logout
+        self.missing = missing
+        self.sent = []
+        self.resizes = []
+        self.greeting = None
+        self.closed = False
+
+    def greet(self, login, rows, columns):
+        """TerminalSession.greet(): notes LOGIN, ROWS and COLUMNS in GREETING."""
+        self.greeting = (login, rows, columns)
+
+    def resize(self, rows, columns):
+        """TerminalSession.resize(): notes ROWS and COLUMNS in RESIZES."""
+        self.resizes.append((rows, columns))
+
+    def keys(self, typed):
+        """TerminalSession.keys(): notes TYPED in SENT, and calls ON_LOGOUT where it is TERMINAL_LOGOUT."""
+        self.sent.append(typed)
+        if typed == checks.TERMINAL_LOGOUT:
+            self.on_logout()
+
+    def wait_for(self, text, seconds):
+        """TerminalSession.wait_for(): TEXT comes at once, unless it is MISSING."""
+        if text == self.missing:
+            raise terminal_client.TerminalFault("%r did not come" % text)
+        return text
+
+    def wait_for_close(self, seconds):
+        """TerminalSession.wait_for_close(): the admin closes with CODE."""
+        return self.code
+
+    def close(self):
+        """TerminalSession.close(): sets CLOSED."""
+        self.closed = True
+
+
+class TerminalHeldTest(unittest.TestCase):
+    """With Ethernet on, the terminal check has the admin offer the Terminal, refuse another page's and a second one,
+    sign in, run a command, report the size before and after a resize, close with 1001 on logout and log the end; with
+    it off, it must offer none. The admin is played by stand-ins: OFFERED is what its status says, a Terminal from
+    FOREIGN_ORIGIN is refused with FOREIGN, a further one from its own page with SECOND, and the log holds ENDED lines
+    of the end."""
+
+    def setUp(self):
+        self.offered = True
+        self.foreign = checks.REASON_ANOTHER_ORIGIN
+        self.second = checks.REASON_TOO_MANY_STREAMS
+        self.ended = 0
+        self.session = FakeTerminal(checks.TERMINAL_CLOSE_GOING_AWAY, self.logged_out)
+        for module, name, value in ((checks, "terminal_offered", lambda host: self.offered),
+                                    (checks, "terminal_refusal", self.refusal),
+                                    (checks, "terminal_opened", lambda host, origin=None: self.session),
+                                    (testloop, "log_since_start", self.log),
+                                    (checks, "TERMINAL_LOG_SECONDS", 0)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def logged_out(self):
+        """The admin logs the end once the NeXT closed its end, which logout does."""
+        self.ended += 1
+
+    def refusal(self, host, origin=None):
+        """checks.terminal_refusal(): FOREIGN for another page, SECOND for the admin's own."""
+        return self.foreign if origin == checks.FOREIGN_ORIGIN else self.second
+
+    def log(self, host):
+        """testloop.log_since_start(): a line of another session's end, and ENDED lines of the ends since."""
+        line = "10.0.0.2 " + checks.TERMINAL_ENDED_LINE % checks.TERMINAL_CLOSE_GOING_AWAY + "\n"
+        return log_text(OTHER_LINE) + line * (1 + self.ended)
+
+    def test_the_terminal_signs_in_runs_a_command_reports_both_sizes_and_closes(self):
+        text = checks.terminal_held(PI)
+        self.assertIn("closed with 1001 on logout", text)
+        self.assertEqual(self.session.greeting, (checks.TERMINAL_LOGIN, checks.TERMINAL_ROWS, checks.TERMINAL_COLUMNS))
+        self.assertEqual(self.session.resizes, [(checks.TERMINAL_RESIZED_ROWS, checks.TERMINAL_RESIZED_COLUMNS)])
+        echo, *rest = self.session.sent
+        self.assertRegex(echo, rb'^echo "prvsly"-terminal-[0-9a-f]{8}\r$')
+        self.assertEqual(rest, [checks.TERMINAL_SIZE_COMMAND, checks.TERMINAL_SIZE_COMMAND, checks.TERMINAL_LOGOUT])
+        self.assertTrue(self.session.closed)
+
+    def test_each_refusal_that_does_not_come_fails(self):
+        for name, value in (("offered", False), ("offered", None), ("foreign", None), ("second", None),
+                            ("second", checks.REASON_NOT_FOUND)):
+            with self.subTest(name=name, value=value):
+                self.setUp()
+                setattr(self, name, value)
+                with self.assertRaises(checks.CheckFailed):
+                    checks.terminal_held(PI)
+
+    def test_a_second_terminal_accepted_fails_with_the_first_closed(self):
+        self.second = None
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.terminal_held(PI)
+        self.assertIn("a second Terminal was accepted", str(raised.exception))
+        self.assertTrue(self.session.closed)
+
+    def test_a_size_that_does_not_follow_the_resize_fails_with_the_session_closed(self):
+        self.session.missing = checks.TERMINAL_SIZE_ANSWER % (checks.TERMINAL_RESIZED_ROWS,
+                                                              checks.TERMINAL_RESIZED_COLUMNS)
+        with self.assertRaises(terminal_client.TerminalFault):
+            checks.terminal_held(PI)
+        self.assertTrue(self.session.closed)
+
+    def test_logout_closing_otherwise_fails(self):
+        self.session.code = 1000
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.terminal_held(PI)
+        self.assertIn("rather than 1001", str(raised.exception))
+
+    def test_an_end_the_log_does_not_name_fails(self):
+        self.session.on_logout = lambda: None
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.terminal_held(PI)
+        self.assertIn("terminal ended 1001", str(raised.exception))
+
+    def test_without_ethernet_the_admin_offers_none_and_refuses_one(self):
+        self.offered = False
+        self.second = checks.REASON_NOT_FOUND
+        self.assertIn(checks.REASON_NOT_FOUND, checks.no_terminal(PI))
+        for name, value in (("offered", True), ("offered", None), ("second", None),
+                            ("second", checks.REASON_TOO_MANY_STREAMS)):
+            with self.subTest(name=name, value=value):
+                self.offered, self.second = False, checks.REASON_NOT_FOUND
+                setattr(self, name, value)
+                with self.assertRaises(checks.CheckFailed):
+                    checks.no_terminal(PI)
+
+
+class TerminalRefusalTest(unittest.TestCase):
+    """A Terminal's refusal is the reason the admin's body names, and a Terminal it accepts is closed at once."""
+
+    def test_the_refusal_is_the_reason_the_admin_names_and_an_accepted_terminal_is_closed(self):
+        session = FakeTerminal(checks.TERMINAL_CLOSE_GOING_AWAY, lambda: None)
+
+        def refused(host, origin=None):
+            raise testloop.Refused("GET", terminal_client.TERMINAL_PATH, 403,
+                                   json.dumps({"reason": checks.REASON_ANOTHER_ORIGIN}))
+
+        with unittest.mock.patch.object(checks, "terminal_opened", refused):
+            self.assertEqual(checks.terminal_refusal(PI, checks.FOREIGN_ORIGIN), checks.REASON_ANOTHER_ORIGIN)
+        with unittest.mock.patch.object(checks, "terminal_opened", lambda host, origin=None: session):
+            self.assertIsNone(checks.terminal_refusal(PI))
+        self.assertTrue(session.closed)
+
+
+class TerminalCheckTest(unittest.TestCase):
+    """The terminal check checks the Terminal with previous.cfg's Ethernet as it is and then turned, and starts the Pi
+    with the file it had afterwards, also where a step failed. The Pi is played by stand-ins: CONFIG is previous.cfg,
+    a start with a file (checks.config_started()) puts it there, and each state's check notes the switch in STATES."""
+
+    def setUp(self):
+        self.config = ETHERNET_ON_CONFIG
+        self.started = []
+        self.states = []
+        self.failing = None
+        for module, name, value in ((testloop, "status", lambda host: {"commit": KERNEL_COMMIT}),
+                                    (checks, "wait_for_workspace", lambda host, who: None),
+                                    (testloop, "request", lambda host, path: self.config),
+                                    (checks, "config_started", self.start),
+                                    (checks, "terminal_state", self.state),
+                                    (checks, "note", lambda text: None)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def start(self, host, who, commit, config):
+        """checks.config_started(): the Pi runs COMMIT with CONFIG."""
+        self.assertEqual(commit, KERNEL_COMMIT)
+        self.started.append(config)
+        self.config = config
+
+    def state(self, host, connected):
+        """checks.terminal_state(): notes CONNECTED, which has to be what previous.cfg says, and fails where FAILING."""
+        self.assertEqual(connected, checks.ethernet_connected(self.config))
+        self.states.append(connected)
+        if connected == self.failing:
+            raise checks.CheckFailed("the Terminal did not hold")
+        return "held %s" % connected
+
+    def test_both_states_are_checked_and_previous_cfg_ends_as_it_was(self):
+        for original, states in ((ETHERNET_ON_CONFIG, [True, False]), (ETHERNET_OFF_CONFIG, [False, True])):
+            with self.subTest(states=states):
+                self.setUp()
+                self.config = original
+                text = checks.check_terminal(PI, SESSION)
+                self.assertEqual(text, "held %s; held %s" % tuple(states))
+                self.assertEqual(self.states, states)
+                self.assertEqual(self.started, [checks.with_ethernet(original, states[1]), original])
+
+    def test_a_turned_state_that_fails_puts_previous_cfg_back(self):
+        self.failing = False
+        with self.assertRaises(checks.CheckFailed):
+            checks.check_terminal(PI, SESSION)
+        self.assertEqual(self.started, [ETHERNET_OFF_CONFIG, ETHERNET_ON_CONFIG])
+
+    def test_a_first_state_that_fails_changes_nothing(self):
+        self.failing = True
+        with self.assertRaises(checks.CheckFailed):
+            checks.check_terminal(PI, SESSION)
+        self.assertEqual(self.started, [])
+
+    def test_a_previous_cfg_that_reads_back_otherwise_fails(self):
+        def start(host, who, commit, config):
+            self.config = config + b"\n"
+
+        with unittest.mock.patch.object(checks, "config_started", start), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_terminal(PI, SESSION)
+        self.assertIn("reads back otherwise", str(raised.exception))
 
 
 if __name__ == "__main__":

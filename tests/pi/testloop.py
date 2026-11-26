@@ -364,6 +364,9 @@ SESSION_COOKIE_FIELD = "Set-Cookie"
 # password and whether the request's session holds (SIGNED_IN_MEMBER), and
 # POST signs in with the password its body names. Neither needs a session.
 SESSION_ROUTE = "/api/session"
+# The admin's route that signs out (kPathSessionEnd in interface/admin-frame/frame.cpp): POST ends the session the
+# request carries (AccessRoutes::SignOut() in interface/admin-frame/access_routes.cpp), and every Terminal it opened.
+SESSION_END_ROUTE = "/api/session/end"
 # The member of GET SESSION_ROUTE's answer that says whether the session the
 # request carries holds, true or false (kKeySignedIn in
 # interface/admin-frame/access_routes.cpp).
@@ -724,7 +727,7 @@ def session(host):
     the admin refuses the password; it is not tried twice, since the admin
     locks a source out that guesses wrong too often."""
     if host not in SESSIONS:
-        SESSIONS[host] = sign_in(host, PASSWORDS.get(host) or admin_password())
+        SESSIONS[host] = another_session(host)
     return SESSIONS[host]
 
 
@@ -754,6 +757,18 @@ def claim_code(host):
             if refused.reason != REASON_NO_CLAIM_CODE or time.monotonic() >= deadline:
                 raise
         time.sleep(CLAIM_CODE_POLL_SECONDS)
+
+
+def another_session(host):
+    """A new session on HOST as a Cookie header, signed in with the password session() signs in with, and not kept in
+    SESSIONS, so that ending it leaves session() signed in. Raises Refused where the admin refuses the password."""
+    return sign_in(host, PASSWORDS.get(host) or admin_password())
+
+
+def sign_out(host, cookie):
+    """Ends the session COOKIE, a Cookie header, on HOST (SESSION_END_ROUTE). The request is sent once, since the
+    session it carries ends with it."""
+    exchange(host, SESSION_END_ROUTE, b"", "POST", repeatable=False, headers={"Cookie": cookie})
 
 
 def claim(host):

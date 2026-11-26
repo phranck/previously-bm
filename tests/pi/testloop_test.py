@@ -364,7 +364,8 @@ class StandInAdmin:
     claimed and whether the request's session holds. POST /api/password takes
     the claim code on a machine that is not claimed, and a session on one that
     is, whose sessions it then all ends, as the admin does; either way the
-    body's password becomes PASSWORD and a new session is handed out. CALLS
+    body's password becomes PASSWORD and a new session is handed out. POST
+    /api/session/end ends the request's session alone. CALLS
     lists what it was asked, as (method, path, body, Origin, Cookie). BODIES
     maps a route's path without its query to the body it answers a signed-in
     request with; every other route answers "ok". A machine that is not
@@ -415,6 +416,9 @@ class StandInAdmin:
                 elif self.path == CLAIM_CODE_ROUTE and not server.claimed and server.hidden:
                     server.hidden -= 1
                     self.refuse(NOT_FOUND, testloop.REASON_NO_CLAIM_CODE)
+                elif self.path == testloop.SESSION_END_ROUTE:
+                    server.sessions.discard(cookie)
+                    self.answer(200, b'{"ok":true}')
                 elif self.path == CLAIM_CODE_ROUTE and not server.claimed:
                     self.answer(200, json.dumps({"code": CLAIM_CODE}).encode("utf-8"))
                 elif self.path == "/api/password":
@@ -808,6 +812,18 @@ class PasswordTest(Quick):
             self.assertTrue(testloop.signed_in(admin.host, cookie))
             self.assertEqual(testloop.SESSIONS, {})
             self.assertEqual(json.loads(admin.calls[0][2]), {"password": PASSWORD})
+
+    def test_signing_out_another_session_leaves_the_kept_one_signed_in(self):
+        with StandInAdmin() as admin:
+            kept = testloop.session(admin.host)
+            another = testloop.another_session(admin.host)
+            self.assertNotEqual(another, kept)
+            self.assertEqual(testloop.SESSIONS, {admin.host: kept})
+            testloop.sign_out(admin.host, another)
+            self.assertFalse(testloop.signed_in(admin.host, another))
+            self.assertTrue(testloop.signed_in(admin.host, kept))
+            ends = [call for call in admin.calls if call[1] == testloop.SESSION_END_ROUTE]
+            self.assertEqual([(call[0], call[4]) for call in ends], [("POST", another.partition("=")[2])])
 
     def test_a_wrong_password_is_refused_and_told_apart_from_the_right_one(self):
         with StandInAdmin() as admin:

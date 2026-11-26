@@ -113,7 +113,8 @@ the Pi up to four times and leaves its admin off for five minutes.
                the other way: with it on, another page's Terminal and a
                second one at once are refused, and one signs in as me, runs a
                command, reports its size before and after a resize, and closes
-               with 1001 on logout; with it off, the status offers none and
+               with 1001 on logout, and one whose session signs out closes
+               with 1008 within a second; with it off, the status offers none and
                the route answers request.not-found; previous.cfg is then put
                back and the Pi started with it, also where a step failed
     software-download
@@ -1129,6 +1130,13 @@ TERMINAL_TOKEN_BYTES = 4
 # TERMINAL_CLOSE_GOING_AWAY (kCloseGoingAway in interface/admin-http/websocket_frame.hpp): `logout`, `1001`.
 TERMINAL_LOGOUT = b"logout\r"
 TERMINAL_CLOSE_GOING_AWAY = 1001
+# The code the admin closes a Terminal with once the session that opened it ended, by a sign-out or a new password
+# (kClosePolicy in interface/admin-http/websocket_frame.hpp, TerminalRoutes::Tick() in
+# interface/admin-terminal/terminal_routes.cpp): `1008`.
+TERMINAL_CLOSE_POLICY = 1008
+# The seconds within which a sign-out has to close the Terminal its session opened, counted from the admin's answer
+# to it: `1`, as docs/guide.md promises it.
+TERMINAL_SIGN_OUT_SECONDS = 1
 # The line the admin logs once a Terminal ended, after the client's address (kLogEnded in
 # interface/admin-terminal/terminal_channel.cpp): `terminal ended 1001`.
 TERMINAL_ENDED_LINE = "terminal ended %d"
@@ -3641,12 +3649,13 @@ def terminal_offered(host):
     return testloop.status(host).get(CAPABILITIES_MEMBER, {}).get(TERMINAL_CAPABILITY)
 
 
-def terminal_opened(host, origin=None):
-    """A Terminal on HOST's admin (terminal_client.open_session()) with the lease's session cookie and ORIGIN, the
-    admin's own page where None, within TERMINAL_OPEN_SECONDS. Raises what open_session() raises."""
+def terminal_opened(host, origin=None, cookie=None):
+    """A Terminal on HOST's admin (terminal_client.open_session()) with the session COOKIE, a Cookie header, the
+    lease's session (testloop.session()) where None, and ORIGIN, the admin's own page where None, within
+    TERMINAL_OPEN_SECONDS. Raises what open_session() raises."""
     address, port = testloop.answering_address(host)
     page = origin or "http://" + testloop.answering(host)
-    return terminal_client.open_session(address, port, testloop.session(host), page, TERMINAL_OPEN_SECONDS)
+    return terminal_client.open_session(address, port, cookie or testloop.session(host), page, TERMINAL_OPEN_SECONDS)
 
 
 def terminal_refusal(host, origin=None):
@@ -3737,10 +3746,39 @@ def terminal_held(host):
                TERMINAL_CLOSE_GOING_AWAY))
 
 
+def terminal_signed_out(host):
+    """Checks that a sign-out ends the Terminal its session opened. A session of its own (testloop.another_session()),
+    so that the lease's stays signed in, opens a Terminal that signs in as TERMINAL_LOGIN up to csh's prompt
+    (TERMINAL_PROMPT_END). Once the admin has answered that session's sign-out (testloop.sign_out()), the Terminal has
+    to close with TERMINAL_CLOSE_POLICY within TERMINAL_SIGN_OUT_SECONDS. The session is closed from this side in any
+    case. Returns a clause saying how long the close took, and raises CheckFailed or terminal_client.TerminalFault
+    where a step does not hold."""
+    cookie = testloop.another_session(host)
+    session = terminal_opened(host, cookie=cookie)
+    try:
+        session.greet(TERMINAL_LOGIN, TERMINAL_ROWS, TERMINAL_COLUMNS)
+        session.wait_for(TERMINAL_PROMPT_END, TERMINAL_LOGIN_SECONDS)
+        testloop.sign_out(host, cookie)
+        signed_out = time.monotonic()
+        try:
+            code = session.wait_for_close(TERMINAL_SIGN_OUT_SECONDS)
+        except testloop.NoAnswer as failure:
+            raise CheckFailed("the Terminal stayed open for %d s after its session signed out (%s)"
+                              % (TERMINAL_SIGN_OUT_SECONDS, failure)) from failure
+        took = time.monotonic() - signed_out
+    finally:
+        session.close()
+    if code != TERMINAL_CLOSE_POLICY:
+        raise CheckFailed("signing out closed the Terminal with %d rather than %d" % (code, TERMINAL_CLOSE_POLICY))
+    return "signing out closed its Terminal with %d after %.2f s" % (TERMINAL_CLOSE_POLICY, took)
+
+
 def terminal_state(host, connected):
-    """Checks HOST's Terminal as previous.cfg's Ethernet switch, CONNECTED, makes it: terminal_held() where on,
-    no_terminal() where off. Returns their clause."""
-    return terminal_held(host) if connected else no_terminal(host)
+    """Checks HOST's Terminal as previous.cfg's Ethernet switch, CONNECTED, makes it: terminal_held() and then
+    terminal_signed_out() where on, no_terminal() where off. Returns their clauses."""
+    if not connected:
+        return no_terminal(host)
+    return "%s; %s" % (terminal_held(host), terminal_signed_out(host))
 
 
 def config_started(host, who, commit, config):
@@ -3759,7 +3797,8 @@ def config_started(host, who, commit, config):
 def check_terminal(host, who):
     """The admin's Terminal, a Telnet session to the NeXT over SLiRP (GET terminal_client.TERMINAL_PATH), checked with
     the NeXT's Ethernet as previous.cfg has it and then with the switch turned the other way (with_ethernet()). With it
-    on, the Terminal has to sign in and work (terminal_held()); with it off, the admin must offer none (no_terminal()).
+    on, the Terminal has to sign in and work (terminal_held()) and end with its session's sign-out
+    (terminal_signed_out()); with it off, the admin must offer none (no_terminal()).
     previous.cfg is put back afterwards and the Pi started with it (config_started()), also where a step failed, and
     read back. The NeXT has to show its Workspace at the start.
 

@@ -4855,6 +4855,77 @@ class TerminalRefusalTest(unittest.TestCase):
         self.assertTrue(session.closed)
 
 
+# The session testloop.another_session() hands out in TerminalSignedOutTest, as a Cookie header.
+ANOTHER_COOKIE = "prvsly_session=another"
+
+
+class TerminalSignedOutTest(unittest.TestCase):
+    """A sign-out has to close the Terminal its own session opened with 1008 in time. The admin is played by stand-ins:
+    testloop.another_session() hands out ANOTHER_COOKIE, the Terminal opened with it is SESSION, which closes with CODE
+    only once testloop.sign_out() noted a cookie in SIGNED_OUT and never where STAYS_OPEN, and OPENED_WITH notes the
+    cookies Terminals opened with."""
+
+    def setUp(self):
+        self.signed_out = []
+        self.opened_with = []
+        self.code = checks.TERMINAL_CLOSE_POLICY
+        self.stays_open = False
+        self.session = FakeTerminal(self.code, lambda: None)
+        self.session.wait_for_close = self.closes
+        for module, name, value in ((testloop, "another_session", lambda host: ANOTHER_COOKIE),
+                                    (testloop, "sign_out", lambda host, cookie: self.signed_out.append(cookie)),
+                                    (checks, "terminal_opened", self.opened)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def opened(self, host, origin=None, cookie=None):
+        """checks.terminal_opened(): notes COOKIE in OPENED_WITH and returns SESSION."""
+        self.opened_with.append(cookie)
+        return self.session
+
+    def closes(self, seconds):
+        """TerminalSession.wait_for_close(): CODE once a session signed out, and no answer before or where STAYS_OPEN."""
+        if self.stays_open or not self.signed_out:
+            raise testloop.NoAnswer("the Terminal sent nothing more in time")
+        return self.code
+
+    def test_the_sign_out_of_its_own_session_closes_the_terminal(self):
+        text = checks.terminal_signed_out(PI)
+        self.assertIn("closed its Terminal with 1008", text)
+        self.assertEqual(self.opened_with, [ANOTHER_COOKIE])
+        self.assertEqual(self.signed_out, [ANOTHER_COOKIE])
+        self.assertEqual(self.session.greeting, (checks.TERMINAL_LOGIN, checks.TERMINAL_ROWS, checks.TERMINAL_COLUMNS))
+        self.assertTrue(self.session.closed)
+
+    def test_another_code_fails(self):
+        self.code = checks.TERMINAL_CLOSE_GOING_AWAY
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.terminal_signed_out(PI)
+        self.assertIn("rather than 1008", str(raised.exception))
+
+    def test_a_terminal_that_stays_open_fails_with_the_session_closed(self):
+        self.stays_open = True
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.terminal_signed_out(PI)
+        self.assertIn("stayed open", str(raised.exception))
+        self.assertTrue(self.session.closed)
+
+
+class TerminalStateTest(unittest.TestCase):
+    """With Ethernet on, the Terminal is checked to hold and then to end with a sign-out; with it off, to be absent."""
+
+    def test_each_state_runs_its_checks(self):
+        for module, name, value in ((checks, "terminal_held", lambda host: "held"),
+                                    (checks, "terminal_signed_out", lambda host: "signed out"),
+                                    (checks, "no_terminal", lambda host: "none")):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+        self.assertEqual(checks.terminal_state(PI, True), "held; signed out")
+        self.assertEqual(checks.terminal_state(PI, False), "none")
+
+
 class TerminalCheckTest(unittest.TestCase):
     """The terminal check checks the Terminal with previous.cfg's Ethernet as it is and then turned, and starts the Pi
     with the file it had afterwards, also where a step failed. The Pi is played by stand-ins: CONFIG is previous.cfg,

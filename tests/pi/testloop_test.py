@@ -611,8 +611,7 @@ class RequestTest(Quick):
         self.assertIn("2 request attempts, 1 cut short", record.summary())
 
     def test_an_attempt_waits_longest_where_its_pieces_lie_furthest_apart(self):
-        """The longest wait counts from the head, and the end from the last piece, so a body the admin gave up on at its
-        write deadline shows that deadline after its last piece."""
+        """The longest wait counts from the head, and the end from the last piece."""
         times = iter(RECORDED_TIMES)
         clock = unittest.mock.Mock(monotonic=lambda: next(times))
         with unittest.mock.patch.object(testloop, "time", clock):

@@ -148,14 +148,16 @@ void Server::Abandon(std::size_t slot, std::string_view cause) {
 }
 
 Server::SendResult Server::SendPending(Client &client, double now) {
-  // One piece a step, because the connection reads the next piece of a body
+  // One wire a step, because the connection reads the next piece of a body
   // into the wire as soon as one is out, and Circle's socket on the Pi takes
   // every piece while its queue drains as fast as the LAN acknowledges. A loop
   // to the end of the body sends a screenshot of 2.8 MB in one step of 7.7 s,
-  // and every other client waits that long for its answer and gives up.
+  // and every other client waits that long for its answer and gives up. The
+  // wire goes to the socket in calls of `kSendPieceBytes`, so each piece the
+  // client acknowledges lets the next one in and moves the write deadline on.
   std::size_t left = client.connection->Pending().size();
   while (left > 0) {
-    const Transfer sent = client.peer->Send(client.connection->Pending().first(left));
+    const Transfer sent = client.peer->Send(client.connection->Pending().first(std::min(left, kSendPieceBytes)));
     if (sent.broken) {
       return SendResult::kBroken;
     }

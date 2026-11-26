@@ -36,6 +36,22 @@ namespace prvsly::admin {
 /// The seconds the server waits for the client to close its end after an answer that restarts the machine or switches it off, before the machine acts anyway: `2`.
 inline constexpr double kPowerPeerSeconds = 2.0;
 
+/**
+ * @brief The most bytes the server hands a socket in one `Peer::Send()`: `1460`, the payload of one TCP segment on an Ethernet or a Wi-Fi link.
+ *
+ * Circle's socket on a Pi takes a call's bytes whole while fewer than 64 KiB
+ * of what it took wait for the client's acknowledgement, and none otherwise
+ * (`TCP_CONFIG_TX_THRESHOLD` and `CTCPConnection::GetStatus()` in Circle's
+ * `lib/net/tcpconnection.cpp`). A call of the whole wire (`kWireBytesMax`)
+ * would then go in only once the client had acknowledged up to 64 KiB, which a
+ * Pi's Wi-Fi carries in more than `kWriteSeconds`, and the connection's write
+ * deadline (`Connection::Sent()`) would end an answer the client is still
+ * taking. With pieces of one segment, the socket takes the next piece as soon
+ * as the client acknowledges one, so the deadline passes only when the client
+ * takes nothing.
+ */
+inline constexpr std::size_t kSendPieceBytes = 1460;
+
 /// The bytes the server reads and drops at a time from a client it waits on to close: `64`.
 inline constexpr std::size_t kLingerReadBytes = 64;
 

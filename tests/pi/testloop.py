@@ -586,9 +586,9 @@ class AnswerAttempt:
 
     def tail_seconds(self):
         """The seconds from the last piece, or from the head where no piece came, to the end; None while the attempt
-        runs or where no head came. About the admin's write deadline (kWriteSeconds in
-        interface/admin-frame/connection.hpp) where the admin gave up on a client that took nothing, and close to
-        `0` where the connection broke at once."""
+        runs or where no head came. It is how long the client waited after its last byte, not how long the admin
+        waited: a Pi's socket still sends what it queued after the admin ends the connection, so the cause of a cut
+        is the Pi's log line for it (kCutBefore in interface/admin-frame/request_log.cpp)."""
         if self.ended_seconds is None or self.head_seconds is None:
             return None
         return self.ended_seconds - (self.pieces[-1][1] if self.pieces else self.head_seconds)

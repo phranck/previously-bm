@@ -74,6 +74,8 @@ constexpr std::string_view kGetStream = "GET /api/test/stream HTTP/1.1\r\nHost: 
 constexpr std::string_view kRetryLine = "retry: 2000\n\n";  // the first bytes of every stream's body
 constexpr double kLongAfter = 3600.0;                       // far past every deadline that has an end
 constexpr std::size_t kBrowserConnectionsPerHost = 6;       // what Chromium and Firefox open to one host for a page load, all at once
+/// The bytes a slow client acknowledges a step (`kStep`, a second): `3276`, so a whole wire takes twice the write deadline. A Pi on Wi-Fi carried 5 KB to 13 KB a second to the wifi check.
+constexpr std::size_t kSlowClientBytesPerStep = prvsly::admin::kWireBytesMax / static_cast<std::size_t>(2 * kWriteSeconds);
 
 /** @brief A line of the log, and how many times the machine had acted on a power request when it was written. */
 struct LoggedLine {
@@ -121,6 +123,8 @@ struct Script {
   std::string outgoing;                 ///< The bytes the server sent.
   std::size_t send_limit = kNoLimit;    ///< The most bytes the socket takes in all, then it takes none; no limit by default.
   bool hangs_up = false;                ///< Whether the client closes its end once everything it sent is read; `false` by default.
+  std::size_t queue_limit = kNoLimit;   ///< Whether the socket queues as Circle's does on a Pi: while fewer than this many bytes wait for the client's acknowledgement (`unacknowledged`), it takes a call's bytes whole, and otherwise none. No limit by default, and then the socket takes what `send_limit` and `kSendAtATime` allow.
+  std::size_t unacknowledged = 0;       ///< The bytes the socket took that the client has not acknowledged, for a socket with a `queue_limit`; the test lowers it as the client acknowledges. `0` by default.
   bool send_fails = false;              ///< Whether sending fails; `false` by default.
   bool finished = false;                ///< Whether the server ended the connection politely.
   bool destroyed = false;               ///< Whether the socket was closed.
@@ -148,10 +152,18 @@ public:
     return {.bytes = count, .broken = false};
   }
 
-  /** @brief Takes what the script allows. @param data What the server sends. @return What was taken, or broken. */
+  /** @brief Takes what the script allows: with a `queue_limit`, the whole call while the client has acknowledged enough, as Circle's socket does. @param data What the server sends. @return What was taken, or broken. */
   [[nodiscard]] Transfer Send(std::span<const char> data) override {
     if (m_pScript->send_fails) {
       return {.bytes = 0, .broken = true};
+    }
+    if (m_pScript->queue_limit != kNoLimit) {
+      if (m_pScript->unacknowledged >= m_pScript->queue_limit) {
+        return {};
+      }
+      m_pScript->outgoing.append(data.data(), data.size());
+      m_pScript->unacknowledged += data.size();
+      return {.bytes = data.size(), .broken = false};
     }
     const std::size_t room = m_pScript->send_limit - std::min(m_pScript->send_limit, m_pScript->outgoing.size());
     const std::size_t count = std::min({data.size(), room, kSendAtATime});
@@ -306,6 +318,22 @@ void TestAnAnswerCutAtTheWriteDeadlineIsLogged() {
   Check(client.destroyed, kName, "a body the socket stops taking ends at the write deadline");
   Check(bench.log.Holding(BigCutStart() + std::to_string(kFewBytes) + " of ") == 1 && bench.log.Holding(std::string(" bytes: ") + std::string(kCutByDeadline)) == 1, kName,
         "and the log says once how many of its bytes went, and that the client took nothing within the deadline");
+}
+
+void TestASlowClientThatKeepsTakingIsNotCut() {
+  Script client{.incoming = GetBig(), .queue_limit = prvsly::admin::kWireBytesMax};
+  Bench bench;
+  bench.stack.Connect(client);
+  bench.server.Accept(kStart);
+  double now = kStart;
+  while (!client.destroyed && !IsTheBigBody(ReadReply(client.outgoing).body) && now < kStart + kLongAfter) {
+    bench.server.Serve(now);
+    client.unacknowledged -= std::min(client.unacknowledged, kSlowClientBytesPerStep);
+    now += kStep;
+  }
+  Check(IsTheBigBody(ReadReply(client.outgoing).body) && !client.destroyed, kName,
+        "a client that acknowledges the body more slowly than a wire in the write deadline, but some of it every second, gets it whole from a socket that queues as Circle's does");
+  Check(bench.log.Holding("cut short") == 0, kName, "and the answer is not logged as cut");
 }
 
 void TestAnAnswerCutByABrokenSendIsLogged() {
@@ -560,6 +588,7 @@ int main() {
   TestALargeBodyLeavesTheOtherClientsTheirTurn();
   TestASocketThatTakesNothingEndsAtTheWriteDeadline();
   TestAnAnswerCutAtTheWriteDeadlineIsLogged();
+  TestASlowClientThatKeepsTakingIsNotCut();
   TestAnAnswerCutByABrokenSendIsLogged();
   TestAnAnswerWhoseSourceGivesOutIsLogged();
   TestAWholeAnswerIsNotLoggedAsCut();

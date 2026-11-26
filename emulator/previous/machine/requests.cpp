@@ -237,13 +237,35 @@ bool TakeRaised(std::atomic<bool> &flag) { return flag.exchange(false, std::memo
 bool Raised(const std::atomic<bool> &flag) { return flag.load(std::memory_order_acquire); }
 
 /**
+ * @brief Writes one SCSI drive: its image, its kind, whether a disk is in it,
+ *        and its write protection. Every drive request and the start from a
+ *        disk image write a drive here.
+ *
+ * @param disk The drive, in the settings the request changes.
+ * @param path Its image, up to `kPathBytes` less one characters; empty for
+ *        no disk, which leaves the drive without one.
+ * @param device What it is to be, Previous's `SCSI_DEVTYPE`.
+ * @param write_protected `PRVSLY_DRIVE_KEEP_PROTECTION` keeps the drive's
+ *        protection as it is, `0` makes it writable, and `1` write protects it.
+ */
+void WriteDrive(SCSIDISK &disk, const char *path, SCSI_DEVTYPE device, int write_protected) {  // NOLINT(bugprone-easily-swappable-parameters): the drive's kind, then its protection
+  prvsly::CopyText(path, disk.szImageName);
+  disk.nDeviceType = device;
+  disk.bDiskInserted = path[0] != '\0';
+  if (write_protected != PRVSLY_DRIVE_KEEP_PROTECTION) {
+    disk.bWriteProtected = write_protected != 0;
+  }
+}
+
+/**
  * @brief Starts the NeXT again from a disk image, as its first SCSI hard disk.
  *
- * Previous's first SCSI target becomes a hard disk with the image inserted,
- * the NeXT boots from SCSI, and the settings, those held for the NeXT's next
- * start where there are any (`prvsly::machine::TakeHeldSettings()`), are
- * applied with a restart and saved in `previous.cfg`. The log hears
- * `"the NeXT starts again from "` and the path.
+ * Previous's first SCSI target becomes a hard disk with the image inserted
+ * and its write protection kept (`WriteDrive()`). The NeXT boots from SCSI,
+ * and the settings, those held for the NeXT's next start where there are any
+ * (`prvsly::machine::TakeHeldSettings()`), are applied with a restart and
+ * saved in `previous.cfg`. The log hears `"the NeXT starts again from "` and
+ * the path.
  *
  * @param path The image, as the request gave it.
  */
@@ -253,10 +275,7 @@ void StartFrom(const char *path) {
   prvsly_log(line.CString());
   prvsly_next_settings_begin();
   static_cast<void>(prvsly::machine::TakeHeldSettings());  // this start is the one they wait for
-  SCSIDISK &disk = ConfigureParams.SCSI.target[prvsly::next::kStartTarget];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the first disk
-  prvsly::CopyText(path, disk.szImageName);
-  disk.nDeviceType = SD_HARDDISK;
-  disk.bDiskInserted = true;
+  WriteDrive(ConfigureParams.SCSI.target[prvsly::next::kStartTarget], path, SD_HARDDISK, PRVSLY_DRIVE_KEEP_PROTECTION);  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the first disk
   ConfigureParams.Boot.nBootDevice = BOOT_SCSI;
   prvsly_next_settings_apply(1);
 }
@@ -275,13 +294,8 @@ void SetDrive(const DriveRequest &request) {
   prvsly::TextLine line;
   line << "the NeXT's SCSI drive " << request.slot << " is set for its next start";
   prvsly_log(line.CString());
-  SCSIDISK &disk = prvsly::machine::NextStartSettings().SCSI.target[request.slot];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the slot checked as it was asked
-  prvsly::CopyText(request.path.data(), disk.szImageName);
-  disk.nDeviceType = request.device;
-  disk.bDiskInserted = request.path.front() != '\0';
-  if (request.write_protected != PRVSLY_DRIVE_KEEP_PROTECTION) {
-    disk.bWriteProtected = request.write_protected != 0;
-  }
+  WriteDrive(prvsly::machine::NextStartSettings().SCSI.target[request.slot], request.path.data(), request.device,  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the slot checked as it was asked
+             request.write_protected);
   prvsly::machine::NoteSettingsChanged();
   prvsly::machine::SaveSettingsIfChanged();
 }

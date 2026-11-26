@@ -137,6 +137,14 @@ $(PROGRAM_RUNS): run/%: %
 $(PYTHON_RUNS): python/%:
 	@$(call run_logged,$*,python3 $*)
 
+# The profiler's Python tests read the recording that core/profiler/recording_fixture_test writes, and each one
+# builds that program with its own make (FIXTURE in tests/pi/profiler_recording_test.py names the same path). Under
+# -jN they would link it at the same moment, so it is built here once, before any of them starts.
+PROFILER_FIXTURE := $(OUT)/core/profiler/recording_fixture_test
+PROFILER_FIXTURE_RUNS := $(addprefix python/tests/pi/,profiler_recording_test.py profiler_summary_test.py \
+	profiler_test.py profiler_trace_test.py)
+$(PROFILER_FIXTURE_RUNS): $(PROFILER_FIXTURE)
+
 depends:
 	@python3 scripts/gates/depends.py
 

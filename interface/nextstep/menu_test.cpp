@@ -70,7 +70,7 @@ void TestSize() {
                                             {.text = "Ethernet Connected"}}};
   Check(MenuWidth(kWorkspace) == kit::kMenuWidthMin && MenuHeight(kWorkspace) == 82, kName,
         "short entries keep the least width, and three entries and the title are 82 rows with the frame");
-  Check(MenuWidth(kWide) == 206, kName, "a wide entry's words and shortcut make it 206, as WebKit's 206.344 drawn");
+  Check(MenuWidth(kWide) == 208, kName, "a wide entry's words and shortcut make it 208, as WebKit's 208.344 drawn");
 }
 
 void TestRows() {

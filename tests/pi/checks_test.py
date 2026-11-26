@@ -3808,15 +3808,20 @@ class ListedFilesCheckTest(unittest.TestCase):
 
     # The cookie the stand-in admin takes as signed in.
     COOKIE = "prvsly_session=listed-files-test"
+    # The most a request's body may hold before the admin's frame refuses it: `65536` bytes, 64 KiB (kBodyBytesMax in
+    # interface/admin-frame/request.hpp).
+    FRAME_BODY_BYTES_MAX = 64 * 1024
 
     def setUp(self):
         """Stands in for the admin's file routes as next4 answers them: self.files holds the card's files by entry,
         self.given the name a download gives an entry where it is not the one the check wants, self.download_post the
-        refusal of a POST to an entry that takes no upload, and self.failing_upload the entry whose upload with
-        checks.UPLOAD_MARK gets no answer. Every upload is recorded in self.uploads."""
+        refusal of a POST to an entry that takes no upload, self.frame_refusal the refusal of a body above
+        FRAME_BODY_BYTES_MAX, and self.failing_upload the entry whose upload with checks.UPLOAD_MARK gets no answer.
+        Every upload is recorded in self.uploads."""
         self.files = self.originals()
         self.given = {}
         self.download_post = (http.HTTPStatus.NOT_FOUND, checks.REASON_NOT_FOUND)
+        self.frame_refusal = (http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE, checks.REASON_TOO_LARGE)
         self.failing_upload = None
         self.uploads = []
         names = dict(checks.LISTED_UPLOADS + checks.LISTED_DOWNLOADS)
@@ -3828,6 +3833,8 @@ class ListedFilesCheckTest(unittest.TestCase):
         def exchange(host, path, data=None, method="GET", headers=None, **options):
             if (headers or {}).get("Cookie") != self.COOKIE:
                 refuse(method, path, http.HTTPStatus.FORBIDDEN, testloop.REASON_PASSWORD_REQUIRED)
+            if data is not None and len(data) > self.FRAME_BODY_BYTES_MAX:
+                refuse(method, path, *self.frame_refusal)
             name = path[len(checks.LISTED_FILE_ROUTE_PREFIX):]
             if not path.startswith(checks.LISTED_FILE_ROUTE_PREFIX) or name not in names:
                 refuse(method, path, http.HTTPStatus.NOT_FOUND, checks.REASON_NOT_FOUND)
@@ -3886,6 +3893,11 @@ class ListedFilesCheckTest(unittest.TestCase):
         for name, _ in checks.LISTED_DOWNLOADS:
             self.assertIn("an empty POST /api/file/%s got 400 request.unreadable, not 404 request.not-found" % name,
                           message)
+
+    def test_a_whole_rom_post_refused_without_the_frames_reason_fails(self):
+        self.frame_refusal = (http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "")
+        self.assertIn("POST /api/file/dimension-rom of 131072 bytes got 413 , not 413 request.too-large",
+                      self.failure())
 
     def test_every_file_goes_back_where_an_upload_gets_no_answer(self):
         self.failing_upload = "wifi"

@@ -951,6 +951,13 @@ SETTINGS_ENTRY = "settings"
 # The largest upload the settings file takes: `10919` bytes, the most the kernel reads of it (kSettingsFileBytesMax in
 # core/settings/settings_table.hpp); one byte more is refused with HTTPStatus.REQUEST_ENTITY_TOO_LARGE.
 SETTINGS_UPLOAD_BYTES_MAX = 10919
+# The entry of the NeXTdimension ROM, whose POST the listed-files check sends a whole ROM's size to.
+DIMENSION_ROM_ENTRY = "dimension-rom"
+# The size of the NeXTdimension ROM: `131072` bytes, 128 KiB (kDimensionRomBytes in
+# interface/admin-listed-files/listed_files.hpp). A POST of it to DIMENSION_ROM_ENTRY is refused with
+# HTTPStatus.REQUEST_ENTITY_TOO_LARGE and REASON_TOO_LARGE by the admin's frame, as it is above the 64 KiB any request's
+# body may hold (kBodyBytesMax in interface/admin-frame/request.hpp).
+DIMENSION_ROM_BYTES = 128 * 1024
 # What the listed-files check fills an upload above SETTINGS_UPLOAD_BYTES_MAX with: `#`, which begins a comment in the
 # settings file, so even an upload the admin wrongly took would leave a file the kernel reads as empty until the check
 # puts the Pi's own file back.
@@ -2594,10 +2601,12 @@ def check_listed_files(host):
     - an upload of the settings file that is empty is refused with HTTPStatus.BAD_REQUEST and REASON_UNREADABLE, and one
       of one byte more than SETTINGS_UPLOAD_BYTES_MAX with HTTPStatus.REQUEST_ENTITY_TOO_LARGE and REASON_TOO_LARGE;
     - every name of OUTSIDE_LIST_NAMES is refused with HTTPStatus.NOT_FOUND and REASON_NOT_FOUND for GET and for an
-      empty POST, and so is an empty POST of every entry of LISTED_DOWNLOADS.
+      empty POST, and so is an empty POST of every entry of LISTED_DOWNLOADS;
+    - a POST of DIMENSION_ROM_BYTES, a whole ROM's size, to DIMENSION_ROM_ENTRY is refused with
+      HTTPStatus.REQUEST_ENTITY_TOO_LARGE and REASON_TOO_LARGE, the frame's refusal of a body above its ceiling.
 
-    Every refused upload is empty or above the settings file's ceiling, so none of them writes a file even where the
-    admin answers it wrongly. The line and the failure name entries and sizes and never a file's bytes, as the Wi-Fi
+    Every refused upload is empty, above the settings file's ceiling, or sent to an entry that takes none, so none of
+    them writes a file even where the admin answers it wrongly. The line and the failure name entries and sizes and never a file's bytes, as the Wi-Fi
     settings hold the network's password. Raises CheckFailed with every clause that did not hold, and testloop's
     errors where a download, an upload or putting a file back fails."""
     testloop.status(host)  # signs in again where the Pi started since its session was kept (testloop.request())
@@ -2647,6 +2656,11 @@ def check_listed_files(host):
     for name, _ in LISTED_DOWNLOADS:
         route = listed_route(name)
         problems.append(refusal_problem("an empty POST %s" % route, refusal(host, route, b"", "POST"), not_found))
+    dimension_rom = listed_route(DIMENSION_ROM_ENTRY)
+    whole_rom = OVERSIZED_UPLOAD_FILL * DIMENSION_ROM_BYTES
+    problems.append(refusal_problem("POST %s of %d bytes" % (dimension_rom, len(whole_rom)),
+                                    refusal(host, dimension_rom, whole_rom, "POST"),
+                                    (http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE, REASON_TOO_LARGE)))
     problems = [problem for problem in problems if problem]
     if problems:
         raise CheckFailed("; ".join(problems))

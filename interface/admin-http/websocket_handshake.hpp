@@ -25,9 +25,6 @@
 
 namespace prvsly::http {
 
-/// The status of an answer that turns the connection into a WebSocket: `101`.
-inline constexpr int kStatusSwitchingProtocols = 101;
-
 /// The value of `Upgrade` that asks for a WebSocket, in any case, and that the answer names: `websocket`.
 inline constexpr std::string_view kWebSocketUpgrade = "websocket";
 

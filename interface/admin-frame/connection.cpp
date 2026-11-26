@@ -29,6 +29,9 @@ Connection::~Connection() {
   if (m_pStream != nullptr) {
     m_pStream->Ended();
   }
+  if (m_pChannel != nullptr) {
+    m_pChannel->Ended();
+  }
   if (m_pLate != nullptr) {
     m_pLate->Dropped();
   }
@@ -69,6 +72,13 @@ void Connection::Received(std::size_t count, double now) {  // NOLINT(bugprone-e
     return;
   }
   m_nReceived += std::min(count, Space().size());
+  if (m_pChannel != nullptr) {
+    // Frames that come while the 101 or a frame of the server is still on its way wait until it is out (`Sent()`).
+    if (m_State == ConnectionState::kWebSocket) {
+      Decode(now);
+    }
+    return;
+  }
   if (m_pSink != nullptr) {
     FeedSink(now);
     return;
@@ -79,6 +89,26 @@ void Connection::Received(std::size_t count, double now) {  // NOLINT(bugprone-e
 void Connection::Pump(double now) {
   if (m_State == ConnectionState::kAwaiting) {
     AnswerLate(now);
+    return;
+  }
+  if (m_State == ConnectionState::kWebSocket) {
+    Decode(now);
+    if (m_State != ConnectionState::kWebSocket) {
+      return;
+    }
+    const ChannelOutput output = m_pChannel->Next(now, m_Payload);
+    const std::size_t bytes = std::min(output.bytes, m_Payload.size());
+    std::size_t size = 0;
+    if (bytes > 0) {
+      size = http::WriteServerFrame(http::WebSocketOpcode::kBinary, std::span<const char>(m_Payload).first(bytes), m_Wire);
+    }
+    if (output.close_code != 0) {
+      size += http::WriteCloseFrame(output.close_code, std::span(m_Wire).subspan(size));
+      m_bEnding = true;
+    }
+    if (size > 0 || m_bEnding) {
+      SendFrame(size, now);
+    }
     return;
   }
   if (m_State != ConnectionState::kStreaming) {
@@ -114,6 +144,11 @@ void Connection::Sent(std::size_t count, double now) {  // NOLINT(bugprone-easil
   }
   if (m_pStream != nullptr) {
     Enter(ConnectionState::kStreaming, kNoDeadline, now);
+    return;
+  }
+  if (m_pChannel != nullptr) {
+    Enter(ConnectionState::kWebSocket, kNoDeadline, now);
+    Decode(now);
     return;
   }
   Enter(ConnectionState::kIdle, m_Deadlines.idle, now);
@@ -175,6 +210,7 @@ void Connection::Deliver(const Answer &answer, const http::RequestHead &head, bo
   }
   ++m_nRequests;
   m_pStream = answer.Stream();
+  m_pChannel = answer.Channel();
   // A stream's head says the connection closes, which it does when the stream ends and not after the head.
   m_bEnding = m_bEnding || (answer.Closing() && m_pStream == nullptr);
   if (const std::optional<PowerAction> power = answer.PowerRequested()) {
@@ -236,7 +272,7 @@ void Connection::AnswerSink(double now) {
 }
 
 void Connection::Advance(double now) {
-  if (m_bEnding || m_pSink != nullptr || m_State == ConnectionState::kWriting || m_State == ConnectionState::kAwaiting) {
+  if (m_bEnding || m_pSink != nullptr || m_pChannel != nullptr || m_State == ConnectionState::kWriting || m_State == ConnectionState::kAwaiting) {
     return;
   }
   if (m_nReceived == 0) {
@@ -292,8 +328,62 @@ void Connection::Advance(double now) {
     // Nothing after the request that opened a stream is answered, so it is dropped with the request.
     m_nReceived = 0;
   } else if (!m_bEnding) {
+    // After a WebSocket's 101 the bytes behind the request are its first frames, so they stay.
     Consume(request_bytes);
   }
+}
+
+void Connection::Decode(double now) {
+  while (m_State == ConnectionState::kWebSocket && !m_bEnding) {
+    const http::FrameResult frame = http::ReadClientFrame({m_Received.data(), m_nReceived}, m_Payload);
+    if (frame.state == http::FrameState::kIncomplete) {
+      return;
+    }
+    if (frame.state == http::FrameState::kRefused) {
+      CloseWith(frame.close_code, now);
+      return;
+    }
+    const std::span<const char> payload = std::span<const char>(m_Payload).first(frame.payload_bytes);
+    switch (frame.opcode) {
+      case http::WebSocketOpcode::kText:
+      case http::WebSocketOpcode::kBinary:
+        if (!m_pChannel->Take(frame.opcode, payload, now)) {
+          return;
+        }
+        Consume(frame.length);
+        break;
+      case http::WebSocketOpcode::kPing:
+        Consume(frame.length);
+        SendFrame(http::WriteServerFrame(http::WebSocketOpcode::kPong, payload, m_Wire), now);
+        return;
+      case http::WebSocketOpcode::kPong:
+        Consume(frame.length);
+        break;
+      case http::WebSocketOpcode::kClose:
+        Consume(frame.length);
+        CloseWith(frame.close_code, now);
+        return;
+      case http::WebSocketOpcode::kContinuation:
+        // `ReadClientFrame()` refuses a continuation, so none arrives here whole.
+        CloseWith(http::kCloseProtocolError, now);
+        return;
+    }
+  }
+}
+
+void Connection::SendFrame(std::size_t size, double now) {  // NOLINT(bugprone-easily-swappable-parameters): a count and a time
+  m_nWire = size;
+  m_nSent = 0;
+  if (size == 0) {
+    m_bEnding = true;
+    return;
+  }
+  Enter(ConnectionState::kWriting, kWriteSeconds, now);
+}
+
+void Connection::CloseWith(std::uint16_t code, double now) {
+  m_bEnding = true;
+  SendFrame(http::WriteCloseFrame(code, m_Wire), now);
 }
 
 }  // namespace prvsly::admin

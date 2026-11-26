@@ -29,7 +29,7 @@ std::string Written(int status, std::span<const HeaderField> fields, std::uint64
 }
 
 void TestReasons() {
-  Check(ReasonPhrase(200) == "OK" && ReasonPhrase(304) == "Not Modified" && ReasonPhrase(400) == "Bad Request" &&
+  Check(ReasonPhrase(101) == "Switching Protocols" && ReasonPhrase(200) == "OK" && ReasonPhrase(304) == "Not Modified" && ReasonPhrase(400) == "Bad Request" &&
             ReasonPhrase(403) == "Forbidden" && ReasonPhrase(404) == "Not Found" && ReasonPhrase(409) == "Conflict" &&
             ReasonPhrase(413) == "Content Too Large" && ReasonPhrase(414) == "URI Too Long" && ReasonPhrase(421) == "Misdirected Request" &&
             ReasonPhrase(429) == "Too Many Requests" && ReasonPhrase(431) == "Request Header Fields Too Large" &&

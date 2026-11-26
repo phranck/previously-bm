@@ -23,7 +23,8 @@ struct Reason {
 };
 
 /// Every status the server answers with, and its phrase.
-constexpr std::array<Reason, 15> kReasons{{{.status = kStatusOk, .phrase = "OK"},
+constexpr std::array<Reason, 16> kReasons{{{.status = kStatusSwitchingProtocols, .phrase = "Switching Protocols"},
+                                           {.status = kStatusOk, .phrase = "OK"},
                                            {.status = kStatusNotModified, .phrase = "Not Modified"},
                                            {.status = kStatusBadRequest, .phrase = "Bad Request"},
                                            {.status = kStatusForbidden, .phrase = "Forbidden"},

@@ -450,13 +450,13 @@ void Kernel::RunCore0(CoreTask::Function function, void *context) {
     function(context);
     return;
   }
-  while (!m_Core0Task.Give(function, context)) {
-  }
-  CMultiCoreSupport::SendIPI(kKernelCore, kCore0CallIpi);
-  while (m_Core0Task.Busy()) {
-    const IdleWait wait(m_Meters, kEmulatorCore);
-    WaitForEvent();
-  }
+  // Core 0 sends the event once a call returned, which also ends the wait for a free task.
+  m_Core0Task.HandOver(
+      function, context, [] { CMultiCoreSupport::SendIPI(kKernelCore, kCore0CallIpi); },
+      [this] {
+        const IdleWait wait(m_Meters, kEmulatorCore);
+        WaitForEvent();
+      });
 }
 
 void Kernel::ReportCore1(const WatchEvent &event) {

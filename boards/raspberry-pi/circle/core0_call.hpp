@@ -13,6 +13,7 @@
 #ifndef PRVSLY_BOARDS_RASPBERRY_PI_CIRCLE_CORE0_CALL_HPP_
 #define PRVSLY_BOARDS_RASPBERRY_PI_CIRCLE_CORE0_CALL_HPP_
 
+#include "core/concurrency/core_call.hpp"
 #include "core/concurrency/core_task.hpp"
 
 namespace prvsly {
@@ -30,13 +31,7 @@ void RunOnCore0(CoreTask::Function function, void *context);
  */
 template <typename Function>
 void CallOnCore0(Function function) {
-  struct Context {
-    Function *function;
-  } context{&function};
-  RunOnCore0([](void *raw) {
-    Context &call = *static_cast<Context *>(raw);
-    (*call.function)();
-  }, &context);
+  CallThrough(RunOnCore0, function);
 }
 
 /**
@@ -47,15 +42,7 @@ void CallOnCore0(Function function) {
  */
 template <typename Result, typename Function>
 Result EvaluateOnCore0(Function function) {
-  struct Context {
-    Function *function;
-    Result result;
-  } context{&function, Result{}};
-  RunOnCore0([](void *raw) {
-    Context &call = *static_cast<Context *>(raw);
-    call.result = (*call.function)();
-  }, &context);
-  return context.result;
+  return EvaluateThrough<Result>(RunOnCore0, function);
 }
 
 }  // namespace prvsly

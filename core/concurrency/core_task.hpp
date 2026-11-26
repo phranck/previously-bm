@@ -6,9 +6,10 @@
  * The Pi's spare core runs the NeXTdimension's i860 this way
  * (`host/spare_core.h`): core 1 gives the function, core 2 runs it between
  * its waits, and core 1 waits for it to return before it frees what the
- * function used. A core is given one function at a time, so a second one is
- * refused until the first has returned. Waking the core that runs is the
- * caller's, as `core/` knows no hardware.
+ * function used. Core 1's calls to core 0 and core 0's card calls to core 3
+ * go the same way (`HandOver()`). A core is given one function at a time, so
+ * a second one is refused until the first has returned. Waking the core that
+ * runs is the caller's, as `core/` knows no hardware.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -64,6 +65,30 @@ public:
    * @return `true` from `Give()` until the function has returned; `false` at the start.
    */
   [[nodiscard]] bool Busy() const { return m_State.load(std::memory_order_acquire) != State::None; }
+
+
+  /**
+   * @brief Gives the function, wakes the running core, and waits until it has returned; the giving core.
+   *
+   * `Kernel::RunCore0()` hands core 1's calls to core 0 this way, and `Kernel::RunCardCall()` core 0's card calls to
+   * core 3, in `boards/raspberry-pi/kernel/pi_kernel.cpp`.
+   *
+   * @param run The function, not null.
+   * @param context What it gets, any pointer, valid until this returns.
+   * @param wake Called once, right after the function is given, to wake the core that runs it.
+   * @param pass Called while another function still holds the task and while this one runs: the giving core's wait,
+   *        such as an event or a turn of the scheduler. It may run the task itself, as a test does.
+   */
+  template <typename Wake, typename Pass>
+  void HandOver(Function run, void *context, Wake wake, Pass pass) {
+    while (!Give(run, context)) {
+      pass();
+    }
+    wake();
+    while (Busy()) {
+      pass();
+    }
+  }
 
 private:
   /** @brief Where the one function is. */

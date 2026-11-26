@@ -89,7 +89,7 @@ the Pi up to four times and leaves its admin off for five minutes.
                before it and none after it, as the Python admin leaves it, and
                the Pi's own previous.cfg is then put back byte for byte, also
                where a step failed; the NeXT runs on meanwhile
-    restart   NeXTSTEP shut down from its Power panel and the NeXT switched
+    restart    NeXTSTEP shut down from its Power panel and the NeXT switched
                on again, with the seconds each step took
     address    the admin's address at each start: with admin_address=1 in
                the settings file the Pi starts again and posts an admin

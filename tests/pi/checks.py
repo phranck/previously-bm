@@ -500,9 +500,9 @@ BOOT_MEMBER = "boot"
 # The headers the poweroff check reads its answer's wait from, relative to the repository's root
 # (power_off_answer_seconds()). The admin answers the poweroff request only once NeXTSTEP has shut down, and sends
 # nothing before (Kiosk::Stop() in interface/admin-emulator/kiosk.cpp). Before the power key it waits for a NeXT younger
-# than kBootedAfterSeconds in KIOSK_HEADER until its screen stands still, which a blinking text cursor on the Workspace
-# never lets happen. After the key NeXTSTEP has kWaitSeconds in NEXT_SHUTDOWN_HEADER to switch itself off, which the
-# kiosk takes as its kShutdownSeconds.
+# than kBootedAfterSeconds in KIOSK_HEADER until its Workspace shows or its screen stands still, so a NeXT still starting
+# can take up to kBootedAfterSeconds. After the key NeXTSTEP has kWaitSeconds in NEXT_SHUTDOWN_HEADER to switch itself
+# off, which the kiosk takes as its kShutdownSeconds.
 KIOSK_HEADER = os.path.join("interface", "admin-emulator", "kiosk.hpp")
 BOOTED_AFTER_NAME = "kBootedAfterSeconds"
 NEXT_SHUTDOWN_HEADER = os.path.join("core", "next", "next_shutdown.hpp")

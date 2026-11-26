@@ -5,11 +5,12 @@
  * A stop holds the NeXT down first, then shuts NeXTSTEP down the way a person
  * would: the power key, and a check for its Power panel every few seconds until
  * the NeXT has switched itself off. A guest that may still be starting is
- * watched until its screen stands still before the key goes in, because
- * NeXTSTEP drops the key while it brings up its window server. A NeXT whose
- * screen is one color never came up, so there is no NeXTSTEP to ask, and it
- * is switched off at once. A start lets the NeXT come back. A restart is a
- * stop and then a start, never a reset, so NeXTSTEP's disks are left clean.
+ * watched until it shows its Workspace or its screen stands still before the
+ * key goes in, because NeXTSTEP drops the key while it brings up its window
+ * server. A NeXT whose screen is one color never came up, so there is no
+ * NeXTSTEP to ask, and it is switched off at once. A start lets the NeXT come
+ * back. A restart is a stop and then a start, never a reset, so NeXTSTEP's
+ * disks are left clean.
  *
  * Held means the admin switched the NeXT off and has not switched it on
  * since. In the kernel a NeXT that is off waits for a key, so somebody at the
@@ -139,12 +140,21 @@ private:
   /**
    * @brief Waits until a NeXT that may still be starting can take the power key.
    *
-   * Returns at once for a NeXT old enough to have started and for a screen
-   * that cannot be read; otherwise once the screen has stood still for
-   * `kStillSeconds`, the NeXT is old enough after all, or it has gone. Still
-   * means the same picture byte for byte.
+   * Returns at once for a NeXT old enough to have started, for one that
+   * shows its Workspace, and for a screen that cannot be read; otherwise once
+   * the Workspace shows, the screen has stood still for `kStillSeconds`, the
+   * NeXT is old enough after all, or it has gone. Still means the same picture
+   * byte for byte. The Workspace ends the wait because NeXTSTEP has its window
+   * server up by then, whatever else moves on the screen, such as a text
+   * field's blinking cursor.
    */
   void WaitForAStillScreen();
+
+  /**
+   * @brief Whether NeXTSTEP shows its Workspace, as the emulator last saw it (`EmulatorRun::screen`).
+   * @return `true` where the Workspace Manager is the active application (`next::Screen::Workspace`); `false` for any other screen.
+   */
+  [[nodiscard]] bool WorkspaceShown() const;
 
   /**
    * @brief Waits for the NeXT to switch itself off, asking to answer its

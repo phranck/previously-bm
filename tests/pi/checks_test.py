@@ -3010,6 +3010,268 @@ class AddressTest(unittest.TestCase):
         self.assertIs(checks.SESSION_CHECKS["address"], checks.check_address)
 
 
+# The test network the wifi tests join: a name with a space, a password with a capital, a symbol and a shifted symbol,
+# and a country.
+TEST_WIFI = {"name": "Test Net", "password": "Pass-word!", "country": "DE"}
+# The Wi-Fi file the kernel writes for TEST_WIFI (FormatWifiConfig() in core/network/wifi_config.cpp).
+TEST_WIFI_FILE = b'country=DE\n\nnetwork={\n\tssid="Test Net"\n\tpsk="Pass-word!"\n\tkey_mgmt=WPA-PSK\n}\n'
+# The Pi's own Wi-Fi file, of another network.
+OWN_WIFI_FILE = b'country=CH\n\nnetwork={\n\tssid="Home"\n\tpsk="own password"\n\tkey_mgmt=WPA-PSK\n}\n'
+# The Pi's own settings file, on Ethernet.
+OWN_SETTINGS = b"volume=80\r\nnetwork=ethernet\r\n"
+# The Pi's .local name, which the wifi check needs.
+LOCAL_PI = "next4.local"
+# The lines the network logs as Wi-Fi joins a network, and where the card has no Wi-Fi file (JoinWifi() in
+# boards/raspberry-pi/network/link.cpp).
+WIFI_JOINED_LINE = "Nov 26 10:00:05.00 network: Wi-Fi started"
+WIFI_SCAN_ONLY_LINE = "Nov 26 10:00:05.00 network: No /wpa_supplicant.conf: Wi-Fi started for scanning only"
+# A scan's line with the networks it found (ScanWifi() there).
+SCAN_LINE_FORMAT = "Nov 26 10:01:00.00 network: Wi-Fi scan found %d networks"
+# How many networks a scan finds in the wifi tests: `3`.
+NETWORKS_FOUND = 3
+# The failure the wifi tests' start onto Wi-Fi raises where it is made to fail.
+JOIN_FAILURE = "the Pi did not come back on Wi-Fi"
+
+
+class WifiKeysTest(unittest.TestCase):
+    """The wifi check's keys open the Network panel, choose Wi-Fi, type the network into Name, Country and Password, and
+    press Scan."""
+
+    def test_the_keys_go_down_to_network_and_open_it(self):
+        self.assertEqual(checks.keys_to_network(),
+                         [(testloop.USAGE_DOWN, False)] * testloop.downs_to(testloop.ENTRY_NETWORK)
+                         + [(testloop.USAGE_RETURN, False)])
+
+    def test_wifi_is_chosen_and_each_entry_emptied_and_typed_in_its_order(self):
+        def typed(text):
+            return [(testloop.USAGE_DELETE, False)] + testloop.typed_keys(text)
+
+        self.assertEqual(checks.keys_to_join(TEST_WIFI),
+                         [(testloop.USAGE_RIGHT, False)] * checks.WIFI_RIGHTS
+                         + [(testloop.USAGE_TAB, False)] * testloop.TABS_TO_WIFI_NAME
+                         + typed("Test Net") + [(testloop.USAGE_RETURN, False)]
+                         + typed("DE") + [(testloop.USAGE_RETURN, False)]
+                         + typed("Pass-word!"))
+
+    def test_scan_is_the_last_control_one_shift_tab_back_and_space_presses_it(self):
+        self.assertEqual(checks.keys_to_scan(), [(testloop.USAGE_TAB, True), (testloop.USAGE_SPACE, False)])
+
+    def test_each_key_is_pressed_with_shift_where_its_pair_says_so(self):
+        pressed = []
+        with unittest.mock.patch.object(testloop, "key", lambda host, usage: pressed.append(usage)), \
+                unittest.mock.patch.object(testloop, "key_with_shift",
+                                           lambda host, usage: pressed.append((testloop.USAGE_LEFT_SHIFT, usage))):
+            checks.press_typed(LOCAL_PI, [(testloop.USAGE_TAB, True), (testloop.USAGE_SPACE, False)])
+        self.assertEqual(pressed, [(testloop.USAGE_LEFT_SHIFT, testloop.USAGE_TAB), testloop.USAGE_SPACE])
+
+
+class TestWifiTest(unittest.TestCase):
+    """The wifi check reads its network from the Mac's test-wifi file and refuses one the Network panel would refuse or
+    no key types, without ever showing the password."""
+
+    def written(self, text):
+        """A test-wifi file holding TEXT, removed after the test, by its path."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        path = os.path.join(folder, "test-wifi")
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(text)
+        return path
+
+    def test_the_three_lines_are_the_name_the_password_and_the_country(self):
+        self.assertEqual(checks.read_test_wifi(self.written("Test Net\nPass-word!\nDE\n")), TEST_WIFI)
+
+    def test_a_file_of_other_lines_or_none_is_refused(self):
+        with self.assertRaises(checks.CheckFailed):
+            checks.read_test_wifi(self.written("Test Net\nPass-word!\n"))
+        with self.assertRaises(checks.CheckFailed):
+            checks.read_test_wifi(os.path.join(tempfile.gettempdir(), "no-such-folder", "test-wifi"))
+
+    def test_what_the_panel_refuses_is_named_by_its_line_and_never_shows_the_password(self):
+        for wifi, line in (({**TEST_WIFI, "password": "short!"}, "password"),
+                           ({**TEST_WIFI, "password": "Pass-wörd!"}, "password"),
+                           ({**TEST_WIFI, "country": "de"}, "country"),
+                           ({**TEST_WIFI, "name": 'Test "Net"'}, "name"),
+                           ({**TEST_WIFI, "name": ""}, "name")):
+            path = self.written("%s\n%s\n%s\n" % (wifi["name"], wifi["password"], wifi["country"]))
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.read_test_wifi(path)
+            self.assertIn("the %s" % line, str(raised.exception))
+            self.assertNotIn(wifi["password"], str(raised.exception))
+
+    def test_a_network_the_panel_takes_has_no_fault(self):
+        self.assertIsNone(checks.wifi_fault(TEST_WIFI))
+
+
+class WifiFileTest(unittest.TestCase):
+    """The wifi check reads the network the menu wrote from the Wi-Fi file and network=wifi from the settings file."""
+
+    def test_the_file_the_kernel_writes_holds_the_network(self):
+        self.assertIsNone(checks.wifi_file_fault(TEST_WIFI_FILE, TEST_WIFI))
+
+    def test_another_network_is_named_by_its_line_without_the_file(self):
+        fault = checks.wifi_file_fault(OWN_WIFI_FILE, {**TEST_WIFI, "country": "CH", "name": "Home"})
+        self.assertEqual(fault, "the Wi-Fi file has no line with the password typed")
+        self.assertEqual(checks.wifi_file_fault(None, TEST_WIFI), "the card has no Wi-Fi file")
+
+    def test_a_card_without_a_wifi_file_reads_as_none(self):
+        refused = testloop.Refused("GET", checks.WIFI_ROUTE, 404,
+                                   json.dumps({"reason": testloop.REASON_FILE_UNAVAILABLE}))
+        with unittest.mock.patch.object(testloop, "request", side_effect=refused):
+            self.assertIsNone(checks.wifi_file(LOCAL_PI))
+
+    def test_any_other_refusal_is_raised(self):
+        refused = testloop.Refused("GET", checks.WIFI_ROUTE, 401, json.dumps({"reason": "session.missing"}))
+        with unittest.mock.patch.object(testloop, "request", side_effect=refused), \
+                self.assertRaises(testloop.Refused):
+            checks.wifi_file(LOCAL_PI)
+
+    def test_a_setting_is_the_last_line_that_sets_it_without_the_spaces_around(self):
+        self.assertEqual(checks.setting_value(b"network=off\r\n#network=x\nnetwork = wifi \r\n", "network"), "wifi")
+        self.assertIsNone(checks.setting_value(b"volume=80\r\nnetwork_old=wifi\r\n", "network"))
+
+    def test_wifi_joined_is_the_line_of_a_network_and_not_the_one_for_scanning_only(self):
+        self.assertTrue(checks.WIFI_JOINED_PATTERN.search(log_text(OTHER_LINE, WIFI_JOINED_LINE)))
+        self.assertFalse(checks.WIFI_JOINED_PATTERN.search(log_text(OTHER_LINE, WIFI_SCAN_ONLY_LINE)))
+
+
+class WifiCheckTest(unittest.TestCase):
+    """The wifi check joins the test network through the F12 menu, reads back what the menu wrote, starts the Pi on
+    Wi-Fi, scans, and puts the Pi's own settings and Wi-Fi file back, also where a step fails."""
+
+    def setUp(self):
+        """Stands in for the Pi: self.files holds its settings and Wi-Fi file by route, which the menu changes as it
+        closes once the keys to join were pressed; self.log is its log since the start, which a start onto Wi-Fi and a
+        press of Scan add their lines to; self.calls records the starts, the POSTs and the menu's closing in order."""
+        self.files = {checks.SETTINGS_ROUTE: OWN_SETTINGS, checks.WIFI_ROUTE: OWN_WIFI_FILE}
+        self.log = log_text(OTHER_LINE)
+        self.calls = []
+        self.joined = False
+
+        def request(host, path, data=None, method="GET", **options):
+            if method == "POST":
+                self.calls.append(("POST", path))
+                if path == checks.REMOVE_WIFI_ROUTE:
+                    self.files.pop(checks.WIFI_ROUTE, None)
+                else:
+                    self.files[path] = data
+                return b"{}"
+            if path not in self.files:
+                raise testloop.Refused("GET", path, 404, json.dumps({"reason": testloop.REASON_FILE_UNAVAILABLE}))
+            return self.files[path]
+
+        def press(host, keys):
+            if keys == checks.keys_to_join(TEST_WIFI):
+                self.joined = True
+            elif keys == checks.keys_to_scan():
+                self.log += log_text(SCAN_LINE_FORMAT % NETWORKS_FOUND)
+
+        def close(host):
+            self.calls.append(("close",))
+            if self.joined:
+                self.files[checks.WIFI_ROUTE] = TEST_WIFI_FILE
+                self.files[checks.SETTINGS_ROUTE] = checks.with_setting(OWN_SETTINGS, "network", "wifi")
+                self.joined = False
+
+        def start(host, who, commit, quiet):
+            self.calls.append(("start", commit))
+            on_wifi = checks.setting_value(self.files[checks.SETTINGS_ROUTE], "network") == "wifi"
+            self.log = log_text(OTHER_LINE, WIFI_JOINED_LINE if on_wifi else OTHER_LINE)
+
+        for module, name, value in (
+                (testloop, "request", request),
+                (testloop, "status", lambda host: {"commit": KERNEL_COMMIT}),
+                (testloop, "log_since_start", lambda host: self.log),
+                (testloop, "POLL_SECONDS", QUICK_POLL_SECONDS),
+                (checks, "read_test_wifi", lambda: dict(TEST_WIFI)),
+                (checks, "require_nextstep_without_menu", lambda host: None),
+                (checks, "open_menu_with_pointer_home", lambda host: None),
+                (checks, "keep_picture", lambda host, folder, name: None),
+                (checks, "press_typed", press),
+                (checks, "close_menu", close),
+                (checks, "menu_closed", lambda host: MENU_CLOSED),
+                (checks, "restart_pi", start),
+                (checks, "wait_for_network_lines", lambda host: None),
+                (checks, "WIFI_WRITE_WAIT_SECONDS", QUICK_SECONDS),
+                (checks, "WIFI_SCAN_WAIT_SECONDS", QUICK_SECONDS),
+                (checks, "note", lambda text: None)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+        folder = tempfile.mkdtemp(prefix="checks-wifi-test-")
+        self.addCleanup(shutil.rmtree, folder)
+        made = unittest.mock.patch.object(tempfile, "mkdtemp", lambda prefix: folder)
+        made.start()
+        self.addCleanup(made.stop)
+
+    def test_the_network_is_joined_scanned_and_the_pis_own_files_go_back(self):
+        held = checks.check_wifi(LOCAL_PI, SESSION)
+        self.assertIn("a scan found %d network(s)" % NETWORKS_FOUND, held)
+        self.assertNotIn(TEST_WIFI["password"], held)
+        self.assertEqual([call for call in self.calls if call[0] == "start"], [("start", KERNEL_COMMIT)] * 2)
+        self.assertEqual(self.files, {checks.SETTINGS_ROUTE: OWN_SETTINGS, checks.WIFI_ROUTE: OWN_WIFI_FILE})
+
+    def test_a_card_that_had_no_wifi_file_has_none_again(self):
+        del self.files[checks.WIFI_ROUTE]
+        checks.check_wifi(LOCAL_PI, SESSION)
+        self.assertIn(("POST", checks.REMOVE_WIFI_ROUTE), self.calls)
+        self.assertNotIn(checks.WIFI_ROUTE, self.files)
+
+    def test_a_host_other_than_the_local_name_is_refused_before_anything_changes(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_wifi(PI, SESSION)
+        self.assertIn(checks.LOCAL_SUFFIX, str(raised.exception))
+        self.assertEqual(self.calls, [])
+
+    def test_a_menu_that_writes_nothing_fails_without_a_start_onto_wifi(self):
+        with unittest.mock.patch.object(checks, "close_menu", lambda host: self.calls.append(("close",))), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_wifi(LOCAL_PI, SESSION)
+        self.assertIn("the Wi-Fi file has no line with the country typed", str(raised.exception))
+        self.assertEqual([call for call in self.calls if call[0] == "start"], [("start", KERNEL_COMMIT)])
+        self.assertEqual(self.files[checks.WIFI_ROUTE], OWN_WIFI_FILE)
+
+    def test_a_start_that_fails_still_puts_the_files_back_and_starts_the_pi(self):
+        starts = []
+
+        def start(host, who, commit, quiet):
+            starts.append(commit)
+            if len(starts) == 1:
+                raise checks.CheckFailed(JOIN_FAILURE)
+
+        with unittest.mock.patch.object(checks, "restart_pi", start), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_wifi(LOCAL_PI, SESSION)
+        self.assertIn(JOIN_FAILURE, str(raised.exception))
+        self.assertIn(MENU_CLOSED, str(raised.exception))
+        self.assertEqual(len(starts), 2)
+        self.assertEqual(self.files, {checks.SETTINGS_ROUTE: OWN_SETTINGS, checks.WIFI_ROUTE: OWN_WIFI_FILE})
+
+    def test_a_start_onto_wifi_without_its_line_fails(self):
+        with unittest.mock.patch.object(checks, "WIFI_JOINED_PATTERN", checks.re.compile("never logged")), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_wifi(LOCAL_PI, SESSION)
+        self.assertIn('no line "Wi-Fi started"', str(raised.exception))
+
+    def test_a_scan_that_finds_nothing_fails(self):
+        def press(host, keys):
+            if keys == checks.keys_to_join(TEST_WIFI):
+                self.joined = True
+            elif keys == checks.keys_to_scan():
+                self.log += log_text(SCAN_LINE_FORMAT % 0)
+
+        with unittest.mock.patch.object(checks, "press_typed", press), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_wifi(LOCAL_PI, SESSION)
+        self.assertIn("the scan found no network", str(raised.exception))
+        self.assertEqual(self.files, {checks.SETTINGS_ROUTE: OWN_SETTINGS, checks.WIFI_ROUTE: OWN_WIFI_FILE})
+
+    def test_the_wifi_check_runs_only_where_it_is_named(self):
+        self.assertIs(checks.SESSION_CHECKS["wifi"], checks.check_wifi)
+        self.assertIn("wifi", checks.ALL_CHECKS)
+        self.assertNotIn("wifi", checks.DEFAULT_CHECKS)
+
+
 class CommandTest(unittest.TestCase):
     """The command line chooses the checks, and nothing reaches a Pi without a session."""
 

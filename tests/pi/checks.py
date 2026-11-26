@@ -5,12 +5,12 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, tone, admin-password, restart, address, arm-boost,
+order. network, tone, admin-password, restart, address, wifi, arm-boost,
 software-download and system-fetch run only where they are named: network is
 for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, restart takes several
-minutes, address changes the settings file and starts the Pi three times,
-arm-boost changes config.txt and starts the Pi twice, software-download fetches
+minutes, address changes the settings file and starts the Pi three times, wifi
+joins a test Wi-Fi network and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice, software-download fetches
 a CD image from archive.org, several hundred MB, and deletes it again, and
 system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
 from it, and deletes it again.
@@ -52,6 +52,15 @@ from it, and deletes it again.
                notification, with admin_address=0 it posts none; the Pi's own
                settings file is then put back and the Pi started again, also
                where a step failed; it needs a Pi whose admin has a password
+    wifi       the F12 menu's Network panel: Connection Wi-Fi chosen and the
+               network that ~/.local/share/previously/test-wifi names typed in
+               (its name, its password and its country, a line each), the
+               Wi-Fi file and the settings read back, which have to hold them,
+               and the Pi started again, whose network has to come up on
+               Wi-Fi and whose Scan has to find a network; the Pi's own
+               settings and Wi-Fi file are then put back and the Pi started
+               again, also where a step failed; HOST has to be the Pi's .local
+               name, and the password is never printed
     arm-boost  the F12 menu's Machine panel's switch ARM at 1800 MHz, turned
                off and on again, each time with config.txt read back, which
                has to say arm_boost=0 and then be as it was, and the Pi started
@@ -184,12 +193,13 @@ import kernel_build  # scripts/build, on the path testloop.py puts it on: a test
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "drag", "load", "window", "restart", "address",
-              "arm-boost", "software-download", "system-fetch", "scheduler")
-# The checks that run where none is named: all but network, tone, admin-password, restart, address, arm-boost,
+              "wifi", "arm-boost", "software-download", "system-fetch", "scheduler")
+# The checks that run where none is named: all but network, tone, admin-password, restart, address, wifi, arm-boost,
 # software-download and system-fetch. tone plays sound on the Pi, admin-password changes the admin's password for a
-# while, address changes the settings file and starts the Pi three times, arm-boost changes config.txt and starts the Pi
-# twice, software-download fetches a CD image of several hundred MB from archive.org, and system-fetch fetches a disk
-# system from there and starts the NeXT from it, so each runs only where somebody asks for it.
+# while, address changes the settings file and starts the Pi three times, wifi joins a test Wi-Fi network and starts
+# the Pi twice, arm-boost changes config.txt and starts the Pi twice, software-download fetches a CD image of several
+# hundred MB from archive.org, and system-fetch fetches a disk system from there and starts the NeXT from it, so each
+# runs only where somebody asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -253,6 +263,68 @@ LINE_ENDS = (b"\n", b"\r")
 # kernel reads ADDRESS_SETTING once a second until the address is shown (core/settings/settings.h), so this is five
 # readings, and with the setting off the window in which none may come.
 ADDRESS_WAIT_SECONDS = 5
+# The admin's route of the Wi-Fi file, wpa_supplicant.conf: GET downloads it and answers 404 with
+# testloop.REASON_FILE_UNAVAILABLE where the card has none, and POST replaces it (kEntryWifi in
+# interface/admin-listed-files/listed_files.hpp). The kernel reads it as it starts (JoinWifi() in
+# boards/raspberry-pi/network/link.cpp).
+WIFI_ROUTE = "/api/file/wifi"
+# The test build's route that removes the Wi-Fi file (kPathRemoveWifi in interface/admin-test/test_routes.cpp), which
+# puts a card back that had none.
+REMOVE_WIFI_ROUTE = "/api/test/remove-wifi"
+# The setting of the Pi's network (PRVSLY_SETTING_NETWORK in core/settings/settings.h), and its value for Wi-Fi,
+# PRVSLY_NETWORK_WIFI, which the Network panel's Connection Wi-Fi writes as the menu closes.
+NETWORK_SETTING = "network"
+WIFI_NETWORK = "wifi"
+# The file on the Mac that names the Wi-Fi network the wifi check joins: its name on the first line, its password on
+# the second and its country, two capitals, on the third. It is a network kept for tests, never one whose password
+# matters elsewhere, as the check types the password into the Pi and writes it into the Pi's Wi-Fi file.
+TEST_WIFI_FILE = os.path.join(os.path.expanduser("~"), ".local", "share", "previously", "test-wifi")
+# The lines of TEST_WIFI_FILE, in their order.
+TEST_WIFI_LINES = ("name", "password", "country")
+# The Network panel's entries the wifi check types into, in the order Return walks them: Name, Country and Password
+# (kWifi in interface/f12/menu_structure.cpp).
+WIFI_TYPED_ORDER = ("name", "country", "password")
+# The Rights that choose Connection Wi-Fi, the last of Off, Ethernet and Wi-Fi (kConnections there), from either of the
+# others: `2`. A Right past the last option keeps it (Choose() in interface/f12/menu_input.cpp).
+WIFI_RIGHTS = 2
+# How long the wifi check waits for the Wi-Fi file and the settings file the menu writes as it closes, in seconds:
+# `10`. The menu writes both as it closes (Finish() in interface/f12/front/menu_front.cpp), which the state events may
+# report before the files are on the card.
+WIFI_WRITE_WAIT_SECONDS = 10
+# The longest name a Wi-Fi network has, in bytes: `32` (kSsidBytesMax in core/network/wifi_config.hpp).
+WIFI_NAME_BYTES_MAX = 32
+# The shortest and the longest WPA password, in bytes: `8` and `63` (WifiConfigFault() there). The check joins a
+# secure network, so it takes no empty password.
+WIFI_PASSWORD_BYTES_MIN = 8
+WIFI_PASSWORD_BYTES_MAX = 63
+# A country code: two capitals, as WifiConfigFault() takes it.
+WIFI_COUNTRY_PATTERN = re.compile(r"[A-Z]{2}")
+# The characters the Wi-Fi file quotes a name and a password with, and escapes in them (AppendQuoted() in
+# core/network/wifi_config.cpp); the check takes a test network without them, so each line it reads back is the
+# typed text in quotes.
+WIFI_QUOTED_CHARACTERS = ('"', "\\")
+# The lines the Wi-Fi file holds for the country, the name and the password, each without the tab before it
+# (FormatWifiConfig() there).
+WIFI_COUNTRY_LINE_FORMAT = "country=%s"
+WIFI_NAME_LINE_FORMAT = 'ssid="%s"'
+WIFI_PASSWORD_LINE_FORMAT = 'psk="%s"'
+# How the host the wifi check runs against ends: the Pi's name as it answers to it on the local network
+# (responder.cpp). The Pi takes another address on Wi-Fi than on Ethernet, and only its .local name follows it there.
+LOCAL_SUFFIX = ".local"
+# The line the network logs once Wi-Fi joins the network the Wi-Fi file names, and the line it logs where the card has
+# no Wi-Fi file, which begins the same (JoinWifi() in boards/raspberry-pi/network/link.cpp).
+WIFI_JOINED_PATTERN = re.compile(r"Wi-Fi started\s*$", re.MULTILINE)
+WIFI_SCAN_ONLY_MARK = "Wi-Fi started for scanning only"
+# The line a Wi-Fi scan logs with the networks it found (ScanWifi() there).
+WIFI_SCAN_PATTERN = re.compile(r"Wi-Fi scan found (\d+) networks")
+# How long the wifi check waits for its scan's line after Space on Scan, in seconds: `30`. The scan listens for 4 s
+# (kScanMs there), and the menu runs it in its own loop.
+WIFI_SCAN_WAIT_SECONDS = 30
+# The name of the wifi check, as the folder that keeps its pictures names it (FOLDER_PREFIX_FORMAT): `wifi`.
+WIFI_STEP = "wifi"
+# The pictures of the Network panel the wifi check keeps: on Ethernet before, and on Wi-Fi after the start.
+ETHERNET_PICTURE_FILE = "network-ethernet.ppm"
+WIFI_PICTURE_FILE = "network-wifi.ppm"
 # The kernel's object, and in it the yields, sleeps and waits for a set event Circle's scheduler took from a core other
 # than 0 since the Pi started (WriteSystemState() in interface/admin-utcp/system_state.cpp, from
 # CScheduler::GetSecondaryCoreCalls() in the Circle fork). The scheduler switches tasks for core 0 alone, so each of
@@ -1899,11 +1971,28 @@ def with_setting(text, key, value):
     it, and one line `KEY=VALUE` added at the end with SETTINGS_LINE_END. A last line without its line end gets one
     first. Every other line stays as it stood."""
     name = key.encode("ascii")
-    kept = [line for line in text.splitlines(keepends=True)
-            if SETTING_SEPARATOR not in line or line.split(SETTING_SEPARATOR, 1)[0].strip() != name]
+    kept = [line for line in text.splitlines(keepends=True) if setting_key(line) != name]
     if kept and not kept[-1].endswith(LINE_ENDS):
         kept[-1] += SETTINGS_LINE_END
     return b"".join(kept) + name + SETTING_SEPARATOR + value.encode("ascii") + SETTINGS_LINE_END
+
+
+def setting_key(line):
+    """The key LINE, a line of the settings file in bytes, sets, without the spaces and tabs around it, as
+    ReadSettingsFile() in core/settings/settings_table.cpp reads it, or None where the line sets none."""
+    if SETTING_SEPARATOR not in line:
+        return None
+    return line.split(SETTING_SEPARATOR, 1)[0].strip()
+
+
+def setting_value(text, key):
+    """The value TEXT, the bytes of the settings file (SETTINGS_ROUTE), gives KEY, without the spaces, tabs and line
+    end around it: the last line's that sets KEY (setting_key()), as each line read sets it again, or None where no line
+    sets it."""
+    name = key.encode("ascii")
+    values = [line.split(SETTING_SEPARATOR, 1)[1].strip().decode("ascii", "replace")
+              for line in text.splitlines() if setting_key(line) == name]
+    return values[-1] if values else None
 
 
 def admin_notifications(host):
@@ -1955,6 +2044,257 @@ def check_address(host, who):
                           % (counts[SETTING_OFF], ADDRESS_SETTING, SETTING_OFF))
     return "the address came with %s=%s (%d notification(s)) and not with %s=%s" % (
         ADDRESS_SETTING, SETTING_ON, counts[SETTING_ON], ADDRESS_SETTING, SETTING_OFF)
+
+
+def wifi_fault(wifi):
+    """What in WIFI, a test network as read_test_wifi() reads it, the wifi check cannot type or the Network panel would
+    refuse, as a clause of a failure's message, or None where it takes all of it. Each line has to be typed by keys of
+    a US keyboard (testloop.typed_keys()) and hold none of WIFI_QUOTED_CHARACTERS; the name has to hold 1 to
+    WIFI_NAME_BYTES_MAX bytes, the password WIFI_PASSWORD_BYTES_MIN to WIFI_PASSWORD_BYTES_MAX, and the country has to
+    be two capitals (WIFI_COUNTRY_PATTERN), as WifiConfigFault() in core/network/wifi_config.hpp takes them. The clause
+    names the line and never a character of it, so it never shows the password."""
+    for line in TEST_WIFI_LINES:
+        try:
+            testloop.typed_keys(wifi[line])
+        except testloop.TestLoopError:
+            return "the %s holds a character no key of a US keyboard types" % line
+        if any(character in wifi[line] for character in WIFI_QUOTED_CHARACTERS):
+            return "the %s holds a character the Wi-Fi file escapes" % line
+    if not 1 <= len(wifi["name"]) <= WIFI_NAME_BYTES_MAX:
+        return "the name has to hold 1 to %d characters" % WIFI_NAME_BYTES_MAX
+    if not WIFI_PASSWORD_BYTES_MIN <= len(wifi["password"]) <= WIFI_PASSWORD_BYTES_MAX:
+        return "the password has to hold %d to %d characters" % (WIFI_PASSWORD_BYTES_MIN, WIFI_PASSWORD_BYTES_MAX)
+    if not WIFI_COUNTRY_PATTERN.fullmatch(wifi["country"]):
+        return "the country has to be two capitals"
+    return None
+
+
+def read_test_wifi(path=TEST_WIFI_FILE):
+    """The Wi-Fi network the wifi check joins, read from PATH (TEST_WIFI_FILE): a dict from each of TEST_WIFI_LINES to
+    its line. Raises CheckFailed where the file cannot be read, holds another number of lines, or holds a line the check
+    cannot type or the Network panel would refuse (wifi_fault()). The failure never shows the password."""
+    try:
+        with open(path, encoding="utf-8") as file:
+            lines = file.read().splitlines()
+    except OSError as error:
+        raise CheckFailed("the test Wi-Fi network cannot be read from %s: %s" % (path, error.strerror)) from error
+    if len(lines) != len(TEST_WIFI_LINES):
+        raise CheckFailed("%s holds %d lines rather than %d: %s" % (path, len(lines), len(TEST_WIFI_LINES),
+                                                                   ", ".join(TEST_WIFI_LINES)))
+    wifi = dict(zip(TEST_WIFI_LINES, lines))
+    fault = wifi_fault(wifi)
+    if fault is not None:
+        raise CheckFailed("%s: %s" % (path, fault))
+    return wifi
+
+
+def keys_to_network():
+    """The keys, as (usage, shift) pairs in the order they are pressed, that open the Network panel from the F12 menu
+    shown alone with no entry lit: the Downs to its entry Network... (testloop.downs_to(), testloop.ENTRY_NETWORK) and
+    Return, which opens the panel with the focus on Connection, its first control (MenuInput::OpenLit() in
+    interface/f12/menu_input.cpp)."""
+    return ([(testloop.USAGE_DOWN, False)] * testloop.downs_to(testloop.ENTRY_NETWORK)
+            + [(testloop.USAGE_RETURN, False)])
+
+
+def keys_to_join(wifi):
+    """The keys, as (usage, shift) pairs in the order they are pressed, that choose the test network WIFI in the
+    Network panel with the focus on Connection (keys_to_network()): WIFI_RIGHTS Rights, which choose Wi-Fi, and
+    testloop.TABS_TO_WIFI_NAME Tabs to Name; then in each entry of WIFI_TYPED_ORDER, Delete, which empties it, its line
+    typed (testloop.typed_keys()), and Return, which goes on to the next entry (MenuInput::ControlKey() there), save in
+    Password, the last, which keeps the focus."""
+    keys = ([(testloop.USAGE_RIGHT, False)] * WIFI_RIGHTS
+            + [(testloop.USAGE_TAB, False)] * testloop.TABS_TO_WIFI_NAME)
+    for index, line in enumerate(WIFI_TYPED_ORDER):
+        if index:
+            keys.append((testloop.USAGE_RETURN, False))
+        keys += [(testloop.USAGE_DELETE, False)] + testloop.typed_keys(wifi[line])
+    return keys
+
+
+def keys_to_scan():
+    """The keys, as (usage, shift) pairs in the order they are pressed, that press Scan in the Network panel with the
+    focus on Connection (keys_to_network()): Shift-Tab, which takes the focus back from the first control to the last,
+    Scan, and Space, which presses it (MenuInput::ControlKey() in interface/f12/menu_input.cpp)."""
+    return [(testloop.USAGE_TAB, True), (testloop.USAGE_SPACE, False)]
+
+
+def press_typed(host, keys):
+    """Presses KEYS, (usage, shift) pairs, on HOST one after the other: each key alone (testloop.key()), or with Shift
+    held where its pair says so (testloop.key_with_shift())."""
+    for usage, shift in keys:
+        if shift:
+            testloop.key_with_shift(host, usage)
+        else:
+            testloop.key(host, usage)
+
+
+def wifi_file(host):
+    """HOST's Wi-Fi file (WIFI_ROUTE) as bytes, or None where the card has none, which the admin answers with
+    testloop.REASON_FILE_UNAVAILABLE. Raises what testloop.request() raises for any other answer."""
+    try:
+        return testloop.request(host, WIFI_ROUTE)
+    except testloop.Refused as refused:
+        if refused.reason == testloop.REASON_FILE_UNAVAILABLE:
+            return None
+        raise
+
+
+def wifi_file_fault(text, wifi):
+    """What TEXT, the bytes of the Wi-Fi file, lacks of the test network WIFI, as a clause of a failure's message, or
+    None where it holds the country, the name and the password each on a line of its own (WIFI_COUNTRY_LINE_FORMAT,
+    WIFI_NAME_LINE_FORMAT, WIFI_PASSWORD_LINE_FORMAT), with the tabs and spaces around a line left out. The clause names
+    the line that is missing and never shows the file, which holds the password."""
+    if text is None:
+        return "the card has no Wi-Fi file"
+    lines = [line.strip() for line in text.decode("utf-8", "replace").splitlines()]
+    for line, line_format in (("country", WIFI_COUNTRY_LINE_FORMAT), ("name", WIFI_NAME_LINE_FORMAT),
+                              ("password", WIFI_PASSWORD_LINE_FORMAT)):
+        if line_format % wifi[line] not in lines:
+            return "the Wi-Fi file has no line with the %s typed" % line
+    return None
+
+
+def require_wifi_written(host, wifi):
+    """Waits until HOST's Wi-Fi file holds the test network WIFI (wifi_file_fault()) and its settings file says
+    network=wifi (NETWORK_SETTING, WIFI_NETWORK), as the F12 menu writes both as it closes (Finish() in
+    interface/f12/front/menu_front.cpp), asking every testloop.POLL_SECONDS. Raises CheckFailed with what is missing
+    after WIFI_WRITE_WAIT_SECONDS."""
+    deadline = time.monotonic() + WIFI_WRITE_WAIT_SECONDS
+    while True:
+        fault = wifi_file_fault(wifi_file(host), wifi)
+        if fault is None:
+            network = setting_value(testloop.request(host, SETTINGS_ROUTE), NETWORK_SETTING)
+            if network != WIFI_NETWORK:
+                fault = "the settings file says %s=%s rather than %s" % (NETWORK_SETTING, network, WIFI_NETWORK)
+        if fault is None:
+            return
+        if time.monotonic() >= deadline:
+            raise CheckFailed("%s %d s after the menu closed" % (fault, WIFI_WRITE_WAIT_SECONDS))
+        time.sleep(testloop.POLL_SECONDS)
+
+
+def require_wifi_joined(host):
+    """Raises CheckFailed unless HOST's network came up on Wi-Fi in this start: the log since the start has to hold the
+    line that says Wi-Fi joined the network of the Wi-Fi file (WIFI_JOINED_PATTERN), and the lines that say the Pi
+    answers to its name and has its clock from NTP (wait_for_network_lines())."""
+    wait_for_network_lines(host)
+    log = testloop.log_since_start(host)
+    if not WIFI_JOINED_PATTERN.search(log):
+        raise CheckFailed("the log since the start has no line \"Wi-Fi started\"%s"
+                          % (", only \"%s\"" % WIFI_SCAN_ONLY_MARK if WIFI_SCAN_ONLY_MARK in log else ""))
+
+
+def scan_lines(log):
+    """How many networks each Wi-Fi scan in LOG found, in the order of the scans (WIFI_SCAN_PATTERN)."""
+    return [int(found) for found in WIFI_SCAN_PATTERN.findall(log)]
+
+
+def scanned_networks(host):
+    """Presses Scan in HOST's Network panel with the focus on Connection (keys_to_scan()) and returns how many networks
+    the scan found, once the log since the start holds a scan's line more than before (scan_lines()), asking every
+    testloop.POLL_SECONDS. Raises CheckFailed where none comes within WIFI_SCAN_WAIT_SECONDS, or where the scan found
+    no network."""
+    before = len(scan_lines(testloop.log_since_start(host)))
+    press_typed(host, keys_to_scan())
+    deadline = time.monotonic() + WIFI_SCAN_WAIT_SECONDS
+    while True:
+        scans = scan_lines(testloop.log_since_start(host))
+        if len(scans) > before:
+            if scans[-1] < 1:
+                raise CheckFailed("the scan found no network")
+            return scans[-1]
+        if time.monotonic() >= deadline:
+            raise CheckFailed("no scan's line came within %d s of Space on Scan" % WIFI_SCAN_WAIT_SECONDS)
+        time.sleep(testloop.POLL_SECONDS)
+
+
+def keep_picture(host, folder, name):
+    """Keeps HOST's screen once it has settled (settled_screenshot()) as the file NAME in FOLDER."""
+    testloop.save(os.path.join(folder, name), settled_screenshot(host, folder))
+
+
+def restore_wifi(host, who, commit, settings, wifi):
+    """Puts HOST's own settings file SETTINGS back, and its own Wi-Fi file WIFI, or removes the file where WIFI is None
+    (REMOVE_WIFI_ROUTE), and starts the Pi again for WHO's lease into the kernel of COMMIT (restart_pi()), so it joins
+    its own network again. Says so as a clause of a message. Raises what testloop.request() and restart_pi() raise."""
+    if wifi is None:
+        testloop.request(host, REMOVE_WIFI_ROUTE, b"", "POST", repeatable=True)
+    else:
+        testloop.request(host, WIFI_ROUTE, wifi, "POST", repeatable=True)
+    testloop.request(host, SETTINGS_ROUTE, settings, "POST", repeatable=True)
+    restart_pi(host, who, commit, False)
+    return "the Pi's own settings and Wi-Fi file are back and it started on them again"
+
+
+def wifi_restored(host, who, commit, settings, wifi):
+    """Puts HOST's own settings and Wi-Fi file back after a step of the wifi check that failed (restore_wifi()), and
+    says how that went, as a clause of the failure's message. A Pi that no longer answers is off the network, as on a
+    Wi-Fi it could not join, and the clause says how it comes back by hand."""
+    try:
+        return restore_wifi(host, who, commit, settings, wifi)
+    except testloop.TestLoopError as failure:
+        return ("the Pi's own settings and Wi-Fi file could not be put back: %s; where the Pi no longer answers, "
+                "Connection Ethernet in its F12 menu's Network panel, chosen at its own keyboard, brings it back"
+                % failure)
+
+
+def check_wifi(host, who):
+    """The F12 menu's Network panel joins a Wi-Fi network, the one TEST_WIFI_FILE names (read_test_wifi()), and keeps it
+    after a start.
+
+    HOST has to be the Pi's .local name (LOCAL_SUFFIX), as the Pi takes another address on Wi-Fi, and the NeXT has to
+    run in NeXTSTEP with no dialog of Previous's and no menu showing (require_nextstep_without_menu()). The Pi's own
+    settings and Wi-Fi file are kept in memory first. The menu is opened alone with its pointer in its corner
+    (open_menu_with_pointer_home()), the Network panel opened (keys_to_network()) and its picture kept
+    (ETHERNET_PICTURE_FILE); the keys then choose Connection Wi-Fi and type the network's name, country and password
+    (keys_to_join()), and F12 closes the menu. The Wi-Fi file has to hold the network, and the settings network=wifi
+    (require_wifi_written()). The Pi is started again (restart_pi()), and its network has to come up on Wi-Fi
+    (require_wifi_joined()). The panel is opened again and its picture kept (WIFI_PICTURE_FILE), and Scan has to find
+    one network or more (scanned_networks()). The Pi's own settings and Wi-Fi file are put back and the Pi started again
+    (restore_wifi()), also where a step failed (wifi_restored()), after the menu is closed (menu_closed()).
+
+    The password is typed and compared, and never printed: no line and no failure shows it. Raises CheckFailed where a
+    step does not hold, before anything on the Pi changes where the host or the test network does not do."""
+    if not testloop.split_port(host)[0].endswith(LOCAL_SUFFIX):
+        raise CheckFailed("the wifi check needs the Pi's %s name, as the Pi takes another address on Wi-Fi: %s"
+                          % (LOCAL_SUFFIX, host))
+    wifi = read_test_wifi()
+    require_nextstep_without_menu(host)
+    commit = testloop.status(host).get("commit")
+    settings = testloop.request(host, SETTINGS_ROUTE)
+    original = wifi_file(host)
+    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % WIFI_STEP)
+    try:
+        open_menu_with_pointer_home(host)
+        press_typed(host, keys_to_network())
+        keep_picture(host, folder, ETHERNET_PICTURE_FILE)
+        press_typed(host, keys_to_join(wifi))
+        close_menu(host)
+        require_wifi_written(host, wifi)
+        note("%s starts on Wi-Fi" % host)
+        restart_pi(host, who, commit, False)
+        require_wifi_joined(host)
+        require_nextstep_without_menu(host)
+        open_menu_with_pointer_home(host)
+        press_typed(host, keys_to_network())
+        keep_picture(host, folder, WIFI_PICTURE_FILE)
+        found = scanned_networks(host)
+        close_menu(host)
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s; %s; %s; pictures in %s" % (failure, menu_closed(host),
+                                                          wifi_restored(host, who, commit, settings, original),
+                                                          folder)) from failure
+    except Exception:
+        # A fault of the check itself still leaves the Pi with its menu closed and its own network.
+        menu_closed(host)
+        wifi_restored(host, who, commit, settings, original)
+        raise
+    note("the settings and Wi-Fi file of %s go back" % host)
+    restored = restore_wifi(host, who, commit, settings, original)
+    return ("the menu wrote the network into the Wi-Fi file and %s=%s, the Pi joined it at its start, and a scan found "
+            "%d network(s); %s; pictures of the Network panel in %s" % (NETWORK_SETTING, WIFI_NETWORK, found, restored,
+                                                                        folder))
 
 
 def boost_value(text):
@@ -2875,8 +3215,9 @@ CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "t
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).
-SESSION_CHECKS = {"restart": check_restart, "address": check_address, "arm-boost": check_arm_boost,
-                  "software-download": check_software_download, "system-fetch": check_system_fetch}
+SESSION_CHECKS = {"restart": check_restart, "address": check_address, "wifi": check_wifi,
+                  "arm-boost": check_arm_boost, "software-download": check_software_download,
+                  "system-fetch": check_system_fetch}
 
 
 def chosen_checks(names):

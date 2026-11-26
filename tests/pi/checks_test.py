@@ -24,7 +24,9 @@ of the log's line, putting a kernel on the Pi with --kernel, the series of
 starts with --starts, finding the title bar, the pointer and the drag,
 spacing the load check's mouse requests at its pace, counting the pixels in which two pictures differ with ImageMagick, and reading the
 window a connection's peer offers, from a listener on this Mac where its
-sockets give TCP_CONNECTION_INFO.
+sockets give TCP_CONNECTION_INFO, and the card-hold check's reading of
+ping's replies, its gaps, round trips and lost pings over the holds, and its
+retries of a hold that was not taken.
 
     python3 tests/pi/checks_test.py
 
@@ -35,6 +37,7 @@ ImageMagick's magick on the PATH and are skipped where it is not. Only Python's 
 """
 
 import contextlib
+import datetime
 import io
 import itertools
 import json
@@ -3480,6 +3483,209 @@ class AddressTest(unittest.TestCase):
         self.assertNotIn("address", checks.chosen_checks([]))
         self.assertEqual(checks.chosen_checks(["scheduler", "address", "restart"]), ["restart", "address", "scheduler"])
         self.assertIs(checks.SESSION_CHECKS["address"], checks.check_address)
+
+
+# What `/sbin/ping -c 3 -i 0.01 -n --apple-time 127.0.0.1` printed on this Mac (2026-11-26): its header, three replies,
+# and its statistics.
+PING_OUTPUT = ("PING 127.0.0.1 (127.0.0.1): 56 data bytes\n"
+               "15:24:25.913731 64 bytes from 127.0.0.1: icmp_seq=0 ttl=64 time=0.067 ms\n"
+               "15:24:25.923821 64 bytes from 127.0.0.1: icmp_seq=1 ttl=64 time=0.058 ms\n"
+               "15:24:25.936340 64 bytes from 127.0.0.1: icmp_seq=2 ttl=64 time=0.068 ms\n"
+               "\n"
+               "--- 127.0.0.1 ping statistics ---\n"
+               "3 packets transmitted, 3 packets received, 0.0% packet loss\n"
+               "round-trip min/avg/max/stddev = 0.058/0.064/0.068/0.004 ms\n")
+# The date that output is read on.
+PING_DAY = datetime.date(2026, 11, 26)
+# A reply just before midnight and one just after it, in the form of PING_OUTPUT's, and the seconds between them:
+# `0.01`.
+BEFORE_MIDNIGHT_LINE = "23:59:59.995000 64 bytes from 10.0.0.4: icmp_seq=7 ttl=64 time=1.500 ms"
+AFTER_MIDNIGHT_LINE = "00:00:00.005000 64 bytes from 10.0.0.4: icmp_seq=8 ttl=64 time=1.250 ms"
+ACROSS_MIDNIGHT_SECONDS = 0.01
+# What ping prints for a ping that got no reply within its time: `Request timeout for icmp_seq 9`.
+PING_TIMEOUT_LINE = "Request timeout for icmp_seq 9"
+# The pings in HoldPingsTest: sent every 10 ms (`0.01`), from 100 s since the epoch for 5 s, each answered after 2 ms
+# (`2.0`), and one hold from 101 s to 103 s.
+TEST_PING_INTERVAL = 0.01
+TEST_PING_START = 100.0
+TEST_PING_SECONDS = 5
+TEST_PING_MILLISECONDS = 2.0
+TEST_HOLD = (101.0, 103.0)
+# A stall inside that hold, from 101.2 s to 103.1 s, in which no reply arrives: `1900` ms long.
+STALL = (101.2, 103.1)
+# The longest round trip of a ping under way during the hold, in milliseconds: `9.0`.
+LONGEST_TRIP = 9.0
+# The hold CardHoldTest's reads wait for, in milliseconds, which keeps the tests quick: `50`. How long its read of a
+# hold that was taken waits, in seconds: `0.06`, more than the hold.
+QUICK_HOLD_MS = 50
+TAKEN_READ_SECONDS = 0.06
+
+
+def ping_series(start=TEST_PING_START, seconds=TEST_PING_SECONDS, leave_out=None, longest=None):
+    """The replies to pings sent every TEST_PING_INTERVAL from START for SECONDS, each answered after
+    TEST_PING_MILLISECONDS: none for a ping whose reply would arrive inside LEAVE_OUT, a (start, end) where it is
+    given, and the one sent nearest the middle of TEST_HOLD answered after LONGEST ms where that is given."""
+    replies = []
+    middle = round((sum(TEST_HOLD) / 2 - start) / TEST_PING_INTERVAL)
+    for sequence in range(round(seconds / TEST_PING_INTERVAL)):
+        milliseconds = longest if longest is not None and sequence == middle else TEST_PING_MILLISECONDS
+        received = start + sequence * TEST_PING_INTERVAL + milliseconds / checks.MILLISECONDS_PER_SECOND
+        if leave_out is None or not leave_out[0] < received < leave_out[1]:
+            replies.append(checks.PingReply(received, sequence, milliseconds))
+    return replies
+
+
+class PingRepliesTest(unittest.TestCase):
+    """The card-hold check reads the replies ping prints with --apple-time, with the day they arrived on."""
+
+    def test_the_replies_are_read_and_the_rest_left_out(self):
+        replies = checks.ping_replies(PING_OUTPUT, PING_DAY)
+        self.assertEqual([(reply.sequence, reply.milliseconds) for reply in replies], [(0, 0.067), (1, 0.058), (2, 0.068)])
+        first = datetime.datetime(2026, 11, 26, 15, 24, 25, 913731).timestamp()
+        self.assertAlmostEqual(replies[0].received, first, places=6)
+        self.assertAlmostEqual(replies[2].received - replies[0].received, 0.022609, places=6)
+
+    def test_a_reply_past_midnight_arrived_on_the_next_day(self):
+        before, after = checks.ping_replies("\n".join([BEFORE_MIDNIGHT_LINE, AFTER_MIDNIGHT_LINE]), PING_DAY)
+        self.assertAlmostEqual(after.received - before.received, ACROSS_MIDNIGHT_SECONDS, places=6)
+
+    def test_a_timeout_and_a_second_reply_to_a_sequence_number_are_left_out(self):
+        text = "\n".join([BEFORE_MIDNIGHT_LINE, BEFORE_MIDNIGHT_LINE + " (DUP!)", PING_TIMEOUT_LINE])
+        self.assertEqual(len(checks.ping_replies(text, PING_DAY)), 1)
+
+
+class HoldPingsTest(unittest.TestCase):
+    """The card-hold check's gaps, round trips and lost pings over its holds."""
+
+    def test_pings_that_go_on_through_the_hold_show_the_interval_and_the_longest_trip(self):
+        pings = checks.hold_pings(ping_series(longest=LONGEST_TRIP), [TEST_HOLD], TEST_PING_INTERVAL)
+        self.assertAlmostEqual(pings.gap_ms, TEST_PING_INTERVAL * checks.MILLISECONDS_PER_SECOND + LONGEST_TRIP
+                               - TEST_PING_MILLISECONDS, places=3)
+        self.assertEqual((pings.rtt_ms, pings.lost), (LONGEST_TRIP, 0))
+
+    def test_a_stall_inside_the_hold_shows_as_its_gap_and_its_pings_as_lost(self):
+        replies = ping_series(leave_out=STALL)
+        pings = checks.hold_pings(replies, [TEST_HOLD], TEST_PING_INTERVAL)
+        # The gap runs from the last reply before the stall to the first after it, and the pings sent inside the hold
+        # whose replies fell into the stall are lost.
+        before = max(reply.received for reply in replies if reply.received <= STALL[0])
+        after = min(reply.received for reply in replies if reply.received >= STALL[1])
+        self.assertAlmostEqual(pings.gap_ms, (after - before) * checks.MILLISECONDS_PER_SECOND, places=3)
+        answered = {reply.sequence for reply in replies}
+        sent = (TEST_PING_START + sequence * TEST_PING_INTERVAL for sequence in range(max(answered)) if sequence not in answered)
+        self.assertEqual(pings.lost, sum(TEST_HOLD[0] <= moment <= TEST_HOLD[1] for moment in sent))
+        self.assertGreater(pings.lost, 0)
+
+    def test_pings_lost_outside_every_hold_do_not_count(self):
+        pings = checks.hold_pings(ping_series(leave_out=(103.5, 104.0)), [TEST_HOLD], TEST_PING_INTERVAL)
+        self.assertEqual(pings.lost, 0)
+        self.assertLess(pings.gap_ms, checks.REPLY_GAP_MS_MAX)
+
+    def test_pings_that_stop_before_the_hold_ends_show_the_gap_up_to_its_end(self):
+        replies = ping_series(seconds=STALL[0] - TEST_PING_START)
+        pings = checks.hold_pings(replies, [TEST_HOLD], TEST_PING_INTERVAL)
+        self.assertAlmostEqual(pings.gap_ms, (TEST_HOLD[1] - replies[-1].received) * checks.MILLISECONDS_PER_SECOND,
+                               places=3)
+
+    def test_no_reply_during_any_hold_has_no_round_trip(self):
+        replies = ping_series(seconds=TEST_HOLD[0] - TEST_PING_START - TEST_PING_INTERVAL)
+        self.assertIsNone(checks.hold_pings(replies, [TEST_HOLD], TEST_PING_INTERVAL).rtt_ms)
+
+
+class PingerTest(unittest.TestCase):
+    """The pinger pings this Mac's own address, waits for a reply, and leaves neither its process nor its file."""
+
+    def test_a_reply_comes_and_the_process_and_its_file_are_gone_after_the_block(self):
+        with checks.Pinger(LOOPBACK) as pinger:
+            replies = pinger.wait_for(bool, "no reply")
+        self.assertGreater(len(replies), 0)
+        self.assertIsNotNone(pinger.process.returncode)
+        self.assertFalse(os.path.exists(pinger.path))
+
+    def test_a_ping_that_ends_fails_with_what_it_printed(self):
+        with unittest.mock.patch.object(checks, "PING_INTERVAL_SECONDS", 0.001), \
+                self.assertRaises(checks.CheckFailed) as raised, checks.Pinger(LOOPBACK) as pinger:
+            pinger.wait_for(bool, "no reply")
+        self.assertIn("interval too short", str(raised.exception))
+
+
+class CardHoldTest(unittest.TestCase):
+    """The card-hold check asks for a hold again where its read came back early or the route refused it as pending,
+    and holds only where the replies kept coming. The admin is played by stand-ins: a read of config.txt waits
+    TAKEN_READ_SECONDS where READS says the hold was taken, and the route refuses the next REFUSALS."""
+
+    def setUp(self):
+        self.reads = []
+        self.refusals = []
+        self.posts = []
+        for module, name, value in ((testloop, "request", self.request),
+                                    (testloop, "firmware_config", self.firmware_config),
+                                    (checks, "CARD_HOLD_MS", QUICK_HOLD_MS),
+                                    (checks, "CARD_HOLD_PENDING_SECONDS", 0)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def request(self, host, path, data=None, method="GET", **options):
+        """testloop.request() for the hold route: the next of REFUSALS, or an answer of `{"ok":true}`."""
+        self.posts.append((path, data, method))
+        if self.refusals:
+            raise testloop.Refused(method, path, 409, json.dumps({"reason": self.refusals.pop(0)}))
+        return b'{"ok":true}'
+
+    def firmware_config(self, host):
+        """testloop.firmware_config(): waits TAKEN_READ_SECONDS where the next of READS is true, or where none is left."""
+        if not self.reads or self.reads.pop(0):
+            time.sleep(TAKEN_READ_SECONDS)
+        return ""
+
+    def test_a_read_that_waits_for_the_hold_takes_it_at_once(self):
+        (start, end), waited = checks.taken_hold(PI)
+        self.assertGreaterEqual(waited, TAKEN_READ_SECONDS)
+        self.assertGreaterEqual(end - start, waited)
+        self.assertEqual(self.posts, [("%s?%s=%d" % (checks.CARD_HOLD_ROUTE, checks.CARD_HOLD_MS_KEY, QUICK_HOLD_MS),
+                                       b"", "POST")])
+
+    def test_an_early_read_and_a_pending_hold_are_tried_again(self):
+        self.reads = [False]
+        self.refusals = [checks.REASON_CARD_HOLD_PENDING]
+        checks.taken_hold(PI)
+        self.assertEqual(len(self.posts), 3)
+
+    def test_no_hold_taken_within_the_tries_fails_and_says_why(self):
+        self.reads = [False] * checks.CARD_HOLD_TRIES
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.taken_hold(PI)
+        self.assertIn("took no hold of %d ms in %d tries" % (QUICK_HOLD_MS, checks.CARD_HOLD_TRIES), str(raised.exception))
+
+    def test_another_refusal_passes_on(self):
+        self.refusals = ["test.card-hold-ms"]
+        with self.assertRaises(testloop.Refused):
+            checks.taken_hold(PI)
+
+    def check(self, replies):
+        """check_card_hold() where every hold is TEST_HOLD, its read waited TAKEN_READ_SECONDS, and ping printed
+        REPLIES."""
+        pinger = unittest.mock.MagicMock()
+        pinger.__enter__.return_value.wait_for.return_value = replies
+        with unittest.mock.patch.object(checks, "Pinger", return_value=pinger), \
+                unittest.mock.patch.object(checks, "taken_hold", return_value=(TEST_HOLD, TAKEN_READ_SECONDS)):
+            return checks.check_card_hold(PI)
+
+    def test_replies_that_keep_coming_hold_and_give_the_line(self):
+        self.assertEqual(self.check(ping_series(longest=LONGEST_TRIP)),
+                         "5 holds of 50 ms, read waited 0.06 to 0.06 s, longest reply gap 17 ms, longest RTT 9 ms, 0 lost")
+
+    def test_a_stall_fails_with_its_gap(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.check(ping_series(leave_out=STALL))
+        # The stall of 1900 ms and the interval between the replies around it.
+        self.assertIn("longest reply gap 1910 ms", str(raised.exception))
+
+    def test_it_runs_only_where_named_and_after_the_window_check(self):
+        self.assertNotIn("card-hold", checks.DEFAULT_CHECKS)
+        self.assertIs(checks.CHECKS["card-hold"], checks.check_card_hold)
+        self.assertEqual(checks.chosen_checks(["scheduler", "card-hold", "window"]), ["window", "card-hold", "scheduler"])
 
 
 class UtcpTest(unittest.TestCase):

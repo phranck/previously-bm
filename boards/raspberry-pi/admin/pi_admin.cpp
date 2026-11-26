@@ -51,13 +51,14 @@ PiAdmin::PiAdmin(CNetSubSystem &network, const PiCoreMeters &meters, Pi4Sound &s
       m_Kernel(m_KernelStore),
       m_Catalog(m_Frame),
       m_System(m_Platform, m_Emulator),
+      m_Terminal(m_TerminalLink, m_Sessions, m_Log),
 #if PRVSLY_TEST_API
       m_Test(PublishedClaimCode, KeepAdminStartsAtNextReset, m_DiscStore, m_DiskStore, kCardPasswordPath),
 #endif
 #if PRVSLY_TEST_API
-      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System, &m_Test.Routes()},
+      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System, &m_Terminal, &m_Test.Routes()},
 #else
-      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System},
+      m_RouteSets{&m_Files, &m_Machine, &m_Configuration, &m_Software, &m_EmulatorRoutes, &m_Pi, &m_Activity, &m_Disks, &m_Listed, &m_DimensionRom, &m_Kernel, &m_Catalog, &m_System, &m_Terminal},
 #endif
       m_Capabilities(m_RouteSets),
       m_Proof(m_StartsFile, starts_read),

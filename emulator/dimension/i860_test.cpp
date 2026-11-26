@@ -3083,6 +3083,116 @@ void TestTranslatedBlocksAfterRefill() {
   }
 }
 
+/// The address of the loop of `ThreeLoopsProgram()` whose entries nothing fills anew: `kRamCode` plus `0x800`, the
+/// instruction cache's entries from 256 on, apart from the entries the other two loops share.
+constexpr std::uint32_t kKeptLoopCode = kRamCode + 0x800;
+/// The bytes of a loop of `ThreeLoopsProgram()` before its exit: `0x10`.
+constexpr std::uint32_t kLoopBytes = 0x10;
+/// How many times `ThreeLoopsProgram()` runs its three loops: `4`, fewer than `kTranslateAfterCycles`, so the code after
+/// each loop runs on the interpreter and only the loops become blocks.
+constexpr std::uint32_t kLoopVisits = 4;
+
+/**
+ * @brief Builds the program `TestRefillDropsOnlyCoveringBlocks()` runs and a core to run it, with translated blocks or
+ *        without.
+ *
+ * Three loops each count to a limit, often enough to run as a block, raise the limit for their next visit and go on to
+ * the next loop: the one at `kKeptLoopCode`, then the one at `kRamCode`, then the one at `kAliasCode`, which counts the
+ * visits in `r9` and goes back to the first until there have been `kLoopVisits`, and then spins. The loops at `kRamCode`
+ * and `kAliasCode` fill the same instruction cache entries, so each visit of one refills the entries the other's blocks
+ * cover, while nothing refills the entries of the loop at `kKeptLoopCode`.
+ *
+ * @param memory The memory, empty; the program is written into it.
+ * @param translated Whether plain pairs run as translated blocks (`NdI860::UseTranslation()`).
+ * @return The core, reset, with CS8 off and the program's registers set.
+ */
+std::unique_ptr<NdI860> ThreeLoopsProgram(Memory &memory, bool translated) {
+  /// The rounds of each loop at each visit: `20`, more than `kTranslateAfterCycles`.
+  constexpr std::uint16_t kRounds = 20;
+  memory.Instruction(kResetPc, BranchIndirect(4));
+  memory.Instruction(kResetPc + 4, kNoOperation);
+  const auto put = [&memory](std::uint32_t address, const auto &words) {
+    for (std::size_t index = 0; index < words.size(); ++index) {
+      PutRamInstruction(memory, address + static_cast<std::uint32_t>(index * 4), words.at(index));
+    }
+  };
+  // Counts in `counter` to `limit`, raises the limit and branches to the address in `next`.
+  const auto loop = [](std::uint32_t counter, std::uint32_t limit, std::uint32_t next) {
+    return std::array<std::uint32_t, 6>{
+        AddImmediate(1, counter, counter),      // 0x00
+        kNoOperation,                           // 0x04
+        BranchIfNotEqual(counter, limit, -3),   // 0x08, to 0x00
+        AddImmediate(kRounds, limit, limit),    // 0x0c
+        BranchIndirect(next),                   // 0x10
+        kNoOperation,                           // 0x14, the delay slot
+    };
+  };
+  put(kKeptLoopCode, loop(7, 8, 2));
+  put(kRamCode, loop(5, 6, 3));
+  const std::array<std::uint32_t, 9> alias{
+      AddImmediate(1, 12, 12),           // 0x00
+      kNoOperation,                      // 0x04
+      BranchIfNotEqual(12, 13, -3),      // 0x08, to 0x00
+      AddImmediate(kRounds, 13, 13),     // 0x0c
+      AddImmediate(1, 9, 9),             // 0x10, one more visit
+      kNoOperation,                      // 0x14
+      BranchIfEqual(9, 10, -1),          // 0x18, spins after the last visit
+      BranchIndirect(4),                 // 0x1c, to kKeptLoopCode
+      kNoOperation,                      // 0x20, the delay slot
+  };
+  put(kAliasCode, alias);
+  auto core = std::make_unique<NdI860>(memory);
+  core->UseTranslation(translated);
+  core->WriteControl(Control::Dirbase, 0);
+  core->WriteInteger(2, kRamCode);
+  core->WriteInteger(3, kAliasCode);
+  core->WriteInteger(4, kKeptLoopCode);
+  for (const std::uint32_t counter_register : {5U, 7U, 9U, 12U}) {
+    core->WriteInteger(counter_register, 0);
+  }
+  for (const std::uint32_t limit_register : {6U, 8U, 13U}) {
+    core->WriteInteger(limit_register, kRounds);
+  }
+  core->WriteInteger(10, kLoopVisits);
+  return core;
+}
+
+/**
+ * @brief Checks that a refill of instruction cache entries drops only the blocks that cover them: the loop whose entries
+ *        nothing refills is translated at its first visit and never again, while the two loops that refill each other's
+ *        entries run as the decoded pairs do, after every batch of 1, 7 and 32 cycles.
+ */
+void TestRefillDropsOnlyCoveringBlocks() {
+  /// How many cycles each run executes: `2000`, every visit of the three loops and the spin after them.
+  constexpr int kCycles = 2000;
+  for (const int batch : {1, 7, 32}) {
+    Memory reference_memory;
+    Memory translated_memory;
+    const auto reference = ThreeLoopsProgram(reference_memory, false);
+    const auto translated = ThreeLoopsProgram(translated_memory, true);
+    bool same = true;
+    bool left_kept_loop = false;
+    bool translated_again = false;
+    for (int number = 0; number * batch < kCycles && same; ++number) {
+      const std::uint32_t pc = translated->Pc();
+      const std::uint64_t blocks = translated->TranslatedBlocks();
+      reference->RunCycles(batch);
+      translated->RunCycles(batch);
+      same = SameRun(*reference, reference_memory, *translated, translated_memory);
+      // With one cycle a call, a block translated in the call begins at the PC it began at.
+      const bool in_kept_loop = pc >= kKeptLoopCode && pc < kKeptLoopCode + kLoopBytes;
+      left_kept_loop = left_kept_loop || (pc >= kRamCode && pc < kRamCode + kLoopBytes);
+      translated_again = translated_again || (batch == 1 && left_kept_loop && in_kept_loop && translated->TranslatedBlocks() != blocks);
+    }
+    const std::string where = "in batches of " + std::to_string(batch);
+    Check(same && translated->ReadInteger(9) == kLoopVisits && translated->TranslatedBlocks() > 0, kName,
+          ("loops that refill each other's instruction cache entries run as the decoded pairs do, " + where).c_str());
+    if (batch == 1) {
+      Check(left_kept_loop && !translated_again, kName, "a refill drops only the blocks that cover the entry, so a loop elsewhere is translated once");
+    }
+  }
+}
+
 /**
  * @brief Checks that `NdI860::RunBatches()` runs batches as `RunCycles()` runs them one at a time, going on after a
  *        batch with an effect, with translated blocks that cross such a batch end and with the decoded pairs alone, for
@@ -3168,6 +3278,7 @@ int main() {
   TestDecodedPairs();
   TestTranslatedBlocks();
   TestTranslatedBlocksAfterRefill();
+  TestRefillDropsOnlyCoveringBlocks();
   TestBatchesInOneCall();
   TestDualAndDelayedCall();
   TestDataEndiannessAndWidths();

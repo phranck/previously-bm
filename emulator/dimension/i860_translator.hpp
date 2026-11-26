@@ -18,9 +18,14 @@
  * call ends the cycle in `NdI860::TranslatedCycleEnds()`, as `StepPair()` ends it, and the block returns. A branch to a
  * cycle of the same block continues there, so a loop runs within its block until the batch's cycles are used up.
  *
- * Blocks stay valid while the instruction cache entries they cover do. A refill of a covered entry (`Refilled()`) and
- * every emptying of the cache (`Drop()`) drop all blocks, and a block that calls a handler looks after each cycle
- * whether that happened. A store over code drops nothing, as the interpreter also runs what the cache holds until ITI.
+ * Blocks stay valid while the instruction cache entries they cover do. A block covers the run of entries from its
+ * entry's to its last cycle's, at most `kMostBlockCycles`. A refill of an entry (`Refilled()`) drops the blocks that
+ * cover it, and every emptying of the cache (`Drop()`) and a full code memory drop all blocks. A block that calls a
+ * handler looks after each cycle whether a block was dropped. A store over code drops nothing, as the interpreter also
+ * runs what the cache holds until ITI.
+ *
+ * The lists a translation works in, the emitter's among them, belong to the translator and keep their storage from one
+ * translation to the next, so translating allocates nothing once they have grown to the largest block.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -33,9 +38,9 @@
 #include "emulator/dimension/i860.hpp"
 
 #include <array>
-#include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 
 namespace prvsly::dimension {
 
@@ -49,8 +54,8 @@ inline constexpr std::size_t kMostBlockCycles = 32;
 class I860Translator {
 public:
   /** @brief A translator with no block, which takes its code memory where the system offers it (`CodeMemory`). */
-  I860Translator() = default;
-  ~I860Translator() = default;
+  I860Translator();
+  ~I860Translator();
   I860Translator(const I860Translator &) = delete;
   I860Translator &operator=(const I860Translator &) = delete;
   I860Translator(I860Translator &&) = delete;
@@ -78,10 +83,10 @@ public:
   /** @brief Drops every block: the instruction cache was emptied. The code memory is written again only at the next translation. */
   void Drop();
 
-  /** @brief Hears that an instruction cache entry was filled anew, and drops every block where one covers it. @param index The entry. */
+  /** @brief Hears that an instruction cache entry was filled anew, and drops the blocks that cover it. @param index The entry. */
   void Refilled(std::size_t index) {
-    if (m_Covered.test(index)) {
-      Drop();
+    if (m_Covers.at(index) != 0) {
+      DropCovering(index);
     }
   }
 
@@ -89,16 +94,31 @@ public:
   [[nodiscard]] std::uint64_t Translated() const { return m_Translated; }
 
 private:
-  /// How many entries a block can begin at: two for each instruction cache entry, its low and its high slot.
-  static constexpr std::size_t kEntries = NdI860::kInstructionCacheEntries * 2;
+  /// How many entries the instruction cache holds, by which a block's run of entries wraps: `512`.
+  static constexpr std::size_t kCacheEntries = NdI860::kInstructionCacheEntries;
+  /// How many entries a block can begin at for each instruction cache entry: `2`, its low and its high slot.
+  static constexpr std::size_t kSlotsPerEntry = 2;
+  /// How many entries a block can begin at: `kSlotsPerEntry` for each instruction cache entry.
+  static constexpr std::size_t kEntries = kCacheEntries * kSlotsPerEntry;
+  static_assert(kMostBlockCycles * kSlotsPerEntry <= UINT8_MAX, "an entry's count of the blocks that cover it fits in a byte");
   /// The heat of an entry that could not be translated, so none is tried there again until `Drop()`: `255`.
   static constexpr std::uint8_t kNeverTranslated = 0xFF;
 
-  /** @brief A block's entry: the PC it begins at and its code. */
+  /** @brief A block's entry: the PC it begins at, its code and the instruction cache entries it covers. */
   struct Block {
     std::uint32_t pc = NdI860::kNoInstructionPair;  ///< The entry PC; `NdI860::kNoInstructionPair` while there is none.
     std::uint32_t *code = nullptr;                  ///< The block's first word in the code memory; `nullptr` while there is none.
+    std::uint8_t entries = 0;                       ///< How many entries it covers from its entry PC's on, wrapping past the last to the first: `1` to `kMostBlockCycles`; `0` while there is none.
   };
+
+  /** @brief The lists a translation works in, kept from one translation to the next (`i860_translator.cpp`). */
+  struct Workspace;
+
+  /** @brief Drops the blocks that cover an instruction cache entry, and only those. @param index The entry. */
+  void DropCovering(std::size_t index);
+
+  /** @brief Drops the block at an entry, if there is one, and lets its entry translate again. @param key The entry (`index * 2` plus the PC's bit 2). */
+  void DropBlock(std::size_t key);
 
   /**
    * @brief What a block's code loads into `x19` to `x28` as it begins, one double word for each in that order.
@@ -127,11 +147,12 @@ private:
   bool Translate(NdI860 &core, std::size_t key);
 
   CodeMemory m_Memory;                                    ///< The code memory, or none.
+  std::unique_ptr<Workspace> m_Workspace;                 ///< The lists a translation works in; the constructor makes them, never `nullptr` after.
   std::array<Block, kEntries> m_Blocks{};                 ///< The block at each entry; none at the start and after each `Drop()`.
-  std::array<std::uint8_t, kEntries> m_Heat{};            ///< How often a cycle has begun at each entry with no block, up to `kTranslateAfterCycles`, or `kNeverTranslated`; all `0` at the start and after each `Drop()`.
-  std::bitset<NdI860::kInstructionCacheEntries> m_Covered;  ///< The instruction cache entries a block covers; none at the start and after each `Drop()`.
-  std::size_t m_Used = 0;                                 ///< The words of the code memory in use; `0` at the start, and again at the first translation after a `Drop()`.
-  std::uint8_t m_Dropped = 0;                             ///< `1` after a `Drop()` until `Run()` enters the next block, which reads it before each cycle once it has called a handler; `0` at the start.
+  std::array<std::uint8_t, kEntries> m_Heat{};            ///< How often a cycle has begun at each entry with no block, up to `kTranslateAfterCycles`, or `kNeverTranslated`; all `0` at the start and after each `Drop()`, and `0` at an entry whose block is dropped.
+  std::array<std::uint8_t, kCacheEntries> m_Covers{};     ///< How many blocks cover each instruction cache entry, `0` to `kSlotsPerEntry * kMostBlockCycles`; all `0` at the start and after each `Drop()`.
+  std::size_t m_Used = 0;                                 ///< The words of the code memory in use; `0` at the start, and again at the first translation after a `Drop()`. A dropped block's words stay in use until then.
+  std::uint8_t m_Dropped = 0;                             ///< `1` after a block was dropped until `Run()` enters the next block, which reads it before each cycle once it has called a handler; `0` at the start.
   std::uint64_t m_Translated = 0;                         ///< How many blocks have been translated; `0` at the start.
 };
 

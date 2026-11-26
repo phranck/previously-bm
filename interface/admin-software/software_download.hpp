@@ -43,9 +43,6 @@ inline constexpr std::string_view kPartSuffix = ".part";
 /// How long the host may stay silent before a download gives up: `60` seconds, the Python admin's `TIMEOUT_SECONDS`.
 inline constexpr unsigned kDownloadSilenceSeconds = 60;
 
-/// Where a downloaded image appears in the File Viewer's tree, before its name: `"/Discs/"`.
-inline constexpr std::string_view kDiscsTreePrefix = "/Discs/";
-
 /**
  * @brief What a download answers, or how one ended, as the Python admin's `told()` for a `download.*` reason.
  *

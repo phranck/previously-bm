@@ -64,7 +64,7 @@ constexpr std::string_view kKeyOffers = "offers";                ///< What may b
 constexpr std::string_view kKeyError = "error";                  ///< Why the status has no configuration.
 constexpr std::string_view kKeyDisk = "disk";                    ///< The disk the machine boots, or `null`.
 constexpr std::string_view kKeyCatalogue = "catalogue";          ///< Which configuration `previous.cfg` holds exactly, or `null`.
-constexpr std::string_view kKeyName = "name";                    ///< A name: in a request the one given, in an answer the one kept, taken or removed, and a folder's or an entry's.
+constexpr std::string_view kKeyName = "name";                    ///< A name: in a request the one given, in an answer the one kept, taken or removed.
 constexpr std::string_view kKeyWas = "was";                      ///< The name a renamed configuration had.
 constexpr std::string_view kKeyMost = "most";                    ///< The most characters a name may have.
 constexpr std::string_view kKeyAsked = "asked";                  ///< What a request named, handed back.
@@ -83,14 +83,11 @@ constexpr std::string_view kKeySystem = "system";                              /
 constexpr std::string_view kKeySetUp = "set_up";                               ///< In `ready`: all three together.
 
 // The tree, as the Python admin's `files.tree()` writes it.
-constexpr std::string_view kKeyPath = "path";          ///< Where a folder or an entry is.
-constexpr std::string_view kKeyId = "id";              ///< An entry's identifier.
 constexpr std::string_view kKeySet = "set";            ///< Which set a machine belongs to.
 constexpr std::string_view kKindMachine = "machine";   ///< The `kind` of a machine, written over its machine type.
 constexpr std::string_view kRootName = "Previously";   ///< The root's name, Python's `ROOT`.
 constexpr std::string_view kRootPath = "/";            ///< The root's path.
 constexpr std::string_view kHomeIcon = "home";         ///< The root's icon, Python's `HOME_ICON`.
-constexpr std::string_view kFolderIcon = "folder";     ///< Every other folder's icon, Python's `FOLDER_ICON`.
 constexpr std::string_view kMachinesName = "Machines";           ///< The folder of the machines.
 constexpr std::string_view kMachinesPath = "/Machines";          ///< Its path.
 constexpr std::string_view kSystemName = "System";               ///< The folder of the catalogue's machines, which cannot be changed.
@@ -99,7 +96,6 @@ constexpr std::string_view kUserName = "User";                   ///< The folder
 constexpr std::string_view kUserPath = "/Machines/User";         ///< Its path.
 constexpr std::string_view kSetSystem = "system";                ///< The `set` of a machine in System, Python's `SYSTEM`.
 constexpr std::string_view kSetUser = "user";                    ///< The `set` of one in User, Python's `USER`.
-constexpr std::string_view kPathSeparator = "/";                 ///< Between a folder's path and an entry's identifier.
 
 /** @brief The saved configurations as the store holds them, or why they cannot be read. */
 struct SavedList {
@@ -237,12 +233,12 @@ struct Entry {
 void WriteEntry(json::Writer &writer, const SettledMachine &machine, const Entry &entry) {
   writer.BeginObject();
   WriteDescriptionAs(writer, Describe(SettingsOf(machine)), kKindMachine);
-  writer.Key(kKeyId);
+  writer.Key(kTreeKeyId);
   writer.String(entry.identifier);
-  writer.Key(kKeyName);
+  writer.Key(kTreeKeyName);
   writer.String(entry.name);
-  writer.Key(kKeyPath);
-  writer.String(std::string(entry.folder) + std::string(kPathSeparator) + std::string(entry.identifier));
+  writer.Key(kTreeKeyPath);
+  writer.String(TreePathIn(entry.folder, entry.identifier));
   writer.Key(kKeySet);
   writer.String(entry.set);
   writer.Key(kKeyConfiguration);
@@ -269,14 +265,14 @@ void WriteTree(json::Writer &writer, std::span<const SavedMachine> saved, const 
   for (FolderPart *part : parts.before) {
     part->WriteFolders(writer);
   }
-  OpenTreeFolder(writer, {.name = kMachinesName, .path = kMachinesPath, .icon = kFolderIcon, .writable = true});
-  OpenTreeFolder(writer, {.name = kSystemName, .path = kSystemPath, .icon = kFolderIcon, .writable = false});
+  OpenTreeFolder(writer, {.name = kMachinesName, .path = kMachinesPath, .icon = kTreeFolderIcon, .writable = true});
+  OpenTreeFolder(writer, {.name = kSystemName, .path = kSystemPath, .icon = kTreeFolderIcon, .writable = false});
   for (const CatalogueMachine &machine : kCatalogue) {
     WriteEntry(writer, Settle(machine.machine), {.identifier = machine.identifier, .name = machine.name, .folder = kSystemPath, .set = kSetSystem});
   }
   CloseTreeFolder(writer);
   if (!saved.empty()) {
-    OpenTreeFolder(writer, {.name = kUserName, .path = kUserPath, .icon = kFolderIcon, .writable = true});
+    OpenTreeFolder(writer, {.name = kUserName, .path = kUserPath, .icon = kTreeFolderIcon, .writable = true});
     for (const SavedMachine &machine : saved) {
       WriteEntry(writer, machine.machine, {.identifier = machine.name, .name = machine.name, .folder = kUserPath, .set = kSetUser});
     }

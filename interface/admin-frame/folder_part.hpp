@@ -19,6 +19,7 @@
 #include "interface/admin-json/json_writer.hpp"
 
 #include <cstddef>
+#include <string>
 #include <string_view>
 
 namespace prvsly::admin {
@@ -26,6 +27,7 @@ namespace prvsly::admin {
 /// The room the folders of one part start with in the tree as JSON: `65536`. The tree's room starts at as much more for each part and doubles while the tree does not fit, up to `kTreeRoomMax` in `configuration_routes.hpp`.
 inline constexpr std::size_t kFolderPartBytesMax = std::size_t{64} * 1024;
 
+inline constexpr std::string_view kTreeKeyId = "id";              ///< What a request names an entry of the tree by.
 inline constexpr std::string_view kTreeKeyName = "name";          ///< What an entry of the tree is called.
 inline constexpr std::string_view kTreeKeyIcon = "icon";          ///< What it wears.
 inline constexpr std::string_view kTreeKeyPath = "path";          ///< Where it stands in the tree.
@@ -33,6 +35,26 @@ inline constexpr std::string_view kTreeKeyKind = "kind";          ///< What it i
 inline constexpr std::string_view kTreeKeyWritable = "writable";  ///< Whether a folder's entries may be changed.
 inline constexpr std::string_view kTreeKeyEntries = "entries";    ///< What a folder holds.
 inline constexpr std::string_view kTreeKindFolder = "folder";     ///< The `kind` of a folder.
+
+inline constexpr std::string_view kTreeFolderIcon = "folder";  ///< What every folder but the root wears, the Python admin's `FOLDER_ICON`.
+/// What a disc wears, the Python admin's `DISC_ICON`: the compact disc NeXTSTEP 3.3 keeps in its CD file system's bundle, `/usr/filesystems/CDROM.fs`.
+inline constexpr std::string_view kTreeDiscIcon = "cdrom";
+inline constexpr char kTreePathStep = '/';  ///< What stands between the steps of a path in the tree: `'/'`.
+/// Where the discs stand in the tree, `"/Discs"`: the files tree (`interface/admin-disks/files_tree.cpp`) writes the folder, and a downloaded software entry names its image there.
+inline constexpr std::string_view kTreeDiscsPath = "/Discs";
+
+/**
+ * @brief The path of an entry of the tree: its folder's path, `kTreePathStep` and its own step.
+ * @param folder The folder's path, such as `/Machines/User`.
+ * @param step The entry's own step, such as its identifier.
+ * @return The path, such as `/Machines/User/Cube`.
+ */
+[[nodiscard]] inline std::string TreePathIn(std::string_view folder, std::string_view step) {
+  std::string path{folder};
+  path += kTreePathStep;
+  path += step;
+  return path;
+}
 
 /** @brief A folder of the tree, as its object opens. */
 struct TreeFolder {

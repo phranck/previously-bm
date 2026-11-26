@@ -47,30 +47,22 @@ constexpr std::array<Application, 7> kApplications{{
 constexpr std::string_view kAppsPath = "/Apps";                  ///< Where the applications stand in the tree.
 constexpr std::string_view kDisksTreePath = "/Disks";            ///< Where the disks stand.
 constexpr std::string_view kBackupsTreePath = "/Disks/Backups";  ///< Where the copies stand, inside them.
-constexpr std::string_view kDiscsTreePath = "/Discs";            ///< Where the discs stand.
 
-constexpr std::string_view kFolderIcon = "folder";    ///< What a folder wears.
 constexpr std::string_view kDiskIcon = "winchester";  ///< What a disk and a copy of one wear: NeXTSTEP's hard disk.
-constexpr std::string_view kDiscIcon = "cdrom";       ///< What a disc wears: the compact disc NeXTSTEP 3.3 keeps in its CD file system's bundle, `/usr/filesystems/CDROM.fs`.
 
-constexpr TreeFolder kApps{.name = "Apps", .path = kAppsPath, .icon = kFolderIcon, .writable = true};                         ///< The folder of the applications.
-constexpr TreeFolder kDisks{.name = "Disks", .path = kDisksTreePath, .icon = kFolderIcon, .writable = true};                  ///< The folder of the disks.
-constexpr TreeFolder kBackups{.name = "Backups", .path = kBackupsTreePath, .icon = kFolderIcon, .writable = true};            ///< The folder of the copies, inside it.
-constexpr TreeFolder kDiscs{.name = "Discs", .path = kDiscsTreePath, .icon = kFolderIcon, .writable = true};                  ///< The folder of the discs.
-constexpr TreeFolder kDocuments{.name = "Documents", .path = "/Documents", .icon = kFolderIcon, .writable = true};            ///< The folder of the documents.
-constexpr TreeFolder kPictures{.name = "Pictures", .path = "/Documents/Pictures", .icon = kFolderIcon, .writable = true};     ///< The folder of the screenshots, inside it.
+constexpr TreeFolder kApps{.name = "Apps", .path = kAppsPath, .icon = kTreeFolderIcon, .writable = true};                         ///< The folder of the applications.
+constexpr TreeFolder kDisks{.name = "Disks", .path = kDisksTreePath, .icon = kTreeFolderIcon, .writable = true};                  ///< The folder of the disks.
+constexpr TreeFolder kBackups{.name = "Backups", .path = kBackupsTreePath, .icon = kTreeFolderIcon, .writable = true};            ///< The folder of the copies, inside it.
+constexpr TreeFolder kDiscs{.name = "Discs", .path = kTreeDiscsPath, .icon = kTreeFolderIcon, .writable = true};                  ///< The folder of the discs.
+constexpr TreeFolder kDocuments{.name = "Documents", .path = "/Documents", .icon = kTreeFolderIcon, .writable = true};            ///< The folder of the documents.
+constexpr TreeFolder kPictures{.name = "Pictures", .path = "/Documents/Pictures", .icon = kTreeFolderIcon, .writable = true};     ///< The folder of the screenshots, inside it.
 
 constexpr std::string_view kKindApplication = "application";  ///< The kind of an application.
 constexpr std::string_view kKindDisk = "disk";                ///< The kind of a disk.
 constexpr std::string_view kKindBackup = "backup";            ///< The kind of a copy.
 constexpr std::string_view kKindDisc = "disc";                ///< The kind of a disc.
 
-constexpr std::string_view kKeyId = "id";              ///< What a request names an entry by.
-constexpr std::string_view kKeyName = "name";          ///< What an entry is called.
 constexpr std::string_view kKeyLabel = "label";        ///< What an application is called in words.
-constexpr std::string_view kKeyIcon = "icon";          ///< What it wears.
-constexpr std::string_view kKeyPath = "path";          ///< Where it stands in the tree.
-constexpr std::string_view kKeyKind = "kind";          ///< What it is.
 constexpr std::string_view kKeyOpens = "opens";        ///< The window an application opens.
 constexpr std::string_view kKeyVersion = "version";    ///< An application's version.
 constexpr std::string_view kKeyBooting = "booting";    ///< Whether the machine boots a disk.
@@ -102,15 +94,15 @@ void WriteApps(json::Writer &out) {
   for (const Application &application : kApplications) {
     const std::optional<TextLine> path = PathIn(kAppsPath, application.name);
     out.BeginObject();
-    out.Key(kKeyName);
+    out.Key(kTreeKeyName);
     out.String(application.name);
     out.Key(kKeyLabel);
     out.String(application.label);
-    out.Key(kKeyIcon);
+    out.Key(kTreeKeyIcon);
     out.String(application.icon);
-    out.Key(kKeyPath);
+    out.Key(kTreeKeyPath);
     out.String(path ? path->View() : std::string_view{});
-    out.Key(kKeyKind);
+    out.Key(kTreeKeyKind);
     out.String(kKindApplication);
     out.Key(kKeyOpens);
     out.String(application.opens);
@@ -165,15 +157,15 @@ void WriteBackups(json::Writer &out, DiskStore &store, const next::CardFolder &l
     TextLine shown;
     shown << (copy.system != nullptr ? copy.system->name : copy.identifier) << kSpace << copy.rest;
     out.BeginObject();
-    out.Key(kKeyId);
+    out.Key(kTreeKeyId);
     out.String(file);
-    out.Key(kKeyName);
+    out.Key(kTreeKeyName);
     out.String(shown.View());
-    out.Key(kKeyIcon);
+    out.Key(kTreeKeyIcon);
     out.String(kDiskIcon);
-    out.Key(kKeyPath);
+    out.Key(kTreeKeyPath);
     out.String(tree_path->View());
-    out.Key(kKeyKind);
+    out.Key(kTreeKeyKind);
     out.String(kKindBackup);
     out.Key(kKeySystem);
     if (copy.system != nullptr) {
@@ -209,15 +201,15 @@ void WriteDisks(json::Writer &out, DiskStore &store, const Slots &slots, Listing
       opened = true;
     }
     out.BeginObject();
-    out.Key(kKeyId);
+    out.Key(kTreeKeyId);
     out.String(system.identifier);
-    out.Key(kKeyName);
+    out.Key(kTreeKeyName);
     out.String(system.name);
-    out.Key(kKeyIcon);
+    out.Key(kTreeKeyIcon);
     out.String(kDiskIcon);
-    out.Key(kKeyPath);
+    out.Key(kTreeKeyPath);
     out.String(tree_path->View());
-    out.Key(kKeyKind);
+    out.Key(kTreeKeyKind);
     out.String(kKindDisk);
     out.Key(kKeyBooting);
     out.Bool(!booting.empty() && disk->View() == booting);
@@ -266,7 +258,7 @@ void WriteDiscs(json::Writer &out, DiskStore &store, const Slots &slots, next::C
   for (std::size_t row = 0; row < names.size(); ++row) {
     const std::string_view file = At(names, row);
     const std::optional<TextLine> card_path = PathIn(kDiscsPath, file);
-    const std::optional<TextLine> tree_path = PathIn(kDiscsTreePath, file);
+    const std::optional<TextLine> tree_path = PathIn(kTreeDiscsPath, file);
     if (At(listing.Folders(), row) || !IsDiscName(file) || !card_path || !tree_path) {
       continue;
     }
@@ -275,15 +267,15 @@ void WriteDiscs(json::Writer &out, DiskStore &store, const Slots &slots, next::C
       opened = true;
     }
     out.BeginObject();
-    out.Key(kKeyId);
+    out.Key(kTreeKeyId);
     out.String(file);
-    out.Key(kKeyName);
+    out.Key(kTreeKeyName);
     out.String(file.substr(0, file.rfind(kStemDot)));
-    out.Key(kKeyIcon);
-    out.String(kDiscIcon);
-    out.Key(kKeyPath);
+    out.Key(kTreeKeyIcon);
+    out.String(kTreeDiscIcon);
+    out.Key(kTreeKeyPath);
     out.String(tree_path->View());
-    out.Key(kKeyKind);
+    out.Key(kTreeKeyKind);
     out.String(kKindDisc);
     out.Key(kKeySlot);
     if (const std::optional<std::size_t> slot = SlotOf(slots, card_path->View())) {

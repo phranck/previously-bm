@@ -66,14 +66,10 @@ constexpr std::array<std::string_view, 3> kOriginNames{"shipped", "changed", "ad
 // The Software folder, as the Python admin's `files._software_folder()` and `files._software()` write it.
 constexpr std::string_view kSoftwareName = "Software";   ///< The folder's name.
 constexpr std::string_view kSoftwarePath = "/Software";  ///< Its path, Python's `SOFTWARE`.
-constexpr std::string_view kFolderIcon = "folder";       ///< Its icon and its groups', Python's `FOLDER_ICON`.
-constexpr std::string_view kDiscIcon = "cdrom";          ///< The icon of a CD image, Python's `DISC_ICON`.
-constexpr std::string_view kFileIcon = "defaultIcon";    ///< The icon of any other file, Python's `OTHER_FILE_ICON`.
+constexpr std::string_view kFileIcon = "defaultIcon";    ///< The icon of any file but a CD image, Python's `OTHER_FILE_ICON`.
 constexpr std::string_view kKindSoftware = "software";   ///< An entry's `kind` in the tree.
-constexpr std::string_view kKeyId = "id";                ///< An entry's identifier in the tree.
 constexpr std::string_view kKeyBytes = "bytes";          ///< What it weighs.
 constexpr std::string_view kKeyPackage = "package";      ///< The whole entry, as the browser reads it.
-constexpr char kPathStep = '/';                          ///< Between the steps of a path in the tree.
 
 /** @brief What a change answers, beside the catalog. */
 struct Said {
@@ -135,14 +131,14 @@ void WriteBytesOrNull(json::Writer &writer, std::optional<std::uint64_t> bytes) 
  */
 void WriteTreeEntry(json::Writer &writer, const SoftwareEntry &entry, std::string_view folder, bool downloaded) {
   writer.BeginObject();
-  writer.Key(kKeyId);
+  writer.Key(kTreeKeyId);
   writer.String(entry.identifier);
   writer.Key(kTreeKeyName);
   writer.String(entry.name);
   writer.Key(kTreeKeyIcon);
-  writer.String(entry.kind == kKindDisc ? kDiscIcon : kFileIcon);
+  writer.String(entry.kind == kKindDisc ? kTreeDiscIcon : kFileIcon);
   writer.Key(kTreeKeyPath);
-  writer.String(std::string{folder} + kPathStep + entry.identifier);
+  writer.String(TreePathIn(folder, entry.identifier));
   writer.Key(kTreeKeyKind);
   writer.String(kKindSoftware);
   writer.Key(kKeyBytes);
@@ -151,7 +147,7 @@ void WriteTreeEntry(json::Writer &writer, const SoftwareEntry &entry, std::strin
   WriteDescribed(writer, entry);
   writer.Key(kKeyDisc);
   if (downloaded) {
-    writer.String(std::string{kDiscsTreePrefix} + DiscImageName(entry.identifier));
+    writer.String(TreePathIn(kTreeDiscsPath, DiscImageName(entry.identifier)));
   } else {
     writer.Null();
   }
@@ -226,14 +222,14 @@ void SoftwareRoutes::WriteFolders(json::Writer &entries) {
   if (offered.empty()) {
     return;
   }
-  OpenTreeFolder(entries, {.name = kSoftwareName, .path = kSoftwarePath, .icon = kFolderIcon, .writable = true});
+  OpenTreeFolder(entries, {.name = kSoftwareName, .path = kSoftwarePath, .icon = kTreeFolderIcon, .writable = true});
   for (const SoftwareGroup &group : kSoftwareGroups) {
     const auto in_group = [&group](const SoftwareEntry &entry) { return entry.group == group.identifier; };
     if (std::ranges::none_of(offered, in_group)) {
       continue;
     }
-    const std::string path = std::string{kSoftwarePath} + kPathStep + std::string{group.folder};
-    OpenTreeFolder(entries, {.name = group.folder, .path = path, .icon = kFolderIcon, .writable = true});
+    const std::string path = TreePathIn(kSoftwarePath, group.folder);
+    OpenTreeFolder(entries, {.name = group.folder, .path = path, .icon = kTreeFolderIcon, .writable = true});
     for (const SoftwareEntry &entry : offered) {
       if (in_group(entry)) {
         WriteTreeEntry(entries, entry, path, m_Downloads.Downloaded(entry));

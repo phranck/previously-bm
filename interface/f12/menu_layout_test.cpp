@@ -6,7 +6,10 @@
 // out under its own title inside the picture, and every control of the
 // structure given a place, each radio button for its option and each button
 // for its action, so a control the mockup lost or a key it misspells fails
-// here rather than leaving a gap on the screen; the Network panel's labels
+// here rather than leaving a gap on the screen; every switch, button, radio
+// button, thing, group and label saying the structure's words in every
+// layout, so a word changed on one side fails here rather than showing two
+// different words for one thing; the Network panel's labels
 // and fields standing in columns, the Administration panel's switches beside
 // its password entries, note and button, each panel's note, and the groups
 // side by side ending on one edge; and the questions asked first and the
@@ -180,19 +183,31 @@ void TestMenu() {
   Check(f12::MenuFrame().left + f12::MenuFrame().width <= panel.left, kName, "the panels stand right of the menu");
 }
 
+/**
+ * @brief The layout of a panel that a control of it stands in.
+ *
+ * A drive's kinds stand only where a SCSI target is chosen, its connection
+ * only where another drive is, the ARM switch only on a board that boosts,
+ * and the NeXTdimension's group only while a cube holds one.
+ *
+ * @param panel The panel.
+ * @param control One of its controls.
+ * @return The panel's layout for another drive where the control shows only
+ *         there, for a board that boosts where it shows only there, and for
+ *         the Machine panel the one with a NeXTdimension.
+ */
+const f12::PanelLayout &LayoutShowing(const f12::Panel &panel, const f12::Control &control) {
+  return f12::LayoutOf(panel.id, {.other_drive = control.shown == f12::Shown::OtherDrive,
+                                  .dimension = panel.id == f12::PanelId::Machine,
+                                  .boost = control.shown == f12::Shown::ArmBoost});
+}
+
 void TestControlsPlaced() {
   bool placed = true;
   for (const f12::Panel &panel : f12::Panels()) {
     for (const f12::Group &group : panel.groups) {
       for (const f12::Control &control : group.controls) {
-        // A drive's kinds stand only where a SCSI target is chosen, its
-        // connection only where another drive is, and the ARM switch only on
-        // a board that boosts.
-        const bool other_drive = control.shown == f12::Shown::OtherDrive;
-        const bool boost = control.shown == f12::Shown::ArmBoost;
-        placed = placed &&
-                 Placed(f12::LayoutOf(panel.id, {.other_drive = other_drive, .dimension = panel.id == f12::PanelId::Machine, .boost = boost}),
-                        control);
+        placed = placed && Placed(LayoutShowing(panel, control), control);
       }
     }
     for (const f12::Control &button : panel.buttons) {
@@ -415,6 +430,155 @@ std::string_view NoteOf(const f12::PanelLayout &layout) {
   return found == layout.parts.end() ? std::string_view{} : found->text;
 }
 
+/**
+ * @brief The control of a panel that does an action.
+ * @param panel The panel.
+ * @param action The action, other than `Action::None`.
+ * @return The control among its groups' or along its foot that does it; none
+ *         where no control of the panel does.
+ */
+const f12::Control *ActingOf(const f12::Panel &panel, f12::Action action) {
+  for (const f12::Group &group : panel.groups) {
+    const auto found = std::ranges::find(group.controls, action, &f12::Control::action);
+    if (found != group.controls.end()) {
+      return &*found;
+    }
+  }
+  const auto found = std::ranges::find(panel.buttons, action, &f12::Control::action);
+  return found == panel.buttons.end() ? nullptr : &*found;
+}
+
+/**
+ * @brief The structure's words for one choice of a control.
+ * @param control The control; none for a value no control of the panel shows.
+ * @param option The choice, from `0`.
+ * @return Its words in `Control::options`; empty where there is no control or
+ *         no such choice.
+ */
+std::string_view OptionOf(const f12::Control *control, int option) {
+  if (control == nullptr || option < 0 || static_cast<std::size_t>(option) >= control->options.size()) {
+    return {};
+  }
+  return control->options[static_cast<std::size_t>(option)];
+}
+
+/**
+ * @brief Whether a list of words holds some words.
+ * @param words The list.
+ * @param text The words looked for.
+ * @return `true` if one entry of `words` is `text`.
+ */
+bool HasWords(std::span<const std::string_view> words, std::string_view text) {
+  return std::ranges::find(words, text) != words.end();
+}
+
+/**
+ * @brief Whether the words the mockup gives a part are the ones the
+ *        structure gives what the part stands for.
+ *
+ * A switch and a button say their control's label, a radio button and a
+ * thing their choice of its options, a group its legend, the drive group the
+ * name of a drive (`DriveNames()`), a label the label of the control whose
+ * reading or entry follows it, and the time zone's reading one of its steps.
+ * Every other part's words are the mockup's alone: a note, a question's line,
+ * or a reading's sample, which a value given at run time replaces.
+ *
+ * @param panel The panel the layout lays out.
+ * @param layout One of its layouts.
+ * @param at The part's place in `layout.parts`.
+ * @return `true` where the words agree, and for a part whose words the
+ *         structure does not hold.
+ */
+bool SaysTheStructuresWords(const f12::Panel &panel, const f12::PanelLayout &layout, std::size_t at) {
+  const f12::Part &part = layout.parts[at];
+  const f12::Control *control = part.setting == f12::Setting::None ? nullptr : f12::ControlOf(panel.id, part.setting);
+  switch (part.kind) {
+    case f12::PartKind::Switch:
+      return control != nullptr && control->label == part.text;
+    case f12::PartKind::Radio:
+    case f12::PartKind::Thing:
+      return !part.text.empty() && part.text == OptionOf(control, part.option);
+    case f12::PartKind::Button: {
+      const f12::Control *button = ActingOf(panel, part.action);
+      return button != nullptr && button->label == part.text;
+    }
+    case f12::PartKind::Group:
+      return part.setting == f12::Setting::Drive
+                 ? HasWords(f12::DriveNames(), part.text)
+                 : std::ranges::any_of(panel.groups, [&](const f12::Group &group) { return !group.legend.empty() && group.legend == part.text; });
+    case f12::PartKind::Label:
+    case f12::PartKind::RowLabel: {
+      if (at + 1 >= layout.parts.size()) {
+        return false;
+      }
+      const f12::Control *named = f12::ControlOf(panel.id, layout.parts[at + 1].setting);
+      return named != nullptr && named->label == part.text;
+    }
+    case f12::PartKind::Reading:
+      return control == nullptr || control->kind != f12::Kind::Stepper || HasWords(control->options, part.text);
+    default:
+      return true;
+  }
+}
+
+/**
+ * @brief Whether a reading or an entry the structure names stands after its
+ *        name in a layout.
+ * @param layout The layout the control stands in (`LayoutShowing()`).
+ * @param control The control.
+ * @return `true` if its reading or entry has a label or a label of a column
+ *         before it with the control's label as its words, and for a control
+ *         that has no label or is neither a reading, a stepper nor an entry.
+ */
+bool NamedBeforeIt(const f12::PanelLayout &layout, const f12::Control &control) {
+  const bool named = control.kind == f12::Kind::Reading || control.kind == f12::Kind::Stepper || control.kind == f12::Kind::Entry;
+  if (!named || control.label.empty()) {
+    return true;
+  }
+  const auto found = std::ranges::find_if(layout.parts, [&](const f12::Part &part) {
+    return (part.kind == f12::PartKind::Reading || part.kind == f12::PartKind::Entry) && part.setting == control.setting;
+  });
+  if (found == layout.parts.begin() || found == layout.parts.end()) {
+    return false;
+  }
+  const f12::Part &before = *(found - 1);
+  return (before.kind == f12::PartKind::Label || before.kind == f12::PartKind::RowLabel) && before.text == control.label;
+}
+
+/** @brief The mockup's words for every switch, button, choice, group and label are the structure's, in every layout of every panel. */
+void TestWordsAreTheStructures() {
+  bool same = true;
+  for (const f12::Panel &panel : f12::Panels()) {
+    for (const bool other_drive : {false, true}) {
+      for (const bool dimension : {false, true}) {
+        for (const bool cube : {false, true}) {
+          for (const bool boost : {false, true}) {
+            const f12::PanelLayout &layout =
+                f12::LayoutOf(panel.id, {.other_drive = other_drive, .dimension = dimension, .cube = cube, .boost = boost});
+            for (std::size_t at = 0; at < layout.parts.size(); at++) {
+              same = same && SaysTheStructuresWords(panel, layout, at);
+            }
+          }
+        }
+      }
+    }
+  }
+  Check(same, kName, "every switch, button, radio button, thing, group and label of every layout says the structure's words");
+  bool named = true;
+  bool legends = true;
+  for (const f12::Panel &panel : f12::Panels()) {
+    for (const f12::Group &group : panel.groups) {
+      for (const f12::Control &control : group.controls) {
+        named = named && NamedBeforeIt(LayoutShowing(panel, control), control);
+      }
+      legends = legends && (group.legend.empty() || group.controls.empty() ||
+                            GroupBoxOf(LayoutShowing(panel, group.controls.front()), group.legend).width > 0.0F);
+    }
+  }
+  Check(named, kName, "every reading and entry the structure names stands after its name");
+  Check(legends, kName, "every legend of the structure stands over its group");
+}
+
 /** @brief The Network panel's labels and fields stand in columns, and its groups end on one edge. */
 void TestNetworkColumns() {
   using f12::testing::BoxOf;
@@ -610,6 +774,7 @@ int main() {
   TestShelf();
   TestMenu();
   TestControlsPlaced();
+  TestWordsAreTheStructures();
   TestNetworkColumns();
   TestAdministrationColumns();
   TestGroupsEndTogether();

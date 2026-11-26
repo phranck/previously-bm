@@ -114,8 +114,8 @@ public:
   [[nodiscard]] virtual TestApiReply RemoveWifi() = 0;
 
   /**
-   * @brief Removes the admin's password file, so the machine draws a claim code at its next start and a check can claim it as a new owner would.
-   * @return A `200` reply once the file is gone under every name a replacement leaves, also when it was already absent; otherwise the refusal. Sessions open before the call stay open until the machine restarts.
+   * @brief Removes the admin's password file, so the machine has no password from that moment, shows the claim code its last start drew, and a check can claim it as a new owner would.
+   * @return A `200` reply once the file is gone under every name a replacement leaves, also when it was already absent; otherwise the refusal. Sessions open before the call stay open until a password is set again.
    */
   [[nodiscard]] virtual TestApiReply RemovePassword() = 0;
 

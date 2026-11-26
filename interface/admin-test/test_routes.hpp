@@ -51,10 +51,12 @@
  * | `503`  | `test.profile-core-silent`   | A start or a stop that a core did not answer.                |
  * | `503`  | `kReasonBodiesBusy`          | A download while another goes out.                           |
  *
- * A removal of the admin password deletes the password file, so the
- * machine draws a claim code at its next start and a check claims it as a
- * new owner would. Sessions open before it stay open until that start. It
- * takes neither a body nor a query. The refusals:
+ * A removal of the admin password deletes the password file. The admin
+ * reads that file at each request, so the machine has no password from that
+ * moment and shows the claim code its last start drew, unless a claim since
+ * that start spent it, and a check claims it as a new owner would. Sessions
+ * open before it stay open until a password is set again. It takes neither a
+ * body nor a query. The refusals:
  *
  * | Status | Reason                        | When                                                       |
  * |--------|-------------------------------|------------------------------------------------------------|

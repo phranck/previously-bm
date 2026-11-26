@@ -26,8 +26,18 @@ namespace {
 constexpr std::string_view kStartsPath = "/" PRVSLY_ADMIN_STARTS_FILE;
 
 #if PRVSLY_TEST_API
-/// Whether the next `prvsly_admin_reset_starts()` leaves the count as it is: `true` from `KeepAdminStartsAtNextReset()` until that reset, `false` at the start. The admin's task sets it and the emulator's core takes it down, so it is atomic.
-std::atomic<bool> s_KeepStartsAtNextReset{false};
+/**
+ * @brief Whether the next `prvsly_admin_reset_starts()` leaves the count as it is.
+ *
+ * The admin's task sets it and the emulator's core takes it down, so it is atomic. `prvsly_admin_reset_starts()` is a
+ * C call without a context, so the one flag lives here, in this function alone.
+ *
+ * @return The flag: `true` from `KeepAdminStartsAtNextReset()` until that reset, `false` at the start.
+ */
+std::atomic<bool> &KeepStartsAtNextReset() {
+  static std::atomic<bool> keep{false};
+  return keep;
+}
 #endif
 
 }  // namespace
@@ -51,7 +61,7 @@ bool WriteAdminStarts(unsigned starts) {
 
 #if PRVSLY_TEST_API
 unsigned KeepAdminStartsAtNextReset() {
-  s_KeepStartsAtNextReset.store(true, std::memory_order_release);
+  KeepStartsAtNextReset().store(true, std::memory_order_release);
   return ReadAdminStarts();
 }
 #endif
@@ -63,7 +73,7 @@ unsigned prvsly_admin_starts() { return prvsly::ReadAdminStarts(); }
 int prvsly_admin_reset_starts() {
 #if PRVSLY_TEST_API
   // The count stays as the test route asked, and the reset counts as done, so the emulator logs no refusal of the card.
-  if (prvsly::s_KeepStartsAtNextReset.exchange(false, std::memory_order_acq_rel)) {
+  if (prvsly::KeepStartsAtNextReset().exchange(false, std::memory_order_acq_rel)) {
     return 1;
   }
 #endif

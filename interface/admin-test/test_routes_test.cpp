@@ -86,6 +86,7 @@ public:
                          .cores = {{{.bytes_written = 1024, .records_overwritten = 0}, {.bytes_written = 2048, .records_overwritten = 7}}},
                          .core_count = 2};
   ProfileOpen open_outcome = ProfileOpen::kOpened;              ///< What `OpenProfile()` gives; `kOpened` by default.
+  unsigned starts = 1;                                          ///< What `KeepStartsAtNextRestart()` gives; `1` by default, a count a restart has raised once.
   std::uint32_t period_asked = 0;                               ///< The period of the last `StartProfile()`; `0` before the first.
   bool hold_taken = true;                                       ///< What `HoldCard()` gives; `true` by default, `false` as while an earlier hold is not taken yet.
   std::uint32_t hold_asked = 0;                                 ///< The milliseconds of the last `HoldCard()`; `0` before the first.
@@ -237,6 +238,12 @@ public:
       Check(recording.Assign(ProfileHeader(figures), runs), kName, "the test's own recording is one a header describes");
     }
     return open_outcome;
+  }
+
+  /** @brief Keeps the start counter through the next restart. @return `starts`. */
+  unsigned KeepStartsAtNextRestart() override {
+    asked = "keep-starts";
+    return starts;
   }
 
   /**
@@ -725,6 +732,26 @@ void TestHoldingTheCard() {
   Check(RefusedByMachine(rig, Method::kPost, hold + "?ms=5", 409, "test.card-hold-pending"), kName, "a hold while the one before is not taken yet is a conflict");
 }
 
+void TestRestartingWithTheStartsKept() {
+  Rig rig;
+  const std::string path = "/api/test/restart-keeping-starts";
+  Check(rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kNone, kName,
+        "a restart that keeps the start counter is for a session, with POST only");
+  rig.machine.starts = 2;
+  Served restarted;
+  Serve(rig.routes, Method::kPost, path, {}, restarted);
+  Check(restarted.answer.Status() == 200 && restarted.Has(R"({"starts":2})") && rig.machine.asked == "keep-starts", kName,
+        "the machine keeps the counter, and the answer is the count it holds before the restart");
+  Check(restarted.answer.PowerRequested() == prvsly::admin::PowerAction::kRestart && restarted.Has("Connection: close"), kName,
+        "the machine restarts once the answer is out, the NeXT asked to switch itself off first, as POST /api/reboot does");
+  for (const auto &[target, piece] : std::array<std::pair<std::string, std::string_view>, 2>{{{path + "?starts=2", {}}, {path, "{}"}}}) {
+    Check(RefusedUnasked(rig, Method::kPost, target, piece, 400, "test.restart-keeping-starts-query"), kName, "a query or a body is refused, and the counter stays as it was");
+    Served refused;
+    Serve(rig.routes, Method::kPost, target, piece, refused);
+    Check(!refused.answer.PowerRequested().has_value(), kName, "and nothing restarts");
+  }
+}
+
 /** @brief The test routes behind the frame and a session, so two connections can ask them at once. */
 struct FramedRig {
   prvsly::admin::Rig rig;             ///< The frame and everything behind it.
@@ -814,6 +841,7 @@ int main() {
   TestReadingTheFirmwareSettings();
   TestReplacingTheFirmwareSettings();
   TestHoldingTheCard();
+  TestRestartingWithTheStartsKept();
   TestTheLog();
   TestEveryBodyLentIsBusy();
   TestTheClaimCodeOnTheScreen();

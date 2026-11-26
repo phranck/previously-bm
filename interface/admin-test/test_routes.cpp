@@ -10,6 +10,7 @@
 #include "core/numbers/whole_number.hpp"
 #include "core/profiler/recording.hpp"
 #include "interface/admin-disks/known_systems.hpp"
+#include "interface/admin-frame/platform.hpp"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-http/query.hpp"
 #include "interface/admin-http/request_head.hpp"
@@ -44,7 +45,9 @@ constexpr std::string_view kPathProfileStop = "/api/test/profile-stop";    ///< 
 constexpr std::string_view kPathProfile = "/api/test/profile";             ///< `GET`: the stopped recording.
 constexpr std::string_view kPathFirmwareConfig = "/api/test/firmware-config";  ///< `GET`: the card's `config.txt`; `POST`: replaces it.
 constexpr std::string_view kPathCardHold = "/api/test/card-hold";          ///< `POST`: has the emulator's core hold the card.
+constexpr std::string_view kPathRestartKeepingStarts = "/api/test/restart-keeping-starts";  ///< `POST`: restarts the machine with the admin's start counter kept.
 constexpr std::string_view kKeyCode = "code";                 ///< The key of the claim code in its answer.
+constexpr std::string_view kKeyStarts = "starts";             ///< The key of the count of starts without proof, in the answer of a restart that keeps it.
 constexpr std::string_view kKeyName = "name";                 ///< The key of what a removal removes, in its query: the image's file name for a disc, the system's identifier for a system.
 constexpr std::string_view kKeyPeriodUs = "period_us";        ///< The key of the time between two samples, in the query of a start and in a stop's answer.
 constexpr std::string_view kKeyMs = "ms";                     ///< The key of how long the card is held, in the query of a hold.
@@ -127,6 +130,8 @@ constexpr std::string_view kReasonCardHoldQuery = "test.card-hold-query";
 constexpr std::string_view kReasonCardHoldMs = "test.card-hold-ms";
 /// The reason of a hold while an earlier one is not taken yet: answered `409`.
 constexpr std::string_view kReasonCardHoldPending = "test.card-hold-pending";
+/// The reason of a restart that keeps the start counter, asked for with a query or a body, which it takes neither of: answered `400`.
+constexpr std::string_view kReasonRestartKeepingStartsQuery = "test.restart-keeping-starts-query";
 
 /** @brief What the query of a start asks for. */
 struct PeriodAsked {
@@ -197,7 +202,7 @@ PeriodAsked PeriodAskedBy(std::string_view query) {
  * @brief Refuses a request that has a body where its route takes none.
  * @param request The request.
  * @param answer Where the refusal goes: `400` with @p reason.
- * @param reason The route's reason for it: `kReasonProfileBody` for the profile's routes, `kReasonFirmwareConfigBody` for reading the firmware settings.
+ * @param reason The route's reason for it: `kReasonProfileBody` for the profile's routes, `kReasonFirmwareConfigBody` for reading the firmware settings, `kReasonRestartKeepingStartsQuery` for a restart that keeps the start counter.
  * @return `true` if the request has a body and is refused.
  */
 bool RefusedForBody(const Request &request, Answer &answer, std::string_view reason) {
@@ -212,7 +217,7 @@ bool RefusedForBody(const Request &request, Answer &answer, std::string_view rea
  * @brief Refuses a request that has a query where its route takes none.
  * @param request The request.
  * @param answer Where the refusal goes: `400` with @p reason.
- * @param reason The route's reason for it: `kReasonProfileQuery` for a stop or a download of a profile, `kReasonFirmwareConfigQuery` for the firmware settings.
+ * @param reason The route's reason for it: `kReasonProfileQuery` for a stop or a download of a profile, `kReasonFirmwareConfigQuery` for the firmware settings, `kReasonRestartKeepingStartsQuery` for a restart that keeps the start counter.
  * @return `true` if the request has a query and is refused.
  */
 bool RefusedForQuery(const Request &request, Answer &answer, std::string_view reason) {
@@ -281,7 +286,8 @@ RouteAccess TestRoutes::AccessOf(http::Method method, std::string_view path) con
   }
   const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig);
   const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemovePassword || path == kPathRemoveDisc || path == kPathRemoveSystem ||
-                                                         path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig || path == kPathCardHold);
+                                                         path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig || path == kPathCardHold ||
+                                                         path == kPathRestartKeepingStarts);
   return is_get || is_post ? RouteAccess::kSession : RouteAccess::kNone;
 }
 
@@ -526,6 +532,20 @@ void TestRoutes::HoldCard(const Request &request, Answer &answer) {
   answer.Succeed();
 }
 
+void TestRoutes::RestartKeepingStarts(const Request &request, Answer &answer) {
+  if (RefusedForQuery(request, answer, kReasonRestartKeepingStartsQuery) || RefusedForBody(request, answer, kReasonRestartKeepingStartsQuery)) {
+    return;
+  }
+  const unsigned starts = m_pMachine->KeepStartsAtNextRestart();
+  json::Writer &body = answer.Body();
+  body.BeginObject();
+  body.Key(kKeyStarts);
+  body.Integer(starts);
+  body.EndObject();
+  // As `POST /api/reboot` does, the NeXT is asked to switch itself off first, so NeXTSTEP leaves its disk clean.
+  answer.RequestPower(PowerAction::kRestart);
+}
+
 void TestRoutes::Handle(const Request &request, Answer &answer) {
   const std::string_view path = request.head->path;
   const std::string_view query = request.head->query;
@@ -559,6 +579,8 @@ void TestRoutes::Handle(const Request &request, Answer &answer) {
     ShowFirmwareConfig(request, answer);
   } else if (path == kPathCardHold) {
     HoldCard(request, answer);
+  } else if (path == kPathRestartKeepingStarts) {
+    RestartKeepingStarts(request, answer);
   } else {
     ShowLog(answer);
   }

@@ -42,6 +42,8 @@ constexpr std::string_view kFirmwareConfigNotWritten = "test.firmware-config-not
 
 /// The name the lines of a recording's start and stop carry in the log: `"profile"`, which Circle's logger writes before the line and `": "`.
 constexpr const char *kProfileLogSource = "profile";
+/// The name the line of a kept start counter carries in the log: `"test"`, which Circle's logger writes before the line and `": "`.
+constexpr const char *kTestLogSource = "test";
 /// The digits after the point of the seconds a stop logs: `3`, down to a millisecond, as the stop's answer has them.
 constexpr unsigned kLoggedSecondsDecimals = 3;
 /// The bytes of a word of a record: `4`.
@@ -104,6 +106,12 @@ std::optional<std::string_view> PiTestMachine::ClaimCode() {
     return std::nullopt;
   }
   return std::string_view{m_ShownCode.data(), length};
+}
+
+unsigned PiTestMachine::KeepStartsAtNextRestart() {
+  const unsigned starts = m_KeepStarts();
+  LogLine(kTestLogSource, LogNotice) << "The next restart keeps the count of starts at " << starts;
+  return starts;
 }
 
 admin::OpenedBody PiTestMachine::OpenCardFile(std::string_view path) {

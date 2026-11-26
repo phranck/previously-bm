@@ -32,15 +32,19 @@ public:
   /// Where the machine reads the claim code the Pi shows: a call that copies its digits into the span it is given and returns how many it copied, `0` while the Pi shows none.
   using ClaimCodeSource = std::size_t (*)(std::span<char> out);
 
+  /// What has the next reset of the start counter leave the count as it is: a call that arms that and returns the count the card holds now.
+  using StartsKeeper = unsigned (*)();
+
   /**
    * @brief The Pi, as the test routes drive it.
    * @param claim_code Where the claim code the Pi shows is read, never null; the admin passes `PublishedClaimCode()` (`boards/raspberry-pi/admin/shown_claim_code.hpp`), which this module cannot name since the admin's module holds this one.
+   * @param keep_starts What keeps the start counter through the next reset, never null; the admin passes `KeepAdminStartsAtNextReset()` (`boards/raspberry-pi/admin/starts_file.hpp`), for the same reason.
    * @param discs The folder the software catalog downloads its CD images into, the admin's own (`CardDiscStore`); it outlives the machine.
    * @param disks The card and drives of the disk routes, the admin's own, where a fetch writes a system's disk; it outlives the machine.
    * @param password_path The admin's password file on the card, which `RemovePassword()` removes; the admin passes `kCardPasswordPath` (`boards/raspberry-pi/admin/card_password_file.hpp`), which this module cannot name since the admin's module holds this one. It outlives the machine.
    */
-  PiTestMachine(ClaimCodeSource claim_code, admin::DiscStore &discs, admin::DiskStore &disks, std::string_view password_path)
-      : m_ClaimCode(claim_code), m_pDiscs(&discs), m_pDisks(&disks), m_PasswordPath(password_path) {}
+  PiTestMachine(ClaimCodeSource claim_code, StartsKeeper keep_starts, admin::DiscStore &discs, admin::DiskStore &disks, std::string_view password_path)
+      : m_ClaimCode(claim_code), m_KeepStarts(keep_starts), m_pDiscs(&discs), m_pDisks(&disks), m_PasswordPath(password_path) {}
 
   /**
    * @brief The NeXT's screen.
@@ -147,6 +151,12 @@ public:
    */
   [[nodiscard]] bool HoldCard(std::uint32_t ms) override;
 
+  /**
+   * @brief Has the next reset of the start counter leave the count as it is, through the keeper the constructor was given, and logs the count.
+   * @return The count the card holds now, which the next boot reads and raises by one.
+   */
+  [[nodiscard]] unsigned KeepStartsAtNextRestart() override;
+
 private:
   /// The bodies the machine lends, one per connection the admin keeps: each holds a path of `card::kPathBytes`, `640` bytes, and a FatFs file with its sector buffer of `FF_MAX_SS`, `512` bytes.
   using Bodies = admin::BodyLeases<CardFileBody, admin::kBodiesPerConnection>;
@@ -160,6 +170,7 @@ private:
 
   Bodies m_Bodies;  ///< The log's and the firmware settings' bodies lent to answers; none lent at the start.
   ClaimCodeSource m_ClaimCode;  ///< Where the claim code is read, from the constructor; never null.
+  StartsKeeper m_KeepStarts;    ///< What keeps the start counter through the next reset, from the constructor; never null.
   admin::DiscStore *m_pDiscs;   ///< The Discs folder, from the constructor; never null.
   admin::DiskStore *m_pDisks;   ///< The card and drives of the disk routes, from the constructor; never null.
   std::string_view m_PasswordPath;  ///< The admin's password file on the card, from the constructor.

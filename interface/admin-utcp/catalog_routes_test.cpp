@@ -266,12 +266,14 @@ public:
     return prvsly::admin::ProfileOpen::kNone;
   }
 
-
   /** @brief Holds no card. @param ms How long, which it does not read. @return `true`, as if the hold were asked for. */
   [[nodiscard]] bool HoldCard(std::uint32_t ms) override {
     static_cast<void>(ms);
     return true;
   }
+
+  /** @brief Keeps no start counter. @return `0`, a count of none. */
+  [[nodiscard]] unsigned KeepStartsAtNextRestart() override { return 0; }
 };
 
 /**

@@ -1,6 +1,6 @@
 /**
  * @file test_routes.hpp
- * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image and of a fetched system's disk, the firmware settings read and replaced, a profile started, stopped and handed over, and a hold of the card by the emulator's core.
+ * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image and of a fetched system's disk, the firmware settings read and replaced, a profile started, stopped and handed over, a hold of the card by the emulator's core, and a restart that keeps the admin's start counter.
  *
  * They let anyone signed in operate NeXTSTEP, so a release never has them
  * (`docs/adr/0007`). Every route needs a session; the
@@ -27,6 +27,7 @@
  * | `POST /api/test/profile-stop`         | Stops the profile and answers its figures (`TestMachine::StopProfile()`). |
  * | `GET /api/test/profile`               | The stopped recording as `application/octet-stream` (`TestMachine::OpenProfile()`). |
  * | `POST /api/test/card-hold?ms`         | Has the emulator's core hold the card for `ms` milliseconds (`TestMachine::HoldCard()`). |
+ * | `POST /api/test/restart-keeping-starts` | `{"starts":N}`, then restarts the machine with the admin's start counter kept (`TestMachine::KeepStartsAtNextRestart()`). |
  *
  * `period_us` is the time between two samples of a core in microseconds: up
  * to six decimal digits, from `profiler::kPeriodMinUs` to
@@ -119,6 +120,15 @@
  * | `400`  | `test.card-hold-ms`       | An `ms` that is no such number.                                |
  * | `409`  | `test.card-hold-pending`  | A hold while the emulator's core has not taken the one before. |
  *
+ * A restart that keeps the start counter lets a check bring the count of the
+ * admin's starts without proof to `kStartsLimit` and watch the next boot
+ * leave the admin off (`interface/admin-frame/start_guard.hpp`). It answers
+ * the count the machine holds before the restart, which the next boot raises
+ * by one, and then restarts as `POST /api/reboot` does, with the NeXT asked
+ * to switch itself off first (`PowerAction::kRestart`). A query or a body is
+ * refused `400` with `test.restart-keeping-starts-query`, and nothing
+ * restarts.
+ *
  * Each screenshot and each log goes out in a body of its own, lent until its
  * connection is done with it (`BodyLeases`): a screenshot in one of
  * `kTestScreensLent` copies, since the capture's buffer is written over by
@@ -168,7 +178,7 @@ public:
   /**
    * @brief Answers a route of the set.
    * @param request The request.
-   * @param answer Where the answer goes: `{"ok":true}`, the screen, the log or a recording as a body, a stopped recording's figures, or a refusal with its reason.
+   * @param answer Where the answer goes: `{"ok":true}`, the screen, the log or a recording as a body, a stopped recording's figures, the count of starts before a restart, or a refusal with its reason.
    */
   void Handle(const Request &request, Answer &answer) override;
 
@@ -261,6 +271,13 @@ private:
    * @param answer Where the answer goes: `{"ok":true}` once the hold is asked for, or a refusal of the file's table.
    */
   void HoldCard(const Request &request, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/test/restart-keeping-starts`.
+   * @param request The request, which may have neither a query nor a body.
+   * @param answer Where the answer goes: `{"starts":N}` with the count the machine holds now and a restart once it is out (`PowerAction::kRestart`), or a refusal of the file's table and no restart.
+   */
+  void RestartKeepingStarts(const Request &request, Answer &answer);
 
   TestMachine *m_pMachine;               ///< What the routes drive; never null.
   BodyLeases<HeldBytesBody, kTestScreensLent> m_Screens;  ///< The screenshots still going out, each a copy of the capture's PPM; none lent at the start.

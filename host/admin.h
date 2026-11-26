@@ -54,7 +54,9 @@ unsigned prvsly_admin_starts(void);
  *        the next start of Previously (`admin::ResetAdminStarts()`).
  * @return `1` once the file holds `starts=0`, and always in the desktop
  *         simulator; `0` if the card refused a step, and then the old file is
- *         unchanged.
+ *         unchanged. In a Pi's test build, the one call after
+ *         `KeepAdminStartsAtNextReset()` (`boards/raspberry-pi/admin/starts_file.hpp`)
+ *         writes nothing and returns `1`.
  */
 int prvsly_admin_reset_starts(void);
 

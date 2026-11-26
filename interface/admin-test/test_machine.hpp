@@ -1,6 +1,6 @@
 /**
  * @file test_machine.hpp
- * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image and a fetched system's disk, read and replace the firmware settings, record a profile, and have the emulator's core hold the card.
+ * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image and a fetched system's disk, read and replace the firmware settings, record a profile, have the emulator's core hold the card, and keep the admin's start counter through a restart.
  *
  * The routes of a test build (`test_routes.hpp`) ask the machine through this
  * and know nothing of the emulator, so `test_routes_test.cpp` tests them on
@@ -185,6 +185,18 @@ public:
    * @return `true` once the hold is asked for, which the emulator's core takes at the NeXT's next tick; `false` while an earlier one is not taken yet, and then nothing changes.
    */
   [[nodiscard]] virtual bool HoldCard(std::uint32_t ms) = 0;
+
+  /**
+   * @brief Has the next reset of the admin's start counter leave the count as it is, so the restart the route asks for next counts as a start the admin did not survive (`interface/admin-frame/start_guard.hpp`).
+   *
+   * The machine resets the count before every restart it is asked for, so
+   * without this a check could never bring the count to `kStartsLimit` and
+   * watch the admin stay off. Where no restart follows, the next reset is left
+   * out all the same, whichever asks for it.
+   *
+   * @return The count of starts without proof that the machine holds now, which its next start reads and raises by one.
+   */
+  [[nodiscard]] virtual unsigned KeepStartsAtNextRestart() = 0;
 };
 
 }  // namespace prvsly::admin

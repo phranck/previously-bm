@@ -21,8 +21,8 @@ namespace prvsly::nextstep {
 
 namespace {
 
-/// A field's words: the interface's face (`Family::Sans`, `--font`) at the
-/// kit's size, in black.
+/// A field's words: the interface's face, `--font`, at the kit's size, in
+/// black.
 constexpr TextStyle kFieldStyle{.size = kit::kTextSize, .color = kit::kBlack};
 /// A placeholder's gray: `0xA9A9A9`, which WebKit gives `::placeholder`
 /// (its `getComputedStyle()` reads `rgb(169, 169, 169)`), since the kit sets

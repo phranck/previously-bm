@@ -7,6 +7,7 @@
 
 #include "boards/raspberry-pi/kernel/host_av.hpp"
 
+#include "boards/raspberry-pi/kernel/idle_wait.hpp"
 #include "core/screenshot/screen_capture.hpp"
 #include "core/settings/settings.h"
 
@@ -60,8 +61,9 @@ Pi4Sound::Output SoundOutput(const prvsly::CardSettings &settings) {
 
 }  // namespace
 
-HostAv::HostAv(const prvsly::CardSettings &settings, prvsly::LogDevice &log, Core1Beat &beat, prvsly::Workers &workers)
-    : m_pSettings(&settings), m_pLog(&log), m_pBeat(&beat), m_pWorkers(&workers) {}
+HostAv::HostAv(const prvsly::CardSettings &settings, prvsly::LogDevice &log, Core1Beat &beat, prvsly::Workers &workers,
+               prvsly::PiCoreMeters &meters)
+    : m_pSettings(&settings), m_pLog(&log), m_pBeat(&beat), m_pWorkers(&workers), m_pMeters(&meters) {}
 
 void HostAv::Initialize(CInterruptSystem &interrupt) {
   // Display and sound are set up here, on core 0, where Circle's sound
@@ -113,7 +115,15 @@ bool HostAv::MatchRate(double fps) {
 
 bool HostAv::ResolutionChoice() const { return m_Video.ResolutionChoice(); }
 
-void HostAv::ShowFrame(bool wait_vsync) { m_Video.Present(wait_vsync); }
+void HostAv::ShowFrame(bool wait_vsync) {
+  m_Video.Present(wait_vsync);
+  if (wait_vsync) {
+    // The F12 menu, its messages and the refresh measurement wait here
+    // between their frames, so the admin shows core 1 idle meanwhile.
+    const prvsly::IdleWait wait(*m_pMeters, prvsly::kEmulatorCore);
+    m_Video.AwaitRefresh();
+  }
+}
 
 unsigned HostAv::SoundOpen(int channels, unsigned latency_frames) {
   return m_Sound.Open({.channels = channels, .latency_frames = latency_frames});

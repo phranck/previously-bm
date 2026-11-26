@@ -5,14 +5,13 @@
  * The run state is what tells a change of the NeXT's state: the kernel's build
  * and start, the HDMI ports a display is plugged into, what Previous is doing,
  * with the dialog the NeXT waits in and whether NeXTSTEP shows its Workspace
- * or its Power panel, and whether a NeXTdimension's i860 is halted and which
- * faults it has taken. The system state adds the machine's names, the calls the scheduler took from another core, the display, the
- * counters the NeXT's speed is measured by, the NeXT's network, whether the F12 menu shows, the notifications posted, the
- * start device and the drives, which the route answers and an event leaves
- * out, because ten drives do not fit one event (`kEventBytesMax`), the
- * counters change with every tick, the network with every frame, and a loop that yields on another core
- * counts with every turn. The `kernel`, `previous` and `dimension` members are
- * written by one writer each for both, so a member reads alike in the answer and in the event.
+ * or its Power panel, whether a NeXTdimension's i860 is halted and which
+ * faults it has taken, and whether the F12 menu shows. The system state adds the machine's names, the calls the
+ * scheduler took from another core, the display, the counters the NeXT's speed is measured by, the NeXT's network,
+ * the notifications posted, the start device and the drives, which the route answers and an event leaves out,
+ * because ten drives do not fit one event (`kEventBytesMax`), the counters change with every tick, the network with
+ * every frame, and a loop that yields on another core counts with every turn. The `kernel`, `previous`, `dimension`
+ * and `menu` members are written by one writer each for both, so a member reads alike in the answer and in the event.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -49,9 +48,12 @@ struct RunState {
   /// The active NeXTdimension's i860, from the same speed reading as the system state's counters
   /// (`machine::LatestSpeed()`); none while no board is active, before the emulator's first tick, and by default.
   std::optional<DimensionRun> dimension;
+  /// Whether the F12 menu shows (`machine::MenuShown()`), so a client waits on the events for it to open or close;
+  /// `false` by default.
+  bool menu = false;
 };
 
-/** @brief Everything `GET /api/test/system-state` answers: the run state, the machine's names, the display, the speed's counters, whether the F12 menu shows and the next start's settings. */
+/** @brief Everything `GET /api/test/system-state` answers: the run state, the machine's names, the display, the speed's counters and the next start's settings. */
 struct SystemState {
   std::string_view hostname{};               ///< The current network name; empty when the kernel has none, which is the default.
   std::string_view version{};                ///< The admin version; empty when unknown, which is the default.
@@ -67,14 +69,13 @@ struct SystemState {
   /// the NeXT's network (`machine::LatestSpeed()`); none, the default, before
   /// the emulator's first tick.
   std::optional<machine::SpeedReading> speed;
-  bool menu = false;                         ///< Whether the F12 menu shows (`machine::MenuShown()`); `false` by default.
   /// How many notifications of each kind have been posted over the NeXT's picture since the machine started
   /// (`machine::NotificationsPosted()`); every count `0` by default.
   machine::NotificationCounts notifications{};
 };
 
 /**
- * @brief Reads the run state: the kernel's facts, what Previous is doing, and the active NeXTdimension's i860, nothing more.
+ * @brief Reads the run state: the kernel's facts, what Previous is doing, the active NeXTdimension's i860, and whether the F12 menu shows, nothing more.
  * @param platform The kernel.
  * @param emulator Previous.
  * @return The snapshot, its clocks included.
@@ -109,7 +110,7 @@ struct SystemState {
 void WriteSystemState(json::Writer &body, const SystemState &state);
 
 /**
- * @brief Writes the run state as an event carries it: the `kernel`, `previous` and `dimension` members without the clocks.
+ * @brief Writes the run state as an event carries it: the `kernel`, `previous`, `dimension` and `menu` members without the clocks.
  *
  * The object holds `kernel` with `commit`, `test_build`, `boot` and
  * `hdmi_displays`, the numbers of the HDMI ports a display is plugged into in
@@ -124,7 +125,9 @@ void WriteSystemState(json::Writer &body, const SystemState &state);
  * while no NeXTdimension is active, and otherwise
  * `{"halted":B,"faults":{"unknown_instruction":N,"trap_instruction":N,"overflow":N,"instruction_access":N,"data_access":N,"floating_point":N},"last_fault":F}`,
  * where `F` is `null` before the first fault and `{"kind":K,"address":A}` after it, `K` one of the counts' names and
- * `A` the address the trap saved in `fir` (`dimension::I860Faults`).
+ * `A` the address the trap saved in `fir` (`dimension::I860Faults`). `menu` is
+ * `true` while the F12 menu shows and `false` otherwise, so opening or closing the menu is an event, and a client
+ * waits for either on the events.
  *
  * @param body The destination, before its top-level value.
  * @param run The snapshot.

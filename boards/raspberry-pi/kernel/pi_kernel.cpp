@@ -260,7 +260,7 @@ Kernel::Kernel()
       m_Usb(&m_Interrupt, &m_Timer, TRUE),
       m_Console(&m_Serial, &m_Log),
       m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers, m_SpareTask),
-      m_Av(m_Settings, m_Log, m_Core1Beat, m_Workers),
+      m_Av(m_Settings, m_Log, m_Core1Beat, m_Workers, m_Meters),
       m_BoardSource(m_Meters, m_Av.Sound()) {
   s_pThis = this;
 }

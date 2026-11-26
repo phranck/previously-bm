@@ -54,9 +54,8 @@ public:
    *        `2`. The direct display asks about the one on the screen.
    * @param source The emulator's picture.
    * @return `true` if it was drawn with the view as it is, and the Pi's
-   *         picture then skips the frame unless it waits for the vertical
-   *         blank (`Pi4Video::PresentKms`). `false` otherwise, also while
-   *         there isn't the memory to keep the view.
+   *         picture then skips the frame (`Pi4Video::PresentKms`). `false`
+   *         otherwise, also while there isn't the memory to keep the view.
    */
   bool Shows(unsigned buffer, const SourcePicture &source);
 

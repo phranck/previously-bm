@@ -959,7 +959,8 @@ void TestTheFirstStateIsSentAtOnce() {
   StreamRig rig;
   rig.Open();
   const std::string first = rig.Next();
-  Check(first.starts_with(kStateEventStart) && first.ends_with("}}\n\n"), kStreamName, "the first event is the state, sent at once");
+  Check(first.starts_with(kStateEventStart) && first.ends_with(R"(,"menu":false})" "\n\n"), kStreamName,
+        "the first event is the state, sent at once, which ends with the F12 menu that does not show");
   Check(first.find(R"("test_build":true,"boot":"00112233445566778899aabbccddeeff")") != std::string::npos, kStreamName, "it names the kernel's build and its start");
   Check(first.find(R"("previous":{"running":true,"ready":true,"starts":1,"pending_requests":false,"dialog":"none","screen":"other"})") != std::string::npos, kStreamName,
         "it says what Previous is doing");
@@ -1004,7 +1005,7 @@ void TestTheI860SendsAnEventOnEachChange() {
   PublishDimension(std::nullopt);
   StreamRig rig;
   rig.Open();
-  Check(rig.Next().ends_with(R"("dimension":null})" "\n\n"), kStreamName, "without a NeXTdimension the event's dimension is null");
+  Check(rig.Next().ends_with(R"("dimension":null,"menu":false})" "\n\n"), kStreamName, "without a NeXTdimension the event's dimension is null");
   PublishDimension(DimensionRun{});
   Check(rig.NextLook().find(R"("dimension":{"halted":false,)") != std::string::npos && rig.NextLook().empty(), kStreamName,
         "a board that becomes active is one event");
@@ -1015,6 +1016,17 @@ void TestTheI860SendsAnEventOnEachChange() {
   PublishDimension(DimensionRun{.halted = true, .faults = SomeFaults()});
   Check(rig.NextLook().find(kHaltedWithFaults) != std::string::npos && rig.NextLook().empty(), kStreamName,
         "the i860 halting is one event, which names its faults as the state does");
+}
+
+/** @brief The F12 menu opening and closing are one event each, which says so in the same words as the state. */
+void TestTheMenuSendsAnEventOnEachChange() {
+  StreamRig rig;
+  rig.Open();
+  static_cast<void>(rig.Next());
+  prvsly::machine::SetMenuShown(true);
+  Check(rig.NextLook().ends_with(R"("menu":true})" "\n\n") && rig.NextLook().empty(), kStreamName, "the F12 menu that opens is one event");
+  prvsly::machine::SetMenuShown(false);
+  Check(rig.NextLook().ends_with(R"("menu":false})" "\n\n") && rig.NextLook().empty(), kStreamName, "and the menu that closes is one event again");
 }
 
 /** @brief The network's frames moving on send no event, and no event carries the network. */
@@ -1105,7 +1117,7 @@ void TestTheLongestStateFitsOneEvent() {
   std::array<char, kEventBytesMax> out{};
   Check(!text.empty() && prvsly::http::WriteEvent(prvsly::admin::kEventState, text, out) != 0, kStreamName,
         "the longest commit, a start's name, every HDMI port a byte can name, the most starts, the longest dialog and screen and an i860 whose every count is the largest the writer's integers hold, "
-        "its last fault the longest kind at the highest address, fit one event, every flag written as `false`");
+        "its last fault the longest kind at the highest address, fit one event, every flag written as `false`, the F12 menu's as well");
 }
 
 /** @brief A stream that ended is free, sends nothing and gave its place back once. */
@@ -1373,6 +1385,7 @@ int main() {
   TestNothingIsSentWithoutAChange();
   TestEachChangeSendsOneEvent();
   TestTheI860SendsAnEventOnEachChange();
+  TestTheMenuSendsAnEventOnEachChange();
   TestTheNetworkSendsNoEvent();
   TestTheClocksAreLeftOut();
   TestSchedulerCallsFromAnotherCore();

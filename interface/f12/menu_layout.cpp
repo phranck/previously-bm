@@ -58,6 +58,8 @@ Box MenuFrame() { return generated::kMenuFrame; }
 
 std::span<const Box> MenuEntryBoxes() { return generated::kMenuEntries; }
 
+std::span<const std::string_view> MenuEntryWords() { return generated::kMenuWords; }
+
 const PanelLayout &LayoutOf(PanelId id, LayoutVariant variant) {
   if (id == PanelId::Disks && variant.other_drive) {
     return generated::kDisksOtherDrive;

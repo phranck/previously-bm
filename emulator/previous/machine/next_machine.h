@@ -42,11 +42,26 @@ extern "C" {
 void prvsly_next_main(void);
 
 /**
- * @brief The folder on the card the NeXT's files are in.
+ * @brief Takes the folder on the card the NeXT's files are in from the
+ *        `root` setting, once, and makes it Previous's home folder, the
+ *        environment's `HOME`.
+ *
+ * The board calls it once its settings are read and before the emulator's
+ * thread and the admin start (`Kernel::StartCard()` in
+ * `boards/raspberry-pi/kernel/pi_kernel.cpp`, `main()` in
+ * `boards/desktop/simulator/previously_sim.cpp`). From then on nothing
+ * changes the folder or the environment, so the admin's core and the
+ * emulator's read both while the F12 menu rewrites the settings.
+ */
+void prvsly_next_settle_card_root(void);
+
+/**
+ * @brief The folder on the card the NeXT's files are in; any core may ask.
  *
  * The NeXT's paths on the card start from it.
  *
- * @return The `root` setting, or its default, `"/"`.
+ * @return The `root` setting as `prvsly_next_settle_card_root()` took it, up
+ *         to `127` characters; its default, `"/"`, before.
  */
 const char *prvsly_next_card_root(void);
 

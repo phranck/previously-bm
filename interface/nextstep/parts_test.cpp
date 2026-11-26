@@ -4,7 +4,7 @@
 // Tests the parts the F12 menu's panels are built from (interface/nextstep/
 // group.hpp, list.hpp, thing.hpp, field.hpp and the canvas's clip) against
 // how WebKit draws `fieldset.group`, `.options`, `nx-thing` and `input.entry`
-// with the kit, TeX Gyre Heros and Inconsolata (Playwright 1.64.1): the
+// with the kit and TeX Gyre Heros (Playwright 1.64.1): the
 // groove and the name over it, a list's rows and the chosen one, a thing's
 // mark, picture and name, and a field's words and the ring round it.
 //
@@ -138,30 +138,35 @@ void TestField() {
   Screen screen{kit::kLight};
   const Rect box{.left = 230, .top = 100, .width = 120, .height = prvsly::nextstep::FieldHeight()};
   prvsly::nextstep::DrawField(screen.canvas, box, {.text = "HIH", .focused = true});
-  Check(box.height == 20 && screen.At(230, 110) == Color565(kit::kDark) && screen.At(300, 103) == Color565(kit::kWhite), kName,
-        "a field is 20 tall, white in its sunken edge");
-  const Ink words = screen.InkIn({.left = 233, .top = 102, .width = 114, .height = 16}, Color565(kit::kWhite), Color565(kit::kBlack));
-  Check(words.top == 106 && words.bottom == 113 && words.left == 236, kName, "its words stand where WebKit sets them, in Inconsolata");
+  Check(box.height == 25 && screen.At(230, 110) == Color565(kit::kDark) && screen.At(300, 103) == Color565(kit::kWhite), kName,
+        "a field is 25 tall, white in its sunken edge");
+  const Ink words = screen.InkIn({.left = 233, .top = 102, .width = 114, .height = 21}, Color565(kit::kWhite), Color565(kit::kBlack));
+  // The words begin at 236, the edge and the padding in. The first H's stem
+  // begins just short of a pixel later, which WebKit inks from 237 and
+  // stb_truetype may ink faintly at 236, as with the list's H above.
+  Check(words.top == 109 && words.bottom == 117 && words.left >= 236 && words.left <= 237, kName,
+        "its words stand where WebKit sets them, in TeX Gyre Heros");
   Check(screen.At(228, 110) == Color565(kit::kBlack) && screen.At(351, 110) == Color565(kit::kBlack) &&
-            screen.At(300, 98) == Color565(kit::kBlack) && screen.At(300, 121) == Color565(kit::kBlack) &&
+            screen.At(300, 98) == Color565(kit::kBlack) && screen.At(300, 126) == Color565(kit::kBlack) &&
             screen.At(229, 110) == Color565(kit::kLight),
         kName, "the keyboard's ring goes round it a pixel clear, where WebKit draws it");
   Screen narrow{kit::kLight};
-  prvsly::nextstep::DrawField(narrow.canvas, {.left = 10, .top = 10, .width = 30, .height = 20}, {.text = "a text far too long for it"});
+  prvsly::nextstep::DrawField(narrow.canvas, {.left = 10, .top = 10, .width = 30, .height = prvsly::nextstep::FieldHeight()},
+                              {.text = "a text far too long for it"});
   Check(narrow.InkIn({.left = 0, .top = 0, .width = 400, .height = 160}, Color565(kit::kLight), Color565(kit::kBlack)).right < 40, kName,
         "words too long for a field are cut at its edge");
 
-  // The insertion point after "HIH": the words begin at 236 and Inconsolata
-  // sets each character 6 wide, so it stands at 254, through the field's
-  // line from 104 to 115.
+  // The insertion point after "HIH": the words begin at 236 and WebKit sets
+  // "HIH" in TeX Gyre Heros at 12 pixels 20.664 wide, so it stands at 257,
+  // through the field's line from 104 to 120.
   Screen typing{kit::kLight};
   prvsly::nextstep::DrawField(typing.canvas, box, {.text = "HIH", .caret = 3});
   bool column = true;
-  for (int row = 104; row < 116; ++row) {
-    column = column && typing.At(254, row) == Color565(kit::kBlack);
+  for (int row = 104; row < 121; ++row) {
+    column = column && typing.At(257, row) == Color565(kit::kBlack);
   }
-  Check(column && typing.At(254, 103) == Color565(kit::kWhite) && typing.At(254, 116) == Color565(kit::kWhite) &&
-            typing.At(255, 110) == Color565(kit::kWhite),
+  Check(column && typing.At(257, 103) == Color565(kit::kWhite) && typing.At(257, 121) == Color565(kit::kWhite) &&
+            typing.At(258, 110) == Color565(kit::kWhite),
         kName, "the insertion point is one column of black through the field's line, after the words");
   Screen start{kit::kLight};
   prvsly::nextstep::DrawField(start.canvas, box, {.caret = 0});
@@ -172,7 +177,7 @@ void TestField() {
   constexpr std::uint32_t kPlaceholderGray = 0xA9A9A9U;
   Screen empty{kit::kLight};
   prvsly::nextstep::DrawField(empty.canvas, box, {.placeholder = "HIH"});
-  const Rect inside{.left = 233, .top = 102, .width = 114, .height = 16};
+  const Rect inside{.left = 233, .top = 102, .width = 114, .height = 21};
   const Ink gray = empty.InkIn(inside, Color565(kit::kWhite), Color565(kPlaceholderGray));
   bool lighter = true;
   for (int down = inside.top; down < inside.top + inside.height; ++down) {

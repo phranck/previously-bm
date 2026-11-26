@@ -20,6 +20,7 @@
 #include "core/concurrency/turn.hpp"
 #include "core/settings/config_text.hpp"
 #include "core/settings/settings.h"
+#include "core/settings/settings_table.hpp"
 #include "core/storage/shared_files.hpp"
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
@@ -30,9 +31,11 @@
 #include "host/log.h"
 #include "host/settings.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <span>
 #include <string>
@@ -103,6 +106,21 @@ constexpr const char *kHeldStartLine = "the NeXT starts with its new settings";
 
 /// The settings' state.
 MachineSettings s_Settings;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the NeXT's one set, see above
+
+/// Where Previous would keep its files: `"HOME"`, the environment variable
+/// that `prvsly_next_settle_card_root()` sets to the card's root, which
+/// Previous takes as its home folder (`Paths_InitHomeDirs` in `paths.c`).
+constexpr const char *kHomeVariable = "HOME";
+/// The `root` setting as `prvsly_next_settle_card_root()` copied it, at most
+/// `SettingsTable::kValueLengthMax` characters and its NUL; empty before.
+/// Nothing writes it once the emulator's core runs, so the admin's core
+/// reads it too (`prvsly_next_card_path()`), while the F12 menu may rewrite
+/// the setting itself.
+std::array<char, prvsly::SettingsTable::kValueLengthMax + 1> s_SettledRoot{};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one card, see above
+/// The card's root that `prvsly_next_card_root()` gives:
+/// `PRVSLY_SETTING_ROOT_DEFAULT`, `"/"`, until
+/// `prvsly_next_settle_card_root()` points it at `s_SettledRoot`.
+const char *s_CardRoot = PRVSLY_SETTING_ROOT_DEFAULT;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): set once, see above
 
 /**
  * @brief Gives a setting a value, noting the change if it has another.
@@ -356,9 +374,14 @@ void StartNext() {
 
 extern "C" {
 
-const char *prvsly_next_card_root() {
-  return prvsly_setting_text(PRVSLY_SETTING_ROOT, PRVSLY_SETTING_ROOT_DEFAULT);
+void prvsly_next_settle_card_root() {
+  prvsly::CopyText(prvsly_setting_text(PRVSLY_SETTING_ROOT, PRVSLY_SETTING_ROOT_DEFAULT), s_SettledRoot);
+  s_CardRoot = s_SettledRoot.data();
+  // Previous's home folder, where it would keep its files, is the card.
+  static_cast<void>(setenv(kHomeVariable, s_CardRoot, 1));
 }
+
+const char *prvsly_next_card_root() { return s_CardRoot; }
 
 void prvsly_next_card_path(char *path, unsigned size, const char *folder, const char *name) {
   const std::span<char> out{path, size};

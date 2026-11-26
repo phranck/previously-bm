@@ -100,6 +100,7 @@ SimulatorOptions OptionsFromEnvironment() {
  */
 int main() try {
   static prvsly::desktop::Simulator simulator(OptionsFromEnvironment());  // static, as the emulator ends the program with exit()
+  prvsly_next_settle_card_root();
   prvsly_next_main();
   return EXIT_SUCCESS;
 } catch (const std::exception &error) {

@@ -41,7 +41,7 @@ struct Face {
 
 /**
  * @brief A style's face, set up on its first use.
- * @param style The style; its family and weight choose the face.
+ * @param style The style; its weight chooses the face.
  * @return What stb_truetype knows of it, or `nullptr` where it refused the
  *         file, which leaves every text in that face undrawn.
  */
@@ -49,14 +49,11 @@ const stbtt_fontinfo *FaceOf(const TextStyle &style) {
   // Core 1 alone draws the menu, so these are set up without a lock.
   static Face regular;
   static Face bold;
-  static Face mono;
-  const bool is_mono = style.family == Family::Mono;
-  const bool is_bold = !is_mono && style.weight == Weight::Bold;
-  Face &face = is_mono ? mono : (is_bold ? bold : regular);
+  const bool is_bold = style.weight == Weight::Bold;
+  Face &face = is_bold ? bold : regular;
   if (!face.tried) {
     face.tried = true;
-    const std::uint8_t *bytes =
-        is_mono ? kit::kInconsolataRegular.data() : (is_bold ? kit::kHerosBold.data() : kit::kHerosRegular.data());
+    const std::uint8_t *bytes = is_bold ? kit::kHerosBold.data() : kit::kHerosRegular.data();
     face.ready = stbtt_InitFont(&face.info, bytes, stbtt_GetFontOffsetForIndex(bytes, 0)) != 0;
   }
   return face.ready ? &face.info : nullptr;

@@ -9,7 +9,15 @@
 
 #include "boards/raspberry-pi/circle/card_core_call.hpp"
 
+// `PRVSLY_TEST_API`, which `scripts/build/kernel.mk` writes into `build/<board>/prvsly_test_api.h`: `1` defines the
+// hold of the card (`card_hold.hpp`) at the end of this file, `0` leaves it out.
+#ifndef PRVSLY_TEST_API
+#include "prvsly_test_api.h"
+#endif
+
 #if PRVSLY_TEST_API
+#include "boards/raspberry-pi/storage/card_hold.hpp"
+
 #include <circle/timer.h>
 
 #include <atomic>

@@ -35,7 +35,6 @@
 #include "boards/raspberry-pi/kernel/shown_board_name.hpp"
 #include "boards/raspberry-pi/network/link.hpp"
 #include "boards/raspberry-pi/network/name.hpp"
-#include "boards/raspberry-pi/storage/card.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "core/memory/span_at.hpp"
 #include "core/sound/sound_state.hpp"
@@ -44,6 +43,10 @@
 #include "core/text/copy_text.hpp"
 #include "core/text/text_line.hpp"
 #include "interface/admin-access/claim_code.hpp"
+
+#if PRVSLY_TEST_API
+#include "boards/raspberry-pi/storage/card_hold.hpp"
+#endif
 
 #include <circle/cputhrottle.h>
 #include <circle/machineinfo.h>

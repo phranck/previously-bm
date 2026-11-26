@@ -13,6 +13,7 @@
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "boards/raspberry-pi/profiler/sampler.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
+#include "boards/raspberry-pi/storage/card_hold.hpp"
 #include "boards/raspberry-pi/storage/replaced_file.hpp"
 #include "core/concurrency/turn.hpp"
 #include "core/profiler/recording.hpp"

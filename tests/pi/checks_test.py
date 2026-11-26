@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of checks.py's logic that needs no Pi: reading the stream, working
 out the speed from two readings of the structured state, waiting for the F12
-menu in that state, the tone check's keys, its count of each tone's lines in
+menu on the stream of state events, the tone check's keys, its count of each tone's lines in
 the log, its reading of the output in use from the log and of the tone's
 length from its header, and its decision whether a tone held, the
 admin-password check's keys, the passwords it draws, its steps through the
@@ -300,6 +300,18 @@ class StandInAdmin:
             raise AssertionError("an unexpected request for %s" % path)
         return json.dumps(answer).encode("utf-8")
 
+    def stream(self, host, deadline):
+        """events.events() as the admin's stream of state events answers it, from the same STATES: each event is the
+        next of STATES, and once only the last is left, the stream sends it once and then tells that DEADLINE, a
+        time.monotonic() time, passed (events.EventsTimedOut), as the admin's stream sends nothing while nothing
+        changes. The opening adds events.EVENTS_ROUTE to SENT, so that it shows in order among the requests. A state
+        the wait stops at is taken, so the next opening starts with the state after it."""
+        self.sent.append(events.EVENTS_ROUTE)
+        while len(self.states) > 1:
+            yield events.STATE_EVENT, self.states.pop(0)
+        yield events.STATE_EVENT, self.states[0]
+        raise events.EventsTimedOut("no event came before the deadline")
+
     def count(self, path):
         """How often PATH was asked."""
         return self.sent.count(path)
@@ -384,6 +396,25 @@ class QuickWaits(unittest.TestCase):
         patched.start()
         self.addCleanup(patched.stop)
         return stand_in
+
+
+class MenuWaits(QuickWaits):
+    """QuickWaits whose waits on the stream of state events, the waits for the F12 menu among them, read the stream of
+    the StandInAdmin that admin() made last (StandInAdmin.stream()), so the structured state and the events go through
+    one list of states, as the admin answers both from the same state."""
+
+    def setUp(self):
+        super().setUp()
+        wait = events.wait_for_state
+        patched = unittest.mock.patch.object(
+            events, "wait_for_state",
+            lambda host, condition, seconds: wait(host, condition, seconds, self.admin_stream))
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def admin_stream(self, host, deadline):
+        """The stream of the StandInAdmin that admin() made last, for HOST until DEADLINE."""
+        return self.stand_in_admin.stream(host, deadline)
 
 
 def picture(width=WIDTH, height=HEIGHT, fill=BACKGROUND):
@@ -503,13 +534,14 @@ class SharesTest(unittest.TestCase):
         self.assertEqual([checks.percent(share) for share in (1.0, 0.0, 0.336, 0.334, 0.125)], [100, 0, 34, 33, 13])
 
 
-class MenuTest(QuickWaits):
-    """The menu check presses F12 once each way and asks the state whether the menu shows."""
+class MenuTest(MenuWaits):
+    """The menu check presses F12 once each way and waits on the state events until they say the menu shows or
+    closed."""
 
-    def test_the_wait_ends_once_the_state_says_the_menu_shows(self):
+    def test_the_wait_ends_once_an_event_says_the_menu_shows(self):
         admin = self.admin([next_state(), next_state(), next_state(menu=True)])
         checks.wait_for_menu(PI, True, QUICK_SECONDS)
-        self.assertEqual(admin.sent, [testloop.SYSTEM_STATE_ROUTE] * 3)
+        self.assertEqual(admin.sent, [events.EVENTS_ROUTE])
 
     def test_a_menu_that_does_not_show_fails_at_the_deadline(self):
         self.admin([next_state()])
@@ -519,13 +551,13 @@ class MenuTest(QuickWaits):
         self.assertLess(time.monotonic() - started, QUICK_SECONDS + LATE_SECONDS)
         self.assertIn("did not show", str(raised.exception))
 
-    def test_a_state_that_does_not_say_fails_at_once(self):
+    def test_an_event_that_does_not_say_fails_at_once(self):
         without = next_state()
         del without[checks.MENU_MEMBER]
         admin = self.admin([without])
         with self.assertRaises(checks.CheckFailed):
             checks.wait_for_menu(PI, True, QUICK_SECONDS)
-        self.assertEqual(admin.sent, [testloop.SYSTEM_STATE_ROUTE])
+        self.assertEqual(admin.sent, [events.EVENTS_ROUTE])
 
     def test_the_check_opens_and_closes_the_menu_with_one_f12_each(self):
         self.admin([next_state(), next_state(menu=True), next_state(menu=False)])
@@ -638,10 +670,10 @@ class ToneHeldTest(unittest.TestCase):
         self.assertIn("did not follow the mouse", self.fails(changed=0))
 
 
-class ToneCheckTest(QuickWaits):
+class ToneCheckTest(MenuWaits):
     """The tone check opens the F12 menu alone, takes the pointer into its corner, goes down to Sound... and tabs to
     each tone's button, plays each with Space while it moves the pointer, and closes the menu. The structured state,
-    the keys, the mouse, the screenshots, the log and the comparison of the pictures are played by stand-ins, which note
+    the state events, the keys, the mouse, the screenshots, the log and the comparison of the pictures are played by stand-ins, which note
     in the StandInAdmin's SENT what was asked, in order. The log holds a line of each tone whose Space was pressed,
     where LOGS_TONES, and the pictures differ in CHANGED pixels."""
 
@@ -699,12 +731,13 @@ class ToneCheckTest(QuickWaits):
     def test_the_menu_is_opened_alone_each_tone_played_while_the_pointer_moves_and_the_menu_closed(self):
         text = checks.check_tone(PI)
         state = testloop.SYSTEM_STATE_ROUTE
+        waited = events.EVENTS_ROUTE
         first, second = checks.TONES
-        self.assertEqual(self.sent, [state, testloop.USAGE_F12, state] + [testloop.USAGE_ESCAPE] * checks.ESCAPES_TO_CLOSE
-                         + [state, testloop.USAGE_F12, state, (-checks.HOME_DISTANCE, -checks.HOME_DISTANCE, checks.NO_BUTTON)]
+        self.assertEqual(self.sent, [state, testloop.USAGE_F12, waited] + [testloop.USAGE_ESCAPE] * checks.ESCAPES_TO_CLOSE
+                         + [waited, testloop.USAGE_F12, waited, (-checks.HOME_DISTANCE, -checks.HOME_DISTANCE, checks.NO_BUTTON)]
                          + checks.keys_to_tone(first.tabs) + self.tone_steps()
                          + checks.keys_to_tone(second.tabs, first.tabs) + self.tone_steps()
-                         + [testloop.USAGE_F12, state])
+                         + [testloop.USAGE_F12, waited])
         for tone in checks.TONES:
             self.assertIn("%s on %s: %d pixels changed within %s" % (tone.label, HDMI_OUTPUT, POINTER_PIXELS, POINTER_BOX),
                           text)
@@ -719,7 +752,7 @@ class ToneCheckTest(QuickWaits):
                 self.assertRaises(checks.CheckFailed) as raised:
             checks.check_tone(PI)
         message = str(raised.exception)
-        self.assertEqual(self.sent[-2:], [testloop.USAGE_F12, testloop.SYSTEM_STATE_ROUTE])
+        self.assertEqual(self.sent[-2:], [testloop.USAGE_F12, events.EVENTS_ROUTE])
         self.assertTrue(message.endswith("; the F12 menu was closed"), message)
         (kept,) = os.listdir(self.folder)
         self.assertIn(os.path.join(self.folder, kept), message)
@@ -1478,7 +1511,7 @@ class TemporaryPasswordTest(unittest.TestCase):
         self.assertLessEqual(checks.TEMPORARY_PASSWORD_LONGEST, 128)
 
 
-class AdminPasswordCheckTest(QuickWaits):
+class AdminPasswordCheckTest(MenuWaits):
     """The admin-password check refuses two entries that differ, sets a new password through the F12 menu, checks the
     sessions and the passwords over HTTP, and sets the Pi's own password back, also where a step fails. The admin's
     password and sessions are played by stand-ins for testloop's sign_in(), signed_in() and choose_password(), and the
@@ -1580,19 +1613,21 @@ class AdminPasswordCheckTest(QuickWaits):
         return SCREEN_PICTURE
 
     def opened(self):
-        """What open_menu_with_pointer_home() asks for, in order."""
-        state = testloop.SYSTEM_STATE_ROUTE
-        return ([testloop.USAGE_F12, state] + [testloop.USAGE_ESCAPE] * checks.ESCAPES_TO_CLOSE
-                + [state, testloop.USAGE_F12, state, (-checks.HOME_DISTANCE, -checks.HOME_DISTANCE)])
+        """What open_menu_with_pointer_home() asks for, in order: the keys, and a wait on the state events after each
+        F12 and after the Escapes."""
+        waited = events.EVENTS_ROUTE
+        return ([testloop.USAGE_F12, waited] + [testloop.USAGE_ESCAPE] * checks.ESCAPES_TO_CLOSE
+                + [waited, testloop.USAGE_F12, waited, (-checks.HOME_DISTANCE, -checks.HOME_DISTANCE)])
 
     def test_a_mismatch_is_refused_a_new_password_is_set_and_the_pis_own_is_set_back(self):
         text = checks.check_admin_password(PI)
         state = testloop.SYSTEM_STATE_ROUTE
+        waited = events.EVENTS_ROUTE
         self.assertEqual(self.sent, [state] + self.opened() + checks.keys_to_new_password()
                          + checks.keys_to_set_password(FIRST_PASSWORD, SECOND_PASSWORD) + [checks.MISMATCH_NOTE]
-                         + [testloop.USAGE_F12, state] + self.opened() + checks.keys_to_new_password()
+                         + [testloop.USAGE_F12, waited] + self.opened() + checks.keys_to_new_password()
                          + checks.keys_to_set_password(TEMPORARY_PASSWORD, TEMPORARY_PASSWORD) + [checks.CHANGED_NOTE]
-                         + [testloop.USAGE_F12, state])
+                         + [testloop.USAGE_F12, waited])
         self.assertIn('"Passwords do not match."', text)
         self.assertIn('"Password changed."', text)
         self.assertTrue(text.endswith("the original password is set back and signs in"), text)
@@ -1618,7 +1653,7 @@ class AdminPasswordCheckTest(QuickWaits):
         with self.assertRaises(checks.CheckFailed) as raised:
             checks.check_admin_password(PI)
         message = str(raised.exception)
-        self.assertEqual(self.sent[-2:], [testloop.USAGE_F12, testloop.SYSTEM_STATE_ROUTE])
+        self.assertEqual(self.sent[-2:], [testloop.USAGE_F12, events.EVENTS_ROUTE])
         self.assertIn("; the F12 menu was closed; ", message)
         self.assertEqual((self.password, testloop.PASSWORDS, testloop.SESSIONS), (ORIGINAL_PASSWORD, {}, {}))
         return message
@@ -1671,7 +1706,7 @@ class AdminPasswordCheckTest(QuickWaits):
         with unittest.mock.patch.object(checks, "require_password_changed", side_effect=KeyError(CHECK_FAULT)), \
                 self.assertRaises(KeyError):
             checks.check_admin_password(PI)
-        self.assertEqual(self.sent[-2:], [testloop.USAGE_F12, testloop.SYSTEM_STATE_ROUTE])
+        self.assertEqual(self.sent[-2:], [testloop.USAGE_F12, events.EVENTS_ROUTE])
         self.assertEqual((self.password, testloop.PASSWORDS), (ORIGINAL_PASSWORD, {}))
 
     def test_the_check_presses_nothing_where_the_next_does_not_run_in_nextstep(self):

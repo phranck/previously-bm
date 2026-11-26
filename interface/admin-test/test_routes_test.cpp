@@ -69,6 +69,7 @@ public:
   TestApiReply mouse_reply{};                                   ///< What `Mouse()` gives; `200` by default.
   TestApiReply card_reply{};                                    ///< What `Card()` gives; `200` by default.
   TestApiReply wifi_reply{};                                    ///< What `RemoveWifi()` gives; `200` by default.
+  TestApiReply password_reply{};                                ///< What `RemovePassword()` gives; `200` by default.
   DiscRemoval disc_outcome = DiscRemoval::kRemoved;             ///< What `RemoveDisc()` gives; `kRemoved` by default.
   SystemRemoval system_outcome = SystemRemoval::kRemoved;       ///< What `RemoveSystem()` gives; `kRemoved` by default.
   bool log_readable = true;                                     ///< Whether `OpenLog()` gives the log; `true` by default.
@@ -126,6 +127,12 @@ public:
   TestApiReply RemoveWifi() override {
     asked = "remove-wifi";
     return wifi_reply;
+  }
+
+  /** @brief Removes the admin password. @return `password_reply`. */
+  TestApiReply RemovePassword() override {
+    asked = "remove-password";
+    return password_reply;
   }
 
   /** @brief Removes a downloaded CD image. @param name Its file name. @return `disc_outcome`. */
@@ -487,6 +494,21 @@ bool RefusedByMachine(Rig &rig, Method method, std::string_view target, int stat
   return served.answer.Status() == status && served.answer.Reason() == reason && served.answer.Source() == nullptr;
 }
 
+void TestRemovingThePassword() {
+  Rig rig;
+  const std::string path = "/api/test/remove-password";
+  Check(rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kNone, kName,
+        "removing the admin password is for a session, with POST only");
+  Served removed;
+  Serve(rig.routes, Method::kPost, path, {}, removed);
+  Check(removed.answer.Status() == 200 && removed.Has("{\"ok\":true}") && rig.machine.asked == "remove-password", kName,
+        "the route asks the machine to remove the password file and answers ok");
+  Check(RefusedUnasked(rig, Method::kPost, path + "?all=1", {}, 400, "test.remove-password-input"), kName, "a removal with a query is refused, and the machine never hears of it");
+  Check(RefusedUnasked(rig, Method::kPost, path, "{}", 400, "test.remove-password-input"), kName, "a removal with a body is refused so");
+  rig.machine.password_reply = {.status = 503, .text = "test.password-not-removed\n"};
+  Check(RefusedByMachine(rig, Method::kPost, path, 503, "test.password-not-removed"), kName, "a file the machine cannot remove is refused with its reason");
+}
+
 void TestRemovingADisc() {
   Rig rig;
   const std::string path = "/api/test/remove-disc";
@@ -786,6 +808,7 @@ int main() {
   TestTheScreen();
   TestKeysTheMouseAndTheCard();
   TestRemovingWifi();
+  TestRemovingThePassword();
   TestRemovingADisc();
   TestRemovingASystem();
   TestReadingTheFirmwareSettings();

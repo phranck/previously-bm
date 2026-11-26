@@ -1,6 +1,6 @@
 /**
  * @file test_routes.hpp
- * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of a downloaded CD image and of a fetched system's disk, the firmware settings read and replaced, a profile started, stopped and handed over, and a hold of the card by the emulator's core.
+ * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image and of a fetched system's disk, the firmware settings read and replaced, a profile started, stopped and handed over, and a hold of the card by the emulator's core.
  *
  * They let anyone signed in operate NeXTSTEP, so a release never has them
  * (`docs/adr/0007`). Every route needs a session; the
@@ -16,6 +16,7 @@
  * | `POST /api/test/mouse?dx&dy&buttons`  | The mouse (`TestMachine::Mouse()`).                    |
  * | `POST /api/test/card?show`            | The test card (`TestMachine::Card()`).                 |
  * | `POST /api/test/remove-wifi`          | Removes the Wi-Fi file (`TestMachine::RemoveWifi()`).  |
+ * | `POST /api/test/remove-password`      | Removes the admin password (`TestMachine::RemovePassword()`). |
  * | `POST /api/test/remove-disc?name`     | Deletes a downloaded CD image (`TestMachine::RemoveDisc()`). |
  * | `POST /api/test/remove-system?name`   | Deletes the disk a fetch of a system wrote (`TestMachine::RemoveSystem()`). |
  * | `GET /api/test/log`                   | The log as plain text (`TestMachine::OpenLog()`).      |
@@ -49,6 +50,16 @@
  * | `503`  | `test.profile-no-memory`     | A start the machine has no memory for.                       |
  * | `503`  | `test.profile-core-silent`   | A start or a stop that a core did not answer.                |
  * | `503`  | `kReasonBodiesBusy`          | A download while another goes out.                           |
+ *
+ * A removal of the admin password deletes the password file, so the
+ * machine draws a claim code at its next start and a check claims it as a
+ * new owner would. Sessions open before it stay open until that start. It
+ * takes neither a body nor a query. The refusals:
+ *
+ * | Status | Reason                        | When                                                       |
+ * |--------|-------------------------------|------------------------------------------------------------|
+ * | `400`  | `test.remove-password-input`  | A body or a query.                                         |
+ * | `503`  | the machine's reason          | A file the card would not delete.                          |
  *
  * A removal of a disc deletes one file of the folder the software catalog
  * downloads its CD images into, `/disks/discs` on the Pi, so a check leaves
@@ -166,6 +177,13 @@ private:
    * @param answer Where the answer goes.
    */
   static void Respond(const TestApiReply &reply, Answer &answer);
+
+  /**
+   * @brief Answers `POST /api/test/remove-password`.
+   * @param request The request, which may have neither a body nor a query.
+   * @param answer Where the answer goes: `{"ok":true}` once the file is gone, or a refusal of the file's table.
+   */
+  void RemovePassword(const Request &request, Answer &answer);
 
   /**
    * @brief Answers `POST /api/test/remove-disc?name`.

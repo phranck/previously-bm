@@ -1,6 +1,6 @@
 /**
  * @file pi_test_machine.hpp
- * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi and firmware settings files on the card, the downloaded CD images, a fetched system's disk, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), and a hold of the card by the emulator's core.
+ * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi, admin password and firmware settings files on the card, the downloaded CD images, a fetched system's disk, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), and a hold of the card by the emulator's core.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -37,8 +37,10 @@ public:
    * @param claim_code Where the claim code the Pi shows is read, never null; the admin passes `PublishedClaimCode()` (`boards/raspberry-pi/admin/shown_claim_code.hpp`), which this module cannot name since the admin's module holds this one.
    * @param discs The folder the software catalog downloads its CD images into, the admin's own (`CardDiscStore`); it outlives the machine.
    * @param disks The card and drives of the disk routes, the admin's own, where a fetch writes a system's disk; it outlives the machine.
+   * @param password_path The admin's password file on the card, which `RemovePassword()` removes; the admin passes `kCardPasswordPath` (`boards/raspberry-pi/admin/card_password_file.hpp`), which this module cannot name since the admin's module holds this one. It outlives the machine.
    */
-  PiTestMachine(ClaimCodeSource claim_code, admin::DiscStore &discs, admin::DiskStore &disks) : m_ClaimCode(claim_code), m_pDiscs(&discs), m_pDisks(&disks) {}
+  PiTestMachine(ClaimCodeSource claim_code, admin::DiscStore &discs, admin::DiskStore &disks, std::string_view password_path)
+      : m_ClaimCode(claim_code), m_pDiscs(&discs), m_pDisks(&disks), m_PasswordPath(password_path) {}
 
   /**
    * @brief The NeXT's screen.
@@ -72,6 +74,12 @@ public:
    * @return A `200` reply once the file is gone, also when it was already absent; `503 test.wifi-not-removed` for another card result.
    */
   [[nodiscard]] TestApiReply RemoveWifi() override;
+
+  /**
+   * @brief Removes the admin's password file from the card, through `card::RemoveReplaced()`, which holds the turn at the shared files.
+   * @return A `200` reply once none of the file's names is left, also when none was there; `503 test.password-not-removed` if the card refused a removal.
+   */
+  [[nodiscard]] TestApiReply RemovePassword() override;
 
   /**
    * @brief Deletes a CD image from the Discs folder, through the store the constructor was given.
@@ -154,6 +162,7 @@ private:
   ClaimCodeSource m_ClaimCode;  ///< Where the claim code is read, from the constructor; never null.
   admin::DiscStore *m_pDiscs;   ///< The Discs folder, from the constructor; never null.
   admin::DiskStore *m_pDisks;   ///< The card and drives of the disk routes, from the constructor; never null.
+  std::string_view m_PasswordPath;  ///< The admin's password file on the card, from the constructor.
   std::array<char, admin::kClaimCodeDigits> m_ShownCode{};  ///< The claim code `ClaimCode()` read last, which its answer views; all `0` bytes at the start.
 };
 

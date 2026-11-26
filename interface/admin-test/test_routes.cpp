@@ -34,6 +34,7 @@ constexpr std::string_view kPathKey = "/api/test/key";        ///< `POST`: a key
 constexpr std::string_view kPathMouse = "/api/test/mouse";    ///< `POST`: the mouse.
 constexpr std::string_view kPathCard = "/api/test/card";      ///< `POST`: the test card.
 constexpr std::string_view kPathRemoveWifi = "/api/test/remove-wifi";  ///< `POST`: removes the Wi-Fi file.
+constexpr std::string_view kPathRemovePassword = "/api/test/remove-password";  ///< `POST`: removes the machine's admin password, so its next start draws a claim code.
 constexpr std::string_view kPathRemoveDisc = "/api/test/remove-disc";  ///< `POST`: deletes a downloaded CD image.
 constexpr std::string_view kPathRemoveSystem = "/api/test/remove-system";  ///< `POST`: deletes the disk a fetch of a system wrote.
 constexpr std::string_view kPathLog = "/api/test/log";        ///< `GET`: the log.
@@ -74,6 +75,8 @@ constexpr unsigned kSecondsHeldPlaces = 3;
 constexpr std::string_view kReasonNoClaimCode = "test.no-claim-code";
 /// The reason of a log that cannot be read: answered `503`.
 constexpr std::string_view kReasonLogUnreadable = "test.log-unreadable";
+/// The reason of a removal of the admin password with a body or a query, which it takes neither of: answered `400`.
+constexpr std::string_view kReasonRemovePasswordInput = "test.remove-password-input";
 /// The reason of a removal of a disc with a body, or with a query of another parameter than one `name`: answered `400`.
 constexpr std::string_view kReasonRemoveDiscQuery = "test.remove-disc-query";
 /// The reason of a disc's name that is empty, holds a path separator, or holds `..`: answered `400`.
@@ -277,7 +280,7 @@ RouteAccess TestRoutes::AccessOf(http::Method method, std::string_view path) con
     return RouteAccess::kPublic;
   }
   const bool is_get = method == http::Method::kGet && (path == kPathScreen || path == kPathLog || path == kPathProfile || path == kPathFirmwareConfig);
-  const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemoveDisc || path == kPathRemoveSystem ||
+  const bool is_post = method == http::Method::kPost && (path == kPathKey || path == kPathMouse || path == kPathCard || path == kPathRemoveWifi || path == kPathRemovePassword || path == kPathRemoveDisc || path == kPathRemoveSystem ||
                                                          path == kPathProfileStart || path == kPathProfileStop || path == kPathFirmwareConfig || path == kPathCardHold);
   return is_get || is_post ? RouteAccess::kSession : RouteAccess::kNone;
 }
@@ -447,6 +450,13 @@ void TestRoutes::ReplaceFirmwareConfig(const Request &request, Answer &answer) {
   Respond(m_pMachine->ReplaceFirmwareConfig(request.body), answer);
 }
 
+void TestRoutes::RemovePassword(const Request &request, Answer &answer) {
+  if (RefusedForBody(request, answer, kReasonRemovePasswordInput) || RefusedForQuery(request, answer, kReasonRemovePasswordInput)) {
+    return;
+  }
+  Respond(m_pMachine->RemovePassword(), answer);
+}
+
 void TestRoutes::RemoveDisc(const Request &request, Answer &answer) {
   const std::optional<std::string> name = NameAsked(request);
   if (!name) {
@@ -531,6 +541,8 @@ void TestRoutes::Handle(const Request &request, Answer &answer) {
     Respond(m_pMachine->Card(query), answer);
   } else if (path == kPathRemoveWifi) {
     Respond(m_pMachine->RemoveWifi(), answer);
+  } else if (path == kPathRemovePassword) {
+    RemovePassword(request, answer);
   } else if (path == kPathRemoveDisc) {
     RemoveDisc(request, answer);
   } else if (path == kPathRemoveSystem) {

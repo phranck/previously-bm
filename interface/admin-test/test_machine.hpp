@@ -1,6 +1,6 @@
 /**
  * @file test_machine.hpp
- * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, a downloaded CD image and a fetched system's disk, read and replace the firmware settings, record a profile, and have the emulator's core hold the card.
+ * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image and a fetched system's disk, read and replace the firmware settings, record a profile, and have the emulator's core hold the card.
  *
  * The routes of a test build (`test_routes.hpp`) ask the machine through this
  * and know nothing of the emulator, so `test_routes_test.cpp` tests them on
@@ -112,6 +112,12 @@ public:
    * @return A `200` reply once the file is gone, also when it was already absent; otherwise the refusal.
    */
   [[nodiscard]] virtual TestApiReply RemoveWifi() = 0;
+
+  /**
+   * @brief Removes the admin's password file, so the machine draws a claim code at its next start and a check can claim it as a new owner would.
+   * @return A `200` reply once the file is gone under every name a replacement leaves, also when it was already absent; otherwise the refusal. Sessions open before the call stay open until the machine restarts.
+   */
+  [[nodiscard]] virtual TestApiReply RemovePassword() = 0;
 
   /**
    * @brief Deletes a CD image from the folder the software catalog downloads into (`DiscStore::Remove()`), so a check leaves no image behind.

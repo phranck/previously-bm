@@ -221,6 +221,9 @@ public:
   /** @brief Removes no file. @return A `200` reply. */
   [[nodiscard]] prvsly::TestApiReply RemoveWifi() override { return {}; }
 
+  /** @brief Removes no password. @return A `200` reply. */
+  [[nodiscard]] prvsly::TestApiReply RemovePassword() override { return {}; }
+
   /** @brief Removes no CD image. @param name The image's name, which it does not read. @return `DiscRemoval::kAbsent`. */
   [[nodiscard]] prvsly::admin::DiscRemoval RemoveDisc(std::string_view name) override {
     static_cast<void>(name);

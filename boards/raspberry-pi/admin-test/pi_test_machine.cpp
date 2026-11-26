@@ -31,10 +31,12 @@ namespace prvsly {
 
 namespace {
 
-/// HTTP's Service Unavailable: `503`, the answer when the card cannot remove the Wi-Fi file or write the firmware settings.
+/// HTTP's Service Unavailable: `503`, the answer when the card cannot remove the Wi-Fi file or the admin password, or write the firmware settings.
 constexpr int kHttpUnavailable = 503;
 /// The refusal's reason when the card cannot remove the Wi-Fi file.
 constexpr std::string_view kWifiNotRemoved = "test.wifi-not-removed\n";
+/// The refusal's reason when the card cannot remove one of the admin password file's names.
+constexpr std::string_view kPasswordNotRemoved = "test.password-not-removed\n";
 /// The refusal's reason when the card cannot write new firmware settings, and the old file stays.
 constexpr std::string_view kFirmwareConfigNotWritten = "test.firmware-config-not-written\n";
 
@@ -83,6 +85,13 @@ TestApiReply PiTestMachine::RemoveWifi() {
     return {};
   }
   return {.status = kHttpUnavailable, .text = kWifiNotRemoved};
+}
+
+TestApiReply PiTestMachine::RemovePassword() {
+  if (card::RemoveReplaced(m_PasswordPath)) {
+    return {};
+  }
+  return {.status = kHttpUnavailable, .text = kPasswordNotRemoved};
 }
 
 admin::DiscRemoval PiTestMachine::RemoveDisc(std::string_view name) { return m_pDiscs->Remove(name); }

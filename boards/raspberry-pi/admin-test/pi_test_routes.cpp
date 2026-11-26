@@ -9,6 +9,7 @@
 
 namespace prvsly {
 
-PiTestRoutes::PiTestRoutes(PiTestMachine::ClaimCodeSource claim_code, admin::DiscStore &discs, admin::DiskStore &disks) : m_Machine(claim_code, discs, disks), m_Routes(m_Machine) {}
+PiTestRoutes::PiTestRoutes(PiTestMachine::ClaimCodeSource claim_code, admin::DiscStore &discs, admin::DiskStore &disks, std::string_view password_path)
+    : m_Machine(claim_code, discs, disks, password_path), m_Routes(m_Machine) {}
 
 }  // namespace prvsly

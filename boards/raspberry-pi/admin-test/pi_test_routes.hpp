@@ -14,6 +14,8 @@
 #include "interface/admin-software/disc_store.hpp"
 #include "interface/admin-test/test_routes.hpp"
 
+#include <string_view>
+
 namespace prvsly {
 
 /**
@@ -30,8 +32,9 @@ public:
    * @param claim_code Where the claim code the Pi shows is read (`PiTestMachine::ClaimCodeSource`).
    * @param discs The folder the software catalog downloads its CD images into; it outlives the routes.
    * @param disks The card and drives of the disk routes, where a fetch writes a system's disk; it outlives the routes.
+   * @param password_path The admin's password file on the card (`PiTestMachine::RemovePassword()`); it outlives the routes.
    */
-  PiTestRoutes(PiTestMachine::ClaimCodeSource claim_code, admin::DiscStore &discs, admin::DiskStore &disks);
+  PiTestRoutes(PiTestMachine::ClaimCodeSource claim_code, admin::DiscStore &discs, admin::DiskStore &disks, std::string_view password_path);
   PiTestRoutes(const PiTestRoutes &) = delete;
   PiTestRoutes &operator=(const PiTestRoutes &) = delete;
   PiTestRoutes(PiTestRoutes &&) = delete;

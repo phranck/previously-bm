@@ -18,6 +18,11 @@
 #include "interface/admin-access/password_request.hpp"
 #include "interface/admin-frame/listen_ports.hpp"
 #include "interface/admin-frame/start_guard.hpp"
+#include "prvsly_test_api.h"
+
+#if PRVSLY_TEST_API
+#include "emulator/previous/machine/next_machine.h"
+#endif
 
 #include <circle/sched/scheduler.h>
 
@@ -110,11 +115,15 @@ void AdminOffTask::Run() {
     CScheduler::Get()->Sleep(kAdminNetworkWaitSeconds);
   }
   CardStartsFile starts_file;
-  if (admin::ResetAdminStarts(starts_file)) {
-    LogLine(kAdminLogSource, LogNotice) << "The Pi ran " << static_cast<unsigned>(admin::kProofSeconds) << " s with the admin off: it starts again at the next boot";
-  } else {
+  if (!admin::ResetAdminStarts(starts_file)) {
     LogLine(kAdminLogSource, LogWarning) << "Cannot reset the count of starts";
+    return;
   }
+  LogLine(kAdminLogSource, LogNotice) << "The Pi ran " << static_cast<unsigned>(admin::kProofSeconds) << " s with the admin off: it starts again at the next boot";
+#if PRVSLY_TEST_API
+  LogLine(kAdminLogSource, LogNotice) << "A test build restarts the Pi, so its admin answers again";
+  prvsly_next_request_power(PRVSLY_POWER_RESTART);
+#endif
 }
 
 }  // namespace prvsly

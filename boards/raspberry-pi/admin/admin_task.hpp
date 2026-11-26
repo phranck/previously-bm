@@ -79,6 +79,12 @@ public:
 
   /**
    * @brief Waits until the Pi has run `admin::kProofSeconds` at this boot (`admin::OffBootProven()`), then clears the counter (`admin::ResetAdminStarts()`), so the next boot starts the admin again, and ends.
+   *
+   * A test build then restarts the Pi as the admin's `POST /api/reboot`
+   * does, the NeXT asked to switch itself off first
+   * (`prvsly_next_request_power()`), since a test Pi has nobody at it to
+   * restart it and its admin is the only way in. A release leaves the Pi
+   * running until somebody restarts it.
    */
   void Run() override;
 };

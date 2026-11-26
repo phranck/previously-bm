@@ -1,6 +1,6 @@
 /**
  * @file terminal_routes_test.cpp
- * @brief Tests the Terminal's route and channel (`terminal_routes.hpp`, `terminal_channel.hpp`) over a real connection and frame, with a link to the NeXT of the test's own.
+ * @brief Tests the Terminal's route and channel (`terminal_routes.hpp`, `terminal_channel.hpp`) over a real connection and frame, with a link to the NeXT of the test's own, and that `Capabilities::Terminal()` follows the route.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -29,6 +29,7 @@
 
 namespace {
 
+using prvsly::admin::Capabilities;
 using prvsly::admin::ClientFrame;
 using prvsly::admin::CodeBytes;
 using prvsly::admin::CollectedLog;
@@ -210,8 +211,10 @@ bool AnyLineHas(const CollectedLog &log, std::string_view text) {
 
 void TestNoRouteWithoutSlirp() {
   Bench bench;
+  Check(Capabilities(bench.rig.route_sets).Terminal(), kName, "while SLiRP runs the admin says it has a terminal");
   bench.link.available = false;
-  Check(bench.Open().status == 404 && bench.link.opens == 0, kName, "while SLiRP does not run the Terminal has no route, 404");
+  Check(!Capabilities(bench.rig.route_sets).Terminal(), kName, "while it does not the admin says it has none");
+  Check(bench.Open().status == 404 && bench.link.opens == 0, kName, "and the Terminal has no route, 404");
 }
 
 void TestTheTerminalOpens() {

@@ -12,7 +12,8 @@
 // Wi-Fi written only with a network the Pi can join; the Administration
 // panel's switches as the settings and the HTTP admin's start counter show
 // them, and the web UI switched on setting that counter back to none; the Sound panel's
-// outputs each way and what it says plays; and what the menu closes with.
+// outputs each way and what it says plays; the Cooling panel's fan mode and
+// switch-on temperature each way; and what the menu closes with.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -411,6 +412,33 @@ void TestBootScreenSeconds() {
         "and the slider has a step for each second");
 }
 
+/** @brief The Cooling panel: the fan's mode each way, and the switch-on temperature's steps each way. */
+void TestFan() {
+  Check(f12::FanChoice(PRVSLY_FAN_INTERVAL) == 0 && f12::FanChoice(PRVSLY_FAN_CONTINUOUS) == 1 && f12::FanChoice("") == 0 &&
+            f12::FanChoice("turbo") == 0,
+        kName, "each fan mode its radio button, anything unknown Interval, as the kernel takes it");
+  Check(std::string_view{f12::FanValue(1)} == PRVSLY_FAN_CONTINUOUS && std::string_view{f12::FanValue(0)} == PRVSLY_FAN_INTERVAL &&
+            std::string_view{f12::FanValue(5)} == PRVSLY_FAN_INTERVAL,
+        kName, "and each button its mode, one outside Interval");
+  Check(OptionsOf(f12::Setting::Fan).size() == 2, kName, "as many buttons as modes");
+  constexpr int kSteps = (PRVSLY_FAN_ON_TEMP_MAX - PRVSLY_FAN_ON_TEMP_MIN) / PRVSLY_FAN_ON_TEMP_STEP + 1;
+  Check(f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MIN) == 0 && f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MAX) == kSteps - 1, kName,
+        "the lowest switch-on temperature is the slider's first step, the highest its last");
+  Check(f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MAX + 1) == f12::FanOnTempChoice(PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT) &&
+            f12::FanOnTempChoice(0) == f12::FanOnTempChoice(PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT),
+        kName, "a setting outside the range stands on the default's step, as the kernel takes it");
+  Check(f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MIN + PRVSLY_FAN_ON_TEMP_STEP / 2) == 0 &&
+            f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MIN + PRVSLY_FAN_ON_TEMP_STEP / 2 + 1) == 1,
+        kName, "a temperature between steps stands on the nearest");
+  bool round_trip = true;
+  for (int step = 0; step < kSteps; ++step) {
+    round_trip = round_trip && f12::FanOnTempChoice(f12::FanOnTempValue(step)) == step;
+  }
+  Check(round_trip && f12::FanOnTempValue(-1) == PRVSLY_FAN_ON_TEMP_MIN && f12::FanOnTempValue(kSteps) == PRVSLY_FAN_ON_TEMP_MAX, kName,
+        "each step sets its temperature, a step outside the nearer end's");
+  Check(OptionsOf(f12::Setting::FanOnTemp).size() == static_cast<std::size_t>(kSteps), kName, "and the slider has a step for each");
+}
+
 void TestConnection() {
   Check(f12::ConnectionChoice(PRVSLY_NETWORK_OFF) == 0 && f12::ConnectionChoice(PRVSLY_NETWORK_ETHERNET) == 1 &&
             f12::ConnectionChoice(PRVSLY_NETWORK_WIFI) == 2 && f12::ConnectionChoice("token-ring") == 0,
@@ -710,6 +738,7 @@ int main() {
   TestSoundPlaying();
   TestVolume();
   TestBootScreenSeconds();
+  TestFan();
   TestShown();
   TestChosen();
   TestFileMachine();

@@ -147,10 +147,34 @@ bool IsShown(const Control &control, const MenuValues &values) {
       return values.On(Setting::Dimension);
     case Shown::ArmBoost:
       return values.ArmBoostChoice();
+    case Shown::FanConnector:
+      return values.FanChoice();
     case Shown::Always:
       break;
   }
   return true;
+}
+
+bool IsShown(const Entry &entry, const MenuValues &values) { return IsShown(Control{.shown = entry.shown}, values); }
+
+std::optional<std::size_t> ShownEntries::RowOf(int entry) const {
+  const std::span<const std::size_t> shown = std::span{indexes}.first(count);
+  const auto found = std::ranges::find(shown, static_cast<std::size_t>(entry));
+  if (entry < 0 || found == shown.end()) {
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(found - shown.begin());
+}
+
+ShownEntries ShownEntriesOf(const MenuValues &values) {
+  ShownEntries shown;
+  const std::span<const Entry> entries = Entries();
+  for (std::size_t index = 0; index < entries.size(); ++index) {
+    if (IsShown(At(entries, index), values)) {
+      At(std::span{shown.indexes}, shown.count++) = index;
+    }
+  }
+  return shown;
 }
 
 const PanelLayout &ShownLayoutOf(PanelId panel, const MenuValues &values) {
@@ -238,7 +262,7 @@ void MenuInput::Show(PanelId panel) {
   m_Place = Place::Menu;
   const std::span<const Entry> entries = Entries();
   const auto entry = std::ranges::find_if(entries, [panel](const Entry &each) { return each.opens == panel; });
-  if (entry != entries.end()) {
+  if (entry != entries.end() && IsShown(*entry, *m_pValues)) {
     m_nLit = static_cast<int>(entry - entries.begin());
     static_cast<void>(OpenLit());
   }
@@ -276,15 +300,20 @@ Outcome MenuInput::Key(const KeyPress &key) {
 }
 
 Outcome MenuInput::MenuKey(unsigned usage) {
-  const auto entries = static_cast<int>(Entries().size());
   if (usage == PRVSLY_USAGE_UP || usage == PRVSLY_USAGE_DOWN) {
+    // The arrows walk the entries there now, so one left out is passed over.
+    const ShownEntries shown = ShownEntriesOf(*m_pValues);
+    const auto rows = static_cast<int>(shown.count);
     const bool up = usage == PRVSLY_USAGE_UP;
-    if (m_nLit == kNoEntry) {
+    const std::optional<std::size_t> row = shown.RowOf(m_nLit);
+    int next = 0;
+    if (!row) {
       // From no entry lit, the arrows light the nearer end.
-      m_nLit = up ? entries - 1 : 0;
+      next = up ? rows - 1 : 0;
     } else {
-      m_nLit = (m_nLit + entries + (up ? kBack : kForward)) % entries;
+      next = (static_cast<int>(*row) + rows + (up ? kBack : kForward)) % rows;
     }
+    m_nLit = static_cast<int>(At(std::span{shown.indexes}, static_cast<std::size_t>(next)));
     return kMoved;
   }
   if (IsReturn(usage) || usage == PRVSLY_USAGE_RIGHT || usage == PRVSLY_USAGE_SPACE) {
@@ -301,6 +330,9 @@ Outcome MenuInput::OpenLit() {
     return {};
   }
   const Entry &entry = At(Entries(), static_cast<std::size_t>(m_nLit));
+  if (!IsShown(entry, *m_pValues)) {
+    return {};
+  }
   if (entry.opens) {
     m_OpenPanel = entry.opens;
     m_Place = Place::Panel;
@@ -588,7 +620,7 @@ Outcome MenuInput::Click(const Target &target) {
     }
     return {};
   }
-  if (target.kind == Target::Kind::Entry && target.entry >= 0 && target.entry < static_cast<int>(Entries().size())) {
+  if (target.kind == Target::Kind::Entry && ShownEntriesOf(*m_pValues).RowOf(target.entry)) {
     m_nLit = target.entry;
     m_Place = Place::Menu;
     return OpenLit();

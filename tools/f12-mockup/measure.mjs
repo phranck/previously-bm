@@ -134,7 +134,7 @@ layout.menu = await page.evaluate(() => {
   const items = [...menu.querySelectorAll('nx-menu-item')];
   return { frame: box(menu), entries: items.map(box), words: items.map((item) => item.textContent.trim().replace(/\s+/g, ' ')) };
 });
-for (const panel of ['Info', 'Disks', 'Machine', 'Startup', 'Display', 'Sound', 'Network', 'Administration']) {
+for (const panel of ['Info', 'Disks', 'Machine', 'Startup', 'Display', 'Sound', 'Network', 'Administration', 'Cooling']) {
   await open(`f12-${panel.toLowerCase()}`);
   if (panel === 'Machine') {
     // A cube without the board: its switch is shown, its group is not.

@@ -12,7 +12,8 @@
 // fails here rather than showing two different words for one thing; the
 // Network panel's labels
 // and fields standing in columns, the Administration panel's switches beside
-// its password entries, note and button, each panel's note, and the groups
+// its password entries, note and button, the Cooling panel's radio buttons
+// above its slider, each panel's note, and the groups
 // side by side ending on one edge; and the questions asked first and the
 // panels that offer something to choose, each laid out with the mockup's
 // words.
@@ -667,6 +668,21 @@ void TestAdministrationColumns() {
         "the note under the first entry gives the password's rule");
 }
 
+/** @brief The Cooling panel: the fan's radio buttons and the switch-on temperature's slider in the Fan group. */
+void TestCoolingColumns() {
+  using f12::testing::BoxOf;
+  const f12::PanelLayout &cooling = f12::LayoutOf(f12::PanelId::Cooling);
+  const f12::Box fan = GroupBoxOf(cooling, "Fan");
+  const f12::Box interval = BoxOf(cooling, f12::PartKind::Radio, f12::Setting::Fan, 0);
+  const f12::Box continuous = BoxOf(cooling, f12::PartKind::Radio, f12::Setting::Fan, 1);
+  const f12::Box slider = BoxOf(cooling, f12::PartKind::Slider, f12::Setting::FanOnTemp, -1);
+  const f12::Box figure = BoxOf(cooling, f12::PartKind::Figure, f12::Setting::FanOnTemp, -1);
+  Check(Holds(fan, interval) && Holds(fan, continuous) && Holds(fan, slider) && Holds(fan, figure), kName,
+        "Interval, Continuous, the slider and its figure stand in the Fan group");
+  Check(Under(interval, slider) && Under(continuous, slider), kName, "the slider stands under the radio buttons");
+  Check(Inside(cooling.frame) && GroupsEndTogether(cooling), kName, "the Cooling panel stands inside the picture");
+}
+
 /// The height of a paragraph on one line, as the mockup measures it: `16`
 /// rows, the kit's line height.
 constexpr float kOneLine = 16.0F;
@@ -792,6 +808,7 @@ int main() {
   TestWordsAreTheStructures();
   TestNetworkColumns();
   TestAdministrationColumns();
+  TestCoolingColumns();
   TestGroupsEndTogether();
   TestBoostLayouts();
   TestQuestions();

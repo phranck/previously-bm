@@ -4,10 +4,12 @@
  *        controls, and the questions it asks.
  *
  * The structure is the menu phranck approved on October 30, 2026, with the
- * Administration panel he approved on November 20, 2026
- * (`docs/f12-mockup/desk.html`): a menu of twelve entries at the upper left,
- * eight of which open a panel beside it, and one of which, Restart NeXT,
- * asks an attention panel first, as the Disks panel's Eject does. Each
+ * Administration panel he approved on November 20, 2026 and the Cooling
+ * panel of #258 (`docs/f12-mockup/desk.html`): a menu of thirteen entries at
+ * the upper left, nine of which open a panel beside it, and one of which,
+ * Restart NeXT, asks an attention panel first, as the Disks panel's Eject
+ * does. The Cooling entry is there only on a board with a fan connector
+ * (`Shown::FanConnector`), so the menu shows twelve elsewhere. Each
  * control names the value it reads and writes (`Setting`)
  * and what a change does (`Effect`), and leaves where the value lives to the
  * menu's panels in the kernel (P068), which bind each `Setting` to Previous's
@@ -64,8 +66,9 @@ enum class Effect : std::uint8_t {
   /// boot screen, the Network panel's connection and time zone, and the
   /// Administration panel's web UI and its address are read once, as it
   /// starts, and the firmware reads the Machine panel's ARM boost from
-  /// `config.txt` as the Pi starts. The Administration panel's UTCP uses
-  /// `AtOnce` instead.
+  /// `config.txt` as the Pi starts. The Administration panel's UTCP and the
+  /// Cooling panel's fan, which the Pi reads every few seconds, use `AtOnce`
+  /// instead.
   AfterRestart,
   /// A button, which does something and holds no value (`Action`).
   Action,
@@ -172,12 +175,16 @@ enum class Setting : std::uint8_t {
   /// The new admin password as typed, never saved, and the note under its
   /// entry that says how the request stands (`MenuTexts::notes`).
   AdminPassword,
-  AdminPasswordAgain,    ///< The new admin password typed again, never saved; the last.
+  AdminPasswordAgain,    ///< The new admin password typed again, never saved.
+  Fan,                   ///< How the fan runs: at intervals, the default, or all the time (`PRVSLY_SETTING_FAN`).
+  /// The temperature the fan switches on or speeds up at, 40 to 80 degrees
+  /// Celsius in steps of 5 (`PRVSLY_SETTING_FAN_ON_TEMP`); the last.
+  FanOnTemp,
 };
 
 /// How many values `Setting` names, `None` included: one more than its last,
-/// `AdminPasswordAgain`. A table of every value has this many rows.
-constexpr std::size_t kSettings = static_cast<std::size_t>(Setting::AdminPasswordAgain) + 1;
+/// `FanOnTemp`. A table of every value has this many rows.
+constexpr std::size_t kSettings = static_cast<std::size_t>(Setting::FanOnTemp) + 1;
 
 /** @brief What a button or a menu entry does. */
 enum class Action : std::uint8_t {
@@ -215,6 +222,9 @@ enum class Shown : std::uint8_t {
   /// On a board that boosts and whose `config.txt` has the boost line to turn
   /// (`prvsly_arm_boost()` other than `PRVSLY_ARM_BOOST_NONE`).
   ArmBoost,
+  /// On a board with a fan connector, a Pi 5 or a CM5 (`prvsly_fan_connector()`):
+  /// the Cooling panel's menu entry (`Entry::shown`).
+  FanConnector,
 };
 
 /** @brief When a control can be used; it is drawn disabled otherwise. */
@@ -293,13 +303,16 @@ enum class PanelId : std::uint8_t {
   Sound,    ///< How loud, and where it goes.
   Network,  ///< How the Pi is connected, Wi-Fi, the time zone.
   /// How the admin is reached, the web UI, its address at each start and
-  /// UTCP, and its password; the last.
+  /// UTCP, and its password.
   Administration,
+  /// How the fan runs and the temperature it speeds up at, only on a board
+  /// with a fan connector (`Shown::FanConnector`); the last.
+  Cooling,
 };
 
-/// How many panels `PanelId` names: one more than its last, `Administration`.
+/// How many panels `PanelId` names: one more than its last, `Cooling`.
 /// A table of every panel's layout has this many rows (`Panels()`).
-constexpr std::size_t kPanelCount = static_cast<std::size_t>(PanelId::Administration) + 1;
+constexpr std::size_t kPanelCount = static_cast<std::size_t>(PanelId::Cooling) + 1;
 
 /**
  * @brief One panel: its groups and its buttons. Its notes, the one under the
@@ -318,6 +331,10 @@ struct Entry {
   std::string_view label{};        ///< Its text, as the mockup writes it; empty by default.
   std::optional<PanelId> opens{};  ///< The panel it opens; none for an action.
   Action action = Action::None;    ///< What it does when it opens none; nothing by default.
+  /// When it is in the menu: `Shown::Always`, the default, or
+  /// `Shown::FanConnector` for Cooling. An entry left out takes no room, so
+  /// the entries under it move up (`ShownEntriesOf()` in `menu_input.hpp`).
+  Shown shown = Shown::Always;
 };
 
 /// The safe answer's button, left of the acting one: `"Cancel"`, the kit's
@@ -345,14 +362,16 @@ struct Question {
 constexpr std::size_t kActingEntries = 4;
 
 /// How many entries the menu has: one for each of the `kPanelCount` panels
-/// and the `kActingEntries` after them. A table of every entry, as the
-/// picture's, has this many rows (`Entries()`).
+/// and the `kActingEntries` after them, the Cooling entry among them whether
+/// it is shown or not. A table of every entry, as the picture's, has this
+/// many rows (`Entries()`).
 constexpr std::size_t kEntryCount = kPanelCount + kActingEntries;
 
 /**
  * @brief The menu's entries, from the top.
- * @return The `kEntryCount` entries: the panels from Info to Administration,
- *         Restart NeXT, Restart Previously, Power Off and Hide.
+ * @return The `kEntryCount` entries: the panels from Info to Cooling,
+ *         Restart NeXT, Restart Previously, Power Off and Hide, whether each
+ *         is shown or not (`Entry::shown`).
  */
 std::span<const Entry> Entries();
 

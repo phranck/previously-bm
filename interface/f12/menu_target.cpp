@@ -245,10 +245,13 @@ Target TargetAt(const MenuInput &input, const MenuValues &values, MenuSize area,
   if (const std::optional<Action> choosing = input.Choosing()) {
     return ChooserTarget(input, *choosing, in_mockup);
   }
-  const std::span<const Box> entries = MenuEntryBoxes();
-  for (std::size_t entry = 0; entry < entries.size(); ++entry) {
-    if (Contains(At(entries, entry), pixel)) {
-      return {.kind = Target::Kind::Entry, .entry = static_cast<int>(entry)};
+  // The entries there now stand one a row from the top, so a row's box is
+  // the entry shown at that row, and the rows past the last shown are none.
+  const std::span<const Box> rows = MenuEntryBoxes();
+  const ShownEntries shown = ShownEntriesOf(values);
+  for (std::size_t row = 0; row < rows.size() && row < shown.count; ++row) {
+    if (Contains(At(rows, row), pixel)) {
+      return {.kind = Target::Kind::Entry, .entry = static_cast<int>(At(std::span{shown.indexes}, row))};
     }
   }
   const std::optional<PanelId> panel = input.OpenPanel();

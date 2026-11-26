@@ -2101,6 +2101,99 @@
     }
    ]
   },
+  "Cooling": {
+   "frame": [
+    126,
+    8,
+    628,
+    160
+   ],
+   "title": "Cooling",
+   "parts": [
+    {
+     "kind": "group",
+     "box": [
+      135,
+      39,
+      610,
+      86
+     ],
+     "text": "Fan",
+     "key": "",
+     "legend": [
+      423.859,
+      39,
+      32.266,
+      16
+     ]
+    },
+    {
+     "kind": "radio",
+     "box": [
+      147,
+      57,
+      287,
+      16
+     ],
+     "key": "Fan:0",
+     "text": "Interval"
+    },
+    {
+     "kind": "radio",
+     "box": [
+      446,
+      57,
+      287,
+      16
+     ],
+     "key": "Fan:1",
+     "text": "Continuous"
+    },
+    {
+     "kind": "slider",
+     "box": [
+      147,
+      83,
+      514,
+      30
+     ],
+     "key": "FanOnTemp",
+     "text": "°C",
+     "words": [
+      "40 °C",
+      "45 °C",
+      "50 °C",
+      "55 °C",
+      "60 °C",
+      "65 °C",
+      "70 °C",
+      "75 °C",
+      "80 °C"
+     ],
+     "ticks": [
+      "40",
+      "",
+      "",
+      "",
+      "60",
+      "",
+      "",
+      "",
+      "80"
+     ]
+    },
+    {
+     "kind": "figure",
+     "box": [
+      669,
+      97,
+      64,
+      16
+     ],
+     "key": "FanOnTemp"
+    }
+   ]
+  },
   "DisksOtherDrive": {
    "frame": [
     126,
@@ -4480,7 +4573,7 @@
    8,
    8,
    110.188,
-   262
+   282
   ],
   "entries": [
    [
@@ -4554,6 +4647,12 @@
     249,
     108.188,
     20
+   ],
+   [
+    9,
+    269,
+    108.188,
+    20
    ]
   ],
   "words": [
@@ -4565,6 +4664,7 @@
    "Sound...",
    "Network...",
    "Administration...",
+   "Cooling...",
    "Restart NeXT",
    "Restart Previously",
    "Power Off",

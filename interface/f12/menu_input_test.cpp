@@ -6,7 +6,8 @@
 // going back, Tab through a panel's controls, each kind of control's keys,
 // the controls left out for the drive chosen and without the resolution
 // choice, the Administration panel's switches and entries, typing into an
-// entry up to its length in bytes and in code points, an entry cleared, a
+// entry up to its length in bytes and in code points, the Cooling entry and
+// panel only on a board with a fan connector, an entry cleared, a
 // list's chosen row taken again, the questions, Restart NeXT's, Eject's and
 // Set Password...'s, whose Return presses nothing and whose Escape is the
 // safe answer, a click on an entry, a control
@@ -51,10 +52,11 @@ constexpr int kStartup = 3;          ///< As `kDisks`.
 constexpr int kDisplay = 4;          ///< As `kDisks`.
 constexpr int kNetwork = 6;          ///< As `kDisks`.
 constexpr int kAdministration = 7;   ///< As `kDisks`.
-constexpr int kRestartNext = 8;      ///< As `kDisks`.
-constexpr int kRestartPreviously = 9;  ///< As `kDisks`.
-constexpr int kPowerOff = 10;        ///< As `kDisks`.
-constexpr int kHide = 11;            ///< As `kDisks`.
+constexpr int kCooling = 8;          ///< As `kDisks`, shown only on a board with a fan connector.
+constexpr int kRestartNext = 9;      ///< As `kDisks`.
+constexpr int kRestartPreviously = 10;  ///< As `kDisks`.
+constexpr int kPowerOff = 11;        ///< As `kDisks`.
+constexpr int kHide = 12;            ///< As `kDisks`.
 /// A character UTF-8 writes in its widest form, four bytes: U+1F600.
 constexpr char32_t kWidest = U'\U0001F600';
 /// The first optical drive's row in the Disks panel's list.
@@ -342,6 +344,38 @@ void TestAdministrationPanel() {
         "and Tab to Set Password..., the last");
   Press(input, PRVSLY_USAGE_TAB);
   Check(input.Focused()->setting == f12::Setting::WebUi, kName, "from where Tab wraps to the first");
+}
+
+/** @brief Cooling... stands in the menu only on a board with a fan connector, and its panel's radio buttons and slider take the keys. */
+void TestCoolingPanel() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  OpenEntry(input, kAdministration);
+  Press(input, PRVSLY_USAGE_ESCAPE);
+  Press(input, PRVSLY_USAGE_DOWN);
+  Check(input.Lit() == kRestartNext, kName, "without a fan connector the down arrow goes from Administration... to Restart NeXT");
+  input.Show(f12::PanelId::Cooling);
+  Check(!input.OpenPanel() && input.Where() == f12::Place::Menu, kName, "and the Cooling panel opens for nothing");
+  Check(input.Click({.kind = f12::Target::Kind::Entry, .entry = kCooling}).kind == f12::Outcome::Kind::None && !input.OpenPanel(), kName,
+        "nor for a click on its entry");
+  values.SetFanChoice(true);
+  input.Open();
+  Press(input, PRVSLY_USAGE_UP);
+  Check(input.Lit() == kHide, kName, "with one the up arrow from the top still lights Hide, the last");
+  Check(OpenEntry(input, kCooling).kind == f12::Outcome::Kind::Moved && input.OpenPanel() == f12::PanelId::Cooling &&
+            input.Lit() == kCooling,
+        kName, "Cooling..., between Administration... and Restart NeXT, opens its panel");
+  Check(input.Focused()->setting == f12::Setting::Fan && ChangedOf(Press(input, PRVSLY_USAGE_DOWN), f12::Setting::Fan) &&
+            values.Choice(f12::Setting::Fan) == 1,
+        kName, "it focuses the fan's mode first, which the arrows choose");
+  Press(input, PRVSLY_USAGE_TAB);
+  const int temperature = values.Choice(f12::Setting::FanOnTemp);
+  Check(input.Focused()->setting == f12::Setting::FanOnTemp && ChangedOf(Press(input, PRVSLY_USAGE_RIGHT), f12::Setting::FanOnTemp) &&
+            values.Choice(f12::Setting::FanOnTemp) == temperature + 1,
+        kName, "Tab goes on to the switch-on temperature, which the arrows step");
+  Press(input, PRVSLY_USAGE_TAB);
+  Check(input.Focused()->setting == f12::Setting::Fan, kName, "and Tab wraps to the fan's mode");
 }
 
 void TestText() {
@@ -908,6 +942,7 @@ int main() {
   TestShownControls();
   TestEntries();
   TestAdministrationPanel();
+  TestCoolingPanel();
   TestText();
   TestQuestions();
   TestEject();

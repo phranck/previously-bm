@@ -3,7 +3,8 @@
 //
 // Tests the F12 menu's structure (interface/f12/menu_structure.hpp) against
 // the approved mockup (docs/f12-mockup/desk.html) and Previous's own effects
-// (change.c): the entries in order, each panel opened by one entry,
+// (change.c): the entries in order, each panel opened by one entry, the
+// Cooling entry only on a board with a fan connector,
 // every value changed in one place and each change's effect, the choices
 // each control offers, when a control is disabled, and which disk the NeXT
 // starts from.
@@ -16,6 +17,7 @@
 #include "interface/f12/menu_structure.hpp"
 
 #include "core/next/next_choices.hpp"
+#include "core/settings/settings.h"
 #include "core/testing/check.hpp"
 
 #include <algorithm>
@@ -67,27 +69,33 @@ std::optional<f12::Control> Changing(f12::Setting setting) {
   return count == 1 ? found : std::nullopt;
 }
 
-/// The place of the menu's first entry that acts, Restart NeXT: `8`, after the eight that open a panel.
-constexpr std::size_t kFirstActing = 8;
-/// The place of its last entry, Hide: `11`.
-constexpr std::size_t kLastEntry = 11;
+/// The place of the menu's first entry that acts, Restart NeXT: `9`, after the nine that open a panel.
+constexpr std::size_t kFirstActing = 9;
+/// The place of its last entry, Hide: `12`.
+constexpr std::size_t kLastEntry = 12;
 
-/** @brief The menu's entries in the mockup's order, Administration... between Network... and Restart NeXT. */
+/** @brief The menu's entries in the mockup's order, Administration... and Cooling... between Network... and Restart NeXT. */
 void TestEntries() {
-  constexpr std::array<std::string_view, 12> kLabels{"Info...",    "Disks...",           "Machine...", "Startup...",
-                                                     "Display...", "Sound...",           "Network...", "Administration...",
-                                                     "Restart NeXT", "Restart Previously", "Power Off",  "Hide"};
+  constexpr std::array<std::string_view, 13> kLabels{"Info...",      "Disks...",           "Machine...", "Startup...",
+                                                     "Display...",   "Sound...",           "Network...", "Administration...",
+                                                     "Cooling...",   "Restart NeXT",       "Restart Previously", "Power Off",
+                                                     "Hide"};
   const auto entries = f12::Entries();
   Check(entries.size() == kLabels.size() &&
             std::ranges::equal(entries, kLabels, {}, &f12::Entry::label),
-        kName, "twelve entries, as the mockup has them");
+        kName, "thirteen entries, as the mockup has them");
   bool panels_in_order = true;
   for (std::size_t at = 0; at < f12::Panels().size(); at++) {
     panels_in_order = panels_in_order && entries[at].opens == f12::Panels()[at].id &&
                       f12::PanelOf(f12::Panels()[at].id).id == f12::Panels()[at].id;
   }
-  Check(f12::Panels().size() == kFirstActing && panels_in_order && entries[kFirstActing - 1].opens == f12::PanelId::Administration,
-        kName, "the first eight open the eight panels, in order, Administration the last of them");
+  Check(f12::Panels().size() == kFirstActing && panels_in_order && entries[kFirstActing - 1].opens == f12::PanelId::Cooling,
+        kName, "the first nine open the nine panels, in order, Cooling the last of them");
+  const auto only_cooling_hides = [](const f12::Entry &entry) {
+    return entry.shown == (entry.opens == f12::PanelId::Cooling ? f12::Shown::FanConnector : f12::Shown::Always);
+  };
+  Check(std::ranges::all_of(entries, only_cooling_hides), kName,
+        "the Cooling entry stands only on a board with a fan connector, every other always");
   Check(entries[kFirstActing].action == f12::Action::RestartNext && entries[kFirstActing + 1].action == f12::Action::RestartPreviously &&
             entries[kFirstActing + 2].action == f12::Action::PowerOff && entries[kLastEntry].action == f12::Action::Hide &&
             !entries[kFirstActing].opens && !entries[kLastEntry].opens,
@@ -146,6 +154,28 @@ void TestAdminPassword() {
             set.effect == f12::Effect::Action,
         kName, "and Set Password... does it");
   Check(f12::kTextMax == prvsly::admin::kPasswordBytesMax, kName, "an entry's text holds the longest admin password");
+}
+
+/** @brief The Cooling panel's Fan group: how the fan runs and the temperature it speeds up at, both at once. */
+void TestCooling() {
+  const f12::Panel &cooling = f12::PanelOf(f12::PanelId::Cooling);
+  const std::optional<f12::Group> fan = GroupOf(f12::PanelId::Cooling, "Fan");
+  Check(cooling.title == "Cooling" && cooling.groups.size() == 1 && cooling.buttons.empty() && fan && fan->controls.size() == 2,
+        kName, "the Cooling panel holds the Fan group alone, two controls, and no buttons along its foot");
+  if (!fan || fan->controls.size() != 2) {
+    return;
+  }
+  const f12::Control &mode = fan->controls[0];
+  const f12::Control &on_temp = fan->controls[1];
+  constexpr std::array<std::string_view, 2> kModes{"Interval", "Continuous"};
+  Check(mode.kind == f12::Kind::Radio && mode.setting == f12::Setting::Fan && mode.effect == f12::Effect::AtOnce &&
+            std::ranges::equal(mode.options, kModes),
+        kName, "Interval or Continuous, as radio buttons, at once");
+  constexpr std::size_t kSteps = ((PRVSLY_FAN_ON_TEMP_MAX - PRVSLY_FAN_ON_TEMP_MIN) / PRVSLY_FAN_ON_TEMP_STEP) + 1;
+  Check(on_temp.kind == f12::Kind::Slider && on_temp.setting == f12::Setting::FanOnTemp && on_temp.effect == f12::Effect::AtOnce &&
+            on_temp.options.size() == kSteps && on_temp.options.front() == "40 °C" && on_temp.options[4] == "60 °C" &&
+            on_temp.options.back() == "80 °C" && on_temp.unit == "°C",
+        kName, "the switch-on temperature, a slider from 40 °C to 80 °C in steps of 5 °C, at once");
 }
 
 /** @brief The Network panel keeps the address, Connection, the time zone and Wi-Fi, and none of the switches that moved. */
@@ -349,6 +379,7 @@ int main() {
   TestEntries();
   TestRemoteControl();
   TestAdminPassword();
+  TestCooling();
   TestNetworkGroups();
   TestOnePlaceEach();
   TestEffects();

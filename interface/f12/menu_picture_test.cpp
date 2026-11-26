@@ -2,7 +2,8 @@
 // menu_picture_test.cpp
 //
 // Tests the F12 menu's picture (interface/f12/menu_picture.hpp): the desk
-// round the menu, the lit entry, a panel opened beside it, a radio group's
+// round the menu, the lit entry, a panel opened beside it, the Cooling entry
+// only with a fan connector, a radio group's
 // choice, the controls left out for the drive chosen and without the
 // resolution choice, a password drawn as dots, the admin password's two
 // entries as dots and the note under them, each network's note beside
@@ -62,7 +63,8 @@ constexpr int kStartup = 3;       ///< As `kDisks`.
 constexpr int kDisplay = 4;       ///< As `kDisks`.
 constexpr int kNetwork = 6;       ///< As `kDisks`.
 constexpr int kAdministration = 7;  ///< As `kDisks`.
-constexpr int kRestartNext = 8;   ///< As `kDisks`.
+constexpr int kCooling = 8;       ///< As `kDisks`, shown only on a board with a fan connector.
+constexpr int kRestartNext = 9;   ///< As `kDisks`.
 /// The first optical drive's row in the Disks panel's list.
 constexpr int kOpticalDrive = 7;
 /// How many rows of sizes New Blank Disk... shows at once: the list's view is 116 pixels high.
@@ -226,6 +228,25 @@ void TestMenu() {
   Press(input, PRVSLY_USAGE_RETURN);
   const Picture info = Draw(input, values);
   Check(DifferIn(first, info, panel), kName, "Return opens Info beside the menu");
+}
+
+/** @brief The Cooling entry takes a row of its own only on a board with a fan connector, and opens its panel there. */
+void TestCooling() {
+  f12::MenuValues values;
+  f12::MenuInput input(values);
+  input.Open();
+  const auto rows = f12::MenuEntryBoxes();
+  const f12::Box last = rows.back();
+  const Picture without = Draw(input, values);
+  values.SetFanChoice(true);
+  const Picture with = Draw(input, values);
+  Check(!DifferIn(without, with, rows[kCooling - 1]) && DifferIn(without, with, rows[kCooling]) && DifferIn(without, with, last), kName,
+        "a fan connector puts Cooling under Administration and makes the menu a row taller");
+  OpenEntry(input, kCooling);
+  const Picture open = Draw(input, values);
+  Check(DifferIn(with, open, rows[kCooling]) && !DifferIn(with, open, rows[kCooling + 1]) &&
+            DifferIn(with, open, f12::LayoutOf(f12::PanelId::Cooling).frame),
+        kName, "Cooling lit in its row, and its panel open beside the menu");
 }
 
 void TestRadios() {
@@ -842,6 +863,7 @@ int main() {
   TestMenu();
   TestRadios();
   TestShownControls();
+  TestCooling();
   TestEntries();
   TestAdminPasswordEntries();
   TestNetworks();

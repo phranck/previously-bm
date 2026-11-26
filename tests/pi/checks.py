@@ -906,9 +906,9 @@ PING_POLL_SECONDS = 0.05
 PING_STOP_SECONDS = 5
 # The name of the card-hold check, as the file that keeps ping's output names it (FOLDER_PREFIX_FORMAT): `card-hold`.
 CARD_HOLD_STEP = "card-hold"
-# The longest gap between two replies to the pings, in milliseconds, that may span part of a hold: `500`. To be
-# calibrated on next4 and next5: a kernel whose network stalls while the emulator's core holds the card is expected to
-# show about CARD_HOLD_MS, one whose network goes on a few ms over PING_INTERVAL_SECONDS.
+# The longest gap between two replies to the pings, in milliseconds, that may span part of a hold: `500`. On next4 and
+# next5, a kernel whose core 0 makes its own card calls shows 1987 and 2023 ms, about CARD_HOLD_MS, and one that hands
+# them to core 3 shows 29 and 26 ms, so the bound lies far from both.
 REPLY_GAP_MS_MAX = 500
 # Milliseconds in a second: `1000`.
 MILLISECONDS_PER_SECOND = 1000

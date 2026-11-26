@@ -541,6 +541,22 @@ void TestAdminDownloadStatesAndLeases() {
   }
 }
 
+/** @brief Checks that a download names every file of the list by its own name, without the folder it is in on the card. */
+void TestDownloadNamesHoldNoFolder() {
+  FakeCard card;
+  card.files.emplace(std::string(prvsly::admin::kDimensionRomPath), "the ROM");
+  prvsly::CardListedFileStore store;
+  const prvsly::admin::ListedFileBody rom = store.Open(prvsly::admin::ListedFile::kDimensionRom);
+  Check(rom.opened.outcome == prvsly::admin::BodyOpen::kOpened && rom.file_name == "ND_step1_v43.BIN", kName,
+        "the NeXTdimension ROM in its folder downloads under its own name");
+  rom.opened.body->Release();
+  card.files.clear();
+  for (std::size_t index = 0; index < prvsly::admin::kListedFileCount; ++index) {
+    const prvsly::admin::ListedFileBody absent = store.Open(static_cast<prvsly::admin::ListedFile>(index));
+    Check(!absent.file_name.empty() && absent.file_name.find('/') == std::string_view::npos, kName, "no file of the list downloads under a name with a folder");
+  }
+}
+
 void TestCardBodyOffsetsAndRereads() {
   FakeCard card;
   card.files.emplace(std::string(kPath), "0123456789");
@@ -651,6 +667,7 @@ int main() {
   TestAdminDownloadUsesTheSameRecovery();
   TestLogsAreReadFromTheirOwnPaths();
   TestAdminDownloadStatesAndLeases();
+  TestDownloadNamesHoldNoFolder();
   TestCardBodyOffsetsAndRereads();
   TestSequentialReadsStayOnTheCurrentFile();
   TestReleaseClosesAndReusesTheSameBody();

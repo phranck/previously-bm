@@ -7,8 +7,9 @@
  * route is compared byte for byte with the list and is not decoded, so no
  * request reaches a file the list does not name. The list holds neither the
  * admin's password file nor a kernel. Which path each entry has on the card
- * is the board's (`ListedFileStore`). Pure, so `listed_file_routes_test.cpp`
- * tests it on the host.
+ * is the board's (`ListedFileStore`), apart from the NeXTdimension ROM's,
+ * `kDimensionRomPath`, which its metadata states as well. Pure, so
+ * `listed_file_routes_test.cpp` tests it on the host.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -64,6 +65,9 @@ inline constexpr std::string_view kEntryDimensionRom = "dimension-rom";
 
 /// The NeXTdimension ROM's exact size: `131072` bytes, more than a request's body carries (`kBodyBytesMax`), which is why its entry takes no upload.
 inline constexpr std::size_t kDimensionRomBytes = std::size_t{128} * 1024;
+
+/// The NeXTdimension ROM's path from the card's root: `"/roms/ND_step1_v43.BIN"`, where the card's store keeps it (`card_listed_file_store.cpp`) and its metadata says it is (`dimension_rom_routes.cpp`). Its download names it by the part after the folder, `ND_step1_v43.BIN`.
+inline constexpr std::string_view kDimensionRomPath = "/roms/ND_step1_v43.BIN";
 
 /// The name of the log's entry: `"log"`.
 inline constexpr std::string_view kEntryLog = "log";

@@ -7,6 +7,7 @@
 
 #include "interface/admin-listed-files/dimension_rom_routes.hpp"
 
+#include "core/next/next_folder.hpp"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-http/response_head.hpp"
 #include "interface/admin-json/json_writer.hpp"
@@ -23,10 +24,8 @@ namespace {
 
 /// The metadata and installation route.
 constexpr std::string_view kDimensionRomRoute = "/api/dimension-rom";
-/// The ROM's file name on the card.
-constexpr std::string_view kRomFile = "ND_step1_v43.BIN";
-/// Its path from the card's root.
-constexpr std::string_view kRomPath = "/roms/ND_step1_v43.BIN";
+/// The ROM's file name on the card, `ND_step1_v43.BIN`: its path's part after the folder, which its download names it by too.
+constexpr std::string_view kRomFile = next::FileNameOf(kDimensionRomPath);
 /// The release that supplies the pinned image.
 constexpr std::string_view kRomSource = "Previous 4.5 (r1858)";
 /// The official release archive that holds the pinned image.
@@ -73,7 +72,7 @@ void DimensionRomRoutes::Show(Answer &answer) {
     out.Key(kKeyFile);
     out.String(kRomFile);
     out.Key(kKeyPath);
-    out.String(kRomPath);
+    out.String(kDimensionRomPath);
     out.Key(kKeyBytes);
     out.Integer(static_cast<std::int64_t>(kDimensionRomBytes));
     out.Key(kKeySha256);

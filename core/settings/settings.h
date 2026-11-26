@@ -135,7 +135,7 @@
  * emulator starts, and after the F12 menu changes it (`HostAv::MatchRate` in
  * `boards/raspberry-pi/kernel/host_av_pi4.cpp`). `prvsly_resolution_lines()`
  * turns it into lines, from which `kms::RequestedMode()` chooses the mode.
- * The F12 menu's Display panel offers all three. */
+ * The F12 menu's Display panel offers all four. */
 /** @{ */
 #define PRVSLY_SETTING_RESOLUTION "resolution"   /**< The key: `"resolution"`. */
 /** The display's preferred mode, from its EDID: `"auto"`, and so any value
@@ -146,16 +146,23 @@
 #define PRVSLY_RESOLUTION_1080 "1920x1080"
 /** 720 lines: `"1280x720"`, 720p at 60 or 50 Hz, as for 1080 lines. */
 #define PRVSLY_RESOLUTION_720 "1280x720"
+/** 768 lines: `"1024x768"`, the display's own 1024x768 mode whose refresh
+ *  is nearest the emulator's frame rate, among its EDID's detailed timings,
+ *  as no CTA mode has that size (VESA DMT's 1024x768 at 60 Hz, 65 MHz). */
+#define PRVSLY_RESOLUTION_768 "1024x768"
 /** The lines `prvsly_resolution_lines()` gives for `PRVSLY_RESOLUTION_AUTO`:
  *  `0`. `kms::RequestedMode()` takes the display's preferred mode for it,
  *  and `kms::ModeRequest::lines` has it as its default. */
 #define PRVSLY_RESOLUTION_AUTO_LINES 0U
 /** The lines of `PRVSLY_RESOLUTION_1080`: `1080`, for which
- *  `kms::CtaSizeWithLines()` gives 1920x1080. */
+ *  `kms::SizeWithLines()` gives 1920x1080. */
 #define PRVSLY_RESOLUTION_1080_LINES 1080U
 /** The lines of `PRVSLY_RESOLUTION_720`: `720`, for which
- *  `kms::CtaSizeWithLines()` gives 1280x720. */
+ *  `kms::SizeWithLines()` gives 1280x720. */
 #define PRVSLY_RESOLUTION_720_LINES 720U
+/** The lines of `PRVSLY_RESOLUTION_768`: `768`, for which
+ *  `kms::SizeWithLines()` gives 1024x768. */
+#define PRVSLY_RESOLUTION_768_LINES 768U
 /** Without the setting: `PRVSLY_RESOLUTION_AUTO`. */
 #define PRVSLY_SETTING_RESOLUTION_DEFAULT PRVSLY_RESOLUTION_AUTO
 /** @} */
@@ -501,7 +508,7 @@ static inline enum prvsly_audio_out prvsly_audio_out(const char *value)
 /**
  * @brief Reads `resolution`.
  * @param value The setting's value, not `NULL`.
- * @return The lines asked for, `1080` or `720`, or
+ * @return The lines asked for, `1080`, `720` or `768`, or
  *         `PRVSLY_RESOLUTION_AUTO_LINES` for the display's preferred mode,
  *         which is also what anything unknown gets.
  */
@@ -511,6 +518,8 @@ static inline unsigned prvsly_resolution_lines(const char *value)
 		return PRVSLY_RESOLUTION_1080_LINES;
 	if (strcmp(value, PRVSLY_RESOLUTION_720) == 0)
 		return PRVSLY_RESOLUTION_720_LINES;
+	if (strcmp(value, PRVSLY_RESOLUTION_768) == 0)
+		return PRVSLY_RESOLUTION_768_LINES;
 	return PRVSLY_RESOLUTION_AUTO_LINES;
 }
 

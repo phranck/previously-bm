@@ -41,8 +41,9 @@ void TestAudioOut() {
 
 void TestResolution() {
   const char *name = "resolution";
-  Check(prvsly_resolution_lines("1920x1080") == 1080 && prvsly_resolution_lines("1280x720") == 720, name,
-        "1080 and 720 lines");
+  Check(prvsly_resolution_lines("1920x1080") == 1080 && prvsly_resolution_lines("1280x720") == 720 &&
+            prvsly_resolution_lines("1024x768") == 768,
+        name, "1080, 720 and 768 lines");
   Check(prvsly_resolution_lines("auto") == 0 && prvsly_resolution_lines("3840x2160") == 0, name,
         "auto, and anything unknown, is the display's preferred mode");
 }

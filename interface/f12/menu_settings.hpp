@@ -67,15 +67,15 @@ inline constexpr int kVolumeStep = 10;
  * @param value The setting's value, not `NULL`.
  * @return `0` for automatic, as anything unknown is
  *         (`prvsly_resolution_lines()`), `1` for 1920 by 1080, `2` for 1280
- *         by 720.
+ *         by 720, `3` for 1024 by 768.
  */
 [[nodiscard]] int ResolutionChoice(const char *value);
 
 /**
  * @brief The `resolution` a radio button sets.
- * @param choice The button, `0` to `2`; outside, automatic.
- * @return `PRVSLY_RESOLUTION_AUTO`, `PRVSLY_RESOLUTION_1080` or
- *         `PRVSLY_RESOLUTION_720`.
+ * @param choice The button, `0` to `3`; outside, automatic.
+ * @return `PRVSLY_RESOLUTION_AUTO`, `PRVSLY_RESOLUTION_1080`,
+ *         `PRVSLY_RESOLUTION_720` or `PRVSLY_RESOLUTION_768`.
  */
 [[nodiscard]] const char *ResolutionValue(int choice);
 

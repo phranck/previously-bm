@@ -241,10 +241,10 @@ void TestChoices() {
         kName, "three boards in four models, five memory sizes, five mouse speeds");
   Check(options(f12::Setting::DimensionMemory) == 4, kName, "the NeXTdimension offers 4, 16, 32 and 64 MB");
   Check(options(f12::Setting::StartFrom) == 5 && options(f12::Setting::PictureSize) == 5 &&
-            options(f12::Setting::Resolution) == 3 && options(f12::Setting::Volume) == 11 &&
+            options(f12::Setting::Resolution) == 4 && options(f12::Setting::Volume) == 11 &&
             options(f12::Setting::Output) == 4 && options(f12::Setting::Connection) == 3 &&
             options(f12::Setting::TimeZone) == 27 && options(f12::Setting::Drive) == 10,
-        kName, "five start devices, five picture sizes, three modes, eleven volumes, four outputs, three connections, "
+        kName, "five start devices, five picture sizes, four modes, eleven volumes, four outputs, three connections, "
                "27 time zones and ten drives");
   const std::optional<f12::Control> boot = Changing(f12::Setting::BootScreen);
   Check(boot && boot->kind == f12::Kind::Switch && options(f12::Setting::BootScreen) == 0, kName,

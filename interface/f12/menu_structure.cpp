@@ -316,7 +316,7 @@ constexpr std::array<std::string_view, 5> kPictureSizes{"80 %", "85 %", "90 %", 
 /// Their tick marks.
 constexpr std::array<std::string_view, 5> kPictureSizeTicks{"80", "85", "90", "95", "100"};
 /// The display's modes.
-constexpr std::array<std::string_view, 3> kResolutions{"Automatic", "1920 × 1080", "1280 × 720"};
+constexpr std::array<std::string_view, 4> kResolutions{"Automatic", "1920 × 1080", "1280 × 720", "1024 × 768"};
 
 /// The picture's size as a slider.
 constexpr std::array kPictureSize{

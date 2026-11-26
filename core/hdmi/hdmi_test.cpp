@@ -325,7 +325,14 @@ void TestRequestedMode() {
   Check(mode && mode->vic == 4, kName, "720 lines: 720p60");
   Check(!kms::RequestedMode({.fps = kFiftyHz, .lines = PRVSLY_RESOLUTION_720_LINES}, edid), kName,
         "720 lines at 50 Hz, 720p50 not listed: none");
-  Check(!kms::RequestedMode({.fps = kDisplayHz, .lines = 768}, edid), kName, "768 lines: none");
+  mode = kms::RequestedMode({.fps = kDisplayHz, .lines = PRVSLY_RESOLUTION_768_LINES}, edid);
+  Check(mode && IsDmt1024x768(*mode), kName, "768 lines: the display's own 1024x768, a detailed timing, at its clock");
+  Check(!kms::RequestedMode({.fps = kDisplayHz, .lines = 600}, edid), kName, "600 lines: none");
+
+  kms::Edid wide = edid;
+  wide.detailed.at(0) = *kms::CtaMode(16);
+  Check(!kms::RequestedMode({.fps = kDisplayHz, .lines = PRVSLY_RESOLUTION_768_LINES}, wide), kName,
+        "768 lines on a display without a 1024x768 timing: none, though it lists CTA modes");
 
   edid.detailed.at(0) = *kms::CtaMode(16);
   mode = kms::RequestedMode({.fps = kFiftyHz, .lines = kAuto}, edid);
@@ -340,6 +347,22 @@ void TestRequestedMode() {
 
   edid.first_is_preferred = false;
   Check(!kms::RequestedMode({.fps = kDisplayHz, .lines = kAuto}, edid), kName, "Auto without a preferred mode: none");
+
+  // Two 1024x768 timings, the 60 Hz one first and one at about 69 Hz.
+  constexpr std::uint32_t kFasterClockHz = 75000000;
+  const kms::Timing sixty = kms::ParseEdid(BaseBlock(4, 0, {&kDmt1024x768, nullptr, nullptr, nullptr}), 1).detailed.at(0);
+  kms::Timing faster = sixty;
+  faster.pixel_hz = kFasterClockHz;
+  edid.detailed_count = 2;
+  edid.detailed.at(0) = sixty;
+  edid.detailed.at(1) = faster;
+  const kms::Size xga{.width = 1024, .height = PRVSLY_RESOLUTION_768_LINES};
+  mode = kms::DetailedMode(xga, kNextHz, edid);
+  Check(mode && mode->pixel_hz == kFasterClockHz, kName, "the display's own mode nearest 68 Hz: the faster one");
+  mode = kms::DetailedMode(xga, kDisplayHz, edid);
+  Check(mode && IsDmt1024x768(*mode), kName, "and nearest 60 Hz: the 60 Hz one");
+  Check(!kms::DetailedMode({.width = 1280, .height = PRVSLY_RESOLUTION_768_LINES}, kDisplayHz, edid), kName,
+        "1280x768, which the display doesn't list: none");
 }
 
 void TestChooseMode() {
@@ -371,11 +394,12 @@ void TestChooseMode() {
   edid = kms::ParseEdid(bytes, 2);
   Check(!choose(16, kDisplayHz), kName, "refused when the display doesn't list 1080p60");
 
-  const std::optional<kms::Size> full_hd = kms::CtaSizeWithLines(1080);
-  const std::optional<kms::Size> hd = kms::CtaSizeWithLines(720);
-  Check(full_hd && full_hd->width == 1920 && full_hd->height == 1080 && hd && hd->width == 1280 &&
-            !kms::CtaSizeWithLines(0) && !kms::CtaSizeWithLines(768),
-        kName, "1080 and 720 lines are 1920x1080 and 1280x720, others none");
+  const std::optional<kms::Size> full_hd = kms::SizeWithLines(1080);
+  const std::optional<kms::Size> hd = kms::SizeWithLines(720);
+  const std::optional<kms::Size> xga = kms::SizeWithLines(768);
+  Check(full_hd && full_hd->width == 1920 && full_hd->height == 1080 && hd && hd->width == 1280 && xga &&
+            xga->width == 1024 && xga->height == 768 && !kms::SizeWithLines(0) && !kms::SizeWithLines(600),
+        kName, "1080, 720 and 768 lines are 1920x1080, 1280x720 and 1024x768, others none");
   Check(kms::FindMode({1920, 2640, 1080, 1125}) == kms::CtaMode(31) &&
             kms::FindMode({1280, 1650, 720, 750}) == kms::CtaMode(4) &&
             kms::FindMode({1024, 1344, 768, 806}) == nullptr,

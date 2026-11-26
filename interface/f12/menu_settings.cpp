@@ -129,8 +129,8 @@ constexpr int kLastPictureSize = static_cast<int>((PRVSLY_SCALE_MAX * kPercent) 
 /// The volume slider's last step: `10`, for 100 %.
 constexpr int kLastVolume = PRVSLY_SETTING_VOLUME_MAX / kVolumeStep;
 /// The resolutions, in the radio buttons' order.
-constexpr std::array<const char *, 3> kResolutionValues{PRVSLY_RESOLUTION_AUTO, PRVSLY_RESOLUTION_1080,
-                                                       PRVSLY_RESOLUTION_720};
+constexpr std::array<const char *, 4> kResolutionValues{PRVSLY_RESOLUTION_AUTO, PRVSLY_RESOLUTION_1080,
+                                                       PRVSLY_RESOLUTION_720, PRVSLY_RESOLUTION_768};
 /// The outputs, in the radio buttons' order, the mockup's: automatic, a USB
 /// sound device, HDMI and the headphone jack.
 constexpr std::array<const char *, 4> kOutputValues{PRVSLY_AUDIO_OUT_AUTO, PRVSLY_AUDIO_OUT_USB, PRVSLY_AUDIO_OUT_HDMI,

@@ -131,20 +131,30 @@ struct PeriodAsked {
   std::string_view refusal{};                            ///< Why the query is refused with `400`: `kReasonProfileQuery` or `kReasonProfilePeriod`; empty by default, for a query the route takes.
 };
 
+/** @brief The numbers a value of a query may name, and how it may be written. */
+struct NumberRange {
+  std::size_t digits_max = 0;  ///< The most decimal digits the value may be written with: `kPeriodDigitsMax` for a `period_us`, `kCardHoldDigitsMax` for an `ms`; `0` by default, which no value meets.
+  std::uint32_t least = 0;     ///< The smallest number it may name: `profiler::kPeriodMinUs` for a `period_us`, `kCardHoldMsMin` for an `ms`; `0` by default.
+  std::uint32_t most = 0;      ///< The largest number it may name: `profiler::kPeriodMaxUs` for a `period_us`, `kCardHoldMsMax` for an `ms`; `0` by default.
+};
+
+/// What a `period_us` may be: up to `kPeriodDigitsMax` digits, from `profiler::kPeriodMinUs` to `profiler::kPeriodMaxUs`.
+constexpr NumberRange kPeriodRange{.digits_max = kPeriodDigitsMax, .least = profiler::kPeriodMinUs, .most = profiler::kPeriodMaxUs};
+/// What the `ms` of a hold may be: up to `kCardHoldDigitsMax` digits, from `kCardHoldMsMin` to `kCardHoldMsMax`.
+constexpr NumberRange kCardHoldRange{.digits_max = kCardHoldDigitsMax, .least = kCardHoldMsMin, .most = kCardHoldMsMax};
+
 /**
  * @brief The number a value of a query names, in a range.
  * @param value The value, as it is written in the query.
- * @param digits_max The most digits it may be written with: `kPeriodDigitsMax` for a `period_us`, `kCardHoldDigitsMax` for an `ms`.
- * @param least The smallest number it may name.
- * @param most The largest number it may name.
- * @return The number; `std::nullopt` unless @p value is one to @p digits_max decimal digits and nothing else, of a number from @p least to @p most.
+ * @param range What it may be: `kPeriodRange` for a `period_us`, `kCardHoldRange` for an `ms`.
+ * @return The number; `std::nullopt` unless @p value is one to `range.digits_max` decimal digits and nothing else, of a number from `range.least` to `range.most`.
  */
-std::optional<std::uint32_t> NumberOf(std::string_view value, std::size_t digits_max, std::uint32_t least, std::uint32_t most) {
-  if (value.size() > digits_max) {
+std::optional<std::uint32_t> NumberOf(std::string_view value, const NumberRange &range) {
+  if (value.size() > range.digits_max) {
     return std::nullopt;
   }
   const std::optional<std::uint32_t> number = WholeNumber<std::uint32_t>(value);
-  if (!number || *number < least || *number > most) {
+  if (!number || *number < range.least || *number > range.most) {
     return std::nullopt;
   }
   return number;
@@ -173,7 +183,7 @@ PeriodAsked PeriodAskedBy(std::string_view query) {
   if (!value) {
     return {.refusal = kReasonProfileQuery};
   }
-  const std::optional<std::uint32_t> period = NumberOf(*value, kPeriodDigitsMax, profiler::kPeriodMinUs, profiler::kPeriodMaxUs);
+  const std::optional<std::uint32_t> period = NumberOf(*value, kPeriodRange);
   if (!period) {
     return {.refusal = kReasonProfilePeriod};
   }
@@ -494,7 +504,7 @@ void TestRoutes::HoldCard(const Request &request, Answer &answer) {
     answer.Refuse(http::kStatusBadRequest, kReasonCardHoldQuery);
     return;
   }
-  const std::optional<std::uint32_t> ms = NumberOf(*value, kCardHoldDigitsMax, kCardHoldMsMin, kCardHoldMsMax);
+  const std::optional<std::uint32_t> ms = NumberOf(*value, kCardHoldRange);
   if (!ms) {
     answer.Refuse(http::kStatusBadRequest, kReasonCardHoldMs);
     return;

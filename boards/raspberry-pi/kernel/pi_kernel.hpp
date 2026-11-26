@@ -60,6 +60,12 @@
 
 namespace prvsly {
 
+/** @brief The tasks two cores run before they take jobs from the work queue, each named for its core. */
+struct CoreTasks {
+  CoreTask *spare = nullptr;  ///< The function the emulator gives the spare core, `kSpareCore` (`host/spare_core.h`); `nullptr` by default, which `EmulatorCores` never takes.
+  CoreTask *card = nullptr;   ///< The card call core 0 gives the card's core, `kCardCore` (`Kernel::RunCardCall()`); `nullptr` by default, which `EmulatorCores` never takes.
+};
+
 /** @brief The cores besides core 0: core 1 runs the emulator, core 2 the function the emulator gives the spare core, and the others take jobs from the work queue. */
 class EmulatorCores : public CMultiCoreSupport {
 public:
@@ -69,11 +75,9 @@ public:
    * @param beat Core 1's beat, which core 0 watches.
    * @param meters What each core keeps of the time it waits.
    * @param workers The work queue the other cores take jobs from.
-   * @param spare The function the emulator gives the spare core (`host/spare_core.h`).
-   * @param card The card call core 0 gives the card's core (`Kernel::RunCardCall()`).
+   * @param tasks The spare core's and the card's core's tasks, neither `nullptr`; both live as long as the cores.
    */
-  EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers, CoreTask &spare,
-                CoreTask &card);
+  EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers, const CoreTasks &tasks);
 
   /**
    * @brief Each core's work, from Circle once the cores are started
@@ -116,8 +120,7 @@ private:
   Core1Beat *m_pBeat;                  ///< Core 1's beat, from the constructor.
   PiCoreMeters *m_pMeters;             ///< The cores' meters, from the constructor.
   Workers *m_pWorkers;                 ///< The work queue, from the constructor; never null.
-  CoreTask *m_pSpare;                  ///< The spare core's function, from the constructor; never null.
-  CoreTask *m_pCard;                   ///< Core 0's card call, from the constructor; never null.
+  CoreTasks m_Tasks;                   ///< The spare core's function and core 0's card call, from the constructor; neither null.
   /// Whether core 1 may start: `false` at the start, `true` from `Launch()`
   /// on.
   std::atomic<bool> m_bLaunch{false};

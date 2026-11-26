@@ -197,10 +197,9 @@ bool Kernel::StartFailed(std::string_view step) {
 
 Kernel *Kernel::s_pThis = nullptr;
 
-EmulatorCores::EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers, CoreTask &spare,
-                             CoreTask &card)
-    : CMultiCoreSupport(memory), m_pBeat(&beat), m_pMeters(&meters), m_pWorkers(&workers), m_pSpare(&spare),
-      m_pCard(&card) {}
+EmulatorCores::EmulatorCores(CMemorySystem *memory, Core1Beat &beat, PiCoreMeters &meters, Workers &workers,
+                             const CoreTasks &tasks)
+    : CMultiCoreSupport(memory), m_pBeat(&beat), m_pMeters(&meters), m_pWorkers(&workers), m_Tasks(tasks) {}
 
 void EmulatorCores::Launch() {
   m_bLaunch.store(true, std::memory_order_release);
@@ -242,12 +241,12 @@ void EmulatorCores::Run(unsigned nCore) {
   for (;;) {
     // The spare core's function keeps the core until it returns, and the
     // queue's jobs are the other workers' meanwhile.
-    if (nCore == kSpareCore && m_pSpare->RunIfGiven()) {
+    if (nCore == kSpareCore && m_Tasks.spare->RunIfGiven()) {
       continue;
     }
     // Core 0 yields to its scheduler while core 3 runs its card call, and
     // waits for interrupts between, so the IPI wakes it to look.
-    if (nCore == kCardCore && m_pCard->RunIfGiven()) {
+    if (nCore == kCardCore && m_Tasks.card->RunIfGiven()) {
       SendIPI(kKernelCore, kCore0CallIpi);
       continue;
     }
@@ -268,7 +267,7 @@ Kernel::Kernel()
       m_CpuThrottle(CPUSpeedMaximum, kFanPin),
       m_Usb(&m_Interrupt, &m_Timer, TRUE),
       m_Console(&m_Serial, &m_Log),
-      m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers, m_SpareTask, m_CardTask),
+      m_Cores(CMemorySystem::Get(), m_Core1Beat, m_Meters, m_Workers, {.spare = &m_SpareTask, .card = &m_CardTask}),
       m_Av(m_Settings, m_Log, m_Core1Beat, m_Workers, m_Meters),
       m_BoardSource(m_Meters, m_Av.Sound()) {
   s_pThis = this;

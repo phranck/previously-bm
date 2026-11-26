@@ -15,6 +15,7 @@
 #include <bit>
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -124,6 +125,8 @@ constexpr std::uint32_t kEpsrOfBit = 24;
 constexpr std::uintptr_t kLargestWordOffset = 16380;
 /// The largest offset a `strb` reaches: `4095`.
 constexpr std::uintptr_t kLargestByteOffset = 4095;
+/// The largest offset a `ldr x` or `str x` reaches: `32760`.
+constexpr std::uintptr_t kLargestDoubleOffset = 32760;
 /// The bits of `m_PairsRecorded` that name the place in `m_PairHistory`: `6`, as the ring holds `kI860PairHistory`.
 constexpr std::uint32_t kHistoryIndexBits = static_cast<std::uint32_t>(std::countr_zero(kI860PairHistory));
 static_assert(sizeof(I860Pair) == 3 * sizeof(std::uint32_t), "the code finds a history entry at three words per place");
@@ -252,6 +255,11 @@ struct Layout {
   std::uint32_t pc_updated = 0;       ///< `m_pc_updated`.
   std::uint32_t pending_trap = 0;     ///< `m_pending_trap`.
   std::uint32_t dim_cc_valid = 0;     ///< `m_DimCcValid`, a byte.
+  std::uint32_t effects = 0;          ///< `m_Effects`, a double word.
+  std::uint32_t batch_start = 0;      ///< `m_BatchStartEffects`, a double word.
+  std::uint32_t batch_end = 0;        ///< `m_BatchEnd`, a double word.
+  std::uint32_t round_end = 0;        ///< `m_RoundEnd`, a double word.
+  std::uint32_t batch_cycles = 0;     ///< `m_BatchCycles`, a double word.
 };
 
 /** @brief One instruction of a cycle. */
@@ -272,28 +280,41 @@ struct Cycle {
   std::uint32_t next = 0;         ///< The PC the next cycle begins at where no branch is taken.
 };
 
+/** @brief The labels and stubs `BlockWriter` collects for one block, kept by the translator from one block to the next. */
+struct WriterLists {
+  std::vector<A64Label> cycle_labels;                      ///< Each cycle's label.
+  std::vector<std::pair<std::uint32_t, A64Label>> exits;   ///< The stubs that leave with `m_pc` at a PC.
+  std::vector<std::pair<std::uint32_t, A64Label>> ends;    ///< The stubs that end an instruction's cycle in `NdI860::TranslatedCycleEnds()`.
+  std::vector<std::pair<std::size_t, A64Label>> batch_ends;  ///< Each cycle's place and the label of its batch end stub (`BlockWriter::WriteBatchEnd()`).
+};
+
 /** @brief Writes one block's code for its cycles. */
 class BlockWriter {
 public:
   /**
    * @brief A writer for one block.
    * @param code Where the code goes.
+   * @param lists The lists it collects labels and stubs in; it empties them before it writes.
    * @param layout Where the fields lie.
    * @param cycle_ends The address of `NdI860::TranslatedCycleEnds()`.
    * @param cycles The block's cycles, at least one.
    * @param ends_after Whether the last cycle ends the block through what one of its handlers may do (`Treatment::kEnding`).
    */
-  BlockWriter(A64Emitter &code, const Layout &layout, std::uintptr_t cycle_ends, const std::vector<Cycle> &cycles, bool ends_after)
-      : m_Code(&code), m_Layout(layout), m_CycleEnds(cycle_ends), m_Cycles(&cycles), m_EndsAfter(ends_after) {}
+  BlockWriter(A64Emitter &code, WriterLists &lists, const Layout &layout, std::uintptr_t cycle_ends, const std::vector<Cycle> &cycles, bool ends_after)
+      : m_Code(&code), m_Lists(&lists), m_Layout(layout), m_CycleEnds(cycle_ends), m_Cycles(&cycles), m_EndsAfter(ends_after) {}
 
   /** @brief Writes the padding, the code and its stubs, and binds every branch (`A64Emitter::Finish()`). */
   void Write() {
+    m_Lists->cycle_labels.clear();
+    m_Lists->exits.clear();
+    m_Lists->ends.clear();
+    m_Lists->batch_ends.clear();
     for (std::size_t word = 0; word < kPaddingWords; ++word) {
       m_Code->Word(0);
     }
     m_Epilogue = m_Code->NewLabel();
     for (std::size_t cycle = 0; cycle < m_Cycles->size(); ++cycle) {
-      m_CycleLabels.push_back(m_Code->NewLabel());
+      m_Lists->cycle_labels.push_back(m_Code->NewLabel());
     }
     for (const Cycle &cycle : *m_Cycles) {
       for (std::size_t slot = 0; slot < cycle.count; ++slot) {
@@ -311,12 +332,17 @@ public:
       CallCycleEnds(next);
     }
     m_Code->Branch(m_Epilogue);
-    for (const auto &[pc, label] : m_Exits) {
+    // The batch end stubs come before the exits, as each adds the exit it leaves through to `m_Exits`.
+    for (const auto &[index, label] : m_Lists->batch_ends) {
+      m_Code->Bind(label);
+      WriteBatchEnd(index);
+    }
+    for (const auto &[pc, label] : m_Lists->exits) {
       m_Code->Bind(label);
       StorePc(pc);
       m_Code->Branch(m_Epilogue);
     }
-    for (const auto &[pc, label] : m_Ends) {
+    for (const auto &[pc, label] : m_Lists->ends) {
       m_Code->Bind(label);
       CallCycleEnds(pc);
       m_Code->Branch(m_Epilogue);
@@ -378,10 +404,10 @@ private:
   }
 
   /** @brief The stub that leaves the block with `m_pc` at `pc`, one for each PC. @param pc The PC. @return Its label. */
-  A64Label ExitTo(std::uint32_t pc) { return StubAt(m_Exits, pc); }
+  A64Label ExitTo(std::uint32_t pc) { return StubAt(m_Lists->exits, pc); }
 
   /** @brief The stub that ends the cycle of the instruction at `pc` in `NdI860::TranslatedCycleEnds()`. @param pc The instruction. @return Its label. */
-  A64Label EndAt(std::uint32_t pc) { return StubAt(m_Ends, pc); }
+  A64Label EndAt(std::uint32_t pc) { return StubAt(m_Lists->ends, pc); }
 
   /**
    * @brief The stub for a PC among `stubs`, made where there is none yet.
@@ -403,9 +429,11 @@ private:
   /** @brief Writes one cycle: the end of the batch, a dropped translation, the pair's history entry and its instructions. @param index The cycle's place in the block. */
   void WriteCycle(std::size_t index) {
     const Cycle &cycle = m_Cycles->at(index);
-    m_Code->Bind(m_CycleLabels.at(index));
+    m_Code->Bind(m_Lists->cycle_labels.at(index));
     m_Code->Compare64(kPairs, kLimit);
-    m_Code->BranchIf(A64Condition::kHigherOrSame, ExitTo(cycle.start));
+    const A64Label batch_end = m_Code->NewLabel();
+    m_Lists->batch_ends.emplace_back(index, batch_end);
+    m_Code->BranchIf(A64Condition::kHigherOrSame, batch_end);
     if (m_Calls) {
       m_Code->LoadByte(kFirst, kDropped, 0);
       m_Code->BranchIfNotZero32(kFirst, ExitTo(cycle.start));
@@ -435,6 +463,28 @@ private:
           break;
       }
     }
+  }
+
+  /**
+   * @brief Writes the stub a cycle reaches where the batch has no cycle left: as `NdI860::RunBatches()` does, it moves
+   *        the batch on where the batch had an effect and the round has a batch left, and goes on at the cycle;
+   *        otherwise it leaves the block with `m_pc` at the cycle's start.
+   * @param index The cycle's place in the block.
+   */
+  void WriteBatchEnd(std::size_t index) {
+    const A64Label leave = ExitTo(m_Cycles->at(index).start);
+    m_Code->LoadDouble(kFirst, kFields, m_Layout.effects);
+    m_Code->LoadDouble(kSecond, kFields, m_Layout.batch_start);
+    m_Code->Compare64(kFirst, kSecond);
+    m_Code->BranchIf(A64Condition::kEqual, leave);
+    m_Code->LoadDouble(kSecond, kFields, m_Layout.round_end);
+    m_Code->Compare64(kLimit, kSecond);
+    m_Code->BranchIf(A64Condition::kHigherOrSame, leave);
+    m_Code->StoreDouble(kFirst, kFields, m_Layout.batch_start);
+    m_Code->LoadDouble(kSecond, kFields, m_Layout.batch_cycles);
+    m_Code->AddRegister64(kLimit, kLimit, kSecond);
+    m_Code->StoreDouble(kLimit, kFields, m_Layout.batch_end);
+    m_Code->Branch(m_Lists->cycle_labels.at(index));
   }
 
   /** @brief The offset of an integer register from `m_iregs`. @param word The instruction. @param shift Where its number lies. @return The offset. */
@@ -540,7 +590,7 @@ private:
     A64Label taken = ExitTo(target);
     for (std::size_t index = 0; index < m_Cycles->size(); ++index) {
       if (m_Cycles->at(index).start == target) {
-        taken = m_CycleLabels.at(index);
+        taken = m_Lists->cycle_labels.at(index);
         break;
       }
     }
@@ -589,38 +639,47 @@ private:
   }
 
   A64Emitter *m_Code = nullptr;                              ///< Where the code goes; the constructor sets it, never `nullptr` after.
+  WriterLists *m_Lists = nullptr;                            ///< The labels and stubs of the block being written; the constructor sets it, never `nullptr` after.
   Layout m_Layout;                                           ///< Where the fields lie.
   std::uintptr_t m_CycleEnds = 0;                            ///< The address of `NdI860::TranslatedCycleEnds()`; the constructor sets it.
   const std::vector<Cycle> *m_Cycles = nullptr;              ///< The block's cycles; the constructor sets it, never `nullptr` after.
   bool m_EndsAfter = false;                                  ///< Whether the last cycle ends the block through a handler; the constructor sets it.
   bool m_Calls = false;                                      ///< Whether any cycle calls a handler, and so must look whether the blocks were dropped; `false` until `Write()` finds one.
   A64Label m_Epilogue;                                       ///< The epilogue's label.
-  std::vector<A64Label> m_CycleLabels;                       ///< Each cycle's label; none until `Write()`.
-  std::vector<std::pair<std::uint32_t, A64Label>> m_Exits;   ///< The stubs that leave with `m_pc` at a PC; none until a branch or a cycle asks.
-  std::vector<std::pair<std::uint32_t, A64Label>> m_Ends;    ///< The stubs that end an instruction's cycle in `NdI860::TranslatedCycleEnds()`; none until a call asks.
 };
 
 static_assert(sizeof(std::uintptr_t) == sizeof(std::uint64_t), "the code holds addresses in x registers");
 
 }  // namespace
 
-int I860Translator::Run(NdI860 &core, std::size_t index, int cycles) {  // NOLINT(bugprone-easily-swappable-parameters): the entry, then the batch's cycles, as `NdI860::RunCycles()` has them.
+/** @brief The emitter, the cycles and the writer's lists of a translation, which keep their storage for the next. */
+struct I860Translator::Workspace {
+  A64Emitter code{nullptr, 0};  ///< The emitter; `Translate()` starts it again on the code memory (`A64Emitter::Restart()`).
+  std::vector<Cycle> cycles;    ///< The block's cycles; `Translate()` empties it first.
+  WriterLists lists;            ///< The writer's labels and stubs; `BlockWriter::Write()` empties them first.
+};
+
+I860Translator::I860Translator() : m_Workspace(std::make_unique<Workspace>()) {}
+
+I860Translator::~I860Translator() = default;
+
+bool I860Translator::Run(NdI860 &core, std::size_t index) {
   if (!Available()) {
-    return 0;
+    return false;
   }
   const std::size_t key = (index * 2) + ((core.m_pc / kInstructionBytes) & 1U);
   if (m_Blocks.at(key).pc != core.m_pc) {
     std::uint8_t &heat = m_Heat.at(key);
     if (heat == kNeverTranslated) {
-      return 0;
+      return false;
     }
     ++heat;
     if (heat < kTranslateAfterCycles) {
-      return 0;
+      return false;
     }
     if (!Translate(core, key)) {
       m_Heat.at(key) = kNeverTranslated;
-      return 0;
+      return false;
     }
   }
   const std::size_t before = core.m_PairsRecorded;
@@ -630,7 +689,7 @@ int I860Translator::Run(NdI860 &core, std::size_t index, int cycles) {  // NOLIN
       .history = core.m_PairHistory.data(),
       .cycles_offset = core.m_CyclesRun.load(std::memory_order_relaxed) - before,
       .raised_faults = &core.m_RaisedFaults,
-      .limit = before + static_cast<std::uint64_t>(cycles),
+      .limit = core.m_BatchEnd,
       .pairs = before,
       .dropped = &m_Dropped,
       .pairs_recorded = &core.m_PairsRecorded,
@@ -641,15 +700,42 @@ int I860Translator::Run(NdI860 &core, std::size_t index, int cycles) {  // NOLIN
   // The code memory holds the block's code, which takes the context's address as its one argument.
   const auto block = reinterpret_cast<void (*)(const Context *)>(m_Blocks.at(key).code);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   block(&context);
-  return static_cast<int>(core.m_PairsRecorded - before);
+  return core.m_PairsRecorded != before;
 }
 
 void I860Translator::Drop() {
   m_Blocks.fill(Block{});
   m_Heat.fill(0);
-  m_Covered.reset();
+  m_Covers.fill(0);
   m_Used = 0;
   m_Dropped = 1;
+}
+
+void I860Translator::DropCovering(std::size_t index) {
+  // A block covers a run of at most `kMostBlockCycles` entries from its first, so only a block that begins at one of
+  // the entries up to that many below `index` can cover it.
+  for (std::size_t below = 0; below < kMostBlockCycles && m_Covers.at(index) != 0; ++below) {
+    const std::size_t first = (index + kCacheEntries - below) % kCacheEntries;
+    for (std::size_t slot = 0; slot < kSlotsPerEntry; ++slot) {
+      const std::size_t key = (first * kSlotsPerEntry) + slot;
+      if (m_Blocks.at(key).entries > below) {
+        DropBlock(key);
+      }
+    }
+  }
+}
+
+void I860Translator::DropBlock(std::size_t key) {
+  Block &block = m_Blocks.at(key);
+  const std::size_t first = key / kSlotsPerEntry;
+  for (std::size_t entry = 0; entry < block.entries; ++entry) {
+    --m_Covers.at((first + entry) % kCacheEntries);
+  }
+  if (block.entries != 0) {
+    m_Dropped = 1;
+  }
+  block = Block{};
+  m_Heat.at(key) = 0;
 }
 
 bool I860Translator::Translate(NdI860 &core, std::size_t key) {
@@ -661,6 +747,13 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
     reachable = reachable && bytes <= largest;
     return static_cast<std::uint32_t>(bytes);
   };
+  // A `ldr x` or `str x` also needs its offset in whole double words.
+  const auto double_offset = [&offset, &reachable](const void *field) {
+    const std::uint32_t bytes = offset(field, kLargestDoubleOffset);
+    reachable = reachable && bytes % sizeof(std::uint64_t) == 0;
+    return bytes;
+  };
+  static_assert(sizeof(core.m_BatchEnd) == sizeof(std::uint64_t) && sizeof(core.m_Effects) == sizeof(std::uint64_t), "the code reaches the batch fields as double words");
   const Layout layout{
       .psr = offset(&core.m_cregs[NdI860::CR_PSR], kLargestWordOffset),
       .epsr = offset(&core.m_cregs[NdI860::CR_EPSR], kLargestWordOffset),
@@ -670,13 +763,19 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
       .pc_updated = offset(&core.m_pc_updated, kLargestWordOffset),
       .pending_trap = offset(&core.m_pending_trap, kLargestWordOffset),
       .dim_cc_valid = offset(&core.m_DimCcValid, kLargestByteOffset),
+      .effects = double_offset(&core.m_Effects),
+      .batch_start = double_offset(&core.m_BatchStartEffects),
+      .batch_end = double_offset(&core.m_BatchEnd),
+      .round_end = double_offset(&core.m_RoundEnd),
+      .batch_cycles = double_offset(&core.m_BatchCycles),
   };
   if (!reachable) {
     return false;
   }
 
   // The cycles along the fall-through path, each a plain pair the cache holds.
-  std::vector<Cycle> cycles;
+  std::vector<Cycle> &cycles = m_Workspace->cycles;
+  cycles.clear();
   bool ends_after = false;
   std::uint32_t pc = core.m_pc;
   while (cycles.size() < kMostBlockCycles && !ends_after) {
@@ -712,17 +811,22 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
   }
 
   const auto cycle_ends = reinterpret_cast<std::uintptr_t>(&NdI860::TranslatedCycleEnds);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the code calls it at its address.
+  // The cycles step from one entry to the next or stay in one, so the block covers the run from its first to its last.
+  const auto entries = static_cast<std::uint8_t>(((cycles.back().index + kCacheEntries - cycles.front().index) % kCacheEntries) + 1);
+  A64Emitter &code = m_Workspace->code;
   m_Memory.BeginWriting();
   for (int attempt = 0; attempt < 2; ++attempt) {
     std::uint32_t *first = m_Memory.Words() + m_Used;  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): `m_Used` is within the capacity.
-    A64Emitter code(first, m_Memory.Capacity() - m_Used);
-    BlockWriter(code, layout, cycle_ends, cycles, ends_after).Write();
+    code.Restart(first, m_Memory.Capacity() - m_Used);
+    BlockWriter(code, m_Workspace->lists, layout, cycle_ends, cycles, ends_after).Write();
     if (!code.Overflowed()) {
       m_Memory.Written(first, code.Size());
-      m_Blocks.at(key) = Block{.pc = cycles.front().start, .code = first + kPaddingWords};  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the padding is part of the block.
+      // A block the entry still has, for a PC it no longer begins at, gives its entries up first.
+      DropBlock(key);
+      m_Blocks.at(key) = Block{.pc = cycles.front().start, .code = first + kPaddingWords, .entries = entries};  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the padding is part of the block.
       m_Used += code.Size();
-      for (const Cycle &cycle : cycles) {
-        m_Covered.set(cycle.index);
+      for (std::size_t entry = 0; entry < entries; ++entry) {
+        ++m_Covers.at((cycles.front().index + entry) % kCacheEntries);
       }
       ++m_Translated;
       return true;

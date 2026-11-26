@@ -12,8 +12,8 @@
  * Without a display the firmware may give no framebuffer, and the Pi runs
  * headless: the emulator draws into its buffer as before, the admin's
  * screenshots and the screen look read it, and nothing goes to a screen. A
- * frame that waits for the vertical blank then waits for a refresh on the
- * clock (`core/picture/clock_refresh.hpp`).
+ * wait for a frame's refresh then waits for a refresh on the clock
+ * (`core/picture/clock_refresh.hpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -144,16 +144,32 @@ public:
    * @brief Shows the emulator's picture as it is now; core 1.
    *
    * Does nothing before `Allocate()`. The frame's conversion and display run
-   * as one job on the shared work queue. On the HVS a frame the screen already
-   * shows is left as it is unless @p wait_vsync asks to wait, and after a mode
-   * of another size the view is laid out again first. Without a framebuffer
-   * nothing is shown, and a wait for the vertical blank waits for a refresh
-   * on the clock instead (`WaitForClockRefresh()`).
+   * as one job on the shared work queue, and this returns once it is posted.
+   * On the HVS a frame the screen already shows is left as it is, and after
+   * a mode of another size the view is laid out again first. Without a
+   * framebuffer nothing is shown.
    *
-   * @param wait_vsync `true` to wait for the vertical blank, `false` to show
-   *        and return.
+   * @param wait_vsync `true` for a frame `AwaitRefresh()` waits for: on the
+   *        HVS core 1 waits for it there, in the firmware's framebuffer the
+   *        worker waits for the vertical blank. `false` for one nothing
+   *        waits for.
    */
   void Present(bool wait_vsync);
+
+  /**
+   * @brief Waits for the refresh of the frame `Present(true)` posted; core 1,
+   *        right after it.
+   *
+   * On the HVS the wait ends once the HVS has started a frame since the
+   * frame was posted and the buffer drawn next is off the screen
+   * (`av::KmsScreen::WaitForRefresh()`), up to 100 ms, also when nothing
+   * was drawn. In the firmware's framebuffer it ends once the worker is done.
+   * Without a framebuffer it waits for a refresh on the clock
+   * (`WaitForClockRefresh()`). Nothing before `Allocate()`.
+   *
+   * Every part of it polls; `HostAv` counts it as core 1's idle time.
+   */
+  void AwaitRefresh();
 
   /**
    * @brief Whether `Present(false)` would show a frame now without waiting;
@@ -268,10 +284,10 @@ private:
   void SetViewKms();
 
   /**
-   * @brief Shows the picture on the HVS.
-   * @param wait_vsync `true` to wait until it is on the screen.
+   * @brief Shows the picture on the HVS from the next refresh on, without
+   *        waiting for it; nothing when the screen already shows it.
    */
-  void PresentKms(bool wait_vsync);
+  void PresentKms();
 
   /**
    * @brief Shows the picture in the framebuffer.
@@ -286,7 +302,7 @@ private:
    * @brief Waits on core 1 for the next refresh of a display that refreshes
    *        on the clock alone, `prvsly::kClockRefreshHz` times a second on a
    *        grid from the last one (`prvsly::NextClockRefresh()`), as
-   *        `Present()` waits for the vertical blank without a framebuffer.
+   *        `AwaitRefresh()` waits without a framebuffer.
    */
   void WaitForClockRefresh();
 
@@ -342,8 +358,12 @@ private:
   prvsly::Workers *m_pWorkers = nullptr;
   /// The frame a worker converts and shows; idle whenever core 1 may change the source again.
   prvsly::FunctionJob m_PictureJob{RunPictureJob, this};
-  /// Whether the posted frame waits for the vertical blank on its worker.
+  /// Whether the posted frame waits for the vertical blank on its worker:
+  /// only in the firmware's framebuffer; `false` at the start.
   bool m_bWaitVsync = false;
+  /// The HVS's frame count as the last frame was posted, which
+  /// `AwaitRefresh()` waits past; `0` at the start and without the HVS.
+  unsigned m_nRefreshFrom = 0;
 };
 
 #endif  // PRVSLY_BOARDS_RASPBERRY_PI_PICTURE_VIDEO_OUTPUT_HPP_

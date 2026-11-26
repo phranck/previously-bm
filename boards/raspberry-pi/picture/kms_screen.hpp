@@ -92,14 +92,28 @@ public:
   [[nodiscard]] bool CanPresent() const { return m_Display.BackBufferFree(); }
 
   /**
-   * @brief Draws the view's changed lines into the next buffer and shows it.
+   * @brief Draws the view's changed lines into the next buffer and shows it
+   *        from the next refresh on, without waiting for that refresh.
    *
    * Does nothing while the driver gives no buffer to draw into.
    *
    * @param source The emulator's picture.
-   * @param wait_vsync `true` to wait until it is on the screen.
    */
-  void PresentView(const SourcePicture &source, bool wait_vsync);
+  void PresentView(const SourcePicture &source);
+
+  /**
+   * @brief The HVS channel's frame count, which moves on at each refresh.
+   * @return From `0` to `hvs::FrameCountMask`.
+   */
+  [[nodiscard]] unsigned FrameCount() const { return m_Display.FrameCount(); }
+
+  /**
+   * @brief Waits until a frame handed over at a frame count has had its
+   *        refresh, up to 100 ms; asked while no worker shows a frame.
+   * @param from `FrameCount()` as the frame was handed over.
+   * @return `true` once it had its refresh; `false` on a time out.
+   */
+  bool WaitForRefresh(unsigned from) const { return m_Display.WaitForRefresh(from); }
 
   /**
    * @brief Switches to the video mode a request asks for, if it can.

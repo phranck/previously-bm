@@ -22,6 +22,7 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_KERNEL_HOST_AV_HPP_
 
 #include "boards/raspberry-pi/circle/clock.hpp"
+#include "boards/raspberry-pi/circle/pi_cores.hpp"
 #include "core/picture/replacement.h"
 #include "core/watch/core1_watch.hpp"
 #include "host/picture.h"
@@ -60,8 +61,11 @@ public:
    * @param log The log, which `Present()` writes out.
    * @param beat Core 1's beat, for core 0's watch.
    * @param workers The work queue the sound's write job goes to.
+   * @param meters The cores' meters, which hear core 1's wait for a frame's
+   *        refresh as its idle time; they outlive this.
    */
-  HostAv(const prvsly::CardSettings &settings, prvsly::LogDevice &log, Core1Beat &beat, prvsly::Workers &workers);
+  HostAv(const prvsly::CardSettings &settings, prvsly::LogDevice &log, Core1Beat &beat, prvsly::Workers &workers,
+         prvsly::PiCoreMeters &meters);
   HostAv(const HostAv &) = delete;
   HostAv &operator=(const HostAv &) = delete;
   HostAv(HostAv &&) = delete;
@@ -167,8 +171,9 @@ public:
    * (`ScreenCapture::Present()`). Core 0's watch hears `RunningTasks`,
    * `WritingLog`, `ShowingFrame` and then `Emulating`.
    *
-   * @param wait_vsync `true` to wait for the vertical blank, `false` to show
-   *        the frame and return.
+   * @param wait_vsync `true` to wait for the frame's refresh
+   *        (`Pi4Video::AwaitRefresh()`), a wait the admin counts as core 1's
+   *        idle time; `false` to show the frame and return.
    */
   void Present(bool wait_vsync);
 
@@ -237,7 +242,7 @@ private:
 
   /**
    * @brief Shows the frame on this board's display: `Present()`'s last part.
-   * @param wait_vsync `true` to wait for the vertical blank.
+   * @param wait_vsync `true` to wait for its refresh, as core 1's idle time.
    */
   void ShowFrame(bool wait_vsync);
 
@@ -245,6 +250,7 @@ private:
   prvsly::LogDevice *m_pLog;     ///< The log, from the constructor.
   Core1Beat *m_pBeat;            ///< Core 1's beat, from the constructor.
   prvsly::Workers *m_pWorkers;   ///< The work queue, from the constructor; never null.
+  prvsly::PiCoreMeters *m_pMeters;  ///< The cores' meters, from the constructor; never null.
   /// `Present()`'s time since `TakePresentTimes()`, `0` at the start; core 1
   /// alone writes it and takes it.
   PresentSpent m_Spent;

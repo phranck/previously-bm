@@ -7,10 +7,17 @@
 # are compiled with
 #
 #   PRVSLY_DEPENDENCY_FLAGS   the compiler's flags that write $(@:.o=.d).tmp
-#   PRVSLY_KEEP_DEPENDENCIES  the command that makes it $(@:.o=.d), run once
-#                             the compilation has succeeded
+#   PRVSLY_KEEP_DEPENDENCIES  the command that makes it $(@:.o=.d), with the
+#                             object's time, run once the compilation has
+#                             succeeded
 #
 # and the build that compiles them includes the dependency files that exist.
+# Each object depends on its dependency file (scripts/build/kernel.mk), which
+# the compile writes after the object. macOS's make, GNU Make 3.81, compares
+# whole seconds, so a dependency file written in the next second would make
+# its object out of date, and make -q in scripts/build/release_inputs.py would
+# refuse the kernel just built. The dependency file therefore takes its
+# object's time.
 # -MD keeps the headers given with -isystem, which the emulator still
 # depends on; -MP lets a removed header be replaced in the source before
 # rebuilding. CHECK_DEPS, Circle's switch (its Rules.mk), is 1 by default;
@@ -20,5 +27,5 @@
 CHECK_DEPS ?= 1
 ifeq ($(strip $(CHECK_DEPS)),1)
 PRVSLY_DEPENDENCY_FLAGS = -MD -MP -MT $@ -MF $(@:.o=.d).tmp
-PRVSLY_KEEP_DEPENDENCIES = mv -f $(@:.o=.d).tmp $(@:.o=.d)
+PRVSLY_KEEP_DEPENDENCIES = mv -f $(@:.o=.d).tmp $(@:.o=.d) && touch -r $@ $(@:.o=.d)
 endif

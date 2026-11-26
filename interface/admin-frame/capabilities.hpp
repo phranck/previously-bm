@@ -54,7 +54,7 @@ public:
 
   /**
    * @brief Whether the admin has a terminal.
-   * @return `true` if any set has `GET kPathTerminal`; `false` otherwise, which is the case of every set in this tree.
+   * @return `true` if any set has `GET kPathTerminal`, as `TerminalRoutes` has while the NeXT's network runs on SLiRP; `false` otherwise.
    */
   [[nodiscard]] bool Terminal() const;
 

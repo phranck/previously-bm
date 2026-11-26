@@ -16,6 +16,7 @@ and 2 if FILE.ppm cannot be read.
 import gzip
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -35,6 +36,10 @@ MENU_AREA_HEADER = os.path.join(REPOSITORY, "interface", "f12", "menu_area.hpp")
 MENU_LAYOUT_HEADER = os.path.join(REPOSITORY, "interface", "f12", "menu_layout.hpp")
 # A whole-number constant of a C++ header: its name and its value.
 CONSTANT = re.compile(r"constexpr int (k\w+) = (\d+);")
+# The approved mockup's layout, which scripts/build/f12_layout.py turns into the F12 menu's boxes.
+LAYOUT_FILE = os.path.join(REPOSITORY, "docs", "f12-mockup", "layout.json")
+# What a fraction of exactly one half is rounded away from, as std::lround() rounds it.
+HALF = 0.5
 
 
 def load_screens():
@@ -109,14 +114,33 @@ def attention_offset(width, height):
             (height - constants["kPictureHeight"]) // constants["kAttentionTopParts"])
 
 
+def layout_pixel(value):
+    """The pixel edge the F12 menu draws the layout's coordinate VALUE, a number of at least `0`, at: the nearest whole
+    number, a half rounded up, as `std::lround()` rounds it in interface/f12/menu_layout.cpp. Python's round() rounds
+    a half to the even neighbor instead, so it would put some edges one pixel off."""
+    return math.floor(value + HALF)
+
+
+def menu_title_region():
+    """The F12 menu's title bar as a region (left, top, right, bottom, right and bottom excluded): the menu's frame in
+    LAYOUT_FILE from its top to the top of its first entry, so the region follows the menu's width wherever the
+    mockup changes it."""
+    with open(LAYOUT_FILE, encoding="utf-8") as layout_file:
+        menu = json.load(layout_file)["menu"]
+    left, top, width, _ = menu["frame"]
+    first_entry_top = menu["entries"][0][1]
+    return [layout_pixel(left), layout_pixel(top), layout_pixel(left + width), layout_pixel(first_entry_top)]
+
+
 def shows(ppm, name):
-    """True if the screenshot PPM shows the screens.json entry NAME. An entry with attention true stands in the F12
-    menu's picture where an attention panel stands, its region measured in the mockup's 800 by 600 picture and
-    moved by attention_offset() for the screenshot's size."""
+    """True if the screenshot PPM shows the screens.json entry NAME. An entry with menu_title true is the F12 menu's
+    title bar, its region menu_title_region(). An entry with attention true stands in the F12 menu's picture where an
+    attention panel stands, its region measured in the mockup's 800 by 600 picture and moved by attention_offset()
+    for the screenshot's size."""
     screen = load_screens()[name]
     if screen.get("anywhere"):
         return region_anywhere(ppm, recording(screen["template"]),screen["region"], screen["sha1"])
-    region = screen["region"]
+    region = menu_title_region() if screen.get("menu_title") else screen["region"]
     if screen.get("attention"):
         width, height, _ = picture(ppm)
         right, down = attention_offset(width, height)

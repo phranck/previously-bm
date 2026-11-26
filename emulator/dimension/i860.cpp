@@ -179,8 +179,16 @@ void NdI860::MarkDualInstruction(std::uint32_t insn) {
   }
 }
 
-bool NdI860::IsPlainInstruction(std::uint32_t insn) {
-  return (insn & kPrimaryOpcodeMask) != kFloatingFormat && insn != kDualNop;
+bool NdI860::IsPlainPair(std::uint32_t low, std::uint32_t high) {
+  /// The D bit of a floating-point instruction, which asks for the dual-instruction mode: bit 9, `0x200`.
+  constexpr std::uint32_t kDualBit = 1U << 9;
+  /// The primary opcode bits of `st.c`, the one instruction that sets PSR.KNF: `0x38000000`.
+  constexpr std::uint32_t kStoreControl = 0x38000000U;
+  const auto asks_dual = [](std::uint32_t insn) {
+    return insn == kDualNop || (insn & (kPrimaryOpcodeMask | kDualBit)) == (kFloatingFormat | kDualBit);
+  };
+  const bool knf_reaches_high = (low & kPrimaryOpcodeMask) == kStoreControl && (high & kPrimaryOpcodeMask) == kFloatingFormat;
+  return !asks_dual(low) && !asks_dual(high) && !knf_reaches_high;
 }
 
 bool NdI860::SkipFloatingInstruction(std::uint32_t insn) {

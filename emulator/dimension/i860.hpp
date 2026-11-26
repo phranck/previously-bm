@@ -200,10 +200,10 @@ public:
    * core pauses it between batches (`Pause()`), so this answers as a test before each pair would. Every pair counts
    * (`CyclesRun()`) as it executes.
    *
-   * A pair the instruction cache holds whose two instructions are plain (`IsPlainInstruction()`) executes from its
-   * decoded form (`m_DecodedPairs`) while the dual-instruction mode is off, unless the external interrupt is asserted
-   * at the batch's start or `UseDecodedPairs()` turned that off. The same thread changes the interrupt between
-   * batches only (`SetExternalInterrupt()`), so it holds for the whole batch.
+   * A plain pair the instruction cache holds (`IsPlainPair()`) executes from its decoded form (`m_DecodedPairs`) while
+   * the dual-instruction mode is off and PSR.KNF is clear, unless the external interrupt is asserted while PSR.IM is
+   * set or `UseDecodedPairs()` turned that off. The same thread changes the interrupt between batches only
+   * (`SetExternalInterrupt()`), so it holds for the whole batch.
    *
    * @param count How many pairs: `0` or less executes none.
    */
@@ -525,12 +525,13 @@ private:
    *
    * Both forms execute the pair alike. The plain form takes the pair and its handlers from the instruction cache and
    * `m_DecodedPairs` and leaves out what cannot change anything for it: `MarkDualInstruction()` and
-   * `SkipFloatingInstruction()`, which leave a plain pair's instructions alone (`IsPlainInstruction()`), the look up in
-   * the decode table, and the external interrupt.
+   * `SkipFloatingInstruction()`, which leave a plain pair's instructions alone (`IsPlainPair()`), the look up in the
+   * decode table, and the external interrupt, which its caller takes (`TakeExternalInterrupt()`).
    *
    * @tparam kPlainPair `true` where the caller has found the pair at `index` in the instruction cache, its entry in
-   *         `m_DecodedPairs` plain, the dual-instruction mode off with no instruction asking for it, and the external
-   *         interrupt low for the whole batch (`RunCycles()`); `false` for every other pair, which is fetched here.
+   *         `m_DecodedPairs` plain, the dual-instruction mode off with no instruction asking for it, PSR.KNF clear, and
+   *         the external interrupt low or PSR.IM clear (`RunToBatchEnd()`); `false` for every other pair, which is
+   *         fetched here.
    * @param index The pair's entry in the instruction cache (`InstructionCacheIndex()`); the general form ignores it.
    */
   template <bool kPlainPair>
@@ -567,13 +568,26 @@ private:
     return (vaddr >> kPairShift) & (kInstructionCacheEntries - 1);
   }
   /**
-   * @brief Whether an instruction leaves the dual-instruction mode and PSR.KNF alone in every state of the core, so that
-   *        neither `MarkDualInstruction()` nor `SkipFloatingInstruction()` changes anything for it.
-   * @param insn The instruction word.
-   * @return `false` for a floating-point or graphics instruction (`kFloatingFormat`) and for `d.fnop` (`kDualNop`),
-   *         `true` for every other.
+   * @brief Whether a pair leaves `MarkDualInstruction()` and `SkipFloatingInstruction()` nothing to change wherever it
+   *        begins with the dual-instruction mode off, no instruction asking for it and PSR.KNF clear, as
+   *        `RunToBatchEnd()` requires of a plain pair.
+   *
+   * Neither instruction asks for the dual-instruction mode: no floating-point instruction with its D bit and no `d.fnop`
+   * (`kDualNop`). A floating-point instruction without its D bit is plain, as `SkipFloatingInstruction()` skips it only
+   * while PSR.KNF is set, and only `st.c` sets PSR.KNF. So a pair whose low instruction is `st.c` and whose high one is a
+   * floating-point instruction (`kFloatingFormat`) is not plain, as the `st.c` may set PSR.KNF for it.
+   *
+   * @param low The instruction at the pair's lower address.
+   * @param high The instruction four above it.
+   * @return `true` where the pair is plain; `false` otherwise.
    */
-  [[nodiscard]] static bool IsPlainInstruction(std::uint32_t insn);
+  [[nodiscard]] static bool IsPlainPair(std::uint32_t low, std::uint32_t high);
+  /**
+   * @brief Takes the external interrupt after a cycle where it is asserted and PSR.IM is set, as every form of
+   *        `StepPair()` does at a cycle's end. Every cycle with the interrupt asserted calls it, so it is inline in the
+   *        core's source.
+   */
+  inline void TakeExternalInterrupt();
   /** @brief Enters the trap vector and saves the architectural state. @param savepc The PC to save in FIR unless a delay slot has its own. */
   void HandleTrap(std::uint32_t savepc);
   /** @brief Restores the execution-side DIM state when `bri` returns. */
@@ -1250,7 +1264,7 @@ private:
   struct DecodedPair {
     insn_exec_func low = nullptr;   ///< What executes the instruction at the lower address (`decode_tbl`); `nullptr` while the entry holds no pair.
     insn_exec_func high = nullptr;  ///< What executes the instruction at the higher address; `nullptr` while the entry holds no pair.
-    bool plain = false;             ///< Whether both instructions are plain (`IsPlainInstruction()`), so the pair may take `StepPair<true>()`; `false` while the entry holds no pair.
+    bool plain = false;             ///< Whether the pair is plain (`IsPlainPair()`), so it may take `StepPair<true>()`; `false` while the entry holds no pair.
   };
   /// The decoded pairs, one beside each instruction cache entry (`DecodedPair`); every entry holds none at the start.
   std::array<DecodedPair, kInstructionCacheEntries> m_DecodedPairs{};

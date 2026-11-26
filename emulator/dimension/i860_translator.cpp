@@ -285,6 +285,7 @@ struct WriterLists {
   std::vector<A64Label> cycle_labels;                      ///< Each cycle's label.
   std::vector<std::pair<std::uint32_t, A64Label>> exits;   ///< The stubs that leave with `m_pc` at a PC.
   std::vector<std::pair<std::uint32_t, A64Label>> ends;    ///< The stubs that end an instruction's cycle in `NdI860::TranslatedCycleEnds()`.
+  std::vector<std::pair<std::uint32_t, A64Label>> finishes;  ///< The stubs that leave the block with `m_pc` at a PC after ending the last cycle in `NdI860::TranslatedCycleEnds()`, as its fall-through path does.
   std::vector<std::pair<std::size_t, A64Label>> batch_ends;  ///< Each cycle's place and the label of its batch end stub (`BlockWriter::WriteBatchEnd()`).
 };
 
@@ -308,6 +309,7 @@ public:
     m_Lists->cycle_labels.clear();
     m_Lists->exits.clear();
     m_Lists->ends.clear();
+    m_Lists->finishes.clear();
     m_Lists->batch_ends.clear();
     for (std::size_t word = 0; word < kPaddingWords; ++word) {
       m_Code->Word(0);
@@ -326,12 +328,7 @@ public:
     for (std::size_t cycle = 0; cycle < m_Cycles->size(); ++cycle) {
       WriteCycle(cycle);
     }
-    const std::uint32_t next = m_Cycles->back().next;
-    StorePc(next);
-    if (m_EndsAfter) {
-      CallCycleEnds(next);
-    }
-    m_Code->Branch(m_Epilogue);
+    Finish(m_Cycles->back().next);
     // The batch end stubs come before the exits, as each adds the exit it leaves through to `m_Exits`.
     for (const auto &[index, label] : m_Lists->batch_ends) {
       m_Code->Bind(label);
@@ -346,6 +343,10 @@ public:
       m_Code->Bind(label);
       CallCycleEnds(pc);
       m_Code->Branch(m_Epilogue);
+    }
+    for (const auto &[pc, label] : m_Lists->finishes) {
+      m_Code->Bind(label);
+      Finish(pc);
     }
     m_Code->Bind(m_Epilogue);
     Epilogue();
@@ -403,8 +404,24 @@ private:
     m_Code->CallRegister(kCallee);
   }
 
+  /**
+   * @brief Leaves the block after its last cycle with `m_pc` at `pc`, ending that cycle in
+   *        `NdI860::TranslatedCycleEnds()` where a handler of it may have changed what the block assumes (`m_EndsAfter`).
+   * @param pc The PC the next cycle begins at.
+   */
+  void Finish(std::uint32_t pc) {
+    StorePc(pc);
+    if (m_EndsAfter) {
+      CallCycleEnds(pc);
+    }
+    m_Code->Branch(m_Epilogue);
+  }
+
   /** @brief The stub that leaves the block with `m_pc` at `pc`, one for each PC. @param pc The PC. @return Its label. */
   A64Label ExitTo(std::uint32_t pc) { return StubAt(m_Lists->exits, pc); }
+
+  /** @brief The stub that leaves the block after its last cycle with `m_pc` at `pc` (`Finish()`). @param pc The PC. @return Its label. */
+  A64Label FinishAt(std::uint32_t pc) { return StubAt(m_Lists->finishes, pc); }
 
   /** @brief The stub that ends the cycle of the instruction at `pc` in `NdI860::TranslatedCycleEnds()`. @param pc The instruction. @return Its label. */
   A64Label EndAt(std::uint32_t pc) { return StubAt(m_Lists->ends, pc); }
@@ -455,7 +472,7 @@ private:
           WriteArithmetic(instruction.word);
           break;
         case Treatment::kBranch:
-          WriteBranch(instruction);
+          WriteBranch(instruction, m_EndsAfter && index + 1 == m_Cycles->size());
           break;
         case Treatment::kCall:
         case Treatment::kEnding:
@@ -583,12 +600,15 @@ private:
    * @brief Writes a branch without a delay slot out. Taken, it goes on at the block's cycle that begins at the target,
    *        or leaves the block for it; not taken, it falls through to the next cycle, which begins four above it.
    * @param slot The branch, one `TreatmentOf()` calls `Treatment::kBranch`.
+   * @param finishes Whether its cycle is the last of a block that ends after it (`m_EndsAfter`). Taken, such a branch
+   *        leaves the block as the fall-through path does (`Finish()`), as the other instruction of its cycle may have
+   *        set PSR.KNF or PSR.IM, which `NdI860::RunToBatchEnd()` looks at before a block.
    */
-  void WriteBranch(const Slot &slot) {
+  void WriteBranch(const Slot &slot, bool finishes) {
     const std::uint32_t opcode = (slot.word >> kOpcodeShift) & kOpcodeMask;
     const std::uint32_t target = BranchTarget(slot.pc, slot.word);
-    A64Label taken = ExitTo(target);
-    for (std::size_t index = 0; index < m_Cycles->size(); ++index) {
+    A64Label taken = finishes ? FinishAt(target) : ExitTo(target);
+    for (std::size_t index = 0; index < m_Cycles->size() && !finishes; ++index) {
       if (m_Cycles->at(index).start == target) {
         taken = m_Lists->cycle_labels.at(index);
         break;

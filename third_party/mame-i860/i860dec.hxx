@@ -335,7 +335,7 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 	m_DecodedPairs[index] = DecodedPair{
 		PrimaryHandler (low),
 		PrimaryHandler (high),
-		IsPlainInstruction (low) && IsPlainInstruction (high)};
+		IsPlainPair (low, high)};
 	/* A block translated over the old pair at this entry is wrong now.  */
 	m_Translator->Refilled (index);
 	return pair;
@@ -4951,39 +4951,48 @@ inline void NdI860::StepPair (std::size_t index)
 done:
 	EndCycle ();
 
-	/* Only the external interrupt sets TRAP_WAS_EXTERNAL, and a plain
-	   pair runs only in a batch with the interrupt low.  */
+	/* The plain form's caller takes the interrupt (RunToBatchEnd()).  */
 	if constexpr (!kPlainPair)
+		TakeExternalInterrupt ();
+}
+
+inline void NdI860::TakeExternalInterrupt ()
+{
+	/* Only the external interrupt sets TRAP_WAS_EXTERNAL.  */
+	if (m_ExternalInterrupt && GET_PSR_IM ())
 	{
-		if (m_ExternalInterrupt && GET_PSR_IM ())
-		{
-			SET_PSR_IN (1);
-			m_pending_trap |= TRAP_WAS_EXTERNAL;
-		}
-		if (m_pending_trap & TRAP_WAS_EXTERNAL)
-			HandleTrap (m_pc);
+		SET_PSR_IN (1);
+		m_pending_trap |= TRAP_WAS_EXTERNAL;
 	}
+	if (m_pending_trap & TRAP_WAS_EXTERNAL)
+		HandleTrap (m_pc);
 }
 
 void NdI860::RunToBatchEnd ()
 {
 	/* The same thread changes the external interrupt between calls of
 	   RunCycles() and RunBatches() (SetExternalInterrupt()), so it holds for
-	   every batch of one.  While it is asserted every pair looks at it, and
-	   no pair is plain.  */
-	const bool plain_allowed = m_UseDecodedPairs && !m_ExternalInterrupt;
+	   every batch of one.  */
+	const bool interrupt = m_ExternalInterrupt;
 	while (m_PairsRecorded < m_BatchEnd)
 	{
 		const uint32_t vaddr = m_pc & ~7U;
 		const std::size_t index = InstructionCacheIndex (vaddr);
-		if (plain_allowed && m_InstructionCacheAddress[index] == vaddr && m_DecodedPairs[index].plain
-			&& m_Dim == DualMode::None && !m_DimOp)
+		/* A plain pair leaves the floating-point instructions to their
+		   handlers, so PSR.KNF has to be clear for it, and m_FpOpSkipped
+		   is, as EndCycle() clears it.  With the interrupt asserted, PSR.IM
+		   has to be clear, so the pair takes no interrupt; it stays clear
+		   to the block's end, as only st.c and bri set it, which end their
+		   block (TreatmentOf() in i860_translator.cpp).  */
+		if (m_UseDecodedPairs && m_InstructionCacheAddress[index] == vaddr && m_DecodedPairs[index].plain
+			&& m_Dim == DualMode::None && !m_DimOp && !GET_PSR_KNF () && !(interrupt && GET_PSR_IM ()))
 		{
 			/* A translated block runs as many plain cycles as it can, and
 			   none where there is no block yet.  */
-			if (m_UseTranslation && m_Translator->Run (*this, index))
-				continue;
-			StepPair<true> (index);
+			if (!(m_UseTranslation && m_Translator->Run (*this, index)))
+				StepPair<true> (index);
+			if (interrupt)
+				TakeExternalInterrupt ();
 		}
 		else
 			StepPair<false> (index);

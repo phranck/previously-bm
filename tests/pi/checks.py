@@ -6,7 +6,8 @@ after each start of a series where one is asked for.
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
 order. network, tone, admin-password, menu-keys, restart, address, utcp,
-arm-boost, software-download and system-fetch run only where they are named:
+arm-boost, software-download, system-fetch and poweroff run only where they
+are named:
 network is for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
 saves a value of each panel of the F12 menu for a while, restart takes several
@@ -15,7 +16,8 @@ turns the admin's UTCP routes off for a while and puts the settings file back,
 arm-boost changes config.txt and starts the Pi twice, software-download fetches
 a CD image from archive.org, several hundred MB, and deletes it again, and
 system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
-from it, and deletes it again.
+from it, and deletes it again, and poweroff switches the Pi off, which
+somebody at the Pi has to switch on again by hand.
 
     network    the log since the Pi's start holding the line that says the Pi
                answers to its name and the line that says its clock is set
@@ -97,6 +99,13 @@ from it, and deletes it again.
                deleted through the test build's route, also where a step
                failed; it changes nothing where a job runs or the card has
                too little room
+    poweroff   the admin's POST /api/pi/poweroff with the NeXT at its
+               Workspace: the answer has to say that NeXTSTEP has gone and
+               the Pi switches off, the Pi has to go silent and stay so for
+               longer than a restart takes, and once somebody restored its
+               power by hand, which it waits two hours for, its log has to
+               show that the client took the answer before the kernel
+               switched the Pi off, and the Workspace has to show again
     scheduler  the yields, sleeps and waits for a set event Circle's
                scheduler took from a core other than 0 since the Pi started,
                which have to be none, with the first of them as the Pi's log
@@ -196,6 +205,7 @@ import urllib.request
 
 import events
 import pilock
+import reboot_response
 import screens
 import testloop
 
@@ -204,14 +214,14 @@ import kernel_build  # scripts/build, on the path testloop.py puts it on: a test
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "restart",
-              "address", "utcp", "arm-boost", "software-download", "system-fetch", "scheduler")
+              "address", "utcp", "arm-boost", "software-download", "system-fetch", "poweroff", "scheduler")
 # The checks that run where none is named: all but network, tone, admin-password, menu-keys, restart, address, utcp,
-# arm-boost, software-download and system-fetch. tone plays sound on the Pi, admin-password changes the admin's password
+# arm-boost, software-download, system-fetch and poweroff. tone plays sound on the Pi, admin-password changes the admin's password
 # for a while, menu-keys changes and saves a value of each panel of the F12 menu for a while, address changes the
 # settings file and starts the Pi three times, utcp turns the UTCP routes off for a while, arm-boost changes config.txt
 # and starts the Pi twice, software-download fetches a CD image of several hundred MB from archive.org, and
-# system-fetch fetches a disk system from there and starts the NeXT from it, so each runs only where somebody asks for
-# it.
+# system-fetch fetches a disk system from there and starts the NeXT from it, and poweroff switches the Pi off until its
+# power is restored by hand, so each runs only where somebody asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -416,6 +426,40 @@ RUN_WAIT_SECONDS = 30
 # How long requests_taken() waits for the emulator to take a request of the admin's, such as the disk the NeXT boots,
 # in seconds: `30`. Its next tick takes it (prvsly_next_request_drive() in emulator/previous/machine/next_machine.h).
 REQUEST_WAIT_SECONDS = 30
+
+# The poweroff check's route, a session route with no body that shuts NeXTSTEP down and then switches the Pi off
+# (kPathPiPowerOff in interface/admin-emulator/emulator_routes.cpp).
+POWER_OFF_ROUTE = "/api/pi/poweroff"
+# What that route answers once NeXTSTEP has gone and the Pi is about to switch off (EmulatorRoutes::AnswerJob()
+# there): the reason `board.on-its-way` (kReasonOnItsWay) and the action `poweroff` (kActionPowerOff in
+# interface/admin-emulator/emulator_routes.hpp) in the member `action` (kKeyAction), beside `ok` true and `running`
+# false.
+POWER_OFF_REASON = "board.on-its-way"
+POWER_OFF_ACTION = "poweroff"
+ACTION_MEMBER = "action"
+# The member of the admin's status that names the Pi's boot, a new one at every start (testloop.wait_for_new_boot()).
+BOOT_MEMBER = "boot"
+# How long the poweroff request may take to be answered, and the longest a read of it may wait, in seconds: `150`. The
+# admin answers only once NeXTSTEP has shut down, which it has up to `120` for (NextShutdown::kWaitSeconds in
+# core/next/next_shutdown.hpp), and sends nothing before.
+POWER_OFF_ANSWER_SECONDS = 150
+# How long the Pi may still answer after the poweroff answer, in seconds: `30`. The admin acts once the client has
+# closed its end (Server::Linger() in interface/admin-frame/server.cpp), and the kernel writes its log out before it
+# switches the Pi off (Kernel::PowerOff() in boards/raspberry-pi/kernel/pi_kernel.cpp).
+POWER_OFF_SILENCE_WAIT_SECONDS = 30
+# How long the Pi has to stay silent once it stopped answering, in seconds: `60`, three times the `21` s the restart
+# step of a start took on next4, next5 and next500 on 2026-11-26, so a Pi that restarted rather than switched off
+# answers within it.
+POWER_OFF_SILENT_SECONDS = 60
+# How long the poweroff check waits for the Pi's power to be restored by hand, in seconds: `7200`, two hours, since
+# that is done whenever somebody comes by the Pi: the Pi 4 B's plug pulled and plugged again (docs/PI4.md), the Pi 5's
+# or Pi 500's power button or key pressed (docs/PI5.md).
+POWER_RESTORE_WAIT_SECONDS = 7200
+# What the poweroff check asks of whoever comes by the Pi, with the Pi's name.
+POWER_RESTORE_REQUEST_FORMAT = ("%s is switched off: restore its power by hand, a Pi 4 B's plug pulled and plugged "
+                                "again, a Pi 5's or Pi 500's power button or key pressed")
+# The kernel's line just before it switches the Pi off (Kernel::PowerOff() in boards/raspberry-pi/kernel/pi_kernel.cpp).
+POWERING_OFF_MESSAGE = "Powering off"
 # How long the menu and tone checks wait for the F12 menu to show and to close, in seconds: `120`.
 MENU_WAIT_SECONDS = 120
 # The Escapes that close the F12 menu wherever F12 opened it: `2`, the first from a panel to the menu and the second
@@ -2261,6 +2305,109 @@ def check_restart(host, who):
         panel, off, start)
 
 
+def accepted_power_off(body):
+    """Whether BODY, the poweroff route's answer (POWER_OFF_ROUTE), says that NeXTSTEP has gone and the Pi switches
+    off now: `ok` true, POWER_OFF_REASON, POWER_OFF_ACTION, and the NeXT no longer running. An answer that is no JSON
+    object is not."""
+    try:
+        answer = json.loads(body)
+    except (ValueError, TypeError):
+        return False
+    return (isinstance(answer, dict) and answer.get(OK_MEMBER) is True
+            and answer.get(REASON_MEMBER) == POWER_OFF_REASON and answer.get(ACTION_MEMBER) == POWER_OFF_ACTION
+            and answer.get(RUNNING_MEMBER) is False)
+
+
+def wait_until_silent(host):
+    """Waits until HOST no longer answers its status (testloop.status_once()), asked every testloop.STATUS_POLL_SECONDS,
+    and returns the seconds it took. Raises CheckFailed where it still answers POWER_OFF_SILENCE_WAIT_SECONDS on."""
+    started = time.monotonic()
+    deadline = started + POWER_OFF_SILENCE_WAIT_SECONDS
+    while testloop.status_once(host) is not None:
+        if time.monotonic() >= deadline:
+            raise CheckFailed("%s still answered %d s after it said it switches off"
+                              % (host, POWER_OFF_SILENCE_WAIT_SECONDS))
+        time.sleep(testloop.STATUS_POLL_SECONDS)
+    return time.monotonic() - started
+
+
+def require_silence(host):
+    """Raises CheckFailed where HOST answers its status (testloop.status_once()) within POWER_OFF_SILENT_SECONDS, asked
+    every testloop.STATUS_POLL_SECONDS, as a Pi that restarted rather than switched off does, naming the boot it
+    answers with."""
+    started = time.monotonic()
+    deadline = started + POWER_OFF_SILENT_SECONDS
+    while time.monotonic() < deadline:
+        answer = testloop.status_once(host)
+        if answer is not None:
+            raise CheckFailed("%s answered again %d s after it went silent, with boot %s, so it did not stay off"
+                              % (host, time.monotonic() - started, answer.get(BOOT_MEMBER)))
+        time.sleep(testloop.STATUS_POLL_SECONDS)
+
+
+def wait_for_power_restored(host, boot_before):
+    """Waits until HOST answers with a boot other than BOOT_BEFORE once its power was restored by hand, asked every
+    testloop.STATUS_POLL_SECONDS (testloop.status_once()), and returns the seconds it took. Notes what is asked of
+    whoever comes by the Pi first (POWER_RESTORE_REQUEST_FORMAT). Raises CheckFailed where it does not answer within
+    POWER_RESTORE_WAIT_SECONDS, and where it answers with BOOT_BEFORE, as a Pi that never switched off would."""
+    note(POWER_RESTORE_REQUEST_FORMAT % host)
+    started = time.monotonic()
+    deadline = started + POWER_RESTORE_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        answer = testloop.status_once(host)
+        if answer is not None:
+            if answer.get(BOOT_MEMBER) == boot_before:
+                raise CheckFailed("%s answered with the boot it had before it switched off" % host)
+            return time.monotonic() - started
+        time.sleep(testloop.STATUS_POLL_SECONDS)
+    raise CheckFailed("%s did not answer within %d s of being switched off; its power was not restored"
+                      % (host, POWER_RESTORE_WAIT_SECONDS))
+
+
+def require_answer_before_power_off(host):
+    """Raises CheckFailed unless HOST's log (testloop.read_log()) shows, between the last poweroff request
+    (POWER_OFF_ROUTE) and the start after it, the server's line that the client took the whole answer and closed its
+    end before the kernel's POWERING_OFF_MESSAGE (reboot_response.reset_timeline()), and no other line of the kernel's
+    in its place. The failure quotes the request's segment of the log."""
+    timeline = reboot_response.reset_timeline(testloop.read_log(host), reboot_response.server_lines(),
+                                              POWER_OFF_ROUTE, POWERING_OFF_MESSAGE)
+    if not timeline["response_before_reset"]:
+        raise CheckFailed("the log of %s does not show the answer taken before %r: %s"
+                          % (host, POWERING_OFF_MESSAGE, " | ".join(timeline["segment"]) or "no poweroff request"))
+
+
+def check_poweroff(host, who):
+    """The admin's poweroff route (POWER_OFF_ROUTE) with the NeXT at its Workspace: the answer, which has to say that
+    NeXTSTEP has gone and the Pi switches off now (accepted_power_off()), the Pi then silent (wait_until_silent()) and
+    staying so for longer than a restart takes (require_silence()), its power restored by hand
+    (wait_for_power_restored()), its log, which has to show the answer taken before the kernel switched the Pi off
+    (require_answer_before_power_off()), and the Workspace again (wait_for_workspace()). Every wait keeps WHO's lease.
+
+    Raises CheckFailed before the request where the structured state does not say the NeXT runs with its Workspace
+    (workspace_shown()), and where any step does not hold."""
+    if not workspace_shown(testloop.system_state(host)):
+        raise CheckFailed("the Workspace is not on the screen")
+    boot_before = testloop.status(host).get(BOOT_MEMBER)
+    sent = time.monotonic()
+    body = testloop.request(host, POWER_OFF_ROUTE, b"", "POST", timeout=POWER_OFF_ANSWER_SECONDS, repeatable=False,
+                            answer_seconds=POWER_OFF_ANSWER_SECONDS)
+    answered = time.monotonic() - sent
+    if not accepted_power_off(body):
+        raise CheckFailed("the poweroff answer does not say the Pi switches off: %s"
+                          % body.decode("utf-8", "replace"))
+    with lease_kept(host, who):
+        silent = wait_until_silent(host)
+        require_silence(host)
+        restored = wait_for_power_restored(host, boot_before)
+    require_answer_before_power_off(host)
+    started = time.monotonic()
+    wait_for_workspace(host, who)
+    return ("answered after %d s with NeXTSTEP shut down, silent %d s later and for %d s on, power restored by hand "
+            "%d s after that, the log shows the answer taken before %r, Workspace %d s after the Pi answered again"
+            % (answered, silent, POWER_OFF_SILENT_SECONDS, restored, POWERING_OFF_MESSAGE,
+               time.monotonic() - started))
+
+
 def with_setting(text, key, value):
     """TEXT, the bytes of the settings file (SETTINGS_ROUTE), with KEY set to VALUE: every line that sets KEY left out,
     as ReadSettingsFile() in core/settings/settings_table.cpp reads a line, its key without the spaces and tabs around
@@ -3323,7 +3470,7 @@ CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "t
 # where they fail (run_check()).
 SESSION_CHECKS = {"restart": check_restart, "address": check_address, "utcp": check_utcp,
                   "arm-boost": check_arm_boost, "software-download": check_software_download,
-                  "system-fetch": check_system_fetch}
+                  "system-fetch": check_system_fetch, "poweroff": check_poweroff}
 
 
 def chosen_checks(names):

@@ -133,6 +133,10 @@ STREAM_REFUSED_STATUS = 404
 STREAM_REFUSED_BODY = '{"ok":false,"reason":"request.not-found"}'
 # A bound for the kernel's upload below any time it can take, so even the stand-in's instant upload is too slow: `-1`.
 EVERY_UPLOAD_IS_SLOW = -1
+# The size in bytes of a test kernel whose upload takes longer than UPLOAD_SECONDS_MIN on next5: `9908520`.
+LARGE_KERNEL_BYTES = 9908520
+# The seconds an upload of LARGE_KERNEL_BYTES took on next5, more than UPLOAD_SECONDS_MIN and within its limit: `17`.
+LARGE_KERNEL_UPLOAD_SECONDS = 17
 # A tone's length below any time a picture can take, so even the stand-in's instant picture comes too late: `-1`.
 EVERY_PICTURE_IS_LATE = -1
 
@@ -2272,15 +2276,31 @@ class KernelTest(QuickWaits):
 
     def test_a_slow_upload_fails_the_series_after_the_line_of_its_start(self):
         self.restart({"commit": KERNEL_COMMIT})
-        with unittest.mock.patch.object(checks, "UPLOAD_SECONDS_MAX", EVERY_UPLOAD_IS_SLOW):
+        with unittest.mock.patch.object(checks, "upload_seconds_max", return_value=EVERY_UPLOAD_IS_SLOW):
             returned, checked, printed, errors = self.run_main(checks.KERNEL_OPTION, self.kernel(LOADED_KERNEL),
                                                                checks.STARTS_OPTION, "2", "cores")
         self.assertEqual(returned, checks.EXIT_FAILED)
         self.assertEqual(checked, [])
         self.assertEqual(self.calls, ["power_off", "put", ("restart", KERNEL_COMMIT), "workspace", "quiet"])
         self.assertIn(checks.STEP_UPLOAD, printed)
-        self.assertIn("more than the %d s an upload may take" % EVERY_UPLOAD_IS_SLOW, errors)
+        self.assertIn("more than the %d s an upload of its size may take" % EVERY_UPLOAD_IS_SLOW, errors)
         self.assertIn("no check ran", errors)
+
+    def test_the_upload_limit_grows_with_the_kernel_s_size_and_never_falls_below_its_floor(self):
+        small, large = self.kernel(LOADED_KERNEL), self.kernel("large.img")
+        with open(large, "ab") as large_file:
+            large_file.truncate(LARGE_KERNEL_BYTES)
+        self.assertEqual(checks.upload_seconds_max(small), checks.UPLOAD_SECONDS_MIN)
+        self.assertEqual(checks.upload_seconds_max(large),
+                         math.ceil(LARGE_KERNEL_BYTES / checks.UPLOAD_BYTES_PER_SECOND_MIN))
+
+    def test_a_large_kernel_whose_upload_takes_longer_than_the_floor_is_not_a_failure(self):
+        large = self.kernel(LOADED_KERNEL)
+        with open(large, "ab") as large_file:
+            large_file.truncate(LARGE_KERNEL_BYTES)
+        checks.require_quick_upload(PI, large, [(checks.STEP_UPLOAD, LARGE_KERNEL_UPLOAD_SECONDS)])
+        with self.assertRaises(checks.CheckFailed):
+            checks.require_quick_upload(PI, large, [(checks.STEP_UPLOAD, checks.upload_seconds_max(large) + 1)])
 
     def step_names(self, line):
         """The names of the steps a start's LINE gives the seconds of, in their order."""

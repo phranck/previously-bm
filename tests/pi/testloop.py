@@ -148,6 +148,10 @@ ENTRY_RESTART_NEXT = 8
 # Show Address at Start and UTCP, `3`. Return in New Password goes on to Repeat
 # Password, and one Tab from there to Set Password....
 TABS_TO_NEW_PASSWORD = 3
+# The Tabs from the Administration panel's first control to its switch UTCP,
+# in the same order: past Activate Web UI and Show Address at Start, `2`.
+# Space there turns the switch, which takes effect at once.
+TABS_TO_UTCP = 2
 # The Tabs from the Network panel's first control, its connection, to its
 # entry Name, in the order Tab walks the panel's controls (FocusableOf() in
 # interface/f12/menu_input.cpp, kNetworkGroups in

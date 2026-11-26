@@ -13,6 +13,7 @@
 #include "core/profiler/recording.hpp"
 #include "core/profiler/recording_bytes.hpp"
 #include "core/settings/settings.h"
+#include "core/settings/utcp_open.hpp"
 #include "core/testing/check.hpp"
 #include "emulator/previous/machine/next_machine.h"
 #include "emulator/previous/machine/next_settings.hpp"
@@ -76,9 +77,6 @@ constexpr std::string_view kSessionCookie = "previously_session";
 constexpr std::array<std::string_view, 9> kSseTemplateMembers{"call_template_type", "url", "event_type", "reconnect", "retry_timeout", "auth", "headers", "body_field", "header_fields"};
 /// The OpenAPI parameter every POST operation names the admin's Origin with, once per POST.
 constexpr std::string_view kOpenApiOriginParameter = R"("name":"Origin","in":"header","required":true,"schema":{"type":"string","enum":["${PRVSLY_ADMIN_ORIGIN}"]})";
-
-/** @brief Whether the `utcp` setting is on; `true` by default. */
-bool s_UtcpEnabled = true;
 
 /** @brief Which build of the admin a rig stands for. */
 enum class Build : std::uint8_t {
@@ -360,7 +358,7 @@ struct CatalogRig {
    * @param build The build the rig stands for; a test build by default.
    */
   explicit CatalogRig(Build build = Build::kTest) {
-    s_UtcpEnabled = true;
+    prvsly::SetUtcpOpen(true);
     const std::span<Routes *const> given = build == Build::kTest ? std::span<Routes *const>(sets) : std::span<Routes *const>(sets).first(sets.size() - 1);
     // The frame `catalog` refers to is replaced in its place, so the catalog asks the one made here.
     rig.frame.emplace(rig.platform, &rig.password, rig.sessions, rig.attempts, given);
@@ -467,7 +465,8 @@ void TestAccessAndAvailability() {
   body.declared_length = std::to_string(prvsly::admin::kBodyBytesMax + 1);
   Check(rig.Send(body).reply.status == 413, kName, "an oversized input is refused");
   Check(rig.Send(RigPost(kUtcpPath, {}, rig.session)).reply.status == 404, kName, "discovery does not accept POST");
-  s_UtcpEnabled = false;
+  // The setting itself stays on (`prvsly_setting_text()` below), so only the switch closes the routes.
+  prvsly::SetUtcpOpen(false);
   Check(rig.Get(kUtcpPath).reply.status == 403, kName, "utcp=0 closes UTCP discovery");
   Check(rig.Get(kOpenApiPath).reply.status == 403, kName, "utcp=0 closes OpenAPI discovery");
   Check(rig.Get("/api/health").reply.status == 200, kName, "utcp=0 leaves the existing admin available");
@@ -730,14 +729,17 @@ void TestOpenApiCatalog() {
 }  // namespace
 
 /**
- * @brief Reads the UTCP switch and leaves every other setting at its fallback.
+ * @brief Stands in for the settings the F12 menu rewrites on the emulator's
+ *        core: `utcp` stays on whatever the switch says, so a route that read
+ *        the setting instead of `prvsly::UtcpOpen()` would answer while the
+ *        switch is closed.
  *
  * @param name The setting key.
  * @param fallback The fallback.
- * @return The mock value.
+ * @return `PRVSLY_SWITCH_ON` for `utcp`; @p fallback for every other key.
  */
 extern "C" const char *prvsly_setting_text(const char *name, const char *fallback) {
-  return std::string_view{name} == "utcp" ? (s_UtcpEnabled ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF) : fallback;
+  return std::string_view{name} == PRVSLY_SETTING_UTCP ? PRVSLY_SWITCH_ON : fallback;
 }
 
 namespace prvsly::machine {

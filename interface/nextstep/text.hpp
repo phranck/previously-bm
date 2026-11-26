@@ -36,23 +36,15 @@ enum class Weight {
   Bold,     ///< `texgyreheros-bold.otf`: titles, menu headers, the current entry.
 };
 
-/** @brief The two families the kit sets text in. */
-enum class Family {
-  Sans,  ///< TeX Gyre Heros, `--font`: the interface's text; the default.
-  Mono,  ///< Inconsolata, `--mono`: a text field's words, in its Regular whatever the weight, the one the menu carries.
-};
-
 /** @brief How text is set. */
 struct TextStyle {
-  /// Its weight; `Weight::Regular` by default. `Family::Mono` has Regular only.
+  /// Its weight; `Weight::Regular` by default.
   Weight weight = Weight::Regular;
   /// Its size in pixels to the em, as a CSS `font-size`, from `1` up;
   /// `kit::kTextSize`, `12`, by default. `0` or less draws nothing.
   int size = kit::kTextSize;
   /// Its color, `0xRRGGBB`; `kit::kBlack` by default.
   std::uint32_t color = kit::kBlack;
-  /// Its family; `Family::Sans` by default.
-  Family family = Family::Sans;
 };
 
 /** @brief Where a text's baseline begins. */

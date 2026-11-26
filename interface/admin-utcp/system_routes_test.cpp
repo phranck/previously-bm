@@ -12,6 +12,7 @@
 #include "core/next/next_images.hpp"
 #include "core/next/next_screen.hpp"
 #include "core/settings/settings.h"
+#include "core/settings/utcp_open.hpp"
 #include "emulator/dimension/i860_faults.hpp"
 
 #include "host/settings.h"
@@ -239,8 +240,6 @@ struct RequestLog {
 
 /// The request log shared by the C mocks.
 RequestLog s_Requests;
-/// Whether the `utcp` setting is on; `true` by default.
-bool s_UtcpEnabled = true;
 
 /**
  * @brief The image path used by the test drive.
@@ -284,7 +283,7 @@ prvsly::machine::SettingsReading TestSettings() { return {.next = {.start_from =
  */
 void ResetRequests() {
   s_Requests = {};
-  s_UtcpEnabled = true;
+  prvsly::SetUtcpOpen(true);
   prvsly::machine::PublishSettings(TestSettings());
   prvsly::machine::SetMenuShown(false);
 }
@@ -866,7 +865,8 @@ void TestDimension() {
  */
 void TestAvailability() {
   SystemRig rig;
-  s_UtcpEnabled = false;
+  // The setting itself stays on (`prvsly_setting_text()` below), so only the switch closes the routes.
+  prvsly::SetUtcpOpen(false);
   Check(rig.Get(kStatePath).reply.status == 403, kName, "utcp=0 closes the state route");
   Check(rig.Post(kStartPath).reply.status == 403, kName, "utcp=0 closes actions before they run");
   Check(rig.Post(kConnectionPath, R"({"slot":7,"connected":false})").reply.status == 403, kName, "utcp=0 closes the connection action");
@@ -874,7 +874,7 @@ void TestAvailability() {
   Check(rig.Post(kBlankFloppyPath, R"({"bytes":"1474560"})").reply.status == 403, kName, "utcp=0 closes blank floppy creation");
   Check(s_Requests.start_from.empty() && s_Requests.connections.empty() && s_Requests.ejects.empty() && s_Requests.blank_floppies.empty(), kName,
         "no action runs while UTCP is disabled");
-  s_UtcpEnabled = true;
+  prvsly::SetUtcpOpen(true);
   rig.platform.SetTestBuild(false);
   Check(rig.Get(kStatePath).reply.status == 200 && rig.Post(kRestartPath).reply.status == 200 && s_Requests.restarts == 1, kName,
         "a release keeps native state and restart available");
@@ -1181,7 +1181,7 @@ void TestTheEventStreamNeedsASession() {
 /** @brief The `utcp` setting switched off closes the stream with the other native routes. */
 void TestUtcpOffClosesTheEventStream() {
   SystemRig rig;
-  s_UtcpEnabled = false;
+  prvsly::SetUtcpOpen(false);
   const RigSent refused = OpenEvents(rig);
   Check(refused.stream == nullptr && refused.reply.status == 403 && prvsly::admin::TextOf(refused.reply.body, "reason") == "utcp.unavailable", kStreamName,
         "utcp=0 refuses the stream");
@@ -1232,15 +1232,17 @@ void TestAThirdEventStreamIsRefused() {
 }  // namespace
 
 /**
- * @brief Reads the UTCP switch and leaves every other setting at its fallback.
+ * @brief Stands in for the settings the F12 menu rewrites on the emulator's
+ *        core: `utcp` stays on whatever the switch says, so a route that read
+ *        the setting instead of `prvsly::UtcpOpen()` would answer while the
+ *        switch is closed.
  *
  * @param name The setting key.
- *
  * @param fallback The fallback.
- * @return The mock value.
+ * @return `PRVSLY_SWITCH_ON` for `utcp`; @p fallback for every other key.
  */
 extern "C" const char *prvsly_setting_text(const char *name, const char *fallback) {
-  return std::string_view{name} == "utcp" ? (s_UtcpEnabled ? PRVSLY_SWITCH_ON : PRVSLY_SWITCH_OFF) : fallback;
+  return std::string_view{name} == PRVSLY_SETTING_UTCP ? PRVSLY_SWITCH_ON : fallback;
 }
 
 namespace prvsly::machine {

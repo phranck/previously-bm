@@ -71,7 +71,6 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <span>
@@ -116,10 +115,6 @@ constexpr unsigned kNoAdminPort = 0;
 constexpr std::size_t kClaimCodeBytes = 16;
 /// How often the claim code is shown again while the admin has no password: every `20.0` seconds, so somebody who looks at the screen a little later still finds it; a notification stays `3` s.
 constexpr double kClaimCodeRepeatSeconds = 20.0;
-/// Where Previous would keep its files: `"HOME"`, the environment variable
-/// set to the `root` setting's folder before Previous starts, which
-/// Previous takes as its home folder (`Paths_InitHomeDirs` in `paths.c`).
-constexpr const char *kHomeVariable = "HOME";
 /// Previous's settings, in the `root` setting's folder: `"previous.cfg"`.
 constexpr const char *kConfigName = "previous.cfg";
 /// What the log hears where no drive holds the disk the NeXT is set to start
@@ -787,8 +782,6 @@ void prvsly_next_main() {
   }
   MeasureRefreshRate();
   prvsly_next_sound_open();
-  // Previous's home folder, where it would keep its files, is the card.
-  setenv(kHomeVariable, prvsly_next_card_root(), 1);
   prvsly_next_card_path(s_Front.config.data(), static_cast<unsigned>(s_Front.config.size()), "", kConfigName);
   const double now = prvsly_time();
   s_Front.frames.Start(now);

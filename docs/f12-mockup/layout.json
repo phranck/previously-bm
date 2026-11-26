@@ -529,6 +529,18 @@
        208,
        15
       ]
+     ],
+     "words": [
+      "SCSI Disk 0",
+      "SCSI Disk 1",
+      "SCSI Disk 2",
+      "SCSI Disk 3",
+      "SCSI Disk 4",
+      "SCSI Disk 5",
+      "SCSI Disk 6",
+      "Optical Drive 0",
+      "Optical Drive 1",
+      "Floppy Drive"
      ]
     },
     {
@@ -891,7 +903,22 @@
       204,
       30
      ],
-     "key": "Memory"
+     "key": "Memory",
+     "text": "MB",
+     "words": [
+      "8 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB",
+      "128 MB"
+     ],
+     "ticks": [
+      "8",
+      "16",
+      "32",
+      "64",
+      "128"
+     ]
     },
     {
      "kind": "figure",
@@ -939,7 +966,22 @@
       204,
       30
      ],
-     "key": "MouseSpeed"
+     "key": "MouseSpeed",
+     "text": "Mouse",
+     "words": [
+      "Slowest",
+      "Slow",
+      "Normal",
+      "Fast",
+      "Fastest"
+     ],
+     "ticks": [
+      "",
+      "",
+      "",
+      "",
+      ""
+     ]
     },
     {
      "kind": "figure",
@@ -1261,7 +1303,32 @@
       216,
       30
      ],
-     "key": "BootScreenSeconds"
+     "key": "BootScreenSeconds",
+     "text": "Duration",
+     "words": [
+      "1 s",
+      "2 s",
+      "3 s",
+      "4 s",
+      "5 s",
+      "6 s",
+      "7 s",
+      "8 s",
+      "9 s",
+      "10 s"
+     ],
+     "ticks": [
+      "1",
+      "",
+      "",
+      "",
+      "5",
+      "",
+      "",
+      "",
+      "",
+      "10"
+     ]
     },
     {
      "kind": "figure",
@@ -1320,7 +1387,22 @@
       324,
       30
      ],
-     "key": "PictureSize"
+     "key": "PictureSize",
+     "text": "%",
+     "words": [
+      "80 %",
+      "85 %",
+      "90 %",
+      "95 %",
+      "100 %"
+     ],
+     "ticks": [
+      "80",
+      "85",
+      "90",
+      "95",
+      "100"
+     ]
     },
     {
      "kind": "figure",
@@ -1429,7 +1511,34 @@
       324,
       30
      ],
-     "key": "Volume"
+     "key": "Volume",
+     "text": "%",
+     "words": [
+      "Off",
+      "10 %",
+      "20 %",
+      "30 %",
+      "40 %",
+      "50 %",
+      "60 %",
+      "70 %",
+      "80 %",
+      "90 %",
+      "100 %"
+     ],
+     "ticks": [
+      "0",
+      "",
+      "",
+      "",
+      "",
+      "50",
+      "",
+      "",
+      "",
+      "",
+      "100"
+     ]
     },
     {
      "kind": "figure",
@@ -1563,7 +1672,7 @@
     164,
     8,
     628,
-    275
+    280
    ],
    "title": "Network",
    "parts": [
@@ -1644,7 +1753,7 @@
       173,
       159,
       200,
-      91
+      96
      ],
      "text": "Time",
      "key": "",
@@ -1682,7 +1791,7 @@
       383,
       65,
       400,
-      185
+      190
      ],
      "text": "Wi-Fi",
      "key": "",
@@ -1733,13 +1842,19 @@
        354,
        15
       ]
+     ],
+     "words": [
+      "Brandstätter",
+      "Bodensee-Gast",
+      "Pfänder 5G",
+      "FRITZ!Box 7590"
      ]
     },
     {
      "kind": "row-label",
      "box": [
       395,
-      190,
+      192.5,
       56.516,
       16
      ],
@@ -1751,7 +1866,7 @@
       459.516,
       188,
       191.828,
-      20
+      25
      ],
      "key": "WifiName",
      "text": ""
@@ -1760,7 +1875,7 @@
      "kind": "row-label",
      "box": [
       659.344,
-      190,
+      192.5,
       46.297,
       16
      ],
@@ -1772,7 +1887,7 @@
       713.641,
       188,
       57.359,
-      20
+      25
      ],
      "key": "WifiCountry",
      "text": ""
@@ -1781,7 +1896,7 @@
      "kind": "row-label",
      "box": [
       395,
-      217.5,
+      222.5,
       56.516,
       16
      ],
@@ -1791,9 +1906,9 @@
      "kind": "entry",
      "box": [
       459.516,
-      215.5,
+      218,
       191.828,
-      20
+      25
      ],
      "key": "WifiPassword",
      "text": ""
@@ -1802,7 +1917,7 @@
      "kind": "button",
      "box": [
       713.641,
-      213,
+      218,
       57.359,
       25
      ],
@@ -1813,7 +1928,7 @@
      "kind": "note",
      "box": [
       173,
-      258,
+      263,
       610,
       16
      ],
@@ -1827,7 +1942,7 @@
     164,
     8,
     628,
-    190
+    200
    ],
    "title": "Administration",
    "parts": [
@@ -1837,7 +1952,7 @@
       173,
       39,
       200,
-      126
+      136
      ],
      "text": "Remote Control",
      "key": "",
@@ -1887,7 +2002,7 @@
       383,
       39,
       400,
-      126
+      136
      ],
      "text": "Admin Password",
      "key": "",
@@ -1902,7 +2017,7 @@
      "kind": "row-label",
      "box": [
       395,
-      59,
+      61.5,
       99.859,
       16
      ],
@@ -1914,7 +2029,7 @@
       502.859,
       57,
       268.141,
-      20
+      25
      ],
      "key": "AdminPassword",
      "text": ""
@@ -1923,7 +2038,7 @@
      "kind": "note",
      "box": [
       502.859,
-      82,
+      87,
       268.141,
       16
      ],
@@ -1934,7 +2049,7 @@
      "kind": "row-label",
      "box": [
       395,
-      105,
+      112.5,
       99.859,
       16
      ],
@@ -1944,9 +2059,9 @@
      "kind": "entry",
      "box": [
       502.859,
-      103,
+      108,
       268.141,
-      20
+      25
      ],
      "key": "AdminPasswordAgain",
      "text": ""
@@ -1955,7 +2070,7 @@
      "kind": "button",
      "box": [
       657.563,
-      128,
+      138,
       113.438,
       25
      ],
@@ -1966,7 +2081,7 @@
      "kind": "note",
      "box": [
       173,
-      173,
+      183,
       610,
       16
      ],
@@ -2060,6 +2175,18 @@
        208,
        15
       ]
+     ],
+     "words": [
+      "SCSI Disk 0",
+      "SCSI Disk 1",
+      "SCSI Disk 2",
+      "SCSI Disk 3",
+      "SCSI Disk 4",
+      "SCSI Disk 5",
+      "SCSI Disk 6",
+      "Optical Drive 0",
+      "Optical Drive 1",
+      "Floppy Drive"
      ]
     },
     {
@@ -2378,7 +2505,22 @@
       204,
       30
      ],
-     "key": "Memory"
+     "key": "Memory",
+     "text": "MB",
+     "words": [
+      "8 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB",
+      "128 MB"
+     ],
+     "ticks": [
+      "8",
+      "16",
+      "32",
+      "64",
+      "128"
+     ]
     },
     {
      "kind": "figure",
@@ -2426,7 +2568,22 @@
       204,
       30
      ],
-     "key": "MouseSpeed"
+     "key": "MouseSpeed",
+     "text": "Mouse",
+     "words": [
+      "Slowest",
+      "Slow",
+      "Normal",
+      "Fast",
+      "Fastest"
+     ],
+     "ticks": [
+      "",
+      "",
+      "",
+      "",
+      ""
+     ]
     },
     {
      "kind": "figure",
@@ -2734,7 +2891,20 @@
       216,
       30
      ],
-     "key": "DimensionMemory"
+     "key": "DimensionMemory",
+     "text": "MB",
+     "words": [
+      "4 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB"
+     ],
+     "ticks": [
+      "4",
+      "16",
+      "32",
+      "64"
+     ]
     },
     {
      "kind": "figure",
@@ -2815,7 +2985,22 @@
       204,
       30
      ],
-     "key": "Memory"
+     "key": "Memory",
+     "text": "MB",
+     "words": [
+      "8 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB",
+      "128 MB"
+     ],
+     "ticks": [
+      "8",
+      "16",
+      "32",
+      "64",
+      "128"
+     ]
     },
     {
      "kind": "figure",
@@ -2863,7 +3048,22 @@
       204,
       30
      ],
-     "key": "MouseSpeed"
+     "key": "MouseSpeed",
+     "text": "Mouse",
+     "words": [
+      "Slowest",
+      "Slow",
+      "Normal",
+      "Fast",
+      "Fastest"
+     ],
+     "ticks": [
+      "",
+      "",
+      "",
+      "",
+      ""
+     ]
     },
     {
      "kind": "figure",
@@ -3171,7 +3371,20 @@
       216,
       30
      ],
-     "key": "DimensionMemory"
+     "key": "DimensionMemory",
+     "text": "MB",
+     "words": [
+      "4 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB"
+     ],
+     "ticks": [
+      "4",
+      "16",
+      "32",
+      "64"
+     ]
     },
     {
      "kind": "figure",
@@ -3252,7 +3465,22 @@
       204,
       30
      ],
-     "key": "Memory"
+     "key": "Memory",
+     "text": "MB",
+     "words": [
+      "8 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB",
+      "128 MB"
+     ],
+     "ticks": [
+      "8",
+      "16",
+      "32",
+      "64",
+      "128"
+     ]
     },
     {
      "kind": "figure",
@@ -3300,7 +3528,22 @@
       204,
       30
      ],
-     "key": "MouseSpeed"
+     "key": "MouseSpeed",
+     "text": "Mouse",
+     "words": [
+      "Slowest",
+      "Slow",
+      "Normal",
+      "Fast",
+      "Fastest"
+     ],
+     "ticks": [
+      "",
+      "",
+      "",
+      "",
+      ""
+     ]
     },
     {
      "kind": "figure",
@@ -3632,7 +3875,22 @@
       204,
       30
      ],
-     "key": "Memory"
+     "key": "Memory",
+     "text": "MB",
+     "words": [
+      "8 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB",
+      "128 MB"
+     ],
+     "ticks": [
+      "8",
+      "16",
+      "32",
+      "64",
+      "128"
+     ]
     },
     {
      "kind": "figure",
@@ -3680,7 +3938,22 @@
       204,
       30
      ],
-     "key": "MouseSpeed"
+     "key": "MouseSpeed",
+     "text": "Mouse",
+     "words": [
+      "Slowest",
+      "Slow",
+      "Normal",
+      "Fast",
+      "Fastest"
+     ],
+     "ticks": [
+      "",
+      "",
+      "",
+      "",
+      ""
+     ]
     },
     {
      "kind": "figure",
@@ -4001,7 +4274,22 @@
       204,
       30
      ],
-     "key": "Memory"
+     "key": "Memory",
+     "text": "MB",
+     "words": [
+      "8 MB",
+      "16 MB",
+      "32 MB",
+      "64 MB",
+      "128 MB"
+     ],
+     "ticks": [
+      "8",
+      "16",
+      "32",
+      "64",
+      "128"
+     ]
     },
     {
      "kind": "figure",
@@ -4049,7 +4337,22 @@
       204,
       30
      ],
-     "key": "MouseSpeed"
+     "key": "MouseSpeed",
+     "text": "Mouse",
+     "words": [
+      "Slowest",
+      "Slow",
+      "Normal",
+      "Fast",
+      "Fastest"
+     ],
+     "ticks": [
+      "",
+      "",
+      "",
+      "",
+      ""
+     ]
     },
     {
      "kind": "figure",
@@ -4241,6 +4544,20 @@
     146,
     20
    ]
+  ],
+  "words": [
+   "Info...",
+   "Disks...",
+   "Machine...",
+   "Startup...",
+   "Display...",
+   "Sound...",
+   "Network...",
+   "Administration...",
+   "Restart NeXT",
+   "Restart Previously",
+   "Power Off",
+   "Hide"
   ]
  },
  "questions": {
@@ -4836,6 +5153,17 @@
        378,
        15
       ]
+     ],
+     "words": [
+      "105 MB",
+      "250 MB",
+      "330 MB",
+      "340 MB, for NeXTSTEP before 2.0",
+      "400 MB",
+      "660 MB",
+      "660 MB, for NeXTSTEP before 2.0",
+      "1.4 GB",
+      "2.8 GB"
      ]
     },
     {
@@ -4932,6 +5260,9 @@
        378,
        15
       ]
+     ],
+     "words": [
+      "Rev_3.3_v74.BIN"
      ]
     },
     {

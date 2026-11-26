@@ -5,14 +5,15 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, tone, admin-password, restart, address, wifi, arm-boost,
+order. network, tone, admin-password, restart, address, utcp, wifi, arm-boost,
 software-download and system-fetch run only where they are named: network is
 for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, restart takes several
-minutes, address changes the settings file and starts the Pi three times, wifi
-joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost
-changes config.txt and starts the Pi twice, software-download fetches a CD
-image from archive.org, several hundred MB, and deletes it again, and
+minutes, address changes the settings file and starts the Pi three times, utcp
+turns the admin's UTCP routes off for a while and puts the settings file back,
+wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice,
+arm-boost changes config.txt and starts the Pi twice, software-download fetches
+a CD image from archive.org, several hundred MB, and deletes it again, and
 system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
 from it, and deletes it again.
 
@@ -53,6 +54,12 @@ from it, and deletes it again.
                notification, with admin_address=0 it posts none; the Pi's own
                settings file is then put back and the Pi started again, also
                where a step failed; it needs a Pi whose admin has a password
+    utcp       the F12 menu's Administration panel's switch UTCP, turned off
+               and on again while the menu shows: with it off the structured
+               state is refused with utcp.unavailable and the setup still
+               answers, with it on the structured state answers again; the
+               Pi's own settings file is then put back, and the Pi started
+               again only where a step failed
     wifi       the F12 menu's Network panel: Connection Wi-Fi chosen and the
                network ~/.secrets names typed into Name and Password (SSID and
                WIFI_PW), with Country left as the Pi has it, the Wi-Fi file
@@ -195,13 +202,13 @@ import kernel_build  # scripts/build, on the path testloop.py puts it on: a test
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "drag", "load", "window", "restart", "address",
-              "wifi", "arm-boost", "software-download", "system-fetch", "scheduler")
-# The checks that run where none is named: all but network, tone, admin-password, restart, address, wifi, arm-boost,
-# software-download and system-fetch. tone plays sound on the Pi, admin-password changes the admin's password for a
-# while, address changes the settings file and starts the Pi three times, wifi joins the Wi-Fi network ~/.secrets names
-# and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice, software-download fetches a CD image of several
-# hundred MB from archive.org, and system-fetch fetches a disk system from there and starts the NeXT from it, so each
-# runs only where somebody asks for it.
+              "utcp", "wifi", "arm-boost", "software-download", "system-fetch", "scheduler")
+# The checks that run where none is named: all but network, tone, admin-password, restart, address, utcp, wifi,
+# arm-boost, software-download and system-fetch. tone plays sound on the Pi, admin-password changes the admin's password
+# for a while, address changes the settings file and starts the Pi three times, utcp turns the UTCP routes off for a
+# while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts
+# the Pi twice, software-download fetches a CD image of several hundred MB from archive.org, and system-fetch fetches a
+# disk system from there and starts the NeXT from it, so each runs only where somebody asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -251,6 +258,9 @@ ADMIN_NOTIFICATIONS_MEMBER = "admin"
 # The admin's route of the settings file, previously.cfg: GET downloads it and POST replaces it (kEntrySettings in
 # interface/admin-listed-files/listed_files.hpp). The kernel reads it as it starts.
 SETTINGS_ROUTE = "/api/file/settings"
+# The reason every UTCP route gives while the `utcp` setting is off (kReasonUtcpUnavailable in
+# interface/admin-utcp/json_response.hpp): `utcp.unavailable`.
+UTCP_UNAVAILABLE_REASON = "utcp.unavailable"
 # The setting of the admin's address at each start (PRVSLY_SETTING_ADMIN_ADDRESS in core/settings/settings.h), and
 # its two values, PRVSLY_SWITCH_ON and PRVSLY_SWITCH_OFF.
 ADDRESS_SETTING = "admin_address"
@@ -2343,6 +2353,95 @@ def check_wifi(host, who):
                                                                         folder))
 
 
+def keys_to_utcp():
+    """The keys, as USB HID usages in the order they are pressed, that give the focus to the Administration panel's
+    switch UTCP from the F12 menu shown alone with no entry lit: the Downs to its entry Administration...
+    (testloop.downs_to(), testloop.ENTRY_ADMINISTRATION), Return, which opens the panel with the focus on its first
+    control (MenuInput::OpenLit() in interface/f12/menu_input.cpp), and testloop.TABS_TO_UTCP Tabs."""
+    return ([testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_ADMINISTRATION) + [testloop.USAGE_RETURN]
+            + [testloop.USAGE_TAB] * testloop.TABS_TO_UTCP)
+
+
+def utcp_open(host):
+    """Whether HOST's UTCP routes answer: True where the structured state (testloop.system_state()) answers, False
+    where the admin refuses it with UTCP_UNAVAILABLE_REASON, as it does while the `utcp` setting is off (UtcpAdmits() in
+    interface/admin-utcp/json_response.hpp). Raises what testloop.system_state() raises for any other refusal or no
+    answer."""
+    try:
+        testloop.system_state(host)
+    except testloop.Refused as refused:
+        if refused.reason != UTCP_UNAVAILABLE_REASON:
+            raise
+        return False
+    return True
+
+
+def wait_for_utcp(host, wanted):
+    """Waits until HOST's UTCP routes answer, where WANTED, or refuse with UTCP_UNAVAILABLE_REASON, where not
+    (utcp_open()), asking every testloop.STATUS_POLL_SECONDS. Raises CheckFailed after MENU_WAIT_SECONDS, as the
+    switch turns with the key the menu takes."""
+    deadline = time.monotonic() + MENU_WAIT_SECONDS
+    while utcp_open(host) != wanted:
+        if time.monotonic() >= deadline:
+            raise CheckFailed("the UTCP routes %s within %d s"
+                              % ("did not answer again" if wanted else "still answered", MENU_WAIT_SECONDS))
+        time.sleep(testloop.STATUS_POLL_SECONDS)
+
+
+def utcp_recovered(host):
+    """Turns UTCP on again on HOST after a step of the utcp check that failed, where its routes refuse and the F12
+    menu shows with the focus still on the switch, closes the menu where it shows (testloop.close_f12_menu(), which
+    looks at the screen, as the structured state may refuse), and says how that went, as a clause of the failure's
+    message."""
+    try:
+        if not utcp_open(host):
+            if not testloop.shows(host, "f12_menu"):
+                return "UTCP is off and the F12 menu does not show"
+            testloop.key(host, testloop.USAGE_SPACE)
+            wait_for_utcp(host, True)
+        testloop.close_f12_menu(host)
+    except testloop.TestLoopError as failure:
+        return "UTCP could not be turned on again: %s" % failure
+    return "UTCP is on and the F12 menu closed"
+
+
+def check_utcp(host, who):
+    """The F12 menu's Administration panel's switch UTCP, turned off and on again while the menu shows: with it off
+    the structured state has to be refused with UTCP_UNAVAILABLE_REASON and the setup (SETUP_ROUTE), which reads the
+    card's root without the emulator's settings, has to answer; with it on again the structured state has to answer.
+    The switch takes effect at once, so the Pi is not started again. The menu writes the settings file as it closes,
+    so the Pi's own file is then put back over HTTP, also where a step failed; where one failed, the Pi is also
+    started again (restart_pi()), as the kernel writes its settings from memory and a key that went elsewhere may have
+    changed another setting there. The check needs UTCP on at its start.
+
+    Raises CheckFailed where the routes do not refuse with the switch off, the setup does not answer then, or the
+    routes do not answer again with it on, and what restart_pi() raises. Raises CheckFailed before any key where the
+    NeXT does not run in NeXTSTEP without the menu (require_nextstep_without_menu())."""
+    commit = testloop.status(host).get("commit")
+    original = testloop.request(host, SETTINGS_ROUTE)
+    require_nextstep_without_menu(host)
+    held = False
+    try:
+        open_menu_alone(host)
+        try:
+            press_keys(host, keys_to_utcp() + [testloop.USAGE_SPACE])
+            wait_for_utcp(host, False)
+            systems = len(setup_state(host)[SYSTEMS_MEMBER])
+            testloop.key(host, testloop.USAGE_SPACE)
+            wait_for_utcp(host, True)
+            close_menu(host)
+        except testloop.TestLoopError as failure:
+            raise CheckFailed("%s; %s" % (failure, utcp_recovered(host))) from failure
+        held = True
+    finally:
+        note("the settings file of %s goes back" % host)
+        testloop.request(host, SETTINGS_ROUTE, original, "POST", repeatable=True)
+        if not held:
+            restart_pi(host, who, commit, False)
+    return ("the UTCP routes refused with UTCP off, the setup answered then with %d system(s), and the routes "
+            "answered again with UTCP on" % systems)
+
+
 def boost_value(text):
     """The value of the one boost line (BOOST_LINE) in TEXT, the bytes of config.txt as text: SETTING_ON or
     SETTING_OFF. Raises CheckFailed where TEXT has none or more than one, as the switch then turns nothing."""
@@ -3261,7 +3360,7 @@ CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "t
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).
-SESSION_CHECKS = {"restart": check_restart, "address": check_address, "wifi": check_wifi,
+SESSION_CHECKS = {"restart": check_restart, "address": check_address, "utcp": check_utcp, "wifi": check_wifi,
                   "arm-boost": check_arm_boost, "software-download": check_software_download,
                   "system-fetch": check_system_fetch}
 

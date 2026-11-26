@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""The admin's faces, TeX Gyre Heros and Inconsolata, as a C++ header, so
-the menu sets its text in the very bytes the admin ships.
+"""The admin's face, TeX Gyre Heros, as a C++ header, so the menu sets its
+text in the very bytes the admin ships.
 
     python3 scripts/build/kit_faces.py OUT
 
-reads TeX Gyre Heros's Regular and Bold and Inconsolata's Regular out of
-admin/web/fonts/ of this tree (interface_kit.py) and writes them into OUT as
-prvsly::kit's byte arrays, kHerosRegular, kHerosBold and
-kInconsolataRegular, the files unchanged. OUT is written only when it
-would change.
+reads TeX Gyre Heros's Regular and Bold out of admin/web/fonts/ of this tree
+(interface_kit.py) and writes them into OUT as prvsly::kit's byte arrays,
+kHerosRegular and kHerosBold, the files unchanged. OUT is written only when
+it would change.
 
 Only Python's standard library is needed (docs/adr/0008).
 """
@@ -23,7 +22,6 @@ import kit_tokens
 FACES = {
     "kHerosRegular": "admin/web/fonts/texgyreheros-regular.otf",
     "kHerosBold": "admin/web/fonts/texgyreheros-bold.otf",
-    "kInconsolataRegular": "admin/web/fonts/Inconsolata-Regular.ttf",
 }
 # The bytes written on one line of the header.
 BYTES_PER_LINE = 16
@@ -34,7 +32,7 @@ HEADER_GUARD = "PRVSLY_KIT_FACES_HPP_"
 def header(faces, source):
     """The header holding FACES, a dict from a constant's name to its bytes,
     saying they came from SOURCE."""
-    lines = kit_tokens.opening(HEADER_GUARD, "The admin's faces as it ships them: TeX Gyre Heros, Regular and Bold, and Inconsolata.",
+    lines = kit_tokens.opening(HEADER_GUARD, "The admin's faces as it ships them: TeX Gyre Heros, Regular and Bold.",
                                kit_tokens.generated("scripts/build/kit_faces.py", source), ["array", "cstdint"])
     for constant, body in faces.items():
         lines.append("/// `%s`, %d bytes, as the admin ships it." % (os.path.basename(FACES[constant]), len(body)))

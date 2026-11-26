@@ -162,6 +162,12 @@ TONE_LINES = {True: NEXT_TONE_LINE, False: TEST_TONE_LINE}
 # header does not give.
 TONE_LENGTH_DEFINITION = "inline constexpr unsigned kToneSeconds = %d;\n"
 HEADER_TONE_SECONDS = 7
+# The kiosk's age after which a NeXT counts as started, and NeXTSTEP's wait to switch itself off, as their headers
+# define them (interface/admin-emulator/kiosk.hpp, core/next/next_shutdown.hpp), and the numbers the tests write.
+KIOSK_DEFINITION = "inline constexpr std::uint32_t kBootedAfterSeconds = %d;\n"
+SHUTDOWN_DEFINITION = "  static constexpr double kWaitSeconds = %.1f;\n"
+HEADER_BOOTED_AFTER_SECONDS = 90
+HEADER_SHUTDOWN_SECONDS = 45.5
 # What ToneHeldTest gives require_tone_held(): a tone's length, a picture's seconds after Space within it and how far a
 # late one lies past it, the pixels the pointer changed, and a folder for the pictures, which the failures name. The
 # pixels and their box are those the check by hand on next5 found on 2026-11-18 (#163).
@@ -618,10 +624,7 @@ class ToneLogTest(unittest.TestCase):
     def test_the_length_is_the_one_the_header_defines(self):
         self.assertGreater(checks.tone_seconds(), 0)
         with tempfile.TemporaryDirectory() as root:
-            header = os.path.join(root, checks.TONE_HEADER)
-            os.makedirs(os.path.dirname(header))
-            with open(header, "w", encoding="utf-8") as header_file:
-                header_file.write(TONE_LENGTH_DEFINITION % HEADER_TONE_SECONDS)
+            write_header(root, checks.TONE_HEADER, TONE_LENGTH_DEFINITION % HEADER_TONE_SECONDS)
             self.assertEqual(checks.tone_seconds(root), HEADER_TONE_SECONDS)
 
     def test_a_header_that_is_missing_or_defines_no_length_fails(self):
@@ -629,12 +632,45 @@ class ToneLogTest(unittest.TestCase):
             with self.assertRaises(checks.CheckFailed) as raised:
                 checks.tone_seconds(root)
             self.assertIn("could not be read", str(raised.exception))
-            header = os.path.join(root, checks.TONE_HEADER)
-            os.makedirs(os.path.dirname(header))
-            with open(header, "w", encoding="utf-8") as header_file:
-                header_file.write(log_text(OTHER_LINE))
+            write_header(root, checks.TONE_HEADER, log_text(OTHER_LINE))
             with self.assertRaises(checks.CheckFailed) as raised:
                 checks.tone_seconds(root)
+            self.assertIn("does not define", str(raised.exception))
+
+
+def write_header(root, header, text):
+    """Writes TEXT as HEADER under ROOT, its folders made first."""
+    path = os.path.join(root, header)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as header_file:
+        header_file.write(text)
+
+
+class HeaderNumberTest(unittest.TestCase):
+    """The numbers header_number() and power_off_answer_seconds() read from a tree's headers."""
+
+    def test_an_unsigned_and_a_double_are_read(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_header(root, checks.KIOSK_HEADER, KIOSK_DEFINITION % HEADER_BOOTED_AFTER_SECONDS)
+            write_header(root, checks.NEXT_SHUTDOWN_HEADER, SHUTDOWN_DEFINITION % HEADER_SHUTDOWN_SECONDS)
+            self.assertEqual(checks.header_number(checks.KIOSK_HEADER, checks.BOOTED_AFTER_NAME, root),
+                             HEADER_BOOTED_AFTER_SECONDS)
+            self.assertEqual(checks.header_number(checks.NEXT_SHUTDOWN_HEADER, checks.SHUTDOWN_WAIT_NAME, root),
+                             HEADER_SHUTDOWN_SECONDS)
+
+    def test_the_poweroff_wait_is_both_numbers_and_the_margin(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_header(root, checks.KIOSK_HEADER, KIOSK_DEFINITION % HEADER_BOOTED_AFTER_SECONDS)
+            write_header(root, checks.NEXT_SHUTDOWN_HEADER, SHUTDOWN_DEFINITION % HEADER_SHUTDOWN_SECONDS)
+            self.assertEqual(checks.power_off_answer_seconds(root), HEADER_BOOTED_AFTER_SECONDS
+                             + HEADER_SHUTDOWN_SECONDS + checks.POWER_OFF_ANSWER_MARGIN_SECONDS)
+
+    def test_a_name_that_only_begins_the_same_is_not_read(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_header(root, checks.KIOSK_HEADER, KIOSK_DEFINITION.replace(
+                checks.BOOTED_AFTER_NAME, checks.BOOTED_AFTER_NAME + "Max") % HEADER_BOOTED_AFTER_SECONDS)
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.header_number(checks.KIOSK_HEADER, checks.BOOTED_AFTER_NAME, root)
             self.assertIn("does not define", str(raised.exception))
 
 
@@ -2255,6 +2291,198 @@ class PowerOffTest(QuickWaits):
     def test_a_next_that_still_runs_after_return_fails_at_the_deadline(self):
         self.stand_ins(WORKSPACE, [([POWER_PANEL], STREAM_HOLDS), ([POWER_PANEL, next_state()], STREAM_HOLDS)])
         self.assertIn("did not switch itself off after Return within", self.failure())
+
+
+# The boots a stand-in Pi of PowerOffCheckTest names in its status: before the poweroff request, and after its power
+# was restored.
+BOOT_BEFORE_POWER_OFF = "boot-before"
+BOOT_AFTER_POWER_OFF = "boot-after"
+# The answer the admin gives the poweroff request once NeXTSTEP has gone (EmulatorRoutes::AnswerJob() in
+# interface/admin-emulator/emulator_routes.cpp).
+POWER_OFF_ANSWER = {checks.OK_MEMBER: True, checks.REASON_MEMBER: checks.POWER_OFF_REASON,
+                    checks.ACTION_MEMBER: checks.POWER_OFF_ACTION, checks.RUNNING_MEMBER: False}
+# The status answers a stand-in Pi gives after the poweroff answer before it goes silent: `2`.
+ANSWERS_BEFORE_SILENCE = 2
+# The silent asks after which a stand-in Pi that restarts rather than switches off answers again: `3`.
+SILENT_ASKS_BEFORE_RESTART = 3
+# What PowerOffCheckTest's stand-ins note among the steps: the wait for the Workspace and a read of the log.
+WORKSPACE_WAIT = "workspace"
+LOG_READ_STEP = "log"
+# The server's lines as it acts on a power request (interface/admin-frame/server.hpp).
+POWER_CAUSES = checks.reboot_response.server_lines()
+
+
+def logged(source, text):
+    """A line of Circle's log by SOURCE, as CLogger::WriteV() writes it with a timer."""
+    return "00:00:41.20 %s: %s" % (source, text)
+
+
+# Lines of the Pi's log around a poweroff request: a start, the admin's line for the request, the server's line that
+# the client took the answer and closed its end, the kernel's line before it switches the Pi off, and its line before
+# a restart.
+POWER_START = logged("logger", "Circle 50.0.1 started on Raspberry Pi 4 Model B 4GB")
+POWER_REQUEST = logged("admin", "192.0.2.1 POST %s 200 board.on-its-way" % checks.POWER_OFF_ROUTE)
+POWER_CLOSED = logged("admin", POWER_CAUSES[checks.reboot_response.CLOSED_CONSTANT])
+POWERING_OFF = logged("prvsly", checks.POWERING_OFF_MESSAGE)
+REBOOTING = logged("prvsly", checks.reboot_response.RESET_MESSAGE)
+# The log of a poweroff whose answer the client took before the Pi switched off.
+POWER_OFF_IN_ORDER = [POWER_START, POWER_REQUEST, POWER_CLOSED, POWERING_OFF, POWER_START]
+
+
+class StandInPowerPi:
+    """A Pi as the poweroff check meets it: the structured state says its Workspace shows, its status names
+    BOOT_BEFORE_POWER_OFF, and the poweroff request gets ANSWER. Its status then answers ANSWERS_BEFORE_SILENCE times
+    and goes silent. A Pi that RESTARTS answers again with BOOT_AFTER_POWER_OFF after SILENT_ASKS_BEFORE_RESTART
+    silent asks; any other answers with RESTORED_BOOT only once the check asked for its power to be restored by hand
+    (checks.note() with POWER_RESTORE_REQUEST_FORMAT), and stays silent for RESTORED_BOOT None. Its log is LOG's lines.
+    STEPS lists the routes asked, the reads of the log and the wait for the Workspace in order, RESTORE_ASKED whether
+    the hand step was asked for, and ANSWER_SECONDS how long the poweroff request was given for its answer, None before
+    it."""
+
+    def __init__(self, answer=None, restarts=False, restored_boot=BOOT_AFTER_POWER_OFF, log=None, state=None):
+        self.answer = POWER_OFF_ANSWER if answer is None else answer
+        self.restarts = restarts
+        self.restored_boot = restored_boot
+        self.log = POWER_OFF_IN_ORDER if log is None else log
+        self.state = WORKSPACE if state is None else state
+        self.steps = []
+        self.restore_asked = False
+        self.status_asks = 0
+        self.silent_asks = 0
+        self.answer_seconds = None
+
+    def request(self, host, path, data=None, method="GET", timeout=None, repeatable=None, answer_seconds=None):
+        """testloop.request(): the structured state, the status and the poweroff answer."""
+        self.steps.append(path)
+        if path == testloop.SYSTEM_STATE_ROUTE:
+            return json.dumps(self.state).encode("utf-8")
+        if path == testloop.STATUS_ROUTE:
+            return json.dumps({checks.BOOT_MEMBER: BOOT_BEFORE_POWER_OFF}).encode("utf-8")
+        if path == checks.POWER_OFF_ROUTE:
+            self.answer_seconds = answer_seconds
+            return json.dumps(self.answer).encode("utf-8")
+        raise AssertionError("an unexpected request for %s" % path)
+
+    def status_once(self, host):
+        """testloop.status_once(): the old boot ANSWERS_BEFORE_SILENCE times, then None until the Pi comes back."""
+        self.status_asks += 1
+        if self.status_asks <= ANSWERS_BEFORE_SILENCE:
+            return {checks.BOOT_MEMBER: BOOT_BEFORE_POWER_OFF}
+        self.silent_asks += 1
+        if self.restarts and self.silent_asks > SILENT_ASKS_BEFORE_RESTART:
+            return {checks.BOOT_MEMBER: BOOT_AFTER_POWER_OFF}
+        if self.restore_asked and self.restored_boot is not None:
+            return {checks.BOOT_MEMBER: self.restored_boot}
+        return None
+
+    def note(self, text):
+        """checks.note(): marks the hand step as asked where TEXT asks for it."""
+        if text == checks.POWER_RESTORE_REQUEST_FORMAT % PI:
+            self.restore_asked = True
+
+    def read_log(self, host):
+        """testloop.read_log(): the lines of LOG."""
+        self.steps.append(LOG_READ_STEP)
+        return "\n".join(self.log) + "\n"
+
+    def wait_for_workspace(self, host, who):
+        """checks.wait_for_workspace(): noted among the steps."""
+        self.steps.append(WORKSPACE_WAIT)
+
+
+class PowerOffCheckTest(QuickWaits):
+    """The poweroff check against a StandInPowerPi, with its waits shortened to QUICK_SECONDS."""
+
+    def setUp(self):
+        super().setUp()
+        for name in ("POWER_OFF_SILENCE_WAIT_SECONDS", "POWER_OFF_SILENT_SECONDS", "POWER_RESTORE_WAIT_SECONDS"):
+            quick = unittest.mock.patch.object(checks, name, QUICK_SECONDS)
+            quick.start()
+            self.addCleanup(quick.stop)
+
+    def run_check(self, pi):
+        """check_poweroff() on PI, a StandInPowerPi, for SESSION; returns its line."""
+        with contextlib.ExitStack() as stack:
+            for module, name in ((testloop, "request"), (testloop, "status_once"), (testloop, "read_log"),
+                                 (checks, "note"), (checks, "wait_for_workspace")):
+                stack.enter_context(unittest.mock.patch.object(module, name, getattr(pi, name)))
+            stack.enter_context(unittest.mock.patch.object(testloop, "system_state",
+                                                           lambda host: json.loads(pi.request(
+                                                               host, testloop.SYSTEM_STATE_ROUTE))))
+            stack.enter_context(unittest.mock.patch.object(testloop, "status",
+                                                           lambda host: json.loads(pi.request(
+                                                               host, testloop.STATUS_ROUTE))))
+            return checks.check_poweroff(PI, SESSION)
+
+    def failure(self, pi):
+        """The message check_poweroff() fails with on PI."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.run_check(pi)
+        return str(raised.exception)
+
+    def test_a_pi_that_switches_off_and_is_switched_on_by_hand_holds(self):
+        pi = StandInPowerPi()
+        line = self.run_check(pi)
+        self.assertIn("power restored by hand", line)
+        self.assertTrue(pi.restore_asked)
+        self.assertEqual(pi.steps, [testloop.SYSTEM_STATE_ROUTE, testloop.STATUS_ROUTE, checks.POWER_OFF_ROUTE,
+                                    LOG_READ_STEP, WORKSPACE_WAIT])
+
+    def test_the_answer_may_take_the_kiosks_wait_for_a_young_next_and_the_shutdown(self):
+        pi = StandInPowerPi()
+        self.run_check(pi)
+        booted_after = checks.header_number(checks.KIOSK_HEADER, checks.BOOTED_AFTER_NAME)
+        shutdown = checks.header_number(checks.NEXT_SHUTDOWN_HEADER, checks.SHUTDOWN_WAIT_NAME)
+        self.assertGreater(pi.answer_seconds, booted_after + shutdown)
+
+    def test_no_request_is_sent_without_the_workspace(self):
+        pi = StandInPowerPi(state=POWER_PANEL)
+        self.assertEqual(self.failure(pi), "the Workspace is not on the screen")
+        self.assertEqual(pi.steps, [testloop.SYSTEM_STATE_ROUTE])
+
+    def test_an_answer_that_does_not_say_the_pi_switches_off_fails_before_any_wait(self):
+        pi = StandInPowerPi(answer=dict(POWER_OFF_ANSWER, **{checks.RUNNING_MEMBER: True}))
+        self.assertIn("does not say the Pi switches off", self.failure(pi))
+        self.assertEqual(pi.status_asks, 0)
+
+    def test_a_pi_that_restarts_rather_than_switching_off_fails_without_the_hand_step(self):
+        pi = StandInPowerPi(restarts=True)
+        self.assertIn("did not stay off", self.failure(pi))
+        self.assertFalse(pi.restore_asked)
+
+    def test_a_pi_whose_power_is_not_restored_fails_at_the_deadline(self):
+        pi = StandInPowerPi(restored_boot=None)
+        self.assertIn("its power was not restored", self.failure(pi))
+        self.assertNotIn(LOG_READ_STEP, pi.steps)
+
+    def test_a_pi_that_comes_back_with_its_old_boot_fails(self):
+        pi = StandInPowerPi(restored_boot=BOOT_BEFORE_POWER_OFF)
+        self.assertIn("the boot it had before", self.failure(pi))
+
+    def test_a_log_without_the_answer_taken_before_powering_off_fails(self):
+        for log in ([POWER_START, POWER_REQUEST, POWERING_OFF, POWER_CLOSED, POWER_START],
+                    [POWER_START, POWER_REQUEST, POWER_CLOSED, REBOOTING, POWER_START],
+                    [POWER_START, POWER_START]):
+            with self.subTest(log=log):
+                pi = StandInPowerPi(log=log)
+                self.assertIn("does not show the answer taken before", self.failure(pi))
+                self.assertNotIn(WORKSPACE_WAIT, pi.steps)
+
+
+class AcceptedPowerOffTest(unittest.TestCase):
+    """The answers accepted_power_off() takes as the Pi switching off."""
+
+    def test_the_answer_once_nextstep_has_gone(self):
+        self.assertTrue(checks.accepted_power_off(json.dumps(POWER_OFF_ANSWER).encode("utf-8")))
+
+    def test_another_state_reason_or_action_is_not_taken(self):
+        for change in ({checks.OK_MEMBER: False}, {checks.REASON_MEMBER: "guest.still-shutting-down"},
+                       {checks.ACTION_MEMBER: "reboot"}, {checks.RUNNING_MEMBER: True}):
+            with self.subTest(change=change):
+                self.assertFalse(checks.accepted_power_off(json.dumps(dict(POWER_OFF_ANSWER, **change)).encode()))
+        for body in (b"not json", b"[]"):
+            with self.subTest(body=body):
+                self.assertFalse(checks.accepted_power_off(body))
 
 
 # What NetworkTest's stand-in for checks.saved_evidence() says, as the clause a failure of the network check ends with.

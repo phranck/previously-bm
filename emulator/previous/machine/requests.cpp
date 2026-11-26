@@ -251,7 +251,7 @@ bool Raised(const std::atomic<bool> &flag) { return flag.load(std::memory_order_
 void WriteDrive(SCSIDISK &disk, const char *path, SCSI_DEVTYPE device, int write_protected) {  // NOLINT(bugprone-easily-swappable-parameters): the drive's kind, then its protection
   prvsly::CopyText(path, disk.szImageName);
   disk.nDeviceType = device;
-  disk.bDiskInserted = path[0] != '\0';
+  disk.bDiskInserted = *path != '\0';
   if (write_protected != PRVSLY_DRIVE_KEEP_PROTECTION) {
     disk.bWriteProtected = write_protected != 0;
   }

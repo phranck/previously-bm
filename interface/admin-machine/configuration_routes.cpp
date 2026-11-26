@@ -238,7 +238,7 @@ void WriteEntry(json::Writer &writer, const SettledMachine &machine, const Entry
   writer.Key(kTreeKeyName);
   writer.String(entry.name);
   writer.Key(kTreeKeyPath);
-  writer.String(TreePathIn(entry.folder, entry.identifier));
+  writer.String(TreePathIn({.folder = entry.folder, .step = entry.identifier}));
   writer.Key(kKeySet);
   writer.String(entry.set);
   writer.Key(kKeyConfiguration);

@@ -43,16 +43,21 @@ inline constexpr char kTreePathStep = '/';  ///< What stands between the steps o
 /// Where the discs stand in the tree, `"/Discs"`: the files tree (`interface/admin-disks/files_tree.cpp`) writes the folder, and a downloaded software entry names its image there.
 inline constexpr std::string_view kTreeDiscsPath = "/Discs";
 
+/** @brief Where an entry of the tree stands: its folder and its own step, named, so the two cannot change places. */
+struct TreePlace {
+  std::string_view folder{};  ///< The folder's path, such as `/Machines/User`; empty, the root, by default.
+  std::string_view step{};    ///< The entry's own step, such as its identifier; empty by default.
+};
+
 /**
  * @brief The path of an entry of the tree: its folder's path, `kTreePathStep` and its own step.
- * @param folder The folder's path, such as `/Machines/User`.
- * @param step The entry's own step, such as its identifier.
+ * @param place The folder and the step, such as `/Machines/User` and `Cube`.
  * @return The path, such as `/Machines/User/Cube`.
  */
-[[nodiscard]] inline std::string TreePathIn(std::string_view folder, std::string_view step) {
-  std::string path{folder};
+[[nodiscard]] inline std::string TreePathIn(const TreePlace &place) {
+  std::string path{place.folder};
   path += kTreePathStep;
-  path += step;
+  path += place.step;
   return path;
 }
 

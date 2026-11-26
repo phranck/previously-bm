@@ -137,7 +137,7 @@ void WriteTreeEntry(json::Writer &writer, const SoftwareEntry &entry, std::strin
   writer.Key(kTreeKeyIcon);
   writer.String(entry.kind == kKindDisc ? kTreeDiscIcon : kFileIcon);
   writer.Key(kTreeKeyPath);
-  writer.String(TreePathIn(folder, entry.identifier));
+  writer.String(TreePathIn({.folder = folder, .step = entry.identifier}));
   writer.Key(kTreeKeyKind);
   writer.String(kKindSoftware);
   writer.Key(kKeyBytes);
@@ -146,7 +146,7 @@ void WriteTreeEntry(json::Writer &writer, const SoftwareEntry &entry, std::strin
   WriteDescribed(writer, entry);
   writer.Key(kKeyDisc);
   if (downloaded) {
-    writer.String(TreePathIn(kTreeDiscsPath, DiscImageName(entry.identifier)));
+    writer.String(TreePathIn({.folder = kTreeDiscsPath, .step = DiscImageName(entry.identifier)}));
   } else {
     writer.Null();
   }
@@ -216,7 +216,7 @@ void SoftwareRoutes::WriteFolders(json::Writer &entries) {
     if (std::ranges::none_of(offered, in_group)) {
       continue;
     }
-    const std::string path = TreePathIn(kSoftwarePath, group.folder);
+    const std::string path = TreePathIn({.folder = kSoftwarePath, .step = group.folder});
     OpenTreeFolder(entries, {.name = group.folder, .path = path, .icon = kTreeFolderIcon, .writable = true});
     for (const SoftwareEntry &entry : offered) {
       if (in_group(entry)) {

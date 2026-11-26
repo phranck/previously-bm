@@ -105,6 +105,11 @@ prvsly::EvaluateThrough<int, prvsly::ScanWifi(std::span<prvsly::AccessPoint, 184
 prvsly::EvaluateThrough<int, prvsly_run_in_background::{lambda()#1}>(void (*)(void (*)(void*), void*), prvsly_run_in_background::{lambda()#1})::{lambda(void*)#1}::_FUN(void*)
 prvsly::EvaluateThrough<int, prvsly_tcp_connect::{lambda()#1}>(void (*)(void (*)(void*), void*), prvsly_tcp_connect::{lambda()#1})::{lambda(void*)#1}::_FUN(void*)
 
+# Core 0's wait for its card call. `Kernel::RunCardCall()` calls it through
+# `Kernel::m_pCardWait` only after it found itself on core 0, while core 3
+# runs the call (`boards/raspberry-pi/kernel/pi_kernel.cpp`).
+prvsly::Kernel::YieldForCardCall()
+
 # The HTTPS client's functions behind pointers. `fetch::Fetch()` calls the
 # transport's virtual methods, among them `Resolve()`, and mbed TLS calls the
 # transport's receive callback (`mbedtls_ssl_set_bio()`) and the mutex

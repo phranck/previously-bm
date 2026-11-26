@@ -29,12 +29,21 @@ namespace prvsly {
 inline constexpr std::size_t kPiCores = CORES;
 
 /// The core that runs the one function the emulator gives a spare core
-/// (`host/spare_core.h`), the NeXTdimension's i860: `2`. It is a worker like
-/// core 3 while it has no function.
+/// (`host/spare_core.h`), the NeXTdimension's i860: `2`. It is a worker
+/// while it has no function.
 inline constexpr std::size_t kSpareCore = 2;
 
 static_assert(kSpareCore < kPiCores && kSpareCore != kKernelCore && kSpareCore != kEmulatorCore,
               "the spare core is one Circle starts, and neither the kernel's nor the emulator's");
+
+/// The core that runs core 0's calls into the card's file system once the
+/// emulator runs (`card_core_call.hpp`): `3`. It is a worker like core 2
+/// between them, and none of its jobs keeps it from the next call for long.
+inline constexpr std::size_t kCardCore = 3;
+
+static_assert(kCardCore < kPiCores && kCardCore != kKernelCore && kCardCore != kEmulatorCore &&
+                  kCardCore != kSpareCore,
+              "the card's core is one Circle starts, and neither the kernel's, the emulator's nor the spare one");
 
 /// The meters of the Pi's cores, one for each of `kPiCores`.
 using PiCoreMeters = CoreMeters<kPiCores>;

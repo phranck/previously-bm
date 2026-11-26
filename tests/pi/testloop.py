@@ -106,6 +106,7 @@ USAGE_UP = 0x52  # the up arrow: the F12 menu's entry before, and a list's row b
 USAGE_RIGHT = 0x4F  # the right arrow: the next of a choice's options
 USAGE_TAB = 0x2B  # the F12 menu's next control
 USAGE_SPACE = 0x2C  # the F12 menu's press of the control or button with the focus
+USAGE_DELETE = 0x4C  # the forward Delete key, which empties the F12 menu's entry with the focus
 # The left Shift key: `0xE1`. Held with Tab, it turns the F12 menu's Tab back (kShift in interface/f12/menu_input.cpp),
 # as the test API's held keys answer prvsly_key_modifiers() (boards/raspberry-pi/kernel/host_entry.cpp).
 USAGE_LEFT_SHIFT = 0xE1
@@ -117,6 +118,16 @@ USAGE_ONE = 0x1E
 # this order: `"1234567890"` (typing_usages()).
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
 DIGITS_ROW = "1234567890"
+# The capitals, the keys of LETTERS with Shift, in the same order.
+CAPITALS = LETTERS.upper()
+# The digits' row with Shift, in the order of its keys: `"!@#$%^&*()"` (kShiftedDigits in core/input/us_layout.cpp).
+SHIFTED_DIGITS_ROW = "!@#$%^&*()"
+# The US keyboard's symbol keys outside the digits' row as (character without Shift, character with Shift, USB HID
+# usage), from minus at `0x2D` to slash at `0x38` (kSymbols in core/input/us_layout.cpp, which
+# test_the_typed_keys_are_the_layouts in testloop_test.py compares them with).
+SYMBOL_KEYS = (("-", "_", 0x2D), ("=", "+", 0x2E), ("[", "{", 0x2F), ("]", "}", 0x30), ("\\", "|", 0x31),
+               (";", ":", 0x33), ("'", '"', 0x34), ("`", "~", 0x35), (",", "<", 0x36), (".", ">", 0x37),
+               ("/", "?", 0x38))
 
 # The F12 menu's entries the tests open, by their place from the top
 # (kEntries in interface/f12/menu_structure.cpp, which
@@ -127,6 +138,7 @@ ENTRY_DISKS = 1
 ENTRY_MACHINE = 2
 ENTRY_STARTUP = 3
 ENTRY_SOUND = 5
+ENTRY_NETWORK = 6
 ENTRY_ADMINISTRATION = 7
 ENTRY_RESTART_NEXT = 8
 # The Tabs from the Administration panel's first control, Activate Web UI, to
@@ -136,6 +148,14 @@ ENTRY_RESTART_NEXT = 8
 # Show Address at Start and UTCP, `3`. Return in New Password goes on to Repeat
 # Password, and one Tab from there to Set Password....
 TABS_TO_NEW_PASSWORD = 3
+# The Tabs from the Network panel's first control, its connection, to its
+# entry Name, in the order Tab walks the panel's controls (FocusableOf() in
+# interface/f12/menu_input.cpp, kNetworkGroups in
+# interface/f12/menu_structure.cpp): past the connection, the time zone and
+# the list of networks, `3`. The address above them is a reading, which takes
+# no focus. Return in Name goes on to Country, Return there to Password, and
+# one Tab from Password to Scan.
+TABS_TO_WIFI_NAME = 3
 # The Tabs from the Sound panel's first control, its volume, to each of its
 # buttons, in the order Tab walks the panel's controls (FocusableOf() in
 # interface/f12/menu_input.hpp, kSoundGroups and kSoundButtons in
@@ -847,22 +867,58 @@ def downs_to(entry):
     return entry + 1
 
 
-def typing_usages(text):
-    """The usages of the keys that type TEXT on a US keyboard without Shift,
-    one key a character, in order, as the F12 menu reads them
-    (input::UsCharacter() in core/input/us_layout.cpp): a lower case letter's
-    key follows USAGE_A in the order of LETTERS, and a digit's follows
-    USAGE_ONE in the order of DIGITS_ROW. Raises TestLoopError for any other
-    character, which takes Shift or a key of another kind."""
-    usages = []
+def typed_keys(text):
+    """The keys that type TEXT on a US keyboard, one key a character, in
+    order, as the F12 menu reads them (input::UsCharacter() in
+    core/input/us_layout.cpp): a (usage, shift) pair for each, SHIFT True
+    where Shift is held with the key. A letter's key follows USAGE_A in the
+    order of LETTERS, a capital's is the same key with Shift (CAPITALS); a
+    digit's follows USAGE_ONE in the order of DIGITS_ROW, and the character
+    above it (SHIFTED_DIGITS_ROW) is the same key with Shift; a space is
+    USAGE_SPACE; a symbol is its key of SYMBOL_KEYS, with Shift for the
+    character above. Raises TestLoopError for any other character, which no
+    key of the layout types."""
+    keys = []
     for character in text:
         if character in LETTERS:
-            usages.append(USAGE_A + LETTERS.index(character))
+            keys.append((USAGE_A + LETTERS.index(character), False))
+        elif character in CAPITALS:
+            keys.append((USAGE_A + CAPITALS.index(character), True))
+        elif character == " ":
+            keys.append((USAGE_SPACE, False))
         elif character in DIGITS_ROW:
-            usages.append(USAGE_ONE + DIGITS_ROW.index(character))
+            keys.append((USAGE_ONE + DIGITS_ROW.index(character), False))
+        elif character in SHIFTED_DIGITS_ROW:
+            keys.append((USAGE_ONE + SHIFTED_DIGITS_ROW.index(character), True))
         else:
-            raise TestLoopError("%r is no lower case letter or digit, which alone are typed" % character)
+            symbol = next((each for each in SYMBOL_KEYS if character in each[:2]), None)
+            if symbol is None:
+                raise TestLoopError("%r is typed by no key of a US keyboard" % character)
+            keys.append((symbol[2], character == symbol[1]))
+    return keys
+
+
+def typing_usages(text):
+    """The usages of the keys that type TEXT on a US keyboard without Shift
+    (typed_keys()), in order. Raises TestLoopError for a character that takes
+    Shift and for one that no key types."""
+    usages = []
+    for character, (usage, shift) in zip(text, typed_keys(text)):
+        if shift:
+            raise TestLoopError("%r takes Shift, which these keys leave out" % character)
+        usages.append(usage)
     return usages
+
+
+def type_text(host, text):
+    """Types TEXT on HOST with the keys typed_keys() gives, each one alone
+    (key()) or with Shift held (key_with_shift()). Raises TestLoopError before
+    the first key where a character has no key."""
+    for usage, shift in typed_keys(text):
+        if shift:
+            key_with_shift(host, usage)
+        else:
+            key(host, usage)
 
 
 def key(host, usage, pressed=KEY_TAPPED):

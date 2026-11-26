@@ -106,6 +106,12 @@ USAGES_OUTSIDE_THE_HEADER = ("USAGE_A", "USAGE_ONE")
 US_LAYOUT_SOURCE = os.path.join("core", "input", "us_layout.cpp")
 LAYOUT_USAGE_DEFINITION = r"constexpr std::uint8_t %s = (0x[0-9A-Fa-f]+);"
 LAYOUT_DIGITS_DEFINITION = r'constexpr std::string_view kDigits = "([0-9]+)";'
+# How us_layout.cpp defines the digits' row with Shift, `constexpr std::string_view kShiftedDigits = "ROW";`, and one
+# of its symbol keys, `{.plain = 'C', .shifted = 'C', .usage = 0xHEX}`, each character maybe escaped by a backslash.
+LAYOUT_SHIFTED_DIGITS_DEFINITION = r'constexpr std::string_view kShiftedDigits = "([^"]+)";'
+LAYOUT_SYMBOL_DEFINITION = r"\{\.plain = '(\\?.)', \.shifted = '(\\?.)', \.usage = (0x[0-9A-Fa-f]+)\}"
+# The backslash C++ escapes a character literal's quote and backslash with.
+ESCAPE = "\\"
 # Each of testloop's first keys of a run of typed characters, by its name, with the name us_layout.cpp gives it.
 LAYOUT_USAGES = (("USAGE_A", "kUsageA"), ("USAGE_ONE", "kUsageOne"))
 # The letters a US keyboard types without Shift, in the order of their keys: `26`, as kLetters in us_layout.cpp.
@@ -114,8 +120,14 @@ LETTER_KEYS = 26
 # of the digits' row, whose last is 0.
 TYPED_TEXT = "az10"
 TYPED_USAGES = [0x04, 0x1D, 0x1E, 0x27]
-# Characters that take Shift or a key of another kind, which typing_usages() refuses.
-UNTYPED_CHARACTERS = ("A", "!", " ", "-")
+# Characters that take Shift, which typing_usages() refuses.
+SHIFTED_CHARACTERS = ("A", "!", "_")
+# A character no key of a US keyboard types, which typed_keys() refuses.
+UNTYPED_CHARACTER = "é"
+# Text with a key of each kind, and its keys: a capital, a space, a character above a digit and one above a symbol
+# with Shift, and a symbol and a digit without.
+SHIFTED_TEXT = "Z !?-0"
+SHIFTED_KEYS = [(0x1D, True), (0x2C, False), (0x1E, True), (0x38, True), (0x2D, False), (0x27, False)]
 # The file that lists the F12 menu's entries, relative to the repository's root, what begins and ends its list
 # kEntries, and how the list names an entry: `Entry{.label = "LABEL"`.
 MENU_STRUCTURE_SOURCE = os.path.join("interface", "f12", "menu_structure.cpp")
@@ -124,7 +136,8 @@ ENTRIES_END = "};"
 ENTRY_LABEL = r'Entry\{\.label = "([^"]+)"'
 # Each of testloop's entries by its name, with the label the menu shows for it.
 ENTRY_LABELS = (("ENTRY_DISKS", "Disks..."), ("ENTRY_MACHINE", "Machine..."), ("ENTRY_STARTUP", "Startup..."),
-                ("ENTRY_SOUND", "Sound..."), ("ENTRY_ADMINISTRATION", "Administration..."),
+                ("ENTRY_SOUND", "Sound..."), ("ENTRY_NETWORK", "Network..."),
+                ("ENTRY_ADMINISTRATION", "Administration..."),
                 ("ENTRY_RESTART_NEXT", "Restart NeXT"))
 # The admin password the password tests give the stand-in admin in place of PASSWORD.
 NEW_PASSWORD = "a new test password"
@@ -832,16 +845,32 @@ class PasswordTest(Quick):
 
 
 class TypingTest(unittest.TestCase):
-    """Text is typed with one key a character, a lower case letter or a digit, and nothing else is typed."""
+    """Text is typed with one key a character, with Shift where the US keyboard takes it, and a character no key types
+    is refused."""
 
     def test_letters_and_digits_are_their_keys(self):
         self.assertEqual(testloop.typing_usages(TYPED_TEXT), TYPED_USAGES)
         self.assertEqual(testloop.typing_usages(""), [])
 
-    def test_a_character_that_takes_shift_or_another_key_is_refused(self):
-        for character in UNTYPED_CHARACTERS:
+    def test_a_character_that_takes_shift_is_refused_without_it(self):
+        for character in SHIFTED_CHARACTERS:
             with self.subTest(character=character), self.assertRaises(testloop.TestLoopError):
                 testloop.typing_usages("a" + character)
+
+    def test_capitals_and_symbols_take_shift_where_the_layout_does(self):
+        self.assertEqual(testloop.typed_keys(SHIFTED_TEXT), SHIFTED_KEYS)
+
+    def test_a_character_no_key_types_is_refused(self):
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.typed_keys("a" + UNTYPED_CHARACTER)
+
+    def test_text_is_typed_with_shift_held_where_it_takes_it(self):
+        sent = []
+        with unittest.mock.patch.object(testloop, "key", lambda host, usage, pressed=testloop.KEY_TAPPED:
+                                        sent.append((usage, pressed))):
+            testloop.type_text(LEASED_PI, "aB")
+        self.assertEqual(sent, [(0x04, testloop.KEY_TAPPED), (testloop.USAGE_LEFT_SHIFT, testloop.KEY_PRESSED),
+                                (0x05, testloop.KEY_TAPPED), (testloop.USAGE_LEFT_SHIFT, testloop.KEY_RELEASED)])
 
 
 class KeyWithShiftTest(unittest.TestCase):
@@ -1545,6 +1574,12 @@ class KernelValuesTest(unittest.TestCase):
         digits = re.search(LAYOUT_DIGITS_DEFINITION, text)
         self.assertIsNotNone(digits, "kDigits is defined in %s" % US_LAYOUT_SOURCE)
         self.assertEqual(digits.group(1), testloop.DIGITS_ROW)
+        shifted = re.search(LAYOUT_SHIFTED_DIGITS_DEFINITION, text)
+        self.assertIsNotNone(shifted, "kShiftedDigits is defined in %s" % US_LAYOUT_SOURCE)
+        self.assertEqual(shifted.group(1), testloop.SHIFTED_DIGITS_ROW)
+        symbols = tuple((plain.removeprefix(ESCAPE), above.removeprefix(ESCAPE), int(usage, 16))
+                        for plain, above, usage in re.findall(LAYOUT_SYMBOL_DEFINITION, text))
+        self.assertEqual(symbols, testloop.SYMBOL_KEYS)
         self.assertEqual(len(testloop.LETTERS), LETTER_KEYS)
         self.assertEqual(testloop.LETTERS, "".join(sorted(set(testloop.LETTERS))))
 

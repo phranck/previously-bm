@@ -347,10 +347,12 @@ void TestPictureSize() {
 
 void TestResolutionAndOutput() {
   Check(f12::ResolutionChoice("auto") == 0 && f12::ResolutionChoice("1920x1080") == 1 &&
-            f12::ResolutionChoice("1280x720") == 2 && f12::ResolutionChoice("3840x2160") == 0,
+            f12::ResolutionChoice("1280x720") == 2 && f12::ResolutionChoice("1024x768") == 3 &&
+            f12::ResolutionChoice("3840x2160") == 0,
         kName, "each resolution its button, anything unknown automatic");
   Check(std::string_view{f12::ResolutionValue(1)} == PRVSLY_RESOLUTION_1080 &&
             std::string_view{f12::ResolutionValue(2)} == PRVSLY_RESOLUTION_720 &&
+            std::string_view{f12::ResolutionValue(3)} == PRVSLY_RESOLUTION_768 &&
             std::string_view{f12::ResolutionValue(7)} == PRVSLY_RESOLUTION_AUTO,
         kName, "and each button its resolution, one outside automatic");
   Check(f12::OutputChoice("usb") == 1 && f12::OutputChoice("hdmi") == 2 && f12::OutputChoice("analog") == 3 &&
@@ -364,7 +366,7 @@ void TestResolutionAndOutput() {
     round_trip = round_trip && f12::OutputChoice(f12::OutputValue(button)) == button;
   }
   Check(round_trip, kName, "every button's value chooses that button again");
-  Check(OptionsOf(f12::Setting::Resolution).size() == 3 && OptionsOf(f12::Setting::Output).size() == 4, kName,
+  Check(OptionsOf(f12::Setting::Resolution).size() == 4 && OptionsOf(f12::Setting::Output).size() == 4, kName,
         "as many buttons as values");
 }
 

@@ -153,7 +153,7 @@ These are the figures measured on the project's test Pis, a Raspberry Pi 4 Model
 
 The NeXT's MegaPixel Display is 1120x832. Previously shows it in the display's own preferred mode, as large as the screen takes at its own shape, with square pixels. Sharp pixels stay sharp where the picture's height is a whole multiple of 832 lines. At any other size the picture is scaled smoothly, so that no line is shown more often than another or left out. On a 1080p display, `scale=0.771` in `cmdline.txt` shows the NeXT's pixels one to one, with black bars around them. The display runs at 60 Hz, or at its own preferred mode's rate; the NeXT's own 68 Hz frames are shown as they come.
 
-The F12 menu's *Display* panel sets the picture's size (*Picture Size*, 80 to 100 %, smaller for a TV that cuts off the edges), the display's mode (*Resolution*: *Automatic*, 1920 × 1080 or 1280 × 720, offered with `video_driver=kms` alone).
+The F12 menu's *Display* panel sets the picture's size (*Picture Size*, 80 to 100 %, smaller for a TV that cuts off the edges), the display's mode (*Resolution*: *Automatic*, 1920 × 1080, 1280 × 720 or 1024 × 768, offered with `video_driver=kms` alone). A display that lists no mode of the chosen size keeps the mode it runs, and the log names the missing size.
 
 ### The boot screen
 
@@ -222,7 +222,7 @@ NeXTSTEP shows its time in the same zone, with or without networking. As the Pi 
 |---------------------|------------------------------|----------|--------------|
 | `aspect`            | number                       | `1.0`    | Multiplies the width of the picture |
 | `scale`             | 0.1 to 1.0                   | `1.0`    | Size of the picture as a fraction of what the screen takes (the Display panel's *Picture Size*; less for a TV that cuts off the edges) |
-| `resolution`        | `auto`, `1920x1080`, `1280x720` | `auto` | Pi 4 and 5, with `video_driver=kms`: the display's mode (the Display panel's *Resolution*); `auto` is the display's own preferred mode from its EDID |
+| `resolution`        | `auto`, `1920x1080`, `1280x720`, `1024x768` | `auto` | Pi 4 and 5, with `video_driver=kms`: the display's mode (the Display panel's *Resolution*); `auto` is the display's own preferred mode from its EDID, and `1024x768` is taken from the modes the EDID describes itself, as it has no CTA-861 code |
 | `video_driver`      | `kms`, `hvs`, `firmware`     | `kms`    | Pi 4 and 5: `kms` sets the display mode itself (60 Hz); `hvs` leaves the mode set in `config.txt`; `firmware` uses the firmware's framebuffer, if the others give trouble (see [raspberry-pi-4.md](raspberry-pi-4.md) and [raspberry-pi-5.md](raspberry-pi-5.md)) |
 | `boot_screen`       | `0`, `1`                     | `1`      | The boot screen while the NeXT starts (the Startup panel's *Custom Boot-Screen*; see The boot screen). `still` and `animated` read as `1` |
 | `boot_screen_seconds` | 1 to 10                    | `4`      | How long the boot screen's photo stands, in seconds (the Startup panel's *Duration*); a value outside the range counts as `4` |

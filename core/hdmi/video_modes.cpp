@@ -26,7 +26,7 @@ constexpr std::uint32_t k1080pClockHz = 148500000;
 /// The CTA-861 modes the kernel switches between: VIC `4`, 720p at 60 Hz;
 /// VIC `19`, 720p at 50 Hz; VIC `16`, 1080p at 60 Hz; and VIC `31`, 1080p
 /// at 50 Hz; all with both syncs active high. `CtaMode()`,
-/// `CtaSizeWithLines()`, `FindMode()`, `CtaVic()` and `ChooseMode()` look
+/// `SizeWithLines()`, `FindMode()`, `CtaVic()` and `ChooseMode()` look
 /// through them in this order, so of two modes as near the frame rate,
 /// `ChooseMode()` takes the 60 Hz one.
 constexpr std::array<Timing, 4> kModes = {{
@@ -47,6 +47,31 @@ constexpr std::array<Timing, 4> kModes = {{
      .v_active = 1080, .v_front = 4, .v_sync = 5, .v_back = 36,
      .h_positive = true, .v_positive = true},
 }};
+
+/// The width of 1024x768, the 4:3 size VESA calls XGA: `1024` pixels a line.
+constexpr unsigned kXgaWidth = 1024;
+
+/// The sizes the resolution setting asks for that no known mode has, so
+/// `RequestedMode()` takes them from the display's detailed timings: 1024x768
+/// for `PRVSLY_RESOLUTION_768_LINES`, which VESA DMT has at 60 Hz and 65 MHz
+/// and CTA-861 not at all. `SizeWithLines()` looks through them after the
+/// known modes.
+constexpr std::array<Size, 1> kDetailedOnlySizes = {{
+    {.width = kXgaWidth, .height = PRVSLY_RESOLUTION_768_LINES},
+}};
+
+/**
+ * @brief The size in `kDetailedOnlySizes` with a number of lines.
+ * @param lines Any number of lines; `768` has one.
+ * @return 1024x768 for `768`, and `std::nullopt` for any other number.
+ */
+std::optional<Size> DetailedOnlySize(unsigned lines) {
+  const auto *size = std::ranges::find(kDetailedOnlySizes, lines, &Size::height);
+  if (size == kDetailedOnlySizes.end()) {
+    return std::nullopt;
+  }
+  return *size;
+}
 
 /// CTA-861's pixel clock tolerance: `0.005`, +/-0.5 %. `CtaVic()` gives a
 /// timing a known mode's VIC only if its clock lies within it, so a wider
@@ -81,12 +106,23 @@ const Timing *CtaMode(unsigned vic) {
   return FindKnown([vic](const Timing &timing) { return timing.vic == vic; });
 }
 
-std::optional<Size> CtaSizeWithLines(unsigned lines) {
-  const Timing *mode = FindKnown([lines](const Timing &timing) { return timing.v_active == lines; });
-  if (mode == nullptr) {
+std::optional<Size> SizeWithLines(unsigned lines) {
+  if (const Timing *mode = FindKnown([lines](const Timing &timing) { return timing.v_active == lines; })) {
+    return Size{.width = mode->h_active, .height = mode->v_active};
+  }
+  return DetailedOnlySize(lines);
+}
+
+std::optional<Timing> DetailedMode(const Size &size, double fps, const Edid &edid) {
+  auto same_size = edid.DetailedModes() | std::views::filter([&size](const Timing &timing) {
+                     return timing.h_active == size.width && timing.v_active == size.height;
+                   });
+  const auto nearest = std::ranges::min_element(
+      same_size, {}, [fps](const Timing &timing) { return std::fabs(timing.Refresh() - fps); });
+  if (nearest == same_size.end()) {
     return std::nullopt;
   }
-  return Size{.width = mode->h_active, .height = mode->v_active};
+  return *nearest;
 }
 
 const Timing *FindMode(const ModeTotals &totals) {
@@ -126,7 +162,11 @@ std::optional<Timing> RequestedMode(const ModeRequest &request, const Edid &edid
     }
     return ChooseMode(*preferred, request.fps, edid).value_or(*preferred);
   }
-  const std::optional<Size> size = CtaSizeWithLines(request.lines);
+  // A size no known mode has runs only as one of the display's own timings.
+  if (const std::optional<Size> own = DetailedOnlySize(request.lines)) {
+    return DetailedMode(*own, request.fps, edid);
+  }
+  const std::optional<Size> size = SizeWithLines(request.lines);
   if (!size) {
     return std::nullopt;
   }

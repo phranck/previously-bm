@@ -178,8 +178,8 @@ public:
    * again.
    *
    * @param request The frame rate, the sound's sample rate and the size
-   *        asked for: `0` lines for the display's preferred mode, `1080` or
-   *        `720`.
+   *        asked for: `0` lines for the display's preferred mode, `1080`,
+   *        `720` or `768`.
    * @return `true` if the mode was changed, or a failed change undone;
    *         `false` before `Attach()`, without a known current mode, and
    *         when the mode stayed.
@@ -344,7 +344,7 @@ private:
       LogCannotRun(*wanted, kept);
     } else if (request.lines == PRVSLY_RESOLUTION_AUTO_LINES) {
       LogNoPreferredMode(kept);
-    } else if (const std::optional<Size> size = CtaSizeWithLines(request.lines)) {
+    } else if (const std::optional<Size> size = SizeWithLines(request.lines)) {
       LogNoListedMode(*size, request.fps, kept);
     }
   }

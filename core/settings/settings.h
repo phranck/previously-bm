@@ -296,8 +296,10 @@
 
 /** @name The UTCP discovery and native test endpoints.
  *
- * The admin reads the switch for every UTCP discovery and native system
- * request, so the F12 menu's change takes effect at once. Every build offers
+ * The board stores the setting as a switch before the emulator starts, and
+ * the F12 menu stores it again with each change (`core/settings/utcp_open.hpp`).
+ * The admin reads that switch for every UTCP discovery and native system
+ * request, so the menu's change takes effect at once. Every build offers
  * these routes while the switch is on. */
 /** @{ */
 /** The key of the UTCP switch: `"utcp"`, read by `prvsly_setting_on()`. On
@@ -358,9 +360,11 @@
 /** @name Where the emulator's files are, and how its picture is drawn. */
 /** @{ */
 /** The key of the folder on the card the roms, disks and `previous.cfg` are
- *  in: `"root"`, any path. The emulator builds its paths on the card from
- *  it (`prvsly_next_card_root` in
- *  `emulator/previous/machine/machine_settings.cpp`): the ROM search,
+ *  in: `"root"`, any path up to `127` characters. The board takes it once,
+ *  before the emulator starts (`prvsly_next_settle_card_root` in
+ *  `emulator/previous/machine/machine_settings.cpp`), so a change takes
+ *  effect at the next start. The emulator and the admin build their paths
+ *  on the card from that copy (`prvsly_next_card_root`): the ROM search,
  *  `previous.cfg`, Previous's `HOME`, and the F12 menu's disks folder. */
 #define PRVSLY_SETTING_ROOT "root"
 /** Without the setting: `"/"`, the card's root. */

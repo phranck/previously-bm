@@ -19,6 +19,7 @@
 #include "boards/raspberry-pi/storage/card.hpp"
 #include "boards/raspberry-pi/storage/card_devices.hpp"
 #include "core/settings/settings.h"
+#include "core/settings/utcp_open.hpp"
 #include "core/text/text_line.hpp"
 #include "host/log.h"
 #include "host/system.h"
@@ -366,6 +367,9 @@ bool Kernel::StartCard() {
     break;
   }
   m_Settings.Load(kSettingsFile);
+  // What the admin reads on core 0 while core 1's F12 menu rewrites the settings.
+  prvsly_next_settle_card_root();
+  SetUtcpOpen(m_Settings.On(PRVSLY_SETTING_UTCP, PRVSLY_SETTING_UTCP_DEFAULT));
   const int configured = m_Settings.Integer(PRVSLY_SETTING_SCSI_LED_GPIO, PRVSLY_SETTING_SCSI_LED_GPIO_DEFAULT);
   if (const std::optional<unsigned> pin = ScsiLedPin(configured, FanPin{m_KernelOptions.GetGPIOFanPin()})) {
     static_cast<void>(m_ScsiActivity.Start(*pin));

@@ -10,8 +10,10 @@
  * `prvsly::CardSettings` (`boards/raspberry-pi/settings/card_settings.hpp`),
  * the desktop simulator in `DesktopSettings`
  * (`boards/desktop/settings/desktop_settings.hpp`). The emulator reads them
- * on core 1 and the F12 menu changes them there; nothing here waits for
- * anything but the card, and only `prvsly_settings_save()` goes to the card.
+ * on core 1 and the F12 menu changes them there, so the admin on core 0
+ * calls none of these; what it needs the board took before core 1 started
+ * (`CardSettings`' header says what). Nothing here waits for anything but
+ * the card, and only `prvsly_settings_save()` goes to the card.
  *
  * This header is C, for the emulator's C as much as the kernel's C++.
  *

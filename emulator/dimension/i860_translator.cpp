@@ -802,7 +802,7 @@ bool I860Translator::Translate(NdI860 &core, std::size_t key) {
     const std::uint32_t vaddr = pc & ~kPairAlignment;
     const std::size_t index = NdI860::InstructionCacheIndex(vaddr);
     const NdI860::DecodedPair &decoded = core.m_DecodedPairs.at(index);
-    if (core.m_InstructionCacheAddress.at(index) != vaddr || !decoded.plain) {
+    if (core.m_InstructionCacheAddress.at(index) != vaddr || decoded.kind != NdI860::PairKind::kPlain) {
       break;
     }
     const std::uint64_t pair = core.m_InstructionCache.at(index);

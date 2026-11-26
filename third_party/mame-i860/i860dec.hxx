@@ -335,7 +335,7 @@ uint64_t NdI860::fetch_pair (uint32_t pc)
 	m_DecodedPairs[index] = DecodedPair{
 		PrimaryHandler (low),
 		PrimaryHandler (high),
-		IsPlainPair (low, high)};
+		KindOfPair (low, high)};
 	/* A block translated over the old pair at this entry is wrong now.  */
 	m_Translator->Refilled (index);
 	return pair;
@@ -4895,7 +4895,7 @@ inline void NdI860::StepPair (std::size_t index)
 	m_DimCcValid = false;
 	uint32_t savepc = m_pc;
 	const bool starts_high = (m_pc & 4) != 0;
-	/* A plain pair is in the cache, so it is read there without a fetch.
+	/* A plain or dual pair is in the cache, so it is read there without a fetch.
 	   Its handlers are taken before the first instruction executes, as
 	   the pair itself is: a write of dirbase with ITI in the low slot
 	   leaves the high slot to execute what was fetched.  */
@@ -4908,7 +4908,11 @@ inline void NdI860::StepPair (std::size_t index)
 	if (!(m_pc & 4))
 	{
 		if constexpr (kPlainPair)
+		{
+			if (decoded.kind == PairKind::kDual)
+				MarkDualInstruction (first_insn);
 			decoded.low (*this, first_insn);
+		}
 		else
 		{
 			MarkDualInstruction (first_insn);
@@ -4951,7 +4955,7 @@ inline void NdI860::StepPair (std::size_t index)
 done:
 	EndCycle ();
 
-	/* The plain form's caller takes the interrupt (RunToBatchEnd()).  */
+	/* The decoded form's caller takes the interrupt (RunToBatchEnd()).  */
 	if constexpr (!kPlainPair)
 		TakeExternalInterrupt ();
 }
@@ -4978,18 +4982,21 @@ void NdI860::RunToBatchEnd ()
 	{
 		const uint32_t vaddr = m_pc & ~7U;
 		const std::size_t index = InstructionCacheIndex (vaddr);
-		/* A plain pair leaves the floating-point instructions to their
+		/* The decoded form leaves the floating-point instructions to their
 		   handlers, so PSR.KNF has to be clear for it, and m_FpOpSkipped
 		   is, as EndCycle() clears it.  With the interrupt asserted, PSR.IM
 		   has to be clear, so the pair takes no interrupt; it stays clear
-		   to the block's end, as only st.c and bri set it, which end their
+		   to a block's end, as only st.c and bri set it, which end their
 		   block (TreatmentOf() in i860_translator.cpp).  */
-		if (m_UseDecodedPairs && m_InstructionCacheAddress[index] == vaddr && m_DecodedPairs[index].plain
-			&& m_Dim == DualMode::None && !m_DimOp && !GET_PSR_KNF () && !(interrupt && GET_PSR_IM ()))
+		const PairKind kind = m_DecodedPairs[index].kind;
+		if (m_UseDecodedPairs && m_InstructionCacheAddress[index] == vaddr && kind != PairKind::kGeneral
+			&& !GET_PSR_KNF () && !(interrupt && GET_PSR_IM ()))
 		{
-			/* A translated block runs as many plain cycles as it can, and
-			   none where there is no block yet.  */
-			if (!(m_UseTranslation && m_Translator->Run (*this, index)))
+			/* A translated block runs as many plain cycles outside the
+			   dual-instruction mode as it can, and none where there is no
+			   block yet.  */
+			if (!(m_UseTranslation && kind == PairKind::kPlain && m_Dim == DualMode::None && !m_DimOp
+				  && m_Translator->Run (*this, index)))
 				StepPair<true> (index);
 			if (interrupt)
 				TakeExternalInterrupt ();

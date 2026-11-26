@@ -273,6 +273,16 @@ constexpr std::uint32_t kFloatingAdd = 0x48000030U;
 constexpr std::uint32_t FloatingAdd(std::uint32_t source1, std::uint32_t source2, std::uint32_t destination) {
   return kFloatingAdd | (source1 << 11) | (source2 << 21) | (destination << 16);
 }
+
+/** @brief The D bit of a floating-point instruction, which asks for the dual-instruction mode: bit 9, `0x200`. */
+constexpr std::uint32_t kDualBit = 1U << 9;
+
+/** @brief Sets the D bit (`kDualBit`) of a floating-point instruction, so `fadd` becomes `d.fadd`. @param insn The instruction. @return The instruction with its D bit set. */
+constexpr std::uint32_t Dual(std::uint32_t insn) { return insn | kDualBit; }
+
+/** @brief `d.fnop`, the dual-instruction mode's no-op: `0xb0000200`, which keeps the mode on where it is on. */
+constexpr std::uint32_t kDualFloatingNop = 0xb0000200U;
+
 /** @brief `trap r0,r0,r0`, which always takes the instruction trap. */
 constexpr std::uint32_t kTrap = 0x44000000U;
 /** @brief `lock`, which this decoder does not know, so it takes the instruction trap. */
@@ -3263,11 +3273,11 @@ void TestBatchesInOneCall() {
   }
 }
 
-/** @brief The way a core of `TestFloatingPairs()` runs its plain pairs. */
+/** @brief The way a core of `TestFloatingPairs()` runs its plain and dual pairs. */
 enum class PairPath {
   kGeneral,     ///< Every pair the general way, fetched and decoded each cycle: `NdI860::UseDecodedPairs()` off.
-  kDecoded,     ///< Plain pairs from their decoded form, without translated blocks: `NdI860::UseTranslation()` off.
-  kTranslated,  ///< Plain pairs as translated blocks where they are hot, from their decoded form elsewhere.
+  kDecoded,     ///< Plain and dual pairs from their decoded form, without translated blocks: `NdI860::UseTranslation()` off.
+  kTranslated,  ///< Plain pairs as translated blocks where they are hot outside the dual-instruction mode, the others from their decoded form.
 };
 
 /**
@@ -3283,10 +3293,12 @@ enum class PairPath {
  * - `st.c` with a `btne` back to the `fadd` of the pair before, three times, which ends a block with a taken branch into
  *   it. This `st.c` also sets PSR.IM in the rounds where bit 1 of `r5` is set.
  *
- * Last, it clears PSR and passes through the dual-instruction mode by two `d.fadd` and three `fadd`, and branches back.
+ * Last, it clears PSR and runs in the dual-instruction mode, each pair a `d.fadd`, `d.pfgt` or `d.fnop` beside a core
+ * instruction: a `bc` that the `d.pfgt` beside it decides, a `btne` loop of three rounds, and a `br` whose delay slot
+ * is a pair. Three `fadd` without their D bit leave the mode, and a `br` goes back. Each round counts in `r28`.
  *
  * @param memory The memory, empty; the program is written into it.
- * @param path The way the core runs its plain pairs.
+ * @param path The way the core runs its plain and dual pairs.
  * @return The core, reset, with CS8 off and the program's registers set.
  */
 std::unique_ptr<NdI860> FloatingProgram(Memory &memory, PairPath path) {
@@ -3298,7 +3310,7 @@ std::unique_ptr<NdI860> FloatingProgram(Memory &memory, PairPath path) {
   memory.Instruction(kResetPc + 4, AddImmediate(1, 25, 25));
   memory.Instruction(kResetPc + 8, BranchIndirect(2));
   memory.Instruction(kResetPc + 12, kNoOperation);
-  const std::array<std::uint32_t, 44> program{
+  const std::array<std::uint32_t, 58> program{
       AddImmediate(1, 5, 5),                                 // 0x00
       IntegerConstant(kOpcodeAnd, 7, 5, 14),                 // 0x04
       IntegerConstant(kOpcodeShiftLeft, 20, 14, 22),         // 0x08
@@ -3330,19 +3342,33 @@ std::unique_ptr<NdI860> FloatingProgram(Memory &memory, PairPath path) {
       StoreControl(16, kPsr),                                // 0x70
       BranchIfNotEqual(21, 0, -4),                           // 0x74, to 0x68
       StoreControl(0, kPsr),                                 // 0x78, PSR.IM clear before the dual-instruction mode
-      kNoOperation,                                          // 0x7c
-      DualFloatingAdd(),                                     // 0x80
+      AddImmediate(3, 0, 30),                                // 0x7c, the rounds of the loop at 0xa0
+      AddImmediate(1, 28, 28),                               // 0x80, a plain pair a block may begin at
       kNoOperation,                                          // 0x84
-      DualFloatingAdd(),                                     // 0x88
-      kNoOperation,                                          // 0x8c
-      kFloatingAdd,                                          // 0x90
-      kNoOperation,                                          // 0x94
-      kFloatingAdd,                                          // 0x98
-      kNoOperation,                                          // 0x9c
-      kFloatingAdd,                                          // 0xa0
-      kNoOperation,                                          // 0xa4
-      Branch(-43),                                           // 0xa8, to 0x00
-      kNoOperation,                                          // 0xac, the delay slot
+      Dual(FloatingAdd(8, 12, 12)),                          // 0x88, asks for the dual-instruction mode
+      AddImmediate(1, 28, 28),                               // 0x8c
+      Dual(CompareGreater(8, 6, 0)),                         // 0x90, CC where f8 is above 2.5
+      BranchIfCondition(2),                                  // 0x94, to 0xa0
+      Dual(FloatingAdd(6, 12, 12)),                          // 0x98
+      AddImmediate(0x10, 28, 28),                            // 0x9c
+      Dual(FloatingAdd(6, 20, 20)),                          // 0xa0
+      AddImmediate(0xffff, 30, 30),                          // 0xa4
+      kDualFloatingNop,                                      // 0xa8
+      BranchIfNotEqual(30, 0, -4),                           // 0xac, to 0xa0
+      kDualFloatingNop,                                      // 0xb0
+      Branch(4),                                             // 0xb4, to 0xc8, its delay slot the pair at 0xb8
+      Dual(FloatingAdd(8, 12, 12)),                          // 0xb8
+      AddImmediate(1, 28, 28),                               // 0xbc
+      FloatingAdd(6, 12, 12),                                // 0xc0, never runs
+      AddImmediate(0x100, 28, 28),                           // 0xc4, never runs
+      FloatingAdd(8, 20, 20),                                // 0xc8, leaves the dual-instruction mode
+      kNoOperation,                                          // 0xcc
+      kFloatingAdd,                                          // 0xd0
+      kNoOperation,                                          // 0xd4
+      kFloatingAdd,                                          // 0xd8
+      kNoOperation,                                          // 0xdc
+      Branch(-57),                                           // 0xe0, to 0x00
+      kNoOperation,                                          // 0xe4, the delay slot
   };
   for (std::size_t index = 0; index < program.size(); ++index) {
     PutRamInstruction(memory, kRamCode + static_cast<std::uint32_t>(index * 4), program.at(index));
@@ -3370,8 +3396,8 @@ bool SameFloats(const NdI860 &reference, const NdI860 &other) {
 }
 
 /**
- * @brief Checks that floating-point pairs without their D bit run from their decoded form and as translated blocks as
- *        the general way runs them, with PSR.KNF and PSR.IM set by the last cycle of a block, after every batch of 1, 7,
+ * @brief Checks that floating-point pairs with their D bit and without run from their decoded form and as translated
+ *        blocks as the general way runs them, in and out of the dual-instruction mode, with PSR.KNF and PSR.IM set by the last cycle of a block, after every batch of 1, 7,
  *        16 and 64 cycles, with the interrupt line high through a window of cycles.
  */
 void TestFloatingPairs() {
@@ -3407,7 +3433,7 @@ void TestFloatingPairs() {
       const std::string where = std::string(translated ? "as translated blocks, " : "from their decoded form, ") + "in batches of " + std::to_string(batch) +
                                 (failed_at < 0 ? "" : ", first apart after cycle " + std::to_string(failed_at));
       Check(same, kName, ("floating-point pairs run as the general way runs them, " + where).c_str());
-      Check(other->ReadInteger(25) > 1 && other->ReadInteger(5) > kLeastRounds && (!translated || other->TranslatedBlocks() > 0), kName,
+      Check(other->ReadInteger(25) > 1 && other->ReadInteger(5) > kLeastRounds && other->ReadInteger(28) > kLeastRounds && (!translated || other->TranslatedBlocks() > 0), kName,
             ("the program passed its rounds, took the interrupt and, as blocks, was translated, " + where).c_str());
     }
   }

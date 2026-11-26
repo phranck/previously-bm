@@ -200,9 +200,10 @@ public:
    * core pauses it between batches (`Pause()`), so this answers as a test before each pair would. Every pair counts
    * (`CyclesRun()`) as it executes.
    *
-   * A plain pair the instruction cache holds (`IsPlainPair()`) executes from its decoded form (`m_DecodedPairs`) while
-   * the dual-instruction mode is off and PSR.KNF is clear, unless the external interrupt is asserted while PSR.IM is
-   * set or `UseDecodedPairs()` turned that off. The same thread changes the interrupt between batches only
+   * A pair the instruction cache holds executes from its decoded form (`m_DecodedPairs`) where it is plain or dual
+   * (`KindOfPair()`) and PSR.KNF is clear, unless the external interrupt is asserted while PSR.IM is set or
+   * `UseDecodedPairs()` turned that off. A plain pair runs in a translated block where the dual-instruction mode is off
+   * with no instruction asking for it. The same thread changes the interrupt between batches only
    * (`SetExternalInterrupt()`), so it holds for the whole batch.
    *
    * @param count How many pairs: `0` or less executes none.
@@ -233,9 +234,9 @@ public:
   void Pause(bool paused) { m_Halted.store(paused, std::memory_order_relaxed); }
 
   /**
-   * @brief Lets `RunCycles()` execute plain pairs from their decoded form (`StepPair<true>()`), or every pair the
-   *        general way, for a test that compares the two. The core behaves the same either way, only slower without.
-   * @param enabled Whether plain pairs take the decoded form, as they do from construction on.
+   * @brief Lets `RunCycles()` execute plain and dual pairs from their decoded form (`StepPair<true>()`), or every pair
+   *        the general way, for a test that compares the two. The core behaves the same either way, only slower without.
+   * @param enabled Whether plain and dual pairs take the decoded form, as they do from construction on.
    */
   void UseDecodedPairs(bool enabled) { m_UseDecodedPairs = enabled; }
 
@@ -452,6 +453,8 @@ private:
   static constexpr std::uint32_t kFloatingFormat = 0x48000000U;
   /// The dual-instruction mode's no-op, `d.fnop`: `0xb0000200`, which keeps the mode on where it is on (`MarkDualInstruction()`).
   static constexpr std::uint32_t kDualNop = 0xb0000200U;
+  /// The D bit of a floating-point instruction, which asks for the dual-instruction mode: bit 9, `0x200` (`HasDualBit()`).
+  static constexpr std::uint32_t kDualBit = 1U << 9;
   /// The address the i860 starts at after a reset and enters at every trap: `0xffffff00`, the last 256 bytes of its address space. `reset_i860()` and `HandleTrap()` set `m_pc` to it.
   static constexpr std::uint32_t kTrapVector = 0xffffff00U;
   /// The bits of a shift count the i860 uses: the low five, `0x1f`, as section 7.8 of Intel's i860 Programmer's Reference Manual takes shift counts modulo 32. `insn_shl()`, `insn_shr()`, `insn_shra()` and their constant forms mask their count with it, so no count of 32 or more and no negative constant reaches the C++ shift.
@@ -523,15 +526,14 @@ private:
    * @brief Executes one aligned 64-bit instruction pair of a running core and counts it, with its traps and the
    *        external interrupt. `RunCycles()` calls it for each pair, so it is inline in the core's source.
    *
-   * Both forms execute the pair alike. The plain form takes the pair and its handlers from the instruction cache and
-   * `m_DecodedPairs` and leaves out what cannot change anything for it: `MarkDualInstruction()` and
-   * `SkipFloatingInstruction()`, which leave a plain pair's instructions alone (`IsPlainPair()`), the look up in the
-   * decode table, and the external interrupt, which its caller takes (`TakeExternalInterrupt()`).
+   * Both forms execute the pair alike. The decoded form takes the pair and its handlers from the instruction cache and
+   * `m_DecodedPairs` and leaves out what cannot change anything for it (`KindOfPair()`): `MarkDualInstruction()` for a
+   * plain pair, `SkipFloatingInstruction()`, the look up in the decode table, and the external interrupt, which its
+   * caller takes (`TakeExternalInterrupt()`).
    *
    * @tparam kPlainPair `true` where the caller has found the pair at `index` in the instruction cache, its entry in
-   *         `m_DecodedPairs` plain, the dual-instruction mode off with no instruction asking for it, PSR.KNF clear, and
-   *         the external interrupt low or PSR.IM clear (`RunToBatchEnd()`); `false` for every other pair, which is
-   *         fetched here.
+   *         `m_DecodedPairs` plain or dual, PSR.KNF clear, and the external interrupt low or PSR.IM clear
+   *         (`RunToBatchEnd()`); `false` for every other pair, which is fetched here.
    * @param index The pair's entry in the instruction cache (`InstructionCacheIndex()`); the general form ignores it.
    */
   template <bool kPlainPair>
@@ -552,8 +554,8 @@ private:
    */
   static void TranslatedCycleEnds(NdI860 &core, std::uint32_t savepc, bool high);
   /**
-   * @brief Executes pairs until `m_PairsRecorded` reaches `m_BatchEnd`, each plain one from its translated block or
-   *        its decoded form and every other the general way, as `RunCycles()` describes. A block may move
+   * @brief Executes pairs until `m_PairsRecorded` reaches `m_BatchEnd`, each plain or dual one from its translated
+   *        block or its decoded form and every other the general way, as `RunCycles()` describes. A block may move
    *        `m_BatchEnd` on at a batch end (`RunBatches()`). The caller has looked at the pause.
    */
   void RunToBatchEnd();
@@ -567,21 +569,36 @@ private:
     constexpr unsigned kPairShift = 3;
     return (vaddr >> kPairShift) & (kInstructionCacheEntries - 1);
   }
+  /** @brief Which form of `StepPair()` a pair the instruction cache holds may take, by its instructions (`KindOfPair()`). */
+  enum class PairKind : std::uint8_t {
+    kGeneral,  ///< Only the general form, fetched and decoded: an `st.c` may set PSR.KNF for its high instruction. The kind of an entry that holds no pair.
+    kPlain,    ///< The decoded form, which leaves out `MarkDualInstruction()`, or a translated block where the dual-instruction mode is off with no instruction asking for it.
+    kDual,     ///< The decoded form, which calls `MarkDualInstruction()` for its low instruction: an instruction asks for the dual-instruction mode.
+  };
   /**
-   * @brief Whether a pair leaves `MarkDualInstruction()` and `SkipFloatingInstruction()` nothing to change wherever it
-   *        begins with the dual-instruction mode off, no instruction asking for it and PSR.KNF clear, as
-   *        `RunToBatchEnd()` requires of a plain pair.
+   * @brief What a pair leaves `MarkDualInstruction()` and `SkipFloatingInstruction()` to change wherever it begins with
+   *        PSR.KNF clear, which decides the form of `StepPair()` it may take (`RunToBatchEnd()`).
    *
-   * Neither instruction asks for the dual-instruction mode: no floating-point instruction with its D bit and no `d.fnop`
-   * (`kDualNop`). A floating-point instruction without its D bit is plain, as `SkipFloatingInstruction()` skips it only
-   * while PSR.KNF is set, and only `st.c` sets PSR.KNF. So a pair whose low instruction is `st.c` and whose high one is a
-   * floating-point instruction (`kFloatingFormat`) is not plain, as the `st.c` may set PSR.KNF for it.
+   * `SkipFloatingInstruction()` skips a floating-point instruction only while PSR.KNF is set, and only `st.c` sets
+   * PSR.KNF. So a pair whose low instruction is `st.c` and whose high one is a floating-point instruction
+   * (`kFloatingFormat`) is general, as the `st.c` may set PSR.KNF for it. Of the others, a pair is dual where either
+   * instruction asks for the dual-instruction mode, a floating-point instruction with its D bit or `d.fnop`
+   * (`kDualNop`), and plain where neither does.
    *
    * @param low The instruction at the pair's lower address.
    * @param high The instruction four above it.
-   * @return `true` where the pair is plain; `false` otherwise.
+   * @return `PairKind::kPlain`, `PairKind::kDual` or `PairKind::kGeneral`, as above.
    */
-  [[nodiscard]] static bool IsPlainPair(std::uint32_t low, std::uint32_t high);
+  [[nodiscard]] static PairKind KindOfPair(std::uint32_t low, std::uint32_t high);
+  /**
+   * @brief Whether an instruction is a floating-point instruction (`kFloatingFormat`) with its D bit (`kDualBit`) set,
+   *        which asks for the dual-instruction mode. `MarkDualInstruction()` and `KindOfPair()` ask it.
+   * @param insn The instruction.
+   * @return `true` for such an instruction, `false` for every other one, `d.fnop` (`kDualNop`) included.
+   */
+  [[nodiscard]] static bool HasDualBit(std::uint32_t insn) {
+    return (insn & (kPrimaryOpcodeMask | kDualBit)) == (kFloatingFormat | kDualBit);
+  }
   /**
    * @brief Takes the external interrupt after a cycle where it is asserted and PSR.IM is set, as every form of
    *        `StepPair()` does at a cycle's end. Every cycle with the interrupt asserted calls it, so it is inline in the
@@ -1252,8 +1269,8 @@ private:
    */
   [[nodiscard]] static inline insn_exec_func PrimaryHandler(std::uint32_t insn);
   /**
-   * @brief One instruction cache entry's pair, decoded: what executes each of its instructions, and whether the pair
-   *        may take `StepPair()`'s plain form.
+   * @brief One instruction cache entry's pair, decoded: what executes each of its instructions, and which form of
+   *        `StepPair()` the pair may take.
    *
    * `fetch_pair()` decodes the pair into the entry of `m_DecodedPairs` beside the one it fills in the instruction
    * cache, so an entry holds the decoding of exactly the pair the instruction cache holds at its index, and only while
@@ -1264,11 +1281,11 @@ private:
   struct DecodedPair {
     insn_exec_func low = nullptr;   ///< What executes the instruction at the lower address (`decode_tbl`); `nullptr` while the entry holds no pair.
     insn_exec_func high = nullptr;  ///< What executes the instruction at the higher address; `nullptr` while the entry holds no pair.
-    bool plain = false;             ///< Whether the pair is plain (`IsPlainPair()`), so it may take `StepPair<true>()`; `false` while the entry holds no pair.
+    PairKind kind = PairKind::kGeneral;  ///< Which form of `StepPair()` the pair may take (`KindOfPair()`); `PairKind::kGeneral` while the entry holds no pair.
   };
   /// The decoded pairs, one beside each instruction cache entry (`DecodedPair`); every entry holds none at the start.
   std::array<DecodedPair, kInstructionCacheEntries> m_DecodedPairs{};
-  /// Whether `RunCycles()` lets plain pairs take their decoded form (`UseDecodedPairs()`): `true` from construction, and `Reset()` leaves it as it is.
+  /// Whether `RunCycles()` lets plain and dual pairs take their decoded form (`UseDecodedPairs()`): `true` from construction, and `Reset()` leaves it as it is.
   bool m_UseDecodedPairs = true;
   /// Whether `RunCycles()` runs plain pairs through `m_Translator` (`UseTranslation()`): `true` from construction where the translator has code memory, `false` elsewhere. `Reset()` leaves it as it is.
   bool m_UseTranslation = false;

@@ -6,8 +6,8 @@ after each start of a series where one is asked for.
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
 order. network, tone, admin-password, menu-keys, card-hold, listed-files,
-machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch
-and poweroff run only where they are named:
+machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch,
+admin-client and poweroff run only where they are named:
 network is for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
 saves a value of each panel of the F12 menu for a while, card-hold has the
@@ -17,10 +17,12 @@ previous.cfg and puts the file back, restart takes several
 minutes, address changes the settings file and starts the Pi three times, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
 arm-boost changes config.txt and starts the Pi twice, software-download fetches
-a CD image from archive.org, several hundred MB, and deletes it again, and
+a CD image from archive.org, several hundred MB, and deletes it again,
 system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
-from it, and deletes it again, and poweroff switches the Pi off, which
-somebody at the Pi has to switch on again by hand.
+from it, and deletes it again, admin-client removes the admin's password, starts
+the NeXT again and locks this Mac out of the admin for five minutes, and
+poweroff switches the Pi off, which somebody at the Pi has to switch on again by
+hand.
 
     network    the log since the Pi's start holding the line that says the Pi
                answers to its name and the line that says its clock is set
@@ -123,6 +125,16 @@ somebody at the Pi has to switch on again by hand.
                deleted through the test build's route, also where a step
                failed; it changes nothing where a job runs or the card has
                too little room
+    admin-client
+               tests/admin/client_test.py with --operate, --requests 1000
+               and --interface against the Pi as a new owner: the Pi started
+               again, its password file removed through the test build's
+               route, and the claim code its screen shows handed to
+               client_test.py, which has to count no failure; the shared test
+               password is then given back, after client_test.py's lockout
+               of this Mac where the Pi has a password, also where a step
+               failed, and has to sign in, and the NeXT has to show its
+               Workspace
     poweroff   the admin's POST /api/pi/poweroff with the NeXT at its
                Workspace: the answer has to say that NeXTSTEP has gone and
                the Pi switches off, the Pi has to go silent and stay so for
@@ -236,20 +248,26 @@ import testloop
 
 import kernel_build  # scripts/build, on the path testloop.py puts it on: a test build told as check_card.py tells it
 
+# tests/admin, where client_test.py is, which the admin-client check runs and whose passwords it gives back.
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "admin"))
+import client_test  # noqa: E402 - importable only once the line above has put tests/admin on the path
+
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
               "listed-files", "machine-roms", "restart", "address", "utcp", "arm-boost", "software-download",
-              "system-fetch", "poweroff", "scheduler")
+              "system-fetch", "admin-client", "poweroff", "scheduler")
 # The checks that run where none is named: all but network, tone, admin-password, menu-keys, card-hold, listed-files,
-# machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch and poweroff. tone plays sound on
-# the Pi, admin-password changes the admin's password for a while, menu-keys changes and saves a value of each panel of
-# the F12 menu for a while, card-hold has the emulator's core hold the card for seconds while it pings the Pi,
-# listed-files rewrites the files the admin uploads and puts them back, machine-roms changes the machine in previous.cfg
-# and puts the file back, address changes the settings file and starts the Pi three times, utcp turns the UTCP routes
-# off for a while, arm-boost changes config.txt and starts the Pi twice, software-download fetches a CD image of
-# several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from it, and
-# poweroff switches the Pi off until its power is restored by hand, so each runs only where somebody asks for it.
+# machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch, admin-client and poweroff. tone
+# plays sound on the Pi, admin-password changes the admin's password for a while, menu-keys changes and saves a value
+# of each panel of the F12 menu for a while, card-hold has the emulator's core hold the card for seconds while it pings
+# the Pi, listed-files rewrites the files the admin uploads and puts them back, machine-roms changes the machine in
+# previous.cfg and puts the file back, address changes the settings file and starts the Pi three times, utcp turns the
+# UTCP routes off for a while, arm-boost changes config.txt and starts the Pi twice, software-download fetches a CD
+# image of several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from
+# it, admin-client removes the admin's password, starts the NeXT again and locks this Mac out of the admin for five
+# minutes, and poweroff switches the Pi off until its power is restored by hand, so each runs only where somebody asks
+# for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -3016,6 +3034,171 @@ def check_address(host, who):
         ADDRESS_SETTING, SETTING_ON, counts[SETTING_ON], ADDRESS_SETTING, SETTING_OFF)
 
 
+# The admin-client check's name, which names the folder that keeps client_test.py's output (FOLDER_PREFIX_FORMAT).
+CLIENT_STEP = "admin-client"
+# The file in that folder that holds client_test.py's output, a line for each case and one for the requests.
+CLIENT_OUTPUT_FILE = "client_test.txt"
+# The test build's route that removes the admin's password file under every name a replacement leaves, with a session
+# (kPathRemovePassword in interface/admin-test/test_routes.cpp).
+REMOVE_PASSWORD_ROUTE = "/api/test/remove-password"
+# The requests client_test.py sends after its cases (its --requests): `1000`, the count epic #6 asks of the admin.
+CLIENT_REQUESTS = 1000
+# How long client_test.py may run, in seconds: `600`, many times what its cases and CLIENT_REQUESTS take, so a run
+# that ends past it hangs.
+CLIENT_SECONDS = 600
+# What begins each of client_test.py's lines that says how a case or the requests went: `ok  ` where it held and
+# `FAIL` where it did not.
+CLIENT_HELD_PREFIX = "ok  "
+CLIENT_FAILED_PREFIX = "FAIL"
+# How many of client_test.py's FAIL lines a failure quotes; the rest are in its output's file: `3`.
+CLIENT_FAILURES_QUOTED = 3
+# How long the admin refuses every sign-in from a source that guessed wrong too often, in seconds, counted from the
+# first wrong guess: `300` (kWrongWindowSeconds in interface/admin-access/attempts.hpp). client_test.py ends with this
+# Mac's source locked out for it.
+LOCKOUT_SECONDS = 300
+# How much longer than LOCKOUT_SECONDS the check waits for a sign-in, in seconds: `30`, for the time between the
+# first wrong guess and the first ask.
+LOCKOUT_SLACK_SECONDS = 30
+# How often the check asks for a sign-in while the source is locked out, in seconds: `2`. The admin counts none of
+# those asks (testloop.REASON_TOO_MANY_ATTEMPTS).
+LOCKOUT_POLL_SECONDS = 2
+
+
+def run_client_test(host, code, output):
+    """Runs tests/admin/client_test.py against HOST's admin at the address it answers at (testloop.answering()), with
+    the claim code CODE and with --operate, --requests CLIENT_REQUESTS and --interface, and writes what it prints into
+    the file OUTPUT. It claims the Pi with client_test.PASSWORD, changes that to client_test.SECOND_PASSWORD, stops,
+    starts and restarts the NeXT, and locks this Mac's source out for LOCKOUT_SECONDS.
+
+    Returns its exit status, the number of its cases and requests that failed, at most 255. Raises CheckFailed where it
+    runs longer than CLIENT_SECONDS."""
+    command = [sys.executable, client_test.__file__, "--base", "http://" + testloop.answering(host),
+               "--claim-code", code, "--operate", "--requests", str(CLIENT_REQUESTS), "--interface"]
+    with open(output, "w", encoding="utf-8") as kept:
+        try:
+            return subprocess.run(command, stdout=kept, stderr=subprocess.STDOUT, timeout=CLIENT_SECONDS,
+                                  check=False).returncode
+        except subprocess.TimeoutExpired:
+            raise CheckFailed("client_test.py ran longer than %d s against %s; its output is in %s"
+                              % (CLIENT_SECONDS, host, output)) from None
+
+
+def client_lines(output, prefix):
+    """The lines of client_test.py's output in the file OUTPUT that begin with PREFIX, CLIENT_HELD_PREFIX or
+    CLIENT_FAILED_PREFIX, in their order and without their end."""
+    with open(output, encoding="utf-8") as kept:
+        return [line.rstrip("\n") for line in kept if line.startswith(prefix)]
+
+
+def sign_in_with_one_of(host, passwords):
+    """Signs in to HOST with the first of PASSWORDS the admin takes, trying them in their order, and returns the
+    password and its session as a Cookie header (testloop.sign_in()). While the admin locks this Mac's source out
+    (testloop.REASON_TOO_MANY_ATTEMPTS) the same password is asked again every LOCKOUT_POLL_SECONDS, up to
+    LOCKOUT_SECONDS and LOCKOUT_SLACK_SECONDS from the call. A password the admin refuses counts as a wrong guess, so
+    PASSWORDS holds no more than the admin allows a source.
+
+    Raises CheckFailed where the admin takes none of PASSWORDS, which it names by their place only, and
+    testloop.Refused where it still locks the source out at the deadline or refuses for another reason."""
+    deadline = time.monotonic() + LOCKOUT_SECONDS + LOCKOUT_SLACK_SECONDS
+    for password in passwords:
+        while True:
+            try:
+                return password, testloop.sign_in(host, password)
+            except testloop.Refused as refused:
+                if refused.reason == testloop.REASON_PASSWORD_REFUSED:
+                    break
+                if refused.reason != testloop.REASON_TOO_MANY_ATTEMPTS or time.monotonic() >= deadline:
+                    raise
+                time.sleep(LOCKOUT_POLL_SECONDS)
+    raise CheckFailed("the admin of %s takes none of the %d passwords it may have" % (host, len(passwords)))
+
+
+def shared_password_given_back(host, who):
+    """Gives HOST's admin the shared test password again (testloop.admin_password()) after the admin-client check, and
+    says how, as a clause of the check's line. A Pi without a password is claimed with it (testloop.claim()). A Pi
+    with one is signed in to with the shared password, client_test.SECOND_PASSWORD or client_test.PASSWORD, whichever
+    it takes (sign_in_with_one_of(), under WHO's lease while the lockout lasts), and given the shared one where it had
+    another. Either way the shared password then has to sign in, and its session is kept (testloop.SESSIONS).
+
+    Raises what testloop.claim(), sign_in_with_one_of() and testloop.choose_password() raise, and testloop.Refused
+    where the shared password does not sign in at the end."""
+    testloop.SESSIONS.pop(host, None)
+    testloop.PASSWORDS.pop(host, None)
+    shared = testloop.admin_password()
+    if not testloop.claimed(host):
+        testloop.claim(host)
+        return "the shared password claimed %s again" % host
+    started = time.monotonic()
+    with lease_kept(host, who):
+        password, cookie = sign_in_with_one_of(host, (shared, client_test.SECOND_PASSWORD, client_test.PASSWORD))
+    waited = time.monotonic() - started
+    if password != shared:
+        testloop.choose_password(host, cookie, shared)
+    testloop.SESSIONS[host] = testloop.sign_in(host, shared)
+    return "the shared password signs in to %s again, %d s after client_test.py ended" % (host, waited)
+
+
+def shared_password_restored(host, who):
+    """Gives HOST's admin the shared test password again after a step of the admin-client check that failed
+    (shared_password_given_back()), and says how that went, as a clause of the failure's message."""
+    try:
+        return shared_password_given_back(host, who)
+    except testloop.TestLoopError as failure:
+        return "the shared password did not go back onto %s: %s" % (host, failure)
+
+
+def check_admin_client(host, who):
+    """tests/admin/client_test.py run against HOST's admin as a browser would call it, with --operate, --requests
+    CLIENT_REQUESTS and --interface (run_client_test()), under WHO's lease.
+
+    client_test.py needs a Pi without a password and the claim code its screen shows. The Pi is started again first
+    (restart_pi()), so the code of that start is not spent: the Pi had its password then, and only a claim spends one.
+    The test build then removes the password file (REMOVE_PASSWORD_ROUTE). The admin reads the file at each request, so
+    the Pi has no password from that moment, and the code is read from it (testloop.claim_code()). No session is needed
+    after the removal until the shared password is back, so the check never signs in to a Pi without a password, which
+    the admin would count as a wrong guess.
+
+    Then the shared test password is given back (shared_password_given_back()), and the NeXT, which client_test.py
+    restarted, has to show its Workspace (wait_for_workspace()). Where a step from the removal on failed, the shared
+    password is given back before the failure is raised, which says how that went (shared_password_restored()); an
+    error of any other kind is raised as it is once that is done. client_test.py's output is kept in a folder of its
+    own (FOLDER_PREFIX_FORMAT, CLIENT_STEP), which is deleted where every case and request held.
+
+    Raises CheckFailed where a step from the removal on failed or a case or a request of client_test.py failed, which
+    quotes the first CLIENT_FAILURES_QUOTED of its FAIL lines and names the file, and what restart_pi(),
+    shared_password_given_back() and wait_for_workspace() raise."""
+    commit = testloop.status(host).get("commit")
+    restart_pi(host, who, commit, False)
+    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % CLIENT_STEP)
+    output = os.path.join(folder, CLIENT_OUTPUT_FILE)
+    try:
+        note("the admin password of %s is removed" % host)
+        testloop.request(host, REMOVE_PASSWORD_ROUTE, b"", "POST")
+        code = testloop.claim_code(host)
+        note("client_test.py runs against %s" % host)
+        started = time.monotonic()
+        with lease_kept(host, who):
+            failures = run_client_test(host, code, output)
+        took_seconds = time.monotonic() - started
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s; %s" % (failure, shared_password_restored(host, who))) from failure
+    except Exception:
+        # A fault of the check itself still leaves the Pi with the shared password.
+        shared_password_restored(host, who)
+        raise
+    note("the shared password goes back onto %s" % host)
+    given_back = shared_password_given_back(host, who)
+    wait_for_workspace(host, who)
+    if failures:
+        quoted = "; ".join(client_lines(output, CLIENT_FAILED_PREFIX)[:CLIENT_FAILURES_QUOTED])
+        raise CheckFailed("client_test.py counted %d failure(s): %s; its output is in %s; %s"
+                          % (failures, quoted, output, given_back))
+    held = len(client_lines(output, CLIENT_HELD_PREFIX))
+    shutil.rmtree(folder)
+    return "client_test.py held %d lines, its cases and %d requests, in %d s; %s" % (
+        held, CLIENT_REQUESTS, took_seconds, given_back)
+
+
 def keys_to_utcp():
     """The keys, as USB HID usages in the order they are pressed, that give the focus to the Administration panel's
     switch UTCP from the F12 menu shown alone with no entry lit: the Downs to its entry Administration...
@@ -4015,7 +4198,8 @@ CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "t
 # where they fail (run_check()).
 SESSION_CHECKS = {"restart": check_restart, "address": check_address, "utcp": check_utcp,
                   "arm-boost": check_arm_boost, "software-download": check_software_download,
-                  "system-fetch": check_system_fetch, "poweroff": check_poweroff}
+                  "system-fetch": check_system_fetch, "admin-client": check_admin_client,
+                  "poweroff": check_poweroff}
 
 
 def chosen_checks(names):

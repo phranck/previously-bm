@@ -237,6 +237,9 @@ KERNEL_ROUTE = "/api/kernel"
 # Where a test build's admin answers the claim code its screen shows, without
 # a session (interface/admin-test/test_routes.hpp).
 CLAIM_CODE_ROUTE = "/api/test/claim-code"
+# The member of CLAIM_CODE_ROUTE's answer that holds the code, a text of
+# digits (kKeyCode in interface/admin-test/test_routes.cpp).
+CLAIM_CODE_MEMBER = "code"
 # A test build's route for the card's firmware settings, config.txt: GET
 # answers the file, POST replaces it whole with its body, which the admin
 # takes only with the prefix line a kernel install needs
@@ -354,6 +357,10 @@ SESSION_ROUTE = "/api/session"
 # request carries holds, true or false (kKeySignedIn in
 # interface/admin-frame/access_routes.cpp).
 SIGNED_IN_MEMBER = "signed_in"
+# The member of GET SESSION_ROUTE's answer that says whether the machine has a
+# password, true or false, which the admin reads from the card at each request
+# (kKeyClaimed in interface/admin-frame/access_routes.cpp).
+CLAIMED_MEMBER = "claimed"
 # The admin's route that chooses the password (kPathPassword in
 # interface/admin-frame/frame.cpp): with the claim code on a machine without
 # one, and with a session on a machine that has one, which then ends every
@@ -366,6 +373,11 @@ REASON_PASSWORD_REQUIRED = "password.required"
 # The reason it gives a sign-in with another password than the machine's
 # (kReasonPasswordRefused there), which it counts against the source.
 REASON_PASSWORD_REFUSED = "password.refused"
+# The reason it gives every sign-in from a source that guessed wrong too often,
+# for the rest of the window it counts over (kReasonTooManyAttempts there and
+# kWrongWindowSeconds in interface/admin-access/attempts.hpp). It counts none of
+# them as another attempt.
+REASON_TOO_MANY_ATTEMPTS = "password.too-many-attempts"
 JSON_HEADERS = {"Content-Type": "application/json"}
 # Each host as the requests were given it, to the (address, port) it answers
 # at (answering_address()); empty at the start.
@@ -705,19 +717,33 @@ def session(host):
     return SESSIONS[host]
 
 
+def claimed(host):
+    """Whether HOST's admin has a password, as GET SESSION_ROUTE answers it in
+    CLAIMED_MEMBER without a session. The admin reads it from the card, so it
+    is false as soon as the password file is gone, before any restart."""
+    body, _ = exchange(host, SESSION_ROUTE)
+    return json.loads(body).get(CLAIMED_MEMBER) is True
+
+
+def claim_code(host):
+    """The claim code HOST's screen shows while its admin has no password, as
+    a test build answers it at CLAIM_CODE_ROUTE in CLAIM_CODE_MEMBER without a
+    session. Each start draws one, and a claim spends it until the next
+    start. Raises Refused where HOST shows none."""
+    body, _ = exchange(host, CLAIM_CODE_ROUTE)
+    return json.loads(body)[CLAIM_CODE_MEMBER]
+
+
 def claim(host):
     """Gives HOST the admin password if it has none yet, and signs in with it.
     Returns True if it was given now, False if HOST already had one.
 
     A Pi without a password takes one only with the claim code its screen
     shows. A test build answers that code at CLAIM_CODE_ROUTE, so the test
-    loop reads it there as somebody at the screen would."""
-    body, _ = exchange(host, SESSION_ROUTE)
-    if json.loads(body).get("claimed"):
+    loop reads it there as somebody at the screen would (claim_code())."""
+    if claimed(host):
         return False
-    code_body, _ = exchange(host, CLAIM_CODE_ROUTE)
-    code = json.loads(code_body)["code"]
-    password_body = json.dumps({"password": admin_password(), "code": code}).encode("utf-8")
+    password_body = json.dumps({"password": admin_password(), "code": claim_code(host)}).encode("utf-8")
     _, fields = exchange(host, PASSWORD_ROUTE, password_body, "POST", headers=JSON_HEADERS)
     keep_session(host, fields)
     return True

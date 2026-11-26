@@ -13,7 +13,10 @@ after a step that fails, the software-download check's reading of the catalog,
 the lookup's answer, the download's state and the tree, and its catalog and
 previous.cfg put back after a step that fails, the system-fetch check's choice
 of a system, its reading of the job's record and its deadline, and its
-previous.cfg and card put back after a step that fails, waiting on the
+previous.cfg and card put back after a step that fails, the admin-client
+check's start of the Pi before its password is removed, its call of
+client_test.py, and the shared password given back after the lockout and
+after a step that fails, waiting on the
 stream of state events for the NeXT and
 for what NeXTSTEP shows, waiting for NeXTSTEP to be quiet, shutting NeXTSTEP
 down from its Power panel, switching the NeXT on, keeping the lease through a
@@ -3997,6 +4000,205 @@ class MachineRomsCheckTest(unittest.TestCase):
         self.file = self.FORGOTTEN
         self.assertEqual(self.failure(), "previous.cfg holds no ROM keys before the machine change")
         self.assertEqual(self.changes, [])
+
+
+class AdminClientTest(unittest.TestCase):
+    """The admin-client check starts the Pi again, removes its password, runs client_test.py with the claim code, and
+    gives the shared test password back, also where a step failed."""
+
+    # The shared test password the stand-in admin starts with (testloop.admin_password()).
+    SHARED = "the shared test password"
+    # The claim code the stand-in admin shows while it has no password.
+    CODE = "4711-0815"
+    # A line of client_test.py's output for a case that held and for one that failed.
+    HELD_LINE = "ok   a claim with the code sets the first password"
+    FAILED_LINE = "FAIL a wrong password is refused: 200 instead of 403"
+
+    def setUp(self):
+        """Stands in for the admin as next4 answers the check: self.password is its password, None where it has none,
+        self.locked how many sign-ins it still refuses as too many attempts, and self.client what the stand-in
+        client_test.py does, which by default claims the Pi, changes the password to client_test.SECOND_PASSWORD,
+        prints self.lines and returns self.failures. Every start, removal, claim and wait for the Workspace is
+        recorded in self.calls."""
+        self.password = self.SHARED
+        self.locked = 0
+        self.lines = [self.HELD_LINE, "ok   1000 requests in 31.2 s, 0 failed"]
+        self.failures = 0
+        self.failing_removal = False
+        self.calls = []
+        self.client = self.claiming_client
+        # checks.run_client_test() as checks.py defines it, before the stand-in below replaces it.
+        self.run_client_test = checks.run_client_test
+
+        def request(host, path, data=None, method="GET", **options):
+            self.calls.append((method, path))
+            if self.failing_removal:
+                raise testloop.NoAnswer("%s %s: no answer" % (method, path))
+            self.password = None
+            return b'{"ok":true}'
+
+        def claim_code(host):
+            if self.password is not None:
+                raise testloop.Refused("GET", testloop.CLAIM_CODE_ROUTE, http.HTTPStatus.NOT_FOUND,
+                                       '{"ok":false,"reason":"test.no-claim-code"}')
+            return self.CODE
+
+        def sign_in(host, password):
+            if self.locked:
+                self.locked -= 1
+                raise testloop.Refused("POST", "/api/session", http.HTTPStatus.TOO_MANY_REQUESTS,
+                                       '{"ok":false,"reason":"%s"}' % testloop.REASON_TOO_MANY_ATTEMPTS)
+            if password != self.password:
+                raise testloop.Refused("POST", "/api/session", http.HTTPStatus.FORBIDDEN,
+                                       '{"ok":false,"reason":"%s"}' % testloop.REASON_PASSWORD_REFUSED)
+            return "prvsly_session=%s" % password
+
+        def claim(host):
+            self.calls.append(("claim",))
+            self.password = self.SHARED
+            return True
+
+        def choose(host, cookie, password):
+            self.password = password
+
+        for module, name, value in (
+                (testloop, "request", request), (testloop, "claim_code", claim_code),
+                (testloop, "sign_in", sign_in), (testloop, "claim", claim), (testloop, "choose_password", choose),
+                (testloop, "claimed", lambda host: self.password is not None),
+                (testloop, "admin_password", lambda: self.SHARED),
+                (testloop, "status", lambda host: {"commit": KERNEL_COMMIT}),
+                (checks, "restart_pi", lambda host, who, commit, quiet: self.calls.append(("start", commit))),
+                (checks, "wait_for_workspace", lambda host, who: self.calls.append(("workspace",))),
+                (checks, "run_client_test", lambda host, code, output: self.client(code, output)),
+                (checks, "lease_kept", lambda host, who: contextlib.nullcontext()),
+                (checks, "note", lambda text: None),
+                (checks, "LOCKOUT_POLL_SECONDS", 0)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+        for kept in (testloop.SESSIONS, testloop.PASSWORDS):
+            patched = unittest.mock.patch.dict(kept)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def claiming_client(self, code, output):
+        """The stand-in client_test.py: claims the Pi with CODE, ends on its second password, writes self.lines to the
+        file OUTPUT, and returns self.failures."""
+        self.calls.append(("client", code))
+        self.password = checks.client_test.SECOND_PASSWORD
+        with open(output, "w", encoding="utf-8") as kept:
+            kept.write("".join(line + "\n" for line in self.lines))
+        return self.failures
+
+    def failure(self):
+        """The message of the check's CheckFailed."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_admin_client(PI, SESSION)
+        return str(raised.exception)
+
+    def test_the_client_runs_with_the_code_of_a_start_before_the_removal_and_the_shared_password_goes_back(self):
+        held = checks.check_admin_client(PI, SESSION)
+        self.assertEqual(self.calls, [("start", KERNEL_COMMIT), ("POST", checks.REMOVE_PASSWORD_ROUTE),
+                                      ("client", self.CODE), ("workspace",)])
+        self.assertTrue(held.startswith("client_test.py held 2 lines, its cases and 1000 requests, in "), held)
+        self.assertIn("the shared password signs in to next4 again", held)
+        self.assertEqual(self.password, self.SHARED)
+        self.assertEqual(testloop.SESSIONS[PI], "prvsly_session=%s" % self.SHARED)
+
+    def test_the_output_is_deleted_where_everything_held(self):
+        outputs = []
+        client = self.client
+        self.client = lambda code, output: outputs.append(output) or client(code, output)
+        checks.check_admin_client(PI, SESSION)
+        self.assertFalse(os.path.exists(os.path.dirname(outputs[0])))
+
+    def test_a_failure_of_the_client_is_quoted_and_its_output_kept(self):
+        self.lines = [self.HELD_LINE, self.FAILED_LINE]
+        self.failures = 1
+        message = self.failure()
+        self.assertIn("client_test.py counted 1 failure(s): %s; its output is in " % self.FAILED_LINE, message)
+        output = message.split("its output is in ")[1].split(";")[0]
+        self.addCleanup(shutil.rmtree, os.path.dirname(output))
+        self.assertTrue(os.path.exists(output))
+        self.assertEqual(self.password, self.SHARED)
+        self.assertEqual(self.calls[-1], ("workspace",))
+
+    def test_the_shared_password_signs_in_after_the_lockout_ends(self):
+        self.locked = 3
+        held = checks.check_admin_client(PI, SESSION)
+        self.assertIn("the shared password signs in to next4 again", held)
+        self.assertEqual(self.password, self.SHARED)
+        self.assertEqual(self.locked, 0)
+
+    def test_a_lockout_past_its_deadline_is_raised(self):
+        self.locked = 1
+        with unittest.mock.patch.object(checks, "LOCKOUT_SECONDS", -checks.LOCKOUT_SLACK_SECONDS), \
+                self.assertRaises(testloop.Refused) as raised:
+            checks.sign_in_with_one_of(PI, (self.SHARED,))
+        self.assertEqual(raised.exception.reason, testloop.REASON_TOO_MANY_ATTEMPTS)
+
+    def test_a_pi_that_takes_none_of_the_passwords_fails(self):
+        self.password = "somebody else's password"
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.sign_in_with_one_of(PI, (self.SHARED, checks.client_test.SECOND_PASSWORD))
+        self.assertEqual(str(raised.exception), "the admin of next4 takes none of the 2 passwords it may have")
+
+    def test_a_removal_without_an_answer_keeps_the_shared_password(self):
+        self.failing_removal = True
+        message = self.failure()
+        self.assertIn("no answer; the shared password signs in to next4 again", message)
+        self.assertEqual(self.password, self.SHARED)
+        self.assertNotIn(("client", self.CODE), self.calls)
+
+    def test_a_pi_left_without_a_password_is_claimed_with_the_shared_one(self):
+        def silent(code, output):
+            raise testloop.NoAnswer("GET /api/session: no answer")
+
+        self.client = silent
+        self.assertIn("no answer; the shared password claimed next4 again", self.failure())
+        self.assertEqual(self.password, self.SHARED)
+        self.assertEqual(self.calls[-1], ("claim",))
+
+    def test_a_fault_of_the_check_itself_still_gives_the_shared_password_back(self):
+        def broken(code, output):
+            self.password = checks.client_test.PASSWORD
+            raise OSError("no room for the output")
+
+        self.client = broken
+        with self.assertRaises(OSError):
+            checks.check_admin_client(PI, SESSION)
+        self.assertEqual(self.password, self.SHARED)
+
+    def test_the_client_is_called_with_the_code_the_operations_and_the_requests(self):
+        seen = []
+
+        def run(command, **options):
+            seen.append(command)
+            return unittest.mock.Mock(returncode=2)
+
+        with tempfile.TemporaryDirectory() as folder, \
+                unittest.mock.patch.object(testloop, "answering", lambda host: "10.0.0.31:8810"), \
+                unittest.mock.patch.object(checks.subprocess, "run", run):
+            self.assertEqual(self.run_client_test(PI, self.CODE, os.path.join(folder, "out.txt")), 2)
+        self.assertEqual(seen[0][1:], [checks.client_test.__file__, "--base", "http://10.0.0.31:8810", "--claim-code",
+                                       self.CODE, "--operate", "--requests", "1000", "--interface"])
+
+    def test_a_client_that_runs_too_long_fails(self):
+        def run(command, **options):
+            raise checks.subprocess.TimeoutExpired(command, options["timeout"])
+
+        with tempfile.TemporaryDirectory() as folder, \
+                unittest.mock.patch.object(testloop, "answering", lambda host: "10.0.0.31:8810"), \
+                unittest.mock.patch.object(checks.subprocess, "run", run), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            self.run_client_test(PI, self.CODE, os.path.join(folder, "out.txt"))
+        self.assertIn("client_test.py ran longer than 600 s against next4", str(raised.exception))
+
+    def test_the_admin_client_check_runs_only_where_it_is_named_and_before_the_scheduler(self):
+        self.assertNotIn("admin-client", checks.chosen_checks([]))
+        self.assertEqual(checks.chosen_checks(["scheduler", "admin-client", "system-fetch"]),
+                         ["system-fetch", "admin-client", "scheduler"])
+        self.assertIs(checks.SESSION_CHECKS["admin-client"], checks.check_admin_client)
 
 
 class CommandTest(unittest.TestCase):

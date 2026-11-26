@@ -240,6 +240,17 @@ CLAIM_CODE_ROUTE = "/api/test/claim-code"
 # The member of CLAIM_CODE_ROUTE's answer that holds the code, a text of
 # digits (kKeyCode in interface/admin-test/test_routes.cpp).
 CLAIM_CODE_MEMBER = "code"
+# The reason CLAIM_CODE_ROUTE gives while the screen shows no code
+# (kReasonNoClaimCode in interface/admin-test/test_routes.cpp).
+REASON_NO_CLAIM_CODE = "test.no-claim-code"
+# How long claim_code() waits for a code to show, in seconds: `5`. The admin
+# shows the code of a Pi without a password at its next look, once every
+# second (kClaimCodeLookSeconds in boards/raspberry-pi/admin/admin_task.hpp),
+# so a Pi that lost its password a moment ago shows one within a second.
+CLAIM_CODE_WAIT_SECONDS = 5
+# How often claim_code() asks again while no code shows, in seconds: `0.2`,
+# a fifth of the admin's look.
+CLAIM_CODE_POLL_SECONDS = 0.2
 # A test build's route for the card's firmware settings, config.txt: GET
 # answers the file, POST replaces it whole with its body, which the admin
 # takes only with the prefix line a kernel install needs
@@ -729,9 +740,20 @@ def claim_code(host):
     """The claim code HOST's screen shows while its admin has no password, as
     a test build answers it at CLAIM_CODE_ROUTE in CLAIM_CODE_MEMBER without a
     session. Each start draws one, and a claim spends it until the next
-    start. Raises Refused where HOST shows none."""
-    body, _ = exchange(host, CLAIM_CODE_ROUTE)
-    return json.loads(body)[CLAIM_CODE_MEMBER]
+    start. The admin shows the code only at its next look, so while HOST
+    answers REASON_NO_CLAIM_CODE it is asked again every
+    CLAIM_CODE_POLL_SECONDS, up to CLAIM_CODE_WAIT_SECONDS from the call.
+    Raises Refused where HOST still shows none then, or refuses for another
+    reason."""
+    deadline = time.monotonic() + CLAIM_CODE_WAIT_SECONDS
+    while True:
+        try:
+            body, _ = exchange(host, CLAIM_CODE_ROUTE)
+            return json.loads(body)[CLAIM_CODE_MEMBER]
+        except Refused as refused:
+            if refused.reason != REASON_NO_CLAIM_CODE or time.monotonic() >= deadline:
+                raise
+        time.sleep(CLAIM_CODE_POLL_SECONDS)
 
 
 def claim(host):

@@ -52,6 +52,8 @@ QUICK_RETRY_SECONDS = 2.0
 QUICK_GIVE_UP_SECONDS = 0.3
 QUICK_PANEL_WAIT_SECONDS = 0.5
 QUICK_KEY_REPEAT_SECONDS = 0.1
+# How long claim_code() waits for a code in a test, in seconds: `0.2`, many of QUICK_PAUSE_SECONDS.
+QUICK_CLAIM_CODE_WAIT_SECONDS = 0.2
 QUICK_SHUTDOWN_WAIT_SECONDS = 0.5
 # A deadline is missed by at most this much: the longest pause plus slack.
 LATE_SECONDS = 1.0
@@ -365,10 +367,13 @@ class StandInAdmin:
     body's password becomes PASSWORD and a new session is handed out. CALLS
     lists what it was asked, as (method, path, body, Origin, Cookie). BODIES
     maps a route's path without its query to the body it answers a signed-in
-    request with; every other route answers "ok"."""
+    request with; every other route answers "ok". A machine that is not
+    claimed answers CLAIM_CODE_ROUTE with testloop.REASON_NO_CLAIM_CODE for its
+    first HIDDEN asks, as the admin does until its next look shows the code."""
 
-    def __init__(self, claimed=True, bodies=None):
+    def __init__(self, claimed=True, bodies=None, hidden=0):
         self.claimed = claimed
+        self.hidden = hidden
         self.password = PASSWORD
         self.bodies = bodies or {}
         self.sessions = set()
@@ -407,6 +412,9 @@ class StandInAdmin:
                         self.open_session()
                     else:
                         self.refuse(FORBIDDEN, "password.refused")
+                elif self.path == CLAIM_CODE_ROUTE and not server.claimed and server.hidden:
+                    server.hidden -= 1
+                    self.refuse(NOT_FOUND, testloop.REASON_NO_CLAIM_CODE)
                 elif self.path == CLAIM_CODE_ROUTE and not server.claimed:
                     self.answer(200, json.dumps({"code": CLAIM_CODE}).encode("utf-8"))
                 elif self.path == "/api/password":
@@ -511,7 +519,8 @@ class Quick(unittest.TestCase):
              "POWER_KEY_REPEAT_SECONDS", "SHUTDOWN_WAIT_SECONDS", "key", "wait_for_screen", "shows",
              "runs", "require_test_build", "read_log", "status", "put", "shutdown",
              "request", "POLL_SECONDS", "STATUS_POLL_SECONDS", "addresses",
-             "tree_commit", "RESTART_WAIT_SECONDS", "exchange", "read_older_log")
+             "tree_commit", "RESTART_WAIT_SECONDS", "exchange", "read_older_log",
+             "CLAIM_CODE_WAIT_SECONDS", "CLAIM_CODE_POLL_SECONDS")
 
     def setUp(self):
         self.saved = {name: getattr(testloop, name) for name in self.NAMES if hasattr(testloop, name)}
@@ -522,6 +531,8 @@ class Quick(unittest.TestCase):
         testloop.SHUTDOWN_WAIT_SECONDS = QUICK_SHUTDOWN_WAIT_SECONDS
         testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.STATUS_POLL_SECONDS = QUICK_PAUSE_SECONDS
+        testloop.CLAIM_CODE_WAIT_SECONDS = QUICK_CLAIM_CODE_WAIT_SECONDS
+        testloop.CLAIM_CODE_POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.SESSIONS.clear()
         testloop.PASSWORDS.clear()
         self.default_password_file = give_password(self, PASSWORD)
@@ -768,6 +779,18 @@ class SessionTest(Quick):
             self.assertEqual(admin.paths("POST"), ["/api/password"])
             claims = [call for call in admin.calls if call[1] == "/api/password"]
             self.assertEqual(json.loads(claims[0][2]), {"password": PASSWORD, "code": CLAIM_CODE})
+
+    def test_a_claim_code_the_screen_shows_a_moment_later_is_waited_for(self):
+        with StandInAdmin(claimed=False, hidden=2) as admin:
+            self.assertEqual(testloop.claim_code(admin.host), CLAIM_CODE)
+            self.assertEqual(admin.paths("GET"), [CLAIM_CODE_ROUTE] * 3)
+
+    def test_a_claim_code_that_never_shows_is_refused_at_the_deadline(self):
+        with StandInAdmin(claimed=False, hidden=1000) as admin:
+            with self.assertRaises(testloop.Refused) as raised:
+                testloop.claim_code(admin.host)
+            self.assertEqual(raised.exception.reason, testloop.REASON_NO_CLAIM_CODE)
+            self.assertGreater(len(admin.paths("GET")), 1)
 
     def test_a_pi_with_a_password_is_left_alone(self):
         with StandInAdmin(claimed=True) as admin:

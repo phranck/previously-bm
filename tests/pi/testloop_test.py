@@ -469,6 +469,18 @@ class StandInAdmin:
 TRUNCATING_BODY = b"0123456789"
 #: The bytes of that body the first answer sends before the connection closes.
 TRUNCATED_BYTES = 4
+#: A key request as the record tests send it, and the query in it, which a record never shows.
+RECORDED_QUERY = "usage=4"
+RECORDED_PATH = "/api/test/key?" + RECORDED_QUERY
+#: The clock of the attempt the record tests time, in seconds: its start, its head, its two pieces, its end ten seconds
+#: (the admin's kWriteSeconds) after the last piece.
+RECORDED_TIMES = (0.0, 1.0, 1.5, 4.5, 14.5)
+#: The bytes its head promises, and the sizes of its two pieces.
+RECORDED_BYTES = 65536
+RECORDED_PIECES = (1000, 2000)
+#: Its longest wait, three seconds after its first 1000 bytes, and the seconds from its last piece to its end.
+RECORDED_LONGEST_WAIT = (3.0, 1000)
+RECORDED_TAIL_SECONDS = 10.0
 
 
 class TruncatingServer:
@@ -580,6 +592,38 @@ class RequestTest(Quick):
             with self.assertRaises(testloop.NoAnswer):
                 testloop.exchange(server.host, "/api/reboot", b"", "POST")
             self.assertEqual(server.requests, 1)
+
+    def test_a_record_holds_each_attempt_with_its_pieces_and_without_the_query(self):
+        """The record a check keeps of a host's answers has the attempt cut short, with where its body stopped, and the
+        whole one after it; a route's query, which holds the key a key request presses, is not in it."""
+        self.addCleanup(testloop.RECORDS.clear)
+        with TruncatingServer() as server:
+            record = testloop.RECORDS[server.host] = testloop.AnswerRecord()
+            testloop.exchange(server.host, RECORDED_PATH)
+        cut, whole = record.attempts
+        self.assertTrue(cut.cut())
+        self.assertEqual((cut.received, cut.expected), (TRUNCATED_BYTES, len(TRUNCATING_BODY)))
+        self.assertIn("IncompleteRead", cut.outcome)
+        self.assertEqual(whole.outcome, testloop.OUTCOME_COMPLETE)
+        self.assertFalse(whole.cut())
+        self.assertNotIn(RECORDED_QUERY, record.text())
+        self.assertIn("pieces (bytes in so far@seconds): %d@" % TRUNCATED_BYTES, record.text())
+        self.assertIn("2 request attempts, 1 cut short", record.summary())
+
+    def test_an_attempt_waits_longest_where_its_pieces_lie_furthest_apart(self):
+        """The longest wait counts from the head, and the end from the last piece, so a body the admin gave up on at its
+        write deadline shows that deadline after its last piece."""
+        times = iter(RECORDED_TIMES)
+        clock = unittest.mock.Mock(monotonic=lambda: next(times))
+        with unittest.mock.patch.object(testloop, "time", clock):
+            attempt = testloop.AnswerAttempt("GET", RECORDED_PATH)
+            attempt.headed(RECORDED_BYTES)
+            for size in RECORDED_PIECES:
+                attempt.piece(size)
+            attempt.end(testloop.OUTCOME_FAILED_FORMAT % ("IncompleteRead", "cut"))
+        self.assertEqual(attempt.longest_wait(), RECORDED_LONGEST_WAIT)
+        self.assertEqual(attempt.tail_seconds(), RECORDED_TAIL_SECONDS)
+        self.assertTrue(attempt.cut())
 
 
 class TimeoutTest(Quick):

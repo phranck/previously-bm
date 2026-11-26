@@ -74,6 +74,7 @@ import http.client
 import itertools
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -392,6 +393,10 @@ PASSWORDS = {}
 # request to it needs (require_lease()); empty at the start, and for a caller
 # that imports this module and holds no lease, such as tests/pi/dialogwatch.py.
 LEASES = {}
+# Each host as the requests were given it, to the AnswerRecord that every attempt of a request to it is added to
+# (exchange()); empty at the start, so nothing is recorded until a check sets one, as the wifi check does
+# (tests/pi/checks.py check_wifi()).
+RECORDS = {}
 
 # The option that names the session a command acts for, the NAME it holds the
 # Pi's lease under in tests/pi/pilock.py.
@@ -507,13 +512,152 @@ def addresses(host):
     return [info[4][:2] for info in resolve(name, port)]
 
 
-def read_answer(response, deadline, seconds):
+# How an attempt of a request ended, in the record of its answers (AnswerAttempt.end()): OUTCOME_COMPLETE where the
+# whole answer came; OUTCOME_REFUSED_FORMAT, with the status, where the admin refused the request; and
+# OUTCOME_FAILED_FORMAT, with the error's type and text, where anything else ended it, such as an answer cut short
+# (`IncompleteRead`), a reset, or a read that waited past its timeout.
+OUTCOME_COMPLETE = "complete"
+OUTCOME_REFUSED_FORMAT = "refused %d"
+OUTCOME_FAILED_FORMAT = "%s: %s"
+# How one piece of a body stands in the record of an attempt that did not complete (AnswerAttempt.lines()): the
+# bytes of the body in so far, and the seconds since the attempt began when the piece came.
+PIECE_FORMAT = "%d@%.3f"
+
+
+class AnswerAttempt:
+    """One attempt of a request, and how its answer came: when its head was in, the bytes the head promised, every
+    piece of the body with the time it came, and how the attempt ended (OUTCOME_COMPLETE and the formats beside it).
+
+    The route is kept without its query, which holds the key a key request presses, so a record never shows what
+    was typed, a password included. The times are seconds on the monotonic clock."""
+
+    def __init__(self, method, path):
+        """An attempt of METHOD on PATH that begins now, with no head, no piece and no outcome yet."""
+        self.method = method
+        self.route = path.partition("?")[0]
+        self.started = time.monotonic()
+        # The seconds from the start to the head; None until the head is in (headed()), and for a refused request.
+        self.head_seconds = None
+        # The bytes the head promised (Content-Length); None where it promised none, and until it is in.
+        self.expected = None
+        # The bytes of the body in so far; `0` at the start.
+        self.received = 0
+        # Each piece as it came: (the bytes in so far, the seconds since the start); empty at the start.
+        self.pieces = []
+        # How the attempt ended, and the seconds from its start to then; None while it runs.
+        self.outcome = None
+        self.ended_seconds = None
+
+    def seconds(self):
+        """The seconds since the attempt began."""
+        return time.monotonic() - self.started
+
+    def headed(self, expected):
+        """Notes that the head is in now, and the bytes EXPECTED it promised, None for none."""
+        self.head_seconds = self.seconds()
+        self.expected = expected
+
+    def piece(self, size):
+        """Notes that a piece of SIZE bytes of the body came now."""
+        self.received += size
+        self.pieces.append((self.received, self.seconds()))
+
+    def end(self, outcome):
+        """Notes that the attempt ended now with OUTCOME (OUTCOME_COMPLETE or one of the formats beside it)."""
+        self.outcome = outcome
+        self.ended_seconds = self.seconds()
+
+    def cut(self):
+        """Whether the head came and the attempt ended before its whole body did; False while it runs."""
+        return self.head_seconds is not None and self.outcome not in (None, OUTCOME_COMPLETE)
+
+    def longest_wait(self):
+        """The longest the body waited between the head and a piece or between two pieces, as (seconds, the bytes in
+        before the wait); (0, 0) where the head never came or no piece did."""
+        if self.head_seconds is None:
+            return 0.0, 0
+        longest, before = 0.0, 0
+        last_seconds, last_bytes = self.head_seconds, 0
+        for received, seconds in self.pieces:
+            if seconds - last_seconds > longest:
+                longest, before = seconds - last_seconds, last_bytes
+            last_seconds, last_bytes = seconds, received
+        return longest, before
+
+    def tail_seconds(self):
+        """The seconds from the last piece, or from the head where no piece came, to the end; None while the attempt
+        runs or where no head came. About the admin's write deadline (kWriteSeconds in
+        interface/admin-frame/connection.hpp) where the admin gave up on a client that took nothing, and close to
+        `0` where the connection broke at once."""
+        if self.ended_seconds is None or self.head_seconds is None:
+            return None
+        return self.ended_seconds - (self.pieces[-1][1] if self.pieces else self.head_seconds)
+
+    def lines(self, since):
+        """The attempt in the record's text, SINCE being the monotonic time the record began: one line with when it
+        began, the method and route, how it ended, the bytes in of those promised, the head's time, the longest wait
+        and the time from the last piece to the end. An attempt that was cut short (cut()) adds a line with every
+        piece (PIECE_FORMAT), which says where the body stopped."""
+        longest, before = self.longest_wait()
+        tail = self.tail_seconds()
+        text = ["+%.3f s %s %s: %s; %d of %s bytes in %d pieces; head after %s; longest wait %.3f s after byte %d; "
+                "end %s after the last piece; %s in all"
+                % (self.started - since, self.method, self.route, self.outcome or "still running", self.received,
+                   "?" if self.expected is None else self.expected, len(self.pieces),
+                   "-" if self.head_seconds is None else "%.3f s" % self.head_seconds, longest, before,
+                   "-" if tail is None else "%.3f s" % tail,
+                   "-" if self.ended_seconds is None else "%.3f s" % self.ended_seconds)]
+        if self.cut():
+            text.append("    pieces (bytes in so far@seconds): "
+                        + " ".join(PIECE_FORMAT % piece for piece in self.pieces))
+        return text
+
+
+class AnswerRecord:
+    """Every attempt of the requests to one host, in the order they began (exchange()), as a check keeps it in
+    RECORDS to find where and how answers stall or end early."""
+
+    def __init__(self):
+        """A record that begins now and holds no attempt."""
+        self.started = time.monotonic()
+        self.attempts = []
+
+    def begin(self, method, path):
+        """A new attempt of METHOD on PATH (AnswerAttempt), added to the record."""
+        attempt = AnswerAttempt(method, path)
+        self.attempts.append(attempt)
+        return attempt
+
+    def text(self):
+        """The record as text, one attempt after the other (AnswerAttempt.lines()), each line ending in a line end."""
+        return "".join(line + "\n" for attempt in self.attempts for line in attempt.lines(self.started))
+
+    def summary(self):
+        """The record in one clause: how many attempts it holds and how many were cut short, the longest wait of a
+        body, and the route whose attempts took the most seconds in all, with those seconds and their count."""
+        cut = sum(1 for attempt in self.attempts if attempt.cut())
+        longest = max((attempt.longest_wait()[0] for attempt in self.attempts), default=0.0)
+        routes = {}
+        for attempt in self.attempts:
+            seconds, count = routes.get(attempt.route, (0.0, 0))
+            routes[attempt.route] = (seconds + (attempt.ended_seconds or 0.0), count + 1)
+        busiest = max(routes.items(), key=lambda item: item[1][0], default=None)
+        return ("%d request attempts, %d cut short, the longest wait of a body %.1f s%s"
+                % (len(self.attempts), cut, longest,
+                   "" if busiest is None else ", the most time on %s: %.1f s in %d attempts"
+                   % (busiest[0], busiest[1][0], busiest[1][1])))
+
+
+def read_answer(response, deadline, seconds, attempt):
     """The whole body of RESPONSE, an http.client.HTTPResponse, read
     READ_PIECE_BYTES at most at a time, each piece in one read of the
-    connection. Raises TimeoutError once the monotonic time DEADLINE, SECONDS
+    connection, and each noted in ATTEMPT (AnswerAttempt) with the head before
+    them. Raises TimeoutError once the monotonic time DEADLINE, SECONDS
     after the request began, passes before the body is in, and
     http.client.IncompleteRead where the connection ends before the
     Content-Length the answer gave."""
+    expected = response.headers.get("Content-Length")
+    attempt.headed(None if expected is None else int(expected))
     pieces = []
     while True:
         if time.monotonic() > deadline:
@@ -521,9 +665,9 @@ def read_answer(response, deadline, seconds):
         piece = response.read1(READ_PIECE_BYTES)
         if not piece:
             break
+        attempt.piece(len(piece))
         pieces.append(piece)
     body = b"".join(pieces)
-    expected = response.headers.get("Content-Length")
     if expected is not None and len(body) < int(expected):
         raise http.client.IncompleteRead(body, int(expected) - len(body))
     return body
@@ -592,7 +736,9 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
     address of it that answers (answering()). HEADERS are sent besides.
     Where main() acts on HOST for a session (LEASES), every attempt first
     checks that the session still holds the Pi's lease, and raises NoLease
-    before anything reaches HOST when not.
+    before anything reaches HOST when not. Where a check keeps a record of
+    HOST's answers (RECORDS), every attempt is added to it with the timing of
+    its head and of each piece of its body, and how it ended.
     """
     if repeatable is None:
         repeatable = method == "GET"
@@ -604,6 +750,7 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
         if host in LEASES:
             require_lease(host, LEASES[host])
         answer_deadline = time.monotonic() + answer_seconds
+        attempt = RECORDS[host].begin(method, path) if host in RECORDS else AnswerAttempt(method, path)
         try:
             address = answering(host)
             sent = dict(headers or {})
@@ -611,12 +758,16 @@ def exchange(host, path, data=None, method="GET", timeout=None, repeatable=None,
                 sent["Origin"] = "http://" + address
             call = urllib.request.Request("http://%s%s" % (address, path), data=data, method=method, headers=sent)
             with urllib.request.urlopen(call, timeout=HTTP_TIMEOUT_SECONDS if timeout is None else timeout) as response:
-                return read_answer(response, answer_deadline, answer_seconds), response.headers
+                body = read_answer(response, answer_deadline, answer_seconds, attempt)
+                attempt.end(OUTCOME_COMPLETE)
+                return body, response.headers
         except urllib.error.HTTPError as error:
+            attempt.end(OUTCOME_REFUSED_FORMAT % error.code)
             with error:
                 body = error.read().decode("utf-8", "replace").strip()
             raise Refused(method, path, error.code, body)
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
+            attempt.end(OUTCOME_FAILED_FORMAT % (type(error).__name__, error))
             # The address kept may be one the Pi no longer has. An answer cut
             # short (IncompleteRead) is no answer either, as a reset is not.
             ANSWERING.pop(host, None)
@@ -993,6 +1144,15 @@ def replace_firmware_config(host, text):
     request(host, FIRMWARE_CONFIG_ROUTE, text.encode("utf-8"), "POST", repeatable=True)
     if firmware_config(host) != text:
         raise TestLoopError("%s holds another config.txt than the one sent" % host)
+
+
+def source_string(relative, name, root=ROOT):
+    """The text of the C++ string constant NAME, written `NAME = "TEXT"`, in the file RELATIVE to ROOT, so a check
+    looks for the line the code writes rather than a copy of it; None where the file defines no such constant, or
+    only one with a quote or a backslash in its text. Raises OSError where the file cannot be read."""
+    with open(os.path.join(root, relative), encoding="utf-8") as source:
+        found = re.search(r"\b%s = \"([^\"\\]*)\"" % re.escape(name), source.read())
+    return None if found is None else found.group(1)
 
 
 def text_since_start(current, older):

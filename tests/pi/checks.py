@@ -68,7 +68,9 @@ from it, and deletes it again.
                Wi-Fi and whose Scan has to find a network; the Pi's own
                settings and Wi-Fi file are then put back and the Pi started
                again, also where a step failed; HOST has to be the Pi's .local
-               name, and the password is never printed
+               name, and the password is never printed; every answer's
+               timing, piece by piece, and the Pi's log lines for an answer
+               cut short go into answers.txt in the check's folder
     arm-boost  the F12 menu's Machine panel's switch ARM at 1800 MHz, turned
                off and on again, each time with config.txt read back, which
                has to say arm_boost=0 and then be as it was, and the Pi started
@@ -345,6 +347,15 @@ WIFI_STEP = "wifi"
 # The pictures of the Network panel the wifi check keeps: on Ethernet before, and on Wi-Fi after the start.
 ETHERNET_PICTURE_FILE = "network-ethernet.ppm"
 WIFI_PICTURE_FILE = "network-wifi.ppm"
+# The file in the wifi check's folder that holds the record of every answer the Pi gave the check
+# (testloop.AnswerRecord), followed by the lines of the Pi's log since the check began that say an answer was cut
+# short (kept_answers()): `answers.txt`.
+ANSWERS_FILE = "answers.txt"
+# The file that defines the words the Pi's log line for an answer cut short holds after the request's line, relative to
+# the repository's root, and the constant that holds them (kCutBefore in WriteCutLine() there), which cut_short_mark()
+# reads, so the check looks for the words the admin writes.
+CUT_SOURCE_FILE = os.path.join("interface", "admin-frame", "request_log.cpp")
+CUT_MARK_CONSTANT = "kCutBefore"
 # The kernel's object, and in it the yields, sleeps and waits for a set event Circle's scheduler took from a core other
 # than 0 since the Pi started (WriteSystemState() in interface/admin-utcp/system_state.cpp, from
 # CScheduler::GetSecondaryCoreCalls() in the Circle fork). The scheduler switches tasks for core 0 alone, so each of
@@ -2293,6 +2304,46 @@ def wifi_restored(host, who, commit, settings, wifi):
                 % failure)
 
 
+def cut_short_mark():
+    """The words the Pi's log line for an answer cut short holds after the request's line (CUT_MARK_CONSTANT in
+    CUT_SOURCE_FILE, testloop.source_string()). Raises CheckFailed where the file defines none."""
+    mark = testloop.source_string(CUT_SOURCE_FILE, CUT_MARK_CONSTANT)
+    if mark is None:
+        raise CheckFailed("%s does not define %s" % (CUT_SOURCE_FILE, CUT_MARK_CONSTANT))
+    return mark
+
+
+def whole_log(host):
+    """HOST's older log followed by its current log (testloop.read_older_log(), testloop.read_log())."""
+    return testloop.read_older_log(host) + testloop.read_log(host)
+
+
+def cut_lines(log, mark):
+    """The lines of LOG that say an answer was cut short, those that hold MARK (cut_short_mark()), in order."""
+    return [line for line in log.splitlines() if mark in line]
+
+
+def kept_answers(host, folder, mark, before):
+    """Ends the record of HOST's answers (testloop.RECORDS) and keeps it in FOLDER as ANSWERS_FILE, followed by the
+    lines of the Pi's whole log (whole_log()) that say an answer was cut short (cut_lines() with MARK) and are not among
+    BEFORE, the set of those the log held as the check began. Says what the file holds and where, as a clause of a
+    message. Where the Pi's log cannot be read, the file holds the record alone and the clause says so.
+
+    The log is read after the record ends, over the network the Pi has then, so its own requests stay out of it."""
+    record = testloop.RECORDS.pop(host)
+    try:
+        lines = [line for line in cut_lines(whole_log(host), mark) if line not in before]
+        found = "%d line(s) of the Pi's log for an answer cut short" % len(lines)
+    except testloop.TestLoopError as failure:
+        lines, found = [], "the Pi's log could not be read: %s" % failure
+    path = os.path.join(folder, ANSWERS_FILE)
+    with open(path, "w", encoding="utf-8") as answers:
+        answers.write(record.text())
+        answers.write("\nThe lines of the Pi's log since the check began for an answer cut short:\n")
+        answers.writelines(line + "\n" for line in lines)
+    return "answers: %s, %s, in %s" % (record.summary(), found, path)
+
+
 def check_wifi(host, who):
     """The F12 menu's Network panel joins a Wi-Fi network, the one SECRETS_FILE names (read_wifi_network()), and keeps
     it after a start.
@@ -2309,18 +2360,28 @@ def check_wifi(host, who):
     one network or more (scanned_networks()). The Pi's own settings and Wi-Fi file are put back and the Pi started again
     (restore_wifi()), also where a step failed (wifi_restored()), after the menu is closed (menu_closed()).
 
-    The password is typed and compared, and never printed: no line and no failure shows it. Raises CheckFailed where a
-    step does not hold, before anything on the Pi changes where the host or the network does not do."""
+    From the first step to the restore, every attempt of a request to the Pi goes into a record with the timing of its
+    head and of each piece of its answer (testloop.RECORDS), so the steps on Ethernet stand beside those on Wi-Fi. Once
+    the Pi is back on its own network, the record goes into ANSWERS_FILE in the check's folder with the Pi's log lines
+    for an answer cut short since the check began (kept_answers()), and the check's line names the file and sums it up,
+    also where a step failed.
+
+    The password is typed and compared, and never printed: no line, no failure and no record shows it, as the record
+    keeps no query and no body. Raises CheckFailed where a step does not hold, before anything on the Pi changes where
+    the host or the network does not do."""
     if not testloop.split_port(host)[0].endswith(LOCAL_SUFFIX):
         raise CheckFailed("the wifi check needs the Pi's %s name, as the Pi takes another address on Wi-Fi: %s"
                           % (LOCAL_SUFFIX, host))
     network = read_wifi_network()
+    mark = cut_short_mark()
     require_nextstep_without_menu(host)
     commit = testloop.status(host).get("commit")
     settings = testloop.request(host, SETTINGS_ROUTE)
     original = wifi_file(host)
     wifi = {**network, "country": wifi_country(original)}
     folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % WIFI_STEP)
+    cut_before = set(cut_lines(whole_log(host), mark))
+    testloop.RECORDS[host] = testloop.AnswerRecord()
     try:
         open_menu_with_pointer_home(host)
         press_typed(host, keys_to_network())
@@ -2338,19 +2399,26 @@ def check_wifi(host, who):
         found = scanned_networks(host)
         close_menu(host)
     except testloop.TestLoopError as failure:
-        raise CheckFailed("%s; %s; %s; pictures in %s" % (failure, menu_closed(host),
-                                                          wifi_restored(host, who, commit, settings, original),
-                                                          folder)) from failure
+        # The record is kept after the restore, which brings the Pi back on the network its log is read over.
+        raise CheckFailed("%s; %s; %s; %s; pictures in %s"
+                          % (failure, menu_closed(host), wifi_restored(host, who, commit, settings, original),
+                             kept_answers(host, folder, mark, cut_before), folder)) from failure
     except Exception:
         # A fault of the check itself still leaves the Pi with its menu closed and its own network.
         menu_closed(host)
         wifi_restored(host, who, commit, settings, original)
+        kept_answers(host, folder, mark, cut_before)
         raise
     note("the settings and Wi-Fi file of %s go back" % host)
-    restored = restore_wifi(host, who, commit, settings, original)
+    try:
+        restored = restore_wifi(host, who, commit, settings, original)
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("the Pi's own settings and Wi-Fi file could not be put back: %s; %s; pictures in %s"
+                          % (failure, kept_answers(host, folder, mark, cut_before), folder)) from failure
+    answers = kept_answers(host, folder, mark, cut_before)
     return ("the menu wrote the network into the Wi-Fi file and %s=%s, the Pi joined it at its start, and a scan found "
-            "%d network(s); %s; pictures of the Network panel in %s" % (NETWORK_SETTING, WIFI_NETWORK, found, restored,
-                                                                        folder))
+            "%d network(s); %s; %s; pictures of the Network panel in %s"
+            % (NETWORK_SETTING, WIFI_NETWORK, found, restored, answers, folder))
 
 
 def keys_to_utcp():

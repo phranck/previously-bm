@@ -3041,6 +3041,11 @@ SCAN_LINE_FORMAT = "Nov 26 10:01:00.00 network: Wi-Fi scan found %d networks"
 NETWORKS_FOUND = 3
 # The failure the wifi tests' start onto Wi-Fi raises where it is made to fail.
 JOIN_FAILURE = "the Pi did not come back on Wi-Fi"
+# The admin's lines for an answer cut short (WriteCutLine() in interface/admin-frame/request_log.cpp): one the Pi's log
+# held before the wifi check began, and one the start onto Wi-Fi adds.
+OLD_CUT_LINE = "Nov 26 09:00:00.00 admin: 10.0.0.2 GET /api/test/log 200 cut short after 1 of 2 bytes: the send broke"
+WIFI_CUT_LINE = ("Nov 26 10:02:00.00 admin: 10.0.0.2 GET /api/test/log 200 cut short after 4096 of 65536 bytes: "
+                 "the client took nothing within the write deadline")
 
 
 class WifiKeysTest(unittest.TestCase):
@@ -3173,9 +3178,11 @@ class WifiCheckTest(unittest.TestCase):
         """Stands in for the Pi: self.files holds its settings and Wi-Fi file by route, which the menu changes as it
         closes once the keys to join were pressed; self.log is its log since the start, which a start onto Wi-Fi and a
         press of Scan add their lines to; self.calls records the starts, the POSTs and the menu's closing in order;
-        self.written is the Wi-Fi file the menu wrote, in the country the panel read from the file before."""
+        self.written is the Wi-Fi file the menu wrote, in the country the panel read from the file before; self.whole_log
+        is its whole log, which holds OLD_CUT_LINE and gets WIFI_CUT_LINE at the start onto Wi-Fi."""
         self.files = {checks.SETTINGS_ROUTE: OWN_SETTINGS, checks.WIFI_ROUTE: OWN_WIFI_FILE}
         self.log = log_text(OTHER_LINE)
+        self.whole_log = log_text(OLD_CUT_LINE, OTHER_LINE)
         self.calls = []
         self.joined = False
         self.written = None
@@ -3211,11 +3218,15 @@ class WifiCheckTest(unittest.TestCase):
             self.calls.append(("start", commit))
             on_wifi = checks.setting_value(self.files[checks.SETTINGS_ROUTE], "network") == "wifi"
             self.log = log_text(OTHER_LINE, WIFI_JOINED_LINE if on_wifi else OTHER_LINE)
+            if on_wifi:
+                self.whole_log += log_text(WIFI_CUT_LINE)
 
         for module, name, value in (
                 (testloop, "request", request),
                 (testloop, "status", lambda host: {"commit": KERNEL_COMMIT}),
                 (testloop, "log_since_start", lambda host: self.log),
+                (testloop, "read_log", lambda host: self.whole_log),
+                (testloop, "read_older_log", lambda host: ""),
                 (testloop, "POLL_SECONDS", QUICK_POLL_SECONDS),
                 (checks, "read_wifi_network", lambda: dict(TEST_NETWORK)),
                 (checks, "require_nextstep_without_menu", lambda host: None),
@@ -3237,6 +3248,33 @@ class WifiCheckTest(unittest.TestCase):
         made = unittest.mock.patch.object(tempfile, "mkdtemp", lambda prefix: folder)
         made.start()
         self.addCleanup(made.stop)
+        self.answers = os.path.join(folder, checks.ANSWERS_FILE)
+        self.addCleanup(testloop.RECORDS.clear)
+
+    def kept(self):
+        """The text of the answers file the check kept."""
+        with open(self.answers, encoding="utf-8") as answers:
+            return answers.read()
+
+    def test_the_answers_and_the_pis_new_cut_lines_are_kept_and_named(self):
+        held = checks.check_wifi(LOCAL_PI, SESSION)
+        self.assertIn(self.answers, held)
+        self.assertIn("0 cut short", held)
+        self.assertIn("1 line(s) of the Pi's log for an answer cut short", held)
+        self.assertIn(WIFI_CUT_LINE, self.kept())
+        self.assertNotIn(OLD_CUT_LINE, self.kept())
+        self.assertNotIn(LOCAL_PI, testloop.RECORDS)
+
+    def test_a_check_that_fails_keeps_the_answers_too(self):
+        with unittest.mock.patch.object(checks, "WIFI_JOINED_PATTERN", checks.re.compile("never logged")), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_wifi(LOCAL_PI, SESSION)
+        self.assertIn(self.answers, str(raised.exception))
+        self.assertIn(WIFI_CUT_LINE, self.kept())
+
+    def test_the_mark_of_a_cut_line_is_the_admins(self):
+        self.assertEqual(checks.cut_lines(log_text(OTHER_LINE, WIFI_CUT_LINE), checks.cut_short_mark()),
+                         [WIFI_CUT_LINE])
 
     def test_the_network_is_joined_scanned_and_the_pis_own_files_go_back(self):
         held = checks.check_wifi(LOCAL_PI, SESSION)

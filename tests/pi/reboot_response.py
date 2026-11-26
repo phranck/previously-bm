@@ -24,7 +24,6 @@ testloop.admin_password(), never from this file.
 import hashlib
 import json
 import os
-import re
 import sys
 import time
 
@@ -100,15 +99,12 @@ def accepted_reboot(body):
 def server_lines(root=testloop.ROOT):
     """The server's lines as it acts on a power request, each constant of
     CAUSE_CONSTANTS mapped to its text, as SERVER_HEADER under ROOT defines
-    them. Raises Failure where the header does not define one."""
-    with open(os.path.join(root, SERVER_HEADER), encoding="utf-8") as header:
-        text = header.read()
+    them (testloop.source_string()). Raises Failure where the header does not define one."""
     lines = {}
     for name in CAUSE_CONSTANTS:
-        found = re.search(r"\b%s = \"([^\"\\]*)\"" % name, text)
-        if found is None:
+        lines[name] = testloop.source_string(SERVER_HEADER, name, root)
+        if lines[name] is None:
             raise Failure("%s does not define %s" % (SERVER_HEADER, name))
-        lines[name] = found.group(1)
     return lines
 
 

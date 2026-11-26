@@ -174,9 +174,7 @@ def main():
         # the same bytes and git sees nothing to commit.
         font = TTFont(io.BytesIO(body), recalcTimestamp=False)
         line(font)
-        # TrueType rather than WOFF2, for the reason TeX Gyre Heros is
-        # OpenType: the F12 menu sets its text fields from these same files,
-        # and a browser reads either.
+        # TrueType, as the release has it, which every browser reads.
         font.save(SERVED / (name + ".ttf"))
         font.close()
     (SERVED / INCONSOLATA_LICENSE).write_bytes(

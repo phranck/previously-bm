@@ -14,6 +14,8 @@
 // So are the notifications of notify.html, at the NeXT's own 1120 by 832,
 // which the kernel draws into the NeXT's picture, with their words and the
 // sample in each that the kernel fills in, the admin's unclaimed and claimed.
+// The menu's entries come with their words, a slider with its unit, its
+// steps' figures and its tick marks, and a list with its rows' first words.
 // Each part is told by its class, and a part that shows or changes a
 // value by its data-f12 attribute: a Setting's name, a Setting and an
 // option's index ("Output:1"), or an Action's name; a thing on a shelf by
@@ -63,7 +65,13 @@ const parts = (selector) => page.evaluate((selector) => {
       add({ kind: input.type === 'radio' ? 'radio' : 'switch', box: box(element), key: input.dataset.f12 ?? '',
             text: text(element.querySelector('span')) });
     } else if (element.matches('nx-slider')) {
-      add({ kind: 'slider', box: box(element), key });
+      // A slider: its unit beside the trough as its words, and each step's
+      // figure and tick mark, which the page's script gives it and the kit's
+      // NxSlider keeps in `steps` and `words` (its `options` and `says` only
+      // set them).
+      const steps = element.steps ?? [];
+      add({ kind: 'slider', box: box(element), key, text: element.words ?? '',
+            words: steps.map((step) => step.label), ticks: steps.map((step) => step.tick) });
     } else if (element.matches('.slid > .figure')) {
       add({ kind: 'figure', box: box(element), key });
     } else if (element.matches('nx-shelf[data-f12] > nx-thing')) {
@@ -76,8 +84,10 @@ const parts = (selector) => page.evaluate((selector) => {
             caption: box(element.querySelector('.cpu')) });
     } else if (element.matches('nx-scroller')) {
       const options = element.querySelector('.options');
+      // A list: each row's box, and the words it begins with, a drive's or a
+      // network's name.
       add({ kind: 'list', box: box(element), key: options.dataset.f12 ?? '', content: box(options),
-            rows: [...options.children].map(box) });
+            rows: [...options.children].map(box), words: [...options.children].map((row) => text(row.firstElementChild ?? row)) });
     } else if (element.matches('nx-field')) {
       add({ kind: 'reading', box: box(element), key, text: text(element) });
     } else if (element.matches('nx-row > label, .pair > b')) {
@@ -121,7 +131,8 @@ layout.menu = await page.evaluate(() => {
     return [rect.x, rect.y, rect.width, rect.height].map((value) => +value.toFixed(3));
   };
   const menu = document.querySelector('nx-menu');
-  return { frame: box(menu), entries: [...menu.querySelectorAll('nx-menu-item')].map(box) };
+  const items = [...menu.querySelectorAll('nx-menu-item')];
+  return { frame: box(menu), entries: items.map(box), words: items.map((item) => item.textContent.trim().replace(/\s+/g, ' ')) };
 });
 for (const panel of ['Info', 'Disks', 'Machine', 'Startup', 'Display', 'Sound', 'Network', 'Administration']) {
   await open(`f12-${panel.toLowerCase()}`);

@@ -4,7 +4,8 @@
  *
  * Every label and choice is the mockup's (`docs/f12-mockup/desk.html`), whose
  * notes the layout holds (`menu_layout.hpp`), and every effect Previous's own
- * (`change.c`, P068's findings).
+ * (`change.c`, P068's findings). `menu_layout_test.cpp` holds each label,
+ * legend and choice the measured layout has to the layout's words.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

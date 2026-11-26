@@ -78,9 +78,10 @@ struct Part {
   PartKind kind = PartKind::Label;  ///< What it is; a label by default.
   Box box{};                        ///< Where it stands; nothing by default.
   /// The words the mockup gives it: a label's, a button's, a note's, an
-  /// entry's placeholder, and a reading's sample, which a value given at run
-  /// time replaces; for a note bound to a switch (`setting`), what it says
-  /// while the switch is on. Empty by default.
+  /// entry's placeholder, a slider's unit beside its trough, and a reading's
+  /// sample, which a value given at run time replaces; for a note bound to a
+  /// switch (`setting`), what it says while the switch is on. Empty by
+  /// default.
   std::string_view text{};
   /// What a note bound to a switch says while the switch is off, as the
   /// mockup's `data-off` has it; empty by default and for every other part.
@@ -99,6 +100,14 @@ struct Part {
   /// The rows of `List`, the slot and the name's mark of `Thing` in that
   /// order; none by default.
   std::span<const Box> boxes{};
+  /// The words of `Slider`'s steps, each step's figure from the lowest, and
+  /// of `List`'s rows, each row's first words from the top, as the mockup
+  /// shows them; none by default and for every other part.
+  std::span<const std::string_view> words{};
+  /// `Slider`'s tick marks, one a step from the lowest, the figure under a
+  /// step's mark or empty for a step without one; none by default and for
+  /// every other part.
+  std::span<const std::string_view> ticks{};
 };
 
 /** @brief A panel, or an attention panel, as the mockup lays it out. */
@@ -146,6 +155,13 @@ Box MenuFrame();
  * @return Their rows, in `Entries()`'s order.
  */
 std::span<const Box> MenuEntryBoxes();
+
+/**
+ * @brief What each entry of the menu says in the mockup.
+ * @return Their words, in `MenuEntryBoxes()`'s order, the ellipsis of an
+ *         entry that opens a panel included.
+ */
+std::span<const std::string_view> MenuEntryWords();
 
 /** @brief Which of a panel's layouts is meant; each field counts for one
  *         panel only, and the defaults name the Disks panel for a SCSI target

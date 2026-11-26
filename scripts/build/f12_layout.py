@@ -6,9 +6,10 @@ draws the approved mockup without a place copied by hand.
 
 reads LAYOUT, which tools/f12-mockup/measure.mjs wrote by measuring
 docs/f12-mockup/desk.html in WebKit at 800 by 600, and writes OUT: the
-menu's frame and entries, each panel's frame, title and parts, the Disks
-panel as it stands for an optical or floppy drive, the Machine panel for a
-station and for a cube holding a NeXTdimension, each of the three Machine
+menu's frame and entries with their words, each panel's frame, title and
+parts, a slider's unit, steps and ticks and a list's rows' names among them,
+the Disks panel as it stands for an optical or floppy drive, the Machine
+panel for a station and for a cube holding a NeXTdimension, each of the three Machine
 panels again with the ARM switch of a board that boosts, the questions Restart
 NeXT, Restart Previously, Power Off, Eject and Set Password... ask, Insert
 Disk...'s, New Blank Disk...'s and Choose ROM...'s panels, the three messages
@@ -107,9 +108,21 @@ def binding(part):
     return "Setting::%s" % name, int(option) if separator else NO_OPTION, "Action::None"
 
 
+def words(name, values, what, lines):
+    """Appends VALUES, a list of words, as the table NAME, which WHAT
+    describes, to LINES, and returns the name to refer to it by: "{}" for
+    none."""
+    if not values:
+        return "{}"
+    lines.append("/// %s" % what)
+    lines.append("inline constexpr std::array<std::string_view, %d> %s{{%s}};" % (len(values), name, ", ".join(cpp_string(each) for each in values)))
+    return name
+
+
 def table(name, parts, lines):
     """Appends PARTS as the table NAME, and before it the tables of boxes the
-    lists' rows and the things' marks among them need, to LINES."""
+    lists' rows and the things' marks among them need, and of the words a
+    slider's steps and ticks and a list's rows say, to LINES."""
     entries = []
     for at, part in enumerate(parts):
         kind = KINDS.get(part["kind"])
@@ -121,12 +134,16 @@ def table(name, parts, lines):
             boxes_name = "%sBoxes%d" % (name, at)
             lines.append("/// The boxes of `%s`'s part %d: its %s." % (name, at, "rows" if part.get("rows") else "slot and name"))
             lines.append("inline constexpr std::array<Box, %d> %s{{%s}};" % (len(boxes), boxes_name, ", ".join(box(each) for each in boxes)))
+        words_name = words("%sWords%d" % (name, at), part.get("words"),
+                           "The words of `%s`'s part %d: its %s." % (name, at, "steps' figures" if part["kind"] == "slider" else "rows' names"),
+                           lines)
+        ticks_name = words("%sTicks%d" % (name, at), part.get("ticks"), "The tick marks of `%s`'s part %d, one a step." % (name, at), lines)
         setting, option, action = binding(part)
         inner = part.get("legend") or part.get("content") or part.get("icon")
         entries.append("    Part{.kind = PartKind::%s, .box = %s, .text = %s, .off_text = %s, .setting = %s, .option = %d, "
-                       ".action = %s, .inner = %s, .caption = %s, .boxes = %s}"
+                       ".action = %s, .inner = %s, .caption = %s, .boxes = %s, .words = %s, .ticks = %s}"
                        % (kind, box(part["box"]), cpp_string(part.get("text", "")), cpp_string(part.get("off", "")), setting,
-                          option, action, box(inner), box(part.get("caption")), boxes_name))
+                          option, action, box(inner), box(part.get("caption")), boxes_name, words_name, ticks_name))
     lines.append("/// The parts of `%s`, in the mockup's order." % name)
     lines.append("inline constexpr std::array<Part, %d> %sParts{{" % (len(entries), name))
     lines.append(",\n".join(entries))
@@ -189,13 +206,16 @@ def header(layout, source):
              " * measure the mockup again with tools/f12-mockup/measure.mjs.", " */", "",
              "#ifndef %s" % HEADER_GUARD, "#define %s" % HEADER_GUARD, "",
              '#include "interface/f12/menu_layout.hpp"', '#include "interface/f12/notification_layout.hpp"', "",
-             "#include <array>", "",
+             "#include <array>", "#include <string_view>", "",
              "namespace prvsly::f12::generated {", ""]
     menu = layout["menu"]
     lines.append("/// The menu's frame.")
     lines.append("inline constexpr Box kMenuFrame = %s;" % box(menu["frame"]))
     lines.append("/// Each entry's row, from the top.")
     lines.append("inline constexpr std::array<Box, %d> kMenuEntries{{%s}};" % (len(menu["entries"]), ", ".join(box(each) for each in menu["entries"])))
+    if len(menu["words"]) != len(menu["entries"]):
+        raise LayoutError("the menu has %d entries and %d entries' words" % (len(menu["entries"]), len(menu["words"])))
+    words("kMenuWords", menu["words"], "Each entry's words, from the top.", lines)
     lines.append("")
     for panel in PANELS:
         if panel not in layout["panels"]:

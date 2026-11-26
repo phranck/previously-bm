@@ -1,10 +1,10 @@
 /**
  * @file field.hpp
  * @brief A text field of the kit: white, sunken and a line tall, its words
- *        in Inconsolata.
+ *        in the interface's face.
  *
  * As the admin draws `input.entry` (`design/kit/field.css`): the sunken
- * edge round the field's white, the words in `--mono` at the kit's size on
+ * edge round the field's white, the words in `--font` at the kit's size on
  * a line of `normal` height between the padding, cut where the field ends,
  * and the keyboard's ring round it while it has the focus. Every measure is
  * one of the kit's tokens (`prvsly_kit_tokens.hpp`).
@@ -26,8 +26,8 @@ namespace prvsly::nextstep {
 /**
  * @brief How tall a text field is drawn: the same for every field.
  * @return Its pixels down, its edge included: a line of `normal` height of
- *         Inconsolata at the kit's size between the padding and the edge's
- *         border, `20` as WebKit draws it.
+ *         TeX Gyre Heros at the kit's size between the padding and the
+ *         edge's border, `25` as WebKit draws it.
  */
 [[nodiscard]] int FieldHeight();
 

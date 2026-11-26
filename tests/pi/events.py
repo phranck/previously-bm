@@ -7,16 +7,17 @@ the state changes. A state names the kernel's commit, test_build, boot and
 hdmi_displays, the numbers of the HDMI ports a display is plugged into,
 Previous's running, ready, starts, pending_requests, dialog and screen, what
 NeXTSTEP shows (testloop.SCREEN_MEMBER: workspace, power_panel or other),
-without the clocks, and the NeXTdimension's i860: whether it is halted, how
-many traps it has taken for each kind of fault, and where the last one
-happened, or null while no board is active.
+without the clocks, whether the F12 menu shows (MENU_MEMBER), and the
+NeXTdimension's i860: whether it is halted, how many traps it has taken for
+each kind of fault, and where the last one happened, or null while no board
+is active.
 
     events.py HOST
 
 prints one line per event and flushes it at once, so a watcher of the output
 learns of each change as it happens:
 
-    14:02:07 next5 state running=true dialog=none screen=workspace starts=3 commit=abc1234 boot=0011... hdmi_displays=[1] i860_halted=false i860_faults=data_access:2 i860_last=data_access@0xf8001000
+    14:02:07 next5 state running=true dialog=none screen=workspace starts=3 commit=abc1234 boot=0011... hdmi_displays=[1] menu=false i860_halted=false i860_faults=data_access:2 i860_last=data_access@0xf8001000
 
 The i860's faults are the kinds with a count above 0, or none, and its last
 fault is none before the first. Without a board the line ends in
@@ -97,6 +98,11 @@ LINE_MEMBERS = (("previous", "running", "running"), ("previous", "dialog", "dial
                 ("previous", "screen", "screen"), ("previous", "starts", "starts"),
                 ("kernel", "commit", "commit"), ("kernel", "boot", "boot"),
                 ("kernel", "hdmi_displays", "hdmi_displays"))
+# The member of a state that says whether the F12 menu shows, true or false, at
+# the state's top level (WriteRunStateWithoutClocks() in
+# interface/admin-utcp/system_state.hpp), and its name on a line, which names
+# it after LINE_MEMBERS. tests/pi/checks.py waits for it to open and close.
+MENU_MEMBER = "menu"
 # How a line writes a value that is no string, as JSON without spaces, so a
 # list such as the HDMI ports stays one word: `,` between items and `:` after a key.
 JSON_SEPARATORS = (",", ":")
@@ -316,11 +322,13 @@ def dimension_words(board):
 
 def describe(kind, data):
     """What the line for an event of KIND with DATA says after the time and
-    the host: a state's LINE_MEMBERS as name=value and its i860 as
-    dimension_words() names it, and any other event's data as JSON."""
+    the host: a state's LINE_MEMBERS and its MENU_MEMBER as name=value, null
+    where one is missing, and its i860 as dimension_words() names it, and any
+    other event's data as JSON."""
     if kind != STATE_EVENT or not isinstance(data, dict):
         return "%s %s" % (kind, json.dumps(data, separators=JSON_SEPARATORS))
     members = ["%s=%s" % (name, word((data.get(part) or {}).get(member))) for part, member, name in LINE_MEMBERS]
+    members.append("%s=%s" % (MENU_MEMBER, word(data.get(MENU_MEMBER))))
     return "%s %s" % (kind, " ".join(members + dimension_words(data.get(DIMENSION_MEMBER))))
 
 

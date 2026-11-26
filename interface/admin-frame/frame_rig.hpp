@@ -596,18 +596,36 @@ public:
   void Write(std::string_view line) override { static_cast<void>(line); }
 };
 
+/** @brief The lines of a log, kept. */
+class CollectedLog final : public LogSink {
+public:
+  /** @brief Keeps a line. @param line The line. */
+  void Write(std::string_view line) override { lines.emplace_back(line); }
+
+  std::vector<std::string> lines;  ///< The lines written, in order; none by default.
+};
+
+/**
+ * @brief Puts bytes into a connection as far as there is room, as the socket's reading would.
+ * @param link The connection.
+ * @param bytes The bytes.
+ * @param now The time in seconds.
+ * @return How many bytes the connection took; fewer than @p bytes holds where its room ends.
+ */
+inline std::size_t FeedBytes(Connection &link, std::string_view bytes, double now) {
+  const std::span<char> room = link.Space();
+  const std::size_t count = std::min(room.size(), bytes.size());
+  std::copy_n(bytes.begin(), count, room.begin());
+  link.Received(count, now);
+  return count;
+}
+
 /**
  * @brief Hands a request to a connection, as the socket's reading would.
  * @param link The connection, idle.
  * @param request The request, its body sent with its head.
  */
-inline void FeedRequest(Connection &link, const RigRequest &request) {
-  const std::string raw = RequestText(request) + request.body;
-  const std::span<char> room = link.Space();
-  const std::size_t count = std::min(room.size(), raw.size());
-  std::copy_n(raw.begin(), count, room.begin());
-  link.Received(count, request.now);
-}
+inline void FeedRequest(Connection &link, const RigRequest &request) { static_cast<void>(FeedBytes(link, RequestText(request) + request.body, request.now)); }
 
 /**
  * @brief Takes what a connection has to send, as the socket's writing would.

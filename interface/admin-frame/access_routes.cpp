@@ -45,16 +45,11 @@ bool RandomnessWorks(Platform &platform) {
   return platform.FillRandom(first) && platform.FillRandom(second) && DrawLooksSound(first, second);
 }
 
-/**
- * @brief The session a request carries.
- * @param request The request.
- * @return The value of the session cookie; `std::nullopt` if the request has none.
- */
+}  // namespace
+
 std::optional<std::string_view> SessionCookieOf(const Request &request) {
   return http::CookieValue(request.head->Header(kHeaderCookie).value_or(std::string_view{}), kSessionCookie);
 }
-
-}  // namespace
 
 AccessRoutes::AccessRoutes(Platform &platform, Password *password, Sessions &sessions, Attempts &attempts)
     : m_pPlatform(&platform), m_pPassword(password), m_pSessions(&sessions), m_pAttempts(&attempts), m_bRandomSound(RandomnessWorks(platform)) {

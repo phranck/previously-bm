@@ -99,8 +99,13 @@ constexpr std::array<InputSpec, 1> kProfileInputs{{
     {.name = "period_us", .description = "The microseconds between two samples of a core, from 100 to 100000; 1000 if omitted.", .max_length = 6, .pattern = "^[0-9]{1,6}$"},
 }};
 
+/// The required length of a card hold in the query of its request. `catalog_routes_test.cpp` holds its words and its length against the route's own range (`kCardHoldMsMin` and `kCardHoldMsMax` in `interface/admin-test/test_machine.hpp`), which this module, built into every kernel, does not include.
+constexpr std::array<InputSpec, 1> kCardHoldInputs{{
+    {.name = "ms", .description = "The milliseconds the emulator's core holds the card, from 1 to 2000.", .required = true, .max_length = 4, .pattern = "^[0-9]{1,4}$"},
+}};
+
 /// Every approved operation of every build, with no raw screenshots or credential-bearing files; the documents list the ones the frame serves, so those of `TestRoutes` only in a test build. The one stream is the NeXT's run state; Activity Monitor's is left out.
-constexpr std::array<ToolSpec, 31> kTools{{
+constexpr std::array<ToolSpec, 32> kTools{{
     {.name = "get_health", .description = "Read the admin installation and configuration health.", .path = "/api/health", .access = RouteAccess::kPublic},
     {.name = "get_status", .description = "Read the machine, build, emulator and configuration status.", .path = "/api/status"},
     {.name = "get_session", .description = "Read whether the current caller has an admin session.", .path = "/api/session", .access = RouteAccess::kPublic},
@@ -119,6 +124,7 @@ constexpr std::array<ToolSpec, 31> kTools{{
     {.name = "start_profile", .description = "Start a profile of the test machine: every core records where it spends its time, in place of a stopped recording.", .method = http::Method::kPost, .path = "/api/test/profile-start", .input_location = InputLocation::kQuery, .inputs = kProfileInputs},
     {.name = "stop_profile", .description = "Stop the test machine's profile and read its period, the seconds it holds, its size in bytes and each core's bytes written and records overwritten.", .method = http::Method::kPost, .path = "/api/test/profile-stop"},
     {.name = "get_profile", .description = "Download the test machine's stopped profile: a header, then each core's records.", .path = "/api/test/profile"},
+    {.name = "hold_card", .description = "Have the test machine's emulator core hold the card for a while at its next wait, as a long read of a disk image holds it, so a check can measure whether the network keeps answering meanwhile.", .method = http::Method::kPost, .path = "/api/test/card-hold", .input_location = InputLocation::kQuery, .inputs = kCardHoldInputs},
     {.name = "get_system_state", .description = "Read structured kernel, Previous, NeXTdimension i860, display, speed counter, NeXT network, F12 menu, start-device and drive state without a screenshot. The kernel's state names the HDMI ports a display is plugged into, Previous's state names its dialog and whether NeXTSTEP shows its Workspace or its Power panel, and the network's state counts the frames between the NeXT's Ethernet chip and SLiRP and gives the chip's registers.", .path = "/api/test/system-state"},
     {.name = "watch_state", .description = "Stream the NeXT's run state, with the HDMI ports a display is plugged into, its dialog, whether NeXTSTEP shows its Workspace or its Power panel, and the NeXTdimension i860's halt and faults, as events, one at once and one whenever it changes.", .path = "/api/test/events", .event_kind = kEventState},
     {.name = "start_from_disk", .description = "Queue a start from the recovery image in the first SCSI target.", .method = http::Method::kPost, .path = "/api/test/start-from-disk"},

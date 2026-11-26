@@ -188,4 +188,6 @@ admin::ProfileOpen PiTestMachine::OpenProfile(profiler::RecordingBytes &recordin
   return recording.Assign(header, runs) ? admin::ProfileOpen::kOpened : admin::ProfileOpen::kNone;
 }
 
+bool PiTestMachine::HoldCard(std::uint32_t ms) { return card::RequestHold(ms); }
+
 }  // namespace prvsly

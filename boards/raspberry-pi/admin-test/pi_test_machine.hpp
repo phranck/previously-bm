@@ -1,6 +1,6 @@
 /**
  * @file pi_test_machine.hpp
- * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi and firmware settings files on the card, the downloaded CD images, a fetched system's disk, and the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`).
+ * @brief The Pi as the test loop drives it: the emulator's screen, keys, mouse and test card (`interface/test-api/testapi.hpp`), the log, Wi-Fi and firmware settings files on the card, the downloaded CD images, a fetched system's disk, the profiler's recording (`boards/raspberry-pi/profiler/sampler.hpp`), and a hold of the card by the emulator's core.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -131,6 +131,13 @@ public:
    * @return `kOpened` once @p recording holds it; `kRecording` while a recording runs; `kNone` before the first start.
    */
   [[nodiscard]] admin::ProfileOpen OpenProfile(profiler::RecordingBytes &recording) override;
+
+  /**
+   * @brief Asks the emulator's core to hold the card's lock (`card::RequestHold()`), which it takes at its next wait in `prvsly_sleep_us()`.
+   * @param ms How long, as the route checked it.
+   * @return What `card::RequestHold()` gives: `false` while an earlier hold is not taken yet.
+   */
+  [[nodiscard]] bool HoldCard(std::uint32_t ms) override;
 
 private:
   /// The bodies the machine lends, one per connection the admin keeps: each holds a path of `card::kPathBytes`, `640` bytes, and a FatFs file with its sector buffer of `FF_MAX_SS`, `512` bytes.

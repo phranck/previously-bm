@@ -33,6 +33,11 @@
 #include <span>
 #include <string_view>
 
+// `PRVSLY_TEST_API`, which `scripts/build/kernel.mk` writes into `build/<board>/prvsly_test_api.h`: `1` declares the hold of the card at the end of this file, `0` leaves it out.
+#ifndef PRVSLY_TEST_API
+#include "prvsly_test_api.h"
+#endif
+
 namespace prvsly::card {
 
 /// The longest name of a file or folder: `255` characters, FatFs's long
@@ -304,6 +309,29 @@ Result FreeSpace(Space &space);
  * @return The name's length without the NUL, or `0` if it doesn't fit.
  */
 std::size_t VolumePath(std::string_view path, std::span<char> out);
+
+#if PRVSLY_TEST_API
+/**
+ * @brief Asks core 1 to hold FatFs's lock of the card's volume for a while, as a long read of a disk image holds it;
+ *        a test build's, any core.
+ *
+ * The test loop checks with it that core 0 keeps serving the network while core 1 holds the card
+ * (`POST /api/test/card-hold` in `interface/admin-test/test_routes.hpp`). Core 1 takes the hold at its next wait
+ * (`HoldIfRequested()`), which comes within a frame while the emulator runs.
+ *
+ * @param ms How long in milliseconds, not `0`; the route keeps it from `admin::kCardHoldMsMin` to
+ *        `admin::kCardHoldMsMax` (`interface/admin-test/test_machine.hpp`).
+ * @return `true` once the hold is asked for; `false` while an earlier one is not taken yet, and then nothing changes.
+ */
+bool RequestHold(std::uint32_t ms);
+
+/**
+ * @brief Takes the hold `RequestHold()` asked for, if one waits: takes FatFs's lock of the card's volume, waits the
+ *        asked time without giving it up, and gives it back; core 1, in each of its waits (`prvsly_sleep_us()` in
+ *        `boards/raspberry-pi/kernel/host_entry.cpp`).
+ */
+void HoldIfRequested();
+#endif
 
 }  // namespace prvsly::card
 

@@ -1,6 +1,6 @@
 /**
  * @file test_machine.hpp
- * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, a downloaded CD image and a fetched system's disk, read and replace the firmware settings, and record a profile.
+ * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, a downloaded CD image and a fetched system's disk, read and replace the firmware settings, record a profile, and have the emulator's core hold the card.
  *
  * The routes of a test build (`test_routes.hpp`) ask the machine through this
  * and know nothing of the emulator, so `test_routes_test.cpp` tests them on
@@ -25,6 +25,11 @@
 #include <string_view>
 
 namespace prvsly::admin {
+
+/// The shortest hold of the card `TestMachine::HoldCard()` is asked for: `1` ms.
+inline constexpr std::uint32_t kCardHoldMsMin = 1;
+/// The longest hold of the card `TestMachine::HoldCard()` is asked for: `2000` ms, below the three seconds after which the Pi's watch of the emulator's core reports it as stalled (`Core1Watch::kStall` in `core/watch/core1_watch.hpp`).
+inline constexpr std::uint32_t kCardHoldMsMax = 2000;
 
 /** @brief What came of starting a profile. */
 enum class ProfileStart : std::uint8_t {
@@ -167,6 +172,13 @@ public:
    * @return `kOpened` once @p recording holds it; otherwise why not, and @p recording is as it was.
    */
   [[nodiscard]] virtual ProfileOpen OpenProfile(profiler::RecordingBytes &recording) = 0;
+
+  /**
+   * @brief Asks the emulator's core to hold the card for a while, as a long read of a disk image holds it, so the test loop can check that the machine keeps serving its network meanwhile.
+   * @param ms How long, from `kCardHoldMsMin` to `kCardHoldMsMax` milliseconds, which the route has checked.
+   * @return `true` once the hold is asked for, which the emulator's core takes at its next wait; `false` while an earlier one is not taken yet, and then nothing changes.
+   */
+  [[nodiscard]] virtual bool HoldCard(std::uint32_t ms) = 0;
 };
 
 }  // namespace prvsly::admin

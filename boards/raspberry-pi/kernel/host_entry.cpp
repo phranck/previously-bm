@@ -35,6 +35,7 @@
 #include "boards/raspberry-pi/kernel/shown_board_name.hpp"
 #include "boards/raspberry-pi/network/link.hpp"
 #include "boards/raspberry-pi/network/name.hpp"
+#include "boards/raspberry-pi/storage/card.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "core/memory/span_at.hpp"
 #include "core/sound/sound_state.hpp"
@@ -171,6 +172,10 @@ void prvsly_sleep_us(unsigned us) {
   for (;;) {
     kernel.GetCore1Beat().Beat(Core1Stage::Sleeping);
     kernel.DrainLog();
+#if PRVSLY_TEST_API
+    // A hold the test loop asked for, taken where the emulator holds no lock of the card (`card::HoldIfRequested()`).
+    prvsly::card::HoldIfRequested();
+#endif
     const ClockTicks now = ClockNow();
     if (now >= end) {
       break;

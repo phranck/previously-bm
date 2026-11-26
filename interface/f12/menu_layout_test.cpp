@@ -6,10 +6,11 @@
 // out under its own title inside the picture, and every control of the
 // structure given a place, each radio button for its option and each button
 // for its action, so a control the mockup lost or a key it misspells fails
-// here rather than leaving a gap on the screen; every switch, button, radio
-// button, thing, group and label saying the structure's words in every
-// layout, so a word changed on one side fails here rather than showing two
-// different words for one thing; the Network panel's labels
+// here rather than leaving a gap on the screen; every menu entry, switch,
+// button, radio button, thing, group, label, slider and the list of drives
+// saying the structure's words in every layout, so a word changed on one side
+// fails here rather than showing two different words for one thing; the
+// Network panel's labels
 // and fields standing in columns, the Administration panel's switches beside
 // its password entries, note and button, each panel's note, and the groups
 // side by side ending on one edge; and the questions asked first and the
@@ -179,6 +180,8 @@ void TestMenu() {
   Check(Inside(f12::MenuFrame()) && f12::MenuEntryBoxes().size() == f12::Entries().size() &&
             std::ranges::all_of(f12::MenuEntryBoxes(), Inside),
         kName, "the menu and a row for each of its entries");
+  Check(std::ranges::equal(f12::MenuEntryWords(), f12::Entries(), {}, {}, &f12::Entry::label), kName,
+        "each of the menu's rows says its entry's words");
   const f12::Box panel = f12::LayoutOf(f12::PanelId::Info).frame;
   Check(f12::MenuFrame().left + f12::MenuFrame().width <= panel.left, kName, "the panels stand right of the menu");
 }
@@ -479,9 +482,11 @@ bool HasWords(std::span<const std::string_view> words, std::string_view text) {
  * A switch and a button say their control's label, a radio button and a
  * thing their choice of its options, a group its legend, the drive group the
  * name of a drive (`DriveNames()`), a label the label of the control whose
- * reading or entry follows it, and the time zone's reading one of its steps.
- * Every other part's words are the mockup's alone: a note, a question's line,
- * or a reading's sample, which a value given at run time replaces.
+ * reading or entry follows it, the time zone's reading one of its steps, a
+ * slider its control's unit, steps and ticks, and the list of drives every
+ * drive's name in order. Every other part's words are the mockup's alone: a
+ * note, a question's line, a reading's sample or the rows of the list of
+ * networks, which values given at run time replace.
  *
  * @param panel The panel the layout lays out.
  * @param layout One of its layouts.
@@ -516,6 +521,11 @@ bool SaysTheStructuresWords(const f12::Panel &panel, const f12::PanelLayout &lay
     }
     case f12::PartKind::Reading:
       return control == nullptr || control->kind != f12::Kind::Stepper || HasWords(control->options, part.text);
+    case f12::PartKind::Slider:
+      return control != nullptr && control->unit == part.text && std::ranges::equal(part.words, control->options) &&
+             std::ranges::equal(part.ticks, control->ticks);
+    case f12::PartKind::List:
+      return part.setting != f12::Setting::Drive || std::ranges::equal(part.words, f12::DriveNames());
     default:
       return true;
   }
@@ -563,7 +573,12 @@ void TestWordsAreTheStructures() {
       }
     }
   }
-  Check(same, kName, "every switch, button, radio button, thing, group and label of every layout says the structure's words");
+  Check(same, kName, "every switch, button, radio button, thing, group, label, slider and list of drives of every layout says the structure's words");
+  const f12::PanelLayout &disks = f12::LayoutOf(f12::PanelId::Disks);
+  Check(std::ranges::any_of(disks.parts, [](const f12::Part &part) {
+          return part.kind == f12::PartKind::List && part.setting == f12::Setting::Drive && !part.words.empty();
+        }),
+        kName, "the Disks panel's list of drives names its rows");
   bool named = true;
   bool legends = true;
   for (const f12::Panel &panel : f12::Panels()) {

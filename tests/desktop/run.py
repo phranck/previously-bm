@@ -48,8 +48,8 @@ sys.path.insert(0, os.path.join(ROOT, "scripts", "gates"))
 import evidence  # noqa: E402  (scripts/gates: what a run proves for the coverage gate)
 import screens  # noqa: E402  (tests/pi, shared with the Pi's test loop)
 from testloop import (  # noqa: E402  (the keys tests/pi presses too, and the F12 menu's entries and Tabs it walks)
-    ENTRY_DISKS, ENTRY_MACHINE, ENTRY_RESTART_NEXT, ENTRY_SOUND, ENTRY_STARTUP, TABS_TO_NEXT_TONE, USAGE_A, USAGE_DOWN,
-    USAGE_ESCAPE, USAGE_F10, USAGE_F12, USAGE_RETURN, USAGE_RIGHT, USAGE_SPACE, USAGE_TAB, USAGE_UP, downs_to, keys_to_open)
+    ENTRY_DISKS, ENTRY_MACHINE, ENTRY_RESTART_NEXT, ENTRY_SOUND, ENTRY_STARTUP, TABS_TO_NEXT_TONE, USAGE_A, USAGE_ESCAPE,
+    USAGE_F10, USAGE_F12, USAGE_RETURN, USAGE_RIGHT, USAGE_SPACE, USAGE_TAB, USAGE_UP, downs_to, keys_to_open)
 import version  # noqa: E402,I100  (scripts/build, on the path testloop.py gives it: the commit a build is made from)
 import make_environment  # noqa: E402,I100  (scripts/build likewise: a make started without the outer make's variables)
 

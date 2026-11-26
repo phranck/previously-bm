@@ -5,13 +5,15 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, tone, admin-password, menu-keys, card-hold, restart, address,
+order. network, tone, admin-password, menu-keys, card-hold, listed-files,
+restart, address,
 utcp, arm-boost, software-download, system-fetch and poweroff run only where
 they are named:
 network is for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
 saves a value of each panel of the F12 menu for a while, card-hold has the
-emulator's core hold the card for seconds at a time, restart takes several
+emulator's core hold the card for seconds at a time, listed-files rewrites the
+files the admin uploads and puts them back, restart takes several
 minutes, address changes the settings file and starts the Pi three times, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
 arm-boost changes config.txt and starts the Pi twice, software-download fetches
@@ -67,6 +69,16 @@ somebody at the Pi has to switch on again by hand.
                right after it waited for most of it; the longest gap between
                two replies over the holds has to stay under REPLY_GAP_MS_MAX,
                with no ping lost
+    listed-files
+               the admin's list of files: a download without a session
+               refused, every file on the card downloaded under its name, the
+               settings, the emulator's configuration, the saved
+               configurations and the Wi-Fi settings each uploaded with an
+               empty line added, read back, and put back byte for byte, also
+               where a step failed, an empty and an oversized upload of the
+               settings refused, and the password file, the kernels, a way out
+               of the list and an upload of the ROM or a log refused with 404;
+               it never prints a file's bytes
     restart    NeXTSTEP shut down from its Power panel and the NeXT switched
                on again, with the seconds each step took
     address    the admin's address at each start: with admin_address=1 in
@@ -193,6 +205,7 @@ command line.
 import collections
 import contextlib
 import datetime
+import http
 import json
 import math
 import os
@@ -221,15 +234,17 @@ import kernel_build  # scripts/build, on the path testloop.py puts it on: a test
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
-              "restart", "address", "utcp", "arm-boost", "software-download", "system-fetch", "poweroff", "scheduler")
-# The checks that run where none is named: all but network, tone, admin-password, menu-keys, card-hold, restart,
-# address, utcp, arm-boost, software-download, system-fetch and poweroff. tone plays sound on the Pi, admin-password
-# changes the admin's password for a while, menu-keys changes and saves a value of each panel of the F12 menu for a
-# while, card-hold has the emulator's core hold the card for seconds while it pings the Pi, address changes the
-# settings file and starts the Pi three times, utcp turns the UTCP routes off for a while, arm-boost changes config.txt
-# and starts the Pi twice, software-download fetches a CD image of several hundred MB from archive.org, and
-# system-fetch fetches a disk system from there and starts the NeXT from it, and poweroff switches the Pi off until its
-# power is restored by hand, so each runs only where somebody asks for it.
+              "listed-files", "restart", "address", "utcp", "arm-boost", "software-download", "system-fetch",
+              "poweroff", "scheduler")
+# The checks that run where none is named: all but network, tone, admin-password, menu-keys, card-hold, listed-files,
+# restart, address, utcp, arm-boost, software-download, system-fetch and poweroff. tone plays sound on the Pi,
+# admin-password changes the admin's password for a while, menu-keys changes and saves a value of each panel of the F12
+# menu for a while, card-hold has the emulator's core hold the card for seconds while it pings the Pi, listed-files
+# rewrites the files the admin uploads and puts them back, address changes the settings file and starts the Pi three
+# times, utcp turns the UTCP routes off for a while, arm-boost changes config.txt and starts the Pi twice,
+# software-download fetches a CD image of several hundred MB from archive.org, system-fetch fetches a disk system from
+# there and starts the NeXT from it, and poweroff switches the Pi off until its power is restored by hand, so each runs
+# only where somebody asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -919,6 +934,45 @@ PingReply = collections.namedtuple("PingReply", "received sequence milliseconds"
 # hold, and the longest round trip of a ping under way during a hold, both in milliseconds, the round trip None where no
 # ping was answered during a hold; and the pings sent during a hold that got no reply.
 HoldPings = collections.namedtuple("HoldPings", "gap_ms rtt_ms lost")
+# What every route of the admin's list of files begins with, followed by an entry's name: `/api/file/`
+# (kListedFileRoutePrefix in interface/admin-listed-files/listed_files.hpp).
+LISTED_FILE_ROUTE_PREFIX = "/api/file/"
+# The entries of the list that POST replaces, each with the name its download gives the file: the file's own name on
+# the card, without a folder (ListedFiles() in interface/admin-listed-files/listed_files.cpp, file_name in
+# interface/admin-listed-files/listed_file_store.hpp, kPaths in boards/raspberry-pi/admin/card_listed_file_store.cpp).
+LISTED_UPLOADS = (("settings", "previously.cfg"), ("emulator-config", "previous.cfg"),
+                  ("saved-machines", "previously-machines.json"), ("wifi", "wpa_supplicant.conf"))
+# The entries POST does not replace, likewise: the NeXTdimension ROM, which POST /api/dimension-rom installs from the
+# kernel's pinned image (interface/admin-listed-files/dimension_rom_routes.cpp), and the two logs.
+LISTED_DOWNLOADS = (("dimension-rom", "ND_step1_v43.BIN"), ("log", "previously.log"),
+                    ("log-older", "previously.log.old"))
+# The entry of the settings file, the one the listed-files check sends its refused uploads to.
+SETTINGS_ENTRY = "settings"
+# The largest upload the settings file takes: `10919` bytes, the most the kernel reads of it (kSettingsFileBytesMax in
+# core/settings/settings_table.hpp); one byte more is refused with HTTPStatus.REQUEST_ENTITY_TOO_LARGE.
+SETTINGS_UPLOAD_BYTES_MAX = 10919
+# What the listed-files check fills an upload above SETTINGS_UPLOAD_BYTES_MAX with: `#`, which begins a comment in the
+# settings file, so even an upload the admin wrongly took would leave a file the kernel reads as empty until the check
+# puts the Pi's own file back.
+OVERSIZED_UPLOAD_FILL = b"#"
+# What the listed-files check adds to each file it uploads, so the upload differs from the file on the card: `\r\n`,
+# an empty line. The kernel reads these files as it starts, and the check puts each one back before it ends.
+UPLOAD_MARK = b"\r\n"
+# Requests that name no entry of the list, each signed in and each refused with HTTPStatus.NOT_FOUND and
+# REASON_NOT_FOUND, for GET and for POST: the admin's password file, the kernels, a way out of the list's folder
+# written as it is and percent-encoded, an entry's name in other letters or with a slash after it, and a name the list
+# does not hold. ListedFileAt() in listed_files.cpp compares the path byte for byte and decodes nothing.
+OUTSIDE_LIST_NAMES = ("previously.password", "password", "previously-pi4.img", "previously-pi5.img",
+                      "../previously.password", "%2e%2e/previously.password", "Settings", "settings/", "nothing")
+# The reasons the listed-files check reads (interface/admin-frame/reasons.hpp): a route the admin does not have, a
+# body it cannot read, and one too large for the route.
+REASON_NOT_FOUND = "request.not-found"
+REASON_UNREADABLE = "request.unreadable"
+REASON_TOO_LARGE = "request.too-large"
+# The header field that names a download's file, and what its value is, `attachment; filename="NAME"`
+# (kDispositionField and kAttachmentStart in interface/admin-listed-files/listed_file_routes.cpp).
+DISPOSITION_FIELD = "Content-Disposition"
+DISPOSITION_PATTERN = re.compile(r'^attachment; filename="([^"]*)"$')
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -2482,6 +2536,126 @@ def check_card_hold(host):
     return text
 
 
+def listed_route(name):
+    """The route of the entry NAME of the admin's list of files (LISTED_FILE_ROUTE_PREFIX)."""
+    return LISTED_FILE_ROUTE_PREFIX + name
+
+
+def refusal(host, path, data=None, method="GET", signed_in=True):
+    """How HOST's admin refuses the request METHOD PATH with the body DATA: its status and its reason, as a pair, or
+    None where the admin answers it. The request carries the session testloop.session() keeps where SIGNED_IN, and
+    no session otherwise. A POST is sent once, as testloop.exchange() sends it; its answer's body is not kept."""
+    headers = {"Cookie": testloop.session(host)} if signed_in else None
+    try:
+        testloop.exchange(host, path, data, method, headers=headers)
+    except testloop.Refused as refused:
+        return refused.status, refused.reason
+    return None
+
+
+def listed_download(host, name):
+    """The file of the entry NAME downloaded from HOST's admin, signed in with the session testloop.session() keeps:
+    its bytes and the name its answer gives it (DISPOSITION_FIELD), None for a field that is missing or does not
+    match DISPOSITION_PATTERN. Returns None where the card does not hold the file (testloop.REASON_FILE_UNAVAILABLE)
+    and raises testloop.Refused for any other refusal."""
+    try:
+        body, fields = testloop.exchange(host, listed_route(name), headers={"Cookie": testloop.session(host)})
+    except testloop.Refused as refused:
+        if refused.status == http.HTTPStatus.NOT_FOUND and refused.reason == testloop.REASON_FILE_UNAVAILABLE:
+            return None
+        raise
+    given = DISPOSITION_PATTERN.match(fields.get(DISPOSITION_FIELD) or "")
+    return body, given.group(1) if given else None
+
+
+def upload(host, name, data):
+    """Replaces the file of the entry NAME on HOST with DATA through the admin's POST of its route, signed in
+    (testloop.request()), and sends it again where the connection fails, as the same bytes leave the same file."""
+    testloop.request(host, listed_route(name), data, "POST", repeatable=True)
+
+
+def refusal_problem(request_text, got, wanted):
+    """The clause of the listed-files check's failure for REQUEST_TEXT, a request as `POST /api/file/log`, which HOST's
+    admin refused as GOT (refusal()) where WANTED, a status and a reason, was to come; None where GOT is WANTED."""
+    if got == wanted:
+        return None
+    answer = "an answer" if got is None else "%d %s" % got
+    return "%s got %s, not %d %s" % (request_text, answer, wanted[0], wanted[1])
+
+
+def check_listed_files(host):
+    """The admin's list of files on HOST, signed in with the admin password, as an owner uses it from the admin's page:
+
+    - a download without a session is refused with HTTPStatus.FORBIDDEN and testloop.REASON_PASSWORD_REQUIRED;
+    - every entry of LISTED_UPLOADS and LISTED_DOWNLOADS the card holds downloads under the name it has there, and
+      one it does not hold is named in the line and not made;
+    - every file of LISTED_UPLOADS the card holds is uploaded with UPLOAD_MARK added and reads back so, and is then
+      uploaded as it was, also where a step failed, and reads back byte for byte as it was;
+    - an upload of the settings file that is empty is refused with HTTPStatus.BAD_REQUEST and REASON_UNREADABLE, and one
+      of one byte more than SETTINGS_UPLOAD_BYTES_MAX with HTTPStatus.REQUEST_ENTITY_TOO_LARGE and REASON_TOO_LARGE;
+    - every name of OUTSIDE_LIST_NAMES is refused with HTTPStatus.NOT_FOUND and REASON_NOT_FOUND for GET and for an
+      empty POST, and so is an empty POST of every entry of LISTED_DOWNLOADS.
+
+    Every refused upload is empty or above the settings file's ceiling, so none of them writes a file even where the
+    admin answers it wrongly. The line and the failure name entries and sizes and never a file's bytes, as the Wi-Fi
+    settings hold the network's password. Raises CheckFailed with every clause that did not hold, and testloop's
+    errors where a download, an upload or putting a file back fails."""
+    testloop.status(host)  # signs in again where the Pi started since its session was kept (testloop.request())
+    problems = []
+    problems.append(refusal_problem("GET %s without a session" % listed_route(SETTINGS_ENTRY),
+                                    refusal(host, listed_route(SETTINGS_ENTRY), signed_in=False),
+                                    (http.HTTPStatus.FORBIDDEN, testloop.REASON_PASSWORD_REQUIRED)))
+    uploads = dict(LISTED_UPLOADS)
+    originals = {}
+    absent = []
+    for name, file_name in LISTED_UPLOADS + LISTED_DOWNLOADS:
+        download = listed_download(host, name)
+        if download is None:
+            absent.append(name)
+            continue
+        body, given = download
+        if given != file_name:
+            problems.append("%s downloads as %s, not as %s" % (name, given, file_name))
+        if name in uploads:
+            originals[name] = body
+    try:
+        for name, original in originals.items():
+            upload(host, name, original + UPLOAD_MARK)
+            download = listed_download(host, name)
+            if download is None or download[0] != original + UPLOAD_MARK:
+                problems.append("%s did not read back as it was uploaded" % name)
+        if SETTINGS_ENTRY in originals:
+            settings = listed_route(SETTINGS_ENTRY)
+            oversized = OVERSIZED_UPLOAD_FILL * (SETTINGS_UPLOAD_BYTES_MAX + 1)
+            problems.append(refusal_problem("an empty POST %s" % settings, refusal(host, settings, b"", "POST"),
+                                            (http.HTTPStatus.BAD_REQUEST, REASON_UNREADABLE)))
+            problems.append(refusal_problem("POST %s of %d bytes" % (settings, len(oversized)),
+                                            refusal(host, settings, oversized, "POST"),
+                                            (http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE, REASON_TOO_LARGE)))
+    finally:
+        for name, original in originals.items():
+            upload(host, name, original)
+    for name, original in originals.items():
+        download = listed_download(host, name)
+        if download is None or download[0] != original:
+            problems.append("%s did not read back as it was before the check" % name)
+    not_found = (http.HTTPStatus.NOT_FOUND, REASON_NOT_FOUND)
+    for name in OUTSIDE_LIST_NAMES:
+        route = listed_route(name)
+        problems.append(refusal_problem("GET %s" % route, refusal(host, route), not_found))
+        problems.append(refusal_problem("an empty POST %s" % route, refusal(host, route, b"", "POST"), not_found))
+    for name, _ in LISTED_DOWNLOADS:
+        route = listed_route(name)
+        problems.append(refusal_problem("an empty POST %s" % route, refusal(host, route, b"", "POST"), not_found))
+    problems = [problem for problem in problems if problem]
+    if problems:
+        raise CheckFailed("; ".join(problems))
+    text = "%d files downloaded under their names, %d uploaded and put back byte for byte, %d names outside the list " \
+           "and %d uploads of a download refused" % (len(LISTED_UPLOADS) + len(LISTED_DOWNLOADS) - len(absent),
+                                                    len(originals), len(OUTSIDE_LIST_NAMES), len(LISTED_DOWNLOADS))
+    return text + ("; not on the card: %s" % ", ".join(absent) if absent else "")
+
+
 def first_scheduler_call(host):
     """What HOST's log since its start says of the first call Circle's scheduler took from a core other than 0, as a
     clause of the scheduler check's failure: the first line that holds SCHEDULER_LOG_MARK, in quotes, or that the log
@@ -3740,8 +3914,9 @@ def run_check(host, who, name):
 
 # The checks that need only the Pi, by their name on the command line.
 CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "tone": check_tone,
-          "admin-password": check_admin_password, "menu-keys": check_menu_keys, "drag": check_drag, "load": check_load, "window": check_window,
-          "card-hold": check_card_hold, "scheduler": check_scheduler}
+          "admin-password": check_admin_password, "menu-keys": check_menu_keys, "drag": check_drag,
+          "load": check_load, "window": check_window, "card-hold": check_card_hold,
+          "listed-files": check_listed_files, "scheduler": check_scheduler}
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).

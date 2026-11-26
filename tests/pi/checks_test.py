@@ -38,6 +38,7 @@ ImageMagick's magick on the PATH and are skipped where it is not. Only Python's 
 
 import contextlib
 import datetime
+import http
 import io
 import itertools
 import json
@@ -3801,6 +3802,111 @@ class UtcpTest(unittest.TestCase):
         self.assertIs(checks.SESSION_CHECKS["utcp"], checks.check_utcp)
 
 
+class ListedFilesCheckTest(unittest.TestCase):
+    """The listed-files check downloads every file of the admin's list under its name, uploads and puts back the ones
+    the admin replaces, and finds every refusal the admin owes."""
+
+    # The cookie the stand-in admin takes as signed in.
+    COOKIE = "prvsly_session=listed-files-test"
+
+    def setUp(self):
+        """Stands in for the admin's file routes as next4 answers them: self.files holds the card's files by entry,
+        self.given the name a download gives an entry where it is not the one the check wants, self.download_post the
+        refusal of a POST to an entry that takes no upload, and self.failing_upload the entry whose upload with
+        checks.UPLOAD_MARK gets no answer. Every upload is recorded in self.uploads."""
+        self.files = self.originals()
+        self.given = {}
+        self.download_post = (http.HTTPStatus.NOT_FOUND, checks.REASON_NOT_FOUND)
+        self.failing_upload = None
+        self.uploads = []
+        names = dict(checks.LISTED_UPLOADS + checks.LISTED_DOWNLOADS)
+        takes_upload = dict(checks.LISTED_UPLOADS)
+
+        def refuse(method, path, status, reason):
+            raise testloop.Refused(method, path, status, json.dumps({"ok": False, "reason": reason}))
+
+        def exchange(host, path, data=None, method="GET", headers=None, **options):
+            if (headers or {}).get("Cookie") != self.COOKIE:
+                refuse(method, path, http.HTTPStatus.FORBIDDEN, testloop.REASON_PASSWORD_REQUIRED)
+            name = path[len(checks.LISTED_FILE_ROUTE_PREFIX):]
+            if not path.startswith(checks.LISTED_FILE_ROUTE_PREFIX) or name not in names:
+                refuse(method, path, http.HTTPStatus.NOT_FOUND, checks.REASON_NOT_FOUND)
+            if method == "GET":
+                if name not in self.files:
+                    refuse(method, path, http.HTTPStatus.NOT_FOUND, testloop.REASON_FILE_UNAVAILABLE)
+                given = self.given.get(name, names[name])
+                return self.files[name], {checks.DISPOSITION_FIELD: 'attachment; filename="%s"' % given}
+            if name not in takes_upload:
+                refuse(method, path, *self.download_post)
+            if not data:
+                refuse(method, path, http.HTTPStatus.BAD_REQUEST, checks.REASON_UNREADABLE)
+            if len(data) > checks.SETTINGS_UPLOAD_BYTES_MAX:
+                refuse(method, path, http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE, checks.REASON_TOO_LARGE)
+            self.files[name] = data
+            return b"{}", {}
+
+        def request(host, path, data=None, method="GET", **options):
+            name = path[len(checks.LISTED_FILE_ROUTE_PREFIX):]
+            self.uploads.append((name, data))
+            if name == self.failing_upload and data.endswith(checks.UPLOAD_MARK):
+                raise testloop.NoAnswer("%s %s: no answer" % (method, path))
+            return exchange(host, path, data, method, headers={"Cookie": self.COOKIE})[0]
+
+        for name, value in (("exchange", exchange), ("request", request), ("session", lambda host: self.COOKIE),
+                            ("status", lambda host: {})):
+            patched = unittest.mock.patch.object(testloop, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def originals(self):
+        """The card's files as setUp() makes them, by entry."""
+        return {name: ("the file of %s" % name).encode() for name, _ in checks.LISTED_UPLOADS + checks.LISTED_DOWNLOADS}
+
+    def failure(self):
+        """The message of the check's CheckFailed."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_listed_files(PI)
+        return str(raised.exception)
+
+    def test_an_admin_that_answers_as_it_should_passes_and_keeps_every_file(self):
+        held = checks.check_listed_files(PI)
+        self.assertEqual(held, "7 files downloaded under their names, 4 uploaded and put back byte for byte, "
+                               "9 names outside the list and 3 uploads of a download refused")
+        self.assertEqual(self.files, self.originals())
+        self.assertEqual(sorted(name for name, data in self.uploads if data.endswith(checks.UPLOAD_MARK)),
+                         sorted(name for name, _ in checks.LISTED_UPLOADS))
+
+    def test_a_download_under_its_path_fails(self):
+        self.given["dimension-rom"] = "roms/ND_step1_v43.BIN"
+        self.assertEqual(self.failure(), "dimension-rom downloads as roms/ND_step1_v43.BIN, not as ND_step1_v43.BIN")
+
+    def test_a_post_to_a_download_that_the_admin_reads_fails(self):
+        self.download_post = (http.HTTPStatus.BAD_REQUEST, checks.REASON_UNREADABLE)
+        message = self.failure()
+        for name, _ in checks.LISTED_DOWNLOADS:
+            self.assertIn("an empty POST /api/file/%s got 400 request.unreadable, not 404 request.not-found" % name,
+                          message)
+
+    def test_every_file_goes_back_where_an_upload_gets_no_answer(self):
+        self.failing_upload = "wifi"
+        with self.assertRaises(testloop.NoAnswer):
+            checks.check_listed_files(PI)
+        self.assertEqual(self.files, self.originals())
+
+    def test_a_file_the_card_does_not_hold_is_named_and_not_made(self):
+        del self.files["log-older"]
+        del self.files["wifi"]
+        held = checks.check_listed_files(PI)
+        self.assertTrue(held.endswith("; not on the card: wifi, log-older"), held)
+        self.assertNotIn("wifi", self.files)
+        self.assertNotIn("wifi", [name for name, _ in self.uploads])
+
+    def test_a_failure_names_no_file_bytes(self):
+        self.given = {name: "other" for name in self.files}
+        self.download_post = (http.HTTPStatus.BAD_REQUEST, checks.REASON_UNREADABLE)
+        self.assertNotIn("the file of", self.failure())
+
+
 class CommandTest(unittest.TestCase):
     """The command line chooses the checks, and nothing reaches a Pi without a session."""
 
@@ -3823,6 +3929,12 @@ class CommandTest(unittest.TestCase):
         self.assertNotIn("tone", checks.chosen_checks([]))
         self.assertEqual(checks.chosen_checks(["scheduler", "tone", "menu"]), ["menu", "tone", "scheduler"])
         self.assertIs(checks.CHECKS["tone"], checks.check_tone)
+
+    def test_the_listed_files_check_runs_only_where_it_is_named_and_after_the_window_check(self):
+        self.assertNotIn("listed-files", checks.chosen_checks([]))
+        self.assertEqual(checks.chosen_checks(["scheduler", "listed-files", "window"]),
+                         ["window", "listed-files", "scheduler"])
+        self.assertIs(checks.CHECKS["listed-files"], checks.check_listed_files)
 
     def test_the_admin_password_check_runs_only_where_it_is_named_and_needs_no_quiet_nextstep(self):
         self.assertNotIn("admin-password", checks.chosen_checks([]))

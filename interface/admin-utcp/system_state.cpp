@@ -360,7 +360,18 @@ RunState ReadRun(const Platform &platform, const EmulatorSource &emulator, const
   if (speed && speed->i860_cycles) {
     run.dimension = DimensionRun{.halted = speed->i860_halted, .faults = speed->i860_faults};
   }
+  run.menu = machine::MenuShown();
   return run;
+}
+
+/**
+ * @brief Writes the `menu` member, alike in the system state and in an event.
+ * @param body The destination, inside the state's object.
+ * @param shown Whether the F12 menu shows (`RunState::menu`).
+ */
+void WriteMenuMember(json::Writer &body, bool shown) {
+  body.Key("menu");
+  body.Bool(shown);
 }
 
 }  // namespace
@@ -381,7 +392,6 @@ SystemState ReadSystemState(const Platform &platform, const EmulatorSource &emul
   state.dimension_configured = shown.next.dimension;
   state.dimension_present = shown.dimension_present;
   state.dimension_video_enabled = shown.dimension_video_enabled;
-  state.menu = machine::MenuShown();
   state.notifications = machine::NotificationsPosted();
   return state;
 }
@@ -421,8 +431,7 @@ void WriteSystemState(json::Writer &body, const SystemState &state) {
   WriteSpeed(body, state.speed);
   body.Key("network");
   WriteNetwork(body, state.speed);
-  body.Key("menu");
-  body.Bool(state.menu);
+  WriteMenuMember(body, state.run.menu);
   body.Key("notifications");
   body.BeginObject();
   body.Key("admin");
@@ -474,6 +483,7 @@ void WriteRunStateWithoutClocks(json::Writer &body, const RunState &run) {
   body.EndObject();
   WritePreviousMember(body, run, Clocks::kLeftOut);
   WriteDimensionMember(body, run.dimension);
+  WriteMenuMember(body, run.menu);
   body.EndObject();
 }
 

@@ -3919,6 +3919,86 @@ class ListedFilesCheckTest(unittest.TestCase):
         self.assertNotIn("the file of", self.failure())
 
 
+class MachineRomsCheckTest(unittest.TestCase):
+    """The machine-roms check changes the machine through the admin, finds the ROM keys gone, and puts the Pi's own
+    previous.cfg back."""
+
+    # A previous.cfg with the ROM keys Previous writes, a key that only begins like one in another section, and a
+    # Dimension key that is no ROM.
+    ORIGINAL = (b"[ROM]\r\nbUseCustomMac = FALSE\r\nszRom030FileName = /roms/Rev_1.0_v41.BIN\r\n"
+                b"szRomTurboFileName = /roms/Rev_3.3_v74.BIN\r\n\r\n[System]\r\nszRomLike = 1\r\nnMachineType = 1\r\n"
+                b"[Dimension]\r\nbEnabled0 = TRUE\r\nszRomFileName0 = /roms/ND_step1_v43.BIN\r\n")
+    # The same file after a machine change that takes the ROM keys out, as the kernel's ForgetRoms() leaves it.
+    FORGOTTEN = (b"[ROM]\r\nbUseCustomMac = FALSE\r\n\r\n[System]\r\nszRomLike = 1\r\nnMachineType = 1\r\n"
+                 b"[Dimension]\r\nbEnabled0 = TRUE\r\n")
+
+    def setUp(self):
+        """Stands in for the admin: self.file is previous.cfg on the card, self.changed what a machine change makes of
+        it, self.reason what the change answers, and self.failing whether it gets no answer. Every machine change
+        is recorded in self.changes."""
+        self.file = self.ORIGINAL
+        self.changed = self.FORGOTTEN
+        self.reason = checks.REASON_MACHINE_SET
+        self.failing = False
+        self.changes = []
+
+        def request(host, path, data=None, method="GET", **options):
+            self.changes.append((path, json.loads(data)))
+            if self.failing:
+                raise testloop.NoAnswer("%s %s: no answer" % (method, path))
+            self.file = self.changed
+            return json.dumps({"ok": True, "reason": self.reason}).encode()
+
+        def upload(host, name, data):
+            self.file = data
+
+        for module, name, value in (
+                (testloop, "request", request), (testloop, "status", lambda host: {}),
+                (checks, "listed_download", lambda host, name: None if self.file is None else (self.file, "previous.cfg")),
+                (checks, "upload", upload)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def failure(self):
+        """The message of the check's CheckFailed."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_machine_roms(PI)
+        return str(raised.exception)
+
+    def test_the_rom_keys_are_those_of_their_sections(self):
+        self.assertEqual(checks.rom_keys(self.ORIGINAL), ["[ROM] szRom030FileName", "[ROM] szRomTurboFileName",
+                                                          "[Dimension] szRomFileName0"])
+        self.assertEqual(checks.rom_keys(self.FORGOTTEN), [])
+
+    def test_a_change_that_takes_the_rom_keys_out_holds_and_the_file_goes_back(self):
+        self.assertEqual(checks.check_machine_roms(PI), "3 ROM keys before the change to nextcube, none after it, "
+                                                        "and previous.cfg put back byte for byte")
+        self.assertEqual(self.changes, [(checks.MACHINE_ROUTE, {"machine": checks.MACHINE_CHANGE_TARGET})])
+        self.assertEqual(self.file, self.ORIGINAL)
+
+    def test_a_change_that_keeps_a_rom_key_fails_and_the_file_goes_back(self):
+        self.changed = self.FORGOTTEN + b"szRomFileName1 = /ND_step1_v43.BIN\r\n"
+        self.assertEqual(self.failure(), "previous.cfg still holds [Dimension] szRomFileName1 after the machine change")
+        self.assertEqual(self.file, self.ORIGINAL)
+
+    def test_another_answer_fails(self):
+        self.reason = "machine.was-already-set"
+        self.assertIn("answered machine.was-already-set, not machine.set-for-next-start", self.failure())
+
+    def test_the_file_goes_back_where_the_change_gets_no_answer(self):
+        self.failing = True
+        self.changed = None
+        with self.assertRaises(testloop.NoAnswer):
+            checks.check_machine_roms(PI)
+        self.assertEqual(self.file, self.ORIGINAL)
+
+    def test_a_file_without_rom_keys_changes_nothing(self):
+        self.file = self.FORGOTTEN
+        self.assertEqual(self.failure(), "previous.cfg holds no ROM keys before the machine change")
+        self.assertEqual(self.changes, [])
+
+
 class CommandTest(unittest.TestCase):
     """The command line chooses the checks, and nothing reaches a Pi without a session."""
 
@@ -3947,6 +4027,11 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(checks.chosen_checks(["scheduler", "listed-files", "window"]),
                          ["window", "listed-files", "scheduler"])
         self.assertIs(checks.CHECKS["listed-files"], checks.check_listed_files)
+
+    def test_the_machine_roms_check_runs_only_where_it_is_named_and_after_the_listed_files_check(self):
+        self.assertNotIn("machine-roms", checks.chosen_checks([]))
+        self.assertEqual(checks.chosen_checks(["machine-roms", "listed-files"]), ["listed-files", "machine-roms"])
+        self.assertIs(checks.CHECKS["machine-roms"], checks.check_machine_roms)
 
     def test_the_admin_password_check_runs_only_where_it_is_named_and_needs_no_quiet_nextstep(self):
         self.assertNotIn("admin-password", checks.chosen_checks([]))

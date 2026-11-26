@@ -6,14 +6,14 @@ after each start of a series where one is asked for.
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
 order. network, tone, admin-password, menu-keys, card-hold, listed-files,
-restart, address,
-utcp, arm-boost, software-download, system-fetch and poweroff run only where
-they are named:
+machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch
+and poweroff run only where they are named:
 network is for a start (--starts), tone plays two tones through the Pi's sound,
 admin-password changes the admin's password for a while, menu-keys changes and
 saves a value of each panel of the F12 menu for a while, card-hold has the
 emulator's core hold the card for seconds at a time, listed-files rewrites the
-files the admin uploads and puts them back, restart takes several
+files the admin uploads and puts them back, machine-roms changes the machine in
+previous.cfg and puts the file back, restart takes several
 minutes, address changes the settings file and starts the Pi three times, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
 arm-boost changes config.txt and starts the Pi twice, software-download fetches
@@ -79,7 +79,12 @@ somebody at the Pi has to switch on again by hand.
                settings refused, and the password file, the kernels, a way out
                of the list and an upload of the ROM or a log refused with 404;
                it never prints a file's bytes
-    restart    NeXTSTEP shut down from its Power panel and the NeXT switched
+    machine-roms
+               a machine change through the admin: previous.cfg holds ROM keys
+               before it and none after it, as the Python admin leaves it, and
+               the Pi's own previous.cfg is then put back byte for byte, also
+               where a step failed; the NeXT runs on meanwhile
+    restart   NeXTSTEP shut down from its Power panel and the NeXT switched
                on again, with the seconds each step took
     address    the admin's address at each start: with admin_address=1 in
                the settings file the Pi starts again and posts an admin
@@ -234,17 +239,17 @@ import kernel_build  # scripts/build, on the path testloop.py puts it on: a test
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
 ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
-              "listed-files", "restart", "address", "utcp", "arm-boost", "software-download", "system-fetch",
-              "poweroff", "scheduler")
+              "listed-files", "machine-roms", "restart", "address", "utcp", "arm-boost", "software-download",
+              "system-fetch", "poweroff", "scheduler")
 # The checks that run where none is named: all but network, tone, admin-password, menu-keys, card-hold, listed-files,
-# restart, address, utcp, arm-boost, software-download, system-fetch and poweroff. tone plays sound on the Pi,
-# admin-password changes the admin's password for a while, menu-keys changes and saves a value of each panel of the F12
-# menu for a while, card-hold has the emulator's core hold the card for seconds while it pings the Pi, listed-files
-# rewrites the files the admin uploads and puts them back, address changes the settings file and starts the Pi three
-# times, utcp turns the UTCP routes off for a while, arm-boost changes config.txt and starts the Pi twice,
-# software-download fetches a CD image of several hundred MB from archive.org, system-fetch fetches a disk system from
-# there and starts the NeXT from it, and poweroff switches the Pi off until its power is restored by hand, so each runs
-# only where somebody asks for it.
+# machine-roms, restart, address, utcp, arm-boost, software-download, system-fetch and poweroff. tone plays sound on
+# the Pi, admin-password changes the admin's password for a while, menu-keys changes and saves a value of each panel of
+# the F12 menu for a while, card-hold has the emulator's core hold the card for seconds while it pings the Pi,
+# listed-files rewrites the files the admin uploads and puts them back, machine-roms changes the machine in previous.cfg
+# and puts the file back, address changes the settings file and starts the Pi three times, utcp turns the UTCP routes
+# off for a while, arm-boost changes config.txt and starts the Pi twice, software-download fetches a CD image of
+# several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from it, and
+# poweroff switches the Pi off until its power is restored by hand, so each runs only where somebody asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -937,17 +942,19 @@ HoldPings = collections.namedtuple("HoldPings", "gap_ms rtt_ms lost")
 # What every route of the admin's list of files begins with, followed by an entry's name: `/api/file/`
 # (kListedFileRoutePrefix in interface/admin-listed-files/listed_files.hpp).
 LISTED_FILE_ROUTE_PREFIX = "/api/file/"
+# The entry of the settings file, the one the listed-files check sends its refused uploads to.
+SETTINGS_ENTRY = "settings"
+# The entry of the emulator's configuration, `previous.cfg`, which the machine-roms check reads and puts back.
+EMULATOR_CONFIG_ENTRY = "emulator-config"
 # The entries of the list that POST replaces, each with the name its download gives the file: the file's own name on
 # the card, without a folder (ListedFiles() in interface/admin-listed-files/listed_files.cpp, file_name in
 # interface/admin-listed-files/listed_file_store.hpp, kPaths in boards/raspberry-pi/admin/card_listed_file_store.cpp).
-LISTED_UPLOADS = (("settings", "previously.cfg"), ("emulator-config", "previous.cfg"),
+LISTED_UPLOADS = ((SETTINGS_ENTRY, "previously.cfg"), (EMULATOR_CONFIG_ENTRY, "previous.cfg"),
                   ("saved-machines", "previously-machines.json"), ("wifi", "wpa_supplicant.conf"))
 # The entries POST does not replace, likewise: the NeXTdimension ROM, which POST /api/dimension-rom installs from the
 # kernel's pinned image (interface/admin-listed-files/dimension_rom_routes.cpp), and the two logs.
 LISTED_DOWNLOADS = (("dimension-rom", "ND_step1_v43.BIN"), ("log", "previously.log"),
                     ("log-older", "previously.log.old"))
-# The entry of the settings file, the one the listed-files check sends its refused uploads to.
-SETTINGS_ENTRY = "settings"
 # The largest upload the settings file takes: `10919` bytes, the most the kernel reads of it (kSettingsFileBytesMax in
 # core/settings/settings_table.hpp); one byte more is refused with HTTPStatus.REQUEST_ENTITY_TOO_LARGE.
 SETTINGS_UPLOAD_BYTES_MAX = 10919
@@ -980,6 +987,23 @@ REASON_TOO_LARGE = "request.too-large"
 # (kDispositionField and kAttachmentStart in interface/admin-listed-files/listed_file_routes.cpp).
 DISPOSITION_FIELD = "Content-Disposition"
 DISPOSITION_PATTERN = re.compile(r'^attachment; filename="([^"]*)"$')
+# The route that writes a machine into `previous.cfg` (kPathMachine in interface/admin-machine/configuration_routes.cpp).
+MACHINE_ROUTE = "/api/machine"
+# The machine the machine-roms check changes to: `nextcube`, the plain NeXTcube of the admin's catalogue
+# (kCatalogue in interface/admin-machine/machine_catalogue.hpp). Any machine does, as the change takes the ROM keys out
+# whatever it writes, and the check puts the Pi's own file back.
+MACHINE_CHANGE_TARGET = "nextcube"
+# The reason of a machine written for the NeXT's next start (kReasonMachineSetForNextStart in
+# interface/admin-frame/reasons.hpp).
+REASON_MACHINE_SET = "machine.set-for-next-start"
+# The ROM keys a machine change takes out of `previous.cfg`, as a section and the prefix of its keys: every `szRom`
+# key of `[ROM]` and every `szRomFileName` key of `[Dimension]`. The machine-roms check compares the kernel against
+# this copy of kRomKeys (core/settings/config_text.hpp), which follows the Python admin's `forget_roms()`
+# (admin/previously/config.py).
+ROM_KEY_PREFIXES = (("ROM", "szRom"), ("Dimension", "szRomFileName"))
+# How the machine-roms check reads `previous.cfg`: `latin-1`, which takes every byte, so a byte that is not UTF-8
+# cannot stop the check.
+CONFIG_ENCODING = "latin-1"
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -2670,6 +2694,61 @@ def check_listed_files(host):
     return text + ("; not on the card: %s" % ", ".join(absent) if absent else "")
 
 
+def rom_keys(text):
+    """The ROM keys of TEXT, a `previous.cfg` as bytes, as `[Section] key` in the file's order: every key of a section of
+    ROM_KEY_PREFIXES that begins with its prefix. A line is a key where it holds `=`, its key is what stands before
+    it without blanks, and a line `[Name]` begins the section Name."""
+    keys = []
+    section = None
+    for line in text.decode(CONFIG_ENCODING).splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped[1:-1]
+        elif "=" in stripped:
+            key = stripped.split("=", 1)[0].strip()
+            if any(section == wanted and key.startswith(prefix) for wanted, prefix in ROM_KEY_PREFIXES):
+                keys.append("[%s] %s" % (section, key))
+    return keys
+
+
+def check_machine_roms(host):
+    """A machine change through the admin on HOST, signed in with the admin password, as the admin's page makes it:
+    `previous.cfg` (the listed file EMULATOR_CONFIG_ENTRY) holds ROM keys (rom_keys()) before it, POST MACHINE_ROUTE
+    with MACHINE_CHANGE_TARGET answers REASON_MACHINE_SET, and the file holds none after it, as the Python admin's
+    `forget_roms()` leaves it. The Pi's own file is then uploaded as it was, also where a step failed, and has to read
+    back byte for byte. The NeXT runs on meanwhile and reads the file only at its next start. Raises CheckFailed where
+    the file holds no ROM keys before, or a step did not hold."""
+    testloop.status(host)  # signs in again where the Pi started since its session was kept (testloop.request())
+    download = listed_download(host, EMULATOR_CONFIG_ENTRY)
+    if download is None:
+        raise CheckFailed("the card holds no previous.cfg")
+    original = download[0]
+    before = rom_keys(original)
+    if not before:
+        raise CheckFailed("previous.cfg holds no ROM keys before the machine change")
+    problems = []
+    try:
+        body = json.dumps({"machine": MACHINE_CHANGE_TARGET}).encode("utf-8")
+        answer = json.loads(testloop.request(host, MACHINE_ROUTE, body, "POST"))
+        if answer.get("reason") != REASON_MACHINE_SET:
+            problems.append("POST %s answered %s, not %s" % (MACHINE_ROUTE, answer.get("reason"), REASON_MACHINE_SET))
+        changed = listed_download(host, EMULATOR_CONFIG_ENTRY)
+        after = rom_keys(changed[0]) if changed else None
+        if after is None:
+            problems.append("previous.cfg is gone after the machine change")
+        elif after:
+            problems.append("previous.cfg still holds %s after the machine change" % ", ".join(after))
+    finally:
+        upload(host, EMULATOR_CONFIG_ENTRY, original)
+    restored = listed_download(host, EMULATOR_CONFIG_ENTRY)
+    if restored is None or restored[0] != original:
+        problems.append("previous.cfg did not read back as it was before the check")
+    if problems:
+        raise CheckFailed("; ".join(problems))
+    return "%d ROM keys before the change to %s, none after it, and previous.cfg put back byte for byte" % (
+        len(before), MACHINE_CHANGE_TARGET)
+
+
 def first_scheduler_call(host):
     """What HOST's log since its start says of the first call Circle's scheduler took from a core other than 0, as a
     clause of the scheduler check's failure: the first line that holds SCHEDULER_LOG_MARK, in quotes, or that the log
@@ -3930,7 +4009,7 @@ def run_check(host, who, name):
 CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "tone": check_tone,
           "admin-password": check_admin_password, "menu-keys": check_menu_keys, "drag": check_drag,
           "load": check_load, "window": check_window, "card-hold": check_card_hold,
-          "listed-files": check_listed_files, "scheduler": check_scheduler}
+          "listed-files": check_listed_files, "machine-roms": check_machine_roms, "scheduler": check_scheduler}
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).

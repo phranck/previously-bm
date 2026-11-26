@@ -380,6 +380,9 @@ OFF_STATE_WAIT_SECONDS = 120
 # How long switch_on() waits for a state event that says the NeXT runs once Previous took the request to switch it on,
 # in seconds: `30`. A NeXT that waits for a start disk does not run.
 RUN_WAIT_SECONDS = 30
+# How long requests_taken() waits for the emulator to take a request of the admin's, such as the disk the NeXT boots,
+# in seconds: `30`. Its next tick takes it (prvsly_next_request_drive() in emulator/previous/machine/next_machine.h).
+REQUEST_WAIT_SECONDS = 30
 # How long the menu and tone checks wait for the F12 menu to show and to close, in seconds: `120`.
 MENU_WAIT_SECONDS = 120
 # The Escapes that close the F12 menu wherever F12 opened it: `2`, the first from a panel to the menu and the second
@@ -1876,6 +1879,14 @@ def start_next(host, who):
     return time.monotonic() - started
 
 
+def requests_taken(host, who):
+    """Waits on HOST's stream of state events (wait_on_state_stream()), for WHO's lease, until no request of the
+    admin's waits for the emulator (testloop.requests_taken()), so the drive it asked for is in previous.cfg and Previous
+    takes the next native action. Raises CheckFailed where one still waits after REQUEST_WAIT_SECONDS."""
+    wait_on_state_stream(host, who, testloop.requests_taken, REQUEST_WAIT_SECONDS,
+                         "the emulator did not take the admin's request")
+
+
 def check_restart(host, who):
     """NeXTSTEP shut down from its Power panel and the NeXT switched on again, timed step by step."""
     panel, off = power_off(host, who)
@@ -2489,7 +2500,9 @@ def fetched_system_restored(host, who, system, config, commit):
     and whether everything is as it was.
 
     SYSTEM is the entry of SETUP_ROUTE the check fetched, CONFIG the bytes of EMULATOR_CONFIG_ROUTE from before, and COMMIT the
-    kernel HOST runs. Where previous.cfg differs from CONFIG, as once the NeXT was asked to boot the fetched disk, the
+    kernel HOST runs. A request of the admin's that still waits for the emulator, such as the fetched disk to boot, is
+    waited for first (requests_taken()), as its tick writes previous.cfg and would write over the one put back. Where
+    previous.cfg differs from CONFIG, as once the NeXT was asked to boot the fetched disk, the
     NeXT is switched off first: NeXTSTEP is shut down from its Power panel where the Workspace shows (power_off()), and a
     NeXT that runs without it is left to the Pi's restart. previous.cfg is then written back and the Pi restarted into
     COMMIT (testloop.restart()), as the emulator holds the disk it boots in memory and reads previous.cfg at the Pi's
@@ -2500,6 +2513,7 @@ def fetched_system_restored(host, who, system, config, commit):
     clauses = []
     same = True
     try:
+        requests_taken(host, who)
         if testloop.request(host, EMULATOR_CONFIG_ROUTE) != config:
             state = testloop.system_state(host)
             if workspace_shown(state):
@@ -2543,7 +2557,8 @@ def fetched_and_started(host, who, system):
     The fetch is asked for (SETUP_ROUTE, FETCH_JOB), which has to answer SETUP_ASKED, and waited for (wait_for_fetch()).
     Its record has to end `ok`, and the setup has to say the disk is on the card. NeXTSTEP is then shut down from its
     Power panel (power_off()), the disk route asked to boot the disk (BOOT_DISK_ROUTE), which has to answer
-    DISK_BOOTING, and the NeXT started (start_next()), which has to show its Workspace, and the setup has to say the NeXT
+    DISK_BOOTING, the emulator has to take that request (requests_taken()), as Previous refuses the start while it
+    waits, and the NeXT started (start_next()), which has to show its Workspace, and the setup has to say the NeXT
     boots that disk. Raises CheckFailed where one of these does not hold."""
     identifier = system[IDENTIFIER_MEMBER]
     note("%s, %d bytes to fetch and %d to unpack, on %s" % (identifier, system[SIZE_MEMBER], system[UNPACKED_MEMBER],
@@ -2564,6 +2579,7 @@ def fetched_and_started(host, who, system):
     if booted.get(REASON_MEMBER) != DISK_BOOTING:
         raise CheckFailed("the disk route answered %s rather than %s for %s"
                           % (booted.get(REASON_MEMBER), DISK_BOOTING, identifier))
+    requests_taken(host, who)
     start_seconds = start_next(host, who)
     if not system_in(setup_state(host), identifier)[BOOTING_MEMBER]:
         raise CheckFailed("the NeXT showed a Workspace, but the setup says it does not boot %s" % identifier)

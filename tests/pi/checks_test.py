@@ -1183,7 +1183,9 @@ class StandInSetupAdmin:
     """The admin's setup, disk route, previous.cfg and the test build's removal of a system's disk as
     testloop.request() answers them, for the system-fetch check: SYSTEMS, a fetch that ends at the first ask after the
     check asked for it with OK, or with FAILED where OK is false, a NeXT that boots the system previous.cfg names, and a
-    removal that answers REMOVAL_STATUS where it is set. REQUESTS notes each POST by its route."""
+    removal that answers REMOVAL_STATUS where it is set. The disk route only asks the emulator, so the fetched disk is
+    in previous.cfg once take_requests() plays the emulator's tick, and PENDING says it still waits. REQUESTS notes each
+    POST by its route."""
 
     def __init__(self):
         """A Pi that boots BOOTED_SYSTEM and whose card lacks FETCHED_SYSTEM and LARGER_SYSTEM, with room for both."""
@@ -1199,6 +1201,13 @@ class StandInSetupAdmin:
         self.removal_status = None
         self.asks_to_end = 1
         self.requests = []
+        self.pending = False
+
+    def take_requests(self):
+        """The emulator's tick: a disk the disk route asked for goes into previous.cfg, and none waits any more."""
+        if self.pending:
+            self.config = BOOTING_CONFIG
+            self.pending = False
 
     def system(self, identifier):
         """The entry of SYSTEMS for IDENTIFIER."""
@@ -1247,7 +1256,7 @@ class StandInSetupAdmin:
         if path.startswith(checks.REMOVE_SYSTEM_ROUTE + "?"):
             return self.remove_system(path)
         if path == checks.BOOT_DISK_ROUTE:
-            self.config = BOOTING_CONFIG
+            self.pending = True
             return json.dumps(dict(self.setup(), ok=True, reason=checks.DISK_BOOTING)).encode()
         if path == checks.SETUP_ROUTE and method == "POST":
             body = json.loads(data)
@@ -1275,12 +1284,18 @@ class SystemFetchCheckTest(unittest.TestCase):
                 (checks, "wait_for_workspace", lambda host, who: self.steps.append("workspace")),
                 (checks, "power_off", lambda host, who: self.steps.append("power off")),
                 (checks, "start_next", lambda host, who: self.steps.append("start") or 40),
+                (checks, "requests_taken", self.take_requests),
                 (checks, "extend_lease", lambda host, who: None),
                 (checks, "lease_kept", lambda host, who: contextlib.nullcontext()),
                 (checks, "note", lambda text: None)):
             patched = unittest.mock.patch.object(module, name, value)
             patched.start()
             self.addCleanup(patched.stop)
+
+    def take_requests(self, host, who):
+        """Stands in for checks.requests_taken(): notes the wait, and the emulator takes what waits."""
+        self.steps.append("taken")
+        self.admin.take_requests()
 
     def test_the_smallest_system_is_fetched_started_and_removed(self):
         text = checks.check_system_fetch(PI, SESSION)
@@ -1291,8 +1306,29 @@ class SystemFetchCheckTest(unittest.TestCase):
         self.assertIn("the disk of nextstep-2.2 was removed; previous.cfg is as it was", text)
         self.assertEqual(self.admin.config, EMULATOR_CONFIG)
         self.assertFalse(self.admin.system(FETCHED_SYSTEM)["here"])
-        self.assertEqual(self.steps, ["workspace", "power off", "start", "power off", "restart %s" % PI_COMMIT,
-                                      "workspace", "workspace"])
+        self.assertEqual(self.steps, ["workspace", "power off", "taken", "start", "taken", "power off",
+                                      "restart %s" % PI_COMMIT, "workspace", "workspace"])
+
+    def test_a_disk_the_emulator_takes_late_is_waited_for_before_previous_cfg_is_put_back(self):
+        waits = []
+
+        def take_late(host, who):
+            """Stands in for checks.requests_taken(): the emulator takes the disk only at the second wait."""
+            waits.append(self.admin.pending)
+            if len(waits) == 1:
+                raise checks.CheckFailed("the emulator did not take the admin's request within 30 s")
+            self.admin.take_requests()
+
+        with unittest.mock.patch.object(checks, "requests_taken", take_late), \
+                unittest.mock.patch.object(checks, "saved_evidence", lambda host, name: "kept"):
+            with self.assertRaises(checks.EvidenceKept) as raised:
+                checks.check_system_fetch(PI, SESSION)
+        self.assertEqual(waits, [True, True])
+        self.assertNotIn("start", self.steps)
+        self.assertIn("previous.cfg was written back and the Pi restarted to its Workspace", str(raised.exception))
+        self.assertIn("previous.cfg is as it was", str(raised.exception))
+        self.assertFalse(self.admin.pending)
+        self.assertEqual(self.admin.config, EMULATOR_CONFIG)
 
     def test_a_fetch_that_fails_names_its_failure_and_changes_nothing(self):
         self.admin.ok = False

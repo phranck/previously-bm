@@ -546,8 +546,8 @@ constexpr std::array<std::string_view, 2> kFanModes{"Interval", "Continuous"};
 /// degrees Celsius, a step each `PRVSLY_FAN_ON_TEMP_STEP`.
 constexpr std::array<std::string_view, 9> kFanOnTemps{"40 °C", "45 °C", "50 °C", "55 °C", "60 °C",
                                                       "65 °C", "70 °C", "75 °C", "80 °C"};
-static_assert(kFanOnTemps.size() ==
-                  static_cast<std::size_t>((PRVSLY_FAN_ON_TEMP_MAX - PRVSLY_FAN_ON_TEMP_MIN) / PRVSLY_FAN_ON_TEMP_STEP + 1),
+static_assert(static_cast<int>(kFanOnTemps.size()) ==
+                  ((PRVSLY_FAN_ON_TEMP_MAX - PRVSLY_FAN_ON_TEMP_MIN) / PRVSLY_FAN_ON_TEMP_STEP) + 1,
               "a step for each temperature the setting takes");
 /// Their tick marks: the lowest, the default and the highest.
 constexpr std::array<std::string_view, 9> kFanOnTempTicks{"40", "", "", "", "60", "", "", "", "80"};

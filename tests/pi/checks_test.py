@@ -4192,7 +4192,7 @@ class AdminClientTest(unittest.TestCase):
                 unittest.mock.patch.object(checks.subprocess, "run", run), \
                 self.assertRaises(checks.CheckFailed) as raised:
             self.run_client_test(PI, self.CODE, os.path.join(folder, "out.txt"))
-        self.assertIn("client_test.py ran longer than 600 s against next4", str(raised.exception))
+        self.assertIn("client_test.py ran longer than %d s against next4" % checks.CLIENT_SECONDS, str(raised.exception))
 
     def test_the_admin_client_check_runs_only_where_it_is_named_and_before_the_scheduler(self):
         self.assertNotIn("admin-client", checks.chosen_checks([]))

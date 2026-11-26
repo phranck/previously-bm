@@ -3043,9 +3043,12 @@ CLIENT_OUTPUT_FILE = "client_test.txt"
 REMOVE_PASSWORD_ROUTE = "/api/test/remove-password"
 # The requests client_test.py sends after its cases (its --requests): `1000`, the count epic #6 asks of the admin.
 CLIENT_REQUESTS = 1000
-# How long client_test.py may run, in seconds: `600`, many times what its cases and CLIENT_REQUESTS take, so a run
-# that ends past it hangs.
-CLIENT_SECONDS = 600
+# How long client_test.py's cases and CLIENT_REQUESTS may take apart from its stop and its restart of the NeXT, in
+# seconds: `300`, four times the 75 s they took on next4 on 2026-11-26.
+CLIENT_OTHER_SECONDS = 300
+# How long client_test.py may run, in seconds: `960`, CLIENT_OTHER_SECONDS and the longest a stop and a restart may
+# each be answered in (client_test.KIOSK_JOB_SECONDS), so a run that ends past it hangs.
+CLIENT_SECONDS = CLIENT_OTHER_SECONDS + 2 * client_test.KIOSK_JOB_SECONDS
 # What begins each of client_test.py's lines that says how a case or the requests went: `ok  ` where it held and
 # `FAIL` where it did not.
 CLIENT_HELD_PREFIX = "ok  "

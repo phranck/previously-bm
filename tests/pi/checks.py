@@ -666,11 +666,13 @@ FIRST_START = 1
 KERNEL_STARTS = 1
 NO_STARTS = 0
 # The checks that read NeXTSTEP's speed, the cores' load or its screen, which a NeXTSTEP still busy with its start
-# would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. network,
-# window, card-hold and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the F12
-# menu's picture, which shows in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
+# would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. card-hold
+# waits as well, because the emulator's core takes a hold only while it waits for its next frame (prvsly_sleep_us() in
+# boards/raspberry-pi/kernel/host_entry.cpp), which a NeXTSTEP still catching up leaves out for seconds. network,
+# window and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the F12 menu's
+# picture, which shows in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
 # interface/f12/front/menu_front.cpp), and restart shuts NeXTSTEP down, so none of them waits.
-QUIET_CHECKS = ("cores", "menu", "drag", "load")
+QUIET_CHECKS = ("cores", "menu", "drag", "load", "card-hold")
 # How long NeXTSTEP has to have run at full speed to count as quiet, in seconds: `20`. After its Workspace showed,
 # NeXTSTEP was quiet for up to 11 s, then busy for 10 to 15 s, and quiet at full speed from then on, on next4 and next5
 # in eight starts (2026-11-17), so a window of 20 s takes in part of that busy stretch wherever it begins.

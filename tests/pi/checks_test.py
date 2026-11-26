@@ -3687,6 +3687,10 @@ class CardHoldTest(unittest.TestCase):
         self.assertIs(checks.CHECKS["card-hold"], checks.check_card_hold)
         self.assertEqual(checks.chosen_checks(["scheduler", "card-hold", "window"]), ["window", "card-hold", "scheduler"])
 
+    def test_it_waits_for_a_quiet_nextstep(self):
+        # The emulator's core takes a hold only at its wait for the next frame, which a NeXTSTEP catching up leaves out.
+        self.assertIn("card-hold", checks.QUIET_CHECKS)
+
 
 class UtcpTest(unittest.TestCase):
     """The utcp check turns the switch UTCP off and on in the F12 menu, reads the setup while it is off, and puts the

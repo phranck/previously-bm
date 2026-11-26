@@ -49,7 +49,7 @@ import evidence  # noqa: E402  (scripts/gates: what a run proves for the coverag
 import screens  # noqa: E402  (tests/pi, shared with the Pi's test loop)
 from testloop import (  # noqa: E402  (the keys tests/pi presses too, and the F12 menu's entries and Tabs it walks)
     ENTRY_DISKS, ENTRY_MACHINE, ENTRY_RESTART_NEXT, ENTRY_SOUND, ENTRY_STARTUP, TABS_TO_NEXT_TONE, USAGE_A, USAGE_DOWN,
-    USAGE_ESCAPE, USAGE_F10, USAGE_F12, USAGE_RETURN, USAGE_RIGHT, USAGE_SPACE, USAGE_TAB, USAGE_UP, downs_to)
+    USAGE_ESCAPE, USAGE_F10, USAGE_F12, USAGE_RETURN, USAGE_RIGHT, USAGE_SPACE, USAGE_TAB, USAGE_UP, downs_to, keys_to_open)
 import version  # noqa: E402,I100  (scripts/build, on the path testloop.py gives it: the commit a build is made from)
 import make_environment  # noqa: E402,I100  (scripts/build likewise: a make started without the outer make's variables)
 
@@ -226,10 +226,10 @@ def keys(usages_and_frames):
 def menu_keys(frame, entry, panel_keys, close=True):
     """The keys, from FRAME on and MENU_KEY_FRAMES apart, that open the F12
     menu, which a run's first F12 opens with no entry lit, go down to its
-    entry ENTRY (testloop's ENTRY_DISKS and the like, downs_to()) and open it
-    with Return, press each usage of PANEL_KEYS in turn, and close the menu
-    with F12, or leave it open where CLOSE is False."""
-    usages = [USAGE_F12] + [USAGE_DOWN] * downs_to(entry) + [USAGE_RETURN] + list(panel_keys) + ([USAGE_F12] if close else [])
+    entry ENTRY (testloop's ENTRY_DISKS and the like) and open it with Return
+    (keys_to_open()), press each usage of PANEL_KEYS in turn, and close the
+    menu with F12, or leave it open where CLOSE is False."""
+    usages = [USAGE_F12] + keys_to_open(entry) + list(panel_keys) + ([USAGE_F12] if close else [])
     return keys([(usage, frame + MENU_KEY_FRAMES * step) for step, usage in enumerate(usages)])
 
 

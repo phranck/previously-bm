@@ -12,9 +12,7 @@
  * pieces. The server decides nothing about a request (the `Frame` behind the
  * connections does) and waits for nothing, so the caller decides how a step is
  * paced: the desktop waits in `poll()` for the sockets, the Pi sleeps between
- * steps, and yields only while `Sending()` or `Receiving()`, and while a client
- * is connected (`HasClients()`) it also asks core 0 not to wait for a tick
- * between the rounds of Circle's tasks (`boards/raspberry-pi/circle/prompt_rounds.hpp`).
+ * steps, and yields only while `Sending()` or `Receiving()`.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -28,7 +26,6 @@
 #include "interface/admin-frame/peer.hpp"
 #include "interface/admin-frame/send_pace.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -108,14 +105,6 @@ public:
    * @return `true` if so, and the caller steps again at once, since the rest of a request's body follows on the client's heels; `false` when no client sent anything, which is the default.
    */
   [[nodiscard]] bool Receiving() const { return m_bReceiving; }
-
-  /**
-   * @brief Whether any slot holds a client, from its accept to its close.
-   * @return `true` while a connection is open, one that waits idle between two requests included; `false` with no client, which is the default.
-   */
-  [[nodiscard]] bool HasClients() const {
-    return std::any_of(m_Clients.begin(), m_Clients.end(), [](const Client &client) { return client.connection != nullptr; });
-  }
 
 private:
   /** @brief How sending a slot's answer ended for one step. */

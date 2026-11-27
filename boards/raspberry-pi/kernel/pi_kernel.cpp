@@ -442,8 +442,8 @@ void Kernel::Run() {
     // Core 0 is the only owner of Circle's cooperative scheduler and its tasks.
     CScheduler::Get()->Yield();
     // The wait ends when its interrupt is taken, so the handlers' time is core 0's busy time.
-    // It is left out while a client of the admin is connected (`PromptRoundsWanted()`), so a frame that crosses several tasks does not wait for a tick at each hand-over.
-    if (!PromptRoundsWanted()) {
+    // It is left out for a short while after a request arrived at the admin or a piece of its answer waited (`PromptRoundsWanted()`), so a frame that crosses several tasks does not wait for a tick at each hand-over.
+    if (!PromptRoundsWanted(ClockNowCount())) {
       AwaitInterrupt(m_Meters, kKernelCore);
     }
   }

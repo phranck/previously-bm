@@ -4,9 +4,9 @@
  *
  * Circle's scheduler runs the task while the emulator's core waits, once a
  * frame and in every wait, so the task does a little work and sleeps between
- * its steps. While a client is connected the task asks core 0's loop to go on
- * with the next round of tasks without waiting for an interrupt
- * (`WantPromptRounds()`), because over Wi-Fi each hand-over of a frame between
+ * its steps. While a request arrives or a piece of an answer waits the task asks core 0's loop to go on
+ * with the next round of tasks without waiting for an interrupt for a short
+ * while (`NoteTraffic()`), because over Wi-Fi each hand-over of a frame between
  * tasks would otherwise wait for the next 10 ms tick.
  *
  * This file is part of Previously. See LICENSE for licensing details.

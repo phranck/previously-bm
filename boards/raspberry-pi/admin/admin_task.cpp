@@ -94,9 +94,9 @@ void AdminTask::Run() {
       code_published = Seconds(now);
     }
     LogSpanStep(machine->ProofStep(Seconds(now - started)));
-    // While a client is connected, its frames cross several tasks in each direction, so core 0's loop must not wait for a tick between rounds.
-    WantPromptRounds(machine->HasClients());
     if (machine->Sending() || machine->Receiving()) {
+      // A request arrived or the next piece of an answer waits, so frames are on the way, which cross several tasks: core 0's loop must not wait for a tick between rounds for a while.
+      NoteTraffic(ClockNowCount());
       // A step sends one piece of a large body and reads what has arrived of one, so the next step comes as soon as the other tasks have had their turn: a pause after every step would slow the body by that pause times its steps.
       CScheduler::Get()->Yield();
     } else {

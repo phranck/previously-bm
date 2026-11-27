@@ -3,7 +3,7 @@
 MODULES += interface/admin-test
 interface/admin-test.interface := interface/admin-test/system_removal.hpp interface/admin-test/test_disk.hpp interface/admin-test/test_machine.hpp interface/admin-test/test_routes.hpp
 interface/admin-test.sources := interface/admin-test/system_removal.cpp interface/admin-test/test_disk.cpp interface/admin-test/test_routes.cpp
-interface/admin-test.depends := core/numbers core/profiler interface/admin-disks interface/admin-frame interface/admin-http interface/admin-kernel interface/admin-software interface/test-api
+interface/admin-test.depends := core/next core/numbers core/profiler interface/admin-disks interface/admin-frame interface/admin-http interface/admin-kernel interface/admin-software interface/test-api
 interface/admin-test.test_api := 1
 interface/admin-test.test_depends := core/testing
 interface/admin-test.tests := interface/admin-test/system_removal_test interface/admin-test/test_disk_test interface/admin-test/test_routes_test

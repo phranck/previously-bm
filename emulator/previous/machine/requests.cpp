@@ -248,7 +248,7 @@ constexpr const char *kPlaceHeldLine = "a file is not put in place, because a dr
  */
 template <typename Disk>
 bool AnyHolds(std::span<const Disk> drives, std::string_view image) {
-  return std::ranges::any_of(drives, [image](const Disk &disk) { return disk.bDiskInserted && std::string_view(disk.szImageName) == image; });
+  return std::ranges::any_of(drives, [image](const Disk &disk) { return disk.bDiskInserted && std::string_view{static_cast<const char *>(disk.szImageName)} == image; });
 }
 
 /**

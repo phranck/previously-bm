@@ -168,7 +168,7 @@ bool CardDiskStore::Replace(std::string_view from, std::string_view to) {
   return (removed == card::Result::Ok || removed == card::Result::NotFound) && card::Rename(from, to) == card::Result::Ok;
 }
 
-bool CardDiskStore::RequestPlace(std::string_view from, std::string_view to, std::string_view guarded) {
+bool CardDiskStore::RequestPlace(std::string_view from, std::string_view to, std::string_view guarded) {  // NOLINT(bugprone-easily-swappable-parameters): three paths, in DiskStore::RequestPlace()'s order
   const TextLine settings_from = SettingsPath(from);
   const TextLine settings_to = SettingsPath(to);
   const TextLine settings_guarded = SettingsPath(guarded);

@@ -24,6 +24,7 @@
 #include "interface/admin-frame/connection_table.hpp"
 #include "interface/admin-frame/frame.hpp"
 #include "interface/admin-frame/peer.hpp"
+#include "interface/admin-frame/send_pace.hpp"
 
 #include <array>
 #include <cstddef>
@@ -120,6 +121,7 @@ private:
     bool peer_gone = false;                    ///< Whether the peer closed its end; the answers waiting are still sent. `false` by default.
     bool lingering = false;                    ///< Whether the answer that restarts the machine or switches it off is out and the slot waits for the client to close; `false` by default.
     double linger_until = 0.0;                 ///< The time in seconds the wait ends; `0` by default.
+    SendPace pace;                             ///< How many bytes each call hands the socket; a new connection's pace by default.
   };
 
   /**
@@ -135,7 +137,9 @@ private:
    * @param now The time in seconds.
    *
    * A streaming connection whose peer is still there takes its next event that
-   * is due (`Connection::Pump()`) before the server sends.
+   * is due (`Connection::Pump()`) before the server sends. A connection that
+   * ends because its send broke or its deadline passed first logs how much of
+   * the answer it was sending went out (`Connection::ReportCut()`).
    */
   void ServeSlot(std::size_t slot, double now);
 
@@ -153,7 +157,7 @@ private:
   [[nodiscard]] static bool ReceiveArrived(Client &client, double now);
 
   /**
-   * @brief Sends the piece of the answer that waits, as far as the socket takes it, and stops at its end.
+   * @brief Sends the piece of the answer that waits, as far as the socket takes it, in calls its `SendPace` sizes, and stops at its end.
    * @param client The slot's client, which holds a peer and a connection.
    * @param now The time in seconds.
    * @return `SendResult::kBroken` if the socket is broken, and the caller closes the slot then; `SendResult::kNextPiece` if the piece went out whole and a body from a source has its next piece waiting; `SendResult::kHeld` otherwise.

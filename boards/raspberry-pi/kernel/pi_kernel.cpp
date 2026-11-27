@@ -12,6 +12,7 @@
 #include "boards/raspberry-pi/circle/clock.hpp"
 #include "boards/raspberry-pi/circle/core0_call.hpp"
 #include "boards/raspberry-pi/circle/core_event.hpp"
+#include "boards/raspberry-pi/circle/prompt_rounds.hpp"
 #include "boards/raspberry-pi/gpio/scsi_led.hpp"
 #include "boards/raspberry-pi/kernel/idle_wait.hpp"
 #include "boards/raspberry-pi/kernel/log_source.hpp"
@@ -461,7 +462,10 @@ void Kernel::Run() {
     // Core 0 is the only owner of Circle's cooperative scheduler and its tasks.
     CScheduler::Get()->Yield();
     // The wait ends when its interrupt is taken, so the handlers' time is core 0's busy time.
-    AwaitInterrupt(m_Meters, kKernelCore);
+    // It is left out for a short while after a request arrived at the admin or a piece of its answer waited (`PromptRoundsWanted()`), so a frame that crosses several tasks does not wait for a tick at each hand-over.
+    if (!PromptRoundsWanted(ClockNowCount())) {
+      AwaitInterrupt(m_Meters, kKernelCore);
+    }
   }
 }
 

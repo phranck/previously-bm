@@ -109,6 +109,12 @@ USAGES_OUTSIDE_THE_HEADER = ("USAGE_A", "USAGE_ONE")
 US_LAYOUT_SOURCE = os.path.join("core", "input", "us_layout.cpp")
 LAYOUT_USAGE_DEFINITION = r"constexpr std::uint8_t %s = (0x[0-9A-Fa-f]+);"
 LAYOUT_DIGITS_DEFINITION = r'constexpr std::string_view kDigits = "([0-9]+)";'
+# How us_layout.cpp defines the digits' row with Shift, `constexpr std::string_view kShiftedDigits = "ROW";`, and one
+# of its symbol keys, `{.plain = 'C', .shifted = 'C', .usage = 0xHEX}`, each character maybe escaped by a backslash.
+LAYOUT_SHIFTED_DIGITS_DEFINITION = r'constexpr std::string_view kShiftedDigits = "([^"]+)";'
+LAYOUT_SYMBOL_DEFINITION = r"\{\.plain = '(\\?.)', \.shifted = '(\\?.)', \.usage = (0x[0-9A-Fa-f]+)\}"
+# The backslash C++ escapes a character literal's quote and backslash with.
+ESCAPE = "\\"
 # Each of testloop's first keys of a run of typed characters, by its name, with the name us_layout.cpp gives it.
 LAYOUT_USAGES = (("USAGE_A", "kUsageA"), ("USAGE_ONE", "kUsageOne"))
 # The letters a US keyboard types without Shift, in the order of their keys: `26`, as kLetters in us_layout.cpp.
@@ -117,8 +123,14 @@ LETTER_KEYS = 26
 # of the digits' row, whose last is 0.
 TYPED_TEXT = "az10"
 TYPED_USAGES = [0x04, 0x1D, 0x1E, 0x27]
-# Characters that take Shift or a key of another kind, which typing_usages() refuses.
-UNTYPED_CHARACTERS = ("A", "!", " ", "-")
+# Characters that take Shift, which typing_usages() refuses.
+SHIFTED_CHARACTERS = ("A", "!", "_")
+# A character no key of a US keyboard types, which typed_keys() refuses.
+UNTYPED_CHARACTER = "é"
+# Text with a key of each kind, and its keys: a capital, a space, a character above a digit and one above a symbol
+# with Shift, and a symbol and a digit without.
+SHIFTED_TEXT = "Z !?-0"
+SHIFTED_KEYS = [(0x1D, True), (0x2C, False), (0x1E, True), (0x38, True), (0x2D, False), (0x27, False)]
 # The file that lists the F12 menu's entries, relative to the repository's root, what begins and ends its list
 # kEntries, and how the list names an entry: `Entry{.label = "LABEL"`.
 MENU_STRUCTURE_SOURCE = os.path.join("interface", "f12", "menu_structure.cpp")
@@ -474,6 +486,18 @@ class StandInAdmin:
 TRUNCATING_BODY = b"0123456789"
 #: The bytes of that body the first answer sends before the connection closes.
 TRUNCATED_BYTES = 4
+#: A key request as the record tests send it, and the query in it, which a record never shows.
+RECORDED_QUERY = "usage=4"
+RECORDED_PATH = "/api/test/key?" + RECORDED_QUERY
+#: The clock of the attempt the record tests time, in seconds: its start, its head, its two pieces, its end ten seconds
+#: (the admin's kWriteSeconds) after the last piece.
+RECORDED_TIMES = (0.0, 1.0, 1.5, 4.5, 14.5)
+#: The bytes its head promises, and the sizes of its two pieces.
+RECORDED_BYTES = 65536
+RECORDED_PIECES = (1000, 2000)
+#: Its longest wait, three seconds after its first 1000 bytes, and the seconds from its last piece to its end.
+RECORDED_LONGEST_WAIT = (3.0, 1000)
+RECORDED_TAIL_SECONDS = 10.0
 
 
 class TruncatingServer:
@@ -588,6 +612,37 @@ class RequestTest(Quick):
             with self.assertRaises(testloop.NoAnswer):
                 testloop.exchange(server.host, "/api/reboot", b"", "POST")
             self.assertEqual(server.requests, 1)
+
+    def test_a_record_holds_each_attempt_with_its_pieces_and_without_the_query(self):
+        """The record a check keeps of a host's answers has the attempt cut short, with where its body stopped, and the
+        whole one after it; a route's query, which holds the key a key request presses, is not in it."""
+        self.addCleanup(testloop.RECORDS.clear)
+        with TruncatingServer() as server:
+            record = testloop.RECORDS[server.host] = testloop.AnswerRecord()
+            testloop.exchange(server.host, RECORDED_PATH)
+        cut, whole = record.attempts
+        self.assertTrue(cut.cut())
+        self.assertEqual((cut.received, cut.expected), (TRUNCATED_BYTES, len(TRUNCATING_BODY)))
+        self.assertIn("IncompleteRead", cut.outcome)
+        self.assertEqual(whole.outcome, testloop.OUTCOME_COMPLETE)
+        self.assertFalse(whole.cut())
+        self.assertNotIn(RECORDED_QUERY, record.text())
+        self.assertIn("pieces (bytes in so far@seconds): %d@" % TRUNCATED_BYTES, record.text())
+        self.assertIn("2 request attempts, 1 cut short", record.summary())
+
+    def test_an_attempt_waits_longest_where_its_pieces_lie_furthest_apart(self):
+        """The longest wait counts from the head, and the end from the last piece."""
+        times = iter(RECORDED_TIMES)
+        clock = unittest.mock.Mock(monotonic=lambda: next(times))
+        with unittest.mock.patch.object(testloop, "time", clock):
+            attempt = testloop.AnswerAttempt("GET", RECORDED_PATH)
+            attempt.headed(RECORDED_BYTES)
+            for size in RECORDED_PIECES:
+                attempt.piece(size)
+            attempt.end(testloop.OUTCOME_FAILED_FORMAT % ("IncompleteRead", "cut"))
+        self.assertEqual(attempt.longest_wait(), RECORDED_LONGEST_WAIT)
+        self.assertEqual(attempt.tail_seconds(), RECORDED_TAIL_SECONDS)
+        self.assertTrue(attempt.cut())
 
 
 class TimeoutTest(Quick):
@@ -877,16 +932,32 @@ class PasswordTest(Quick):
 
 
 class TypingTest(unittest.TestCase):
-    """Text is typed with one key a character, a lower case letter or a digit, and nothing else is typed."""
+    """Text is typed with one key a character, with Shift where the US keyboard takes it, and a character no key types
+    is refused."""
 
     def test_letters_and_digits_are_their_keys(self):
         self.assertEqual(testloop.typing_usages(TYPED_TEXT), TYPED_USAGES)
         self.assertEqual(testloop.typing_usages(""), [])
 
-    def test_a_character_that_takes_shift_or_another_key_is_refused(self):
-        for character in UNTYPED_CHARACTERS:
+    def test_a_character_that_takes_shift_is_refused_without_it(self):
+        for character in SHIFTED_CHARACTERS:
             with self.subTest(character=character), self.assertRaises(testloop.TestLoopError):
                 testloop.typing_usages("a" + character)
+
+    def test_capitals_and_symbols_take_shift_where_the_layout_does(self):
+        self.assertEqual(testloop.typed_keys(SHIFTED_TEXT), SHIFTED_KEYS)
+
+    def test_a_character_no_key_types_is_refused(self):
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.typed_keys("a" + UNTYPED_CHARACTER)
+
+    def test_text_is_typed_with_shift_held_where_it_takes_it(self):
+        sent = []
+        with unittest.mock.patch.object(testloop, "key", lambda host, usage, pressed=testloop.KEY_TAPPED:
+                                        sent.append((usage, pressed))):
+            testloop.type_text(LEASED_PI, "aB")
+        self.assertEqual(sent, [(0x04, testloop.KEY_TAPPED), (testloop.USAGE_LEFT_SHIFT, testloop.KEY_PRESSED),
+                                (0x05, testloop.KEY_TAPPED), (testloop.USAGE_LEFT_SHIFT, testloop.KEY_RELEASED)])
 
 
 class KeyWithShiftTest(unittest.TestCase):
@@ -1590,6 +1661,12 @@ class KernelValuesTest(unittest.TestCase):
         digits = re.search(LAYOUT_DIGITS_DEFINITION, text)
         self.assertIsNotNone(digits, "kDigits is defined in %s" % US_LAYOUT_SOURCE)
         self.assertEqual(digits.group(1), testloop.DIGITS_ROW)
+        shifted = re.search(LAYOUT_SHIFTED_DIGITS_DEFINITION, text)
+        self.assertIsNotNone(shifted, "kShiftedDigits is defined in %s" % US_LAYOUT_SOURCE)
+        self.assertEqual(shifted.group(1), testloop.SHIFTED_DIGITS_ROW)
+        symbols = tuple((plain.removeprefix(ESCAPE), above.removeprefix(ESCAPE), int(usage, 16))
+                        for plain, above, usage in re.findall(LAYOUT_SYMBOL_DEFINITION, text))
+        self.assertEqual(symbols, testloop.SYMBOL_KEYS)
         self.assertEqual(len(testloop.LETTERS), LETTER_KEYS)
         self.assertEqual(testloop.LETTERS, "".join(sorted(set(testloop.LETTERS))))
 

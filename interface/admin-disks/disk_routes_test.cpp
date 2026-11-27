@@ -76,10 +76,10 @@ constexpr std::string_view kCopiedDisk = "/disks/nextstep-3.3.img";
 constexpr std::string_view kMovedDisk = "/disks/OS42_2GB.dd";
 constexpr double kNow = 50.0;
 constexpr int kTicksMax = 100;
-/// What the setup says the rig's two sets offer: no terminal, and no `POST /api/setup`, since the disks have its `GET` alone.
-constexpr std::string_view kNeitherCapability = R"("capabilities":{"terminal":false,"setup":[]})";
-/// What it says with a fetcher: no terminal, and the one job `fetch`.
-constexpr std::string_view kFetchCapability = R"("capabilities":{"terminal":false,"setup":["fetch"]})";
+/// What the setup says the rig's two sets offer: no terminal, catalog or ROM, and no `POST /api/setup`, since the disks have its `GET` alone.
+constexpr std::string_view kNeitherCapability = R"("capabilities":{"terminal":false,"software":false,"dimension_rom":false,"setup":[]})";
+/// What it says with a fetcher: no terminal, catalog or ROM, and the one job `fetch`.
+constexpr std::string_view kFetchCapability = R"("capabilities":{"terminal":false,"software":false,"dimension_rom":false,"setup":["fetch"]})";
 /// The ticks a test fetch runs for before it ends.
 constexpr int kFetchTicks = 3;
 

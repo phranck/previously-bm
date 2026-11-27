@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """The admin's interface and its kit, taken from the newest main of phranck/previously.
 
-    python3 scripts/build/sync_interface.py [--from CLONE] [--ref REF]
+    python3 scripts/build/sync_interface.py [--from CLONE] [--ref REF] [--offline]
     python3 scripts/build/sync_interface.py --check
 
 The interface (`admin/interface`, built into `admin/web`) and the kit it is made
 of (`design/kit`) are developed in phranck/previously, which serves them from
 its Python admin. This tree holds a copy, because the kernel serves `admin/web`
-and draws the F12 menu from the kit's files. Without arguments this reads the
-files of MIRRORED_FOLDERS and MIRRORED_FILES out of REF of the clone CLONE with
-`git archive`, writes them into this tree, and records the commit and the
-SHA-256 of every file in `admin/interface-source.txt`.
+and draws the F12 menu from the kit's files. Without arguments this fetches REF
+from the remote SOURCE_REMOTE of the clone CLONE, reads the files of
+MIRRORED_FOLDERS and MIRRORED_FILES out of what it fetched with `git archive`,
+writes them into this tree, and records the commit and the SHA-256 of every
+file in `admin/interface-source.txt`. The fetch leaves the clone's branches and
+its working tree as they are, so a clone whose own `main` is behind still gives
+the newest one. With `--offline` nothing is fetched, and REF is read as the
+clone itself has it.
 
 CLONE is the folder after `--from`, else the one `PRVSLY_INTERFACE_CLONE` names,
 else `previously` beside this tree. REF is `main` unless `--ref` names another.
@@ -53,6 +57,10 @@ MANIFEST = "admin/interface-source.txt"
 SOURCE_REPOSITORY = "phranck/previously"
 # The branch taken when `--ref` is not given.
 DEFAULT_REF = "main"
+# The remote of the clone REF is fetched from, which is phranck/previously.
+SOURCE_REMOTE = "origin"
+# What git calls the commit a fetch has just brought.
+FETCHED = "FETCH_HEAD"
 # Folder names that are not part of a copy: what Python and Node write beside it.
 IGNORED_FOLDERS = ("__pycache__", "node_modules")
 # The first word of the manifest's line naming the commit.
@@ -76,15 +84,21 @@ def sha256_hex(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def read_source(clone, ref):
+def read_source(clone, ref, fetch=True):
     """The files of the source at REF of the git clone CLONE, as (commit, files).
 
-    FILES is a dict from the path below the root to (the bytes, whether the file
-    is executable). Raises SyncError where git cannot give them.
+    With FETCH, REF is fetched from SOURCE_REMOTE first and read as fetched;
+    without it, REF is read as the clone has it. FILES is a dict from the path
+    below the root to (the bytes, whether the file is executable). Raises
+    SyncError where git cannot give them.
     """
     paths = list(MIRRORED_FOLDERS) + list(MIRRORED_FILES)
+    revision = FETCHED if fetch else ref
     try:
-        commit = subprocess.run(["git", "-C", clone, "rev-parse", "--verify", ref + "^{commit}"],
+        if fetch:
+            subprocess.run(["git", "-C", clone, "fetch", "--quiet", SOURCE_REMOTE, ref],
+                           capture_output=True, check=True)
+        commit = subprocess.run(["git", "-C", clone, "rev-parse", "--verify", revision + "^{commit}"],
                                 capture_output=True, check=True).stdout.decode().strip()
         archive = subprocess.run(["git", "-C", clone, "archive", "--format=tar", commit, "--"] + paths,
                                  capture_output=True, check=True).stdout
@@ -208,6 +222,7 @@ def parse_arguments(arguments):
     parser.add_argument("--from", dest="clone", default=os.environ.get("PRVSLY_INTERFACE_CLONE")
                         or os.path.join(interface_kit.ROOT, "..", SOURCE_REPOSITORY.split("/")[1]))
     parser.add_argument("--ref", default=DEFAULT_REF)
+    parser.add_argument("--offline", action="store_true")
     parser.add_argument("--check", action="store_true")
     return parser.parse_args(arguments)
 
@@ -221,7 +236,7 @@ def main(arguments):
             print("sync_interface: %s" % problem, file=sys.stderr)
         return EXIT_DIFFERENT if problems else 0
     try:
-        commit, files = read_source(options.clone, options.ref)
+        commit, files = read_source(options.clone, options.ref, fetch=not options.offline)
     except SyncError as error:
         print("sync_interface: %s" % error, file=sys.stderr)
         return EXIT_NO_SOURCE

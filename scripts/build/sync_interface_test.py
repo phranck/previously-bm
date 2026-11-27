@@ -60,8 +60,19 @@ class SyncTest(unittest.TestCase):
 
     def run_sync(self):
         """Takes the source's main into the tree and returns (written, removed)."""
-        commit, files = sync_interface.read_source(self.source, "main")
+        commit, files = sync_interface.read_source(self.source, "main", fetch=False)
         return sync_interface.sync(self.tree, commit, "main", files)
+
+    def test_fetches_the_newest_main_and_leaves_the_clone_as_it_is(self):
+        """A clone whose own main is behind gives the remote's newest main, and its main stays where it was."""
+        clone = os.path.join(self.directory.name, "clone")
+        git(self.directory.name, "clone", "-q", self.source, clone)
+        behind = git(clone, "rev-parse", "main")
+        commit_files(self.source, {FILE: "newer"})
+        commit, files = sync_interface.read_source(clone, "main")
+        self.assertEqual(git(self.source, "rev-parse", "main"), commit)
+        self.assertEqual(b"newer", files[FILE][0])
+        self.assertEqual(behind, git(clone, "rev-parse", "main"))
 
     def test_takes_the_mirrored_files_and_nothing_else(self):
         """The folders and files the module names are written, and README.md is not."""
@@ -129,7 +140,7 @@ class SyncTest(unittest.TestCase):
     def test_a_source_that_cannot_be_read_is_an_error(self):
         """A reference the clone does not have raises SyncError."""
         with self.assertRaises(sync_interface.SyncError):
-            sync_interface.read_source(self.source, "no-such-branch")
+            sync_interface.read_source(self.source, "no-such-branch", fetch=False)
 
     def test_an_executable_stays_executable(self):
         """The executable bit of a file in the source is kept."""

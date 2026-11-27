@@ -8,7 +8,10 @@ picture (core/screenshot/screenshot.h), compressed with gzip. Only Python's
 standard library is needed (docs/adr/0008).
 """
 
+import json
+import tempfile
 import unittest
+from unittest import mock
 
 import screens
 from screens import recording
@@ -104,6 +107,21 @@ class NoStartDiskTest(unittest.TestCase):
         self.assertEqual((right, down), WIDE_OFFSET)
         self.assertTrue(screens.shows(moved_into(recorded, WIDE_WIDTH, WIDE_HEIGHT, right, down), NO_START_DISK))
         self.assertFalse(screens.shows(moved_into(recorded, WIDE_WIDTH, WIDE_HEIGHT, 0, 0), NO_START_DISK))
+
+
+class MenuTitleTest(unittest.TestCase):
+    """The F12 menu's title bar is found where the mockup's layout puts the menu, at its edges as the menu draws them."""
+
+    def test_a_half_rounds_up_as_the_menu_rounds_it(self):
+        self.assertEqual([screens.layout_pixel(value) for value in (0.5, 2.5, 118.188, 118.5)], [1, 3, 118, 119])
+
+    def test_the_region_follows_the_menu_frame_and_its_first_entry(self):
+        layout = {"menu": {"frame": [8, 8, 110.5, 262], "entries": [[9, 28.5, 108.5, 20]]}}
+        with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8") as layout_file:
+            json.dump(layout, layout_file)
+            layout_file.flush()
+            with mock.patch.object(screens, "LAYOUT_FILE", layout_file.name):
+                self.assertEqual(screens.menu_title_region(), [8, 8, 119, 29])
 
 
 def moved_into(ppm, width, height, right, down):

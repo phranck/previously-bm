@@ -137,6 +137,42 @@ Focusable FocusableOf(const Panel &panel, const MenuValues &values);
 bool IsShown(const Control &control, const MenuValues &values);
 
 /**
+ * @brief Whether a menu entry is there now (`Entry::shown`).
+ * @param entry The entry.
+ * @param values The values, for whether the board has a fan connector.
+ * @return `true` if it is always there, or its condition holds.
+ */
+bool IsShown(const Entry &entry, const MenuValues &values);
+
+/** @brief The menu's entries that are there now, from the top. */
+struct ShownEntries {
+  /// The first `count` of them, each its index in `Entries()`; all `0` at the
+  /// start.
+  std::array<std::size_t, kEntryCount> indexes{};
+  /// How many, from `0` to `kEntryCount`; `0` at the start.
+  std::size_t count = 0;
+
+  /**
+   * @brief Where an entry stands in the menu as it is drawn.
+   * @param entry Its index in `Entries()`, any.
+   * @return Its row from the top, from `0`, which is the row of
+   *         `MenuEntryBoxes()` it takes; none for an entry not there now and
+   *         for `kNoEntry`.
+   */
+  [[nodiscard]] std::optional<std::size_t> RowOf(int entry) const;
+};
+
+/**
+ * @brief The menu's entries that are there now (`IsShown()`), which the
+ *        arrow keys walk, a click lands on and the picture draws, one row of
+ *        `MenuEntryBoxes()` each from the top, so an entry left out takes no
+ *        room.
+ * @param values The values.
+ * @return Them, in `Entries()`'s order.
+ */
+ShownEntries ShownEntriesOf(const MenuValues &values);
+
+/**
  * @brief The layout a panel has now, the one whose parts are those
  *        `IsShown()` lets stand: the Disks panel's for the drive chosen, the
  *        Machine panel's for the board chosen, its NeXTdimension and the ARM
@@ -257,6 +293,8 @@ public:
    * @brief Starts with a panel open beside the menu and its entry lit, as a
    *        message's Previously Menu... opens the Machine panel
    *        (`menu_message.hpp`), whatever was open as the menu last closed.
+   *        A panel whose entry is not there now (`IsShown()`) opens none, and
+   *        the menu then shows alone.
    * @param panel The panel.
    */
   void Show(PanelId panel);
@@ -271,7 +309,7 @@ public:
   /**
    * @brief Takes one click.
    *
-   * A click on an entry lights it and opens it, as Return does. A click on a
+   * A click on an entry there now lights it and opens it, as Return does. A click on a
    * control of the open panel gives it the focus and does what Space does
    * there, or picks its `option`: a switch turns over, a button acts or asks
    * its question, a radio button, a thing on a shelf, a list's row or a

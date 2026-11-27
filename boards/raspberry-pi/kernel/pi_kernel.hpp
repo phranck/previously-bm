@@ -5,8 +5,8 @@
  *
  * Core 0 starts everything in `Kernel::Start()`, step by step.
  * `Kernel::Run()` then hands core 1 the emulator and keeps core 0 for USB
- * devices coming and going, for watching that core 1 keeps going and, on
- * the Pi 5, for the power button and the fan. What the emulator asks of
+ * devices coming and going, for watching that core 1 keeps going, for the
+ * fan and, on the Pi 5, for the power button. What the emulator asks of
  * the machine (`host/`) is done by the kernel's parts: the settings, the
  * picture and sound (`host_av.hpp`), the input devices, the SCSI activity
  * LED (`gpio/activity.hpp`) and the log (`host_entry.cpp`).
@@ -25,6 +25,7 @@
 #include "boards/raspberry-pi/input/keyboards.hpp"
 #include "boards/raspberry-pi/input/mouse.hpp"
 #include "boards/raspberry-pi/kernel/host_av.hpp"
+#include "boards/raspberry-pi/kernel/pi5_fan.hpp"
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "boards/raspberry-pi/settings/card_settings.hpp"
 #include "boards/raspberry-pi/storage/card_devices.hpp"
@@ -140,7 +141,7 @@ public:
    * @brief Constructs Circle's devices and the kernel's parts in the order
    *        of the members, without starting them; the settings read
    *        `cmdline.txt` here, and the CPU throttle sets the highest clock
-   *        and, on the Pi 5, switches the fan on.
+   *        and switches on the fan `gpiofanpin` names, if any.
    */
   Kernel();
   Kernel(const Kernel &) = delete;
@@ -151,7 +152,7 @@ public:
 
   /**
    * @brief Brings up the serial port and the log, the timer, the card and
-   *        the settings, stdio, the network, the HTTP admin (if the `admin`
+   *        the settings, stdio, the fans, the network, the HTTP admin (if the `admin`
    *        setting and its start counter allow it), USB, the picture and
    *        sound, and the cores, in that order; core 0. When `OpenCard()`
    *        tries the USB drive, USB starts with the card, and the later step
@@ -179,9 +180,11 @@ public:
    * Then, between interrupts, it takes new USB devices, updates the SCSI
    * activity LED, watches core 1's beat and, on the Pi 5, the power button, whose press of 50 ms or more
    * logs `"Power button: Shut Down"` and asks the emulator to switch off,
-   * lets the CPU throttle switch the fan by the SoC's temperature every 4 s
-   * on the Pi 5 (`CCPUThrottle::Update()`), and runs the jobs queued for the
-   * worker cores (`Workers`).
+   * sets the speed of the fan on the fan connector by the SoC's temperature
+   * every 4 s (`Pi5Fan::Update()`), lets the CPU throttle switch the fan
+   * `gpiofanpin` names, where the fan connector does not drive that pin
+   * (`CCPUThrottle::Update()`), and runs the jobs queued for the worker
+   * cores (`Workers`).
    */
   [[noreturn]] void Run();
 
@@ -328,7 +331,8 @@ private:
 
   /**
    * @brief Mounts the card from the medium the Pi started from, reads
-   *        `/previously.cfg` and starts the SCSI activity LED where
+   *        `/previously.cfg`, stores what core 0 reads of it once core 1
+   *        runs (`utcp`, `fan` and `fan_on_temp`) and starts the SCSI activity LED where
    *        `scsi_led_gpio` names a free header pin.
    *
    * The log hears `"Boot mode "` and the bootloader's `boot-mode`, or
@@ -387,6 +391,19 @@ private:
    * @return `true` if USB started; `false` if it didn't.
    */
   bool StartUsb();
+
+  /**
+   * @brief Starts the fan on the fan connector, and decides whether the CPU
+   *        throttle switches the fan `gpiofanpin` names; once `StartCard()`
+   *        stored the fan's settings.
+   *
+   * On a board with a fan connector (`prvsly_fan_connector()`) the fan's PWM
+   * starts and looks at the SoC's temperature once (`Pi5Fan`). The CPU
+   * throttle switches the fan where `gpiofanpin` names a pin and that pin is
+   * not the one the fan connector's PWM drives. Without either, nothing
+   * drives a fan.
+   */
+  void StartFans();
 
   /**
    * @brief Sends the log where the settings say, and starts stdio on it.
@@ -458,11 +475,11 @@ private:
   /// Without an operating system asking for more, the firmware leaves the
   /// ARM at its lowest clock; this sets the highest when it is constructed,
   /// before the SD card and Wi-Fi take their clocks. The firmware still
-  /// slows it down if the chip gets too hot. On the Pi 5 it drives the fan
-  /// on the fan connector, GPIO `45`, and `Run()` calls `Update()`, which
-  /// with a fan switches the fan and leaves the clock alone. On the Pi 4
-  /// `Update()` is never called, as without a fan it would slow the CPU down
-  /// at 60 C.
+  /// slows it down if the chip gets too hot. It reads the SoC's temperature
+  /// for `m_Fan`. It has a fan only where `gpiofanpin` names one, and
+  /// `Run()` calls `Update()` only then (`m_bThrottleSwitchesFan`), which
+  /// with a fan switches the fan and leaves the clock alone; without a fan
+  /// it would slow the CPU down at `socmaxtemp`.
   CCPUThrottle m_CpuThrottle;
   CScheduler m_Scheduler;                   ///< Circle's tasks.
   /// The SD card or a Compute Module's eMMC, once `OpenStorage()` opened
@@ -493,7 +510,14 @@ private:
   input::Mouse m_Mouse;                     ///< The USB mouse.
 #if RASPPI >= 5
   PowerButton m_PowerButton;                ///< The Pi 5's power button; core 0 only.
+  /// The fan on the fan connector, started by `StartFans()` and updated on
+  /// core 0 by `Run()`; on a board without the connector it drives nothing.
+  Pi5Fan m_Fan;
 #endif
+  /// Whether `Run()` lets the CPU throttle switch the fan `gpiofanpin`
+  /// names: `false` until `StartFans()`, then `true` where `gpiofanpin` names
+  /// a pin the fan connector's PWM does not drive.
+  bool m_bThrottleSwitchesFan = false;
   /// Whether the start goes on: `true` until `Run()` launches the emulator,
   /// `false` from then on. Until then only core 0 runs, and may write the
   /// log file itself (`FlushStartupLog()`).

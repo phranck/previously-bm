@@ -104,6 +104,7 @@ USAGE_A = 0x04  # the letter A, which usages.h does not name, as the kernel does
 USAGE_DOWN = 0x51  # the down arrow: the F12 menu's next entry, and a list's next row
 USAGE_UP = 0x52  # the up arrow: the F12 menu's entry before, and a list's row before
 USAGE_RIGHT = 0x4F  # the right arrow: the next of a choice's options
+USAGE_LEFT = 0x50  # the left arrow: the option before of a choice's options
 USAGE_TAB = 0x2B  # the F12 menu's next control
 USAGE_SPACE = 0x2C  # the F12 menu's press of the control or button with the focus
 # The left Shift key: `0xE1`. Held with Tab, it turns the F12 menu's Tab back (kShift in interface/f12/menu_input.cpp),
@@ -122,7 +123,9 @@ DIGITS_ROW = "1234567890"
 # interface/f12/menu_structure.cpp, which test_the_entries_are_the_menus in
 # testloop_test.py compares them with). A menu opened with no entry lit
 # lights Info at the first Down (downs_to()), and Return opens the entry lit
-# (keys_to_open()).
+# (keys_to_open()). ENTRY_COOLING shows only on a board with a fan connector
+# (fan_connector()), so the entries after it stand one row higher on any
+# other board.
 ENTRY_INFO = 0
 ENTRY_DISKS = 1
 ENTRY_MACHINE = 2
@@ -131,10 +134,24 @@ ENTRY_DISPLAY = 4
 ENTRY_SOUND = 5
 ENTRY_NETWORK = 6
 ENTRY_ADMINISTRATION = 7
-ENTRY_RESTART_NEXT = 8
-ENTRY_RESTART_PREVIOUSLY = 9
-ENTRY_POWER_OFF = 10
-ENTRY_HIDE = 11
+ENTRY_COOLING = 8
+ENTRY_RESTART_NEXT = 9
+ENTRY_RESTART_PREVIOUSLY = 10
+ENTRY_POWER_OFF = 11
+ENTRY_HIDE = 12
+# The Ups that light ENTRY_COOLING in a menu opened with no entry lit on a
+# board with a fan connector: the first Up lights the last row, Hide, and the
+# next ones Power Off, Restart Previously, Restart NeXT and Cooling..., `5`
+# (MenuInput::MenuKey() in interface/f12/menu_input.cpp, kEntries in
+# interface/f12/menu_structure.cpp). On a board without one the same Ups light
+# Administration..., as Cooling... does not show there.
+UPS_TO_COOLING = 5
+# The models /api/status names that have a fan connector, exactly as it names
+# them: the Pi 5 and the Compute Module 5 (prvsly_fan_connector() in
+# boards/raspberry-pi/kernel/host_entry.cpp, ShownBoardName() in
+# boards/raspberry-pi/kernel/shown_board_name.hpp). The Pi 500 and the CM5
+# Lite have none, so a name is compared whole rather than by its start.
+FAN_CONNECTOR_MODELS = ("Raspberry Pi 5", "Raspberry Pi CM5")
 # The Tabs from the Administration panel's first control, Activate Web UI, to
 # its entry New Password, in the order Tab walks the panel's controls
 # (FocusableOf() in interface/f12/menu_input.cpp, kRemoteControl and
@@ -917,22 +934,35 @@ def wait_for_screen(host, name, seconds):
     raise TestLoopError("%s did not show %s within %d s" % (host, name, seconds))
 
 
-def downs_to(entry):
+def downs_to(entry, fan_connector=False):
     """The Down presses that light the F12 menu's entry ENTRY (ENTRY_DISKS
     and the like) in a menu opened with no entry lit (MenuInput::Open() in
-    interface/f12/menu_input.cpp): one more than its place, as the first
-    lights Info (MenuInput::MenuKey() there)."""
-    return entry + 1
+    interface/f12/menu_input.cpp): one more than its row, as the first
+    lights Info (MenuInput::MenuKey() there). FAN_CONNECTOR says whether the
+    board has a fan connector (fan_connector()), False by default as on the
+    desktop: without one ENTRY_COOLING does not show, so an entry after it
+    stands one row higher. Raises TestLoopError for ENTRY_COOLING without a
+    fan connector."""
+    if entry == ENTRY_COOLING and not fan_connector:
+        raise TestLoopError("the F12 menu shows no Cooling... without a fan connector")
+    return entry + 1 - (1 if entry > ENTRY_COOLING and not fan_connector else 0)
 
 
-def keys_to_open(entry):
+def fan_connector(model):
+    """Whether the Pi called MODEL in /api/status has a fan connector, so its
+    F12 menu shows Cooling... (FAN_CONNECTOR_MODELS)."""
+    return model in FAN_CONNECTOR_MODELS
+
+
+def keys_to_open(entry, fan_connector=False):
     """The keys, as USB HID usages in the order they are pressed, that open
     the F12 menu's entry ENTRY (ENTRY_DISKS and the like) in a menu opened
-    with no entry lit: the Downs that light it (downs_to()) and Return, which
-    opens a panel with the focus on its first control (MenuInput::OpenLit()
-    in interface/f12/menu_input.cpp), asks the question of an entry that
+    with no entry lit: the Downs that light it (downs_to(), with
+    FAN_CONNECTOR, False by default) and Return, which opens a panel with the
+    focus on its first control (MenuInput::OpenLit() in
+    interface/f12/menu_input.cpp), asks the question of an entry that
     restarts or powers off, and closes the menu for Hide."""
-    return [USAGE_DOWN] * downs_to(entry) + [USAGE_RETURN]
+    return [USAGE_DOWN] * downs_to(entry, fan_connector) + [USAGE_RETURN]
 
 
 def typing_usages(text):

@@ -2,7 +2,8 @@
 // menu_target_test.cpp
 //
 // Tests what a click on the F12 menu's picture lands on
-// (interface/f12/menu_target.hpp): an entry, a radio button with its
+// (interface/f12/menu_target.hpp): an entry in the row it is shown in, the
+// Cooling entry only with a fan connector, a radio button with its
 // option, a thing on a shelf, a slider's step, a list's row, a button,
 // nothing on a label, a control not there now or a model the board doesn't
 // come in, and while a question is asked only its two buttons, where the
@@ -44,7 +45,8 @@ constexpr int kStartup = 3;      ///< As `kDisks`.
 constexpr int kDisplay = 4;      ///< As `kMachine`.
 constexpr int kNetwork = 6;      ///< As `kMachine`.
 constexpr int kAdministration = 7;  ///< As `kMachine`.
-constexpr int kRestartNext = 8;  ///< As `kMachine`.
+constexpr int kCooling = 8;      ///< As `kMachine`, shown only on a board with a fan connector.
+constexpr int kRestartNext = 9;  ///< As `kMachine`.
 /// The memory slider's last step, its fifth.
 constexpr int kLastMemory = 4;
 /// The first optical drive's row in the Disks panel's list.
@@ -66,13 +68,23 @@ prvsly::nextstep::Point MovedIn(prvsly::nextstep::Point pixel, f12::MenuSize are
 }
 
 /**
+ * @brief The middle of the row an entry is shown in.
+ * @param values The values, which say which entries are shown.
+ * @param entry The entry's place in `f12::Entries()`; one that is shown now.
+ * @return The middle of its row's box in the mockup's picture.
+ */
+prvsly::nextstep::Point EntryMiddle(const f12::MenuValues &values, int entry) {
+  return Middle(f12::MenuEntryBoxes()[*f12::ShownEntriesOf(values).RowOf(entry)]);
+}
+
+/**
  * @brief Opens an entry by a click on it.
  * @param input The menu's input.
  * @param values The values.
- * @param entry The entry's place.
+ * @param entry The entry's place in `f12::Entries()`; one that is shown now.
  */
 void Open(f12::MenuInput &input, const f12::MenuValues &values, int entry) {
-  input.Click(f12::TargetAt(input, values, kMockup, Middle(f12::MenuEntryBoxes()[static_cast<std::size_t>(entry)])));
+  input.Click(f12::TargetAt(input, values, kMockup, EntryMiddle(values, entry)));
 }
 
 void TestEntries() {
@@ -83,6 +95,13 @@ void TestEntries() {
   Check(target.kind == f12::Target::Kind::Entry && target.entry == kMachine, kName, "a click on an entry lands on it");
   Check(f12::TargetAt(input, values, kMockup, {.column = 799, .row = 599}).kind == f12::Target::Kind::None, kName,
         "one on the desk lands on nothing");
+  const prvsly::nextstep::Point cooling_row = Middle(f12::MenuEntryBoxes()[kCooling]);
+  Check(f12::TargetAt(input, values, kMockup, cooling_row).entry == kRestartNext, kName,
+        "without a fan connector the row under Administration is Restart NeXT's");
+  values.SetFanChoice(true);
+  Check(f12::TargetAt(input, values, kMockup, cooling_row).entry == kCooling &&
+            f12::TargetAt(input, values, kMockup, EntryMiddle(values, kRestartNext)).entry == kRestartNext,
+        kName, "with one it is Cooling's, and Restart NeXT's the row under it");
 }
 
 void TestControls() {

@@ -33,7 +33,13 @@ the Pi up to four times and leaves its admin off for five minutes.
     cores      the cores' load from the admin's activity stream, and
                NeXTSTEP's speed and the i860's share over the same time, with
                NeXTSTEP as it is
-    menu       the cores' load with the F12 menu open, and after it closed
+    menu       the cores' load with the F12 menu open, and after it closed;
+               then its Cooling panel, which only a board with a fan
+               connector shows, by the model /api/status names: there Fan
+               and the switch-on temperature turned one step and back, each
+               read back from the settings file; on any other board the
+               same keys leave fan as it was; the Pi's own settings file is
+               then put back, also where a step failed
     tone       the F12 menu's Sound panel's Play NeXT Tone and Play Test Tone,
                each pressed with Space and the pointer moved at once, with the
                output the sound plays on, the pixels that changed in a
@@ -372,6 +378,22 @@ LINE_ENDS = (b"\n", b"\r")
 # kernel reads ADDRESS_SETTING once a second until the address is shown (core/settings/settings.h), so this is five
 # readings, and with the setting off the window in which none may come.
 ADDRESS_WAIT_SECONDS = 5
+# The fan's settings the menu check turns in the F12 menu's Cooling panel (core/settings/settings.h): how the fan
+# runs, PRVSLY_SETTING_FAN, with its two values PRVSLY_FAN_INTERVAL, the default, and PRVSLY_FAN_CONTINUOUS; any other
+# value runs it as FAN_INTERVAL does (FanModeFromSetting() in core/cooling/fan_policy.hpp).
+FAN_SETTING = "fan"
+FAN_INTERVAL = "interval"
+FAN_CONTINUOUS = "continuous"
+# The temperature in whole degrees Celsius above which the fan runs at full speed, PRVSLY_SETTING_FAN_ON_TEMP: from
+# PRVSLY_FAN_ON_TEMP_MIN, `40`, to PRVSLY_FAN_ON_TEMP_MAX, `80`, in steps of PRVSLY_FAN_ON_TEMP_STEP, `5`, and
+# PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT, `60`, for none or any other value (FanOnTempFromSetting() there). The panel's
+# slider shows a value between two steps at the nearer one, the higher where it lies halfway (FanOnTempChoice() in
+# interface/f12/menu_settings.cpp).
+FAN_ON_TEMP_SETTING = "fan_on_temp"
+FAN_ON_TEMP_MIN = 40
+FAN_ON_TEMP_MAX = 80
+FAN_ON_TEMP_STEP = 5
+FAN_ON_TEMP_DEFAULT = 60
 # The kernel's object, and in it the yields, sleeps and waits for a set event Circle's scheduler took from a core other
 # than 0 since the Pi started (WriteSystemState() in interface/admin-utcp/system_state.cpp, from
 # CScheduler::GetSecondaryCoreCalls() in the Circle fork). The scheduler switches tasks for core 0 alone, so each of
@@ -657,9 +679,10 @@ MENU_VALUES = (
 # nothing, so where Up does not change the value, Down does; the way back is the other arrow.
 STEP_KEYS = (testloop.USAGE_UP, testloop.USAGE_DOWN)
 BACK_KEYS = {testloop.USAGE_UP: testloop.USAGE_DOWN, testloop.USAGE_DOWN: testloop.USAGE_UP}
-# How long the menu-keys check waits for the file to hold a changed value after the menu closed, in seconds: `5`. The
-# menu saves its files after the state says it closed (RunMenu() and Finish() in interface/f12/front/menu_front.cpp),
-# which on next4 was done within the first two readings (2026-11-26). A step that changed nothing waits it out once.
+# How long the menu-keys check and the Cooling panel's check wait for the file to hold a changed value after the menu
+# closed (settled_file()), in seconds: `5`. The menu saves its files after the state says it closed (RunMenu() and
+# Finish() in interface/f12/front/menu_front.cpp), which on next4 was done within the first two readings (2026-11-26).
+# A step that changed nothing waits it out once.
 SAVE_WAIT_SECONDS = 5
 # How often that wait reads the file, in seconds: `0.5`.
 SAVE_POLL_SECONDS = 0.5
@@ -838,6 +861,16 @@ BOOST_LINE_FORMAT = "arm_boost=%s"
 CPU_CLOCK_LINE = re.compile(r"CPU clock (\d+) MHz \((\d+) to (\d+) MHz\)")
 # The ARM's clock in MHz as the kernel logs it at a start: now, lowest and highest.
 Clock = collections.namedtuple("Clock", "now lowest highest")
+# The fan's settings as the Cooling panel shows them (shown_fan()): the mode, FAN_INTERVAL or FAN_CONTINUOUS, and the
+# switch-on temperature in whole degrees Celsius at one of the slider's steps.
+Fan = collections.namedtuple("Fan", "mode on_temp")
+# What the settings reader takes as a whole number (WholeNumber() in core/numbers/whole_number.hpp): decimal digits,
+# with a minus sign before them for one below zero.
+WHOLE_NUMBER = re.compile(r"-?[0-9]+")
+# What starts a comment line in the settings file, which the reader leaves out (kComment in
+# core/settings/settings_table.cpp), and what it leaves out around a line, its key and its value (kLineSpace there).
+SETTINGS_COMMENT = b"#"
+SETTINGS_LINE_SPACE = b" \t\r"
 
 # The software routes (kPathSoftware and the paths beside it in interface/admin-software/software_routes.cpp): the
 # catalog, a lookup, a download and taking an entry out, and the File Viewer's tree (`/api/files`), whose Discs folder
@@ -2089,17 +2122,138 @@ def check_cores(host):
     return "cores %s; %s" % (loads_text(loads), speed_text(shares_between(before, after)))
 
 
+def setting_value(text, key):
+    """The value KEY has in TEXT, the bytes of the settings file (SETTINGS_ROUTE), as text without SETTINGS_LINE_SPACE
+    around it, or None where no line sets it. As ReadSettingsFile() in core/settings/settings_table.cpp reads the
+    file, a comment line (SETTINGS_COMMENT) and a line without SETTING_SEPARATOR set nothing, and of several lines that
+    set KEY the last one counts."""
+    name = key.encode("ascii")
+    value = None
+    for line in text.splitlines():
+        line = line.strip(SETTINGS_LINE_SPACE)
+        if line.startswith(SETTINGS_COMMENT) or SETTING_SEPARATOR not in line:
+            continue
+        found, rest = line.split(SETTING_SEPARATOR, 1)
+        if found.strip(SETTINGS_LINE_SPACE) == name:
+            value = rest.strip(SETTINGS_LINE_SPACE).decode("utf-8", "replace")
+    return value
+
+
+def shown_fan(text):
+    """The fan's settings in TEXT, the bytes of the settings file, as the Cooling panel shows them, a Fan: FAN_CONTINUOUS
+    where FAN_SETTING says so and FAN_INTERVAL for any other value or none (FanChoice() in
+    interface/f12/menu_settings.cpp); and FAN_ON_TEMP_SETTING where it is a whole number (WHOLE_NUMBER) from
+    FAN_ON_TEMP_MIN to FAN_ON_TEMP_MAX, FAN_ON_TEMP_DEFAULT otherwise, at the nearer of the slider's steps
+    (FanOnTempChoice() there)."""
+    mode = FAN_CONTINUOUS if setting_value(text, FAN_SETTING) == FAN_CONTINUOUS else FAN_INTERVAL
+    written = setting_value(text, FAN_ON_TEMP_SETTING)
+    celsius = FAN_ON_TEMP_DEFAULT
+    if written is not None and WHOLE_NUMBER.fullmatch(written) and FAN_ON_TEMP_MIN <= int(written) <= FAN_ON_TEMP_MAX:
+        celsius = int(written)
+    steps = (celsius - FAN_ON_TEMP_MIN + FAN_ON_TEMP_STEP // 2) // FAN_ON_TEMP_STEP
+    return Fan(mode, FAN_ON_TEMP_MIN + steps * FAN_ON_TEMP_STEP)
+
+
+def turned_fan(fan):
+    """The fan's settings one step from FAN, a Fan as the Cooling panel shows it: the other mode, and the switch-on
+    temperature one FAN_ON_TEMP_STEP higher, or one lower where it is FAN_ON_TEMP_MAX already."""
+    mode = FAN_INTERVAL if fan.mode == FAN_CONTINUOUS else FAN_CONTINUOUS
+    step = FAN_ON_TEMP_STEP if fan.on_temp < FAN_ON_TEMP_MAX else -FAN_ON_TEMP_STEP
+    return Fan(mode, fan.on_temp + step)
+
+
+def fan_text(fan):
+    """FAN, a Fan, as the settings file says it and the menu check's line names it: `fan=continuous fan_on_temp=65`."""
+    return "%s=%s %s=%d" % (FAN_SETTING, fan.mode, FAN_ON_TEMP_SETTING, fan.on_temp)
+
+
+def keys_to_cooling():
+    """The keys, as USB HID usages in the order they are pressed, that open the Cooling panel from the F12 menu shown
+    alone with no entry lit, on a board with a fan connector: testloop.UPS_TO_COOLING Ups, which light Cooling..., and
+    Return, which opens the panel with the focus on its first control, the radio buttons Fan (MenuInput::OpenLit() in
+    interface/f12/menu_input.cpp, kFan in interface/f12/menu_structure.cpp). On a board without one the same keys open
+    the Administration panel with the focus on its switch Activate Web UI."""
+    return [testloop.USAGE_UP] * testloop.UPS_TO_COOLING + [testloop.USAGE_RETURN]
+
+
+def mode_key(mode):
+    """The key, a USB HID usage, that chooses MODE in the Cooling panel's radio buttons Fan with the focus on them,
+    whichever is chosen: Down for FAN_CONTINUOUS, the second button, and Up for FAN_INTERVAL, the first, as an arrow
+    steps through a choice's options and stops at either end (ChoiceStep() in interface/f12/menu_input.cpp). A switch
+    takes neither."""
+    return testloop.USAGE_DOWN if mode == FAN_CONTINUOUS else testloop.USAGE_UP
+
+
+def keys_to_fan(fan, target):
+    """The keys, as USB HID usages in the order they are pressed, that turn the Cooling panel's settings from FAN to
+    TARGET, both Fans, from the panel with the focus on its radio buttons Fan: the key of TARGET's mode (mode_key()),
+    Tab to the slider of the switch-on temperature, and a Right for each FAN_ON_TEMP_STEP up or a Left for each down."""
+    steps = (target.on_temp - fan.on_temp) // FAN_ON_TEMP_STEP
+    step_key = testloop.USAGE_RIGHT if steps > 0 else testloop.USAGE_LEFT
+    return [mode_key(target.mode), testloop.USAGE_TAB] + [step_key] * abs(steps)
+
+
+def turn_fan(host, usages):
+    """Opens the F12 menu on HOST alone (open_menu_alone()), opens Cooling... (keys_to_cooling()), presses USAGES there
+    and closes the menu with F12 (close_menu()), which saves the settings file where a setting changed (Finish() in
+    interface/f12/front/menu_front.cpp), and returns the file's bytes once the save changed them (settled_file()), or
+    as they are where they did not change within SAVE_WAIT_SECONDS (SETTINGS_ROUTE)."""
+    before = testloop.request(host, SETTINGS_ROUTE)
+    open_menu_alone(host)
+    press_keys(host, keys_to_cooling() + usages)
+    close_menu(host)
+    saved = settled_file(host, SETTINGS_ROUTE, lambda text: text != before)
+    return testloop.request(host, SETTINGS_ROUTE) if saved is None else saved
+
+
+def cooling_text(host):
+    """Checks the F12 menu's Cooling panel on HOST and returns the clause of the menu check's line that says how it went.
+
+    The panel shows only on a board with a fan connector, which the model /api/status names says
+    (testloop.fan_connector()). There the fan's settings are turned one step (turned_fan(), keys_to_fan()) and back
+    again, and the settings file has to say each (shown_fan()). On any other board the keys that open Cooling... there
+    open the Administration panel (keys_to_cooling()), and the key that would turn the mode (mode_key()) has to leave
+    the file's fan settings as they were. Each turn opens and closes the menu (turn_fan()). Settings the panel takes at
+    once also go to the kernel then, so the second turn sets back what it uses, and the Pi's own settings file is then
+    put back over HTTP, also where a step failed. Raises CheckFailed where the file does not say what the keys set, or
+    where the mode changed on a board without a fan connector; a step that fails closes the menu (menu_closed())."""
+    model = testloop.status(host).get("model", "")
+    original = testloop.request(host, SETTINGS_ROUTE)
+    before = shown_fan(original)
+    target = turned_fan(before)
+    try:
+        if not testloop.fan_connector(model):
+            after = shown_fan(turn_fan(host, [mode_key(target.mode)]))
+            if after != before:
+                raise CheckFailed("the F12 menu on a %s, which has no fan connector, turned %s to %s"
+                                  % (model, fan_text(before), fan_text(after)))
+            return "no Cooling... on a %s" % model
+        turned = shown_fan(turn_fan(host, keys_to_fan(before, target)))
+        if turned != target:
+            raise CheckFailed("Cooling... on a %s set %s rather than %s" % (model, fan_text(turned), fan_text(target)))
+        back = shown_fan(turn_fan(host, keys_to_fan(target, before)))
+        if back != before:
+            raise CheckFailed("Cooling... on a %s set %s rather than %s back" % (model, fan_text(back), fan_text(before)))
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s; %s" % (failure, menu_closed(host))) from failure
+    finally:
+        note("the settings file of %s goes back" % host)
+        testloop.request(host, SETTINGS_ROUTE, original, "POST", repeatable=True)
+    return "Cooling... on a %s set %s and %s again" % (model, fan_text(target), fan_text(before))
+
+
 def check_menu(host):
-    """The cores' load with the F12 menu open and after it closed. F12 is pressed once to open the menu and once to
-    close it (close_menu()), and each time the check waits until the state events say so (wait_for_menu()). The NeXT
-    has to run with no dialog of Previous's and no menu showing before (require_nextstep_without_menu())."""
+    """The cores' load with the F12 menu open and after it closed, then its Cooling panel (cooling_text()). F12 is
+    pressed once to open the menu and once to close it (close_menu()), and each time the check waits until the state
+    events say so (wait_for_menu()). The NeXT has to run with no dialog of Previous's and no menu showing before
+    (require_nextstep_without_menu())."""
     require_nextstep_without_menu(host)
     testloop.key(host, testloop.USAGE_F12)
     wait_for_menu(host, True)
     opened = read_cores(host)
     close_menu(host)
     closed = read_cores(host)
-    return "open: cores %s; closed: cores %s" % (loads_text(opened), loads_text(closed))
+    return "open: cores %s; closed: cores %s; %s" % (loads_text(opened), loads_text(closed), cooling_text(host))
 
 
 def check_tone(host):
@@ -2217,24 +2371,37 @@ def differing(first, second, leaving):
     return sorted(value_name(*key) for key in keys if first.get(key) != second.get(key))
 
 
-def saved_values(host, value, before):
-    """The values of the file VALUE's menu saves on HOST (MenuValue.route, file_values()) once its key holds something
-    other than in BEFORE, the file's values before the menu opened. The file is read every SAVE_POLL_SECONDS, as the
-    menu saves it after the state says it closed, and a reading counts only where it holds the key and the reading
-    before it was the same, as a reading while the file is written gives part of it. Returns None where no reading
-    counts after SAVE_WAIT_SECONDS."""
-    target = (value.section, value.key)
+def settled_file(host, route, saved):
+    """The bytes of HOST's file at ROUTE once SAVED, a function of those bytes, says the menu's save reached them. The
+    file is read every SAVE_POLL_SECONDS, as the menu saves it after the state says it closed (RunMenu() and Finish()
+    in interface/f12/front/menu_front.cpp), and a reading counts only where SAVED holds for it and the reading before
+    it was the same, as a reading while the file is written gives part of it. Returns None where no reading counts
+    after SAVE_WAIT_SECONDS."""
     deadline = time.monotonic() + SAVE_WAIT_SECONDS
     previous = None
     while True:
-        text = testloop.request(host, value.route)
-        values = file_values(text)
-        if text == previous and target in values and values[target] != before.get(target):
-            return values
+        text = testloop.request(host, route)
+        if text == previous and saved(text):
+            return text
         if time.monotonic() >= deadline:
             return None
         previous = text
         time.sleep(SAVE_POLL_SECONDS)
+
+
+def saved_values(host, value, before):
+    """The values of the file VALUE's menu saves on HOST (MenuValue.route, file_values()) once its key holds something
+    other than in BEFORE, the file's values before the menu opened (settled_file()). Returns None where the key does
+    not change within SAVE_WAIT_SECONDS."""
+    target = (value.section, value.key)
+
+    def changed(text):
+        """True where TEXT, the file's bytes, holds the key with a value other than in BEFORE."""
+        values = file_values(text)
+        return target in values and values[target] != before.get(target)
+
+    text = settled_file(host, value.route, changed)
+    return None if text is None else file_values(text)
 
 
 def turn_value(host, value, arrow):
@@ -2317,16 +2484,16 @@ def changed_picture(host, before, what):
     raise CheckFailed("%s did not show within %d s" % (what, PICTURE_WAIT_SECONDS))
 
 
-def check_entry_shows(host, entry):
+def check_entry_shows(host, entry, fan_connector):
     """The F12 menu's entry ENTRY (testloop.ENTRY_INFO or one of QUESTION_ENTRIES) on HOST shows its panel or its
     question at Return and is left with Escape. The menu is opened alone (open_menu_alone()), the entry lit
-    (testloop.downs_to()), and the picture taken once it is steady (steady_picture()). Return has to change it
-    (changed_picture()). Escape goes back from the panel to the menu and answers a question Cancel
-    (MenuInput::PanelKey() and MenuInput::QuestionKey() in interface/f12/menu_input.cpp), after which the steady picture
-    has to be the one with the entry lit again. F12 closes the menu (close_menu()). Raises CheckFailed where a picture
+    (testloop.downs_to(), with FAN_CONNECTOR, whether HOST's menu shows Cooling...), and the picture taken once it is
+    steady (steady_picture()). Return has to change it (changed_picture()). Escape goes back from the panel to the menu
+    and answers a question Cancel (MenuInput::PanelKey() and MenuInput::QuestionKey() in
+    interface/f12/menu_input.cpp), after which the steady picture has to be the one with the entry lit again. F12 closes the menu (close_menu()). Raises CheckFailed where a picture
     does not change or does not come back."""
     open_menu_alone(host)
-    press_keys(host, [testloop.USAGE_DOWN] * testloop.downs_to(entry))
+    press_keys(host, [testloop.USAGE_DOWN] * testloop.downs_to(entry, fan_connector))
     lit = steady_picture(host)
     testloop.key(host, testloop.USAGE_RETURN)
     changed_picture(host, lit, "entry %d's panel or question" % entry)
@@ -2367,12 +2534,12 @@ def check_menu_value(host, value, config):
     return check_value(host, value)
 
 
-def hide_menu(host):
+def hide_menu(host, fan_connector):
     """The F12 menu's entry Hide on HOST closes the menu at Return: the menu is opened alone (open_menu_alone()), Hide
-    opened (testloop.keys_to_open(), testloop.ENTRY_HIDE), and the state events have to say the menu no longer shows
-    (wait_for_menu())."""
+    opened (testloop.keys_to_open(), testloop.ENTRY_HIDE, with FAN_CONNECTOR, whether HOST's menu shows Cooling...),
+    and the state events have to say the menu no longer shows (wait_for_menu())."""
     open_menu_alone(host)
-    press_keys(host, testloop.keys_to_open(testloop.ENTRY_HIDE))
+    press_keys(host, testloop.keys_to_open(testloop.ENTRY_HIDE, fan_connector))
     wait_for_menu(host, False)
 
 
@@ -2422,14 +2589,16 @@ def check_menu_keys(host):
     menu was closed (menu_closed()). An error of any other kind is raised as it is once both are done."""
     require_nextstep_without_menu(host)
     originals = {route: testloop.request(host, route) for route in (SETTINGS_ROUTE, EMULATOR_CONFIG_ROUTE)}
-    boot = testloop.status(host).get("boot")
+    status = testloop.status(host)
+    boot = status.get("boot")
+    fan_connector = testloop.fan_connector(status.get("model", ""))
     starts = testloop.system_state(host).get(testloop.PREVIOUS_MEMBER, {}).get(testloop.STARTS_MEMBER)
     try:
         config = file_values(originals[EMULATOR_CONFIG_ROUTE])
         parts = [check_menu_value(host, value, config) for value in MENU_VALUES]
         for entry in (testloop.ENTRY_INFO,) + QUESTION_ENTRIES:
-            check_entry_shows(host, entry)
-        hide_menu(host)
+            check_entry_shows(host, entry, fan_connector)
+        hide_menu(host, fan_connector)
         require_no_restart(host, boot, starts)
     except testloop.TestLoopError as failure:
         raise CheckFailed("%s; %s; %s" % (failure, menu_closed(host), menu_files_put_back(host, originals))) \

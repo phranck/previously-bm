@@ -845,14 +845,17 @@ nextstep::Canvas AttentionCanvas(const nextstep::Canvas &canvas) {
 void DrawMenuPicture(nextstep::Canvas &canvas, const MenuInput &input, const MenuValues &values, const MenuTexts &texts) {
   canvas.Fill({.left = 0, .top = 0, .width = canvas.Width(), .height = canvas.Height()}, Color565(kit::kDesktop));
 
+  // Only the entries there now, one row each, so the menu's window is as
+  // tall as they need and an entry left out takes no room.
   std::array<nextstep::MenuEntry, kEntryCount> entries{};
-  const std::span<const Entry> listed = Entries();
-  for (std::size_t at = 0; at < entries.size() && at < listed.size(); at++) {
-    At(std::span{entries}, at) = {.text = At(listed, at).label,
-                                  .state = static_cast<int>(at) == input.Lit() ? nextstep::EntryState::Lit
-                                                                               : nextstep::EntryState::Plain};
+  const ShownEntries shown = ShownEntriesOf(values);
+  for (std::size_t row = 0; row < shown.count; row++) {
+    const std::size_t index = At(std::span{shown.indexes}, row);
+    At(std::span{entries}, row) = {.text = At(Entries(), index).label,
+                                   .state = static_cast<int>(index) == input.Lit() ? nextstep::EntryState::Lit
+                                                                                   : nextstep::EntryState::Plain};
   }
-  nextstep::DrawMenu(canvas, TopLeft(MenuFrame()), kProductName, std::span{entries}.first(std::min(entries.size(), listed.size())));
+  nextstep::DrawMenu(canvas, TopLeft(MenuFrame()), kProductName, std::span{entries}.first(shown.count));
 
   const std::optional<PanelId> panel = input.OpenPanel();
   const Scene scene{.panel = panel.value_or(PanelId::Info), .input = &input, .values = &values, .texts = &texts};

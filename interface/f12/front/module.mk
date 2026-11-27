@@ -3,6 +3,6 @@
 MODULES += interface/f12/front
 interface/f12/front.interface :=
 interface/f12/front.sources := interface/f12/front/front_picture.cpp interface/f12/front/menu_front.cpp interface/f12/front/message_front.cpp
-interface/f12/front.depends := core/input core/memory core/next core/settings core/text emulator/previous/machine emulator/previous/sound host interface/admin-board interface/boot interface/f12 interface/f12/administration interface/f12/disks interface/f12/network interface/nextstep
+interface/f12/front.depends := core/cooling core/input core/memory core/next core/settings core/text emulator/previous/machine emulator/previous/sound host interface/admin-board interface/boot interface/f12 interface/f12/administration interface/f12/disks interface/f12/network interface/nextstep
 interface/f12/front.test_depends :=
 interface/f12/front.tests :=

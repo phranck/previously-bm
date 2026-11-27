@@ -535,6 +535,39 @@ constexpr std::array kAdministrationGroups{
     Group{.legend = "Admin Password", .controls = kAdminPassword},
 };
 
+// --- Cooling ----------------------------------------------------------------
+
+/// How the fan runs, in the order `FanValue()` in `menu_settings.hpp` writes
+/// them: at intervals, full above the switch-on temperature and off below
+/// it, or all the time, slowly below it and full above it.
+constexpr std::array<std::string_view, 2> kFanModes{"Interval", "Continuous"};
+/// The temperatures the fan switches on or speeds up at, as the slider's
+/// figure says them: `PRVSLY_FAN_ON_TEMP_MIN` to `PRVSLY_FAN_ON_TEMP_MAX`
+/// degrees Celsius, a step each `PRVSLY_FAN_ON_TEMP_STEP`.
+constexpr std::array<std::string_view, 9> kFanOnTemps{"40 °C", "45 °C", "50 °C", "55 °C", "60 °C",
+                                                      "65 °C", "70 °C", "75 °C", "80 °C"};
+static_assert(static_cast<int>(kFanOnTemps.size()) ==
+                  ((PRVSLY_FAN_ON_TEMP_MAX - PRVSLY_FAN_ON_TEMP_MIN) / PRVSLY_FAN_ON_TEMP_STEP) + 1,
+              "a step for each temperature the setting takes");
+/// Their tick marks: the lowest, the default and the highest.
+constexpr std::array<std::string_view, 9> kFanOnTempTicks{"40", "", "", "", "60", "", "", "", "80"};
+
+/// How the fan runs as radio buttons, and the temperature it speeds up at as
+/// a slider, both of which the Pi takes at once.
+constexpr std::array kFan{
+    Control{.kind = Kind::Radio, .setting = Setting::Fan, .effect = Effect::AtOnce, .options = kFanModes},
+    Control{.kind = Kind::Slider,
+            .setting = Setting::FanOnTemp,
+            .effect = Effect::AtOnce,
+            .options = kFanOnTemps,
+            .ticks = kFanOnTempTicks,
+            .unit = "°C"},
+};
+/// The Cooling panel's one group, the fan.
+constexpr std::array kCoolingGroups{
+    Group{.legend = "Fan", .controls = kFan},
+};
+
 // --- The panels, the menu and its questions ---------------------------------
 
 /// The panels, in the menu's order.
@@ -547,6 +580,7 @@ constexpr std::array kPanels{
     Panel{.id = PanelId::Sound, .title = "Sound", .groups = kSoundGroups, .buttons = kSoundButtons},
     Panel{.id = PanelId::Network, .title = "Network", .groups = kNetworkGroups},
     Panel{.id = PanelId::Administration, .title = "Administration", .groups = kAdministrationGroups},
+    Panel{.id = PanelId::Cooling, .title = "Cooling", .groups = kCoolingGroups},
 };
 static_assert(kPanels.size() == kPanelCount, "a panel for each PanelId, in its order");
 
@@ -560,6 +594,7 @@ constexpr std::array kEntries{
     Entry{.label = "Sound...", .opens = PanelId::Sound},
     Entry{.label = "Network...", .opens = PanelId::Network},
     Entry{.label = "Administration...", .opens = PanelId::Administration},
+    Entry{.label = "Cooling...", .opens = PanelId::Cooling, .shown = Shown::FanConnector},
     Entry{.label = "Restart NeXT", .action = Action::RestartNext},
     Entry{.label = "Restart Previously", .action = Action::RestartPreviously},
     Entry{.label = "Power Off", .action = Action::PowerOff},

@@ -129,8 +129,11 @@ ENTRY_LABEL = r'Entry\{\.label = "([^"]+)"'
 ENTRY_LABELS = (("ENTRY_INFO", "Info..."), ("ENTRY_DISKS", "Disks..."), ("ENTRY_MACHINE", "Machine..."),
                 ("ENTRY_STARTUP", "Startup..."), ("ENTRY_DISPLAY", "Display..."), ("ENTRY_SOUND", "Sound..."),
                 ("ENTRY_NETWORK", "Network..."), ("ENTRY_ADMINISTRATION", "Administration..."),
-                ("ENTRY_RESTART_NEXT", "Restart NeXT"), ("ENTRY_RESTART_PREVIOUSLY", "Restart Previously"),
-                ("ENTRY_POWER_OFF", "Power Off"), ("ENTRY_HIDE", "Hide"))
+                ("ENTRY_COOLING", "Cooling..."), ("ENTRY_RESTART_NEXT", "Restart NeXT"),
+                ("ENTRY_RESTART_PREVIOUSLY", "Restart Previously"), ("ENTRY_POWER_OFF", "Power Off"), ("ENTRY_HIDE", "Hide"))
+# Models /api/status names that have no fan connector although their names start like one that has: the Pi 500 and
+# the CM5 Lite (ShownBoardName() in boards/raspberry-pi/kernel/shown_board_name.hpp).
+MODELS_WITHOUT_FAN = ("Raspberry Pi 500", "Raspberry Pi CM5 Lite", "Raspberry Pi 4 Model B")
 # The admin password the password tests give the stand-in admin in place of PASSWORD.
 NEW_PASSWORD = "a new test password"
 # The admin's route that installs a kernel sent as the body of one request,
@@ -1597,6 +1600,30 @@ class KernelValuesTest(unittest.TestCase):
         for name, label in ENTRY_LABELS:
             with self.subTest(entry=name):
                 self.assertEqual(labels[getattr(testloop, name)], label)
+        self.assertEqual(len(labels) - testloop.ENTRY_COOLING, testloop.UPS_TO_COOLING)
+
+    def test_the_downs_count_the_rows_that_show(self):
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_ADMINISTRATION), testloop.ENTRY_ADMINISTRATION + 1)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_ADMINISTRATION, True), testloop.ENTRY_ADMINISTRATION + 1)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_COOLING, True), testloop.ENTRY_COOLING + 1)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_RESTART_NEXT, True), testloop.ENTRY_RESTART_NEXT + 1)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_RESTART_NEXT), testloop.ENTRY_RESTART_NEXT)
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.downs_to(testloop.ENTRY_COOLING)
+
+    def test_the_keys_to_an_entry_count_the_cooling_row(self):
+        self.assertEqual(testloop.keys_to_open(testloop.ENTRY_HIDE, True),
+                         [testloop.USAGE_DOWN] * (testloop.ENTRY_HIDE + 1) + [testloop.USAGE_RETURN])
+        self.assertEqual(testloop.keys_to_open(testloop.ENTRY_HIDE),
+                         [testloop.USAGE_DOWN] * testloop.ENTRY_HIDE + [testloop.USAGE_RETURN])
+
+    def test_only_the_fan_boards_have_a_fan_connector(self):
+        for model in testloop.FAN_CONNECTOR_MODELS:
+            with self.subTest(model=model):
+                self.assertTrue(testloop.fan_connector(model))
+        for model in MODELS_WITHOUT_FAN:
+            with self.subTest(model=model):
+                self.assertFalse(testloop.fan_connector(model))
 
 
 class StandInRun(Quick):

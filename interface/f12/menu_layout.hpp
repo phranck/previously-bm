@@ -151,8 +151,10 @@ bool Contains(const nextstep::Rect &rect, nextstep::Point pixel);
 Box MenuFrame();
 
 /**
- * @brief Where each entry of the menu stands.
- * @return Their rows, in `Entries()`'s order.
+ * @brief Where each entry of the menu stands, every entry shown.
+ * @return Their rows, in `Entries()`'s order. Where an entry is left out,
+ *         the entries shown take these rows from the top
+ *         (`ShownEntriesOf()` in `menu_input.hpp`).
  */
 std::span<const Box> MenuEntryBoxes();
 

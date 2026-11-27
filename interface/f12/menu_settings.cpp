@@ -8,6 +8,7 @@
 
 #include "interface/f12/menu_settings.hpp"
 
+#include "core/cooling/fan_policy.hpp"
 #include "core/memory/span_at.hpp"
 #include "core/network/time_zone.hpp"
 #include "core/next/next_choices.hpp"
@@ -138,6 +139,12 @@ constexpr std::array<const char *, 4> kOutputValues{PRVSLY_AUDIO_OUT_AUTO, PRVSL
 /// The connections, in the radio buttons' order, off first, which is also
 /// what an unknown value is.
 constexpr std::array<const char *, 3> kConnectionValues{PRVSLY_NETWORK_OFF, PRVSLY_NETWORK_ETHERNET, PRVSLY_NETWORK_WIFI};
+/// The fan's modes, in the radio buttons' order, the mockup's: Interval,
+/// which is also what an unknown value is, and Continuous.
+constexpr std::array<const char *, 2> kFanValues{PRVSLY_FAN_INTERVAL, PRVSLY_FAN_CONTINUOUS};
+/// The switch-on temperature slider's last step: `8`, for
+/// `PRVSLY_FAN_ON_TEMP_MAX`.
+constexpr int kLastFanOnTemp = (PRVSLY_FAN_ON_TEMP_MAX - PRVSLY_FAN_ON_TEMP_MIN) / PRVSLY_FAN_ON_TEMP_STEP;
 /// The time zone's last step: `26`, for UTC+14.
 constexpr int kLastTimeZone = kTimeZoneHoursMax - kTimeZoneHoursMin;
 /// What the Network panel's list says beside a network, in the mockup's
@@ -302,6 +309,27 @@ int BootScreenSecondsChoice(int seconds) { return prvsly_boot_screen_seconds(sec
 int BootScreenSecondsValue(int choice) {
   return PRVSLY_BOOT_SCREEN_SECONDS_MIN + std::clamp(choice, 0, PRVSLY_BOOT_SCREEN_SECONDS_MAX - PRVSLY_BOOT_SCREEN_SECONDS_MIN);
 }
+
+int FanChoice(const char *value) {
+  // The button whose value reads as the same mode, which every unknown value
+  // shares with Interval.
+  const FanMode mode = FanModeFromSetting(value);
+  for (std::size_t button = 0; button < kFanValues.size(); ++button) {
+    if (FanModeFromSetting(At(std::span{kFanValues}, button)) == mode) {
+      return static_cast<int>(button);
+    }
+  }
+  return 0;
+}
+
+const char *FanValue(int choice) { return ValueOf(kFanValues, choice); }
+
+int FanOnTempChoice(int celsius) {
+  const int above_min = FanOnTempFromSetting(celsius) - PRVSLY_FAN_ON_TEMP_MIN;
+  return std::clamp((above_min + (PRVSLY_FAN_ON_TEMP_STEP / 2)) / PRVSLY_FAN_ON_TEMP_STEP, 0, kLastFanOnTemp);
+}
+
+int FanOnTempValue(int choice) { return PRVSLY_FAN_ON_TEMP_MIN + (std::clamp(choice, 0, kLastFanOnTemp) * PRVSLY_FAN_ON_TEMP_STEP); }
 
 void ShowNextSettings(const machine::NextSettings &settings, MenuValues &values) {
   for (const ChoiceField &choice : kChoices) {

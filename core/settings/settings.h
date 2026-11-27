@@ -440,6 +440,50 @@
 #define PRVSLY_SETTING_SCSI_LED_GPIO_DEFAULT (-1)
 /** @} */
 
+/** @name The fan on a board with a fan connector, the Pi 5 and the CM5
+ *  (`prvsly_fan_connector()` in `host/system.h`).
+ *
+ * The board stores both as it starts and the F12 menu's Cooling panel
+ * stores each again as it changes it (`core/cooling/fan_settings.hpp`). The
+ * Pi reads what is stored each time it looks at the SoC's temperature,
+ * every `4` s, so a change takes effect at the next look. */
+/** @{ */
+/** The key of how the fan runs: `"fan"`, `PRVSLY_FAN_INTERVAL` or
+ *  `PRVSLY_FAN_CONTINUOUS`. */
+#define PRVSLY_SETTING_FAN "fan"
+/** In bursts: `"interval"`, and so any value the reader doesn't know. The fan
+ *  runs at full speed above the switch-on temperature and stops
+ *  `PRVSLY_FAN_HYSTERESIS_C` below it, and is still in between. */
+#define PRVSLY_FAN_INTERVAL "interval"
+/** All the time: `"continuous"`. The fan runs slowly below the switch-on
+ *  temperature and at full speed above it, and slows again
+ *  `PRVSLY_FAN_HYSTERESIS_C` below it. */
+#define PRVSLY_FAN_CONTINUOUS "continuous"
+/** Without the setting: `PRVSLY_FAN_INTERVAL`, as the fan ran before the
+ *  setting existed. */
+#define PRVSLY_SETTING_FAN_DEFAULT PRVSLY_FAN_INTERVAL
+/** The key of the switch-on temperature in whole degrees Celsius:
+ *  `"fan_on_temp"`, `PRVSLY_FAN_ON_TEMP_MIN` to `PRVSLY_FAN_ON_TEMP_MAX` in
+ *  steps of `PRVSLY_FAN_ON_TEMP_STEP`, as the Cooling panel offers it. */
+#define PRVSLY_SETTING_FAN_ON_TEMP "fan_on_temp"
+/** The lowest: `40` C, the lowest `socmaxtemp` Circle's CPU throttle accepts
+ *  (`lib/cputhrottle.cpp`). */
+#define PRVSLY_FAN_ON_TEMP_MIN 40
+/** The highest: `80` C, below the `85` C at which the Pi 5's firmware slows
+ *  the ARM down itself. */
+#define PRVSLY_FAN_ON_TEMP_MAX 80
+/** The Cooling panel's step: `5` C. */
+#define PRVSLY_FAN_ON_TEMP_STEP 5
+/** Without the setting, or with one outside `PRVSLY_FAN_ON_TEMP_MIN` to
+ *  `PRVSLY_FAN_ON_TEMP_MAX` or not a whole number: `60` C, Circle's default
+ *  `socmaxtemp`. */
+#define PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT 60
+/** How far below the switch-on temperature the fan slows or stops again:
+ *  `5` C, as Circle's CPU throttle has it, so the fan does not switch at
+ *  every reading near the temperature. */
+#define PRVSLY_FAN_HYSTERESIS_C 5
+/** @} */
+
 /** What the F12 menu writes for a switch that is on: `"1"`, the first of the
  *  words `prvsly_setting_on()` reads as on. */
 #define PRVSLY_SWITCH_ON "1"

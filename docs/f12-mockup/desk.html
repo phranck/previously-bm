@@ -94,6 +94,10 @@
   <nx-menu-item opens="f12-sound">Sound...</nx-menu-item>
   <nx-menu-item opens="f12-network">Network...</nx-menu-item>
   <nx-menu-item opens="f12-administration">Administration...</nx-menu-item>
+  <!-- Only on a board with a fan connector, a Pi 5 and a CM5
+       (prvsly_fan_connector in host/system.h); elsewhere the entries below
+       move up by one. -->
+  <nx-menu-item opens="f12-cooling">Cooling...</nx-menu-item>
   <nx-menu-item name="restart-next">Restart NeXT</nx-menu-item>
   <nx-menu-item name="restart-previously">Restart Previously</nx-menu-item>
   <nx-menu-item name="power-off">Power Off</nx-menu-item>
@@ -415,6 +419,22 @@
   <p class="note">Web UI and address changes take effect after Previously restarts. UTCP and a new admin password take effect at once.</p>
 </nx-window>
 
+<!-- Cooling: how the fan runs, at intervals or all the time, and the
+     temperature it speeds up at (#258). Only on a board with a fan
+     connector. -->
+<nx-window data-f12="Cooling" name="f12-cooling" title="Cooling" fixed x="164" y="8" w="628" closed>
+  <fieldset class="group">
+    <legend>Fan</legend>
+    <div class="stack">
+      <div class="two-columns">
+        <label class="two-state"><input type="radio" class="radio" name="fan" data-f12="Fan:0" checked><span>Interval</span></label>
+        <label class="two-state"><input type="radio" class="radio" name="fan" data-f12="Fan:1"><span>Continuous</span></label>
+      </div>
+      <div class="slid"><nx-slider id="fan-on-temp" data-f12="FanOnTemp"></nx-slider><span class="figure" id="fan-on-temp-figure" data-f12="FanOnTemp">60 °C</span></div>
+    </div>
+  </fieldset>
+</nx-window>
+
 <nx-ask id="ask"></nx-ask>
 
 <script type="module">
@@ -640,6 +660,12 @@ byId("mouse").says = "Mouse";
 slider("boot-seconds", Array.from({ length: 10 }, (_, at) => at + 1).map((seconds) => ({
   value: seconds, label: `${seconds} s`, tick: seconds === 1 || seconds % 5 === 0 ? String(seconds) : "" })), 4, "boot-seconds-figure");
 byId("boot-seconds").says = "Duration";
+/* The temperature the fan switches on or speeds up at, 40 to 80 °C in steps
+   of 5 (PRVSLY_FAN_ON_TEMP_MIN, _MAX and _STEP in core/settings/settings.h),
+   ticks at 40, 60 and 80. */
+slider("fan-on-temp", Array.from({ length: 9 }, (_, at) => 40 + at * 5).map((celsius) => ({
+  value: celsius, label: `${celsius} °C`, tick: celsius % 20 === 0 ? String(celsius) : "" })), 60, "fan-on-temp-figure");
+byId("fan-on-temp").says = "°C";
 /* The Duration slider is disabled while the boot screen is off, its figure
    gray as a disabled switch's words, as the kernel's menu has it
    (Enabled::BootScreenOn in interface/f12/menu_structure.hpp). */

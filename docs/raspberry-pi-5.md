@@ -16,7 +16,9 @@ Sound goes to a USB sound device, and otherwise out over HDMI, on the port the d
 
 ## Fan
 
-The Active Cooler and the case fan, plugged into the fan connector, run while the SoC is hotter than 60 °C and stop once it has cooled below 55 °C. Previously reads the temperature every 4 seconds. `socmaxtemp` in `cmdline.txt` moves the 60 °C to anything from 40 to 78, and the fan then stops 5 °C below that. Raspberry Pi OS sets the fan's speed in steps, while Previously only switches it on and off.
+The Active Cooler and the case fan, plugged into the fan connector of the Pi 5 or the Compute Module 5, run as the F12 menu's Cooling panel sets them. *Interval*, the default, runs the fan at full speed while the SoC is hotter than the switch-on temperature and stops it once the SoC has cooled to 5 °C below it. *Continuous* keeps the fan running slowly, at 75 of 255 of its full speed (about 29 %), which is the lowest step Raspberry Pi OS uses. It runs at full speed while the SoC is hotter than the switch-on temperature, and slows down again 5 °C below it. The switch-on temperature is 40 to 80 °C in steps of 5 °C, and 60 °C by default. Previously reads the temperature every 4 seconds, so a change in the panel takes effect within 4 seconds. The panel saves its choices as `fan` and `fan_on_temp` in `previously.cfg` (see Options in [guide.md](guide.md)). The log says each time the fan's speed changes, for example `Fan full at 61 C`. The Pi 500 has no fan connector, so it shows no Cooling panel and drives no fan.
+
+`socmaxtemp` in `cmdline.txt` does not move the fan connector's temperature. `gpiofanpin` in `cmdline.txt` names a pin for a fan of Circle's own, on the Pi 4 as on the Pi 5. Circle switches that fan on while the SoC is hotter than `socmaxtemp`, 60 °C unless set, and off once it has cooled 5 °C below it. On the Pi 5, `gpiofanpin=45` changes nothing, because the fan connector's own control drives that pin.
 
 ## Shut Down
 

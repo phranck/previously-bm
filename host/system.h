@@ -89,6 +89,22 @@ enum prvsly_board {
  */
 enum prvsly_board prvsly_which_board(void);
 
+/**
+ * @brief Whether the board has a fan connector, which the kernel drives by
+ *        the SoC's temperature and the `fan` and `fan_on_temp` settings
+ *        (`core/settings/settings.h`).
+ *
+ * The F12 menu shows its Cooling panel only where this is so. Both boards
+ * wire the connector to GPIO `45`, RP1's PWM1, as Raspberry Pi's Linux
+ * describes them (`bcm2712-rpi-5-b.dts`, `bcm2712-rpi-cm5.dtsi`).
+ *
+ * @return On the Pi `1` for a Raspberry Pi 5 Model B and a Compute Module 5
+ *         (`prvsly_which_board()`'s `PRVSLY_BOARD_PI5` and
+ *         `PRVSLY_BOARD_CM5`), `0` for every other board, the Pi 4, the Pi
+ *         400 and the Pi 500 among them; `0` in the desktop simulator.
+ */
+int prvsly_fan_connector(void);
+
 /** @brief Whether the ARM runs at 1800 MHz from the next start (`prvsly_arm_boost()`). */
 enum prvsly_arm_boost_state {
 	/** `0`: the board cannot boost, or its `config.txt` has no boost line

@@ -97,11 +97,18 @@ CTCPConnection::Send(CNetBuffer*, int)
 CUDPConnection::Receive(CNetBuffer**, int)
 CUDPConnection::ReceiveFrom(CNetBuffer**, int, CIPAddress*, unsigned short*)
 
-# What core 0 runs for another core. `Kernel::RunCore0()` gives each of these
-# to the kernel's loop, which calls it (`boards/raspberry-pi/kernel/pi_kernel.cpp`).
-prvsly::EvaluateOnCore0<int, prvsly::ScanWifi(std::span<prvsly::AccessPoint, 18446744073709551615ul>, void (*)(unsigned int))::{lambda()#1}>(prvsly::ScanWifi(std::span<prvsly::AccessPoint, 18446744073709551615ul>, void (*)(unsigned int))::{lambda()#1})::{lambda(void*)#1}::_FUN(void*)
-prvsly::EvaluateOnCore0<int, prvsly_run_in_background::{lambda()#1}>(prvsly_run_in_background::{lambda()#1})::{lambda(void*)#1}::_FUN(void*)
-prvsly::EvaluateOnCore0<int, prvsly_tcp_connect::{lambda()#1}>(prvsly_tcp_connect::{lambda()#1})::{lambda(void*)#1}::_FUN(void*)
+# What core 0 runs for another core. `EvaluateOnCore0()` hands each of these
+# through `EvaluateThrough()` (`core/concurrency/core_call.hpp`) to
+# `Kernel::RunCore0()`, which gives it to the kernel's loop, which calls it
+# (`boards/raspberry-pi/kernel/pi_kernel.cpp`).
+prvsly::EvaluateThrough<int, prvsly::ScanWifi(std::span<prvsly::AccessPoint, 18446744073709551615ul>, void (*)(unsigned int))::{lambda()#1}>(void (*)(void (*)(void*), void*), prvsly::ScanWifi(std::span<prvsly::AccessPoint, 18446744073709551615ul>, void (*)(unsigned int))::{lambda()#1})::{lambda(void*)#1}::_FUN(void*)
+prvsly::EvaluateThrough<int, prvsly_run_in_background::{lambda()#1}>(void (*)(void (*)(void*), void*), prvsly_run_in_background::{lambda()#1})::{lambda(void*)#1}::_FUN(void*)
+prvsly::EvaluateThrough<int, prvsly_tcp_connect::{lambda()#1}>(void (*)(void (*)(void*), void*), prvsly_tcp_connect::{lambda()#1})::{lambda(void*)#1}::_FUN(void*)
+
+# Core 0's wait for its card call. `Kernel::RunCardCall()` calls it through
+# `Kernel::m_pCardWait` only after it found itself on core 0, while core 3
+# runs the call (`boards/raspberry-pi/kernel/pi_kernel.cpp`).
+prvsly::Kernel::YieldForCardCall()
 
 # The HTTPS client's functions behind pointers. `fetch::Fetch()` calls the
 # transport's virtual methods, among them `Resolve()`, and mbed TLS calls the

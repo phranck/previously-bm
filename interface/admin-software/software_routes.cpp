@@ -11,7 +11,6 @@
 #include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-http/query.hpp"
-#include "interface/admin-json/json_text.hpp"
 #include "interface/admin-json/json_values.hpp"
 #include "interface/admin-software/software_covers.hpp"
 #include "interface/admin-software/software_reasons.hpp"
@@ -66,14 +65,10 @@ constexpr std::array<std::string_view, 3> kOriginNames{"shipped", "changed", "ad
 // The Software folder, as the Python admin's `files._software_folder()` and `files._software()` write it.
 constexpr std::string_view kSoftwareName = "Software";   ///< The folder's name.
 constexpr std::string_view kSoftwarePath = "/Software";  ///< Its path, Python's `SOFTWARE`.
-constexpr std::string_view kFolderIcon = "folder";       ///< Its icon and its groups', Python's `FOLDER_ICON`.
-constexpr std::string_view kDiscIcon = "cdrom";          ///< The icon of a CD image, Python's `DISC_ICON`.
-constexpr std::string_view kFileIcon = "defaultIcon";    ///< The icon of any other file, Python's `OTHER_FILE_ICON`.
+constexpr std::string_view kFileIcon = "defaultIcon";    ///< The icon of any file but a CD image, Python's `OTHER_FILE_ICON`.
 constexpr std::string_view kKindSoftware = "software";   ///< An entry's `kind` in the tree.
-constexpr std::string_view kKeyId = "id";                ///< An entry's identifier in the tree.
 constexpr std::string_view kKeyBytes = "bytes";          ///< What it weighs.
 constexpr std::string_view kKeyPackage = "package";      ///< The whole entry, as the browser reads it.
-constexpr char kPathStep = '/';                          ///< Between the steps of a path in the tree.
 
 /** @brief What a change answers, beside the catalog. */
 struct Said {
@@ -135,14 +130,14 @@ void WriteBytesOrNull(json::Writer &writer, std::optional<std::uint64_t> bytes) 
  */
 void WriteTreeEntry(json::Writer &writer, const SoftwareEntry &entry, std::string_view folder, bool downloaded) {
   writer.BeginObject();
-  writer.Key(kKeyId);
+  writer.Key(kTreeKeyId);
   writer.String(entry.identifier);
   writer.Key(kTreeKeyName);
   writer.String(entry.name);
   writer.Key(kTreeKeyIcon);
-  writer.String(entry.kind == kKindDisc ? kDiscIcon : kFileIcon);
+  writer.String(entry.kind == kKindDisc ? kTreeDiscIcon : kFileIcon);
   writer.Key(kTreeKeyPath);
-  writer.String(std::string{folder} + kPathStep + entry.identifier);
+  writer.String(TreePathIn({.folder = folder, .step = entry.identifier}));
   writer.Key(kTreeKeyKind);
   writer.String(kKindSoftware);
   writer.Key(kKeyBytes);
@@ -151,7 +146,7 @@ void WriteTreeEntry(json::Writer &writer, const SoftwareEntry &entry, std::strin
   WriteDescribed(writer, entry);
   writer.Key(kKeyDisc);
   if (downloaded) {
-    writer.String(std::string{kDiscsTreePrefix} + DiscImageName(entry.identifier));
+    writer.String(TreePathIn({.folder = kTreeDiscsPath, .step = DiscImageName(entry.identifier)}));
   } else {
     writer.Null();
   }
@@ -191,24 +186,13 @@ void SoftwareRoutes::Handle(const Request &request, Answer &answer) {
     AnswerChange(path, document.Root(), answer);
     return;
   }
-  BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease *lease = m_Bodies.Take();
-  if (lease == nullptr) {
-    answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
-    return;
-  }
   const StoredOverlay stored = ReadOverlay();
   const SoftwareOverlay overlay = stored.overlay.value_or(SoftwareOverlay{});
-  const json::TextRoom room{.start = kSoftwareAnswerRoomStart, .most = kSoftwareAnswerRoomMax};
-  if (!json::WriteGrowingText(m_Draft, room, [&](json::Writer &body) {
-        body.BeginObject();
-        WriteListing(body, overlay);
-        body.EndObject();
-      })) {
-    lease->Release();
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
-  SendDraft(*lease, answer);
+  SendJson(answer, m_Bodies, [&](json::Writer &body) {
+    body.BeginObject();
+    WriteListing(body, overlay);
+    body.EndObject();
+  });
 }
 
 void SoftwareRoutes::WriteFolders(json::Writer &entries) {
@@ -226,14 +210,14 @@ void SoftwareRoutes::WriteFolders(json::Writer &entries) {
   if (offered.empty()) {
     return;
   }
-  OpenTreeFolder(entries, {.name = kSoftwareName, .path = kSoftwarePath, .icon = kFolderIcon, .writable = true});
+  OpenTreeFolder(entries, {.name = kSoftwareName, .path = kSoftwarePath, .icon = kTreeFolderIcon, .writable = true});
   for (const SoftwareGroup &group : kSoftwareGroups) {
     const auto in_group = [&group](const SoftwareEntry &entry) { return entry.group == group.identifier; };
     if (std::ranges::none_of(offered, in_group)) {
       continue;
     }
-    const std::string path = std::string{kSoftwarePath} + kPathStep + std::string{group.folder};
-    OpenTreeFolder(entries, {.name = group.folder, .path = path, .icon = kFolderIcon, .writable = true});
+    const std::string path = TreePathIn({.folder = kSoftwarePath, .step = group.folder});
+    OpenTreeFolder(entries, {.name = group.folder, .path = path, .icon = kTreeFolderIcon, .writable = true});
     for (const SoftwareEntry &entry : offered) {
       if (in_group(entry)) {
         WriteTreeEntry(entries, entry, path, m_Downloads.Downloaded(entry));
@@ -261,7 +245,7 @@ SoftwareRoutes::StoredOverlay SoftwareRoutes::ReadOverlay() {
 std::optional<std::string_view> SoftwareRoutes::Booted() { return m_pSystems != nullptr ? m_pSystems->BootedSystem() : std::nullopt; }
 
 void SoftwareRoutes::AnswerChange(std::string_view path, const json::Value &body, Answer &answer) {
-  BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease *lease = m_Bodies.Take();
+  JsonBodies::Lease *lease = m_Bodies.Take();
   if (lease == nullptr) {
     answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
     return;
@@ -307,26 +291,20 @@ void SoftwareRoutes::AnswerChange(std::string_view path, const json::Value &body
       }
     }
   }
-  const json::TextRoom room{.start = kSoftwareAnswerRoomStart, .most = kSoftwareAnswerRoomMax};
-  if (!json::WriteGrowingText(m_Draft, room, [&](json::Writer &out) {
-        out.BeginObject();
-        out.Key(kAnswerKeyOk);
-        out.Bool(said.done);
-        out.Key(kAnswerKeyReason);
-        out.String(said.reason);
-        WriteSaid(out, said);
-        WriteListing(out, listed);
-        out.EndObject();
-      })) {
-    lease->Release();
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
   answer.SetStatus(said.done ? http::kStatusOk : http::kStatusConflict);
   if (!said.done) {
     answer.NameReason(said.reason);
   }
-  SendDraft(*lease, answer);
+  SendJsonIn(*lease, answer, [&](json::Writer &out) {
+    out.BeginObject();
+    out.Key(kAnswerKeyOk);
+    out.Bool(said.done);
+    out.Key(kAnswerKeyReason);
+    out.String(said.reason);
+    WriteSaid(out, said);
+    WriteListing(out, listed);
+    out.EndObject();
+  });
 }
 
 void SoftwareRoutes::AnswerCover(std::string_view query, Answer &answer) {
@@ -339,7 +317,7 @@ void SoftwareRoutes::AnswerCover(std::string_view query, Answer &answer) {
     answer.Refuse(http::kStatusNotFound, kReasonNotFound);
     return;
   }
-  BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease *lease = m_Bodies.Take();
+  BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease *lease = m_Covers.Take();
   if (lease == nullptr) {
     answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
     return;
@@ -396,23 +374,12 @@ void SoftwareRoutes::AnswerLookup(const json::Value &body, Answer &answer) {
 }
 
 void SoftwareRoutes::SendLookup(Answer &answer) {
-  BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease *lease = m_Bodies.Take();
-  if (lease == nullptr) {
-    answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
-    return;
-  }
-  const json::TextRoom room{.start = kSoftwareAnswerRoomStart, .most = kSoftwareAnswerRoomMax};
-  if (!json::WriteGrowingText(m_Draft, room, [this](json::Writer &out) { WriteLookupAnswer(out, m_LookupResult); })) {
-    lease->Release();
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
   const bool found = LookupFound(m_LookupResult);
   answer.SetStatus(found ? http::kStatusOk : http::kStatusConflict);
   if (!found) {
     answer.NameReason(m_LookupResult.reason);
   }
-  SendDraft(*lease, answer);
+  SendJson(answer, m_Bodies, [this](json::Writer &out) { WriteLookupAnswer(out, m_LookupResult); });
 }
 
 void SoftwareRoutes::LookUp() {
@@ -422,7 +389,7 @@ void SoftwareRoutes::LookUp() {
 }
 
 void SoftwareRoutes::AnswerDownload(const json::Value &body, Answer &answer) {
-  BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease *lease = m_Bodies.Take();
+  JsonBodies::Lease *lease = m_Bodies.Take();
   if (lease == nullptr) {
     answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
     return;
@@ -437,24 +404,18 @@ void SoftwareRoutes::AnswerDownload(const json::Value &body, Answer &answer) {
   if (started && (m_Fetching.download_runner == nullptr || !m_Fetching.download_runner->Begin(m_DownloadJob))) {
     Download();
   }
-  const json::TextRoom room{.start = kSoftwareAnswerRoomStart, .most = kSoftwareAnswerRoomMax};
-  if (!json::WriteGrowingText(m_Draft, room, [&](json::Writer &out) {
-        out.BeginObject();
-        out.Key(kAnswerKeyOk);
-        out.Bool(started);
-        WriteDownloadTold(out, told);
-        WriteListing(out, overlay);
-        out.EndObject();
-      })) {
-    lease->Release();
-    answer.Refuse(http::kStatusServerError, kReasonServerError);
-    return;
-  }
   answer.SetStatus(started ? http::kStatusOk : http::kStatusConflict);
   if (!started) {
     answer.NameReason(told.reason);
   }
-  SendDraft(*lease, answer);
+  SendJsonIn(*lease, answer, [&](json::Writer &out) {
+    out.BeginObject();
+    out.Key(kAnswerKeyOk);
+    out.Bool(started);
+    WriteDownloadTold(out, told);
+    WriteListing(out, overlay);
+    out.EndObject();
+  });
 }
 
 void SoftwareRoutes::Download() {
@@ -522,15 +483,6 @@ void SoftwareRoutes::Log(std::string_view line) const {
   if (m_Fetching.log != nullptr) {
     m_Fetching.log->Write(line);
   }
-}
-
-void SoftwareRoutes::SendDraft(BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease &lease, Answer &answer) {
-  if (!lease.Held().Assign(std::string_view{m_Draft})) {
-    lease.Release();
-    answer.Refuse(http::kStatusUnavailable, kReasonBodiesBusy);
-    return;
-  }
-  answer.SetSource(lease, kJsonContentType);
 }
 
 }  // namespace prvsly::admin

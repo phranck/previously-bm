@@ -135,7 +135,7 @@
  * emulator starts, and after the F12 menu changes it (`HostAv::MatchRate` in
  * `boards/raspberry-pi/kernel/host_av_pi4.cpp`). `prvsly_resolution_lines()`
  * turns it into lines, from which `kms::RequestedMode()` chooses the mode.
- * The F12 menu's Display panel offers all three. */
+ * The F12 menu's Display panel offers all four. */
 /** @{ */
 #define PRVSLY_SETTING_RESOLUTION "resolution"   /**< The key: `"resolution"`. */
 /** The display's preferred mode, from its EDID: `"auto"`, and so any value
@@ -146,16 +146,23 @@
 #define PRVSLY_RESOLUTION_1080 "1920x1080"
 /** 720 lines: `"1280x720"`, 720p at 60 or 50 Hz, as for 1080 lines. */
 #define PRVSLY_RESOLUTION_720 "1280x720"
+/** 768 lines: `"1024x768"`, the display's own 1024x768 mode whose refresh
+ *  is nearest the emulator's frame rate, among its EDID's detailed timings,
+ *  as no CTA mode has that size (VESA DMT's 1024x768 at 60 Hz, 65 MHz). */
+#define PRVSLY_RESOLUTION_768 "1024x768"
 /** The lines `prvsly_resolution_lines()` gives for `PRVSLY_RESOLUTION_AUTO`:
  *  `0`. `kms::RequestedMode()` takes the display's preferred mode for it,
  *  and `kms::ModeRequest::lines` has it as its default. */
 #define PRVSLY_RESOLUTION_AUTO_LINES 0U
 /** The lines of `PRVSLY_RESOLUTION_1080`: `1080`, for which
- *  `kms::CtaSizeWithLines()` gives 1920x1080. */
+ *  `kms::SizeWithLines()` gives 1920x1080. */
 #define PRVSLY_RESOLUTION_1080_LINES 1080U
 /** The lines of `PRVSLY_RESOLUTION_720`: `720`, for which
- *  `kms::CtaSizeWithLines()` gives 1280x720. */
+ *  `kms::SizeWithLines()` gives 1280x720. */
 #define PRVSLY_RESOLUTION_720_LINES 720U
+/** The lines of `PRVSLY_RESOLUTION_768`: `768`, for which
+ *  `kms::SizeWithLines()` gives 1024x768. */
+#define PRVSLY_RESOLUTION_768_LINES 768U
 /** Without the setting: `PRVSLY_RESOLUTION_AUTO`. */
 #define PRVSLY_SETTING_RESOLUTION_DEFAULT PRVSLY_RESOLUTION_AUTO
 /** @} */
@@ -433,6 +440,50 @@
 #define PRVSLY_SETTING_SCSI_LED_GPIO_DEFAULT (-1)
 /** @} */
 
+/** @name The fan on a board with a fan connector, the Pi 5 and the CM5
+ *  (`prvsly_fan_connector()` in `host/system.h`).
+ *
+ * The board stores both as it starts and the F12 menu's Cooling panel
+ * stores each again as it changes it (`core/cooling/fan_settings.hpp`). The
+ * Pi reads what is stored each time it looks at the SoC's temperature,
+ * every `4` s, so a change takes effect at the next look. */
+/** @{ */
+/** The key of how the fan runs: `"fan"`, `PRVSLY_FAN_INTERVAL` or
+ *  `PRVSLY_FAN_CONTINUOUS`. */
+#define PRVSLY_SETTING_FAN "fan"
+/** In bursts: `"interval"`, and so any value the reader doesn't know. The fan
+ *  runs at full speed above the switch-on temperature and stops
+ *  `PRVSLY_FAN_HYSTERESIS_C` below it, and is still in between. */
+#define PRVSLY_FAN_INTERVAL "interval"
+/** All the time: `"continuous"`. The fan runs slowly below the switch-on
+ *  temperature and at full speed above it, and slows again
+ *  `PRVSLY_FAN_HYSTERESIS_C` below it. */
+#define PRVSLY_FAN_CONTINUOUS "continuous"
+/** Without the setting: `PRVSLY_FAN_INTERVAL`, as the fan ran before the
+ *  setting existed. */
+#define PRVSLY_SETTING_FAN_DEFAULT PRVSLY_FAN_INTERVAL
+/** The key of the switch-on temperature in whole degrees Celsius:
+ *  `"fan_on_temp"`, `PRVSLY_FAN_ON_TEMP_MIN` to `PRVSLY_FAN_ON_TEMP_MAX` in
+ *  steps of `PRVSLY_FAN_ON_TEMP_STEP`, as the Cooling panel offers it. */
+#define PRVSLY_SETTING_FAN_ON_TEMP "fan_on_temp"
+/** The lowest: `40` C, the lowest `socmaxtemp` Circle's CPU throttle accepts
+ *  (`lib/cputhrottle.cpp`). */
+#define PRVSLY_FAN_ON_TEMP_MIN 40
+/** The highest: `80` C, below the `85` C at which the Pi 5's firmware slows
+ *  the ARM down itself. */
+#define PRVSLY_FAN_ON_TEMP_MAX 80
+/** The Cooling panel's step: `5` C. */
+#define PRVSLY_FAN_ON_TEMP_STEP 5
+/** Without the setting, or with one outside `PRVSLY_FAN_ON_TEMP_MIN` to
+ *  `PRVSLY_FAN_ON_TEMP_MAX` or not a whole number: `60` C, Circle's default
+ *  `socmaxtemp`. */
+#define PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT 60
+/** How far below the switch-on temperature the fan slows or stops again:
+ *  `5` C, as Circle's CPU throttle has it, so the fan does not switch at
+ *  every reading near the temperature. */
+#define PRVSLY_FAN_HYSTERESIS_C 5
+/** @} */
+
 /** What the F12 menu writes for a switch that is on: `"1"`, the first of the
  *  words `prvsly_setting_on()` reads as on. */
 #define PRVSLY_SWITCH_ON "1"
@@ -501,7 +552,7 @@ static inline enum prvsly_audio_out prvsly_audio_out(const char *value)
 /**
  * @brief Reads `resolution`.
  * @param value The setting's value, not `NULL`.
- * @return The lines asked for, `1080` or `720`, or
+ * @return The lines asked for, `1080`, `720` or `768`, or
  *         `PRVSLY_RESOLUTION_AUTO_LINES` for the display's preferred mode,
  *         which is also what anything unknown gets.
  */
@@ -511,6 +562,8 @@ static inline unsigned prvsly_resolution_lines(const char *value)
 		return PRVSLY_RESOLUTION_1080_LINES;
 	if (strcmp(value, PRVSLY_RESOLUTION_720) == 0)
 		return PRVSLY_RESOLUTION_720_LINES;
+	if (strcmp(value, PRVSLY_RESOLUTION_768) == 0)
+		return PRVSLY_RESOLUTION_768_LINES;
 	return PRVSLY_RESOLUTION_AUTO_LINES;
 }
 

@@ -10,7 +10,8 @@
  * (`Kernel::Run()` and `EmulatorCores::Run()` in
  * `boards/raspberry-pi/kernel/pi_kernel.cpp`). Core 2 leaves the queue to the
  * others for as long as it runs the spare core's function (`kSpareCore` in
- * `pi_cores.hpp`). A post sends the cores' event once its job is in the queue
+ * `pi_cores.hpp`), and core 3 for as long as it runs core 0's card call
+ * (`kCardCore`, `card_core_call.hpp`). A post sends the cores' event once its job is in the queue
  * (`WakeWaitingCores()` in `core_event.hpp`), so a core that found the queue
  * empty just before either wakes at once or finds the job. Core 0 waits for
  * interrupts and not for events, so a post wakes cores 2 and 3, and core 0

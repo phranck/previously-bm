@@ -13,6 +13,7 @@
 #include "boards/raspberry-pi/log/log_device.hpp"
 #include "boards/raspberry-pi/profiler/sampler.hpp"
 #include "boards/raspberry-pi/storage/card.hpp"
+#include "boards/raspberry-pi/storage/card_hold.hpp"
 #include "boards/raspberry-pi/storage/replaced_file.hpp"
 #include "core/concurrency/turn.hpp"
 #include "core/profiler/recording.hpp"
@@ -30,15 +31,19 @@ namespace prvsly {
 
 namespace {
 
-/// HTTP's Service Unavailable: `503`, the answer when the card cannot remove the Wi-Fi file or write the firmware settings.
+/// HTTP's Service Unavailable: `503`, the answer when the card cannot remove the Wi-Fi file or the admin password, or write the firmware settings.
 constexpr int kHttpUnavailable = 503;
 /// The refusal's reason when the card cannot remove the Wi-Fi file.
 constexpr std::string_view kWifiNotRemoved = "test.wifi-not-removed\n";
+/// The refusal's reason when the card cannot remove one of the admin password file's names.
+constexpr std::string_view kPasswordNotRemoved = "test.password-not-removed\n";
 /// The refusal's reason when the card cannot write new firmware settings, and the old file stays.
 constexpr std::string_view kFirmwareConfigNotWritten = "test.firmware-config-not-written\n";
 
 /// The name the lines of a recording's start and stop carry in the log: `"profile"`, which Circle's logger writes before the line and `": "`.
 constexpr const char *kProfileLogSource = "profile";
+/// The name the line of a kept start counter carries in the log: `"test"`, which Circle's logger writes before the line and `": "`.
+constexpr const char *kTestLogSource = "test";
 /// The digits after the point of the seconds a stop logs: `3`, down to a millisecond, as the stop's answer has them.
 constexpr unsigned kLoggedSecondsDecimals = 3;
 /// The bytes of a word of a record: `4`.
@@ -84,9 +89,20 @@ TestApiReply PiTestMachine::RemoveWifi() {
   return {.status = kHttpUnavailable, .text = kWifiNotRemoved};
 }
 
+TestApiReply PiTestMachine::RemovePassword() {
+  if (card::RemoveReplaced(m_PasswordPath)) {
+    return {};
+  }
+  return {.status = kHttpUnavailable, .text = kPasswordNotRemoved};
+}
+
 admin::DiscRemoval PiTestMachine::RemoveDisc(std::string_view name) { return m_pDiscs->Remove(name); }
 
-admin::SystemRemoval PiTestMachine::RemoveSystem(const admin::KnownSystem &system) { return admin::RemoveSystemDisk(*m_pDisks, system); }
+admin::DiskFileRemoval PiTestMachine::RemoveSystem(const admin::KnownSystem &system) { return admin::RemoveSystemDisk(*m_pDisks, system); }
+
+admin::DiskFileRemoval PiTestMachine::RemoveBackup(std::string_view name) { return admin::RemoveBackupCopy(*m_pDisks, name); }
+
+admin::TestDiskMaking PiTestMachine::MakeDisk(const admin::KnownSystem &system) { return admin::MakeTestDisk(*m_pDisks, system, m_Scratch); }
 
 std::optional<std::string_view> PiTestMachine::ClaimCode() {
   const std::size_t length = m_ClaimCode(m_ShownCode);
@@ -94,6 +110,12 @@ std::optional<std::string_view> PiTestMachine::ClaimCode() {
     return std::nullopt;
   }
   return std::string_view{m_ShownCode.data(), length};
+}
+
+unsigned PiTestMachine::KeepStartsAtNextRestart() {
+  const unsigned starts = m_KeepStarts();
+  LogLine(kTestLogSource, LogNotice) << "The next restart keeps the count of starts at " << starts;
+  return starts;
 }
 
 admin::OpenedBody PiTestMachine::OpenCardFile(std::string_view path) {
@@ -187,5 +209,7 @@ admin::ProfileOpen PiTestMachine::OpenProfile(profiler::RecordingBytes &recordin
   // The asserts beside `kWordBytes` and the rings themselves make this a recording a header describes, so it is taken.
   return recording.Assign(header, runs) ? admin::ProfileOpen::kOpened : admin::ProfileOpen::kNone;
 }
+
+bool PiTestMachine::HoldCard(std::uint32_t ms) { return card::RequestHold(ms); }
 
 }  // namespace prvsly

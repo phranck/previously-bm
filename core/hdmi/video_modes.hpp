@@ -6,7 +6,8 @@
  * The kernel switches between the CTA-861 modes it knows (720p and 1080p
  * at 60 and 50 Hz) and the display's own preferred mode from its EDID, each
  * at its own pixel clock. Of a size, the CTA mode whose refresh is nearest
- * the frame rate the emulator asks for is the one chosen.
+ * the frame rate the emulator asks for is the one chosen. 1024x768, which
+ * no CTA mode has, is taken from the display's own detailed timings.
  *
  * Source: CTA-861 (the timings of VIC `4`, `16`, `19` and `31`, the pixel
  * clock tolerance of +/-0.5 %).
@@ -47,8 +48,8 @@ struct ModeRequest {
   /// from it (`HdmiModeSetter::SetAudioClock`), and `0` leaves the CTS as
   /// it is.
   unsigned audio_sample_rate = 0;
-  /// The lines asked for: `1080` or `720` for that size if the display
-  /// lists it, or `PRVSLY_RESOLUTION_AUTO_LINES`, `0` and the default, for
+  /// The lines asked for: `1080`, `720` or `768` for that size if the
+  /// display lists it, or `PRVSLY_RESOLUTION_AUTO_LINES`, `0` and the default, for
   /// the display's preferred mode. Any other number asks for no mode. The
   /// kernel takes it from the resolution setting
   /// (`prvsly_resolution_lines()` in `core/settings/settings.h`).
@@ -66,17 +67,35 @@ struct ModeRequest {
 const Timing *CtaMode(unsigned vic);
 
 /**
- * @brief The size of the known modes with a number of lines.
+ * @brief The size the resolution setting asks for with a number of lines.
  *
+ * The known modes' sizes first, then 1024x768, which no known mode has and
+ * which `RequestedMode()` takes from the display's detailed timings.
  * `RequestedMode()` finds the size the resolution setting asks for by it,
  * and the display core's log names that size when the display lists no mode
  * of it (`DisplayCore::LogNotRequested`).
  *
- * @param lines Any number of lines; `720` and `1080` have a size.
- * @return 1280x720 for `720`, 1920x1080 for `1080`, and `std::nullopt` for
- *         any other number.
+ * @param lines Any number of lines; `720`, `768` and `1080` have a size.
+ * @return 1280x720 for `720`, 1024x768 for `768`, 1920x1080 for `1080`, and
+ *         `std::nullopt` for any other number.
  */
-std::optional<Size> CtaSizeWithLines(unsigned lines);
+std::optional<Size> SizeWithLines(unsigned lines);
+
+/**
+ * @brief The display's own mode of a size nearest a frame rate.
+ *
+ * Of the EDID's detailed timings of @p size, the one whose refresh is
+ * nearest @p fps, at its own pixel clock; of two as near, the first the
+ * EDID lists. `RequestedMode()` takes a size no known mode has by it.
+ *
+ * @param size The size wanted, any.
+ * @param fps The frames a second asked for, any.
+ * @param edid What the display takes; one that isn't valid has no detailed
+ *        timings.
+ * @return The timing, or `std::nullopt` if the display lists none of that
+ *         size.
+ */
+std::optional<Timing> DetailedMode(const Size &size, double fps, const Edid &edid);
 
 /**
  * @brief A mode's active sizes and totals, as read back from a pixel valve.
@@ -137,10 +156,13 @@ std::optional<Timing> ChooseMode(const Timing &current, double fps, const Edid &
  * @brief The mode the resolution setting asks for.
  *
  * `1080` or `720` lines is the CTA mode of that size nearest the request's
- * frame rate, as `ChooseMode()` chooses it. `PRVSLY_RESOLUTION_AUTO_LINES` is
- * the display's preferred mode: if it is a CTA mode, the one of its size
- * nearest the frame rate where the display lists that, and otherwise the
- * preferred mode as it is. The display core switches to it
+ * frame rate, as `ChooseMode()` chooses it. `768` lines is the display's own
+ * 1024x768 mode nearest it, as `DetailedMode()` finds it among the EDID's
+ * detailed timings, since no CTA mode has that size.
+ * `PRVSLY_RESOLUTION_AUTO_LINES` is the display's preferred mode: if it is a
+ * CTA mode, the one of its size nearest the frame rate where the display
+ * lists that, and otherwise the preferred mode as it is. The display core
+ * switches to it
  * (`DisplayCore::MatchRate` in `boards/raspberry-pi/display/display_core.hpp`).
  *
  * @param request The lines and the frame rate asked for.

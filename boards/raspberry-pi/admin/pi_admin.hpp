@@ -25,7 +25,9 @@
  * the card where the firmware of this board loads it from (`CardKernelStore`).
  * Every build has the discovery documents (`admin::CatalogRoutes`) and the
  * structured UTCP endpoint (`admin::SystemRoutes`), unless the user switches
- * UTCP off. A test build (`PRVSLY_TEST_API`) additionally has the test loop's
+ * UTCP off. The Terminal's route opens a WebSocket to the NeXT's Telnet
+ * (`admin::TerminalRoutes`) while the NeXT's network runs on SLiRP.
+ * A test build (`PRVSLY_TEST_API`) additionally has the test loop's
  * keyboard, mouse, screenshot and test-card routes (`PiTestRoutes`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
@@ -75,6 +77,8 @@
 #include "interface/admin-machine/configuration_routes.hpp"
 #include "interface/admin-setup/system_fetch.hpp"
 #include "interface/admin-software/software_routes.hpp"
+#include "interface/admin-terminal/terminal_link_port.hpp"
+#include "interface/admin-terminal/terminal_routes.hpp"
 
 #include "interface/admin-utcp/catalog_routes.hpp"
 #include "interface/admin-utcp/system_routes.hpp"
@@ -227,12 +231,14 @@ private:
   admin::KernelRoutes m_Kernel;                ///< The route that installs a new kernel.
   admin::CatalogRoutes m_Catalog;              ///< The OpenAPI and UTCP discovery documents, in every build, which list what `m_Frame` serves, so a release lists none of the test loop's operations.
   admin::SystemRoutes m_System;                ///< The structured UTCP state and control endpoint, in every build.
+  admin::EmulatorTerminalLink m_TerminalLink;  ///< The emulator's connection to the NeXT's Telnet, which `m_Terminal` opens.
+  admin::TerminalRoutes m_Terminal;            ///< The Terminal's route, `GET /api/terminal`, which is there while the NeXT's network runs on SLiRP.
 #if PRVSLY_TEST_API
   PiTestRoutes m_Test;                         ///< The test loop's routes: the screen, the keys, the mouse, the test card, the log and the removal of a downloaded CD image from `m_DiscStore`; only a test build has them.
 #endif
-  /// How many sets of routes the frame is asked after its own: `14` in a test build, `13` in a release, which leaves out only the test loop's.
-  static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 14 : 13;
-  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the files, the machine's, the configuration's, the software catalog's, the NeXT's, the board's, the activity's, the disks', the list's, the dimension ROM's, the kernel's, discovery, UTCP, the test loop's.
+  /// How many sets of routes the frame is asked after its own: `15` in a test build, `14` in a release, which leaves out only the test loop's.
+  static constexpr std::size_t kRouteSetCount = PRVSLY_TEST_API ? 15 : 14;
+  std::array<admin::Routes *, kRouteSetCount> m_RouteSets;  ///< The sets of routes the frame asks after its own, in this order: the files, the machine's, the configuration's, the software catalog's, the NeXT's, the board's, the activity's, the disks', the list's, the dimension ROM's, the kernel's, discovery, UTCP, the Terminal's, the test loop's.
   /// What the sets offer the page, the status's last part and a member of the setup: made after the sets, so its span is of an array that is there, while the status's parts and the disks hold its address from before and read it only at a request.
   admin::Capabilities m_Capabilities;
   CardStartsFile m_StartsFile;                 ///< The start counter on the card, which `m_Proof` writes.

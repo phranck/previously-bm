@@ -6,13 +6,17 @@ the log, its reading of the output in use from the log and of the tone's
 length from its header, and its decision whether a tone held, the
 admin-password check's keys, the passwords it draws, its steps through the
 F12 menu and over HTTP and the Pi's own password set back after each of them
-that fails, the arm-boost check's reading and turning of config.txt's boost
+that fails, the menu-keys check's reading of the settings file and previous.cfg, its turns of a value and back,
+and both files put back after a step that fails, the arm-boost check's reading and turning of config.txt's boost
 line, its reading of the ARM's clock from the log, and its config.txt put back
 after a step that fails, the software-download check's reading of the catalog,
 the lookup's answer, the download's state and the tree, and its catalog and
 previous.cfg put back after a step that fails, the system-fetch check's choice
 of a system, its reading of the job's record and its deadline, and its
-previous.cfg and card put back after a step that fails, waiting on the
+previous.cfg and card put back after a step that fails, the admin-client
+check's start of the Pi before its password is removed, its call of
+client_test.py, and the shared password given back after the lockout and
+after a step that fails, waiting on the
 stream of state events for the NeXT and
 for what NeXTSTEP shows, waiting for NeXTSTEP to be quiet, shutting NeXTSTEP
 down from its Power panel, switching the NeXT on, keeping the lease through a
@@ -23,7 +27,9 @@ of the log's line, putting a kernel on the Pi with --kernel, the series of
 starts with --starts, finding the title bar, the pointer and the drag,
 spacing the load check's mouse requests at its pace, counting the pixels in which two pictures differ with ImageMagick, and reading the
 window a connection's peer offers, from a listener on this Mac where its
-sockets give TCP_CONNECTION_INFO.
+sockets give TCP_CONNECTION_INFO, and the card-hold check's reading of
+ping's replies, its gaps, round trips and lost pings over the holds, and its
+retries of a hold that was not taken.
 
     python3 tests/pi/checks_test.py
 
@@ -34,11 +40,14 @@ ImageMagick's magick on the PATH and are skipped where it is not. Only Python's 
 """
 
 import contextlib
+import datetime
+import http
 import io
 import itertools
 import json
 import math
 import os
+import re
 import shutil
 import socket
 import tempfile
@@ -51,6 +60,7 @@ import checks
 import events
 import pilock
 import screens
+import terminal_client
 import testloop
 from screens import recording
 
@@ -104,6 +114,23 @@ LATE_SECONDS = 1.0
 PI = "next4"
 SESSION = "checks-test-session"
 PI_MODEL = "Raspberry Pi 4"
+# Models the status names: one with a fan connector, and two without one whose names start as one with it does
+# (testloop.FAN_CONNECTOR_MODELS).
+FAN_MODEL = "Raspberry Pi 5"
+NO_FAN_MODEL = "Raspberry Pi 500"
+NO_FAN_LITE_MODEL = "Raspberry Pi CM5 Lite"
+# What a stand-in for the menu check's Cooling panel says, as the end of the check's line.
+COOLING_CLAUSE = "no Cooling... on a %s" % PI_MODEL
+# The header that defines the settings, and the fan's macros there with the value checks.py gives each.
+SETTINGS_HEADER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "settings", "settings.h")
+FAN_DEFINITIONS = (("PRVSLY_SETTING_FAN", '"%s"' % checks.FAN_SETTING),
+                   ("PRVSLY_FAN_INTERVAL", '"%s"' % checks.FAN_INTERVAL),
+                   ("PRVSLY_FAN_CONTINUOUS", '"%s"' % checks.FAN_CONTINUOUS),
+                   ("PRVSLY_SETTING_FAN_ON_TEMP", '"%s"' % checks.FAN_ON_TEMP_SETTING),
+                   ("PRVSLY_FAN_ON_TEMP_MIN", str(checks.FAN_ON_TEMP_MIN)),
+                   ("PRVSLY_FAN_ON_TEMP_MAX", str(checks.FAN_ON_TEMP_MAX)),
+                   ("PRVSLY_FAN_ON_TEMP_STEP", str(checks.FAN_ON_TEMP_STEP)),
+                   ("PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT", str(checks.FAN_ON_TEMP_DEFAULT)))
 # The kernel's file the Pi 4 loads, and one it does not, as a scratch series named one.
 LOADED_KERNEL = "previously-pi4.img"
 UNLOADED_KERNEL = "div2.img"
@@ -161,6 +188,12 @@ TONE_LINES = {True: NEXT_TONE_LINE, False: TEST_TONE_LINE}
 # header does not give.
 TONE_LENGTH_DEFINITION = "inline constexpr unsigned kToneSeconds = %d;\n"
 HEADER_TONE_SECONDS = 7
+# The kiosk's age after which a NeXT counts as started, and NeXTSTEP's wait to switch itself off, as their headers
+# define them (interface/admin-emulator/kiosk.hpp, core/next/next_shutdown.hpp), and the numbers the tests write.
+KIOSK_DEFINITION = "inline constexpr std::uint32_t kBootedAfterSeconds = %d;\n"
+SHUTDOWN_DEFINITION = "  static constexpr double kWaitSeconds = %.1f;\n"
+HEADER_BOOTED_AFTER_SECONDS = 90
+HEADER_SHUTDOWN_SECONDS = 45.5
 # What ToneHeldTest gives require_tone_held(): a tone's length, a picture's seconds after Space within it and how far a
 # late one lies past it, the pixels the pointer changed, and a folder for the pictures, which the failures name. The
 # pixels and their box are those the check by hand on next5 found on 2026-11-18 (#163).
@@ -562,10 +595,11 @@ class MenuTest(MenuWaits):
     def test_the_check_opens_and_closes_the_menu_with_one_f12_each(self):
         self.admin([next_state(), next_state(menu=True), next_state(menu=False)])
         with unittest.mock.patch.object(testloop, "key") as pressed, \
-                unittest.mock.patch.object(checks, "read_cores", return_value=[0.0, 100.0]):
+                unittest.mock.patch.object(checks, "read_cores", return_value=[0.0, 100.0]), \
+                unittest.mock.patch.object(checks, "cooling_text", return_value=COOLING_CLAUSE):
             text = checks.check_menu(PI)
         self.assertEqual([call.args[1] for call in pressed.call_args_list], [testloop.USAGE_F12] * 2)
-        self.assertEqual(text, "open: cores 0.0 100.0; closed: cores 0.0 100.0")
+        self.assertEqual(text, "open: cores 0.0 100.0; closed: cores 0.0 100.0; %s" % COOLING_CLAUSE)
 
     def test_the_check_presses_nothing_where_the_next_does_not_run_in_nextstep(self):
         for state in (next_state(menu=True), SWITCHED_OFF):
@@ -574,6 +608,130 @@ class MenuTest(MenuWaits):
                 with self.assertRaises(checks.CheckFailed):
                     checks.check_menu(PI)
                 pressed.assert_not_called()
+
+
+class FanSettingsTest(unittest.TestCase):
+    """The menu check reads the fan's settings from the settings file as the Cooling panel shows them, turns them one
+    step, and knows the keys between two of them; its settings and values are the ones settings.h defines."""
+
+    def test_no_settings_are_the_defaults(self):
+        self.assertEqual(checks.shown_fan(b"# Previously\r\nadmin=1\r\n"),
+                         checks.Fan(checks.FAN_INTERVAL, checks.FAN_ON_TEMP_DEFAULT))
+
+    def test_the_file_s_settings_are_shown_at_the_nearer_step(self):
+        cases = {b"fan=continuous\r\nfan_on_temp=75\r\n": checks.Fan(checks.FAN_CONTINUOUS, 75),
+                 b" fan = continuous \nfan_on_temp=62\n": checks.Fan(checks.FAN_CONTINUOUS, 60),
+                 b"fan=interval\r\nfan_on_temp=63": checks.Fan(checks.FAN_INTERVAL, 65),
+                 b"fan=fast\r\nfan_on_temp=85\r\n": checks.Fan(checks.FAN_INTERVAL, checks.FAN_ON_TEMP_DEFAULT),
+                 b"fan_on_temp=+70\r\n": checks.Fan(checks.FAN_INTERVAL, checks.FAN_ON_TEMP_DEFAULT),
+                 b"fan=continuous\r\n#fan=interval\r\nfan=interval\r\nfan=continuous\r\n":
+                     checks.Fan(checks.FAN_CONTINUOUS, checks.FAN_ON_TEMP_DEFAULT)}
+        for text, fan in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(checks.shown_fan(text), fan)
+
+    def test_a_turn_takes_the_other_mode_and_the_next_temperature(self):
+        self.assertEqual(checks.turned_fan(checks.Fan(checks.FAN_INTERVAL, 60)), checks.Fan(checks.FAN_CONTINUOUS, 65))
+        self.assertEqual(checks.turned_fan(checks.Fan(checks.FAN_CONTINUOUS, checks.FAN_ON_TEMP_MAX)),
+                         checks.Fan(checks.FAN_INTERVAL, checks.FAN_ON_TEMP_MAX - checks.FAN_ON_TEMP_STEP))
+
+    def test_the_keys_choose_the_mode_tab_to_the_slider_and_step_it(self):
+        interval, continuous = checks.Fan(checks.FAN_INTERVAL, 60), checks.Fan(checks.FAN_CONTINUOUS, 70)
+        self.assertEqual(checks.keys_to_fan(interval, continuous),
+                         [testloop.USAGE_DOWN, testloop.USAGE_TAB, testloop.USAGE_RIGHT, testloop.USAGE_RIGHT])
+        self.assertEqual(checks.keys_to_fan(continuous, interval),
+                         [testloop.USAGE_UP, testloop.USAGE_TAB, testloop.USAGE_LEFT, testloop.USAGE_LEFT])
+
+    def test_the_keys_to_cooling_go_up_from_hide_and_open_it(self):
+        self.assertEqual(checks.keys_to_cooling(),
+                         [testloop.USAGE_UP] * testloop.UPS_TO_COOLING + [testloop.USAGE_RETURN])
+
+    def test_the_settings_are_the_headers(self):
+        with open(SETTINGS_HEADER, encoding="utf-8") as header:
+            text = header.read()
+        for macro, value in FAN_DEFINITIONS:
+            with self.subTest(macro=macro):
+                found = re.search(r"#define %s (\S+)" % macro, text)
+                self.assertIsNotNone(found, "%s is defined in %s" % (macro, SETTINGS_HEADER))
+                self.assertEqual(found.group(1), value)
+
+
+class CoolingTest(unittest.TestCase):
+    """The menu check's Cooling panel: turned one step and back on a board with a fan connector, left alone on any
+    other, and the Pi's own settings file put back in every case. The Pi is played by stand-ins: turn_fan() returns the
+    next of TURNED, and the settings route returns ORIGINAL."""
+
+    ORIGINAL = b"admin=1\r\n"
+    TURNED = b"admin=1\r\nfan=continuous\r\nfan_on_temp=65\r\n"
+    BACK = b"admin=1\r\nfan=interval\r\nfan_on_temp=60\r\n"
+
+    def setUp(self):
+        self.calls = []
+        self.model = FAN_MODEL
+        self.files = [self.TURNED, self.BACK]
+
+        def request(host, path, data=None, method="GET", **options):
+            self.calls.append((method, path, data))
+            return b"{}" if method == "POST" else self.ORIGINAL
+
+        def turn_fan(host, usages):
+            self.calls.append(("turn", usages))
+            turned = self.files.pop(0)
+            if isinstance(turned, Exception):
+                raise turned
+            return turned
+
+        for module, name, value in (
+                (testloop, "request", request),
+                (testloop, "status", lambda host: {"model": self.model}),
+                (checks, "turn_fan", turn_fan),
+                (checks, "menu_closed", lambda host: "the F12 menu was closed"),
+                (checks, "note", lambda text: None)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def turns(self):
+        """The keys of each turn, in their order."""
+        return [call[1] for call in self.calls if call[0] == "turn"]
+
+    def test_a_fan_board_turns_the_settings_one_step_and_back(self):
+        text = checks.cooling_text(PI)
+        self.assertEqual(text, "Cooling... on a %s set fan=continuous fan_on_temp=65 and fan=interval fan_on_temp=60 "
+                               "again" % FAN_MODEL)
+        default, turned = checks.Fan(checks.FAN_INTERVAL, 60), checks.Fan(checks.FAN_CONTINUOUS, 65)
+        self.assertEqual(self.turns(), [checks.keys_to_fan(default, turned), checks.keys_to_fan(turned, default)])
+        self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
+
+    def test_a_setting_the_file_does_not_say_fails_and_the_file_goes_back(self):
+        self.files = [self.BACK, self.BACK]
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.cooling_text(PI)
+        self.assertIn("rather than fan=continuous fan_on_temp=65", str(raised.exception))
+        self.assertIn("the F12 menu was closed", str(raised.exception))
+        self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
+
+    def test_a_step_that_fails_closes_the_menu_and_the_file_goes_back(self):
+        self.files = [testloop.TestLoopError("the F12 menu did not close")]
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.cooling_text(PI)
+        self.assertIn("did not close; the F12 menu was closed", str(raised.exception))
+        self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
+
+    def test_a_board_without_a_fan_connector_keeps_the_mode(self):
+        for model in (NO_FAN_MODEL, NO_FAN_LITE_MODEL):
+            self.model, self.files, self.calls = model, [self.ORIGINAL], []
+            with self.subTest(model=model):
+                self.assertEqual(checks.cooling_text(PI), "no Cooling... on a %s" % model)
+                self.assertEqual(self.turns(), [[testloop.USAGE_DOWN]])
+                self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
+
+    def test_a_board_without_a_fan_connector_whose_mode_turns_fails(self):
+        self.model, self.files = NO_FAN_MODEL, [self.TURNED]
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.cooling_text(PI)
+        self.assertIn("has no fan connector", str(raised.exception))
+        self.assertEqual(self.calls[-1], ("POST", checks.SETTINGS_ROUTE, self.ORIGINAL))
 
 
 class ToneKeysTest(unittest.TestCase):
@@ -617,10 +775,7 @@ class ToneLogTest(unittest.TestCase):
     def test_the_length_is_the_one_the_header_defines(self):
         self.assertGreater(checks.tone_seconds(), 0)
         with tempfile.TemporaryDirectory() as root:
-            header = os.path.join(root, checks.TONE_HEADER)
-            os.makedirs(os.path.dirname(header))
-            with open(header, "w", encoding="utf-8") as header_file:
-                header_file.write(TONE_LENGTH_DEFINITION % HEADER_TONE_SECONDS)
+            write_header(root, checks.TONE_HEADER, TONE_LENGTH_DEFINITION % HEADER_TONE_SECONDS)
             self.assertEqual(checks.tone_seconds(root), HEADER_TONE_SECONDS)
 
     def test_a_header_that_is_missing_or_defines_no_length_fails(self):
@@ -628,12 +783,45 @@ class ToneLogTest(unittest.TestCase):
             with self.assertRaises(checks.CheckFailed) as raised:
                 checks.tone_seconds(root)
             self.assertIn("could not be read", str(raised.exception))
-            header = os.path.join(root, checks.TONE_HEADER)
-            os.makedirs(os.path.dirname(header))
-            with open(header, "w", encoding="utf-8") as header_file:
-                header_file.write(log_text(OTHER_LINE))
+            write_header(root, checks.TONE_HEADER, log_text(OTHER_LINE))
             with self.assertRaises(checks.CheckFailed) as raised:
                 checks.tone_seconds(root)
+            self.assertIn("does not define", str(raised.exception))
+
+
+def write_header(root, header, text):
+    """Writes TEXT as HEADER under ROOT, its folders made first."""
+    path = os.path.join(root, header)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as header_file:
+        header_file.write(text)
+
+
+class HeaderNumberTest(unittest.TestCase):
+    """The numbers header_number() and power_off_answer_seconds() read from a tree's headers."""
+
+    def test_an_unsigned_and_a_double_are_read(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_header(root, checks.KIOSK_HEADER, KIOSK_DEFINITION % HEADER_BOOTED_AFTER_SECONDS)
+            write_header(root, checks.NEXT_SHUTDOWN_HEADER, SHUTDOWN_DEFINITION % HEADER_SHUTDOWN_SECONDS)
+            self.assertEqual(checks.header_number(checks.KIOSK_HEADER, checks.BOOTED_AFTER_NAME, root),
+                             HEADER_BOOTED_AFTER_SECONDS)
+            self.assertEqual(checks.header_number(checks.NEXT_SHUTDOWN_HEADER, checks.SHUTDOWN_WAIT_NAME, root),
+                             HEADER_SHUTDOWN_SECONDS)
+
+    def test_the_poweroff_wait_is_both_numbers_and_the_margin(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_header(root, checks.KIOSK_HEADER, KIOSK_DEFINITION % HEADER_BOOTED_AFTER_SECONDS)
+            write_header(root, checks.NEXT_SHUTDOWN_HEADER, SHUTDOWN_DEFINITION % HEADER_SHUTDOWN_SECONDS)
+            self.assertEqual(checks.power_off_answer_seconds(root), HEADER_BOOTED_AFTER_SECONDS
+                             + HEADER_SHUTDOWN_SECONDS + checks.POWER_OFF_ANSWER_MARGIN_SECONDS)
+
+    def test_a_name_that_only_begins_the_same_is_not_read(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_header(root, checks.KIOSK_HEADER, KIOSK_DEFINITION.replace(
+                checks.BOOTED_AFTER_NAME, checks.BOOTED_AFTER_NAME + "Max") % HEADER_BOOTED_AFTER_SECONDS)
+            with self.assertRaises(checks.CheckFailed) as raised:
+                checks.header_number(checks.KIOSK_HEADER, checks.BOOTED_AFTER_NAME, root)
             self.assertIn("does not define", str(raised.exception))
 
 
@@ -1462,6 +1650,249 @@ class SystemFetchCheckTest(unittest.TestCase):
         self.assertNotIn("system-fetch", checks.DEFAULT_CHECKS)
 
 
+# The disk of BOOTED_SYSTEM and a copy of the owner's in the File Viewer's tree of these tests, with their bytes.
+OWNER_DISK = "/Disks/nextstep-3.3.dd"
+OWNER_BACKUP = "/Disks/Backups/nextstep-3.3-owner.dd"
+# The test disk the held-restore check writes under FETCHED_SYSTEM's name, and the copy a backup of it makes.
+TEST_DISK = "/Disks/nextstep-2.2.dd"
+TEST_BACKUP_NAME = "nextstep-2.2-1.dd"
+TEST_BACKUP = "/Disks/Backups/" + TEST_BACKUP_NAME
+# The bytes of a test disk, as interface/admin-test/test_disk.hpp's kTestDiskBytes has them: `16` MiB.
+TEST_DISK_BYTES = 16 * 1024 * 1024
+
+
+def disks_tree(disks):
+    """An answer of checks.FILES_ROUTE that shows DISKS, a dict of a path with its bytes, in /Disks and its folder of
+    copies, as the File Viewer shows them."""
+    backups = [{"path": path, "bytes": size} for path, size in disks.items() if path.startswith("/Disks/Backups/")]
+    others = [{"path": path, "bytes": size} for path, size in disks.items() if not path.startswith("/Disks/Backups/")]
+    return {"entries": [{"path": "/Disks", "entries": others + [{"path": "/Disks/Backups", "entries": backups}]}]}
+
+
+class DisksShownTest(unittest.TestCase):
+    """The held-restore check's reading of the File Viewer's tree and its comparison of two readings."""
+
+    def test_every_disk_and_copy_is_shown_with_its_bytes(self):
+        shown = checks.disks_shown(disks_tree({OWNER_DISK: 10, OWNER_BACKUP: 5}))
+        self.assertEqual(shown, {OWNER_DISK: 10, OWNER_BACKUP: 5, "/Disks/Backups": None})
+
+    def test_only_a_new_copy_is_a_backup_since(self):
+        before = {OWNER_DISK: 10, OWNER_BACKUP: 5, "/Disks/Backups": None}
+        after = dict(before, **{TEST_DISK: TEST_DISK_BYTES, TEST_BACKUP: TEST_DISK_BYTES})
+        self.assertEqual(checks.backups_since(before, after), [TEST_BACKUP_NAME])
+        self.assertEqual(checks.backups_since(after, after), [])
+
+    def test_a_difference_names_what_came_went_and_changed(self):
+        before = {OWNER_DISK: 10, OWNER_BACKUP: 5}
+        self.assertEqual(checks.disks_difference(before, dict(before)), "")
+        after = {OWNER_DISK: 11, TEST_DISK: 1}
+        self.assertEqual(checks.disks_difference(before, after),
+                         "came %s; went %s; changed %s" % (TEST_DISK, OWNER_BACKUP, OWNER_DISK))
+
+    def test_a_copy_has_an_outcome_only_once_it_ended(self):
+        ended = {"do": checks.RESTORE_JOB, "system": FETCHED_SYSTEM, "finished_at": 2, "ok": True}
+        self.assertEqual(checks.copy_outcome(ended, checks.RESTORE_JOB, FETCHED_SYSTEM), ended)
+        self.assertIsNone(checks.copy_outcome(dict(ended, finished_at=None), checks.RESTORE_JOB, FETCHED_SYSTEM))
+        self.assertIsNone(checks.copy_outcome(ended, checks.BACKUP_JOB, FETCHED_SYSTEM))
+        self.assertIsNone(checks.copy_outcome(ended, checks.RESTORE_JOB, LARGER_SYSTEM))
+        self.assertIsNone(checks.copy_outcome(None, checks.RESTORE_JOB, FETCHED_SYSTEM))
+
+
+class StandInCopyAdmin:
+    """The admin's setup, copy routes, disk route, tree, log, previous.cfg and the test build's test disk, hold of the
+    card and removals as testloop.request() answers them, for the held-restore check. A copy ends at the second ask of
+    the setup after it was asked for: a restore during which the disk went into a drive fails with
+    checks.REASON_MACHINE_IS_RUNNING and logs checks.PLACE_HELD_LINE, unless PLACES_HELD is set, which plays the fault
+    of a restore that puts its copy over the held disk. HOLDS counts the holds of the card, and REQUESTS notes each
+    POST by its route, and MAKE_DISK_WAITS the timeout and answer seconds the test disk was asked with."""
+
+    def __init__(self):
+        """A Pi that boots BOOTED_SYSTEM, whose card lacks FETCHED_SYSTEM and holds one copy of the owner's."""
+        self.systems = [setup_system(BOOTED_SYSTEM, FETCHED_SIZE, here=True), setup_system(FETCHED_SYSTEM, FETCHED_SIZE)]
+        self.disks = {OWNER_DISK: 10, OWNER_BACKUP: 5}
+        self.config = EMULATOR_CONFIG
+        self.progress = None
+        self.asks_to_end = None
+        self.held = False
+        self.places_held = False
+        self.holds = 0
+        self.make_disk_waits = None
+        self.log = "banner\n"
+        self.requests = []
+
+    def here(self, identifier, here):
+        """Notes in SYSTEMS whether the disk of IDENTIFIER is on the card."""
+        self.systems = [dict(system, here=here) if system["identifier"] == identifier else system
+                        for system in self.systems]
+
+    def copy_started(self, job, identifier):
+        """Starts the copy JOB of IDENTIFIER, which ends at the second ask of the setup."""
+        self.progress = {"do": job, "system": identifier, "started_at": 1, "finished_at": None, "ok": None}
+        self.asks_to_end = 2
+        self.held = False
+        return json.dumps({"ok": True, "reason": checks.SETUP_ASKED}).encode()
+
+    def copy_ended(self):
+        """Ends the copy that runs: a backup writes TEST_BACKUP, and a restore fails where its disk went into a drive."""
+        refused = self.progress["do"] == checks.RESTORE_JOB and self.held and not self.places_held
+        if self.progress["do"] == checks.BACKUP_JOB:
+            self.disks[TEST_BACKUP] = TEST_DISK_BYTES
+        if refused:
+            self.log += checks.PLACE_HELD_LINE + "/disks/nextstep-2.2.dd\n"
+        self.progress = dict(self.progress, finished_at=2, ok=not refused,
+                             failed={"step": "place", "reason": checks.REASON_MACHINE_IS_RUNNING} if refused else None)
+
+    def setup(self):
+        """The answer of checks.SETUP_ROUTE, which ends the copy that runs at its second ask."""
+        if self.progress is not None and self.progress["finished_at"] is None:
+            self.asks_to_end -= 1
+            if self.asks_to_end == 0:
+                self.copy_ended()
+        return {"systems": self.systems, "default": BOOTED_SYSTEM, "emulator": "previous", "needs": 0, "room": 0,
+                "progress": self.progress, "capabilities": {"terminal": False, "setup": []}}
+
+    def removed(self, path, key, files, missing_reason):
+        """Removes the file of FILES whose name the query of PATH names under KEY, or refuses with MISSING_REASON."""
+        name = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)[key][0]
+        found = [file for file in files if file.endswith("/" + name)]
+        if not found:
+            raise testloop.Refused("POST", path, 404, json.dumps({"reason": missing_reason}))
+        del self.disks[found[0]]
+        return json.dumps({"ok": True}).encode()
+
+    def answer(self, host, path, data=None, method="GET", timeout=None, repeatable=None, answer_seconds=None):
+        """testloop.request(): the body PATH answers, raising testloop.Refused where the admin refuses."""
+        if method == "POST":
+            self.requests.append(path.split("?")[0])
+        if path == checks.EMULATOR_CONFIG_ROUTE:
+            if method == "POST":
+                self.config = data
+            return self.config
+        if path == checks.FILES_ROUTE:
+            return json.dumps(disks_tree(self.disks)).encode()
+        if path.startswith(checks.MAKE_DISK_ROUTE + "?"):
+            self.make_disk_waits = (timeout, answer_seconds)
+            self.disks[TEST_DISK] = TEST_DISK_BYTES
+            self.here(FETCHED_SYSTEM, True)
+            return json.dumps({"ok": True}).encode()
+        if path.startswith(checks.CARD_HOLD_ROUTE + "?"):
+            self.holds += 1
+            return json.dumps({"ok": True}).encode()
+        if path.startswith(checks.REMOVE_BACKUP_ROUTE + "?"):
+            return self.removed(path, checks.REMOVE_BACKUP_NAME_KEY, [file for file in self.disks
+                                                                        if file.startswith("/Disks/Backups/")],
+                                checks.REASON_NO_BACKUP)
+        if path.startswith(checks.REMOVE_SYSTEM_ROUTE + "?"):
+            if self.config == BOOTING_CONFIG:
+                raise testloop.Refused("POST", path, 409, json.dumps({"reason": "test.system-in-a-drive"}))
+            if TEST_DISK not in self.disks:
+                raise testloop.Refused("POST", path, 404, json.dumps({"reason": checks.REASON_NO_SYSTEM}))
+            del self.disks[TEST_DISK]
+            self.here(FETCHED_SYSTEM, False)
+            return json.dumps({"ok": True}).encode()
+        if path == checks.BOOT_DISK_ROUTE:
+            self.config = BOOTING_CONFIG
+            self.held = self.progress is not None and self.progress["finished_at"] is None
+            return json.dumps({"ok": True, "reason": checks.DISK_BOOTING}).encode()
+        if path == checks.BACKUP_ROUTE:
+            return self.copy_started(checks.BACKUP_JOB, json.loads(data)["system"])
+        if path == checks.RESTORE_ROUTE:
+            body = json.loads(data)
+            if body["backup"] != TEST_BACKUP_NAME:
+                raise testloop.Refused("POST", path, 404, json.dumps({"reason": "setup.no-such-backup"}))
+            return self.copy_started(checks.RESTORE_JOB, body["system"])
+        return json.dumps(self.setup()).encode()
+
+
+class HeldRestoreCheckTest(unittest.TestCase):
+    """The held-restore check copies a test disk, has a restore fail whose disk went into a drive, and puts the drive,
+    previous.cfg and the card back, also where a step fails. The admin is played by StandInCopyAdmin, and the
+    Workspace, the NeXT's power, the Pi's restart, the lease and the notes by stand-ins."""
+
+    def setUp(self):
+        self.admin = StandInCopyAdmin()
+        self.steps = []
+        for module, name, value in (
+                (testloop, "request", self.admin.answer),
+                (testloop, "status", lambda host: {"commit": PI_COMMIT}),
+                (testloop, "system_state", lambda host: {}),
+                (testloop, "restart", lambda host, commit: self.steps.append("restart %s" % commit)),
+                (testloop, "log_since_start", lambda host: self.admin.log),
+                (checks, "workspace_shown", lambda state: False),
+                (checks, "wait_for_workspace", lambda host, who: self.steps.append("workspace")),
+                (checks, "power_off", lambda host, who: self.steps.append("power off")),
+                (checks, "requests_taken", lambda host, who: self.steps.append("taken")),
+                (checks, "extend_lease", lambda host, who: None),
+                (checks, "lease_kept", lambda host, who: contextlib.nullcontext()),
+                (checks, "note", lambda text: None),
+                (time, "sleep", lambda seconds: None)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def assert_put_back(self):
+        """previous.cfg and the disks and copies are as the Pi had them before the check."""
+        self.assertEqual(self.admin.config, EMULATOR_CONFIG)
+        self.assertEqual(self.admin.disks, {OWNER_DISK: 10, OWNER_BACKUP: 5})
+        self.assertFalse(next(system for system in self.admin.systems
+                              if system["identifier"] == FETCHED_SYSTEM)["here"])
+
+    def test_a_restore_whose_disk_went_into_a_drive_fails_and_the_pi_is_put_back(self):
+        text = checks.check_held_restore(PI, SESSION)
+        self.assertIn("test disk nextstep-2.2 backed up as %s" % TEST_BACKUP_NAME, text)
+        self.assertIn("ended after 0.0 s with %s" % checks.REASON_MACHINE_IS_RUNNING, text)
+        self.assertIn("previous.cfg was written back and the Pi restarted to its Workspace", text)
+        self.assertIn("previous.cfg is as it was byte for byte; the disks and copies are as they were", text)
+        self.assertEqual(self.admin.holds, 1)
+        self.assertEqual(self.admin.make_disk_waits, (checks.MAKE_DISK_SECONDS, checks.MAKE_DISK_SECONDS))
+        self.assertEqual(self.admin.requests, [checks.MAKE_DISK_ROUTE, checks.BACKUP_ROUTE, checks.RESTORE_ROUTE,
+                                               checks.RESTORE_ROUTE, checks.CARD_HOLD_ROUTE, checks.BOOT_DISK_ROUTE,
+                                               checks.EMULATOR_CONFIG_ROUTE, checks.REMOVE_BACKUP_ROUTE,
+                                               checks.REMOVE_SYSTEM_ROUTE])
+        self.assertEqual(self.steps, ["workspace", "taken", "restart %s" % PI_COMMIT, "workspace", "workspace"])
+        self.assert_put_back()
+
+    def test_a_restore_that_puts_its_copy_over_the_held_disk_fails_the_check_and_the_pi_is_put_back(self):
+        self.admin.places_held = True
+        with unittest.mock.patch.object(checks, "saved_evidence", lambda host, name: "kept"):
+            with self.assertRaises(checks.EvidenceKept) as raised:
+                checks.check_held_restore(PI, SESSION)
+        self.assertIn("ended with ok True", str(raised.exception))
+        self.assertIn("kept", str(raised.exception))
+        self.assertIn("the disks and copies are as they were", str(raised.exception))
+        self.assert_put_back()
+
+    def test_a_drive_that_takes_the_disk_only_after_the_restore_fails_the_check(self):
+        answer = self.admin.answer
+
+        def late(host, path, data=None, method="GET", **keywords):
+            """The disk route answers only once the restore that runs has ended."""
+            if path == checks.BOOT_DISK_ROUTE:
+                while self.admin.progress["finished_at"] is None:
+                    self.admin.setup()
+            return answer(host, path, data, method, **keywords)
+
+        with unittest.mock.patch.object(testloop, "request", late), \
+                unittest.mock.patch.object(checks, "saved_evidence", lambda host, name: "kept"):
+            with self.assertRaises(checks.EvidenceKept) as raised:
+                checks.check_held_restore(PI, SESSION)
+        self.assertIn("the disk went into the drive only once the restore had ended", str(raised.exception))
+        self.assert_put_back()
+
+    def test_a_running_job_changes_nothing(self):
+        self.admin.progress = {"do": checks.BACKUP_JOB, "system": BOOTED_SYSTEM, "finished_at": None}
+        self.admin.asks_to_end = 100
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_held_restore(PI, SESSION)
+        self.assertIn("a job runs already", str(raised.exception))
+        self.assertEqual(self.admin.requests, [])
+
+    def test_it_runs_with_the_session_only_where_named(self):
+        self.assertIs(checks.SESSION_CHECKS["held-restore"], checks.check_held_restore)
+        self.assertIn("held-restore", checks.ALL_CHECKS)
+        self.assertNotIn("held-restore", checks.DEFAULT_CHECKS)
+
+
 class AdminPasswordKeysTest(unittest.TestCase):
     """The admin-password check goes from the F12 menu shown alone down to Administration..., opens it and tabs to New
     Password, types both entries, asks with Set Password... and answers yes with the button that is not Cancel."""
@@ -1717,6 +2148,249 @@ class AdminPasswordCheckTest(MenuWaits):
                     checks.check_admin_password(PI)
                 pressed.assert_not_called()
             self.assertEqual(self.password, ORIGINAL_PASSWORD)
+
+
+# The F12 menu's values MenuKeysTest turns: the Sound panel's Volume, a slider in the settings file, and the Machine
+# panel's Swap, a switch in previous.cfg (checks.MENU_VALUES).
+VOLUME = next(value for value in checks.MENU_VALUES if value.key == "volume")
+SWAP = next(value for value in checks.MENU_VALUES if value.key == "bSwapCmdAlt")
+# The settings file and previous.cfg as MenuKeysTest's stand-in Pi holds them before a turn, and the lines a turn
+# changes: the volume at its lowest end and one step up, Swap off and on, and the i860's thread, which Previous writes
+# as the Pi's cores say at every save of previous.cfg.
+SETTINGS_TEXT = b"scale=100\nvolume=0\n"
+VOLUME_LOWEST = b"volume=0"
+VOLUME_STEPPED = b"volume=10"
+CONFIG_TEXT = b"[Dimension]\nbI860Thread = FALSE\n\n[Keyboard]\nbSwapCmdAlt = FALSE\n"
+SWAP_OFF = b"bSwapCmdAlt = FALSE"
+SWAP_ON = b"bSwapCmdAlt = TRUE"
+I860_SINGLE = b"bI860Thread = FALSE"
+I860_THREAD = b"bI860Thread = TRUE"
+# A line of the settings file the Volume slider does not own, and what a wrong way back makes of it.
+SCALE_LINE = b"scale=100"
+SCALE_CHANGED = b"scale=90"
+
+
+class StandInMenuFiles:
+    """The settings file and previous.cfg of a Pi as testloop.request() reads and writes them, and the F12 menu's keys
+    as checks.turn_value() presses them. FILES holds each file's bytes by its route; a GET gives them, and a POST
+    writes them and is noted in POSTED. Each turn is noted in TURNS by its arrow and handed to TURN, which changes
+    FILES as the menu's save would, with the number of the turn. Each GET first gives the next of PARTS where a turn
+    left some, as a reading while Previous writes the file."""
+
+    def __init__(self, files, turn=None):
+        self.files = dict(files)
+        self.turn = turn
+        self.turns = []
+        self.posted = []
+        self.parts = []
+
+    def request(self, host, path, data=None, method="GET", timeout=None, repeatable=None):
+        """Answers one request for PATH on HOST."""
+        if method == "POST":
+            self.files[path] = bytes(data)
+            self.posted.append(path)
+            return b""
+        return self.parts.pop(0) if self.parts else self.files[path]
+
+    def turn_value(self, host, value, arrow):
+        """Turns VALUE by ARROW, None for a switch."""
+        self.turns.append(arrow)
+        self.turn(self, value, arrow, len(self.turns))
+
+    def change(self, route, old, new):
+        """Replaces OLD by NEW in the file at ROUTE."""
+        self.files[route] = self.files[route].replace(old, new)
+
+
+def slider_turn(files, value, arrow, number):
+    """The Volume slider at its lowest end: Up changes nothing, Down steps it up, and Up after that steps it back."""
+    if arrow == testloop.USAGE_DOWN:
+        files.change(checks.SETTINGS_ROUTE, VOLUME_LOWEST, VOLUME_STEPPED)
+    elif VOLUME_STEPPED in files.files[checks.SETTINGS_ROUTE]:
+        files.change(checks.SETTINGS_ROUTE, VOLUME_STEPPED, VOLUME_LOWEST)
+
+
+def switch_turn(files, value, arrow, number):
+    """The Swap switch turned over at each turn, with the i860's thread written as the Pi's cores say at each save."""
+    text = files.files[checks.EMULATOR_CONFIG_ROUTE]
+    files.change(checks.EMULATOR_CONFIG_ROUTE, *((SWAP_OFF, SWAP_ON) if SWAP_OFF in text else (SWAP_ON, SWAP_OFF)))
+    files.change(checks.EMULATOR_CONFIG_ROUTE, I860_SINGLE, I860_THREAD)
+
+
+class MenuKeysTest(unittest.TestCase):
+    """The menu-keys check reads its files by section and key, turns each value with the keys and back, and puts both
+    files back after it, also where a step failed."""
+
+    def setUp(self):
+        for name, value in (("SAVE_WAIT_SECONDS", QUICK_SECONDS), ("SAVE_POLL_SECONDS", QUICK_POLL_SECONDS)):
+            quick = unittest.mock.patch.object(checks, name, value)
+            quick.start()
+            self.addCleanup(quick.stop)
+
+    def stand_in(self, turn=None):
+        """A StandInMenuFiles holding SETTINGS_TEXT and CONFIG_TEXT whose turns TURN makes, which answers
+        testloop.request() and checks.turn_value() for the rest of the test."""
+        files = StandInMenuFiles({checks.SETTINGS_ROUTE: SETTINGS_TEXT, checks.EMULATOR_CONFIG_ROUTE: CONFIG_TEXT},
+                                 turn)
+        for module, name, stand_in in ((testloop, "request", files.request), (checks, "turn_value", files.turn_value)):
+            patched = unittest.mock.patch.object(module, name, stand_in)
+            patched.start()
+            self.addCleanup(patched.stop)
+        return files
+
+    def test_the_files_are_read_by_section_and_key(self):
+        text = b"top = 1\n[Floppy]\nbWriteProtected0 = TRUE\nno value here\n[Keyboard]\nbSwapCmdAlt=FALSE\n" \
+               b"bSwapCmdAlt = TRUE\n"
+        self.assertEqual(checks.file_values(text), {(None, "top"): "1", ("Floppy", "bWriteProtected0"): "TRUE",
+                                                    ("Keyboard", "bSwapCmdAlt"): "TRUE"})
+        self.assertEqual(checks.value_name("Floppy", "bWriteProtected0"), "[Floppy] bWriteProtected0")
+        self.assertEqual(checks.value_name(None, "volume"), "volume")
+
+    def test_a_shifted_key_is_pressed_with_shift_held(self):
+        with unittest.mock.patch.object(testloop, "key") as pressed, \
+                unittest.mock.patch.object(testloop, "key_with_shift") as shifted:
+            checks.press_keys(PI, [testloop.USAGE_DOWN, checks.SHIFT_TAB, testloop.USAGE_SPACE])
+        self.assertEqual([call.args[1] for call in pressed.call_args_list], [testloop.USAGE_DOWN, testloop.USAGE_SPACE])
+        self.assertEqual([call.args[1] for call in shifted.call_args_list], [testloop.USAGE_TAB])
+
+    def test_an_entry_opens_with_the_downs_that_light_it_and_return(self):
+        self.assertEqual(testloop.keys_to_open(testloop.ENTRY_SOUND),
+                         [testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_SOUND) + [testloop.USAGE_RETURN])
+
+    def test_a_slider_at_its_end_is_stepped_the_other_way_and_back(self):
+        files = self.stand_in(slider_turn)
+        self.assertEqual(checks.check_value(PI, VOLUME), "Sound: volume 0 to 10 and back")
+        self.assertEqual(files.turns, [testloop.USAGE_UP, testloop.USAGE_DOWN, testloop.USAGE_UP])
+        self.assertEqual(files.files[checks.SETTINGS_ROUTE], SETTINGS_TEXT)
+
+    def test_a_switch_is_turned_twice_and_what_the_save_also_wrote_is_named(self):
+        files = self.stand_in(switch_turn)
+        self.assertEqual(checks.check_value(PI, SWAP), "Machine: [Keyboard] bSwapCmdAlt FALSE to TRUE and back, "
+                                                       "the save also wrote [Dimension] bI860Thread")
+        self.assertEqual(files.turns, [None, None])
+
+    def test_a_key_the_file_did_not_hold_is_named_unset_with_the_value_it_came_back_to(self):
+        # As on next5, whose settings file held no timezone before the check (2026-11-26).
+        def turn(files, value, arrow, number):
+            files.files[checks.SETTINGS_ROUTE] = SETTINGS_TEXT + (b"timezone=-60\n" if number == 1 else b"timezone=0\n")
+        self.stand_in(turn)
+        timezone = next(value for value in checks.MENU_VALUES if value.key == "timezone")
+        self.assertEqual(checks.check_value(PI, timezone), "Network: timezone unset to -60 and back to 0")
+
+    def test_a_reading_of_part_of_the_file_is_not_taken(self):
+        # As on next4, where a reading while Previous wrote previous.cfg held its first lines only.
+        def turn(files, value, arrow, number):
+            switch_turn(files, value, arrow, number)
+            files.parts.append(CONFIG_TEXT[:len(CONFIG_TEXT) // 2])
+        self.stand_in(turn)
+        self.assertEqual(checks.check_value(PI, SWAP), "Machine: [Keyboard] bSwapCmdAlt FALSE to TRUE and back, "
+                                                       "the save also wrote [Dimension] bI860Thread")
+
+    def test_a_value_the_keys_do_not_change_fails(self):
+        self.stand_in(lambda files, value, arrow, number: None)
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_value(PI, VOLUME)
+        self.assertIn("left volume at 0", str(raised.exception))
+
+    def test_a_way_back_that_changes_another_key_fails(self):
+        def turn(files, value, arrow, number):
+            slider_turn(files, value, arrow, number)
+            if number == 3:
+                files.change(checks.SETTINGS_ROUTE, SCALE_LINE, SCALE_CHANGED)
+        self.stand_in(turn)
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_value(PI, VOLUME)
+        self.assertIn("also changed scale", str(raised.exception))
+
+    def test_a_way_back_to_another_value_fails(self):
+        def turn(files, value, arrow, number):
+            if arrow == testloop.USAGE_DOWN:
+                files.change(checks.SETTINGS_ROUTE, VOLUME_LOWEST, VOLUME_STEPPED)
+            elif number == 3:
+                files.change(checks.SETTINGS_ROUTE, VOLUME_STEPPED, b"volume=20")
+        self.stand_in(turn)
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_value(PI, VOLUME)
+        self.assertIn("from 0 to 10, and the way back to 20", str(raised.exception))
+
+    def test_write_protection_is_seen_in_the_picture_where_the_floppy_drive_is_not_connected(self):
+        # As on next5 and next500, whose previous.cfg says bDriveConnected0 = FALSE (2026-11-26).
+        floppy = next(value for value in checks.MENU_VALUES if value.kept_with is not None)
+        with unittest.mock.patch.object(checks, "check_value", return_value="file") as by_file, \
+                unittest.mock.patch.object(checks, "check_switch_shows", return_value="picture") as by_picture:
+            self.assertEqual(checks.check_menu_value(PI, floppy, {checks.FLOPPY_CONNECTED: "FALSE"}), "picture")
+            self.assertEqual(checks.check_menu_value(PI, floppy, {}), "picture")
+            self.assertEqual(checks.check_menu_value(PI, floppy, {checks.FLOPPY_CONNECTED: checks.CONFIG_TRUE}), "file")
+            self.assertEqual(checks.check_menu_value(PI, SWAP, {}), "file")
+        by_picture.assert_called_with(PI, floppy)
+        by_file.assert_called_with(PI, SWAP)
+
+    def switch_in_picture(self, shots):
+        """checks.check_switch_shows() on the floppy's MenuValue, with SHOTS as the screenshots in turn and the menu's
+        opening, keys and closing stood in. Returns its result and the keys pressed one by one."""
+        floppy = next(value for value in checks.MENU_VALUES if value.kept_with is not None)
+        with unittest.mock.patch.object(testloop, "screenshot", side_effect=shots), \
+                unittest.mock.patch.object(testloop, "key") as pressed, \
+                unittest.mock.patch.object(checks, "open_menu_alone"), \
+                unittest.mock.patch.object(checks, "press_keys"), \
+                unittest.mock.patch.object(checks, "close_menu"):
+            result = checks.check_switch_shows(PI, floppy)
+        return result, [call.args[1] for call in pressed.call_args_list]
+
+    def test_a_switch_turns_on_and_off_in_the_picture(self):
+        result, pressed = self.switch_in_picture([b"off", b"off", b"on", b"off", b"off"])
+        self.assertEqual(pressed, [testloop.USAGE_SPACE, testloop.USAGE_SPACE])
+        self.assertEqual(result, "Disks: [Floppy] bWriteProtected0 turned on and off in the picture, as "
+                                 "[Floppy] bDriveConnected0 is not TRUE")
+
+    def test_a_switch_that_does_not_turn_back_in_the_picture_fails(self):
+        with self.assertRaisesRegex(checks.CheckFailed, "did not turn back in the picture"):
+            self.switch_in_picture([b"off", b"off", b"on", b"on", b"on"])
+
+    def test_a_file_is_written_back_only_where_it_differs(self):
+        files = self.stand_in()
+        self.assertEqual(checks.file_put_back(PI, checks.SETTINGS_ROUTE, SETTINGS_TEXT, checks.SETTINGS_NAME),
+                         ("previously.cfg is as it was", True))
+        files.change(checks.EMULATOR_CONFIG_ROUTE, I860_SINGLE, I860_THREAD)
+        self.assertEqual(checks.file_put_back(PI, checks.EMULATOR_CONFIG_ROUTE, CONFIG_TEXT,
+                                              checks.EMULATOR_CONFIG_NAME), ("previous.cfg was written back", True))
+        self.assertEqual(files.posted, [checks.EMULATOR_CONFIG_ROUTE])
+        self.assertEqual(files.files[checks.EMULATOR_CONFIG_ROUTE], CONFIG_TEXT)
+
+    def test_the_files_are_put_back_where_a_step_fails(self):
+        files = self.stand_in()
+        originals = dict(files.files)
+
+        def failing(host, value, config):
+            files.change(checks.EMULATOR_CONFIG_ROUTE, I860_SINGLE, I860_THREAD)
+            raise checks.CheckFailed("the Disks panel's keys left the floppy")
+        with unittest.mock.patch.object(checks, "require_nextstep_without_menu"), \
+                unittest.mock.patch.object(testloop, "status", return_value={}), \
+                unittest.mock.patch.object(testloop, "system_state", return_value=next_state()), \
+                unittest.mock.patch.object(checks, "menu_closed", return_value=MENU_CLOSED), \
+                unittest.mock.patch.object(checks, "check_menu_value", failing), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_menu_keys(PI)
+        self.assertEqual(str(raised.exception), "the Disks panel's keys left the floppy; %s; previously.cfg is as it "
+                                                "was, previous.cfg was written back" % MENU_CLOSED)
+        self.assertEqual(files.files, originals)
+
+    def test_a_fault_of_the_check_puts_the_files_back_and_is_raised_as_it_is(self):
+        files = self.stand_in()
+
+        def faulty(host, value, config):
+            files.change(checks.SETTINGS_ROUTE, VOLUME_LOWEST, VOLUME_STEPPED)
+            raise KeyError(CHECK_FAULT)
+        with unittest.mock.patch.object(checks, "require_nextstep_without_menu"), \
+                unittest.mock.patch.object(testloop, "status", return_value={}), \
+                unittest.mock.patch.object(testloop, "system_state", return_value=next_state()), \
+                unittest.mock.patch.object(checks, "menu_closed", return_value=MENU_CLOSED) as closed, \
+                unittest.mock.patch.object(checks, "check_menu_value", faulty), \
+                self.assertRaises(KeyError):
+            checks.check_menu_keys(PI)
+        closed.assert_called_once()
+        self.assertEqual(files.posted, [checks.SETTINGS_ROUTE])
+        self.assertEqual(files.files[checks.SETTINGS_ROUTE], SETTINGS_TEXT)
 
 
 class SchedulerTest(QuickWaits):
@@ -2011,6 +2685,572 @@ class PowerOffTest(QuickWaits):
     def test_a_next_that_still_runs_after_return_fails_at_the_deadline(self):
         self.stand_ins(WORKSPACE, [([POWER_PANEL], STREAM_HOLDS), ([POWER_PANEL, next_state()], STREAM_HOLDS)])
         self.assertIn("did not switch itself off after Return within", self.failure())
+
+
+# The boots a stand-in Pi of PowerOffCheckTest names in its status: before the poweroff request, and after its power
+# was restored.
+BOOT_BEFORE_POWER_OFF = "boot-before"
+BOOT_AFTER_POWER_OFF = "boot-after"
+# The answer the admin gives the poweroff request once NeXTSTEP has gone (EmulatorRoutes::AnswerJob() in
+# interface/admin-emulator/emulator_routes.cpp).
+POWER_OFF_ANSWER = {checks.OK_MEMBER: True, checks.REASON_MEMBER: checks.POWER_OFF_REASON,
+                    checks.ACTION_MEMBER: checks.POWER_OFF_ACTION, checks.RUNNING_MEMBER: False}
+# The status answers a stand-in Pi gives after the poweroff answer before it goes silent: `2`.
+ANSWERS_BEFORE_SILENCE = 2
+# The silent asks after which a stand-in Pi that restarts rather than switches off answers again: `3`.
+SILENT_ASKS_BEFORE_RESTART = 3
+# What PowerOffCheckTest's stand-ins note among the steps: the wait for the Workspace and a read of the log.
+WORKSPACE_WAIT = "workspace"
+LOG_READ_STEP = "log"
+# The server's lines as it acts on a power request (interface/admin-frame/server.hpp).
+POWER_CAUSES = checks.reboot_response.server_lines()
+
+
+def logged(source, text):
+    """A line of Circle's log by SOURCE, as CLogger::WriteV() writes it with a timer."""
+    return "00:00:41.20 %s: %s" % (source, text)
+
+
+# Lines of the Pi's log around a poweroff request: a start, the admin's line for the request, the server's line that
+# the client took the answer and closed its end, the kernel's line before it switches the Pi off, and its line before
+# a restart.
+POWER_START = logged("logger", "Circle 50.0.1 started on Raspberry Pi 4 Model B 4GB")
+POWER_REQUEST = logged("admin", "192.0.2.1 POST %s 200 board.on-its-way" % checks.POWER_OFF_ROUTE)
+POWER_CLOSED = logged("admin", POWER_CAUSES[checks.reboot_response.CLOSED_CONSTANT])
+POWERING_OFF = logged("prvsly", checks.POWERING_OFF_MESSAGE)
+REBOOTING = logged("prvsly", checks.reboot_response.RESET_MESSAGE)
+# The log of a poweroff whose answer the client took before the Pi switched off.
+POWER_OFF_IN_ORDER = [POWER_START, POWER_REQUEST, POWER_CLOSED, POWERING_OFF, POWER_START]
+
+
+class StandInPowerPi:
+    """A Pi as the poweroff check meets it: the structured state says its Workspace shows, its status names
+    BOOT_BEFORE_POWER_OFF, and the poweroff request gets ANSWER. Its status then answers ANSWERS_BEFORE_SILENCE times
+    and goes silent. A Pi that RESTARTS answers again with BOOT_AFTER_POWER_OFF after SILENT_ASKS_BEFORE_RESTART
+    silent asks; any other answers with RESTORED_BOOT only once the check asked for its power to be restored by hand
+    (checks.note() with POWER_RESTORE_REQUEST_FORMAT), and stays silent for RESTORED_BOOT None. Its log is LOG's lines.
+    STEPS lists the routes asked, the reads of the log and the wait for the Workspace in order, RESTORE_ASKED whether
+    the hand step was asked for, and ANSWER_SECONDS how long the poweroff request was given for its answer, None before
+    it."""
+
+    def __init__(self, answer=None, restarts=False, restored_boot=BOOT_AFTER_POWER_OFF, log=None, state=None):
+        self.answer = POWER_OFF_ANSWER if answer is None else answer
+        self.restarts = restarts
+        self.restored_boot = restored_boot
+        self.log = POWER_OFF_IN_ORDER if log is None else log
+        self.state = WORKSPACE if state is None else state
+        self.steps = []
+        self.restore_asked = False
+        self.status_asks = 0
+        self.silent_asks = 0
+        self.answer_seconds = None
+
+    def request(self, host, path, data=None, method="GET", timeout=None, repeatable=None, answer_seconds=None):
+        """testloop.request(): the structured state, the status and the poweroff answer."""
+        self.steps.append(path)
+        if path == testloop.SYSTEM_STATE_ROUTE:
+            return json.dumps(self.state).encode("utf-8")
+        if path == testloop.STATUS_ROUTE:
+            return json.dumps({checks.BOOT_MEMBER: BOOT_BEFORE_POWER_OFF}).encode("utf-8")
+        if path == checks.POWER_OFF_ROUTE:
+            self.answer_seconds = answer_seconds
+            return json.dumps(self.answer).encode("utf-8")
+        raise AssertionError("an unexpected request for %s" % path)
+
+    def status_once(self, host):
+        """testloop.status_once(): the old boot ANSWERS_BEFORE_SILENCE times, then None until the Pi comes back."""
+        self.status_asks += 1
+        if self.status_asks <= ANSWERS_BEFORE_SILENCE:
+            return {checks.BOOT_MEMBER: BOOT_BEFORE_POWER_OFF}
+        self.silent_asks += 1
+        if self.restarts and self.silent_asks > SILENT_ASKS_BEFORE_RESTART:
+            return {checks.BOOT_MEMBER: BOOT_AFTER_POWER_OFF}
+        if self.restore_asked and self.restored_boot is not None:
+            return {checks.BOOT_MEMBER: self.restored_boot}
+        return None
+
+    def note(self, text):
+        """checks.note(): marks the hand step as asked where TEXT asks for it."""
+        if text == checks.POWER_RESTORE_REQUEST_FORMAT % PI:
+            self.restore_asked = True
+
+    def read_log(self, host):
+        """testloop.read_log(): the lines of LOG."""
+        self.steps.append(LOG_READ_STEP)
+        return "\n".join(self.log) + "\n"
+
+    def wait_for_workspace(self, host, who):
+        """checks.wait_for_workspace(): noted among the steps."""
+        self.steps.append(WORKSPACE_WAIT)
+
+
+class PowerOffCheckTest(QuickWaits):
+    """The poweroff check against a StandInPowerPi, with its waits shortened to QUICK_SECONDS."""
+
+    def setUp(self):
+        super().setUp()
+        for name in ("POWER_OFF_SILENCE_WAIT_SECONDS", "POWER_OFF_SILENT_SECONDS", "POWER_RESTORE_WAIT_SECONDS"):
+            quick = unittest.mock.patch.object(checks, name, QUICK_SECONDS)
+            quick.start()
+            self.addCleanup(quick.stop)
+
+    def run_check(self, pi):
+        """check_poweroff() on PI, a StandInPowerPi, for SESSION; returns its line."""
+        with contextlib.ExitStack() as stack:
+            for module, name in ((testloop, "request"), (testloop, "status_once"), (testloop, "read_log"),
+                                 (checks, "note"), (checks, "wait_for_workspace")):
+                stack.enter_context(unittest.mock.patch.object(module, name, getattr(pi, name)))
+            stack.enter_context(unittest.mock.patch.object(testloop, "system_state",
+                                                           lambda host: json.loads(pi.request(
+                                                               host, testloop.SYSTEM_STATE_ROUTE))))
+            stack.enter_context(unittest.mock.patch.object(testloop, "status",
+                                                           lambda host: json.loads(pi.request(
+                                                               host, testloop.STATUS_ROUTE))))
+            return checks.check_poweroff(PI, SESSION)
+
+    def failure(self, pi):
+        """The message check_poweroff() fails with on PI."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.run_check(pi)
+        return str(raised.exception)
+
+    def test_a_pi_that_switches_off_and_is_switched_on_by_hand_holds(self):
+        pi = StandInPowerPi()
+        line = self.run_check(pi)
+        self.assertIn("power restored by hand", line)
+        self.assertTrue(pi.restore_asked)
+        self.assertEqual(pi.steps, [testloop.SYSTEM_STATE_ROUTE, testloop.STATUS_ROUTE, checks.POWER_OFF_ROUTE,
+                                    LOG_READ_STEP, WORKSPACE_WAIT])
+
+    def test_the_answer_may_take_the_kiosks_wait_for_a_young_next_and_the_shutdown(self):
+        pi = StandInPowerPi()
+        self.run_check(pi)
+        booted_after = checks.header_number(checks.KIOSK_HEADER, checks.BOOTED_AFTER_NAME)
+        shutdown = checks.header_number(checks.NEXT_SHUTDOWN_HEADER, checks.SHUTDOWN_WAIT_NAME)
+        self.assertGreater(pi.answer_seconds, booted_after + shutdown)
+
+    def test_no_request_is_sent_without_the_workspace(self):
+        pi = StandInPowerPi(state=POWER_PANEL)
+        self.assertEqual(self.failure(pi), "the Workspace is not on the screen")
+        self.assertEqual(pi.steps, [testloop.SYSTEM_STATE_ROUTE])
+
+    def test_an_answer_that_does_not_say_the_pi_switches_off_fails_before_any_wait(self):
+        pi = StandInPowerPi(answer=dict(POWER_OFF_ANSWER, **{checks.RUNNING_MEMBER: True}))
+        self.assertIn("does not say the Pi switches off", self.failure(pi))
+        self.assertEqual(pi.status_asks, 0)
+
+    def test_a_pi_that_restarts_rather_than_switching_off_fails_without_the_hand_step(self):
+        pi = StandInPowerPi(restarts=True)
+        self.assertIn("did not stay off", self.failure(pi))
+        self.assertFalse(pi.restore_asked)
+
+    def test_a_pi_whose_power_is_not_restored_fails_at_the_deadline(self):
+        pi = StandInPowerPi(restored_boot=None)
+        self.assertIn("its power was not restored", self.failure(pi))
+        self.assertNotIn(LOG_READ_STEP, pi.steps)
+
+    def test_a_pi_that_comes_back_with_its_old_boot_fails(self):
+        pi = StandInPowerPi(restored_boot=BOOT_BEFORE_POWER_OFF)
+        self.assertIn("the boot it had before", self.failure(pi))
+
+    def test_a_log_without_the_answer_taken_before_powering_off_fails(self):
+        for log in ([POWER_START, POWER_REQUEST, POWERING_OFF, POWER_CLOSED, POWER_START],
+                    [POWER_START, POWER_REQUEST, POWER_CLOSED, REBOOTING, POWER_START],
+                    [POWER_START, POWER_START]):
+            with self.subTest(log=log):
+                pi = StandInPowerPi(log=log)
+                self.assertIn("does not show the answer taken before", self.failure(pi))
+                self.assertNotIn(WORKSPACE_WAIT, pi.steps)
+
+
+class AcceptedPowerOffTest(unittest.TestCase):
+    """The answers accepted_power_off() takes as the Pi switching off."""
+
+    def test_the_answer_once_nextstep_has_gone(self):
+        self.assertTrue(checks.accepted_power_off(json.dumps(POWER_OFF_ANSWER).encode("utf-8")))
+
+    def test_another_state_reason_or_action_is_not_taken(self):
+        for change in ({checks.OK_MEMBER: False}, {checks.REASON_MEMBER: "guest.still-shutting-down"},
+                       {checks.ACTION_MEMBER: "reboot"}, {checks.RUNNING_MEMBER: True}):
+            with self.subTest(change=change):
+                self.assertFalse(checks.accepted_power_off(json.dumps(dict(POWER_OFF_ANSWER, **change)).encode()))
+        for body in (b"not json", b"[]"):
+            with self.subTest(body=body):
+                self.assertFalse(checks.accepted_power_off(body))
+
+
+# The count a stand-in Pi of StartGuardCheckTest's limit leaves the admin off at, and the seconds its boot with the
+# admin off runs: `2` and `0`, so a stand-in's silence of any length is long enough.
+GUARD_LIMIT = 2
+GUARD_PROOF_SECONDS = 0
+# What StartGuardCheckTest's stand-ins note among the steps besides the routes: a wait for a new boot.
+NEW_BOOT_WAIT = "new boot"
+# The silent asks a stand-in Pi of StartGuardCheckTest answers None to in its boot with the admin off: `3`.
+OFF_BOOT_SILENT_ASKS = 3
+# A start's banner (testloop.START_BANNER_MARK) in a stand-in Pi's log.
+GUARD_BANNER = logged("prvsly", "Previously 0.9.0 (abc1234, test build)")
+# What the start-guard check looks for in a boot with the admin left off after GUARD_LIMIT starts, in order, and the
+# lines that boot logs, which hold them.
+OFF_BOOT_TEXTS = [checks.ADMIN_LEFT_OFF_FORMAT % GUARD_LIMIT, checks.OFF_BOOT_CLEARED_FORMAT % GUARD_PROOF_SECONDS,
+                  checks.OFF_BOOT_RESTART_LINE]
+OFF_BOOT_LINES = [logged("admin", OFF_BOOT_TEXTS[0] + "; it starts again at the next boot"),
+                  logged("admin", OFF_BOOT_TEXTS[1] + ": it starts again at the next boot"),
+                  logged("admin", OFF_BOOT_TEXTS[2])]
+
+
+def guard_log(off_boot_lines):
+    """A Pi's log of a boot with the admin off whose lines are OFF_BOOT_LINES, between the banners of the boot before it
+    and the boot after it, as one text with a line end after every line."""
+    return "\n".join([GUARD_BANNER, logged("admin", "HTTP admin listening on port 8810"), GUARD_BANNER]
+                     + off_boot_lines + [GUARD_BANNER]) + "\n"
+
+
+class StandInGuardPi:
+    """A Pi as the start-guard check meets it: the structured state says STATE, its status names the boot it runs, and
+    the restart that keeps the count answers COUNTS in turn, each restart one boot further. Once it answered a count at
+    GUARD_LIMIT or above, its status answers None OFF_BOOT_SILENT_ASKS times and then the boot after the off boot,
+    AFTER_OFF_BOOT, which stays None for none. Its current log is LOG and its older log OLDER. STEPS lists the routes
+    asked and the waits in order."""
+
+    def __init__(self, counts=(0, 1, 2), state=None, log=None, older="", after_off_boot="boot-after-off"):
+        self.counts = list(counts)
+        self.state = WORKSPACE if state is None else state
+        self.log = guard_log(OFF_BOOT_LINES) if log is None else log
+        self.older = older
+        self.after_off_boot = after_off_boot
+        self.boot = 0
+        self.off = False
+        self.silent_asks = 0
+        self.steps = []
+
+    def request(self, host, path, data=None, method="GET", timeout=None, repeatable=None, answer_seconds=None):
+        """testloop.request(): the structured state, the status, and the next count of COUNTS for the restart."""
+        self.steps.append(path)
+        if path == testloop.SYSTEM_STATE_ROUTE:
+            return json.dumps(self.state).encode("utf-8")
+        if path == testloop.STATUS_ROUTE:
+            return json.dumps({checks.BOOT_MEMBER: "boot-%d" % self.boot}).encode("utf-8")
+        if path == checks.KEEPING_STARTS_ROUTE:
+            if repeatable is not False:
+                raise AssertionError("the restart that keeps the count is sent as repeatable")
+            starts = self.counts.pop(0)
+            self.off = isinstance(starts, int) and starts >= GUARD_LIMIT
+            return json.dumps({checks.STARTS_MEMBER: starts}).encode("utf-8")
+        raise AssertionError("an unexpected request for %s" % path)
+
+    def wait_for_new_boot(self, host, boot_before):
+        """testloop.wait_for_new_boot(): the Pi's next boot, noted among the steps."""
+        if boot_before != "boot-%d" % self.boot:
+            raise AssertionError("the wait for a new boot names %s, not the boot before the restart" % boot_before)
+        self.steps.append(NEW_BOOT_WAIT)
+        self.boot += 1
+
+    def status_once(self, host):
+        """testloop.status_once(): None for OFF_BOOT_SILENT_ASKS asks of the off boot, then AFTER_OFF_BOOT."""
+        if not self.off:
+            raise AssertionError("the status is asked once at a time before the boot with the admin off")
+        self.silent_asks += 1
+        if self.silent_asks <= OFF_BOOT_SILENT_ASKS or self.after_off_boot is None:
+            return None
+        return {checks.BOOT_MEMBER: self.after_off_boot}
+
+    def read_log(self, host):
+        """testloop.read_log(): LOG."""
+        self.steps.append(LOG_READ_STEP)
+        return self.log
+
+    def read_older_log(self, host):
+        """testloop.read_older_log(): OLDER."""
+        return self.older
+
+    def wait_for_workspace(self, host, who):
+        """checks.wait_for_workspace(): noted among the steps."""
+        self.steps.append(WORKSPACE_WAIT)
+
+
+class StartGuardCheckTest(QuickWaits):
+    """The start-guard check against a StandInGuardPi, with its limit GUARD_LIMIT, its off boot GUARD_PROOF_SECONDS
+    long, and its wait for the off boot shortened to QUICK_SECONDS."""
+
+    def setUp(self):
+        super().setUp()
+        for module, name, value in ((checks, "start_guard_numbers", lambda: (GUARD_LIMIT, GUARD_PROOF_SECONDS)),
+                                    (checks, "power_off_answer_seconds", lambda: 0),
+                                    (testloop, "RESTART_WAIT_SECONDS", QUICK_SECONDS)):
+            quick = unittest.mock.patch.object(module, name, value)
+            quick.start()
+            self.addCleanup(quick.stop)
+
+    def run_check(self, pi):
+        """check_start_guard() on PI, a StandInGuardPi, for SESSION; returns its line."""
+        with contextlib.ExitStack() as stack:
+            for module, name in ((testloop, "request"), (testloop, "status_once"), (testloop, "read_log"),
+                                 (testloop, "read_older_log"), (testloop, "wait_for_new_boot"),
+                                 (checks, "wait_for_workspace")):
+                stack.enter_context(unittest.mock.patch.object(module, name, getattr(pi, name)))
+            stack.enter_context(unittest.mock.patch.object(testloop, "system_state",
+                                                           lambda host: json.loads(pi.request(
+                                                               host, testloop.SYSTEM_STATE_ROUTE))))
+            stack.enter_context(unittest.mock.patch.object(testloop, "status",
+                                                           lambda host: json.loads(pi.request(
+                                                               host, testloop.STATUS_ROUTE))))
+            return checks.check_start_guard(PI, SESSION)
+
+    def failure(self, pi):
+        """The message check_start_guard() fails with on PI."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.run_check(pi)
+        return str(raised.exception)
+
+    def test_counts_up_to_the_limit_then_an_off_boot_then_the_workspace_hold(self):
+        pi = StandInGuardPi()
+        line = self.run_check(pi)
+        self.assertIn("the count kept at 0, 1, 2 through 3 restarts", line)
+        self.assertIn("left off after 2 starts", line)
+        restart = [testloop.STATUS_ROUTE, checks.KEEPING_STARTS_ROUTE]
+        self.assertEqual(pi.steps, [testloop.SYSTEM_STATE_ROUTE] + restart + [NEW_BOOT_WAIT, WORKSPACE_WAIT]
+                         + restart + [NEW_BOOT_WAIT, WORKSPACE_WAIT] + restart + [LOG_READ_STEP, WORKSPACE_WAIT])
+
+    def test_a_pi_whose_count_starts_at_one_needs_one_restart_less(self):
+        line = self.run_check(StandInGuardPi(counts=(1, 2)))
+        self.assertIn("the count kept at 1, 2 through 2 restarts", line)
+
+    def test_no_restart_is_asked_for_without_the_workspace(self):
+        pi = StandInGuardPi(state=POWER_PANEL)
+        self.assertEqual(self.failure(pi), "the Workspace is not on the screen")
+        self.assertEqual(pi.steps, [testloop.SYSTEM_STATE_ROUTE])
+
+    def test_a_count_that_went_back_to_none_before_a_restart_fails_at_once(self):
+        pi = StandInGuardPi(counts=(0, 1, 1))
+        self.assertIn("was 1 at the boot after a restart that kept 1, not 2", self.failure(pi))
+        self.assertEqual(pi.steps.count(checks.KEEPING_STARTS_ROUTE), 3)
+        self.assertEqual(pi.silent_asks, 0)
+
+    def test_an_answer_without_a_count_fails(self):
+        pi = StandInGuardPi(counts=("two",))
+        self.assertIn("answered no count", self.failure(pi))
+
+    def test_a_pi_that_answers_again_too_soon_fails(self):
+        pi = StandInGuardPi()
+        with unittest.mock.patch.object(checks, "start_guard_numbers", lambda: (GUARD_LIMIT, 3600)):
+            self.assertIn("so its admin was not left off", self.failure(pi))
+        self.assertNotIn(LOG_READ_STEP, pi.steps)
+
+    def test_a_pi_that_does_not_come_back_fails_at_the_deadline(self):
+        pi = StandInGuardPi(after_off_boot=None)
+        self.assertIn("did not answer with a new boot within", self.failure(pi))
+        self.assertNotIn(LOG_READ_STEP, pi.steps)
+
+    def test_a_log_without_a_line_of_the_off_boot_fails_and_names_it(self):
+        for missing in range(len(OFF_BOOT_LINES)):
+            with self.subTest(missing=missing):
+                lines = OFF_BOOT_LINES[:missing] + OFF_BOOT_LINES[missing + 1:]
+                pi = StandInGuardPi(log=guard_log(lines))
+                self.assertIn("does not hold %r" % OFF_BOOT_TEXTS[missing], self.failure(pi))
+                self.assertEqual(pi.steps[-1], LOG_READ_STEP)
+
+    def test_the_off_boot_is_read_across_both_logs(self):
+        whole = guard_log(OFF_BOOT_LINES)
+        cut = whole.index(OFF_BOOT_LINES[1])
+        self.run_check(StandInGuardPi(log=whole[cut:], older=whole[:cut]))
+
+
+class PreviousStartTextTest(unittest.TestCase):
+    """The text of the start before the last that previous_start_text() finds in the two logs."""
+
+    def test_the_lines_between_the_last_two_banners(self):
+        self.assertEqual(checks.previous_start_text(guard_log(["a", "b"]), ""), "%s\na\nb\n" % GUARD_BANNER)
+
+    def test_fewer_than_two_banners_fail(self):
+        for current, older in (("", ""), (GUARD_BANNER + "\nx\n", "")):
+            with self.subTest(current=current):
+                with self.assertRaises(checks.CheckFailed):
+                    checks.previous_start_text(current, older)
+
+
+class StartGuardNumbersTest(unittest.TestCase):
+    """The start guard's numbers as this tree's header defines them."""
+
+    def test_the_limit_is_a_count_and_the_proof_is_seconds(self):
+        limit, proof = checks.start_guard_numbers()
+        self.assertIsInstance(limit, int)
+        self.assertGreater(limit, 0)
+        self.assertGreater(proof, 0)
+
+
+class FakeClock:
+    """A clock for a test that moves only when told: NOW() is checks.time.monotonic(), SLEEP() checks.time.sleep(), and
+    ADVANCE() moves it on by the seconds given."""
+
+    def __init__(self):
+        self.seconds = 0.0
+
+    def now(self):
+        """The clock's time, in seconds."""
+        return self.seconds
+
+    def sleep(self, seconds):
+        """Moves the clock on by SECONDS, as the sleep it stands in for would."""
+        self.seconds += seconds
+
+    advance = sleep
+
+
+# The age StandInKioskPi's status gives for its NeXT after the restart, in seconds: `60`, well below the kiosk's
+# kBootedAfterSeconds, as the Workspace showed 47 to 61 s after a start on next4, next5 and next500 (2026-11-26).
+YOUNG_NEXT_SECONDS = 60
+# How long StandInKioskPi's stop takes on its clock where it gives the power key at once, in seconds: `20`, and where
+# it holds the key back until its NeXT is kBootedAfterSeconds old and then shuts down, in seconds: `140`.
+PROMPT_STOP_SECONDS = 20
+HELD_BACK_STOP_SECONDS = 140
+# The answer the admin gives a kiosk request once NeXTSTEP shut itself down (EmulatorRoutes::Report() in
+# interface/admin-emulator/emulator_routes.cpp, kReasonShutItselfDown in interface/admin-emulator/kiosk.hpp), and the
+# one a stop whose NeXTSTEP did not go in time gives (kReasonStillShuttingDown there).
+KIOSK_DONE = {checks.OK_MEMBER: True, checks.REASON_MEMBER: "guest.shut-itself-down"}
+KIOSK_TIMED_OUT = {checks.OK_MEMBER: False, checks.REASON_MEMBER: "guest.still-shutting-down"}
+# Where StandInKioskPi's text cursor blinks, as checks.blinking_cursor() gives it: 1 by 15 pixels.
+FINDER_CURSOR = (503, 383, 504, 398)
+
+
+class StandInKioskPi:
+    """A Pi as the kiosk-stop check meets it: the structured state is STATE, the admin's restart and start answer
+    KIOSK_DONE, its stop STOP_ANSWER after STOP_SECONDS on CLOCK, its status gives the NeXT's AGE, and its screen shows
+    CURSOR (checks.blinking_cursor()). STEPS lists the routes asked and the waits for the Workspace in order."""
+
+    def __init__(self, clock, state=None, age=YOUNG_NEXT_SECONDS, stop_seconds=PROMPT_STOP_SECONDS,
+                 stop_answer=None, cursor=FINDER_CURSOR):
+        self.clock = clock
+        self.state = WORKSPACE if state is None else state
+        self.age = age
+        self.stop_seconds = stop_seconds
+        self.stop_answer = KIOSK_DONE if stop_answer is None else stop_answer
+        self.cursor = cursor
+        self.steps = []
+
+    def request(self, host, path, data=None, method="GET", timeout=None, repeatable=None, answer_seconds=None):
+        """testloop.request(): the structured state, the status and the kiosk's three routes."""
+        self.steps.append(path)
+        if path == testloop.SYSTEM_STATE_ROUTE:
+            return json.dumps(self.state).encode("utf-8")
+        if path == testloop.STATUS_ROUTE:
+            return json.dumps({checks.NEXT_AGE_MEMBER: self.age}).encode("utf-8")
+        if path == checks.KIOSK_STOP_ROUTE:
+            self.clock.advance(self.stop_seconds)
+            return json.dumps(self.stop_answer).encode("utf-8")
+        if path in (checks.KIOSK_RESTART_ROUTE, checks.KIOSK_START_ROUTE):
+            return json.dumps(KIOSK_DONE).encode("utf-8")
+        raise AssertionError("an unexpected request for %s" % path)
+
+    def blinking_cursor(self, host, folder):
+        """checks.blinking_cursor(): CURSOR."""
+        return self.cursor
+
+    def wait_for_workspace(self, host, who):
+        """checks.wait_for_workspace(): noted among the steps."""
+        self.steps.append(WORKSPACE_WAIT)
+
+
+# The steps of a kiosk-stop check that gets to its stop: the state, the restart, the Workspace, the NeXT's age, the
+# stop, the start and the Workspace again.
+KIOSK_STOP_STEPS = [testloop.SYSTEM_STATE_ROUTE, checks.KIOSK_RESTART_ROUTE, WORKSPACE_WAIT, testloop.STATUS_ROUTE,
+                    checks.KIOSK_STOP_ROUTE, checks.KIOSK_START_ROUTE, WORKSPACE_WAIT]
+
+
+class KioskStopCheckTest(unittest.TestCase):
+    """The kiosk-stop check against a StandInKioskPi on a FakeClock."""
+
+    def run_check(self, pi):
+        """check_kiosk_stop() on PI, a StandInKioskPi, for SESSION; returns its line."""
+        with contextlib.ExitStack() as stack:
+            for module, name, value in ((testloop, "request", pi.request),
+                                        (checks, "blinking_cursor", pi.blinking_cursor),
+                                        (checks, "wait_for_workspace", pi.wait_for_workspace),
+                                        (checks, "lease_kept", lambda host, who: contextlib.nullcontext()),
+                                        (checks.time, "monotonic", pi.clock.now)):
+                stack.enter_context(unittest.mock.patch.object(module, name, value))
+            stack.enter_context(unittest.mock.patch.object(testloop, "system_state",
+                                                           lambda host: json.loads(pi.request(
+                                                               host, testloop.SYSTEM_STATE_ROUTE))))
+            stack.enter_context(unittest.mock.patch.object(testloop, "status",
+                                                           lambda host: json.loads(pi.request(
+                                                               host, testloop.STATUS_ROUTE))))
+            return checks.check_kiosk_stop(PI, SESSION)
+
+    def failure(self, pi):
+        """The message check_kiosk_stop() fails with on PI."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.run_check(pi)
+        return str(raised.exception)
+
+    def test_a_stop_that_gives_the_power_key_at_the_workspace_holds(self):
+        pi = StandInKioskPi(FakeClock())
+        line = self.run_check(pi)
+        self.assertIn("the stop answered after %d s" % PROMPT_STOP_SECONDS, line)
+        self.assertEqual(pi.steps, KIOSK_STOP_STEPS)
+
+    def test_a_stop_that_holds_the_power_key_back_fails_and_the_next_comes_back(self):
+        pi = StandInKioskPi(FakeClock(), stop_seconds=HELD_BACK_STOP_SECONDS)
+        self.assertIn("held the power key back", self.failure(pi))
+        self.assertEqual(pi.steps, KIOSK_STOP_STEPS)
+
+    def test_a_stop_that_does_not_finish_fails_with_its_answer_and_the_next_comes_back(self):
+        pi = StandInKioskPi(FakeClock(), stop_answer=KIOSK_TIMED_OUT)
+        self.assertIn(KIOSK_TIMED_OUT[checks.REASON_MEMBER], self.failure(pi))
+        self.assertEqual(pi.steps, KIOSK_STOP_STEPS)
+
+    def test_no_stop_is_sent_without_a_blinking_cursor(self):
+        pi = StandInKioskPi(FakeClock(), cursor=None)
+        self.assertIn("no text cursor blinks", self.failure(pi))
+        self.assertNotIn(checks.KIOSK_STOP_ROUTE, pi.steps)
+
+    def test_no_stop_is_sent_to_a_next_that_counts_as_started(self):
+        booted_after = int(checks.header_number(checks.KIOSK_HEADER, checks.BOOTED_AFTER_NAME))
+        pi = StandInKioskPi(FakeClock(), age=booted_after)
+        self.assertIn("not younger than %d s" % booted_after, self.failure(pi))
+        self.assertNotIn(checks.KIOSK_STOP_ROUTE, pi.steps)
+
+    def test_no_request_is_sent_without_the_workspace(self):
+        pi = StandInKioskPi(FakeClock(), state=POWER_PANEL)
+        self.assertEqual(self.failure(pi), "the Workspace is not on the screen")
+        self.assertEqual(pi.steps, [testloop.SYSTEM_STATE_ROUTE])
+
+
+# A difference between two screenshots as checks.differences() gives it where nothing changed, and where a window the
+# size of the File Viewer changed.
+NO_DIFFERENCE = (0, None)
+WINDOW_DIFFERENCE = (300000, (368, 154, 972, 755))
+
+
+class BlinkingCursorTest(unittest.TestCase):
+    """blinking_cursor() against screenshots whose differences are given in order, on a FakeClock."""
+
+    def cursor(self, found):
+        """What blinking_cursor() gives where checks.differences() gives FOUND in order, NO_DIFFERENCE after them, and
+        how many screenshots it took."""
+        clock = FakeClock()
+        answers = iter(found)
+        shots = []
+        with contextlib.ExitStack() as stack:
+            for module, name, value in (
+                    (testloop, "screenshot", lambda host: shots.append(host) or b""),
+                    (checks, "screen_only", lambda ppm: ppm),
+                    (checks, "differences", lambda first, second, folder, masks=(): next(answers, NO_DIFFERENCE)),
+                    (checks.time, "monotonic", clock.now), (checks.time, "sleep", clock.sleep)):
+                stack.enter_context(unittest.mock.patch.object(module, name, value))
+            return checks.blinking_cursor(PI, "/unused"), len(shots)
+
+    def test_a_cursor_sized_difference_is_the_cursor(self):
+        self.assertEqual(self.cursor([NO_DIFFERENCE, (15, FINDER_CURSOR)]), (FINDER_CURSOR, 3))
+
+    def test_a_larger_difference_is_no_cursor(self):
+        box, _ = self.cursor([WINDOW_DIFFERENCE, (15, FINDER_CURSOR)])
+        self.assertEqual(box, FINDER_CURSOR)
+        self.assertEqual(self.cursor([WINDOW_DIFFERENCE])[0], None)
+
+    def test_a_still_screen_has_no_cursor_after_the_look(self):
+        box, shots = self.cursor([])
+        self.assertIsNone(box)
+        self.assertEqual(shots, 1 + int(checks.CURSOR_LOOK_SECONDS / checks.CURSOR_LOOK_EVERY_SECONDS))
 
 
 # What NetworkTest's stand-in for checks.saved_evidence() says, as the clause a failure of the network check ends with.
@@ -3345,6 +4585,217 @@ class WifiCheckTest(unittest.TestCase):
         self.assertNotIn("wifi", checks.DEFAULT_CHECKS)
 
 
+# What `/sbin/ping -c 3 -i 0.01 -n --apple-time 127.0.0.1` printed on this Mac (2026-11-26): its header, three replies,
+# and its statistics.
+PING_OUTPUT = ("PING 127.0.0.1 (127.0.0.1): 56 data bytes\n"
+               "15:24:25.913731 64 bytes from 127.0.0.1: icmp_seq=0 ttl=64 time=0.067 ms\n"
+               "15:24:25.923821 64 bytes from 127.0.0.1: icmp_seq=1 ttl=64 time=0.058 ms\n"
+               "15:24:25.936340 64 bytes from 127.0.0.1: icmp_seq=2 ttl=64 time=0.068 ms\n"
+               "\n"
+               "--- 127.0.0.1 ping statistics ---\n"
+               "3 packets transmitted, 3 packets received, 0.0% packet loss\n"
+               "round-trip min/avg/max/stddev = 0.058/0.064/0.068/0.004 ms\n")
+# The date that output is read on.
+PING_DAY = datetime.date(2026, 11, 26)
+# A reply just before midnight and one just after it, in the form of PING_OUTPUT's, and the seconds between them:
+# `0.01`.
+BEFORE_MIDNIGHT_LINE = "23:59:59.995000 64 bytes from 10.0.0.4: icmp_seq=7 ttl=64 time=1.500 ms"
+AFTER_MIDNIGHT_LINE = "00:00:00.005000 64 bytes from 10.0.0.4: icmp_seq=8 ttl=64 time=1.250 ms"
+ACROSS_MIDNIGHT_SECONDS = 0.01
+# What ping prints for a ping that got no reply within its time: `Request timeout for icmp_seq 9`.
+PING_TIMEOUT_LINE = "Request timeout for icmp_seq 9"
+# The pings in HoldPingsTest: sent every 10 ms (`0.01`), from 100 s since the epoch for 5 s, each answered after 2 ms
+# (`2.0`), and one hold from 101 s to 103 s.
+TEST_PING_INTERVAL = 0.01
+TEST_PING_START = 100.0
+TEST_PING_SECONDS = 5
+TEST_PING_MILLISECONDS = 2.0
+TEST_HOLD = (101.0, 103.0)
+# A stall inside that hold, from 101.2 s to 103.1 s, in which no reply arrives: `1900` ms long.
+STALL = (101.2, 103.1)
+# The longest round trip of a ping under way during the hold, in milliseconds: `9.0`.
+LONGEST_TRIP = 9.0
+# The hold CardHoldTest's reads wait for, in milliseconds, which keeps the tests quick: `50`. How long its read of a
+# hold that was taken waits, in seconds: `0.06`, more than the hold.
+QUICK_HOLD_MS = 50
+TAKEN_READ_SECONDS = 0.06
+
+
+def ping_series(start=TEST_PING_START, seconds=TEST_PING_SECONDS, leave_out=None, longest=None):
+    """The replies to pings sent every TEST_PING_INTERVAL from START for SECONDS, each answered after
+    TEST_PING_MILLISECONDS: none for a ping whose reply would arrive inside LEAVE_OUT, a (start, end) where it is
+    given, and the one sent nearest the middle of TEST_HOLD answered after LONGEST ms where that is given."""
+    replies = []
+    middle = round((sum(TEST_HOLD) / 2 - start) / TEST_PING_INTERVAL)
+    for sequence in range(round(seconds / TEST_PING_INTERVAL)):
+        milliseconds = longest if longest is not None and sequence == middle else TEST_PING_MILLISECONDS
+        received = start + sequence * TEST_PING_INTERVAL + milliseconds / checks.MILLISECONDS_PER_SECOND
+        if leave_out is None or not leave_out[0] < received < leave_out[1]:
+            replies.append(checks.PingReply(received, sequence, milliseconds))
+    return replies
+
+
+class PingRepliesTest(unittest.TestCase):
+    """The card-hold check reads the replies ping prints with --apple-time, with the day they arrived on."""
+
+    def test_the_replies_are_read_and_the_rest_left_out(self):
+        replies = checks.ping_replies(PING_OUTPUT, PING_DAY)
+        self.assertEqual([(reply.sequence, reply.milliseconds) for reply in replies], [(0, 0.067), (1, 0.058), (2, 0.068)])
+        first = datetime.datetime(2026, 11, 26, 15, 24, 25, 913731).timestamp()
+        self.assertAlmostEqual(replies[0].received, first, places=6)
+        self.assertAlmostEqual(replies[2].received - replies[0].received, 0.022609, places=6)
+
+    def test_a_reply_past_midnight_arrived_on_the_next_day(self):
+        before, after = checks.ping_replies("\n".join([BEFORE_MIDNIGHT_LINE, AFTER_MIDNIGHT_LINE]), PING_DAY)
+        self.assertAlmostEqual(after.received - before.received, ACROSS_MIDNIGHT_SECONDS, places=6)
+
+    def test_a_timeout_and_a_second_reply_to_a_sequence_number_are_left_out(self):
+        text = "\n".join([BEFORE_MIDNIGHT_LINE, BEFORE_MIDNIGHT_LINE + " (DUP!)", PING_TIMEOUT_LINE])
+        self.assertEqual(len(checks.ping_replies(text, PING_DAY)), 1)
+
+
+class HoldPingsTest(unittest.TestCase):
+    """The card-hold check's gaps, round trips and lost pings over its holds."""
+
+    def test_pings_that_go_on_through_the_hold_show_the_interval_and_the_longest_trip(self):
+        pings = checks.hold_pings(ping_series(longest=LONGEST_TRIP), [TEST_HOLD], TEST_PING_INTERVAL)
+        self.assertAlmostEqual(pings.gap_ms, TEST_PING_INTERVAL * checks.MILLISECONDS_PER_SECOND + LONGEST_TRIP
+                               - TEST_PING_MILLISECONDS, places=3)
+        self.assertEqual((pings.rtt_ms, pings.lost), (LONGEST_TRIP, 0))
+
+    def test_a_stall_inside_the_hold_shows_as_its_gap_and_its_pings_as_lost(self):
+        replies = ping_series(leave_out=STALL)
+        pings = checks.hold_pings(replies, [TEST_HOLD], TEST_PING_INTERVAL)
+        # The gap runs from the last reply before the stall to the first after it, and the pings sent inside the hold
+        # whose replies fell into the stall are lost.
+        before = max(reply.received for reply in replies if reply.received <= STALL[0])
+        after = min(reply.received for reply in replies if reply.received >= STALL[1])
+        self.assertAlmostEqual(pings.gap_ms, (after - before) * checks.MILLISECONDS_PER_SECOND, places=3)
+        answered = {reply.sequence for reply in replies}
+        sent = (TEST_PING_START + sequence * TEST_PING_INTERVAL for sequence in range(max(answered)) if sequence not in answered)
+        self.assertEqual(pings.lost, sum(TEST_HOLD[0] <= moment <= TEST_HOLD[1] for moment in sent))
+        self.assertGreater(pings.lost, 0)
+
+    def test_pings_lost_outside_every_hold_do_not_count(self):
+        pings = checks.hold_pings(ping_series(leave_out=(103.5, 104.0)), [TEST_HOLD], TEST_PING_INTERVAL)
+        self.assertEqual(pings.lost, 0)
+        self.assertLess(pings.gap_ms, checks.REPLY_GAP_MS_MAX)
+
+    def test_pings_that_stop_before_the_hold_ends_show_the_gap_up_to_its_end(self):
+        replies = ping_series(seconds=STALL[0] - TEST_PING_START)
+        pings = checks.hold_pings(replies, [TEST_HOLD], TEST_PING_INTERVAL)
+        self.assertAlmostEqual(pings.gap_ms, (TEST_HOLD[1] - replies[-1].received) * checks.MILLISECONDS_PER_SECOND,
+                               places=3)
+
+    def test_no_reply_during_any_hold_has_no_round_trip(self):
+        replies = ping_series(seconds=TEST_HOLD[0] - TEST_PING_START - TEST_PING_INTERVAL)
+        self.assertIsNone(checks.hold_pings(replies, [TEST_HOLD], TEST_PING_INTERVAL).rtt_ms)
+
+
+class PingerTest(unittest.TestCase):
+    """The pinger pings this Mac's own address, waits for a reply, and leaves neither its process nor its file."""
+
+    def test_a_reply_comes_and_the_process_and_its_file_are_gone_after_the_block(self):
+        with checks.Pinger(LOOPBACK) as pinger:
+            replies = pinger.wait_for(bool, "no reply")
+        self.assertGreater(len(replies), 0)
+        self.assertIsNotNone(pinger.process.returncode)
+        self.assertFalse(os.path.exists(pinger.path))
+
+    def test_a_ping_that_ends_fails_with_what_it_printed(self):
+        with unittest.mock.patch.object(checks, "PING_INTERVAL_SECONDS", 0.001), \
+                self.assertRaises(checks.CheckFailed) as raised, checks.Pinger(LOOPBACK) as pinger:
+            pinger.wait_for(bool, "no reply")
+        self.assertIn("interval too short", str(raised.exception))
+
+
+class CardHoldTest(unittest.TestCase):
+    """The card-hold check asks for a hold again where its read came back early or the route refused it as pending,
+    and holds only where the replies kept coming. The admin is played by stand-ins: a read of config.txt waits
+    TAKEN_READ_SECONDS where READS says the hold was taken, and the route refuses the next REFUSALS."""
+
+    def setUp(self):
+        self.reads = []
+        self.refusals = []
+        self.posts = []
+        for module, name, value in ((testloop, "request", self.request),
+                                    (testloop, "firmware_config", self.firmware_config),
+                                    (checks, "CARD_HOLD_MS", QUICK_HOLD_MS),
+                                    (checks, "CARD_HOLD_PENDING_SECONDS", 0)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def request(self, host, path, data=None, method="GET", **options):
+        """testloop.request() for the hold route: the next of REFUSALS, or an answer of `{"ok":true}`."""
+        self.posts.append((path, data, method))
+        if self.refusals:
+            raise testloop.Refused(method, path, 409, json.dumps({"reason": self.refusals.pop(0)}))
+        return b'{"ok":true}'
+
+    def firmware_config(self, host):
+        """testloop.firmware_config(): waits TAKEN_READ_SECONDS where the next of READS is true, or where none is left."""
+        if not self.reads or self.reads.pop(0):
+            time.sleep(TAKEN_READ_SECONDS)
+        return ""
+
+    def test_a_read_that_waits_for_the_hold_takes_it_at_once(self):
+        (start, end), waited = checks.taken_hold(PI)
+        self.assertGreaterEqual(waited, TAKEN_READ_SECONDS)
+        self.assertGreaterEqual(end - start, waited)
+        self.assertEqual(self.posts, [("%s?%s=%d" % (checks.CARD_HOLD_ROUTE, checks.CARD_HOLD_MS_KEY, QUICK_HOLD_MS),
+                                       b"", "POST")])
+
+    def test_an_early_read_and_a_pending_hold_are_tried_again(self):
+        self.reads = [False]
+        self.refusals = [checks.REASON_CARD_HOLD_PENDING]
+        checks.taken_hold(PI)
+        self.assertEqual(len(self.posts), 3)
+
+    def test_no_hold_taken_within_the_tries_fails_and_says_why(self):
+        self.reads = [False] * checks.CARD_HOLD_TRIES
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.taken_hold(PI)
+        self.assertIn("took no hold of %d ms in %d tries" % (QUICK_HOLD_MS, checks.CARD_HOLD_TRIES), str(raised.exception))
+
+    def test_another_refusal_passes_on(self):
+        self.refusals = ["test.card-hold-ms"]
+        with self.assertRaises(testloop.Refused):
+            checks.taken_hold(PI)
+
+    # The address PI answers at in check(), a second one its name resolves to: `10.0.0.104` on the admin's port.
+    ANSWERING_ADDRESS = ("10.0.0.104", testloop.DEFAULT_ADMIN_PORT)
+
+    def check(self, replies):
+        """check_card_hold() where PI answers at ANSWERING_ADDRESS, every hold is TEST_HOLD, its read waited
+        TAKEN_READ_SECONDS, and ping printed REPLIES. The stand-in for Pinger is kept in self.pinger_class."""
+        pinger = unittest.mock.MagicMock()
+        pinger.__enter__.return_value.wait_for.return_value = replies
+        with unittest.mock.patch.object(checks, "Pinger", return_value=pinger) as self.pinger_class, \
+                unittest.mock.patch.object(testloop, "answering_address", return_value=self.ANSWERING_ADDRESS), \
+                unittest.mock.patch.object(checks, "taken_hold", return_value=(TEST_HOLD, TAKEN_READ_SECONDS)):
+            return checks.check_card_hold(PI)
+
+    def test_ping_goes_to_the_address_the_admin_answers_at(self):
+        self.check(ping_series())
+        self.pinger_class.assert_called_once_with(self.ANSWERING_ADDRESS[0])
+
+    def test_replies_that_keep_coming_hold_and_give_the_line(self):
+        self.assertEqual(self.check(ping_series(longest=LONGEST_TRIP)),
+                         "5 holds of 50 ms, read waited 0.06 to 0.06 s, longest reply gap 17 ms, longest RTT 9 ms, 0 lost")
+
+    def test_a_stall_fails_with_its_gap(self):
+        with self.assertRaises(checks.CheckFailed) as raised:
+            self.check(ping_series(leave_out=STALL))
+        # The stall of 1900 ms and the interval between the replies around it.
+        self.assertIn("longest reply gap 1910 ms", str(raised.exception))
+
+    def test_it_runs_only_where_named_and_after_the_window_check(self):
+        self.assertNotIn("card-hold", checks.DEFAULT_CHECKS)
+        self.assertIs(checks.CHECKS["card-hold"], checks.check_card_hold)
+        self.assertEqual(checks.chosen_checks(["scheduler", "card-hold", "window"]), ["window", "card-hold", "scheduler"])
+
+
 class UtcpTest(unittest.TestCase):
     """The utcp check turns the switch UTCP off and on in the F12 menu, reads the setup while it is off, and puts the
     Pi's own settings file back."""
@@ -3450,6 +4901,402 @@ class UtcpTest(unittest.TestCase):
         self.assertIs(checks.SESSION_CHECKS["utcp"], checks.check_utcp)
 
 
+class ListedFilesCheckTest(unittest.TestCase):
+    """The listed-files check downloads every file of the admin's list under its name, uploads and puts back the ones
+    the admin replaces, and finds every refusal the admin owes."""
+
+    # The cookie the stand-in admin takes as signed in.
+    COOKIE = "prvsly_session=listed-files-test"
+    # The most a request's body may hold before the admin's frame refuses it: `65536` bytes, 64 KiB (kBodyBytesMax in
+    # interface/admin-frame/request.hpp).
+    FRAME_BODY_BYTES_MAX = 64 * 1024
+
+    def setUp(self):
+        """Stands in for the admin's file routes as next4 answers them: self.files holds the card's files by entry,
+        self.given the name a download gives an entry where it is not the one the check wants, self.download_post the
+        refusal of a POST to an entry that takes no upload, self.frame_refusal the refusal of a body above
+        FRAME_BODY_BYTES_MAX, and self.failing_upload the entry whose upload with checks.UPLOAD_MARK gets no answer.
+        Every upload is recorded in self.uploads."""
+        self.files = self.originals()
+        self.given = {}
+        self.download_post = (http.HTTPStatus.NOT_FOUND, checks.REASON_NOT_FOUND)
+        self.frame_refusal = (http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE, checks.REASON_TOO_LARGE)
+        self.failing_upload = None
+        self.uploads = []
+        names = dict(checks.LISTED_UPLOADS + checks.LISTED_DOWNLOADS)
+        takes_upload = dict(checks.LISTED_UPLOADS)
+
+        def refuse(method, path, status, reason):
+            raise testloop.Refused(method, path, status, json.dumps({"ok": False, "reason": reason}))
+
+        def exchange(host, path, data=None, method="GET", headers=None, **options):
+            if (headers or {}).get("Cookie") != self.COOKIE:
+                refuse(method, path, http.HTTPStatus.FORBIDDEN, testloop.REASON_PASSWORD_REQUIRED)
+            if data is not None and len(data) > self.FRAME_BODY_BYTES_MAX:
+                refuse(method, path, *self.frame_refusal)
+            name = path[len(checks.LISTED_FILE_ROUTE_PREFIX):]
+            if not path.startswith(checks.LISTED_FILE_ROUTE_PREFIX) or name not in names:
+                refuse(method, path, http.HTTPStatus.NOT_FOUND, checks.REASON_NOT_FOUND)
+            if method == "GET":
+                if name not in self.files:
+                    refuse(method, path, http.HTTPStatus.NOT_FOUND, testloop.REASON_FILE_UNAVAILABLE)
+                given = self.given.get(name, names[name])
+                return self.files[name], {checks.DISPOSITION_FIELD: 'attachment; filename="%s"' % given}
+            if name not in takes_upload:
+                refuse(method, path, *self.download_post)
+            if not data:
+                refuse(method, path, http.HTTPStatus.BAD_REQUEST, checks.REASON_UNREADABLE)
+            if len(data) > checks.SETTINGS_UPLOAD_BYTES_MAX:
+                refuse(method, path, http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE, checks.REASON_TOO_LARGE)
+            self.files[name] = data
+            return b"{}", {}
+
+        def request(host, path, data=None, method="GET", **options):
+            name = path[len(checks.LISTED_FILE_ROUTE_PREFIX):]
+            self.uploads.append((name, data))
+            if name == self.failing_upload and data.endswith(checks.UPLOAD_MARK):
+                raise testloop.NoAnswer("%s %s: no answer" % (method, path))
+            return exchange(host, path, data, method, headers={"Cookie": self.COOKIE})[0]
+
+        for name, value in (("exchange", exchange), ("request", request), ("session", lambda host: self.COOKIE),
+                            ("status", lambda host: {})):
+            patched = unittest.mock.patch.object(testloop, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def originals(self):
+        """The card's files as setUp() makes them, by entry."""
+        return {name: ("the file of %s" % name).encode() for name, _ in checks.LISTED_UPLOADS + checks.LISTED_DOWNLOADS}
+
+    def failure(self):
+        """The message of the check's CheckFailed."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_listed_files(PI)
+        return str(raised.exception)
+
+    def test_an_admin_that_answers_as_it_should_passes_and_keeps_every_file(self):
+        held = checks.check_listed_files(PI)
+        self.assertEqual(held, "7 files downloaded under their names, 4 uploaded and put back byte for byte, "
+                               "9 names outside the list and 3 uploads of a download refused")
+        self.assertEqual(self.files, self.originals())
+        self.assertEqual(sorted(name for name, data in self.uploads if data.endswith(checks.UPLOAD_MARK)),
+                         sorted(name for name, _ in checks.LISTED_UPLOADS))
+
+    def test_a_download_under_its_path_fails(self):
+        self.given["dimension-rom"] = "roms/ND_step1_v43.BIN"
+        self.assertEqual(self.failure(), "dimension-rom downloads as roms/ND_step1_v43.BIN, not as ND_step1_v43.BIN")
+
+    def test_a_post_to_a_download_that_the_admin_reads_fails(self):
+        self.download_post = (http.HTTPStatus.BAD_REQUEST, checks.REASON_UNREADABLE)
+        message = self.failure()
+        for name, _ in checks.LISTED_DOWNLOADS:
+            self.assertIn("an empty POST /api/file/%s got 400 request.unreadable, not 404 request.not-found" % name,
+                          message)
+
+    def test_a_whole_rom_post_refused_without_the_frames_reason_fails(self):
+        self.frame_refusal = (http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "")
+        self.assertIn("POST /api/file/dimension-rom of 131072 bytes got 413 , not 413 request.too-large",
+                      self.failure())
+
+    def test_every_file_goes_back_where_an_upload_gets_no_answer(self):
+        self.failing_upload = "wifi"
+        with self.assertRaises(testloop.NoAnswer):
+            checks.check_listed_files(PI)
+        self.assertEqual(self.files, self.originals())
+
+    def test_a_file_the_card_does_not_hold_is_named_and_not_made(self):
+        del self.files["log-older"]
+        del self.files["wifi"]
+        held = checks.check_listed_files(PI)
+        self.assertTrue(held.endswith("; not on the card: wifi, log-older"), held)
+        self.assertNotIn("wifi", self.files)
+        self.assertNotIn("wifi", [name for name, _ in self.uploads])
+
+    def test_a_failure_names_no_file_bytes(self):
+        self.given = {name: "other" for name in self.files}
+        self.download_post = (http.HTTPStatus.BAD_REQUEST, checks.REASON_UNREADABLE)
+        self.assertNotIn("the file of", self.failure())
+
+
+class MachineRomsCheckTest(unittest.TestCase):
+    """The machine-roms check changes the machine through the admin, finds the ROM keys gone, and puts the Pi's own
+    previous.cfg back."""
+
+    # A previous.cfg with the ROM keys Previous writes, a key that only begins like one in another section, and a
+    # Dimension key that is no ROM.
+    ORIGINAL = (b"[ROM]\r\nbUseCustomMac = FALSE\r\nszRom030FileName = /roms/Rev_1.0_v41.BIN\r\n"
+                b"szRomTurboFileName = /roms/Rev_3.3_v74.BIN\r\n\r\n[System]\r\nszRomLike = 1\r\nnMachineType = 1\r\n"
+                b"[Dimension]\r\nbEnabled0 = TRUE\r\nszRomFileName0 = /roms/ND_step1_v43.BIN\r\n")
+    # The same file after a machine change that takes the ROM keys out, as the kernel's ForgetRoms() leaves it.
+    FORGOTTEN = (b"[ROM]\r\nbUseCustomMac = FALSE\r\n\r\n[System]\r\nszRomLike = 1\r\nnMachineType = 1\r\n"
+                 b"[Dimension]\r\nbEnabled0 = TRUE\r\n")
+
+    def setUp(self):
+        """Stands in for the admin: self.file is previous.cfg on the card, self.changed what a machine change makes of
+        it, self.reason what the change answers, and self.failing whether it gets no answer. Every machine change
+        is recorded in self.changes."""
+        self.file = self.ORIGINAL
+        self.changed = self.FORGOTTEN
+        self.reason = checks.REASON_MACHINE_SET
+        self.failing = False
+        self.changes = []
+
+        def request(host, path, data=None, method="GET", **options):
+            self.changes.append((path, json.loads(data)))
+            if self.failing:
+                raise testloop.NoAnswer("%s %s: no answer" % (method, path))
+            self.file = self.changed
+            return json.dumps({"ok": True, "reason": self.reason}).encode()
+
+        def upload(host, name, data):
+            self.file = data
+
+        for module, name, value in (
+                (testloop, "request", request), (testloop, "status", lambda host: {}),
+                (checks, "listed_download", lambda host, name: None if self.file is None else (self.file, "previous.cfg")),
+                (checks, "upload", upload)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def failure(self):
+        """The message of the check's CheckFailed."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_machine_roms(PI)
+        return str(raised.exception)
+
+    def test_the_rom_keys_are_those_of_their_sections(self):
+        self.assertEqual(checks.rom_keys(self.ORIGINAL), ["[ROM] szRom030FileName", "[ROM] szRomTurboFileName",
+                                                          "[Dimension] szRomFileName0"])
+        self.assertEqual(checks.rom_keys(self.FORGOTTEN), [])
+
+    def test_a_change_that_takes_the_rom_keys_out_holds_and_the_file_goes_back(self):
+        self.assertEqual(checks.check_machine_roms(PI), "3 ROM keys before the change to nextcube, none after it, "
+                                                        "and previous.cfg put back byte for byte")
+        self.assertEqual(self.changes, [(checks.MACHINE_ROUTE, {"machine": checks.MACHINE_CHANGE_TARGET})])
+        self.assertEqual(self.file, self.ORIGINAL)
+
+    def test_a_change_that_keeps_a_rom_key_fails_and_the_file_goes_back(self):
+        self.changed = self.FORGOTTEN + b"szRomFileName1 = /ND_step1_v43.BIN\r\n"
+        self.assertEqual(self.failure(), "previous.cfg still holds [Dimension] szRomFileName1 after the machine change")
+        self.assertEqual(self.file, self.ORIGINAL)
+
+    def test_another_answer_fails(self):
+        self.reason = "machine.was-already-set"
+        self.assertIn("answered machine.was-already-set, not machine.set-for-next-start", self.failure())
+
+    def test_the_file_goes_back_where_the_change_gets_no_answer(self):
+        self.failing = True
+        self.changed = None
+        with self.assertRaises(testloop.NoAnswer):
+            checks.check_machine_roms(PI)
+        self.assertEqual(self.file, self.ORIGINAL)
+
+    def test_a_file_without_rom_keys_changes_nothing(self):
+        self.file = self.FORGOTTEN
+        self.assertEqual(self.failure(), "previous.cfg holds no ROM keys before the machine change")
+        self.assertEqual(self.changes, [])
+
+
+class AdminClientTest(unittest.TestCase):
+    """The admin-client check starts the Pi again, removes its password, runs client_test.py with the claim code, and
+    gives the shared test password back, also where a step failed."""
+
+    # The shared test password the stand-in admin starts with (testloop.admin_password()).
+    SHARED = "the shared test password"
+    # The claim code the stand-in admin shows while it has no password.
+    CODE = "4711-0815"
+    # A line of client_test.py's output for a case that held and for one that failed.
+    HELD_LINE = "ok   a claim with the code sets the first password"
+    FAILED_LINE = "FAIL a wrong password is refused: 200 instead of 403"
+
+    def setUp(self):
+        """Stands in for the admin as next4 answers the check: self.password is its password, None where it has none,
+        self.locked how many sign-ins it still refuses as too many attempts, and self.client what the stand-in
+        client_test.py does, which by default claims the Pi, changes the password to client_test.SECOND_PASSWORD,
+        prints self.lines and returns self.failures. Every start, removal, claim and wait for the Workspace is
+        recorded in self.calls."""
+        self.password = self.SHARED
+        self.locked = 0
+        self.lines = [self.HELD_LINE, "ok   1000 requests in 31.2 s, 0 failed"]
+        self.failures = 0
+        self.failing_removal = False
+        self.calls = []
+        self.client = self.claiming_client
+        # checks.run_client_test() as checks.py defines it, before the stand-in below replaces it.
+        self.run_client_test = checks.run_client_test
+
+        def request(host, path, data=None, method="GET", **options):
+            self.calls.append((method, path))
+            if self.failing_removal:
+                raise testloop.NoAnswer("%s %s: no answer" % (method, path))
+            self.password = None
+            return b'{"ok":true}'
+
+        def claim_code(host):
+            if self.password is not None:
+                raise testloop.Refused("GET", testloop.CLAIM_CODE_ROUTE, http.HTTPStatus.NOT_FOUND,
+                                       '{"ok":false,"reason":"test.no-claim-code"}')
+            return self.CODE
+
+        def sign_in(host, password):
+            if self.locked:
+                self.locked -= 1
+                raise testloop.Refused("POST", "/api/session", http.HTTPStatus.TOO_MANY_REQUESTS,
+                                       '{"ok":false,"reason":"%s"}' % testloop.REASON_TOO_MANY_ATTEMPTS)
+            if password != self.password:
+                raise testloop.Refused("POST", "/api/session", http.HTTPStatus.FORBIDDEN,
+                                       '{"ok":false,"reason":"%s"}' % testloop.REASON_PASSWORD_REFUSED)
+            return "prvsly_session=%s" % password
+
+        def claim(host):
+            self.calls.append(("claim",))
+            self.password = self.SHARED
+            return True
+
+        def choose(host, cookie, password):
+            self.password = password
+
+        for module, name, value in (
+                (testloop, "request", request), (testloop, "claim_code", claim_code),
+                (testloop, "sign_in", sign_in), (testloop, "claim", claim), (testloop, "choose_password", choose),
+                (testloop, "claimed", lambda host: self.password is not None),
+                (testloop, "admin_password", lambda: self.SHARED),
+                (testloop, "status", lambda host: {"commit": KERNEL_COMMIT}),
+                (checks, "restart_pi", lambda host, who, commit, quiet: self.calls.append(("start", commit))),
+                (checks, "wait_for_workspace", lambda host, who: self.calls.append(("workspace",))),
+                (checks, "run_client_test", lambda host, code, output: self.client(code, output)),
+                (checks, "lease_kept", lambda host, who: contextlib.nullcontext()),
+                (checks, "note", lambda text: None),
+                (checks, "LOCKOUT_POLL_SECONDS", 0)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+        for kept in (testloop.SESSIONS, testloop.PASSWORDS):
+            patched = unittest.mock.patch.dict(kept)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def claiming_client(self, code, output):
+        """The stand-in client_test.py: claims the Pi with CODE, ends on its second password, writes self.lines to the
+        file OUTPUT, and returns self.failures."""
+        self.calls.append(("client", code))
+        self.password = checks.client_test.SECOND_PASSWORD
+        with open(output, "w", encoding="utf-8") as kept:
+            kept.write("".join(line + "\n" for line in self.lines))
+        return self.failures
+
+    def failure(self):
+        """The message of the check's CheckFailed."""
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_admin_client(PI, SESSION)
+        return str(raised.exception)
+
+    def test_the_client_runs_with_the_code_of_a_start_before_the_removal_and_the_shared_password_goes_back(self):
+        held = checks.check_admin_client(PI, SESSION)
+        self.assertEqual(self.calls, [("start", KERNEL_COMMIT), ("POST", checks.REMOVE_PASSWORD_ROUTE),
+                                      ("client", self.CODE), ("workspace",)])
+        self.assertTrue(held.startswith("client_test.py held 2 lines, its cases and 1000 requests, in "), held)
+        self.assertIn("the shared password signs in to next4 again", held)
+        self.assertEqual(self.password, self.SHARED)
+        self.assertEqual(testloop.SESSIONS[PI], "prvsly_session=%s" % self.SHARED)
+
+    def test_the_output_is_deleted_where_everything_held(self):
+        outputs = []
+        client = self.client
+        self.client = lambda code, output: outputs.append(output) or client(code, output)
+        checks.check_admin_client(PI, SESSION)
+        self.assertFalse(os.path.exists(os.path.dirname(outputs[0])))
+
+    def test_a_failure_of_the_client_is_quoted_and_its_output_kept(self):
+        self.lines = [self.HELD_LINE, self.FAILED_LINE]
+        self.failures = 1
+        message = self.failure()
+        self.assertIn("client_test.py counted 1 failure(s): %s; its output is in " % self.FAILED_LINE, message)
+        output = message.split("its output is in ")[1].split(";")[0]
+        self.addCleanup(shutil.rmtree, os.path.dirname(output))
+        self.assertTrue(os.path.exists(output))
+        self.assertEqual(self.password, self.SHARED)
+        self.assertEqual(self.calls[-1], ("workspace",))
+
+    def test_the_shared_password_signs_in_after_the_lockout_ends(self):
+        self.locked = 3
+        held = checks.check_admin_client(PI, SESSION)
+        self.assertIn("the shared password signs in to next4 again", held)
+        self.assertEqual(self.password, self.SHARED)
+        self.assertEqual(self.locked, 0)
+
+    def test_a_lockout_past_its_deadline_is_raised(self):
+        self.locked = 1
+        with unittest.mock.patch.object(checks, "LOCKOUT_SECONDS", -checks.LOCKOUT_SLACK_SECONDS), \
+                self.assertRaises(testloop.Refused) as raised:
+            checks.sign_in_with_one_of(PI, (self.SHARED,))
+        self.assertEqual(raised.exception.reason, testloop.REASON_TOO_MANY_ATTEMPTS)
+
+    def test_a_pi_that_takes_none_of_the_passwords_fails(self):
+        self.password = "somebody else's password"
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.sign_in_with_one_of(PI, (self.SHARED, checks.client_test.SECOND_PASSWORD))
+        self.assertEqual(str(raised.exception), "the admin of next4 takes none of the 2 passwords it may have")
+
+    def test_a_removal_without_an_answer_keeps_the_shared_password(self):
+        self.failing_removal = True
+        message = self.failure()
+        self.assertIn("no answer; the shared password signs in to next4 again", message)
+        self.assertEqual(self.password, self.SHARED)
+        self.assertNotIn(("client", self.CODE), self.calls)
+
+    def test_a_pi_left_without_a_password_is_claimed_with_the_shared_one(self):
+        def silent(code, output):
+            raise testloop.NoAnswer("GET /api/session: no answer")
+
+        self.client = silent
+        self.assertIn("no answer; the shared password claimed next4 again", self.failure())
+        self.assertEqual(self.password, self.SHARED)
+        self.assertEqual(self.calls[-1], ("claim",))
+
+    def test_a_fault_of_the_check_itself_still_gives_the_shared_password_back(self):
+        def broken(code, output):
+            self.password = checks.client_test.PASSWORD
+            raise OSError("no room for the output")
+
+        self.client = broken
+        with self.assertRaises(OSError):
+            checks.check_admin_client(PI, SESSION)
+        self.assertEqual(self.password, self.SHARED)
+
+    def test_the_client_is_called_with_the_code_the_operations_and_the_requests(self):
+        seen = []
+
+        def run(command, **options):
+            seen.append(command)
+            return unittest.mock.Mock(returncode=2)
+
+        with tempfile.TemporaryDirectory() as folder, \
+                unittest.mock.patch.object(testloop, "answering", lambda host: "10.0.0.31:8810"), \
+                unittest.mock.patch.object(checks.subprocess, "run", run):
+            self.assertEqual(self.run_client_test(PI, self.CODE, os.path.join(folder, "out.txt")), 2)
+        self.assertEqual(seen[0][1:], [checks.client_test.__file__, "--base", "http://10.0.0.31:8810", "--claim-code",
+                                       self.CODE, "--operate", "--requests", "1000", "--interface"])
+
+    def test_a_client_that_runs_too_long_fails(self):
+        def run(command, **options):
+            raise checks.subprocess.TimeoutExpired(command, options["timeout"])
+
+        with tempfile.TemporaryDirectory() as folder, \
+                unittest.mock.patch.object(testloop, "answering", lambda host: "10.0.0.31:8810"), \
+                unittest.mock.patch.object(checks.subprocess, "run", run), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            self.run_client_test(PI, self.CODE, os.path.join(folder, "out.txt"))
+        self.assertIn("client_test.py ran longer than %d s against next4" % checks.CLIENT_SECONDS, str(raised.exception))
+
+    def test_the_admin_client_check_runs_only_where_it_is_named_and_before_the_scheduler(self):
+        self.assertNotIn("admin-client", checks.chosen_checks([]))
+        self.assertEqual(checks.chosen_checks(["scheduler", "admin-client", "system-fetch"]),
+                         ["system-fetch", "admin-client", "scheduler"])
+        self.assertIs(checks.SESSION_CHECKS["admin-client"], checks.check_admin_client)
+
+
 class CommandTest(unittest.TestCase):
     """The command line chooses the checks, and nothing reaches a Pi without a session."""
 
@@ -3472,6 +5319,17 @@ class CommandTest(unittest.TestCase):
         self.assertNotIn("tone", checks.chosen_checks([]))
         self.assertEqual(checks.chosen_checks(["scheduler", "tone", "menu"]), ["menu", "tone", "scheduler"])
         self.assertIs(checks.CHECKS["tone"], checks.check_tone)
+
+    def test_the_listed_files_check_runs_only_where_it_is_named_and_after_the_window_check(self):
+        self.assertNotIn("listed-files", checks.chosen_checks([]))
+        self.assertEqual(checks.chosen_checks(["scheduler", "listed-files", "window"]),
+                         ["window", "listed-files", "scheduler"])
+        self.assertIs(checks.CHECKS["listed-files"], checks.check_listed_files)
+
+    def test_the_machine_roms_check_runs_only_where_it_is_named_and_after_the_listed_files_check(self):
+        self.assertNotIn("machine-roms", checks.chosen_checks([]))
+        self.assertEqual(checks.chosen_checks(["machine-roms", "listed-files"]), ["listed-files", "machine-roms"])
+        self.assertIs(checks.CHECKS["machine-roms"], checks.check_machine_roms)
 
     def test_the_admin_password_check_runs_only_where_it_is_named_and_needs_no_quiet_nextstep(self):
         self.assertNotIn("admin-password", checks.chosen_checks([]))
@@ -3535,6 +5393,324 @@ class CommandTest(unittest.TestCase):
             self.assertEqual(checks.main(["next4", checks.STARTS_OPTION, "0", testloop.WHO_OPTION, "me"]),
                              checks.EXIT_USAGE)
         sent.assert_not_called()
+
+
+# previous.cfg's [Ethernet] section as Previous writes it, with the NeXT's Ethernet connected and not, between two other
+# sections, as the terminal check reads and turns its one switch line.
+ETHERNET_ON_CONFIG = b"[Floppy]\nbDriveConnected = TRUE\n\n[Ethernet]\nbEthernetConnected = TRUE\nbTwistedPair = FALSE\n"
+ETHERNET_OFF_CONFIG = b"[Floppy]\nbDriveConnected = TRUE\n\n[Ethernet]\nbEthernetConnected = FALSE\nbTwistedPair = FALSE\n"
+
+
+class EthernetLineTest(unittest.TestCase):
+    """The terminal check reads and turns previous.cfg's one Ethernet switch line, and leaves every other byte alone."""
+
+    def test_the_one_line_says_whether_ethernet_is_connected_in_any_case(self):
+        self.assertTrue(checks.ethernet_connected(ETHERNET_ON_CONFIG))
+        self.assertFalse(checks.ethernet_connected(ETHERNET_OFF_CONFIG))
+        self.assertTrue(checks.ethernet_connected(b"[Ethernet]\nbEthernetConnected = true\n"))
+
+    def test_no_line_or_two_fail(self):
+        for text in (b"[Ethernet]\nbTwistedPair = FALSE\n", ETHERNET_ON_CONFIG + ETHERNET_OFF_CONFIG,
+                     b"[Ethernet]\n#bEthernetConnected = TRUE\n"):
+            with self.subTest(text=text), self.assertRaises(checks.CheckFailed):
+                checks.ethernet_connected(text)
+        with self.assertRaises(checks.CheckFailed):
+            checks.with_ethernet(b"[Ethernet]\n", True)
+
+    def test_turning_the_line_changes_only_the_line(self):
+        self.assertEqual(checks.with_ethernet(ETHERNET_ON_CONFIG, False), ETHERNET_OFF_CONFIG)
+        self.assertEqual(checks.with_ethernet(ETHERNET_OFF_CONFIG, True), ETHERNET_ON_CONFIG)
+        self.assertEqual(checks.with_ethernet(ETHERNET_ON_CONFIG, True), ETHERNET_ON_CONFIG)
+
+
+class FakeTerminal:
+    """A Terminal as terminal_client.TerminalSession offers it, with what the check sends noted in SENT and RESIZES.
+    Every wait_for() finds its text, unless it is MISSING, where it raises terminal_client.TerminalFault; logout
+    closes the session with CODE and has ON_LOGOUT called. CLOSED says whether close() was called."""
+
+    def __init__(self, code, on_logout, missing=None):
+        self.code = code
+        self.on_logout = on_logout
+        self.missing = missing
+        self.sent = []
+        self.resizes = []
+        self.greeting = None
+        self.closed = False
+
+    def greet(self, login, rows, columns):
+        """TerminalSession.greet(): notes LOGIN, ROWS and COLUMNS in GREETING."""
+        self.greeting = (login, rows, columns)
+
+    def resize(self, rows, columns):
+        """TerminalSession.resize(): notes ROWS and COLUMNS in RESIZES."""
+        self.resizes.append((rows, columns))
+
+    def keys(self, typed):
+        """TerminalSession.keys(): notes TYPED in SENT, and calls ON_LOGOUT where it is TERMINAL_LOGOUT."""
+        self.sent.append(typed)
+        if typed == checks.TERMINAL_LOGOUT:
+            self.on_logout()
+
+    def wait_for(self, text, seconds):
+        """TerminalSession.wait_for(): TEXT comes at once, unless it is MISSING."""
+        if text == self.missing:
+            raise terminal_client.TerminalFault("%r did not come" % text)
+        return text
+
+    def wait_for_close(self, seconds):
+        """TerminalSession.wait_for_close(): the admin closes with CODE."""
+        return self.code
+
+    def close(self):
+        """TerminalSession.close(): sets CLOSED."""
+        self.closed = True
+
+
+class TerminalHeldTest(unittest.TestCase):
+    """With Ethernet on, the terminal check has the admin offer the Terminal, refuse another page's and a second one,
+    sign in, run a command, report the size before and after a resize, close with 1001 on logout and log the end; with
+    it off, it must offer none. The admin is played by stand-ins: OFFERED is what its status says, a Terminal from
+    FOREIGN_ORIGIN is refused with FOREIGN, a further one from its own page with SECOND, and the log holds ENDED lines
+    of the end."""
+
+    def setUp(self):
+        self.offered = True
+        self.foreign = checks.REASON_ANOTHER_ORIGIN
+        self.second = checks.REASON_TOO_MANY_STREAMS
+        self.ended = 0
+        self.session = FakeTerminal(checks.TERMINAL_CLOSE_GOING_AWAY, self.logged_out)
+        for module, name, value in ((checks, "terminal_offered", lambda host: self.offered),
+                                    (checks, "terminal_refusal", self.refusal),
+                                    (checks, "terminal_opened", lambda host, origin=None: self.session),
+                                    (testloop, "log_since_start", self.log),
+                                    (checks, "TERMINAL_LOG_SECONDS", 0)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def logged_out(self):
+        """The admin logs the end once the NeXT closed its end, which logout does."""
+        self.ended += 1
+
+    def refusal(self, host, origin=None):
+        """checks.terminal_refusal(): FOREIGN for another page, SECOND for the admin's own."""
+        return self.foreign if origin == checks.FOREIGN_ORIGIN else self.second
+
+    def log(self, host):
+        """testloop.log_since_start(): a line of another session's end, and ENDED lines of the ends since."""
+        line = "10.0.0.2 " + checks.TERMINAL_ENDED_LINE % checks.TERMINAL_CLOSE_GOING_AWAY + "\n"
+        return log_text(OTHER_LINE) + line * (1 + self.ended)
+
+    def test_the_terminal_signs_in_runs_a_command_reports_both_sizes_and_closes(self):
+        text = checks.terminal_held(PI)
+        self.assertIn("closed with 1001 on logout", text)
+        self.assertEqual(self.session.greeting, (checks.TERMINAL_LOGIN, checks.TERMINAL_ROWS, checks.TERMINAL_COLUMNS))
+        self.assertEqual(self.session.resizes, [(checks.TERMINAL_RESIZED_ROWS, checks.TERMINAL_RESIZED_COLUMNS)])
+        echo, *rest = self.session.sent
+        self.assertRegex(echo, rb'^echo "prvsly"-terminal-[0-9a-f]{8}\r$')
+        self.assertEqual(rest, [checks.TERMINAL_SIZE_COMMAND, checks.TERMINAL_SIZE_COMMAND, checks.TERMINAL_LOGOUT])
+        self.assertTrue(self.session.closed)
+
+    def test_each_refusal_that_does_not_come_fails(self):
+        for name, value in (("offered", False), ("offered", None), ("foreign", None), ("second", None),
+                            ("second", checks.REASON_NOT_FOUND)):
+            with self.subTest(name=name, value=value):
+                self.setUp()
+                setattr(self, name, value)
+                with self.assertRaises(checks.CheckFailed):
+                    checks.terminal_held(PI)
+
+    def test_a_second_terminal_accepted_fails_with_the_first_closed(self):
+        self.second = None
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.terminal_held(PI)
+        self.assertIn("a second Terminal was accepted", str(raised.exception))
+        self.assertTrue(self.session.closed)
+
+    def test_a_size_that_does_not_follow_the_resize_fails_with_the_session_closed(self):
+        self.session.missing = checks.TERMINAL_SIZE_ANSWER % (checks.TERMINAL_RESIZED_ROWS,
+                                                              checks.TERMINAL_RESIZED_COLUMNS)
+        with self.assertRaises(terminal_client.TerminalFault):
+            checks.terminal_held(PI)
+        self.assertTrue(self.session.closed)
+
+    def test_logout_closing_otherwise_fails(self):
+        self.session.code = 1000
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.terminal_held(PI)
+        self.assertIn("rather than 1001", str(raised.exception))
+
+    def test_an_end_the_log_does_not_name_fails(self):
+        self.session.on_logout = lambda: None
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.terminal_held(PI)
+        self.assertIn("terminal ended 1001", str(raised.exception))
+
+    def test_without_ethernet_the_admin_offers_none_and_refuses_one(self):
+        self.offered = False
+        self.second = checks.REASON_NOT_FOUND
+        self.assertIn(checks.REASON_NOT_FOUND, checks.no_terminal(PI))
+        for name, value in (("offered", True), ("offered", None), ("second", None),
+                            ("second", checks.REASON_TOO_MANY_STREAMS)):
+            with self.subTest(name=name, value=value):
+                self.offered, self.second = False, checks.REASON_NOT_FOUND
+                setattr(self, name, value)
+                with self.assertRaises(checks.CheckFailed):
+                    checks.no_terminal(PI)
+
+
+class TerminalRefusalTest(unittest.TestCase):
+    """A Terminal's refusal is the reason the admin's body names, and a Terminal it accepts is closed at once."""
+
+    def test_the_refusal_is_the_reason_the_admin_names_and_an_accepted_terminal_is_closed(self):
+        session = FakeTerminal(checks.TERMINAL_CLOSE_GOING_AWAY, lambda: None)
+
+        def refused(host, origin=None):
+            raise testloop.Refused("GET", terminal_client.TERMINAL_PATH, 403,
+                                   json.dumps({"reason": checks.REASON_ANOTHER_ORIGIN}))
+
+        with unittest.mock.patch.object(checks, "terminal_opened", refused):
+            self.assertEqual(checks.terminal_refusal(PI, checks.FOREIGN_ORIGIN), checks.REASON_ANOTHER_ORIGIN)
+        with unittest.mock.patch.object(checks, "terminal_opened", lambda host, origin=None: session):
+            self.assertIsNone(checks.terminal_refusal(PI))
+        self.assertTrue(session.closed)
+
+
+# The session testloop.another_session() hands out in TerminalSignedOutTest, as a Cookie header.
+ANOTHER_COOKIE = "prvsly_session=another"
+
+
+class TerminalSignedOutTest(unittest.TestCase):
+    """A sign-out has to close the Terminal its own session opened with 1008 in time. The admin is played by stand-ins:
+    testloop.another_session() hands out ANOTHER_COOKIE, the Terminal opened with it is SESSION, which closes with CODE
+    only once testloop.sign_out() noted a cookie in SIGNED_OUT and never where STAYS_OPEN, and OPENED_WITH notes the
+    cookies Terminals opened with."""
+
+    def setUp(self):
+        self.signed_out = []
+        self.opened_with = []
+        self.code = checks.TERMINAL_CLOSE_POLICY
+        self.stays_open = False
+        self.session = FakeTerminal(self.code, lambda: None)
+        self.session.wait_for_close = self.closes
+        for module, name, value in ((testloop, "another_session", lambda host: ANOTHER_COOKIE),
+                                    (testloop, "sign_out", lambda host, cookie: self.signed_out.append(cookie)),
+                                    (checks, "terminal_opened", self.opened)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def opened(self, host, origin=None, cookie=None):
+        """checks.terminal_opened(): notes COOKIE in OPENED_WITH and returns SESSION."""
+        self.opened_with.append(cookie)
+        return self.session
+
+    def closes(self, seconds):
+        """TerminalSession.wait_for_close(): CODE once a session signed out, and no answer before or where STAYS_OPEN."""
+        if self.stays_open or not self.signed_out:
+            raise testloop.NoAnswer("the Terminal sent nothing more in time")
+        return self.code
+
+    def test_the_sign_out_of_its_own_session_closes_the_terminal(self):
+        text = checks.terminal_signed_out(PI)
+        self.assertIn("closed its Terminal with 1008", text)
+        self.assertEqual(self.opened_with, [ANOTHER_COOKIE])
+        self.assertEqual(self.signed_out, [ANOTHER_COOKIE])
+        self.assertEqual(self.session.greeting, (checks.TERMINAL_LOGIN, checks.TERMINAL_ROWS, checks.TERMINAL_COLUMNS))
+        self.assertTrue(self.session.closed)
+
+    def test_another_code_fails(self):
+        self.code = checks.TERMINAL_CLOSE_GOING_AWAY
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.terminal_signed_out(PI)
+        self.assertIn("rather than 1008", str(raised.exception))
+
+    def test_a_terminal_that_stays_open_fails_with_the_session_closed(self):
+        self.stays_open = True
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.terminal_signed_out(PI)
+        self.assertIn("stayed open", str(raised.exception))
+        self.assertTrue(self.session.closed)
+
+
+class TerminalStateTest(unittest.TestCase):
+    """With Ethernet on, the Terminal is checked to hold and then to end with a sign-out; with it off, to be absent."""
+
+    def test_each_state_runs_its_checks(self):
+        for module, name, value in ((checks, "terminal_held", lambda host: "held"),
+                                    (checks, "terminal_signed_out", lambda host: "signed out"),
+                                    (checks, "no_terminal", lambda host: "none")):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+        self.assertEqual(checks.terminal_state(PI, True), "held; signed out")
+        self.assertEqual(checks.terminal_state(PI, False), "none")
+
+
+class TerminalCheckTest(unittest.TestCase):
+    """The terminal check checks the Terminal with previous.cfg's Ethernet as it is and then turned, and starts the Pi
+    with the file it had afterwards, also where a step failed. The Pi is played by stand-ins: CONFIG is previous.cfg,
+    a start with a file (checks.config_started()) puts it there, and each state's check notes the switch in STATES."""
+
+    def setUp(self):
+        self.config = ETHERNET_ON_CONFIG
+        self.started = []
+        self.states = []
+        self.failing = None
+        for module, name, value in ((testloop, "status", lambda host: {"commit": KERNEL_COMMIT}),
+                                    (checks, "wait_for_workspace", lambda host, who: None),
+                                    (testloop, "request", lambda host, path: self.config),
+                                    (checks, "config_started", self.start),
+                                    (checks, "terminal_state", self.state),
+                                    (checks, "note", lambda text: None)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def start(self, host, who, commit, config):
+        """checks.config_started(): the Pi runs COMMIT with CONFIG."""
+        self.assertEqual(commit, KERNEL_COMMIT)
+        self.started.append(config)
+        self.config = config
+
+    def state(self, host, connected):
+        """checks.terminal_state(): notes CONNECTED, which has to be what previous.cfg says, and fails where FAILING."""
+        self.assertEqual(connected, checks.ethernet_connected(self.config))
+        self.states.append(connected)
+        if connected == self.failing:
+            raise checks.CheckFailed("the Terminal did not hold")
+        return "held %s" % connected
+
+    def test_both_states_are_checked_and_previous_cfg_ends_as_it_was(self):
+        for original, states in ((ETHERNET_ON_CONFIG, [True, False]), (ETHERNET_OFF_CONFIG, [False, True])):
+            with self.subTest(states=states):
+                self.setUp()
+                self.config = original
+                text = checks.check_terminal(PI, SESSION)
+                self.assertEqual(text, "held %s; held %s" % tuple(states))
+                self.assertEqual(self.states, states)
+                self.assertEqual(self.started, [checks.with_ethernet(original, states[1]), original])
+
+    def test_a_turned_state_that_fails_puts_previous_cfg_back(self):
+        self.failing = False
+        with self.assertRaises(checks.CheckFailed):
+            checks.check_terminal(PI, SESSION)
+        self.assertEqual(self.started, [ETHERNET_OFF_CONFIG, ETHERNET_ON_CONFIG])
+
+    def test_a_first_state_that_fails_changes_nothing(self):
+        self.failing = True
+        with self.assertRaises(checks.CheckFailed):
+            checks.check_terminal(PI, SESSION)
+        self.assertEqual(self.started, [])
+
+    def test_a_previous_cfg_that_reads_back_otherwise_fails(self):
+        def start(host, who, commit, config):
+            self.config = config + b"\n"
+
+        with unittest.mock.patch.object(checks, "config_started", start), \
+                self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_terminal(PI, SESSION)
+        self.assertIn("reads back otherwise", str(raised.exception))
 
 
 if __name__ == "__main__":

@@ -26,9 +26,9 @@
     "attention": true
   },
   "f12_menu": {
-    "about": "The title bar of the F12 menu's own menu, at the top left of the picture a screenshot shows in place of the NeXT's while it is open, whatever its size (interface/f12/menu_run.hpp). The same with any entry lit and any panel open. Measured on October 31, 2026 on a Raspberry Pi 4.",
-    "region": [8, 8, 156, 29],
-    "sha1": "1ae545232cfa594365ae4993d630c996848c08d8"
+    "about": "The title bar of the F12 menu's own menu, at the top left of the picture a screenshot shows in place of the NeXT's while it is open, whatever its size (interface/f12/menu_run.hpp). The same with any entry lit and any panel open. Its region is the menu's frame in docs/f12-mockup/layout.json down to its first entry (menu_title_region() in screens.py). Measured on November 26, 2026 on the desktop simulator, with the menu 110 pixels wide.",
+    "menu_title": true,
+    "sha1": "b389bf3e3b8eee34659f0447c8e458bc20d9ada7"
   },
   "admin_password_mismatch": {
     "about": "The note under New Password in the F12 menu's Administration panel once Set Password... was answered yes with two entries that differ: Passwords do not match. Its box in docs/f12-mockup/layout.json, which stands at the same place in every size of the menu's picture. Measured on November 20, 2026 on a Raspberry Pi 4 (next4).",

@@ -48,8 +48,9 @@ struct RomRig {
   ListedFileRoutes files{store};            ///< The file download and upload routes.
   std::string session;                      ///< A signed-in browser's cookie.
 
-  /** @brief Registers both route sets and opens a session. */
+  /** @brief Gives the ROM its card path, registers both route sets and opens a session. */
   RomRig() {
+    store.paths[ListedFile::kDimensionRom] = prvsly::admin::kDimensionRomPath;
     rig.route_sets.at(0) = &metadata;
     rig.route_sets.at(1) = &files;
     session = CookieOf(rig.OpenSession());
@@ -104,7 +105,8 @@ void TestInstallAndDownload() {
   Check(rig.Get(kMetadata).source_body.find("\"present\":true") != std::string::npos, kName, "the next metadata read sees it");
   const RigSent downloaded = rig.Get(kDownload);
   Check(downloaded.reply.status == 200 && downloaded.source_body == ExpectedRom(), kName, "the download is the whole pinned ROM");
-  Check(downloaded.reply.HeadHas("Content-Disposition: attachment; filename=\"dimension-rom\""), kName, "the download names the ROM entry");
+  Check(downloaded.reply.HeadHas("Content-Disposition: attachment; filename=\"ND_step1_v43.BIN\""), kName, "the download names the ROM by its file name on the card");
+  Check(!downloaded.reply.HeadHas("filename=\"roms/") && !downloaded.reply.HeadHas("filename=\"/"), kName, "and its name holds no folder");
 }
 
 void TestFailuresAndInput() {
@@ -115,9 +117,14 @@ void TestFailuresAndInput() {
   Check(refused.reply.status == 503 && ReasonOf(refused) == prvsly::admin::kReasonListedFileNotWritten && rig.store.files.at(ListedFile::kDimensionRom) == "keep this file",
         kName, "a failed installation leaves the old file alone");
   Check(rig.Post(kMetadata, "x").reply.status == 400 && rig.Get("/api/dimension-rom?x=1").reply.status == 400, kName, "a body or query is refused");
-  const std::string too_long(prvsly::admin::kDimensionRomBytes + 1, 'x');
-  Check(rig.Post(kDownload, too_long).reply.status == 413 && rig.store.files.at(ListedFile::kDimensionRom) == "keep this file", kName,
-        "an upload over the exact ROM size changes nothing");
+  const std::string whole_rom(prvsly::admin::kDimensionRomBytes, 'x');
+  const RigSent whole_upload = rig.Post(kDownload, whole_rom);
+  Check(whole_upload.reply.status == 413 && ReasonOf(whole_upload) == prvsly::admin::kReasonTooLarge &&
+            rig.store.files.at(ListedFile::kDimensionRom) == "keep this file",
+        kName, "an upload of a whole ROM is larger than a request carries, is refused with the frame's reason and changes nothing, so only installation writes the ROM");
+  const RigSent small_upload = rig.Post(kDownload, "x");
+  Check(small_upload.reply.status == 404 && ReasonOf(small_upload) == prvsly::admin::kReasonNotFound && rig.store.replaces == 1, kName,
+        "a small upload to the ROM's download is a route nobody has, and reaches no store");
 }
 
 void TestBusyAndAccess() {
@@ -136,16 +143,15 @@ void TestBusyAndAccess() {
   for (prvsly::admin::ListedFileBody &body : held) {
     body.opened.body->Release();
   }
-  std::array<prvsly::admin::JsonBody *, prvsly::admin::kJsonBodiesMax> json_held{};
-  for (prvsly::admin::JsonBody *&body : json_held) {
-    body = rig.bodies.Take();
-    static_cast<void>(body->Begin());
+  std::array<prvsly::admin::JsonBodies::Lease *, prvsly::admin::kJsonBodiesMax> json_held{};
+  for (prvsly::admin::JsonBodies::Lease *&lease : json_held) {
+    lease = rig.bodies.Take();
   }
   const RigSent json_busy = rig.Get(kMetadata);
   Check(json_busy.reply.status == 503 && ReasonOf(json_busy) == prvsly::admin::kReasonBodiesBusy && json_busy.source_body.empty(),
         kName, "with every JSON body lent, metadata is 503");
-  for (prvsly::admin::JsonBody *body : json_held) {
-    body->Release();
+  for (const prvsly::admin::JsonBodies::Lease *lease : json_held) {
+    lease->Release();
   }
 }
 

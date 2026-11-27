@@ -74,6 +74,7 @@ boards/raspberry-pi/kernel/host_av.cpp                  pi   workspace   the pic
 boards/raspberry-pi/kernel/host_av_pi4.cpp              pi4  workspace   the Pi 4's part of the picture and sound
 boards/raspberry-pi/kernel/host_entry.cpp               pi   workspace   the host's calls from the emulator on the Pi
 boards/raspberry-pi/kernel/pi_kernel.cpp                pi   deploy      the kernel's cores and devices put together
+boards/raspberry-pi/kernel/pi5_fan.cpp                  pi5  deploy      the fan on the RP1's PWM, which needs a Pi 5
 boards/raspberry-pi/log/log_device.cpp                  pi   deploy      the log's file on the card, through Circle's FatFs
 boards/raspberry-pi/network/clock.cpp                   pi   deploy      the clock set over Circle's network
 boards/raspberry-pi/network/link.cpp                    pi   deploy      the network's link through Circle's drivers

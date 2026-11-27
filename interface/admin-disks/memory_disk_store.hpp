@@ -3,8 +3,10 @@
  * @brief A machine for the disk routes that keeps its card in memory, for the tests and for the admin on the desktop, which has no card.
  *
  * Files and folders are kept by their paths. A drive's request is taken up at
- * once, as the emulator takes it up at its next tick on the Pi. A test can
- * make the card full, a write or a close fail, and the drives' requests wait.
+ * once, as the emulator takes it up at its next tick on the Pi, and a
+ * placement is answered as its outcome is asked. A test can make the card
+ * full, a write or a close fail, the drives' requests wait, and a placement
+ * wait for a number of asks.
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -42,6 +44,7 @@ public:
   int listings = 0;                                       ///< How often `List()` was asked, as each asks the card on the Pi; `0` by default.
   int file_lookups = 0;                                   ///< How often `FileBytes()` was asked, as each looks for a name on the card on the Pi; `0` by default.
   int reads = 0;                                          ///< How often `ReadAt()` was asked, as each opens a file and seeks in it on the Pi; `0` by default.
+  int place_waits = 0;                                    ///< How many asks for a placement's outcome answer that it still waits, as the emulator's tick is still to come on the Pi; `0`, an answer at the first ask, by default.
 
   /**
    * @brief Puts a file on the card, its folders with it.
@@ -198,6 +201,42 @@ public:
   }
 
   /**
+   * @brief Asks for a file to be put in place while no drive holds an image; `TakePlaceOutcome()` answers it.
+   * @param from The file.
+   * @param to Its new path.
+   * @param guarded The image no drive may hold.
+   * @return `false` if `requests_wait`, or while an earlier one is not answered and taken.
+   */
+  bool RequestPlace(std::string_view from, std::string_view to, std::string_view guarded) override {
+    if (requests_wait || m_Place) {
+      return false;
+    }
+    m_Place = Placement{.from = std::string(from), .to = std::string(to), .guarded = std::string(guarded)};
+    return true;
+  }
+
+  /**
+   * @brief Answers the placement asked last, as the emulator does at its tick: `kWaits` for the first `place_waits` asks, then the drives in `slots` as they are at that ask decide.
+   * @return `kNone` without one; `kWaits`; `kHeld` where a drive holds the guarded image; `kDone` once `Replace()` moved it; `kFailed` if it did not.
+   */
+  PlaceOutcome TakePlaceOutcome() override {
+    if (!m_Place) {
+      return PlaceOutcome::kNone;
+    }
+    if (place_waits > 0) {
+      --place_waits;
+      return PlaceOutcome::kWaits;
+    }
+    const Placement place = *m_Place;
+    m_Place.reset();
+    const bool held = std::ranges::any_of(slots, [&place](const SlotState &slot) { return slot.inserted && slot.image.View() == place.guarded; });
+    if (held) {
+      return PlaceOutcome::kHeld;
+    }
+    return Replace(place.from, place.to) ? PlaceOutcome::kDone : PlaceOutcome::kFailed;
+  }
+
+  /**
    * @brief Removes a file.
    * @param path The path.
    * @return `true`.
@@ -263,6 +302,13 @@ public:
   }
 
 private:
+  /** @brief A placement asked and not yet answered (`RequestPlace()`). */
+  struct Placement {
+    std::string from;     ///< The file; empty by default.
+    std::string to;       ///< Its new path; empty by default.
+    std::string guarded;  ///< The image no drive may hold; empty by default.
+  };
+
   /**
    * @brief Adds a path to a listing if it lies right in the folder.
    * @param folder The folder's path.
@@ -284,6 +330,7 @@ private:
   std::string m_SourcePath;     ///< The copy's source; empty while none is open.
   std::size_t m_nSourceRead = 0;  ///< The bytes of it read; `0` by default.
   std::string m_TargetPath;     ///< The copy's target; empty while none is open.
+  std::optional<Placement> m_Place;  ///< The placement asked and not answered; none by default.
 };
 
 }  // namespace prvsly::admin

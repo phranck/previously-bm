@@ -11,8 +11,10 @@
  * here, which is the one place that names it. The emulator's files go
  * through the C library (circle-newlib), whose paths carry no volume and so
  * reach FatFs's current drive, which `Mount()` sets to the card. FatFs is
- * built with `FF_FS_REENTRANT`, so these calls are safe on either core; each
- * waits while the other core is in FatFs.
+ * built with `FF_FS_REENTRANT`, so these calls are safe on every core; each
+ * waits while another core is in FatFs. That wait spins, so once the
+ * emulator runs, core 0's calls run on core 3 while core 0 yields to its
+ * other tasks (`boards/raspberry-pi/circle/card_core_call.hpp`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */

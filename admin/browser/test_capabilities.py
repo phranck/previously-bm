@@ -15,11 +15,13 @@ import pytest
 from conftest import ROUTES_FINISH, WINDOW, open_the_desk
 
 #: What a kernel's admin answers as `capabilities` where it registers neither
-#: GET /api/terminal nor POST /api/setup.
+#: GET /api/terminal nor POST /api/setup, as on a NeXT without Ethernet,
+#: whose Terminal has no SLiRP to reach Telnet through (`TerminalRoutes`).
 NATIVE = {"terminal": False, "setup": []}
 
 #: What the kernel's admin answers where its POST /api/setup takes the fetch
-#: of a system, which is the one job it takes (`DiskRoutes::SetupJobs()`).
+#: of a system, which is the one job it takes (`DiskRoutes::SetupJobs()`),
+#: and the NeXT has no Ethernet.
 FETCHING = {"terminal": False, "setup": ["fetch"]}
 
 #: What the Python service answers: the Terminal, and every job the

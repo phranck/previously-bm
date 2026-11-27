@@ -215,7 +215,8 @@ void prvsly_display_size(int *width, int *height);
  *
  * Only the Pi 4 and 5 with `video_driver=kms`, while the kernel's display
  * driver is in use, set the video mode. The `resolution` setting, `auto`,
- * `1920x1080` or `1280x720`, read anew each time, chooses the mode's size
+ * `1920x1080`, `1280x720` or `1024x768`, read anew each time, chooses the
+ * mode's size
  * (`HostAv::MatchRate`), and core 0's watch hears `SettingVideoMode`
  * meanwhile. A new size is laid out again before the next frame.
  *

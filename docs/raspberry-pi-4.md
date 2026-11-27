@@ -12,7 +12,7 @@ Previously drives the Pi 4's display hardware itself (`boards/raspberry-pi/displ
 
 | `video_driver` | What it does |
 |---|---|
-| `kms` (default) | As `hvs`, and also sets the video mode itself: the one *Resolution* asks for (the F12 menu's Display panel, or `resolution` in `cmdline.txt`), at 60 Hz (the NeXT's own 68 Hz is unusual for a display). *Automatic* is the display's own preferred mode from its EDID, at its own rate. 1920x1080 and 1280x720 work when the display lists their 60 Hz modes. A mode the Pi's HDMI can't run is refused, and the mode running stays. |
+| `kms` (default) | As `hvs`, and also sets the video mode itself: the one *Resolution* asks for (the F12 menu's Display panel, or `resolution` in `cmdline.txt`), at 60 Hz (the NeXT's own 68 Hz is unusual for a display). *Automatic* is the display's own preferred mode from its EDID, at its own rate. 1920x1080 and 1280x720 work when the display lists their 60 Hz modes, and 1024x768 when the EDID describes a 1024x768 mode among its detailed timings. A mode the Pi's HDMI can't run is refused, and the mode running stays. |
 | `hvs` | Shows the picture through the HVS and leaves the mode as `config.txt` set it. A TV that goes dark for a while whenever the refresh rate changes works better with it. |
 | `firmware` | Uses the firmware's framebuffer and scales the picture on the ARM. It is the choice when the other two cause trouble. |
 

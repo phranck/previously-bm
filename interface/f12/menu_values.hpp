@@ -161,6 +161,20 @@ public:
   void SetArmBoostChoice(bool offered) { m_bArmBoostChoice = offered; }
 
   /**
+   * @brief Whether the board has a fan connector, so the menu shows its
+   *        Cooling entry (`Shown::FanConnector`).
+   * @return `true` once set so; `false` at the start.
+   */
+  [[nodiscard]] bool FanChoice() const { return m_bFanChoice; }
+
+  /**
+   * @brief Sets whether the menu shows its Cooling entry, from
+   *        `prvsly_fan_connector()`.
+   * @param offered `true` where it answers other than `0`.
+   */
+  void SetFanChoice(bool offered) { m_bFanChoice = offered; }
+
+  /**
    * @brief Whether the drive the Disks panel shows has a disk in it
    *        (`Enabled::DiskInDrive`).
    * @return `true` once set so; `false` at the start.
@@ -203,6 +217,7 @@ private:
   std::array<bool, next::kModels.size()> m_Dimensions{};
   bool m_bResolutionChoice = false;       ///< Whether the resolution applies; `false` at the start.
   bool m_bArmBoostChoice = false;         ///< Whether the ARM switch is shown; `false` at the start.
+  bool m_bFanChoice = false;              ///< Whether the Cooling entry is shown; `false` at the start.
   bool m_bDiskInDrive = false;            ///< Whether the drive shown has a disk in it; `false` at the start.
 };
 

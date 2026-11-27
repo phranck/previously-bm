@@ -237,6 +237,39 @@ void TestTheTreeOfTheMachines() {
   Check(broken.json == tree.json, kName, "so does one that is no list of configurations");
 }
 
+void TestATreeStillBeingSentIsNeverWrittenOver() {
+  Rig rig;
+  // The first tree holds a saved configuration no later tree holds, so a tree written over it shows.
+  Served kept;
+  Post(rig, "/api/machine/save", std::string(R"({"name":"First Cube","configuration":)") + std::string(kMyCube) + "}", kept);
+  Check(kept.answer.Status() == 200, kName, "the first tree's own configuration is kept");
+  Served first;
+  Serve(rig, Method::kGet, "/api/files", {}, first);
+  Check(first.Has("First Cube"), kName, "and is in the first tree");
+  // Every request after the first finds another tree than the one before it, so each is a new text.
+  for (std::size_t made = 1; made < prvsly::admin::kTreesKept; ++made) {
+    if (made % 2 == 1) {
+      rig.store.Put(StoredFile::kSavedMachines, kPythonSavedFile);
+    } else {
+      rig.store.MakeUnreadable(StoredFile::kSavedMachines);
+    }
+    Served next;
+    Serve(rig, Method::kGet, "/api/files", {}, next);
+    Check(next.answer.Status() == 200, kName, "each connection is lent a tree of its own");
+  }
+  rig.store.MakeUnreadable(StoredFile::kSavedMachines);  // the last request above found a saved file, so this tree differs from it
+  Served past;
+  Serve(rig, Method::kGet, "/api/files", {}, past);
+  Check(past.answer.Status() == 503 && past.answer.Reason() == prvsly::admin::kReasonBodiesBusy, kName,
+        "with every tree still being sent, one more request is refused");
+  Check(WholeOf(*first.answer.Source()) == first.json, kName, "and the first tree still being sent keeps its bytes");
+  first.answer.Source()->Release();
+  rig.store.Put(StoredFile::kSavedMachines, kPythonSavedFile);
+  Served again;
+  Serve(rig, Method::kGet, "/api/files", {}, again);
+  Check(again.answer.Status() == 200 && again.Has(std::string(kPythonUserHead)), kName, "a tree given back is lent again");
+}
+
 void TestSavingAConfiguration() {
   Rig rig;
   Served kept;
@@ -496,6 +529,7 @@ int main() {
   TestWhichRoutesExist();
   TestTheSettledDraft();
   TestTheTreeOfTheMachines();
+  TestATreeStillBeingSentIsNeverWrittenOver();
   TestSavingAConfiguration();
   TestSavingWhereTheFileFails();
   TestRenamingAndRemoving();

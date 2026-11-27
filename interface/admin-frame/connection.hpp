@@ -42,6 +42,18 @@
  * like an answer, with the write deadline. It ends only when the server closes
  * it, and then tells the stream when it is destroyed.
  *
+ * An answer that opens a WebSocket (`Answer::OpenWebSocket()`) is the last
+ * one too: after its `101` the bytes the browser sends are frames, not
+ * requests. The connection reads them one at a time from the receive buffer,
+ * which holds the largest frame whole, hands each text or binary message to
+ * the channel, answers a ping with a pong and a close with a close, and closes
+ * with the code of a frame that breaks the protocol or a limit. A message the
+ * channel has no room for yet stays in the buffer with everything after it, so
+ * the browser's sending waits as the socket fills. `Pump()` sends what the
+ * channel has as one binary frame each, with the write deadline. While the
+ * connection waits for either side no deadline runs. It ends when either side
+ * closes, and then tells the channel when it is destroyed.
+ *
  * A test build's profiler records each request as a step
  * (`host/profiler.hpp`): from the request being whole to its answer being
  * out, which for a stream is its head, and at the latest to the connection's
@@ -58,7 +70,9 @@
 #include "interface/admin-frame/event_stream.hpp"
 #include "interface/admin-frame/frame.hpp"
 #include "interface/admin-frame/request_log.hpp"
+#include "interface/admin-frame/websocket_channel.hpp"
 #include "interface/admin-http/request_head.hpp"
+#include "interface/admin-http/websocket_frame.hpp"
 
 #include <array>
 #include <cstddef>
@@ -91,6 +105,8 @@ inline constexpr std::size_t kWireBytesMax = std::size_t{64} * 1024;
 
 static_assert(kAnswerHeadBytesMax + kAnswerBodyBytesMax <= kWireBytesMax, "an answer Answer::Write() writes goes out through the wire whole");
 static_assert(kEventBytesMax <= kWireBytesMax, "an event of a stream goes out through the wire whole");
+static_assert(http::kWebSocketFrameBytesMax <= kReceiveBytesMax, "the largest frame a browser may send fits the receive buffer whole");
+static_assert(2 * http::kWebSocketFrameBytesMax <= kWireBytesMax, "a channel's message and the close after it go out through the wire whole");
 
 /// The seconds a request's head may take from its first byte: `10`.
 inline constexpr double kHeaderSeconds = 10.0;
@@ -158,6 +174,7 @@ enum class ConnectionState : std::uint8_t {
   kWriting,    ///< An answer or an event of a stream waits to be sent, so the write deadline runs.
   kStreaming,  ///< The head of a stream is sent and no event waits, so no deadline runs; the connection is busy, not idle, for as long as it streams.
   kAwaiting,   ///< A request's answer waits for a long job (`LateAnswer`), so no deadline runs; the connection is busy, not idle, until the job is done.
+  kWebSocket,  ///< The `101` of a WebSocket is sent and no frame waits to be sent, so no deadline runs; the connection is busy, not idle, until the WebSocket closes.
 };
 
 /** @brief One connection: the bytes in, the requests cut out of them, the answers, and the deadlines. */
@@ -178,7 +195,7 @@ public:
   Connection(Connection &&) = delete;
   Connection &operator=(Connection &&) = delete;
 
-  /** @brief Tells the stream of the connection, if an answer opened one, that the connection has ended (`EventStream::Ended()`), once, tells a late answer it still waited for that nobody takes it (`LateAnswer::Dropped()`), once, tells a sink whose body was not whole yet that it ends here (`BodySink::Abandon()`), once, and gives back a body it was still sending (`BodySource::Release()`). */
+  /** @brief Tells the stream or the WebSocket channel of the connection, if an answer opened one, that the connection has ended (`EventStream::Ended()`, `WebSocketChannel::Ended()`), once, tells a late answer it still waited for that nobody takes it (`LateAnswer::Dropped()`), once, tells a sink whose body was not whole yet that it ends here (`BodySink::Abandon()`), once, and gives back a body it was still sending (`BodySource::Release()`). */
   ~Connection();
 
   /**
@@ -194,18 +211,22 @@ public:
    *
    * Once an answer has opened a stream, the bytes are dropped: they are never
    * answered, and they never fill the buffer. While a sink takes a body, the
-   * bytes of the body go to it.
+   * bytes of the body go to it. Once an answer has opened a WebSocket, the
+   * bytes are frames, read once the `101` and every frame before them are
+   * sent.
    */
   void Received(std::size_t count, double now);
 
   /**
-   * @brief Takes the next event that is due from the stream into `Pending()`, or the late answer once its job is done, and starts the write deadline for it.
-   * @param now The time in seconds, which the stream decides by.
+   * @brief Takes the next event that is due from the stream into `Pending()`, the late answer once its job is done, or what a WebSocket channel has, and starts the write deadline for it.
+   * @param now The time in seconds, which the stream or the channel decides by.
    *
-   * Does nothing unless the connection is `kStreaming` or `kAwaiting`: before
-   * a stream is opened, while its head or an event still waits to be sent,
-   * while no answer waits for a job, and once the connection is done. The
-   * server calls it at every step.
+   * Does nothing unless the connection is `kStreaming`, `kAwaiting` or
+   * `kWebSocket`: before a stream or a WebSocket is opened, while its head, an
+   * event or a frame still waits to be sent, while no answer waits for a job,
+   * and once the connection is done. For a WebSocket it first hands the
+   * channel again a message it had no room for. The server calls it at every
+   * step.
    */
   void Pump(double now);
 
@@ -224,7 +245,9 @@ public:
    * into `Pending()` as soon as the one before is out. A source that cannot
    * read on ends the connection after what was sent. Once the head of a
    * stream or one of its events is out, the connection goes back to
-   * `kStreaming` and waits for `Pump()`.
+   * `kStreaming` and waits for `Pump()`. Once the `101` of a WebSocket or one
+   * of its frames is out, the connection goes back to `kWebSocket` and reads
+   * the frames the browser sent meanwhile.
    */
   void Sent(std::size_t count, double now);
 
@@ -243,7 +266,7 @@ public:
   /**
    * @brief Whether the deadline of the state the connection is in has passed.
    * @param now The time in seconds.
-   * @return `true` if the caller closes the socket; never while the connection is `kStreaming` or `kAwaiting`, which have no deadline (`kNoDeadline`).
+   * @return `true` if the caller closes the socket; never while the connection is `kStreaming`, `kAwaiting` or `kWebSocket`, which have no deadline (`kNoDeadline`).
    */
   [[nodiscard]] bool Expired(double now) const;
 
@@ -307,6 +330,26 @@ private:
   void Deliver(const Answer &answer, const http::RequestHead &head, bool readable, double now);
 
   /**
+   * @brief Reads the frames of a WebSocket the receive buffer holds, one at a time, until one is incomplete, the channel has no room for a message, a frame waits to be sent, or the connection ends.
+   * @param now The time in seconds.
+   */
+  void Decode(double now);
+
+  /**
+   * @brief Writes a frame of the WebSocket the wire already holds out, and starts the write deadline.
+   * @param size The frame's bytes at the start of the wire; `0` sends nothing and ends the connection, since a frame that does not fit leaves the browser nothing to read on.
+   * @param now The time in seconds.
+   */
+  void SendFrame(std::size_t size, double now);
+
+  /**
+   * @brief Closes the WebSocket: writes the server's close frame and ends the connection once it is out.
+   * @param code The code, such as `http::kCloseProtocolError`; `0` for a close without one.
+   * @param now The time in seconds.
+   */
+  void CloseWith(std::uint16_t code, double now);
+
+  /**
    * @brief Drops the first bytes of the receive buffer.
    * @param count How many.
    */
@@ -334,6 +377,8 @@ private:
   std::size_t m_nSent = 0;                         ///< How many of them are sent; `0` when none waits.
   const BodySource *m_pSource = nullptr;           ///< The body still to be read into the wire; `nullptr` when the answer has none or it is read whole.
   EventStream *m_pStream = nullptr;                ///< The stream an answer opened, which the connection streams from to its end; `nullptr` until one does, which is the default.
+  WebSocketChannel *m_pChannel = nullptr;          ///< The channel of the WebSocket an answer opened, which the connection carries to its end; `nullptr` until one does, which is the default.
+  std::array<char, http::kWebSocketBinaryBytesMax> m_Payload{};  ///< A frame's payload: the browser's, unmasked, or the channel's, before it is framed into the wire; empty at the start.
   std::size_t m_nSourceRead = 0;                   ///< How many bytes of the source are read into the wire so far; `0` by default.
   std::uint64_t m_nAnswerBytes = 0;                ///< The bytes of the answer last delivered, head and body, as its head promised them; `0` before the first, which is the default. `ReportCut()` reads it.
   std::uint64_t m_nAnswerSent = 0;                 ///< How many of them are sent; `0` by default. Once it reaches `m_nAnswerBytes` the answer is out and `ReportCut()` writes nothing.

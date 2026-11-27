@@ -32,6 +32,13 @@
 
 namespace prvsly::admin {
 
+/**
+ * @brief The session a request carries, which the routes here and the Terminal's (`TerminalRoutes`) check against `Sessions`.
+ * @param request The request.
+ * @return The value of the `kSessionCookie` cookie; `std::nullopt` if the request has none.
+ */
+[[nodiscard]] std::optional<std::string_view> SessionCookieOf(const Request &request);
+
 /** @brief The routes about the password and the session. */
 class AccessRoutes {
 public:

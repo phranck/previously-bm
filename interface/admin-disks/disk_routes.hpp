@@ -289,22 +289,6 @@ private:
    */
   void Respond(bool ok, const Told &told, Tail tail, Answer &answer);
 
-  /**
-   * @brief Takes a kept body for a large answer, held until its connection gives it back.
-   * @param answer Where a refusal goes if every body is held: `503` with `kReasonBodiesBusy`.
-   * @return The body, to begin; `nullptr` after the refusal.
-   */
-  [[nodiscard]] JsonBody *TakeBody(Answer &answer);
-
-  /**
-   * @brief Hands a body that is written to the answer.
-   * @param body The body.
-   * @param status The answer's status.
-   * @param reason The reason for the log; empty for an answer that went through.
-   * @param answer Where the answer goes: the body, or `500` if it did not fit.
-   */
-  static void Send(JsonBody &body, int status, std::string_view reason, Answer &answer);
-
   DiskStore *m_pStore;          ///< The card and the drives; never null.
   const Platform *m_pPlatform;  ///< The machine; never null.
   const StatusPart *m_pStatus;  ///< The machine's whole status; never null.
@@ -312,7 +296,7 @@ private:
   SystemFetcher *m_pFetcher;    ///< The fetch of a system; `nullptr` for a set without `POST /api/setup`.
   CopyJob m_Job;                ///< The copy under way, or the last one.
   JobStarts m_Starts;           ///< The clock every job's start is told by.
-  JsonBodies m_Bodies;          ///< The bodies the answers are written into.
+  JsonBodies m_Bodies{};        ///< The bodies the answers are written into; none lent at the start.
   Listings m_Listings;          ///< Where an answer lists the card's folders.
   next::ImagePath m_ReadImage{};  ///< The image `m_pReadSystem` was read from; empty by default, and while nothing is kept.
   const KnownSystem *m_pReadSystem = nullptr;  ///< The system the version file of `m_ReadImage` names; `nullptr` by default, and for a disk that names none.

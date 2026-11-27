@@ -7,6 +7,8 @@
 
 #include "interface/admin-emulator/kiosk.hpp"
 
+#include "core/next/next_screen.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -77,7 +79,7 @@ bool Kiosk::SameAsRemembered(const std::optional<png::RgbImage> &picture) const 
 
 void Kiosk::WaitForAStillScreen() {
   const std::optional<std::uint32_t> age = m_pEmulator->UptimeSeconds();
-  if (!age || *age >= kBootedAfterSeconds) {
+  if (!age || *age >= kBootedAfterSeconds || WorkspaceShown()) {
     return;
   }
   const std::optional<png::RgbImage> first = m_pEmulator->Screen();
@@ -89,7 +91,7 @@ void Kiosk::WaitForAStillScreen() {
   const auto looks = static_cast<std::uint32_t>(static_cast<double>(kBootedAfterSeconds - *age) / kPollSeconds);
   for (std::uint32_t look = 0; look < looks; ++look) {
     m_pEmulator->Wait(kPollSeconds);
-    if (!m_pEmulator->Running()) {
+    if (!m_pEmulator->Running() || WorkspaceShown()) {
       return;
     }
     const std::optional<png::RgbImage> now = m_pEmulator->Screen();
@@ -100,6 +102,8 @@ void Kiosk::WaitForAStillScreen() {
     }
   }
 }
+
+bool Kiosk::WorkspaceShown() const { return m_pEmulator->Run().screen == next::Screen::Workspace; }
 
 bool Kiosk::WaitForShutdown(double timeout_seconds) {
   const auto looks = std::max<std::uint32_t>(1, static_cast<std::uint32_t>(timeout_seconds / kPollSeconds));

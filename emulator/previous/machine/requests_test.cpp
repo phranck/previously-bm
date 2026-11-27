@@ -29,10 +29,15 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#include <unistd.h>
 
 namespace {
 
@@ -67,6 +72,12 @@ int s_StartResetAnswer = 1;
 /// Whether the Pi was restarted or switched off without the start count reset
 /// just before; `false` at the start.
 bool s_PowerWithoutReset = false;
+/// The settings held for the NeXT's next start, which `NextStartSettings()`
+/// gives while `s_Held` is set; Previous's defaults at the start.
+CNF_PARAMS s_HeldParams{};
+/// Whether settings are held for the next start (`s_HeldParams`); `false`,
+/// `ConfigureParams` alone, at the start.
+bool s_Held = false;
 
 /**
  * @brief Notes a restart or a switching off of the Pi, and whether the start
@@ -149,12 +160,16 @@ void TestRequestedRestartAnswersAndWaits() {
 void TestOtherRequestsKeepTheirOrder() {
   prvsly_next_request_start_from(nullptr);
   prvsly::test::Check(prvsly_next_pending_requests() == 0, kName, "a null start path queues nothing");
+  ConfigureParams.SCSI.target[0] = SCSIDISK{.nDeviceType = SD_CD, .bDiskInserted = false, .bWriteProtected = true};
   prvsly_next_request_start_from("first.img");
   prvsly_next_request_start_from("ignored.img");
   prvsly::test::Check(prvsly_next_pending_requests() != 0, kName, "a start from an image is pending");
   prvsly::machine::HandleRequests();
   prvsly::test::Check(std::string_view(ConfigureParams.SCSI.target[0].szImageName) == "first.img", kName,
                       "the first queued disk starts the NeXT");
+  prvsly::test::Check(ConfigureParams.SCSI.target[0].nDeviceType == SD_HARDDISK && ConfigureParams.SCSI.target[0].bDiskInserted &&
+                          ConfigureParams.SCSI.target[0].bWriteProtected && ConfigureParams.Boot.nBootDevice == BOOT_SCSI,
+                      kName, "it goes in as an inserted hard disk that keeps its protection, and the NeXT boots from SCSI");
   prvsly::test::Check(prvsly_next_request_drive(7, PRVSLY_DRIVE_HARD_DISK, "bad.img", 1) == 0 &&
                       prvsly_next_request_drive(0, 99, "bad.img", 1) == 0, kName, "invalid drives are refused");
   prvsly::test::Check(prvsly_next_request_drive(0, PRVSLY_DRIVE_HARD_DISK, nullptr, 1) == 1 &&
@@ -427,6 +442,74 @@ void TestEveryPiPowerResetsTheStartsFirst() {
 }
 
 /**
+ * @brief Writes a file with a text in it.
+ * @param path The file.
+ * @param text What it holds.
+ */
+void WriteFile(const std::filesystem::path &path, std::string_view text) {
+  std::ofstream file(path, std::ios::binary | std::ios::trunc);
+  file << text;
+}
+
+/**
+ * @brief A file's text.
+ * @param path The file.
+ * @return What it holds; empty for none.
+ */
+std::string FileText(const std::filesystem::path &path) {
+  std::ifstream file(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
+
+/**
+ * @brief A file is put in an image's place only while no drive holds the
+ *        image, neither one the NeXT runs with nor one it starts with next,
+ *        and the outcome waits for the asker to take it.
+ *
+ * The files live in a folder of their own under the system's temporary
+ * folder, removed at the end.
+ */
+void TestPlacementWaitsUntilNoDriveHoldsTheImage() {
+  const std::filesystem::path folder = std::filesystem::temp_directory_path() / ("prvsly-requests-test-place-" + std::to_string(::getpid()));
+  std::filesystem::create_directories(folder);
+  const std::string from = (folder / "nextstep.dd.new").string();
+  const std::string to = (folder / "nextstep.dd").string();
+  WriteFile(from, "the copy");
+  WriteFile(to, "the disk");
+  prvsly::test::Check(prvsly_next_take_place_outcome() == PRVSLY_PLACE_NONE && prvsly_next_request_place(nullptr, to.c_str(), to.c_str()) == 0, kName,
+                      "no placement is asked at the start, and one with a null path is dropped");
+  MODISK &optical = ConfigureParams.MO.drive[1];
+  optical.bDiskInserted = true;
+  prvsly::CopyText(to.c_str(), optical.szImageName);
+  prvsly::test::Check(prvsly_next_request_place(from.c_str(), to.c_str(), to.c_str()) == 1 && prvsly_next_request_place(from.c_str(), to.c_str(), to.c_str()) == 0 &&
+                          prvsly_next_take_place_outcome() == PRVSLY_PLACE_WAITS,
+                      kName, "only one placement waits, and it waits for the emulator");
+  prvsly::test::Check(prvsly_next_pending_requests() == 0, kName, "a placement does not close a menu");
+  prvsly::machine::HandleRequests();
+  prvsly::test::Check(prvsly_next_request_place(from.c_str(), to.c_str(), to.c_str()) == 0 && prvsly_next_take_place_outcome() == PRVSLY_PLACE_HELD &&
+                          prvsly_next_take_place_outcome() == PRVSLY_PLACE_NONE && FileText(to) == "the disk" && FileText(from) == "the copy",
+                      kName, "an image a running drive holds is not written over, and the outcome is taken once");
+  optical.bDiskInserted = false;
+  s_Held = true;
+  s_HeldParams.Floppy.drive[0].bDiskInserted = true;
+  prvsly::CopyText(to.c_str(), s_HeldParams.Floppy.drive[0].szImageName);
+  static_cast<void>(prvsly_next_request_place(from.c_str(), to.c_str(), to.c_str()));
+  prvsly::machine::HandlePlacement();
+  prvsly::test::Check(prvsly_next_take_place_outcome() == PRVSLY_PLACE_HELD && FileText(to) == "the disk", kName,
+                      "nor is one a drive holds in the settings of the next start");
+  s_HeldParams.Floppy.drive[0].bDiskInserted = false;
+  static_cast<void>(prvsly_next_request_place(from.c_str(), to.c_str(), to.c_str()));
+  prvsly::machine::HandlePlacement();
+  prvsly::test::Check(prvsly_next_take_place_outcome() == PRVSLY_PLACE_DONE && FileText(to) == "the copy" && !std::filesystem::exists(from), kName,
+                      "with no drive holding it, the file takes the image's place");
+  static_cast<void>(prvsly_next_request_place(from.c_str(), to.c_str(), to.c_str()));
+  prvsly::machine::HandlePlacement();
+  prvsly::test::Check(prvsly_next_take_place_outcome() == PRVSLY_PLACE_FAILED, kName, "a file that is not there is a failed placement");
+  s_Held = false;
+  std::filesystem::remove_all(folder);
+}
+
+/**
  * @brief The image path of a drive request across threads.
  * @param number The request's number, from `0` to `kDrivesAcrossThreads` less one.
  * @return The number and a slash, `kPathRepeats` times.
@@ -503,7 +586,7 @@ void CloseWithSettings(const NextSettings &chosen, const NextSettings &shown, Af
   s_After = after;
   s_Settings = chosen;
 }
-CNF_PARAMS &NextStartSettings() { return ConfigureParams; }
+CNF_PARAMS &NextStartSettings() { return s_Held ? s_HeldParams : ConfigureParams; }
 BlankOutcome MakeBlankDisk(const next::BlankDisk &blank, std::span<char> path, BlankProgress, void *) {
   ++s_BlankCalls;
   s_BlankBytes = blank.bytes;
@@ -552,6 +635,7 @@ int main() {
   TestDimensionGoesThroughTheSettingsPath();
   TestPowerWaitsForTheFilesToSynchronize();
   TestEveryPiPowerResetsTheStartsFirst();
+  TestPlacementWaitsUntilNoDriveHoldsTheImage();
   TestRequestsAcrossThreads();
   return prvsly::test::Finish();
 }

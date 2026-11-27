@@ -8,7 +8,7 @@
  * a remaining backup precedence, then the destination, then the new file. The
  * settings file, the admin's password file and its start count use this rule.
  *
- * Every public read, write or conditional replacement holds the turn at the
+ * Every public read, write, removal or conditional replacement holds the turn at the
  * files both the admin and the emulator write (`SharedFilesTurn()` in
  * `core/storage/shared_files.hpp`) for its whole sequence. A caller that holds
  * the turn itself calls none of them, since the turn is not taken twice.
@@ -91,6 +91,16 @@ struct ReplacedRead {
  * @return `true` once the new content is in place and the backup is gone; `false` if a path is too long, or the card refused a step. A new file that cannot be written whole is removed and the old file stays.
  */
 [[nodiscard]] bool WriteReplaced(std::string_view path, std::span<const char> bytes);
+
+/**
+ * @brief Removes a file that is replaced whole, under every name a replacement leaves, holding the turn at the shared files for the whole sequence.
+ *
+ * The backup goes first, since `ReadReplaced()` reads it first, then the file, then its new file. A removal that stops part way leaves the names it did not reach, and `ReadReplaced()` still reads them.
+ *
+ * @param path The file's path on the card, from its root. With `kNewSuffix` and `kBackupSuffix` it must fit a `TextLine`, `255` characters.
+ * @return `true` once none of the three names exists, also where none existed; `false` if a path is too long or the card refused a removal.
+ */
+[[nodiscard]] bool RemoveReplaced(std::string_view path);
 
 /**
  * @brief Replaces a file with new content only where it still holds what the caller read from it, holding the turn across the comparison and the write.

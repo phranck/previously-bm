@@ -94,6 +94,10 @@
   <nx-menu-item opens="f12-sound">Sound...</nx-menu-item>
   <nx-menu-item opens="f12-network">Network...</nx-menu-item>
   <nx-menu-item opens="f12-administration">Administration...</nx-menu-item>
+  <!-- Only on a board with a fan connector, a Pi 5 and a CM5
+       (prvsly_fan_connector in host/system.h); elsewhere the entries below
+       move up by one. -->
+  <nx-menu-item opens="f12-cooling">Cooling...</nx-menu-item>
   <nx-menu-item name="restart-next">Restart NeXT</nx-menu-item>
   <nx-menu-item name="restart-previously">Restart Previously</nx-menu-item>
   <nx-menu-item name="power-off">Power Off</nx-menu-item>
@@ -101,7 +105,7 @@
 </nx-menu>
 
 <!-- Info: what this is and how it runs. -->
-<nx-window data-f12="Info" name="f12-info" title="Info" fixed x="164" y="8" w="628" closed>
+<nx-window data-f12="Info" name="f12-info" title="Info" fixed y="8" w="628" closed>
   <div class="info-body">
     <nx-portrait>
       <i class="art icon board-picture"></i>
@@ -145,7 +149,7 @@
 </nx-window>
 
 <!-- Disks: every drive the NeXT has, and what is in it. -->
-<nx-window data-f12="Disks" name="f12-disks" title="Disks" fixed x="164" y="8" w="628">
+<nx-window data-f12="Disks" name="f12-disks" title="Disks" fixed y="8" w="628">
   <div class="disks">
     <nx-scroller class="drives"><div class="options" id="drives" tabindex="0" data-f12="Drive"></div></nx-scroller>
     <fieldset class="group">
@@ -172,7 +176,7 @@
 </nx-window>
 
 <!-- Machine: which NeXT, its ROM and memory, and how it is used. -->
-<nx-window data-f12="Machine" name="f12-machine" title="Machine" fixed x="164" y="8" w="628" closed>
+<nx-window data-f12="Machine" name="f12-machine" title="Machine" fixed y="8" w="628" closed>
   <div class="stack">
     <fieldset class="group">
       <legend>Machine</legend>
@@ -251,7 +255,7 @@
 
 <!-- Startup: what the NeXT starts from, what it tests first, and the boot
      screen Previously shows while it starts, with how long it stands. -->
-<nx-window data-f12="Startup" name="f12-startup" title="Startup" fixed x="164" y="8" w="628" closed>
+<nx-window data-f12="Startup" name="f12-startup" title="Startup" fixed y="8" w="628" closed>
   <div class="stack">
     <div class="columns" style="grid-template-columns: 180px 1fr">
       <fieldset class="group">
@@ -297,7 +301,7 @@
 </nx-window>
 
 <!-- Display: how large the picture is, and the mode the screen runs in. -->
-<nx-window data-f12="Display" name="f12-display" title="Display" fixed x="164" y="8" w="628" closed>
+<nx-window data-f12="Display" name="f12-display" title="Display" fixed y="8" w="628" closed>
   <div class="stack">
     <div class="columns" style="grid-template-columns: 1fr 180px">
       <fieldset class="group">
@@ -310,6 +314,7 @@
           <label class="two-state"><input type="radio" class="radio" name="mode" data-f12="Resolution:0" checked><span>Automatic</span></label>
           <label class="two-state"><input type="radio" class="radio" name="mode" data-f12="Resolution:1"><span>1920 × 1080</span></label>
           <label class="two-state"><input type="radio" class="radio" name="mode" data-f12="Resolution:2"><span>1280 × 720</span></label>
+          <label class="two-state"><input type="radio" class="radio" name="mode" data-f12="Resolution:3"><span>1024 × 768</span></label>
         </div>
       </fieldset>
     </div>
@@ -318,7 +323,7 @@
 </nx-window>
 
 <!-- Sound: how loud, and where it goes. -->
-<nx-window data-f12="Sound" name="f12-sound" title="Sound" fixed x="164" y="8" w="628" closed>
+<nx-window data-f12="Sound" name="f12-sound" title="Sound" fixed y="8" w="628" closed>
   <div class="stack">
     <div class="columns" style="grid-template-columns: 1fr 180px">
       <fieldset class="group">
@@ -345,7 +350,7 @@
 </nx-window>
 
 <!-- Network: how the Pi is connected, Wi-Fi, the time zone. -->
-<nx-window data-f12="Network" name="f12-network" title="Network" fixed x="164" y="8" w="628" closed>
+<nx-window data-f12="Network" name="f12-network" title="Network" fixed y="8" w="628" closed>
   <div class="stack">
     <div class="pair"><b>Address</b><nx-field data-f12="Address">10.0.0.159 on Ethernet</nx-field></div>
     <!-- Connection over Time, and Wi-Fi beside both. The second row takes
@@ -387,7 +392,7 @@
      address at start and UTCP, and the admin's password (approved on
      November 20, 2026). The note under New Password gives the password's
      rule, and the kernel says there how a new password's request stands. -->
-<nx-window data-f12="Administration" name="f12-administration" title="Administration" fixed x="164" y="8" w="628" closed>
+<nx-window data-f12="Administration" name="f12-administration" title="Administration" fixed y="8" w="628" closed>
   <div class="stack">
     <div class="columns" style="grid-template-columns: 200px 1fr">
       <fieldset class="group">
@@ -412,6 +417,22 @@
     </div>
   </div>
   <p class="note">Web UI and address changes take effect after Previously restarts. UTCP and a new admin password take effect at once.</p>
+</nx-window>
+
+<!-- Cooling: how the fan runs, at intervals or all the time, and the
+     temperature it speeds up at (#258). Only on a board with a fan
+     connector. -->
+<nx-window data-f12="Cooling" name="f12-cooling" title="Cooling" fixed x="164" y="8" w="628" closed>
+  <fieldset class="group">
+    <legend>Fan</legend>
+    <div class="stack">
+      <div class="two-columns">
+        <label class="two-state"><input type="radio" class="radio" name="fan" data-f12="Fan:0" checked><span>Interval</span></label>
+        <label class="two-state"><input type="radio" class="radio" name="fan" data-f12="Fan:1"><span>Continuous</span></label>
+      </div>
+      <div class="slid"><nx-slider id="fan-on-temp" data-f12="FanOnTemp"></nx-slider><span class="figure" id="fan-on-temp-figure" data-f12="FanOnTemp">60 °C</span></div>
+    </div>
+  </fieldset>
 </nx-window>
 
 <nx-ask id="ask"></nx-ask>
@@ -639,6 +660,12 @@ byId("mouse").says = "Mouse";
 slider("boot-seconds", Array.from({ length: 10 }, (_, at) => at + 1).map((seconds) => ({
   value: seconds, label: `${seconds} s`, tick: seconds === 1 || seconds % 5 === 0 ? String(seconds) : "" })), 4, "boot-seconds-figure");
 byId("boot-seconds").says = "Duration";
+/* The temperature the fan switches on or speeds up at, 40 to 80 °C in steps
+   of 5 (PRVSLY_FAN_ON_TEMP_MIN, _MAX and _STEP in core/settings/settings.h),
+   ticks at 40, 60 and 80. */
+slider("fan-on-temp", Array.from({ length: 9 }, (_, at) => 40 + at * 5).map((celsius) => ({
+  value: celsius, label: `${celsius} °C`, tick: celsius % 20 === 0 ? String(celsius) : "" })), 60, "fan-on-temp-figure");
+byId("fan-on-temp").says = "°C";
 /* The Duration slider is disabled while the boot screen is off, its figure
    gray as a disabled switch's words, as the kernel's menu has it
    (Enabled::BootScreenOn in interface/f12/menu_structure.hpp). */
@@ -654,6 +681,14 @@ followBootScreen();
 
 const menu = document.querySelector("nx-menu");
 const entries = [...menu.querySelectorAll("nx-menu-item")];
+/* The panels stand PANEL_GAP to the right of the menu, which is as wide as
+   its widest entry, so they follow the menu's width rather than a place
+   written into each panel's markup. The menu's right edge is rounded as the
+   kernel rounds the menu's width, so a panel starts on a whole pixel. */
+const PANEL_GAP = 8;
+for (const panel of document.querySelectorAll("nx-window[fixed]")) {
+  panel.style.left = `${Math.round(menu.getBoundingClientRect().right) + PANEL_GAP}px`;
+}
 let lit = 1;
 function light(at) {
   lit = (at + entries.length) % entries.length;

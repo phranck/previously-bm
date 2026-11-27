@@ -66,9 +66,10 @@ RESET_MESSAGE = "Rebooting"
 START_PREFIX = "Circle "
 # What Circle's first line of a boot holds after the version.
 START_MARK = " started on "
-# What the admin's line for the reboot request holds: the address before it, the
-# status and reason after it (WriteLogLine() in interface/admin-frame/request_log.cpp).
-REQUEST_MARK = " POST " + REBOOT_ROUTE + " "
+# What the admin's line for a POST to a route holds around the route: the address
+# before it, the status and reason after it (WriteLogLine() in
+# interface/admin-frame/request_log.cpp). request_mark() fills in the route.
+REQUEST_MARK_FORMAT = " POST %s "
 FILE_SPECS = (
     ("settings", "previously.cfg"),
     ("emulator-config", "previous.cfg"),
@@ -123,21 +124,31 @@ def is_start(line):
     return text is not None and text.startswith(START_PREFIX) and START_MARK in text
 
 
-def reset_timeline(log, causes):
-    """The order of the last reboot request in LOG, the Pi's whole log, and of
-    the reset it led to.
+def request_mark(route):
+    """What the admin's line for a POST to ROUTE holds (REQUEST_MARK_FORMAT)."""
+    return REQUEST_MARK_FORMAT % route
 
-    The segment runs from the last admin line for REBOOT_ROUTE before the
-    log's last boot to the first boot after it. CAUSES maps CAUSE_CONSTANTS
-    to their texts (server_lines()). Returns a dict: "request", "cause",
-    "reset" and "start" hold the line for each, or None where the segment has
-    none, "segment" the segment's lines, and "response_before_reset" is True
-    only where the segment's first cause line is the one for CLOSED_CONSTANT
-    and comes before the kernel's RESET_MESSAGE."""
+
+def reset_timeline(log, causes, route=REBOOT_ROUTE, last_message=RESET_MESSAGE):
+    """The order of the last POST to ROUTE in LOG, the Pi's whole log, and of
+    the reset or switching off it led to, which the kernel's LAST_MESSAGE
+    announces. ROUTE is REBOOT_ROUTE and LAST_MESSAGE RESET_MESSAGE by
+    default; the power-off check (check_poweroff() in checks.py) names its
+    route and the kernel's line before it switches the Pi off.
+
+    The segment runs from the last admin line for ROUTE (request_mark()) before
+    the log's last boot to the first boot after it. CAUSES maps
+    CAUSE_CONSTANTS to their texts (server_lines()). Returns a dict:
+    "request", "cause", "reset" and "start" hold the line for each, "reset"
+    the kernel's LAST_MESSAGE, or None where the segment has none, "segment"
+    the segment's lines, and "response_before_reset" is True only where the
+    segment's first cause line is the one for CLOSED_CONSTANT and comes before
+    LAST_MESSAGE."""
+    mark = request_mark(route)
     lines = log.splitlines()
     starts = [index for index, line in enumerate(lines) if is_start(line)]
     requests = [index for index, line in enumerate(lines)
-                if REQUEST_MARK in (message(line, ADMIN_SOURCE) or "")
+                if mark in (message(line, ADMIN_SOURCE) or "")
                 and starts and index < starts[-1]]
     timeline = {"request": None, "cause": None, "reset": None, "start": None, "segment": [],
                 "response_before_reset": False}
@@ -148,7 +159,7 @@ def reset_timeline(log, causes):
     segment = range(request + 1, start)
     cause_texts = set(causes.values())
     cause = next((index for index in segment if message(lines[index], ADMIN_SOURCE) in cause_texts), None)
-    reset = next((index for index in segment if message(lines[index], KERNEL_SOURCE) == RESET_MESSAGE), None)
+    reset = next((index for index in segment if message(lines[index], KERNEL_SOURCE) == last_message), None)
     timeline.update({
         "request": lines[request],
         "cause": None if cause is None else lines[cause],

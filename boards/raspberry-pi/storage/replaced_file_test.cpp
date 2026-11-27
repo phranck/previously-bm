@@ -465,6 +465,35 @@ void TestConditionalReplacement() {
         "an unavailable card reports a failed replacement");
 }
 
+/** @brief Checks that a removal leaves none of the three names a replacement uses, and reports a card that refuses one. */
+void TestRemoval() {
+  {
+    FakeCard card;
+    PutOldAndNew(card);
+    card.files.emplace(std::string(kBackupPath), "the backup");
+    Check(card::RemoveReplaced(kPath) && card.files.empty() && Read().absent, kName,
+          "a removal takes the backup, the file and the new file, so the next read finds the file absent");
+  }
+  {
+    FakeCard card;
+    Check(card::RemoveReplaced(kPath) && card.files.empty(), kName, "a file that is not there is removed already");
+  }
+  {
+    FakeCard card;
+    card.files.emplace(std::string(kNewPath), std::string(kNew));
+    Check(card::RemoveReplaced(kPath) && !card.Exists(kNewPath) && Read().absent, kName,
+          "a new file left alone by a cut-off replacement goes too, as the read would fall back to it");
+  }
+  {
+    FakeCard card;
+    PutOldAndNew(card);
+    card.failures["remove"] = {kNoFault, kBefore};
+    Check(!card::RemoveReplaced(kPath) && card.At(kPath) == kOld && card.Exists(kNewPath), kName,
+          "a refused removal reports failure and leaves the names it did not reach");
+  }
+  Check(!card::RemoveReplaced(kPath), kName, "an unavailable card reports a failed removal");
+}
+
 void TestAdminDownloadUsesTheSameRecovery() {
   FakeCard card;
   card.files.emplace(std::string(kPath), std::string(kNew));
@@ -538,6 +567,22 @@ void TestAdminDownloadStatesAndLeases() {
         "with every body lent the store answers busy rather than reusing one");
   for (const auto &body : held) {
     body.opened.body->Release();
+  }
+}
+
+/** @brief Checks that a download names every file of the list by its own name, without the folder it is in on the card. */
+void TestDownloadNamesHoldNoFolder() {
+  FakeCard card;
+  card.files.emplace(std::string(prvsly::admin::kDimensionRomPath), "the ROM");
+  prvsly::CardListedFileStore store;
+  const prvsly::admin::ListedFileBody rom = store.Open(prvsly::admin::ListedFile::kDimensionRom);
+  Check(rom.opened.outcome == prvsly::admin::BodyOpen::kOpened && rom.file_name == "ND_step1_v43.BIN", kName,
+        "the NeXTdimension ROM in its folder downloads under its own name");
+  rom.opened.body->Release();
+  card.files.clear();
+  for (std::size_t index = 0; index < prvsly::admin::kListedFileCount; ++index) {
+    const prvsly::admin::ListedFileBody absent = store.Open(static_cast<prvsly::admin::ListedFile>(index));
+    Check(!absent.file_name.empty() && absent.file_name.find('/') == std::string_view::npos, kName, "no file of the list downloads under a name with a folder");
   }
 }
 
@@ -648,9 +693,11 @@ int main() {
   TestPowerCutAtEveryWriteStep();
   TestIncompleteNewFileIsRemoved();
   TestConditionalReplacement();
+  TestRemoval();
   TestAdminDownloadUsesTheSameRecovery();
   TestLogsAreReadFromTheirOwnPaths();
   TestAdminDownloadStatesAndLeases();
+  TestDownloadNamesHoldNoFolder();
   TestCardBodyOffsetsAndRereads();
   TestSequentialReadsStayOnTheCurrentFile();
   TestReleaseClosesAndReusesTheSameBody();

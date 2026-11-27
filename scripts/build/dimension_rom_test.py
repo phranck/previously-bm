@@ -15,7 +15,7 @@ class DimensionRomTest(unittest.TestCase):
         self.assertEqual(len(data), dimension_rom.EXPECTED_BYTES)
         header = dimension_rom.source(data)
         self.assertIn(dimension_rom.EXPECTED_SHA256, header)
-        self.assertIn("kDimensionRomName", header)
+        self.assertIn("kDimensionRom[]", header)
         self.assertEqual(header.count("\n"), len(header.splitlines()))
         with tempfile.TemporaryDirectory() as folder:
             output = os.path.join(folder, "prvsly_dimension_rom.hpp")

@@ -76,6 +76,11 @@ KEPT_CONNECTION_REQUESTS = 50
 FAILURES_DESCRIBED = 5
 # The routes that start, stop and restart the emulated NeXT.
 KIOSK_ROUTES = ("/api/kiosk/start", "/api/kiosk/stop", "/api/kiosk/restart")
+# How long the answer to a stop or a restart of the NeXT may take, in seconds: `330`. The admin answers either once
+# NeXTSTEP has shut down, which on a Pi takes up to `kBootedAfterSeconds`, `180`, of waiting for a NeXT that may still
+# be starting, and up to `kShutdownSeconds`, `120`, for the shutdown (`interface/admin-emulator/kiosk.hpp`), with `30`
+# to spare. Every other answer gets SOCKET_SECONDS.
+KIOSK_JOB_SECONDS = 180 + 120 + 30
 # What a stop that worked says happened.
 STOPPED_REASONS = ("guest.shut-itself-down", "emulator.was-not-running", "emulator.ended-because-blank")
 # How every PNG begins, and the IEND chunk every whole one ends with.
@@ -181,12 +186,14 @@ class Answer:
 
 
 class Wire:
-    """One connection to the admin, with the bytes it has read and not used yet."""
+    """One connection to the admin, with the bytes it has read and not used yet, which waits SECONDS for each read,
+    SOCKET_SECONDS where it is given none."""
 
-    def __init__(self, base):
+    def __init__(self, base, seconds=None):
         parsed = urllib.parse.urlparse(base)
         self.netloc = parsed.netloc
-        self.socket = socket.create_connection((parsed.hostname, parsed.port), timeout=SOCKET_SECONDS)
+        self.seconds = seconds or SOCKET_SECONDS
+        self.socket = socket.create_connection((parsed.hostname, parsed.port), timeout=self.seconds)
         self.pending = b""
 
     def close(self):
@@ -197,9 +204,10 @@ class Wire:
         """Sends bytes as they are."""
         self.socket.sendall(data)
 
-    def fill(self, timeout=SOCKET_SECONDS):
-        """Reads more bytes; returns False at the end of the connection."""
-        self.socket.settimeout(timeout)
+    def fill(self, timeout=None):
+        """Reads more bytes, waiting TIMEOUT for them, the connection's own wait where it is None; returns False at the
+        end of the connection."""
+        self.socket.settimeout(timeout or self.seconds)
         try:
             chunk = self.socket.recv(65536)
         except ConnectionResetError:
@@ -253,11 +261,12 @@ class Machine:
         self.netloc = urllib.parse.urlparse(base).netloc
         self.session = None
 
-    def call(self, method, path, *, wire=None, host=None, origin=True, session=None, body=None, fields=()):
+    def call(self, method, path, *, wire=None, host=None, origin=True, session=None, body=None, fields=(), seconds=None):
         """One request and its answer. A POST says it comes from the page it is addressed to unless `origin` says otherwise.
 
         `origin` is True for the admin's own page, False for none, or the text to send.
         `body` is a dict, sent as JSON, or bytes, sent as they are.
+        `seconds` is how long a connection of the call's own waits for each read, SOCKET_SECONDS where it is None.
         """
         host = host or self.netloc
         sent = list(fields)
@@ -269,7 +278,7 @@ class Machine:
             sent.append(("Content-Type", "application/json"))
             body = json.dumps(body).encode("utf-8")
         own = wire is None
-        wire = wire or Wire(self.base)
+        wire = wire or Wire(self.base, seconds)
         try:
             wire.send(build(method, path, host, sent, body))
             return wire.read_answer()
@@ -792,7 +801,7 @@ def case_starting_a_next_that_runs_says_so(machine):
 
 
 def case_stopping_starting_and_restarting_the_next(machine):
-    stopped = machine.call("POST", "/api/kiosk/stop", session=machine.session)
+    stopped = machine.call("POST", "/api/kiosk/stop", session=machine.session, seconds=KIOSK_JOB_SECONDS)
     expect(stopped.status == 200, "the stop is %d (%s)" % (stopped.status, stopped.body))
     told = stopped.json()
     expect(told["ok"] is True and told["reason"] in STOPPED_REASONS, "the stop answered %s" % told)
@@ -800,7 +809,7 @@ def case_stopping_starting_and_restarting_the_next(machine):
     refused(machine.call("GET", "/api/screen", session=machine.session), 503, "screen.not-running")
     started = machine.call("POST", "/api/kiosk/start", session=machine.session).json()
     expect(started["ok"] is True and started["reason"] == "emulator.on-its-way-back" and started["held"] is False, "the start answered %s" % started)
-    restarted = machine.call("POST", "/api/kiosk/restart", session=machine.session)
+    restarted = machine.call("POST", "/api/kiosk/restart", session=machine.session, seconds=KIOSK_JOB_SECONDS)
     expect(restarted.status == 200 and restarted.json()["reason"] == "emulator.on-its-way-back", "the restart is %d (%s)" % (restarted.status, restarted.body))
 
 

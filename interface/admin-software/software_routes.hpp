@@ -76,12 +76,6 @@
 
 namespace prvsly::admin {
 
-/// The room an answer of the catalog is first written into: `65536` bytes, which doubles while it does not fit.
-inline constexpr std::size_t kSoftwareAnswerRoomStart = std::size_t{64} * 1024;
-
-/// The most room an answer of the catalog is given: `8388608` bytes, more than `kSoftwareEntriesMax` and `kSoftwareRemovedMax` entries with every field at its longest take. An answer that does not fit is `500`.
-inline constexpr std::size_t kSoftwareAnswerRoomMax = std::size_t{8} * 1024 * 1024;
-
 /// How long the browser keeps a cover: `"private, max-age=86400"`, a day, for the browser alone. A changed cover is asked for under another stamp, so a kept one is never stale.
 inline constexpr std::string_view kCoverCacheControl = "private, max-age=86400";
 
@@ -127,7 +121,8 @@ public:
    * @brief Answers a route of the set.
    *
    * Every answer but a refusal of the request itself goes out as a body
-   * lent to it; where all `kJsonBodiesMax` are lent, the request is answered
+   * lent to it, a JSON answer from `m_Bodies` and a cover from `m_Covers`;
+   * where all `kJsonBodiesMax` of its kind are lent, the request is answered
    * `503` with `kReasonBodiesBusy` before anything is changed.
    *
    * @param request The request.
@@ -262,13 +257,6 @@ private:
    */
   void AnswerCover(std::string_view query, Answer &answer);
 
-  /**
-   * @brief Sends `m_Draft` as the answer's body, through a body lent to it.
-   * @param lease The body, taken for this answer.
-   * @param answer Where the answer goes; `503` with `kReasonBodiesBusy`, and the body given back, where it cannot hold the draft.
-   */
-  void SendDraft(BodyLeases<HeldBytesBody, kJsonBodiesMax>::Lease &lease, Answer &answer);
-
   SoftwareStore *m_pStore;                                ///< Where the file of changes and the covers are; never null.
   InstalledSystems *m_pSystems;                           ///< Which system the machine boots; `nullptr` by default, which boots none.
   SoftwareFetching m_Fetching;                            ///< The transports, runners and log; set by the constructor.
@@ -280,8 +268,8 @@ private:
   LookupResult m_LookupResult{};                          ///< What the lookup last run answered; empty at the start.
   bool m_bLookupRunning = false;                          ///< Whether a lookup runs; `false` at the start.
   bool m_bLookupAwaited = false;                          ///< Whether a connection waits for the lookup's answer; `false` at the start.
-  BodyLeases<HeldBytesBody, kJsonBodiesMax> m_Bodies{};   ///< The bodies of the answers still going out, listings and covers alike; none lent at the start.
-  std::string m_Draft{};                                  ///< Where an answer is written before it is copied into its body; empty at the start.
+  JsonBodies m_Bodies{};                                  ///< The bodies of the JSON answers still going out, each written into `kJsonBodyRoom`, whose most is more than `kSoftwareEntriesMax` and `kSoftwareRemovedMax` entries with every field at its longest take; none lent at the start.
+  BodyLeases<HeldBytesBody, kJsonBodiesMax> m_Covers{};   ///< The bodies of the covers still going out; none lent at the start.
 };
 
 }  // namespace prvsly::admin

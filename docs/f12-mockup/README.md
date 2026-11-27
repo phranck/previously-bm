@@ -1,6 +1,6 @@
 # The F12 menu's mockup
 
-The F12 menu as phranck approved it on October 30, 2026 (P005), which the kernel's drawing (`interface/nextstep/`, P066) and the menu's panels (P068) are built after. `desk.html` is the view at 800 by 600, and `index.html` shows it at one and a half times its size. phranck approved the Administration panel, with the web UI, its address at start, UTCP and the admin password, on November 20, 2026 (#174).
+The F12 menu as phranck approved it on October 30, 2026 (P005), which the kernel's drawing (`interface/nextstep/`, P066) and the menu's panels (P068) are built after. `desk.html` is the view at 800 by 600, and `index.html` shows it at one and a half times its size. phranck approved the Administration panel, with the web UI, its address at start, UTCP and the admin password, on November 20, 2026 (#174). The Cooling panel sets whether the fan runs at intervals or all the time and the temperature it speeds up at, and the menu shows it only on a board with a fan connector (#258).
 
 The messages why the NeXT stopped, which stand on the desk without the menu, phranck approved on November 1, 2026 (P068). The page shows one when it is sent `{ message: "switched-off" }`, `"halted"` or `"stopped"` (`window.postMessage`). `"no-start-disk"`, `"no-start-optical-disk"` and `"no-start-floppy-disk"` show the message before the NeXT starts from SCSI Disk, Optical Disk or Floppy Disk while no drive of that kind holds a disk. Each names its drive and offers the same next step without predicting the ROM's response (P121).
 

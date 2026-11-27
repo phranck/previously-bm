@@ -11,6 +11,7 @@
 #include "core/concurrency/turn.hpp"
 #include "core/text/text_line.hpp"
 
+#include <array>
 #include <vector>
 
 namespace prvsly::card {
@@ -165,6 +166,23 @@ ReplacedRead ReadReplaced(std::string_view path, std::span<char> buffer) {
 bool WriteReplaced(std::string_view path, std::span<const char> bytes) {
   const Turn turn = Turn::Take(SharedFilesTurn());
   return WriteHeld(path, bytes);
+}
+
+bool RemoveReplaced(std::string_view path) {
+  const TextLine new_path = NewFilePath(path);
+  const TextLine backup_path = BackupFilePath(path);
+  if (new_path.View().empty() || backup_path.View().empty()) {
+    return false;
+  }
+  const Turn turn = Turn::Take(SharedFilesTurn());
+  const std::array names{backup_path.View(), path, new_path.View()};
+  for (const std::string_view name : names) {
+    const Result removed = Remove(name);
+    if (removed != Result::Ok && removed != Result::NotFound) {
+      return false;
+    }
+  }
+  return true;
 }
 
 Replacement ReplaceIfUnchanged(std::string_view path, const TextChange &change) {

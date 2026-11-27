@@ -5,7 +5,7 @@
  *
  * The Machine, Startup and Disks panels show Previous's settings
  * (`emulator/previous/machine/next_settings.hpp`), the Display, Sound,
- * Network and Administration panels Previously's own
+ * Network, Administration and Cooling panels Previously's own
  * (`core/settings/settings.h`), and the Network panel the Wi-Fi file too
  * (`core/network/wifi_config.hpp`). The menu fills its values from them as it
  * opens, keeps them consistent as they change, and makes the settings they
@@ -67,15 +67,15 @@ inline constexpr int kVolumeStep = 10;
  * @param value The setting's value, not `NULL`.
  * @return `0` for automatic, as anything unknown is
  *         (`prvsly_resolution_lines()`), `1` for 1920 by 1080, `2` for 1280
- *         by 720.
+ *         by 720, `3` for 1024 by 768.
  */
 [[nodiscard]] int ResolutionChoice(const char *value);
 
 /**
  * @brief The `resolution` a radio button sets.
- * @param choice The button, `0` to `2`; outside, automatic.
- * @return `PRVSLY_RESOLUTION_AUTO`, `PRVSLY_RESOLUTION_1080` or
- *         `PRVSLY_RESOLUTION_720`.
+ * @param choice The button, `0` to `3`; outside, automatic.
+ * @return `PRVSLY_RESOLUTION_AUTO`, `PRVSLY_RESOLUTION_1080`,
+ *         `PRVSLY_RESOLUTION_720` or `PRVSLY_RESOLUTION_768`.
  */
 [[nodiscard]] const char *ResolutionValue(int choice);
 
@@ -149,6 +149,44 @@ inline constexpr std::string_view kUsbPlays = " (USB)";
  * @return `PRVSLY_BOOT_SCREEN_SECONDS_MIN` to `PRVSLY_BOOT_SCREEN_SECONDS_MAX`.
  */
 [[nodiscard]] int BootScreenSecondsValue(int choice);
+
+/**
+ * @brief The Cooling panel's Fan radio button for a `fan`.
+ * @param value The setting's value, not `NULL`.
+ * @return In the mockup's order: `0` for Interval, `PRVSLY_FAN_INTERVAL`, as
+ *         anything the reader doesn't know is (`FanModeFromSetting()` in
+ *         `core/cooling/fan_policy.hpp`); `1` for Continuous,
+ *         `PRVSLY_FAN_CONTINUOUS`.
+ */
+[[nodiscard]] int FanChoice(const char *value);
+
+/**
+ * @brief The `fan` a radio button sets.
+ * @param choice The button, `0` or `1`; outside, Interval.
+ * @return `PRVSLY_FAN_INTERVAL` or `PRVSLY_FAN_CONTINUOUS`.
+ */
+[[nodiscard]] const char *FanValue(int choice);
+
+/**
+ * @brief The Cooling panel's switch-on temperature slider's step for a
+ *        `fan_on_temp`.
+ * @param celsius The setting as read, any; one outside
+ *        `PRVSLY_FAN_ON_TEMP_MIN` to `PRVSLY_FAN_ON_TEMP_MAX` counts as
+ *        `PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT`, as `FanOnTempFromSetting()`
+ *        takes it.
+ * @return The step of the nearest temperature, `0` for
+ *         `PRVSLY_FAN_ON_TEMP_MIN` to `8` for `PRVSLY_FAN_ON_TEMP_MAX`, half a
+ *         step of `PRVSLY_FAN_ON_TEMP_STEP` rounding up.
+ */
+[[nodiscard]] int FanOnTempChoice(int celsius);
+
+/**
+ * @brief The `fan_on_temp` a step of the switch-on temperature slider sets.
+ * @param choice The step, `0` to `8`; outside, the nearer end.
+ * @return `PRVSLY_FAN_ON_TEMP_MIN` to `PRVSLY_FAN_ON_TEMP_MAX` degrees
+ *         Celsius, in steps of `PRVSLY_FAN_ON_TEMP_STEP`.
+ */
+[[nodiscard]] int FanOnTempValue(int choice);
 
 /**
  * @brief Fills the Machine, Startup and Disks panels' values from the NeXT's

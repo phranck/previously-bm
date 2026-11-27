@@ -44,6 +44,10 @@
 #include "core/text/text_line.hpp"
 #include "interface/admin-access/claim_code.hpp"
 
+#if PRVSLY_TEST_API
+#include "boards/raspberry-pi/storage/card_hold.hpp"
+#endif
+
 #include <circle/cputhrottle.h>
 #include <circle/machineinfo.h>
 #include <algorithm>
@@ -265,6 +269,11 @@ int prvsly_mouse_read(int *dx, int *dy, int *buttons) {
   input::Mouse &mouse = RunningKernel().GetMouse();
   input::MouseMotion motion = mouse.Take();
 #if PRVSLY_TEST_API
+  // A hold of the card the test loop asked for (`card::HoldIfRequested()`), taken here because the input poll reads the
+  // mouse on every tick of the NeXT, 200 times a second of its time, and holds no lock of the card. Previous sleeps only
+  // while it runs ahead of real time (`Timing_Sync()` in `third_party/previous/src/timing.c`), and without a display a
+  // frame comes a few times a second, so neither of those turns comes soon enough.
+  prvsly::card::HoldIfRequested();
   // The web UI's mouse is always there in a test build.
   const input::MouseMotion injected = prvsly::TestApiMouseTake();
   motion.dx += injected.dx;
@@ -355,6 +364,11 @@ enum prvsly_board prvsly_which_board(void) {
     default:
       return PRVSLY_BOARD_OTHER;
   }
+}
+
+int prvsly_fan_connector(void) {
+  const enum prvsly_board board = prvsly_which_board();
+  return board == PRVSLY_BOARD_PI5 || board == PRVSLY_BOARD_CM5 ? 1 : 0;
 }
 
 void prvsly_cpu_status(unsigned *mhz, unsigned *celsius) {

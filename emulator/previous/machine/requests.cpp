@@ -4,8 +4,8 @@
  *        to switch it off at once, to press its power key, to set or eject
  *        its drives, to switch its NeXTdimension on or off, and to change
  *        their connections, to start it again with the F12 menu's settings
- *        once it has switched itself off,
- *        and to restart or switch off the Pi.
+ *        once it has switched itself off, to put a file in an image's place
+ *        while no drive holds the image, and to restart or switch off the Pi.
  *
  * The Pi's power button asks on core 0, and the F12 menu and the admin on
  * core 1, where the emulator takes each request up at its next tick. Every
@@ -40,11 +40,14 @@
 #include "host/log.h"
 #include "host/system.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <cstdio>
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include <configuration.h>
 
@@ -162,6 +165,14 @@ struct BlankFloppyRequest {
   int write_protected = 0;
 };
 
+/** @brief One file to put in another's place while no drive holds an image
+ *         (`prvsly_next_request_place()`). */
+struct PlaceRequest {
+  ImagePath from{};     ///< The file, in the settings' form; empty at the start.
+  ImagePath to{};       ///< The path it takes, in the same form; empty at the start.
+  ImagePath guarded{};  ///< The image no drive may hold, in the same form; empty at the start.
+};
+
 /**
  * @brief The requests besides the Pi's power, from the F12 menu, the admin
  *        and the desktop's script.
@@ -210,10 +221,68 @@ struct Requests {
   /// The NeXTdimension change to make (`prvsly::machine::RequestDimension()`);
   /// none waits at the start, and another is refused while one waits.
   prvsly::Mailbox<prvsly::machine::DimensionChange> dimension{};
+  /// The file to put in place (`HandlePlacement()`); none waits at the start,
+  /// and another is refused while one waits or its outcome is not taken
+  /// (`place_outcome`).
+  prvsly::Mailbox<PlaceRequest> place{};
+  /// The outcome of the placement asked last: `PRVSLY_PLACE_NONE` at the
+  /// start and once taken, `PRVSLY_PLACE_WAITS` from the ask until the
+  /// emulator answers, then `PRVSLY_PLACE_DONE`, `PRVSLY_PLACE_HELD` or
+  /// `PRVSLY_PLACE_FAILED`. The asker sets it to waiting before it posts, so
+  /// the emulator's answer always comes after it.
+  std::atomic<int> place_outcome{PRVSLY_PLACE_NONE};
 };
 
 /// The requests besides the Pi's power.
 Requests s_Requests;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the one set, see above
+
+/// What the log says before the image a placement finds in a drive.
+constexpr const char *kPlaceHeldLine = "a file is not put in place, because a drive holds ";
+
+/**
+ * @brief Whether one of a set of drives holds an image.
+ * @tparam Disk Previous's drive: `SCSIDISK`, `MODISK` or `FLPDISK`.
+ * @param drives The drives.
+ * @param image The image, in the settings' form.
+ * @return `true` where a disk is in one of them and its image is @p image.
+ */
+template <typename Disk>
+bool AnyHolds(std::span<const Disk> drives, std::string_view image) {
+  return std::ranges::any_of(drives, [image](const Disk &disk) { return disk.bDiskInserted && std::string_view{static_cast<const char *>(disk.szImageName)} == image; });
+}
+
+/**
+ * @brief Whether a set of Previous's settings has an image in any drive:
+ *        a SCSI target, an optical drive or one of the floppy drives.
+ * @param params The settings.
+ * @param image The image, in the settings' form.
+ * @return `true` where one of them holds it.
+ */
+bool HoldsImage(const CNF_PARAMS &params, std::string_view image) {
+  return AnyHolds(std::span<const SCSIDISK>{params.SCSI.target}, image) || AnyHolds(std::span<const MODISK>{params.MO.drive}, image) ||
+         AnyHolds(std::span<const FLPDISK>{params.Floppy.drive}, image);
+}
+
+/**
+ * @brief Puts a file in place unless a drive holds the guarded image, which
+ *        it checks in the drives the NeXT runs with and in those it starts
+ *        with next (`prvsly::machine::NextStartSettings()`), since a drive
+ *        change can wait for the next start while the running NeXT still
+ *        holds the old image.
+ * @param request The file, its new path and the guarded image.
+ * @return `PRVSLY_PLACE_HELD`, `PRVSLY_PLACE_DONE` or `PRVSLY_PLACE_FAILED`.
+ */
+int Place(const PlaceRequest &request) {
+  const std::string_view guarded{request.guarded.data()};
+  if (HoldsImage(ConfigureParams, guarded) || HoldsImage(prvsly::machine::NextStartSettings(), guarded)) {
+    prvsly::TextLine line;
+    line << kPlaceHeldLine << guarded;
+    prvsly_log(line.CString());
+    return PRVSLY_PLACE_HELD;
+  }
+  static_cast<void>(std::remove(request.to.data()));  // the card renames only onto a free name; a missing file is fine
+  return std::rename(request.from.data(), request.to.data()) == 0 ? PRVSLY_PLACE_DONE : PRVSLY_PLACE_FAILED;
+}
 
 /**
  * @brief Raises a request's flag: any core.
@@ -237,13 +306,35 @@ bool TakeRaised(std::atomic<bool> &flag) { return flag.exchange(false, std::memo
 bool Raised(const std::atomic<bool> &flag) { return flag.load(std::memory_order_acquire); }
 
 /**
+ * @brief Writes one SCSI drive: its image, its kind, whether a disk is in it,
+ *        and its write protection. Every drive request and the start from a
+ *        disk image write a drive here.
+ *
+ * @param disk The drive, in the settings the request changes.
+ * @param path Its image, up to `kPathBytes` less one characters; empty for
+ *        no disk, which leaves the drive without one.
+ * @param device What it is to be, Previous's `SCSI_DEVTYPE`.
+ * @param write_protected `PRVSLY_DRIVE_KEEP_PROTECTION` keeps the drive's
+ *        protection as it is, `0` makes it writable, and `1` write protects it.
+ */
+void WriteDrive(SCSIDISK &disk, const char *path, SCSI_DEVTYPE device, int write_protected) {  // NOLINT(bugprone-easily-swappable-parameters): the drive's kind, then its protection
+  prvsly::CopyText(path, disk.szImageName);
+  disk.nDeviceType = device;
+  disk.bDiskInserted = *path != '\0';
+  if (write_protected != PRVSLY_DRIVE_KEEP_PROTECTION) {
+    disk.bWriteProtected = write_protected != 0;
+  }
+}
+
+/**
  * @brief Starts the NeXT again from a disk image, as its first SCSI hard disk.
  *
- * Previous's first SCSI target becomes a hard disk with the image inserted,
- * the NeXT boots from SCSI, and the settings, those held for the NeXT's next
- * start where there are any (`prvsly::machine::TakeHeldSettings()`), are
- * applied with a restart and saved in `previous.cfg`. The log hears
- * `"the NeXT starts again from "` and the path.
+ * Previous's first SCSI target becomes a hard disk with the image inserted
+ * and its write protection kept (`WriteDrive()`). The NeXT boots from SCSI,
+ * and the settings, those held for the NeXT's next start where there are any
+ * (`prvsly::machine::TakeHeldSettings()`), are applied with a restart and
+ * saved in `previous.cfg`. The log hears `"the NeXT starts again from "` and
+ * the path.
  *
  * @param path The image, as the request gave it.
  */
@@ -253,10 +344,7 @@ void StartFrom(const char *path) {
   prvsly_log(line.CString());
   prvsly_next_settings_begin();
   static_cast<void>(prvsly::machine::TakeHeldSettings());  // this start is the one they wait for
-  SCSIDISK &disk = ConfigureParams.SCSI.target[prvsly::next::kStartTarget];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the first disk
-  prvsly::CopyText(path, disk.szImageName);
-  disk.nDeviceType = SD_HARDDISK;
-  disk.bDiskInserted = true;
+  WriteDrive(ConfigureParams.SCSI.target[prvsly::next::kStartTarget], path, SD_HARDDISK, PRVSLY_DRIVE_KEEP_PROTECTION);  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the first disk
   ConfigureParams.Boot.nBootDevice = BOOT_SCSI;
   prvsly_next_settings_apply(1);
 }
@@ -275,13 +363,8 @@ void SetDrive(const DriveRequest &request) {
   prvsly::TextLine line;
   line << "the NeXT's SCSI drive " << request.slot << " is set for its next start";
   prvsly_log(line.CString());
-  SCSIDISK &disk = prvsly::machine::NextStartSettings().SCSI.target[request.slot];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the slot checked as it was asked
-  prvsly::CopyText(request.path.data(), disk.szImageName);
-  disk.nDeviceType = request.device;
-  disk.bDiskInserted = request.path.front() != '\0';
-  if (request.write_protected != PRVSLY_DRIVE_KEEP_PROTECTION) {
-    disk.bWriteProtected = request.write_protected != 0;
-  }
+  WriteDrive(prvsly::machine::NextStartSettings().SCSI.target[request.slot], request.path.data(), request.device,  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): Previous's array, the slot checked as it was asked
+             request.write_protected);
   prvsly::machine::NoteSettingsChanged();
   prvsly::machine::SaveSettingsIfChanged();
 }
@@ -520,6 +603,7 @@ void HandleRequests() {
   if (const std::optional<DimensionChange> dimension = s_Requests.dimension.Take()) {
     SetDimension(*dimension);
   }
+  HandlePlacement();
   if (TakeRaised(s_Requests.restart)) {
     prvsly_log("the NeXT starts again, as asked");
     // A NeXT that waits to be started is started here as well, and the run then leaves its own start after the wait
@@ -577,6 +661,12 @@ void RequestSettingsStart() { Raise(s_Requests.settings_start); }
 bool RequestDimension(const DimensionChange &change) { return s_Requests.dimension.Post(change); }
 
 bool DimensionRequested() { return s_Requests.dimension.Holds(); }
+
+void HandlePlacement() {
+  if (const std::optional<PlaceRequest> place = s_Requests.place.Take()) {
+    s_Requests.place_outcome.store(Place(*place), std::memory_order_release);
+  }
+}
 
 }  // namespace prvsly::machine
 
@@ -640,6 +730,33 @@ int prvsly_next_request_blank_floppy(unsigned bytes, int write_protected) {
     return 0;
   }
   return s_Requests.blank_floppy.Post({.bytes = bytes, .write_protected = write_protected}) ? 1 : 0;
+}
+
+int prvsly_next_request_place(const char *from, const char *to, const char *guarded) {
+  if (from == nullptr || to == nullptr || guarded == nullptr) {
+    return 0;
+  }
+  int none = PRVSLY_PLACE_NONE;
+  if (!s_Requests.place_outcome.compare_exchange_strong(none, PRVSLY_PLACE_WAITS, std::memory_order_acq_rel)) {
+    return 0;
+  }
+  PlaceRequest request{};
+  prvsly::CopyText(from, request.from);
+  prvsly::CopyText(to, request.to);
+  prvsly::CopyText(guarded, request.guarded);
+  // The outcome was none, so the emulator has taken the last request and the box is free.
+  static_cast<void>(s_Requests.place.Post(request));
+  return 1;
+}
+
+int prvsly_next_take_place_outcome() {
+  // The emulator writes a final outcome once per request and nothing until the next is asked, which only the one
+  // asker does after this, so a plain store takes it.
+  const int outcome = s_Requests.place_outcome.load(std::memory_order_acquire);
+  if (outcome != PRVSLY_PLACE_NONE && outcome != PRVSLY_PLACE_WAITS) {
+    s_Requests.place_outcome.store(PRVSLY_PLACE_NONE, std::memory_order_release);
+  }
+  return outcome;
 }
 
 int prvsly_next_pending_requests() {

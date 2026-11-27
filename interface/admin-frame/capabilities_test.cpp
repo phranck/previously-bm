@@ -2,9 +2,11 @@
  * @file capabilities_test.cpp
  * @brief Tests what the admin says it offers the page (`capabilities.hpp`): a capability is on exactly where a set of routes registers its route, the setup's names the jobs that set takes, and the status says so through the frame.
  *
- * The sets are the frame rig's (`frame_rig.hpp`), which has neither route, as
- * no set of this tree has, and a set built here that registers the routes a
- * terminal and an installation would stand on. The status is asked of the
+ * The sets are the frame rig's (`frame_rig.hpp`), which has neither route,
+ * and a set built here that registers the routes a terminal and an
+ * installation stand on. That the Terminal's own set turns `terminal` on
+ * while SLiRP runs, and off while it does not, `terminal_routes_test.cpp`
+ * tests. The status is asked of the
  * frame as a browser asks for it, so what it says and what the frame serves
  * are held to each other.
  *
@@ -175,7 +177,7 @@ RigRequest SignedInGet(std::string_view target, const std::string &session) {
   return get;
 }
 
-void TestNoSetOfThisTreeHasEitherRoute() {
+void TestSetsWithoutEitherRouteOfferNeither() {
   const Capabilities none({});
   Check(!none.Terminal() && !none.Setup() && none.SetupJobs().empty(), kName, "an admin without sets offers neither");
   Rig rig;
@@ -229,7 +231,7 @@ void TestTheStatusSaysWhatTheFrameServes() {
 }  // namespace
 
 int main() {
-  TestNoSetOfThisTreeHasEitherRoute();
+  TestSetsWithoutEitherRouteOfferNeither();
   TestOnlyTheRouteItselfTurnsACapabilityOn();
   TestTheStatusSaysWhatTheFrameServes();
   return prvsly::test::Finish();

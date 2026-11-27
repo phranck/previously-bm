@@ -11,6 +11,7 @@
 #include "boards/raspberry-pi/admin/card_password_file.hpp"
 #include "boards/raspberry-pi/log/paths.hpp"
 #include "boards/raspberry-pi/storage/replaced_file.hpp"
+#include "core/next/next_folder.hpp"
 #include "core/settings/settings.h"
 #include "core/text/text_line.hpp"
 
@@ -22,7 +23,7 @@ namespace prvsly {
 
 namespace {
 
-/// The folder every file of the list is in: `"/"`, the card's root; a download names a file by its path after it.
+/// What every path of the list begins with: `"/"`, the card's root, so no path leads anywhere else. A download names a file by the part of its path after the last folder (`next::FileNameOf()`).
 constexpr std::string_view kRootFolder = "/";
 
 /// The settings file: `"/previously.cfg"`, `PRVSLY_SETTINGS_FILE` in the card's root, where the kernel loads it (`kSettingsFile` in `boards/raspberry-pi/kernel/pi_kernel.cpp`).
@@ -37,7 +38,7 @@ constexpr std::array<std::string_view, admin::kListedFileCount> kPaths{
     kCardEmulatorConfigPath,    // `kEmulatorConfig`
     kCardSavedMachinesPath,     // `kSavedMachines`
     PRVSLY_WIFI_CONFIG_PATH,    // `kWifi`
-    "/roms/ND_step1_v43.BIN",  // `kDimensionRom`
+    admin::kDimensionRomPath,   // `kDimensionRom`
     kLogFilePath,               // `kLog`
     kOlderLogFilePath,          // `kOlderLog`
 };
@@ -67,7 +68,7 @@ std::string_view PathOf(admin::ListedFile file) { return kPaths.at(static_cast<s
 /**
  * @brief Opens the file of the list a download reads.
  *
- * A file the admin replaces (`admin::ListedFileEntry::uploads`) is read in
+ * A file the admin replaces (`admin::ListedFileEntry::replaced`) is read in
  * `card::ReadReplaced()`'s precedence, so a streamed answer never uses a new
  * file early: its backup is the old file until the replacement has removed
  * it, then the file itself, then the new file. A file the admin never
@@ -82,7 +83,7 @@ std::string_view PathOf(admin::ListedFile file) { return kPaths.at(static_cast<s
  */
 bool OpenForDownload(CardFileBody &body, admin::ListedFile file) {
   const std::string_view path = PathOf(file);
-  if (!admin::ListedFiles().at(static_cast<std::size_t>(file)).uploads) {
+  if (!admin::ListedFiles().at(static_cast<std::size_t>(file)).replaced) {
     return body.Open(path);
   }
   const TextLine backup_path = card::BackupFilePath(path);
@@ -95,7 +96,7 @@ bool OpenForDownload(CardFileBody &body, admin::ListedFile file) {
 
 admin::ListedFileBody CardListedFileStore::Open(admin::ListedFile file) {
   const std::string_view path = PathOf(file);
-  const std::string_view name = path.substr(kRootFolder.size());
+  const std::string_view name = next::FileNameOf(path);
   Bodies::Lease *lease = m_Bodies.Take();
   if (lease == nullptr) {
     return {.opened = {.body = nullptr, .outcome = admin::BodyOpen::kBusy}, .file_name = name};

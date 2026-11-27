@@ -11,6 +11,8 @@
 
 #include "emulator/previous/machine/front_calls.h"
 
+#include "core/cooling/fan_policy.hpp"
+#include "core/cooling/fan_settings.hpp"
 #include "core/input/us_layout.hpp"
 #include "core/input/usages.h"
 #include "core/memory/span_at.hpp"
@@ -501,8 +503,9 @@ bool SetSetting(const char *name, const char *value) {
  *        it is made: the picture's size and the display's mode at once, the
  *        volume at once and kept by the emulator, the sound's output, the
  *        boot screen and how long it stands, the web UI (the `admin` setting), its address at each
- *        start (`admin_address`), UTCP (`utcp`) and the time zone for the next
- *        start. A change of an admin password entry brings the password's
+ *        start (`admin_address`), UTCP (`utcp`), the fan's mode (`fan`) and
+ *        switch-on temperature (`fan_on_temp`) at the kernel's next look at
+ *        the temperature, and the time zone for the next start. A change of an admin password entry brings the password's
  *        rule back under New Password while no request runs, and is saved
  *        nowhere. The NeXT's settings, the connection and the Wi-Fi file wait
  *        for the menu to close (`Finish()`), as a network chosen from the
@@ -525,6 +528,24 @@ void ApplyChange(Setting changed) {
         SetUtcpOpen(values.On(changed));
       }
       break;
+    case Setting::Fan: {
+      // The kernel drives the fan on its own core and reads what is stored
+      // there (`core/cooling/fan_settings.hpp`), never the setting.
+      const char *mode = FanValue(values.Choice(changed));
+      if (SetSetting(PRVSLY_SETTING_FAN, mode)) {
+        SetFanMode(FanModeFromSetting(mode));
+      }
+      break;
+    }
+    case Setting::FanOnTemp: {
+      const int celsius = FanOnTempValue(values.Choice(changed));
+      TextLine degrees;
+      degrees << celsius;
+      if (SetSetting(PRVSLY_SETTING_FAN_ON_TEMP, degrees.CString())) {
+        SetFanOnTemp(celsius);
+      }
+      break;
+    }
     case Setting::TimeZone: {
       TextLine minutes;
       minutes << TimeZoneMinutes(values.Choice(changed));
@@ -568,7 +589,7 @@ void ApplyChange(Setting changed) {
 }
 
 /** @brief Fills the Startup panel's boot screen and the Display, Sound,
- *         Network and Administration panels' values from Previously's own
+ *         Network, Administration and Cooling panels' values from Previously's own
  *         settings, the emulator's volume, the Wi-Fi file and the HTTP
  *         admin's start counter, as the menu opens (`NetworkPanel::Show()`,
  *         `AdministrationPanel::Show()`). */
@@ -585,6 +606,9 @@ void ShowPreviouslySettings() {
   values.SetChoice(Setting::Output,
                    OutputChoice(prvsly_setting_text(PRVSLY_SETTING_AUDIO_OUT, PRVSLY_SETTING_AUDIO_OUT_DEFAULT)));
   values.SetChoice(Setting::Volume, VolumeChoice(prvsly_next_volume()));
+  values.SetChoice(Setting::Fan, FanChoice(prvsly_setting_text(PRVSLY_SETTING_FAN, PRVSLY_SETTING_FAN_DEFAULT)));
+  values.SetChoice(Setting::FanOnTemp,
+                   FanOnTempChoice(prvsly_setting_int(PRVSLY_SETTING_FAN_ON_TEMP, PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT)));
 }
 
 /** @brief Fills the Machine panel's ARM switch from the card's `config.txt`
@@ -748,6 +772,8 @@ void RunMenu(std::optional<PanelId> panel) {
   if (picture.Pixels().empty()) {
     return;
   }
+  // Before a panel is shown, which shows Cooling only with its entry.
+  s_Menu.values.SetFanChoice(prvsly_fan_connector() != 0);
   if (panel) {
     s_Menu.input.Show(*panel);
   } else {

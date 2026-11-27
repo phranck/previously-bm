@@ -55,11 +55,15 @@ FAILED = line("admin", CAUSES[reboot_response.FAILED_CONSTANT])
 IN_ORDER = [START, REQUEST, STATUS, CLOSED, RESET, START]
 # The log of a reboot whose answer the client completed only after the reset.
 CLOSED_AFTER_RESET = [START, REQUEST, RESET, CLOSED, START]
+# The route the poweroff check names, and the kernel's line before it switches the Pi off (check_poweroff() in
+# checks.py, Kernel::PowerOff() in boards/raspberry-pi/kernel/pi_kernel.cpp).
+POWER_OFF_ROUTE = "/api/pi/poweroff"
+POWERING_OFF = "Powering off"
 
 
-def timeline(lines):
-    """reset_timeline() over the log of LINES."""
-    return reboot_response.reset_timeline("\n".join(lines) + "\n", CAUSES)
+def timeline(lines, route=reboot_response.REBOOT_ROUTE, last_message=reboot_response.RESET_MESSAGE):
+    """reset_timeline() over the log of LINES for ROUTE and LAST_MESSAGE, by default the reboot's."""
+    return reboot_response.reset_timeline("\n".join(lines) + "\n", CAUSES, route, last_message)
 
 
 class AcceptedRebootTest(unittest.TestCase):
@@ -137,6 +141,16 @@ class ResetTimelineTest(unittest.TestCase):
     def test_a_line_of_another_source_does_not_count(self):
         foreign = line("prvsly", CAUSES[reboot_response.CLOSED_CONSTANT])
         self.assertFalse(timeline([START, REQUEST, foreign, RESET, START])["response_before_reset"])
+
+    def test_another_route_and_last_line_are_read_where_they_are_named(self):
+        power_off = line("admin", "192.0.2.1 POST %s 200 board.on-its-way" % POWER_OFF_ROUTE)
+        powering_off = line("prvsly", POWERING_OFF)
+        result = timeline([START, power_off, CLOSED, powering_off, START], POWER_OFF_ROUTE, POWERING_OFF)
+        self.assertTrue(result["response_before_reset"])
+        self.assertEqual((result["request"], result["reset"]), (power_off, powering_off))
+        for lines in ([START, power_off, CLOSED, RESET, START], [START, REQUEST, CLOSED, powering_off, START]):
+            with self.subTest(lines=lines):
+                self.assertFalse(timeline(lines, POWER_OFF_ROUTE, POWERING_OFF)["response_before_reset"])
 
 
 class FakePi:

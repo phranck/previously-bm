@@ -8,6 +8,7 @@
 #ifndef PRVSLY_INTERFACE_ADMIN_LISTED_FILES_MEMORY_LISTED_FILE_STORE_HPP_
 #define PRVSLY_INTERFACE_ADMIN_LISTED_FILES_MEMORY_LISTED_FILE_STORE_HPP_
 
+#include "core/next/next_folder.hpp"
 #include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-frame/body_source.hpp"
 #include "interface/admin-listed-files/listed_file_store.hpp"
@@ -28,15 +29,17 @@ public:
   bool replace_fails = false;               ///< Whether `Replace()` refuses, as a card that cuts the write off; `false` by default.
   int opens = 0;                            ///< How often `Open()` was called; `0` by default.
   int replaces = 0;                         ///< How often `Replace()` was called, refused or not; `0` by default.
+  std::map<ListedFile, std::string_view> paths;  ///< The card path a test gives an entry, as `kDimensionRomPath`, which `Open()` names the file by as the card's store does (`next::FileNameOf()`); none by default, and an entry without one is named by the entry's name.
 
   /**
    * @brief Opens a file, in a body of its own that holds a copy of its text.
    * @param file Which file.
-   * @return The body, lent until its connection gives it back, if `files` has the file; `kAbsent` if not; `kBusy` if every body is lent or its buffer cannot be allocated. The name is the entry's name.
+   * @return The body, lent until its connection gives it back, if `files` has the file; `kAbsent` if not; `kBusy` if every body is lent or its buffer cannot be allocated. The name is the part of the entry's path in `paths` after its last folder, or the entry's name where `paths` has none.
    */
   ListedFileBody Open(ListedFile file) override {
     ++opens;
-    const std::string_view name = ListedFiles().at(static_cast<std::size_t>(file)).name;
+    const auto path = paths.find(file);
+    const std::string_view name = path != paths.end() ? next::FileNameOf(path->second) : ListedFiles().at(static_cast<std::size_t>(file)).name;
     const auto found = files.find(file);
     if (found == files.end()) {
       return {.opened = {.body = nullptr, .outcome = BodyOpen::kAbsent}, .file_name = name};

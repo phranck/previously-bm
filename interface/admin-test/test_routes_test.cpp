@@ -45,7 +45,8 @@ using prvsly::admin::ProfileStop;
 using prvsly::admin::ProfileStopped;
 using prvsly::admin::Request;
 using prvsly::admin::RouteAccess;
-using prvsly::admin::SystemRemoval;
+using prvsly::admin::DiskFileRemoval;
+using prvsly::admin::TestDiskMaking;
 using prvsly::admin::TestMachine;
 using prvsly::admin::TestRoutes;
 using prvsly::http::Method;
@@ -69,8 +70,11 @@ public:
   TestApiReply mouse_reply{};                                   ///< What `Mouse()` gives; `200` by default.
   TestApiReply card_reply{};                                    ///< What `Card()` gives; `200` by default.
   TestApiReply wifi_reply{};                                    ///< What `RemoveWifi()` gives; `200` by default.
+  TestApiReply password_reply{};                                ///< What `RemovePassword()` gives; `200` by default.
   DiscRemoval disc_outcome = DiscRemoval::kRemoved;             ///< What `RemoveDisc()` gives; `kRemoved` by default.
-  SystemRemoval system_outcome = SystemRemoval::kRemoved;       ///< What `RemoveSystem()` gives; `kRemoved` by default.
+  DiskFileRemoval system_outcome = DiskFileRemoval::kRemoved;       ///< What `RemoveSystem()` gives; `kRemoved` by default.
+  DiskFileRemoval backup_outcome = DiskFileRemoval::kRemoved;       ///< What `RemoveBackup()` gives; `kRemoved` by default.
+  TestDiskMaking disk_outcome = TestDiskMaking::kMade;              ///< What `MakeDisk()` gives; `kMade` by default.
   bool log_readable = true;                                     ///< Whether `OpenLog()` gives the log; `true` by default.
   bool config_readable = true;                                  ///< Whether `OpenFirmwareConfig()` gives the file; `true` by default.
   TestApiReply config_reply{};                                  ///< What `ReplaceFirmwareConfig()` gives; `200` by default.
@@ -85,7 +89,10 @@ public:
                          .cores = {{{.bytes_written = 1024, .records_overwritten = 0}, {.bytes_written = 2048, .records_overwritten = 7}}},
                          .core_count = 2};
   ProfileOpen open_outcome = ProfileOpen::kOpened;              ///< What `OpenProfile()` gives; `kOpened` by default.
+  unsigned starts = 1;                                          ///< What `KeepStartsAtNextRestart()` gives; `1` by default, a count a restart has raised once.
   std::uint32_t period_asked = 0;                               ///< The period of the last `StartProfile()`; `0` before the first.
+  bool hold_taken = true;                                       ///< What `HoldCard()` gives; `true` by default, `false` as while an earlier hold is not taken yet.
+  std::uint32_t hold_asked = 0;                                 ///< The milliseconds of the last `HoldCard()`; `0` before the first.
   std::string asked;                                            ///< The last call as `name:query`; empty at the start.
 
   /**
@@ -126,6 +133,12 @@ public:
     return wifi_reply;
   }
 
+  /** @brief Removes the admin password. @return `password_reply`. */
+  TestApiReply RemovePassword() override {
+    asked = "remove-password";
+    return password_reply;
+  }
+
   /** @brief Removes a downloaded CD image. @param name Its file name. @return `disc_outcome`. */
   DiscRemoval RemoveDisc(std::string_view name) override {
     asked = "remove-disc:" + std::string(name);
@@ -133,9 +146,21 @@ public:
   }
 
   /** @brief Removes a fetched system's disk. @param system The system. @return `system_outcome`. */
-  SystemRemoval RemoveSystem(const prvsly::admin::KnownSystem &system) override {
+  DiskFileRemoval RemoveSystem(const prvsly::admin::KnownSystem &system) override {
     asked = "remove-system:" + std::string(system.identifier);
     return system_outcome;
+  }
+
+  /** @brief Removes a copy of a disk. @param name Its file name. @return `backup_outcome`. */
+  DiskFileRemoval RemoveBackup(std::string_view name) override {
+    asked = "remove-backup:" + std::string(name);
+    return backup_outcome;
+  }
+
+  /** @brief Writes a test disk. @param system The system. @return `disk_outcome`. */
+  TestDiskMaking MakeDisk(const prvsly::admin::KnownSystem &system) override {
+    asked = "make-disk:" + std::string(system.identifier);
+    return disk_outcome;
   }
 
   /**
@@ -202,6 +227,13 @@ public:
     return start_outcome;
   }
 
+  /** @brief Asks for a hold of the card. @param ms How long, kept in `hold_asked`. @return `hold_taken`. */
+  bool HoldCard(std::uint32_t ms) override {
+    asked = "card-hold";
+    hold_asked = ms;
+    return hold_taken;
+  }
+
   /** @brief Stops the profile. @return `stopped`. */
   ProfileStopped StopProfile() override {
     asked = "profile-stop";
@@ -221,6 +253,12 @@ public:
       Check(recording.Assign(ProfileHeader(figures), runs), kName, "the test's own recording is one a header describes");
     }
     return open_outcome;
+  }
+
+  /** @brief Keeps the start counter through the next restart. @return `starts`. */
+  unsigned KeepStartsAtNextRestart() override {
+    asked = "keep-starts";
+    return starts;
   }
 
   /**
@@ -326,7 +364,7 @@ void Serve(TestRoutes &routes, Method method, std::string_view target, std::stri
 void TestWhichRoutesExist() {
   Rig rig;
   const std::array<std::string_view, 3> reads{"/api/test/screen", "/api/test/log", "/api/test/profile"};
-  const std::array<std::string_view, 5> writes{"/api/test/key", "/api/test/mouse", "/api/test/card", "/api/test/profile-start", "/api/test/profile-stop"};
+  const std::array<std::string_view, 6> writes{"/api/test/key", "/api/test/mouse", "/api/test/card", "/api/test/profile-start", "/api/test/profile-stop", "/api/test/card-hold"};
   for (const std::string_view path : reads) {
     Check(rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kNone, kName,
           "what is read is for a session, with GET only");
@@ -478,6 +516,21 @@ bool RefusedByMachine(Rig &rig, Method method, std::string_view target, int stat
   return served.answer.Status() == status && served.answer.Reason() == reason && served.answer.Source() == nullptr;
 }
 
+void TestRemovingThePassword() {
+  Rig rig;
+  const std::string path = "/api/test/remove-password";
+  Check(rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kNone, kName,
+        "removing the admin password is for a session, with POST only");
+  Served removed;
+  Serve(rig.routes, Method::kPost, path, {}, removed);
+  Check(removed.answer.Status() == 200 && removed.Has("{\"ok\":true}") && rig.machine.asked == "remove-password", kName,
+        "the route asks the machine to remove the password file and answers ok");
+  Check(RefusedUnasked(rig, Method::kPost, path + "?all=1", {}, 400, "test.remove-password-input"), kName, "a removal with a query is refused, and the machine never hears of it");
+  Check(RefusedUnasked(rig, Method::kPost, path, "{}", 400, "test.remove-password-input"), kName, "a removal with a body is refused so");
+  rig.machine.password_reply = {.status = 503, .text = "test.password-not-removed\n"};
+  Check(RefusedByMachine(rig, Method::kPost, path, 503, "test.password-not-removed"), kName, "a file the machine cannot remove is refused with its reason");
+}
+
 void TestRemovingADisc() {
   Rig rig;
   const std::string path = "/api/test/remove-disc";
@@ -526,12 +579,65 @@ void TestRemovingASystem() {
     Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.remove-system-query"), kName, "another key and a second parameter are refused");
   }
   Check(RefusedUnasked(rig, Method::kPost, path + "?name=nextstep-2.2", "{}", 400, "test.remove-system-query"), kName, "a removal with a body is refused");
-  rig.machine.system_outcome = SystemRemoval::kAbsent;
+  rig.machine.system_outcome = DiskFileRemoval::kAbsent;
   Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 404, "test.no-system"), kName, "a system whose disk the card does not hold is not found");
-  rig.machine.system_outcome = SystemRemoval::kInADrive;
+  rig.machine.system_outcome = DiskFileRemoval::kInADrive;
   Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 409, "test.system-in-a-drive"), kName, "a disk in a drive is a conflict");
-  rig.machine.system_outcome = SystemRemoval::kFailed;
+  rig.machine.system_outcome = DiskFileRemoval::kFailed;
   Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 503, "test.system-not-removed"), kName, "a disk the card would not delete says so");
+}
+
+void TestRemovingABackup() {
+  Rig rig;
+  const std::string path = "/api/test/remove-backup";
+  Check(rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kNone, kName,
+        "removing a copy of a disk is for a session, with POST only");
+  Served removed;
+  Serve(rig.routes, Method::kPost, path + "?name=nextstep-3.3-1.dd", {}, removed);
+  Check(removed.answer.Status() == 200 && removed.Has("{\"ok\":true}") && rig.machine.asked == "remove-backup:nextstep-3.3-1.dd", kName,
+        "a file name goes to the machine as it is, and its removal is answered ok");
+  const std::array<std::string_view, 6> outside{"name=", "name=backups/a.dd", "name=..%2Fnextstep-3.3.dd", "name=a%5Cb.dd", "name=..", "name=a..dd"};
+  for (const std::string_view query : outside) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.remove-backup-name"), kName,
+          "an empty name, one with a path separator, written plain or encoded, and one with .. are refused, and the machine never hears of them");
+  }
+  const std::array<std::string_view, 2> other_queries{"file=a.dd", "name=a.dd&name=b.dd"};
+  for (const std::string_view query : other_queries) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.remove-backup-query"), kName, "another key and a second parameter are refused");
+  }
+  Check(RefusedUnasked(rig, Method::kPost, path + "?name=a.dd", "{}", 400, "test.remove-backup-query"), kName, "a removal with a body is refused");
+  rig.machine.backup_outcome = DiskFileRemoval::kAbsent;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=a.dd", 404, "test.no-backup"), kName, "a copy the folder does not hold is not found");
+  rig.machine.backup_outcome = DiskFileRemoval::kInADrive;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=a.dd", 409, "test.backup-in-a-drive"), kName, "a copy in a drive is a conflict");
+  rig.machine.backup_outcome = DiskFileRemoval::kFailed;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=a.dd", 503, "test.backup-not-removed"), kName, "a copy the card would not delete says so");
+}
+
+void TestMakingATestDisk() {
+  Rig rig;
+  const std::string path = "/api/test/make-disk";
+  Check(rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kNone, kName,
+        "making a test disk is for a session, with POST only");
+  Served made;
+  Serve(rig.routes, Method::kPost, path + "?name=nextstep-2.2", {}, made);
+  Check(made.answer.Status() == 200 && made.Has("{\"ok\":true}") && rig.machine.asked == "make-disk:nextstep-2.2", kName,
+        "a known system goes to the machine, and its disk is answered ok");
+  const std::array<std::string_view, 4> unknown{"name=", "name=nextstep-9.9", "name=..%2Fnextstep-2.2", "name=nextstep-2.2.dd"};
+  for (const std::string_view query : unknown) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.make-disk-name"), kName,
+          "a name that is no known system's identifier is refused, and the machine never hears of it");
+  }
+  const std::array<std::string_view, 2> other_queries{"system=nextstep-2.2", "name=nextstep-2.2&name=nextstep-3.3"};
+  for (const std::string_view query : other_queries) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.make-disk-query"), kName, "another key and a second parameter are refused");
+  }
+  Check(RefusedUnasked(rig, Method::kPost, path, {}, 400, "test.make-disk-query"), kName, "a test disk without a name is refused");
+  Check(RefusedUnasked(rig, Method::kPost, path + "?name=nextstep-2.2", "{}", 400, "test.make-disk-query"), kName, "a test disk with a body is refused");
+  rig.machine.disk_outcome = TestDiskMaking::kPresent;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 409, "test.disk-present"), kName, "a system the card has a disk of already is a conflict");
+  rig.machine.disk_outcome = TestDiskMaking::kFailed;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 503, "test.disk-not-made"), kName, "a disk the card would not take says so");
 }
 
 void TestReadingTheFirmwareSettings() {
@@ -667,6 +773,53 @@ void TestDownloadingAProfile() {
   Check(again.answer.Status() == 200 && again.answer.Source() != nullptr, kName, "a download the machine refused holds no body back from the next one");
 }
 
+void TestHoldingTheCard() {
+  Rig rig;
+  const std::string hold = "/api/test/card-hold";
+  const std::array<std::pair<std::string_view, std::uint32_t>, 4> lengths{
+      {{"250", 250}, {"1", prvsly::admin::kCardHoldMsMin}, {"2000", prvsly::admin::kCardHoldMsMax}, {"0001", prvsly::admin::kCardHoldMsMin}}};
+  for (const auto &[text, ms] : lengths) {
+    Served held;
+    Serve(rig.routes, Method::kPost, hold + "?ms=" + std::string(text), {}, held);
+    Check(held.answer.Status() == 200 && held.Has("{\"ok\":true}") && rig.machine.asked == "card-hold" && rig.machine.hold_asked == ms, kName,
+          "a hold from the shortest to the longest, in up to four digits, goes to the machine and is answered ok");
+  }
+  const std::array<std::string_view, 10> not_lengths{"ms", "ms=", "ms=0", "ms=2001", "ms=00001", "ms=-5", "ms=+5", "ms=0x10", "ms=1.5", "ms=%35"};
+  for (const std::string_view query : not_lengths) {
+    Check(RefusedUnasked(rig, Method::kPost, hold + "?" + std::string(query), {}, 400, "test.card-hold-ms"), kName,
+          "a length that is not one to four decimal digits of a number in the range is refused, and the card is not held");
+  }
+  const std::array<std::string_view, 4> other_queries{"Ms=5", "period_us=5", "ms=5&ms=6", "id=1&ms=5"};
+  for (const std::string_view query : other_queries) {
+    Check(RefusedUnasked(rig, Method::kPost, hold + "?" + std::string(query), {}, 400, "test.card-hold-query"), kName,
+          "another key and a second parameter are refused, and the card is not held");
+  }
+  Check(RefusedUnasked(rig, Method::kPost, hold, {}, 400, "test.card-hold-query"), kName, "a hold without a length is refused");
+  Check(RefusedUnasked(rig, Method::kPost, hold + "?ms=5", "{}", 400, "test.card-hold-query"), kName, "a hold with a body is refused");
+  rig.machine.hold_taken = false;
+  Check(RefusedByMachine(rig, Method::kPost, hold + "?ms=5", 409, "test.card-hold-pending"), kName, "a hold while the one before is not taken yet is a conflict");
+}
+
+void TestRestartingWithTheStartsKept() {
+  Rig rig;
+  const std::string path = "/api/test/restart-keeping-starts";
+  Check(rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kNone, kName,
+        "a restart that keeps the start counter is for a session, with POST only");
+  rig.machine.starts = 2;
+  Served restarted;
+  Serve(rig.routes, Method::kPost, path, {}, restarted);
+  Check(restarted.answer.Status() == 200 && restarted.Has(R"({"starts":2})") && rig.machine.asked == "keep-starts", kName,
+        "the machine keeps the counter, and the answer is the count it holds before the restart");
+  Check(restarted.answer.PowerRequested() == prvsly::admin::PowerAction::kRestart && restarted.Has("Connection: close"), kName,
+        "the machine restarts once the answer is out, the NeXT asked to switch itself off first, as POST /api/reboot does");
+  for (const auto &[target, piece] : std::array<std::pair<std::string, std::string_view>, 2>{{{path + "?starts=2", {}}, {path, "{}"}}}) {
+    Check(RefusedUnasked(rig, Method::kPost, target, piece, 400, "test.restart-keeping-starts-query"), kName, "a query or a body is refused, and the counter stays as it was");
+    Served refused;
+    Serve(rig.routes, Method::kPost, target, piece, refused);
+    Check(!refused.answer.PowerRequested().has_value(), kName, "and nothing restarts");
+  }
+}
+
 /** @brief The test routes behind the frame and a session, so two connections can ask them at once. */
 struct FramedRig {
   prvsly::admin::Rig rig;             ///< The frame and everything behind it.
@@ -750,10 +903,15 @@ int main() {
   TestTheScreen();
   TestKeysTheMouseAndTheCard();
   TestRemovingWifi();
+  TestRemovingThePassword();
   TestRemovingADisc();
   TestRemovingASystem();
+  TestRemovingABackup();
+  TestMakingATestDisk();
   TestReadingTheFirmwareSettings();
   TestReplacingTheFirmwareSettings();
+  TestHoldingTheCard();
+  TestRestartingWithTheStartsKept();
   TestTheLog();
   TestEveryBodyLentIsBusy();
   TestTheClaimCodeOnTheScreen();

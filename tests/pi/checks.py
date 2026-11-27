@@ -5,17 +5,29 @@ after each start of a series where one is asked for.
     checks.py HOST [--kernel FILE] [--starts N] [CHECK...] --who NAME
 
 Without a CHECK it runs cores, menu, drag, load, window and scheduler, in that
-order. network, tone, admin-password, restart, address, utcp, wifi, arm-boost,
-software-download and system-fetch run only where they are named: network is
-for a start (--starts), tone plays two tones through the Pi's sound,
-admin-password changes the admin's password for a while, restart takes several
+order. network, tone, admin-password, menu-keys, card-hold, listed-files,
+machine-roms, restart, address, utcp, wifi, arm-boost, terminal, software-download,
+system-fetch, held-restore, admin-client, kiosk-stop, poweroff and start-guard
+run only where they are named:
+network is for a start (--starts), tone plays two tones through the Pi's sound,
+admin-password changes the admin's password for a while, menu-keys changes and
+saves a value of each panel of the F12 menu for a while, card-hold has the
+emulator's core hold the card for seconds at a time, listed-files rewrites the
+files the admin uploads and puts them back, machine-roms changes the machine in
+previous.cfg and puts the file back, restart takes several
 minutes, address changes the settings file and starts the Pi three times, utcp
 turns the admin's UTCP routes off for a while and puts the settings file back,
 wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice,
-arm-boost changes config.txt and starts the Pi twice, software-download fetches
-a CD image from archive.org, several hundred MB, and deletes it again, and
+arm-boost changes config.txt and starts the Pi twice, terminal turns the NeXT's
+Ethernet in previous.cfg and starts the Pi twice, software-download fetches
+a CD image from archive.org, several hundred MB, and deletes it again,
 system-fetch fetches and unpacks a disk system from archive.org, starts the NeXT
-from it, and deletes it again.
+from it, and deletes it again, held-restore writes a test disk, backs it up,
+restores it twice and puts its disk into a drive, admin-client removes the admin's password, starts
+the NeXT again and locks this Mac out of the admin for five minutes, kiosk-stop
+shuts NeXTSTEP down and starts the NeXT twice, poweroff switches the Pi off,
+which somebody at the Pi has to switch on again by hand, and start-guard starts
+the Pi up to four times and leaves its admin off for five minutes.
 
     network    the log since the Pi's start holding the line that says the Pi
                answers to its name and the line that says its clock is set
@@ -23,7 +35,13 @@ from it, and deletes it again.
     cores      the cores' load from the admin's activity stream, and
                NeXTSTEP's speed and the i860's share over the same time, with
                NeXTSTEP as it is
-    menu       the cores' load with the F12 menu open, and after it closed
+    menu       the cores' load with the F12 menu open, and after it closed;
+               then its Cooling panel, which only a board with a fan
+               connector shows, by the model /api/status names: there Fan
+               and the switch-on temperature turned one step and back, each
+               read back from the settings file; on any other board the
+               same keys leave fan as it was; the Pi's own settings file is
+               then put back, also where a step failed
     tone       the F12 menu's Sound panel's Play NeXT Tone and Play Test Tone,
                each pressed with Space and the pointer moved at once, with the
                output the sound plays on, the pixels that changed in a
@@ -37,6 +55,17 @@ from it, and deletes it again.
                changed.", ends the session from before, refuses the Pi's own
                password and signs in; the Pi's own password is then set back
                over HTTP, also where a step failed
+    menu-keys  every entry of the F12 menu with the keyboard alone: a value
+               of each panel, Disks, Machine, Startup, Display, Sound, Network
+               and Administration, changed with Tab, Shift-Tab, Space and the
+               arrows, read back from the settings file or previous.cfg, and
+               turned back the same way, or the floppy's Write Protected seen
+               turning in the picture where no floppy drive is connected;
+               Info and the questions of Restart NeXT, Restart Previously and
+               Power Off shown with Return and left with Escape, and Hide
+               closing the menu, with the Pi and the NeXT not started again;
+               both files are then put back where a save wrote them otherwise,
+               also where a step failed
     drag       a File Viewer clicked to the front and dragged by its title
                bar, compared pixel for pixel with itself before the drag, and
                dragged back to where it was, with where it came back to
@@ -47,6 +76,27 @@ from it, and deletes it again.
     window     the window the admin offers a new TCP connection, which has to
                hold WINDOW_BYTES_MIN bytes or more, read from the Mac's side
                of the connection with macOS's TCP_CONNECTION_INFO
+    card-hold  the Pi pinged from the Mac every PING_INTERVAL_SECONDS while
+               the emulator's core holds the card CARD_HOLD_ROUNDS times for
+               CARD_HOLD_MS, each hold counted once a read of config.txt
+               right after it waited for most of it; the longest gap between
+               two replies over the holds has to stay under REPLY_GAP_MS_MAX,
+               with no ping lost
+    listed-files
+               the admin's list of files: a download without a session
+               refused, every file on the card downloaded under its name, the
+               settings, the emulator's configuration, the saved
+               configurations and the Wi-Fi settings each uploaded with an
+               empty line added, read back, and put back byte for byte, also
+               where a step failed, an empty and an oversized upload of the
+               settings refused, and the password file, the kernels, a way out
+               of the list and an upload of the ROM or a log refused with 404;
+               it never prints a file's bytes
+    machine-roms
+               a machine change through the admin: previous.cfg holds ROM keys
+               before it and none after it, as the Python admin leaves it, and
+               the Pi's own previous.cfg is then put back byte for byte, also
+               where a step failed; the NeXT runs on meanwhile
     restart    NeXTSTEP shut down from its Power panel and the NeXT switched
                on again, with the seconds each step took
     address    the admin's address at each start: with admin_address=1 in
@@ -77,6 +127,15 @@ from it, and deletes it again.
                again; the ARM's clock logged at each start, whose highest has
                to lie lower with arm_boost=0; config.txt is put back where a
                step failed; it needs a board that boosts
+    terminal   the admin's Terminal, a Telnet session to the NeXT over SLiRP,
+               with the NeXT's Ethernet as previous.cfg has it and then turned
+               the other way: with it on, another page's Terminal and a
+               second one at once are refused, and one signs in as me, runs a
+               command, reports its size before and after a resize, and closes
+               with 1001 on logout, and one whose session signs out closes
+               with 1008 within a second; with it off, the status offers none and
+               the route answers request.not-found; previous.cfg is then put
+               back and the Pi started with it, also where a step failed
     software-download
                the admin's software routes: archive.org's NeXTSTEP 3.3
                Developer CD looked up, whose answer has to name it with the
@@ -97,6 +156,50 @@ from it, and deletes it again.
                deleted through the test build's route, also where a step
                failed; it changes nothing where a job runs or the card has
                too little room
+    held-restore
+               a test disk written under the name of the smallest system not
+               on the card, backed up and restored, which have to end ok, and
+               restored again while the emulator's core holds the card and the
+               disk goes into the NeXT's first drive, which has to fail with
+               setup.machine-is-running and log that the copy was not put in
+               place; the disk is then taken out of the drive, previous.cfg
+               written back byte for byte, and the copy and the test disk
+               deleted, also where a step failed, and the disks and copies the
+               File Viewer shows have to be as they were; it changes nothing
+               where a job runs or every system's disk is on the card
+    admin-client
+               tests/admin/client_test.py with --operate, --requests 1000
+               and --interface against the Pi as a new owner: the Pi started
+               again, its password file removed through the test build's
+               route, and the claim code its screen shows handed to
+               client_test.py, which has to count no failure; the shared test
+               password is then given back, after client_test.py's lockout
+               of this Mac where the Pi has a password, also where a step
+               failed, and has to sign in, and the NeXT has to show its
+               Workspace
+    kiosk-stop the admin's POST /api/kiosk/restart, then, with the
+               Workspace back and a text cursor blinking on it, its POST
+               /api/kiosk/stop, which has to be answered before the NeXT is
+               kBootedAfterSeconds old, so the power key went in once the
+               Workspace showed; POST /api/kiosk/start then brings the
+               Workspace back, also where the stop failed
+    poweroff   the admin's POST /api/pi/poweroff with the NeXT at its
+               Workspace: the answer has to say that NeXTSTEP has gone and
+               the Pi switches off, the Pi has to go silent and stay so for
+               longer than a restart takes, and once somebody restored its
+               power by hand, which it waits two hours for, its log has to
+               show that the client took the answer before the kernel
+               switched the Pi off, and the Workspace has to show again
+    start-guard
+               the admin's start counter on a test build: the Pi restarted
+               with the count kept, each time from its Workspace, until the
+               count reaches kStartsLimit, the count one higher at every
+               restart; the Pi then has to stay silent for kProofSeconds or
+               longer, as its admin is left off, and answer again with a new
+               boot, its log of that boot has to say that the admin was left
+               off, that the count was cleared after kProofSeconds and that
+               the test build restarted the Pi, and the Workspace has to show
+               again
     scheduler  the yields, sleeps and waits for a set event Circle's
                scheduler took from a core other than 0 since the Pi started,
                which have to be none, with the first of them as the Pi's log
@@ -142,10 +245,11 @@ NeXT that runs with the Workspace as the active application. A stream that
 cannot be opened, as after the Pi's restart, is opened again until the wait's
 time is up. While a wait runs, the lease is extended every
 LEASE_EXTEND_EVERY_SECONDS, so a wait as long as the lease ends with its
-result before tests/pi/pilock.py run stops the command. The menu, tone and
-admin-password checks wait on the same stream for the F12 menu to show and to
-close (MENU_MEMBER), which takes a few minutes at most and extends no lease.
-The tone, admin-password, drag and load checks look at screenshots.
+result before tests/pi/pilock.py run stops the command. The menu, tone,
+admin-password and menu-keys checks wait on the same stream for the F12 menu to
+show and to close (MENU_MEMBER), which takes a few minutes at most and extends
+no lease. The tone, admin-password, menu-keys, drag and load checks look at
+screenshots.
 
 Each check's line begins with HOST, the commit of the kernel the Pi runs and
 the check's name. The drag and load checks need the Workspace with a File Viewer
@@ -176,6 +280,7 @@ command line.
 import collections
 import contextlib
 import datetime
+import http
 import json
 import math
 import os
@@ -196,21 +301,36 @@ import urllib.request
 
 import events
 import pilock
+import reboot_response
 import screens
+import terminal_client
 import testloop
 
 import kernel_build  # scripts/build, on the path testloop.py puts it on: a test build told as check_card.py tells it
 
+# tests/admin, where client_test.py is, which the admin-client check runs and whose passwords it gives back.
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "admin"))
+import client_test  # noqa: E402 - importable only once the line above has put tests/admin on the path
+
 # The checks by their name on the command line, in the order they run. network is the first, as it waits for lines
 # the start logs, and scheduler is the last, as its count holds what every check before it caused, a restart included.
-ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "drag", "load", "window", "restart", "address",
-              "utcp", "wifi", "arm-boost", "software-download", "system-fetch", "scheduler")
-# The checks that run where none is named: all but network, tone, admin-password, restart, address, utcp, wifi,
-# arm-boost, software-download and system-fetch. tone plays sound on the Pi, admin-password changes the admin's password
-# for a while, address changes the settings file and starts the Pi three times, utcp turns the UTCP routes off for a
-# while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts
-# the Pi twice, software-download fetches a CD image of several hundred MB from archive.org, and system-fetch fetches a
-# disk system from there and starts the NeXT from it, so each runs only where somebody asks for it.
+ALL_CHECKS = ("network", "cores", "menu", "tone", "admin-password", "menu-keys", "drag", "load", "window", "card-hold",
+              "listed-files", "machine-roms", "restart", "address", "utcp", "wifi", "arm-boost", "terminal",
+              "software-download", "system-fetch", "held-restore", "admin-client", "kiosk-stop", "poweroff", "start-guard",
+              "scheduler")
+# The checks that run where none is named: all but network, tone, admin-password, menu-keys, card-hold, listed-files,
+# machine-roms, restart, address, utcp, wifi, arm-boost, terminal, software-download, system-fetch, held-restore,
+# admin-client, kiosk-stop, poweroff and start-guard. tone plays sound on the Pi, admin-password changes the admin's password for a while,
+# menu-keys changes and saves a value of each panel of the F12 menu for a while, card-hold has the emulator's core hold
+# the card for seconds while it pings the Pi, listed-files rewrites the files the admin uploads and puts them back,
+# machine-roms changes the machine in previous.cfg and puts the file back, address changes the settings file and starts
+# the Pi three times, utcp turns the UTCP routes off for a while, wifi joins the Wi-Fi network ~/.secrets names and starts the Pi twice, arm-boost changes config.txt and starts the Pi twice,
+# terminal turns the NeXT's Ethernet in previous.cfg and starts the Pi twice, software-download fetches a CD image of
+# several hundred MB from archive.org, system-fetch fetches a disk system from there and starts the NeXT from it,
+# held-restore writes a test disk, copies it and puts it into a drive, admin-client removes the admin's password, starts the NeXT again and locks this Mac out of the admin for five
+# minutes, kiosk-stop starts the NeXT twice, poweroff switches the Pi off until its power is restored by hand, and
+# start-guard starts the Pi up to four times and leaves its admin off for five minutes, so each runs only where
+# somebody asks for it.
 DEFAULT_CHECKS = ("cores", "menu", "drag", "load", "window", "scheduler")
 # The exit code where every check held: `0`.
 EXIT_OK = testloop.EXIT_OK
@@ -260,6 +380,12 @@ ADMIN_NOTIFICATIONS_MEMBER = "admin"
 # The admin's route of the settings file, previously.cfg: GET downloads it and POST replaces it (kEntrySettings in
 # interface/admin-listed-files/listed_files.hpp). The kernel reads it as it starts.
 SETTINGS_ROUTE = "/api/file/settings"
+# The machine configuration, Previous's `previous.cfg`, as a listed file (kEntryEmulatorConfig in
+# interface/admin-listed-files/listed_files.hpp): GET reads it, POST writes it.
+EMULATOR_CONFIG_ROUTE = "/api/file/emulator-config"
+# The two files by the names a check's line gives them: the settings file and the machine configuration.
+SETTINGS_NAME = "previously.cfg"
+EMULATOR_CONFIG_NAME = "previous.cfg"
 # The reason every UTCP route gives while the `utcp` setting is off (kReasonUtcpUnavailable in
 # interface/admin-utcp/json_response.hpp): `utcp.unavailable`.
 UTCP_UNAVAILABLE_REASON = "utcp.unavailable"
@@ -356,6 +482,22 @@ ANSWERS_FILE = "answers.txt"
 # reads, so the check looks for the words the admin writes.
 CUT_SOURCE_FILE = os.path.join("interface", "admin-frame", "request_log.cpp")
 CUT_MARK_CONSTANT = "kCutBefore"
+# The fan's settings the menu check turns in the F12 menu's Cooling panel (core/settings/settings.h): how the fan
+# runs, PRVSLY_SETTING_FAN, with its two values PRVSLY_FAN_INTERVAL, the default, and PRVSLY_FAN_CONTINUOUS; any other
+# value runs it as FAN_INTERVAL does (FanModeFromSetting() in core/cooling/fan_policy.hpp).
+FAN_SETTING = "fan"
+FAN_INTERVAL = "interval"
+FAN_CONTINUOUS = "continuous"
+# The temperature in whole degrees Celsius above which the fan runs at full speed, PRVSLY_SETTING_FAN_ON_TEMP: from
+# PRVSLY_FAN_ON_TEMP_MIN, `40`, to PRVSLY_FAN_ON_TEMP_MAX, `80`, in steps of PRVSLY_FAN_ON_TEMP_STEP, `5`, and
+# PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT, `60`, for none or any other value (FanOnTempFromSetting() there). The panel's
+# slider shows a value between two steps at the nearer one, the higher where it lies halfway (FanOnTempChoice() in
+# interface/f12/menu_settings.cpp).
+FAN_ON_TEMP_SETTING = "fan_on_temp"
+FAN_ON_TEMP_MIN = 40
+FAN_ON_TEMP_MAX = 80
+FAN_ON_TEMP_STEP = 5
+FAN_ON_TEMP_DEFAULT = 60
 # The kernel's object, and in it the yields, sleeps and waits for a set event Circle's scheduler took from a core other
 # than 0 since the Pi started (WriteSystemState() in interface/admin-utcp/system_state.cpp, from
 # CScheduler::GetSecondaryCoreCalls() in the Circle fork). The scheduler switches tasks for core 0 alone, so each of
@@ -488,12 +630,175 @@ RUN_WAIT_SECONDS = 30
 # How long requests_taken() waits for the emulator to take a request of the admin's, such as the disk the NeXT boots,
 # in seconds: `30`. Its next tick takes it (prvsly_next_request_drive() in emulator/previous/machine/next_machine.h).
 REQUEST_WAIT_SECONDS = 30
+
+# The poweroff check's route, a session route with no body that shuts NeXTSTEP down and then switches the Pi off
+# (kPathPiPowerOff in interface/admin-emulator/emulator_routes.cpp).
+POWER_OFF_ROUTE = "/api/pi/poweroff"
+# What that route answers once NeXTSTEP has gone and the Pi is about to switch off (EmulatorRoutes::AnswerJob()
+# there): the reason `board.on-its-way` (kReasonOnItsWay) and the action `poweroff` (kActionPowerOff in
+# interface/admin-emulator/emulator_routes.hpp) in the member `action` (kKeyAction), beside `ok` true and `running`
+# false.
+POWER_OFF_REASON = "board.on-its-way"
+POWER_OFF_ACTION = "poweroff"
+ACTION_MEMBER = "action"
+# The member of the admin's status that names the Pi's boot, a new one at every start (testloop.wait_for_new_boot()).
+BOOT_MEMBER = "boot"
+# The headers the poweroff check reads its answer's wait from, relative to the repository's root
+# (power_off_answer_seconds()). The admin answers the poweroff request only once NeXTSTEP has shut down, and sends
+# nothing before (Kiosk::Stop() in interface/admin-emulator/kiosk.cpp). Before the power key it waits for a NeXT younger
+# than kBootedAfterSeconds in KIOSK_HEADER until its Workspace shows or its screen stands still, so a NeXT still starting
+# can take up to kBootedAfterSeconds. After the key NeXTSTEP has kWaitSeconds in NEXT_SHUTDOWN_HEADER to switch itself
+# off, which the kiosk takes as its kShutdownSeconds.
+KIOSK_HEADER = os.path.join("interface", "admin-emulator", "kiosk.hpp")
+BOOTED_AFTER_NAME = "kBootedAfterSeconds"
+NEXT_SHUTDOWN_HEADER = os.path.join("core", "next", "next_shutdown.hpp")
+SHUTDOWN_WAIT_NAME = "kWaitSeconds"
+# What the poweroff request's wait adds to those two, in seconds: `30`, for the screenshots the kiosk takes between its
+# looks at the screen, the Power panel it answers every few seconds, and the answer's way to the check.
+POWER_OFF_ANSWER_MARGIN_SECONDS = 30
+# How long the Pi may still answer after the poweroff answer, in seconds: `30`. The admin acts once the client has
+# closed its end (Server::Linger() in interface/admin-frame/server.cpp), and the kernel writes its log out before it
+# switches the Pi off (Kernel::PowerOff() in boards/raspberry-pi/kernel/pi_kernel.cpp).
+POWER_OFF_SILENCE_WAIT_SECONDS = 30
+# How long the Pi has to stay silent once it stopped answering, in seconds: `60`, three times the `21` s the restart
+# step of a start took on next4, next5 and next500 on 2026-11-26, so a Pi that restarted rather than switched off
+# answers within it.
+POWER_OFF_SILENT_SECONDS = 60
+# How long the poweroff check waits for the Pi's power to be restored by hand, in seconds: `7200`, two hours, since
+# that is done whenever somebody comes by the Pi: the Pi 4 B's plug pulled and plugged again (docs/PI4.md), the Pi 5's
+# or Pi 500's power button or key pressed (docs/PI5.md).
+POWER_RESTORE_WAIT_SECONDS = 7200
+# What the poweroff check asks of whoever comes by the Pi, with the Pi's name.
+POWER_RESTORE_REQUEST_FORMAT = ("%s is switched off: restore its power by hand, a Pi 4 B's plug pulled and plugged "
+                                "again, a Pi 5's or Pi 500's power button or key pressed")
+
+# The start-guard check's route, a test build's session route with no body that answers the admin's count of starts in
+# STARTS_MEMBER and restarts the Pi as testloop.REBOOT_ROUTE does, NeXTSTEP shut down first, with the count kept
+# through the restart (kPathRestartKeepingStarts and kKeyStarts in interface/admin-test/test_routes.cpp).
+KEEPING_STARTS_ROUTE = "/api/test/restart-keeping-starts"
+STARTS_MEMBER = "starts"
+# The header that defines the start guard's numbers, relative to the repository's root, and their names
+# (start_guard_numbers()): the count at which the kernel leaves the admin off, and the seconds after which a boot with
+# the admin off clears it.
+START_GUARD_HEADER = os.path.join("interface", "admin-frame", "start_guard.hpp")
+STARTS_LIMIT_NAME = "kStartsLimit"
+PROOF_SECONDS_NAME = "kProofSeconds"
+# The lines a boot with the admin left off logs, in order: the kernel's as it leaves the admin off, with the count it
+# read (StartAdminServer() in boards/raspberry-pi/admin/admin_start.cpp), and AdminOffTask's once it cleared the count
+# after kProofSeconds, with those seconds, and as a test build restarts the Pi (AdminOffTask::Run() in
+# boards/raspberry-pi/admin/admin_task.cpp).
+ADMIN_LEFT_OFF_FORMAT = "Left off after %d starts that did not last"
+OFF_BOOT_CLEARED_FORMAT = "The Pi ran %d s with the admin off"
+OFF_BOOT_RESTART_LINE = "A test build restarts the Pi, so its admin answers again"
+# The kernel's line just before it switches the Pi off (Kernel::PowerOff() in boards/raspberry-pi/kernel/pi_kernel.cpp).
+POWERING_OFF_MESSAGE = "Powering off"
+# The kiosk-stop check's routes, session routes with no body (kPathRestart, kPathStop and kPathStart in
+# interface/admin-emulator/emulator_routes.cpp): the restart shuts NeXTSTEP down and lets the NeXT come back, the stop
+# shuts it down and holds the NeXT off, and the start lets it come back. Each answers `ok` true once it is done
+# (EmulatorRoutes::Report() there), and the first two wait as the poweroff route does (power_off_answer_seconds()).
+KIOSK_RESTART_ROUTE = "/api/kiosk/restart"
+KIOSK_STOP_ROUTE = "/api/kiosk/stop"
+KIOSK_START_ROUTE = "/api/kiosk/start"
+# The member of the admin's status that holds the NeXT's age in whole seconds since it was switched on, null while it
+# does not run (kKeyUptime in interface/admin-emulator/emulator_routes.cpp). The kiosk's wait for a young NeXT reads
+# the same age (Kiosk::WaitForAStillScreen() in interface/admin-emulator/kiosk.cpp).
+NEXT_AGE_MEMBER = "uptime_seconds"
+# The largest difference between two screenshots that counts as a blinking text cursor, in pixels: `2` wide and `20`
+# high. The Finder's search field that NeXTSTEP shows after a start on next4, next5 and next500 blinks a cursor of 1 by
+# 15 pixels (2026-11-26).
+CURSOR_WIDTH_MAX = 2
+CURSOR_HEIGHT_MAX = 20
+# How long blinking_cursor() looks for a blinking text cursor, in seconds: `5`, a screenshot every `0.5` s after the
+# first. The Finder's cursor changed within two of them on all three Pis.
+CURSOR_LOOK_SECONDS = 5
+CURSOR_LOOK_EVERY_SECONDS = 0.5
 # How long the menu and tone checks wait for the F12 menu to show and to close, in seconds: `120`.
 MENU_WAIT_SECONDS = 120
 # The Escapes that close the F12 menu wherever F12 opened it: `2`, the first from a panel to the menu and the second
 # out of the menu (MenuInput::PanelKey() and MenuInput::MenuKey() in interface/f12/menu_input.cpp). F12 opens the menu
 # with a panel or alone, never with a question or a chooser in front (MenuInput::Open() there).
 ESCAPES_TO_CLOSE = 2
+# A key pressed with Shift held, by its USB HID usage, among the keys press_keys() presses.
+Shifted = collections.namedtuple("Shifted", "usage")
+# Shift-Tab, which takes the F12 menu's focus to the control before, and from a panel's first control to its last, as
+# Tab wraps at either end (MenuInput::ControlKey() in interface/f12/menu_input.cpp).
+SHIFT_TAB = Shifted(testloop.USAGE_TAB)
+
+# A value the menu-keys check changes in one of the F12 menu's panels with the keyboard alone, and turns back: the
+# panel's title, its entry (testloop.ENTRY_DISKS and the like), the keys from the panel's first control, where it opens
+# with the focus, to the control or through its press, the route of the file the menu saves it to as it closes
+# (SETTINGS_ROUTE or EMULATOR_CONFIG_ROUTE), the file's section that holds it, None for the settings file, which has
+# none, its key there, whether an arrow steps it (MenuValue.arrows): True for a slider or a stepper, which the check
+# steps by STEP_KEYS, and False where KEYS turn a switch themselves, and the (section, key) of previous.cfg that has to
+# read CONFIG_TRUE for the file to keep the value, or None, the default, for a value the file always keeps.
+MenuValue = collections.namedtuple("MenuValue", "panel entry keys route section key arrows kept_with", defaults=(None,))
+# How previous.cfg writes a switch that is on.
+CONFIG_TRUE = "TRUE"
+# The floppy drive's connection in previous.cfg. A drive that is not connected keeps no write protection, as the menu
+# writes it with Previous's own dialogs' rule (WriteDrive() in emulator/previous/machine/next_settings.cpp), so the
+# menu-keys check sees its switch turn in the picture there (check_switch_shows()).
+FLOPPY_CONNECTED = ("Floppy", "bDriveConnected0")
+# The Downs that take the Disks panel's list to its last row, Floppy Drive, from whichever row it opens on: `9`, one
+# fewer than its rows (kDrives in interface/f12/menu_structure.cpp), as a Down on the last row changes nothing.
+DOWNS_TO_FLOPPY_DRIVE = 9
+# The Tabs from the Disks panel's list to Write Protected with Floppy Drive chosen: past Drive Connected, `2`. The
+# drive's Disk is a reading, and its kind's radio buttons show for a SCSI drive alone (kDriveControls there).
+TABS_TO_WRITE_PROTECTED = 2
+# The Shift-Tabs from the Machine panel's first control back to Swap Command and Alternate where the switch ARM at 1800
+# MHz shows, and to the memory slider before it where the switch does not: `5`, past the ARM's switch where it shows,
+# Variable Speed, Ethernet Connected and the mouse's speed (kMachineGroups there). Space, Tab, Space then turns Swap
+# Command and Alternate on either board: Space turns it and lands its Tab on the mouse's slider, where Space does
+# nothing; or Space does nothing on the memory slider and Tab and Space turn it.
+SHIFT_TABS_TO_SWAP = 5
+# The Tabs from the Network panel's first control, its connection, to its Time Zone: `1`, as the address above them is
+# a reading (kNetworkGroups there).
+TABS_TO_TIME_ZONE = 1
+# The Tabs from the Administration panel's first control, Activate Web UI, to Show Address at Start: `1`
+# (kRemoteControl there).
+TABS_TO_SHOW_ADDRESS = 1
+# The values the menu-keys check changes, one a panel that holds a value, in the menu's order. Each is one whose change
+# the menu puts into effect at once or after a restart without restarting anything itself (Effect in
+# interface/f12/menu_structure.cpp), the floppy's Write Protected included (Effect::RestartsNextForHardDisk). The Startup
+# panel's is its last control, Duration, which only a shown boot screen enables (Enabled::BootScreenOn); its switch
+# Custom Boot-Screen is not turned, as the menu writes PRVSLY_SWITCH_ON for a setting that reads `animated` or `still`
+# (core/settings/settings.h), which the way back would not give back.
+MENU_VALUES = (
+    MenuValue("Disks", testloop.ENTRY_DISKS,
+              (testloop.USAGE_DOWN,) * DOWNS_TO_FLOPPY_DRIVE + (testloop.USAGE_TAB,) * TABS_TO_WRITE_PROTECTED
+              + (testloop.USAGE_SPACE,), EMULATOR_CONFIG_ROUTE, "Floppy", "bWriteProtected0", False, FLOPPY_CONNECTED),
+    MenuValue("Machine", testloop.ENTRY_MACHINE,
+              (SHIFT_TAB,) * SHIFT_TABS_TO_SWAP + (testloop.USAGE_SPACE, testloop.USAGE_TAB, testloop.USAGE_SPACE),
+              EMULATOR_CONFIG_ROUTE, "Keyboard", "bSwapCmdAlt", False),
+    MenuValue("Startup", testloop.ENTRY_STARTUP, (SHIFT_TAB,), SETTINGS_ROUTE, None, "boot_screen_seconds", True),
+    MenuValue("Display", testloop.ENTRY_DISPLAY, (), SETTINGS_ROUTE, None, "scale", True),
+    MenuValue("Sound", testloop.ENTRY_SOUND, (), SETTINGS_ROUTE, None, "volume", True),
+    MenuValue("Network", testloop.ENTRY_NETWORK, (testloop.USAGE_TAB,) * TABS_TO_TIME_ZONE, SETTINGS_ROUTE, None,
+              "timezone", True),
+    MenuValue("Administration", testloop.ENTRY_ADMINISTRATION,
+              (testloop.USAGE_TAB,) * TABS_TO_SHOW_ADDRESS + (testloop.USAGE_SPACE,), SETTINGS_ROUTE, None,
+              ADDRESS_SETTING, False),
+)
+# The arrows that step a slider or a stepper, in the order the check tries them: Up, a step to the value before, and
+# Down, a step to the next (MenuInput::ControlKey() in interface/f12/menu_input.cpp). A step past either end changes
+# nothing, so where Up does not change the value, Down does; the way back is the other arrow.
+STEP_KEYS = (testloop.USAGE_UP, testloop.USAGE_DOWN)
+BACK_KEYS = {testloop.USAGE_UP: testloop.USAGE_DOWN, testloop.USAGE_DOWN: testloop.USAGE_UP}
+# How long the menu-keys check and the Cooling panel's check wait for the file to hold a changed value after the menu
+# closed (settled_file()), in seconds: `5`. The menu saves its files after the state says it closed (RunMenu() and
+# Finish() in interface/f12/front/menu_front.cpp), which on next4 was done within the first two readings (2026-11-26).
+# A step that changed nothing waits it out once.
+SAVE_WAIT_SECONDS = 5
+# How often that wait reads the file, in seconds: `0.5`.
+SAVE_POLL_SECONDS = 0.5
+# What opens a section's line in previous.cfg, such as `[Floppy]`, and closes it.
+SECTION_OPEN = "["
+SECTION_CLOSE = "]"
+# The entries the menu-keys check answers with Escape, which answers their question Cancel (MenuInput::QuestionKey() in
+# interface/f12/menu_input.cpp), so nothing restarts and nothing powers off.
+QUESTION_ENTRIES = (testloop.ENTRY_RESTART_NEXT, testloop.ENTRY_RESTART_PREVIOUSLY, testloop.ENTRY_POWER_OFF)
+# How long the menu-keys check waits for the menu's picture to change or to come back, in seconds: `60`, as a
+# screenshot of a slow NeXT takes up to a minute (#205).
+PICTURE_WAIT_SECONDS = 60
 
 # One of the Sound panel's buttons the tone check presses: its label, as the panel shows it (kSoundButtons in
 # interface/f12/menu_structure.cpp), the Tabs from the panel's first control to it, and whether it plays the tone the
@@ -509,11 +814,15 @@ TONES = (Tone("Play NeXT Tone", testloop.TABS_TO_NEXT_TONE, True),
 # menu keeps its pointer inside its picture (Pointer::MoveTo() in interface/f12/menu_pointer.cpp), so the picture's
 # right edge never stops the move to the right.
 TONE_MOVE_UNITS = 120
-# The header that defines the tone's length in seconds, relative to the repository's root, and how it defines it:
-# `inline constexpr unsigned kToneSeconds = SECONDS;` (emulator/previous/sound/test_tone.hpp). tone_seconds() reads it,
-# so the tone check gives a tone as long as a kernel built from this tree plays it.
+# The header that defines the tone's length in seconds, relative to the repository's root, and the constant's name
+# there (emulator/previous/sound/test_tone.hpp). tone_seconds() reads it, so the tone check gives a tone as long as a
+# kernel built from this tree plays it.
 TONE_HEADER = os.path.join("emulator", "previous", "sound", "test_tone.hpp")
-TONE_SECONDS_DEFINITION = re.compile(r"inline constexpr unsigned kToneSeconds = (\d+);")
+TONE_SECONDS_NAME = "kToneSeconds"
+# How a header defines a number the checks read (header_number()), with the constant's name in place of `%s`:
+# `constexpr`, its type, the name and the number, such as `inline constexpr unsigned kToneSeconds = 3;` or `static
+# constexpr double kWaitSeconds = 120.0;`. Group 1 is the number.
+HEADER_NUMBER_FORMAT = r"\bconstexpr\s+[\w:]+\s+%s\s*=\s*(\d+(?:\.\d+)?)\s*;"
 # The line the sound logs as a tone begins, after the kernel's source name, with the rate the tone is made at, and with
 # ` (the NeXT's way)` for Play NeXT Tone (prvsly_next_sound_test_tone() in emulator/previous/sound/sound_calls.cpp):
 # `prvsly: sound: test tone, 440 Hz at 48000 Hz`. Group 1 is the rate, and group 2 the NeXT's way, None without it.
@@ -594,8 +903,8 @@ KERNEL_STARTS = 1
 NO_STARTS = 0
 # The checks that read NeXTSTEP's speed, the cores' load or its screen, which a NeXTSTEP still busy with its start
 # would change, so a start waits for NeXTSTEP to be quiet (wait_for_quiet()) where one of them follows it. network,
-# window and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the F12 menu's
-# picture, which shows in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
+# window, card-hold and scheduler read the admin and the log rather than NeXTSTEP, tone and admin-password read the F12
+# menu's picture, which shows in place of NeXTSTEP's while the machine's tick is paused for the menu (RunMenu() in
 # interface/f12/front/menu_front.cpp), and restart shuts NeXTSTEP down, so none of them waits.
 QUIET_CHECKS = ("cores", "menu", "drag", "load")
 # How long NeXTSTEP has to have run at full speed to count as quiet, in seconds: `20`. After its Workspace showed,
@@ -656,6 +965,16 @@ BOOST_LINE_FORMAT = "arm_boost=%s"
 CPU_CLOCK_LINE = re.compile(r"CPU clock (\d+) MHz \((\d+) to (\d+) MHz\)")
 # The ARM's clock in MHz as the kernel logs it at a start: now, lowest and highest.
 Clock = collections.namedtuple("Clock", "now lowest highest")
+# The fan's settings as the Cooling panel shows them (shown_fan()): the mode, FAN_INTERVAL or FAN_CONTINUOUS, and the
+# switch-on temperature in whole degrees Celsius at one of the slider's steps.
+Fan = collections.namedtuple("Fan", "mode on_temp")
+# What the settings reader takes as a whole number (WholeNumber() in core/numbers/whole_number.hpp): decimal digits,
+# with a minus sign before them for one below zero.
+WHOLE_NUMBER = re.compile(r"-?[0-9]+")
+# What starts a comment line in the settings file, which the reader leaves out (kComment in
+# core/settings/settings_table.cpp), and what it leaves out around a line, its key and its value (kLineSpace there).
+SETTINGS_COMMENT = b"#"
+SETTINGS_LINE_SPACE = b" \t\r"
 
 # The software routes (kPathSoftware and the paths beside it in interface/admin-software/software_routes.cpp): the
 # catalog, a lookup, a download and taking an entry out, and the File Viewer's tree (`/api/files`), whose Discs folder
@@ -665,9 +984,6 @@ SOFTWARE_LOOKUP_ROUTE = "/api/software/lookup"
 SOFTWARE_DOWNLOAD_ROUTE = "/api/software/download"
 SOFTWARE_REMOVE_ROUTE = "/api/software/remove"
 FILES_ROUTE = "/api/files"
-# The machine configuration, Previous's `previous.cfg`, as a listed file (kEntryEmulatorConfig in
-# interface/admin-listed-files/listed_files.hpp): GET reads it, POST writes it.
-EMULATOR_CONFIG_ROUTE = "/api/file/emulator-config"
 # The test build's route that deletes a file of the Discs folder, the image's file name in its query under
 # REMOVE_DISC_NAME_KEY (interface/admin-test/test_routes.hpp), and the reason it refuses one the folder does not hold.
 REMOVE_DISC_ROUTE = "/api/test/remove-disc"
@@ -732,7 +1048,7 @@ DOWNLOAD_FINISHED = "download.finished"
 # The origin of an entry added on the machine (kOriginNames in software_routes.cpp): `added`.
 ADDED_ORIGIN = "added"
 # Where a downloaded image stands in the tree, before its name, and its suffix after the entry's identifier
-# (kDiscsTreePrefix and kDiscImageSuffix in interface/admin-software/software_download.hpp).
+# (kTreeDiscsPath and kTreePathStep in interface/admin-frame/folder_part.hpp, kDiscImageSuffix in interface/admin-software/software_download.hpp).
 DISCS_TREE_PREFIX = "/Discs/"
 DISC_IMAGE_SUFFIX = ".iso"
 # The least speed a download is given time for, in bytes a second: `131072`, 128 KiB/s. archive.org sets the speed,
@@ -784,6 +1100,236 @@ DISK_WAS_ALREADY_SET = "disk.was-already-set"
 # The least speed an unpacked disk is given time for as it is written to the card, in bytes a second: `524288`,
 # 512 KiB/s. next5's card takes about 0.87 MiB a second, and the deadline only has to end a fetch that hangs.
 UNPACK_BYTES_PER_SECOND_LEAST = 524288
+
+# The copy routes (disk_routes.hpp): a backup of a system's disk into the folder of copies, and a copy put back over
+# that disk, with the copy's file name under BACKUP_MEMBER; and the jobs their records name (kJobBackUp and kJobRestore
+# in interface/admin-disks/copy_job.hpp).
+BACKUP_ROUTE = "/api/disk/backup"
+RESTORE_ROUTE = "/api/disk/restore"
+BACKUP_MEMBER = "backup"
+BACKUP_JOB = "back-up"
+RESTORE_JOB = "restore"
+# The reason a copy fails with where a drive holds its system's disk, at its start or as it takes its place
+# (kReasonMachineIsRunning in disk_reasons.hpp), and the member of a failure that names its reason.
+REASON_MACHINE_IS_RUNNING = "setup.machine-is-running"
+FAILED_REASON_MEMBER = "reason"
+# The line the emulator logs where it keeps a copy from its place, as a drive holds the file (kPlaceHeldLine in
+# emulator/previous/machine/requests.cpp), the file's path after it.
+PLACE_HELD_LINE = "a file is not put in place, because a drive holds "
+# The test build's route that writes a test disk under a system's own name, the system's identifier in its query under
+# MAKE_DISK_NAME_KEY (interface/admin-test/test_routes.hpp). Its disk is kTestDiskBytes of zeros
+# (interface/admin-test/test_disk.hpp), 16 MiB, which a copy takes well over a hundred of the admin's turns to move.
+MAKE_DISK_ROUTE = "/api/test/make-disk"
+MAKE_DISK_NAME_KEY = "name"
+# The seconds MAKE_DISK_ROUTE may take to answer, and to stay silent while it writes: `120`. The route writes the test
+# disk in one go before it sends a byte, which a Pi 5's card took 27 s for, longer than testloop.HTTP_TIMEOUT_SECONDS.
+MAKE_DISK_SECONDS = 120
+# The test build's route that deletes a copy from the folder of copies, its file name in its query under
+# REMOVE_BACKUP_NAME_KEY, and the reason it refuses a name the folder holds no file of.
+REMOVE_BACKUP_ROUTE = "/api/test/remove-backup"
+REMOVE_BACKUP_NAME_KEY = "name"
+REASON_NO_BACKUP = "test.no-backup"
+# Where the File Viewer's tree shows the systems' disks, and the copies inside them (kDisksTreePath and
+# kBackupsTreePath in interface/admin-disks/files_tree.cpp).
+DISKS_TREE_PATH = "/Disks"
+BACKUPS_TREE_PATH = "/Disks/Backups"
+# How long a copy of the test disk is waited for, in seconds: `120`. It only ends a copy that hangs, as the check's
+# line names the seconds each copy took.
+COPY_WAIT_SECONDS = 120
+# The name of the held-restore check, as the folder that keeps the Pi's state of a failed step names it
+# (saved_evidence()): `held-restore`.
+HELD_RESTORE_STEP = "held-restore"
+
+# The test build's route that has the emulator's core hold the card for a while, the milliseconds in its query under
+# CARD_HOLD_MS_KEY (`POST /api/test/card-hold?ms`, interface/admin-test/test_routes.hpp), and the reason it refuses a
+# hold while the emulator's core has not taken the one asked for before.
+CARD_HOLD_ROUTE = "/api/test/card-hold"
+CARD_HOLD_MS_KEY = "ms"
+REASON_CARD_HOLD_PENDING = "test.card-hold-pending"
+# The milliseconds each hold of the card-hold check lasts: `2000`, the most the route takes (kCardHoldMsMax in
+# interface/admin-test/test_machine.hpp), which stays below the three seconds after which the Pi reports the emulator's
+# core as stalled.
+CARD_HOLD_MS = 2000
+# The holds the card-hold check measures: `5`.
+CARD_HOLD_ROUNDS = 5
+# The least share of a hold that the read of config.txt right after it has to wait for the hold to count as taken:
+# `0.9`. The read waits on the card's lock until the hold ends, so a read that comes back sooner ran before the
+# emulator's core took the hold.
+CARD_HOLD_SHARE_MIN = 0.9
+# How often a hold is asked for before its round fails, where the read came back early or the route refused the hold as
+# pending: `5`.
+CARD_HOLD_TRIES = 5
+# How long the check waits before it asks again for a hold the route refused as pending, in seconds: `0.5`. The
+# emulator's core takes a hold the next time it looks at the card's requests.
+CARD_HOLD_PENDING_SECONDS = 0.5
+# The program that pings the Pi from the Mac during the card-hold check. Its replies show whether the Pi's network
+# stalls while the emulator's core holds the card.
+PING_PROGRAM = "/sbin/ping"
+# The seconds between two pings: `0.01`. macOS's ping(8) lets only the super-user give -i a value below 0.002 s, and
+# 10 ms resolves a gap well below REPLY_GAP_MS_MAX while a hold of CARD_HOLD_MS sends 200 pings.
+PING_INTERVAL_SECONDS = 0.01
+# ping's options: the interval between pings, addresses as numbers, and the time each reply arrived at the start of its
+# line (an Apple addition).
+PING_INTERVAL_OPTION = "-i"
+PING_NUMERIC_OPTION = "-n"
+PING_TIME_OPTION = "--apple-time"
+# A reply as ping prints it with PING_TIME_OPTION: `15:24:25.913731 64 bytes from 127.0.0.1: icmp_seq=0 ttl=64
+# time=0.067 ms`. Group 1 is the local time of day the reply arrived (PING_TIME_FORMAT), group 2 its sequence number,
+# group 3 its round trip in milliseconds.
+PING_REPLY_LINE = re.compile(r"^(\d{2}:\d{2}:\d{2}\.\d+) \d+ bytes from [^:]+: icmp_seq=(\d+) ttl=\d+ time=([\d.]+) ms")
+# How ping writes that time of day, for datetime.datetime.strptime().
+PING_TIME_FORMAT = "%H:%M:%S.%f"
+# How far a reply's time of day may lie before the one printed before it and still count as the same day: half a day.
+# A time further back is past midnight, so its reply arrived on the next day.
+PING_MIDNIGHT_SLACK = datetime.timedelta(hours=12)
+# How long the card-hold check waits for ping's first reply, and for a reply to a ping sent after the last hold, in
+# seconds: `10`.
+PING_REPLY_WAIT_SECONDS = 10
+# How often the check reads ping's output while it waits for a reply, in seconds: `0.05`.
+PING_POLL_SECONDS = 0.05
+# How long ping is given to end after it is told to, in seconds, before it is killed: `5`.
+PING_STOP_SECONDS = 5
+# The name of the card-hold check, as the file that keeps ping's output names it (FOLDER_PREFIX_FORMAT): `card-hold`.
+CARD_HOLD_STEP = "card-hold"
+# The longest gap between two replies to the pings, in milliseconds, that may span part of a hold: `500`. On next4 and
+# next5, a kernel whose core 0 makes its own card calls shows 1987 and 2023 ms, about CARD_HOLD_MS, and one that hands
+# them to core 3 shows 29 and 26 ms, so the bound lies far from both.
+REPLY_GAP_MS_MAX = 500
+# Milliseconds in a second: `1000`.
+MILLISECONDS_PER_SECOND = 1000
+# A reply to a ping: when it arrived, in seconds since the epoch on the Mac's clock, its sequence number, and its round
+# trip in milliseconds.
+PingReply = collections.namedtuple("PingReply", "received sequence milliseconds")
+# What the pings showed over the holds of the card-hold check: the longest gap between two replies that spans part of a
+# hold, and the longest round trip of a ping under way during a hold, both in milliseconds, the round trip None where no
+# ping was answered during a hold; and the pings sent during a hold that got no reply.
+HoldPings = collections.namedtuple("HoldPings", "gap_ms rtt_ms lost")
+# What every route of the admin's list of files begins with, followed by an entry's name: `/api/file/`
+# (kListedFileRoutePrefix in interface/admin-listed-files/listed_files.hpp).
+LISTED_FILE_ROUTE_PREFIX = "/api/file/"
+# The entry of the settings file, the one the listed-files check sends its refused uploads to.
+SETTINGS_ENTRY = "settings"
+# The entry of the emulator's configuration, `previous.cfg`, which the machine-roms check reads and puts back.
+EMULATOR_CONFIG_ENTRY = "emulator-config"
+# The entries of the list that POST replaces, each with the name its download gives the file: the file's own name on
+# the card, without a folder (ListedFiles() in interface/admin-listed-files/listed_files.cpp, file_name in
+# interface/admin-listed-files/listed_file_store.hpp, kPaths in boards/raspberry-pi/admin/card_listed_file_store.cpp).
+LISTED_UPLOADS = ((SETTINGS_ENTRY, "previously.cfg"), (EMULATOR_CONFIG_ENTRY, "previous.cfg"),
+                  ("saved-machines", "previously-machines.json"), ("wifi", "wpa_supplicant.conf"))
+# The entries POST does not replace, likewise: the NeXTdimension ROM, which POST /api/dimension-rom installs from the
+# kernel's pinned image (interface/admin-listed-files/dimension_rom_routes.cpp), and the two logs.
+LISTED_DOWNLOADS = (("dimension-rom", "ND_step1_v43.BIN"), ("log", "previously.log"),
+                    ("log-older", "previously.log.old"))
+# The largest upload the settings file takes: `10919` bytes, the most the kernel reads of it (kSettingsFileBytesMax in
+# core/settings/settings_table.hpp); one byte more is refused with HTTPStatus.REQUEST_ENTITY_TOO_LARGE.
+SETTINGS_UPLOAD_BYTES_MAX = 10919
+# The entry of the NeXTdimension ROM, whose POST the listed-files check sends a whole ROM's size to.
+DIMENSION_ROM_ENTRY = "dimension-rom"
+# The size of the NeXTdimension ROM: `131072` bytes, 128 KiB (kDimensionRomBytes in
+# interface/admin-listed-files/listed_files.hpp). A POST of it to DIMENSION_ROM_ENTRY is refused with
+# HTTPStatus.REQUEST_ENTITY_TOO_LARGE and REASON_TOO_LARGE by the admin's frame, as it is above the 64 KiB any request's
+# body may hold (kBodyBytesMax in interface/admin-frame/request.hpp).
+DIMENSION_ROM_BYTES = 128 * 1024
+# What the listed-files check fills an upload above SETTINGS_UPLOAD_BYTES_MAX with: `#`, which begins a comment in the
+# settings file, so even an upload the admin wrongly took would leave a file the kernel reads as empty until the check
+# puts the Pi's own file back.
+OVERSIZED_UPLOAD_FILL = b"#"
+# What the listed-files check adds to each file it uploads, so the upload differs from the file on the card: `\r\n`,
+# an empty line. The kernel reads these files as it starts, and the check puts each one back before it ends.
+UPLOAD_MARK = b"\r\n"
+# Requests that name no entry of the list, each signed in and each refused with HTTPStatus.NOT_FOUND and
+# REASON_NOT_FOUND, for GET and for POST: the admin's password file, the kernels, a way out of the list's folder
+# written as it is and percent-encoded, an entry's name in other letters or with a slash after it, and a name the list
+# does not hold. ListedFileAt() in listed_files.cpp compares the path byte for byte and decodes nothing.
+OUTSIDE_LIST_NAMES = ("previously.password", "password", "previously-pi4.img", "previously-pi5.img",
+                      "../previously.password", "%2e%2e/previously.password", "Settings", "settings/", "nothing")
+# The reasons the listed-files check reads (interface/admin-frame/reasons.hpp): a route the admin does not have, a
+# body it cannot read, and one too large for the route.
+REASON_NOT_FOUND = "request.not-found"
+REASON_UNREADABLE = "request.unreadable"
+REASON_TOO_LARGE = "request.too-large"
+# The header field that names a download's file, and what its value is, `attachment; filename="NAME"`
+# (kDispositionField and kAttachmentStart in interface/admin-listed-files/listed_file_routes.cpp).
+DISPOSITION_FIELD = "Content-Disposition"
+DISPOSITION_PATTERN = re.compile(r'^attachment; filename="([^"]*)"$')
+# The route that writes a machine into `previous.cfg` (kPathMachine in interface/admin-machine/configuration_routes.cpp).
+MACHINE_ROUTE = "/api/machine"
+# The machine the machine-roms check changes to: `nextcube`, the plain NeXTcube of the admin's catalogue
+# (kCatalogue in interface/admin-machine/machine_catalogue.hpp). Any machine does, as the change takes the ROM keys out
+# whatever it writes, and the check puts the Pi's own file back.
+MACHINE_CHANGE_TARGET = "nextcube"
+# The reason of a machine written for the NeXT's next start (kReasonMachineSetForNextStart in
+# interface/admin-frame/reasons.hpp).
+REASON_MACHINE_SET = "machine.set-for-next-start"
+# The ROM keys a machine change takes out of `previous.cfg`, as a section and the prefix of its keys: every `szRom`
+# key of `[ROM]` and every `szRomFileName` key of `[Dimension]`. The machine-roms check compares the kernel against
+# this copy of kRomKeys (core/settings/config_text.hpp), which follows the Python admin's `forget_roms()`
+# (admin/previously/config.py).
+ROM_KEY_PREFIXES = (("ROM", "szRom"), ("Dimension", "szRomFileName"))
+# How the machine-roms check reads `previous.cfg`: `latin-1`, which takes every byte, so a byte that is not UTF-8
+# cannot stop the check.
+CONFIG_ENCODING = "latin-1"
+# The capability that says the admin has the Terminal's route, GET terminal_client.TERMINAL_PATH, as it has while the
+# NeXT's network runs on SLiRP (`Capabilities::Terminal()` in interface/admin-frame/capabilities.hpp): `terminal`.
+TERMINAL_CAPABILITY = "terminal"
+# previous.cfg's switch of the NeXT's Ethernet, which decides whether SLiRP runs (enet_slirp_start() in
+# emulator/previous/network/slirp_calls.cpp), and the two values Previous writes for it (cfgopts.c in
+# third_party/previous/src): `bEthernetConnected` in `[Ethernet]`, the only key of that name in the file
+# (configuration.c), `TRUE` or `FALSE`, which it reads in any case.
+ETHERNET_KEY = "bEthernetConnected"
+ETHERNET_ON = "TRUE"
+ETHERNET_OFF = "FALSE"
+# The switch's line in previous.cfg, as Previous writes it: `bEthernetConnected = TRUE`. Group 1 is what comes before
+# the value, group 2 the value.
+ETHERNET_LINE = re.compile(rb"^(%s\s*=\s*)(\w+)[ \t]*$" % ETHERNET_KEY.encode("ascii"), re.MULTILINE)
+# The user the terminal check signs in as: `me`, which the test Pis' NeXTSTEP signs in without a password, as next4
+# did on 2026-11-26.
+TERMINAL_LOGIN = "me"
+# The size the check's Terminal opens with, in rows and columns, and the one it is resized to: `24` by `80`, the size
+# NeXTSTEP's tty starts at, and `30` by `100`.
+TERMINAL_ROWS = 24
+TERMINAL_COLUMNS = 80
+TERMINAL_RESIZED_ROWS = 30
+TERMINAL_RESIZED_COLUMNS = 100
+# How the end of csh's prompt reads, `previous> ` on next4 (2026-11-26), the host's name before it: `> `. The banner
+# and the login prompt before it hold none.
+TERMINAL_PROMPT_END = b"> "
+# The command that has NeXTSTEP's tty say its size, and how it answers: `stty size`, `24 80` between two line ends.
+TERMINAL_SIZE_COMMAND = b"stty size\r"
+TERMINAL_SIZE_ANSWER = b"\r\n%d %d\r\n"
+# The command whose output says that the shell ran it, with a token of TERMINAL_TOKEN_BYTES random bytes: the quotes
+# keep the echo of the typed line from holding the answer, `prvsly-terminal-` and the token.
+TERMINAL_ECHO_COMMAND = b'echo "prvsly"-terminal-%s\r'
+TERMINAL_ECHO_ANSWER = b"prvsly-terminal-%s"
+TERMINAL_TOKEN_BYTES = 4
+# What ends the shell, after which the NeXT's end closes and the admin closes the Terminal with
+# TERMINAL_CLOSE_GOING_AWAY (kCloseGoingAway in interface/admin-http/websocket_frame.hpp): `logout`, `1001`.
+TERMINAL_LOGOUT = b"logout\r"
+TERMINAL_CLOSE_GOING_AWAY = 1001
+# The code the admin closes a Terminal with once the session that opened it ended, by a sign-out or a new password
+# (kClosePolicy in interface/admin-http/websocket_frame.hpp, TerminalRoutes::Tick() in
+# interface/admin-terminal/terminal_routes.cpp): `1008`.
+TERMINAL_CLOSE_POLICY = 1008
+# The seconds within which a sign-out has to close the Terminal its session opened, counted from the admin's answer
+# to it: `1`, as docs/guide.md promises it.
+TERMINAL_SIGN_OUT_SECONDS = 1
+# The line the admin logs once a Terminal ended, after the client's address (kLogEnded in
+# interface/admin-terminal/terminal_channel.cpp): `terminal ended 1001`.
+TERMINAL_ENDED_LINE = "terminal ended %d"
+# The seconds the check gives the handshake, the login up to the prompt, a command's answer, the close after logout
+# and the log line after it: `10`, `60`, `10`, `15` and `10`. The prompt came within 20 s of the greeting on next4.
+TERMINAL_OPEN_SECONDS = 10
+TERMINAL_LOGIN_SECONDS = 60
+TERMINAL_ANSWER_SECONDS = 10
+TERMINAL_CLOSE_SECONDS = 15
+TERMINAL_LOG_SECONDS = 10
+# An Origin that is not the admin's own page, which the admin refuses a Terminal (FromThisPage() in
+# interface/admin-frame/origin.hpp, which interface/admin-frame/websocket_admission.hpp asks).
+FOREIGN_ORIGIN = "http://example.invalid"
+# The reasons the admin refuses a Terminal with (interface/admin-frame/reasons.hpp): another page's, a second at once,
+# and no route while SLiRP does not run, which is REASON_NOT_FOUND above.
+REASON_ANOTHER_ORIGIN = "request.another-origin"
+REASON_TOO_MANY_STREAMS = "stream.too-many"
 
 
 class CheckFailed(testloop.TestLoopError):
@@ -1096,7 +1642,7 @@ def close_menu(host):
 
 
 def menu_closed(host):
-    """Closes the F12 menu on HOST after a step of the tone check that failed, where the structured state says it shows
+    """Closes the F12 menu on HOST after a step of a check that failed, where the structured state says it shows
     (close_menu()), and says how that went, as a clause of the failure's message."""
     try:
         if not menu_shown(testloop.system_state(host)):
@@ -1111,23 +1657,21 @@ def keys_to_tone(tabs, focus=None):
     """The keys, as USB HID usages in the order they are pressed, that give the focus to the Sound panel's control TABS
     Tabs from the panel's first control.
 
-    From the F12 menu shown alone with no entry lit, where FOCUS is None, the default: the Downs to its entry Sound...
-    (testloop.downs_to(), testloop.ENTRY_SOUND), Return, which opens the panel with the focus on its first control
-    (MenuInput::OpenLit() in interface/f12/menu_input.cpp), and TABS Tabs. From the panel with the focus FOCUS Tabs from
-    its first control, not more than TABS: the Tabs between the two."""
+    From the F12 menu shown alone with no entry lit, where FOCUS is None, the default: the keys that open its entry
+    Sound... with the focus on the panel's first control (testloop.keys_to_open(), testloop.ENTRY_SOUND), and TABS
+    Tabs. From the panel with the focus FOCUS Tabs from its first control, not more than TABS: the Tabs between the
+    two."""
     if focus is None:
-        return ([testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_SOUND) + [testloop.USAGE_RETURN]
-                + [testloop.USAGE_TAB] * tabs)
+        return testloop.keys_to_open(testloop.ENTRY_SOUND) + [testloop.USAGE_TAB] * tabs
     return [testloop.USAGE_TAB] * (tabs - focus)
 
 
 def keys_to_new_password():
     """The keys, as USB HID usages in the order they are pressed, that give the focus to the Administration panel's
-    entry New Password from the F12 menu shown alone with no entry lit: the Downs to its entry Administration...
-    (testloop.downs_to(), testloop.ENTRY_ADMINISTRATION), Return, which opens the panel with the focus on its first
-    control (MenuInput::OpenLit() in interface/f12/menu_input.cpp), and testloop.TABS_TO_NEW_PASSWORD Tabs."""
-    return ([testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_ADMINISTRATION) + [testloop.USAGE_RETURN]
-            + [testloop.USAGE_TAB] * testloop.TABS_TO_NEW_PASSWORD)
+    entry New Password from the F12 menu shown alone with no entry lit: the keys that open its entry
+    Administration... with the focus on the panel's first control (testloop.keys_to_open(),
+    testloop.ENTRY_ADMINISTRATION), and testloop.TABS_TO_NEW_PASSWORD Tabs."""
+    return testloop.keys_to_open(testloop.ENTRY_ADMINISTRATION) + [testloop.USAGE_TAB] * testloop.TABS_TO_NEW_PASSWORD
 
 
 def keys_to_set_password(typed, repeated):
@@ -1143,9 +1687,13 @@ def keys_to_set_password(typed, repeated):
 
 
 def press_keys(host, usages):
-    """Presses the keys USAGES, USB HID usages, on HOST one after the other (testloop.key())."""
+    """Presses the keys USAGES on HOST one after the other: each a USB HID usage, pressed alone (testloop.key()), or a
+    Shifted one, pressed with Shift held (testloop.key_with_shift())."""
     for usage in usages:
-        testloop.key(host, usage)
+        if isinstance(usage, Shifted):
+            testloop.key_with_shift(host, usage.usage)
+        else:
+            testloop.key(host, usage)
 
 
 def open_menu_with_pointer_home(host):
@@ -1530,21 +2078,38 @@ def bring_back(host, folder, bar, ratios, moved_from):
         drag(host, *return_units(remaining, ratios))
 
 
+# The numbers a kernel built from this tree has.
+
+def header_number(header, name, root=testloop.ROOT):
+    """The number the constant NAME has as HEADER under ROOT, the repository's root by default, defines it
+    (HEADER_NUMBER_FORMAT), as a float. Raises CheckFailed where the header cannot be read or does not define NAME so."""
+    path = os.path.join(root, header)
+    definition = re.compile(HEADER_NUMBER_FORMAT % re.escape(name))
+    try:
+        with open(path, encoding="utf-8") as text:
+            found = definition.search(text.read())
+    except OSError as error:
+        raise CheckFailed("%s could not be read from %s: %s" % (name, path, error)) from error
+    if found is None:
+        raise CheckFailed("%s does not define %s as `%s`" % (path, name, definition.pattern))
+    return float(found.group(1))
+
+
+def power_off_answer_seconds(root=testloop.ROOT):
+    """How long the poweroff request may take to be answered, and the longest a read of it may wait, in seconds: the
+    kiosk's wait for a NeXT younger than BOOTED_AFTER_NAME, NeXTSTEP's SHUTDOWN_WAIT_NAME to switch itself off, both
+    from their headers under ROOT (header_number()), and POWER_OFF_ANSWER_MARGIN_SECONDS. Raises CheckFailed where a
+    header does not define its number."""
+    return (header_number(KIOSK_HEADER, BOOTED_AFTER_NAME, root)
+            + header_number(NEXT_SHUTDOWN_HEADER, SHUTDOWN_WAIT_NAME, root) + POWER_OFF_ANSWER_MARGIN_SECONDS)
+
+
 # The tones of the F12 menu's Sound panel.
 
 def tone_seconds(root=testloop.ROOT):
-    """How long a tone plays, in whole seconds: kToneSeconds as TONE_HEADER under ROOT, the repository's root by
-    default, defines it (TONE_SECONDS_DEFINITION). Raises CheckFailed where the header cannot be read or does not define
-    it so."""
-    path = os.path.join(root, TONE_HEADER)
-    try:
-        with open(path, encoding="utf-8") as header:
-            found = TONE_SECONDS_DEFINITION.search(header.read())
-    except OSError as error:
-        raise CheckFailed("the tone's length could not be read from %s: %s" % (path, error)) from error
-    if found is None:
-        raise CheckFailed("%s does not define the tone's length as `%s`" % (path, TONE_SECONDS_DEFINITION.pattern))
-    return int(found.group(1))
+    """How long a tone plays, in whole seconds: TONE_SECONDS_NAME as TONE_HEADER under ROOT, the repository's root by
+    default, defines it (header_number()). Raises CheckFailed where the header cannot be read or does not define it."""
+    return int(header_number(TONE_HEADER, TONE_SECONDS_NAME, root))
 
 
 def tone_lines(log, next_way):
@@ -1700,17 +2265,138 @@ def check_cores(host):
     return "cores %s; %s" % (loads_text(loads), speed_text(shares_between(before, after)))
 
 
+def setting_value(text, key):
+    """The value KEY has in TEXT, the bytes of the settings file (SETTINGS_ROUTE), as text without SETTINGS_LINE_SPACE
+    around it, or None where no line sets it. As ReadSettingsFile() in core/settings/settings_table.cpp reads the
+    file, a comment line (SETTINGS_COMMENT) and a line without SETTING_SEPARATOR set nothing, and of several lines that
+    set KEY the last one counts."""
+    name = key.encode("ascii")
+    value = None
+    for line in text.splitlines():
+        line = line.strip(SETTINGS_LINE_SPACE)
+        if line.startswith(SETTINGS_COMMENT) or SETTING_SEPARATOR not in line:
+            continue
+        found, rest = line.split(SETTING_SEPARATOR, 1)
+        if found.strip(SETTINGS_LINE_SPACE) == name:
+            value = rest.strip(SETTINGS_LINE_SPACE).decode("utf-8", "replace")
+    return value
+
+
+def shown_fan(text):
+    """The fan's settings in TEXT, the bytes of the settings file, as the Cooling panel shows them, a Fan: FAN_CONTINUOUS
+    where FAN_SETTING says so and FAN_INTERVAL for any other value or none (FanChoice() in
+    interface/f12/menu_settings.cpp); and FAN_ON_TEMP_SETTING where it is a whole number (WHOLE_NUMBER) from
+    FAN_ON_TEMP_MIN to FAN_ON_TEMP_MAX, FAN_ON_TEMP_DEFAULT otherwise, at the nearer of the slider's steps
+    (FanOnTempChoice() there)."""
+    mode = FAN_CONTINUOUS if setting_value(text, FAN_SETTING) == FAN_CONTINUOUS else FAN_INTERVAL
+    written = setting_value(text, FAN_ON_TEMP_SETTING)
+    celsius = FAN_ON_TEMP_DEFAULT
+    if written is not None and WHOLE_NUMBER.fullmatch(written) and FAN_ON_TEMP_MIN <= int(written) <= FAN_ON_TEMP_MAX:
+        celsius = int(written)
+    steps = (celsius - FAN_ON_TEMP_MIN + FAN_ON_TEMP_STEP // 2) // FAN_ON_TEMP_STEP
+    return Fan(mode, FAN_ON_TEMP_MIN + steps * FAN_ON_TEMP_STEP)
+
+
+def turned_fan(fan):
+    """The fan's settings one step from FAN, a Fan as the Cooling panel shows it: the other mode, and the switch-on
+    temperature one FAN_ON_TEMP_STEP higher, or one lower where it is FAN_ON_TEMP_MAX already."""
+    mode = FAN_INTERVAL if fan.mode == FAN_CONTINUOUS else FAN_CONTINUOUS
+    step = FAN_ON_TEMP_STEP if fan.on_temp < FAN_ON_TEMP_MAX else -FAN_ON_TEMP_STEP
+    return Fan(mode, fan.on_temp + step)
+
+
+def fan_text(fan):
+    """FAN, a Fan, as the settings file says it and the menu check's line names it: `fan=continuous fan_on_temp=65`."""
+    return "%s=%s %s=%d" % (FAN_SETTING, fan.mode, FAN_ON_TEMP_SETTING, fan.on_temp)
+
+
+def keys_to_cooling():
+    """The keys, as USB HID usages in the order they are pressed, that open the Cooling panel from the F12 menu shown
+    alone with no entry lit, on a board with a fan connector: testloop.UPS_TO_COOLING Ups, which light Cooling..., and
+    Return, which opens the panel with the focus on its first control, the radio buttons Fan (MenuInput::OpenLit() in
+    interface/f12/menu_input.cpp, kFan in interface/f12/menu_structure.cpp). On a board without one the same keys open
+    the Administration panel with the focus on its switch Activate Web UI."""
+    return [testloop.USAGE_UP] * testloop.UPS_TO_COOLING + [testloop.USAGE_RETURN]
+
+
+def mode_key(mode):
+    """The key, a USB HID usage, that chooses MODE in the Cooling panel's radio buttons Fan with the focus on them,
+    whichever is chosen: Down for FAN_CONTINUOUS, the second button, and Up for FAN_INTERVAL, the first, as an arrow
+    steps through a choice's options and stops at either end (ChoiceStep() in interface/f12/menu_input.cpp). A switch
+    takes neither."""
+    return testloop.USAGE_DOWN if mode == FAN_CONTINUOUS else testloop.USAGE_UP
+
+
+def keys_to_fan(fan, target):
+    """The keys, as USB HID usages in the order they are pressed, that turn the Cooling panel's settings from FAN to
+    TARGET, both Fans, from the panel with the focus on its radio buttons Fan: the key of TARGET's mode (mode_key()),
+    Tab to the slider of the switch-on temperature, and a Right for each FAN_ON_TEMP_STEP up or a Left for each down."""
+    steps = (target.on_temp - fan.on_temp) // FAN_ON_TEMP_STEP
+    step_key = testloop.USAGE_RIGHT if steps > 0 else testloop.USAGE_LEFT
+    return [mode_key(target.mode), testloop.USAGE_TAB] + [step_key] * abs(steps)
+
+
+def turn_fan(host, usages):
+    """Opens the F12 menu on HOST alone (open_menu_alone()), opens Cooling... (keys_to_cooling()), presses USAGES there
+    and closes the menu with F12 (close_menu()), which saves the settings file where a setting changed (Finish() in
+    interface/f12/front/menu_front.cpp), and returns the file's bytes once the save changed them (settled_file()), or
+    as they are where they did not change within SAVE_WAIT_SECONDS (SETTINGS_ROUTE)."""
+    before = testloop.request(host, SETTINGS_ROUTE)
+    open_menu_alone(host)
+    press_keys(host, keys_to_cooling() + usages)
+    close_menu(host)
+    saved = settled_file(host, SETTINGS_ROUTE, lambda text: text != before)
+    return testloop.request(host, SETTINGS_ROUTE) if saved is None else saved
+
+
+def cooling_text(host):
+    """Checks the F12 menu's Cooling panel on HOST and returns the clause of the menu check's line that says how it went.
+
+    The panel shows only on a board with a fan connector, which the model /api/status names says
+    (testloop.fan_connector()). There the fan's settings are turned one step (turned_fan(), keys_to_fan()) and back
+    again, and the settings file has to say each (shown_fan()). On any other board the keys that open Cooling... there
+    open the Administration panel (keys_to_cooling()), and the key that would turn the mode (mode_key()) has to leave
+    the file's fan settings as they were. Each turn opens and closes the menu (turn_fan()). Settings the panel takes at
+    once also go to the kernel then, so the second turn sets back what it uses, and the Pi's own settings file is then
+    put back over HTTP, also where a step failed. Raises CheckFailed where the file does not say what the keys set, or
+    where the mode changed on a board without a fan connector; a step that fails closes the menu (menu_closed())."""
+    model = testloop.status(host).get("model", "")
+    original = testloop.request(host, SETTINGS_ROUTE)
+    before = shown_fan(original)
+    target = turned_fan(before)
+    try:
+        if not testloop.fan_connector(model):
+            after = shown_fan(turn_fan(host, [mode_key(target.mode)]))
+            if after != before:
+                raise CheckFailed("the F12 menu on a %s, which has no fan connector, turned %s to %s"
+                                  % (model, fan_text(before), fan_text(after)))
+            return "no Cooling... on a %s" % model
+        turned = shown_fan(turn_fan(host, keys_to_fan(before, target)))
+        if turned != target:
+            raise CheckFailed("Cooling... on a %s set %s rather than %s" % (model, fan_text(turned), fan_text(target)))
+        back = shown_fan(turn_fan(host, keys_to_fan(target, before)))
+        if back != before:
+            raise CheckFailed("Cooling... on a %s set %s rather than %s back" % (model, fan_text(back), fan_text(before)))
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s; %s" % (failure, menu_closed(host))) from failure
+    finally:
+        note("the settings file of %s goes back" % host)
+        testloop.request(host, SETTINGS_ROUTE, original, "POST", repeatable=True)
+    return "Cooling... on a %s set %s and %s again" % (model, fan_text(target), fan_text(before))
+
+
 def check_menu(host):
-    """The cores' load with the F12 menu open and after it closed. F12 is pressed once to open the menu and once to
-    close it (close_menu()), and each time the check waits until the state events say so (wait_for_menu()). The NeXT
-    has to run with no dialog of Previous's and no menu showing before (require_nextstep_without_menu())."""
+    """The cores' load with the F12 menu open and after it closed, then its Cooling panel (cooling_text()). F12 is
+    pressed once to open the menu and once to close it (close_menu()), and each time the check waits until the state
+    events say so (wait_for_menu()). The NeXT has to run with no dialog of Previous's and no menu showing before
+    (require_nextstep_without_menu())."""
     require_nextstep_without_menu(host)
     testloop.key(host, testloop.USAGE_F12)
     wait_for_menu(host, True)
     opened = read_cores(host)
     close_menu(host)
     closed = read_cores(host)
-    return "open: cores %s; closed: cores %s" % (loads_text(opened), loads_text(closed))
+    return "open: cores %s; closed: cores %s; %s" % (loads_text(opened), loads_text(closed), cooling_text(host))
 
 
 def check_tone(host):
@@ -1794,6 +2480,279 @@ def check_admin_password(host):
     return ("two entries that differ showed \"Passwords do not match.\" and kept the password and its session; a new "
             "password showed \"Password changed.\", ended the session from before, refused the original password and "
             "signed in; %s" % restored)
+
+
+def file_values(text):
+    """The values in TEXT, the bytes of the settings file (SETTINGS_ROUTE) or of previous.cfg (EMULATOR_CONFIG_ROUTE),
+    by (section, key): each line that holds SETTING_SEPARATOR, `KEY=VALUE` or `KEY = VALUE`, gives its key and its value
+    without the spaces around them, under the section of the last line `[SECTION]` before it (SECTION_OPEN,
+    SECTION_CLOSE), or None before any, as in the settings file, which has none. A key a section holds twice keeps its
+    last value."""
+    separator = SETTING_SEPARATOR.decode("ascii")
+    values = {}
+    section = None
+    for line in text.decode("utf-8", "replace").splitlines():
+        stripped = line.strip()
+        if stripped.startswith(SECTION_OPEN) and stripped.endswith(SECTION_CLOSE):
+            section = stripped[len(SECTION_OPEN):-len(SECTION_CLOSE)]
+        elif separator in stripped:
+            key, _, value = stripped.partition(separator)
+            values[(section, key.strip())] = value.strip()
+    return values
+
+
+def value_name(section, key):
+    """KEY of SECTION (file_values()) as a check's line names it: `[Floppy] bWriteProtected0`, or `volume` without a
+    section."""
+    return key if section is None else "%s%s%s %s" % (SECTION_OPEN, section, SECTION_CLOSE, key)
+
+
+def differing(first, second, leaving):
+    """The names (value_name()) of the keys, in order, whose values differ between FIRST and SECOND, two results of
+    file_values(), a key that only one of them holds included, and LEAVING, a (section, key), left out."""
+    keys = (set(first) | set(second)) - {leaving}
+    return sorted(value_name(*key) for key in keys if first.get(key) != second.get(key))
+
+
+def settled_file(host, route, saved):
+    """The bytes of HOST's file at ROUTE once SAVED, a function of those bytes, says the menu's save reached them. The
+    file is read every SAVE_POLL_SECONDS, as the menu saves it after the state says it closed (RunMenu() and Finish()
+    in interface/f12/front/menu_front.cpp), and a reading counts only where SAVED holds for it and the reading before
+    it was the same, as a reading while the file is written gives part of it. Returns None where no reading counts
+    after SAVE_WAIT_SECONDS."""
+    deadline = time.monotonic() + SAVE_WAIT_SECONDS
+    previous = None
+    while True:
+        text = testloop.request(host, route)
+        if text == previous and saved(text):
+            return text
+        if time.monotonic() >= deadline:
+            return None
+        previous = text
+        time.sleep(SAVE_POLL_SECONDS)
+
+
+def saved_values(host, value, before):
+    """The values of the file VALUE's menu saves on HOST (MenuValue.route, file_values()) once its key holds something
+    other than in BEFORE, the file's values before the menu opened (settled_file()). Returns None where the key does
+    not change within SAVE_WAIT_SECONDS."""
+    target = (value.section, value.key)
+
+    def changed(text):
+        """True where TEXT, the file's bytes, holds the key with a value other than in BEFORE."""
+        values = file_values(text)
+        return target in values and values[target] != before.get(target)
+
+    text = settled_file(host, value.route, changed)
+    return None if text is None else file_values(text)
+
+
+def turn_value(host, value, arrow):
+    """Opens the F12 menu on HOST alone (open_menu_alone()), opens VALUE's panel with the focus on its first control
+    (testloop.keys_to_open()), presses VALUE's keys and then ARROW where it is not None, and closes the menu with F12
+    (close_menu()), which saves what changed."""
+    open_menu_alone(host)
+    press_keys(host, testloop.keys_to_open(value.entry) + list(value.keys) + ([] if arrow is None else [arrow]))
+    close_menu(host)
+
+
+def change_value(host, value, before):
+    """Changes VALUE, a MenuValue, on HOST with the keyboard alone (turn_value()), from BEFORE, the values of its file
+    (file_values()). A switch is turned by its keys. A slider or a stepper is stepped by each of STEP_KEYS in turn until
+    one changes it, as a step past its end changes nothing. Returns the arrow that changed it, None for a switch, and
+    the file's values after (saved_values()). Raises CheckFailed where nothing changed it."""
+    for arrow in STEP_KEYS if value.arrows else (None,):
+        turn_value(host, value, arrow)
+        after = saved_values(host, value, before)
+        if after is not None:
+            return arrow, after
+    raise CheckFailed("the %s panel's keys left %s at %s" % (value.panel, value_name(value.section, value.key),
+                                                             before.get((value.section, value.key))))
+
+
+def check_value(host, value):
+    """VALUE, a MenuValue, changed with the keyboard alone (change_value()) and turned back the same way: a switch by
+    the same keys, a slider or a stepper by the other arrow (BACK_KEYS). Returns the part of the menu-keys line that
+    says so, `Sound: volume 100 to 90 and back`, or `Startup: boot_screen_seconds unset to 3 and back to 5` for a key
+    the file did not hold before, followed by the other keys the first save wrote, which the way back
+    kept, such as `, the save also wrote [Dimension] bI860Thread`, as Previous writes the i860's thread from the Pi's
+    cores whatever the file said (Configuration_Apply() in third_party/previous/src/configuration.c).
+
+    Raises CheckFailed where the way back does not change the key, where it gives the key a value other than before,
+    and where it changes any other key, which is a control the keys reached that they should not have. A key the file
+    did not hold before only has to change on the way back."""
+    target = (value.section, value.key)
+    name = value_name(*target)
+    before = file_values(testloop.request(host, value.route))
+    arrow, changed = change_value(host, value, before)
+    turn_value(host, value, BACK_KEYS.get(arrow))
+    restored = saved_values(host, value, changed)
+    if restored is None:
+        raise CheckFailed("the %s panel's keys turned %s to %s, and the way back left it there"
+                          % (value.panel, name, changed.get(target)))
+    if target in before and restored.get(target) != before[target]:
+        raise CheckFailed("the %s panel's keys turned %s from %s to %s, and the way back to %s"
+                          % (value.panel, name, before[target], changed.get(target), restored.get(target)))
+    others = differing(changed, restored, target)
+    if others:
+        raise CheckFailed("the way back in the %s panel also changed %s" % (value.panel, ", ".join(others)))
+    if target in before:
+        text = "%s: %s %s to %s and back" % (value.panel, name, before[target], changed.get(target))
+    else:
+        text = "%s: %s unset to %s and back to %s" % (value.panel, name, changed.get(target), restored.get(target))
+    written = differing(before, changed, target)
+    return text + (", the save also wrote %s" % ", ".join(written) if written else "")
+
+
+def steady_picture(host):
+    """HOST's screenshot once two taken one after the other are the same (testloop.screenshot()), so that the F12 menu
+    has drawn what its keys changed. Raises CheckFailed where none are within PICTURE_WAIT_SECONDS."""
+    deadline = time.monotonic() + PICTURE_WAIT_SECONDS
+    picture = testloop.screenshot(host)
+    while time.monotonic() < deadline:
+        again = testloop.screenshot(host)
+        if again == picture:
+            return picture
+        picture = again
+    raise CheckFailed("the F12 menu's picture kept changing for %d s" % PICTURE_WAIT_SECONDS)
+
+
+def changed_picture(host, before, what):
+    """Waits until HOST's screenshot (testloop.screenshot()) differs from BEFORE. Raises CheckFailed, which says that
+    WHAT did not show, where it still does not after PICTURE_WAIT_SECONDS."""
+    deadline = time.monotonic() + PICTURE_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        if testloop.screenshot(host) != before:
+            return
+    raise CheckFailed("%s did not show within %d s" % (what, PICTURE_WAIT_SECONDS))
+
+
+def check_entry_shows(host, entry, fan_connector):
+    """The F12 menu's entry ENTRY (testloop.ENTRY_INFO or one of QUESTION_ENTRIES) on HOST shows its panel or its
+    question at Return and is left with Escape. The menu is opened alone (open_menu_alone()), the entry lit
+    (testloop.downs_to(), with FAN_CONNECTOR, whether HOST's menu shows Cooling...), and the picture taken once it is
+    steady (steady_picture()). Return has to change it (changed_picture()). Escape goes back from the panel to the menu
+    and answers a question Cancel (MenuInput::PanelKey() and MenuInput::QuestionKey() in
+    interface/f12/menu_input.cpp), after which the steady picture has to be the one with the entry lit again. F12 closes the menu (close_menu()). Raises CheckFailed where a picture
+    does not change or does not come back."""
+    open_menu_alone(host)
+    press_keys(host, [testloop.USAGE_DOWN] * testloop.downs_to(entry, fan_connector))
+    lit = steady_picture(host)
+    testloop.key(host, testloop.USAGE_RETURN)
+    changed_picture(host, lit, "entry %d's panel or question" % entry)
+    testloop.key(host, testloop.USAGE_ESCAPE)
+    if steady_picture(host) != lit:
+        raise CheckFailed("Escape from entry %d's panel or question did not bring the menu back with it lit" % entry)
+    close_menu(host)
+
+
+def check_switch_shows(host, value):
+    """VALUE, a MenuValue of a switch whose file does not keep it on HOST (MenuValue.kept_with), turned on and off with
+    the keyboard alone in the F12 menu's picture: the menu is opened alone (open_menu_alone()), VALUE's panel opened
+    (testloop.keys_to_open()), and VALUE's keys pressed up to the last, Space, which turns the switch. Space has to
+    change the steady picture (steady_picture(), changed_picture()), and Space again has to bring it back. F12 closes
+    the menu (close_menu()). Returns the part of the menu-keys line that says so, and raises CheckFailed where a picture
+    does not change or does not come back."""
+    open_menu_alone(host)
+    press_keys(host, testloop.keys_to_open(value.entry) + list(value.keys[:-1]))
+    before = steady_picture(host)
+    testloop.key(host, value.keys[-1])
+    changed_picture(host, before, "the %s panel's switch %s" % (value.panel, value_name(value.section, value.key)))
+    testloop.key(host, value.keys[-1])
+    if steady_picture(host) != before:
+        raise CheckFailed("the %s panel's switch %s did not turn back in the picture"
+                          % (value.panel, value_name(value.section, value.key)))
+    close_menu(host)
+    return "%s: %s turned on and off in the picture, as %s is not %s" % (
+        value.panel, value_name(value.section, value.key), value_name(*value.kept_with), CONFIG_TRUE)
+
+
+def check_menu_value(host, value, config):
+    """VALUE, a MenuValue, changed and turned back with the keyboard alone on HOST: read back from its file
+    (check_value()) where CONFIG, the values of previous.cfg before (file_values()), keeps it, and in the picture
+    (check_switch_shows()) where its MenuValue.kept_with is not CONFIG_TRUE there. Returns that part of the menu-keys
+    line."""
+    if value.kept_with is not None and config.get(value.kept_with) != CONFIG_TRUE:
+        return check_switch_shows(host, value)
+    return check_value(host, value)
+
+
+def hide_menu(host, fan_connector):
+    """The F12 menu's entry Hide on HOST closes the menu at Return: the menu is opened alone (open_menu_alone()), Hide
+    opened (testloop.keys_to_open(), testloop.ENTRY_HIDE, with FAN_CONNECTOR, whether HOST's menu shows Cooling...),
+    and the state events have to say the menu no longer shows (wait_for_menu())."""
+    open_menu_alone(host)
+    press_keys(host, testloop.keys_to_open(testloop.ENTRY_HIDE, fan_connector))
+    wait_for_menu(host, False)
+
+
+def require_no_restart(host, boot, starts):
+    """Raises CheckFailed where HOST started again since its status named BOOT (testloop.status()), where its NeXT
+    started again since the structured state counted STARTS (testloop.STARTS_MEMBER), or where the NeXT does not run, as
+    after a question of the menu-keys check that was answered yes."""
+    if testloop.status(host).get("boot") != boot:
+        raise CheckFailed("the Pi started again")
+    state = testloop.system_state(host)
+    now = state.get(testloop.PREVIOUS_MEMBER, {}).get(testloop.STARTS_MEMBER)
+    if now != starts or not testloop.next_running(state):
+        raise CheckFailed("the NeXT started %s times rather than %s, running %s"
+                          % (now, starts, testloop.next_running(state)))
+
+
+def file_put_back(host, route, original, name):
+    """Writes ORIGINAL, the bytes of HOST's file at ROUTE from before a check, back where the file differs, and reads it
+    back. Returns a clause that names the file NAME and says how that went, and whether the file is as it was."""
+    try:
+        if testloop.request(host, route) == original:
+            return "%s is as it was" % name, True
+        testloop.request(host, route, original, "POST", repeatable=True)
+        written_back = testloop.request(host, route) == original
+    except testloop.TestLoopError as failure:
+        return "%s could not be compared or written back: %s" % (name, failure), False
+    return "%s was written back%s" % (name, "" if written_back else " and still differs"), written_back
+
+
+def menu_files_put_back(host, originals):
+    """Puts HOST's settings file and previous.cfg back as ORIGINALS, their bytes by route, holds them (file_put_back()),
+    and says how that went, as one clause. The kernel keeps the values in memory, which the way back gave their values
+    from before, so the files need no restart."""
+    names = {SETTINGS_ROUTE: SETTINGS_NAME, EMULATOR_CONFIG_ROUTE: EMULATOR_CONFIG_NAME}
+    return ", ".join(file_put_back(host, route, original, names[route])[0] for route, original in originals.items())
+
+
+def check_menu_keys(host):
+    """Every entry of the F12 menu reached with the keyboard alone, as interface/f12/menu_input.hpp promises.
+
+    The NeXT has to run in NeXTSTEP with no dialog of Previous's and no menu showing (require_nextstep_without_menu()),
+    and the settings file and previous.cfg are kept. Each of MENU_VALUES is changed and turned back with keys, and read
+    back from its file or seen in the picture where the file does not keep it (check_menu_value()). Info and each of QUESTION_ENTRIES show their panel or question at Return and
+    are left with Escape (check_entry_shows()), and Hide closes the menu (hide_menu()). The Pi and the NeXT must not
+    have started again since (require_no_restart()). The two files are then put back where the saves wrote them
+    otherwise (menu_files_put_back()), also where a step failed, which the failure then says together with how the
+    menu was closed (menu_closed()). An error of any other kind is raised as it is once both are done."""
+    require_nextstep_without_menu(host)
+    originals = {route: testloop.request(host, route) for route in (SETTINGS_ROUTE, EMULATOR_CONFIG_ROUTE)}
+    status = testloop.status(host)
+    boot = status.get("boot")
+    fan_connector = testloop.fan_connector(status.get("model", ""))
+    starts = testloop.system_state(host).get(testloop.PREVIOUS_MEMBER, {}).get(testloop.STARTS_MEMBER)
+    try:
+        config = file_values(originals[EMULATOR_CONFIG_ROUTE])
+        parts = [check_menu_value(host, value, config) for value in MENU_VALUES]
+        for entry in (testloop.ENTRY_INFO,) + QUESTION_ENTRIES:
+            check_entry_shows(host, entry, fan_connector)
+        hide_menu(host, fan_connector)
+        require_no_restart(host, boot, starts)
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s; %s; %s" % (failure, menu_closed(host), menu_files_put_back(host, originals))) \
+            from failure
+    except Exception:
+        # A fault of the check itself still leaves the Pi with its menu closed and its files as they were.
+        menu_closed(host)
+        menu_files_put_back(host, originals)
+        raise
+    return "%s; Info and the questions of Restart NeXT, Restart Previously and Power Off shown and left with Escape, " \
+           "Hide closed the menu; %s" % ("; ".join(parts), menu_files_put_back(host, originals))
 
 
 def check_drag(host):
@@ -1897,6 +2856,361 @@ def check_window(host):
     return text
 
 
+def ping_replies(text, day):
+    """The replies ping printed in TEXT with PING_TIME_OPTION (PING_REPLY_LINE), in the order they arrived, as
+    PingReply. A reply's time of day is taken on DAY, the date ping started on, and on the day after for each line
+    whose time lies more than PING_MIDNIGHT_SLACK before the line before it, as ping went past midnight. Lines that are
+    no reply, such as ping's header, a timeout or its statistics, are left out, and so is a second reply to a sequence
+    number already answered."""
+    replies, answered, previous = [], set(), None
+    for line in text.splitlines():
+        found = PING_REPLY_LINE.match(line)
+        if found is None or int(found.group(2)) in answered:
+            continue
+        clock = datetime.datetime.strptime(found.group(1), PING_TIME_FORMAT).time()
+        received = datetime.datetime.combine(day, clock)
+        if previous is not None and received < previous - PING_MIDNIGHT_SLACK:
+            day += datetime.timedelta(days=1)
+            received = datetime.datetime.combine(day, clock)
+        previous = received
+        answered.add(int(found.group(2)))
+        replies.append(PingReply(received.timestamp(), int(found.group(2)), float(found.group(3))))
+    return replies
+
+
+def sent_at(reply):
+    """When the ping that REPLY answers was sent, in seconds since the epoch: its arrival less its round trip."""
+    return reply.received - reply.milliseconds / MILLISECONDS_PER_SECOND
+
+
+def hold_pings(replies, holds, interval):
+    """What REPLIES, a list of PingReply, show over HOLDS, a list of (start, end) in seconds since the epoch, for pings
+    sent every INTERVAL seconds, as HoldPings.
+
+    A gap between two replies in a row counts where it spans part of a hold,
+    and a hold that no reply comes before or after is bounded by its own
+    start or end, so a ping that stalls for the whole hold shows as a gap as
+    long as the hold. A round trip counts where its ping was under way during
+    a hold. A sequence number that no reply answers between two that are
+    answered is a lost ping, sent INTERVAL seconds after the one before it,
+    and counts where that falls inside a hold; pings after the last reply are
+    not known to be lost, and show as the gap up to the end of the hold."""
+    arrivals = sorted(reply.received for reply in replies)
+    gaps, trips, lost = [], [], 0
+    for start, end in holds:
+        bounded = list(arrivals)
+        if not bounded or bounded[0] > start:
+            bounded.insert(0, start)
+        if bounded[-1] < end:
+            bounded.append(end)
+        gaps += [later - earlier for earlier, later in zip(bounded, bounded[1:]) if later > start and earlier < end]
+        trips += [reply.milliseconds for reply in replies if sent_at(reply) <= end and reply.received >= start]
+    by_sequence = sorted(replies, key=lambda reply: reply.sequence)
+    for earlier, later in zip(by_sequence, by_sequence[1:]):
+        for missing in range(1, later.sequence - earlier.sequence):
+            sent = sent_at(earlier) + missing * interval
+            lost += any(start <= sent <= end for start, end in holds)
+    return HoldPings(max(gaps, default=0) * MILLISECONDS_PER_SECOND, max(trips, default=None), lost)
+
+
+class Pinger:
+    """PING_PROGRAM pinging a host every PING_INTERVAL_SECONDS in a process of its own, its output in a file of its
+    own, as a context manager: the process starts as the block begins and is terminated and reaped through its own
+    handle as the block ends, also where a step in it failed, and the file is removed."""
+
+    def __init__(self, hostname):
+        """A pinger of HOSTNAME, a name or an address without a port."""
+        self.hostname = hostname
+        self.process = None
+        self.path = None
+        self.day = None
+
+    def __enter__(self):
+        """Starts ping, with its output going to a new file of its own."""
+        descriptor, self.path = tempfile.mkstemp(prefix=FOLDER_PREFIX_FORMAT % CARD_HOLD_STEP)
+        self.day = datetime.date.today()
+        with os.fdopen(descriptor, "w") as output:
+            self.process = subprocess.Popen([PING_PROGRAM, PING_INTERVAL_OPTION, str(PING_INTERVAL_SECONDS),
+                                             PING_NUMERIC_OPTION, PING_TIME_OPTION, self.hostname],
+                                            stdout=output, stderr=subprocess.STDOUT)
+        return self
+
+    def __exit__(self, kind, error, trace):
+        """Terminates ping, kills it where it has not ended within PING_STOP_SECONDS, reaps it, and removes its file."""
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=PING_STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        os.remove(self.path)
+
+    def output(self):
+        """What ping has printed so far."""
+        with open(self.path, encoding="utf-8", errors="replace") as output:
+            return output.read()
+
+    def wait_for(self, condition, missing):
+        """The replies ping has printed so far (ping_replies()) once CONDITION holds for them, read every
+        PING_POLL_SECONDS. Raises CheckFailed with MISSING, what did not come, where PING_REPLY_WAIT_SECONDS pass first
+        or ping ends, with what it printed in the second case."""
+        deadline = time.monotonic() + PING_REPLY_WAIT_SECONDS
+        while True:
+            replies = ping_replies(self.output(), self.day)
+            if condition(replies):
+                return replies
+            if self.process.poll() is not None:
+                raise CheckFailed("%s: %s ended with %d: %s" % (missing, PING_PROGRAM, self.process.returncode,
+                                                                self.output().strip()))
+            if time.monotonic() > deadline:
+                raise CheckFailed("%s within %d s" % (missing, PING_REPLY_WAIT_SECONDS))
+            time.sleep(PING_POLL_SECONDS)
+
+
+def taken_hold(host):
+    """Has HOST's emulator core hold the card for CARD_HOLD_MS (CARD_HOLD_ROUTE) and reads config.txt at once
+    (testloop.firmware_config()), which reads it through FatFs on core 0 and so waits for the hold to end. A read that
+    waited less than CARD_HOLD_SHARE_MIN of the hold ran before the emulator's core took it, and a refusal of
+    REASON_CARD_HOLD_PENDING means the hold asked for before is not taken yet, after which the check waits
+    CARD_HOLD_PENDING_SECONDS; either way the hold is asked for again, CARD_HOLD_TRIES times in all. Returns the hold,
+    as (start, end) in seconds since the epoch from just before the request to the end of the read, and the seconds the
+    read waited. Raises CheckFailed where no try gave a hold that was taken, and passes any other refusal on."""
+    path = "%s?%s" % (CARD_HOLD_ROUTE, urllib.parse.urlencode({CARD_HOLD_MS_KEY: CARD_HOLD_MS}))
+    least = CARD_HOLD_SHARE_MIN * CARD_HOLD_MS / MILLISECONDS_PER_SECOND
+    early, pending = [], 0
+    for _ in range(CARD_HOLD_TRIES):
+        start = time.time()
+        try:
+            testloop.request(host, path, b"", "POST")
+        except testloop.Refused as refusal:
+            if refusal.reason != REASON_CARD_HOLD_PENDING:
+                raise
+            pending += 1
+            time.sleep(CARD_HOLD_PENDING_SECONDS)
+            continue
+        read = time.monotonic()
+        testloop.firmware_config(host)
+        waited = time.monotonic() - read
+        if waited >= least:
+            return (start, time.time()), waited
+        early.append(waited)
+    raise CheckFailed("the emulator's core took no hold of %d ms in %d tries: %d reads of config.txt came back after "
+                      "%s s, sooner than %.2f s, and %d holds were refused as pending" % (
+                          CARD_HOLD_MS, CARD_HOLD_TRIES, len(early), ", ".join("%.2f" % seconds for seconds in early),
+                          least, pending))
+
+
+def check_card_hold(host):
+    """HOST pinged from the Mac every PING_INTERVAL_SECONDS (Pinger) while its emulator core holds the card
+    CARD_HOLD_ROUNDS times for CARD_HOLD_MS (taken_hold()): over the holds, the longest gap between two replies has to
+    stay under REPLY_GAP_MS_MAX and no ping may be lost (hold_pings()). The pings go through PING_PROGRAM, and the
+    requests through testloop's. Ping takes the address the admin answers at (testloop.answering_address()), because a
+    name that resolves to several addresses leaves ping on the first, which need not answer. The line gives the holds, how long the reads waited, the longest gap, the longest
+    round trip and the pings lost: `5 holds of 2000 ms, read waited 2.01 to 2.04 s, longest reply gap 12 ms, longest
+    RTT 9 ms, 0 lost`. Raises CheckFailed with that text where the gap or a loss does not hold, and where a hold is not
+    taken or ping does not answer."""
+    holds, waits = [], []
+    with Pinger(testloop.answering_address(host)[0]) as pinger:
+        pinger.wait_for(bool, "%s answered no ping" % host)
+        for _ in range(CARD_HOLD_ROUNDS):
+            hold, waited = taken_hold(host)
+            holds.append(hold)
+            waits.append(waited)
+        last_end = holds[-1][1]
+        replies = pinger.wait_for(lambda replies: any(sent_at(reply) > last_end for reply in replies),
+                                  "%s answered no ping sent after the last hold" % host)
+    pings = hold_pings(replies, holds, PING_INTERVAL_SECONDS)
+    trip = "no reply" if pings.rtt_ms is None else "%d ms" % round(pings.rtt_ms)
+    text = "%d holds of %d ms, read waited %.2f to %.2f s, longest reply gap %d ms, longest RTT %s, %d lost" % (
+        len(holds), CARD_HOLD_MS, min(waits), max(waits), round(pings.gap_ms), trip, pings.lost)
+    if pings.gap_ms >= REPLY_GAP_MS_MAX or pings.lost:
+        raise CheckFailed("%s; the replies have to come less than %d ms apart with none lost while the emulator's core "
+                          "holds the card" % (text, REPLY_GAP_MS_MAX))
+    return text
+
+
+def listed_route(name):
+    """The route of the entry NAME of the admin's list of files (LISTED_FILE_ROUTE_PREFIX)."""
+    return LISTED_FILE_ROUTE_PREFIX + name
+
+
+def refusal(host, path, data=None, method="GET", signed_in=True):
+    """How HOST's admin refuses the request METHOD PATH with the body DATA: its status and its reason, as a pair, or
+    None where the admin answers it. The request carries the session testloop.session() keeps where SIGNED_IN, and
+    no session otherwise. A POST is sent once, as testloop.exchange() sends it; its answer's body is not kept."""
+    headers = {"Cookie": testloop.session(host)} if signed_in else None
+    try:
+        testloop.exchange(host, path, data, method, headers=headers)
+    except testloop.Refused as refused:
+        return refused.status, refused.reason
+    return None
+
+
+def listed_download(host, name):
+    """The file of the entry NAME downloaded from HOST's admin, signed in with the session testloop.session() keeps:
+    its bytes and the name its answer gives it (DISPOSITION_FIELD), None for a field that is missing or does not
+    match DISPOSITION_PATTERN. Returns None where the card does not hold the file (testloop.REASON_FILE_UNAVAILABLE)
+    and raises testloop.Refused for any other refusal."""
+    try:
+        body, fields = testloop.exchange(host, listed_route(name), headers={"Cookie": testloop.session(host)})
+    except testloop.Refused as refused:
+        if refused.status == http.HTTPStatus.NOT_FOUND and refused.reason == testloop.REASON_FILE_UNAVAILABLE:
+            return None
+        raise
+    given = DISPOSITION_PATTERN.match(fields.get(DISPOSITION_FIELD) or "")
+    return body, given.group(1) if given else None
+
+
+def upload(host, name, data):
+    """Replaces the file of the entry NAME on HOST with DATA through the admin's POST of its route, signed in
+    (testloop.request()), and sends it again where the connection fails, as the same bytes leave the same file."""
+    testloop.request(host, listed_route(name), data, "POST", repeatable=True)
+
+
+def refusal_problem(request_text, got, wanted):
+    """The clause of the listed-files check's failure for REQUEST_TEXT, a request as `POST /api/file/log`, which HOST's
+    admin refused as GOT (refusal()) where WANTED, a status and a reason, was to come; None where GOT is WANTED."""
+    if got == wanted:
+        return None
+    answer = "an answer" if got is None else "%d %s" % got
+    return "%s got %s, not %d %s" % (request_text, answer, wanted[0], wanted[1])
+
+
+def check_listed_files(host):
+    """The admin's list of files on HOST, signed in with the admin password, as an owner uses it from the admin's page:
+
+    - a download without a session is refused with HTTPStatus.FORBIDDEN and testloop.REASON_PASSWORD_REQUIRED;
+    - every entry of LISTED_UPLOADS and LISTED_DOWNLOADS the card holds downloads under the name it has there, and
+      one it does not hold is named in the line and not made;
+    - every file of LISTED_UPLOADS the card holds is uploaded with UPLOAD_MARK added and reads back so, and is then
+      uploaded as it was, also where a step failed, and reads back byte for byte as it was;
+    - an upload of the settings file that is empty is refused with HTTPStatus.BAD_REQUEST and REASON_UNREADABLE, and one
+      of one byte more than SETTINGS_UPLOAD_BYTES_MAX with HTTPStatus.REQUEST_ENTITY_TOO_LARGE and REASON_TOO_LARGE;
+    - every name of OUTSIDE_LIST_NAMES is refused with HTTPStatus.NOT_FOUND and REASON_NOT_FOUND for GET and for an
+      empty POST, and so is an empty POST of every entry of LISTED_DOWNLOADS;
+    - a POST of DIMENSION_ROM_BYTES, a whole ROM's size, to DIMENSION_ROM_ENTRY is refused with
+      HTTPStatus.REQUEST_ENTITY_TOO_LARGE and REASON_TOO_LARGE, the frame's refusal of a body above its ceiling.
+
+    Every refused upload is empty, above the settings file's ceiling, or sent to an entry that takes none, so none of
+    them writes a file even where the admin answers it wrongly. The line and the failure name entries and sizes and never a file's bytes, as the Wi-Fi
+    settings hold the network's password. Raises CheckFailed with every clause that did not hold, and testloop's
+    errors where a download, an upload or putting a file back fails."""
+    testloop.status(host)  # signs in again where the Pi started since its session was kept (testloop.request())
+    problems = []
+    problems.append(refusal_problem("GET %s without a session" % listed_route(SETTINGS_ENTRY),
+                                    refusal(host, listed_route(SETTINGS_ENTRY), signed_in=False),
+                                    (http.HTTPStatus.FORBIDDEN, testloop.REASON_PASSWORD_REQUIRED)))
+    uploads = dict(LISTED_UPLOADS)
+    originals = {}
+    absent = []
+    for name, file_name in LISTED_UPLOADS + LISTED_DOWNLOADS:
+        download = listed_download(host, name)
+        if download is None:
+            absent.append(name)
+            continue
+        body, given = download
+        if given != file_name:
+            problems.append("%s downloads as %s, not as %s" % (name, given, file_name))
+        if name in uploads:
+            originals[name] = body
+    try:
+        for name, original in originals.items():
+            upload(host, name, original + UPLOAD_MARK)
+            download = listed_download(host, name)
+            if download is None or download[0] != original + UPLOAD_MARK:
+                problems.append("%s did not read back as it was uploaded" % name)
+        if SETTINGS_ENTRY in originals:
+            settings = listed_route(SETTINGS_ENTRY)
+            oversized = OVERSIZED_UPLOAD_FILL * (SETTINGS_UPLOAD_BYTES_MAX + 1)
+            problems.append(refusal_problem("an empty POST %s" % settings, refusal(host, settings, b"", "POST"),
+                                            (http.HTTPStatus.BAD_REQUEST, REASON_UNREADABLE)))
+            problems.append(refusal_problem("POST %s of %d bytes" % (settings, len(oversized)),
+                                            refusal(host, settings, oversized, "POST"),
+                                            (http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE, REASON_TOO_LARGE)))
+    finally:
+        for name, original in originals.items():
+            upload(host, name, original)
+    for name, original in originals.items():
+        download = listed_download(host, name)
+        if download is None or download[0] != original:
+            problems.append("%s did not read back as it was before the check" % name)
+    not_found = (http.HTTPStatus.NOT_FOUND, REASON_NOT_FOUND)
+    for name in OUTSIDE_LIST_NAMES:
+        route = listed_route(name)
+        problems.append(refusal_problem("GET %s" % route, refusal(host, route), not_found))
+        problems.append(refusal_problem("an empty POST %s" % route, refusal(host, route, b"", "POST"), not_found))
+    for name, _ in LISTED_DOWNLOADS:
+        route = listed_route(name)
+        problems.append(refusal_problem("an empty POST %s" % route, refusal(host, route, b"", "POST"), not_found))
+    dimension_rom = listed_route(DIMENSION_ROM_ENTRY)
+    whole_rom = OVERSIZED_UPLOAD_FILL * DIMENSION_ROM_BYTES
+    problems.append(refusal_problem("POST %s of %d bytes" % (dimension_rom, len(whole_rom)),
+                                    refusal(host, dimension_rom, whole_rom, "POST"),
+                                    (http.HTTPStatus.REQUEST_ENTITY_TOO_LARGE, REASON_TOO_LARGE)))
+    problems = [problem for problem in problems if problem]
+    if problems:
+        raise CheckFailed("; ".join(problems))
+    text = "%d files downloaded under their names, %d uploaded and put back byte for byte, %d names outside the list " \
+           "and %d uploads of a download refused" % (len(LISTED_UPLOADS) + len(LISTED_DOWNLOADS) - len(absent),
+                                                    len(originals), len(OUTSIDE_LIST_NAMES), len(LISTED_DOWNLOADS))
+    return text + ("; not on the card: %s" % ", ".join(absent) if absent else "")
+
+
+def rom_keys(text):
+    """The ROM keys of TEXT, a `previous.cfg` as bytes, as `[Section] key` in the file's order: every key of a section of
+    ROM_KEY_PREFIXES that begins with its prefix. A line is a key where it holds `=`, its key is what stands before
+    it without blanks, and a line `[Name]` begins the section Name."""
+    keys = []
+    section = None
+    for line in text.decode(CONFIG_ENCODING).splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped[1:-1]
+        elif "=" in stripped:
+            key = stripped.split("=", 1)[0].strip()
+            if any(section == wanted and key.startswith(prefix) for wanted, prefix in ROM_KEY_PREFIXES):
+                keys.append("[%s] %s" % (section, key))
+    return keys
+
+
+def check_machine_roms(host):
+    """A machine change through the admin on HOST, signed in with the admin password, as the admin's page makes it:
+    `previous.cfg` (the listed file EMULATOR_CONFIG_ENTRY) holds ROM keys (rom_keys()) before it, POST MACHINE_ROUTE
+    with MACHINE_CHANGE_TARGET answers REASON_MACHINE_SET, and the file holds none after it, as the Python admin's
+    `forget_roms()` leaves it. The Pi's own file is then uploaded as it was, also where a step failed, and has to read
+    back byte for byte. The NeXT runs on meanwhile and reads the file only at its next start. Raises CheckFailed where
+    the file holds no ROM keys before, or a step did not hold."""
+    testloop.status(host)  # signs in again where the Pi started since its session was kept (testloop.request())
+    download = listed_download(host, EMULATOR_CONFIG_ENTRY)
+    if download is None:
+        raise CheckFailed("the card holds no previous.cfg")
+    original = download[0]
+    before = rom_keys(original)
+    if not before:
+        raise CheckFailed("previous.cfg holds no ROM keys before the machine change")
+    problems = []
+    try:
+        body = json.dumps({"machine": MACHINE_CHANGE_TARGET}).encode("utf-8")
+        answer = json.loads(testloop.request(host, MACHINE_ROUTE, body, "POST"))
+        if answer.get("reason") != REASON_MACHINE_SET:
+            problems.append("POST %s answered %s, not %s" % (MACHINE_ROUTE, answer.get("reason"), REASON_MACHINE_SET))
+        changed = listed_download(host, EMULATOR_CONFIG_ENTRY)
+        after = rom_keys(changed[0]) if changed else None
+        if after is None:
+            problems.append("previous.cfg is gone after the machine change")
+        elif after:
+            problems.append("previous.cfg still holds %s after the machine change" % ", ".join(after))
+    finally:
+        upload(host, EMULATOR_CONFIG_ENTRY, original)
+    restored = listed_download(host, EMULATOR_CONFIG_ENTRY)
+    if restored is None or restored[0] != original:
+        problems.append("previous.cfg did not read back as it was before the check")
+    if problems:
+        raise CheckFailed("; ".join(problems))
+    return "%d ROM keys before the change to %s, none after it, and previous.cfg put back byte for byte" % (
+        len(before), MACHINE_CHANGE_TARGET)
+
+
 def first_scheduler_call(host):
     """What HOST's log since its start says of the first call Circle's scheduler took from a core other than 0, as a
     clause of the scheduler check's failure: the first line that holds SCHEDULER_LOG_MARK, in quotes, or that the log
@@ -1994,6 +3308,312 @@ def check_restart(host, who):
     start = switch_on(host, who)
     return "Power panel after %d s, switched off %d s after Return, Workspace %d s after it was switched on" % (
         panel, off, start)
+
+
+def accepted_power_off(body):
+    """Whether BODY, the poweroff route's answer (POWER_OFF_ROUTE), says that NeXTSTEP has gone and the Pi switches
+    off now: `ok` true, POWER_OFF_REASON, POWER_OFF_ACTION, and the NeXT no longer running. An answer that is no JSON
+    object is not."""
+    try:
+        answer = json.loads(body)
+    except (ValueError, TypeError):
+        return False
+    return (isinstance(answer, dict) and answer.get(OK_MEMBER) is True
+            and answer.get(REASON_MEMBER) == POWER_OFF_REASON and answer.get(ACTION_MEMBER) == POWER_OFF_ACTION
+            and answer.get(RUNNING_MEMBER) is False)
+
+
+def wait_until_silent(host):
+    """Waits until HOST no longer answers its status (testloop.status_once()), asked every testloop.STATUS_POLL_SECONDS,
+    and returns the seconds it took. Raises CheckFailed where it still answers POWER_OFF_SILENCE_WAIT_SECONDS on."""
+    started = time.monotonic()
+    deadline = started + POWER_OFF_SILENCE_WAIT_SECONDS
+    while testloop.status_once(host) is not None:
+        if time.monotonic() >= deadline:
+            raise CheckFailed("%s still answered %d s after it said it switches off"
+                              % (host, POWER_OFF_SILENCE_WAIT_SECONDS))
+        time.sleep(testloop.STATUS_POLL_SECONDS)
+    return time.monotonic() - started
+
+
+def require_silence(host):
+    """Raises CheckFailed where HOST answers its status (testloop.status_once()) within POWER_OFF_SILENT_SECONDS, asked
+    every testloop.STATUS_POLL_SECONDS, as a Pi that restarted rather than switched off does, naming the boot it
+    answers with."""
+    started = time.monotonic()
+    deadline = started + POWER_OFF_SILENT_SECONDS
+    while time.monotonic() < deadline:
+        answer = testloop.status_once(host)
+        if answer is not None:
+            raise CheckFailed("%s answered again %d s after it went silent, with boot %s, so it did not stay off"
+                              % (host, time.monotonic() - started, answer.get(BOOT_MEMBER)))
+        time.sleep(testloop.STATUS_POLL_SECONDS)
+
+
+def wait_for_power_restored(host, boot_before):
+    """Waits until HOST answers with a boot other than BOOT_BEFORE once its power was restored by hand, asked every
+    testloop.STATUS_POLL_SECONDS (testloop.status_once()), and returns the seconds it took. Notes what is asked of
+    whoever comes by the Pi first (POWER_RESTORE_REQUEST_FORMAT). Raises CheckFailed where it does not answer within
+    POWER_RESTORE_WAIT_SECONDS, and where it answers with BOOT_BEFORE, as a Pi that never switched off would."""
+    note(POWER_RESTORE_REQUEST_FORMAT % host)
+    started = time.monotonic()
+    deadline = started + POWER_RESTORE_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        answer = testloop.status_once(host)
+        if answer is not None:
+            if answer.get(BOOT_MEMBER) == boot_before:
+                raise CheckFailed("%s answered with the boot it had before it switched off" % host)
+            return time.monotonic() - started
+        time.sleep(testloop.STATUS_POLL_SECONDS)
+    raise CheckFailed("%s did not answer within %d s of being switched off; its power was not restored"
+                      % (host, POWER_RESTORE_WAIT_SECONDS))
+
+
+def require_answer_before_power_off(host):
+    """Raises CheckFailed unless HOST's log (testloop.read_log()) shows, between the last poweroff request
+    (POWER_OFF_ROUTE) and the start after it, the server's line that the client took the whole answer and closed its
+    end before the kernel's POWERING_OFF_MESSAGE (reboot_response.reset_timeline()), and no other line of the kernel's
+    in its place. The failure quotes the request's segment of the log."""
+    timeline = reboot_response.reset_timeline(testloop.read_log(host), reboot_response.server_lines(),
+                                              POWER_OFF_ROUTE, POWERING_OFF_MESSAGE)
+    if not timeline["response_before_reset"]:
+        raise CheckFailed("the log of %s does not show the answer taken before %r: %s"
+                          % (host, POWERING_OFF_MESSAGE, " | ".join(timeline["segment"]) or "no poweroff request"))
+
+
+def check_poweroff(host, who):
+    """The admin's poweroff route (POWER_OFF_ROUTE) with the NeXT at its Workspace: the answer, which has to say that
+    NeXTSTEP has gone and the Pi switches off now (accepted_power_off()), the Pi then silent (wait_until_silent()) and
+    staying so for longer than a restart takes (require_silence()), its power restored by hand
+    (wait_for_power_restored()), its log, which has to show the answer taken before the kernel switched the Pi off
+    (require_answer_before_power_off()), and the Workspace again (wait_for_workspace()). Every wait keeps WHO's lease.
+
+    Raises CheckFailed before the request where the structured state does not say the NeXT runs with its Workspace
+    (workspace_shown()), and where any step does not hold."""
+    if not workspace_shown(testloop.system_state(host)):
+        raise CheckFailed("the Workspace is not on the screen")
+    boot_before = testloop.status(host).get(BOOT_MEMBER)
+    answer_seconds = power_off_answer_seconds()
+    sent = time.monotonic()
+    body = testloop.request(host, POWER_OFF_ROUTE, b"", "POST", timeout=answer_seconds, repeatable=False,
+                            answer_seconds=answer_seconds)
+    answered = time.monotonic() - sent
+    if not accepted_power_off(body):
+        raise CheckFailed("the poweroff answer does not say the Pi switches off: %s"
+                          % body.decode("utf-8", "replace"))
+    with lease_kept(host, who):
+        silent = wait_until_silent(host)
+        require_silence(host)
+        restored = wait_for_power_restored(host, boot_before)
+    require_answer_before_power_off(host)
+    started = time.monotonic()
+    wait_for_workspace(host, who)
+    return ("answered after %d s with NeXTSTEP shut down, silent %d s later and for %d s on, power restored by hand "
+            "%d s after that, the log shows the answer taken before %r, Workspace %d s after the Pi answered again"
+            % (answered, silent, POWER_OFF_SILENT_SECONDS, restored, POWERING_OFF_MESSAGE,
+               time.monotonic() - started))
+
+
+def start_guard_numbers(root=testloop.ROOT):
+    """The start guard's numbers as START_GUARD_HEADER under ROOT, the repository's root by default, defines them
+    (header_number()): the count of starts at which the kernel leaves the admin off (STARTS_LIMIT_NAME), as an int, and
+    the seconds after which a boot with the admin off clears it (PROOF_SECONDS_NAME). Raises CheckFailed where the
+    header does not define one of them."""
+    return (int(header_number(START_GUARD_HEADER, STARTS_LIMIT_NAME, root)),
+            header_number(START_GUARD_HEADER, PROOF_SECONDS_NAME, root))
+
+
+def restart_keeping_starts(host):
+    """Asks HOST's admin to restart the Pi with its count of starts kept (KEEPING_STARTS_ROUTE) and returns the count it
+    answers, which the next boot reads. The request is sent once, as a second one would restart the Pi again. Raises
+    CheckFailed where the answer holds no count, and testloop.Refused where the admin refuses the request, as a
+    release's admin, which has no such route, does."""
+    body = testloop.request(host, KEEPING_STARTS_ROUTE, b"", "POST", repeatable=False)
+    try:
+        starts = json.loads(body).get(STARTS_MEMBER)
+    except (ValueError, TypeError, AttributeError):
+        starts = None
+    if not isinstance(starts, int) or isinstance(starts, bool):
+        raise CheckFailed("the restart that keeps the count of starts answered no count: %s"
+                          % body.decode("utf-8", "replace"))
+    return starts
+
+
+def previous_start_text(current, older):
+    """The text of the start before the last in the logs CURRENT, the file the kernel writes now, and OLDER, the file
+    before it ("" for none): from the line of its banner (testloop.START_BANNER_MARK) up to the line of the last
+    start's banner. The kernel renames a full log and begins an empty one, so the two are read as one text, OLDER
+    first. Raises CheckFailed where they hold the banners of fewer than two starts."""
+    text = older + current
+    last = text.rfind(testloop.START_BANNER_MARK)
+    before = text.rfind(testloop.START_BANNER_MARK, 0, last) if last >= 0 else -1
+    if before < 0:
+        raise CheckFailed('the logs do not hold the banners of two starts ("%s")' % testloop.START_BANNER_MARK)
+    return text[text.rfind("\n", 0, before) + 1:text.rfind("\n", 0, last) + 1]
+
+
+def wait_through_off_boot(host, boot_before, proof_seconds):
+    """Waits until HOST answers its status (testloop.status_once()) with a boot other than BOOT_BEFORE, the boot that
+    asked for the restart into a boot with the admin off, asked every testloop.STATUS_POLL_SECONDS, and returns the
+    seconds it was silent before. It answers with BOOT_BEFORE while NeXTSTEP shuts down, and such an answer starts the
+    silence anew. The wait takes PROOF_SECONDS, the off boot's run until it clears the count, and twice the longest a
+    shutdown of NeXTSTEP takes (power_off_answer_seconds()), one before the restart into the off boot and one before
+    the off boot's own restart, and testloop.RESTART_WAIT_SECONDS for the Pi to answer after that.
+
+    Raises CheckFailed where HOST answers with a new boot after fewer than PROOF_SECONDS silent, as a Pi whose admin was
+    not left off does, and where it does not answer with a new boot within the wait."""
+    started = time.monotonic()
+    deadline = started + proof_seconds + 2 * power_off_answer_seconds() + testloop.RESTART_WAIT_SECONDS
+    silent_since = None
+    while time.monotonic() < deadline:
+        answer = testloop.status_once(host)
+        now = time.monotonic()
+        if answer is None:
+            silent_since = now if silent_since is None else silent_since
+        elif answer.get(BOOT_MEMBER) == boot_before:
+            silent_since = None
+        else:
+            silent = 0 if silent_since is None else now - silent_since
+            if silent < proof_seconds:
+                raise CheckFailed("%s answered again with boot %s after %d s silent, fewer than the %d s a boot with "
+                                  "the admin off runs, so its admin was not left off"
+                                  % (host, answer.get(BOOT_MEMBER), silent, proof_seconds))
+            return silent
+        time.sleep(testloop.STATUS_POLL_SECONDS)
+    raise CheckFailed("%s did not answer with a new boot within %d s of the restart into a boot with the admin off"
+                      % (host, deadline - started))
+
+
+def require_off_boot_log(host, starts, proof_seconds):
+    """Raises CheckFailed unless HOST's log of the start before the last (previous_start_text() over
+    testloop.read_log() and testloop.read_older_log()) holds, in this order, the kernel's line that it left the admin
+    off after STARTS starts (ADMIN_LEFT_OFF_FORMAT), AdminOffTask's line that it cleared the count after PROOF_SECONDS
+    (OFF_BOOT_CLEARED_FORMAT), and its line that the test build restarts the Pi (OFF_BOOT_RESTART_LINE). The failure
+    names the first line that is missing."""
+    text = previous_start_text(testloop.read_log(host), testloop.read_older_log(host))
+    position = 0
+    for line in (ADMIN_LEFT_OFF_FORMAT % starts, OFF_BOOT_CLEARED_FORMAT % proof_seconds, OFF_BOOT_RESTART_LINE):
+        found = text.find(line, position)
+        if found < 0:
+            raise CheckFailed("the log of the boot with the admin off does not hold %r after the lines before it"
+                              % line)
+        position = found + len(line)
+
+
+def check_start_guard(host, who):
+    """The admin's start counter (START_GUARD_HEADER) on a test build, with the NeXT at its Workspace: the Pi restarted
+    with the count kept (restart_keeping_starts()), each time from its Workspace (wait_for_workspace()), until the count
+    answered reaches the limit (start_guard_numbers()), each count one higher than the one before, as each boot counts
+    its start; the Pi then silent for the seconds a boot with the admin off runs before it clears the count, and
+    answering again with a new boot (wait_through_off_boot()); its log of the off boot (require_off_boot_log()); and the
+    Workspace again. A count that is not one higher means a boot ran long enough to prove itself before its restart.
+    Every wait but the last keeps WHO's lease, and the count is none again at the end.
+
+    Raises CheckFailed before the first restart where the structured state does not say the NeXT runs with its
+    Workspace (workspace_shown()), and where any step does not hold."""
+    if not workspace_shown(testloop.system_state(host)):
+        raise CheckFailed("the Workspace is not on the screen")
+    limit, proof_seconds = start_guard_numbers()
+    counts = []
+    with lease_kept(host, who):
+        while True:
+            boot_before = testloop.status(host).get(BOOT_MEMBER)
+            starts = restart_keeping_starts(host)
+            if counts and starts != counts[-1] + 1:
+                raise CheckFailed("the count of starts was %d at the boot after a restart that kept %d, not %d, so a "
+                                  "boot ran %d s and proved itself before its restart"
+                                  % (starts, counts[-1], counts[-1] + 1, proof_seconds))
+            counts.append(starts)
+            if starts >= limit:
+                break
+            testloop.wait_for_new_boot(host, boot_before)
+            wait_for_workspace(host, who)
+        silent = wait_through_off_boot(host, boot_before, proof_seconds)
+    require_off_boot_log(host, starts, proof_seconds)
+    started = time.monotonic()
+    wait_for_workspace(host, who)
+    return ("the count kept at %s through %d restarts, the admin left off at the boot after, silent %d s, the log shows "
+            "it left off after %d starts, the count cleared after %d s and the Pi restarted, Workspace %d s after the "
+            "Pi answered again" % (", ".join(str(count) for count in counts), len(counts), silent, starts,
+                                   proof_seconds, time.monotonic() - started))
+
+
+def kiosk_request(host, route, answer_seconds):
+    """Sends the kiosk's ROUTE (KIOSK_RESTART_ROUTE, KIOSK_STOP_ROUTE or KIOSK_START_ROUTE) to HOST once, with no body,
+    gives it ANSWER_SECONDS for its answer, and returns the seconds the answer took. Raises CheckFailed where the
+    answer does not say `ok` true, and quotes it."""
+    sent = time.monotonic()
+    body = testloop.request(host, route, b"", "POST", timeout=answer_seconds, repeatable=False,
+                            answer_seconds=answer_seconds)
+    took = time.monotonic() - sent
+    try:
+        answer = json.loads(body)
+    except (ValueError, TypeError):
+        answer = None
+    if not isinstance(answer, dict) or answer.get(OK_MEMBER) is not True:
+        raise CheckFailed("%s answered %s" % (route, body.decode("utf-8", "replace")))
+    return took
+
+
+def blinking_cursor(host, folder):
+    """Where a text cursor blinks on HOST's screen, as (left, top, right, bottom), or None where none does: a
+    screenshot compared with one taken every CURSOR_LOOK_EVERY_SECONDS after it for up to CURSOR_LOOK_SECONDS
+    (differences(), with the pictures and the difference in FOLDER), until the two differ in no more than
+    CURSOR_WIDTH_MAX by CURSOR_HEIGHT_MAX pixels. The pictures end left of the dock (screen_only()), whose clock
+    changes too."""
+    first = screen_only(testloop.screenshot(host))
+    deadline = time.monotonic() + CURSOR_LOOK_SECONDS
+    while time.monotonic() < deadline:
+        time.sleep(CURSOR_LOOK_EVERY_SECONDS)
+        _, box = differences(first, screen_only(testloop.screenshot(host)), folder)
+        if box is not None and box[2] - box[0] <= CURSOR_WIDTH_MAX and box[3] - box[1] <= CURSOR_HEIGHT_MAX:
+            return box
+    return None
+
+
+def check_kiosk_stop(host, who):
+    """The admin's stop (KIOSK_STOP_ROUTE) of a young NeXT whose Workspace shows with a text cursor blinking on it,
+    which never lets the screen stand still. The admin's restart (KIOSK_RESTART_ROUTE) makes the NeXT young, the check
+    waits for its Workspace and its cursor (blinking_cursor()), and the stop then has to be answered before the NeXT
+    is BOOTED_AFTER_NAME old (NEXT_AGE_MEMBER): the kiosk gave NeXTSTEP its power key once the Workspace showed. The
+    admin's start (KIOSK_START_ROUTE) then lets the NeXT come back to its Workspace, also where the stop failed. Every
+    wait keeps WHO's lease.
+
+    Raises CheckFailed before the restart where the structured state does not say the NeXT runs with its Workspace
+    (workspace_shown()), before the stop where no cursor blinks or the NeXT is not younger than BOOTED_AFTER_NAME, and
+    where any step does not hold."""
+    if not workspace_shown(testloop.system_state(host)):
+        raise CheckFailed("the Workspace is not on the screen")
+    answer_seconds = power_off_answer_seconds()
+    booted_after = header_number(KIOSK_HEADER, BOOTED_AFTER_NAME)
+    with lease_kept(host, who):
+        kiosk_request(host, KIOSK_RESTART_ROUTE, answer_seconds)
+    wait_for_workspace(host, who)
+    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % "kiosk-stop")
+    try:
+        cursor = blinking_cursor(host, folder)
+    finally:
+        shutil.rmtree(folder)
+    if cursor is None:
+        raise CheckFailed("no text cursor blinks on the Workspace within %d s, so the stop cannot show whether the "
+                          "kiosk waits for a still screen" % CURSOR_LOOK_SECONDS)
+    age = testloop.status(host).get(NEXT_AGE_MEMBER)
+    if not isinstance(age, int) or age >= booted_after:
+        raise CheckFailed("the NeXT is %s s old after the restart, not younger than %d s" % (age, booted_after))
+    try:
+        with lease_kept(host, who):
+            stopped = kiosk_request(host, KIOSK_STOP_ROUTE, answer_seconds)
+    finally:
+        started = time.monotonic()
+        kiosk_request(host, KIOSK_START_ROUTE, answer_seconds)
+        wait_for_workspace(host, who)
+    if age + stopped >= booted_after:
+        raise CheckFailed("the stop of a NeXT %d s old was answered after %d s, once it was %d s old, so the kiosk held "
+                          "the power key back as for a NeXT that starts, which it may for %d s"
+                          % (age, stopped, age + stopped, booted_after))
+    return ("a text cursor blinks at %d,%d on the Workspace of a NeXT %d s old, the stop answered after %d s, before "
+            "the NeXT was %d s old, Workspace %d s after the start"
+            % (cursor[0], cursor[1], age, stopped, booted_after, time.monotonic() - started))
 
 
 def with_setting(text, key, value):
@@ -2421,6 +4041,174 @@ def check_wifi(host, who):
             % (NETWORK_SETTING, WIFI_NETWORK, found, restored, answers, folder))
 
 
+# The admin-client check's name, which names the folder that keeps client_test.py's output (FOLDER_PREFIX_FORMAT).
+CLIENT_STEP = "admin-client"
+# The file in that folder that holds client_test.py's output, a line for each case and one for the requests.
+CLIENT_OUTPUT_FILE = "client_test.txt"
+# The test build's route that removes the admin's password file under every name a replacement leaves, with a session
+# (kPathRemovePassword in interface/admin-test/test_routes.cpp).
+REMOVE_PASSWORD_ROUTE = "/api/test/remove-password"
+# The requests client_test.py sends after its cases (its --requests): `1000`, the count epic #6 asks of the admin.
+CLIENT_REQUESTS = 1000
+# How long client_test.py's cases and CLIENT_REQUESTS may take apart from its stop and its restart of the NeXT, in
+# seconds: `300`, four times the 75 s they took on next4 on 2026-11-26.
+CLIENT_OTHER_SECONDS = 300
+# How long client_test.py may run, in seconds: `960`, CLIENT_OTHER_SECONDS and the longest a stop and a restart may
+# each be answered in (client_test.KIOSK_JOB_SECONDS), so a run that ends past it hangs.
+CLIENT_SECONDS = CLIENT_OTHER_SECONDS + 2 * client_test.KIOSK_JOB_SECONDS
+# What begins each of client_test.py's lines that says how a case or the requests went: `ok  ` where it held and
+# `FAIL` where it did not.
+CLIENT_HELD_PREFIX = "ok  "
+CLIENT_FAILED_PREFIX = "FAIL"
+# How many of client_test.py's FAIL lines a failure quotes; the rest are in its output's file: `3`.
+CLIENT_FAILURES_QUOTED = 3
+# How long the admin refuses every sign-in from a source that guessed wrong too often, in seconds, counted from the
+# first wrong guess: `300` (kWrongWindowSeconds in interface/admin-access/attempts.hpp). client_test.py ends with this
+# Mac's source locked out for it.
+LOCKOUT_SECONDS = 300
+# How much longer than LOCKOUT_SECONDS the check waits for a sign-in, in seconds: `30`, for the time between the
+# first wrong guess and the first ask.
+LOCKOUT_SLACK_SECONDS = 30
+# How often the check asks for a sign-in while the source is locked out, in seconds: `2`. The admin counts none of
+# those asks (testloop.REASON_TOO_MANY_ATTEMPTS).
+LOCKOUT_POLL_SECONDS = 2
+
+
+def run_client_test(host, code, output):
+    """Runs tests/admin/client_test.py against HOST's admin at the address it answers at (testloop.answering()), with
+    the claim code CODE and with --operate, --requests CLIENT_REQUESTS and --interface, and writes what it prints into
+    the file OUTPUT. It claims the Pi with client_test.PASSWORD, changes that to client_test.SECOND_PASSWORD, stops,
+    starts and restarts the NeXT, and locks this Mac's source out for LOCKOUT_SECONDS.
+
+    Returns its exit status, the number of its cases and requests that failed, at most 255. Raises CheckFailed where it
+    runs longer than CLIENT_SECONDS."""
+    command = [sys.executable, client_test.__file__, "--base", "http://" + testloop.answering(host),
+               "--claim-code", code, "--operate", "--requests", str(CLIENT_REQUESTS), "--interface"]
+    with open(output, "w", encoding="utf-8") as kept:
+        try:
+            return subprocess.run(command, stdout=kept, stderr=subprocess.STDOUT, timeout=CLIENT_SECONDS,
+                                  check=False).returncode
+        except subprocess.TimeoutExpired:
+            raise CheckFailed("client_test.py ran longer than %d s against %s; its output is in %s"
+                              % (CLIENT_SECONDS, host, output)) from None
+
+
+def client_lines(output, prefix):
+    """The lines of client_test.py's output in the file OUTPUT that begin with PREFIX, CLIENT_HELD_PREFIX or
+    CLIENT_FAILED_PREFIX, in their order and without their end."""
+    with open(output, encoding="utf-8") as kept:
+        return [line.rstrip("\n") for line in kept if line.startswith(prefix)]
+
+
+def sign_in_with_one_of(host, passwords):
+    """Signs in to HOST with the first of PASSWORDS the admin takes, trying them in their order, and returns the
+    password and its session as a Cookie header (testloop.sign_in()). While the admin locks this Mac's source out
+    (testloop.REASON_TOO_MANY_ATTEMPTS) the same password is asked again every LOCKOUT_POLL_SECONDS, up to
+    LOCKOUT_SECONDS and LOCKOUT_SLACK_SECONDS from the call. A password the admin refuses counts as a wrong guess, so
+    PASSWORDS holds no more than the admin allows a source.
+
+    Raises CheckFailed where the admin takes none of PASSWORDS, which it names by their place only, and
+    testloop.Refused where it still locks the source out at the deadline or refuses for another reason."""
+    deadline = time.monotonic() + LOCKOUT_SECONDS + LOCKOUT_SLACK_SECONDS
+    for password in passwords:
+        while True:
+            try:
+                return password, testloop.sign_in(host, password)
+            except testloop.Refused as refused:
+                if refused.reason == testloop.REASON_PASSWORD_REFUSED:
+                    break
+                if refused.reason != testloop.REASON_TOO_MANY_ATTEMPTS or time.monotonic() >= deadline:
+                    raise
+                time.sleep(LOCKOUT_POLL_SECONDS)
+    raise CheckFailed("the admin of %s takes none of the %d passwords it may have" % (host, len(passwords)))
+
+
+def shared_password_given_back(host, who):
+    """Gives HOST's admin the shared test password again (testloop.admin_password()) after the admin-client check, and
+    says how, as a clause of the check's line. A Pi without a password is claimed with it (testloop.claim()). A Pi
+    with one is signed in to with the shared password, client_test.SECOND_PASSWORD or client_test.PASSWORD, whichever
+    it takes (sign_in_with_one_of(), under WHO's lease while the lockout lasts), and given the shared one where it had
+    another. Either way the shared password then has to sign in, and its session is kept (testloop.SESSIONS).
+
+    Raises what testloop.claim(), sign_in_with_one_of() and testloop.choose_password() raise, and testloop.Refused
+    where the shared password does not sign in at the end."""
+    testloop.SESSIONS.pop(host, None)
+    testloop.PASSWORDS.pop(host, None)
+    shared = testloop.admin_password()
+    if not testloop.claimed(host):
+        testloop.claim(host)
+        return "the shared password claimed %s again" % host
+    started = time.monotonic()
+    with lease_kept(host, who):
+        password, cookie = sign_in_with_one_of(host, (shared, client_test.SECOND_PASSWORD, client_test.PASSWORD))
+    waited = time.monotonic() - started
+    if password != shared:
+        testloop.choose_password(host, cookie, shared)
+    testloop.SESSIONS[host] = testloop.sign_in(host, shared)
+    return "the shared password signs in to %s again, %d s after client_test.py ended" % (host, waited)
+
+
+def shared_password_restored(host, who):
+    """Gives HOST's admin the shared test password again after a step of the admin-client check that failed
+    (shared_password_given_back()), and says how that went, as a clause of the failure's message."""
+    try:
+        return shared_password_given_back(host, who)
+    except testloop.TestLoopError as failure:
+        return "the shared password did not go back onto %s: %s" % (host, failure)
+
+
+def check_admin_client(host, who):
+    """tests/admin/client_test.py run against HOST's admin as a browser would call it, with --operate, --requests
+    CLIENT_REQUESTS and --interface (run_client_test()), under WHO's lease.
+
+    client_test.py needs a Pi without a password and the claim code its screen shows. The Pi is started again first
+    (restart_pi()), so the code of that start is not spent: the Pi had its password then, and only a claim spends one.
+    The test build then removes the password file (REMOVE_PASSWORD_ROUTE). The admin reads the file at each request, so
+    the Pi has no password from that moment, and the code is read from it (testloop.claim_code()). No session is needed
+    after the removal until the shared password is back, so the check never signs in to a Pi without a password, which
+    the admin would count as a wrong guess.
+
+    Then the shared test password is given back (shared_password_given_back()), and the NeXT, which client_test.py
+    restarted, has to show its Workspace (wait_for_workspace()). Where a step from the removal on failed, the shared
+    password is given back before the failure is raised, which says how that went (shared_password_restored()); an
+    error of any other kind is raised as it is once that is done. client_test.py's output is kept in a folder of its
+    own (FOLDER_PREFIX_FORMAT, CLIENT_STEP), which is deleted where every case and request held.
+
+    Raises CheckFailed where a step from the removal on failed or a case or a request of client_test.py failed, which
+    quotes the first CLIENT_FAILURES_QUOTED of its FAIL lines and names the file, and what restart_pi(),
+    shared_password_given_back() and wait_for_workspace() raise."""
+    commit = testloop.status(host).get("commit")
+    restart_pi(host, who, commit, False)
+    folder = tempfile.mkdtemp(prefix=FOLDER_PREFIX_FORMAT % CLIENT_STEP)
+    output = os.path.join(folder, CLIENT_OUTPUT_FILE)
+    try:
+        note("the admin password of %s is removed" % host)
+        testloop.request(host, REMOVE_PASSWORD_ROUTE, b"", "POST")
+        code = testloop.claim_code(host)
+        note("client_test.py runs against %s" % host)
+        started = time.monotonic()
+        with lease_kept(host, who):
+            failures = run_client_test(host, code, output)
+        took_seconds = time.monotonic() - started
+    except testloop.TestLoopError as failure:
+        raise CheckFailed("%s; %s" % (failure, shared_password_restored(host, who))) from failure
+    except Exception:
+        # A fault of the check itself still leaves the Pi with the shared password.
+        shared_password_restored(host, who)
+        raise
+    note("the shared password goes back onto %s" % host)
+    given_back = shared_password_given_back(host, who)
+    wait_for_workspace(host, who)
+    if failures:
+        quoted = "; ".join(client_lines(output, CLIENT_FAILED_PREFIX)[:CLIENT_FAILURES_QUOTED])
+        raise CheckFailed("client_test.py counted %d failure(s): %s; its output is in %s; %s"
+                          % (failures, quoted, output, given_back))
+    held = len(client_lines(output, CLIENT_HELD_PREFIX))
+    shutil.rmtree(folder)
+    return "client_test.py held %d lines, its cases and %d requests, in %d s; %s" % (
+        held, CLIENT_REQUESTS, took_seconds, given_back)
+
+
 def keys_to_utcp():
     """The keys, as USB HID usages in the order they are pressed, that give the focus to the Administration panel's
     switch UTCP from the F12 menu shown alone with no entry lit: the Downs to its entry Administration...
@@ -2510,6 +4298,200 @@ def check_utcp(host, who):
             "answered again with UTCP on" % systems)
 
 
+def ethernet_connected(text):
+    """Whether TEXT, the bytes of previous.cfg, has the NeXT's Ethernet connected: True where its one switch line
+    (ETHERNET_LINE) says ETHERNET_ON in any case, as Previous reads it, and False for any other value. Raises CheckFailed
+    where TEXT has no such line or more than one, as the check could then not turn it."""
+    values = ETHERNET_LINE.findall(text)
+    if len(values) != 1:
+        raise CheckFailed("previous.cfg has %d lines %s rather than one" % (len(values), ETHERNET_KEY))
+    return values[0][1].decode("ascii").upper() == ETHERNET_ON
+
+
+def with_ethernet(text, connected):
+    """TEXT, the bytes of previous.cfg with one switch line (ethernet_connected()), with that line saying ETHERNET_ON
+    where CONNECTED and ETHERNET_OFF where not, and every other byte as it stood."""
+    ethernet_connected(text)
+    value = (ETHERNET_ON if connected else ETHERNET_OFF).encode("ascii")
+    return ETHERNET_LINE.sub(lambda line: line.group(1) + value, text, count=1)
+
+
+def terminal_offered(host):
+    """What HOST's status says of the Terminal (TERMINAL_CAPABILITY in CAPABILITIES_MEMBER): True or False, and None
+    where it says nothing."""
+    return testloop.status(host).get(CAPABILITIES_MEMBER, {}).get(TERMINAL_CAPABILITY)
+
+
+def terminal_opened(host, origin=None, cookie=None):
+    """A Terminal on HOST's admin (terminal_client.open_session()) with the session COOKIE, a Cookie header, the
+    lease's session (testloop.session()) where None, and ORIGIN, the admin's own page where None, within
+    TERMINAL_OPEN_SECONDS. Raises what open_session() raises."""
+    address, port = testloop.answering_address(host)
+    page = origin or "http://" + testloop.answering(host)
+    return terminal_client.open_session(address, port, cookie or testloop.session(host), page, TERMINAL_OPEN_SECONDS)
+
+
+def terminal_refusal(host, origin=None):
+    """The reason HOST's admin refuses a Terminal opened from ORIGIN with (terminal_opened()); None where it accepts
+    one, which is then closed at once."""
+    try:
+        terminal_opened(host, origin).close()
+    except testloop.Refused as refused:
+        return refused.reason
+    return None
+
+
+def refusal_text(reason):
+    """REASON, what terminal_refusal() returned, as a check's message names it: `accepted` for None, else `refused with`
+    and the reason."""
+    return "accepted" if reason is None else "refused with %s" % reason
+
+
+def wait_for_log_count(host, line, count, seconds):
+    """Waits until the log of HOST since its start (testloop.log_since_start()) holds LINE more than COUNT times, asking
+    every testloop.STATUS_POLL_SECONDS. Raises CheckFailed after SECONDS."""
+    deadline = time.monotonic() + seconds
+    while testloop.log_since_start(host).count(line) <= count:
+        if time.monotonic() >= deadline:
+            raise CheckFailed("the log logged no new %r within %d s" % (line, seconds))
+        time.sleep(testloop.STATUS_POLL_SECONDS)
+
+
+def no_terminal(host):
+    """Checks that HOST's admin, with the NeXT's Ethernet off and so no SLiRP, offers no Terminal: its status says
+    False, and a Terminal from its own page is refused with REASON_NOT_FOUND. Returns a clause saying so, and raises
+    CheckFailed where either does not hold."""
+    offered = terminal_offered(host)
+    if offered is not False:
+        raise CheckFailed("without Ethernet the status says %s %r rather than False" % (TERMINAL_CAPABILITY, offered))
+    reason = terminal_refusal(host)
+    if reason != REASON_NOT_FOUND:
+        raise CheckFailed("without Ethernet a Terminal was %s rather than refused with %s"
+                          % (refusal_text(reason), REASON_NOT_FOUND))
+    return "without Ethernet the admin offered no Terminal and refused one with %s" % REASON_NOT_FOUND
+
+
+def terminal_held(host):
+    """Checks HOST's Terminal with the NeXT's Ethernet on, so SLiRP runs. The status has to say True, and a Terminal from
+    FOREIGN_ORIGIN has to be refused with REASON_ANOTHER_ORIGIN. One from the admin's own page signs in as
+    TERMINAL_LOGIN at TERMINAL_ROWS by TERMINAL_COLUMNS and has to reach csh's prompt (TERMINAL_PROMPT_END) within
+    TERMINAL_LOGIN_SECONDS. While it is open, a second one has to be refused with REASON_TOO_MANY_STREAMS. The shell has
+    to run TERMINAL_ECHO_COMMAND with a random token, `stty size` has to report the size, and again after a resize to
+    TERMINAL_RESIZED_ROWS by TERMINAL_RESIZED_COLUMNS. `logout` has to close the Terminal with TERMINAL_CLOSE_GOING_AWAY,
+    and the admin has to log TERMINAL_ENDED_LINE once more than before. The session is closed from this side in any case.
+    Returns a clause saying what held, and raises CheckFailed or terminal_client.TerminalFault where a step does not."""
+    offered = terminal_offered(host)
+    if offered is not True:
+        raise CheckFailed("with Ethernet the status says %s %r rather than True" % (TERMINAL_CAPABILITY, offered))
+    reason = terminal_refusal(host, FOREIGN_ORIGIN)
+    if reason != REASON_ANOTHER_ORIGIN:
+        raise CheckFailed("a Terminal from %s was %s rather than refused with %s"
+                          % (FOREIGN_ORIGIN, refusal_text(reason), REASON_ANOTHER_ORIGIN))
+    ended = TERMINAL_ENDED_LINE % TERMINAL_CLOSE_GOING_AWAY
+    session = terminal_opened(host)
+    try:
+        session.greet(TERMINAL_LOGIN, TERMINAL_ROWS, TERMINAL_COLUMNS)
+        session.wait_for(TERMINAL_PROMPT_END, TERMINAL_LOGIN_SECONDS)
+        reason = terminal_refusal(host)
+        if reason != REASON_TOO_MANY_STREAMS:
+            raise CheckFailed("a second Terminal was %s rather than refused with %s"
+                              % (refusal_text(reason), REASON_TOO_MANY_STREAMS))
+        token = secrets.token_hex(TERMINAL_TOKEN_BYTES).encode("ascii")
+        session.keys(TERMINAL_ECHO_COMMAND % token)
+        session.wait_for(TERMINAL_ECHO_ANSWER % token, TERMINAL_ANSWER_SECONDS)
+        session.keys(TERMINAL_SIZE_COMMAND)
+        session.wait_for(TERMINAL_SIZE_ANSWER % (TERMINAL_ROWS, TERMINAL_COLUMNS), TERMINAL_ANSWER_SECONDS)
+        session.resize(TERMINAL_RESIZED_ROWS, TERMINAL_RESIZED_COLUMNS)
+        session.keys(TERMINAL_SIZE_COMMAND)
+        session.wait_for(TERMINAL_SIZE_ANSWER % (TERMINAL_RESIZED_ROWS, TERMINAL_RESIZED_COLUMNS),
+                         TERMINAL_ANSWER_SECONDS)
+        logged = testloop.log_since_start(host).count(ended)
+        session.keys(TERMINAL_LOGOUT)
+        code = session.wait_for_close(TERMINAL_CLOSE_SECONDS)
+    finally:
+        session.close()
+    if code != TERMINAL_CLOSE_GOING_AWAY:
+        raise CheckFailed("logout closed the Terminal with %d rather than %d" % (code, TERMINAL_CLOSE_GOING_AWAY))
+    wait_for_log_count(host, ended, logged, TERMINAL_LOG_SECONDS)
+    return ("with Ethernet the admin refused another page's Terminal and a second one, signed in as %s, ran a command, "
+            "reported %dx%d and %dx%d after the resize, and closed with %d on logout"
+            % (TERMINAL_LOGIN, TERMINAL_ROWS, TERMINAL_COLUMNS, TERMINAL_RESIZED_ROWS, TERMINAL_RESIZED_COLUMNS,
+               TERMINAL_CLOSE_GOING_AWAY))
+
+
+def terminal_signed_out(host):
+    """Checks that a sign-out ends the Terminal its session opened. A session of its own (testloop.another_session()),
+    so that the lease's stays signed in, opens a Terminal that signs in as TERMINAL_LOGIN up to csh's prompt
+    (TERMINAL_PROMPT_END). Once the admin has answered that session's sign-out (testloop.sign_out()), the Terminal has
+    to close with TERMINAL_CLOSE_POLICY within TERMINAL_SIGN_OUT_SECONDS. The session is closed from this side in any
+    case. Returns a clause saying how long the close took, and raises CheckFailed or terminal_client.TerminalFault
+    where a step does not hold."""
+    cookie = testloop.another_session(host)
+    session = terminal_opened(host, cookie=cookie)
+    try:
+        session.greet(TERMINAL_LOGIN, TERMINAL_ROWS, TERMINAL_COLUMNS)
+        session.wait_for(TERMINAL_PROMPT_END, TERMINAL_LOGIN_SECONDS)
+        testloop.sign_out(host, cookie)
+        signed_out = time.monotonic()
+        try:
+            code = session.wait_for_close(TERMINAL_SIGN_OUT_SECONDS)
+        except testloop.NoAnswer as failure:
+            raise CheckFailed("the Terminal stayed open for %d s after its session signed out (%s)"
+                              % (TERMINAL_SIGN_OUT_SECONDS, failure)) from failure
+        took = time.monotonic() - signed_out
+    finally:
+        session.close()
+    if code != TERMINAL_CLOSE_POLICY:
+        raise CheckFailed("signing out closed the Terminal with %d rather than %d" % (code, TERMINAL_CLOSE_POLICY))
+    return "signing out closed its Terminal with %d after %.2f s" % (TERMINAL_CLOSE_POLICY, took)
+
+
+def terminal_state(host, connected):
+    """Checks HOST's Terminal as previous.cfg's Ethernet switch, CONNECTED, makes it: terminal_held() and then
+    terminal_signed_out() where on, no_terminal() where off. Returns their clauses."""
+    if not connected:
+        return no_terminal(host)
+    return "%s; %s" % (terminal_held(host), terminal_signed_out(host))
+
+
+def config_started(host, who, commit, config):
+    """Starts HOST with CONFIG, the bytes of previous.cfg, for WHO's lease. NeXTSTEP is shut down from its Power panel
+    where the Workspace shows (power_off()), since the emulator reads previous.cfg only at the Pi's start. CONFIG is then
+    written (EMULATOR_CONFIG_ROUTE), and the Pi restarted into COMMIT (testloop.restart()) until the Workspace shows
+    (wait_for_workspace())."""
+    if workspace_shown(testloop.system_state(host)):
+        power_off(host, who)
+    testloop.request(host, EMULATOR_CONFIG_ROUTE, config, "POST", repeatable=True)
+    extend_lease(host, who)
+    testloop.restart(host, commit)
+    wait_for_workspace(host, who)
+
+
+def check_terminal(host, who):
+    """The admin's Terminal, a Telnet session to the NeXT over SLiRP (GET terminal_client.TERMINAL_PATH), checked with
+    the NeXT's Ethernet as previous.cfg has it and then with the switch turned the other way (with_ethernet()). With it
+    on, the Terminal has to sign in and work (terminal_held()) and end with its session's sign-out
+    (terminal_signed_out()); with it off, the admin must offer none (no_terminal()).
+    previous.cfg is put back afterwards and the Pi started with it (config_started()), also where a step failed, and
+    read back. The NeXT has to show its Workspace at the start.
+
+    Raises CheckFailed where a step does not hold or previous.cfg reads back otherwise, and what the steps raise."""
+    commit = testloop.status(host).get("commit")
+    wait_for_workspace(host, who)
+    original = testloop.request(host, EMULATOR_CONFIG_ROUTE)
+    connected = ethernet_connected(original)
+    clauses = [terminal_state(host, connected)]
+    try:
+        config_started(host, who, commit, with_ethernet(original, not connected))
+        clauses.append(terminal_state(host, not connected))
+    finally:
+        note("previous.cfg of %s goes back" % host)
+        config_started(host, who, commit, original)
+        if testloop.request(host, EMULATOR_CONFIG_ROUTE) != original:
+            raise CheckFailed("previous.cfg reads back otherwise than before the check")
+    return "; ".join(clauses)
+
+
 def boost_value(text):
     """The value of the one boost line (BOOST_LINE) in TEXT, the bytes of config.txt as text: SETTING_ON or
     SETTING_OFF. Raises CheckFailed where TEXT has none or more than one, as the switch then turns nothing."""
@@ -2544,15 +4526,13 @@ def turn_arm_boost(host):
     line (WriteArmBoost() in interface/f12/front/menu_front.cpp).
 
     The NeXT has to run in NeXTSTEP with no dialog of Previous's and no menu showing (require_nextstep_without_menu()).
-    The menu is opened alone (open_menu_alone()), the Downs to its entry Machine... (testloop.downs_to(),
-    testloop.ENTRY_MACHINE) and Return open the panel with the focus on its first control, Shift-Tab takes the focus
+    The menu is opened alone (open_menu_alone()), the keys to its entry Machine... (testloop.keys_to_open(),
+    testloop.ENTRY_MACHINE) open the panel with the focus on its first control, Shift-Tab takes the focus
     back to its last one, which is the switch, as Tab wraps at either end and the switch ends the panel's last group
     (kRunning in interface/f12/menu_structure.cpp), and Space turns it. F12 closes the menu (close_menu())."""
     require_nextstep_without_menu(host)
     open_menu_alone(host)
-    press_keys(host, [testloop.USAGE_DOWN] * testloop.downs_to(testloop.ENTRY_MACHINE) + [testloop.USAGE_RETURN])
-    testloop.key_with_shift(host, testloop.USAGE_TAB)
-    testloop.key(host, testloop.USAGE_SPACE)
+    press_keys(host, testloop.keys_to_open(testloop.ENTRY_MACHINE) + [SHIFT_TAB, testloop.USAGE_SPACE])
     close_menu(host)
 
 
@@ -2848,18 +4828,9 @@ def software_restored(host, listing, config, downloaded):
     else:
         clauses.append("the catalog differs: %s" % difference if difference else "the catalog is as it was")
         same = same and not difference
-    try:
-        if testloop.request(host, EMULATOR_CONFIG_ROUTE) != config:
-            testloop.request(host, EMULATOR_CONFIG_ROUTE, config, "POST", repeatable=True)
-            written_back = testloop.request(host, EMULATOR_CONFIG_ROUTE) == config
-            clauses.append("previous.cfg was written back%s" % ("" if written_back else " and still differs"))
-            same = same and written_back
-        else:
-            clauses.append("previous.cfg is as it was")
-    except testloop.TestLoopError as failure:
-        clauses.append("previous.cfg could not be compared or written back: %s" % failure)
-        same = False
-    return clauses, same
+    clause, written_back = file_put_back(host, EMULATOR_CONFIG_ROUTE, config, EMULATOR_CONFIG_NAME)
+    clauses.append(clause)
+    return clauses, same and written_back
 
 
 def downloaded_disc(host, who, listing, fields):
@@ -3185,6 +5156,294 @@ def check_system_fetch(host, who):
     return text
 
 
+def disks_shown(tree):
+    """The entries of the File Viewer's TREE, an answer of FILES_ROUTE, inside DISKS_TREE_PATH at any depth, as a dict:
+    each entry's path with the bytes it takes on the card, None for a folder. The tree shows every known system's disk
+    and every copy in the folder of copies, so two of these show a disk or a copy that came, went or changed its size."""
+    shown = {}
+
+    def walk(node):
+        """Adds NODE, a part of TREE, and everything inside it to SHOWN."""
+        if isinstance(node, dict):
+            path = node.get(PATH_MEMBER)
+            if isinstance(path, str) and path.startswith(DISKS_TREE_PATH + "/"):
+                shown[path] = node.get(BYTES_MEMBER)
+            children = node.values()
+        elif isinstance(node, list):
+            children = node
+        else:
+            return
+        for child in children:
+            walk(child)
+
+    walk(tree)
+    return shown
+
+
+def disks_on(host):
+    """The disks and copies HOST's File Viewer shows (disks_shown())."""
+    return disks_shown(json.loads(testloop.request(host, FILES_ROUTE)))
+
+
+def backups_since(before, after):
+    """The file names of the copies AFTER shows in BACKUPS_TREE_PATH that BEFORE does not, both of disks_shown(), in
+    alphabetical order."""
+    prefix = BACKUPS_TREE_PATH + "/"
+    return sorted(path[len(prefix):] for path in set(after) - set(before)
+                  if path.startswith(prefix) and after[path] is not None)
+
+
+def disks_difference(before, after):
+    """What differs between BEFORE and AFTER, both of disks_shown(), as a clause: the paths that came, went or changed
+    their size; empty where the two are the same."""
+    parts = []
+    for clause, paths in (("came", sorted(set(after) - set(before))), ("went", sorted(set(before) - set(after))),
+                          ("changed", sorted(path for path in set(before) & set(after)
+                                             if before[path] != after[path]))):
+        if paths:
+            parts.append("%s %s" % (clause, ", ".join(paths)))
+    return "; ".join(parts)
+
+
+def copy_outcome(progress, job, identifier):
+    """The record PROGRESS, of an answer of SETUP_ROUTE, once it says the copy JOB (BACKUP_JOB or RESTORE_JOB) of the
+    system IDENTIFIER ended; None while it runs, and where PROGRESS is no such copy."""
+    if (not isinstance(progress, dict) or progress.get(DO_MEMBER) != job
+            or progress.get(SYSTEM_MEMBER) != identifier or job_running(progress)):
+        return None
+    return progress
+
+
+def wait_for_copy(host, who, job, identifier):
+    """Waits for the copy JOB of the system IDENTIFIER on HOST to end, asking SETUP_ROUTE every testloop.POLL_SECONDS
+    for at most COPY_WAIT_SECONDS and keeping WHO's lease meanwhile (lease_kept()), and returns its record
+    (copy_outcome()) and the seconds it took. Raises CheckFailed where it has not ended by then."""
+    started = time.monotonic()
+    with lease_kept(host, who):
+        while True:
+            progress = setup_state(host).get(PROGRESS_MEMBER)
+            outcome = copy_outcome(progress, job, identifier)
+            now = time.monotonic()
+            if outcome is not None:
+                return outcome, now - started
+            if now - started >= COPY_WAIT_SECONDS:
+                raise CheckFailed("the %s of %s did not end within %d s: %s" % (job, identifier, COPY_WAIT_SECONDS,
+                                                                               progress))
+            time.sleep(testloop.POLL_SECONDS)
+
+
+def copy_asked(host, route, body, job):
+    """Asks HOST for the copy JOB through ROUTE (BACKUP_ROUTE or RESTORE_ROUTE) with BODY, a dict, once. Raises
+    CheckFailed where the admin does not answer SETUP_ASKED."""
+    asked = post_json(host, route, body)
+    if asked.get(REASON_MEMBER) != SETUP_ASKED:
+        raise CheckFailed("the %s answered %s rather than %s" % (job, asked.get(REASON_MEMBER), SETUP_ASKED))
+
+
+def copied(host, who, route, body, job, identifier):
+    """Has HOST make the copy JOB of the system IDENTIFIER through ROUTE with BODY (copy_asked()) and waits for it
+    (wait_for_copy()), and returns the seconds it took. Raises CheckFailed where it does not end ok."""
+    copy_asked(host, route, body, job)
+    record, seconds = wait_for_copy(host, who, job, identifier)
+    if record.get(OK_MEMBER) is not True:
+        raise CheckFailed("the %s of %s ended after %.1f s with %s" % (job, identifier, seconds,
+                                                                     record.get(FAILED_MEMBER)))
+    return seconds
+
+
+def card_held(host):
+    """Has HOST's emulator core hold the card for CARD_HOLD_MS (CARD_HOLD_ROUTE), asking again after
+    CARD_HOLD_PENDING_SECONDS while the route refuses with REASON_CARD_HOLD_PENDING, CARD_HOLD_TRIES times in all.
+    Raises CheckFailed where no hold was taken."""
+    path = "%s?%s" % (CARD_HOLD_ROUTE, urllib.parse.urlencode({CARD_HOLD_MS_KEY: CARD_HOLD_MS}))
+    for _ in range(CARD_HOLD_TRIES):
+        try:
+            testloop.request(host, path, b"", "POST")
+            return
+        except testloop.Refused as refused:
+            if refused.reason != REASON_CARD_HOLD_PENDING:
+                raise
+        time.sleep(CARD_HOLD_PENDING_SECONDS)
+    raise CheckFailed("the emulator's core took no hold of the card in %d tries" % CARD_HOLD_TRIES)
+
+
+def held_restore_refused(host, who, identifier, backup):
+    """Restores the copy BACKUP over the test disk of the system IDENTIFIER on HOST and puts that disk into the NeXT's
+    first drive while the copy runs, and returns a clause that names how the restore ended.
+
+    The restore is asked for (copy_asked()), and the emulator's core then holds the card (card_held()), so the copy
+    cannot move on while the disk route is asked to boot the disk (BOOT_DISK_ROUTE), which has to answer DISK_BOOTING.
+    The setup then has to say the restore still runs, so the drive's request reached the emulator before the copy's
+    last step. The restore has to end with REASON_MACHINE_IS_RUNNING, and the Pi's log since its start has to hold one
+    PLACE_HELD_LINE more than before. Raises CheckFailed where one of these does not hold."""
+    lines_before = testloop.log_since_start(host).count(PLACE_HELD_LINE)
+    copy_asked(host, RESTORE_ROUTE, {SYSTEM_MEMBER: identifier, BACKUP_MEMBER: backup}, RESTORE_JOB)
+    card_held(host)
+    booted = post_json(host, BOOT_DISK_ROUTE, {DISK_MEMBER: identifier})
+    if booted.get(REASON_MEMBER) != DISK_BOOTING:
+        raise CheckFailed("the disk route answered %s rather than %s for %s"
+                          % (booted.get(REASON_MEMBER), DISK_BOOTING, identifier))
+    progress = setup_state(host).get(PROGRESS_MEMBER)
+    if not (job_running(progress) and progress.get(DO_MEMBER) == RESTORE_JOB):
+        raise CheckFailed("the disk went into the drive only once the restore had ended: %s" % progress)
+    record, seconds = wait_for_copy(host, who, RESTORE_JOB, identifier)
+    failed = record.get(FAILED_MEMBER)
+    reason = failed.get(FAILED_REASON_MEMBER) if isinstance(failed, dict) else None
+    if record.get(OK_MEMBER) is not False or reason != REASON_MACHINE_IS_RUNNING:
+        raise CheckFailed("the restore of %s with its disk in a drive ended with ok %s and %s rather than %s"
+                          % (identifier, record.get(OK_MEMBER), failed, REASON_MACHINE_IS_RUNNING))
+    lines_after = testloop.log_since_start(host).count(PLACE_HELD_LINE)
+    if lines_after <= lines_before:
+        raise CheckFailed("the restore of %s failed with %s, but the log holds no new line %r"
+                          % (identifier, reason, PLACE_HELD_LINE.strip()))
+    return "a restore with the disk put into a drive during it ended after %.1f s with %s, and the log says the copy " \
+           "was not put in place" % (seconds, reason)
+
+
+def copy_stopped(host, who):
+    """Waits for a job that still runs on HOST to end, asking SETUP_ROUTE every testloop.POLL_SECONDS for at most
+    COPY_WAIT_SECONDS and keeping WHO's lease meanwhile (lease_kept()), and says whether none runs any more. A copy
+    that runs writes its file until it ends, so one removed before that comes back."""
+    deadline = time.monotonic() + COPY_WAIT_SECONDS
+    with lease_kept(host, who):
+        while job_running(setup_state(host).get(PROGRESS_MEMBER)):
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(testloop.POLL_SECONDS)
+    return True
+
+
+def backup_removed(host, name):
+    """Deletes the copy NAME from HOST's folder of copies (REMOVE_BACKUP_ROUTE) and says how that went, as a clause, and
+    whether it went. A refusal with REASON_NO_BACKUP counts as removed, as a removal sent again after its answer was
+    lost finds the copy gone; the comparison of the disks afterwards decides."""
+    query = urllib.parse.urlencode({REMOVE_BACKUP_NAME_KEY: name})
+    try:
+        try:
+            testloop.request(host, "%s?%s" % (REMOVE_BACKUP_ROUTE, query), b"", "POST", repeatable=True)
+        except testloop.Refused as refused:
+            if refused.reason != REASON_NO_BACKUP:
+                raise
+    except testloop.TestLoopError as failure:
+        return "the copy %s could not be removed: %s" % (name, failure), False
+    return "the copy %s was removed" % name, True
+
+
+def held_restore_undone(host, who, identifier, shown, config, commit):
+    """Puts HOST back as the held-restore check found it, for WHO's lease, and says how that went, as a list of
+    clauses, and whether everything is as it was.
+
+    IDENTIFIER is the system whose name the test disk took, SHOWN the disks and copies from before (disks_on()), CONFIG
+    the bytes of EMULATOR_CONFIG_ROUTE from before, and COMMIT the kernel HOST runs. A copy that still runs is waited
+    for first (copy_stopped()), and a request of the admin's that waits for the emulator (requests_taken()), as its
+    tick writes previous.cfg. Where previous.cfg differs from CONFIG, as once the test disk went into a drive, NeXTSTEP
+    is shut down from its Power panel where the Workspace shows (power_off()), previous.cfg written back and the Pi
+    restarted into COMMIT (testloop.restart()), which takes the disk out of the drive, and the NeXT has to show its
+    Workspace. Every copy that came since SHOWN is then deleted (backup_removed()), and the test disk
+    (system_removed()). previous.cfg has to be CONFIG byte for byte, and the disks and copies have to be SHOWN."""
+    clauses = []
+    same = True
+    try:
+        if not copy_stopped(host, who):
+            clauses.append("a copy still runs after %d s" % COPY_WAIT_SECONDS)
+            same = False
+        requests_taken(host, who)
+        if testloop.request(host, EMULATOR_CONFIG_ROUTE) != config:
+            state = testloop.system_state(host)
+            if workspace_shown(state):
+                power_off(host, who)
+                clauses.append("NeXTSTEP was shut down")
+            elif testloop.next_running(state):
+                clauses.append("the NeXT ran without its Workspace and stopped with the Pi's restart")
+            testloop.request(host, EMULATOR_CONFIG_ROUTE, config, "POST", repeatable=True)
+            extend_lease(host, who)
+            testloop.restart(host, commit)
+            wait_for_workspace(host, who)
+            clauses.append("previous.cfg was written back and the Pi restarted to its Workspace")
+    except testloop.TestLoopError as failure:
+        clauses.append("previous.cfg could not be put back: %s" % failure)
+        same = False
+    try:
+        backups = backups_since(shown, disks_on(host))
+    except testloop.TestLoopError as failure:
+        clauses.append("the copies could not be listed: %s" % failure)
+        backups = []
+        same = False
+    for name in backups:
+        clause, removed = backup_removed(host, name)
+        clauses.append(clause)
+        same = same and removed
+    clause, removed = system_removed(host, identifier)
+    clauses.append(clause)
+    same = same and removed
+    try:
+        written_back = testloop.request(host, EMULATOR_CONFIG_ROUTE) == config
+        difference = disks_difference(shown, disks_on(host))
+    except testloop.TestLoopError as failure:
+        clauses.append("previous.cfg and the disks could not be read back: %s" % failure)
+        return clauses, False
+    clauses.append("previous.cfg is as it was byte for byte" if written_back else "previous.cfg still differs")
+    clauses.append("the disks and copies differ: %s" % difference if difference else "the disks and copies are as "
+                   "they were")
+    return clauses, same and written_back and not difference
+
+
+def check_held_restore(host, who):
+    """A restore never puts its copy over a disk that a drive took while the copy ran, and the Pi is as it was
+    afterwards.
+
+    The check waits for the Workspace (wait_for_workspace()), and changes nothing where a job runs or every system's
+    disk is on the card. It keeps previous.cfg (EMULATOR_CONFIG_ROUTE) and the disks and copies the File Viewer shows
+    (disks_on()), and writes a test disk under the name of the smallest system not on the card (MAKE_DISK_ROUTE,
+    system_to_fetch()), so it never copies over one of the owner's disks. A backup of that disk and a restore of the
+    backup over it have to end ok (copied()). A second restore then has the disk put into a drive while it runs, and
+    has to fail (held_restore_refused()). Then the drive, previous.cfg, the copy and the test disk are put back
+    (held_restore_undone()), and the NeXT has to show its Workspace. The line names both copies, both restores and the
+    clean-up.
+
+    Where a step fails, the Pi's state and log are kept as the failure left them (saved_evidence()), the Pi is put back
+    the same way, and the failure is raised as EvidenceKept, naming where they are; run_check() brings the NeXT back to
+    its Workspace. An error of any other kind is raised as it is once the Pi is put back."""
+    wait_for_workspace(host, who)
+    setup = setup_state(host)
+    if job_running(setup.get(PROGRESS_MEMBER)):
+        raise CheckFailed("a job runs already: %s; nothing changed" % setup[PROGRESS_MEMBER])
+    system = system_to_fetch(setup[SYSTEMS_MEMBER])
+    if system is None:
+        raise CheckFailed("every system's disk is on the card, so no test disk can take a system's name; nothing "
+                          "changed")
+    identifier = system[IDENTIFIER_MEMBER]
+    config = testloop.request(host, EMULATOR_CONFIG_ROUTE)
+    commit = testloop.status(host).get("commit")
+    shown = disks_on(host)
+    try:
+        note("%s writes a test disk as %s" % (host, identifier))
+        testloop.request(host, "%s?%s" % (MAKE_DISK_ROUTE, urllib.parse.urlencode({MAKE_DISK_NAME_KEY: identifier})),
+                         b"", "POST", timeout=MAKE_DISK_SECONDS, answer_seconds=MAKE_DISK_SECONDS)
+        backup_seconds = copied(host, who, BACKUP_ROUTE, {SYSTEM_MEMBER: identifier}, BACKUP_JOB, identifier)
+        backups = backups_since(shown, disks_on(host))
+        if len(backups) != 1:
+            raise CheckFailed("the backup of %s ended ok, but the folder of copies shows %s new" % (identifier, backups))
+        restore_seconds = copied(host, who, RESTORE_ROUTE, {SYSTEM_MEMBER: identifier, BACKUP_MEMBER: backups[0]},
+                                 RESTORE_JOB, identifier)
+        held = held_restore_refused(host, who, identifier, backups[0])
+    except testloop.TestLoopError as failure:
+        evidence = saved_evidence(host, HELD_RESTORE_STEP)
+        restored = held_restore_undone(host, who, identifier, shown, config, commit)[0]
+        raise EvidenceKept("%s; %s; %s" % (failure, evidence, "; ".join(restored))) from failure
+    except Exception:
+        # A fault of the check itself still leaves the Pi without the test disk, its copy and the drive it took.
+        held_restore_undone(host, who, identifier, shown, config, commit)
+        raise
+    clauses, same = held_restore_undone(host, who, identifier, shown, config, commit)
+    wait_for_workspace(host, who)
+    text = "test disk %s backed up as %s in %.1f s and restored in %.1f s; %s; %s; the NeXT shows its Workspace" % (
+        identifier, backups[0], backup_seconds, restore_seconds, held, "; ".join(clauses))
+    if not same:
+        raise CheckFailed("not everything is as it was: %s" % text)
+    return text
+
+
 def wait_for_network_lines(host):
     """Waits until HOST's log since its start (testloop.log_since_start()) holds the line that says the Pi answers to
     its name (NAME_LINE_PATTERN) and the line that says its clock is set from NTP (CLOCK_LINE_MARK), asking every
@@ -3423,14 +5682,17 @@ def run_check(host, who, name):
 
 # The checks that need only the Pi, by their name on the command line.
 CHECKS = {"network": check_network, "cores": check_cores, "menu": check_menu, "tone": check_tone,
-          "admin-password": check_admin_password, "drag": check_drag, "load": check_load, "window": check_window,
-          "scheduler": check_scheduler}
+          "admin-password": check_admin_password, "menu-keys": check_menu_keys, "drag": check_drag,
+          "load": check_load, "window": check_window, "card-hold": check_card_hold,
+          "listed-files": check_listed_files, "machine-roms": check_machine_roms, "scheduler": check_scheduler}
 # The checks that need the session as well, by their name on the command line: they shut NeXTSTEP down and start the
 # NeXT, extend the lease between their steps and while they wait, and bring the NeXT back to its Workspace for it
 # where they fail (run_check()).
 SESSION_CHECKS = {"restart": check_restart, "address": check_address, "utcp": check_utcp, "wifi": check_wifi,
-                  "arm-boost": check_arm_boost, "software-download": check_software_download,
-                  "system-fetch": check_system_fetch}
+                  "arm-boost": check_arm_boost, "terminal": check_terminal, "software-download": check_software_download,
+                  "system-fetch": check_system_fetch, "held-restore": check_held_restore,
+                  "admin-client": check_admin_client,
+                  "kiosk-stop": check_kiosk_stop, "poweroff": check_poweroff, "start-guard": check_start_guard}
 
 
 def chosen_checks(names):

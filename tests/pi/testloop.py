@@ -105,6 +105,7 @@ USAGE_A = 0x04  # the letter A, which usages.h does not name, as the kernel does
 USAGE_DOWN = 0x51  # the down arrow: the F12 menu's next entry, and a list's next row
 USAGE_UP = 0x52  # the up arrow: the F12 menu's entry before, and a list's row before
 USAGE_RIGHT = 0x4F  # the right arrow: the next of a choice's options
+USAGE_LEFT = 0x50  # the left arrow: the option before of a choice's options
 USAGE_TAB = 0x2B  # the F12 menu's next control
 USAGE_SPACE = 0x2C  # the F12 menu's press of the control or button with the focus
 USAGE_DELETE = 0x4C  # the forward Delete key, which empties the F12 menu's entry with the focus
@@ -130,18 +131,39 @@ SYMBOL_KEYS = (("-", "_", 0x2D), ("=", "+", 0x2E), ("[", "{", 0x2F), ("]", "}", 
                (";", ":", 0x33), ("'", '"', 0x34), ("`", "~", 0x35), (",", "<", 0x36), (".", ">", 0x37),
                ("/", "?", 0x38))
 
-# The F12 menu's entries the tests open, by their place from the top
-# (kEntries in interface/f12/menu_structure.cpp, which
-# test_the_entries_are_the_menus in testloop_test.py compares them with). A
-# menu opened with no entry lit lights Info at the first Down (downs_to()),
-# and Return opens the entry lit.
+# The F12 menu's entries, by their place from the top (kEntries in
+# interface/f12/menu_structure.cpp, which test_the_entries_are_the_menus in
+# testloop_test.py compares them with). A menu opened with no entry lit
+# lights Info at the first Down (downs_to()), and Return opens the entry lit
+# (keys_to_open()). ENTRY_COOLING shows only on a board with a fan connector
+# (fan_connector()), so the entries after it stand one row higher on any
+# other board.
+ENTRY_INFO = 0
 ENTRY_DISKS = 1
 ENTRY_MACHINE = 2
 ENTRY_STARTUP = 3
+ENTRY_DISPLAY = 4
 ENTRY_SOUND = 5
 ENTRY_NETWORK = 6
 ENTRY_ADMINISTRATION = 7
-ENTRY_RESTART_NEXT = 8
+ENTRY_COOLING = 8
+ENTRY_RESTART_NEXT = 9
+ENTRY_RESTART_PREVIOUSLY = 10
+ENTRY_POWER_OFF = 11
+ENTRY_HIDE = 12
+# The Ups that light ENTRY_COOLING in a menu opened with no entry lit on a
+# board with a fan connector: the first Up lights the last row, Hide, and the
+# next ones Power Off, Restart Previously, Restart NeXT and Cooling..., `5`
+# (MenuInput::MenuKey() in interface/f12/menu_input.cpp, kEntries in
+# interface/f12/menu_structure.cpp). On a board without one the same Ups light
+# Administration..., as Cooling... does not show there.
+UPS_TO_COOLING = 5
+# The models /api/status names that have a fan connector, exactly as it names
+# them: the Pi 5 and the Compute Module 5 (prvsly_fan_connector() in
+# boards/raspberry-pi/kernel/host_entry.cpp, ShownBoardName() in
+# boards/raspberry-pi/kernel/shown_board_name.hpp). The Pi 500 and the CM5
+# Lite have none, so a name is compared whole rather than by its start.
+FAN_CONNECTOR_MODELS = ("Raspberry Pi 5", "Raspberry Pi CM5")
 # The Tabs from the Administration panel's first control, Activate Web UI, to
 # its entry New Password, in the order Tab walks the panel's controls
 # (FocusableOf() in interface/f12/menu_input.cpp, kRemoteControl and
@@ -184,6 +206,10 @@ BOARDS = {
 BOARD_PREFIX = "pi"
 # The folder of the tree that every build writes into (/build/ in .gitignore).
 BUILD_FOLDER = "build"
+# The file the run command saves the Workspace's screenshot into where it is
+# given none: build/screen.ppm of the tree, whatever folder the run starts in,
+# so the screenshot never lands in the tree's root or beside the caller.
+SCREENSHOT_FILE = os.path.join(ROOT, BUILD_FOLDER, "screen.ppm")
 # How a test build is made, as a refusal of a kernel that is not one names it.
 TEST_BUILD_COMMAND = "make pi4|pi5 PRVSLY_TEST_API=1"
 
@@ -248,6 +274,20 @@ KERNEL_ROUTE = "/api/kernel"
 # Where a test build's admin answers the claim code its screen shows, without
 # a session (interface/admin-test/test_routes.hpp).
 CLAIM_CODE_ROUTE = "/api/test/claim-code"
+# The member of CLAIM_CODE_ROUTE's answer that holds the code, a text of
+# digits (kKeyCode in interface/admin-test/test_routes.cpp).
+CLAIM_CODE_MEMBER = "code"
+# The reason CLAIM_CODE_ROUTE gives while the screen shows no code
+# (kReasonNoClaimCode in interface/admin-test/test_routes.cpp).
+REASON_NO_CLAIM_CODE = "test.no-claim-code"
+# How long claim_code() waits for a code to show, in seconds: `5`. The admin
+# shows the code of a Pi without a password at its next look, once every
+# second (kClaimCodeLookSeconds in boards/raspberry-pi/admin/admin_task.hpp),
+# so a Pi that lost its password a moment ago shows one within a second.
+CLAIM_CODE_WAIT_SECONDS = 5
+# How often claim_code() asks again while no code shows, in seconds: `0.2`,
+# a fifth of the admin's look.
+CLAIM_CODE_POLL_SECONDS = 0.2
 # A test build's route for the card's firmware settings, config.txt: GET
 # answers the file, POST replaces it whole with its body, which the admin
 # takes only with the prefix line a kernel install needs
@@ -361,10 +401,17 @@ SESSION_COOKIE_FIELD = "Set-Cookie"
 # password and whether the request's session holds (SIGNED_IN_MEMBER), and
 # POST signs in with the password its body names. Neither needs a session.
 SESSION_ROUTE = "/api/session"
+# The admin's route that signs out (kPathSessionEnd in interface/admin-frame/frame.cpp): POST ends the session the
+# request carries (AccessRoutes::SignOut() in interface/admin-frame/access_routes.cpp), and every Terminal it opened.
+SESSION_END_ROUTE = "/api/session/end"
 # The member of GET SESSION_ROUTE's answer that says whether the session the
 # request carries holds, true or false (kKeySignedIn in
 # interface/admin-frame/access_routes.cpp).
 SIGNED_IN_MEMBER = "signed_in"
+# The member of GET SESSION_ROUTE's answer that says whether the machine has a
+# password, true or false, which the admin reads from the card at each request
+# (kKeyClaimed in interface/admin-frame/access_routes.cpp).
+CLAIMED_MEMBER = "claimed"
 # The admin's route that chooses the password (kPathPassword in
 # interface/admin-frame/frame.cpp): with the claim code on a machine without
 # one, and with a session on a machine that has one, which then ends every
@@ -377,6 +424,11 @@ REASON_PASSWORD_REQUIRED = "password.required"
 # The reason it gives a sign-in with another password than the machine's
 # (kReasonPasswordRefused there), which it counts against the source.
 REASON_PASSWORD_REFUSED = "password.refused"
+# The reason it gives every sign-in from a source that guessed wrong too often,
+# for the rest of the window it counts over (kReasonTooManyAttempts there and
+# kWrongWindowSeconds in interface/admin-access/attempts.hpp). It counts none of
+# them as another attempt.
+REASON_TOO_MANY_ATTEMPTS = "password.too-many-attempts"
 JSON_HEADERS = {"Content-Type": "application/json"}
 # Each host as the requests were given it, to the (address, port) it answers
 # at (answering_address()); empty at the start.
@@ -428,12 +480,13 @@ class NoAnswer(TestLoopError):
 
 
 class Refused(TestLoopError):
-    """A request the admin answered with an HTTP error. REASON is the name
-    the admin gives it (interface/admin-frame/reasons.hpp), None where the
-    body names none."""
+    """A request the admin answered with an HTTP error. STATUS is the
+    answer's status code, such as `404`. REASON is the name the admin gives
+    it (interface/admin-frame/reasons.hpp), None where the body names none."""
 
     def __init__(self, method, path, status, body):
         super().__init__("%s %s: %d %s" % (method, path, status, body))
+        self.status = status
         try:
             self.reason = json.loads(body).get("reason")
         except (ValueError, AttributeError):
@@ -861,8 +914,48 @@ def session(host):
     the admin refuses the password; it is not tried twice, since the admin
     locks a source out that guesses wrong too often."""
     if host not in SESSIONS:
-        SESSIONS[host] = sign_in(host, PASSWORDS.get(host) or admin_password())
+        SESSIONS[host] = another_session(host)
     return SESSIONS[host]
+
+
+def claimed(host):
+    """Whether HOST's admin has a password, as GET SESSION_ROUTE answers it in
+    CLAIMED_MEMBER without a session. The admin reads it from the card, so it
+    is false as soon as the password file is gone, before any restart."""
+    body, _ = exchange(host, SESSION_ROUTE)
+    return json.loads(body).get(CLAIMED_MEMBER) is True
+
+
+def claim_code(host):
+    """The claim code HOST's screen shows while its admin has no password, as
+    a test build answers it at CLAIM_CODE_ROUTE in CLAIM_CODE_MEMBER without a
+    session. Each start draws one, and a claim spends it until the next
+    start. The admin shows the code only at its next look, so while HOST
+    answers REASON_NO_CLAIM_CODE it is asked again every
+    CLAIM_CODE_POLL_SECONDS, up to CLAIM_CODE_WAIT_SECONDS from the call.
+    Raises Refused where HOST still shows none then, or refuses for another
+    reason."""
+    deadline = time.monotonic() + CLAIM_CODE_WAIT_SECONDS
+    while True:
+        try:
+            body, _ = exchange(host, CLAIM_CODE_ROUTE)
+            return json.loads(body)[CLAIM_CODE_MEMBER]
+        except Refused as refused:
+            if refused.reason != REASON_NO_CLAIM_CODE or time.monotonic() >= deadline:
+                raise
+        time.sleep(CLAIM_CODE_POLL_SECONDS)
+
+
+def another_session(host):
+    """A new session on HOST as a Cookie header, signed in with the password session() signs in with, and not kept in
+    SESSIONS, so that ending it leaves session() signed in. Raises Refused where the admin refuses the password."""
+    return sign_in(host, PASSWORDS.get(host) or admin_password())
+
+
+def sign_out(host, cookie):
+    """Ends the session COOKIE, a Cookie header, on HOST (SESSION_END_ROUTE). The request is sent once, since the
+    session it carries ends with it."""
+    exchange(host, SESSION_END_ROUTE, b"", "POST", repeatable=False, headers={"Cookie": cookie})
 
 
 def claim(host):
@@ -871,13 +964,10 @@ def claim(host):
 
     A Pi without a password takes one only with the claim code its screen
     shows. A test build answers that code at CLAIM_CODE_ROUTE, so the test
-    loop reads it there as somebody at the screen would."""
-    body, _ = exchange(host, SESSION_ROUTE)
-    if json.loads(body).get("claimed"):
+    loop reads it there as somebody at the screen would (claim_code())."""
+    if claimed(host):
         return False
-    code_body, _ = exchange(host, CLAIM_CODE_ROUTE)
-    code = json.loads(code_body)["code"]
-    password_body = json.dumps({"password": admin_password(), "code": code}).encode("utf-8")
+    password_body = json.dumps({"password": admin_password(), "code": claim_code(host)}).encode("utf-8")
     _, fields = exchange(host, PASSWORD_ROUTE, password_body, "POST", headers=JSON_HEADERS)
     keep_session(host, fields)
     return True
@@ -1014,12 +1104,35 @@ def wait_for_screen(host, name, seconds):
     raise TestLoopError("%s did not show %s within %d s" % (host, name, seconds))
 
 
-def downs_to(entry):
+def downs_to(entry, fan_connector=False):
     """The Down presses that light the F12 menu's entry ENTRY (ENTRY_DISKS
     and the like) in a menu opened with no entry lit (MenuInput::Open() in
-    interface/f12/menu_input.cpp): one more than its place, as the first
-    lights Info (MenuInput::MenuKey() there)."""
-    return entry + 1
+    interface/f12/menu_input.cpp): one more than its row, as the first
+    lights Info (MenuInput::MenuKey() there). FAN_CONNECTOR says whether the
+    board has a fan connector (fan_connector()), False by default as on the
+    desktop: without one ENTRY_COOLING does not show, so an entry after it
+    stands one row higher. Raises TestLoopError for ENTRY_COOLING without a
+    fan connector."""
+    if entry == ENTRY_COOLING and not fan_connector:
+        raise TestLoopError("the F12 menu shows no Cooling... without a fan connector")
+    return entry + 1 - (1 if entry > ENTRY_COOLING and not fan_connector else 0)
+
+
+def fan_connector(model):
+    """Whether the Pi called MODEL in /api/status has a fan connector, so its
+    F12 menu shows Cooling... (FAN_CONNECTOR_MODELS)."""
+    return model in FAN_CONNECTOR_MODELS
+
+
+def keys_to_open(entry, fan_connector=False):
+    """The keys, as USB HID usages in the order they are pressed, that open
+    the F12 menu's entry ENTRY (ENTRY_DISKS and the like) in a menu opened
+    with no entry lit: the Downs that light it (downs_to(), with
+    FAN_CONNECTOR, False by default) and Return, which opens a panel with the
+    focus on its first control (MenuInput::OpenLit() in
+    interface/f12/menu_input.cpp), asks the question of an entry that
+    restarts or powers off, and closes the menu for Hide."""
+    return [USAGE_DOWN] * downs_to(entry, fan_connector) + [USAGE_RETURN]
 
 
 def typed_keys(text):
@@ -1440,7 +1553,11 @@ def build_test_kernel(raspi):
 
 
 def save(path, data):
-    """Writes DATA to PATH."""
+    """Writes DATA to PATH, and first makes PATH's folder where it is missing,
+    such as build/ in a tree that was never built."""
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
     with open(path, "wb") as output:
         output.write(data)
 
@@ -1489,7 +1606,7 @@ def dimension_runs(state):
 def run_run(host, rest):
     """The run command: builds a test kernel for HOST's board, deploys it,
     waits for the Workspace and saves the screenshot into the file REST
-    names, or screen.ppm.
+    names, or SCREENSHOT_FILE.
 
     Once the kernel is built, the run writes its artifact for the coverage
     gate whether or not it gets through (evidence.record()): the scenarios it
@@ -1508,7 +1625,7 @@ def run_run(host, rest):
         passed.append(SCENARIO_WORKSPACE)
         if dimension_runs(system_state(host)):
             passed.append(SCENARIO_DIMENSION)
-        save(rest[0] if rest else "screen.ppm", ppm)
+        save(rest[0] if rest else SCREENSHOT_FILE, ppm)
     except BaseException:
         evidence.record(test, git, passed, False, built, ROOT)
         raise

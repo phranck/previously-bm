@@ -1,6 +1,6 @@
 /**
  * @file test_machine.hpp
- * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, a downloaded CD image and a fetched system's disk, read and replace the firmware settings, and record a profile.
+ * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image, a fetched system's disk and a copy of a disk, write a test disk under a system's name, read and replace the firmware settings, record a profile, have the emulator's core hold the card, and keep the admin's start counter through a restart.
  *
  * The routes of a test build (`test_routes.hpp`) ask the machine through this
  * and know nothing of the emulator, so `test_routes_test.cpp` tests them on
@@ -16,6 +16,7 @@
 #include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-software/disc_store.hpp"
 #include "interface/admin-test/system_removal.hpp"
+#include "interface/admin-test/test_disk.hpp"
 #include "interface/test-api/test_reply.hpp"
 
 #include <array>
@@ -25,6 +26,11 @@
 #include <string_view>
 
 namespace prvsly::admin {
+
+/// The shortest hold of the card `TestMachine::HoldCard()` is asked for: `1` ms.
+inline constexpr std::uint32_t kCardHoldMsMin = 1;
+/// The longest hold of the card `TestMachine::HoldCard()` is asked for: `2000` ms, below the three seconds after which the Pi's watch of the emulator's core reports it as stalled (`Core1Watch::kStall` in `core/watch/core1_watch.hpp`).
+inline constexpr std::uint32_t kCardHoldMsMax = 2000;
 
 /** @brief What came of starting a profile. */
 enum class ProfileStart : std::uint8_t {
@@ -109,6 +115,12 @@ public:
   [[nodiscard]] virtual TestApiReply RemoveWifi() = 0;
 
   /**
+   * @brief Removes the admin's password file, so the machine has no password from that moment, shows the claim code its last start drew, and a check can claim it as a new owner would.
+   * @return A `200` reply once the file is gone under every name a replacement leaves, also when it was already absent; otherwise the refusal. Sessions open before the call stay open until a password is set again.
+   */
+  [[nodiscard]] virtual TestApiReply RemovePassword() = 0;
+
+  /**
    * @brief Deletes a CD image from the folder the software catalog downloads into (`DiscStore::Remove()`), so a check leaves no image behind.
    * @param name The image's file name, which the route has checked: not empty, with no path separator and no `..`.
    * @return What came of it.
@@ -120,7 +132,22 @@ public:
    * @param system The system, which the route has looked up.
    * @return What came of it.
    */
-  [[nodiscard]] virtual SystemRemoval RemoveSystem(const KnownSystem &system) = 0;
+  [[nodiscard]] virtual DiskFileRemoval RemoveSystem(const KnownSystem &system) = 0;
+
+  /**
+   * @brief Deletes a copy from the folder of copies (`RemoveBackupCopy()`), so a check that backed a disk up leaves the card as it found it.
+   * @param name The copy's file name, which the route has checked: not empty, with no path separator and no `..`.
+   * @return What came of it.
+   */
+  [[nodiscard]] virtual DiskFileRemoval RemoveBackup(std::string_view name) = 0;
+
+
+  /**
+   * @brief Writes a test disk of zeros under a system's own name (`MakeTestDisk()`), so a check can copy, insert and restore a disk that is none of the owner's, and `RemoveSystem()` removes it again.
+   * @param system The system, which the route has looked up.
+   * @return What came of it. The caller has no copy of the disk routes running, because the disk is written as the target of the store's copy.
+   */
+  [[nodiscard]] virtual TestDiskMaking MakeDisk(const KnownSystem &system) = 0;
 
   /**
    * @brief The log as it is now, in a body of its own that no other answer is given while its connection reads it.
@@ -167,6 +194,25 @@ public:
    * @return `kOpened` once @p recording holds it; otherwise why not, and @p recording is as it was.
    */
   [[nodiscard]] virtual ProfileOpen OpenProfile(profiler::RecordingBytes &recording) = 0;
+
+  /**
+   * @brief Asks the emulator's core to hold the card for a while, as a long read of a disk image holds it, so the test loop can check that the machine keeps serving its network meanwhile.
+   * @param ms How long, from `kCardHoldMsMin` to `kCardHoldMsMax` milliseconds, which the route has checked.
+   * @return `true` once the hold is asked for, which the emulator's core takes at the NeXT's next tick; `false` while an earlier one is not taken yet, and then nothing changes.
+   */
+  [[nodiscard]] virtual bool HoldCard(std::uint32_t ms) = 0;
+
+  /**
+   * @brief Has the next reset of the admin's start counter leave the count as it is, so the restart the route asks for next counts as a start the admin did not survive (`interface/admin-frame/start_guard.hpp`).
+   *
+   * The machine resets the count before every restart it is asked for, so
+   * without this a check could never bring the count to `kStartsLimit` and
+   * watch the admin stay off. Where no restart follows, the next reset is left
+   * out all the same, whichever asks for it.
+   *
+   * @return The count of starts without proof that the machine holds now, which its next start reads and raises by one.
+   */
+  [[nodiscard]] virtual unsigned KeepStartsAtNextRestart() = 0;
 };
 
 }  // namespace prvsly::admin

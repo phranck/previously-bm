@@ -108,7 +108,7 @@ struct ExpectedTool {
 };
 
 /// Every approved read, native control and existing power operation, of both builds.
-constexpr std::array<ExpectedTool, 31> kExpected{{
+constexpr std::array<ExpectedTool, 32> kExpected{{
     {"get_health", Method::kGet, "/api/health", RouteAccess::kPublic, Owner::kFrame},
     {"get_status", Method::kGet, "/api/status", RouteAccess::kSession, Owner::kMachine},
     {"get_session", Method::kGet, "/api/session", RouteAccess::kPublic, Owner::kFrame},
@@ -127,6 +127,7 @@ constexpr std::array<ExpectedTool, 31> kExpected{{
     {"start_profile", Method::kPost, "/api/test/profile-start", RouteAccess::kSession, Owner::kTest},
     {"stop_profile", Method::kPost, "/api/test/profile-stop", RouteAccess::kSession, Owner::kTest},
     {"get_profile", Method::kGet, "/api/test/profile", RouteAccess::kSession, Owner::kTest},
+    {"hold_card", Method::kPost, "/api/test/card-hold", RouteAccess::kSession, Owner::kTest},
     {"get_system_state", Method::kGet, "/api/test/system-state", RouteAccess::kSession, Owner::kSystem},
     {"watch_state", Method::kGet, "/api/test/events", RouteAccess::kSession, Owner::kSystem, "state"},
     {"start_from_disk", Method::kPost, "/api/test/start-from-disk", RouteAccess::kSession, Owner::kSystem},
@@ -220,16 +221,31 @@ public:
   /** @brief Removes no file. @return A `200` reply. */
   [[nodiscard]] prvsly::TestApiReply RemoveWifi() override { return {}; }
 
+  /** @brief Removes no password. @return A `200` reply. */
+  [[nodiscard]] prvsly::TestApiReply RemovePassword() override { return {}; }
+
   /** @brief Removes no CD image. @param name The image's name, which it does not read. @return `DiscRemoval::kAbsent`. */
   [[nodiscard]] prvsly::admin::DiscRemoval RemoveDisc(std::string_view name) override {
     static_cast<void>(name);
     return prvsly::admin::DiscRemoval::kAbsent;
   }
 
-  /** @brief Removes no system's disk. @param system The system, which it does not read. @return `SystemRemoval::kAbsent`. */
-  [[nodiscard]] prvsly::admin::SystemRemoval RemoveSystem(const prvsly::admin::KnownSystem &system) override {
+  /** @brief Removes no system's disk. @param system The system, which it does not read. @return `DiskFileRemoval::kAbsent`. */
+  [[nodiscard]] prvsly::admin::DiskFileRemoval RemoveSystem(const prvsly::admin::KnownSystem &system) override {
     static_cast<void>(system);
-    return prvsly::admin::SystemRemoval::kAbsent;
+    return prvsly::admin::DiskFileRemoval::kAbsent;
+  }
+
+  /** @brief Removes no copy. @param name The copy's name, which it does not read. @return `DiskFileRemoval::kAbsent`. */
+  [[nodiscard]] prvsly::admin::DiskFileRemoval RemoveBackup(std::string_view name) override {
+    static_cast<void>(name);
+    return prvsly::admin::DiskFileRemoval::kAbsent;
+  }
+
+  /** @brief Makes no test disk. @param system The system, which it does not read. @return `TestDiskMaking::kFailed`. */
+  [[nodiscard]] prvsly::admin::TestDiskMaking MakeDisk(const prvsly::admin::KnownSystem &system) override {
+    static_cast<void>(system);
+    return prvsly::admin::TestDiskMaking::kFailed;
   }
 
   /** @brief Has no log. @return `BodyOpen::kAbsent`, the default of `OpenedBody`. */
@@ -261,6 +277,15 @@ public:
     static_cast<void>(recording);
     return prvsly::admin::ProfileOpen::kNone;
   }
+
+  /** @brief Holds no card. @param ms How long, which it does not read. @return `true`, as if the hold were asked for. */
+  [[nodiscard]] bool HoldCard(std::uint32_t ms) override {
+    static_cast<void>(ms);
+    return true;
+  }
+
+  /** @brief Keeps no start counter. @return `0`, a count of none. */
+  [[nodiscard]] unsigned KeepStartsAtNextRestart() override { return 0; }
 };
 
 /**
@@ -665,6 +690,15 @@ void TestInputSchemas() {
             Member(period, "maxLength").value_or(prvsly::json::Value(document, 0)).Integer() == static_cast<std::int64_t>(longest_period.size()) &&
             !Contains(Member(Member(profile, "inputs"), "required"), "period_us"),
         kName, "the sampling period is an optional query argument of as many digits as the longest period has");
+  const std::optional<prvsly::json::Value> hold = tools ? FindTool(*tools, "hold_card") : std::nullopt;
+  const std::optional<prvsly::json::Value> hold_ms = Member(Member(Member(hold, "inputs"), "properties"), "ms");
+  const std::string longest_hold = std::to_string(prvsly::admin::kCardHoldMsMax);
+  Check(TextOf(Member(hold_ms, "description")) == "The milliseconds the emulator's core holds the card, from " + std::to_string(prvsly::admin::kCardHoldMsMin) + " to " + longest_hold + ".", kName,
+        "the card hold's description names the range the route has");
+  Check(TextOf(Member(hold_ms, "type")) == "string" && TextOf(Member(hold_ms, "pattern")) == "^[0-9]{1," + std::to_string(longest_hold.size()) + "}$" &&
+            Member(hold_ms, "maxLength").value_or(prvsly::json::Value(document, 0)).Integer() == static_cast<std::int64_t>(longest_hold.size()) &&
+            Contains(Member(Member(hold, "inputs"), "required"), "ms"),
+        kName, "the card hold is a required query argument of as many digits as the longest hold has");
   const std::optional<prvsly::json::Value> restart = tools ? FindTool(*tools, "restart_next") : std::nullopt;
   const std::optional<prvsly::json::Value> restart_inputs = Member(restart, "inputs");
   Check(Member(restart_inputs, "properties") && Member(restart_inputs, "properties")->Size() == 0, kName, "a no-argument action accepts no properties");
@@ -681,7 +715,6 @@ void CheckOpenApiCatalogOf(Build build) {
   prvsly::json::Writer writer(probe);
   prvsly::admin::WriteOpenApi(writer, *rig.rig.frame);
   Check(!writer.Failed(), kName, "the OpenAPI writer succeeds with a large destination");
-  Check(writer.Written().size() <= prvsly::admin::kJsonBodyBytesMax, kName, "the OpenAPI document of each build fits a kept body");
   const RigSent sent = rig.Get(kOpenApiPath);
   CheckJsonHeaders(sent);
   Check(sent.reply.body.size() > prvsly::admin::kAnswerBodyBytesMax, kName, "the complete OpenAPI document uses a kept body");

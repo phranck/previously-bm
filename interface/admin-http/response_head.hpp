@@ -23,6 +23,9 @@
 
 namespace prvsly::http {
 
+/// The status of an answer that turns the connection into a WebSocket (`websocket_handshake.hpp`): `101`. It has no body, and the connection stays open after it.
+inline constexpr int kStatusSwitchingProtocols = 101;
+
 /// The status of an answer that worked: `200`.
 inline constexpr int kStatusOk = 200;
 

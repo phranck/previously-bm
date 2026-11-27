@@ -16,8 +16,9 @@ the admin serves or does not have, of the card's config.txt read and replaced, o
 reaching a Pi, status aside, needs before it sends anything, of the names
 the other scripts take from testloop, which have to be defined in it, and of
 the keys' usages and the F12 menu's entries testloop names, which have to be
-the kernel's, and of a key pressed with Shift held, which lets Shift go also
-where the key fails.
+the kernel's, of a key pressed with Shift held, which lets Shift go also
+where the key fails, and of the run's screenshot, which goes into build/ of
+the tree wherever the run starts and makes build/ where it is missing.
 
     python3 tests/pi/testloop_test.py
 
@@ -51,6 +52,8 @@ QUICK_RETRY_SECONDS = 2.0
 QUICK_GIVE_UP_SECONDS = 0.3
 QUICK_PANEL_WAIT_SECONDS = 0.5
 QUICK_KEY_REPEAT_SECONDS = 0.1
+# How long claim_code() waits for a code in a test, in seconds: `0.2`, many of QUICK_PAUSE_SECONDS.
+QUICK_CLAIM_CODE_WAIT_SECONDS = 0.2
 QUICK_SHUTDOWN_WAIT_SECONDS = 0.5
 # A deadline is missed by at most this much: the longest pause plus slack.
 LATE_SECONDS = 1.0
@@ -135,10 +138,14 @@ ENTRIES_START = "constexpr std::array kEntries{"
 ENTRIES_END = "};"
 ENTRY_LABEL = r'Entry\{\.label = "([^"]+)"'
 # Each of testloop's entries by its name, with the label the menu shows for it.
-ENTRY_LABELS = (("ENTRY_DISKS", "Disks..."), ("ENTRY_MACHINE", "Machine..."), ("ENTRY_STARTUP", "Startup..."),
-                ("ENTRY_SOUND", "Sound..."), ("ENTRY_NETWORK", "Network..."),
-                ("ENTRY_ADMINISTRATION", "Administration..."),
-                ("ENTRY_RESTART_NEXT", "Restart NeXT"))
+ENTRY_LABELS = (("ENTRY_INFO", "Info..."), ("ENTRY_DISKS", "Disks..."), ("ENTRY_MACHINE", "Machine..."),
+                ("ENTRY_STARTUP", "Startup..."), ("ENTRY_DISPLAY", "Display..."), ("ENTRY_SOUND", "Sound..."),
+                ("ENTRY_NETWORK", "Network..."), ("ENTRY_ADMINISTRATION", "Administration..."),
+                ("ENTRY_COOLING", "Cooling..."), ("ENTRY_RESTART_NEXT", "Restart NeXT"),
+                ("ENTRY_RESTART_PREVIOUSLY", "Restart Previously"), ("ENTRY_POWER_OFF", "Power Off"), ("ENTRY_HIDE", "Hide"))
+# Models /api/status names that have no fan connector although their names start like one that has: the Pi 500 and
+# the CM5 Lite (ShownBoardName() in boards/raspberry-pi/kernel/shown_board_name.hpp).
+MODELS_WITHOUT_FAN = ("Raspberry Pi 500", "Raspberry Pi CM5 Lite", "Raspberry Pi 4 Model B")
 # The admin password the password tests give the stand-in admin in place of PASSWORD.
 NEW_PASSWORD = "a new test password"
 # The admin's route that installs a kernel sent as the body of one request,
@@ -372,13 +379,17 @@ class StandInAdmin:
     claimed and whether the request's session holds. POST /api/password takes
     the claim code on a machine that is not claimed, and a session on one that
     is, whose sessions it then all ends, as the admin does; either way the
-    body's password becomes PASSWORD and a new session is handed out. CALLS
+    body's password becomes PASSWORD and a new session is handed out. POST
+    /api/session/end ends the request's session alone. CALLS
     lists what it was asked, as (method, path, body, Origin, Cookie). BODIES
     maps a route's path without its query to the body it answers a signed-in
-    request with; every other route answers "ok"."""
+    request with; every other route answers "ok". A machine that is not
+    claimed answers CLAIM_CODE_ROUTE with testloop.REASON_NO_CLAIM_CODE for its
+    first HIDDEN asks, as the admin does until its next look shows the code."""
 
-    def __init__(self, claimed=True, bodies=None):
+    def __init__(self, claimed=True, bodies=None, hidden=0):
         self.claimed = claimed
+        self.hidden = hidden
         self.password = PASSWORD
         self.bodies = bodies or {}
         self.sessions = set()
@@ -417,6 +428,12 @@ class StandInAdmin:
                         self.open_session()
                     else:
                         self.refuse(FORBIDDEN, "password.refused")
+                elif self.path == CLAIM_CODE_ROUTE and not server.claimed and server.hidden:
+                    server.hidden -= 1
+                    self.refuse(NOT_FOUND, testloop.REASON_NO_CLAIM_CODE)
+                elif self.path == testloop.SESSION_END_ROUTE:
+                    server.sessions.discard(cookie)
+                    self.answer(200, b'{"ok":true}')
                 elif self.path == CLAIM_CODE_ROUTE and not server.claimed:
                     self.answer(200, json.dumps({"code": CLAIM_CODE}).encode("utf-8"))
                 elif self.path == "/api/password":
@@ -533,7 +550,8 @@ class Quick(unittest.TestCase):
              "POWER_KEY_REPEAT_SECONDS", "SHUTDOWN_WAIT_SECONDS", "key", "wait_for_screen", "shows",
              "runs", "require_test_build", "read_log", "status", "put", "shutdown",
              "request", "POLL_SECONDS", "STATUS_POLL_SECONDS", "addresses",
-             "tree_commit", "RESTART_WAIT_SECONDS", "exchange", "read_older_log")
+             "tree_commit", "RESTART_WAIT_SECONDS", "exchange", "read_older_log",
+             "CLAIM_CODE_WAIT_SECONDS", "CLAIM_CODE_POLL_SECONDS")
 
     def setUp(self):
         self.saved = {name: getattr(testloop, name) for name in self.NAMES if hasattr(testloop, name)}
@@ -544,6 +562,8 @@ class Quick(unittest.TestCase):
         testloop.SHUTDOWN_WAIT_SECONDS = QUICK_SHUTDOWN_WAIT_SECONDS
         testloop.POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.STATUS_POLL_SECONDS = QUICK_PAUSE_SECONDS
+        testloop.CLAIM_CODE_WAIT_SECONDS = QUICK_CLAIM_CODE_WAIT_SECONDS
+        testloop.CLAIM_CODE_POLL_SECONDS = QUICK_PAUSE_SECONDS
         testloop.SESSIONS.clear()
         testloop.PASSWORDS.clear()
         self.default_password_file = give_password(self, PASSWORD)
@@ -578,9 +598,9 @@ class RequestTest(Quick):
 
     def test_an_http_error_is_an_answer(self):
         with ResettingServer(resets=0, status=FORBIDDEN) as server:
-            with self.assertRaises(testloop.TestLoopError) as raised:
+            with self.assertRaises(testloop.Refused) as raised:
                 testloop.exchange(server.host, "/api/reboot", b"", "POST")
-            self.assertNotIsInstance(raised.exception, testloop.NoAnswer)
+            self.assertEqual(raised.exception.status, FORBIDDEN)
 
     def test_a_body_cut_short_is_repeated_like_a_reset(self):
         with TruncatingServer() as server:
@@ -822,6 +842,18 @@ class SessionTest(Quick):
             claims = [call for call in admin.calls if call[1] == "/api/password"]
             self.assertEqual(json.loads(claims[0][2]), {"password": PASSWORD, "code": CLAIM_CODE})
 
+    def test_a_claim_code_the_screen_shows_a_moment_later_is_waited_for(self):
+        with StandInAdmin(claimed=False, hidden=2) as admin:
+            self.assertEqual(testloop.claim_code(admin.host), CLAIM_CODE)
+            self.assertEqual(admin.paths("GET"), [CLAIM_CODE_ROUTE] * 3)
+
+    def test_a_claim_code_that_never_shows_is_refused_at_the_deadline(self):
+        with StandInAdmin(claimed=False, hidden=1000) as admin:
+            with self.assertRaises(testloop.Refused) as raised:
+                testloop.claim_code(admin.host)
+            self.assertEqual(raised.exception.reason, testloop.REASON_NO_CLAIM_CODE)
+            self.assertGreater(len(admin.paths("GET")), 1)
+
     def test_a_pi_with_a_password_is_left_alone(self):
         with StandInAdmin(claimed=True) as admin:
             self.assertFalse(testloop.claim(admin.host))
@@ -838,6 +870,18 @@ class PasswordTest(Quick):
             self.assertTrue(testloop.signed_in(admin.host, cookie))
             self.assertEqual(testloop.SESSIONS, {})
             self.assertEqual(json.loads(admin.calls[0][2]), {"password": PASSWORD})
+
+    def test_signing_out_another_session_leaves_the_kept_one_signed_in(self):
+        with StandInAdmin() as admin:
+            kept = testloop.session(admin.host)
+            another = testloop.another_session(admin.host)
+            self.assertNotEqual(another, kept)
+            self.assertEqual(testloop.SESSIONS, {admin.host: kept})
+            testloop.sign_out(admin.host, another)
+            self.assertFalse(testloop.signed_in(admin.host, another))
+            self.assertTrue(testloop.signed_in(admin.host, kept))
+            ends = [call for call in admin.calls if call[1] == testloop.SESSION_END_ROUTE]
+            self.assertEqual([(call[0], call[4]) for call in ends], [("POST", another.partition("=")[2])])
 
     def test_a_wrong_password_is_refused_and_told_apart_from_the_right_one(self):
         with StandInAdmin() as admin:
@@ -1633,11 +1677,36 @@ class KernelValuesTest(unittest.TestCase):
         for name, label in ENTRY_LABELS:
             with self.subTest(entry=name):
                 self.assertEqual(labels[getattr(testloop, name)], label)
+        self.assertEqual(len(labels) - testloop.ENTRY_COOLING, testloop.UPS_TO_COOLING)
+
+    def test_the_downs_count_the_rows_that_show(self):
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_ADMINISTRATION), testloop.ENTRY_ADMINISTRATION + 1)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_ADMINISTRATION, True), testloop.ENTRY_ADMINISTRATION + 1)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_COOLING, True), testloop.ENTRY_COOLING + 1)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_RESTART_NEXT, True), testloop.ENTRY_RESTART_NEXT + 1)
+        self.assertEqual(testloop.downs_to(testloop.ENTRY_RESTART_NEXT), testloop.ENTRY_RESTART_NEXT)
+        with self.assertRaises(testloop.TestLoopError):
+            testloop.downs_to(testloop.ENTRY_COOLING)
+
+    def test_the_keys_to_an_entry_count_the_cooling_row(self):
+        self.assertEqual(testloop.keys_to_open(testloop.ENTRY_HIDE, True),
+                         [testloop.USAGE_DOWN] * (testloop.ENTRY_HIDE + 1) + [testloop.USAGE_RETURN])
+        self.assertEqual(testloop.keys_to_open(testloop.ENTRY_HIDE),
+                         [testloop.USAGE_DOWN] * testloop.ENTRY_HIDE + [testloop.USAGE_RETURN])
+
+    def test_only_the_fan_boards_have_a_fan_connector(self):
+        for model in testloop.FAN_CONNECTOR_MODELS:
+            with self.subTest(model=model):
+                self.assertTrue(testloop.fan_connector(model))
+        for model in MODELS_WITHOUT_FAN:
+            with self.subTest(model=model):
+                self.assertFalse(testloop.fan_connector(model))
 
 
-class RunEvidenceTest(Quick):
-    """run writes its board's artifact for the coverage gate, with the
-    scenarios it passed, and as passed only where it got through."""
+class StandInRun(Quick):
+    """Runs the run command against stand-ins for the build, the deploy, the
+    Pi's screen and the evidence it records, for the tests of what a run
+    leaves behind."""
 
     # The commit the stand-in build is made from, and the content the
     # stand-in history has of a declared source.
@@ -1647,8 +1716,10 @@ class RunEvidenceTest(Quick):
     def recorded(self, workspace_shows=True, state=None):
         """What run records on a Pi 5 whose Workspace shows where
         WORKSPACE_SHOWS, and whose structured state is STATE ({} for None),
-        as the arguments of each call of evidence.record()."""
+        as the arguments of each call of evidence.record(). The paths it
+        saves the screenshot into go to self.screenshot_paths."""
         calls = []
+        self.screenshot_paths = []
 
         def wait(host, name, seconds):
             if not workspace_shows:
@@ -1659,7 +1730,7 @@ class RunEvidenceTest(Quick):
                      "build_test_kernel": lambda raspi: ("previously-pi5.img", self.COMMIT),
                      "deploy": lambda host, path, expected_git=None: {"commit": expected_git},
                      "wait_for_screen": wait, "system_state": lambda host: state or {},
-                     "save": lambda path, data: None}
+                     "save": lambda path, data: self.screenshot_paths.append(path)}
         with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
             for name, stand_in in stand_ins.items():
                 stack.enter_context(unittest.mock.patch.object(testloop, name, stand_in))
@@ -1672,6 +1743,11 @@ class RunEvidenceTest(Quick):
             except testloop.TestLoopError:
                 pass
         return calls
+
+
+class RunEvidenceTest(StandInRun):
+    """run writes its board's artifact for the coverage gate, with the
+    scenarios it passed, and as passed only where it got through."""
 
     def test_a_run_that_gets_through_passes_its_scenarios(self):
         self.assertEqual(self.recorded(), [("pi5", self.COMMIT, [testloop.SCENARIO_DEPLOY, testloop.SCENARIO_WORKSPACE],
@@ -1687,6 +1763,37 @@ class RunEvidenceTest(Quick):
         """The deploy held, and the run still failed, so it proves nothing."""
         self.assertEqual(self.recorded(workspace_shows=False),
                          [("pi5", self.COMMIT, [testloop.SCENARIO_DEPLOY], False, self.BLOBS, testloop.ROOT)])
+
+
+# The screenshot a run saves where it is given no file, as a path from the
+# tree's root (tests/pi/testloop.py's SCREENSHOT_FILE).
+DEFAULT_SCREENSHOT = os.path.join("build", "screen.ppm")
+# The bytes a test saves, and the folders below a temporary one that do not
+# exist yet, as the build/ of a tree that was never built.
+SAVED_BYTES = b"P6 screenshot"
+MISSING_FOLDERS = os.path.join("never", "built")
+
+
+class ScreenshotTest(StandInRun):
+    """A run given no file saves its screenshot into build/ of the tree,
+    whatever folder it starts in, and saving makes a folder that is missing."""
+
+    def test_a_run_given_no_file_saves_under_build_wherever_it_starts(self):
+        started_in = os.getcwd()
+        with tempfile.TemporaryDirectory() as elsewhere:
+            os.chdir(elsewhere)
+            try:
+                self.recorded()
+            finally:
+                os.chdir(started_in)
+        self.assertEqual(self.screenshot_paths, [os.path.join(testloop.ROOT, DEFAULT_SCREENSHOT)])
+
+    def test_saving_makes_a_missing_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, MISSING_FOLDERS, "screen.ppm")
+            testloop.save(path, SAVED_BYTES)
+            with open(path, "rb") as saved:
+                self.assertEqual(saved.read(), SAVED_BYTES)
 
 
 if __name__ == "__main__":

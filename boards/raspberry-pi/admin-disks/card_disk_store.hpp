@@ -106,6 +106,21 @@ public:
   [[nodiscard]] bool Replace(std::string_view from, std::string_view to) override;
 
   /**
+   * @brief Asks the emulator to put a file in another's place while no drive holds an image (`prvsly_next_request_place()`), with every path in the settings' form.
+   * @param from The file's path.
+   * @param to Its new path.
+   * @param guarded The image no drive may hold.
+   * @return `false` while an earlier placement waits or its outcome is not taken, and for a path that does not fit the settings' form.
+   */
+  [[nodiscard]] bool RequestPlace(std::string_view from, std::string_view to, std::string_view guarded) override;
+
+  /**
+   * @brief The emulator's outcome of the placement asked last (`prvsly_next_take_place_outcome()`).
+   * @return It; a final one is taken.
+   */
+  [[nodiscard]] admin::PlaceOutcome TakePlaceOutcome() override;
+
+  /**
    * @brief Removes a file.
    * @param path The file's path.
    * @return `true` once there is none at the path.

@@ -12,7 +12,8 @@
 // Wi-Fi written only with a network the Pi can join; the Administration
 // panel's switches as the settings and the HTTP admin's start counter show
 // them, and the web UI switched on setting that counter back to none; the Sound panel's
-// outputs each way and what it says plays; and what the menu closes with.
+// outputs each way and what it says plays; the Cooling panel's fan mode and
+// switch-on temperature each way; and what the menu closes with.
 //
 //   make -f scripts/build/host_tests.mk test
 //
@@ -347,10 +348,12 @@ void TestPictureSize() {
 
 void TestResolutionAndOutput() {
   Check(f12::ResolutionChoice("auto") == 0 && f12::ResolutionChoice("1920x1080") == 1 &&
-            f12::ResolutionChoice("1280x720") == 2 && f12::ResolutionChoice("3840x2160") == 0,
+            f12::ResolutionChoice("1280x720") == 2 && f12::ResolutionChoice("1024x768") == 3 &&
+            f12::ResolutionChoice("3840x2160") == 0,
         kName, "each resolution its button, anything unknown automatic");
   Check(std::string_view{f12::ResolutionValue(1)} == PRVSLY_RESOLUTION_1080 &&
             std::string_view{f12::ResolutionValue(2)} == PRVSLY_RESOLUTION_720 &&
+            std::string_view{f12::ResolutionValue(3)} == PRVSLY_RESOLUTION_768 &&
             std::string_view{f12::ResolutionValue(7)} == PRVSLY_RESOLUTION_AUTO,
         kName, "and each button its resolution, one outside automatic");
   Check(f12::OutputChoice("usb") == 1 && f12::OutputChoice("hdmi") == 2 && f12::OutputChoice("analog") == 3 &&
@@ -364,7 +367,7 @@ void TestResolutionAndOutput() {
     round_trip = round_trip && f12::OutputChoice(f12::OutputValue(button)) == button;
   }
   Check(round_trip, kName, "every button's value chooses that button again");
-  Check(OptionsOf(f12::Setting::Resolution).size() == 3 && OptionsOf(f12::Setting::Output).size() == 4, kName,
+  Check(OptionsOf(f12::Setting::Resolution).size() == 4 && OptionsOf(f12::Setting::Output).size() == 4, kName,
         "as many buttons as values");
 }
 
@@ -407,6 +410,33 @@ void TestBootScreenSeconds() {
         kName, "each step sets its seconds, a step outside the nearer end");
   Check(OptionsOf(f12::Setting::BootScreenSeconds).size() == static_cast<std::size_t>(kSteps), kName,
         "and the slider has a step for each second");
+}
+
+/** @brief The Cooling panel: the fan's mode each way, and the switch-on temperature's steps each way. */
+void TestFan() {
+  Check(f12::FanChoice(PRVSLY_FAN_INTERVAL) == 0 && f12::FanChoice(PRVSLY_FAN_CONTINUOUS) == 1 && f12::FanChoice("") == 0 &&
+            f12::FanChoice("turbo") == 0,
+        kName, "each fan mode its radio button, anything unknown Interval, as the kernel takes it");
+  Check(std::string_view{f12::FanValue(1)} == PRVSLY_FAN_CONTINUOUS && std::string_view{f12::FanValue(0)} == PRVSLY_FAN_INTERVAL &&
+            std::string_view{f12::FanValue(5)} == PRVSLY_FAN_INTERVAL,
+        kName, "and each button its mode, one outside Interval");
+  Check(OptionsOf(f12::Setting::Fan).size() == 2, kName, "as many buttons as modes");
+  constexpr int kSteps = (PRVSLY_FAN_ON_TEMP_MAX - PRVSLY_FAN_ON_TEMP_MIN) / PRVSLY_FAN_ON_TEMP_STEP + 1;
+  Check(f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MIN) == 0 && f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MAX) == kSteps - 1, kName,
+        "the lowest switch-on temperature is the slider's first step, the highest its last");
+  Check(f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MAX + 1) == f12::FanOnTempChoice(PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT) &&
+            f12::FanOnTempChoice(0) == f12::FanOnTempChoice(PRVSLY_SETTING_FAN_ON_TEMP_DEFAULT),
+        kName, "a setting outside the range stands on the default's step, as the kernel takes it");
+  Check(f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MIN + PRVSLY_FAN_ON_TEMP_STEP / 2) == 0 &&
+            f12::FanOnTempChoice(PRVSLY_FAN_ON_TEMP_MIN + PRVSLY_FAN_ON_TEMP_STEP / 2 + 1) == 1,
+        kName, "a temperature between steps stands on the nearest");
+  bool round_trip = true;
+  for (int step = 0; step < kSteps; ++step) {
+    round_trip = round_trip && f12::FanOnTempChoice(f12::FanOnTempValue(step)) == step;
+  }
+  Check(round_trip && f12::FanOnTempValue(-1) == PRVSLY_FAN_ON_TEMP_MIN && f12::FanOnTempValue(kSteps) == PRVSLY_FAN_ON_TEMP_MAX, kName,
+        "each step sets its temperature, a step outside the nearer end's");
+  Check(OptionsOf(f12::Setting::FanOnTemp).size() == static_cast<std::size_t>(kSteps), kName, "and the slider has a step for each");
 }
 
 void TestConnection() {
@@ -708,6 +738,7 @@ int main() {
   TestSoundPlaying();
   TestVolume();
   TestBootScreenSeconds();
+  TestFan();
   TestShown();
   TestChosen();
   TestFileMachine();

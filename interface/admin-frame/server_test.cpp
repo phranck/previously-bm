@@ -556,6 +556,19 @@ void TestCloseAllClosesEveryClient() {
   Check(bench.server.WaitingFor(0).handle == kNoHandle, kName, "and the slots are free");
 }
 
+void TestTheServerSaysWhileAClientIsConnected() {
+  Script client{.incoming = std::string(kGet)};
+  Bench bench;
+  Check(!bench.server.HasClients(), kName, "a server with no client says so");
+  bench.stack.Connect(client);
+  bench.server.Accept(kStart);
+  Check(bench.server.HasClients(), kName, "a client that was accepted counts from its accept");
+  bench.Settle(kStart);
+  Check(bench.server.HasClients(), kName, "and after its answer, while the connection waits for the next request");
+  bench.server.CloseAll();
+  Check(!bench.server.HasClients(), kName, "and no longer once every client is closed");
+}
+
 void TestAStreamSendsItsEvents() {
   Script client{.incoming = std::string(kGetStream)};
   Bench bench;
@@ -627,6 +640,7 @@ int main() {
   TestARestartDoesNotWaitLongerThanItsLimit();
   TestARestartHappensWhenTheClientFailsFirst();
   TestCloseAllClosesEveryClient();
+  TestTheServerSaysWhileAClientIsConnected();
   TestAStreamSendsItsEvents();
   TestClosingAStreamingClientEndsItsStream();
   TestEveryStepTellsTheRoutesTheTime();

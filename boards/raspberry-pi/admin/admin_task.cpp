@@ -14,6 +14,7 @@
 #include "boards/raspberry-pi/admin/shown_port.hpp"
 #include "boards/raspberry-pi/admin/starts_file.hpp"
 #include "boards/raspberry-pi/circle/clock.hpp"
+#include "boards/raspberry-pi/circle/prompt_rounds.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "interface/admin-access/password_request.hpp"
 #include "interface/admin-frame/listen_ports.hpp"
@@ -93,6 +94,8 @@ void AdminTask::Run() {
       code_published = Seconds(now);
     }
     LogSpanStep(machine->ProofStep(Seconds(now - started)));
+    // While a client is connected, its frames cross several tasks in each direction, so core 0's loop must not wait for a tick between rounds.
+    WantPromptRounds(machine->HasClients());
     if (machine->Sending() || machine->Receiving()) {
       // A step sends one piece of a large body and reads what has arrived of one, so the next step comes as soon as the other tasks have had their turn: a pause after every step would slow the body by that pause times its steps.
       CScheduler::Get()->Yield();

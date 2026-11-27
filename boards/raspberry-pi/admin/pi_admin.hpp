@@ -136,6 +136,12 @@ public:
   [[nodiscard]] bool Receiving() const { return m_Server.Receiving(); }
 
   /**
+   * @brief Whether any client is connected (`admin::Server::HasClients()`).
+   * @return `true` while a connection is open; `false` otherwise, which is the default before the first client.
+   */
+  [[nodiscard]] bool HasClients() const { return m_Server.HasClients(); }
+
+  /**
    * @brief How many requests the admin has answered.
    * @return The count since it was made, any answer counted whatever its status; `0` at the start.
    */

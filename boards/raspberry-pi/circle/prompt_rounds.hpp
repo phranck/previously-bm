@@ -17,7 +17,9 @@
  * and the next request that follow it are taken at once. A Pi without such
  * traffic waits for its interrupts and leaves core 0 asleep: a web admin left
  * open, whose streams send small events and whose page asks every few
- * seconds, keeps core 0 busy a few per cent of the time.
+ * seconds, keeps core 0 busy a few per cent of the time. A task that waits for
+ * the network on its own, the clock's for DNS and NTP, holds the rounds
+ * meanwhile (`PromptRoundsHold`).
  *
  * This file is part of Previously. See LICENSE for licensing details.
  */
@@ -42,6 +44,33 @@ inline constexpr std::uint64_t kPromptRoundsMicroseconds = 50000;
 inline std::atomic<std::uint64_t> g_LastTraffic{0};
 
 /**
+ * @brief How many `PromptRoundsHold`s are alive; `0` by default.
+ *
+ * Changed by the tasks that hold and read by the kernel's loop, all on core 0.
+ */
+inline std::atomic<unsigned> g_Holds{0};
+
+/**
+ * @brief Keeps core 0's loop going without its wait for an interrupt for as long as it lives.
+ *
+ * A task that waits for the network's answer on its own, such as the clock's
+ * for DNS and NTP, holds the rounds while it waits: the answer crosses the
+ * same tasks as the admin's frames, and one that is late fails the whole
+ * attempt, which the clock repeats only after minutes.
+ */
+class PromptRoundsHold {
+public:
+  /** @brief Holds the rounds from now. */
+  PromptRoundsHold() { g_Holds.fetch_add(1, std::memory_order_relaxed); }
+  PromptRoundsHold(const PromptRoundsHold &) = delete;
+  PromptRoundsHold &operator=(const PromptRoundsHold &) = delete;
+  PromptRoundsHold(PromptRoundsHold &&) = delete;
+  PromptRoundsHold &operator=(PromptRoundsHold &&) = delete;
+  /** @brief Lets the rounds go. */
+  ~PromptRoundsHold() { g_Holds.fetch_sub(1, std::memory_order_relaxed); }
+};
+
+/**
  * @brief Notes that a request arrived at the admin, or a piece of an answer waits, just now.
  * @param now The system clock in microseconds (`ClockNowCount()`).
  */
@@ -50,11 +79,11 @@ inline void NoteTraffic(std::uint64_t now) { g_LastTraffic.store(now, std::memor
 /**
  * @brief Whether core 0's loop is to go on with the next round without waiting for an interrupt.
  * @param now The system clock in microseconds (`ClockNowCount()`).
- * @return `true` while the last noted traffic is less than `kPromptRoundsMicroseconds` ago; `false` otherwise, and before the first.
+ * @return `true` while a `PromptRoundsHold` lives, or the last noted traffic is less than `kPromptRoundsMicroseconds` ago; `false` otherwise, and before the first.
  */
 [[nodiscard]] inline bool PromptRoundsWanted(std::uint64_t now) {
   const std::uint64_t last = g_LastTraffic.load(std::memory_order_relaxed);
-  return last != 0 && now - last < kPromptRoundsMicroseconds;
+  return g_Holds.load(std::memory_order_relaxed) != 0 || (last != 0 && now - last < kPromptRoundsMicroseconds);
 }
 
 }  // namespace prvsly

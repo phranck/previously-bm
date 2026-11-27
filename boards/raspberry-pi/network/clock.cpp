@@ -8,6 +8,7 @@
 #include "boards/raspberry-pi/network/clock.hpp"
 
 #include "boards/raspberry-pi/circle/headers.hpp"
+#include "boards/raspberry-pi/circle/prompt_rounds.hpp"
 #include "boards/raspberry-pi/log/log.hpp"
 #include "boards/raspberry-pi/network/log_source.hpp"
 #include "core/network/time_zone.hpp"
@@ -78,6 +79,8 @@ private:
    *         Circle's timer refused it.
    */
   bool SetTimeOnce() {
+    // The answers of DNS and NTP cross Circle's tasks as the admin's frames do, and one that is late fails the attempt, which is repeated after `kRetrySeconds`.
+    const PromptRoundsHold hold;
     CIPAddress server;
     CDNSClient dns(m_pNetwork);
     if (!dns.Resolve(kNtpServer, &server)) {

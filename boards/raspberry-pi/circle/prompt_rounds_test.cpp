@@ -14,6 +14,7 @@ namespace {
 
 using prvsly::kPromptRoundsMicroseconds;
 using prvsly::NoteTraffic;
+using prvsly::PromptRoundsHold;
 using prvsly::PromptRoundsWanted;
 using prvsly::test::Check;
 
@@ -31,9 +32,21 @@ void TestRoundsAreWantedOnlyJustAfterTraffic() {
   Check(PromptRoundsWanted(kTraffic + kPromptRoundsMicroseconds + kLater), kName, "newer traffic opens a window of its own");
 }
 
+void TestAHoldKeepsTheRoundsForAsLongAsItLives() {
+  constexpr std::uint64_t kQuiet = 100 * kPromptRoundsMicroseconds + kTraffic;
+  Check(!PromptRoundsWanted(kQuiet), kName, "a long quiet leaves no round wanted");
+  {
+    const PromptRoundsHold outer;
+    const PromptRoundsHold inner;
+    Check(PromptRoundsWanted(kQuiet), kName, "a hold wants the rounds with no traffic");
+  }
+  Check(!PromptRoundsWanted(kQuiet), kName, "and no longer once every hold is gone");
+}
+
 }  // namespace
 
 int main() {
   TestRoundsAreWantedOnlyJustAfterTraffic();
+  TestAHoldKeepsTheRoundsForAsLongAsItLives();
   return prvsly::test::Finish();
 }

@@ -9,10 +9,13 @@
  */
 
 #include "core/testing/check.hpp"
+#include "interface/admin-disks/card_layout.hpp"
+#include "interface/admin-disks/disk_store.hpp"
 #include "interface/admin-disks/known_systems.hpp"
 #include "interface/admin-disks/memory_disk_store.hpp"
 #include "interface/admin-test/system_removal.hpp"
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -59,6 +62,48 @@ void TestADiskInADriveStays() {
   Check(store.files.contains(kFetchedDisk), kName, "and stays on the card");
 }
 
+/// The emulator's settings on the card, with the drives in them: `/previous.cfg`.
+constexpr std::string_view kSettings = "/previous.cfg";
+/// What the settings hold in these tests: a line that names the system's disk, as a drive's entry does.
+constexpr std::string_view kSettingsBytes = "szImageName = /disks/nextstep-2.2.dd";
+
+/**
+ * @brief Tells whether two sets of drives are the same, drive by drive and field by field.
+ * @param before The drives before the removal.
+ * @param after The drives after it.
+ * @return `true` when every drive has the same device, disk, protection and image.
+ */
+bool SameDrives(const prvsly::admin::Slots &before, const prvsly::admin::Slots &after) {
+  for (std::size_t index = 0; index < before.size(); ++index) {
+    const prvsly::admin::SlotState &was = before.at(index);
+    const prvsly::admin::SlotState &is = after.at(index);
+    if (was.device != is.device || was.inserted != is.inserted || was.write_protected != is.write_protected || was.image.View() != is.image.View()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void TestOnlyTheNamedDiskGoes() {
+  MemoryDiskStore store;
+  store.Put(kFetchedDisk, kBytes);
+  const std::string unpacked = std::string(prvsly::admin::kDisksPath) + "/" + std::string(prvsly::admin::UnpackedFolderName(kSystem));
+  const std::string unpacked_disk = unpacked + "/disk.dd";
+  store.Put(unpacked_disk, kBytes);
+  store.Put(kOtherDisk, kBytes);
+  store.Put(kSettings, kSettingsBytes);
+  static_cast<void>(store.RequestBoot(kOtherDisk));
+  const auto folders = store.folders;
+  const prvsly::admin::Slots drives = store.slots;
+  const int boot_requests = store.boot_requests;
+  Check(RemoveSystemDisk(store, kSystem) == DiskFileRemoval::kRemoved && !store.files.contains(kFetchedDisk), kName, "the system's named disk is removed");
+  Check(store.files.size() == 3 && store.files.at(unpacked_disk) == kBytes && store.files.at(std::string(kOtherDisk)) == kBytes, kName,
+        "while the disk in the folder the system's archive unpacks into and every other disk stay as they were");
+  Check(store.folders == folders && store.folders.contains(unpacked), kName, "and no folder goes, the unpacked one included");
+  Check(store.files.at(std::string(kSettings)) == kSettingsBytes, kName, "and the emulator's settings stay byte for byte, though they name the disk");
+  Check(SameDrives(drives, store.slots) && store.boot_requests == boot_requests, kName, "and the drives are as they were, with no request to the emulator");
+}
+
 /// A copy in the folder of copies: `/disks/backups/nextstep-2.2-1.dd`.
 constexpr std::string_view kCopy = "/disks/backups/nextstep-2.2-1.dd";
 /// That copy's file name, as the route hands it over: `nextstep-2.2-1.dd`.
@@ -89,6 +134,7 @@ int main() {
   TestTheFetchedDiskGoes();
   TestNoDiskIsAbsent();
   TestADiskInADriveStays();
+  TestOnlyTheNamedDiskGoes();
   TestACopyGoesAndNothingElse();
   TestACopyInADriveStays();
   return prvsly::test::Finish();

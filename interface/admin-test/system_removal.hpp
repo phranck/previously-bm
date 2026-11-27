@@ -31,6 +31,11 @@ enum class DiskFileRemoval : std::uint8_t {
 
 /**
  * @brief Removes the disk a fetch of a system wrote, `NamedDiskPath()`, unless a drive holds it.
+ *
+ * It reaches the card only through the store's `FileBytes()`, `ReadSlots()`
+ * and `Remove()` of that one path. No folder, no other file, the emulator's
+ * `previous.cfg` and the drives in it included, and no setting change.
+ *
  * @param store The machine.
  * @param system The system.
  * @return What came of it. A disk the system has elsewhere, in the folder its archive unpacks into, is not looked at, so that is `kAbsent` as well.

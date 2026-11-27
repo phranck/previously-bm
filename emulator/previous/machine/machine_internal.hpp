@@ -386,6 +386,14 @@ bool PowerPanelShown();
  *         (`front_end.cpp`). */
 void Tick();
 
+/** @brief The front end's part of the four turns between two ticks, 1 ms of
+ *         the NeXT's time apart: a frame shown where one is due and the
+ *         display has taken the last one (`ShowDueFrame()` in
+ *         `front_end.cpp`), so a due frame waits at most 1 ms of the NeXT's
+ *         time rather than up to a tick's 5 ms. `Main_EventHandler()` calls
+ *         it before it syncs the NeXT to real time (`previous_run.cpp`). */
+void FrameTurn();
+
 }  // namespace prvsly::machine
 
 #endif  // PRVSLY_EMULATOR_PREVIOUS_MACHINE_MACHINE_INTERNAL_HPP_

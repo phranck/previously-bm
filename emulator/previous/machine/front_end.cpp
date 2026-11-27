@@ -12,9 +12,9 @@
  * the NeXT's display is copied to the frame buffer
  * (`emulator/previous/screen/`). On the four syncs between two of these
  * turns, 1000 times a second of the NeXT's time in all, the front end shows
- * a frame where one is due (`host_frame_turn()`), so the frames follow the
- * display's refresh within a millisecond of the NeXT's time rather than at
- * the next 5 ms turn. The menu key opens the menu, the NeXT
+ * a frame where one is due (`prvsly::machine::FrameTurn()`), so the frames
+ * follow the display's refresh within a millisecond of the NeXT's time
+ * rather than at the next 5 ms turn. The menu key opens the menu, the NeXT
  * paused. Previous writes the NeXT's disks straight to their images on the
  * card, and the Pi can lose its power at any time, so what the NeXT wrote is
  * pushed out to the card once it has stopped writing for
@@ -570,9 +570,10 @@ void DiskEnds(prvsly::profiler::Mark mark) {
  *        taken the last one, then looks at the picture
  *        (`LookAtScreen()`).
  *
- * The tick calls it, and so does each turn of Previous's 1 kHz sync between
- * two ticks (`host_frame_turn()`), so a due frame waits at most 1 ms of the
- * NeXT's time for its turn rather than up to a tick's 5 ms. A frame due
+ * The tick calls it, and so does each of the four turns between two ticks,
+ * 1 ms of the NeXT's time apart (`prvsly::machine::FrameTurn()`, called by
+ * `Main_EventHandler()` in `previous_run.cpp`), so a due frame waits at most
+ * 1 ms of the NeXT's time for its turn rather than up to a tick's 5 ms. A frame due
  * while the display still shows the last one stays due for a later turn:
  * showing it now would wait for the display's next refresh, and once the
  * frames fall behind the display every frame would, which holds a
@@ -683,6 +684,8 @@ void Tick() {
   PublishSettingsIfChanged();
 }
 
+void FrameTurn() { ShowDueFrame(prvsly_time()); }
+
 }  // namespace prvsly::machine
 
 extern "C" {
@@ -697,10 +700,6 @@ void GuiEvent_EventHandler() {
     prvsly_next_press_power();
   }
   prvsly::machine::Tick();
-}
-
-void host_frame_turn(void) {
-  ShowDueFrame(prvsly_time());
 }
 
 void prvsly_next_idle() {

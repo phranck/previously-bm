@@ -1,6 +1,6 @@
 /**
  * @file test_machine.hpp
- * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image and a fetched system's disk, read and replace the firmware settings, record a profile, have the emulator's core hold the card, and keep the admin's start counter through a restart.
+ * @brief What a test build of the machine lets the test loop do: look at the screen, press keys, move the mouse, show the test card, read the log, remove the Wi-Fi file, the admin password, a downloaded CD image, a fetched system's disk and a copy of a disk, write a test disk under a system's name, read and replace the firmware settings, record a profile, have the emulator's core hold the card, and keep the admin's start counter through a restart.
  *
  * The routes of a test build (`test_routes.hpp`) ask the machine through this
  * and know nothing of the emulator, so `test_routes_test.cpp` tests them on
@@ -16,6 +16,7 @@
 #include "interface/admin-frame/body_leases.hpp"
 #include "interface/admin-software/disc_store.hpp"
 #include "interface/admin-test/system_removal.hpp"
+#include "interface/admin-test/test_disk.hpp"
 #include "interface/test-api/test_reply.hpp"
 
 #include <array>
@@ -131,7 +132,22 @@ public:
    * @param system The system, which the route has looked up.
    * @return What came of it.
    */
-  [[nodiscard]] virtual SystemRemoval RemoveSystem(const KnownSystem &system) = 0;
+  [[nodiscard]] virtual DiskFileRemoval RemoveSystem(const KnownSystem &system) = 0;
+
+  /**
+   * @brief Deletes a copy from the folder of copies (`RemoveBackupCopy()`), so a check that backed a disk up leaves the card as it found it.
+   * @param name The copy's file name, which the route has checked: not empty, with no path separator and no `..`.
+   * @return What came of it.
+   */
+  [[nodiscard]] virtual DiskFileRemoval RemoveBackup(std::string_view name) = 0;
+
+
+  /**
+   * @brief Writes a test disk of zeros under a system's own name (`MakeTestDisk()`), so a check can copy, insert and restore a disk that is none of the owner's, and `RemoveSystem()` removes it again.
+   * @param system The system, which the route has looked up.
+   * @return What came of it. The caller has no copy of the disk routes running, because the disk is written as the target of the store's copy.
+   */
+  [[nodiscard]] virtual TestDiskMaking MakeDisk(const KnownSystem &system) = 0;
 
   /**
    * @brief The log as it is now, in a body of its own that no other answer is given while its connection reads it.

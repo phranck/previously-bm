@@ -9,6 +9,7 @@
 #define PRVSLY_BOARDS_RASPBERRY_PI_ADMIN_TEST_PI_TEST_MACHINE_HPP_
 
 #include "boards/raspberry-pi/storage/card_file_body.hpp"
+#include "core/next/next_folder.hpp"
 #include "core/profiler/recording_bytes.hpp"
 #include "interface/admin-access/claim_code.hpp"
 #include "interface/admin-frame/body_leases.hpp"
@@ -97,7 +98,22 @@ public:
    * @param system The system, as the route looked it up.
    * @return What `admin::RemoveSystemDisk()` gives.
    */
-  [[nodiscard]] admin::SystemRemoval RemoveSystem(const admin::KnownSystem &system) override;
+  [[nodiscard]] admin::DiskFileRemoval RemoveSystem(const admin::KnownSystem &system) override;
+
+  /**
+   * @brief Deletes a copy from the folder of copies, through the disk store the constructor was given.
+   * @param name The copy's file name, as the route checked it.
+   * @return What `admin::RemoveBackupCopy()` gives.
+   */
+  [[nodiscard]] admin::DiskFileRemoval RemoveBackup(std::string_view name) override;
+
+
+  /**
+   * @brief Writes a test disk under a system's own name, through the disk store the constructor was given, listing the system's unpacked folder in `m_Scratch`.
+   * @param system The system, as the route looked it up.
+   * @return What `admin::MakeTestDisk()` gives.
+   */
+  [[nodiscard]] admin::TestDiskMaking MakeDisk(const admin::KnownSystem &system) override;
 
   /**
    * @brief The log file as it is now, in a body of its own that no other answer is given while its connection reads it.
@@ -174,6 +190,7 @@ private:
   admin::DiscStore *m_pDiscs;   ///< The Discs folder, from the constructor; never null.
   admin::DiskStore *m_pDisks;   ///< The card and drives of the disk routes, from the constructor; never null.
   std::string_view m_PasswordPath;  ///< The admin's password file on the card, from the constructor.
+  next::CardFolder m_Scratch;   ///< Where `MakeDisk()` lists a system's unpacked folder; empty at the start, and its rows mean nothing between calls.
   std::array<char, admin::kClaimCodeDigits> m_ShownCode{};  ///< The claim code `ClaimCode()` read last, which its answer views; all `0` bytes at the start.
 };
 

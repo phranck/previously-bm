@@ -64,6 +64,7 @@ JobFailure CopyJob::Prepare(std::string_view backup, next::CardFolder &scratch) 
   if (InADrive(m_pStore->ReadSlots(), disk->View())) {
     return JobFailure::Of(kReasonMachineIsRunning);
   }
+  m_Disk = *disk;
   m_Source = restoring ? *copy : *disk;
   if (restoring) {
     m_Target = *disk;
@@ -102,7 +103,9 @@ void CopyJob::Start(CopyKind kind, const KnownSystem *system, std::string_view b
   m_Source = TextLine{};
   m_Target = TextLine{};
   m_Writing = TextLine{};
+  m_Disk = TextLine{};
   m_bWriting = false;
+  EndPlacing();
   const JobFailure failure = Prepare(backup, scratch);
   if (!failure.reason.empty()) {
     Fail(failure, now);
@@ -110,6 +113,7 @@ void CopyJob::Start(CopyKind kind, const KnownSystem *system, std::string_view b
 }
 
 void CopyJob::Fail(const JobFailure &failure, double now) {
+  EndPlacing();
   static_cast<void>(m_pStore->CloseCopy());
   if (m_bWriting) {
     m_pStore->Remove(m_Writing.View());
@@ -121,16 +125,50 @@ void CopyJob::Fail(const JobFailure &failure, double now) {
 
 void CopyJob::Complete(double now) {
   const bool closed = m_pStore->CloseCopy();
-  if (!closed || m_Record.part_done != m_Record.part_of || !m_pStore->Replace(m_Writing.View(), m_Target.View())) {
+  if (!closed || m_Record.part_done != m_Record.part_of) {
     Fail(JobFailure::OfSystem(kReasonCannotCopy), now);
     return;
   }
-  m_bWriting = false;
-  m_Record.Succeed(now);
+  m_bPlacing = true;
+  Place(now);
+}
+
+void CopyJob::Place(double now) {
+  if (!m_bPlaceAsked) {
+    m_bPlaceAsked = m_pStore->RequestPlace(m_Writing.View(), m_Target.View(), m_Disk.View());
+    if (!m_bPlaceAsked) {
+      return;
+    }
+  }
+  switch (m_pStore->TakePlaceOutcome()) {
+    case PlaceOutcome::kWaits:
+      return;
+    case PlaceOutcome::kDone:
+      m_bWriting = false;
+      EndPlacing();
+      m_Record.Succeed(now);
+      return;
+    case PlaceOutcome::kHeld:
+      Fail(JobFailure::Of(kReasonMachineIsRunning), now);
+      return;
+    case PlaceOutcome::kNone:
+    case PlaceOutcome::kFailed:
+      break;
+  }
+  Fail(JobFailure::OfSystem(kReasonCannotCopy), now);
+}
+
+void CopyJob::EndPlacing() {
+  m_bPlacing = false;
+  m_bPlaceAsked = false;
 }
 
 void CopyJob::Tick(double now) {
-  for (std::size_t piece = 0; piece < kCopyPiecesPerTick && m_Record.running; ++piece) {
+  if (m_bPlacing) {
+    Place(now);
+    return;
+  }
+  for (std::size_t piece = 0; piece < kCopyPiecesPerTick && m_Record.running && !m_bPlacing; ++piece) {
     const std::optional<std::size_t> read = m_pStore->ReadSource(m_Piece);
     if (read && *read == 0) {
       Complete(now);

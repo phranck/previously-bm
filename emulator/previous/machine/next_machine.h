@@ -281,6 +281,60 @@ int prvsly_next_request_eject(unsigned slot);
  */
 int prvsly_next_request_blank_floppy(unsigned bytes, int write_protected);
 
+/** No file placement is asked or answered (`prvsly_next_take_place_outcome()`):
+ *  `0`, the start, and what each outcome taken leaves. */
+#define PRVSLY_PLACE_NONE 0
+/** The placement waits for the emulator: `1`. */
+#define PRVSLY_PLACE_WAITS 1
+/** The file is in its place: `2`. */
+#define PRVSLY_PLACE_DONE 2
+/** A drive holds the guarded image, so nothing moved: `3`. */
+#define PRVSLY_PLACE_HELD 3
+/** The card refused the move: `4`. The place may be empty then, and the
+ *  file is where it was. */
+#define PRVSLY_PLACE_FAILED 4
+
+/**
+ * @brief Asks to put a file in another's place, but only while none of the
+ *        NeXT's drives holds an image.
+ *
+ * The admin asks for the last step of a disk's copy
+ * (`interface/admin-disks/copy_job.hpp`). The next tick, or the next round of
+ * a menu or a wait, takes it up on the emulator's thread, which alone changes
+ * what the drives hold, so no drive can take the image between the check and
+ * the move. The drives checked are those the NeXT runs with and those it
+ * starts with next, every SCSI target, optical drive and floppy drive. Where
+ * one holds @p guarded, nothing moves and the outcome is
+ * `PRVSLY_PLACE_HELD`. Otherwise the file at @p to is removed, as the card
+ * renames only onto a free name, @p from takes its path, and the outcome is
+ * `PRVSLY_PLACE_DONE`, or `PRVSLY_PLACE_FAILED` where the card refused. The
+ * log hears `"a file is not put in place, because a drive holds "` and the
+ * image for a held one.
+ *
+ * @param from The file, as Previous's settings name paths
+ *        (`prvsly_next_card_path()`).
+ * @param to The path it takes, in the same form.
+ * @param guarded The image no drive may hold, in the same form: the disk a
+ *        restore writes over, or the disk a backup read.
+ * @return `1` once it is asked, and the outcome is `PRVSLY_PLACE_WAITS`;
+ *         `0` while an earlier one waits or its outcome is not taken, and for
+ *         a null path, which is dropped.
+ */
+int prvsly_next_request_place(const char *from, const char *to, const char *guarded);
+
+/**
+ * @brief The outcome of the placement asked last
+ *        (`prvsly_next_request_place()`); any core.
+ *
+ * A final outcome is taken: the next call answers `PRVSLY_PLACE_NONE`, and
+ * the next placement may be asked.
+ *
+ * @return `PRVSLY_PLACE_NONE` where none is asked, `PRVSLY_PLACE_WAITS` while
+ *         it waits, and `PRVSLY_PLACE_DONE`, `PRVSLY_PLACE_HELD` or
+ *         `PRVSLY_PLACE_FAILED` once it is taken up.
+ */
+int prvsly_next_take_place_outcome(void);
+
 /**
  * @brief Asks for the NeXT to be switched off at once, without asking
  *        NeXTSTEP, as though it had switched itself off.

@@ -1650,6 +1650,249 @@ class SystemFetchCheckTest(unittest.TestCase):
         self.assertNotIn("system-fetch", checks.DEFAULT_CHECKS)
 
 
+# The disk of BOOTED_SYSTEM and a copy of the owner's in the File Viewer's tree of these tests, with their bytes.
+OWNER_DISK = "/Disks/nextstep-3.3.dd"
+OWNER_BACKUP = "/Disks/Backups/nextstep-3.3-owner.dd"
+# The test disk the held-restore check writes under FETCHED_SYSTEM's name, and the copy a backup of it makes.
+TEST_DISK = "/Disks/nextstep-2.2.dd"
+TEST_BACKUP_NAME = "nextstep-2.2-1.dd"
+TEST_BACKUP = "/Disks/Backups/" + TEST_BACKUP_NAME
+# The bytes of a test disk, as interface/admin-test/test_disk.hpp's kTestDiskBytes has them: `16` MiB.
+TEST_DISK_BYTES = 16 * 1024 * 1024
+
+
+def disks_tree(disks):
+    """An answer of checks.FILES_ROUTE that shows DISKS, a dict of a path with its bytes, in /Disks and its folder of
+    copies, as the File Viewer shows them."""
+    backups = [{"path": path, "bytes": size} for path, size in disks.items() if path.startswith("/Disks/Backups/")]
+    others = [{"path": path, "bytes": size} for path, size in disks.items() if not path.startswith("/Disks/Backups/")]
+    return {"entries": [{"path": "/Disks", "entries": others + [{"path": "/Disks/Backups", "entries": backups}]}]}
+
+
+class DisksShownTest(unittest.TestCase):
+    """The held-restore check's reading of the File Viewer's tree and its comparison of two readings."""
+
+    def test_every_disk_and_copy_is_shown_with_its_bytes(self):
+        shown = checks.disks_shown(disks_tree({OWNER_DISK: 10, OWNER_BACKUP: 5}))
+        self.assertEqual(shown, {OWNER_DISK: 10, OWNER_BACKUP: 5, "/Disks/Backups": None})
+
+    def test_only_a_new_copy_is_a_backup_since(self):
+        before = {OWNER_DISK: 10, OWNER_BACKUP: 5, "/Disks/Backups": None}
+        after = dict(before, **{TEST_DISK: TEST_DISK_BYTES, TEST_BACKUP: TEST_DISK_BYTES})
+        self.assertEqual(checks.backups_since(before, after), [TEST_BACKUP_NAME])
+        self.assertEqual(checks.backups_since(after, after), [])
+
+    def test_a_difference_names_what_came_went_and_changed(self):
+        before = {OWNER_DISK: 10, OWNER_BACKUP: 5}
+        self.assertEqual(checks.disks_difference(before, dict(before)), "")
+        after = {OWNER_DISK: 11, TEST_DISK: 1}
+        self.assertEqual(checks.disks_difference(before, after),
+                         "came %s; went %s; changed %s" % (TEST_DISK, OWNER_BACKUP, OWNER_DISK))
+
+    def test_a_copy_has_an_outcome_only_once_it_ended(self):
+        ended = {"do": checks.RESTORE_JOB, "system": FETCHED_SYSTEM, "finished_at": 2, "ok": True}
+        self.assertEqual(checks.copy_outcome(ended, checks.RESTORE_JOB, FETCHED_SYSTEM), ended)
+        self.assertIsNone(checks.copy_outcome(dict(ended, finished_at=None), checks.RESTORE_JOB, FETCHED_SYSTEM))
+        self.assertIsNone(checks.copy_outcome(ended, checks.BACKUP_JOB, FETCHED_SYSTEM))
+        self.assertIsNone(checks.copy_outcome(ended, checks.RESTORE_JOB, LARGER_SYSTEM))
+        self.assertIsNone(checks.copy_outcome(None, checks.RESTORE_JOB, FETCHED_SYSTEM))
+
+
+class StandInCopyAdmin:
+    """The admin's setup, copy routes, disk route, tree, log, previous.cfg and the test build's test disk, hold of the
+    card and removals as testloop.request() answers them, for the held-restore check. A copy ends at the second ask of
+    the setup after it was asked for: a restore during which the disk went into a drive fails with
+    checks.REASON_MACHINE_IS_RUNNING and logs checks.PLACE_HELD_LINE, unless PLACES_HELD is set, which plays the fault
+    of a restore that puts its copy over the held disk. HOLDS counts the holds of the card, and REQUESTS notes each
+    POST by its route, and MAKE_DISK_WAITS the timeout and answer seconds the test disk was asked with."""
+
+    def __init__(self):
+        """A Pi that boots BOOTED_SYSTEM, whose card lacks FETCHED_SYSTEM and holds one copy of the owner's."""
+        self.systems = [setup_system(BOOTED_SYSTEM, FETCHED_SIZE, here=True), setup_system(FETCHED_SYSTEM, FETCHED_SIZE)]
+        self.disks = {OWNER_DISK: 10, OWNER_BACKUP: 5}
+        self.config = EMULATOR_CONFIG
+        self.progress = None
+        self.asks_to_end = None
+        self.held = False
+        self.places_held = False
+        self.holds = 0
+        self.make_disk_waits = None
+        self.log = "banner\n"
+        self.requests = []
+
+    def here(self, identifier, here):
+        """Notes in SYSTEMS whether the disk of IDENTIFIER is on the card."""
+        self.systems = [dict(system, here=here) if system["identifier"] == identifier else system
+                        for system in self.systems]
+
+    def copy_started(self, job, identifier):
+        """Starts the copy JOB of IDENTIFIER, which ends at the second ask of the setup."""
+        self.progress = {"do": job, "system": identifier, "started_at": 1, "finished_at": None, "ok": None}
+        self.asks_to_end = 2
+        self.held = False
+        return json.dumps({"ok": True, "reason": checks.SETUP_ASKED}).encode()
+
+    def copy_ended(self):
+        """Ends the copy that runs: a backup writes TEST_BACKUP, and a restore fails where its disk went into a drive."""
+        refused = self.progress["do"] == checks.RESTORE_JOB and self.held and not self.places_held
+        if self.progress["do"] == checks.BACKUP_JOB:
+            self.disks[TEST_BACKUP] = TEST_DISK_BYTES
+        if refused:
+            self.log += checks.PLACE_HELD_LINE + "/disks/nextstep-2.2.dd\n"
+        self.progress = dict(self.progress, finished_at=2, ok=not refused,
+                             failed={"step": "place", "reason": checks.REASON_MACHINE_IS_RUNNING} if refused else None)
+
+    def setup(self):
+        """The answer of checks.SETUP_ROUTE, which ends the copy that runs at its second ask."""
+        if self.progress is not None and self.progress["finished_at"] is None:
+            self.asks_to_end -= 1
+            if self.asks_to_end == 0:
+                self.copy_ended()
+        return {"systems": self.systems, "default": BOOTED_SYSTEM, "emulator": "previous", "needs": 0, "room": 0,
+                "progress": self.progress, "capabilities": {"terminal": False, "setup": []}}
+
+    def removed(self, path, key, files, missing_reason):
+        """Removes the file of FILES whose name the query of PATH names under KEY, or refuses with MISSING_REASON."""
+        name = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)[key][0]
+        found = [file for file in files if file.endswith("/" + name)]
+        if not found:
+            raise testloop.Refused("POST", path, 404, json.dumps({"reason": missing_reason}))
+        del self.disks[found[0]]
+        return json.dumps({"ok": True}).encode()
+
+    def answer(self, host, path, data=None, method="GET", timeout=None, repeatable=None, answer_seconds=None):
+        """testloop.request(): the body PATH answers, raising testloop.Refused where the admin refuses."""
+        if method == "POST":
+            self.requests.append(path.split("?")[0])
+        if path == checks.EMULATOR_CONFIG_ROUTE:
+            if method == "POST":
+                self.config = data
+            return self.config
+        if path == checks.FILES_ROUTE:
+            return json.dumps(disks_tree(self.disks)).encode()
+        if path.startswith(checks.MAKE_DISK_ROUTE + "?"):
+            self.make_disk_waits = (timeout, answer_seconds)
+            self.disks[TEST_DISK] = TEST_DISK_BYTES
+            self.here(FETCHED_SYSTEM, True)
+            return json.dumps({"ok": True}).encode()
+        if path.startswith(checks.CARD_HOLD_ROUTE + "?"):
+            self.holds += 1
+            return json.dumps({"ok": True}).encode()
+        if path.startswith(checks.REMOVE_BACKUP_ROUTE + "?"):
+            return self.removed(path, checks.REMOVE_BACKUP_NAME_KEY, [file for file in self.disks
+                                                                        if file.startswith("/Disks/Backups/")],
+                                checks.REASON_NO_BACKUP)
+        if path.startswith(checks.REMOVE_SYSTEM_ROUTE + "?"):
+            if self.config == BOOTING_CONFIG:
+                raise testloop.Refused("POST", path, 409, json.dumps({"reason": "test.system-in-a-drive"}))
+            if TEST_DISK not in self.disks:
+                raise testloop.Refused("POST", path, 404, json.dumps({"reason": checks.REASON_NO_SYSTEM}))
+            del self.disks[TEST_DISK]
+            self.here(FETCHED_SYSTEM, False)
+            return json.dumps({"ok": True}).encode()
+        if path == checks.BOOT_DISK_ROUTE:
+            self.config = BOOTING_CONFIG
+            self.held = self.progress is not None and self.progress["finished_at"] is None
+            return json.dumps({"ok": True, "reason": checks.DISK_BOOTING}).encode()
+        if path == checks.BACKUP_ROUTE:
+            return self.copy_started(checks.BACKUP_JOB, json.loads(data)["system"])
+        if path == checks.RESTORE_ROUTE:
+            body = json.loads(data)
+            if body["backup"] != TEST_BACKUP_NAME:
+                raise testloop.Refused("POST", path, 404, json.dumps({"reason": "setup.no-such-backup"}))
+            return self.copy_started(checks.RESTORE_JOB, body["system"])
+        return json.dumps(self.setup()).encode()
+
+
+class HeldRestoreCheckTest(unittest.TestCase):
+    """The held-restore check copies a test disk, has a restore fail whose disk went into a drive, and puts the drive,
+    previous.cfg and the card back, also where a step fails. The admin is played by StandInCopyAdmin, and the
+    Workspace, the NeXT's power, the Pi's restart, the lease and the notes by stand-ins."""
+
+    def setUp(self):
+        self.admin = StandInCopyAdmin()
+        self.steps = []
+        for module, name, value in (
+                (testloop, "request", self.admin.answer),
+                (testloop, "status", lambda host: {"commit": PI_COMMIT}),
+                (testloop, "system_state", lambda host: {}),
+                (testloop, "restart", lambda host, commit: self.steps.append("restart %s" % commit)),
+                (testloop, "log_since_start", lambda host: self.admin.log),
+                (checks, "workspace_shown", lambda state: False),
+                (checks, "wait_for_workspace", lambda host, who: self.steps.append("workspace")),
+                (checks, "power_off", lambda host, who: self.steps.append("power off")),
+                (checks, "requests_taken", lambda host, who: self.steps.append("taken")),
+                (checks, "extend_lease", lambda host, who: None),
+                (checks, "lease_kept", lambda host, who: contextlib.nullcontext()),
+                (checks, "note", lambda text: None),
+                (time, "sleep", lambda seconds: None)):
+            patched = unittest.mock.patch.object(module, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def assert_put_back(self):
+        """previous.cfg and the disks and copies are as the Pi had them before the check."""
+        self.assertEqual(self.admin.config, EMULATOR_CONFIG)
+        self.assertEqual(self.admin.disks, {OWNER_DISK: 10, OWNER_BACKUP: 5})
+        self.assertFalse(next(system for system in self.admin.systems
+                              if system["identifier"] == FETCHED_SYSTEM)["here"])
+
+    def test_a_restore_whose_disk_went_into_a_drive_fails_and_the_pi_is_put_back(self):
+        text = checks.check_held_restore(PI, SESSION)
+        self.assertIn("test disk nextstep-2.2 backed up as %s" % TEST_BACKUP_NAME, text)
+        self.assertIn("ended after 0.0 s with %s" % checks.REASON_MACHINE_IS_RUNNING, text)
+        self.assertIn("previous.cfg was written back and the Pi restarted to its Workspace", text)
+        self.assertIn("previous.cfg is as it was byte for byte; the disks and copies are as they were", text)
+        self.assertEqual(self.admin.holds, 1)
+        self.assertEqual(self.admin.make_disk_waits, (checks.MAKE_DISK_SECONDS, checks.MAKE_DISK_SECONDS))
+        self.assertEqual(self.admin.requests, [checks.MAKE_DISK_ROUTE, checks.BACKUP_ROUTE, checks.RESTORE_ROUTE,
+                                               checks.RESTORE_ROUTE, checks.CARD_HOLD_ROUTE, checks.BOOT_DISK_ROUTE,
+                                               checks.EMULATOR_CONFIG_ROUTE, checks.REMOVE_BACKUP_ROUTE,
+                                               checks.REMOVE_SYSTEM_ROUTE])
+        self.assertEqual(self.steps, ["workspace", "taken", "restart %s" % PI_COMMIT, "workspace", "workspace"])
+        self.assert_put_back()
+
+    def test_a_restore_that_puts_its_copy_over_the_held_disk_fails_the_check_and_the_pi_is_put_back(self):
+        self.admin.places_held = True
+        with unittest.mock.patch.object(checks, "saved_evidence", lambda host, name: "kept"):
+            with self.assertRaises(checks.EvidenceKept) as raised:
+                checks.check_held_restore(PI, SESSION)
+        self.assertIn("ended with ok True", str(raised.exception))
+        self.assertIn("kept", str(raised.exception))
+        self.assertIn("the disks and copies are as they were", str(raised.exception))
+        self.assert_put_back()
+
+    def test_a_drive_that_takes_the_disk_only_after_the_restore_fails_the_check(self):
+        answer = self.admin.answer
+
+        def late(host, path, data=None, method="GET", **keywords):
+            """The disk route answers only once the restore that runs has ended."""
+            if path == checks.BOOT_DISK_ROUTE:
+                while self.admin.progress["finished_at"] is None:
+                    self.admin.setup()
+            return answer(host, path, data, method, **keywords)
+
+        with unittest.mock.patch.object(testloop, "request", late), \
+                unittest.mock.patch.object(checks, "saved_evidence", lambda host, name: "kept"):
+            with self.assertRaises(checks.EvidenceKept) as raised:
+                checks.check_held_restore(PI, SESSION)
+        self.assertIn("the disk went into the drive only once the restore had ended", str(raised.exception))
+        self.assert_put_back()
+
+    def test_a_running_job_changes_nothing(self):
+        self.admin.progress = {"do": checks.BACKUP_JOB, "system": BOOTED_SYSTEM, "finished_at": None}
+        self.admin.asks_to_end = 100
+        with self.assertRaises(checks.CheckFailed) as raised:
+            checks.check_held_restore(PI, SESSION)
+        self.assertIn("a job runs already", str(raised.exception))
+        self.assertEqual(self.admin.requests, [])
+
+    def test_it_runs_with_the_session_only_where_named(self):
+        self.assertIs(checks.SESSION_CHECKS["held-restore"], checks.check_held_restore)
+        self.assertIn("held-restore", checks.ALL_CHECKS)
+        self.assertNotIn("held-restore", checks.DEFAULT_CHECKS)
+
+
 class AdminPasswordKeysTest(unittest.TestCase):
     """The admin-password check goes from the F12 menu shown alone down to Administration..., opens it and tabs to New
     Password, types both entries, asks with Set Password... and answers yes with the button that is not Cancel."""

@@ -46,6 +46,15 @@ struct SlotState {
 /// Every SCSI drive, in the order of their numbers.
 using Slots = std::array<SlotState, kSlots>;
 
+/** @brief How a file placement stands (`DiskStore::RequestPlace()`). */
+enum class PlaceOutcome : std::uint8_t {
+  kNone,    ///< None is asked, or its outcome was taken; the default.
+  kWaits,   ///< It waits for the emulator.
+  kDone,    ///< The file is in its place.
+  kHeld,    ///< A drive holds the guarded image, so nothing moved.
+  kFailed,  ///< The card refused the move; the place may be empty, and the file is where it was.
+};
+
 /** @brief The machine as the disk routes use it. */
 class DiskStore {
 public:
@@ -127,6 +136,24 @@ public:
    * @return `true` once @p from is at @p to.
    */
   [[nodiscard]] virtual bool Replace(std::string_view from, std::string_view to) = 0;
+
+  /**
+   * @brief Asks for a file to be put in another's place, as `Replace()` does, but only while no drive of the NeXT holds an image.
+   *
+   * The emulator alone changes what the drives hold, so it checks and moves in one step, and the image cannot go into a drive in between. A copy's last step asks it (`copy_job.hpp`).
+   *
+   * @param from The file's path.
+   * @param to The path it takes.
+   * @param guarded The image no drive may hold.
+   * @return `true` once it is asked, and `TakePlaceOutcome()` then answers it; `false` while an earlier one waits or its outcome is not taken.
+   */
+  [[nodiscard]] virtual bool RequestPlace(std::string_view from, std::string_view to, std::string_view guarded) = 0;
+
+  /**
+   * @brief The outcome of the placement asked last; a final one is taken, so the next call answers `PlaceOutcome::kNone`.
+   * @return `kNone` where none is asked, `kWaits` while it waits, `kDone`, `kHeld` or `kFailed` once it is answered.
+   */
+  [[nodiscard]] virtual PlaceOutcome TakePlaceOutcome() = 0;
 
   /**
    * @brief Removes a file.

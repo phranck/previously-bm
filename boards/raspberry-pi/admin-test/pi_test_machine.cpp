@@ -98,7 +98,11 @@ TestApiReply PiTestMachine::RemovePassword() {
 
 admin::DiscRemoval PiTestMachine::RemoveDisc(std::string_view name) { return m_pDiscs->Remove(name); }
 
-admin::SystemRemoval PiTestMachine::RemoveSystem(const admin::KnownSystem &system) { return admin::RemoveSystemDisk(*m_pDisks, system); }
+admin::DiskFileRemoval PiTestMachine::RemoveSystem(const admin::KnownSystem &system) { return admin::RemoveSystemDisk(*m_pDisks, system); }
+
+admin::DiskFileRemoval PiTestMachine::RemoveBackup(std::string_view name) { return admin::RemoveBackupCopy(*m_pDisks, name); }
+
+admin::TestDiskMaking PiTestMachine::MakeDisk(const admin::KnownSystem &system) { return admin::MakeTestDisk(*m_pDisks, system, m_Scratch); }
 
 std::optional<std::string_view> PiTestMachine::ClaimCode() {
   const std::size_t length = m_ClaimCode(m_ShownCode);

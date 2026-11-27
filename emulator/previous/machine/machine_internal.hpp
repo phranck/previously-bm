@@ -260,6 +260,17 @@ bool PowerRequested();
 bool DimensionRequested();
 
 /**
+ * @brief Takes up a file placement the admin asked for
+ *        (`prvsly_next_request_place()`) and publishes its outcome; the
+ *        emulator's thread only.
+ *
+ * `HandleRequests()` calls it at each tick, and every round of a menu, a
+ * message or a wait calls it too (`prvsly_next_idle()`), so a copy's last step
+ * never waits for the NeXT to run or for a menu to close.
+ */
+void HandlePlacement();
+
+/**
  * @brief Reads the counters the NeXT's speed and a NeXTdimension's i860's
  *        share are measured by, now (`previous_run.cpp`).
  *

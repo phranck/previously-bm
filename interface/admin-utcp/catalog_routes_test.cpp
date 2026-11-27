@@ -242,6 +242,12 @@ public:
     return prvsly::admin::DiskFileRemoval::kAbsent;
   }
 
+  /** @brief Makes no test disk. @param system The system, which it does not read. @return `TestDiskMaking::kFailed`. */
+  [[nodiscard]] prvsly::admin::TestDiskMaking MakeDisk(const prvsly::admin::KnownSystem &system) override {
+    static_cast<void>(system);
+    return prvsly::admin::TestDiskMaking::kFailed;
+  }
+
   /** @brief Has no log. @return `BodyOpen::kAbsent`, the default of `OpenedBody`. */
   [[nodiscard]] prvsly::admin::OpenedBody OpenLog() override { return {}; }
 

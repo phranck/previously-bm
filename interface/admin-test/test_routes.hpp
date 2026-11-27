@@ -1,6 +1,6 @@
 /**
  * @file test_routes.hpp
- * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image, of a fetched system's disk and of a copy of a disk, the firmware settings read and replaced, a profile started, stopped and handed over, a hold of the card by the emulator's core, and a restart that keeps the admin's start counter.
+ * @brief The routes only a test build has: the screen, keys, the mouse, the test card, the log, removal of the Wi-Fi file, of the admin password, of a downloaded CD image, of a fetched system's disk and of a copy of a disk, a test disk written under a system's name, the firmware settings read and replaced, a profile started, stopped and handed over, a hold of the card by the emulator's core, and a restart that keeps the admin's start counter.
  *
  * They let anyone signed in operate NeXTSTEP, so a release never has them
  * (`docs/adr/0007`). Every route needs a session; the
@@ -20,6 +20,7 @@
  * | `POST /api/test/remove-disc?name`     | Deletes a downloaded CD image (`TestMachine::RemoveDisc()`). |
  * | `POST /api/test/remove-system?name`   | Deletes the disk a fetch of a system wrote (`TestMachine::RemoveSystem()`). |
  * | `POST /api/test/remove-backup?name`   | Deletes a copy from the folder of copies (`TestMachine::RemoveBackup()`). |
+ * | `POST /api/test/make-disk?name`       | Writes a test disk under a system's own name (`TestMachine::MakeDisk()`). |
  * | `GET /api/test/log`                   | The log as plain text (`TestMachine::OpenLog()`).      |
  * | `GET /api/test/claim-code`            | `{"code":"..."}`, the claim code the screen shows (`TestMachine::ClaimCode()`); without a session. |
  * | `GET /api/test/firmware-config`       | The card's `config.txt` as plain text (`TestMachine::OpenFirmwareConfig()`). |
@@ -103,6 +104,21 @@
  * | `404`  | `test.no-backup`            | A name the folder holds no file of.                          |
  * | `409`  | `test.backup-in-a-drive`    | A copy in one of the NeXT's drives, which stays.             |
  * | `503`  | `test.backup-not-removed`   | A copy the card would not delete.                            |
+ *
+ * A test disk is `kTestDiskBytes` zeros under a system's own name,
+ * `/disks/<identifier>.dd` (`MakeTestDisk()` in `test_disk.hpp`), so a check
+ * can copy, insert and restore a disk that is none of the owner's, and
+ * `remove-system` deletes it again. The admin of a release has no route that
+ * writes one. `name` is the system's identifier, decoded as for a disc. The
+ * disk is written as the target of the disk routes' copy, so a check asks for
+ * it only while no copy runs. The refusals:
+ *
+ * | Status | Reason                      | When                                                         |
+ * |--------|-----------------------------|--------------------------------------------------------------|
+ * | `400`  | `test.make-disk-query`      | A body, or a query of another parameter than one `name`.     |
+ * | `400`  | `test.make-disk-name`       | A name that is no known system's identifier (`FindSystem()`). |
+ * | `409`  | `test.disk-present`         | A card with a file under the system's name, or with the folder its archive unpacks into; nothing changes. |
+ * | `503`  | `test.disk-not-made`        | A disk the card would not take; nothing of it is left.       |
  *
  * A new `config.txt` is the request's body, at most `kConfigBytesMax` bytes,
  * with the layout a kernel install needs (`CardConfigReady()` in
@@ -231,6 +247,14 @@ private:
    * @param answer Where the answer goes: `{"ok":true}` once the copy is gone, or a refusal of the file's table.
    */
   void RemoveBackup(const Request &request, Answer &answer);
+
+
+  /**
+   * @brief Answers `POST /api/test/make-disk?name`.
+   * @param request The request, whose query is one `name` and which has no body.
+   * @param answer Where the answer goes: `{"ok":true}` once the disk is whole under the system's name, or a refusal of the file's table.
+   */
+  void MakeDisk(const Request &request, Answer &answer);
 
   /**
    * @brief Answers `GET /api/test/screen`.

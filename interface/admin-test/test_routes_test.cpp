@@ -46,6 +46,7 @@ using prvsly::admin::ProfileStopped;
 using prvsly::admin::Request;
 using prvsly::admin::RouteAccess;
 using prvsly::admin::DiskFileRemoval;
+using prvsly::admin::TestDiskMaking;
 using prvsly::admin::TestMachine;
 using prvsly::admin::TestRoutes;
 using prvsly::http::Method;
@@ -73,6 +74,7 @@ public:
   DiscRemoval disc_outcome = DiscRemoval::kRemoved;             ///< What `RemoveDisc()` gives; `kRemoved` by default.
   DiskFileRemoval system_outcome = DiskFileRemoval::kRemoved;       ///< What `RemoveSystem()` gives; `kRemoved` by default.
   DiskFileRemoval backup_outcome = DiskFileRemoval::kRemoved;       ///< What `RemoveBackup()` gives; `kRemoved` by default.
+  TestDiskMaking disk_outcome = TestDiskMaking::kMade;              ///< What `MakeDisk()` gives; `kMade` by default.
   bool log_readable = true;                                     ///< Whether `OpenLog()` gives the log; `true` by default.
   bool config_readable = true;                                  ///< Whether `OpenFirmwareConfig()` gives the file; `true` by default.
   TestApiReply config_reply{};                                  ///< What `ReplaceFirmwareConfig()` gives; `200` by default.
@@ -153,6 +155,12 @@ public:
   DiskFileRemoval RemoveBackup(std::string_view name) override {
     asked = "remove-backup:" + std::string(name);
     return backup_outcome;
+  }
+
+  /** @brief Writes a test disk. @param system The system. @return `disk_outcome`. */
+  TestDiskMaking MakeDisk(const prvsly::admin::KnownSystem &system) override {
+    asked = "make-disk:" + std::string(system.identifier);
+    return disk_outcome;
   }
 
   /**
@@ -606,6 +614,32 @@ void TestRemovingABackup() {
   Check(RefusedByMachine(rig, Method::kPost, path + "?name=a.dd", 503, "test.backup-not-removed"), kName, "a copy the card would not delete says so");
 }
 
+void TestMakingATestDisk() {
+  Rig rig;
+  const std::string path = "/api/test/make-disk";
+  Check(rig.routes.AccessOf(Method::kPost, path) == RouteAccess::kSession && rig.routes.AccessOf(Method::kGet, path) == RouteAccess::kNone, kName,
+        "making a test disk is for a session, with POST only");
+  Served made;
+  Serve(rig.routes, Method::kPost, path + "?name=nextstep-2.2", {}, made);
+  Check(made.answer.Status() == 200 && made.Has("{\"ok\":true}") && rig.machine.asked == "make-disk:nextstep-2.2", kName,
+        "a known system goes to the machine, and its disk is answered ok");
+  const std::array<std::string_view, 4> unknown{"name=", "name=nextstep-9.9", "name=..%2Fnextstep-2.2", "name=nextstep-2.2.dd"};
+  for (const std::string_view query : unknown) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.make-disk-name"), kName,
+          "a name that is no known system's identifier is refused, and the machine never hears of it");
+  }
+  const std::array<std::string_view, 2> other_queries{"system=nextstep-2.2", "name=nextstep-2.2&name=nextstep-3.3"};
+  for (const std::string_view query : other_queries) {
+    Check(RefusedUnasked(rig, Method::kPost, path + "?" + std::string(query), {}, 400, "test.make-disk-query"), kName, "another key and a second parameter are refused");
+  }
+  Check(RefusedUnasked(rig, Method::kPost, path, {}, 400, "test.make-disk-query"), kName, "a test disk without a name is refused");
+  Check(RefusedUnasked(rig, Method::kPost, path + "?name=nextstep-2.2", "{}", 400, "test.make-disk-query"), kName, "a test disk with a body is refused");
+  rig.machine.disk_outcome = TestDiskMaking::kPresent;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 409, "test.disk-present"), kName, "a system the card has a disk of already is a conflict");
+  rig.machine.disk_outcome = TestDiskMaking::kFailed;
+  Check(RefusedByMachine(rig, Method::kPost, path + "?name=nextstep-2.2", 503, "test.disk-not-made"), kName, "a disk the card would not take says so");
+}
+
 void TestReadingTheFirmwareSettings() {
   Rig rig;
   const std::string path = "/api/test/firmware-config";
@@ -873,6 +907,7 @@ int main() {
   TestRemovingADisc();
   TestRemovingASystem();
   TestRemovingABackup();
+  TestMakingATestDisk();
   TestReadingTheFirmwareSettings();
   TestReplacingTheFirmwareSettings();
   TestHoldingTheCard();

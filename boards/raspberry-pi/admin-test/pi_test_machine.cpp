@@ -102,6 +102,8 @@ admin::DiskFileRemoval PiTestMachine::RemoveSystem(const admin::KnownSystem &sys
 
 admin::DiskFileRemoval PiTestMachine::RemoveBackup(std::string_view name) { return admin::RemoveBackupCopy(*m_pDisks, name); }
 
+admin::TestDiskMaking PiTestMachine::MakeDisk(const admin::KnownSystem &system) { return admin::MakeTestDisk(*m_pDisks, system, m_Scratch); }
+
 std::optional<std::string_view> PiTestMachine::ClaimCode() {
   const std::size_t length = m_ClaimCode(m_ShownCode);
   if (length == 0) {

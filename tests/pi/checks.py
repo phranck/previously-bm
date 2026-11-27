@@ -470,9 +470,11 @@ WIFI_SCAN_PATTERN = re.compile(r"Wi-Fi scan found (\d+) networks")
 WIFI_SCAN_WAIT_SECONDS = 30
 # The name of the wifi check, as the folder that keeps its pictures names it (FOLDER_PREFIX_FORMAT): `wifi`.
 WIFI_STEP = "wifi"
-# The pictures of the Network panel the wifi check keeps: on Ethernet before, and on Wi-Fi after the start.
+# The pictures of the Network panel the wifi check keeps: on Ethernet before, on Wi-Fi after the start, and after Scan.
 ETHERNET_PICTURE_FILE = "network-ethernet.ppm"
 WIFI_PICTURE_FILE = "network-wifi.ppm"
+# The picture of the panel once Scan has found its networks, which the Wi-Fi list shows: `network-scanned.ppm`.
+SCANNED_PICTURE_FILE = "network-scanned.ppm"
 # The file in the wifi check's folder that holds the record of every answer the Pi gave the check
 # (testloop.AnswerRecord), followed by the lines of the Pi's log since the check began that say an answer was cut
 # short (kept_answers()): `answers.txt`.
@@ -3967,7 +3969,7 @@ def check_wifi(host, who):
     closes the menu. The Wi-Fi file has to hold the network, and the settings network=wifi
     (require_wifi_written()). The Pi is started again (restart_pi()), and its network has to come up on Wi-Fi
     (require_wifi_joined()). The panel is opened again and its picture kept (WIFI_PICTURE_FILE), and Scan has to find
-    one network or more (scanned_networks()). The Pi's own settings and Wi-Fi file are put back and the Pi started again
+    one network or more (scanned_networks()), whose picture is kept as well (SCANNED_PICTURE_FILE). The Pi's own settings and Wi-Fi file are put back and the Pi started again
     (restore_wifi()), also where a step failed (wifi_restored()), after the menu is closed (menu_closed()).
 
     From the first step to the restore, every attempt of a request to the Pi goes into a record with the timing of its
@@ -4007,6 +4009,7 @@ def check_wifi(host, who):
         press_typed(host, keys_to_network())
         keep_picture(host, folder, WIFI_PICTURE_FILE)
         found = scanned_networks(host)
+        keep_picture(host, folder, SCANNED_PICTURE_FILE)
         close_menu(host)
     except testloop.TestLoopError as failure:
         # The record is kept after the restore, which brings the Pi back on the network its log is read over.

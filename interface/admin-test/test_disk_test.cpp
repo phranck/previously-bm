@@ -16,6 +16,7 @@
 #include "interface/admin-test/test_disk.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -85,6 +86,24 @@ void TestAFullCardKeepsNothing() {
   Check(store.files.empty(), kName, "and keeps neither the disk nor the part of it that was written");
 }
 
+/**
+ * @brief A system whose name makes a path longer than a `TextLine` holds gets no disk, and the card is left as it was.
+ */
+void TestANameTooLongForAPathFails() {
+  // `/disks/` and `.dd` take 10 characters, so 250 make a name no `TextLine` holds.
+  constexpr std::size_t kNameTooLong = 250;
+  // 243 make a name that fits, but not with `.new` after it.
+  constexpr std::size_t kNameWithoutRoomForNew = 243;
+  for (const std::size_t length : {kNameTooLong, kNameWithoutRoomForNew}) {
+    const std::string identifier(length, 'n');
+    const KnownSystem system{.identifier = identifier, .name = "Long", .archive = "Long.7z"};
+    MemoryDiskStore store;
+    AddDisksFolder(store);
+    prvsly::next::CardFolder scratch;
+    Check(MakeTestDisk(store, system, scratch) == TestDiskMaking::kFailed && store.files.empty(), kName, "a name too long for the disk's path or its unfinished file's fails and writes nothing");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -92,5 +111,6 @@ int main() {
   TestAFileUnderTheNameStays();
   TestAnUnpackedFolderStays();
   TestAFullCardKeepsNothing();
+  TestANameTooLongForAPathFails();
   return prvsly::test::Finish();
 }

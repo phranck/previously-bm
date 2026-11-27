@@ -1704,7 +1704,7 @@ class StandInCopyAdmin:
     the setup after it was asked for: a restore during which the disk went into a drive fails with
     checks.REASON_MACHINE_IS_RUNNING and logs checks.PLACE_HELD_LINE, unless PLACES_HELD is set, which plays the fault
     of a restore that puts its copy over the held disk. HOLDS counts the holds of the card, and REQUESTS notes each
-    POST by its route."""
+    POST by its route, and MAKE_DISK_WAITS the timeout and answer seconds the test disk was asked with."""
 
     def __init__(self):
         """A Pi that boots BOOTED_SYSTEM, whose card lacks FETCHED_SYSTEM and holds one copy of the owner's."""
@@ -1716,6 +1716,7 @@ class StandInCopyAdmin:
         self.held = False
         self.places_held = False
         self.holds = 0
+        self.make_disk_waits = None
         self.log = "banner\n"
         self.requests = []
 
@@ -1770,6 +1771,7 @@ class StandInCopyAdmin:
         if path == checks.FILES_ROUTE:
             return json.dumps(disks_tree(self.disks)).encode()
         if path.startswith(checks.MAKE_DISK_ROUTE + "?"):
+            self.make_disk_waits = (timeout, answer_seconds)
             self.disks[TEST_DISK] = TEST_DISK_BYTES
             self.here(FETCHED_SYSTEM, True)
             return json.dumps({"ok": True}).encode()
@@ -1842,6 +1844,7 @@ class HeldRestoreCheckTest(unittest.TestCase):
         self.assertIn("previous.cfg was written back and the Pi restarted to its Workspace", text)
         self.assertIn("previous.cfg is as it was byte for byte; the disks and copies are as they were", text)
         self.assertEqual(self.admin.holds, 1)
+        self.assertEqual(self.admin.make_disk_waits, (checks.MAKE_DISK_SECONDS, checks.MAKE_DISK_SECONDS))
         self.assertEqual(self.admin.requests, [checks.MAKE_DISK_ROUTE, checks.BACKUP_ROUTE, checks.RESTORE_ROUTE,
                                                checks.RESTORE_ROUTE, checks.CARD_HOLD_ROUTE, checks.BOOT_DISK_ROUTE,
                                                checks.EMULATOR_CONFIG_ROUTE, checks.REMOVE_BACKUP_ROUTE,

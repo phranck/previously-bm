@@ -1029,6 +1029,9 @@ PLACE_HELD_LINE = "a file is not put in place, because a drive holds "
 # (interface/admin-test/test_disk.hpp), 16 MiB, which a copy takes well over a hundred of the admin's turns to move.
 MAKE_DISK_ROUTE = "/api/test/make-disk"
 MAKE_DISK_NAME_KEY = "name"
+# The seconds MAKE_DISK_ROUTE may take to answer, and to stay silent while it writes: `120`. The route writes the test
+# disk in one go before it sends a byte, which a Pi 5's card took 27 s for, longer than testloop.HTTP_TIMEOUT_SECONDS.
+MAKE_DISK_SECONDS = 120
 # The test build's route that deletes a copy from the folder of copies, its file name in its query under
 # REMOVE_BACKUP_NAME_KEY, and the reason it refuses a name the folder holds no file of.
 REMOVE_BACKUP_ROUTE = "/api/test/remove-backup"
@@ -4963,7 +4966,7 @@ def check_held_restore(host, who):
     try:
         note("%s writes a test disk as %s" % (host, identifier))
         testloop.request(host, "%s?%s" % (MAKE_DISK_ROUTE, urllib.parse.urlencode({MAKE_DISK_NAME_KEY: identifier})),
-                         b"", "POST")
+                         b"", "POST", timeout=MAKE_DISK_SECONDS, answer_seconds=MAKE_DISK_SECONDS)
         backup_seconds = copied(host, who, BACKUP_ROUTE, {SYSTEM_MEMBER: identifier}, BACKUP_JOB, identifier)
         backups = backups_since(shown, disks_on(host))
         if len(backups) != 1:

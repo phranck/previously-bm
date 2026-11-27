@@ -12,6 +12,8 @@
 #                     dependencies, the Python's lint, the interface's lint
 #                     and types, clang-tidy and Doxygen; and the host tests'
 #                     coverage
+#   make submodules   the submodules the build uses, cloned at their pins, and
+#                     no others
 #   make kit, web     the generated interface files (scripts/build/admin_kit.mk)
 #   make docs         the modules' interfaces as HTML in build/docs
 #   make card         the card's boot partition in build/card, with both
@@ -46,8 +48,8 @@ include scripts/build/jobs.mk
 export PATH := $(PRVSLY_TOOLCHAIN_BIN):$(PATH)
 
 .DEFAULT_GOAL := all
-.PHONY: all $(PRVSLY_BOARDS) desktop test check docs card card-check clean distclean print-toolchain-bin print-toolchain-nm \
-        print-card-sources
+.PHONY: all $(PRVSLY_BOARDS) desktop test check docs submodules card card-check clean distclean print-toolchain-bin \
+        print-toolchain-nm print-card-sources print-stdlib-submodules
 
 all: $(PRVSLY_BOARDS)
 
@@ -76,6 +78,7 @@ test:
 check: $(foreach board,$(PRVSLY_BOARDS),$(call prvsly_libraries,$(board))) $(PRVSLY_TOOLCHAIN_GCC) $(PRVSLY_KIT_HEADERS)
 	@python3 scripts/gates/depends.py
 	@python3 scripts/build/kernel_dependencies_test.py
+	@python3 scripts/build/submodules_test.py
 	@scripts/gates/lint.sh
 	@$(MAKE) --no-print-directory kit-lint
 	@for board in $(PRVSLY_BOARDS) desktop; do \
@@ -86,6 +89,20 @@ check: $(foreach board,$(PRVSLY_BOARDS),$(call prvsly_libraries,$(board))) $(PRV
 
 docs:
 	@python3 scripts/build/docs.py
+
+# The submodules the build uses, each at the revision its parent pins:
+# every one of this repository's, and of circle-stdlib's only those
+# prvsly_stdlib_submodules (scripts/build/libraries.mk) names. The others
+# of circle-stdlib's, which nothing here builds or reads, stay uncloned.
+# After a clone, and again whenever a submodule's pin changes.
+submodules:
+	@git submodule update --init
+	@python3 scripts/build/submodules.py $(prvsly_stdlib_sources) $(prvsly_stdlib_submodules)
+
+# For scripts/build/submodules_test.py: the submodules of circle-stdlib the
+# build uses.
+print-stdlib-submodules:
+	@echo $(prvsly_stdlib_submodules)
 
 # The card. Its kernels are release builds: a test build's endpoints let
 # anyone on the network operate NeXTSTEP.

@@ -24,7 +24,8 @@
 
 PRVSLY_BOARDS := pi4 pi5
 prvsly_stdlib_sources := third_party/circle-stdlib
-# The submodules circle-stdlib's configure and build read.
+# The submodules circle-stdlib's configure and build read, which are the ones
+# of circle-stdlib's that make submodules (Makefile) clones.
 prvsly_stdlib_submodules := libs/circle libs/circle-newlib libs/circle/addon/wlan/hostap libs/mbedtls
 prvsly_circle_newlib_patches := $(sort $(wildcard patches/circle-newlib/*.diff))
 # The addons the kernel links besides those circle-stdlib builds: the
@@ -50,9 +51,10 @@ prvsly_raspi = $(patsubst pi%,%,$(1))
 # What a copy is made and configured from: the revisions, the patches and
 # Circle's options. build/<board>/stdlib-inputs is rewritten only when one
 # of them changes, so the copy depends on its time; a patch changed is
-# newer than the copy as well.
-prvsly_stdlib_inputs := $(shell git -C $(prvsly_stdlib_sources) rev-parse HEAD) \
-	$(foreach submodule,$(prvsly_stdlib_submodules),$(shell git -C $(prvsly_stdlib_sources)/$(submodule) rev-parse HEAD)) \
+# newer than the copy as well. A clone has none of the submodules before
+# make submodules (Makefile), so make reads their revisions without a word.
+prvsly_stdlib_inputs := $(shell git -C $(prvsly_stdlib_sources) rev-parse HEAD 2>/dev/null) \
+	$(foreach submodule,$(prvsly_stdlib_submodules),$(shell git -C $(prvsly_stdlib_sources)/$(submodule) rev-parse HEAD 2>/dev/null)) \
 	$(prvsly_circle_newlib_patches) $(PRVSLY_CIRCLE_OPTIONS)
 
 # circle-stdlib's configure needs bash 4 and GNU getopt; on macOS they come

@@ -9,6 +9,7 @@
 
 #include "core/memory/span_at.hpp"
 #include "interface/admin-disks/known_systems.hpp"
+#include "interface/admin-frame/capabilities.hpp"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-http/query.hpp"
 #include "interface/admin-json/json_values.hpp"
@@ -27,7 +28,6 @@ namespace prvsly::admin {
 
 namespace {
 
-constexpr std::string_view kPathSoftware = "/api/software";          ///< `GET`: the catalog; `POST`: adds or writes over an entry.
 constexpr std::string_view kPathRemove = "/api/software/remove";     ///< `POST`: takes an entry out.
 constexpr std::string_view kPathRestore = "/api/software/restore";   ///< `POST`: brings a shipped entry back.
 constexpr std::string_view kPathLookup = "/api/software/lookup";     ///< `POST`: fills in an entry from an address.

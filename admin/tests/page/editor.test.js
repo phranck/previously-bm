@@ -15,6 +15,9 @@
  *
  * A NeXTdimension board that is in gets a group of its own for its memory,
  * built before it is on the page, and the rest of the window is drawn after it.
+ *
+ * The bundled ROM's group is there only on a backend whose status offers
+ * `dimension_rom`, and a backend without it is never asked for the ROM.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -120,6 +123,17 @@ const editor = await import("../../interface/app/editor.js");
 const { t } = await import("../../interface/strings.js");
 const { wireTheChoices } = await import("../../interface/nextstep.js");
 const system = await import("../../interface/app/system.js");
+const { heardCapabilities } = await import("../../interface/app/capabilities.js");
+
+/**
+ * What the status says the backend offers, as the kernel's admin and the
+ * Python service differ in it.
+ * @param {boolean} rom - Whether the backend has the bundled ROM.
+ * @returns {{capabilities: object}} The member as /api/status carries it.
+ */
+function backendWith(rom) {
+  return { capabilities: { terminal: false, software: false, dimension_rom: rom, setup: [] } };
+}
 
 /**
  * The service as a test holds it: every machine question after the first waits
@@ -130,6 +144,7 @@ const system = await import("../../interface/app/system.js");
  * @property {((answer: Response) => void)[]} answers - What answers each of
  *   them, by the same index.
  * @property {object[]} saved - Every body `SAVE_ROUTE` was sent, in order.
+ * @property {number} romAsked - How often `ROM_ROUTE` was asked.
  */
 
 /**
@@ -141,20 +156,27 @@ const system = await import("../../interface/app/system.js");
  *   where that request fails.
  * @param {string | null} [refusal] - Why the service refuses every save, such
  *   as `NAME_TAKEN`, or null, the default, where it keeps each one as `KEPT`.
+ * @param {boolean} [hasTheRom] - Whether the backend offers the ROM, which it
+ *   does by default.
  * @returns {Promise<HeldService>} The held questions, filled in as they are
  *   asked, and what Save sent. Every other route the page asks, such as the
- *   tree and the status a save reads again, is never answered.
+ *   tree and the status a save reads again, is never answered. `romAsked`
+ *   counts the ROM questions.
  */
-async function openWithQuestionsHeld(answer = NEXTCUBE, rom = ROM_PRESENT, refusal = null) {
+async function openWithQuestionsHeld(
+  answer = NEXTCUBE, rom = ROM_PRESENT, refusal = null, hasTheRom = true,
+) {
   layThePage();
   editor.wireEditor();
   system.heard({ running: false });
+  heardCapabilities(backendWith(hasTheRom));
   /** @type {HeldService} */
-  const service = { asked: [], answers: [], saved: [] };
+  const service = { asked: [], answers: [], saved: [], romAsked: 0 };
   let answered = false;
   answering((route, options = {}) => {
     const url = new URL(route, "http://next.local");
     if (url.pathname === ROM_ROUTE) {
+      service.romAsked += 1;
       return Promise.resolve(rom === null ? unavailable() : json(rom));
     }
     if (url.pathname === SAVE_ROUTE) {
@@ -529,4 +551,32 @@ test("a failed ROM request shows no invented metadata or actions", async () => {
                t("note.no-service"));
   assert.equal(document.getElementById("editor-dimension-rom-install").hidden, true);
   assert.equal(document.getElementById("editor-dimension-rom-download").hidden, true);
+});
+
+test("a backend without the ROM shows no ROM group and is not asked for it", async () => {
+  const service = await openWithQuestionsHeld(NEXTCUBE, ROM_PRESENT, null, false);
+
+  assert.equal(document.getElementById("editor-dimension-rom-group").hidden, true);
+  assert.equal(service.romAsked, 0, "the page asked a backend without the ROM for it");
+  assert.equal(document.getElementById("editor-dimension-rom-install").hidden, true);
+  assert.equal(document.getElementById("editor-dimension-rom-download").hidden, true);
+});
+
+test("an open editor asks for the ROM once the backend says it has one", async () => {
+  const service = await openWithQuestionsHeld(NEXTCUBE, ROM_PRESENT, null, false);
+
+  heardCapabilities(backendWith(true));
+  await settled();
+
+  assert.equal(document.getElementById("editor-dimension-rom-group").hidden, false);
+  /* Every test wires the editor again, so each wiring asks once. */
+  assert.ok(service.romAsked > 0, "the ROM was not asked for");
+  assert.equal(document.getElementById("editor-dimension-rom-file").textContent,
+               ROM_PRESENT.file);
+});
+
+test("the ROM group is away before the backend has said anything", () => {
+  layThePage();
+
+  assert.equal(document.getElementById("editor-dimension-rom-group").hidden, true);
 });

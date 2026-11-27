@@ -1,6 +1,9 @@
 #
 # The admin's interface and the kit it is made of.
 #
+#   make sync-interface
+#                   the interface and the kit, taken from the newest main of
+#                   phranck/previously (scripts/build/sync_interface.py)
 #   make kit        design/kit/ into admin/interface/nextstep.css, nextstep.js
 #                   and elements.d.ts (design/build.py)
 #   make web        admin/interface/ into admin/web/, what the kernel serves
@@ -28,7 +31,14 @@ PRVSLY_ADMIN_MODULES := $(PRVSLY_ADMIN)/node_modules
 PRVSLY_ADMIN_VENV := $(PRVSLY_ADMIN)/.venv
 PRVSLY_ADMIN_VENV_MADE := $(PRVSLY_ADMIN_VENV)/pyvenv.cfg
 
-.PHONY: kit web kit-test kit-lint
+.PHONY: sync-interface kit web kit-test kit-lint
+
+# The interface and the kit are developed in phranck/previously. This takes
+# its newest main (the clone beside this tree, or PRVSLY_INTERFACE_CLONE) and
+# records the commit and the digests in admin/interface-source.txt. Run it
+# before building the kernel for a test Pi.
+sync-interface:
+	python3 scripts/build/sync_interface.py
 
 kit:
 	python3 design/build.py

@@ -114,10 +114,13 @@ STATUS_FIELDS = ("model", "commit", "test_build") + PAGE_STATUS_FIELDS
 # A name the status no longer answers: the board's uptime, which `boot` took the place of for telling a restart.
 RETIRED_STATUS_FIELDS = ("uptime_secs",)
 SETUP_FIELDS = ("systems", "default", "emulator", "needs", "room", "progress", "capabilities")
-# What the page may offer, by the member of `capabilities` the status and the setup answer, with the method and the route each
-# stands on (`interface/admin-frame/capabilities.hpp`): a capability is on exactly where the admin has its route, `terminal` as a
-# boolean and `setup` as the list of jobs the route takes, empty without it.
-CAPABILITY_ROUTES = (("terminal", "GET", "/api/terminal"), ("setup", "POST", "/api/setup"))
+# What the page may offer, by the member of `capabilities` the status and the setup answer, in the order the admin writes them,
+# with the method and the route each stands on (`interface/admin-frame/capabilities.hpp`): a capability is on exactly where the
+# admin has its route, each as a boolean but `setup`, which is the list of jobs the route takes, empty without it.
+CAPABILITY_ROUTES = (("terminal", "GET", "/api/terminal"), ("software", "GET", "/api/software"),
+                     ("dimension_rom", "GET", "/api/dimension-rom"), ("setup", "POST", "/api/setup"))
+# The one member of `capabilities` that is a list rather than a boolean.
+CAPABILITY_LIST = "setup"
 # What a case sends `POST /api/setup`, so an admin that has the route changes nothing: a job no helper knows.
 NO_SUCH_JOB = {"do": "no-such-job"}
 # The applications the tree of files holds under /Apps.
@@ -751,7 +754,8 @@ def case_the_capabilities_are_the_routes_the_admin_has(machine):
     """The page offers the Terminal and each of the Installer's requests by what these say, so each says whether its route answers."""
     status = machine.call("GET", "/api/status", session=machine.session).json()
     setup = machine.call("GET", "/api/setup", session=machine.session).json()
-    expect_members(status["capabilities"], (("terminal", boolean), ("setup", texts)),
+    expect_members(status["capabilities"],
+                   tuple((name, texts if name == CAPABILITY_LIST else boolean) for name, _, _ in CAPABILITY_ROUTES),
                    "the status's capabilities")
     expect(setup["capabilities"] == status["capabilities"], "the setup says %r where the status says %r" % (setup["capabilities"], status["capabilities"]))
     for name, method, path in CAPABILITY_ROUTES:

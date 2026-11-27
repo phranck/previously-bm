@@ -1,6 +1,7 @@
 /* The Config Editor: the machine somebody is building, until they save it. */
 
 import { t, writeWords } from "../strings.js";
+import { Capability, offers, whenCapabilitiesChange } from "./capabilities.js";
 import { drawTheDimensionBoards, fillWithBanks, fillWithChoices, fillWithFittings, fillWithScale } from "./fittings.js";
 import { editOnWhatIsRunning } from "./machines.js";
 import { DSP_WORDS, KIND_NOTES, SOCKET_WORDS, bankNotes, noteFor, switchNote } from "./notes.js";
@@ -492,9 +493,17 @@ function drawWhatSavingWillDo() {
     : t("editor.into-a-new-one"));
 }
 
-/** Asks what bundled ROM the service has, and whether its file is on the card. */
+/** Asks what bundled ROM the service has, and whether its file is on the card.
+ *
+ *  A backend without the ROM (`Capability.DimensionRom`) is not asked, and the
+ *  group is drawn empty and away, so an answer still on its way from before is
+ *  dropped as well. */
 async function refreshTheDimensionRom() {
   const mine = ++askingForRom;
+  if (!offers(Capability.DimensionRom)) {
+    drawTheDimensionRom(undefined);
+    return;
+  }
   const answer = await ask(DIMENSION_ROM);
   if (mine === askingForRom) drawTheDimensionRom(answer);
 }
@@ -507,10 +516,12 @@ async function refreshTheDimensionRom() {
  *
  * Every fact and both addresses come from the service. Without an answer the
  * fields are empty and the actions are gone, rather than filled from what this
- * page expects the bundled ROM to be.
+ * page expects the bundled ROM to be. The group is there only where the backend
+ * offers the ROM.
  */
 function drawTheDimensionRom(state) {
   dimensionRom = state;
+  byId("editor-dimension-rom-group").hidden = !offers(Capability.DimensionRom);
   show("editor-dimension-rom-file", state?.file ?? "");
   show("editor-dimension-rom-path", state?.path ?? "");
   show("editor-dimension-rom-bytes", state ? String(state.bytes) : "");
@@ -636,6 +647,13 @@ function wireEditor() {
     .addEventListener("click", downloadTheDimensionRom);
   document.querySelector('nx-menu-item[name="editor-save"]')
     ?.addEventListener("click", saveTheDraft);
+  /* The backend says whether it has the ROM after the page is wired, and an
+     editor that is open then asks for it or lets the group go. A closed one
+     asks again when it is opened. */
+  whenCapabilitiesChange(() => {
+    const window_ = theWindow(EDITOR);
+    if (window_ && !window_.hidden) refreshTheDimensionRom();
+  });
 }
 
 /**

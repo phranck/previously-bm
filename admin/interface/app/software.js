@@ -3,6 +3,7 @@
 
 import { NxPopup } from "../nextstep.js";
 import { t } from "../strings.js";
+import { Capability, offers, whenCapabilitiesChange } from "./capabilities.js";
 import { wearCover } from "./covers.js";
 import { byId, show, theWindow } from "./page.js";
 import { askPanel } from "./panels.js";
@@ -788,9 +789,12 @@ function wireTheSoftware() {
     if (next instanceof HTMLElement) next.focus();
   });
   drawTheSoftware();
-  /* A download runs on in the Pi while no page is open, so a page that
-     opens finds out at once whether one is running and follows it. */
-  followTheDownload();
+  /* A download runs on in the Pi while no page is open, so a page finds out
+     whether one is running and follows it as soon as the backend says it has
+     a catalog, which a backend without one never does. */
+  whenCapabilitiesChange(() => {
+    if (offers(Capability.Software)) followTheDownload();
+  });
 }
 
 export {

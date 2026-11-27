@@ -8,6 +8,7 @@
 #include "interface/admin-listed-files/dimension_rom_routes.hpp"
 
 #include "core/next/next_folder.hpp"
+#include "interface/admin-frame/capabilities.hpp"
 #include "interface/admin-frame/reasons.hpp"
 #include "interface/admin-http/response_head.hpp"
 #include "interface/admin-json/json_writer.hpp"
@@ -22,8 +23,6 @@ namespace prvsly::admin {
 
 namespace {
 
-/// The metadata and installation route.
-constexpr std::string_view kDimensionRomRoute = "/api/dimension-rom";
 /// The ROM's file name on the card, `ND_step1_v43.BIN`: its path's part after the folder, which its download names it by too.
 constexpr std::string_view kRomFile = next::FileNameOf(kDimensionRomPath);
 /// The release that supplies the pinned image.
@@ -52,7 +51,7 @@ constexpr std::string_view kKeyPresent = "present";        ///< Whether the ROM 
 
 RouteAccess DimensionRomRoutes::AccessOf(http::Method method, std::string_view path) const {
   const bool metadata = method == http::Method::kGet || method == http::Method::kPost;
-  return metadata && path == kDimensionRomRoute ? RouteAccess::kSession : RouteAccess::kNone;
+  return metadata && path == kPathDimensionRom ? RouteAccess::kSession : RouteAccess::kNone;
 }
 
 void DimensionRomRoutes::Show(Answer &answer) {

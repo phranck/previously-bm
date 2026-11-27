@@ -30,7 +30,9 @@ namespace {
 using prvsly::admin::Answer;
 using prvsly::admin::Capabilities;
 using prvsly::admin::CookieOf;
+using prvsly::admin::kPathDimensionRom;
 using prvsly::admin::kPathSetup;
+using prvsly::admin::kPathSoftware;
 using prvsly::admin::kPathTerminal;
 using prvsly::admin::MachineRoutes;
 using prvsly::admin::Reply;
@@ -48,6 +50,8 @@ using prvsly::test::Check;
 constexpr const char *kName = "capabilities";
 constexpr std::string_view kKeyCapabilities = "capabilities";  ///< The member the status answers them as.
 constexpr std::string_view kKeyTerminal = "terminal";          ///< Whether the admin has a terminal.
+constexpr std::string_view kKeySoftware = "software";          ///< Whether the admin has the software catalog.
+constexpr std::string_view kKeyDimensionRom = "dimension_rom"; ///< Whether the admin has the bundled NeXTdimension ROM.
 constexpr std::string_view kKeySetup = "setup";                ///< The jobs the Installer may ask for.
 constexpr std::string_view kPathStatus = "/api/status";        ///< Where the status is read.
 constexpr std::size_t kMachineSlot = 1;                        ///< Where the rig's sets hold the machine's routes.
@@ -107,17 +111,18 @@ private:
 };
 
 /**
- * @brief Whether a status's body says the admin has a terminal.
+ * @brief Whether a status's body says the admin has one capability that is a switch.
  * @param body The body, JSON.
- * @return The boolean `terminal` of its `capabilities`; none where the body is no JSON, or has no `capabilities` object or no such boolean in it.
+ * @param key The capability's member, such as `terminal`.
+ * @return The boolean `key` of its `capabilities`; none where the body is no JSON, or has no `capabilities` object or no such boolean in it.
  */
-std::optional<bool> TerminalIn(const std::string &body) {
+std::optional<bool> SwitchIn(const std::string &body, std::string_view key) {
   prvsly::json::Document document;
   if (!document.Parse(body)) {
     return std::nullopt;
   }
   const std::optional<prvsly::json::Value> capabilities = document.Root().Member(kKeyCapabilities);
-  const std::optional<prvsly::json::Value> member = capabilities ? capabilities->Member(kKeyTerminal) : std::nullopt;
+  const std::optional<prvsly::json::Value> member = capabilities ? capabilities->Member(key) : std::nullopt;
   if (!member || (member->GetKind() != prvsly::json::Kind::kTrue && member->GetKind() != prvsly::json::Kind::kFalse)) {
     return std::nullopt;
   }
@@ -182,7 +187,24 @@ void TestSetsWithoutEitherRouteOfferNeither() {
   Check(!none.Terminal() && !none.Setup() && none.SetupJobs().empty(), kName, "an admin without sets offers neither");
   Rig rig;
   const Capabilities rigs(rig.route_sets);
-  Check(!rigs.Terminal() && !rigs.Setup(), kName, "nor does one whose sets have neither route");
+  Check(!rigs.Terminal() && !rigs.Setup() && !rigs.Software() && !rigs.DimensionRom(), kName, "nor does one whose sets have none of the routes");
+}
+
+void TestTheCatalogAndTheRomStandOnTheirGet() {
+  constexpr std::array<ListedRoute, 2> kPostsOnly{{{.method = Method::kPost, .path = kPathSoftware}, {.method = Method::kPost, .path = kPathDimensionRom}}};
+  ListedRoutes posts(kPostsOnly);
+  std::array<Routes *, 1> only_posts{&posts};
+  const Capabilities without(only_posts);
+  Check(!without.Software() && !without.DimensionRom(), kName, "a POST of the catalog or of the ROM turns neither on");
+  constexpr std::array<ListedRoute, 1> kSoftware{{{.method = Method::kGet, .path = kPathSoftware}}};
+  constexpr std::array<ListedRoute, 1> kRom{{{.method = Method::kGet, .path = kPathDimensionRom}}};
+  ListedRoutes software(kSoftware);
+  ListedRoutes rom(kRom);
+  std::array<Routes *, 2> catalog{&posts, &software};
+  Check(Capabilities(catalog).Software() && !Capabilities(catalog).DimensionRom() && !Capabilities(catalog).Terminal(), kName,
+        "a GET of the catalog turns the catalog on, and only it");
+  std::array<Routes *, 2> bundled{&posts, &rom};
+  Check(Capabilities(bundled).DimensionRom() && !Capabilities(bundled).Software(), kName, "and a GET of the ROM the ROM, and only it");
 }
 
 void TestOnlyTheRouteItselfTurnsACapabilityOn() {
@@ -214,16 +236,21 @@ void TestTheStatusSaysWhatTheFrameServes() {
   rig.route_sets.at(kMachineSlot) = &machine;
   const std::string session = rig.OpenSession();
   const Reply unsupported = Send(rig, SignedInGet(kPathStatus, session));
-  Check(unsupported.status == kStatusOk && TerminalIn(unsupported.body) == false && SetupIn(unsupported.body) == std::string(), kName,
-        "the status of an admin without the routes says it has no terminal and takes no job");
+  Check(unsupported.status == kStatusOk && SwitchIn(unsupported.body, kKeyTerminal) == false && SwitchIn(unsupported.body, kKeySoftware) == false &&
+            SwitchIn(unsupported.body, kKeyDimensionRom) == false && SetupIn(unsupported.body) == std::string(),
+        kName, "the status of an admin without the routes says it has no terminal, no catalog and no ROM, and takes no job");
   Check(Send(rig, SignedInGet(kPathTerminal, session)).status == kStatusNotFound && Send(rig, RigPost(kPathSetup, "{}", CookieOf(session))).status == kStatusNotFound, kName,
         "and the frame has neither route");
-  constexpr std::array<ListedRoute, 2> kBoth{{{.method = Method::kGet, .path = kPathTerminal}, {.method = Method::kPost, .path = kPathSetup}}};
-  ListedRoutes registered(kBoth, kFetchAndForget);
+  constexpr std::array<ListedRoute, 4> kAll{{{.method = Method::kGet, .path = kPathTerminal},
+                                             {.method = Method::kPost, .path = kPathSetup},
+                                             {.method = Method::kGet, .path = kPathSoftware},
+                                             {.method = Method::kGet, .path = kPathDimensionRom}}};
+  ListedRoutes registered(kAll, kFetchAndForget);
   rig.route_sets.at(kSpareSlot) = &registered;
   const Reply supported = Send(rig, SignedInGet(kPathStatus, session));
-  Check(TerminalIn(supported.body) == true && SetupIn(supported.body) == std::string("fetch,forget"), kName,
-        "a set registered after the capabilities were made turns the terminal on and names its jobs at the next status");
+  Check(SwitchIn(supported.body, kKeyTerminal) == true && SwitchIn(supported.body, kKeySoftware) == true && SwitchIn(supported.body, kKeyDimensionRom) == true &&
+            SetupIn(supported.body) == std::string("fetch,forget"),
+        kName, "a set registered after the capabilities were made turns the terminal, the catalog and the ROM on and names its jobs at the next status");
   Check(Send(rig, SignedInGet(kPathTerminal, session)).status == kStatusOk && Send(rig, RigPost(kPathSetup, "{}", CookieOf(session))).status == kStatusOk, kName,
         "and the frame serves both routes it says it has");
 }
@@ -233,6 +260,7 @@ void TestTheStatusSaysWhatTheFrameServes() {
 int main() {
   TestSetsWithoutEitherRouteOfferNeither();
   TestOnlyTheRouteItselfTurnsACapabilityOn();
+  TestTheCatalogAndTheRomStandOnTheirGet();
   TestTheStatusSaysWhatTheFrameServes();
   return prvsly::test::Finish();
 }

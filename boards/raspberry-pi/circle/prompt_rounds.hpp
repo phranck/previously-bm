@@ -9,9 +9,10 @@
  * sooner. A frame that crosses the network passes from the Wi-Fi driver's
  * task to the network's tasks to the admin and back, and each hand-over that
  * goes against the order of the tasks needs a round of its own. Over Wi-Fi
- * the driver polls its chip from its own task, no interrupt ends the wait, and
- * an answer's piece took about 110 ms from the client's acknowledgement to the
- * next piece, a ping 340 ms. Core 0 does not wait while a request arrives at
+ * the driver gives a turn at each of its locks and polls, and no interrupt
+ * ends the wait that follows, so the loop also goes on at once after a round in
+ * which the driver gave such a turn (`CBcm4343Device::GetBusyYields()` in
+ * `Kernel::Run()`). Core 0 does not wait while a request arrives at
  * the admin or the next piece of an answer waits, and for
  * `kPromptRoundsMicroseconds` after the last such step, so the acknowledgements
  * and the next request that follow it are taken at once. A Pi without such

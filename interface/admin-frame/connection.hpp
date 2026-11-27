@@ -369,38 +369,38 @@ private:
 
   Frame *m_pFrame;                                 ///< Answers the requests; never null.
   LogSink *m_pLog;                                 ///< Takes the log lines; never null.
-  SourceAddress m_Source = 0;                      ///< Where the connection came from.
-  std::array<char, kReceiveBytesMax> m_Received{}; ///< The bytes received and not yet consumed.
   std::size_t m_nReceived = 0;                     ///< How many of them there are; `0` by default.
-  std::array<char, kWireBytesMax> m_Wire{};        ///< The answer being sent.
   std::size_t m_nWire = 0;                         ///< How many bytes the answer has; `0` when none waits.
   std::size_t m_nSent = 0;                         ///< How many of them are sent; `0` when none waits.
   const BodySource *m_pSource = nullptr;           ///< The body still to be read into the wire; `nullptr` when the answer has none or it is read whole.
   EventStream *m_pStream = nullptr;                ///< The stream an answer opened, which the connection streams from to its end; `nullptr` until one does, which is the default.
   WebSocketChannel *m_pChannel = nullptr;          ///< The channel of the WebSocket an answer opened, which the connection carries to its end; `nullptr` until one does, which is the default.
-  std::array<char, http::kWebSocketBinaryBytesMax> m_Payload{};  ///< A frame's payload: the browser's, unmasked, or the channel's, before it is framed into the wire; empty at the start.
   std::size_t m_nSourceRead = 0;                   ///< How many bytes of the source are read into the wire so far; `0` by default.
   std::uint64_t m_nAnswerBytes = 0;                ///< The bytes of the answer last delivered, head and body, as its head promised them; `0` before the first, which is the default. `ReportCut()` reads it.
   std::uint64_t m_nAnswerSent = 0;                 ///< How many of them are sent; `0` by default. Once it reaches `m_nAnswerBytes` the answer is out and `ReportCut()` writes nothing.
-  std::array<char, kLogRouteBytesMax + 1> m_AnswerRoute{};  ///< The start of the route of the request that answer answers, one byte longer than a line keeps, so a longer route is still written cut; zeros by default.
   std::size_t m_nAnswerRoute = 0;                  ///< How many bytes of it are kept; `0` by default.
-  http::Method m_AnswerMethod = http::Method::kGet;  ///< The method of that request; `kGet` by default.
-  int m_nAnswerStatus = 0;                         ///< The status of that answer; `0` by default.
   LateAnswer *m_pLate = nullptr;                   ///< The late answer the kept request waits for; `nullptr` while none waits, which is the default.
   std::size_t m_nLateBytes = 0;                    ///< The bytes of the kept request, head and body, at the start of the receive buffer; `0` while none is kept, which is the default.
-  bool m_bLateCloses = false;                      ///< Whether the connection ends after the late answer, as the request or the frame asked before the answer was left to the job; `false` by default.
   BodySink *m_pSink = nullptr;                     ///< The sink that takes the body of the request being read; `nullptr` while none does, which is the default.
   std::uint64_t m_nSinkLeft = 0;                   ///< The bytes of that body still to come; `0` while no sink takes one, which is the default.
   std::size_t m_nSinkHead = 0;                     ///< The bytes of that request's head, kept at the start of the receive buffer for the log; `0` while no sink takes a body, which is the default.
+  double m_dDeadline = 0.0;                        ///< The time the state's deadline ends, in seconds.
+  RequestDeadlines m_Deadlines{};                  ///< The idle and head deadlines, from the constructor; the admin's by default.
+  SourceAddress m_Source = 0;                      ///< Where the connection came from.
+  int m_nAnswerStatus = 0;                         ///< The status of that answer; `0` by default.
+  unsigned m_nRequests = 0;                        ///< The requests answered so far; `0` by default.
+  http::Method m_AnswerMethod = http::Method::kGet;  ///< The method of that request; `kGet` by default.
+  bool m_bLateCloses = false;                      ///< Whether the connection ends after the late answer, as the request or the frame asked before the answer was left to the job; `false` by default.
   bool m_bSinkCloses = false;                      ///< Whether the connection ends after the sink's answer, as the request or the frame asked before the answer was left to the sink; `false` by default.
   ConnectionState m_State = ConnectionState::kIdle;  ///< What the connection waits for; `kIdle` by default.
-  double m_dDeadline = 0.0;                        ///< The time the state's deadline ends, in seconds.
-  unsigned m_nRequests = 0;                        ///< The requests answered so far; `0` by default.
   bool m_bEnding = false;                          ///< Whether the connection ends after the answer being sent; `false` by default.
   std::uint8_t m_nLane = 0;                        ///< The lane its requests are recorded in, from the constructor; `0` by default.
-  RequestDeadlines m_Deadlines{};                  ///< The idle and head deadlines, from the constructor; the admin's by default.
   bool m_bAnswering = false;                       ///< Whether a request is whole and its answer is not out yet, which is the step `BeginRequest()` begins and `EndRequest()` ends; `false` by default.
   std::optional<PowerAction> m_oPower{};           ///< What the answer being sent asks of the machine; none by default.
+  std::array<char, kLogRouteBytesMax + 1> m_AnswerRoute{};  ///< The start of the route of the request that answer answers, one byte longer than a line keeps, so a longer route is still written cut; zeros by default.
+  std::array<char, http::kWebSocketBinaryBytesMax> m_Payload{};  ///< A frame's payload: the browser's, unmasked, or the channel's, before it is framed into the wire; empty at the start.
+  std::array<char, kWireBytesMax> m_Wire{};        ///< The answer being sent.
+  std::array<char, kReceiveBytesMax> m_Received{}; ///< The bytes received and not yet consumed.
 };
 
 }  // namespace prvsly::admin

@@ -20,7 +20,7 @@ namespace prvsly::admin {
 
 Connection::Connection(Frame &frame, LogSink &log, SourceAddress source, double now, std::uint8_t lane,  // NOLINT(bugprone-easily-swappable-parameters): an address, a time and a lane
                        RequestDeadlines deadlines)
-    : m_pFrame(&frame), m_pLog(&log), m_Source(source), m_nLane(lane), m_Deadlines(deadlines) {
+    : m_pFrame(&frame), m_pLog(&log), m_Deadlines(deadlines), m_Source(source), m_nLane(lane) {
   Enter(ConnectionState::kIdle, m_Deadlines.idle, now);
 }
 

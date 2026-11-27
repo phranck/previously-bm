@@ -3636,16 +3636,6 @@ def setting_key(line):
     return line.split(SETTING_SEPARATOR, 1)[0].strip()
 
 
-def setting_value(text, key):
-    """The value TEXT, the bytes of the settings file (SETTINGS_ROUTE), gives KEY, without the spaces, tabs and line
-    end around it: the last line's that sets KEY (setting_key()), as each line read sets it again, or None where no line
-    sets it."""
-    name = key.encode("ascii")
-    values = [line.split(SETTING_SEPARATOR, 1)[1].strip().decode("ascii", "replace")
-              for line in text.splitlines() if setting_key(line) == name]
-    return values[-1] if values else None
-
-
 def admin_notifications(host):
     """How many admin notifications HOST's admin has posted since the Pi started, its address and its claim code, from
     the structured state (NOTIFICATIONS_MEMBER, ADMIN_NOTIFICATIONS_MEMBER)."""

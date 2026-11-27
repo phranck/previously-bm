@@ -31,7 +31,7 @@ constexpr std::string_view kCutBefore = " cut short after ";  ///< Between the r
 constexpr std::string_view kCutBetween = " of ";               ///< Between the bytes sent and the bytes the answer has.
 constexpr std::string_view kCutAfter = " bytes: ";             ///< Between the bytes the answer has and the cause.
 
-static_assert(kCutBefore.size() + kCutBetween.size() + kCutAfter.size() + (2 * (std::numeric_limits<std::uint64_t>::digits10 + 1)) + kCutCauseBytesMax <= kCutTailBytesMax,
+static_assert(kCutBefore.size() + kCutBetween.size() + kCutAfter.size() + (std::size_t{2} * (std::numeric_limits<std::uint64_t>::digits10 + 1)) + kCutCauseBytesMax <= kCutTailBytesMax,
               "the words, two counts of the most digits and the longest cause fit the tail of a cut line");
 
 /**

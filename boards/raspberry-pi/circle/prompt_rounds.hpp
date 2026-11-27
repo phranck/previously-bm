@@ -41,14 +41,14 @@ inline constexpr std::uint64_t kPromptRoundsMicroseconds = 50000;
  * Written by the admin's task and read by the kernel's loop, both on core 0, so
  * a relaxed atomic is enough.
  */
-inline std::atomic<std::uint64_t> g_LastTraffic{0};
+inline std::atomic<std::uint64_t> g_LastTraffic{0};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the kernel's loop and the admin's task share it, and nothing else can pass it between them
 
 /**
  * @brief How many `PromptRoundsHold`s are alive; `0` by default.
  *
  * Changed by the tasks that hold and read by the kernel's loop, all on core 0.
  */
-inline std::atomic<unsigned> g_Holds{0};
+inline std::atomic<unsigned> g_Holds{0};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the kernel's loop and every task that holds share it, and nothing else can pass it between them
 
 /**
  * @brief Keeps core 0's loop going without its wait for an interrupt for as long as it lives.
